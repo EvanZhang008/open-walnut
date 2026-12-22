@@ -559,7 +559,8 @@ ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     case 'agent-mark': showAgentMark(msg.on === true, typeof msg.who === 'string' ? msg.who : undefined, typeof msg.mode === 'string' ? msg.mode : undefined); sendResponse({ ok: true }); return
     // `hidden`: the page is not drawn (its window covered or minimized, or a tab behind): Chrome drops
     // the debugger's real input there (agent-trusted.ts), so a step takes the page's events instead.
-    case 'agent-check': sendResponse({ ok: true, walnut: isWalnutApp(), href: location.href, doc: DOC_ID, hidden: document.visibilityState === 'hidden' }); return
+    // `focus`: the person is in this page now (person-in.ts asks it in Safari).
+    case 'agent-check': sendResponse({ ok: true, walnut: isWalnutApp(), href: location.href, doc: DOC_ID, hidden: document.visibilityState === 'hidden', focus: document.hasFocus() }); return
     // What an acting step changed (agent-change.ts): whether the page changed, never its words.
     case 'agent-digest': sendResponse(SELF === 'top' ? { ok: true, href: location.href, doc: DOC_ID, ...pageDigest(msg) } : { ok: false }); return
     case 'page-context':

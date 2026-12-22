@@ -143,6 +143,7 @@ const INJECTIONS: Record<string, { count: number; why: string; bounded: boolean 
   'agent-page.ts': { count: 1, bounded: true, why: 'the look at every frame: raced with 3 s' },
   'page-reach.ts': { count: 1, bounded: true, why: 'the content script into a tab with none: raced' },
   'page-leave-ask.ts': { count: 1, bounded: true, why: 'the leave-page ask: raced' },
+  'person-in.ts': { count: 1, bounded: true, why: 'Safari: whether a window\'s front page has the focus, where its own script does not answer: within FOCUS_ASK_MS' },
   'agent-media.ts': { count: 1, bounded: false, why: 'autoplay hold on a tab\'s load: fire and forget, never on a step\'s path' },
   'agent-opened.ts': { count: 2, bounded: false, why: 'a new tab\'s opener check (openedSince races its checks with 8 s) and the form a step sends in the tab it made (the step\'s own work)' },
 }

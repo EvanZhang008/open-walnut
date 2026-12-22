@@ -30,6 +30,7 @@ import { closeTab, ungroupFirst } from './tab-close'
 import { forgetAgentMade } from './agent-tidy'
 import { personTabsIn, type OwnApi } from './agent-window-own'
 import { leaveAsks, quietLeave } from './page-leave-ask'
+import { personIn } from './person-in'
 
 /** What the agent reads with a "Leave site?" its leave opened. */
 export const LEAVE_NOTE = 'The page asks "Leave site?": it says it holds changes that are not saved (a draft, an upload still going). The page stays as it is until you answer: '
@@ -222,8 +223,7 @@ export async function closeAct(c: WireCommand): Promise<Record<string, unknown>>
     // Walnut's tidy-up of a finished task (browser-tab-tidy.ts): only that task's holding, and
     // never under the person's eyes or in their own window (there it is only let go).
     if (typeof a.owner === 'string' && rec.owner !== a.owner) throw new AgentError('That tab is another task\'s now.', 'not_your_tab')
-    const w = await ext.windows.get(tab.windowId!).catch(() => null) as { focused?: boolean } | null
-    if (tab.active && w?.focused) return { tab: tabId, closed: false, kept: 'person_looking' }
+    if (tab.active && await personIn(tab.windowId)) return { tab: tabId, closed: false, kept: 'person_looking' }
     if (tab.windowId !== await agentWindowId() && !personsTab(rec)) { await release(tabId); return { tab: tabId, closed: false, released: true } }
   }
   // An agent's tab left in front of a window of the person's (agent-window-own.ts gave that

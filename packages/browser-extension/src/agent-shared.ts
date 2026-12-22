@@ -313,9 +313,26 @@ const UNREACHED: Record<ReachError, string> = {
   no_script: 'Walnut could not reach this page (the browser keeps the extension out of it, or it stopped answering): reload the tab and try again.',
 }
 
+/**
+ * A page that is the agents' alone: in the agent window (which holds no tab of the person's:
+ * agent-window-own.ts); held, and not one the person handed over, an agent took, or opened from
+ * such a tab; or held by nobody and made by agents (a leftover: one the person took back with
+ * Stop is no longer in that list). Only such a page is loaded again when no message reaches it
+ * (page-reach.ts).
+ */
+async function agentsPage(tabId: number): Promise<boolean> {
+  const rec = await agentTabs.get(tabId).catch(() => undefined)
+  if (rec && nearPerson(rec)) return false
+  const tab = await ext.tabs.get(tabId).catch(() => null)
+  if (!tab || tab.windowId === undefined || tab.windowId !== await agentWindowId().catch(() => undefined)) return false
+  if (rec) return true
+  const made = ((await ext.storage.session.get('agentMade').catch(() => ({} as Record<string, unknown>))).agentMade ?? {}) as Record<string, unknown>
+  return made[String(tabId)] !== undefined
+}
+
 /** The page's script answers, put in first when the tab had none (page-reach.ts). */
 export async function reached(tabId: number, wake = true): Promise<{ walnut: boolean; href: string; doc?: string; hidden?: boolean }> {
-  const r = await reachPage(tabId, wake)
+  const r = await reachPage(tabId, wake, wake ? { reload: () => agentsPage(tabId) } : {})
   if (!r.ok) throw new AgentError(UNREACHED[r.why], r.why === 'gone' ? 'not_your_tab' : 'page_not_ready')
   return r
 }

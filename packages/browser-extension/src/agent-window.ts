@@ -17,6 +17,7 @@
 import type { ExtApi, Tab } from './ext'
 import { keptReady } from './agent-keep'
 import { AGENT_PAGE, AGENT_WINDOW, makeAgentWindow, noteAgentTabMaking, ownAgentWindow, screenSharing, setScreenSharing, type OwnApi } from './agent-window-own'
+import { personIn, type PersonInApi } from './person-in'
 
 export { AGENT_WINDOW }
 
@@ -67,15 +68,27 @@ export async function newAgentTab(api: Api, windowId: number): Promise<Tab> {
 /**
  * `tabId` in front of its window for an agent's step: the only call that does so. Only in
  * Walnut's own agent window (never one the person uses: agent-window-own.ts), only while the
- * person is not in it, and never focusing it. True when the tab is in front now.
+ * person is not in it, never over a tab the person took over (their sign-in stays in front while
+ * they look at a code in another app or their focus is in a passkey sheet), and never focusing
+ * it. True when the tab is in front now.
  */
 export async function frontInWindow(api: Pick<ExtApi, 'windows' | 'tabs' | 'storage'>, windowId: number | undefined, tabId: number): Promise<boolean> {
   if (windowId === undefined || windowId !== await ownAgentWindow(own(api))) return false
-  const w = await api.windows.get(windowId).catch(() => null) as { focused?: boolean } | null
-  if (!w || w.focused) return false
+  if (!(await api.windows.get(windowId).catch(() => null)) || await personIn(windowId, api as unknown as PersonInApi)) return false
   const t = await api.tabs.get(tabId).catch(() => null)
   if (!t || t.windowId !== windowId) return false
+  if (await takenOver(api, windowId, tabId)) return false
   return api.tabs.update(tabId, { active: true }).then(() => true, () => false)
+}
+
+/** The window's front tab is another one, and the person took it over (agentTabs `driving`). */
+async function takenOver(api: Pick<ExtApi, 'tabs' | 'storage'>, windowId: number, tabId: number): Promise<boolean> {
+  try {
+    const [front] = await api.tabs.query({ active: true, windowId })
+    if (front?.id === undefined || front.id === tabId) return false
+    const held = ((await api.storage.session.get('agentTabs'))?.agentTabs ?? {}) as Record<string, { driving?: number }>
+    return typeof held[String(front.id)]?.driving === 'number'
+  } catch { return false }
 }
 
 /** Why a window may come forward: each is the person's own click, never an agent's step. */

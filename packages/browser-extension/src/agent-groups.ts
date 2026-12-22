@@ -11,6 +11,7 @@
 import type { Tab } from './ext'
 import { AGENT_PAGE, ownAgentWindow, type OwnApi } from './agent-window-own'
 import { frontInWindow } from './agent-window'
+import { personIn, type PersonInApi } from './person-in'
 
 /** The calls grouping needs, loosely typed (Chrome's tabs.group and tabGroups). */
 export interface GroupApi {
@@ -187,7 +188,7 @@ export function foldIdleGroup(api: GroupApi, owner: string, now = Date.now()): P
     if (g.windowId !== await ownAgentWindow(api as unknown as OwnApi)) return false
     const [front] = await api.tabs.query({ active: true, windowId: g.windowId })
     // The person is in the agent window, or has its front tab (Take over): their view is never switched.
-    const looking = (await api.windows?.get(g.windowId).catch(() => null))?.focused === true
+    const looking = !!api.windows && await personIn(g.windowId, api as unknown as PersonInApi)
     const tabs = ((await api.storage.session.get('agentTabs')).agentTabs ?? {}) as Record<string, { driving?: number }>
     if (looking || (front?.id !== undefined && typeof tabs[String(front.id)]?.driving === 'number')) {
       noteGroupUse(api, owner)

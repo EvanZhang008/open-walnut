@@ -25,6 +25,7 @@ import { base64, cropPicture, drawLabels } from './agent-picture'
 import type { LabelBox } from './input-math'
 import { AgentError, WALNUT_PAGE, agentWindowId, checkPage, frameOp, mark, personsTab, reached, sleep, where, type AgentTab, type WireCommand } from './agent-shared'
 import { frontInWindow } from './agent-window'
+import { personIn } from './person-in'
 
 export const FULL_MAX_PX = 12_000
 /** The browser takes at most two captures a second. */
@@ -204,7 +205,7 @@ export async function screenshot(c: WireCommand, tabId: number, tab: Tab, rec: A
       throw new AgentError('The person took over another tab in the agent window and is using it: use snapshot for this tab, or wait until they hand it back.', 'person_driving')
     }
     // The person is in the agent window looking at another tab: never switched under their eyes.
-    if (!(await ext.tabs.get(tabId).catch(() => tab)).active && (await ext.windows.get(tab.windowId!).catch(() => null) as { focused?: boolean } | null)?.focused) {
+    if (!(await ext.tabs.get(tabId).catch(() => tab)).active && await personIn(tab.windowId)) {
       throw new AgentError('The person is looking at another tab in the agent window: use snapshot for this tab, or try again in a moment.', 'person_looking')
     }
     // In front of the agent window only (frontInWindow: never a window the person is in or uses).

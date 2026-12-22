@@ -31,6 +31,7 @@
  * screenshot, which draws a shown password as dots.
  */
 import { ext } from './ext'
+import { allSites } from './site-access'
 import { AgentError, agentTabs, agentWindowId, personsTab, walnutCheck, where, type AgentTab, type WireCommand } from './agent-shared'
 import { walnutAddress } from './walnut-address'
 import { WindowCovered, capture, tryCapture } from './capture-gate'
@@ -38,6 +39,7 @@ import { endLive, liveHeld, livePicture, liveState, type LiveState } from './age
 import { frontDriven } from './agent-takeover'
 import { noteGroupUse, type GroupApi } from './agent-groups'
 import { frontInWindow } from './agent-window'
+import { personIn } from './person-in'
 
 /** The picture's width at most, in pixels: a frame stays small (tens of KB). */
 export const FRAME_MAX_W = 960
@@ -72,9 +74,7 @@ const worked = (id: number | undefined, now = Date.now()) => id !== undefined &&
 
 /** A window the person is in: no tab of it is switched for a picture or a command. */
 async function windowFocused(windowId: number | undefined): Promise<boolean> {
-  if (windowId === undefined) return false
-  const w = await ext.windows.get(windowId).catch(() => null) as { focused?: boolean } | null
-  return w?.focused === true
+  return personIn(windowId)
 }
 
 /**
@@ -173,7 +173,7 @@ async function frameOf(c: WireCommand, busy: (tabId: number) => boolean, full: b
   const sameHolding = (now: typeof rec | undefined) => now?.owner === rec.owner && (now?.grant ?? '') === (rec.grant ?? '')
   if (!/^https?:\/\//i.test(url)) return none('not_web')
   if (await walnutCheck.isWalnutPage(url) || walnutAddress(c.allow.walnut, url)) return none('walnut_page')
-  if (!(await ext.permissions.contains({ origins: ['<all_urls>'] }).catch(() => false))) return none('no_permission')
+  if (!(await allSites())) return none('no_permission')
   // Chrome put the tab to sleep to save memory: attaching the debugger would load it again.
   if (tab.discarded === true) return none('discarded')
   const inAgentWindow = tab.windowId === await agentWindowId()

@@ -24,6 +24,7 @@ import { endLinger } from './cdp'
 import { toPage } from './page-reach'
 import { AgentError, agentTabs, agentWindowId, mark, opening, personsTab, where, type AgentTab, type WireCommand } from './agent-shared'
 import { revealForPerson } from './agent-window'
+import { personIn } from './person-in'
 
 /** The person has the tab: since when (ms). */
 export const drivingSince = (rec: AgentTab | undefined): number | undefined => (typeof rec?.driving === 'number' ? rec.driving : undefined)
@@ -91,7 +92,7 @@ async function inFrontOfPerson(tabId: number): Promise<boolean> {
   const tab = await ext.tabs.get(tabId).catch(() => null)
   if (!tab?.active || tab.windowId === undefined) return false
   const win = await ext.windows.get(tab.windowId).catch(() => null)
-  return win?.focused === true && win.state !== 'minimized'
+  return win?.state !== 'minimized' && await personIn(tab.windowId)
 }
 
 /**

@@ -13,14 +13,15 @@
  * agent-downloads.ts, and real input (off by default) in agent-trusted.ts (drags in agent-drag.ts,
  * dialogs in agent-dialog.ts).
  */
-import { browserName, ext, isChrome, type Sender } from './ext'
+import { browserName, ext, isChrome, isSafari, type Sender } from './ext'
 import { more } from './agent-api'
 import { ApiError, call, connection } from './walnut-api'
 import { buildOf } from './self-update'
 import { siteKey } from '../../../src/core/vault/url-match'
 import { pageCheck, reachPage } from './page-reach'
+import { personIn } from './person-in'
 import {
-  ACTING_MS, AgentError, WALNUT_PAGE, agentTabs, agentsOffCount, agentsOwnHere, opening, stepAllow, allowFor, checkPage, forgetTampered, loaded, mark, newGrant, noteAgentsOff, noteFilled, noteUsed, ownTab, personsTab, reached, sleep, tabLoading, tamperedNow, walnutCheck, where,
+  ACTING_MS, AgentError, WALNUT_PAGE, agentTabs, agentWindowId, agentsOffCount, agentsOwnHere, opening, stepAllow, allowFor, checkPage, forgetTampered, loaded, mark, newGrant, noteAgentsOff, noteFilled, noteUsed, ownTab, personsTab, reached, sleep, tabLoading, tamperedNow, walnutCheck, where,
   type AgentTab, type WireCommand,
 } from './agent-shared'
 import { PAGE_OPS, pageOp } from './agent-page'
@@ -43,13 +44,14 @@ import { openGrant, watchGrantClose } from './grant-open'
 import { NET_OPS, netAct, startRecording, stopRecording } from './agent-net'
 import { watchMedia } from './agent-media'
 import { noteGroupUse, noteTaskStep, setGroupBusy, type GroupApi } from './agent-groups'
-import { forgetAgentMade, noteAgentMade, tidyLeftovers } from './agent-tidy'
+import { agentsLeftover, forgetAgentMade, noteAgentMade, tidyLeftovers } from './agent-tidy'
 import { releaseIdle } from './agent-idle'
 import { regroupQuietTab, sweepTaskGroups } from './agent-group-sweep'
 import { restoreLeftPersonTabs } from './agent-groups-person'
 import { openHolder } from './pill-walnut'
 import { keptReady, startKeep } from './agent-keep'
 import { endBeat, startBeat, watchBeat } from './agent-alive'
+import { allSites } from './site-access'
 import { refuseWhileDialog } from './agent-dialog'
 import { backAct, closeAct, navigateAct } from './agent-leave'
 import { closeTab } from './tab-close'
@@ -126,6 +128,7 @@ async function allTabs(): Promise<Array<Record<string, unknown>>> {
 /**
  * `take {tab}`: one of the person's tabs becomes the agent's, with the frame and Stop, as a tab
  * they handed over does. Never the tab they are on now, Walnut's or the browser's own pages.
+ * A page agents made and left in the agent window is held again as the agents' own.
  */
 async function take(c: WireCommand): Promise<Record<string, unknown>> {
   const a = c.args
@@ -139,8 +142,17 @@ async function take(c: WireCommand): Promise<Record<string, unknown>> {
   if (had) throw new AgentError('Another Walnut task is acting in that tab.', 'not_your_tab')
   if (!/^https?:\/\//i.test(tab.url ?? '')) throw new AgentError('That is a browser page: agents use web pages only (http or https).', 'not_a_web_page')
   const personHere = async () => {
-    const [here] = await ext.tabs.query({ active: true, lastFocusedWindow: true })
-    if (here?.id === tabId) throw new AgentError('The person is on that tab right now: ask them, or have them hand it over from Walnut\'s side panel.', 'person_is_here')
+    let here: boolean
+    if (isSafari) {
+      // Safari names one window as the one used last whoever is in it (person-in.ts), often the
+      // agent window: the tab in front of any window of the person's may be the one they look at,
+      // and in the agent window the front page says whether they are in it.
+      const now = await ext.tabs.get(tabId).catch(() => null)
+      here = now?.active === true && (now.windowId !== await agentWindowId() || await personIn(now.windowId))
+    } else {
+      here = (await ext.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id === tabId
+    }
+    if (here) throw new AgentError('The person is on that tab right now, or it is the tab in front of a window of theirs: ask them, or have them hand it over from Walnut\'s side panel.', 'person_is_here')
   }
   await personHere()
   await checkPage(c.allow, tab.url ?? '')
@@ -151,7 +163,11 @@ async function take(c: WireCommand): Promise<Record<string, unknown>> {
   await personHere()
   if (await agentTabs.get(tabId)) throw new AgentError('Another Walnut task is acting in that tab.', 'not_your_tab')
   const who = typeof a.who === 'string' ? a.who : undefined
-  await agentTabs.set(tabId, { owner, ...(who ? { who } : {}), history: [page.href], taken: true })
+  // A page agents made and left in the agent window is the agents' own again, not one taken from
+  // the person: it stays where it is (a taken tab in the agent window would give the window up:
+  // agent-window-own.ts) and is closed with its task.
+  const own = await agentsLeftover(tabId, tab.windowId)
+  await agentTabs.set(tabId, { owner, ...(who ? { who } : {}), history: [page.href], ...(own ? {} : { taken: true }) })
   await mark(tabId, true, who)
   return { ...(await where(tabId)), taken: true }
 }
@@ -537,7 +553,7 @@ export async function agentLoop(): Promise<void> {
         const caps = [
           // Only the tabs the person handed over (the switch is off): Walnut's status says so.
           ...(await within(agentOn(), 5000, false) ? [] : ['handed-tabs-only']),
-          ...((await within(ext.permissions.contains({ origins: ['<all_urls>'] }), 5000, false)) ? ['screenshot'] : []),
+          ...((await within(allSites(), 5000, false)) ? ['screenshot'] : []),
           ...(await within(trustedReady(), 5000, false) ? ['trusted-input'] : []),
           ...(more.downloads ? ['downloads'] : []),
           // The Browser view's picture stream and Take over (agent-view.ts, agent-takeover.ts); drag,
@@ -684,7 +700,7 @@ export async function agentMessage(type: string, sender: Sender): Promise<Record
     case 'agent-get': {
       const on = await agentOn()
       const tabs = (await agentTabs.keys()).length
-      return { ok: true, on, tabs, screenshots: await ext.permissions.contains({ origins: ['<all_urls>'] }).catch(() => false) }
+      return { ok: true, on, tabs, screenshots: await allSites() }
     }
     case 'agent-on': {
       await ext.storage.local.set({ agentControl: true })

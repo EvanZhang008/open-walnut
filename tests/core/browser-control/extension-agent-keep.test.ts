@@ -11,13 +11,17 @@
  *   - a kept id is dropped when it no longer names the same thing (gone, another window, another
  *     site, a handed tab now on another site);
  *   - a browser start (onStartup, or no word from Chrome at all) trusts no kept id;
- *   - a wake of the background (storage.session intact) changes nothing.
+ *   - a wake of the background (storage.session intact) changes nothing;
+ *   - Safari (2026-12-22, the user's Safari): an update gives every window and tab a new id and
+ *     closes the extension's own page, so no kept id names anything. The old agent window is found
+ *     by the sites of its tabs in their order, is the agent window again, and its tabs are tidied;
+ *     no holding comes back, and a doubt (two such windows, another tab in it) puts nothing back.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-type Tab = { id: number; windowId: number; url: string; groupId?: number; active?: boolean }
+type Tab = { id: number; windowId: number; url: string; groupId?: number; active?: boolean; index?: number }
 type Listener = (...a: any[]) => void
-const listeners = { installed: [] as Listener[], startup: [] as Listener[], changed: [] as Listener[], attached: [] as Listener[] }
+const listeners = { installed: [] as Listener[], startup: [] as Listener[], changed: [] as Listener[], attached: [] as Listener[], tabCreated: [] as Listener[], tabRemoved: [] as Listener[], tabMoved: [] as Listener[], tabUpdated: [] as Listener[] }
 const b = {
   session: {} as Record<string, unknown>,
   local: {} as Record<string, unknown>,
@@ -61,6 +65,7 @@ const fake = {
       b.tabs.set(t.id, t)
       return { id, tabs: [{ ...t }] }
     },
+    getAll: async () => [...b.windows.values()].map((w) => ({ ...w, tabs: [...b.tabs.values()].filter((t) => t.windowId === w.id).map((t) => ({ ...t })) })),
     onRemoved: noop(),
   },
   tabs: {
@@ -70,7 +75,7 @@ const fake = {
     query: async () => [...b.tabs.values()].map((t) => ({ ...t })),
     remove: async (id: number) => { b.removed.push(id); b.tabs.delete(id) },
     ungroup: async (id: number) => { b.tabs.get(id)!.groupId = -1 },
-    onAttached: ev(listeners.attached), onRemoved: noop(), onUpdated: noop(),
+    onAttached: ev(listeners.attached), onCreated: ev(listeners.tabCreated), onRemoved: ev(listeners.tabRemoved), onMoved: ev(listeners.tabMoved), onUpdated: ev(listeners.tabUpdated),
   },
   tabGroups: { get: async (id: number) => { const g = b.groups.get(id); if (!g) throw new Error('No group'); return { ...g } } },
 }
@@ -367,5 +372,227 @@ describe('a wake of the background changes nothing', () => {
     b.windows.set(4, { id: 4, type: 'normal', focused: false })
     await keep.startKeep(api)
     expect(b.session.agentWindow).toBe(4)
+  })
+})
+
+/** Safari replaces the extension: storage.session emptied, every window and tab under a new id, the extension's own page closed. */
+function renumber(): void {
+  const windows = new Map<number, { id: number; type: string; focused: boolean }>()
+  const tabs = new Map<number, Tab>()
+  for (const w of b.windows.values()) windows.set(w.id + 1000, { ...w, id: w.id + 1000 })
+  for (const t of b.tabs.values()) if (t.url !== PAGE) tabs.set(t.id + 1000, { ...t, id: t.id + 1000, windowId: t.windowId + 1000, groupId: undefined })
+  b.windows = windows; b.tabs = tabs; b.groups = new Map()
+  reload()
+}
+
+/** The background starts in a browser that renumbers, and the browser says the extension was updated. */
+async function startAfterUpdate(): Promise<void> {
+  vi.useFakeTimers()
+  const ready = keep.startKeep(api, true)
+  for (const f of listeners.installed) f({ reason: 'update' })
+  await vi.advanceTimersByTimeAsync(keep.EVENT_WAIT_MS + 10)
+  await ready
+  vi.useRealTimers()
+}
+
+/** A second page an agent made in the agent window (`working` has tab 31 there). */
+function secondAgentPage(): void {
+  b.tabs.set(32, { id: 32, windowId: 3, url: 'https://shop.example.net/cart?code=SECRET' })
+  ;(b.session.agentMade as Record<string, number>)[32] = 0
+}
+
+/** Mid-work in a browser that renumbers: the mirror is written, then the update gives new ids. */
+async function updated(before: () => void = () => undefined): Promise<void> {
+  working()
+  before()
+  await keep.startKeep(api, true)
+  await keep.keepForReload(api)
+  delete (b.local[keep.KEPT] as { reloading?: number }).reloading
+  renumber()
+}
+
+describe('Safari: an update gives everything a new id, and the old agent window is found again', () => {
+  it('it is the agent window again, its tabs are made tabs, and no holding comes back', async () => {
+    await updated(secondAgentPage)
+    await startAfterUpdate()
+    expect(b.session.agentWindow).toBe(1003)
+    expect(Object.keys(b.session.agentMade as object).sort()).toEqual(['1031', '1032'])
+    for (const k of ['agentTabs', 'agentPage', 'agentGroups', 'agentPersonGroups', 'agentTampered', 'agentDownloads']) expect(b.session[k], k).toBeUndefined()
+    // No ids in these: as they were.
+    expect(b.session.agentFilled).toEqual({ 123: ['https://github.com'] })
+    expect(b.session.debuggerCancelledAt).toBe(5)
+  })
+
+  it('the next open uses that window, and the leftovers are tidied once LEFT_MS passed', async () => {
+    await updated()
+    await startAfterUpdate()
+    const t0 = Date.now()
+    expect(await tidyLeftovers(t0)).toEqual([])
+    const tab = await openInAgentWindow(api as never, 'https://example.org/')
+    expect(b.createdWindows).toBe(0)
+    expect(tab.windowId).toBe(1003)
+    // (The stamp was written on the fake clock, a few seconds ahead of this one.)
+    expect(await tidyLeftovers(t0 + LEFT_MS + 10_000)).toEqual([1031])
+  })
+
+  // The class: a page of the person's must never become an agents' leftover (the tidy closes those).
+  it.each<[string, () => void]>([
+    ['a page the person took back with Stop stays there (no agent made or holds it any more)', () => { b.tabs.set(32, { id: 32, windowId: 3, url: 'https://bank.example.com/account' }) }],
+    ['a tab the person handed over sits in it', () => { b.tabs.get(11)!.windowId = 3 }],
+    ['a tab an agent took from the person sits in it', () => { b.tabs.set(33, { id: 33, windowId: 3, url: 'https://docs.example.com/' }); (b.session.agentTabs as Record<string, unknown>)[33] = { owner: 'task:a', taken: true, history: [] } }],
+    ['a blank tab sits in it', () => { b.tabs.set(34, { id: 34, windowId: 3, url: '' }) }],
+    ['a tab agents made that the person then handed over sits in it', () => { b.tabs.set(35, { id: 35, windowId: 3, url: 'https://pay.example.com/' }); (b.session.agentMade as Record<string, number>)[35] = 0; (b.session.agentTabs as Record<string, unknown>)[35] = { owner: 'task:a', handed: 'example.com', history: [] } }],
+  ])('the window is not written down, so never found again, while %s', async (_name, before) => {
+    await updated(before)
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
+    // ... also when another window of the person's then looks like what the agents had.
+    await startAfterUpdate()
+    expect(b.session.agentWindow).toBeUndefined()
+    expect(b.session.agentMade).toBeUndefined()
+  })
+
+  it.each<[string, () => void]>([
+    ['two windows have the same pages', () => { b.windows.set(2005, { id: 2005, type: 'normal', focused: false }); b.tabs.set(2006, { id: 2006, windowId: 2005, url: 'https://github.com/' }) }],
+    ['the person opened a page in it', () => { b.tabs.set(2007, { id: 2007, windowId: 1003, url: 'https://news.example.com/' }) }],
+    ['its page is on another site now', () => { b.tabs.get(1031)!.url = 'https://gitlab.example.com/' }],
+    ['a blank tab is in it', () => { b.tabs.set(2008, { id: 2008, windowId: 1003, url: '' }) }],
+    ['it is a popup window, not a normal one', () => { b.windows.get(1003)!.type = 'popup' }],
+    // The extension was off for a while: it did not see which windows were closed and opened since.
+    ['the mirror is older than RELOCATE_FRESH_MS', () => { (b.local[keep.KEPT] as { at: number }).at -= keep.RELOCATE_FRESH_MS + 1000 }],
+    ['the mirror is from a clock ahead of this one', () => { (b.local[keep.KEPT] as { at: number }).at += 60_000 }],
+    // An id that still names something is a reload that kept the ids: the usual way, by ids alone.
+    ['a tab still has one of the old ids', () => { b.tabs.set(31, { id: 31, windowId: 1001, url: 'https://github.com/login' }) }],
+  ])('a doubt puts nothing back: %s', async (_name, change) => {
+    await updated()
+    change()
+    await startAfterUpdate()
+    expect(b.session.agentWindow).toBeUndefined()
+    expect(b.session.agentMade).toBeUndefined()
+  })
+
+  it('the person closes an agents\' page there and opens their own on the same site: the mirror is written again at once, and nothing is found', async () => {
+    working()
+    vi.useFakeTimers()
+    await keep.startKeep(api, true)
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toEqual({ origins: ['https://github.com'] })
+    // No kept key changes: only the browser's own tab events say it.
+    b.tabs.delete(31)
+    for (const f of listeners.tabRemoved) f(31, { windowId: 3 })
+    b.tabs.set(36, { id: 36, windowId: 3, url: 'https://github.com/their-own' })
+    for (const f of listeners.tabCreated) f({ id: 36, windowId: 3 })
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
+    // A tab of another window, or a page that only changed its title, writes nothing.
+    const at = (b.local[keep.KEPT] as { at: number }).at
+    for (const f of listeners.tabCreated) f({ id: 99, windowId: 1 })
+    for (const f of listeners.tabUpdated) f(36, { title: 'x' }, { id: 36, windowId: 3 })
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
+    expect((b.local[keep.KEPT] as { at: number }).at).toBe(at)
+    for (const f of listeners.tabUpdated) f(36, { url: 'https://github.com/x' }, { id: 36, windowId: 3 })
+    await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
+    expect((b.local[keep.KEPT] as { at: number }).at).toBeGreaterThan(at)
+    vi.useRealTimers()
+    // Chrome keeps its ids: it listens for none of these.
+    reload()
+    b.local = {}
+    await keep.startKeep(api, false)
+    for (const k of ['tabCreated', 'tabRemoved', 'tabMoved', 'tabUpdated'] as const) expect(listeners[k], k).toHaveLength(0)
+  })
+
+  it('the same sites in another order are not that window', async () => {
+    // (Tab order is `index`, not the order the browser lists them in.)
+    await updated(() => { secondAgentPage(); b.tabs.get(31)!.index = 2; b.tabs.get(32)!.index = 1; b.tabs.get(30)!.index = 0 })
+    expect((b.local[keep.KEPT] as { window?: { origins: string[] } }).window).toEqual({ origins: ['https://shop.example.net', 'https://github.com'] })
+    b.tabs.get(1031)!.index = 0; b.tabs.get(1032)!.index = 1
+    await startAfterUpdate()
+    expect(b.session.agentWindow).toBeUndefined()
+    // ... and in the mirror's order they are.
+    b.session = {}
+    await updated(() => { secondAgentPage(); b.tabs.get(31)!.index = 2; b.tabs.get(32)!.index = 1 })
+    await startAfterUpdate()
+    expect(b.session.agentWindow).toBe(1003)
+  })
+
+  it('a browser start that is told only after the window was found: what came back goes again', async () => {
+    await updated()
+    await startAfterUpdate()
+    expect(b.session.agentWindow).toBe(1003)
+    for (const f of listeners.startup) f()
+    await vi.waitFor(() => { expect(b.session.agentWindow).toBeUndefined(); expect(b.session.agentMade).toBeUndefined() }, { timeout: 2000, interval: 5 })
+  })
+
+  it('the mirror is written again every SEEN_MS there, so its time says the extension ran until then; not in Chrome', async () => {
+    for (const [renumbers, writes] of [[true, true], [false, false]] as const) {
+      keep._resetKeepForTesting()
+      b.session = {}; b.local = {}
+      working()
+      vi.useFakeTimers()
+      await keep.startKeep(api, renumbers)
+      await vi.advanceTimersByTimeAsync(keep.MIRROR_MAX_MS + 10)
+      const first = (b.local[keep.KEPT] as { at: number }).at
+      await vi.advanceTimersByTimeAsync(keep.SEEN_MS + keep.MIRROR_MAX_MS + 10)
+      const at = (b.local[keep.KEPT] as { at: number }).at
+      if (writes) expect(at - first).toBeGreaterThanOrEqual(keep.SEEN_MS)
+      else expect(at).toBe(first)
+      keep._resetKeepForTesting()
+      vi.useRealTimers()
+    }
+    expect(keep.SEEN_MS * 3).toBeLessThan(keep.RELOCATE_FRESH_MS)
+  })
+
+  it('ids that still name the same things are the usual reload: holdings and all come back', async () => {
+    working()
+    await keep.startKeep(api, true)
+    await keep.keepForReload(api)
+    reload()
+    await keep.startKeep(api, true)
+    expect(b.session.agentWindow).toBe(3)
+    expect((await agentTabs.get(31))?.owner).toBe('task:a')
+  })
+
+  it('a browser that keeps its ids never looks for a window by its pages (Chrome)', async () => {
+    working()
+    await keep.keepForReload(api)
+    delete (b.local[keep.KEPT] as { reloading?: number }).reloading
+    renumber()
+    vi.useFakeTimers()
+    const ready = keep.startKeep(api, false)
+    for (const f of listeners.installed) f({ reason: 'update' })
+    await vi.advanceTimersByTimeAsync(keep.EVENT_WAIT_MS + 10)
+    await ready
+    vi.useRealTimers()
+    expect(b.session.agentWindow).toBeUndefined()
+    expect(b.session.agentMade).toBeUndefined()
+  })
+
+  it('a browser start after the update trusts nothing there either', async () => {
+    working()
+    await keep.startKeep(api, true)
+    await keep.keepForReload(api)
+    delete (b.local[keep.KEPT] as { reloading?: number }).reloading
+    renumber()
+    vi.useFakeTimers()
+    const ready = keep.startKeep(api, true)
+    for (const f of listeners.installed) f({ reason: 'update' })
+    for (const f of listeners.startup) f()
+    await vi.advanceTimersByTimeAsync(keep.EVENT_WAIT_MS + 10)
+    await ready
+    vi.useRealTimers()
+    expect(b.session.agentWindow).toBeUndefined()
+  })
+
+  it('only the sites of the window\'s pages go to disk for this, in the order of its tabs; nothing in a browser that keeps its ids', async () => {
+    working()
+    secondAgentPage()
+    await keep.startKeep(api, true)
+    await keep.keepForReload(api)
+    const kept = b.local[keep.KEPT] as { window?: { origins: string[] } }
+    expect(kept.window).toEqual({ origins: ['https://github.com', 'https://shop.example.net'] })
+    expect(JSON.stringify(b.local)).not.toContain('SECRET')
+    keep._resetKeepForTesting()
+    await keep.startKeep(api, false)
+    await keep.keepForReload(api)
+    expect((b.local[keep.KEPT] as { window?: unknown }).window).toBeUndefined()
   })
 })

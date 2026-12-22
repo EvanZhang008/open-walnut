@@ -15,6 +15,7 @@ import { inGroupChain, isTaskGroup, type GroupApi } from './agent-groups'
 import { agentWindowsNow } from './agent-groups-person'
 import { keptReady } from './agent-keep'
 import { closeTab } from './tab-close'
+import { personIn } from './person-in'
 
 export const LEFT_MS = 10 * 60_000
 const KEY = 'agentMade'
@@ -44,6 +45,16 @@ function change<T>(work: (made: Made) => Promise<T>): Promise<T> {
 export function noteAgentMade(tabId: number | undefined): Promise<void> {
   if (tabId === undefined) return Promise.resolve()
   return change(async (made) => { made[String(tabId)] = 0 })
+}
+
+/**
+ * A tab agents made that sits in the agent window: theirs alone, held or left (a leftover the
+ * tidy has not closed yet; after an update of the extension in Safari, every page of the window
+ * found again: agent-keep.ts). A `take` of one holds it again as the agents' own tab.
+ */
+export async function agentsLeftover(tabId: number, windowId: number | undefined): Promise<boolean> {
+  if (windowId === undefined || (await read())[String(tabId)] === undefined) return false
+  return windowId === await agentWindowId()
 }
 
 /**
@@ -81,8 +92,7 @@ export function tidyLeftovers(now = Date.now()): Promise<number[]> {
       if (!since) { made[k] = now; continue }
       if (now - since < LEFT_MS || tab.windowId !== win) continue
       // The person is on it right now: it stays until they leave it.
-      const w = tab.active ? await ext.windows.get(tab.windowId!).catch(() => null) as { focused?: boolean } | null : null
-      if (w?.focused) continue
+      if (tab.active && await personIn(tab.windowId)) continue
       // Its page's "Leave site?" never holds the pass (nor every open behind it): no agent wanted what it holds.
       if (!(await closeTab(id, { orForce: true }))) { made[k] = now; continue }
       delete made[k]

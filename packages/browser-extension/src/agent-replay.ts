@@ -19,6 +19,7 @@
  * No page script runs for it. Walnut's own pages and browser pages are never pictured.
  */
 import { ext } from './ext'
+import { allSites } from './site-access'
 import { agentTabs, agentWindowId, personsTab, walnutCheck } from './agent-shared'
 import { walnutAddress } from './walnut-address'
 import { WindowCovered, capture, tryCapture } from './capture-gate'
@@ -54,7 +55,7 @@ export async function replayPicture(tabId: number, walnut: string[] | undefined)
   if (await walnutCheck.isWalnutPage(url) || walnutAddress(walnut, url)) return null
   const base = { url, title: tab.title }
   if (!/^https?:\/\//i.test(url) || tab.discarded === true) return base
-  if (!(await ext.permissions.contains({ origins: ['<all_urls>'] }).catch(() => false))) return base
+  if (!(await allSites())) return base
   const liveOk = tab.windowId === await agentWindowId() && !personsTab(rec)
   const minimized = (await ext.windows.get(tab.windowId).catch(() => null) as { state?: string } | null)?.state === 'minimized'
   let shot: string | undefined

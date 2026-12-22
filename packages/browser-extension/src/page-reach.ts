@@ -7,6 +7,16 @@
  * API (no debugger, so the browser shows no "started debugging" bar). A page asleep (discarded
  * by the browser to save memory) is woken first; one that does not answer in time is reported,
  * never waited on forever.
+ *
+ * Safari 27.3 (2026-12-22, read in the user's Safari): after an update of the extension no
+ * message reaches a page that was loaded before it, whatever is put into the page (the script
+ * again, a new copy beside the old one, a new listener: each runs, `tabs.sendMessage` answers
+ * nothing at once), and the old copy still says it is live, so every step in such a tab ended
+ * `page_not_ready` for good. A new load of the page mends it. So a page that runs what is put
+ * into it while every message to it comes back empty at once is loaded again, and only when the
+ * caller says the tab is the agents' own (`reload`, asked at that moment): a page of the person's
+ * is never loaded again for this, nor one that is only slow to answer (a check that ran to its
+ * time limit: the page may hold text someone typed).
  */
 import { ext } from './ext'
 
@@ -67,6 +77,15 @@ function settled(tabId: number, ms: number): Promise<void> {
 
 export type ReachError = 'gone' | 'not_web' | 'no_script'
 
+/** How long a script just put into a page has to answer before the page is loaded again (`reload`). */
+export const LISTEN_MS = 1500
+/** A new load is started only with this much of the caller's time left, and given this long to begin. */
+export const RELOAD_NEEDS_MS = 2500
+export const RELOAD_STARTS_MS = 300
+/** One new load of a tab at most in this long: a page that stays cut off is not loaded at every step. */
+export const RELOAD_AGAIN_MS = 60_000
+const loadedAgain = new Map<number, number>()
+
 /** A tab that could not be reached just now is not tried again for a moment (a page refresh asks often). */
 const unreachable = new Map<number, number>()
 const UNREACHABLE_MS = 10_000
@@ -79,11 +98,19 @@ const UNREACHABLE_MS = 10_000
  * the browser discarded comes back the same way when they click it).
  * `quick`: a tab that failed in the last few seconds fails at once (the side panel's refresh).
  */
-export async function reachPage(tabId: number, wake = true, opts: { deadlineMs?: number; quick?: boolean } = {}): Promise<{ ok: true; walnut: boolean; href: string; doc?: string; hidden?: boolean } | { ok: false; why: ReachError }> {
+export async function reachPage(tabId: number, wake = true, opts: { deadlineMs?: number; quick?: boolean; reload?: () => Promise<boolean> | boolean } = {}): Promise<{ ok: true; walnut: boolean; href: string; doc?: string; hidden?: boolean } | { ok: false; why: ReachError }> {
   const end = Date.now() + (opts.deadlineMs ?? 8000)
   const left = () => end - Date.now()
   const fail = (why: ReachError) => { if (why === 'no_script') unreachable.set(tabId, Date.now()); return { ok: false as const, why } }
-  const first = await pageCheck(tabId, Math.min(3000, left()))
+  // A check that ran to its time limit: the page may be busy, not cut off (no new load then).
+  let held = false
+  const check = async (ms: number) => {
+    const at = Date.now()
+    const r = await pageCheck(tabId, ms)
+    if (!r && Date.now() - at >= ms - 50) held = true
+    return r
+  }
+  const first = await check(Math.min(3000, left()))
   if (first) { unreachable.delete(tabId); return { ok: true, ...first } }
   if (opts.quick && Date.now() - (unreachable.get(tabId) ?? 0) < UNREACHABLE_MS) return { ok: false, why: 'no_script' }
   const tab = await ext.tabs.get(tabId).catch(() => null)
@@ -94,18 +121,39 @@ export async function reachPage(tabId: number, wake = true, opts: { deadlineMs?:
     await settled(tabId, left() - 2000)
     const back = await pageCheck(tabId, Math.min(1500, left()))
     if (back) return { ok: true, ...back }
+    held = true
   } else if (tab.status === 'loading') {
     // Still loading: its script comes with the page.
     await settled(tabId, left() - 2000)
     const loaded = await pageCheck(tabId, Math.min(1500, left()))
     if (loaded) return { ok: true, ...loaded }
+    held = true
   }
   if (left() < 1000 || !(await injectContent(tabId, Math.min(5000, left())))) return fail('no_script')
-  // The script registers its listener as it starts: give it a moment.
-  while (left() > 0) {
-    const r = await pageCheck(tabId, Math.min(1500, left()))
-    if (r) { unreachable.delete(tabId); return { ok: true, ...r } }
-    await sleep(200)
+  // The script registers its listener as it starts: give it a moment (the whole time left, unless a new load may follow).
+  const answers = async (until: number) => {
+    while (until - Date.now() >= 300) {
+      const r = await check(Math.min(1500, until - Date.now()))
+      if (r) return r
+      await sleep(200)
+    }
+    return null
+  }
+  const mayLoad = !!opts.reload && !held
+  const now = await answers(mayLoad ? Math.min(end, Date.now() + LISTEN_MS) : end)
+  if (now) { unreachable.delete(tabId); return { ok: true, ...now } }
+  // Cut off (header): the script ran in the page, and every message came back empty at once. A new
+  // load, asked of the caller only now (the person may have taken the tab since), once a while.
+  if (mayLoad && !held && left() > RELOAD_NEEDS_MS && Date.now() - (loadedAgain.get(tabId) ?? 0) > RELOAD_AGAIN_MS && await Promise.resolve().then(opts.reload!).catch(() => false)) {
+    loadedAgain.set(tabId, Date.now())
+    const url = tab.url ?? ''
+    // To its own address rather than a reload: a page that came from a sent form would send the
+    // form again, or ask the person whether to. (An address with a fragment only scrolls: a reload.)
+    void Promise.resolve().then((): Promise<unknown> => (url.includes('#') ? ext.tabs.reload(tabId) : ext.tabs.update(tabId, { url }))).catch(() => undefined)
+    await sleep(RELOAD_STARTS_MS)
+    await settled(tabId, left() - 1500)
+    const again = await answers(end)
+    if (again) { unreachable.delete(tabId); return { ok: true, ...again } }
   }
   return fail('no_script')
 }

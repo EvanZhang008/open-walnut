@@ -22,9 +22,25 @@
  *   - A holding of the person's tab (Act in tab, `take`) is a permission they gave for that tab: it
  *     comes back only while that same tab is in the same window on the same site. A reload is not
  *     the person taking the tab back; a different page in it, or a browser start, is a new start.
+ *   - Safari gives every window and tab a new id when the extension is updated (its Mac app was
+ *     replaced), and closes the extension's own page in the agent window (2026-12-22, read in the
+ *     user's Safari: each update left the old agent window open with the agents' pages in it,
+ *     known to nobody, and the next open made another). No kept id names anything then, so the
+ *     old agent window is looked for by what it held: the one normal window whose tabs are web
+ *     pages on the same sites in the same order as the mirror's (`relocated`), and the mirror
+ *     holds those only while every page in the agent window is one agents made or hold. It is the agent
+ *     window again and its tabs are tabs made for agents, which the tidy closes once nothing
+ *     holds them. Holdings are not put back there: a tab's place in a row is no proof of whose
+ *     page it is. No such window, or more than one: nothing is put back, as before. And only on
+ *     a mirror written in the last RELOCATE_FRESH_MS (it is written again every SEEN_MS there):
+ *     an extension that was off for a while did not see which windows were closed and opened,
+ *     and a window of the person's with the same sites in it is never taken for the agents'.
+ *     A change of the agent window's tabs (one made, closed, moved, on another address) writes
+ *     the mirror again at once there, so what is left is a change in the last MIRROR_MS before
+ *     the update. An old agent window that was not found (two alike) stays the person's to close.
  *   - Nothing here focuses a window or changes a tab: it reads ids and writes storage.
  */
-import { ext } from './ext'
+import { ext, isSafari } from './ext'
 import { AGENT_PAGE } from './agent-window-own'
 import { siteKey } from '../../../src/core/vault/url-match'
 import { KEPT_KEYS, type KeptKey } from './session-keys'
@@ -39,14 +55,25 @@ export const EVENT_WAIT_MS = 2000
 /** A change is mirrored this soon after it (one write for a burst), and a steady stream of changes at least this often. */
 export const MIRROR_MS = 250
 export const MIRROR_MAX_MS = 2000
+/** Where an update gives new ids: the mirror is written again this often, and found again by its pages only this fresh. */
+export const SEEN_MS = 60_000
+export const RELOCATE_FRESH_MS = 5 * 60_000
 
-type T = { id?: number; windowId?: number; url?: string; pendingUrl?: string }
+type T = { id?: number; windowId?: number; url?: string; pendingUrl?: string; index?: number }
 type Area = { get(k: string | string[]): Promise<Record<string, unknown>>; set(o: Record<string, unknown>): Promise<void>; remove?(k: string | string[]): Promise<void> }
 /** The calls it needs, loosely typed (tests pass a fake). */
 export interface KeepApi {
   storage: { session: Area; local: Area; onChanged?: { addListener(f: (c: Record<string, unknown>, area: string) => void): void } }
-  tabs: { get(id: number): Promise<T>; onAttached?: { addListener(f: (tabId: number) => void): void } }
-  windows: { get(id: number): Promise<{ id?: number; type?: string }> }
+  tabs: {
+    get(id: number): Promise<T>
+    query?(q: { windowId?: number }): Promise<T[]>
+    onAttached?: { addListener(f: (tabId: number) => void): void }
+    onCreated?: { addListener(f: (tab: T) => void): void }
+    onRemoved?: { addListener(f: (tabId: number, info: { windowId?: number }) => void): void }
+    onMoved?: { addListener(f: (tabId: number, info: { windowId?: number }) => void): void }
+    onUpdated?: { addListener(f: (tabId: number, change: { url?: string }, tab: T) => void): void }
+  }
+  windows: { get(id: number): Promise<{ id?: number; type?: string }>; getAll?(o: { populate: boolean }): Promise<{ id?: number; type?: string; tabs?: T[] }[]> }
   tabGroups?: { get(id: number): Promise<{ id: number; windowId: number }> }
   runtime: {
     getURL(p: string): string
@@ -60,7 +87,14 @@ export interface KeepApi {
  * pages go to disk (storage.local): a holding's address list stays in storage.session, and comes
  * back as the tab's address now.
  */
-export interface Kept { at: number; reloading?: number; values: Partial<Record<KeptKey, unknown>>; tabs: Record<string, { windowId?: number; origin?: string }> }
+export interface Kept {
+  at: number
+  reloading?: number
+  values: Partial<Record<KeptKey, unknown>>
+  tabs: Record<string, { windowId?: number; origin?: string }>
+  /** The agent window's web pages, in the order of its tabs: their sites only (`relocated`). */
+  window?: { origins: string[] }
+}
 
 type Map_ = Record<string, unknown>
 const asMap = (v: unknown): Map_ => (v && typeof v === 'object' && !Array.isArray(v) ? v as Map_ : {})
@@ -85,7 +119,77 @@ async function snapshot(api: KeepApi): Promise<Kept> {
   // Addresses (a sign-in code, a reset link in a query) never go to disk.
   const holdings: Map_ = {}
   for (const [k, rec] of Object.entries(asMap(values.agentTabs))) { const { history: _h, ...rest } = asMap(rec); holdings[k] = rest }
-  return { at: Date.now(), values: { ...values, ...(values.agentTabs ? { agentTabs: holdings } : {}) }, tabs }
+  // Only where an update gives new ids (`relocated`): no other browser reads it.
+  state.window = typeof values.agentWindow === 'number' ? values.agentWindow : undefined
+  const origins = state.renumbers ? await agentWindowOrigins(api, values) : undefined
+  return { at: Date.now(), values: { ...values, ...(values.agentTabs ? { agentTabs: holdings } : {}) }, tabs, ...(origins ? { window: { origins } } : {}) }
+}
+
+const isWeb = (u: string) => /^https?:\/\//i.test(u)
+const inOrder = (tabs: T[]) => [...tabs].sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+
+/**
+ * The sites of the agent window's pages, in the order of its tabs, and only while every tab there
+ * (the extension's own page aside) is a web page agents made or hold. One tab that is the person's
+ * (given back with Stop, dragged in, handed over, taken) or a blank one, and nothing is written:
+ * that window is then never found again by its pages, so no page of the person's becomes an
+ * agents' leftover that the tidy closes.
+ */
+async function agentWindowOrigins(api: KeepApi, values: Kept['values']): Promise<string[] | undefined> {
+  const windowId = values.agentWindow
+  if (typeof windowId !== 'number') return undefined
+  const tabs = await Promise.resolve().then(() => api.tabs.query?.({ windowId })).catch(() => undefined)
+  if (!tabs) return undefined
+  // (As agent-window-own.ts tells them: a tab the person handed over or an agent took is the person's.)
+  const agents = new Set(Object.keys(asMap(values.agentMade)).map(Number))
+  for (const [k, rec] of Object.entries(asMap(values.agentTabs))) { const r = asMap(rec); if (r.handed || r.taken) agents.delete(Number(k)); else agents.add(Number(k)) }
+  const own = api.runtime.getURL('')
+  const out: string[] = []
+  for (const t of inOrder(tabs.filter((x) => x.windowId === windowId))) {
+    const u = urlOf(t)
+    if (own && u.startsWith(own)) continue
+    if (!isWeb(u) || t.id === undefined || !agents.has(t.id)) return undefined
+    out.push(originOf(u))
+  }
+  return out.length ? out : undefined
+}
+
+/**
+ * The mirror after an update that gave everything a new id (module header): the old agent window
+ * found by what it held, with its tabs as tabs made for agents, or the mirror as it was (which
+ * then names nothing, so nothing comes back). Only where nothing the mirror names is left: a
+ * window or tab still there under its id is a reload that kept the ids, the usual way.
+ */
+export async function relocated(api: KeepApi, kept: Kept): Promise<Kept> {
+  const old = kept.values.agentWindow
+  const want = kept.window?.origins
+  if (typeof old !== 'number' || !want?.length || !api.windows.getAll) return kept
+  // The extension watched the windows until now: only then is the mirror's window still the agents'.
+  const age = Date.now() - kept.at
+  if (!(age >= 0 && age < RELOCATE_FRESH_MS)) return kept
+  if (await api.windows.get(old).catch(() => null)) return kept
+  for (const id of tabIdsOf(kept.values)) if (await api.tabs.get(id).catch(() => null)) return kept
+  const own = api.runtime.getURL('')
+  const wins = await api.windows.getAll({ populate: true }).catch(() => [])
+  const same = wins.filter((w) => {
+    if (w.id === undefined || (w.type !== undefined && w.type !== 'normal')) return false
+    // Every tab a web page (the extension's own page aside), on the same sites in the same order.
+    const pages = inOrder(w.tabs ?? []).map(urlOf).filter((u) => !(own && u.startsWith(own)))
+    return pages.length === want.length && pages.every((u, i) => isWeb(u) && originOf(u) === want[i])
+  })
+  if (same.length !== 1) return kept
+  const w = same[0]
+  const made: Map_ = {}
+  const tabs: Kept['tabs'] = {}
+  for (const t of w.tabs ?? []) {
+    if (t.id === undefined || !isWeb(urlOf(t))) continue
+    made[String(t.id)] = Date.now()
+    tabs[String(t.id)] = { windowId: w.id, origin: originOf(urlOf(t)) }
+  }
+  const values: Kept['values'] = { agentWindow: w.id, agentMade: made }
+  // (Not agentDownloads: its ids are the run before's.)
+  for (const key of ['agentFilled', 'debuggerCancelledAt'] as const) if (kept.values[key] !== undefined) values[key] = kept.values[key]
+  return { at: kept.at, values, tabs }
 }
 
 /**
@@ -161,8 +265,13 @@ const state = {
   ready: Promise.resolve() as Promise<void>,
   mirroring: false,
   timer: undefined as ReturnType<typeof setTimeout> | undefined,
+  every: undefined as ReturnType<typeof setInterval> | undefined,
   installed: false,
   started: false,
+  /** This browser gives everything a new id at an update (Safari): `relocated` runs first. */
+  renumbers: false,
+  /** The agent window as the last mirror had it (a change of its tabs writes the mirror again). */
+  window: undefined as number | undefined,
   /** What a restore wrote, while a browser start may still say those ids were the run before's. */
   restored: undefined as Record<string, unknown> | undefined,
   firstChangeAt: 0,
@@ -210,7 +319,7 @@ async function decide(api: KeepApi): Promise<void> {
   const trust = stamped || await waitForWhy()
   if (!trust || state.started) return
   state.restored = {}
-  state.restored = await restore(api, kept)
+  state.restored = await restore(api, state.renumbers ? await relocated(api, kept) : kept)
   if (state.started) await dropRestored(api)
 }
 
@@ -231,8 +340,9 @@ async function dropRestored(api: KeepApi): Promise<void> {
  * At the background's start, before anything reads the agent's state (initAgent). The listeners
  * are added at once, so the event that woke the background reaches them.
  */
-export function startKeep(api: KeepApi = ext as unknown as KeepApi): Promise<void> {
+export function startKeep(api: KeepApi = ext as unknown as KeepApi, renumbers = isSafari): Promise<void> {
   state.startedAt = Date.now()
+  state.renumbers = renumbers
   api.runtime.onInstalled?.addListener((d) => { if (d?.reason === 'update') state.installed = true })
   api.runtime.onStartup?.addListener(() => {
     state.started = true
@@ -242,7 +352,23 @@ export function startKeep(api: KeepApi = ext as unknown as KeepApi): Promise<voi
   api.storage.onChanged?.addListener((changes, area) => { if (area === 'session' && KEPT_KEYS.some((k) => k in changes)) mirrorSoon(api) })
   // A tab the person dragged to another window: where it is now.
   api.tabs.onAttached?.addListener(() => mirrorSoon(api))
-  state.ready = decide(api).catch(() => undefined).then(() => { state.mirroring = true; mirrorSoon(api) })
+  if (renumbers) {
+    // The agent window's pages changed with no kept key changing (the person closed a page there
+    // and opened one of their own, a page went to another site, tabs were put in another order):
+    // the mirror's sites are the ones there now, not the ones of a minute ago.
+    const inAgentWindow = (windowId: number | undefined) => { if (windowId !== undefined && windowId === state.window) mirrorSoon(api) }
+    api.tabs.onCreated?.addListener((tab) => inAgentWindow(tab?.windowId))
+    api.tabs.onRemoved?.addListener((_id, info) => inAgentWindow(info?.windowId))
+    api.tabs.onMoved?.addListener((_id, info) => inAgentWindow(info?.windowId))
+    api.tabs.onUpdated?.addListener((_id, change, tab) => { if (change?.url !== undefined) inAgentWindow(tab?.windowId) })
+  }
+  state.ready = decide(api).catch(() => undefined).then(() => {
+    state.mirroring = true
+    mirrorSoon(api)
+    // Its time says the extension ran until then (`relocated`), and its window's pages are the ones there now.
+    clearInterval(state.every)
+    if (renumbers) state.every = setInterval(() => mirrorSoon(api), SEEN_MS)
+  })
   return state.ready
 }
 
@@ -255,5 +381,6 @@ export async function keepForReload(api: KeepApi = ext as unknown as KeepApi): P
 
 export function _resetKeepForTesting(): void {
   clearTimeout(state.timer)
-  Object.assign(state, { ready: Promise.resolve(), mirroring: false, timer: undefined, installed: false, started: false, restored: undefined, firstChangeAt: 0, wake: undefined, startedAt: 0 })
+  clearInterval(state.every)
+  Object.assign(state, { ready: Promise.resolve(), mirroring: false, timer: undefined, every: undefined, installed: false, started: false, renumbers: false, window: undefined, restored: undefined, firstChangeAt: 0, wake: undefined, startedAt: 0 })
 }

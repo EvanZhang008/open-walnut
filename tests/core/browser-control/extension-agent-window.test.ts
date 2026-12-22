@@ -108,6 +108,21 @@ describe('the agent window', () => {
     expect(calls.some((c) => c.fn === 'tabs.update' && (c.arg as { o: Record<string, unknown> }).o.active === true)).toBe(false)
   })
 
+  it('a new tab stays behind a tab the person took over, though they are not in the window now (a code in another app)', async () => {
+    const { api, calls, session } = fakeApi(7)
+    session.agentTabs = { 72: { owner: 'task:a', driving: 123 } }
+    const tabsApi = (api as unknown as { tabs: { query: (q: { active?: boolean }) => Promise<unknown[]> } }).tabs
+    tabsApi.query = async () => [{ id: 72, windowId: 7, active: true, url: 'https://id.example.test/login' }]
+    await openInAgentWindow(api, 'https://shop.example.test/four')
+    expect(calls[0]).toEqual({ fn: 'tabs.create', arg: { url: 'about:blank', windowId: 7, active: false } })
+    expect(calls.some((c) => c.fn === 'tabs.update' && (c.arg as { o: Record<string, unknown> }).o.active === true)).toBe(false)
+    // The same front tab, not taken over: the new tab comes in front.
+    session.agentTabs = { 72: { owner: 'task:a' } }
+    calls.length = 0
+    await openInAgentWindow(api, 'https://shop.example.test/five')
+    expect(calls.some((c) => c.fn === 'tabs.update' && (c.arg as { o: Record<string, unknown> }).o.active === true)).toBe(true)
+  })
+
   it('a window the person closed is made again, still unfocused', async () => {
     const { api, calls } = fakeApi()
     const s = api as unknown as { storage: { session: { set: (o: Record<string, unknown>) => Promise<void> } } }
