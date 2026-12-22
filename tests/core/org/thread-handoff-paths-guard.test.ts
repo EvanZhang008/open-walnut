@@ -295,7 +295,7 @@ describe('work handed on with no thread named still puts the task on his card (t
 
   it('task_create naming a thread marks its start, so the start guesses none beside the thread it handed on', () => {
     // Only when the create did hand one on: a thread it refused leaves the start free to list the waiting one.
-    expect(code(read('src/ops/tasks.ts'))).toMatch(/if \(handoff && \(handoff\.moved\.length \|\| handoff\.linked\.length\)\) launch\.thread_handed = true/)
+    expect(code(read('src/ops/tasks.ts'))).toMatch(/if \(handoff && \(handoff\.moved\.length \|\| handoff\.linked\.length\)\) \{\s*launch\.thread_handed = true/)
     expect(callOf('src/web/routes/task-v1.ts')).toContain('b.thread_handed !== true')
     // A start still waiting for a host slot hands work on too, and its outcome carries the hand-off's line.
     expect(callOf('src/web/routes/task-v1.ts')).toContain('!!started.queued')

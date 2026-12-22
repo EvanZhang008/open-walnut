@@ -2,7 +2,7 @@
  * A thread named at a hand-off to a task of the node's own team, on a real server (the shape kept
  * when the one-thread-across-a-hand-off experiment was removed, 2026-12-20): Orchard VP hands his thread to the
  * task with task_send `thread`; it stays on the VP and lists the task, the task holds no thread of
- * that id, and the handing message says nothing of a thread.
+ * that id, and the handing message names the thread so the task updates that one (2026-12-22).
  *
  *   Orchard VP ─ "Mend the orchard fence" (Threads on, a session)
  *
@@ -131,7 +131,9 @@ describe('a named hand-off to a task of the team', () => {
     expect(mine[0].owner).toBeUndefined()
     expect((await readThreads(fence.taskId)).threads.some((t) => t.id === filed.id)).toBe(false)
     expect(await copiesOf(filed.id)).toEqual({ open: [vp.taskId], closed: [] })
-    // Nor does the handing message say anything of a thread.
-    expect((queued.get(fence.sid) ?? []).find((m) => m.includes('He asked for the gate'))).not.toContain('This work is thread')
+    // The handing message names the thread, where it lives and that the task's updates go there.
+    const handed = (queued.get(fence.sid) ?? []).find((m) => m.includes('He asked for the gate')) ?? ''
+    expect(handed).toContain(`This work is thread ${filed.id}`)
+    expect(handed).toContain('on my Threads, which list you')
   }, 60_000)
 })

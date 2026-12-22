@@ -42,7 +42,7 @@ describe('the inventory text', () => {
       thread(5, { closed: { how: 'acked', at: at(60), by: 'human' } }), thread(6, { closed: { how: 'acked', at: at(3000), by: 'human' } }),
     ], [below(7)], NOW)
     const text = threadsHeldText(s)!
-    expect(text.split('\n')[0]).toBe('Your 5 open threads (thread_get reads one): 2 waiting on him, 1 answered, 2 working or waiting (1 held by tasks below, each marked with its task: your card line writes one there, as any task may; a decision by thread_update); '
+    expect(text.split('\n')[0]).toBe('Your 5 open threads (thread_get reads one): 2 waiting on him, 1 answered, 2 working or waiting (1 held by other tasks, each marked with its task: your card line writes one there, as any task may; a decision by thread_update); '
       + '1 closed in the last 24 hours. Check a new subject against them.'
       + ' The line after each title of yours is its TL;DR: rewrite any that no longer says what it is and where it stands now, giving no cause the replies did not give.'
       + ' 4 of yours have no TL;DR: write each now in your own words, never a reply\'s sentence nor a cause no reply gave, thread_update {"id":"<id>","tldr":"<what it is and where it stands>"}.')

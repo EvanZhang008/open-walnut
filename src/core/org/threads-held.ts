@@ -7,12 +7,13 @@
  *
  * Three texts, all pure, all from the same rows:
  *   - the inventory (`threadsHeldText`): counts, then the open threads grouped as waiting on him,
- *     answered, working or waiting, newest first, each `th-... "title"`, a task below's marked with
- *     that task, and its one line (TL;DR); rides the `threads-held` message hint (hint-registry.ts) at
- *     session start, after a compaction (the restatement goes through it), every 10 messages, 4 hours
- *     after the last list, and on a change through someone else (the whole list each time);
- *   - the create answer (`createdAnswer`): after thread_create, the node's other open threads and
- *     those of the tasks the new one names, with how to join the new one to one of them.
+ *     answered, working or waiting, newest first, each `th-... "title"`, another task's (a task
+ *     below's, or one handed to it from above: handedToTask) marked with that task, and its one line
+ *     (TL;DR); rides the `threads-held` message hint (hint-registry.ts) at session start, after a
+ *     compaction (the restatement goes through it), every 10 messages, 4 hours after the last list,
+ *     and on a change through someone else (the whole list each time);
+ *   - the create answer (`createdAnswer`): after thread_create, the node's other open threads, those
+ *     of the tasks the new one names and those handed to it, with how to join the new one to one of them.
  * No word comparison picks or orders a line. The readers (threadsHeldFor, createdAnswerFor) never throw.
  */
 import type { Task } from '../types.js';
@@ -32,7 +33,7 @@ export interface ThreadsHeldState {
   node: string;
   /** The node's own open threads. */
   own: HeldRow[];
-  /** The open threads of tasks below that show on its Threads (thread-popup.ts poppedThreadsFor). */
+  /** The open threads of other tasks on its list: of tasks below (thread-popup.ts poppedThreadsFor), and handed to it from above (handedToTask). */
   below: HeldRow[];
   /** Its own threads closed in the last 24 hours (a move to another node is no close). */
   closedDay: number;
@@ -175,7 +176,7 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
   const maxBytes = THREADS_HELD_MAX_BYTES;
   const counts = GROUPS.map((g) => all.filter((r) => g.has(r.state)).length);
   const head = `Your ${all.length} open threads (thread_get reads one): ${counts[0]} waiting on him, ${counts[1]} answered, ${counts[2]} working or waiting`
-    + `${s.below.length ? ` (${s.below.length} held by tasks below, each marked with its task: ${BELOW_WRITES})` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own)}`;
+    + `${s.below.length ? ` (${s.below.length} held by other tasks, each marked with its task: ${BELOW_WRITES})` : ''}; ${s.closedDay} closed in the last 24 hours. Check a new subject against them.${tldrAsk(s.own)}`;
   const pile = s.stale?.() ?? null;
   const lines = GROUPS.flatMap((g) => {
     const rows = all.filter((r) => g.has(r.state)).sort(newestFirst);
@@ -313,7 +314,7 @@ export function createdAnswer(newId: string, rows: readonly HeldRow[]): { open_t
 
 /** The threads below shown on a node, read at most once per this long (a send to a busy node reads them on every message). */
 const BELOW_TTL_MS = 30_000;
-const belowCache = new Map<string, { at: number; chars: number; rows: Awaited<ReturnType<typeof import('./thread-popup.js').poppedThreadsFor>> }>();
+const belowCache = new Map<string, { at: number; chars: number; rows: ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }> }>();
 /** Lets go of every read older than its 30 s: a node that stopped getting messages holds nothing. */
 function dropStaleBelow(now: number): void {
   for (const [id, hit] of belowCache) if (now - hit.at >= BELOW_TTL_MS) belowCache.delete(id);
@@ -330,23 +331,68 @@ registerMemoryHolder({
   },
 });
 
-/** The threads below as its Threads list them for him: those that wait on him, and the results its own threads carry (the route's read). */
-/** The threads of tasks below that the node's list shows, with their owners (card-line-below.ts writes a line for one there). */
-export async function belowOf(nodeId: string, now: number = Date.now()): Promise<ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>> {
+type OwnedThread = OrgThread & { owner?: { task_id: string; title: string } };
+
+/**
+ * The threads of other tasks that the node's list shows, with their owners (card-line-below.ts
+ * writes a line for one there): those of tasks below as its Threads list them for him (those that
+ * wait on him, and the results its own threads carry: the route's read), and those handed to it from
+ * above (handedToTask).
+ */
+export async function belowOf(nodeId: string, now: number = Date.now()): Promise<ReadonlyArray<OwnedThread>> {
   const hit = belowCache.get(nodeId);
   if (hit && now - hit.at < BELOW_TTL_MS) return hit.rows;
   const popup = await import('./thread-popup.js');
-  let rows: Awaited<ReturnType<typeof popup.poppedThreadsFor>> = [];
+  let rows: OwnedThread[] = [];
   if (await popup.threadsPopUpOn()) {
     const popped = await popup.poppedThreadsFor(nodeId);
     const view = await (await import('./node-view.js')).nodeThreadsView(nodeId);
     rows = view.carried.length ? [...popped, ...await popup.carriedRows(view.carried, popped)] : popped;
   }
+  const listed = new Set(rows.map((t) => t.id));
+  rows = [...rows, ...(await handedToTask(nodeId)).filter((t) => !listed.has(t.id))];
   dropStaleBelow(now);
   belowCache.set(nodeId, { at: now, chars: stringCharsOf(rows), rows });
   if (belowCache.size > 200) belowCache.delete(belowCache.keys().next().value as string);
   return rows;
 }
+
+/** How far up a parent chain the handed threads are looked for (a loop in the chain ends there too). */
+const HANDED_DEPTH_MAX = 20;
+
+/**
+ * The open threads of the tasks above `taskId` (its parent chain, and the Org nodes it reports to:
+ * thread-follow.ts orgNodesAbove) that list it: work handed to it that stays where it lives
+ * (thread-handoff-run.ts handOne; 2026-12-22, the user: hand the thread over and the task updates
+ * it, no move). On the task's own list, so its lines go there and a new subject is checked against
+ * them. Never throws.
+ */
+export async function handedToTask(taskId: string): Promise<OwnedThread[]> {
+  try {
+    const [{ orgTasks }, { orgPlaces, orgNodesAbove }, { readThreads }, { keepsThreads }, { orgDisplayTitle }] = await Promise.all([
+      import('./org-store.js'), import('./thread-follow.js'), import('./threads-store.js'), import('./keeps-threads.js'), import('./org-tree.js'),
+    ]);
+    const p = orgPlaces(await orgTasks());
+    const me = p.byId.get(taskId);
+    if (!me) return [];
+    const above: string[] = [];
+    for (let up = me.parent_task_id; up && up !== taskId && !above.includes(up) && above.length < HANDED_DEPTH_MAX; up = p.byId.get(up)?.parent_task_id) above.push(up);
+    for (const id of orgNodesAbove(me, p)) if (id !== taskId && !above.includes(id)) above.push(id);
+    const out: OwnedThread[] = [];
+    for (const id of above) {
+      const holder = p.byId.get(id);
+      if (!holder || !keepsThreads(holder)) continue;
+      const owner = { task_id: id, title: orgDisplayTitle(holder as Task) };
+      for (const t of (await readThreads(id)).threads) if (!t.closed && !t.movedTo && !heldAsChat(t) && (t.tasks ?? []).includes(taskId)) out.push({ ...t, owner });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Forget one node's cached threads of other tasks: one was just handed to it. */
+export function forgetOthersOf(nodeId: string): void { belowCache.delete(nodeId); }
 
 /** Tests: forget the cached threads below. */
 export function resetThreadsHeldCacheForTests(): void { belowCache.clear(); }
@@ -377,6 +423,8 @@ export async function createdAnswerFor(taskId: string, thread: Pick<OrgThread, '
       const theirs = (await readThreads(t.id).catch(() => null))?.threads ?? [];
       for (const x of theirs) if (!x.closed && !x.movedTo && !heldAsChat(x)) rows.push(rowOf(x, { id: t.id, title: t.title }));
     }
+    // The threads handed to it from above: one may be where this matter already lives.
+    for (const x of await handedToTask(taskId)) rows.push(rowOf(x, { id: x.owner!.task_id, title: x.owner!.title }));
     return createdAnswer(thread.id, rows);
   } catch {
     return null;

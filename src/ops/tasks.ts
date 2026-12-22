@@ -7,7 +7,7 @@ import { LIST_MAX } from '../lib/zod-rules.js'
 import { BRIEF_READ_ANSWER, BRIEF_WRITE_ANSWER } from './org-answer-shapes.js'
 import type { AnswerFit } from './answer.js'
 import { REVIEW_SCORE_INPUT } from './review-score-input.js'
-import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js'
+import { handedTaskLines, handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js'
 import { defineOp } from './registry.js'
 import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult } from './doc-page.js'
 import { materializeBinding } from './executor.js'
@@ -750,7 +750,12 @@ defineOp({
     const extra = placement ? { placement } : {}
     const handoff = (created as { thread_handoff?: HandOffResult } | undefined)?.thread_handoff
     // The create handed the named thread on: the start that follows guesses none beside it (core/org/thread-handoff-run.ts linkAwaiting).
-    if (handoff && (handoff.moved.length || handoff.linked.length)) launch.thread_handed = true
+    if (handoff && (handoff.moved.length || handoff.linked.length)) {
+      launch.thread_handed = true
+      // Its first message says which thread the work is and where it lives (thread-handoff-line.ts handedTaskLines).
+      const lines = handedTaskLines(handoff, id)
+      if (lines) launch.message = `${typeof launch.message === 'string' ? launch.message : `Working on task: ${String(task.title ?? '')}`}\n\n${lines}`
+    }
     // Not handed (a create on the companion or a host's own server reads no Threads): the thread rides the
     // start, so a start kept for the Mac hands it on there (lib/asked-start-args.ts); an online start ignores it.
     else if (typeof fields.thread === 'string' && fields.thread) launch.create_thread = fields.thread

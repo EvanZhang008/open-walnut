@@ -62,10 +62,15 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
     const automationCaller = !callerSidHeader(req) && wordsCallerSid(req) === OUTSIDE_CALLER_SID
     // A program on another host that named itself: its host's link relays the label (wn-cli.ts senderArg).
     const relayedAutomation = !automationCaller && trust.callerSid === OUTSIDE_CALLER_SID && !trust.callerJob && !!header(req, SENDER_LABEL_HEADER)
+    // A send that names one of the sender's threads ends with the line saying which thread the work is
+    // and where it lives, so the task updates that one (core/org/thread-handoff-run.ts handedLineBeforeSend).
+    const { handedLineBeforeSend, withHandedLine } = await import('../../core/org/thread-handoff-run.js')
+    const handedTarget = str(b.thread) && str(b.to) && !replyIds.length ? await (await import('../../core/sessions/session-send-core.js')).resolveSendTarget(str(b.to)!).catch(() => null) : null
+    const handedLine = handedTarget ? await handedLineBeforeSend({ callerSid: trust.callerSid, target: handedTarget.taskId ?? handedTarget.session.taskId ?? '', threadId: str(b.thread) }) : ''
     try {
       const result = await performSessionSend({
         to: str(b.to),
-        text: typeof b.text === 'string' ? b.text : '',
+        text: withHandedLine(typeof b.text === 'string' ? b.text : '', handedLine),
         // Its client is told "retry" on a timeout: the send gets a deadline that stores nothing
         // when it passes, so the retry never delivers it twice (lib/send-deadline.ts).
         deadline: true,

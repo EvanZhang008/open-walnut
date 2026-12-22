@@ -29,6 +29,32 @@ export interface HandOffResult {
 
 const q = (s: string) => JSON.stringify(s);
 
+/**
+ * The line the task that gets the work reads, at the end of the handing message (2026-12-22, the user:
+ * a thread is like a task anyone can look up; the node hands it over and the task updates THAT one,
+ * else it never knows which). Said in the sender's voice, since its message carries it. `holder`:
+ * where the thread lives after the hand-off: the sender's own Threads, the receiver's, or another
+ * node's by its title. Nothing moves for it and nothing is refused by it. Pure.
+ */
+export function handedTaskLine(t: { id: string; title: string }, holder: 'mine' | 'yours' | { title: string }): string {
+  const where = holder === 'mine' ? 'on my Threads, which list you' : holder === 'yours' ? 'on your Threads now' : `on ${holder.title}'s Threads, which list you`;
+  return `This work is thread ${t.id} ${q(t.title)}, ${where}: write your updates for it on that thread `
+    + `(your line with thread="${t.id}", or thread_update {"id":"${t.id}"}), not on a new one.`;
+}
+
+/**
+ * handedTaskLine for each thread a create handed on, as the create's answer names them
+ * (`target`: the new task): its start's message carries them. A thread only guessed or quoted is
+ * not named: none. Pure.
+ */
+export function handedTaskLines(r: HandOffResult | null | undefined, target: string): string {
+  if (!r) return '';
+  return [
+    ...r.moved.filter((m) => !m.quoted).map((m) => handedTaskLine(m, m.to.task === target ? 'yours' : m.to)),
+    ...r.linked.filter((l) => !l.guessed && !l.quoted).map((l) => handedTaskLine(l, 'mine')),
+  ].join('\n');
+}
+
 /** The line an op's outcome carries about a hand-off (empty when there was none). */
 export function handOffLine(r: HandOffResult | null | undefined): string {
   if (!r) return '';

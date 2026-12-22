@@ -602,6 +602,15 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
     const { programStartSource } = await import('../../core/sessions/plugin-run.js')
     const programSource = await programStartSource({ sid: callerSid, pluginId: (Array.isArray(rawPlugin) ? rawPlugin[0] : rawPlugin)?.trim() || undefined }, id)
     const { startSessionForTask, SessionExistsError } = await import('../../core/sessions/task-start.js')
+    // A start that names one of the starter's threads ends its message with which thread the work is
+    // (core/org/thread-handoff-run.ts handedLineBeforeSend); with no message, after the one the start would send.
+    const handedStartMessage = async (): Promise<string | undefined> => {
+      if (!str('thread')) return str('message')
+      const { handedLineBeforeSend, withHandedLine, defaultStartText } = await import('../../core/org/thread-handoff-run.js')
+      const task = await (await import('../../core/task-manager.js')).getTask(id).catch(() => null)
+      const line = task ? await handedLineBeforeSend({ callerSid, target: task.id, threadId: str('thread') }) : ''
+      return line ? withHandedLine(str('message') ?? defaultStartText(task!), line) : str('message')
+    }
     const { QuickStartError } = await import('../../core/sessions/quick-start.js')
     const { SubtaskLimitError } = await import('../../core/sessions/subtask-limits.js')
     const { HostsFullError } = await import('../../core/sessions/host-admission.js')
@@ -609,7 +618,7 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
     try {
       const started = await startSessionForTask({
         taskIdPrefix: id,
-        message: str('message'),
+        message: await handedStartMessage(),
         cwd: str('cwd'),
         // The person picked that folder: a VP or lead keeps it instead of its own directory (org-own-folder.ts).
         ...(b.cwd_chosen === true ? { cwdChosen: true } : {}),
