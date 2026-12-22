@@ -9,8 +9,9 @@ name: Release archives
 #   windows-app  Walnut-Setup-x64.exe, the Windows app, and its latest.yml (windows-app.yml)
 #   archives  the old self-contained Node archives (jobs support, build, publish)
 #
-# By hand: rebuild any released version's formula, app or archives (each upload
-# replaces what it built before).
+# By hand: rebuild any released version's formula or archives (each upload replaces
+# what it built before). A Mac app whose DMG is attached is left as it is: to build
+# one again, dispatch mac-app.yml with `rebuild`.
 #
 # REMOVE the archive jobs (support, build, publish) two stable releases after the
 # first one that ships the compiled files (docs/reference/releasing.md, "Node

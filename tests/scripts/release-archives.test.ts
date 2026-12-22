@@ -20,6 +20,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { GPU_PROVIDER_LIBS, LAUNCHER, NPMRC, RUNTIME_MARKER, newestOfMajor, pruneForeignBinaries, shaFromSums, shipsNativeBinary, targetOf, updaterKnowsArchive } from '../../scripts/runtime-bundle/build.mjs'
 import { archivesIn, formula } from '../../scripts/homebrew/formula.mjs'
+import { LEGS, legsToBuild } from '../../scripts/mac-app-legs.mjs'
 import { BUNDLE_ID, DMG_ARCHES, cask, dmgName } from '../../scripts/homebrew/cask.mjs'
 import { carriedFor, installedRuntime, installedVersion, markInstalledOlder, readsAutosetupKnob } from '../../scripts/desktop-smoke.mjs'
 import { carryRelease, fileTarget, isMachOHeader, machOArch } from '../../scripts/desktop-carry-release.mjs'
@@ -334,7 +335,8 @@ describe('the archive workflows', () => {
       { target: 'darwin-arm64', os: 'macos-26' }, { target: 'darwin-x64', os: 'macos-26-intel' },
     ])
     expect(mac.jobs.app['runs-on']).toBe('${{ matrix.os }}')
-    expect(mac.jobs.app.strategy!.matrix!.include).toEqual([{ arch: 'arm64', os: 'macos-26' }, { arch: 'x64', os: 'macos-26-intel' }])
+    expect(mac.jobs.app.strategy!.matrix!.include).toBe('${{ fromJSON(needs.legs.outputs.legs) }}')
+    expect(LEGS).toEqual([{ arch: 'arm64', os: 'macos-26' }, { arch: 'x64', os: 'macos-26-intel' }])
     for (const [file, doc] of [['release-archives.yml', archives], ['mac-app.yml', mac]] as const) {
       for (const [name, job] of Object.entries(doc.jobs)) {
         const on = job['runs-on']
@@ -345,6 +347,31 @@ describe('the archive workflows', () => {
     // Each still checks the other architecture's file, by its own url and sha256.
     expect(archives.jobs.homebrew.steps.map((s) => s.run ?? '').join('\n')).toContain('brew fetch --formula --arch=arm --force')
     expect(mac.jobs.cask.steps.map((s) => s.run ?? '').join('\n')).toContain('brew fetch --cask --arch="$other" --force')
+  })
+
+  // 0.6.52 (2026-12-22): the first attempt attached the arm64 app; each re-run built it again, got no
+  // Apple silicon runner, and the cask was never written.
+  it('a re-run builds only the Mac apps the release does not have, and the cask goes on without them', () => {
+    const up = (...names: string[]) => names.map((name) => ({ name, state: 'uploaded' }))
+    expect(legsToBuild(up('SHA256SUMS')).map((l) => l.arch)).toEqual(['arm64', 'x64'])
+    expect(legsToBuild(up('Walnut-arm64.dmg', 'SHA256SUMS')).map((l) => l.arch)).toEqual(['x64'])
+    expect(legsToBuild(up('Walnut-arm64.dmg', 'Walnut-x64.dmg'))).toEqual([])
+    // An upload that broke off is not attached.
+    expect(legsToBuild([{ name: 'Walnut-arm64.dmg', state: 'starter' }, ...up('Walnut-x64.dmg')]).map((l) => l.arch)).toEqual(['arm64'])
+
+    const { legs, app, cask: brew } = load('mac-app.yml').jobs
+    expect(legs['runs-on']).toBe('ubuntu-24.04')
+    // A trial (another commit's app, or nothing attached) and a rebuild build both.
+    expect((legs as Job & { env: Record<string, string> }).env.ALL).toBe("${{ !inputs.attach || inputs.app_ref != '' || inputs.rebuild }}")
+    expect(legs.steps.at(-1)!.run).toContain('all=(); [ "$ALL" = true ] && all=(--all)\nlegs="$(bun scripts/mac-app-legs.mjs --version "$VERSION" "${all[@]}")"\n')
+    expect(app.needs).toBe('legs')
+    expect(app.if).toBe("needs.legs.outputs.legs != '[]'")
+    expect(brew.needs).toEqual(['legs', 'app'])
+    expect(brew.if).toBe("${{ !cancelled() && needs.legs.result == 'success' && inputs.attach && inputs.app_ref == '' "
+      + "&& (needs.app.result == 'skipped' || (needs.app.result == 'success' && needs.app.outputs.app == 'true' && needs.app.outputs.signed == 'true')) }}")
+    // An attached DMG means a finished app: nothing but the clean-up follows the upload.
+    const after = app.steps.slice(app.steps.findIndex((s) => s.name?.startsWith('Attach Walnut-')) + 1)
+    expect(after.map((s) => s.name)).toEqual(['Remove the signing keychain and key'])
   })
 
   it('attaches what built, the checksums only after the archives, and stays red when a platform is missing', () => {
@@ -511,10 +538,10 @@ describe('the Mac app', () => {
 
   it('is built after the files it carries, signed only inside the release environment, and attached only when notarized and launched', () => {
     const app = load('mac-app.yml')
-    const job = app.jobs.app as Job & { environment?: string; strategy?: { matrix: { arch: string[] } } }
+    const job = app.jobs.app as Job & { environment?: string }
     expect(job.environment).toBe('release')
     // One app, and one DMG, per Mac architecture, each carrying that build.
-    expect(job.strategy?.matrix.arch).toEqual(['arm64', 'x64'])
+    expect(LEGS.map((l) => l.arch)).toEqual(['arm64', 'x64'])
     const mac = archives.jobs['mac-app'] as unknown as { needs: string[]; uses: string; secrets: string }
     expect(mac.needs).toEqual(['files', 'publish'])
     expect(mac.uses).toBe('./.github/workflows/mac-app.yml')
@@ -539,9 +566,8 @@ describe('the Mac app', () => {
     expect(attach.run).toBe('gh release upload "v$VERSION" "desktop/Walnut-$ARCH.dmg" --clobber')
     // The cask: once both DMGs are up, from the DMGs the release holds, installed
     // by brew and assessed by Gatekeeper before walnut.rb goes up beside them.
-    const caskJob = app.jobs.cask as Job & { needs: string; if: string; environment?: string }
-    expect(caskJob.needs).toBe('app')
-    expect(caskJob.if).toBe("needs.app.outputs.app == 'true' && needs.app.outputs.signed == 'true' && inputs.attach && inputs.app_ref == ''")
+    // (When it runs: the re-run test above.)
+    const caskJob = app.jobs.cask as Job & { environment?: string }
     expect(caskJob.environment).toBeUndefined()
     const caskRun = caskJob.steps.map((s) => s.run ?? '').join('\n')
     expect(caskRun).toContain('--pattern Walnut-arm64.dmg --pattern Walnut-x64.dmg')

@@ -346,7 +346,9 @@ with every row of the binary matrix it calls (`scripts/ci-gate.mjs`).
   launched on a Mac of its own architecture (`macos-26`, `macos-26-intel`) and must install what it
   carries with every release URL dead. The formula, the cask and the Intel app run on the Intel
   runner because GitHub often has no Apple silicon one to give, and a job that gets none in 15
-  minutes is cancelled; the release watch runs such a run again. The app comes
+  minutes is cancelled; the release watch runs such a run again. A run builds only the apps whose
+  DMG the release does not have (`scripts/mac-app-legs.mjs`), so with both there it goes straight to
+  the cask; `rebuild` on a dispatch builds them again. The app comes
   from the tag; the smoke that launches it comes from the workflow's own commit (a second
   checkout in `harness/`), so a fix to the check reaches every release it judges, and it still
   starts an app older than itself (one that carries a Node archive). `app_ref` on a dispatch

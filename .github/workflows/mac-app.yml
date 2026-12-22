@@ -57,6 +57,10 @@ on:
         description: 'Build the app from this commit instead of the release tag (a trial: never attached)'
         type: string
         default: ''
+      rebuild:
+        description: 'Build an app again even when the release has its DMG'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,10 +70,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # An app whose DMG the release already has is finished: a re-run goes on to the
+  # cask without it (scripts/mac-app-legs.mjs).
+  legs:
+    name: The apps v${{ inputs.version }} still needs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      legs: ${{ steps.legs.outputs.legs }}
+    env:
+      VERSION: ${{ inputs.version }}
+      ALL: ${{ !inputs.attach || inputs.app_ref != '' || inputs.rebuild }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - id: legs
+        run: |
+          all=(); [ "$ALL" = true ] && all=(--all)
+          legs="$(bun scripts/mac-app-legs.mjs --version "$VERSION" "${all[@]}")"
+          echo "Building: $legs"
+          echo "legs=$legs" >> "$GITHUB_OUTPUT"
+
   app:
     name: Walnut.app ${{ inputs.version }} (${{ matrix.arch }})
-    # Each app on its own kind of Mac. GitHub often has no Apple silicon runner to give
-    # (release-archives.yml, job `homebrew`), so only the app that needs one waits for one.
+    needs: legs
+    if: needs.legs.outputs.legs != '[]'
+    # Each app on its own kind of Mac.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     environment: release
@@ -78,10 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x64]
-        include:
-          - { arch: arm64, os: macos-26 }
-          - { arch: x64, os: macos-26-intel }
+        include: ${{ fromJSON(needs.legs.outputs.legs) }}
     outputs:
       app: ${{ steps.shape.outputs.app }}
       signed: ${{ steps.signing.outputs.signed }}
@@ -251,8 +280,12 @@ jobs:
   # Casks/: brew install --cask evanzhang008/tap/walnut.
   cask:
     name: Homebrew cask for v${{ inputs.version }}
-    needs: app
-    if: needs.app.outputs.app == 'true' && needs.app.outputs.signed == 'true' && inputs.attach && inputs.app_ref == ''
+    needs: [legs, app]
+    # `app` is skipped only when the release already has both DMGs.
+    if: >-
+      ${{ !cancelled() && needs.legs.result == 'success' && inputs.attach && inputs.app_ref == ''
+      && (needs.app.result == 'skipped'
+      || (needs.app.result == 'success' && needs.app.outputs.app == 'true' && needs.app.outputs.signed == 'true')) }}
     runs-on: macos-26-intel
     timeout-minutes: 30
     permissions:

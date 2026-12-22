@@ -13,6 +13,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parse as parseYaml } from 'yaml'
 import { FLAKY_TITLE, HUNT_TITLE, annotationLine, flakeAnnotations } from '../../scripts/flake-report.mjs'
+import { LEGS } from '../../scripts/mac-app-legs.mjs'
 
 const ROOT = path.resolve(__dirname, '../..')
 const SCRIPT = path.join(ROOT, 'scripts/flake-report.mjs')
@@ -109,7 +110,9 @@ describe('runner images', () => {
         }
         const matrix = job.strategy?.matrix
         const key = /^\$\{\{ matrix\.(os|runner) \}\}$/.exec(job['runs-on'])?.[1]
-        const labels = key ? (matrix![key] ?? matrix!.include!.map((x) => x[key]!)) : [job['runs-on']]
+        // mac-app.yml's rows are the Mac apps a release still needs (scripts/mac-app-legs.mjs).
+        const include = String(matrix?.include) === '${{ fromJSON(needs.legs.outputs.legs) }}' ? LEGS as Array<Record<string, string>> : matrix?.include
+        const labels = key ? (matrix![key] ?? include!.map((x) => x[key]!)) : [job['runs-on']]
         expect(labels.length, `${file} ${name}`).toBeGreaterThan(0)
         // macos-15: the binary matrix runs the file on the oldest macOS a runner still has.
         for (const label of labels) expect(label, `${file} ${name}`).toMatch(/^(ubuntu-24\.04(-arm)?|macos-(15|26)(-intel)?|windows-2025)$/)
