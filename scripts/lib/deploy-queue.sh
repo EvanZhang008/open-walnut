@@ -471,7 +471,7 @@ JS
 # serves now.
 dq_served() {
   local line sha at web
-  line="$(dq_config_line "$(curl -s -m 3 "$(dq_config_url)" 2>/dev/null || true)")"
+  line="$(dq_config_line "$(curl -H 'x-walnut-caller: script:deploy' -s -m 3 "$(dq_config_url)" 2>/dev/null || true)")"
   [[ -n "$line" ]] || return 0
   read -r sha at web <<< "$line"
   [[ "$web" != "-" ]] || web=""

@@ -606,7 +606,7 @@ fi
 # would abort the deploy under `set -e`.
 active_turn_count() {
   local body
-  body="$(curl --connect-timeout 1 --max-time 3 -sf \
+  body="$(curl -H 'x-walnut-caller: script:dev-prod' --connect-timeout 1 --max-time 3 -sf \
     "http://localhost:$PORT/api/deploy/active-turns" 2>/dev/null || true)"
   [[ -n "$body" ]] || return 0
   printf '%s' "$body" \
@@ -1526,7 +1526,7 @@ if [[ "${WALNUT_DEVPROD_SKIP_SMOKE:-0}" != "1" ]]; then
         fi
         break
       fi
-      if curl --connect-timeout 1 --max-time 2 -sf \
+      if curl -H 'x-walnut-caller: script:dev-prod' --connect-timeout 1 --max-time 2 -sf \
         "http://localhost:$smoke_port/api/config" >/dev/null 2>&1; then
         smoke_ok=1
         break
@@ -2569,7 +2569,7 @@ wait_for_config_ready() {
     if (( ! use_launchd )) && [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
       return 1
     fi
-    if curl --connect-timeout 1 --max-time 2 -sf \
+    if curl -H 'x-walnut-caller: script:dev-prod' --connect-timeout 1 --max-time 2 -sf \
       "http://localhost:$PORT/api/config" >/dev/null 2>&1; then
       return 0
     fi
@@ -2792,7 +2792,7 @@ for _ in $(seq 1 $(( READY_SECS * 2 ))); do
       exit 1
     fi
   fi
-  config_json="$(curl --connect-timeout 1 --max-time 2 -sf \
+  config_json="$(curl -H 'x-walnut-caller: script:dev-prod' --connect-timeout 1 --max-time 2 -sf \
     "http://localhost:$PORT/api/config" 2>/dev/null || true)"
   if [[ -n "$config_json" ]]; then
     # processNice is a top-level key after `config` (src/web/routes/config.ts);

@@ -15,6 +15,7 @@ import { ownerSaid, placeOwner } from './host-exec-slots.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { ORIGIN_HEADER, hostOrigin } from '../../lib/caller-origin.js'
 import { CALLER_HEADER } from '../../lib/caller-name.js'
+import { isLoopbackName } from '../../web/middleware/local-trust.js'
 
 export const MAX_REQUESTS_PER_TASK = 4
 const DEFAULT_MS = 30_000
@@ -38,6 +39,10 @@ const SERVER_HOST = '__local__'
 /** Walnut's own marks of who calls: only Walnut writes them, never the agent's request. */
 const WALNUT_MARK = /^x-walnut-(caller(-|$)|origin$)/i
 
+function isLoopbackUrl(url: string | undefined): boolean {
+  try { return !!url && isLoopbackName(new URL(url).hostname) } catch { return false }
+}
+
 /**
  * The headers a request goes out with. A request can reach a Walnut server (on the host it runs on,
  * by loopback or a LAN name; on a host where an old leader's console door still answers), where a
@@ -51,7 +56,7 @@ const WALNUT_MARK = /^x-walnut-(caller(-|$)|origin$)/i
  *   - to any other host, only that it is an automation: no session id for an outside service.
  */
 export function outgoingHeaders(
-  params: Pick<HttpParams, 'headers'>, host: string, caller: Pick<Caller, 'sid' | 'host'>,
+  params: Pick<HttpParams, 'headers'> & { url?: string }, host: string, caller: Pick<Caller, 'sid' | 'host'>,
 ): Record<string, string> {
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(params.headers ?? {})) if (!WALNUT_MARK.test(k)) out[k] = v
@@ -61,8 +66,9 @@ export function outgoingHeaders(
   } else {
     out[CALLER_KIND_HEADER] = 'automation'
   }
-  // Which program sent it, for this server's request log (lib/caller-name.ts); never to an outside service.
-  if (host === SERVER_HOST) out[CALLER_HEADER] = 'host-http'
+  // Which program sent it, for this server's request log (lib/caller-name.ts): only to this machine's own
+  // address, never to an outside service.
+  if (host === SERVER_HOST && isLoopbackUrl(params.url)) out[CALLER_HEADER] = 'host-http'
   return out
 }
 

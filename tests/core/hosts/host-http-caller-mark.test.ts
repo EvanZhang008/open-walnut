@@ -68,7 +68,10 @@ describe('host_http to the server\'s own host carries the caller\'s mark', () =>
   })
 
   it('marks a call with no session (a trigger check\'s) as automation', () => {
-    expect(outgoingHeaders({}, '__local__', { sid: '', host: 'devbox' })).toEqual({ 'x-walnut-caller-kind': 'automation', 'x-walnut-caller': 'host-http' })
+    const none = { sid: '', host: 'devbox' }
+    expect(outgoingHeaders({ url: 'http://127.0.0.1:3456/api/x' }, '__local__', none)).toEqual({ 'x-walnut-caller-kind': 'automation', 'x-walnut-caller': 'host-http' })
+    // The name is for this server's log: an outside site asked from this machine never gets it.
+    expect(outgoingHeaders({ url: 'https://api.example.com/x' }, '__local__', none)).toEqual({ 'x-walnut-caller-kind': 'automation' })
   })
 
   it('marks a request to any other host as an automation, with no session id for an outside service', async () => {

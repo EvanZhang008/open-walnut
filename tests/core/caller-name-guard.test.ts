@@ -18,8 +18,13 @@ import { CALLER_KINDS } from '../../src/lib/caller-name.js'
 
 const ROOT = path.join(__dirname, '../..')
 
-/** Requests that carry no caller name: how many the file holds (a match that is no request counts too), and why. */
+/**
+ * Requests that carry no caller name: how many the file holds (a match that is no request counts too), and
+ * why. Below zero: more names than requests, listed so the surplus hides no new request.
+ */
 const UNNAMED: Record<string, [number, string]> = {
+  'src/ops/executor.ts': [-2, "an op's name is made beside the one request that sends it"],
+  'desktop/launchers/raycast/walnut/src/walnut.ts': [-1, "the name's own definition"],
   'packages/browser-extension/src/agent-picture.ts': [1, 'fetches a data: URL (a picture), no server'],
   'packages/browser-extension/src/agent-shot.ts': [1, 'fetches a data: URL (a screenshot), no server'],
   'packages/browser-extension/src/agent-view.ts': [1, 'fetches a data: URL (a picture), no server'],
@@ -120,8 +125,9 @@ describe('every Walnut program names itself to the request log', () => {
     const unnamed: Record<string, number> = {}
     for (const f of files) {
       const src = code(f)
-      const n = count(src, REQUEST) - count(src, NAMES)
-      if (n > 0) unnamed[f] = n
+      const requests = count(src, REQUEST)
+      const n = requests - count(src, NAMES)
+      if (requests > 0 && n !== 0) unnamed[f] = n
     }
     const listed = Object.fromEntries(Object.entries(UNNAMED).map(([f, [n]]) => [f, n]))
     expect(unnamed, 'A request names no caller. Spread callerHeaders() (src/lib/caller-name.ts) into its headers, or, if it never reaches a Walnut request log, list it in UNNAMED with how many and why.').toEqual(listed)
@@ -129,6 +135,14 @@ describe('every Walnut program names itself to the request log', () => {
 
   it('a request over an aliased fetch or a launcher is seen', () => {
     for (const line of ['const f = deps.fetch ?? globalThis.fetch', 'const f = deps.fetchImpl ?? fetch', '  await fetch(url)', 'http.request({', 'mod.request(opts)']) expect(count(line, REQUEST), line).toBe(1)
+  })
+
+  it('the scripts that run, deploy or set up the server name themselves on each curl to it', () => {
+    for (const f of ['scripts/deploy-committed.sh', 'scripts/dev-prod.sh', 'scripts/lib/devprod-launcher.sh', 'scripts/lib/deploy-queue.sh', 'desktop-windows/resources/walnut-setup.ps1']) {
+      const curls = read(f).replace(/\\\n\s*/g, ' ').split('\n').filter((l) => !/^\s*#/.test(l) && /\bcurl .*(?:\/api\/|dq_config_url)/.test(l))
+      expect(curls.length, f).toBeGreaterThan(0)
+      expect(curls.filter((l) => !/x-walnut-caller/.test(l)), f).toEqual([])
+    }
   })
 
   it('the launchers that call with curl name themselves on each call', () => {
