@@ -193,8 +193,17 @@
    above leave it out by name, and here it only takes the pointer back from the label that holds it. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-key { pointer-events: auto; }
 /* Drawn at his press (stay-label.tsx StayLabel): absolutely in the card
-   or box it greys, which holds it in its own box (each such root is positioned already; this is its floor). */
-:where(:has(> .thread-ack-stay-label[data-at-press])) { position: relative; }
+   or box it greys, which holds it in its own box (each such root is positioned already; this is its floor).
+   The roots are named, the four kinds of element that hold an AtPressRoot (a card, a box of a card, an
+   entry's row, an approval's box): asked with no name, the `:has()` was tried on every element of the
+   page, and each element so asked is styled again when something enters under it
+   (tests/e2e/browser/new-row-restyle-budget.spec.ts). The floor weighs one class for it. Each root
+   is written out: the build leaves a list beside a one-argument `:where()` as written, under no key
+   (web/css-subject-keys.ts keySubject). */
+.org-thread:where(:has(> .thread-ack-stay-label[data-at-press])),
+.org-thread-box:where(:has(> .thread-ack-stay-label[data-at-press])),
+.org-thread-entry:where(:has(> .thread-ack-stay-label[data-at-press])),
+.approval-thread-box:where(:has(> .thread-ack-stay-label[data-at-press])) { position: relative; }
 /* Where the Undo would be, on a press no Undo takes back (stay-label.tsx StayLabel `final`): plain words in the card's grey, no key and no pill, so nothing reads as pressable. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label .thread-ack-stay-final {
   color: var(--ack-stay-words) !important;
