@@ -185,16 +185,16 @@ const CASES: Record<string, () => Promise<void>> = {
       expect(r.json.thread).toMatchObject({ id: watch.x, owner: { task_id: ids.trays } })
       expect((await threadOn(ids.trays, watch.x))?.watched).toBeTruthy()
     })
-    // A merge from the VP's list of a thread that lives below into a thread of the VP: refused before
-    // anything is written, naming where it lives (thread-elsewhere.ts mergeElsewhere: it merges only
-    // into a thread of the same holder), never done to X's merge record nor to Y.
+    // A merge from the VP's list of a thread that lives below into a thread of the VP: it would move X
+    // back to the VP, which still holds X's merge record, so the store refuses it before anything is
+    // written (thread-tree-merge.ts mergeAcrossNodes), never done to X's merge record nor to Y.
     const merge = await fixture()
     const other = (await openNodeThread(ids.vp, { title: `Pruning shears for the hedge ${n}`, text: 'The shears are dull.', reply: 'The shears are dull.', from: 'node', state: 'answered', separate_reason: `Shears subject ${n}` }, `task:${ids.vp}`)).id
     const otherBefore = await threadOn(ids.vp, other)
     await belowUntouched(merge.x, () => yUntouched(merge, async () => {
       const r = await api<{ error: { code: string; message: string } }>('PATCH', `/tasks/${ids.vp}/threads/${merge.x}`, { merge_into: other })
       expect(r.status, JSON.stringify(r.json)).toBe(409)
-      expect(r.json.error.message).toContain(ids.trays)
+      expect(r.json.error.message).toContain(merge.x)
     }))
     expect(await threadOn(ids.vp, other)).toEqual(otherBefore)
     // Open here and below. With the owner named, only the task's record is written.

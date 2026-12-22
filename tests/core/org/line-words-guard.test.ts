@@ -186,9 +186,9 @@ describe('(b) a line with new words is written, told, or quiet for a stated reas
   })
 
   // kept_result (a result too long to keep whole) is the unit test's: tests/core/sessions/status-thread-line.test.ts.
-  it('the matrix reaches every kind of end: written, told by the plan, told by cardLines, quiet', () => {
+  it('the matrix reaches every kind of end: written, told by the plan, refused by cardLines, quiet', () => {
     expect(seen.size, 'the matrix ran').toBeGreaterThan(0)
-    expect([...seen].sort()).toEqual(expect.arrayContaining(['acked', 'he_wrote_since', 'refused:gone', 'refused:unwritten', 'refused:waits', 'written']))
+    expect([...seen].sort()).toEqual(expect.arrayContaining(['acked', 'he_wrote_since', 'refused:gone', 'written']))
   })
 
   it('with the switch off, the new tellings are not made (the reasons are still counted)', () => {

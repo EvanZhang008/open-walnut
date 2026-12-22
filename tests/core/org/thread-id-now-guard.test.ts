@@ -99,8 +99,10 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
     ['src/core/sessions/status-threads.ts', 'applyThreadLines'],
   ]
 
+  // holdersOf (thread-elsewhere.ts) finds the holder of an id on any node and reads it there through threadIdNow.
   it.each(DOORS)('%s %s reads the id through threadIdNow', (file, fn) => {
-    expect(bodyOf(file, fn)).toMatch(/threadIdNow\(|linesNow\(/)
+    expect(bodyOf(file, fn)).toMatch(/threadIdNow\(|linesNow\(|holdersOf\(/)
+    expect(bodyOf('src/core/org/thread-elsewhere.ts', 'holdersOf')).toContain('threadIdNow(')
   })
 
   it('both kinds of line are made one per thread by the one resolver', () => {

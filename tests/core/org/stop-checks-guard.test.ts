@@ -20,7 +20,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { ALIKE_NUDGES, CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_MAYBE, CARD_STOP_NO_HOLD, SAID_NUDGES, asksNoLine, cardStopEnd, cardStopReason, saidNudgeKey } from '../../../src/core/org/reply-card-stop.js'
+import { ALIKE_NUDGES, CARD_STOP_LINES, CARD_STOP_MAYBE, CARD_STOP_NO_HOLD, SAID_NUDGES, asksNoLine, cardStopEnd, cardStopReason, saidNudgeKey } from '../../../src/core/org/reply-card-stop.js'
 import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { joinWords } from '../../../src/core/org/thread-agent-files-switch.js'
@@ -130,11 +130,7 @@ describe('the card line check sends back only lines to write', () => {
     }
   })
 
-  it('a thing that asks for a call is named in one list, and its reason asks for the call and no words', () => {
-    // The table's entries whose text names a thread_update call are the ones that ask for a call.
-    const table = src.slice(src.indexOf('export const CARD_STOP_LINES'), src.indexOf('} as const;', src.indexOf('export const CARD_STOP_LINES')))
-    const asking = [...table.matchAll(/^\s{2}(\w+): \(.*thread_update \{/gm)].map((m) => m[1])
-    expect(asking.sort()).toEqual([...CARD_STOP_CALLS].sort())
+  it('a reason whose things may ask for no line asks for that and no words', () => {
     for (const n of [1, 2, 5]) {
       const lines = Array.from({ length: n }, (_, i) => `line ${i + 1}.`)
       for (let calls = 1; calls <= n; calls++) {

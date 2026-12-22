@@ -142,10 +142,9 @@ describe('reading the thread lines', () => {
 
 describe('the write each line makes', () => {
   const base = { id: 'th-aaaaaa09', title: 'Orchard fence', messages: [], createdAt: '2026-11-20T10:00:00.000Z', updatedAt: '2026-11-20T10:00:00.000Z' }
-  it('never hides a thread waiting on him, and never writes one into needs', () => {
+  it('writes a line on a thread waiting on him as it says (2026-12-21), and never writes one into needs', () => {
     const needs = { ...base, state: 'needs' as const, ask: 'Which fence height?' }
-    expect(patchForLine(needs, { id: needs.id, title: needs.title, state: 'working', progress: 'x' })).toBeNull()
-    expect(patchForLine(needs, { id: needs.id, title: needs.title, state: 'waiting', progress: 'x' })).toBeNull()
+    expect(patchForLine(needs, { id: needs.id, title: needs.title, state: 'working', progress: 'x' })).toMatchObject({ state: 'working' })
     for (const state of STATES) {
       expect(patchForLine({ ...base, state: 'working' }, { id: base.id, title: base.title, state, progress: 'Posts are set.' })?.state).not.toBe('needs')
     }
@@ -198,8 +197,12 @@ describe('a thread line never hides what waits on the user', () => {
   const line = (state: ThreadLineState) => ({ ref: 't1', id: 'th-aaaaaa09', title: 'Pick the apple variety', state, progress: 'Asked at the stand' })
   const needs = { id: 'th-aaaaaa09', title: 'Pick the apple variety', state: 'needs', messages: [], createdAt: '2026-11-20T10:00:00Z', updatedAt: '2026-11-20T10:00:00Z', opener: { text: 'x', at: '2026-11-20T10:00:00Z', from: 'node', by: 'agent' } } as never
 
-  it('no line state moves a thread in needs, not even done or answered', () => {
-    for (const s of STATES) expect(patchForLine(needs, line(s) as never), s).toBeNull()
+  it('every line state moves a thread in needs as it says (2026-12-21), never back into needs', () => {
+    for (const s of STATES) {
+      const patch = patchForLine(needs, line(s) as never)
+      expect(patch, s).not.toBeNull()
+      expect(patch?.state, s).not.toBe('needs')
+    }
   })
 
   it('a thread in needs is not asked about', () => {

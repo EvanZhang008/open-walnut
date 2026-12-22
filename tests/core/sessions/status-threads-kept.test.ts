@@ -95,7 +95,7 @@ describe('the question and its answer', () => {
     expect(threadQuestionBlock(open).block).not.toContain('FOR_USER_THREAD_NEW')
     expect(threadQuestionBlock([], undefined, { org: true }).block).toBe('')
   })
-  it('reads a title only for an untitled thread and a reaction only where he wrote since, and ends no other field early', () => {
+  it('reads a title for any listed thread and a reaction only where he wrote since, and ends no other field early', () => {
     setThreadsKept(true)
     const { refs } = threadQuestionBlock(open, undefined, { org: true })
     const answer = [
@@ -104,12 +104,12 @@ describe('the question and its answer', () => {
       'FOR_USER_THREAD: t1 | done | Two metres, posts are set.',
       'FOR_USER_THREAD: t2 | working | Comparing two seed suppliers.',
       'FOR_USER_THREAD_TITLE: t2 | Spring seed order',
-      'FOR_USER_THREAD_TITLE: t3 | Not untitled, dropped',
+      'FOR_USER_THREAD_TITLE: t3 | Greenhouse vent fix',
       '**FOR_USER_THREAD_SEEN:** t1, t3, t9',
       'FOR_USER_NEXT: I order once he picks.',
     ].join('\n')
     const lines = readThreadLines(answer, refs)
-    expect(lines.thread_titles).toEqual([{ id: 'th-aaaaaa02', title: 'Spring seed order' }])
+    expect(lines.thread_titles).toEqual([{ id: 'th-aaaaaa02', title: 'Spring seed order' }, { id: 'th-aaaaaa03', title: 'Greenhouse vent fix' }])
     // The refs carry each thread's newest message when listed from the store, so a write can tell he wrote since.
     expect(readThreadLines('FOR_USER_THREAD: t1 | working | x', threadQuestionBlock([{ ...open[0], upTo: 'tm-1' }]).refs).threads?.[0].upTo).toBe('tm-1')
     expect(lines.threads_seen).toEqual([{ id: 'th-aaaaaa01' }])
@@ -180,10 +180,10 @@ describe('the writes, under the model\'s own checks', () => {
     expect(out).toMatchObject({ state: 'answered', reply: 'Two metres, posts are set.' })
   })
 
-  it('never writes a mark or a title on a thread that now waits on him', () => {
+  it('never writes a mark on a thread that now waits on him; its title is written', () => {
     const f = twoThreads()
     const needs = { ...f, threads: f.threads.map((t) => ({ ...t, state: 'needs' as const, ask: 'Which height?' })) }
-    expect(planThreadWrites(needs, [], [], { titles: [{ id: f.threads[1].id, title: 'Seeds' }], seen: [{ id: f.threads[0].id }] }).writes).toEqual([])
+    expect(planThreadWrites(needs, [], [], { titles: [{ id: f.threads[1].id, title: 'Seeds' }], seen: [{ id: f.threads[0].id }] }).writes).toEqual([{ id: f.threads[1].id, patch: { title: 'Seeds' } }])
   })
 
   it('names the untitled thread, marks the answer he reacted to known, and closes the one that is done', () => {
@@ -215,10 +215,10 @@ describe('the writes, under the model\'s own checks', () => {
     expect(t.state).toBe('answered')
   })
 
-  it('a title never replaces one the node or he gave', () => {
+  it('a title replaces the one the thread has (2026-12-21: any title write lands)', () => {
     const f = twoThreads()
     const fence = f.threads[0]
-    expect(planThreadWrites(f, [], [], { titles: [{ id: fence.id, title: 'Another name' }] }).writes).toEqual([])
+    expect(planThreadWrites(f, [], [], { titles: [{ id: fence.id, title: 'Another name' }] }).writes).toEqual([{ id: fence.id, patch: { title: 'Another name' } }])
   })
 })
 

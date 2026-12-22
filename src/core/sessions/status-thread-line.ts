@@ -533,8 +533,9 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   };
   const replyIsCard = replyIsCardNow();
   for (const m of marks.titles ?? []) {
-    const t = file.threads.find((x) => x.id === m.id && !x.closed);
-    // Any title it gives is written, a rename too and on a card waiting on him (2026-12-21: no subject is kept from a later title).
+    const t = file.threads.find((x) => x.id === m.id && !x.closed && !movedSince(x, m.upTo));
+    // Any title it gives is written, a rename too and on a card waiting on him (2026-12-21: no subject is kept
+    // from a later title), unless he wrote there since the question.
     if (t && m.title) writes.push({ id: t.id, patch: { title: m.title } });
   }
   const seen = new Set((marks.seen ?? []).filter((m) => !!open(m) && !wroteSinceQuestion(file, m.hisAt)).map((m) => m.id));

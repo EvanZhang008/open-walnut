@@ -183,10 +183,11 @@ describe('told once', () => {
 describe('the row of the status question', () => {
   it('names why the line was not written, asks it first, and adds its rule once', () => {
     const listed = [{ id: FENCE, title: 'Orchard fence', state: 'working' as const }, { id: SHED, title: 'Shed colour', state: 'working' as const }]
-    const marked = markAsks(listed, new Set(), new Map([[FENCE, CARD_STOP_LINES.waits(FENCE)]]))
-    expect(marked[0]).toMatchObject({ asked: true, refused: CARD_STOP_LINES.waits(FENCE) })
+    const why = CARD_STOP_LINES.merge(FENCE, 'A thread cannot be merged into itself')
+    const marked = markAsks(listed, new Set(), new Map([[FENCE, why]]))
+    expect(marked[0]).toMatchObject({ asked: true, refused: why })
     const { block } = threadQuestionBlock(marked, undefined, { org: true })
-    expect(block).toContain(`t1 "Orchard fence" (working, ${refusedMark(CARD_STOP_LINES.waits(FENCE))}`)
+    expect(block).toContain(`t1 "Orchard fence" (working, ${refusedMark(why)}`)
     expect(block.split(REFUSED_RULE)).toHaveLength(2)
     // Not the rule for a line that asked him to decide.
     expect(block).not.toContain('A line that asks the user to decide is never written')

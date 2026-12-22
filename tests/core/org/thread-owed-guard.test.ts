@@ -41,8 +41,8 @@ const NO_ANSWER_ELSEWHERE: Record<string, { n: number; why: string }> = {
 
 /**
  * Text that says a thread waits on his decision outside the rule, each with how it decides it. The
- * read's own words, a prompt's words, and the joins and card lines that decide by waitsOnHisDecision
- * or by a card line's state (reply-card*.ts, which this guard does not own).
+ * read's own words, a prompt's words, and the joins that decide by waitsOnHisDecision
+ * (thread-one-matter.ts and the reads under it).
  */
 const DECISION_WORDS_ELSEWHERE: Record<string, string> = {
   'src/core/org/thread-group-why.ts': 'the read\'s own words for the Needs you group (state needs)',
@@ -50,9 +50,6 @@ const DECISION_WORDS_ELSEWHERE: Record<string, string> = {
   'src/core/org/thread-join-later.ts': 'joinLaterWords: said only after joinRefusal refused by waitsOnHisDecision',
   'src/core/org/thread-under.ts': 'a candidate\'s label: waitsOnHisDecision',
   'src/core/org/thread-layers-auto-rules.ts': 'a model prompt\'s words about a thread in needs, no refusal',
-  'src/core/org/reply-card-told.ts': 'a card line refused for a thread in needs (reply-card.ts), no close',
-  'src/core/org/reply-card-stop.ts': 'a state line refused for a thread in needs, no close',
-  'src/core/org/thread-named-verdict.ts': 'waitsElsewhereWords: another node\'s card line or supersedes refused while that card waits on his decision (card-line-below.ts belowRefusal by openNotWaiting, namedVerdict by needs), never a close',
 }
 
 describe('one rule for "his question has no answer" and "waits on his decision"', () => {

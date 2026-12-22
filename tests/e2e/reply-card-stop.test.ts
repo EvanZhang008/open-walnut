@@ -41,7 +41,7 @@ import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession } f
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
-import { patchThread, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { applyReplyCards, holdCards, noteStopCheck, resetHeldCards } from '../../src/core/org/reply-card.js'
 import { cardStopEnd, MAX_CARD_NUDGES, resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { resetCarded } from '../../src/core/sessions/status-thread-carded.js'
@@ -407,7 +407,8 @@ describe('the card lines at a turn\'s end', () => {
 
   it('a line that says a decision still before him is over is written as it says (2026-12-21): no hold, no refusal', async () => {
     fresh()
-    await patchThread(taskId, GATE, { state: 'needs', ask: 'Which way should the gate swing?', options: choiceOptions('Inward', 'Outward'), user_kind: 'user_own', user_kind_why: 'he asked to pick the way his own gate swings' }, `task:${taskId}`)
+    // His decision put to him before this turn, by no op of this session (a thread_update of its own would stand over the line).
+    await writeThreadsFor(taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === GATE ? { ...t, state: 'needs' as const, ask: 'Which way should the gate swing?', options: choiceOptions('Inward', 'Outward'), reply_sid: undefined } : t)) }, out: undefined }))
     const line = `<walnut-card thread="${GATE}" state="answered" summary="He chose inward; the gate is hung and swings inward now."/>`
     const held = await stop(`The gate swings inward now.\n\n${line}`)
     expect(held.reason ?? '').not.toContain('waits on his decision')

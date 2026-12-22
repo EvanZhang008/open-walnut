@@ -116,7 +116,7 @@ describe('a card line is the status question\'s line, written in the reply', () 
     expect(after.get(seeds.id)).toMatchObject({ title: 'Spring seed order', titled: true, state: 'working', reply: 'Comparing two suppliers.' })
   })
 
-  it('a title for a thread that has one and a reaction he never wrote are left out, as the question never asks them', () => {
+  it('a new title for a thread that has one is written (2026-12-21); a reaction he never wrote is left out', () => {
     setThreadsKept(true)
     const f = twoThreads()
     const [fence, seeds] = f.threads
@@ -124,7 +124,7 @@ describe('a card line is the status question\'s line, written in the reply', () 
       `<walnut-card thread="${fence.id}" state="answered" title="Another name"/>`,
       `<walnut-card thread="${seeds.id}" state="working" seen="yes"/>`,
     ])
-    expect(tagged.fields.thread_titles).toBeUndefined()
+    expect(tagged.fields.thread_titles?.map((m) => [m.id, m.title])).toEqual([[fence.id, 'Another name']])
     expect(tagged.fields.threads_seen).toBeUndefined()
     expect(tagged.fields.threads?.map((l) => l.id)).toEqual([fence.id, seeds.id])
   })
@@ -366,9 +366,9 @@ describe('a decision line is the thread_update it stands for', () => {
     expect(CARD_STOP_LINES.needs(seeds.id, why)).toMatch(/was not put to him\. Not handed to the user: the card says too little/)
   })
 
-  it('a title goes on only an untitled thread', () => {
+  it('a title goes on any thread, titled or not (2026-12-21)', () => {
     expect(needsPatch({ title: 'how tall should', state: 'new' }, { ...card, title: 'Fence wood' }).title).toBe('Fence wood')
-    expect(needsPatch({ title: 'Orchard fence', titled: true, state: 'working' }, { ...card, title: 'Fence wood' }).title).toBeUndefined()
+    expect(needsPatch({ title: 'Orchard fence', titled: true, state: 'working' }, { ...card, title: 'Fence wood' }).title).toBe('Fence wood')
   })
 
   it('the model\'s own checks hold: a decision with no choices is refused by name', () => {
