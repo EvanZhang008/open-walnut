@@ -192,3 +192,17 @@ describe('a check that could not read its source', () => {
     expect(a.unreadable).toBeUndefined()
   })
 })
+
+describe('what a check says it must tell by a time', () => {
+  const due = [{ id: 'lease', atMs: Date.UTC(2026, 11, 20, 12), what: 'the lease ends' }]
+  it('is kept from a quiet run, stands through a failed one, and goes when the check no longer says it', async () => {
+    const state = makeState()
+    const job = await addTrigger(state)
+    await applyTriggerChecked(state, checked(job.id, { outcome: 'quiet', due }))
+    expect((await stored(state, job.id)).state.due).toEqual(due)
+    await applyTriggerChecked(state, blind(job.id))
+    expect((await stored(state, job.id)).state.due).toEqual(due)
+    await applyTriggerChecked(state, checked(job.id, { outcome: 'quiet' }))
+    expect((await stored(state, job.id)).state.due).toBeUndefined()
+  })
+})

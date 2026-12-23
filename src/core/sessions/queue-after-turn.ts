@@ -25,6 +25,7 @@
  * restart, a session taken back from its host, a row moved to another session id, or any new
  * writer of held rows is released by the same lap (tests/core/sessions/after-turn-holders-guard.test.ts).
  */
+import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { hostStandsDown, judgedHere, judgedHereOnly } from './judge-of.js';
 import { thisHostKey } from './session-row-owner.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
@@ -90,6 +91,7 @@ const stranded = new Map<string, number>();
 /** Laps in a row (about 10 min) a host sees such rows before it says so: its leader takes them back at a take-back and at each link. */
 const STRANDED_LAPS = 20;
 let sweep: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let lap: Promise<void> | null = null;
 let subscribed = false;
 /** Bumped by every stop: a lap that was running then arms nothing after it. */
@@ -112,7 +114,8 @@ export function noteAfterTurnHold(sessionId: string): void {
 /** Once armed the sweep runs until stopQueueAfterTurn: a hold nobody noted is found by its next lap. */
 function armSweep(): void {
   if (sweep) return;
-  sweep = setInterval(() => { void sweepAfterTurnHolds(); }, SWEEP_MS);
+  beat = watchLoop('queue-after-turn', SWEEP_MS);
+  sweep = setInterval(() => beat?.tick(() => sweepAfterTurnHolds()), SWEEP_MS);
   sweep.unref?.();
 }
 
@@ -280,5 +283,6 @@ export function stopQueueAfterTurn(): void {
   generation++;
   stopped = true;
   if (sweep) clearInterval(sweep);
+  beat?.stop();
   sweep = null;
 }

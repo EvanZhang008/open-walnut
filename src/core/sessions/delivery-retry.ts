@@ -32,6 +32,7 @@
  * pending row waited STUCK_PENDING_MS with no turn running gets a send, on the same growing clock
  * (kept in memory: a restart sends every pending row anyway).
  */
+import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { HOLD_REASONS, STOP_PARKED_REASON } from '../relay-fates.js';
@@ -398,6 +399,7 @@ async function kickStuckPending(sessionId: string, rows: QueuedMessage[], now: n
 }
 
 let sweep: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let lap: Promise<string[]> | null = null;
 /**
  * A host that runs its own sessions sweeps only the queues of the sessions it judges
@@ -450,7 +452,8 @@ export function startDeliveryRetry(o: { ownOnly?: boolean; keptFires?: boolean }
   if (sweep) return;
   ownOnly = o.ownOnly === true;
   const fires = o.keptFires !== false;
-  sweep = setInterval(() => { if (homeWritesStopped()) return; void sweepDeliveryRetries(); if (fires) sweepKeptFires(); }, SWEEP_MS);
+  beat = watchLoop('delivery-retry', SWEEP_MS);
+  sweep = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => sweepDeliveryRetries()); if (fires) sweepKeptFires(); }, SWEEP_MS);
   sweep.unref?.();
   void sweepDeliveryRetries();
   if (fires) sweepKeptFires();
@@ -465,6 +468,7 @@ async function clearFolderGoneMark(sessionId: string): Promise<void> {
 /** Test seam. */
 export function stopDeliveryRetry(): void {
   if (sweep) clearInterval(sweep);
+  beat?.stop();
   _resetFolderLooksForTesting();
   sweep = null;
   ownOnly = false;

@@ -50,6 +50,7 @@ import { FAILED_NEARBY_MS, type TriggerCheckedApplied } from '../cron/trigger-ap
 import { createEnvelopeKit } from '../peers/envelope-kit.js';
 import type { Task } from '../types.js';
 import { isLiveSessionStatus, pickDeliverySession } from './session-target.js';
+import { noteWatchTold } from '../watch-guard/told.js';
 import { TIME_LIMIT_MAX_S, limitAdvice, timeLimitSeconds } from '../cron/trigger-time-limit.js';
 
 const kit = createEnvelopeKit();
@@ -330,7 +331,7 @@ export function buildRoutineTroubleNotice(input: { title: string; body: string }
  * Deliver into one task's best session. `liveOnly` never resumes a stopped one. A failed
  * delivery answers null, so the next task up is tried.
  */
-async function deliverToTask(taskId: string, host: string | undefined, text: string, liveOnly: boolean, jobId: string, awayHost?: string): Promise<string | null> {
+export async function deliverToTask(taskId: string, host: string | undefined, text: string, liveOnly: boolean, jobId: string, awayHost?: string): Promise<string | null> {
   try {
     const { getSessionsForTask } = await import('../session-tracker.js');
     const { cliHostOf } = await import('../sessions/session-row-owner.js');
@@ -460,6 +461,7 @@ export async function reportTriggerHealth(event: TriggerCheckedEvent, applied: A
         });
     }
     await dismissFailingNotice(event.id);
+    await noteWatchTold('trigger-stopped', event.id, event.atMs, told);
     log.cron.warn('trigger disabled: told', { jobId: event.id, told: told.to, toldTask: told.taskId, handedBack });
     return;
   }
@@ -474,14 +476,17 @@ export async function reportTriggerHealth(event: TriggerCheckedEvent, applied: A
   }
   if (applied.tellMachineFault) {
     const told = await tellTriggerTeam({ ...base, reach: 'team', text: (a) => buildMachineFaultNotice(event, applied, a) });
+    await noteWatchTold('trigger-machine-fault', event.id, applied.tellMachineFault.sinceMs, told);
     log.cron.info('trigger blocked by the machine: told', { jobId: event.id, fault: applied.fault, told: told.to, toldTask: told.taskId });
   }
   if (applied.tellUnreadable) {
     // One expired sign-in blinds every watch of a task on that host at once: its task hears it once.
     if (unreadableToldRecently(`${applied.targetTaskId ?? ''}|${applied.host ?? ''}`, event.atMs)) {
       log.cron.info('trigger cannot read: its task heard it lately', { jobId: event.id, taskId: applied.targetTaskId });
+      await noteWatchTold('trigger-unreadable', event.id, applied.tellUnreadable.sinceMs, { to: 'owner', taskId: applied.targetTaskId });
     } else {
       const told = await tellTriggerTeam({ ...base, reach: 'team', text: (a) => buildUnreadableNotice(event, applied, a) });
+      await noteWatchTold('trigger-unreadable', event.id, applied.tellUnreadable.sinceMs, told);
       log.cron.info('trigger cannot read: told', { jobId: event.id, told: told.to, toldTask: told.taskId });
     }
   }

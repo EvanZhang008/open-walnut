@@ -17,6 +17,7 @@
  *  - a muted or disabled alarm still evaluates but does nothing.
  */
 
+import { joinedLoops, LOOP_DOWN_METRIC, loopFailed, loopFaults, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
 import { allAlarms, logLineOwners } from './alarms.js'
 import { episodeStart, flapHeld, sameEpisode } from './transitions.js'
@@ -87,6 +88,7 @@ export class HealthMonitor {
   /** Auto-fixes running now, by alarm, and when each began. */
   private readonly autoFixing = new Map<string, number>()
   private saveChain: Promise<void> = Promise.resolve()
+  private beat: WatchLoop | null = null
   readonly now: () => number
 
   private readonly fixes: FixTasks
@@ -133,13 +135,14 @@ export class HealthMonitor {
     this.state.events = this.state.events.filter((e) => e.at > now - EVENTS_KEEP_MS)
     this.deps.collector.start()
     this.save()
-    if (opts.clock !== false) this.arm()
+    if (opts.clock !== false) { this.beat = watchLoop('health-monitor', MINUTE_MS); this.arm() }
   }
 
   stop(): void {
     this.stopped = true
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
+    this.beat?.stop()
     this.deps.collector.stop()
     this.saveLogs()
     this.save()
@@ -149,7 +152,7 @@ export class HealthMonitor {
     if (this.stopped) return
     const now = this.now()
     const next = (Math.floor(now / MINUTE_MS) + 1) * MINUTE_MS + 1_000
-    this.timer = setTimeout(() => { void this.tick().finally(() => this.arm()) }, next - now)
+    this.timer = setTimeout(() => { void this.beat!.pass(() => this.tick()).finally(() => this.arm()) }, next - now)
     this.timer.unref?.()
   }
 
@@ -172,6 +175,7 @@ export class HealthMonitor {
       if (this.ticks % 60 === 1) void this.deps.store.pruneMinutes(now).catch(() => {})
       this.save()
     } catch (err) {
+      loopFailed('health-monitor', err)
       log.obs.warn('health monitor: tick failed', { error: err instanceof Error ? err.message : String(err) })
     } finally {
       this.ticking = false
@@ -210,7 +214,9 @@ export class HealthMonitor {
       const mb = r.t > day ? r.v[DISK_WRITTEN_METRIC] : undefined
       if (typeof mb === 'number') writtenMb = (writtenMb ?? 0) + mb
     }
+    const down = new Set(loopFaults(now, this.deps.asleepMs).map((f) => f.id))
     return {
+      ...Object.fromEntries(joinedLoops().map((id) => [`${LOOP_DOWN_METRIC}{loop=${id}}`, down.has(id) ? 1 : 0])),
       ...(writtenMb === null ? {} : { [DISK_WRITTEN_DAY_METRIC]: Math.round((writtenMb / 1024) * 10) / 10 }),
       'server.restarts_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day).length,
       'server.unplanned_restarts_24h': this.state.events.filter((e) => e.kind === 'boot' && e.at > day && unplannedRestart(e, this.state.events, now)).length,

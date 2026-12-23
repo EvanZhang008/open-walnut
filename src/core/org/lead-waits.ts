@@ -25,6 +25,7 @@
  * Walnut's (task-wait-until.ts and board-reminders.ts pause theirs the same way).
  */
 
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { createHash } from 'node:crypto';
 import { IS_EPHEMERAL } from '../../constants.js';
 import { bus, EventNames } from '../event-bus.js';
@@ -48,6 +49,7 @@ let stuckSettleMs = STUCK_SETTLE_MS;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const lastWake = new Map<string, number>();
 let sweep: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let firstSweep: ReturnType<typeof setTimeout> | null = null;
 /** Ephemeral only: waits that began before this are copied, not this server's. */
 let bootedAt: number | null = null;
@@ -183,6 +185,7 @@ async function scan(): Promise<void> {
     const leads = new Set(tasks.filter((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE').map((t) => t.id));
     for (const t of tasks) if (leadsWork(t) && leads.has(t.parent_task_id!)) schedule(t.parent_task_id!);
   } catch (err) {
+    loopFailed('lead-waits', err);
     log.session.debug('lead waits: sweep failed', { error: err instanceof Error ? err.message : String(err) });
   }
 }
@@ -196,7 +199,8 @@ export function startLeadWaits(opts: { ephemeral?: boolean } = {}): void {
     schedule(task.parent_task_id!);
   }, { global: true, interest: [EventNames.TASK_UPDATED, EventNames.TASK_CREATED] });
   if (!sweep) {
-    sweep = setInterval(() => { void scan(); }, SWEEP_MS);
+    beat = watchLoop('lead-waits', SWEEP_MS);
+    sweep = setInterval(() => beat?.tick(scan), SWEEP_MS);
     sweep.unref?.();
     firstSweep = setTimeout(() => { firstSweep = null; void scan(); }, settleMs * 2);
     firstSweep.unref?.();
@@ -209,6 +213,7 @@ export function stopLeadWaits(): void {
   timers.clear();
   if (sweep) clearInterval(sweep);
   sweep = null;
+  beat?.stop();
   if (firstSweep) clearTimeout(firstSweep);
   firstSweep = null;
   lastWake.clear();

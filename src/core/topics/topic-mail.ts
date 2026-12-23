@@ -22,6 +22,7 @@
  * WALNUT_TOPICS_MAIL_IN_TEST=1: a copy of the user's data holds his real accounts and people.
  */
 import path from 'node:path'
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { createSubsystemLogger } from '../../logging/index.js'
 import {
   onTopicMailArrivals, topicMailPlacedWhy, topicMailTransport,
@@ -111,6 +112,7 @@ export function createTopicMailBridge(deps: TopicMailBridgeDeps): TopicMailBridg
   let claims: Promise<void> = Promise.resolve()
   let deliveries: Promise<void> = Promise.resolve()
   let timer: ReturnType<typeof setInterval> | null = null
+  let beat: WatchLoop | null = null
   let stops: Array<() => void> = []
 
   const postLine = async (topicId: string, text: string): Promise<void> => {
@@ -375,7 +377,7 @@ export function createTopicMailBridge(deps: TopicMailBridgeDeps): TopicMailBridg
     running = (async () => {
       do {
         again = false
-        await passOnce().catch((error) => log.warn('topic mail pass failed', { error: reason(error) }))
+        await passOnce().catch((error) => { loopFailed('topic-mail', error); log.warn('topic mail pass failed', { error: reason(error) }) })
       } while (again)
     })().finally(() => {
       running = null
@@ -438,7 +440,8 @@ export function createTopicMailBridge(deps: TopicMailBridgeDeps): TopicMailBridg
     onMessage,
     start() {
       if (timer) return
-      timer = setInterval(() => { void pass() }, deps.intervalMs ?? TOPIC_MAIL_PASS_MS)
+      beat = watchLoop('topic-mail', deps.intervalMs ?? TOPIC_MAIL_PASS_MS)
+      timer = setInterval(() => beat?.tick(pass), deps.intervalMs ?? TOPIC_MAIL_PASS_MS)
       timer.unref?.()
       // The answer is given in the same tick its window is checked (topic-mail-port.ts: why that is exact).
       stops.push(subscribe((accountId, load, window) => new Promise<string[]>((answer) => {
@@ -453,6 +456,7 @@ export function createTopicMailBridge(deps: TopicMailBridgeDeps): TopicMailBridg
     },
     stop() {
       if (timer) clearInterval(timer)
+      beat?.stop()
       timer = null
       for (const off of stops.splice(0)) off()
       stops = []

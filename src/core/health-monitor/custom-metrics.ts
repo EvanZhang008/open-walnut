@@ -131,7 +131,13 @@ const shRun: CommandRunner = (command, signal) => new Promise((resolve, reject) 
   child.on('close', (code) => settle(failure ?? (code === 0 ? null : new Error(`exit ${code}`))))
 })
 
-interface Slot { command: string; lastRun: number; ctrl?: AbortController }
+interface Slot {
+  command: string
+  lastRun: number
+  ctrl?: AbortController
+  /** Since when no run gave a number, and why. */
+  blind?: { sinceMs: number; error: string }
+}
 
 /** Runs each metric when it is due and reports its number as a gauge. */
 export class CustomMetricRunner {
@@ -165,15 +171,24 @@ export class CustomMetricRunner {
         const n = firstNumber(await this.run(m.command, ctrl.signal))
         if (!current()) return
         this.setGauge(`custom.${m.id}`, n)
+        if (n === null) slot.blind = { sinceMs: slot.blind?.sinceMs ?? now, error: 'it printed no number' }
+        else delete slot.blind
         if (n === null) log.obs.warn('health monitor: custom metric printed no number', { id: m.id })
       } catch (err) {
         if (!current()) return
         this.setGauge(`custom.${m.id}`, null)
-        log.obs.warn('health monitor: custom metric failed', { id: m.id, error: err instanceof Error ? err.message.slice(0, 300) : String(err) })
+        const error = (err instanceof Error ? err.message : String(err)).slice(0, 300)
+        slot.blind = { sinceMs: slot.blind?.sinceMs ?? now, error }
+        log.obs.warn('health monitor: custom metric failed', { id: m.id, error })
       } finally {
         if (slot.ctrl === ctrl) delete slot.ctrl
       }
     }))
+  }
+
+  /** The metrics whose last run gave no number: their alarm cannot ring (watch-guard/sources.ts). */
+  failing(): Array<{ id: string; sinceMs: number; error: string }> {
+    return [...this.slots].flatMap(([id, s]) => (s.blind ? [{ id, ...s.blind }] : []))
   }
 
   /** Stop every run in flight; nothing they print is recorded. */

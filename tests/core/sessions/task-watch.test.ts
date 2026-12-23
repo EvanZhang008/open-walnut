@@ -97,9 +97,20 @@ describe('when it runs out', () => {
     expect((await getTask(watched)).watch?.polled_at).toBe(new Date(later).toISOString())
   })
 
+  it('a watcher with no live session is dated until it can hear again', async () => {
+    const gone = Date.now() + 5 * 3_600_000
+    await updateSessionRecord(WATCHER_SID, { process_status: 'stopped' })
+    await runWatchPass(gone)
+    await runWatchPass(gone + 2 * 3_600_000)
+    expect((await getTask(watched)).watch?.unheard_since).toBe(new Date(gone).toISOString())
+    await updateSessionRecord(WATCHER_SID, { process_status: 'idle' })
+    await runWatchPass(gone + 4 * 3_600_000)
+    expect((await getTask(watched)).watch?.unheard_since).toBeUndefined()
+  })
+
   it('a watcher that finished ends the watch', async () => {
     await updateTaskRaw(watcher, { phase: 'COMPLETE' }, { source: 'test' })
-    expect(await runWatchPass(Date.now() + 9 * 3_600_000)).toEqual([])
+    expect(await runWatchPass(Date.now() + 19 * 3_600_000)).toEqual([])
     expect((await getTask(watched)).watch ?? null).toBeNull()
     await updateTaskRaw(watcher, { phase: 'IN_PROGRESS' }, { source: 'test' })
   })

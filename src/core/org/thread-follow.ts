@@ -22,6 +22,7 @@
  * tests/core/org/thread-handoff-paths-guard.test.ts fails on a send, start or create route or op that
  * does not hand the thread on, or a hand-off that moves one.
  */
+import { loopFailed, watchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import { withReadScope } from '../read-scope.js';
 import { isRowId } from '../session-queue-store.js';
@@ -431,6 +432,7 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
     running = true;
     current = (async () => {
       try { await runThreadFollowPass(); } catch (err) {
+        loopFailed('thread-follow', err);
         log.task.warn('org threads: follow pass failed', { error: err instanceof Error ? err.message : String(err) });
       } finally {
         running = false;
@@ -477,7 +479,8 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
       if (watched.has(task.id) || d?.taskIds?.some((id) => watched.has(id))) schedule();
     }, { global: true, interest: [EventNames.TASK_CREATED, EventNames.TASK_UPDATED, EventNames.TASK_COMPLETED, EventNames.ORG_THREADS_CHANGED] });
   })();
-  const scan = setInterval(() => { void pass(); }, SCAN_MS);
+  const beat = watchLoop('thread-follow', SCAN_MS);
+  const scan = setInterval(() => beat.tick(pass), SCAN_MS);
   scan.unref?.();
   const first = setTimeout(() => { void pass(); }, opts.firstMs ?? 30_000);
   first.unref?.();
@@ -506,6 +509,7 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
       stopped = true;
       if (loopSeams === seams) loopSeams = null;
       clearInterval(scan);
+      beat.stop();
       clearTimeout(first);
       if (timer) clearTimeout(timer);
       if (knownTimer) clearTimeout(knownTimer);

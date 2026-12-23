@@ -19,6 +19,7 @@
  * decision letters to the user ride the same clock (letter-recheck.ts), and so does a Board choice
  * that asks the user about it: its Board owner is asked to confirm or remove it (choiceRecheckBody).
  */
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { NEEDS_RECHECK_MS, agoWords } from '../user-status.js';
@@ -135,6 +136,7 @@ export function needsRecheckKey(taskId: string, decisionOrAsk: string, checkedAt
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let startedAt = 0;
 let ephemeral = false;
 
@@ -238,34 +240,32 @@ export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
       .catch((err) => log.task.warn('Walnut letter sweep at boot failed', { error: err instanceof Error ? err.message : String(err) }));
   }, BOOT_SWEEP_DELAY_MS);
   bootTimer.unref?.();
-  timer = setInterval(() => {
-    void runNeedsRecheck();
+  // A pass may wait for model reads.
+  beat = watchLoop('needs-recheck', SCAN_MS, { hungMs: 60 * 60_000 });
+  const part = (what: string, run: () => Promise<unknown>): Promise<unknown> => run().catch((err) => {
+    loopFailed('needs-recheck', err);
+    log.task.warn(`${what} failed`, { error: err instanceof Error ? err.message : String(err) });
+  });
+  timer = setInterval(() => beat?.tick(() => Promise.all([
+    part('needs re-check', () => runNeedsRecheck()),
     // The task's decision letters to the user, on the same clock (letter-recheck.ts).
-    void import('./letter-recheck.js')
-      .then((m) => m.runLetterRecheck(Date.now(), ephemeral ? { notBefore: startedAt } : {}))
-      .catch((err) => log.task.warn('letter re-check not loaded', { error: err instanceof Error ? err.message : String(err) }));
-    // Cards that ask him and went to him unread, read again until each has a verdict (org/card-owed.ts); never from a copy.
-    if (!ephemeral) {
-      void import('../org/card-owed.js').then((m) => m.runOwedReads())
-        .catch((err) => log.task.warn('card owed reads not loaded', { error: err instanceof Error ? err.message : String(err) }));
-    }
-    // Another team's news on the matter of an open ask (matter-news.ts); never from a copy of Walnut.
-    if (!ephemeral) {
-      void import('./matter-news.js').then((m) => m.runMatterNews())
-        .catch((err) => log.task.warn('matter news not loaded', { error: err instanceof Error ? err.message : String(err) }));
-    }
-    // Two places asking him one decision at once: the one that gives way is told (standing-asks.ts); never from a copy.
-    if (!ephemeral) {
-      void import('./standing-asks.js').then((m) => m.runStandingAsks())
-        .catch((err) => log.task.warn('standing asks not loaded', { error: err instanceof Error ? err.message : String(err) }));
-    }
-  }, SCAN_MS);
+    part('letter re-check', async () => (await import('./letter-recheck.js')).runLetterRecheck(Date.now(), ephemeral ? { notBefore: startedAt } : {})),
+    ...(ephemeral ? [] : [
+      // Cards that ask him and went to him unread, read again until each has a verdict (org/card-owed.ts); never from a copy.
+      part('card owed reads', async () => (await import('../org/card-owed.js')).runOwedReads()),
+      // Another team's news on the matter of an open ask (matter-news.ts); never from a copy of Walnut.
+      part('matter news', async () => (await import('./matter-news.js')).runMatterNews()),
+      // Two places asking him one decision at once: the one that gives way is told (standing-asks.ts); never from a copy.
+      part('standing asks', async () => (await import('./standing-asks.js')).runStandingAsks()),
+    ]),
+  ])), SCAN_MS);
   timer.unref?.();
 }
 
 export function stopNeedsRecheck(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  beat?.stop();
   if (bootTimer) clearTimeout(bootTimer);
   bootTimer = null;
 }

@@ -22,6 +22,7 @@
  * The wording is generic; the user's own renew step comes from config `ssh_login_hint`.
  */
 
+import { watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { withoutOwnRows } from './this-machine-row.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -184,6 +185,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   /** The expiry the open letters were last cleared for (deps.renewed). */
   let cleared: number | null = null
   let timer: unknown = null
+  let beat: WatchLoop | null = null
   let stopped = false
   let chain: Promise<unknown> = Promise.resolve()
   const serial = <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
@@ -223,7 +225,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   function arm(ms: number): void {
     if (stopped) return
     if (timer) clearTimer(timer)
-    const t = setTimer(() => { timer = null; void check() }, ms)
+    const t = setTimer(() => { timer = null; if (beat) beat.tick(check); else void check() }, ms)
     t.unref?.()
     timer = t
   }
@@ -439,7 +441,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   }
 
   return {
-    start: () => arm(FIRST_CHECK_MS),
+    start: () => { beat ??= watchLoop('ssh-login-expiry', CHECK_EVERY_MS); arm(FIRST_CHECK_MS) },
     check,
     episode: async () => { await chain; await loaded; return episode },
     holdsLetter: async (ref) => {
@@ -468,7 +470,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
       log.session.info('ssh certificate expired: the sign-in letter it told was archived; checking again', { letterId })
       arm(5_000)
     }, undefined),
-    stop: () => { stopped = true; if (timer) clearTimer(timer); timer = null },
+    stop: () => { stopped = true; beat?.stop(); if (timer) clearTimer(timer); timer = null },
   }
 }
 

@@ -27,6 +27,7 @@
  *  - a person's Send now on one of them, or an agent's (send-now.ts): every held row goes with it.
  * A Stop sets them aside like every row it stops (session-queue-park.ts setAsideHeld).
  */
+import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { demoAdmissionClosed } from './demo-admission.js';
@@ -176,6 +177,7 @@ export async function releaseAndSend(sessionId: string, why: string): Promise<nu
 }
 
 let sweep: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let lap: Promise<void> | null = null;
 /** The queue file may hold a cold-held row: the next lap reads it (a lap that finds none stops reading). */
 let queueMayHold = true;
@@ -198,7 +200,8 @@ export function noteQuietHold(): void {
 
 function armSweep(): void {
   if (sweep) return;
-  sweep = setInterval(() => { if (homeWritesStopped()) return; void sweepColdHolds(); }, SWEEP_MS);
+  beat = watchLoop('cold-hold', SWEEP_MS);
+  sweep = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => sweepColdHolds()); }, SWEEP_MS);
   sweep.unref?.();
 }
 
@@ -245,7 +248,7 @@ export async function sweepColdHolds(now = Date.now()): Promise<void> {
         log.session.warn('cold hold: sweep failed for a session', { sessionId: sid, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    if (holding === 0 && sweep) { clearInterval(sweep); sweep = null; }
+    if (holding === 0 && sweep) { clearInterval(sweep); sweep = null; beat?.stop(); }
   })().finally(() => { lap = null; });
   return lap;
 }
@@ -267,5 +270,6 @@ export async function startColdHold(): Promise<void> {
 export function stopColdHold(): void {
   if (sweep) clearInterval(sweep);
   sweep = null;
+  beat?.stop();
   queueMayHold = true;
 }

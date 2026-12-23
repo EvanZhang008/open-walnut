@@ -23,6 +23,7 @@
  * were told is kept on disk (WALNUT_HOME/status-check-told.json), so a restart tells none twice.
  * `status_check` (src/ops/work.ts) reads the same list.
  */
+import { loopFailed, watchLoop, type WatchLoop } from './watch-guard/loops.js';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import { WALNUT_HOME } from '../constants.js';
@@ -232,20 +233,25 @@ export async function runStatusCheck(nowMs = Date.now(), opts: { send?: boolean 
       });
     }
   } catch (err) {
+    loopFailed('status-check', err);
     log.task.warn('status check pass failed', { error: err instanceof Error ? err.message : String(err) });
   }
   return found;
 }
 
+let beat: WatchLoop | null = null;
+
 /** Primary only. An ephemeral server checks but never sends: its tasks are a copy of the real ones. */
 export function startStatusCheck(opts: { ephemeral?: boolean } = {}): void {
   if (timer) return;
   startedAt = Date.now();
-  timer = setInterval(() => { void runStatusCheck(Date.now(), { send: !opts.ephemeral && Date.now() - startedAt > 10 * 60_000 }); }, CHECK_MS);
+  beat = watchLoop('status-check', CHECK_MS);
+  timer = setInterval(() => beat?.tick(() => runStatusCheck(Date.now(), { send: !opts.ephemeral && Date.now() - startedAt > 10 * 60_000 })), CHECK_MS);
   timer.unref?.();
 }
 
 export function stopStatusCheck(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  beat?.stop();
 }

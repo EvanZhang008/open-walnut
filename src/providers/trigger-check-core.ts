@@ -26,6 +26,7 @@ import {
 import type { GatewayErrorCode } from './gateway-core.js';
 import { CHECK_CALL_REFUSED_OP } from './check-call-report.js';
 import { readFailureOf, unreadableErrorText, unreadableField } from './trigger-unreadable-core.js';
+import { dueField, type CheckDue } from './trigger-due-core.js';
 import { signInsKey, validateSignIns, type TriggerSignIn } from './trigger-sign-in-core.js';
 import { pathWithShim } from './own-walnut-first.js';
 import { isCardRecordCall } from './away-host-answers-core.js';
@@ -232,6 +233,8 @@ export interface TriggerCheckOutput {
    * run (a sign-in expired, a source refused it). Only a quiet run reports it (unreadableOfRun).
    */
   unreadable?: string;
+  /** What the script must have told by a time (trigger-due-core.ts). Only a quiet run reports it. */
+  due?: CheckDue[];
   /**
    * Contract slips the daemon repaired instead of failing the run: an over-long
    * id it shortened, an item it dropped. The run still counts as a good one.
@@ -397,6 +400,11 @@ export interface TriggerCheckedEvent {
    * with `takesUnreadable`, so an older server never reads it.
    */
   unreadable?: true;
+  /**
+   * A quiet run's `due` list (trigger-due-core.ts): what the watch must have told by a time. Absent:
+   * it has none. Event only, like `fault`; an older daemon never sends it.
+   */
+  due?: CheckDue[];
   /** Latest host status sent again at configure, not a new check. */
   replay?: true;
   /**
@@ -774,6 +782,7 @@ export function parseCheckStdout(stdout: string): ParsedCheck {
   const idle = r.idle === true;
   const unreadable = unreadableField(r.unreadable);
   if (r.unreadable !== undefined && r.unreadable !== false && !unreadable) warn('"unreadable" must be a reason (a string) or true; it was ignored');
+  const due = dueField(r.due, warn);
   if (unreadable && r.fire) warn('"unreadable" was ignored: a run that fires has read something');
 
   const hasState = Object.prototype.hasOwnProperty.call(r, 'state');
@@ -799,6 +808,7 @@ export function parseCheckStdout(stdout: string): ParsedCheck {
       hasState,
       ...(idle ? { idle: true as const } : {}),
       ...(unreadable && !r.fire ? { unreadable } : {}),
+      ...(due ? { due } : {}),
       ...(warnings.length ? { warnings: boundedWarnings(warnings) } : {}),
     },
     inputTruncated,

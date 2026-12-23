@@ -20,12 +20,14 @@
  * refused (409). Ratchet: tests/core/routines/missed-runs-host-clock.test.ts.
  */
 
+import { noteWatchTold } from '../watch-guard/told.js';
 import { log } from '../../logging/index.js';
 import type { CronJob } from '../cron/types.js';
 import { missedRuns, routineOwnerChain, type MissedRun } from '../cron/run-log.js';
 import { pointInTime } from '../time-words.js';
 import { slotWords } from '../cron/trigger-timing.js';
 import { linkUpThroughout } from '../../providers/host-link-ledger.js';
+import { loopFailed, watchLoop } from '../watch-guard/loops.js';
 import { lastHostSignalAt, ownWakeExplains } from '../../providers/daemon-reconnect-cause.js';
 
 export const MISSED_SWEEP_MS = 5 * 60_000;
@@ -143,6 +145,7 @@ function defaultDeps(): MissedRunDeps {
         taskId, jobId: job.id, reach: 'team',
         text: (a) => missedRunNotice(job, missed, a.kind === 'owner' ? 'owner' : 'lead'),
       });
+      await noteWatchTold('routine-missed', job.id, missed[0]!.slotMs, out);
       return out.to !== null;
     },
     async bell({ job, missed }) {
@@ -168,22 +171,30 @@ function defaultDeps(): MissedRunDeps {
 export function startMissedRunSweep(): { stop: () => void } {
   let stopped = false;
   let running = false;
+  const beat = watchLoop('routine-sweeps', MISSED_SWEEP_MS);
   const run = (): void => {
     if (stopped || running) return;
     running = true;
-    void noticeMissedRunsOnce()
-      .catch((err) => log.cron.warn('missed-run sweep failed', { error: err instanceof Error ? err.message : String(err) }))
+    const failed = (what: string) => (err: unknown): void => {
+      loopFailed('routine-sweeps', err);
+      log.cron.warn(`${what} failed`, { error: err instanceof Error ? err.message : String(err) });
+    };
+    void beat.pass(() => noticeMissedRunsOnce()
+      .catch(failed('missed-run sweep'))
       // A periodic check that stopped reporting while its host stayed linked (check-stalls.ts).
       .then(() => import('./check-stalls.js').then((m) => m.noticeCheckStallsOnce()))
-      .catch((err) => log.cron.warn('check-stall sweep failed', { error: err instanceof Error ? err.message : String(err) }))
+      .catch(failed('check-stall sweep'))
       // A trigger or routine whose host is out of reach, which no notice above can tell (host-away.ts).
       .then(() => import('./host-away.js').then((m) => m.noticeHostAwayOnce()))
-      .catch((err) => log.cron.warn('host-away sweep failed', { error: err instanceof Error ? err.message : String(err) }))
+      .catch(failed('host-away sweep'))
+      // Every kind of watch that is still broken after its first notice, or that no notice covers (watch-guard/).
+      .then(() => import('../watch-guard/run.js').then((m) => m.runWatchPassNow()))
+      .catch(failed('watch pass')))
       .finally(() => { running = false; });
   };
   const first = setTimeout(run, FIRST_SWEEP_MS);
   first.unref?.();
   const every = setInterval(run, MISSED_SWEEP_MS);
   every.unref?.();
-  return { stop: () => { stopped = true; clearTimeout(first); clearInterval(every); } };
+  return { stop: () => { stopped = true; beat.stop(); clearTimeout(first); clearInterval(every); } };
 }

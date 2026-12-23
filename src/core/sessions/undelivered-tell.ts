@@ -30,6 +30,7 @@
  * riding its next message and going on its own past the max hold, kept on disk until told. Runs on
  * the primary only (the ledger does).
  */
+import { watchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import type { DeliveryLine, DeliveryStep } from './delivery-ledger.js';
@@ -76,6 +77,7 @@ const waits = new Map<string, DeliveryLine>();
 let loaded: Promise<void> | null = null;
 let chain: Promise<unknown> = Promise.resolve();
 let sweep: ReturnType<typeof setInterval> | null = null;
+let stopBeat: (() => void) | null = null;
 
 function entry(id: string): Known {
   let k = known.get(id);
@@ -329,10 +331,16 @@ export function startUndeliveredTell(): () => void {
   void load();
   if (!sweep) {
     // A tell writes the held-notices file and the ledger: never once a leader switch's stop began.
-    sweep = setInterval(() => { if (homeWritesStopped()) return; chain = chain.then(() => sweepWaits()).catch(() => {}); }, SWEEP_MS);
+    const beat = watchLoop('undelivered-tell', SWEEP_MS);
+    sweep = setInterval(() => {
+      if (homeWritesStopped()) return;
+      beat.tick(() => { const next = chain.then(() => sweepWaits()); chain = next.catch(() => {}); return next; });
+    }, SWEEP_MS);
+    stopBeat = beat.stop;
     sweep.unref?.();
   }
   return () => {
+    stopBeat?.();
     if (sweep) clearInterval(sweep);
     sweep = null;
   };

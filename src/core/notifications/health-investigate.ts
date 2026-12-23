@@ -14,6 +14,7 @@
  * safe step that can be undone) and what goes to the person as a possible problem
  * (brief.ts `healthErrorsRules`).
  */
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { audienceOf } from './audience.js'
 import { categoryFromRecoveryKey } from './humanize.js'
 import type { NotificationRecord } from './store.js'
@@ -114,14 +115,17 @@ export async function reportHealthErrorGauges(now = Date.now()): Promise<HealthE
 }
 
 let timer: ReturnType<typeof setInterval> | null = null
+let beat: WatchLoop | null = null
 
 /** Start the minute count (server boot, the primary only). Idempotent. */
 export function startHealthErrorWatch(): void {
   if (timer) return
+  beat = watchLoop('health-errors', TICK_MS)
   const tick = () => {
-    void reportHealthErrorGauges().catch((err) => {
+    beat?.tick(() => reportHealthErrorGauges().catch((err) => {
+      loopFailed('health-errors', err)
       log.obs.warn('health errors: count failed', { error: err instanceof Error ? err.message : String(err) })
-    })
+    }))
   }
   tick()
   timer = setInterval(tick, TICK_MS)
@@ -130,6 +134,7 @@ export function startHealthErrorWatch(): void {
 
 export function stopHealthErrorWatch(): void {
   if (timer) { clearInterval(timer); timer = null }
+  beat?.stop()
   latest = new Map()
   ended = new Set()
 }

@@ -7,6 +7,7 @@
  * his; with threads_chat_first on they are not (org/thread-chat-first.ts: a message no line takes
  * stays chat, on no thread), so they keep them too. A plugin's own task never does.
  */
+import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -448,6 +449,7 @@ export async function wakeIdleOwed(nowMs = Date.now()): Promise<string[]> {
 const WAKE_INTERVAL_MS = 5 * 60_000;
 let live = false;
 let timer: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 
 /** On the primary: a completion closes the task's asks, and idle owed asks wake their session once. */
 export async function startUserAsks(opts: { ephemeral?: boolean } = {}): Promise<{ stop(): void }> {
@@ -460,7 +462,8 @@ export async function startUserAsks(opts: { ephemeral?: boolean } = {}): Promise
   }, { global: true, interest: [EventNames.TASK_PHASE_CHANGED] });
   // An ephemeral server's copied asks are someone else's: it wakes nobody about them.
   if (!opts.ephemeral || process.env.WALNUT_USER_ASKS === '1') {
-    timer = setInterval(() => { if (homeWritesStopped()) return; void wakeIdleOwed().catch(() => {}); }, WAKE_INTERVAL_MS);
+    beat = watchLoop('user-asks', WAKE_INTERVAL_MS);
+    timer = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => wakeIdleOwed()); }, WAKE_INTERVAL_MS);
     timer.unref?.();
   }
   return {
@@ -468,6 +471,7 @@ export async function startUserAsks(opts: { ephemeral?: boolean } = {}): Promise
       live = false;
       if (timer) clearInterval(timer);
       timer = null;
+      beat?.stop();
       bus.unsubscribe('user-asks');
     },
   };

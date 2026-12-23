@@ -41,6 +41,7 @@
  * server's host wiring), off on every isolated server unless WALNUT_BATTERY_LETTER=1.
  */
 
+import { watchLoop, type WatchLoop } from './watch-guard/loops.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
@@ -183,6 +184,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
   /** Readings in a row clearly above both low marks while an episode is open (two close it). */
   let aboveRun = 0
   let timer: unknown = null
+  let beat: WatchLoop | null = null
   let stopped = false
   let chain: Promise<unknown> = Promise.resolve()
 
@@ -224,7 +226,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
   function arm(ms: number): void {
     if (stopped) return
     if (timer) clearTimer(timer)
-    const t = setTimer(() => { timer = null; void check() }, ms)
+    const t = setTimer(() => { timer = null; if (beat) beat.tick(check); else void check() }, ms)
     t.unref?.()
     timer = t
   }
@@ -411,14 +413,14 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
   }
 
   return {
-    start: () => { if (!timer) arm(FIRST_CHECK_MS) },
+    start: () => { beat ??= watchLoop('battery', ON_AC_EVERY_MS); if (!timer) arm(FIRST_CHECK_MS) },
     check,
     episode: async () => { await loaded; await chain; return episode ? { ...episode, pushed: { ...episode.pushed }, tries: { ...episode.tries } } : null },
     holdsLetter: async (ref) => {
       await loaded
       return !!episode && (episode.letterId === ref.id || (!!ref.op && episode.opKey === ref.op))
     },
-    stop: () => { stopped = true; if (timer) clearTimer(timer); timer = null },
+    stop: () => { stopped = true; beat?.stop(); if (timer) clearTimer(timer); timer = null },
   }
 }
 

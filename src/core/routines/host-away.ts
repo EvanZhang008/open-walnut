@@ -20,6 +20,7 @@
  * instead. Walnut tells rather than moves the job: a check reads its own host's files and tools, so
  * only the team knows where it can run.
  */
+import { noteWatchTold } from '../watch-guard/told.js';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { WALNUT_HOME } from '../../constants.js';
@@ -161,28 +162,34 @@ export async function noticeHostAwayOnce(deps: HostAwayDeps = defaultDeps()): Pr
 
 const toldFile = () => path.join(WALNUT_HOME, 'routine-state', 'host-away-told.json');
 
+export const hostAwayClock: HostAwayClock = {
+  downSince: (host) => linkDownSince(host),
+  downIntervals: (host, from, to) => linkDownIntervals(host, from, to),
+  // A server restart while asleep is subtracted twice: that only makes a notice later, never false.
+  awakeBetween: (from, to) => {
+    let down = 0;
+    for (const d of serverDownIntervals(from, to)) down += d.end - d.start;
+    return Math.max(0, awakeBetween(from, to) - down);
+  },
+};
+
+/** False right after this machine woke or the server started: links are still coming back. */
+export function hostsSettled(now: number): boolean {
+  if (ownWakeExplains(now) || now - lastHostSignalAt() < HOST_AWAY_SETTLE_MS) return false;
+  const woke = lastWokeAt();
+  if (woke !== undefined && now - woke < HOST_AWAY_SETTLE_MS) return false;
+  return process.uptime() * 1000 >= HOST_AWAY_SETTLE_MS;
+}
+
 function defaultDeps(): HostAwayDeps {
   return {
     jobs: primaryRoutineJobs,
-    clock: {
-      downSince: (host) => linkDownSince(host),
-      downIntervals: (host, from, to) => linkDownIntervals(host, from, to),
-      // A server restart while asleep is subtracted twice: that only makes a notice later, never false.
-      awakeBetween: (from, to) => {
-        let down = 0;
-        for (const d of serverDownIntervals(from, to)) down += d.end - d.start;
-        return Math.max(0, awakeBetween(from, to) - down);
-      },
-    },
-    settled: (now) => {
-      if (ownWakeExplains(now) || now - lastHostSignalAt() < HOST_AWAY_SETTLE_MS) return false;
-      const woke = lastWokeAt();
-      if (woke !== undefined && now - woke < HOST_AWAY_SETTLE_MS) return false;
-      return process.uptime() * 1000 >= HOST_AWAY_SETTLE_MS;
-    },
+    clock: hostAwayClock,
+    settled: hostsSettled,
     async tellTeam({ taskId, job, away }) {
       const { tellTriggerTeam } = await import('./trigger-health.js');
       const out = await tellTriggerTeam({ taskId, jobId: job.id, awayHost: away.host, reach: 'team', text: (a) => hostAwayNotice(job, away, a) });
+      await noteWatchTold('host-away', job.id, away.silentSinceMs, out);
       return out.to !== null;
     },
     mainTaskId: primaryMainTaskId,

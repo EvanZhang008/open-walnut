@@ -526,10 +526,10 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         ...(output.warnings?.length ? { warnings: output.warnings } : {}),
         durationMs: proc.durationMs, nextRunAtMs: entry.nextRunAtMs,
       })
-      // `idle` rides the event only, never the state file (trigger-check-core.ts TriggerCheckedEvent.idle).
+      // `idle` and `due` ride the event only, never the state file (trigger-check-core.ts TriggerCheckedEvent.idle).
       const report = fire ? null : unreadable
         ? { ...entry.state.lastCheck!, unreadable: true as const }
-        : { ...entry.state.lastCheck!, ...(checkIdleOf(output, decision, entry.state) ? { idle: true } : {}) }
+        : { ...entry.state.lastCheck!, ...(checkIdleOf(output, decision, entry.state) ? { idle: true } : {}), ...(output.due ? { due: output.due } : {}) }
       // The fire or the report goes once its state is on disk (the entry stays `running` meanwhile).
       await saved
       if (fire) {

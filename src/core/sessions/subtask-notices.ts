@@ -43,6 +43,7 @@
  *    the pending one instead of stacking (a stable coalescing key per child and kind).
  */
 
+import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { isSupersededSession } from './engine-switch-marker.js';
 import { eventRowId, queuedEventRow } from './event-rows.js';
 import { log } from '../../logging/index.js';
@@ -727,6 +728,7 @@ async function deliverNotices(target: SessionRecord, raw: SubtaskNotice[]): Prom
 
 const HELD_SWEEP_MS = 60_000;
 let heldTimer: ReturnType<typeof setInterval> | null = null;
+let heldBeat: WatchLoop | null = null;
 let heldListening = false;
 
 /**
@@ -747,7 +749,8 @@ function armHeldWatch(): void {
     }).catch(() => {});
   }
   if (heldTimer) return;
-  heldTimer = setInterval(() => { if (homeWritesStopped()) return; void sweepHeld().catch(() => {}); }, HELD_SWEEP_MS);
+  heldBeat = watchLoop('subtask-notices', HELD_SWEEP_MS);
+  heldTimer = setInterval(() => { if (homeWritesStopped()) return; heldBeat?.tick(sweepHeld); }, HELD_SWEEP_MS);
   heldTimer.unref?.();
 }
 
@@ -784,7 +787,7 @@ async function sweepHeld(now = Date.now()): Promise<void> {
   const batch = await import('./subtask-batch.js');
   const list = await batch.heldParents();
   if (list.length === 0) {
-    if (heldTimer) { clearInterval(heldTimer); heldTimer = null; }
+    if (heldTimer) { clearInterval(heldTimer); heldTimer = null; heldBeat?.stop(); }
     return;
   }
   for (const h of list) {

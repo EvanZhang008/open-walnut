@@ -33,6 +33,7 @@
  *
  * Asked and decided only on the leader (store.ts); the sweep runs there (initApprovals).
  */
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
@@ -376,6 +377,7 @@ const TICK_MS = 60_000
 export const KICK_MS = 2_000
 const SUBSCRIBER = 'approvals-held'
 let timer: NodeJS.Timeout | null = null
+let beat: WatchLoop | null = null
 let kickTimer: NodeJS.Timeout | null = null
 let running: Promise<unknown> | null = null
 let again = false
@@ -385,7 +387,7 @@ function run(): void {
   if (homeWritesStopped()) return
   // A kick during a pass runs one more pass after it, never a second at once.
   if (running) { again = true; return }
-  running = sweepHeld().catch((err) => log.web.warn('approvals: held sweep failed', { error: String(err) })).finally(() => {
+  running = sweepHeld().catch((err) => { loopFailed('held-asks', err); log.web.warn('approvals: held sweep failed', { error: String(err) }) }).finally(() => {
     running = null
     if (again && deps) { again = false; run() }
   })
@@ -402,7 +404,9 @@ export function kick(): void {
 export function startHeldSweep(d: SweepDeps): void {
   deps = d
   if (timer) clearInterval(timer)
-  timer = setInterval(run, TICK_MS)
+  beat = watchLoop('held-asks', TICK_MS)
+  // The clock's own pass waits for whatever pass runs now, so one that hangs is seen.
+  timer = setInterval(() => beat?.tick(() => { run(); return running }), TICK_MS)
   timer.unref?.()
   bus.subscribe(SUBSCRIBER, () => kick(), { global: true, interest: [EventNames.TIME_BANKED] })
   run()
@@ -410,6 +414,7 @@ export function startHeldSweep(d: SweepDeps): void {
 
 export function stopHeldSweep(): void {
   if (timer) clearInterval(timer)
+  beat?.stop()
   if (kickTimer) clearTimeout(kickTimer)
   timer = kickTimer = null
   again = false

@@ -36,8 +36,12 @@ export const BOARD_REMINDER_RETRY_MS = 5 * 60_000;
 export const BOARD_REMINDER_MAX_ATTEMPTS = 3;
 const RECHECK_MS = 3_600_000;
 
+export interface OwedReminder { taskId: string; target: string; atMs: number; note?: string }
+
 /** taskId → target → deadline (ms). */
 const deadlines = new Map<string, Map<string, number>>();
+/** taskId → the reminders that reached nobody yet, the ones given up included (watch-guard/sources.ts). */
+const undelivered = new Map<string, OwedReminder[]>();
 const inFlight = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let live = false;
@@ -64,11 +68,16 @@ export function reminderDeadline(rem: Pick<BoardReminder, 'at' | 'fired_at' | 'd
 
 function trackBoard(taskId: string, board: Pick<BoardFile, 'reminders'> | null): void {
   const mine = new Map<string, number>();
+  const owed: OwedReminder[] = [];
   for (const [target, rem] of Object.entries(board?.reminders ?? {})) {
     if (inheritedBefore !== null && !(Date.parse(rem.set_at) >= inheritedBefore)) continue;
     const at = reminderDeadline(rem);
     if (at !== null) mine.set(target, at);
+    const atMs = Date.parse(rem.at);
+    if (!rem.delivered_at && Number.isFinite(atMs)) owed.push({ taskId, target, atMs, ...(rem.note ? { note: rem.note } : {}) });
   }
+  if (owed.length) undelivered.set(taskId, owed);
+  else undelivered.delete(taskId);
   if (mine.size) deadlines.set(taskId, mine);
   else deadlines.delete(taskId);
 }
@@ -220,6 +229,7 @@ function onBoardChanged(event: BusEvent): void {
   const taskId = data?.taskId;
   if (!taskId || !REMINDER_KINDS.has(data?.kind ?? '')) return;
   if (data?.kind === 'deleted') {
+    undelivered.delete(taskId);
     if (deadlines.delete(taskId)) arm();
     return;
   }
@@ -244,7 +254,13 @@ export function stopBoardReminders(): void {
   live = false;
   inheritedBefore = null;
   deadlines.clear();
+  undelivered.clear();
   arm();
+}
+
+/** The reminders whose time passed and that reached nobody. */
+export function undeliveredReminders(nowMs: number): OwedReminder[] {
+  return [...undelivered.values()].flat().filter((r) => r.atMs <= nowMs);
 }
 
 /** Test seam: the deadlines the timer currently knows, as `taskId/target` → ms. */

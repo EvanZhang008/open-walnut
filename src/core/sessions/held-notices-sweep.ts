@@ -41,6 +41,7 @@
  * 16 h for stopped sessions, their senders never told). It stays held all the same, and the lap logs
  * a warning with its age at each LONG_WAIT_LOG_HOURS (2026-12-01: 667 minutes, no log line).
  */
+import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import {
   DROP_TELL_KEY, TELL_KEEP_MS, batchDue, batchFellDueAt, closeStore, expiredByAge, held, keptWhole, metaOf, oldestQuietAt, oldestWatchedAt, openStore, persist, pruneFates, quietDueAt,
@@ -66,6 +67,7 @@ export const FIRST_LAP_MS = 60_000;
 const TAKEN_STALE_MS = 10 * 60_000;
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let firstLap: ReturnType<typeof setTimeout> | null = null;
 
 /** Server boot (the leader): read the file, then sweep every SWEEP_MS. Idempotent. */
@@ -76,7 +78,8 @@ export async function startHeldNotices(): Promise<void> {
     void import('./cold-hold.js').then((m) => m.noteQuietHold()).catch(() => {});
   }
   if (timer) return;
-  timer = setInterval(() => { void sweepHeldNotices(); }, SWEEP_MS);
+  beat = watchLoop('held-notices', SWEEP_MS);
+  timer = setInterval(() => beat?.tick(() => sweepHeldNotices()), SWEEP_MS);
   timer.unref?.();
   firstLap = setTimeout(() => { firstLap = null; void sweepHeldNotices(); }, FIRST_LAP_MS);
   firstLap.unref?.();
@@ -86,6 +89,7 @@ export async function startHeldNotices(): Promise<void> {
 export async function stopHeldNotices(): Promise<void> {
   if (timer) clearInterval(timer);
   timer = null;
+  beat?.stop();
   if (firstLap) clearTimeout(firstLap);
   firstLap = null;
   await closeStore();

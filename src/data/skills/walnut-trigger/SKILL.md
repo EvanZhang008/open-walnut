@@ -208,6 +208,7 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
          {"fire": false, "state": {"cursor": "..."}}
          {"fire": false, "idle": true}
          {"fire": false, "unreadable": "sign-in expired: HTTP 401 Unauthenticated"}
+         {"fire": false, "due": [{"id": "lease-0612", "at": "<ISO>", "what": "the lease ends at 19:14"}]}
 ```
 
 - **Could not read (`unreadable`).** A run that could not read what it watches
@@ -224,6 +225,17 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
   ("401", "Unauthenticated", "token expired", "signed out") is read the same
   way, but say it yourself: `trigger_test` shows `unreadable` for both. A
   broken script (a bug, bad output) still exits non-zero.
+
+- **Must be told by a time (`due`).** A check that warns ahead of a time (an
+  expiry, a deadline) prints on every quiet run what it must have said and by
+  when: `{"id", "at", "what"}`, `at` the time you mean to warn, not the time it
+  happens, computed from the source and never from what you think you already
+  told. Fire with an item of the same `id` and it is settled; one period past
+  `at` with nothing sent, Walnut tells this task, then the task above. When the
+  warning is a sign-in the user's letter asks for, add
+  `"sign_in": {"host": "<host>", "expires": "<ISO>"}`: Walnut then looks for a
+  letter that asks for that host up to that expiry (2026-12-22: a check took an
+  open letter about another sign-in for its own and stayed quiet).
 
 - **Sign-ins Walnut watches (`trigger_sign_ins`).** When checks read through
   a sign-in a person renews (a login, a cookie, a token), name it once in

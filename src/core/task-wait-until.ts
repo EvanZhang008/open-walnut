@@ -146,6 +146,22 @@ export async function sweepWaitUntil(nowMs = Date.now()): Promise<string[]> {
   return woke;
 }
 
+/**
+ * The tasks whose time passed and that nothing woke: the timer never fired, or the wake was lost
+ * (watch-guard/sources.ts). One the sweep woke or is waking now is not late, nor is a copied clock.
+ */
+export function unwokenWaits(tasks: readonly Task[], nowMs: number): Array<{ task: Task; atMs: number }> {
+  if (!live) return [];
+  const out: Array<{ task: Task; atMs: number }> = [];
+  for (const task of tasks) {
+    const atMs = waitUntilAt(task);
+    if (atMs === null || atMs > nowMs || isInherited(task)) continue;
+    if (woken.get(task.id)?.until === task.wait_until || waking.get(task.id) === task.wait_until) continue;
+    out.push({ task, atMs });
+  }
+  return out;
+}
+
 /** The triggers of a task that watch its ask of the user or a letter (recheck-watch.ts). */
 async function userWatchTriggers(taskId: string): Promise<Set<string>> {
   const { getTask } = await import('./task-manager.js');

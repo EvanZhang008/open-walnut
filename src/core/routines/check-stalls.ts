@@ -7,6 +7,7 @@
  * only a window in which the link was up the whole time and this machine never woke counts.
  * Told once per stall (until a newer check comes), the way a missed run is (missed-runs.ts).
  */
+import { noteWatchTold } from '../watch-guard/told.js';
 import { log } from '../../logging/index.js';
 import type { CronJob } from '../cron/types.js';
 import { routineOwnerChain } from '../cron/run-log.js';
@@ -81,17 +82,21 @@ export async function noticeCheckStallsOnce(deps: CheckStallDeps = defaultDeps()
 /** Test seam. */
 export function resetCheckStallsForTest(): void { told.clear(); }
 
+/** Whether `host`'s link was up through all of [from, to], as far as this machine could see. */
+export function checkLinkUp(host: string, from: number, to: number): boolean {
+  // This machine slept or changed network inside the window: its links did not see it all.
+  if (lastHostSignalAt() >= from) return false;
+  return linkUpThroughout(host, from, to);
+}
+
 function defaultDeps(): CheckStallDeps {
   return {
     jobs: primaryRoutineJobs,
-    linkUp: (host, from, to) => {
-      // This machine slept or changed network inside the window: its links did not see it all.
-      if (lastHostSignalAt() >= from) return false;
-      return linkUpThroughout(host, from, to);
-    },
+    linkUp: checkLinkUp,
     async tellTeam({ taskId, job, stall }) {
       const { tellTriggerTeam } = await import('./trigger-health.js');
       const out = await tellTriggerTeam({ taskId, jobId: job.id, host: stall.host, reach: 'team', text: () => checkStallNotice(job, stall) });
+      await noteWatchTold('trigger-stalled', job.id, stall.lastMs, out);
       return out.to !== null;
     },
     mainTaskId: primaryMainTaskId,

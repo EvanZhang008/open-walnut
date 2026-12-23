@@ -26,6 +26,7 @@
  * The open faults live in WALNUT_HOME/local (never synced), written before the letter goes out with the op
  * key the store dedupes on. Leader only: it holds every session's record.
  */
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
@@ -132,6 +133,7 @@ export class MachineStops {
   private chain: Promise<unknown> = Promise.resolve()
   private soon: ReturnType<typeof setTimeout> | null = null
   private tick: ReturnType<typeof setInterval> | null = null
+  private beat: WatchLoop | null = null
   private readonly loaded: Promise<void>
   private dirty = false
 
@@ -156,7 +158,8 @@ export class MachineStops {
   }
 
   start(): void {
-    this.tick = setInterval(() => { if (homeWritesStopped()) return; void this.look() }, TICK_MS)
+    this.beat = watchLoop('machine-stop', TICK_MS)
+    this.tick = setInterval(() => { if (homeWritesStopped()) return; this.beat?.tick(() => this.look()) }, TICK_MS)
     this.tick.unref?.()
   }
 
@@ -164,6 +167,7 @@ export class MachineStops {
     if (this.soon) clearTimeout(this.soon)
     if (this.tick) clearInterval(this.tick)
     this.soon = this.tick = null
+    this.beat?.stop()
   }
 
   handleEvent = (event: BusEvent): void => {
@@ -288,6 +292,7 @@ export class MachineStops {
 
   private serial<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
     const next = this.chain.then(() => this.loaded).then(fn).catch((err: unknown) => {
+      loopFailed('machine-stop', err)
       log.session.warn('machine stop: a check failed', { error: message(err) })
       return fallback
     })

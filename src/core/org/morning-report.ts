@@ -9,6 +9,7 @@
  * primary's minute clock as the node's letter. It starts the node's away thread when the user is
  * away (human-inbox/away-thread.ts), so the updates after it join it.
  */
+import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import path from 'node:path';
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
@@ -196,18 +197,21 @@ export async function sendReport(task: Task, since: number, now = Date.now()): P
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let ticking = false;
 
 /** Primary only: send each scheduled report when its time comes. Never on an ephemeral copy. */
 export function startReportClock(everyMs = 60_000): void {
   if (timer || IS_EPHEMERAL) return;
-  timer = setInterval(() => { if (homeWritesStopped()) return; void tickReports(); }, everyMs);
+  beat = watchLoop('report-clock', everyMs);
+  timer = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => tickReports()); }, everyMs);
   timer.unref?.();
 }
 
 export function stopReportClock(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  beat?.stop();
 }
 
 /**

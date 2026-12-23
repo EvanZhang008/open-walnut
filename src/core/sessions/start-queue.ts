@@ -18,6 +18,7 @@
  * off, `=1` lets an ephemeral server run every entry.
  */
 
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { randomUUID } from 'node:crypto';
 import type { StartQueueEntry, Task, TaskPriority } from '../types.js';
 import { log } from '../../logging/index.js';
@@ -398,15 +399,19 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
 
 let first: ReturnType<typeof setTimeout> | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let notBefore: number | undefined;
 let live = false;
 
-function drainLogged(): void {
-  void drainStartQueue(notBefore !== undefined ? { notBefore } : {})
+function drainLogged(): Promise<void> {
+  return drainStartQueue(notBefore !== undefined ? { notBefore } : {})
     .then((r) => {
       if (r.started.length || r.failed.length) log.session.info('start queue: old queued starts run', { started: r.started, failed: r.failed, held: r.held });
     })
-    .catch((err) => log.session.warn('start queue: pass failed', { error: err instanceof Error ? err.message : String(err) }));
+    .catch((err) => {
+      loopFailed('start-queue', err);
+      log.session.warn('start queue: pass failed', { error: err instanceof Error ? err.message : String(err) });
+    });
 }
 
 /** On the primary, after boot. */
@@ -415,9 +420,10 @@ export async function startStartQueue(opts: { ephemeral?: boolean; cloud?: boole
   if (live || opts.cloud || flag === '0') return { stop: () => {} };
   live = true;
   notBefore = opts.ephemeral && flag !== '1' ? Date.now() : undefined;
-  first = setTimeout(() => { first = null; drainLogged(); }, START_QUEUE_FIRST_MS);
+  first = setTimeout(() => { first = null; void drainLogged(); }, START_QUEUE_FIRST_MS);
   first.unref?.();
-  timer = setInterval(() => drainLogged(), START_QUEUE_INTERVAL_MS);
+  beat = watchLoop('start-queue', START_QUEUE_INTERVAL_MS);
+  timer = setInterval(() => beat?.tick(drainLogged), START_QUEUE_INTERVAL_MS);
   timer.unref?.();
   return { stop: stopStartQueue };
 }
@@ -427,6 +433,7 @@ export function stopStartQueue(): void {
   live = false;
   if (first) clearTimeout(first);
   if (timer) clearInterval(timer);
+  beat?.stop();
   first = null;
   timer = null;
 }

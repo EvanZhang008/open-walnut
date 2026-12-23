@@ -3,6 +3,7 @@
  * check times, and the notes that are due. Started with the server (startRealUse), stopped with
  * it. The Health alarms that read the counters are in usage-alarms.ts.
  */
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
 import { flushUsage, setWatchedOps, startUsageRecorder, stopUsageRecorder } from './record.js'
 import { lastEventLine, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
@@ -201,6 +202,7 @@ async function tellVerdict(w: Watch, summary: string, again: { rowId: string; to
 }
 
 let timer: ReturnType<typeof setInterval> | null = null
+let beat: WatchLoop | null = null
 let busy = false
 
 const CLOSE_SUBSCRIBER = 'usage-watch-close'
@@ -225,19 +227,21 @@ export function startRealUse(): void {
       })().catch(() => { /* a record, never a failure */ })
     }, { global: true, interest: [EventNames.TASK_UPDATED, EventNames.TASK_COMPLETED] })
   }).catch(() => { /* no bus in this process */ })
+  beat = watchLoop('real-use', 60_000)
   timer = setInterval(() => {
     if (busy) return
     busy = true
-    void (async () => {
+    beat?.tick(async () => {
       try {
         setWatchedOps(listWatches({ states: ['watching'] }).flatMap((w) => w.targets.filter((t) => t.startsWith('op:')).map((t) => t.slice(3))))
         await rejudgeEndedWatches()
         await checkDueWatches()
         await sendDueNotes(routeDeps)
       } catch (err) {
+        loopFailed('real-use', err)
         log.obs.warn('usage watch: tick failed', { error: err instanceof Error ? err.message : String(err) })
       } finally { busy = false }
-    })()
+    })
   }, 60_000)
   timer.unref?.()
 }
@@ -246,6 +250,7 @@ export function startRealUse(): void {
 export function stopRealUse(): Promise<void> {
   if (timer) clearInterval(timer)
   timer = null
+  beat?.stop()
   rejudged = false
   void import('../event-bus.js').then(({ bus }) => bus.unsubscribe(CLOSE_SUBSCRIBER)).catch(() => { /* never subscribed */ })
   stopUsageRecorder()

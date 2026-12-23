@@ -32,6 +32,7 @@
  * in memory started at zero after each one, so the same session was asked about the same turn
  * five minutes after every restart.
  */
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
@@ -87,6 +88,7 @@ async function saveAsked(nowMs: number): Promise<void> {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let beat: WatchLoop | null = null;
 let passRunning = false;
 
 /** Whether a task's stored status misses its session's last turn. Pure; exported for tests. */
@@ -217,6 +219,7 @@ export async function runStatusReconcile(nowMs = Date.now()): Promise<string[]> 
       }
     }
   } catch (err) {
+    loopFailed('status-reconcile', err);
     log.session.warn('status reconcile pass failed', { error: err instanceof Error ? err.message : String(err) });
   } finally {
     passRunning = false;
@@ -238,6 +241,7 @@ async function reconcileTick(): Promise<void> {
     const { runWatchPass } = await import('./task-watch.js');
     await runWatchPass();
   } catch (err) {
+    loopFailed('status-reconcile', err);
     log.session.warn('task watch pass failed', { error: err instanceof Error ? err.message : String(err) });
   } finally {
     watchRunning = false;
@@ -247,13 +251,16 @@ async function reconcileTick(): Promise<void> {
 /** Primary only. */
 export function startStatusReconcile(): void {
   if (timer) return;
-  timer = setInterval(() => { void reconcileTick(); }, RECONCILE_EVERY_MS);
+  // A pass may wait for the answers of several sessions.
+  beat = watchLoop('status-reconcile', RECONCILE_EVERY_MS, { hungMs: 60 * 60_000 });
+  timer = setInterval(() => beat?.tick(reconcileTick), RECONCILE_EVERY_MS);
   timer.unref?.();
 }
 
 export function stopStatusReconcile(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  beat?.stop();
   // As a restart does: the counted asks are read back from disk at the next pass.
   lastAsked.clear();
   loaded = false;

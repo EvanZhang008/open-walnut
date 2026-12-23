@@ -13,12 +13,14 @@ import path from 'node:path'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { allAlarms, BUILTIN_ALARMS, builtinAlarm, setCustomAlarms } from './alarms.js'
-import { CustomMetricRunner, customAlarmDefs, readCustomMetrics } from './custom-metrics.js'
+import { CustomMetricRunner, customAlarmDefs, readCustomMetrics, type CustomMetricConfig } from './custom-metrics.js'
 import { MinuteCollector } from './collect.js'
 import { fillPattern, MINUTE_MS } from './evaluate.js'
 import { effectiveOverride, FIX_TASKS_PER_DAY, HealthMonitor, INVESTIGATION_FIX_TASKS_PER_DAY, overrideHolds, type FixMode } from './engine.js'
 import { setGaugeSink } from './gauges.js'
 import { HealthStore } from './store.js'
+import { setBlindMetrics } from '../watch-guard/blind-metrics.js'
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { LOG_ALARM_TITLE } from './log-alarms.js'
 import type { AlarmDef, AlarmInstanceState, AlarmOverride, AlarmState } from './types.js'
 
@@ -129,11 +131,13 @@ export async function startHealthMonitor(opts: StartOptions): Promise<HealthMoni
 
 let customTimer: ReturnType<typeof setInterval> | null = null
 let customRunner: CustomMetricRunner | null = null
+let customBeat: WatchLoop | null = null
 
 /** The person's own command metrics (custom-metrics.ts): their alarms show everywhere, their commands run only where actions are on. */
 function startCustomMetrics(monitor: HealthMonitor): void {
   const runner = new CustomMetricRunner((k, v) => monitor.setGauge(k, v))
   let seen = ''
+  let titles = new Map<string, CustomMetricConfig>()
   const tick = async (): Promise<void> => {
     try {
       const { getConfig } = await import('../config-manager.js')
@@ -142,13 +146,20 @@ function startCustomMetrics(monitor: HealthMonitor): void {
       const list = readCustomMetrics(raw, key !== seen)
       seen = key
       setCustomAlarms(customAlarmDefs(list))
+      titles = new Map(list.map((m) => [m.id, m]))
       if (actionsOn) void runner.tick(list, Date.now())
     } catch (err) {
+      loopFailed('health-custom-metrics', err)
       log.obs.warn('health monitor: custom metrics not read', { error: err instanceof Error ? err.message : String(err) })
     }
   }
+  setBlindMetrics(() => runner.failing().map(({ id, sinceMs, error }) => {
+    const m = titles.get(id)
+    return { id, title: m?.title?.trim() || id, sinceMs, error, ...(m?.owner_task ? { taskId: m.owner_task } : {}) }
+  }))
   void tick()
-  customTimer = setInterval(() => { void tick() }, MINUTE_MS)
+  customBeat = watchLoop('health-custom-metrics', MINUTE_MS)
+  customTimer = setInterval(() => customBeat?.tick(tick), MINUTE_MS)
   customTimer.unref?.()
   customRunner = runner
 }
@@ -156,6 +167,8 @@ function startCustomMetrics(monitor: HealthMonitor): void {
 export function stopHealthMonitor(): void {
   if (customTimer) clearInterval(customTimer)
   customTimer = null
+  customBeat?.stop()
+  setBlindMetrics(null)
   customRunner?.stop()
   customRunner = null
   setCustomAlarms([])

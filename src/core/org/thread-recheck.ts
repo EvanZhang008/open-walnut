@@ -30,6 +30,7 @@
  * while the org is off; a node whose team or session the user stopped is not woken. `WALNUT_THREAD_RECHECK=0`
  * turns it off.
  */
+import { loopFailed, watchLoop } from '../watch-guard/loops.js';
 import { IS_EPHEMERAL } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
@@ -518,6 +519,7 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
     // threads_explicit_open: a node whose open-thread list is HELD_WAKE_MS old gets it with a note of its own; one this pass woke has it on that note.
     woken.push(...await (await import('./threads-held-wake.js')).runHeldWake(nodes.filter((n) => !woken.includes(n.id)), nowMs));
   } catch (err) {
+    loopFailed('thread-recheck', err);
     log.task.warn('org threads: overdue re-check pass failed', { error: err instanceof Error ? err.message : String(err) });
   } finally {
     passRunning = false;
@@ -529,7 +531,8 @@ export function startThreadRecheck(): { stop: () => void } {
   // Held here, not only by where the server starts it: on an ephemeral server a copied node's session
   // is the real one's id, so a note there would start a turn in the real session (thread-note-count.ts counts instead).
   if (!recheckPassesRun() || timer) return { stop: () => {} };
-  timer = setInterval(() => { void runThreadRecheck(); }, THREAD_RECHECK_SCAN_MS);
+  const beat = watchLoop('thread-recheck', THREAD_RECHECK_SCAN_MS);
+  timer = setInterval(() => beat.tick(() => runThreadRecheck()), THREAD_RECHECK_SCAN_MS);
   timer.unref?.();
-  return { stop: () => { if (timer) clearInterval(timer); timer = null; } };
+  return { stop: () => { beat.stop(); if (timer) clearInterval(timer); timer = null; } };
 }

@@ -24,6 +24,8 @@ export interface TaskWatch {
   set_at: string;
   /** The last time the clock ran out (asked, or found nothing new). */
   polled_at?: string;
+  /** Since when the watcher had no session to hear an answer (watch-guard/sources.ts). */
+  unheard_since?: string;
 }
 
 export const WATCH_MIN_MS = 10 * 60_000;
@@ -88,8 +90,13 @@ export async function runWatchPass(nowMs = Date.now()): Promise<string[]> {
   const { askStatus, statusAskInFlight } = await import('./status-question.js');
   const { followerSession } = await import('./status-push.js');
   const { rideLine } = await import('./status-riding.js');
-  const polled = async (id: string): Promise<void> => {
-    await updateTaskRaw(id, (cur) => (cur.watch ? { watch: { ...cur.watch, polled_at: new Date(nowMs).toISOString() } } : {}), {
+  const polled = async (id: string, unheard = false): Promise<void> => {
+    await updateTaskRaw(id, (cur) => {
+      if (!cur.watch) return {};
+      const { unheard_since, ...rest } = cur.watch;
+      const at = new Date(nowMs).toISOString();
+      return { watch: { ...rest, polled_at: at, ...(unheard ? { unheard_since: unheard_since ?? at } : {}) } };
+    }, {
       emitEvent: false, source: 'task-watch', shouldUpdate: (cur) => !!cur.watch && cur.phase !== 'COMPLETE' && cur.status !== 'done',
     }).catch(() => undefined);
   };
@@ -109,7 +116,7 @@ export async function runWatchPass(nowMs = Date.now()): Promise<string[]> {
     }
     // Nowhere to tell the answer yet (the watcher's session is stopped): the clock restarts, no ask spent.
     const rec = await followerSession(watcher.id);
-    if (!rec) { await polled(task.id); continue; }
+    if (!rec) { await polled(task.id, true); continue; }
     // Its status line never crosses an incoming-item area (router/context-sharing.ts), to the
     // watcher's task or to the session that would read it: no ask is spent, nothing rides.
     const { mayShareTaskContext } = await import('../router/context-sharing.js');

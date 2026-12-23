@@ -20,6 +20,7 @@
  * after one that did not (the lid just closed, or its link is what failed), counted from when this
  * server could last watch (its own sleep is not the host's silence).
  */
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import os from 'node:os'
 import { isFollower } from '../server-role.js'
 import { log } from '../../logging/index.js'
@@ -255,13 +256,16 @@ export async function reportHostDownGauges(): Promise<string[]> {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null
+let beat: WatchLoop | null = null
 
 export function startHostDownWatch(): void {
   if (timer) return
+  beat = watchLoop('host-down', TICK_MS)
   const tick = () => {
-    void reportHostDownGauges().catch((err) => {
+    beat?.tick(() => reportHostDownGauges().catch((err) => {
+      loopFailed('host-down', err)
       log.obs.warn('host down: count failed', { error: err instanceof Error ? err.message : String(err) })
-    })
+    }))
   }
   tick()
   timer = setInterval(tick, TICK_MS)
@@ -270,6 +274,7 @@ export function startHostDownWatch(): void {
 
 export function stopHostDownWatch(): void {
   if (timer) { clearInterval(timer); timer = null }
+  beat?.stop()
   latest = new Map()
   swept = new Set()
   linkedAt = new Map()

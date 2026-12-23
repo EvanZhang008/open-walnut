@@ -338,6 +338,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/check-call-report.ts',
   // What a check run that could not read its source reports (unreadableOfRun): same lockstep rule.
   'src/providers/trigger-unreadable-core.ts',
+  'src/providers/trigger-due-core.ts',
   // The sign-ins a host's checks read through, and the reading of a run while one is out.
   'src/providers/trigger-sign-in-core.ts',
   // The CLI's refusal to answer a call into a file on a machine without the user's data (wn-cli.ts).

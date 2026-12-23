@@ -8,6 +8,7 @@
  * instance from log-alarms.ts.
  */
 
+import { LOOP_DOWN_METRIC } from '../watch-guard/loops.js'
 import type { AlarmDef } from './types.js'
 import {
   HISTOGRAM_STALL_MESSAGE, MACHINE_STALL_RECORD_MESSAGE, PROBE_LATE_MESSAGE, SHORT_HOLD_RECORD_MESSAGE, SHORT_HOLDS_CAPPED_MESSAGE, STALL_LOG_SUBSYSTEM, STALL_MACHINE_METRIC,
@@ -257,6 +258,16 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     // notBreaching: the gauge lives in the leader's process, so after a restart a target no
     // round has met yet reads OK until a round finds its disk full again.
     metric: `${DISK_FULL_METRIC}{target=*}`, kind: 'gauge', stat: 'last', periodMin: 5, comparison: '>=', threshold: 1,
+    evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
+    unit: '', action: { then: 'fix-task' },
+  },
+  {
+    // The clocks that tell someone something later (watch-guard/loops.ts), this monitor's own
+    // excepted: the watch pass reads that one (watch-guard/sources.ts).
+    id: LOOP_DOWN_METRIC,
+    title: 'A background watch stopped working',
+    description: 'One of Walnut\'s own clocks that tell somebody something later (missed runs, re-checks of open asks, held messages) hangs, stopped, or fails every time, so what it should say goes unsaid. An agent finds out why.',
+    metric: `${LOOP_DOWN_METRIC}{loop=*}`, kind: 'gauge', stat: 'last', periodMin: 5, comparison: '>=', threshold: 1,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
     unit: '', action: { then: 'fix-task' },
   },

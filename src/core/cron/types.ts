@@ -5,6 +5,7 @@
 
 import type { SubsystemLogger } from '../../logging/index.js';
 import type { MachineFaultKind, MachineRecord, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
+import type { CheckDue } from '../../providers/trigger-due-core.js';
 
 /** A fire the server keeps until it is delivered (CronJobState.owedFires): the daemon's event, without a host delivery. */
 /**
@@ -428,6 +429,10 @@ export type CronJobState = {
    * (trigger-apply.ts UNREADABLE_TELL_AFTER_MS). Any other outcome ends it.
    */
   unreadableSinceMs?: number;
+  /** Check jobs only: what the watch must have told by a time, as its last quiet check said (providers/trigger-due-core.ts). */
+  due?: CheckDue[];
+  /** Ids this trigger fired since it said it owes something by a time: the ones that kept their word (watch-guard/due.ts). */
+  dueFired?: string[];
   /** The run of unreadable checks (named by its start) the owning task or its lead was told about. */
   unreadableToldSinceMs?: number;
   /** When it was last told one (trigger-apply.ts UNREADABLE_TELL_AGAIN_MS). */

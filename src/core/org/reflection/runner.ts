@@ -5,6 +5,7 @@
  * first time starts from now (state.ts `since`), never from its history. After 19:45 local, each
  * node's day record goes to its own session once (nightly.ts).
  */
+import { watchLoop } from '../../watch-guard/loops.js';
 import { log } from '../../../logging/index.js';
 import { orgDisplayTitle } from '../org-tree.js';
 
@@ -49,10 +50,12 @@ export async function reflectionPass(): Promise<number> {
 
 /** Start the clock; returns its stop. */
 export function startReflectionRunner(): () => void {
-  const tick = () => { void reflectionPass().catch(() => {}); };
+  // A pass asks a model about each node.
+  const beat = watchLoop('reflection', PASS_EVERY_MS, { hungMs: 2 * 60 * 60_000 });
+  const tick = () => beat.tick(reflectionPass);
   const first = setTimeout(tick, FIRST_PASS_MS);
   const every = setInterval(tick, PASS_EVERY_MS);
   first.unref?.();
   every.unref?.();
-  return () => { clearTimeout(first); clearInterval(every); };
+  return () => { beat.stop(); clearTimeout(first); clearInterval(every); };
 }

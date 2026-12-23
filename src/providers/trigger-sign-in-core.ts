@@ -81,9 +81,12 @@ export function signInStateOf(proc: { exitCode: number | null; timedOut?: boolea
   return proc.exitCode === 0 ? 'in' : proc.exitCode === 1 ? 'out' : 'unknown';
 }
 
+/** In every such reason: a sign-in is what is out, not the check. */
+export const SIGNED_OUT_WORDS = 'is signed out on this host';
+
 /** The reason a run of a check that reads through a signed-out sign-in reports. */
 export function signedOutReason(name: string, failed?: string): string {
-  return `${name} is signed out on this host, so this check read nothing${failed ? ` (its run failed: ${failed})` : ''}`;
+  return `${name} ${SIGNED_OUT_WORDS}, so this check read nothing${failed ? ` (its run failed: ${failed})` : ''}`;
 }
 
 const SCRIPT_EXT = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl)$/i;

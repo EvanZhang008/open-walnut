@@ -262,6 +262,7 @@ death).
 | Model calls (providers, catalog) | `src/model/` | `sendMessage` + provider adapters |
 | Core (tasks/sessions data) | `src/core/` | skill `walnut-core-internals` + [src/core/AGENTS.md](./src/core/AGENTS.md) |
 | Sessions (local + SSH) | `src/providers/` | [ARCHITECTURE.md](./ARCHITECTURE.md), [session lifecycle](./docs/reference/session-lifecycle.md) |
+| Watches that stop | `src/core/watch-guard/` | [watch guard](./docs/reference/watch-guard.md) |
 | Session daemon | `src/providers/daemon-standalone.ts` | [session daemon](./docs/reference/session-daemon.md) |
 | Web GUI | `src/web/`, `web/src/` | skill `walnut-web-frontend` + [web/src/AGENTS.md](./web/src/AGENTS.md) |
 | iOS app | `ios-native/` (xcodegen; `project.yml`) | frozen contract [API v1](./docs/reference/api-v1.md) |
