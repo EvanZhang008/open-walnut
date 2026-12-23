@@ -12,6 +12,7 @@ import { walnutLetterLanguage } from './walnut-letters/languages.js';
 import { hintStep, signInSteps, stepIn, STEPS_END, withSteps, type LetterClock, type SignInStep } from './walnut-letters/sign-in-words.js';
 import { loginCommandWords } from '../sign-in-ask.js';
 import { isOwnMachineHost } from '../own-machine.js';
+import { ownRowsOf } from '../hosts/this-machine-row.js';
 import { mirrorLetterTitle } from '../notifications/letter-bridge.js';
 import { log } from '../../logging/index.js';
 
@@ -38,10 +39,13 @@ export async function refreshSignInLetter(id: string, clock: LetterClock = { now
     const said = await Promise.all(letter.thread.filter((t) => t.from === 'agent').reverse()
       .map(async (t) => (t.bodyFile ? await read(t.bodyFile).catch(() => '') : '') || t.text));
     const words = loginCommandWords(config.ssh_login_hint);
-    const own = ['Mac', 'MacBook', 'this computer', 'this machine'];
-    const known = [...new Set([...Object.keys(hosts), ...credentialScopes(ask).map((s) => s.host)])].filter((h) => !isOwnMachineHost(h));
+    // A leader switch leaves this machine its own row in config.hosts: that name is this machine too.
+    const ownRows = ownRowsOf(config);
+    const isOwn = (h: string) => isOwnMachineHost(h) || ownRows.includes(h);
+    const own = ['Mac', 'MacBook', 'this computer', 'this machine', ...ownRows.flatMap((h) => [h, nameOf(h)])];
+    const known = [...new Set([...Object.keys(hosts), ...credentialScopes(ask).map((s) => s.host)])].filter((h) => !isOwn(h));
     const stepOf = (host: string): SignInStep | undefined => {
-      if (isOwnMachineHost(host)) return hintStep(config.ssh_login_hint);
+      if (isOwn(host)) return hintStep(config.ssh_login_hint);
       const names = [host, nameOf(host)];
       const others = [...own, ...known.filter((h) => h !== host).flatMap((h) => [h, nameOf(h)])].filter((n) => !names.includes(n));
       for (const text of said) { const step = stepIn(text, names, others, words); if (step) return step; }

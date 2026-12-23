@@ -19,8 +19,6 @@ export interface SshCertExpiryParams {
   expiresAt: number;
   /** When the letter is written (epoch ms). */
   now: number;
-  /** The user's clock (this machine's when left out). */
-  timeZone?: string;
   /** config `ssh_login_hint`, as the user wrote it. */
   hint?: string;
   /** The credential is stored and renewed here, not on hosts. */
@@ -76,13 +74,13 @@ function namedHosts(lang: LetterLang, hosts: readonly string[], bold: boolean): 
 }
 
 /** The turn the letter gets when the certificate has run out and a fresh sign-in fails: plain text (a thread turn reads as written). */
-export function sshCertExpiredTurn(lang: LetterLang, p: { hosts: string[]; expiresAt: number; hint?: string; error?: string; owner?: string; timeZone?: string }): string {
+export function sshCertExpiredTurn(lang: LetterLang, p: { hosts: string[]; expiresAt: number; hint?: string; error?: string; owner?: string }): string {
   const w = WORDS[lang];
   const owner = machineLabel(lang, p.owner ?? yourMachine());
   const step = hintStep(p.hint);
   const lines = [
     `${w.expired(owner, namedHosts(lang, p.hosts, false))}${lang === 'zh' ? '' : ' '}${step ? w.step(stepClause(lang, step, owner, false), 'words' in step) : w.renew(owner)}`,
-    w.exact(fixedTimeWords(p.expiresAt, p.timeZone)),
+    w.exact(fixedTimeWords(lang, p.expiresAt)),
   ];
   if (p.error) lines.push(`${w.sshSaid} ${p.error.replace(/\s+/g, ' ').slice(0, 300)}`);
   lines.push(w.closes);
@@ -100,11 +98,11 @@ export const SSH_CERT_EXPIRY = letterKind<SshCertExpiryParams>({
   type: 'review',
   callers: ['src/core/hosts/ssh-cert-expiry-alert.ts'],
   marked: true,
-  render: (lang, { hosts, expiresAt, now, timeZone, hint, expired, error, owner }) => {
+  render: (lang, { hosts, expiresAt, now, hint, expired, error, owner }) => {
     const w = WORDS[lang];
     const step = hintStep(hint);
     const machine: SignInMachine = { name: machineLabel(lang, owner ?? yourMachine()), own: true, runsOut: [{ kind: 'ssh-certificate', at: expiresAt }], ...(step ? { step } : {}) };
-    const clock: LetterClock = { now: expired ? Math.max(now, expiresAt) : now, ...(timeZone ? { timeZone } : {}) };
+    const clock: LetterClock = { now: expired ? Math.max(now, expiresAt) : now };
     const details = [w.what(machine.name, namedHosts(lang, hosts, true))];
     if (expired && error) details.push(`${w.sshSaid} ${error.replace(/\s+/g, ' ').slice(0, 300)}`);
     return { subject: signInTitle(lang, [machine], clock), markdown: `${signInSteps(lang, [machine], clock)}${STEPS_END}${details.join('\n\n')}` };

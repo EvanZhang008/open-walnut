@@ -343,6 +343,7 @@ const OWN_ROW_AWARE: Record<string, string> = {
   'src/core/hosts/joined-twins.ts': 'pickableHosts leaves it out of every list a person or a collector picks from',
   'src/core/hosts/ssh-cert-expiry-alert.ts': 'this machine signs in to no ssh door of its own',
   'src/core/hosts/found-host-alert.ts': 'a found-host card is never raised for it',
+  'src/core/human-inbox/sign-in-refresh.ts': 'a sign-in letter gives it this machine\'s own step; the other rows are names to look for in a sentence, none is dialled',
   'src/core/host-server/index.ts': 'reconcileAllHostServers names it so the manager gives it the this-computer view, and the tunnel is never placed on it',
   'src/core/routines/clock-placement.ts': 'a clock it held before the switch is taken back by this server',
   'src/core/sessions/external-session-import.ts': 'the import scan reads this machine as `__local__`',

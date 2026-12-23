@@ -5,7 +5,7 @@
  * put the config's English step inside a Chinese sentence, and gave the second machine's step only in a
  * later message.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -20,7 +20,10 @@ import { HOST_SIGN_IN } from '../../src/core/human-inbox/walnut-letters/host-sig
 import { hintStep, signInTitle, stepIn, whenWords } from '../../src/core/human-inbox/walnut-letters/sign-in-words.js'
 
 const HOUR = 3_600_000
-const timeZone = 'America/Los_Angeles'
+/** The server writes in its own zone: the user's. */
+const ZONE_WAS = process.env.TZ
+beforeAll(() => { process.env.TZ = 'America/Los_Angeles' })
+afterAll(() => { process.env.TZ = ZONE_WAS })
 /** 2:25 at night, and 18:00 the evening before, on that clock. */
 const NIGHT = Date.UTC(2026, 11, 23, 10, 25, 19)
 const EVENING = Date.UTC(2026, 11, 23, 2, 0)
@@ -31,16 +34,16 @@ const zh = {
 
 describe('the time on the user\'s clock', () => {
   it('says it as a person would, whatever day it is read', () => {
-    const at = (now: number) => [whenWords('en', NIGHT, { now, timeZone }), whenWords('zh', NIGHT, { now, timeZone })]
+    const at = (now: number) => [whenWords('en', NIGHT, { now }), whenWords('zh', NIGHT, { now })]
     expect(at(EVENING)).toEqual(['tonight at 2:25 AM', zh.tonight])
     expect(at(NIGHT - HOUR)).toEqual(['today at 2:25 AM', '\u4eca\u5929\u51cc\u6668 2:25'])
     expect(at(NIGHT + 24 * HOUR)).toEqual(['yesterday at 2:25 AM', '\u6628\u5929\u51cc\u6668 2:25'])
     expect(at(NIGHT + 72 * HOUR)).toEqual(['on Dec 23 at 2:25 AM', '12 \u6708 23 \u65e5 2:25'])
-    expect(whenWords('zh', Date.UTC(2026, 11, 23, 23, 5), { now: EVENING, timeZone })).toBe('\u660e\u5929 15:05')
+    expect(whenWords('zh', Date.UTC(2026, 11, 23, 23, 5), { now: EVENING })).toBe('\u660e\u5929 15:05')
   })
   it('the title: ahead, for bed time, run out on one machine, on all', () => {
     const m = (name: string, at?: number) => ({ name, runsOut: [{ kind: 'login' as const, ...(at ? { at } : {}) }] })
-    const t = (ms: Array<ReturnType<typeof m>>, now: number) => signInTitle('en', ms, { now, timeZone })
+    const t = (ms: Array<ReturnType<typeof m>>, now: number) => signInTitle('en', ms, { now })
     expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + 10_000)], EVENING)).toBe('Sign-in runs out tonight at 2:25 AM: sign in again on your Mac and Dev box before bed')
     expect(t([m('your Mac', NIGHT), m('Dev box', NIGHT + HOUR)], EVENING)).toMatch(/^Sign-in runs out as early as tonight at 2:25 AM/)
     expect(t([m('your Mac', EVENING + HOUR)], EVENING)).toBe('Sign-in runs out tonight at 7:00 PM: sign in again on your Mac')
@@ -84,11 +87,11 @@ describe('the step', () => {
 })
 
 describe('guard: no sign-in letter of Walnut\'s own shows UTC or the hint\'s English in a Chinese letter', () => {
-  const mac = { hosts: ['Dev box'], owner: 'your Mac', expiresAt: NIGHT, now: EVENING, timeZone, hint: HINT }
+  const mac = { hosts: ['Dev box'], owner: 'your Mac', expiresAt: NIGHT, now: EVENING, hint: HINT }
   const all = () => [
     ...[SSH_CERT_EXPIRY.render('zh', mac), SSH_CERT_EXPIRY.render('zh', { ...mac, expired: true, error: 'Permission denied' }),
       HOST_SIGN_IN.render('zh', { hosts: [{ label: 'Dev box' }], hint: HINT })].map((l) => `${l.subject}\n${l.markdown}`),
-    sshCertExpiredTurn('zh', { hosts: ['Dev box'], owner: 'your Mac', expiresAt: NIGHT, hint: HINT, timeZone }),
+    sshCertExpiredTurn('zh', { hosts: ['Dev box'], owner: 'your Mac', expiresAt: NIGHT, hint: HINT }),
   ]
   it('in any of its texts', () => {
     for (const text of all()) {

@@ -8,7 +8,7 @@
  * that neither sends it twice nor forgets it, and the sign-in alert joining it instead of a second
  * letter.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -304,10 +304,12 @@ describe('the SSH certificate letter', () => {
     expect(await back.episode()).toBeNull()
   })
 
-  it('reads in Chinese for a Chinese letter language', () => {
-    const { subject } = SSH_CERT_EXPIRY.render('zh', { hosts: ['Dev box'], owner: 'your Mac', expiresAt: EXPIRES, now: EXPIRES - 2 * HOUR, timeZone: 'America/Los_Angeles' })
+  it('reads in Chinese for a Chinese letter language, on the server\'s clock', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const { subject } = SSH_CERT_EXPIRY.render('zh', { hosts: ['Dev box'], owner: 'your Mac', expiresAt: EXPIRES, now: EXPIRES - 2 * HOUR })
     expect(subject).toBe('\u4eca\u5929 7:52 \u767b\u5f55\u8fc7\u671f\uff0c\u8bf7\u5728\u4f60\u7684 Mac \u4e0a\u91cd\u65b0\u767b\u5f55\u4e00\u6b21')
-    expect(sshCertExpiredTurn('zh', { hosts: ['Dev box'], expiresAt: EXPIRES, timeZone: 'America/Los_Angeles' })).toContain('2026-11-04 07:52 PST')
+    expect(sshCertExpiredTurn('zh', { hosts: ['Dev box'], expiresAt: EXPIRES })).toContain('11 \u6708 4 \u65e5 7:52')
   })
 
   it('a step in another script than the letter stands apart after a colon, and the generic step asks once', () => {

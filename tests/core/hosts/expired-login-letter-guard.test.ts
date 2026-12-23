@@ -18,6 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHostAuthAlert, LOGIN_FAILURE_KINDS } from '../../../src/core/hosts/host-auth-alert.js'
 import { createCertExpiryAlert, certLetterHandedOff } from '../../../src/core/hosts/ssh-cert-expiry-alert.js'
+import { whenWords } from '../../../src/core/human-inbox/walnut-letters/sign-in-words.js'
 import { readSignInOwnerLetter } from '../../../src/core/sign-in-ask.js'
 
 const HOUR = 3_600_000
@@ -152,7 +153,10 @@ describe('a certificate past its expiry reaches the one letter, even while Walnu
     const sent: Array<{ subject: string; markdown: string }> = []
     await cert(sent, { ok: false, error: 'Permission denied (publickey).' }).check()
     expect(sent).toHaveLength(1)
-    expect(sent[0]!.subject).toContain('expired at')
+    expect(sent[0]!.subject).toMatch(/^Sign-in ran out/)
+    // The step says when, on the user's clock.
+    expect(sent[0]!.markdown).toContain(`ran out ${whenWords('en', EXPIRES, { now: clock })}`)
+    expect(sent[0]!.subject + sent[0]!.markdown).not.toContain('in about')
   })
 
   it('both paths together are one letter: the frame after the expired certificate letter joins it', async () => {

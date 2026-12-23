@@ -280,7 +280,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     if (!ep || !letterId || ep.expiredTold) return
     await deps.addTurn(letterId, sshCertExpiredTurn(await lang(), {
       hosts: ep.labels.length ? ep.labels : ep.hosts, expiresAt: ep.expiresAt, ...(error ? { error } : {}), hint: await hint(),
-      owner: await deps.ownerLabel?.(), ...(deps.timeZone ? { timeZone: deps.timeZone() } : {}),
+      owner: await deps.ownerLabel?.(),
     }))
     ep.expiredTold = true
     await save()
@@ -307,7 +307,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     const ep = episode!
     const { subject, markdown } = SSH_CERT_EXPIRY.render(await lang(), {
       hosts: ep.labels.length ? ep.labels : ep.hosts, expiresAt: ep.expiresAt, now: now(), hint: await hint(),
-      owner: await deps.ownerLabel?.(), ...(deps.timeZone ? { timeZone: deps.timeZone() } : {}),
+      owner: await deps.ownerLabel?.(),
       ...(expired ? { expired: true, ...(expired.error ? { error: expired.error } : {}) } : {}),
     })
     const sent = await deps.send({ subject, markdown, opKey: ep.opKey, expiresAt: ep.expiresAt })

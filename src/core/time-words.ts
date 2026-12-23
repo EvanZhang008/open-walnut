@@ -109,6 +109,12 @@ export function clockTime(value: TimeInput, opts?: Pick<TimeWordsOptions, 'secon
   return `${h % 12 || 12}:${two(d.getMinutes())}${opts?.seconds ? `:${two(d.getSeconds())}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
+/** "21:40", "2:25": the clock inside Chinese words, which say no AM or PM (a letter in Chinese). */
+export function clock24(value: TimeInput): string {
+  const d = toDate(value);
+  return d ? `${d.getHours()}:${two(d.getMinutes())}` : '';
+}
+
 /** "today", "yesterday", "tomorrow", else "Nov 20" (", 2025" when not this year). */
 export function dayDate(value: TimeInput, opts?: TimeWordsOptions): string {
   const d = toDate(value);

@@ -14,6 +14,7 @@
 import type { CredentialKind } from '../letter-types.js';
 import { MAC_WORDS, OTHER_WORDS } from '../../own-machine.js';
 import { loginCommandWords } from '../../sign-in-ask.js';
+import { clock24, clockTime, dayDate, pointInTime } from '../../time-words.js';
 import type { ByLang, LetterLang } from './languages.js';
 
 /** What to do on a machine: the command to run there, or the user's own words for it. */
@@ -28,8 +29,8 @@ export interface SignInMachine {
   own?: boolean;
 }
 
-/** The clock a letter is written by. */
-export interface LetterClock { now: number; timeZone?: string }
+/** When a letter is written; its times are in the server's zone, which is the user's (time-words.ts). */
+export interface LetterClock { now: number }
 
 /** The last time a Date holds: an expiry past it (a caller's nanoseconds) is named nowhere. */
 const MAX_DATE_MS = 8.64e15;
@@ -37,46 +38,39 @@ const DAY = 86_400_000;
 /** The most machines a title names; the rest are counted. */
 const NAMED_MAX = 3;
 
-interface Local { day: number; month: number; date: number; year: number; hour: number; minute: string }
-
-function local(ms: number, timeZone?: string): Local {
-  const p: Record<string, string> = {};
-  for (const { type, value } of new Intl.DateTimeFormat('en-US', { ...(timeZone ? { timeZone } : {}), hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }).formatToParts(ms)) p[type] = value;
-  const [year, month, date] = [Number(p.year), Number(p.month), Number(p.day)];
-  return { year, month, date, day: Date.UTC(year, month - 1, date) / DAY, hour: Number(p.hour), minute: p.minute! };
+/** A calendar day as a number, and the hour in it. */
+function local(ms: number): { day: number; hour: number } {
+  const d = new Date(ms);
+  return { day: Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY, hour: d.getHours() };
 }
 
-/** A time that stays right however late it is read: "2026-12-23 02:25 PST". */
-export function fixedTimeWords(ms: number, timeZone?: string): string {
-  const t = local(ms, timeZone);
-  const zone = new Intl.DateTimeFormat('en-US', { ...(timeZone ? { timeZone } : {}), timeZoneName: 'short' }).formatToParts(ms).find((x) => x.type === 'timeZoneName')?.value ?? '';
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${t.year}-${two(t.month)}-${two(t.date)} ${two(t.hour)}:${t.minute} ${zone}`.trim();
-}
+const monthDayZh = (ms: number, clock: string) => `${new Date(ms).getMonth() + 1} 月 ${new Date(ms).getDate()} 日 ${clock}`;
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** A time that stays right however late it is read: "Dec 23, 2:25 AM". */
+export function fixedTimeWords(lang: LetterLang, ms: number): string {
+  return lang === 'zh' ? monthDayZh(ms, clock24(ms)) : pointInTime(ms, { dated: true });
+}
 
 /** The time as the user would say it now. The small hours of the coming night are "tonight". */
-export function whenWords(lang: LetterLang, at: number, { now, timeZone }: LetterClock): string {
-  const [t, n] = [local(at, timeZone), local(now, timeZone)];
+export function whenWords(lang: LetterLang, at: number, { now }: LetterClock): string {
+  const [t, n] = [local(at), local(now)];
   const days = t.day - n.day;
   const tonight = (days === 0 && t.hour >= 18) || (days === 1 && t.hour < 6 && n.hour >= 12);
   if (lang === 'zh') {
-    const clock = `${t.hour}:${t.minute}`;
+    const clock = clock24(at);
     if (tonight) return `今晚 ${clock}`;
     if (days === 0) return `${t.hour < 6 ? '今天凌晨' : '今天'} ${clock}`;
     if (days === 1) return `${t.hour < 6 ? '明天凌晨' : t.hour < 12 ? '明早' : '明天'} ${clock}`;
     if (days === -1) return `${t.hour < 6 ? '昨天凌晨' : '昨天'} ${clock}`;
-    return `${t.month} 月 ${t.date} 日 ${clock}`;
+    return monthDayZh(at, clock);
   }
-  const clock = `${t.hour % 12 || 12}:${t.minute} ${t.hour < 12 ? 'AM' : 'PM'}`;
-  const day = tonight ? 'tonight' : days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : `on ${MONTHS[t.month - 1]} ${t.date}`;
-  return `${day} at ${clock}`;
+  const day = tonight ? 'tonight' : dayDate(at, { now });
+  return `${/\d/.test(day) ? 'on ' : ''}${day} at ${clockTime(at)}`;
 }
 
 /** It runs out while the user sleeps, and they are still up: the step is one for before bed. */
-function beforeBed(at: number, { now, timeZone }: LetterClock): boolean {
-  const [t, n] = [local(at, timeZone), local(now, timeZone)];
+function beforeBed(at: number, { now }: LetterClock): boolean {
+  const [t, n] = [local(at), local(now)];
   return t.hour < 8 && (t.day - n.day === 1 ? n.hour >= 12 : t.day === n.day && n.hour < 5);
 }
 
