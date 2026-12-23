@@ -32,7 +32,14 @@ function openLikeTheStores(threshold = 100): { db: Db; file: string } {
   db.pragma(`wal_autocheckpoint = ${threshold}`)
   db.pragma('synchronous = NORMAL')
   db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)')
+  checkpointedAgo(file, 24 * 3_600_000)
   return { db, file }
+}
+
+/** The database file as a checkpoint `ms` ago left it (nothing else writes it in WAL mode). */
+function checkpointedAgo(file: string, ms: number): void {
+  const at = new Date(Date.now() - ms)
+  fs.utimesSync(file, at, at)
 }
 
 /** About `pages` pages of rows, in commits of a few pages each. */
@@ -196,7 +203,7 @@ describe('WAL checkpoints off the event loop', () => {
     const { db, file } = openLikeTheStores(100)
     startWalCheckpointer({ everyMs: 3_600_000, gapMs: 3_600_000 })
     write(db, 200)
-    // The first checkpoint of a file in a process does not wait.
+    // Its last checkpoint was long ago: this one does not wait.
     const before = walCheckpointStats().runs
     await checkpointRound()
     await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
@@ -212,6 +219,35 @@ describe('WAL checkpoints off the event loop', () => {
     await checkpointRound()
     await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 2)
     expect(await walFramesPending(file)).toBe(0)
+  })
+
+  it('the gap runs across a restart: a file the last server checkpointed a moment ago waits, one it left long ago does not', async () => {
+    const { db, file } = openLikeTheStores(100)
+    // The last server's checkpoint, ten minutes ago; this one starts with a WAL past its threshold.
+    checkpointedAgo(file, 600_000)
+    startWalCheckpointer({ everyMs: 3_600_000, gapMs: 3_600_000 })
+    write(db, 200)
+    expect(await walFramesPending(file)).toBeGreaterThan(100)
+    const before = walCheckpointStats().runs
+    for (let i = 0; i < 3; i++) { await checkpointRound(); expect(walCheckpointsRunning()).toBe(0) }
+    expect(walCheckpointStats().runs).toBe(before)
+    // A restart later, the file's time is over the gap: the first round checkpoints.
+    stopWalCheckpointer()
+    checkpointedAgo(file, 3_700_000)
+    startWalCheckpointer({ everyMs: 3_600_000, gapMs: 3_600_000 })
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+    expect(await walFramesPending(file)).toBe(0)
+  })
+
+  it('a file whose time is ahead of the clock does not wait', async () => {
+    const { db, file } = openLikeTheStores(100)
+    checkpointedAgo(file, -3_600_000)
+    startWalCheckpointer({ everyMs: 3_600_000, gapMs: 3_600_000 })
+    write(db, 200)
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
   })
 
   it('the gap counts from the last full checkpoint: once it is up, the next round checkpoints', async () => {

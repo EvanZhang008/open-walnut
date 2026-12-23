@@ -25,6 +25,11 @@
  * distinct 16 KB groups. The copy's cost is noted for the disk-write ledger by those groups
  * (`walCopyGroups`), read from the wal-index's page numbers in the -shm before the run; a copy
  * another connection made (SQLite's own at a close, a TRUNCATE) at a page a frame.
+ *
+ * The gap runs across a restart, from the database file's own time (2026-12-23): it began anew at each
+ * start, and a server that restarts every 20 minutes checkpointed each file once more right after every
+ * start. 25 minutes of the live server's page numbers: the WALs took 202 MB and the copies 205 MB,
+ * because the search and notes indexes touch pages far apart, 16 KB each.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -42,9 +47,12 @@ export const CHECK_EVERY_MS = 10_000
  * Only where a page written costs more than itself (Apple silicon): elsewhere the copies are what
  * they write, and a bigger backlog would only move work to the stop's checkpoint on the loop.
  */
-export const CHECKPOINT_GAP_MS = VM_PAGE_BYTES > 4096 ? 15 * 60_000 : 0
-/** A WAL holding this many times its threshold's pages is checkpointed whatever the gap. */
-export const HARD_CAP_FACTOR = 4
+export const CHECKPOINT_GAP_MS = VM_PAGE_BYTES > 4096 ? 60 * 60_000 : 0
+/**
+ * A WAL holding this many times its threshold's pages is checkpointed whatever the gap: 8,000 pages
+ * (32 MB) for most stores. A start after a crash reads the whole WAL back, and a stop copies it.
+ */
+export const HARD_CAP_FACTOR = 8
 /** A checkpoint this slow is logged: the time it would have held the loop. */
 export const SLOW_CHECKPOINT_MS = 1_000
 export const FAILS_BEFORE_FALLBACK = 3
@@ -108,8 +116,8 @@ interface FileState {
   running: boolean
   fails: number
   pageSize: number | null
-  /** When its last checkpoint that left no frame behind began (0: none in this process). */
-  fullAt: number
+  /** When its last checkpoint that left no frame behind began (null: not read yet; 0: not known). */
+  fullAt: number | null
   /** Frames this module's runs copied that the next round's backfill reading will show. */
   ownCopied: number
 }
@@ -130,7 +138,7 @@ export function walCheckpointStats(): Readonly<typeof stats> { return { ...stats
 
 function stateOf(file: string): FileState {
   let s = files.get(file)
-  if (!s) { s = { running: false, fails: 0, pageSize: null, fullAt: 0, ownCopied: 0 }; files.set(file, s) }
+  if (!s) { s = { running: false, fails: 0, pageSize: null, fullAt: null, ownCopied: 0 }; files.set(file, s) }
   return s
 }
 
@@ -248,6 +256,18 @@ export async function walCopyGroups(file: string, from: number, to: number, page
 /** What one copied group costs the disk: a memory page, or the database page when that is bigger. */
 const groupBytes = (pageSize: number) => Math.max(pageSize, VM_PAGE_BYTES)
 
+/**
+ * When `file` was last checkpointed, as the file itself says: in WAL mode only a checkpoint writes it.
+ * A copy, or a checkpoint a reader cut short, moves its time too: the next one then waits up to the
+ * gap, or the cap. 0 when it cannot be read, or when its time is ahead of the clock (no gap then).
+ */
+async function writtenAt(file: string): Promise<number> {
+  try {
+    const at = (await fs.promises.stat(file)).mtimeMs
+    return at <= Date.now() ? at : 0
+  } catch { return 0 }
+}
+
 async function walBytes(file: string): Promise<number> {
   try { return (await fs.promises.stat(`${file}-wal`)).size } catch { return 0 }
 }
@@ -283,7 +303,9 @@ async function oneRound(): Promise<void> {
     } else pending = frames
     if (pending < pages) continue
     // Spaced: a WAL under its hard cap waits out the gap after its last full checkpoint.
-    if (s.fullAt > 0 && Date.now() - s.fullAt < gapMs && pending < pages * HARD_CAP_FACTOR) continue
+    // The file's time is read before this process's first run, so a run a reader cut short does not start the gap.
+    s.fullAt ??= await writtenAt(file)
+    if (Date.now() - s.fullAt < gapMs && pending < pages * HARD_CAP_FACTOR) continue
     s.running = true
     const startedAt = Date.now()
     // What a full copy of the frames not yet in the database file writes, read before the run.
