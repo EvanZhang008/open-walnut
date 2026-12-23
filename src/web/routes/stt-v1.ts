@@ -369,7 +369,7 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
   res.on('close', () => { if (!res.writableFinished) gone.abort() })
   let drafted: (() => void) | undefined
   try {
-    const { audio, format, language, configuredLanguage } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; configuredLanguage?: unknown }
+    const { audio, format, language, configuredLanguage, noContext } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; configuredLanguage?: unknown; noContext?: unknown }
     if (typeof audio !== 'string' || audio === '') {
       sendError(res, 400, 'bad_request', 'audio (base64 string) is required')
       return
@@ -407,7 +407,8 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
           // This server's own engine: a preview pass, dropped when the phone stops waiting.
           : async (input: SttInput) => {
               const { transcribeAudio } = await import('../../core/stt/index.js')
-              return transcribeAudio(config, { ...input, preview: true, signal: gone.signal })
+              // A clip of one short word (the web's stop word) asks to be heard without the vocabulary.
+              return transcribeAudio(config, { ...input, preview: true, signal: gone.signal }, noContext === true ? { noContext: true } : {})
             },
       }))
     if (!follower) {

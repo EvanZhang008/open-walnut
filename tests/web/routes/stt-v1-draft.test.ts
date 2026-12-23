@@ -88,6 +88,20 @@ describe('POST /api/v1/stt/draft', () => {
     expect(await heardIn({ configuredLanguage: true })).toBeUndefined();
   });
 
+  it('hears a clip without the vocabulary only when asked to (the web\'s stop word: one short word comes back empty with it)', async () => {
+    transcribeAudio.mockResolvedValue({ text: 'Stop.', durationMs: 12 });
+    const options = async (body: Record<string, unknown>) => {
+      transcribeAudio.mockClear();
+      const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', ...body });
+      expect(res.status).toBe(200);
+      return (transcribeAudio.mock.calls[0] as unknown[])[2];
+    };
+    expect(await options({})).toEqual({});
+    expect(await options({ noContext: true })).toEqual({ noContext: true });
+    expect(await options({ noContext: 'yes' })).toEqual({});
+    expect(await options({ noContext: false })).toEqual({});
+  });
+
   it('never bills the hosted API for a draft, even with a key the person gave', async () => {
     await updateConfig({ stt: { engine: 'mlx', openai_api_key: 'test-key' } });
     transcribeAudio.mockRejectedValue(new Error('The speech model is still loading'));

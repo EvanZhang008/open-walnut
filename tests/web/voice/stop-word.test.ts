@@ -555,6 +555,8 @@ describe('the clips go to the user\'s own engine only', () => {
     const body = own.slice(0, own.indexOf('\n}\n'));
     expect(body).toContain("sttFetch('/api/v1/stt/draft', {");
     expect(body.match(/\/api\//g)).toHaveLength(1);
+    // Without the vocabulary as context: with it the engine writes nothing for one short word (tests/core/stt-no-context.test.ts).
+    expect(body).toContain('body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true }),');
   });
 });
 

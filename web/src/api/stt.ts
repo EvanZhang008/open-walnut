@@ -317,8 +317,9 @@ export async function ownEngineTranscribe(audioBase64: string, format: string, s
   const res = await sttFetch('/api/v1/stt/draft', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    // Heard in the language set for dictation, as every take of the web is (the route itself takes no language from the settings).
-    body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true }),
+    // Heard in the language set for dictation, as every take of the web is (the route itself takes no language from the settings),
+    // and without the vocabulary as context: with it the engine writes nothing for a clip of one short word.
+    body: JSON.stringify({ audio: audioBase64, format, configuredLanguage: true, noContext: true }),
     signal,
   });
   if (!res.ok) throw new SttDraftError(res.status, `the clip was not read: ${res.status}`);

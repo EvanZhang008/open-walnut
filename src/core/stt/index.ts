@@ -378,6 +378,13 @@ export interface TranscribeOptions {
    * dictation's language memory (englishPreviewsUntil) is neither read nor written.
    */
   comparison?: boolean;
+  /**
+   * The audio is heard with no vocabulary as context. For a clip that holds one short word
+   * (voice mode's stop word): given the vocabulary, the decoder writes nothing for a sound
+   * that short. Measured 2026-12-23 on the real page: three clips of a lone "Stop." came back
+   * empty with the context (343 characters of it) and as "Stop." without it.
+   */
+  noContext?: boolean;
 }
 
 /** Transcribe audio using the configured engine. */
@@ -394,7 +401,7 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
 
   // Load vocab file as prompt (per-request, no restart needed); Qwen3-ASR also
   // hears the user's own terms (user-terms.ts), which other engines' prompts are not tuned for.
-  if (!req.prompt) {
+  if (!req.prompt && !opts.noContext) {
     const vocab = await loadVocabPrompt();
     const prompt = QWEN_ENGINES.has(engine.name)
       ? (await import('./user-terms.js')).speechContext(config, vocab ? vocab.split(', ') : [])
