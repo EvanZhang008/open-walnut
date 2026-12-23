@@ -1547,8 +1547,10 @@ struct OrgThreadCard: View {
 
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
     private var rowLine: String {
-        if snoozed, let sn = t.snoozed { return "Snoozed until \(OrgThreadModel.backAt(sn.until, now: now))" }
-        return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)) · \(timeAgo)"
+        if snoozed, let sn = t.snoozed {
+            return OrgThreadCardLayout.metaLine(timeAgo: "Snoozed until \(OrgThreadModel.backAt(sn.until, now: now))", openedBy: nil, undecided: OrgThreadModel.undecided(t))
+        }
+        return "\(watched ? "Watching · " : "")\(OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds)) · \(OrgThreadCardLayout.metaLine(timeAgo: timeAgo, openedBy: nil, undecided: OrgThreadModel.undecided(t)))"
     }
 
     private var compactRow: some View {
@@ -1884,7 +1886,7 @@ struct OrgThreadCard: View {
 
     /// When, and who opened it: "18m ago · Opened by Growth VP".
     private var meta: String {
-        OrgThreadCardLayout.metaLine(timeAgo: timeAgo, openedBy: t.opener != nil ? name : nil)
+        OrgThreadCardLayout.metaLine(timeAgo: timeAgo, openedBy: t.opener != nil ? name : nil, undecided: OrgThreadModel.undecided(t))
     }
 
     /// The same mark folded or open: a check once closed, else its state's colour.

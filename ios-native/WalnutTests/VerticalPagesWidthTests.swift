@@ -85,6 +85,47 @@ final class VerticalPagesWidthTests: XCTestCase {
         }
     }
 
+    /// A card whose decision his question set aside says "Not decided yet" in its head, open and
+    /// folded, watched too, and still fits the narrowest phone; attached for review.
+    func testAnUndecidedCardSaysSoAndFits() throws {
+        let iso = ISO8601DateFormatter()
+        let now = Date()
+        func ago(_ min: Double) -> String { iso.string(from: now.addingTimeInterval(-min * 60)) }
+        func thread(_ id: String, _ extra: String) throws -> OrgThread {
+            let json = #"{"id":"\#(id)","title":"Basil pots: one big or three small","state":"answered","createdAt":"\#(ago(60))","updatedAt":"\#(ago(3))","askAfterAnswer":{"by":"task:garden-7","at":"\#(ago(9))","for":"tm-000001","own":true,"patch":{"state":"needs"}},"messages":[{"id":"tm-000001","at":"\#(ago(9))","text":"Why does the big one dry out more slowly?","via":"follow-up","answer":{"text":"It holds nine litres, so a hot day takes a third of its water.","at":"\#(ago(3))"}}]\#(extra)}"#
+            return try JSONDecoder().decode(OrgThread.self, from: Data(json.utf8))
+        }
+        let threads = [try thread("th-000001", ""), try thread("th-000002", #","watched":{"at":"\#(ago(20))","by":"human"}"#)]
+        let stores = H.Stores()
+        func card(_ t: OrgThread, compact: Bool) -> OrgThreadCard {
+            OrgThreadCard(thread: t, all: threads, shared: [], name: "Garden helper", now: now, snoozed: false,
+                          busy: false, canFollowUp: true, compact: compact, onEdit: { _ in }, onOpenTask: { _ in })
+        }
+        for width in H.widths {
+            for t in threads { for compact in [false, true] {
+                H.assertFits("at \(width) pt, undecided card \(t.id)\(compact ? " (folded)" : "")", H.provided(card(t, compact: compact), stores), width: width - 32)
+            } }
+        }
+        let page = VStack(spacing: 12) {
+            ForEach(threads) { t in card(t, compact: false); card(t, compact: true) }
+            Spacer()
+        }.padding(16).background(Color(uiColor: .systemGroupedBackground))
+        let host = UIHostingController(rootView: H.provided(page, stores))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for _ in 0..<10 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        let shot = XCTAttachment(image: UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
+            host.view.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        })
+        shot.name = "undecided-cards"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     // MARK: - Org Tasks and Brief
 
     func testOrgTasksPageNeverScrollsSideways() throws {

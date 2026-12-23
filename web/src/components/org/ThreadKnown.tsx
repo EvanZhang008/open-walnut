@@ -2,7 +2,8 @@
  * What holds a card he acknowledged once it was placed in Working or Waiting (experiment
  * ack_means_known, core/org/thread-known.ts), in place of its summary, under the line saying where
  * it went and why. Each task still working on its subject, or waiting (on what, until when), with
- * its status dot and what it is to finish; his reply on its way; a decision letter. One Walnut
+ * its status dot and what it is to finish; his reply on its way; a decision letter; a decision his
+ * question set aside, still his to make (threads_answer_before_ask: his Acknowledge read the answer). One Walnut
  * placed with nothing holding it any more closes in a few minutes unless the node has something new.
  */
 import { useMemo } from 'react';
@@ -17,6 +18,9 @@ import { TaskChip } from './ThreadTaskChips';
 /** "Nov 21, 9:00 AM", "tomorrow 9:00 AM": when a wait ends (the raw value when it is no time). */
 const untilWords = (iso: string): string => pointInTime(iso) || iso;
 
+/** A decision set aside for his question, on a card he acknowledged (the phone says the same: OrgThreadKnownBlock.swift). */
+export const WAITS_ON_HIS_DECISION = 'Waiting on your decision. Ask to see the options again, or say what you decide.';
+
 export function KnownBlock({ t, tasks, name }: { t: OrgThread; tasks: readonly Task[]; name: string }) {
   const byId = useMemo(() => new Map(tasks.map((x) => [x.id, x] as const)), [tasks]);
   const w = t.awaits;
@@ -24,7 +28,7 @@ export function KnownBlock({ t, tasks, name }: { t: OrgThread; tasks: readonly T
   const waits: NonNullable<OrgThread['awaits']>['tasks'] = w ? w.tasks : (t.tasks ?? []).map((id) => ({ id, title: byId.get(id)?.title ?? id }));
   const placed = placedSinceAck(t);
   // Only one Walnut placed settles by itself; one the node placed is the node's to move.
-  const ended = placed?.by === 'walnut' && !!w && !w.tasks.length && !w.replies && !w.letter;
+  const ended = placed?.by === 'walnut' && !!w && !w.tasks.length && !w.replies && !w.letter && !w.undecided;
   const working = placed?.to === 'working';
   return (
     <div className="org-thread-known" data-testid="org-thread-known" data-ended={ended ? 'true' : undefined} data-placed={placed?.to}>
@@ -42,6 +46,7 @@ export function KnownBlock({ t, tasks, name }: { t: OrgThread; tasks: readonly T
       ))}
       {!ended && w?.replies && <p data-testid="org-thread-known-reply">Waiting on your reply to reach {name}.</p>}
       {!ended && w?.letter && <p data-testid="org-thread-known-letter">Waiting on the decision its letter asks.</p>}
+      {!ended && w?.undecided && <p data-testid="org-thread-known-undecided">{WAITS_ON_HIS_DECISION}</p>}
     </div>
   );
 }

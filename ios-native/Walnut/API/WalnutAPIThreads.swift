@@ -131,6 +131,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
         var tasks: [Waiting]? = nil
         var replies: Bool? = nil
         var letter: Bool? = nil
+        /// A decision his question set aside, still his to make (additive, 2026-12-23).
+        var undecided: Bool? = nil
     }
 
     let id: String
@@ -261,6 +263,10 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var reply_of: String? = nil
     /// Who wrote the thread's last change ("human" for him): when a summary with no `replyAt` was written (server summaryAt).
     var by: String? = nil
+    /// His question took its decision off the card, or the node asked it again meanwhile (additive,
+    /// 2026-12-22, experiment threads_answer_before_ask; server core/org/thread-held-ask.ts). Only that
+    /// it is there is read: the card says "Not decided yet" (`OrgThreadModel.undecided`).
+    var askAfterAnswer: OrgThreadPresence? = nil
 }
 
 /// A field read only for whether the server sent it (its shape is the server's own business).

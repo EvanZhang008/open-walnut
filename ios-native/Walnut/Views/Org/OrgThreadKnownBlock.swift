@@ -19,10 +19,15 @@ struct OrgThreadKnownBlock: View {
 
     private var placed: OrgThread.AckPlaced? { OrgThreadModel.placedSinceAck(thread) }
 
+    /// A decision set aside for his question, on a card he acknowledged: he read the answer, he decided nothing.
+    static let waitsOnHisDecision = "Waiting on your decision. Ask to see the options again, or say what you decide."
+
     /// Only one Walnut placed settles by itself; one the AI placed is the node's to move.
-    private var ended: Bool {
-        guard placed?.by == "walnut", let w = thread.awaits else { return false }
-        return (w.tasks ?? []).isEmpty && w.replies != true && w.letter != true
+    private var ended: Bool { Self.ended(thread) }
+
+    static func ended(_ t: OrgThread) -> Bool {
+        guard OrgThreadModel.placedSinceAck(t)?.by == "walnut", let w = t.awaits else { return false }
+        return (w.tasks ?? []).isEmpty && w.replies != true && w.letter != true && w.undecided != true
     }
 
     private func line(_ x: OrgThread.Awaits.Waiting) -> String {
@@ -58,6 +63,9 @@ struct OrgThreadKnownBlock: View {
                 }
                 if thread.awaits?.letter == true {
                     Text("Waiting on the decision its letter asks.").font(.subheadline)
+                }
+                if thread.awaits?.undecided == true {
+                    Text(Self.waitsOnHisDecision).font(.subheadline)
                 }
             }
         }

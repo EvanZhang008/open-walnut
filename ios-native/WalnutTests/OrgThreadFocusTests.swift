@@ -236,6 +236,31 @@ final class OrgThreadFocusTests: XCTestCase {
         XCTAssertEqual(OrgThreadCardLayout.metaLine(timeAgo: "", openedBy: nil), "")
     }
 
+    /// His question set the decision aside (threads_answer_before_ask): the card and its folded row say
+    /// "Not decided yet", never one that waits on him again, is closed, or never held a decision.
+    func testACardWhoseDecisionHisQuestionSetAsideSaysNotDecidedYet() throws {
+        let held = #","askAfterAnswer":{"patch":{"state":"needs","options":[{"label":"One big pot"}]},"by":"task:garden-7","at":"2026-12-22T18:35:41Z","for":"tm-000001","own":true}"#
+        let t = try thread("th-000001", state: "answered", extra: held)
+        XCTAssertTrue(OrgThreadModel.undecided(t))
+        XCTAssertTrue(OrgThreadModel.undecided(try thread("th-000001", state: "working", extra: held)))
+        XCTAssertFalse(OrgThreadModel.undecided(try thread("th-000001", state: "needs", extra: held)))
+        XCTAssertFalse(OrgThreadModel.undecided(try thread("th-000001", state: "answered", extra: held + #","closed":{"how":"acked","at":"2026-12-22T19:00:00Z","by":"human"}"#)))
+        XCTAssertFalse(OrgThreadModel.undecided(try thread("th-000001", state: "answered")))
+        // The page kept for the next open says the same.
+        XCTAssertTrue(OrgThreadModel.undecided(try JSONDecoder().decode(OrgThread.self, from: JSONEncoder().encode(t))))
+        XCTAssertEqual(OrgThreadCardLayout.metaLine(timeAgo: "18m ago", openedBy: "Growth VP", undecided: true), "Not decided yet \u{00B7} 18m ago \u{00B7} Opened by Growth VP")
+        XCTAssertEqual(OrgThreadCardLayout.metaLine(timeAgo: "", openedBy: nil, undecided: true), "Not decided yet")
+    }
+
+    /// He acknowledged the answer and decided nothing: the card waits on him, it never says it closes by itself.
+    func testAnAcknowledgedCardStillUndecidedNeverSaysItCloses() throws {
+        func placed(_ awaits: String) throws -> OrgThread {
+            try thread("th-000001", state: "pending", extra: #","ackedAt":"2026-12-22T19:00:00Z","ackPlaced":{"to":"waiting","by":"walnut","at":"2026-12-22T19:10:00Z"},"awaits":\#(awaits)"#)
+        }
+        XCTAssertTrue(OrgThreadKnownBlock.ended(try placed(#"{"tasks":[],"replies":false,"letter":false}"#)))
+        XCTAssertFalse(OrgThreadKnownBlock.ended(try placed(#"{"tasks":[],"replies":false,"letter":false,"undecided":true}"#)))
+    }
+
     /// One toggle for a short conversation; a second at its end only when it runs long.
     func testOnlyALongConversationClosesFromItsEnd() throws {
         func msg(_ i: Int, _ text: String = "Short") -> String {
