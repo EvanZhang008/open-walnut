@@ -124,7 +124,11 @@ export function untilHisInput(end: () => void): { restart: () => void; stop: () 
 export function keepAt(el: Element, top: number): void {
   const box = scrollerOf(el);
   const drift = box ? el.getBoundingClientRect().top - top : 0;
-  if (!box || Math.abs(drift) < 0.5) return;
+  if (box && Math.abs(drift) >= 0.5) shiftBy(box, drift);
+}
+
+/** Scroll `box` by `drift`, its keepers told first: what is drawn moved by that much, not he. */
+export function shiftBy(box: HTMLElement, drift: number): void {
   tellKeepers(box);
   markProgrammaticScroll(box);
   box.scrollTop += drift;

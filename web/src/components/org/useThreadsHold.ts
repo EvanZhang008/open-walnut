@@ -30,6 +30,8 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent, type PointerEvent, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import { useHeldInWindow } from '@/hooks/useHeldInWindow';
+import { useKeysBelow } from './keys-below';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
 import { SCROLL_REPICK_EVENT } from '@/hooks/scroll-anchor';
 import { usePointerHold } from './hold-order';
@@ -271,6 +273,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // through every change above, a card entering as a change of size.
   const topFree = feedOf?.never ? undefined : top.free;
   useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree);
+  useHeldInWindow(boxRef, useKeysBelow());
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {
     const active = document.activeElement;

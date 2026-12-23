@@ -853,6 +853,26 @@ for (const width of WIDTHS) {
     await page.screenshot({ path: `${STILLS}/clear-after-${width}.png` })
     expect(Math.abs((await next.boundingBox())!.y - top), 'the next message stands where it stood').toBeLessThanOrEqual(1)
   })
+  // 2026-12-23: "This session's process is not running" came over the list as he sent a Reply, and pushed every card 50 px down.
+  test(`${width}: a notice that comes or goes above the list moves no card`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, CLEARED))
+    await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await afterRest(page)
+    const top = async () => (await card.boundingBox())!.y
+    const was = await top()
+    for (const come of [true, false]) {
+      await card.evaluate((el, on) => {
+        let list = el.parentElement!
+        while (!(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement!
+        // Beside the list, or beside the first box around it that stacks its parts.
+        while (!/column/.test(getComputedStyle(list.parentElement!).flexDirection) || getComputedStyle(list.parentElement!).display !== 'flex') list = list.parentElement!
+        if (on) list.before(Object.assign(document.createElement('div'), { id: 'a-notice', style: 'flex: none; height: 50px' }))
+        else document.getElementById('a-notice')!.remove()
+      }, come)
+      await afterRest(page)
+      expect(Math.abs(await top() - was), come ? 'as it comes' : 'as it goes').toBeLessThanOrEqual(1)
+    }
+  })
   test(`${width}: words of his in a message's Reply stay as the card is read whole, and nothing moves`, async ({ page }) => {
     const card = await openCard(page, width, threadId(width, WORDS))
     const box = boxOf(card, msg(width, WORDS, 'short')), other = boxOf(card, msg(width, WORDS, 'long'))
