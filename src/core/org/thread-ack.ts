@@ -21,7 +21,7 @@ import { experimentalEnabled } from '../experimental.js';
 import { ThreadError, updateThread, type OrgThread, type ThreadPatch, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { deliverableLine } from '../task-deliverable.js';
 import { ackOutcome, ackWhy, type AckOutcome, type AckReading, type AckTask } from './thread-ack-outcome.js';
-import { ACK_PLACES, ackHoldsResult, isKnown, KNOWN_CLOSE_MS, knownStep, placedSinceAck, type AckPlace, type AckWaits } from './thread-known.js';
+import { ACK_PLACES, ackHoldsResult, isKnown, KNOWN_CLOSE_MS, knownStep, placedSinceAck, saidMoreSinceAck, type AckPlace, type AckWaits } from './thread-known.js';
 import { cardView, hasThreadNews, PLACE_WHY_MAX, sharedAnswers, snoozedNow, watchedNow } from './thread-view.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { owesHim } from './thread-answer-ack.js';
@@ -72,7 +72,7 @@ export function ackLine(t: Pick<OrgThread, 'id' | 'title'>, r: AckReading): stri
     ...(w.undecided ? ['his decision, which he has not made'] : []),
     ...(w.letter ? ['the decision its letter asks'] : []),
   ].join(', ') : '';
-  return `- He acknowledged thread ${t.id} ${q(t.title)}: he knows where it stands, and his card reads "AI is deciding where this goes". `
+  return `- He acknowledged thread ${t.id} ${q(t.title)}: he knows where it stands, and a result he has read shows as Done. `
     + 'Decide now with thread_update place (closed when it is over, waiting with what it waits on, working while work on it runs) and place_why, '
     + `one short line his card shows. Walnut reads it as ${r.outcome}: ${PLACE_HINT[r.outcome]}${on ? ` (${on})` : ''}; `
     + `left undecided, Walnut places it there in ${CLOSE_MIN} minutes.`;
@@ -100,10 +100,14 @@ export function checkPlace(by: ThreadWriter, place: unknown, why: unknown, rest:
  * Under the lock, after the node's write on `before` made `next` (a `place: closed` went through
  * updateThread as its close, so every close check holds: his watch, a reply still on its way): its
  * place is recorded only on a thread he acknowledged and wrote nothing in since (isKnown); a close
- * of its own on one is its decision too, recorded so the closed card says so. Anything else is
+ * of its own on one is its decision too, recorded so the closed card says so. `hands`: the write itself
+ * says pending. Anything else is
  * `next` as it is. Pure; throws ThreadError for a place on any other thread.
  */
-export function nodePlaced(before: OrgThread | undefined, next: OrgThread, placing: { to: AckPlace; why: string } | null, at: string): OrgThread {
+export function nodePlaced(before: OrgThread | undefined, next: OrgThread, placing: { to: AckPlace; why: string } | null, at: string, hands = false): OrgThread {
+  // Its own word that someone else has it now is its place too, whatever stood before: Waiting, never over (thread-known.ts resultOver).
+  // With new words beside it, those say so themselves, and the follow pass still brings them to him (knownStep).
+  if (hands && !placing && !next.closed && isKnown(next) && !saidMoreSinceAck(next)) return { ...next, ackPlaced: { to: 'waiting', by: 'node', at } };
   // Also one a status line brought back to Done after his Acknowledge, before that was refused
   // (2026-11-23: a node's place was refused on such cards): his Acknowledge still holds (ackHoldsResult).
   const known = !!before && !before.closed && (isKnown(before) || (before.state === 'answered' && ackHoldsResult(before)));

@@ -10,8 +10,8 @@
  *   thread    decide > read > WIP > wait > done
  *
  * Inputs are only what is stored as acts: a reply's `acted`, its `snoozed`, its kind, whether its
- * decision stands (thread-requests.ts standingAsk) and where the node says the thread stands (any open
- * state is WIP, closed is Done). Only seeing changes nothing: on a numbered thread no read or seen mark
+ * decision stands (thread-requests.ts standingAsk) and where the node says the thread stands
+ * (nodeStands). Only seeing changes nothing: on a numbered thread no read or seen mark
  * of the old layer (`readAt`, `known`, `entriesRead`, card seen marks) is read here
  * (tests/core/org/thread-status5-seen-guard.test.ts). A snoozed thread (thread-view.ts snoozedNow) is
  * Wait for itself and everything below it until its time: nothing reads above Wait.
@@ -26,6 +26,8 @@
 import { liveHeld, type HeldKind, type HeldMark } from './held-marks.js';
 import { isPointerThread, requestsOf, standingAsk, type ReplyKind, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
+import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
+import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { snoozedNow } from './thread-view.js';
 
 /** A message's status, most urgent first. */
@@ -77,7 +79,16 @@ export function messageStatus(item: StatusItem, now: number): MessageStatus5 {
 export type Status5Thread = RequestThread & { state: string } & Pick<ChoicesThread, 'letter' | 'choice'>;
 
 /** A message's status keyed by its id (his tm-, the node's rp-, the first post's own id, DECISION_KEY), with the thread's. */
-export interface Status5 { thread: ThreadStatus5; messages: Record<string, MessageStatus5> }
+export interface Status5 { thread: ThreadStatus5; messages: Record<string, MessageStatus5>; boxes: Record<string, BoxStatus5> }
+
+/**
+ * What one conversation box of the card says: his message with the node's words for it, by his
+ * message's id; the first post by OPENER_KEY; the decision that stands by DECISION_KEY, never also by
+ * the box it was asked under. The most urgent of its words; WIP, or Wait on a
+ * thread handed on, while he waits for an answer there.
+ */
+export type BoxStatus5 = MessageStatus5 | 'wip';
+export const OPENER_KEY = 'opener';
 
 type HeldChoices = HeldMark & { options?: ReadonlyArray<unknown> };
 /** A thread's choices as this rule reads them: its own options, or those of the letter or the Board choice it holds. */
@@ -96,15 +107,24 @@ export function askHasChoices(r: Pick<ThreadReply, 'options' | 'askId'>, t: Choi
 /** A question of the node's in words (an ask with no choices): his to read, so his Acknowledge reads it like any reply (thread-requests-ack.ts). Pure. */
 export const askInWords = (r: Pick<ThreadReply, 'kind' | 'options' | 'askId'>, t: ChoicesThread): boolean => r.kind === 'ask' && !askHasChoices(r, t);
 
-/** Every message of `t` with the key it is served under (none for a reply written before ids). Pure. */
-export function statusItemsOf(t: Status5Thread): Array<{ key?: string; item: StatusItem }> {
+/** The node's question `r`, standing (`stands`), is his to answer, with choices or in words: his Acknowledge of one in words ends it, one with choices only his choice. Pure. */
+export const decidesNow = (r: Pick<ThreadReply, 'options' | 'askId' | 'acted'>, t: ChoicesThread, stands: boolean): boolean => stands && !(r.acted && !askHasChoices(r, t));
+
+/** One message of a thread: the key it is served under (none for a reply written before ids) the boxes of the card its words are drawn in, and whether he waits for an answer there (`owed`). */
+export interface Served5 { key?: string; item: StatusItem; boxes?: readonly string[]; owed?: boolean }
+
+/** Every message of `t`. Pure. */
+export function statusItemsOf(t: Status5Thread): Served5[] {
   if (isPointerThread(t)) return [];
-  const out: Array<{ key?: string; item: StatusItem }> = [];
+  const out: Served5[] = [];
   for (const m of t.messages) out.push({ key: m.id, item: { author: 'him' } });
   const opener = t.opener as (Status5Thread['opener'] & { id?: string; snoozed?: ReplySnooze }) | undefined;
   let standing = false;
   for (const v of requestsOf(t)) {
     const stood = standingAsk(v.replies, t);
+    const boxes = v.messageIds.length ? v.messageIds : [OPENER_KEY];
+    // Its box, before the node's words in it: he waits for an answer there until one says more than "on it".
+    out.push({ item: { author: 'him' }, boxes, owed: v.messageIds.length > 0 && !v.replies.some((r) => r.kind !== 'working') });
     for (const r of v.replies) {
       // The first post's copy among its replies is the first post: its id and its snooze are on the post.
       const copy = isOpenerCopy(r);
@@ -113,19 +133,17 @@ export function statusItemsOf(t: Status5Thread): Array<{ key?: string; item: Sta
       if (r.kind === 'ask') {
         const stands = r === stood;
         if (stands) standing = true;
-        // A question in words that stands is for him to read; one that no longer stands is history.
-        out.push({ key, item: { author: 'node', kind: r.kind, decision: stands && askHasChoices(r, t), acted: !stands || !!r.acted, ...(snoozed ? { snoozed } : {}) } });
+        // One that stands is his to answer; one that no longer stands is history.
+        out.push({ key, item: { author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: !stands || !!r.acted, ...(snoozed ? { snoozed } : {}) }, boxes: stands ? [DECISION_KEY] : boxes });
         continue;
       }
-      out.push({ key, item: { author: 'node', kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) } });
+      out.push({ key, item: { author: 'node', kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) }, ...(r.kind === 'working' ? {} : { boxes }) });
     }
   }
   // A decision held on the thread with no reply of its own (a task's held ask read onto it, an older
-  // writer's choices): with choices the node waits on his choice; a task's held ask in words is his to
-  // read. One asked in a task is answered there.
+  // writer's choices): the node waits on his answer. One asked in a task is answered there.
   if (!standing && !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) {
-    if (t.options?.length || holdsChoices(t)) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true } });
-    else if (t.heldAsk) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask' } });
+    if (t.options?.length || holdsChoices(t) || t.heldAsk) out.push({ key: DECISION_KEY, item: { author: 'node', kind: 'ask', decision: true }, boxes: [DECISION_KEY] });
   }
   return out;
 }
@@ -150,31 +168,62 @@ const RANK: Record<ThreadStatus5, number> = Object.fromEntries(THREAD_STATUSES5.
 /** The most urgent of `a` and `b`. */
 export const moreUrgent5 = (a: ThreadStatus5, b: ThreadStatus5): ThreadStatus5 => (RANK[b] < RANK[a] ? b : a);
 
+const BOX_RANK: Record<BoxStatus5, number> = { decide: 0, read: 1, wip: 2, wait: 3, acknowledged: 4 };
+/** A box's status with one more of its words: the most urgent wins. */
+const boxWith = (was: BoxStatus5 | undefined, says: BoxStatus5): BoxStatus5 => (was !== undefined && BOX_RANK[was] <= BOX_RANK[says] ? was : says);
+
 /** What a message's status counts for its thread: an acknowledged one counts for nothing. */
 const COUNTS: Record<MessageStatus5, ThreadStatus5 | null> = { decide: 'decide', read: 'read', wait: 'wait', acknowledged: null };
 
+/** Who works now: the tasks he reads as Working, and the task that backs its own threads (thread-at-work.ts, as the groups read them). */
+export interface Work5 { working?: WorkingTasks; backing?: string }
+
+/**
+ * Where the node says the thread stands, its messages aside: Done (closed, or a result he has read),
+ * Wait (handed to someone, its decision asked in a task, or a task's work that nobody does now), else
+ * WIP. One he acknowledged while its work went on is still the node's work, until the node says
+ * otherwise. The groups Working, Waiting and Done read the same (thread-groups.ts; the guard:
+ * tests/core/org/thread-status5-groups-guard.test.ts). Pure but for the at-work switch.
+ */
+function nodeStands(t: Status5Thread, { working, backing }: Work5): ThreadStatus5 {
+  if (t.closed) return 'done';
+  if (t.askedIn && !t.askedIn.answered) return 'wait';
+  if (resultOver(t)) return 'done';
+  const live = atWork(t, working);
+  if (t.state !== 'pending') return !live && !!working && workingByTaskOn() && withTasks(t) && !nodeWorks(t, working, backing) && t.state !== 'needs' && t.state !== 'answered' ? 'wait' : 'wip';
+  const goesOn = isKnown(t) && (placedSinceAck(t)?.to ?? (t.ackedResult === false ? 'working' : 'waiting')) === 'working';
+  return goesOn || (live && placedSinceAck(t)?.to !== 'waiting') ? 'wip' : 'wait';
+}
+
 /**
  * The thread's status and each message's at `now` (ms): the most urgent of its messages, the node's
- * own WIP (any open state) or Done (closed), and `children` (stage 4's roll-up; none now). A thread
- * snoozed now reads no more urgent than Wait. A thread record that holds no conversation here (a
+ * own word (nodeStands), and `children` (stage 4's roll-up; none now). A thread
+ * snoozed now is Wait. A thread record that holds no conversation here (a
  * merge's or a move's pointer) is Done. Pure.
  */
-export function status5Of(t: Status5Thread, now: number, children: readonly ThreadStatus5[] = []): Status5 {
+export function status5Of(t: Status5Thread, now: number, children: readonly ThreadStatus5[] = [], work: Work5 = {}): Status5 {
   const messages: Record<string, MessageStatus5> = {};
   const pointer = isPointerThread(t) || !!t.movedTo || !!t.mergedInto;
-  let s: ThreadStatus5 = t.closed || pointer ? 'done' : 'wip';
-  if (!pointer) for (const { key, item } of statusItemsOf(t)) {
+  let s: ThreadStatus5 = pointer ? 'done' : nodeStands(t, work);
+  const boxes: Record<string, BoxStatus5> = {};
+  // Where a box he waits on stands: with the node, or with whom it handed the thread to.
+  const waitsOn: BoxStatus5 = s === 'wip' || s === 'wait' ? s : 'acknowledged';
+  if (!pointer) for (const { key, item, boxes: drawn, owed } of statusItemsOf(t)) {
     const m = messageStatus(item, now);
     if (key) messages[key] = m;
+    const says: BoxStatus5 = owed ? waitsOn : m;
+    for (const b of drawn ?? []) boxes[b] = boxWith(boxes[b], says);
     const c = COUNTS[m];
     if (c) s = moreUrgent5(s, c);
   }
   for (const c of children) s = moreUrgent5(s, c);
-  if (!pointer && snoozedNow(t, now) && RANK[s] < RANK.wait) s = 'wait';
-  return { thread: s, messages };
+  if (!pointer && snoozedNow(t, now) && (!t.closed || RANK[s] < RANK.wait)) s = 'wait';
+  // A message of his that opened no request (an ok, a choice) asks for nothing.
+  if (!pointer) for (const m of t.messages) boxes[m.id] ??= 'acknowledged';
+  return { thread: s, messages, boxes };
 }
 
 /** The thread's status alone (status5Of). Pure. */
-export function threadStatus(t: Status5Thread, now: number, children: readonly ThreadStatus5[] = []): ThreadStatus5 {
-  return status5Of(t, now, children).thread;
+export function threadStatus(t: Status5Thread, now: number, children: readonly ThreadStatus5[] = [], work: Work5 = {}): ThreadStatus5 {
+  return status5Of(t, now, children, work).thread;
 }

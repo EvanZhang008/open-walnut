@@ -47,32 +47,34 @@ describe('a thread handed to a task (switch on)', () => {
     expect(threadGroupOf(th({ tasks: ['t-9', 't-1'] }), false, NOW, WORKING)).toBe('working')
   })
 
-  it('a result he already read (answered, not listed) goes where its task is', () => {
+  it('a result he already read (answered, not listed) is over, whatever its task does', () => {
     on(true)
-    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, WORKING)).toBe('working')
-    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, NONE)).toBe('waiting')
+    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, WORKING)).toBe('known')
+    expect(threadGroupOf(th({ state: 'answered' }), false, NOW, NONE)).toBe('known')
   })
 
-  it('an acknowledged one the node did not place in Waiting follows its task; placed in Waiting stays', () => {
+  it('an acknowledged result stays over, whatever its task does, until the node places it', () => {
     on(true)
     const acked = { ackedAt: ago(1e6) }
     expect(threadGroupOf(th(acked), false, NOW, WORKING)).toBe('known')
     expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'waiting', by: 'node', at: ago(9e5) } }), false, NOW, WORKING)).toBe('waiting')
     expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'working', by: 'node', at: ago(9e5) } }), false, NOW, NONE)).toBe('working')
-    expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'closed', by: 'walnut', at: ago(9e5) } }), false, NOW, WORKING)).toBe('working')
-    expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'closed', by: 'walnut', at: ago(9e5) } }), false, NOW, NONE)).toBe('waiting')
+    expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'working', by: 'walnut', at: ago(9e5) } }), false, NOW, WORKING)).toBe('known')
+    expect(threadGroupOf(th({ ...acked, ackPlaced: { to: 'closed', by: 'walnut', at: ago(9e5) } }), false, NOW, NONE)).toBe('known')
+    // Read while its work went on (no result on it yet): the node's work.
+    expect(threadGroupOf(th({ ...acked, ackedResult: false }), false, NOW, NONE)).toBe('working')
   })
 })
 
 describe('a thread of a task below, not listed for him (switch on)', () => {
-  it('goes by its own state, and a pending one by its task', () => {
+  it('goes by its own state, a pending one by its task, and a result read there is over', () => {
     on(true)
     expect(threadGroupOf(below({ state: 'working' }), false, NOW, WORKING)).toBe('working')
     expect(threadGroupOf(below({ state: 'new' }), false, NOW, WORKING)).toBe('working')
     expect(threadGroupOf(below({ state: 'pending' }), false, NOW, WORKING)).toBe('working')
     expect(threadGroupOf(below({ state: 'pending' }), false, NOW, NONE)).toBe('waiting')
-    expect(threadGroupOf(below({ state: 'answered' }), false, NOW, WORKING)).toBe('working')
-    expect(threadGroupOf(below({ state: 'answered' }), false, NOW, NONE)).toBe('waiting')
+    expect(threadGroupOf(below({ state: 'answered' }), false, NOW, WORKING)).toBe('known')
+    expect(threadGroupOf(below({ state: 'answered' }), false, NOW, NONE)).toBe('known')
   })
 
   it('a decision he is not asked here (needs, not listed) waits', () => {

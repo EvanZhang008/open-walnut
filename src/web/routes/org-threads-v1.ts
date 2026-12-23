@@ -84,7 +84,9 @@ import { withResultSince } from '../../core/org/still-waits.js'
 import { drawnSummary, type Described } from '../../core/org/thread-reply-view.js'
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
-import { threadGroupFields } from '../../core/org/thread-group-fields.js'
+import { entryInputsFor, threadGroupFields } from '../../core/org/thread-group-fields.js'
+import { conversationStatusNow } from '../../core/org/conversation-status-switch.js'
+import type { Work5 } from '../../core/org/thread-status5.js'
 import { conversationStatusOn, status5Adder, withStatus5Answer } from '../../core/org/thread-status5-served.js'
 import { lineSinceOf } from '../../core/org/line-threads.js'
 import { readEntries } from '../../core/org/thread-entry-read.js'
@@ -126,9 +128,9 @@ export const orgThreadsV1Router = Router()
  * summary), and a call the CLI marks as no person's (a script, an agent's job: review round 1 of
  * 2026-12-06, F2).
  */
-function shapeAnswer(req: Request, res: Response): void {
+function shapeAnswer(req: Request, res: Response, work: Work5): void {
   // threads_conversation_status: every thread an answer carries gets its status5, judged once (thread-status5-served.ts), on the copy sent.
-  const add = status5Adder()
+  const add = status5Adder(undefined, work)
   const sent = res.json.bind(res)
   const json = add ? (body: unknown) => sent(withStatus5Answer(body, add)) : sent
   const kind = header(req, CALLER_KIND_HEADER)
@@ -145,8 +147,12 @@ function shapeAnswer(req: Request, res: Response): void {
  */
 export function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
-    shapeAnswer(req, res)
-    const run = req.method === 'GET' ? () => withReadScope(() => fn(req, res)) : () => fn(req, res)
+    const answer = async () => {
+      // Who works now, as the groups of this answer read it (never throws).
+      shapeAnswer(req, res, conversationStatusNow() && req.params.id ? await entryInputsFor(req.params.id as string) : {})
+      await fn(req, res)
+    }
+    const run = req.method === 'GET' ? () => withReadScope(answer) : answer
     withCallerAnswerBy(req.headers, run).catch((err: unknown) => {
       // A 409 or 422 here is a Threads rule's answer, saying what to write instead (rule-refusal.ts).
       if (err instanceof RouteError || err instanceof ThreadError) markRuleRefusal(res, err.status, err.code)

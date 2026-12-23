@@ -95,13 +95,13 @@ describe('the five statuses, served', () => {
     expect(posted.status, JSON.stringify(posted.json)).toBe(201)
     const id = posted.json.thread.id
     const mid = posted.json.message.id
-    expect((posted.json.thread as Served).status5, 'the POST\'s own answer carries it').toEqual({ thread: 'wip', messages: { [mid]: 'acknowledged' } })
-    expect((await getThread(id)).status5).toEqual({ thread: 'wip', messages: { [mid]: 'acknowledged' } })
+    expect((posted.json.thread as Served).status5, 'the POST\'s own answer carries it').toEqual({ thread: 'wip', messages: { [mid]: 'acknowledged' }, boxes: { [mid]: 'wip' } })
+    expect((await getThread(id)).status5).toMatchObject({ thread: 'wip', messages: { [mid]: 'acknowledged' } })
 
     expect((await patch(id, { reply: 'Wait for late winter, while the tree sleeps.', state: 'answered' }, asLead)).status).toBe(200)
     let t = await getThread(id)
     const r = t.messages[0]!.replies!.find((x) => x.from === 'summary')!
-    expect(t.status5).toEqual({ thread: 'read', messages: { [mid]: 'acknowledged', [r.id!]: 'read' } })
+    expect(t.status5).toMatchObject({ thread: 'read', messages: { [mid]: 'acknowledged', [r.id!]: 'read' } })
     expect((await listed(id)).status5, 'the list read says the same').toEqual(t.status5)
     const view = threadRead(t)
     expect(view.status5, 'thread_get reads it').toBe('read')
@@ -111,7 +111,7 @@ describe('the five statuses, served', () => {
     const snoozed = await patch(id, { snooze_replies: [{ id: r.id, for: '10m' }] })
     const after = Date.now()
     expect(snoozed.status, JSON.stringify(snoozed.json)).toBe(200)
-    expect(snoozed.json.thread.status5, 'the ack route answers the thread as the reads do').toEqual({ thread: 'wip', messages: { [mid]: 'acknowledged', [r.id!]: 'wait' } })
+    expect(snoozed.json.thread.status5, 'the ack route answers the thread as the reads do').toMatchObject({ thread: 'wait', messages: { [mid]: 'acknowledged', [r.id!]: 'wait' } })
     t = await getThread(id)
     const stored = t.messages[0]!.replies!.find((x) => x.id === r.id)!
     expect(stored.snoozed).toMatchObject({ by: 'human' })
@@ -120,7 +120,7 @@ describe('the five statuses, served', () => {
     expect(until).toBeGreaterThanOrEqual(before + 10 * 60_000)
     expect(until).toBeLessThanOrEqual(after + 10 * 60_000)
     expect(t.status5!.messages[r.id!]).toBe('wait')
-    expect(threadRead(t).status5).toBe('wip')
+    expect(threadRead(t).status5).toBe('wait')
 
     // The lead's session reads the thread whole (its seen marks): nothing moves.
     expect((await getThread(id, asLead)).status5).toEqual(t.status5)
@@ -133,8 +133,8 @@ describe('the five statuses, served', () => {
     const acked = await patch(id, { ack_replies: [{ req: head.req, name: r.name }] })
     expect(acked.status, JSON.stringify(acked.json)).toBe(200)
     t = await getThread(id)
-    // His Acknowledge of the last unread answer of an answered card closes it (Done); one kept open is WIP.
-    expect(t.status5).toEqual({ thread: t.closed ? 'done' : 'wip', messages: { [mid]: 'acknowledged', [r.id!]: 'acknowledged' } })
+    // His Acknowledge of the last unread answer of an answered card is Done, closed or kept open.
+    expect(t.status5).toMatchObject({ thread: 'done', messages: { [mid]: 'acknowledged', [r.id!]: 'acknowledged' } })
 
     if (!t.closed) expect((await patch(id, { close: 'acked' })).status).toBe(200)
     expect((await getThread(id)).status5!.thread).toBe('done')
@@ -179,7 +179,7 @@ describe('the snooze route', () => {
     const t = await getThread(id)
     const head = t.messages[0]!
     // The standing one (the newest ask; a summary filed as an ask beside it is history).
-    const ask = head.replies!.filter((x) => x.kind === 'ask').find((x) => t.status5!.messages[x.id!] === 'read')
+    const ask = head.replies!.filter((x) => x.kind === 'ask').find((x) => t.status5!.messages[x.id!] === 'decide')
     expect(ask, JSON.stringify({ replies: head.replies, status5: t.status5 })).toBeDefined()
     const acked = await patch(id, { ack_replies: [{ req: head.req, name: ask!.name }] })
     expect(acked.status, JSON.stringify(acked.json)).toBe(200)

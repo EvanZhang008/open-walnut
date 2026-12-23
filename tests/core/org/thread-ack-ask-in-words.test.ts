@@ -46,7 +46,7 @@ describe('his Acknowledge of a question in words', () => {
   })
 
   it('the write marks it acted (ack) only when named as a question in words; it then reads Acknowledged', () => {
-    expect(status5Of(thread(), NOW).messages[RID]).toBe('read')
+    expect(status5Of(thread(), NOW).messages[RID]).toBe('decide')
     const marked = acked(thread(), [{ ...named[0]!, ask: true }])
     expect(marked.messages[0]!.replies![0]!.acted).toEqual({ at: at(9), how: 'ack' })
     expect(status5Of(marked, NOW).messages[RID]).toBe('acknowledged')

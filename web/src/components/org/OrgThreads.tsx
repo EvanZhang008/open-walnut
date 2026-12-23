@@ -114,7 +114,7 @@ import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
-import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown } from '@open-walnut/thread-groups';
+import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import { useDoneKindSwitches } from './done-kind-switch';
@@ -309,13 +309,12 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // which is for a card that asks no choice (2026-11-20, the user: "Acknowledge is for when I do not
   // need to make any choice").
   const needs = (oneCard || !!held) && !closed && !asked && t.state === 'needs';
-  // He acknowledged it (core/org/thread-known.ts): in Acknowledged the card says the AI is deciding;
-  // placed, where it went and why, and what it waits on in place of its summary.
+  // He acknowledged it (core/org/thread-known.ts): once placed,
+  // the card says where it went and why, and what it waits on in place of its summary.
   // His Acknowledge covers what was on the card then: a reply written after it is his to read, so the
   // card draws it with its own Acknowledge and the word of its state, never as held since (S1).
   const replyAfterAck = knownHere(t) && hasUnreadReply(t, {}, now);
   const known = knownHere(t) && !replyAfterAck;
-  const deciding = known && inAcknowledged(t);
   const ackSays = !asked && !t.owner && !replyAfterAck ? ackCardLine(t) : null;
   const back = backFromKnown(t);
   // Its word and dot are its group's (core/org/thread-groups.ts, thread-badge.ts); while a reply is written, the live state's (liveHeadOf).
@@ -520,7 +519,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {!closed && t.movedFrom && <p className="org-thread-follows" data-testid="org-thread-moved-from" title={t.movedFrom.why}>Moved here from {t.movedFrom.title}{t.movedFrom.why ? `: ${t.movedFrom.why}` : ''}</p>}
       {/* A task named as the thread is named so, never by the title a second time on the card. */}
       {closed && t.movedTo && <p className="org-thread-follows" data-testid="org-thread-moved-to" title={t.movedTo.why}>Moved to {sameWords(t.movedTo.title, t.title) ? 'the task of the same name' : t.movedTo.title}{t.movedTo.why ? `: ${t.movedTo.why}` : ''}</p>}
-      {ackSays && <p className="org-thread-follows org-thread-ack-line" data-testid="org-thread-ack-line" data-deciding={deciding ? 'true' : undefined}>{ackSays}</p>}
+      {ackSays && <p className="org-thread-follows org-thread-ack-line" data-testid="org-thread-ack-line">{ackSays}</p>}
       {overdue && <p className="org-thread-overdue" data-testid="org-thread-overdue">{overdue}</p>}
       {/* Its agent flagged its words as no longer holding (threads_organize): one line of why; nothing closes by itself. */}
       <ThreadOutdated t={t} />
@@ -533,7 +532,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             : <CardWords testId="org-thread-held-question"><AgentText text={heldText} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
         </div>
       )}
-      {known && !deciding && <KnownBlock t={t} tasks={tasks} name={name} />}
+      {known && !inAcknowledged(t) && !resultOver(t) && <KnownBlock t={t} tasks={tasks} name={name} />}
       {!boxed && youAsked && <ThreadYouAsked ask={youAsked} t={t} now={now} onOpen={(id) => { setOpenAt(id); setOpen(true); }} />}
       {boxed ? (
         // Its follow-ups as boxes (boxes above), with its decision or without, in one tree so each box and its field stay as its kind changes.

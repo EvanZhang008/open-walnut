@@ -56,7 +56,6 @@ export function threadLists(list: readonly OrgThread[], at: number, needsFirst: 
   // Waiting for the agent to place it (thread-triage.ts): its own group, after the cards for him and before In progress.
   // Joined to another just now: its merged record stays in that place a minute (MERGED_SHOWN_MS).
   const mergedEnds = list.filter((t) => wasInTriage(t.id)).map((t) => triageMergeEnds(t, list)).filter((x): x is number => x !== null && x > at);
-  // His Acknowledge the AI has not placed yet waits there as well, saying it was acknowledged (ackAwaitsPlace).
   const triage = order(list.filter((t) => !snoozedNow(t, at) && !shownSet.has(t) && inPendingTriage(t, list, at)));
   const inTriage = new Set(triage);
   return {

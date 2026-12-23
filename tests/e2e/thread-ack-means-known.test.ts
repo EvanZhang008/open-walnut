@@ -8,7 +8,7 @@
  *   Bakery lead (a session) ─ "Fix the oven timer" (open) ─ "Order the flour" (done)
  *
  *   1. off: his Acknowledge closes a thread whose task still runs, as before;
- *   2. on: every Acknowledge sends the card to Acknowledged ("AI is deciding where this goes."),
+ *   2. on: every Acknowledge puts a result he read among the finished ones at once,
  *      out of his view, the ack recorded; the node hears it once with Walnut's own reading;
  *   3. the node decides first (thread_update place + place_why): its decision wins, the card says
  *      where it went and why, and Walnut never moves it after;
@@ -52,7 +52,8 @@ import { fileThreadMessage, patchThread, readThreads, setThreadAnswers } from '.
 import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
 import { ackedThreads, openTasksOf, settleKnown } from '../../src/core/org/thread-ack.js'
 import { ackOutcome, ackWhy } from '../../src/core/org/thread-ack-outcome.js'
-import { ACK_DECIDING_LINE, KNOWN_CLOSE_MS, ackCardLine, inAcknowledged, isKnown } from '../../src/core/org/thread-known.js'
+import { threadStatus } from '../../src/core/org/thread-status5.js'
+import { KNOWN_CLOSE_MS, ackCardLine, inAcknowledged, isKnown } from '../../src/core/org/thread-known.js'
 import { threadGroupOf } from '../../src/core/org/thread-groups.js'
 import { pendingRiding, ridingLine } from '../../src/core/sessions/status-riding.js'
 import type { AckWaits } from '../../src/core/org/thread-known.js'
@@ -181,8 +182,9 @@ describe('his Acknowledge means he knows', () => {
     expect(t.ackedAt).toBeTruthy()
     expect(inAcknowledged(t)).toBe(true)
     expect(t.known).toMatchObject({ by: 'human', through: t.messages[t.messages.length - 1].id })
-    expect(threadGroupOf(t, false)).toBe('known')
-    expect(ackCardLine(t)).toBe(ACK_DECIDING_LINE)
+    // Read while its work goes on: the node's work, never over.
+    expect(threadGroupOf(t, false)).toBe('working')
+    expect(ackCardLine(t)).toBeNull()
     expect(await shownCount()).toBe(before)
     const read = await readOne(id)
     expect(read.shown).toBe(false)
@@ -235,6 +237,20 @@ describe('his Acknowledge means he knows', () => {
     expect((await nodePatch(id, { place: 'closed', place_why: 'the loaf is baked and he saw the photo' })).json.thread.closed).toMatchObject({ how: 'acked', by: `task:${lead}` })
     expect(ackCardLine(await threadOf(id))).toBe('Moved to Closed: the loaf is baked and he saw the photo')
     await noBuzz(id)
+  })
+
+  it('a result he acknowledged is over at once; handed on by the node\'s own word it is Waiting, directly or after more work, never left among the finished', async () => {
+    for (const first of [[], [{ state: 'working' }]] as Array<Array<Record<string, unknown>>>) {
+      const id = await answeredThread(`Order the oven gasket ${first.length}`, [])
+      expect((await ack(id)).status).toBe(200)
+      const over = await threadOf(id)
+      if (!over.closed) expect(threadStatus(over, Date.now())).toBe('done')
+      if (over.closed) continue
+      for (const body of [...first, { state: 'pending' }]) expect((await nodePatch(id, body)).status).toBe(200)
+      const t = await threadOf(id)
+      expect(threadStatus(t, Date.now())).toBe('wait')
+      expect(threadGroupOf(t, false)).toBe('waiting')
+    }
   })
 
   it('the node\'s own close on one he acknowledged is its decision; a place anywhere else is refused', async () => {

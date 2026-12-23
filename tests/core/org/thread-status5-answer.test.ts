@@ -32,12 +32,12 @@ describe('the one serializer', () => {
 
   it('is applied where route() shapes every answer, before the handler runs, and no other route judges status5', () => {
     const threads = readFileSync(join(ROUTES, 'org-threads-v1.ts'), 'utf8')
-    const shape = threads.slice(threads.indexOf('function shapeAnswer(req: Request, res: Response): void {'), threads.indexOf('export function route('))
-    expect(shape).toMatch(/const add = status5Adder\(\)/)
+    const shape = threads.slice(threads.indexOf('function shapeAnswer(req: Request, res: Response, work: Work5): void {'), threads.indexOf('export function route('))
+    expect(shape).toMatch(/const add = status5Adder\(undefined, work\)/)
     expect(shape).toMatch(/sent\(withStatus5Answer\(body, add\)\)/)
     const route = threads.slice(threads.indexOf('export function route('), threads.indexOf('function drawnBody('))
-    expect(route.indexOf('shapeAnswer(req, res)')).toBeGreaterThan(0)
-    expect(route.indexOf('shapeAnswer(req, res)')).toBeLessThan(route.indexOf('const run ='))
+    expect(route.indexOf('shapeAnswer(req, res,')).toBeGreaterThan(0)
+    expect(route.indexOf('shapeAnswer(req, res,')).toBeLessThan(route.indexOf('await fn(req, res)'))
     expect(readFileSync(join(ROUTES, 'thread-items-v1.ts'), 'utf8')).toMatch(/import \{ callerOf, nodeTask, route \} from '\.\/org-threads-v1\.js'/)
     const judges = readdirSync(ROUTES).filter((f) => f.endsWith('.ts') && f !== 'org-threads-v1.ts')
       .filter((f) => /status5Field|status5Adder|status5Of|withStatus5/.test(readFileSync(join(ROUTES, f), 'utf8')))

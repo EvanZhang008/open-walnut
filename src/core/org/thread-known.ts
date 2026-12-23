@@ -4,7 +4,7 @@
  * node's AI decides where it goes (2026-11-20, the user: "if I ack and ai should determine if it
  * should go to closed or wait or wip", then "put it in Acknowledged ... keep Acknowledged, simpler"):
  *
- *   Acknowledged   pending with `ackedAt` and no `ackPlaced`: "AI is deciding where this goes."
+ *   Acknowledged   pending with `ackedAt` and no `ackPlaced`: Done at once where its result was in (resultOver).
  *   placed         the node's thread_update `place` (closed, waiting with what it waits on, or
  *                  working) records `ackPlaced` with its why; the card says where it went and why.
  *   fallback       the node has not decided KNOWN_CLOSE_MS after his ack: Walnut places it by
@@ -17,6 +17,7 @@
  *
  * Pure and web-safe: the web and the server group by the same rule (thread-groups.ts).
  */
+import { neverReadsDone } from './thread-done-kind.js';
 import { hasThreadNews, lineWordsSinceAck, readsAsReaction, snoozedNow, watchedNow, type AckPlace, type AckPlaced, type ViewThread } from './thread-view.js';
 
 /**
@@ -59,20 +60,33 @@ export function inAcknowledged(t: AckShape): boolean {
   return isKnown(t) && !placedSinceAck(t);
 }
 
-/** The card's words while the AI decides. */
-export const ACK_DECIDING_LINE = 'AI is deciding where this goes.';
+/** The node wrote more on it since his Acknowledge, in words of its own (a routine line's are none: thread-view.ts lineWordsSinceAck). Pure. */
+export const saidMoreSinceAck = (t: ViewThread): boolean => !!t.ackedAt && !!t.replyAt && t.replyAt > t.ackedAt && !lineWordsSinceAck(t);
+
+/**
+ * Its result is his and he owes nothing on it: over for him, Done at once (2026-12-23, the user: "if
+ * already acked, why still show?"). The node said its result is in (answered) or he acknowledged that
+ * result, and the node has not moved it since; it still can (`place`, or its next words). One that
+ * still owes him an answer, or a decision his question set aside, is not over (neverReadsDone). Whether every word on it is read is the caller's to ask. Pure.
+ */
+export function resultOver(t: ViewThread & { state: string }): boolean {
+  if (t.closed || neverReadsDone(t)) return false;
+  if (t.state === 'answered') return true;
+  return isKnown(t) && t.ackedResult !== false && placedSinceAck(t)?.by !== 'node' && !saidMoreSinceAck(t);
+}
+
 /** Short names of the places, as the card's line says them ("Moved to Waiting: ..."). */
 export const ACK_PLACE_WORDS: Record<AckPlace, string> = { working: 'Working', waiting: 'Waiting', closed: 'Closed' };
 
 /**
- * The one line his card carries about his Acknowledge: in Acknowledged the deciding line; placed,
+ * The one line his card carries about his Acknowledge once it was placed:
  * where it went and why ("Moved to Waiting: waits on the simulator until 22:00"; Walnut's own
  * placement says so); null on any other card (he wrote in it since, or it reopened). Pure.
  */
-export function ackCardLine(t: AckShape): string | null {
-  if (inAcknowledged(t)) return ACK_DECIDING_LINE;
+export function ackCardLine(t: Parameters<typeof resultOver>[0]): string | null {
   const p = placedSinceAck(t);
-  if (!p) return null;
+  // Over for him: where Walnut would keep it while a task beside it runs is no news.
+  if (!p || resultOver(t)) return null;
   const shows = p.to === 'closed' ? !!t.closed && quietSinceAck(t) : isKnown(t);
   if (!shows) return null;
   return `Moved to ${ACK_PLACE_WORDS[p.to]}${p.by === 'walnut' ? ' by Walnut' : ''}${p.why ? `: ${p.why}` : '.'}`;

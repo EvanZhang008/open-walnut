@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, setAnswers, ThreadError, updateThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { ackDoneLine, ackKnown, ackLine, ackPlace, ackWaitsOf, checkPlace, nodePlaced, type AckTask } from '../../../src/core/org/thread-ack.js'
-import { ACK_DECIDING_LINE, ackCardLine, backFromKnown, inAcknowledged, isKnown, KNOWN_CLOSE_MS, knownStep } from '../../../src/core/org/thread-known.js'
+import { ackCardLine, backFromKnown, inAcknowledged, isKnown, KNOWN_CLOSE_MS, knownStep } from '../../../src/core/org/thread-known.js'
 import { hasThreadNews, shownToHim } from '../../../src/core/org/thread-view.js'
 import { threadCounts } from '../../../src/core/org/thread-groups.js'
 import { THREADS_PENDING_RULE } from '../../../src/core/org/thread-rules.js'
@@ -132,7 +132,7 @@ describe('the ack that keeps it open', () => {
 describe('what the node hears', () => {
   it('the ack line asks the node to place it, with Walnut\'s reading and its deadline', () => {
     const line = ackLine({ id: 'th-cccccccccccc', title: 'Oven timer' }, { outcome: 'waiting', waits: { tasks: [{ id: 't-oven', title: 'Fix the timer' }], replies: true, letter: false } })
-    expect(line).toContain('He acknowledged thread th-cccccccccccc "Oven timer": he knows where it stands, and his card reads "AI is deciding where this goes".')
+    expect(line).toContain('He acknowledged thread th-cccccccccccc "Oven timer": he knows where it stands, and a result he has read shows as Done.')
     expect(line).toContain('thread_update place (closed when it is over, waiting with what it waits on, working while work on it runs) and place_why')
     expect(line).toContain('Walnut reads it as waiting: it waits ("Fix the timer" (t-oven), his reply on its way to you)')
     expect(line).toContain(`Walnut places it there in ${KNOWN_CLOSE_MS / 60_000} minutes.`)
@@ -171,11 +171,10 @@ describe('what the node hears', () => {
     expect(knownStep(byNode, false, due + KNOWN_CLOSE_MS * 9)).toBe('none')
   })
 
-  it('the card says the AI is deciding, then where it went and why', () => {
+  it('the card says nothing until it is placed, then where it went and why', () => {
     const { f, id } = running()
     const t = ackKnown(f, id, at(4)).thread
-    expect(ackCardLine(t)).toBe(ACK_DECIDING_LINE)
-    expect(ACK_DECIDING_LINE).toBe('AI is deciding where this goes.')
+    expect(ackCardLine(t)).toBeNull()
     expect(ackCardLine(ackPlace(t, 'waiting', 'node', 'waits on the Mac simulator until 22:00', at(6)))).toBe('Moved to Waiting: waits on the Mac simulator until 22:00')
     expect(ackCardLine(ackPlace(t, 'working', 'walnut', '"Oven timer" still at work on it', at(14)))).toBe('Moved to Working by Walnut: "Oven timer" still at work on it')
     const shut = ackPlace(t, 'closed', 'node', 'the timer is fixed and he saw it', at(6))

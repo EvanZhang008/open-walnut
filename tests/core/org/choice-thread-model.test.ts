@@ -106,7 +106,9 @@ describe('the state groups of his Threads (brief_off)', () => {
     expect(g.needs.map((t) => t.id)).toEqual([choiceThreadId('task-lead', 'plant-when')])
     expect(g.read.map((t) => t.id)).toEqual(['th-read'])
     expect(g.working.map((t) => t.id)).toEqual(['th-work'])
-    expect(g.waiting.map((t) => t.id).sort()).toEqual(['th-pend', 'th-seen', 'th-snooze'])
+    expect(g.waiting.map((t) => t.id).sort()).toEqual(['th-pend', 'th-snooze'])
+    // Read and answered: over, so it waits on nothing.
+    expect(g.known.map((t) => t.id)).toEqual(['th-seen'])
     expect(g.done.map((t) => t.id)).toEqual(['th-done'])
     expect(g.archived).toEqual([])
     expect(Object.values(g).flat()).toHaveLength(all.length)

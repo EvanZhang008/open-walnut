@@ -100,7 +100,7 @@ const FIXTURES: Record<string, Fixture> = {
   'only:done': () => ({ t: base('answered', { closed: { how: 'acked', at: at(-60), by: 'human' } }), working: [] }),
   'waits:snoozed': () => ({ t: base('answered', { snoozed: { until: at(24 * 60), at: at(-10) } }), working: [] }),
   'waits:asked_in_task': () => ({ t: base('needs', { ask: 'Net it?', askedIn: { task: 'task-shed', title: 'Shed', ask: 'Net it?', via: 'owner' } }), working: [] }),
-  'waits:below_not_listed': () => ({ t: base('answered', { ...owner }), working: [] }),
+  'waits:below_not_listed': () => ({ t: base('pending', { ...owner }), working: [] }),
   'works:task_working': () => ({ t: base('pending', { tasks: ['task-hedge'] }), working: ['task-hedge'] }),
   'waits:no_one_working': () => ({ t: base('working', { tasks: ['task-hedge'] }), working: [] }),
   'waits:below_needs': () => ({ t: base('needs', { ...owner, ask: 'Net it?', heldAsk: { id: 'ask-1' } }), working: [] }),
@@ -109,7 +109,7 @@ const FIXTURES: Record<string, Fixture> = {
   'waits:placed_waiting': () => ({ t: base('pending', acked('waiting')), working: [] }),
   'works:placed_working': () => ({ t: base('pending', acked('working')), working: [] }),
   'only:needs': () => ({ t: base('needs', { ask: 'Net the row now or in May?', messages: [exchange(-10, false)] }), working: [] }),
-  'waits:result_read': () => ({ t: base('answered', { messages: [], opener: { text: 'Row checked', at: OLD, from: 'node', by: 'agent' }, reactedAt: at(-1) }), working: [] }),
+  'waits:result_read': () => ({ t: base('answered', { askAfterAnswer: { patch: { state: 'needs', ask: 'Which net?' }, by: 'agent', at: OLD, for: 'tm-000001' }, messages: [], opener: { text: 'Row checked', at: OLD, from: 'node', by: 'agent' }, reactedAt: at(-1) }), working: [] }),
   'only:finished': () => ({ t: base('answered', { doneAt: at(-30), replyAt: at(-31), messages: [exchange(-31, true)] }), working: [] }),
   'reads:result_in': () => ({ t: base('answered', { replyAt: at(-20), messages: [exchange(-20, true)] }), working: [] }),
   'only:known': () => ({ t: base('pending', acked()), working: [] }),
@@ -130,7 +130,7 @@ const BELOW_FIXTURES: Record<string, Fixture> = {
   'only:done': () => ({ t: base('answered', { closed: { how: 'acked', at: at(-60), by: 'human' } }), working: [] }),
   'waits:snoozed': () => ({ t: base('answered', { snoozed: { until: at(24 * 60), at: at(-10) } }), working: [] }),
   'waits:asked_in_task': () => ({ t: base('needs', { ask: 'Net it?', askedIn: { task: 'task-shed', title: 'Shed', ask: 'Net it?', via: 'owner' } }), working: [] }),
-  'waits:below_not_listed': () => ({ t: base('answered'), working: [] }),
+  'waits:below_not_listed': () => ({ t: base('pending'), working: [] }),
   'works:task_working': () => ({ t: base('working', { tasks: ['task-hedge'] }), working: ['task-hedge'] }),
   'waits:no_one_working': () => ({ t: base('working', { tasks: ['task-hedge'] }), working: [] }),
   'waits:below_needs': () => ({ t: base('needs', { ask: 'Net it?', heldAsk: { id: 'ask-1' } }), working: [] }),
@@ -308,7 +308,7 @@ describe('every branch of the group function keeps its entry time while its grou
     }
   })
 
-  it('the round 3 review\'s list: a task below\'s answered thread stamped read on its node, drawn in Waiting here, stays in the middle of Waiting when it is written', async () => {
+  it('the round 3 review\'s list: a task below\'s answered thread stamped read on its node, drawn among the finished here, stays in the middle of its group when it is written', async () => {
     H.tasks = tasksOf([], at(-120))
     // Ids against the order they entered in, so the order is the entries', never the ids'.
     const early = { ...base('answered'), id: 'th-0000000000e9', entered: { group: 'read', at: at(-4 * 24 * 60) } }
@@ -317,13 +317,13 @@ describe('every branch of the group function keeps its entry time while its grou
     writeFile(BELOW, [early, mid, late])
     const order = async (now: number, ids = [early.id, mid.id, late.id]) => {
       const rows = (await mods.store.readThreads(BELOW)).threads.filter((t) => ids.includes(t.id)).map((t) => ({ ...t, ...owner }))
-      // Drawn in Waiting here (not listed: below_not_listed), as the review's probe drew them.
+      // A result read there is over here too (Acknowledged while the finished group is not drawn).
       const r = await mods.read.readEntries(NODE, now, { below: { rows: rows as never, listed: () => false, owners: [BELOW] } })
       const served = rows.map((t) => ({ id: t.id, entered: r.other(t as never, false) }))
-      expect(served.every((t) => t.entered.group === 'waiting')).toBe(true)
-      return mods.groups.inEntryOrder(served, ['waiting']).map((t) => t.id)
+      expect(served.every((t) => t.entered.group === 'known')).toBe(true)
+      return mods.groups.inEntryOrder(served, ['known']).map((t) => t.id)
     }
-    // They come into Waiting here one after another: each enters it last, stored once.
+    // They come into it here one after another: each enters it last, stored once.
     await order(NOW, [early.id])
     await order(NOW + 60_000, [early.id, mid.id])
     const first = await order(NOW + 90_000)

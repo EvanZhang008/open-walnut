@@ -47,7 +47,7 @@ const thread = (id: string, messages: ThreadMessage[], extra: Partial<OrgThread>
 const FIXTURES: OrgThread[] = [
   thread('th-guard00decide', [his('tm-guard000001', [reply('rp-guard0000001', 'ask')])], { state: 'needs' }),
   thread('th-guard000read', [his('tm-guard000002', [reply('rp-guard0000002', 'answer')])], { state: 'answered' }),
-  thread('th-guard0000wip', [his('tm-guard000003', [reply('rp-guard0000003', 'answer', { acted: { at: at(6), how: 'ack' } })])], { state: 'answered' }),
+  thread('th-guard0000wip', [his('tm-guard000003', [reply('rp-guard0000003', 'answer', { acted: { at: at(6), how: 'ack' } })])], { state: 'working' }),
   thread('th-guard000wait', [his('tm-guard000004', [reply('rp-guard0000004', 'update', { snoozed: { until: at(70), at: at(6), by: 'human' } })])], { state: 'pending', closed: { how: 'acked', at: at(8), by: 'agent' } } as Partial<OrgThread>),
   thread('th-guard000done', [his('tm-guard000005', [reply('rp-guard0000005', 'answer', { acted: { at: at(6), how: 'close' } })])], { state: 'answered', closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>),
 ]

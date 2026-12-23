@@ -6,12 +6,11 @@
  * drew every group's cards (commit 9f73d8e161).
  *
  * A lead with a thread in every group: Needs you (its Board's choice), Done (a result on its card),
- * Working, Waiting (one pending, one snoozed), one he acknowledged that the AI has not placed yet
- * (experiment ack_means_known: it waits in Pending triage, after Done and before Working, saying so
- * (2026-12-03, the user: "should be after the need before inprogress"); 2026-12-01,
- * the user: "good to be in triateed, and then mention it is ackoneldged") and Closed; Archived holds none.
+ * Working, Waiting (one pending, one snoozed), a result he acknowledged (experiment ack_means_known:
+ * over for him, so in the folded Acknowledged after Waiting while the Done fold, threads_done_group,
+ * is off; 2026-12-23, the user: "if already acked, why still show?") and Closed; Archived holds none.
  *  1. By default Needs you and Done show their cards, open, with no toggle; Working, Waiting /
- *     Snoozed and Closed follow in that order, each one line with its count and no card;
+ *     Snoozed, Acknowledged and Closed follow in that order, each one line with its count and no card;
  *     an empty group (Archived) draws nothing; there is no filter row.
  *  2. A click on a fold's head opens it (aria-expanded), its cards each reading the group's word; a
  *     second click folds it. Opened folds are not kept: leaving the Org page and coming back,
@@ -124,7 +123,7 @@ test.beforeAll(async ({ request }) => {
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.snoozed}`, { snooze: new Date(Date.now() + 2 * 86_400_000).toISOString() })
   ids.closed = await nodeThread(request, `The ladder is fixed ${STAMP}`)
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.closed}`, { close: 'acked' })
-  // His Acknowledge with ack_means_known on: Acknowledged while the AI decides.
+  // His Acknowledge with ack_means_known on: the thread stays open, its result read.
   const ackOn = await request.put('/api/config', { data: { experimental: { ack_means_known: true } } })
   expect(ackOn.ok(), await ackOn.text()).toBe(true)
   ids.known = await nodeThread(request, `Pick the apples ${STAMP}`)
@@ -157,24 +156,18 @@ test('by default Needs you and Done show their cards and every other group is on
   expect(await drawn(page)).toEqual([
     { group: 'needs', open: true, count: '1', cards: [ids.needs], toggle: false },
     { group: 'read', open: true, count: '1', cards: [ids.read], toggle: false },
-    // Pending triage after the cards for him, before In progress (2026-12-03, the user: "should be after the need before inprogress").
-    { group: 'triage', open: false, count: '1', cards: [], toggle: true },
     { group: 'working', open: false, count: '1', cards: [], toggle: true },
     { group: 'waiting', open: false, count: '2', cards: [], toggle: true },
+    { group: 'known', open: false, count: '1', cards: [], toggle: true },
     { group: 'done', open: false, count: '1', cards: [], toggle: true },
   ])
-  // His Acknowledge the AI has not placed: in Pending triage, saying it was acknowledged, never a fold.
-  // Pending triage is one folded line at first too (2026-12-02, the user: "this need ot auto collpes also").
-  const triageHead = page.locator('section[data-group="triage"] [data-testid="org-thread-group-head"]')
-  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
-  await triageHead.click()
-  const triaged = page.locator(`section[data-group="triage"] [data-testid="org-thread"][data-thread-id="${ids.known}"]`)
-  await expect(triaged.getByTestId('org-thread-state')).toHaveText('Acknowledged')
-  await expect(triaged.getByTestId('org-thread-ack-line')).toHaveText('AI is deciding where this goes.')
-  // Folded again; his click is kept (the state groups' folds below are not).
-  await triageHead.click()
-  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
-  for (const g of ['working', 'waiting', 'done']) {
+  // A result he acknowledged: one folded line, no Pending triage, and its card says nothing is being decided.
+  await head(page, 'known').click()
+  const read = group(page, 'known').locator(`[data-testid="org-thread"][data-thread-id="${ids.known}"]`)
+  await expect(read.getByTestId('org-thread-state')).toHaveText('Acknowledged')
+  await expect(read.getByTestId('org-thread-ack-line')).toHaveCount(0)
+  await head(page, 'known').click()
+  for (const g of ['working', 'waiting', 'known', 'done']) {
     await expect(head(page, g)).toHaveAttribute('aria-expanded', 'false')
     await expect(head(page, g)).toContainText(labels[g])
   }

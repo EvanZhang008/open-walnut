@@ -984,7 +984,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
   const at = new Date().toISOString();
   // The node's decision on a thread he acknowledged (thread-ack.ts nodePlaced): checked before any write.
-  const ackMod = place !== undefined || placeWhy !== undefined || (by !== 'human' && rest.close) ? await import('./thread-ack.js') : null;
+  const ackMod = place !== undefined || placeWhy !== undefined || (by !== 'human' && (rest.close || rest.state === 'pending')) ? await import('./thread-ack.js') : null;
   const placing = ackMod && (place !== undefined || placeWhy !== undefined) ? ackMod.checkPlace(by, place, placeWhy, rest) : null;
   // Placed in Closed: its close, with every close check (his pin, a reply on its way, nothing unseen).
   if (placing?.to === 'closed') rest.close = 'acked';
@@ -1111,7 +1111,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}), ...(keepAside ? { keepAside: true } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
-    if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
+    if (ackMod) next = ackMod.nodePlaced(before, next, placing, at, by !== 'human' && rest.state === 'pending');
     if (owner) next = { ...next, askOwner: owner };
     else if (next.askOwner && (owner === null || !before || !askOwnerKept(before, next))) {
       const { askOwner: _gone, ...kept } = next;

@@ -49,8 +49,9 @@ function oracleMessage(kind: ReplyKind, acted: ReplyAct | null, snooze: typeof S
   if (acted) return 'acknowledged'
   return waits ? 'wait' : 'read'
 }
-function oracleThread(m: MessageStatus5, closed: boolean): ThreadStatus5 {
-  const own: ThreadStatus5 = closed ? 'done' : 'wip'
+/** Closed, or its result is in and read: Done. Handed to someone: Wait. Else the node's work. */
+function oracleThread(m: MessageStatus5, state: string, closed: boolean): ThreadStatus5 {
+  const own: ThreadStatus5 = closed || state === 'answered' ? 'done' : state === 'pending' ? 'wait' : 'wip'
   const fromMessage: ThreadStatus5 | null = m === 'acknowledged' ? null : m
   return fromMessage && RANK(fromMessage) < RANK(own) ? fromMessage : own
 }
@@ -65,7 +66,7 @@ describe('the table: every reply kind x act x snooze x state x closed', () => {
     const t = thread([his([r])], { state, ...(closed ? { closed: { how: 'acked', at: at(8), by: 'human' } } : {}) } as Partial<OrgThread>)
     const got = status5Of(t, NOW)
     const wantM = oracleMessage(kind, acted, snooze, state, closed)
-    rows.push([`${kind} acted=${acted} snooze=${snooze} state=${state} closed=${closed}`, got.thread, got.messages[r.id!]!, oracleThread(wantM, closed), wantM])
+    rows.push([`${kind} acted=${acted} snooze=${snooze} state=${state} closed=${closed}`, got.thread, got.messages[r.id!]!, oracleThread(wantM, state, closed), wantM])
   }
 
   it('enumerates every combination', () => {
@@ -98,11 +99,13 @@ describe('the five and the four', () => {
 })
 
 describe('beyond the table', () => {
-  it('a question without choices that stands is his to read, not to decide', () => {
+  it('a question without choices that stands is his to answer; his Acknowledge ends it', () => {
     const r = reply('ask', { options: undefined })
     const s = status5Of(thread([his([r])], { state: 'needs', options: undefined } as Partial<OrgThread>), NOW)
-    expect(s.messages[r.id!]).toBe('read')
-    expect(s.thread).toBe('read')
+    expect(s.messages[r.id!]).toBe('decide')
+    expect(s.thread).toBe('decide')
+    const acked = { ...r, acted: { at: at(6), how: 'ack' as const } }
+    expect(status5Of(thread([his([acked])], { state: 'needs', options: undefined } as Partial<OrgThread>), NOW).messages[r.id!]).toBe('acknowledged')
   })
 
   it('a decision whose choices are on the thread for the same decision is his to decide', () => {
@@ -111,7 +114,7 @@ describe('beyond the table', () => {
     expect(status5Of(t, NOW).messages[r.id!]).toBe('decide')
   })
 
-  it('a letter or a Board choice with buttons is his to decide, by the thread its own opener makes; ended or with no button, its words are his to read', () => {
+  it('a letter or a Board choice with buttons is his to decide, by the thread its own opener makes; ended, a later question in words is too, and so is a letter with no button', () => {
     const options = [{ id: 'closed', label: 'Keep it closed' }, { id: 'open', label: 'Open it' }]
     const letterOf = (o: typeof options) => openLetterThread({ version: 1, threads: [] } as unknown as ThreadsFile, {
       letter: { id: 'lt-aaaaaa000001', task: 'task-gate', subject: 'Open the garden gate to visitors?', options: o, createdAt: T0 }, by: 'task:task-gate', at: at(0),
@@ -128,9 +131,9 @@ describe('beyond the table', () => {
       expect(status5Of(numbered, NOW).messages[r.id!], `${name}, numbered`).toBe('decide')
       expect(askInWords(r, numbered), `${name}: no Acknowledge reads it`).toBe(false)
       const ended = { ...numbered, [name]: { ...numbered[name], done: true } } as OrgThread
-      expect(status5Of(ended, NOW).messages[r.id!], `${name}, ended: a later question in words`).toBe('read')
+      expect(status5Of(ended, NOW).messages[r.id!], `${name}, ended: a later question in words`).toBe('decide')
     }
-    expect(status5Of(letterOf([]), NOW).thread, 'a letter with no button').toBe('read')
+    expect(status5Of(letterOf([]), NOW).thread, 'a letter with no button').toBe('decide')
   })
 
   it('only the newest decision after the last result stands; an older one is history', () => {
@@ -152,15 +155,15 @@ describe('beyond the table', () => {
     expect(held.messages[DECISION_KEY]).toBe('decide')
     expect(held.thread).toBe('decide')
     const inTask = status5Of(thread([his([])], { state: 'needs', options, askedIn: { task: 'task-shed', answered: false } } as Partial<OrgThread>), NOW)
-    expect(inTask.thread).toBe('wip')
+    expect(inTask.thread).toBe('wait')
     expect(inTask.messages[DECISION_KEY]).toBeUndefined()
   })
 
-  it('a task\'s held ask in words (needs, heldAsk, no choices, no reply of its own) is his to read, under the decision key (review r1, 1)', () => {
+  it('a task\'s held ask in words (needs, heldAsk, no choices, no reply of its own) is his to answer, under the decision key (review r1, 1)', () => {
     const heldAsk = { id: 'ask-shed', ask: 'Is the shed roof still leaking?', was: 'working' }
     const held = status5Of(thread([his([])], { state: 'needs', heldAsk } as Partial<OrgThread>), NOW)
-    expect(held).toEqual({ thread: 'read', messages: { 'tm-aaaaaa000001': 'acknowledged', [DECISION_KEY]: 'read' } })
-    expect(status5Of(thread([his([])], { state: 'needs', heldAsk, askedIn: { task: 'task-shed', answered: false } } as Partial<OrgThread>), NOW).thread, 'asked in a task: answered there').toBe('wip')
+    expect(held).toMatchObject({ thread: 'decide', messages: { 'tm-aaaaaa000001': 'acknowledged', [DECISION_KEY]: 'decide' } })
+    expect(status5Of(thread([his([])], { state: 'needs', heldAsk, askedIn: { task: 'task-shed', answered: false } } as Partial<OrgThread>), NOW).thread, 'asked in a task: answered there').toBe('wait')
     expect(status5Of(thread([his([])], { state: 'working', heldAsk } as Partial<OrgThread>), NOW).thread, 'only while it waits on him').toBe('wip')
   })
 
@@ -175,9 +178,38 @@ describe('beyond the table', () => {
     expect(threadStatus(t, NOW)).toBe('read')
   })
 
-  it('a new thread is WIP until the node writes; every open state is WIP once all is acknowledged; closed is Done', () => {
-    for (const state of THREAD_STATES) expect(threadStatus(thread([his([])], { state } as Partial<OrgThread>), NOW), state).toBe('wip')
+  it('a new thread is WIP until the node writes; with all read, the node\'s word says: its result in is Done, handed on is Wait, else WIP; closed is Done', () => {
+    const want: Record<string, ThreadStatus5> = { answered: 'done', pending: 'wait' }
+    for (const state of THREAD_STATES) expect(threadStatus(thread([his([])], { state } as Partial<OrgThread>), NOW), state).toBe(want[state] ?? 'wip')
     expect(threadStatus(thread([his([reply('answer', { acted: { at: at(6), how: 'ack' } })])], { state: 'answered', closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>), NOW)).toBe('done')
+  })
+
+  it('each box of the card says one status: the most urgent word in it, WIP or Wait while he waits there, the decision only in its own box', () => {
+    const second = { id: 'tm-aaaaaa000002', at: at(20), text: 'And the tulips?', via: 'chat', n: 5, req: 2, round: 'A' } as ThreadMessage
+    const boxes = (messages: ThreadMessage[], extra: Partial<OrgThread> = {}) => status5Of(thread(messages, extra), NOW).boxes
+    const [one, two] = ['tm-aaaaaa000001', 'tm-aaaaaa000002']
+    expect(boxes([his([reply('answer')]), { ...second, replies: [reply('working')] }])).toEqual({ [one]: 'read', [two]: 'wip' })
+    expect(boxes([his([reply('answer', { acted: { at: at(6), how: 'ack' } })]), second], { state: 'pending' })).toEqual({ [one]: 'acknowledged', [two]: 'wait' })
+    expect(boxes([his([reply('answer', { snoozed: { until: at(70), at: at(6), by: 'human' } })])])).toEqual({ [one]: 'wait' })
+    expect(boxes([his([reply('ask')])], { state: 'needs' })).toEqual({ [one]: 'acknowledged', [DECISION_KEY]: 'decide' })
+    expect(boxes([his([reply('answer')]), { ...second, req: undefined, reactsTo: { req: 1, name: 'A1' } } as unknown as ThreadMessage]), 'an ok asks for nothing').toEqual({ [one]: 'read', [two]: 'acknowledged' })
+    expect(boxes([his([])], { closed: { how: 'acked', at: at(8), by: 'human' } } as Partial<OrgThread>), 'closed: nothing is owed').toEqual({ [one]: 'acknowledged' })
+  })
+
+  // 2026-12-23, the user: "if already acked, why still show?"
+  it('a result he acknowledged is Done at once; the node still moves it; one he read while work goes on stays WIP', () => {
+    const read = [his([reply('answer', { acted: { at: at(6), how: 'ack' } })])]
+    const acked = { state: 'pending', ackedAt: at(6), reactedAt: at(6), ackedResult: true } as Partial<OrgThread>
+    const placed = (to: string, by: string) => ({ ...acked, ackPlaced: { to, by, at: at(7), why: 'the fence' } }) as Partial<OrgThread>
+    expect(threadStatus(thread(read, acked), NOW)).toBe('done')
+    expect(threadStatus(thread(read, placed('working', 'walnut')), NOW), 'a task that still runs beside it is no reason').toBe('done')
+    expect(threadStatus(thread(read, placed('working', 'node')), NOW)).toBe('wip')
+    expect(threadStatus(thread(read, placed('waiting', 'node')), NOW)).toBe('wait')
+    expect(threadStatus(thread(read, { ...acked, ackedResult: false }), NOW)).toBe('wip')
+    expect(threadStatus(thread(read, { ...acked, askAfterAnswer: { ask: 'Which compost?' } } as unknown as Partial<OrgThread>), NOW), 'his question set the decision aside').not.toBe('done')
+    expect(threadStatus(thread([his([reply('answer')])], acked), NOW), 'a reply since is his to read').toBe('read')
+    expect(threadStatus(thread(read, { ...acked, snoozed: { until: at(70), at: at(10), by: 'human' } }), NOW), 'put aside').toBe('wait')
+    expect(threadStatus(thread(read, { ...acked, askedIn: { task: 'task-shed', answered: false } } as unknown as Partial<OrgThread>), NOW), 'its question is asked in a task').toBe('wait')
   })
 
   it('the first post: its id and snooze are on the post, its act on its copy among the replies', () => {
@@ -185,7 +217,7 @@ describe('beyond the table', () => {
     const t = thread([], { opener, state: 'working' } as unknown as Partial<OrgThread>)
     expect(status5Of(t, NOW).messages['rp-opener000001']).toBe('read')
     const snoozed = { ...t, opener: { ...opener, snoozed: { until: at(70), at: at(2), by: 'human' } } } as unknown as OrgThread
-    expect(status5Of(snoozed, NOW)).toEqual({ thread: 'wip', messages: { 'rp-opener000001': 'wait' } })
+    expect(status5Of(snoozed, NOW)).toMatchObject({ thread: 'wip', messages: { 'rp-opener000001': 'wait' } })
     const read = { ...t, opener: { ...opener, replies: [{ ...opener.replies[0], acted: { at: at(3), how: 'ack' } }] } } as unknown as OrgThread
     expect(status5Of(read, NOW).messages['rp-opener000001']).toBe('acknowledged')
   })
@@ -202,13 +234,13 @@ describe('beyond the table', () => {
   })
 
   it('a merge\'s or a move\'s record here is Done and names no message', () => {
-    expect(status5Of(thread([], {}), NOW)).toEqual({ thread: 'done', messages: {} })
-    expect(status5Of(thread([his([reply('answer')])], { movedTo: { task: 'task-shed', title: 'Shed', at: at(9) } } as Partial<OrgThread>), NOW)).toEqual({ thread: 'done', messages: {} })
+    expect(status5Of(thread([], {}), NOW)).toMatchObject({ thread: 'done', messages: {} })
+    expect(status5Of(thread([his([reply('answer')])], { movedTo: { task: 'task-shed', title: 'Shed', at: at(9) } } as Partial<OrgThread>), NOW)).toMatchObject({ thread: 'done', messages: {} })
   })
 
   it('a thread written before numbers reads through its derived requests; its replies have no id to name', () => {
     const t = thread([{ id: 'tm-bbbbbb000001', at: at(1), text: 'When do the bulbs go in?', via: 'chat', answer: { text: 'In October, a hand deep.', at: at(4) } } as ThreadMessage], { state: 'answered', tno: undefined })
-    expect(status5Of(t, NOW)).toEqual({ thread: 'read', messages: { 'tm-bbbbbb000001': 'acknowledged' } })
+    expect(status5Of(t, NOW)).toMatchObject({ thread: 'read', messages: { 'tm-bbbbbb000001': 'acknowledged' } })
   })
 
   it('children (stage 4\'s seam) count by urgency like messages', () => {

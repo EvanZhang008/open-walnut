@@ -11,7 +11,6 @@
  * word is this group's (thread-badge.ts). Pure.
  */
 import { FOR_NOW_MAX_MS } from '@/components/sessions/hidden-card-lines-model';
-import { inAcknowledged } from '@open-walnut/thread-groups';
 
 export const TRIAGE_LABEL = 'Pending triage';
 
@@ -61,21 +60,6 @@ export function triageMergeEnds(t: Merged, list: readonly Target[]): number | nu
 }
 
 /**
- * He acknowledged it and the AI is still deciding where it goes ("AI is deciding where this goes.",
- * core/org/thread-known.ts inAcknowledged): it waits in Pending triage too, its card saying it was
- * acknowledged, never in In progress (2026-12-01, the user: "why this acked is in inprgess ... good
- * to be in triateed, and then mention it is ackoneldged"). A thread of a task below or one asked in
- * a task is that task's to place. Pure.
- */
-export function ackAwaitsPlace(t: Parameters<typeof inAcknowledged>[0] & { owner?: unknown; askedIn?: unknown }, now: number = Date.now()): boolean {
-  if (t.owner || t.askedIn || !inAcknowledged(t)) return false;
-  // One nobody placed (the fallback never ran: a node or daemon down) goes back to its quiet
-  // Acknowledged group, never stays on top for days.
-  const at = Date.parse(t.ackedAt ?? '');
-  return Number.isFinite(at) && now - at < FOR_NOW_MAX_MS;
-}
-
-/**
  * The threads this page drew in Pending triage, and when: a merged record keeps that place only for
  * one that was there. A thread he split out himself and the agent merged back never was, and its
  * record reads the same as one from triage (thread-merged-record.ts keeps no mark; a split thread's
@@ -90,7 +74,7 @@ export function wasInTriage(id: string): boolean { return seenInTriage.has(id); 
 /** Test seam. */
 export function resetTriageMemoryForTest(): void { seenInTriage.clear(); }
 
-/** Every thread drawn in Pending triage at `now`: his new subject not placed yet, his Acknowledge not placed yet, a merged record's minute (one that was drawn there). */
-export function inPendingTriage(t: Parameters<typeof ackAwaitsPlace>[0] & Parameters<typeof awaitsTriage>[0] & Merged, list: readonly Target[], now: number = Date.now()): boolean {
-  return awaitsTriage(t, now) || ackAwaitsPlace(t, now) || (wasInTriage(t.id) && (triageMergeEnds(t, list) ?? 0) > now);
+/** Every thread drawn in Pending triage at `now`: his new subject not placed yet, a merged record's minute (one that was drawn there). */
+export function inPendingTriage(t: Parameters<typeof awaitsTriage>[0] & Merged, list: readonly Target[], now: number = Date.now()): boolean {
+  return awaitsTriage(t, now) || (wasInTriage(t.id) && (triageMergeEnds(t, list) ?? 0) > now);
 }

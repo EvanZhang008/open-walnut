@@ -22,7 +22,7 @@ import type { ReadableVersion } from './thread-readable.js';
 import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { REPLY_NAME } from './box-ref.js';
-import { isKnown, placedSinceAck } from './thread-known.js';
+import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import type { ItemFields, ItemThreadFields, ReplyItemFields } from './thread-message-fields.js';
 
 /** What a reply is: holding words, news while the work goes on, the result, or a decision for him. */
@@ -414,7 +414,7 @@ export function openThreadStatus(s: RequestStatus, replies: readonly ThreadReply
   if (t.state !== 'pending') return s;
   if (isKnown(t as RequestThread & { state: string })) {
     const to = placedSinceAck(t)?.to;
-    if (s === 'done' && to !== 'waiting' && to !== 'working') return s;
+    if (s === 'done' && (resultOver(t as Parameters<typeof resultOver>[0]) || (to !== 'waiting' && to !== 'working'))) return s;
   }
   // Only words under his own message keep it For your information there (the old list's hasUnreadReply:
   // each message of his shows its own reply, a result or interim words with news); the node's first

@@ -26,7 +26,7 @@ function oldGroupOf(t: OrgThread, listed: boolean): string {
   if (snoozedNow(t, NOW)) return 'waiting'
   if (t.askedIn && !t.askedIn.answered) return 'waiting'
   if (t.state === 'needs') return 'needs'
-  if (t.state === 'answered') return listed ? 'read' : 'waiting'
+  if (t.state === 'answered') return listed ? 'read' : 'over'
   if (isKnown(t)) return 'known'
   if (t.state === 'pending') return 'waiting'
   return 'working'
@@ -35,6 +35,8 @@ function oldGroupOf(t: OrgThread, listed: boolean): string {
 /** Where each old group may land now. */
 const OLD_TO_NEW: Record<string, readonly ThreadGroup[]> = {
   needs: ['needs'], read: ['read'], known: ['known', 'working', 'waiting'], working: ['working'], waiting: ['waiting'], done: ['done', 'archived'],
+  // A result he has read: over for him (the finished group's place while that one is not drawn).
+  over: ['known', 'waiting'],
 }
 
 describe('the groups of his Threads', () => {
@@ -60,15 +62,15 @@ describe('the groups of his Threads', () => {
     expect(new Set(Object.values(groups).flat().map((t) => t.id)).size).toBe(ts.length)
   })
 
-  it('a thread he acknowledged is in Acknowledged until placed, then where it was placed', () => {
+  it('a result he acknowledged is over at once (the place of the finished group), then where the node placed it', () => {
     const held = (to?: 'working' | 'waiting', at = ago(5e5)) => ({ id: 'th-bbbbbbbbbbbb', title: 'Trays', state: 'pending', createdAt: ago(9e6), updatedAt: ago(1e6), messages: [], ackedAt: ago(1e6), ...(to ? { ackPlaced: { to, by: 'node', at } } : {}) }) as OrgThread
     expect(threadGroupOf(held(), false, NOW)).toBe('known')
     expect(threadGroupOf(held('working'), false, NOW)).toBe('working')
     expect(threadGroupOf(held('waiting'), false, NOW)).toBe('waiting')
     // A placement from before this Acknowledge does not count: it is deciding again.
     expect(threadGroupOf(held('waiting', ago(2e6)), false, NOW)).toBe('known')
-    // A task's Board chip reads one in Acknowledged as waiting: nothing there is his.
-    expect(threadStateOf([held()], NOW)?.state).toBe('waiting')
+    // It is Done, so it gives its task's Board card no state: the card says the task's own.
+    expect(threadStateOf([held()], NOW)).toBeNull()
   })
 
   it('a closed thread is Closed for a day, then Archived', () => {

@@ -123,14 +123,14 @@ test.beforeAll(async ({ request }) => {
   made.push(ids.lead)
   await post(request, '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (ids.leadSid = (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  await flags(request, { ack_means_known: true, brief_off: true })
+  await flags(request, { ack_means_known: true, brief_off: true, threads_close_settled: true, threads_done_group: true })
   ids.wip = await leadThread(request, `Oven door ${STAMP}`, ids.running, 'working')
   ids.work = await leadThread(request, `Oven timer ${STAMP}`, ids.running, 'answered')
   ids.result = await leadThread(request, `Oven test results ${STAMP}`, ids.other, 'answered')
 })
 
 test.afterAll(async ({ request }) => {
-  await flags(request, { ack_means_known: false, brief_off: false })
+  await flags(request, { ack_means_known: false, brief_off: false, threads_close_settled: false, threads_done_group: false })
   for (const id of made) await removeTask(request, id)
 })
 
@@ -140,7 +140,7 @@ async function leadPlaces(request: APIRequestContext, id: string, place: 'closed
   expect(res.ok(), await res.text()).toBe(true)
 }
 
-test('Acknowledge: the card waits in Pending triage while the AI decides, then shows where it went and why', async ({ page, request }) => {
+test('Acknowledge: a result he read is Done at once; placed by the AI, the card shows where it went and why', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await openLead(page)
@@ -162,23 +162,17 @@ test('Acknowledge: the card waits in Pending triage while the AI decides, then s
   await expect(card(page, 'working', ids.wip).getByTestId('org-thread-follow')).toBeVisible()
   await shot(page, '1-working')
 
-  // Acknowledge on a result whose task still works: at once in Pending triage, the AI deciding; no fold opens.
+  // Acknowledge on a result whose task still works: over for him at once, in the folded Done; no Pending triage.
   await card(page, 'read', ids.work).getByTestId('org-thread-ack').click()
-  // Pending triage is folded to its line at first, like In progress (2026-12-02, the user: "this need
-  // ot auto collpes also"); opened, the card is there.
-  const triageHead = group(page, 'triage').getByTestId('org-thread-group-head')
-  await expect(triageHead).toContainText('Pending triage', { timeout: 15_000 })
-  await expect(triageHead).toHaveAttribute('aria-expanded', 'false')
-  await triageHead.click()
-  const deciding = card(page, 'triage', ids.work)
-  await expect(deciding).toBeVisible({ timeout: 15_000 })
-  await expect(group(page, 'known')).toHaveCount(0)
-  await expect(deciding.getByTestId('org-thread-state')).toHaveText('Acknowledged')
-  await expect(deciding.getByTestId('org-thread-ack-line')).toHaveText('AI is deciding where this goes.')
-  await expect(deciding.getByTestId('org-thread-time')).toContainText('You acknowledged')
-  await expect(deciding.getByTestId('org-thread-known')).toHaveCount(0)
+  await openFold(page, 'finished')
+  const over = card(page, 'finished', ids.work)
+  await expect(over).toBeVisible({ timeout: 15_000 })
+  await expect(group(page, 'triage')).toHaveCount(0)
+  await expect(over.getByTestId('org-thread-state')).toHaveText('Done')
+  await expect(over.getByTestId('org-thread-ack-line')).toHaveCount(0)
+  await expect(over.getByTestId('org-thread-time')).toContainText('You acknowledged')
   // Acknowledged already: no second button.
-  await expect(deciding.getByTestId('org-thread-ack')).toHaveCount(0)
+  await expect(over.getByTestId('org-thread-ack')).toHaveCount(0)
   const kept = await threadOf(request, ids.work)
   expect(kept?.state).toBe('pending')
   expect(kept?.closed).toBeUndefined()
@@ -191,7 +185,7 @@ test('Acknowledge: the card waits in Pending triage while the AI decides, then s
   await openFold(page, 'waiting')
   const placed = card(page, 'waiting', ids.work)
   await expect(placed).toBeVisible({ timeout: 15_000 })
-  await expect(card(page, 'triage', ids.work)).toHaveCount(0)
+  await expect(card(page, 'finished', ids.work)).toHaveCount(0)
   await expect(placed.getByTestId('org-thread-state')).toHaveText('Waiting')
   await expect(placed.getByTestId('org-thread-ack-line')).toHaveText('Moved to Waiting: waits on the new timer board, due Friday')
   const wait = placed.getByTestId('org-thread-known-wait')
@@ -206,7 +200,7 @@ test('Acknowledge: the card waits in Pending triage while the AI decides, then s
   const look = await expectFamily(card(page, 'read', ids.result), 'To read card')
   expect(look.blue, 'its Acknowledge is blue').toBe(1)
   await card(page, 'read', ids.result).getByTestId('org-thread-ack').click()
-  await expect(card(page, 'triage', ids.result).getByTestId('org-thread-ack-line')).toHaveText('AI is deciding where this goes.', { timeout: 15_000 })
+  await expect(card(page, 'finished', ids.result)).toBeVisible({ timeout: 15_000 })
   await leadPlaces(request, ids.result, 'closed', 'the test results are in and he read them')
   await expect.poll(async () => (await threadOf(request, ids.result))?.closed).toMatchObject({ how: 'acked', by: `task:${ids.lead}` })
   await openFold(page, 'done')

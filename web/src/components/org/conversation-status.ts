@@ -18,7 +18,7 @@
  * only derived) gets none here, and the card keeps today's word. Pure.
  */
 import { REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
-import { askHasChoices, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
 import { GROUP_DOT, type ThreadBadge } from './thread-badge';
@@ -160,7 +160,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const read = (r: ThreadReply, all: readonly ThreadReply[]) => {
     const post = r.from === 'opener' ? opener : undefined;
     const stands = r.kind === 'ask' && standingAsk(all, t) === r;
-    const status = served[r.id ?? post?.id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, decision: stands && askHasChoices(r, t), acted: !!r.acted || (r.kind === 'ask' && !stands) }, 0);
+    const status = served[r.id ?? post?.id ?? ''] ?? messageStatus({ author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: !!r.acted || (r.kind === 'ask' && !stands) }, 0);
     const until = status === 'wait' ? (r.snoozed ?? post?.snoozed)?.until : undefined;
     return { r, status, stands, ...(until ? { until } : {}) };
   };
@@ -203,9 +203,13 @@ function requestBoxStatus(c: ThreadConversations, b: BoxRef): RequestStatus | nu
   return held[held.length - 1]?.status ?? newest;
 }
 
+/** WIP or Wait is who works now, which moves with no write on the thread: the group the page's live tasks put the card in says which. Pure. */
+const standsNow = (status: HeadStatus, group: ThreadBadge['group']): HeadStatus =>
+  (status !== 'wip' && status !== 'wait' ? status : group === 'working' ? 'wip' : group === 'waiting' ? 'wait' : status);
+
 /** The card head's badge with the thread's own status (its word and dot); the group, and all it drives, stays the list's. Pure. */
 export function headBadgeOf(badge: ThreadBadge, c: Pick<ThreadConversations, 'status'> | null): ThreadBadge {
   if (!c) return badge;
-  const look = STATUS_LOOK[c.status];
+  const look = STATUS_LOOK[standsNow(c.status, badge.group)];
   return { ...badge, label: look.word, dot: look.dot };
 }

@@ -9,7 +9,7 @@ vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
 import { keepsThreads, threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
 import { threadsModeOf } from '../../web/src/components/sessions/session-threads-model.js'
 import { dropOnlySend, filedUnder, noteOnlySend, onlySendsForTest, leftAsChat, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
-import { MERGED_SHOWN_MS, TRIAGE_LABEL, ackAwaitsPlace, awaitsTriage, inPendingTriage, noteInTriage, resetTriageMemoryForTest, triageMergeEnds } from '../../web/src/components/org/thread-triage.js'
+import { MERGED_SHOWN_MS, TRIAGE_LABEL, awaitsTriage, inPendingTriage, noteInTriage, resetTriageMemoryForTest, triageMergeEnds } from '../../web/src/components/org/thread-triage.js'
 import fs from 'node:fs'
 import { threadBadge } from '../../web/src/components/org/thread-badge.js'
 import { FOLDED_GROUPS, FOR_HIM_GROUPS } from '../../src/core/org/thread-groups.js'
@@ -133,17 +133,11 @@ describe('Pending triage (2026-12-01, the user: "put it first in pending triage 
     expect(inPendingTriage(merged, [merged, into], now)).toBe(true)
     resetTriageMemoryForTest()
   })
-  it('his Acknowledge the AI has not placed yet waits in Pending triage, then leaves once placed', () => {
+  // 2026-12-23, the user: "if already acked, why still show?"
+  it('a thread he acknowledged never waits in Pending triage, placed or not', () => {
     const acked = { ...base, state: 'pending', ackedAt: '2026-12-01T09:59:30Z' }
-    expect(ackAwaitsPlace(acked, now)).toBe(true)
-    expect(inPendingTriage(acked, [acked], now)).toBe(true)
-    // Placed by the node (or by Walnut's fallback): its group again.
-    expect(inPendingTriage({ ...acked, ackPlaced: { to: 'waiting', at: '2026-12-01T09:59:50Z', by: 'node' } } as never, [], now)).toBe(false)
-    // Nobody placed it for longer than a mark lives (a node or daemon down): back to its quiet group.
-    expect(ackAwaitsPlace(acked, Date.parse('2026-12-01T11:00:00Z'))).toBe(false)
-    // A task below's thread, or one asked in a task, is that task's to place.
-    expect(ackAwaitsPlace({ ...acked, owner: { task: 't' } })).toBe(false)
-    expect(ackAwaitsPlace({ ...acked, askedIn: { task: 't' } })).toBe(false)
+    expect(inPendingTriage(acked, [acked], now)).toBe(false)
+    expect(inPendingTriage({ ...acked, ackedResult: false } as never, [], now)).toBe(false)
   })
   it('Pending triage is folded at first, its click kept, and his unfiled message stands above the fold', () => {
     // The list's folds live in one hook (useThreadListFolds.ts) since 2026-12-06.

@@ -75,7 +75,7 @@ const KINDS: Record<string, string> = {
   held: 'his task\'s ask: the boxes of the thread as stored (storedOfHeld), the summary there or once above the choices (heldDecisionOf); before, the summary was drawn flat under the field and its entries dropped',
   needs: 'a one-card decision with no held ask: the decision box by when it was asked, its question, description, choices and own field (2026-12-08, card V and round 2), the other boxes as they were; asked after its summary (askedAfterSummary), no box changes',
   replyAfterAck: 'a reply after his Acknowledge: drawn with its own Acknowledge as any boxed card (not a body of its own)',
-  known: 'acknowledged: the card says the AI is deciding; his Acknowledge read its boxes, which go behind Earlier',
+  known: 'acknowledged: over for him; his Acknowledge read its boxes, which go behind Earlier',
 }
 
 describe('a card whose body is its ask is all boxes', () => {
