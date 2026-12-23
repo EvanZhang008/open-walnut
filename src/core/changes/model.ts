@@ -53,8 +53,10 @@ export interface ChangeReview {
   approvals?: { got: number; need?: number }
   /** Who approved, by their handle, at most a few. */
   approvedBy?: string[]
-  /** Automated checks on the review. */
-  checks?: { passed: number; failed: number; pending: number }
+  /** Automated checks on the review. `failed` holds real failures only: a check that waits (for a
+   *  build, for its turn), or one in a state the provider does not know, is `pending`. `failing`
+   *  names the failed ones, so one that fails after another was fixed is told too. */
+  checks?: { passed: number; failed: number; pending: number; failing?: string[] }
   /** One short line on what holds it ("team approval needs 1"), when something does. */
   waitingOn?: string
 }

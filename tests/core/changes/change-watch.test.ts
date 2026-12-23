@@ -373,6 +373,38 @@ describe('the same state read again is no news', () => {
     expect(sent.filter((m) => /merged/.test(m.text))).toHaveLength(1)
   })
 
+  it('named checks: one that fails after another was fixed is told, though the count is the same', async () => {
+    task('t1', [`cr:${CR1}`])
+    const read = async (checks: { passed: number; failed: number; pending: number; failing?: string[] }) => {
+      answers.set(CR1, open({ revision: 1, checks }))
+      await tick({ force: true })
+    }
+    await read({ passed: 3, failed: 0, pending: 4 })
+    await read({ passed: 3, failed: 1, pending: 3, failing: ['Build'] })
+    await read({ passed: 3, failed: 0, pending: 4 })
+    await read({ passed: 6, failed: 1, pending: 0, failing: ['Coverage'] })
+    await read({ passed: 6, failed: 1, pending: 0, failing: ['Coverage'] })
+    expect(sent.map((m) => /\d checks? failed \(.*?\)/.exec(m.text)?.[0])).toEqual(['1 check failed (Build)', '1 check failed (Coverage)'])
+  })
+
+  it('named checks: a count an older provider wrote for waiting checks hides no real failure', async () => {
+    task('t1', [`cr:${CR1}`])
+    answers.set(CR1, open({ revision: 1, checks: { passed: 3, failed: 0, pending: 1 } }))
+    await tick()
+    // The older provider counted three waiting checks as failed.
+    answers.set(CR1, open({ revision: 1, checks: { passed: 3, failed: 3, pending: 1 } }))
+    await tick({ force: true })
+    answers.set(CR1, open({ revision: 1, checks: { passed: 3, failed: 1, pending: 3, failing: ['Build'] } }))
+    await tick({ force: true })
+    expect(sent.at(-1)!.text).toMatch(/1 check failed \(Build\)/)
+    answers.set(CR1, open({ revision: 1, checks: { passed: 3, failed: 0, pending: 4 } }))
+    await tick({ force: true })
+    answers.set(CR1, open({ revision: 1, checks: { passed: 4, failed: 3, pending: 0, failing: ['Coverage', 'Dependencies', 'Guardian'] } }))
+    await tick({ force: true })
+    expect(sent.at(-1)!.text).toMatch(/3 checks failed \(Coverage, Dependencies, Guardian\)/)
+    expect(sent).toHaveLength(3)
+  })
+
   it('the same failed checks after a rerun are told once; a new revision or checks green in between make them news', async () => {
     task('t1', [`cr:${CR1}`])
     answers.set(CR1, open({ revision: 1, checks: { passed: 4, failed: 0, pending: 1 } }))

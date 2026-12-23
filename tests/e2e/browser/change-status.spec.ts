@@ -274,3 +274,39 @@ test('the card shows the watcher\'s latest read, and why a merged change has no 
   await shot(page, 'deploy-issue', card)
   expect(errors).toEqual([])
 })
+
+// 2026-12-22: checks waiting for a build were counted as failed. They wait: the card says so, and an
+// approved change with such checks is not "Ready to merge" yet.
+test('an approved change whose checks still wait reads as waiting, not failed and not ready', async ({ page, request }) => {
+  test.setTimeout(90_000)
+  await setFlag(request, true)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.route('**/api/tasks/*/changes', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    await route.fulfill({
+      json: {
+        enabled: true,
+        changes: [{
+          provider: 'acme:reviews', url: 'https://review.acme.dev/CR-1001', label: 'CR-1001',
+          title: 'Move the controller onto the new instance type',
+          review: { state: 'approved', revision: 1, approvals: { got: 1, need: 1 }, checks: { passed: 3, failed: 0, pending: 4 } },
+          checkedAt: new Date(Date.now() - 5_000).toISOString(),
+        }],
+      },
+    })
+  })
+  const panel = await openSession(page)
+  const crPill = openLabelsFlyout(panel).locator(`[data-tag="${CR}"]`)
+  await expect(panel.locator('[data-testid="pr-pill"]')).toBeVisible({ timeout: 20_000 })
+  await expect(async () => {
+    await openHeaderLabels(panel)
+    await expect(crPill.locator('[data-testid="change-pill-status"]')).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 20_000 })
+  await crPill.click()
+  const card = page.locator('[data-testid="change-card"]')
+  await expect(card.locator('[data-testid="change-card-now"]')).toContainText('Approved')
+  await expect(card).toContainText('Waits for its checks')
+  await expect(card).not.toContainText('Ready to merge')
+  await expect(card.locator('[data-testid="change-card-facts"]')).toContainText('4 of 7 checks not finished')
+  await shot(page, 'approved-checks-waiting', card)
+})

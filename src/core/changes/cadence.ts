@@ -80,6 +80,16 @@ function stuckKind(stage: ChangeStage | undefined): 'stage_failed' | 'stage_bloc
   return undefined
 }
 
+type Checks = NonNullable<NonNullable<ChangeSnapshot['review']>['checks']>
+
+/** Whether a check fails that did not before: by name when the provider names them (counts alone hide
+ *  one check failing as another is fixed), else when the first one fails. */
+function newlyFailed(was: Checks | undefined, now: Checks): boolean {
+  if (now.failed <= 0) return false
+  if (now.failing?.length) return now.failing.some((name) => !was?.failing?.includes(name))
+  return !((was?.failed ?? 0) > 0)
+}
+
 /** What the session hears about a read. The first read of a change is no news (the session linked
  *  it), and `skipReview` leaves the review to another watcher (a pull request the pull request
  *  watcher already follows). */
@@ -95,8 +105,9 @@ export function changeNews(prev: ChangeSnapshot | undefined, next: ChangeSnapsho
       else if (now.state === 'merged') out.push({ kind: 'merged', text: 'merged' })
       else if (now.state === 'closed') out.push({ kind: 'closed', text: 'closed without merging' })
     }
-    if ((now.checks?.failed ?? 0) > 0 && !((was?.checks?.failed ?? 0) > 0)) {
-      out.push({ kind: 'checks_failed', text: `${now.checks!.failed} check${now.checks!.failed === 1 ? '' : 's'} failed` })
+    if (now.checks && newlyFailed(was?.checks, now.checks)) {
+      const { failed, failing } = now.checks
+      out.push({ kind: 'checks_failed', text: `${failed} check${failed === 1 ? '' : 's'} failed${failing?.length ? ` (${failing.join(', ')})` : ''}` })
     }
   }
   const before = new Map((prev.deploy?.stages ?? []).map((s) => [s.name, s]))

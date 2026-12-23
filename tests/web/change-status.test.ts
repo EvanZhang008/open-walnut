@@ -95,6 +95,16 @@ describe('change-status rules', () => {
     expect(stageRows(stages).every((r) => r.kind === 'stage')).toBe(true);
   });
 
+  it('an approved review whose checks have not finished waits for them, and is ready once they pass', () => {
+    const at = (checks: { passed: number; failed: number; pending: number }) => changeHeadline({
+      provider: 'code', url: 'https://code.example/reviews/CR-1', label: 'CR-1', review: { state: 'approved', checks },
+    } as ChangeSnapshot);
+    expect(at({ passed: 3, failed: 0, pending: 4 })).toMatchObject({ tone: 'waiting', title: 'Approved', next: { person: false, text: 'Waits for its checks' } });
+    expect(at({ passed: 7, failed: 0, pending: 0 })).toMatchObject({ tone: 'done', title: 'Approved', next: { text: 'Ready to merge' } });
+    expect(at({ passed: 6, failed: 1, pending: 0 })).toMatchObject({ tone: 'blocked', title: 'Checks failed' });
+    expect(reviewFacts({ state: 'approved', checks: { passed: 3, failed: 0, pending: 4 } })).toEqual(['4 of 7 checks not finished']);
+  });
+
   it('says the review facts it has, leaving out the rest', () => {
     expect(reviewFacts({ state: 'open', revision: 1, approvals: { got: 0, need: 1 }, checks: { passed: 3, failed: 1, pending: 0 } }))
       .toEqual(['0/1 approvals', '1 of 4 checks failed']);

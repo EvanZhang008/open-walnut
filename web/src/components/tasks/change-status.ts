@@ -56,7 +56,7 @@ export function reviewFacts(review: ChangeReview): string[] {
     const total = c.passed + c.failed + c.pending;
     if (!total) out.push('No checks');
     else if (c.failed) out.push(`${c.failed} of ${total} checks failed`);
-    else if (c.pending) out.push(`${c.pending} of ${total} checks running`);
+    else if (c.pending) out.push(`${c.pending} of ${total} checks not finished`);
     else out.push(`${c.passed} checks passed`);
   }
   if (review.revision && review.revision > 1) out.push(`Revision ${review.revision}`);
@@ -159,6 +159,8 @@ export function changeHeadline(snap: Pick<ChangeSnapshot, 'review' | 'deploy' | 
     default: break;
   }
   if (review.checks?.failed) return { tone: 'blocked', title: 'Checks failed', next: { person: true, text: 'Waits for the author' }, also: [] };
+  // Approved with checks still to finish (or waiting for a build) cannot merge yet.
+  if (review.state === 'approved' && review.checks?.pending) return { tone: 'waiting', title: 'Approved', next: { person: false, text: 'Waits for its checks' }, also: [] };
   if (review.state === 'approved') return { tone: 'done', title: 'Approved', next: { person: true, text: 'Ready to merge' }, also: [] };
   const a = review.approvals;
   const left = a?.need ? a.need - a.got : 0;

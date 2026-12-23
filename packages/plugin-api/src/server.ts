@@ -1689,7 +1689,9 @@ export interface PluginChangeSnapshot {
     revision?: number
     approvals?: { got: number; need?: number }
     approvedBy?: string[]
-    checks?: { passed: number; failed: number; pending: number }
+    /** `failed` holds real failures only (it wakes the session): a check that waits, or one in a
+     *  state you do not know, is `pending`. `failing` names the failed ones. */
+    checks?: { passed: number; failed: number; pending: number; failing?: string[] }
     waitingOn?: string
   }
   deploy?: {
