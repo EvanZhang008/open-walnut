@@ -168,8 +168,11 @@ export function pressedParts(target: Element | null, parts: string): Element[] {
   return out;
 }
 
+/** The field a part is, or null: a part with a textarea and no part inside it (a box around his field is none). */
+const fieldOf = (part: Element, parts: string): HTMLTextAreaElement | null => (part.querySelector(parts) ? null : part.querySelector('textarea'));
+
 /** One thing of the part he looks at that holds (partSeen): a part, or a line in it (a character of a text node, or a picture), and its top in the row as read. */
-export interface PartHold { node: Node; offset: number; top: number }
+export interface PartHold { node: Node; offset: number; top: number; /** His field, his words in it as it was read. */ typed?: boolean }
 
 /**
  * The part of `row` he looks at, the row cut by the top edge `edge` of a box `view` tall (heldPartIndex):
@@ -188,20 +191,29 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     const b = p.getBoundingClientRect();
     return { top: b.top - edge, bottom: b.bottom - edge, pressed: look.pressed.includes(p) };
   });
-  let i = heldPartIndex(at, r.top - edge, r.bottom - edge, view);
+  const drop = (k: number) => { list.splice(k, 1); at.splice(k, 1); };
+  const looked = () => heldPartIndex(at, r.top - edge, r.bottom - edge, view);
+  const add = (k: number): void => {
+    const p = list[k]!, line = at[k]!.top < -ANCHOR_SLOP_PX ? topLineIn(p, edge, edge + view) : null;
+    if (line) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
+    for (const o of pressedParts(p, look.parts)) if (o !== row && row.contains(o)) holds.push({ node: o, offset: 0, top: o.getBoundingClientRect().top - r.top, typed: !!fieldOf(o, look.parts)?.value });
+  };
+  const holds: PartHold[] = [];
+  let i = looked();
   // A part pinned at the box's bottom stands where the box puts it, not where the row does: held, it scrolled the
   // card he typed in by what came in above it (2026-12-23: 54 px at 800, his Follow up). Another holds.
-  while (i >= 0 && r.bottom > edge + view && pinnedBelow(list[i]!, row)) {
-    list.splice(i, 1);
-    at.splice(i, 1);
-    i = heldPartIndex(at, r.top - edge, r.bottom - edge, view);
-  }
+  while (i >= 0 && r.bottom > edge + view && pinnedBelow(list[i]!, row)) { drop(i); i = looked(); }
   const part = i >= 0 ? list[i]! : null;
-  const holds: PartHold[] = [];
-  if (part) {
-    const line = at[i]!.top < -ANCHOR_SLOP_PX ? topLineIn(part, edge, edge + view) : null;
-    if (line) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
-    for (const p of pressedParts(part, look.parts)) if (p !== row && row.contains(p)) holds.push({ node: p, offset: 0, top: p.getBoundingClientRect().top - r.top });
+  if (part) add(i);
+  // His field holds for the words he writes in it. Sent, or with none in it, what he reads holds, and his message and
+  // its answer grow below that (2026-12-23, "this page must be static": they pushed the words above it up 118, then 168 px).
+  if (part && fieldOf(part, look.parts)) {
+    const typed = holds.splice(0);
+    for (let k = list.length - 1; k >= 0; k--) if (fieldOf(list[k]!, look.parts) || !(at[k]!.bottom > 0 && at[k]!.top < view)) drop(k);
+    const words = looked();
+    if (words >= 0) add(words);
+    if (fieldOf(part, look.parts)!.value) holds.unshift(...typed);
+    else holds.push(...typed);
   }
   const foot = footOf(row);
   if (!foot) return { part, foot: false, holds };
@@ -241,6 +253,7 @@ export function partSeen(held: Pick<Anchor, 'el' | 'holds' | 'foot'>): { moved: 
   const rowTop = held.el.getBoundingClientRect().top;
   for (const h of held.holds ?? []) {
     if (!h.node.isConnected || !held.el.contains(h.node) || (h.node.nodeType === 1 && !drawn(h.node as Element))) continue;
+    if (h.typed && !(h.node as Element).querySelector('textarea')?.value) continue;
     const at = lineTopOf(h.node, h.offset);
     if (at !== null) return { moved: at - rowTop - h.top, foot: held.foot };
   }

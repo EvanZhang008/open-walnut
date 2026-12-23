@@ -202,3 +202,41 @@ describe('his field drawn anew where he pressed: the box around it, still drawn,
     expect(cutReadTop(-884, 2169, 2195, 1299, false, partSeen(held))).toBe(-884)
   })
 })
+
+// 2026-12-23, "this page must be static": his question and then its answer, drawn above the field he sent it
+// from, pushed the words he had just read up 118 and 168 px, as the field was what held.
+describe('the field at a card\'s end, the card ending in view', () => {
+  const sent = (words: string) => {
+    const card = el('div', 'org-thread', -300, 640)
+    const entry = el('div', 'org-thread-entry', -260, 500)
+    const field = el('div', 'reply-composer', 262, 68)
+    const area = document.createElement('textarea') as unknown as HTMLTextAreaElement
+    area.value = words
+    field.appendChild(area)
+    card.append(entry, field)
+    const box = list(card, 400), look = { parts: PARTS, pressed: [field] }
+    const grow = (px: number) => {
+      const more = el('div', 'org-thread-entry', field.at.top, px)
+      card.insertBefore(more, field)
+      field.at.top += px
+      card.at.height += px
+    }
+    return { area, grow, read: () => readAnchor(box, ROWS, card, look)! }
+  }
+  it('holds the field while his words are in it', () => {
+    const { grow, read } = sent('And the pump?')
+    const held = read()
+    grow(118)
+    expect(partSeen(held)?.moved).toBe(118)
+  })
+  it('as he sends them, and as the answer comes, what he reads holds and both grow below it', () => {
+    const { area, grow, read } = sent('And the pump?')
+    const typed = read()
+    area.value = ''
+    grow(118)
+    expect(partSeen(typed)?.moved).toBe(0)
+    const read2 = read()
+    grow(168)
+    expect(partSeen(read2)?.moved).toBe(0)
+  })
+})
