@@ -19,6 +19,7 @@ import { HOST_KEY, waitFor } from '../../helpers/replica-cluster.js'
 import { startHostJudgeCluster, type HostJudgeCluster } from '../../helpers/host-judge-cluster.js'
 import { startFakeTunnel, type FakeTunnel } from './replica-tunnel.js'
 import { CHAT_VISIBLE_KEY } from './draft-helpers.js'
+import { wheel } from './voice-selection-helpers.js'
 
 test.use({ viewport: { width: 1280, height: 800 } })
 
@@ -104,6 +105,7 @@ test('the newest reply is last at the first open and after a reload; the old one
   const earlier = panel(page, sid).locator('.session-show-earlier-btn', { hasText: /earlier/ }).first()
   await expect(async () => {
     if (await old(page, sid)) return
+    await wheel(page, panel(page, sid), -20_000)
     await earlier.click({ timeout: 5_000 })
     throw new Error('more is earlier')
   }).toPass({ timeout: 120_000, intervals: [300] })

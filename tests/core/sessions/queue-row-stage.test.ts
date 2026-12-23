@@ -271,6 +271,7 @@ const INTERNAL_QUEUE_READS: Record<string, number> = {
   'providers/claude-code-session.ts': 14, // +1: a park on a gone folder reports only rows still parked after noteFolderGone (parkOnGoneFolder); +1: the retry clock of a delivery that threw (retryAfterDeliveryThrow); +1: an ACP record that did not attach parks its pending rows (acp-native-guard.ts); +4: held, owned and parked rows of a send, kept batch rows, redelivery
   'providers/acp-stranded-rows.ts': 1, // settles an ACP row left 'processing' with no delivery in flight
   'providers/host-resume.ts': 1, // a legacy session is not at rest while one of its rows is out ('processing')
+  'core/sessions/folder-wait.ts': 1, // waitsForComing: does a row still wait for a folder on its way back
   'core/sessions/handed-holds.ts': 1, // queueLinesOnHost: the rows queued before, so a failure part-way takes back only its own
   'core/sessions/handed-holds-back.ts': 1, // takeIn: the ids already queued, so a line a host hands back is queued once
   'core/sessions/queued-change.ts': 2, // queueOf: was a refused Edit or Delete's row taken or gone; editQueued: whose words the row holds (person-row-guard.ts)

@@ -83,7 +83,8 @@ describe('every pop-up hung by CSS is kept inside the window', () => {
     for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const [selector, body] = [m[1].trim(), m[2]];
       if (!/position:\s*absolute/.test(body) || !/(^|[;\s])(top|bottom):\s*(calc\()?100%/.test(body)) continue;
-      const first = selector.split(',')[0];
+      // The first of the list: a comma inside :is(...) parts no selector.
+      const first = selector.replace(/\([^()]*\)/g, (args) => args.replace(/,/g, ' ')).split(',')[0];
       // A ::before or ::after is a decoration, never a pop-up.
       if (/::?(before|after)\b/.test(first)) continue;
       const classes = [...first.replace(/:not\([^)]*\)/g, '').matchAll(/\.([a-zA-Z][\w-]*)/g)].map((c) => c[1]);

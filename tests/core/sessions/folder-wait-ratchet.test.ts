@@ -132,10 +132,15 @@ describe('a gone folder Walnut brings back is a wait, never a failure (2026-12-2
   // Ten messages to reopened tasks were recorded as failed while their released workspace was made
   // again. The one park every path uses decides it, so a new path that parks on a gone folder has it.
   const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  /** A top-level function, whole: from `head` to the brace that closes it at the line's start. */
+  const bodyOf = (src: string, head: string): string => {
+    const at = src.indexOf(head)
+    expect(at, head).toBeGreaterThanOrEqual(0)
+    return src.slice(at, src.indexOf('\n}\n', at))
+  }
 
   it('every batch park asks whether the folder comes back, and nothing else parks on a gone folder', () => {
-    const park = read('src/core/session-queue-park.ts')
-    expect(park).toMatch(/export async function parkMessages[\s\S]{0,500}await folderParkReason\(messages\[0\]\.sessionId,/)
+    expect(bodyOf(read('src/core/session-queue-park.ts'), 'export async function parkMessages(')).toContain('await folderParkReason(messages[0].sessionId,')
     const parks: string[] = []
     for (const file of sourceFiles(path.join(ROOT, 'src'))) {
       const rel = path.relative(ROOT, file)
@@ -151,7 +156,10 @@ describe('a gone folder Walnut brings back is a wait, never a failure (2026-12-2
     expect(moved).toBeGreaterThan(0)
     // Before the host's resume, an ACP attach and the Claude resume: whichever starts it.
     for (const start of ['resumeAtRestOnHost(', 'maybeAttachAcpSession(', 'nativeResumeWrapper(']) expect(moved, start).toBeLessThan(next.indexOf(start))
-    expect(read('src/providers/session-folder-prep.ts')).toMatch(/export async function prepareHostSessionFolder[^{]*\{ remakeWaitMs[\s\S]{0,200}await moveOutOfGoneFolder\(sid\)/)
+    const prep = bodyOf(read('src/providers/session-folder-prep.ts'), 'export async function prepareHostSessionFolder(')
+    const left = prep.indexOf('await moveOutOfGoneFolder(sid)')
+    expect(left).toBeGreaterThan(0)
+    expect(left).toBeLessThan(prep.indexOf('prepareFolderForHost('))
   })
 
   it('every queue view shows it as waiting', () => {

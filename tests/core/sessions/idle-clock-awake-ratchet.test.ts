@@ -126,6 +126,8 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/test-run-prefs.ts': 1,
   // When an open task's clones were last looked at (task-dir-sweep pickRepoPrunable): a record's grace, it stops nothing.
   'src/core/task-dir-sweep.ts': 1,
+  // A half-written pack: its file's age on disk, read before a repack starts; it stops nothing.
+  'src/integrations/git-repack-room.ts': 1,
   'src/lib/hybrid-search/index.ts': 1,
   // Trusted clients' quiet (1; the tiers' own reading moved to relay-link-core.ts linkTier, 2026-12-17)
   // and a test server's isolated process manager with no server (1).

@@ -499,7 +499,7 @@ describe('the leading machine\'s own row is never dialled or managed', () => {
 
   it('the checks of the own row are armed in the push for `__local__`, and only the checks', () => {
     const text = read('src/core/routines/trigger-push.ts')
-    expect(text).toMatch(/const checkHosts = host === '__local__' \? \[\.\.\.aliases, \.\.\.await \(await import\('\.\.\/hosts\/this-machine-row\.js'\)\)\.ownRowsNow\(\)\] : aliases;/)
+    expect(text).toMatch(/const checkHosts = aliases\.includes\('__local__'\) \? \[\.\.\.aliases, \.\.\.await \(await import\('\.\.\/hosts\/this-machine-row\.js'\)\)\.ownRowsNow\(\)\] : aliases;/)
     // The clocks are placed by the aliases alone: a clock held under the row would be taken back every round.
     expect(text).toMatch(/placeClocksForHost\(service, alias,/)
     expect(text).not.toMatch(/placeClocksForHost\([^)]*checkHosts/)

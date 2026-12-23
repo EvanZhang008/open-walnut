@@ -54,7 +54,7 @@ const STREAMED: Record<string, string[]> = {
   [`${ORG}/ThreadRefCard.tsx`]: ['owner ? resolveTaskSessionId(owner) : null', 'owner ? resolveTaskSessionId(owner) : null'],
 }
 
-interface Decl { name: string; at: number; isDefault: boolean }
+interface Decl { name: string; at: number; isDefault: boolean; own: boolean }
 /** A file's top-level declarations, in order: functions, consts (arrow, memo, forwardRef), defaults. */
 function declsOf(s: string): Decl[] {
   const re = /^(export\s+)?(default\s+)?(?:(?:async\s+)?function\s*(\w*)|(?:const|let)\s+(\w+)|(?=memo\(|forwardRef\(|\())/gm
@@ -62,7 +62,7 @@ function declsOf(s: string): Decl[] {
   for (const m of s.matchAll(re)) {
     const name = m[3] || m[4] || ''
     if (!name && !m[2]) continue
-    out.push({ name: name || 'default', at: m.index!, isDefault: !!m[2] })
+    out.push({ name: name || 'default', at: m.index!, isDefault: !!m[2], own: !m[1] && !(name && new RegExp(`export\\s*(?:default\\s+${name}\\b|\\{[^}]*\\b${name}\\b)`).test(s)) })
   }
   return out
 }
@@ -89,9 +89,9 @@ function reached(src: ReadonlyMap<string, string>): { leaves: Map<string, string
   const unknown: string[] = []
   const seen = new Set<string>()
   let frontier: Array<{ f: string; d: Decl }> = []
-  const users = (name: string, hook: boolean, cb: (f: string, at: number) => void) => {
+  const users = (name: string, hook: boolean, cb: (f: string, at: number) => void, only?: string) => {
     const re = hook ? new RegExp(`(?<!function\\s)\\b${name}\\(`, 'g') : new RegExp(`<${name}\\b`, 'g')
-    for (const f of files) {
+    for (const f of only ? [only] : files) {
       if (f === STREAM || f === PROVIDER) continue
       for (const m of src.get(f)!.matchAll(re)) cb(f, m.index!)
     }
@@ -110,10 +110,12 @@ function reached(src: ReadonlyMap<string, string>): { leaves: Map<string, string
       const key = `${df}#${d.name}`
       if (seen.has(key)) continue
       seen.add(key)
-      const names = namesOf(df, d)
+      // A part its file does not export is mounted in that file alone: another file's `<Item>` is its own.
+      const only = d.own ? df : undefined
+      const names = only ? [d.name] : namesOf(df, d)
       let used = 0
       for (const n of names) {
-        if (isHook(n)) { users(n, true, (f, at) => { used++; caller(next, f, at, `${n}()`) }); continue }
+        if (isHook(n)) { users(n, true, (f, at) => { used++; caller(next, f, at, `${n}()`) }, only); continue }
         users(n, false, (f, at) => {
           used++
           const s = src.get(f)!
@@ -127,7 +129,7 @@ function reached(src: ReadonlyMap<string, string>): { leaves: Map<string, string
           if (NO_STREAM[`${f} <${n}>`]) { exempt.add(`${f} <${n}>`); return }
           if (home && (isComponent(home.name) || home.isDefault)) next.push({ f, d: home })
           else unknown.push(`${f}: <${n}> mounted in ${home?.name ?? 'top level'}, which is not a component`)
-        })
+        }, only)
       }
       if (!used) unknown.push(`${df}: ${d.name} reads the stream but is mounted or called nowhere`)
     }

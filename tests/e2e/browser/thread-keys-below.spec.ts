@@ -787,7 +787,7 @@ for (const width of WIDTHS) {
     // Every frame from his press on: a copy that fades over the card, a message folded to a line, one of the two gone.
     await page.evaluate(({ id: of, keys }) => {
       const seen = { copies: 0, lines: 0, gone: 0 }, moves: string[] = [], from = performance.now()
-      Object.assign(window, { seen, moves })
+      Object.assign(window, { seen, moves, framesSeen: 0 })
       let last = '', first = true
       const step = () => {
         const c = document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${of}"]`)
@@ -800,6 +800,7 @@ for (const width of WIDTHS) {
         seen.copies = Math.max(seen.copies, document.querySelectorAll('[data-leaving]').length)
         seen.lines = Math.max(seen.lines, c?.querySelectorAll('[data-testid="org-thread-box-line"], [data-testid="org-thread-folded"]').length ?? 0)
         if (keys.some((k) => !c?.querySelector(`[data-entry="${k}"]`))) seen.gone++
+        ;(window as never as { framesSeen: number }).framesSeen++
         requestAnimationFrame(step)
       }
       requestAnimationFrame(step)
@@ -808,7 +809,10 @@ for (const width of WIDTHS) {
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await stored(request, lead.task, id)).messages.some((m) => m.text === words), { timeout: 30_000 }).toBe(true)
     await expect(card.getByText(words).first(), 'his words whole').toBeVisible()
-    await page.waitForTimeout(3_000)
+    // Read over 180 frames more (3 s of a page that draws each one): nothing folds late either.
+    const framesSeen = () => page.evaluate(() => (window as never as { framesSeen: number }).framesSeen)
+    const since = await framesSeen()
+    await expect.poll(framesSeen, { timeout: 60_000 }).toBeGreaterThanOrEqual(since + 180)
     await expect(card.locator('[data-testid="org-thread-entry"]', { hasText: words }).last(), 'what he sent is not acknowledged').toContainText(/WIP/)
     await page.screenshot({ path: `${STILLS}/reply-sent-${width}.png` })
     expect(await page.evaluate(() => (window as never as { seen: unknown }).seen)).toEqual({ copies: 0, lines: 0, gone: 0 })
