@@ -147,7 +147,7 @@ import { ThreadReplyBody } from './thread-reply-body';
 import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model';
 import { useOpenerFrom } from './thread-opener-from';
 import { pressProps, ThreadTitle } from './thread-words-edit';
-import { holdWritten, useHeldRows } from './thread-words-held';
+import { heldRows, holdWritten, useHeldRows } from './thread-words-held';
 import { CardIdWordsOf, useRowWords, messageRowsOf, saysToHim } from './card-id-words';
 import { ackAnswersPatch, cardAckDrawn, cardAckPatch, cardDrawn, everyBoxAck, everyCardAckSeen } from './thread-card-ack';
 // threads_ack_every_card: the page's flag into the card models (ack-every-card.ts).
@@ -741,7 +741,11 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const working = useWorkingTasks();
   // The node that may back its own threads: not an org lead, which only its tasks back (thread-at-work.ts backingNode).
   const backing = backingNode(owner);
-  const all = state.threads;
+  // A card whose title or Description he is writing stays as and where it is, in every list below (thread-words-held.ts).
+  const writing = useHeldRows();
+  const drawnRows = useRef<OrgThread[] | null>(null);
+  const all = useMemo(() => heldRows(state.threads, writing, drawnRows.current), [state.threads, writing]);
+  useLayoutEffect(() => { drawnRows.current = all; }, [all]);
   // The cards his press holds only for their place now (news ended their grey): kept where they were drawn (turn-groups.ts).
   const placedKey = placedIds(greyed).join('\n');
   const placed = useMemo(() => new Set(placedKey ? placedKey.split('\n') : []), [placedKey]);
@@ -785,8 +789,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
   // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
   const drawnPlaces = useRef<DrawnPlaces | null>(null);
-  // A card whose title or description he is writing stays where it is (thread-words-held.ts).
-  const writing = useHeldRows();
   const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable, greyed.stays, writing]), all, placed);
   useLayoutEffect(() => { drawnPlaces.current = allGroups ? placesIn(allGroups) : null; }, [allGroups]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);

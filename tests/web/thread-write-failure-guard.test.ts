@@ -21,7 +21,7 @@ import { blankComments } from '../helpers/source-literals'
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
 import { ApiError } from '../../web/src/api/api-error'
-import { CHANGED_WORDS, CLOSED_WORDS, NOT_SAVED_WORDS, UNDO_BUSY_WORDS, UNREACHED_WORDS, failureHere, failureOfPatch, failureWords } from '../../web/src/components/org/thread-write-failure'
+import { CHANGED_WORDS, CLOSED_WORDS, MERGED_WORDS, NOT_SAVED_WORDS, UNDO_BUSY_WORDS, UNREACHED_WORDS, failureHere, failureOfPatch, failureWords } from '../../web/src/components/org/thread-write-failure'
 
 const ORG = 'web/src/components/org'
 const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -159,6 +159,7 @@ describe('the words', () => {
     expect(failureWords(new TypeError('Failed to fetch'))).toBe(UNREACHED_WORDS)
     expect(failureWords(new ApiError(504, 'Gateway Timeout'))).toBe(UNREACHED_WORDS)
     expect(failureWords(new ApiError(409, 'raw', body('thread_closed')))).toBe(CLOSED_WORDS)
+    expect(failureWords(new ApiError(409, 'raw', body('thread_merged')))).toBe(MERGED_WORDS)
     expect(failureWords(new ApiError(500, 'boom'))).toBe(NOT_SAVED_WORDS)
   })
   it('an Undo the server could not start just now says to press it again, not that the server was not reached', () => {

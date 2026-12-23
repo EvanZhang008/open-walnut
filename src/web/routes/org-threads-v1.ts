@@ -100,7 +100,7 @@ import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { keepsThreads, threadsForEveryTask, threadsLeader, threadsOnNow } from '../../core/org/keeps-threads.js'
 import { askThreadsOn, askThreadsServed, holdsAskThreadsOnly, isAskThread } from '../../core/org/ask-threads.js'
 import { carriedRows, elsewhereThread, poppedIndex, poppedOne, threadsPopUpOn, threadWhereItLives } from '../../core/org/thread-popup.js'
-import { livesOn, namedPlace, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
+import { livesOn, namedPlace, refuseMergedWords, threadIdNowOrBelow } from '../../core/org/thread-id-place.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
@@ -940,6 +940,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   const task = await nodeTask(req)
   const b = body(req)
   const { by, source } = await callerOf(req)
+  if (by === 'human' && (b.title !== undefined || b.description !== undefined)) await refuseMergedWords(task.id, threadIdOf(req), b.owner)
   // threads_explicit_open: a merged thread's own TL;DR or description is written on it, never on the thread it went into (thread-latest-write.ts labelOwnId).
   // `owner`: whose record his card is (namedPlace); none named, the id is read as before.
   const named = await namedPlace(task.id, threadIdOf(req), b.owner)

@@ -67,7 +67,7 @@ import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
-import { useHeldRows } from '@/components/org/thread-words-held';
+import { useWordsWritten } from '@/components/org/thread-words-held';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
@@ -269,7 +269,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const cardRef = useRef<HTMLElement>(null);
   const replyStays = useReplyStay(reply.goingAt, cardRef);
   // Nor while he writes its title or description.
-  const writing = useHeldRows().has(t?.id ?? '');
+  const writing = useWordsWritten(t?.id);
   const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing);
   const asks = cardAsksOf(folded);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);

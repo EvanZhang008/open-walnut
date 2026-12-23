@@ -30,7 +30,7 @@ const FLAGS = [
   'threads_decision_one_card', 'threads_fold_by_state', 'threads_layers', 'threads_modes', 'threads_one_card', 'threads_one_matter', 'threads_pop_up',
   'threads_reply_is_card', 'threads_reply_tag', 'threads_ack_every_card', 'threads_keys_below', 'threads_chat_cards', 'threads_feed_stable',
 ]
-const T = { own: 'th-00000000e101', fold: 'th-00000000e102', below: 'th-00000000e103', plain: 'th-00000000e104', chat: 'th-00000000e105' }
+const T = { own: 'th-00000000e101', fold: 'th-00000000e102', below: 'th-00000000e103', plain: 'th-00000000e104', chat: 'th-00000000e105', fresh: 'th-00000000e106' }
 const LONG = `Which of the climbing beans go up the south fence this year, and which ones stay in the pots by the kitchen door ${STAMP.slice(-4)}`
 const DESC = 'The beans need a place before the last frost. See https://example.com/beans for the kinds.'
 const made: string[] = []
@@ -62,7 +62,9 @@ test.beforeAll(async ({ request }) => {
   made.push(ids.lead, ids.below, ids.chat)
   for (const id of [ids.below, ids.chat]) await send(request, 'patch', `/api/tasks/${id}`, { threads_on: true })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  writeLeadThreads(walnutHome, ids.lead, [thread(T.own, LONG), thread(T.fold, `Oil the garden gate ${STAMP}`), thread(T.plain, `Sharpen the shears ${STAMP}`, { description: undefined })])
+  writeLeadThreads(walnutHome, ids.lead, [thread(T.own, LONG), thread(T.fold, `Oil the garden gate ${STAMP}`), thread(T.plain, `Sharpen the shears ${STAMP}`, { description: undefined }),
+    // His new subject, not placed by the agent yet: in Pending triage.
+    thread(T.fresh, `Paint the bird house ${STAMP}`, { state: 'working', forNow: new Date().toISOString(), messages: [{ id: 'tm-00000000e106', at: at(1), text: 'WE_ASK paint the bird house', via: 'chat', sid: MOCK_SESSION_ID }] })])
   writeLeadThreads(walnutHome, ids.chat, [thread(T.chat, LONG)])
   writeLeadThreads(walnutHome, ids.below, [thread(T.below, `Net the blueberries ${STAMP}`, { state: 'needs', ask: 'Fine net or coarse net?', needsAt: at(20), user_kind: 'user_own', user_kind_why: 'It spends his own money.' })])
   // The lead reads as its Threads alone, on Home: the whole width of the page is the list's.
@@ -234,6 +236,39 @@ for (const s of SURFACES.slice(0, 2)) {
     await send(request, 'patch', `/api/v1/tasks/${nodeOf(s.id)}/threads/${s.id}`, { title, snooze: '' })
   })
 }
+
+test('in Pending triage: the agent places the card while he writes, an Escape of the IME and a step from title to Description lose nothing', async ({ page, request }) => {
+  const card = await openList(page, T.fresh)
+  const group = () => card.evaluate((el) => el.closest('[data-testid="org-thread-group"]')?.getAttribute('data-group'))
+  expect(await group()).toBe('triage')
+  await openWords(card)
+  await card.getByTestId('org-thread-title').click()
+  await field(card, 'title').fill('Paint it ')
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', { text: 'lan', selectionStart: 3, selectionEnd: 3 })
+  await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 229 })
+  await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+  await expect(field(card, 'title')).toHaveValue('Paint it ')
+  await field(card, 'title').pressSequentially('blue')
+  // Straight on to the Description: the title saves behind it, and the card is held by the field he is in.
+  await card.getByTestId('org-thread-description').click({ position: { x: 6, y: 6 } })
+  await expect(field(card, 'title')).toHaveCount(0)
+  await expect(card.getByTestId('org-thread-title')).toHaveText('Paint it blue')
+  await field(card, 'description').fill('Half a thou')
+  const read = page.waitForResponse((r) => /\/api\/v1\/tasks\/[^/]+\/threads(\?|$)/.test(r.url()) && r.request().method() === 'GET')
+  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${T.fresh}`, { reply: 'Blue paint is on the shelf.', state: 'answered' })
+  await read
+  await page.waitForTimeout(500)
+  await expect(field(card, 'description')).toBeFocused()
+  await field(card, 'description').pressSequentially('ght')
+  await expect(field(card, 'description')).toHaveValue('Half a thought')
+  expect(await group()).toBe('triage')
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${T.fresh}"]:not([data-copy])`)).toHaveCount(1)
+  await card.screenshot({ path: `${SHOTS}/triage-placed-while-writing.png` })
+  await field(card, 'description').press('ControlOrMeta+Enter')
+  await expect.poll(async () => ((await card.count()) ? await group() : 'gone'), { timeout: 15_000 }).not.toBe('triage')
+  expect(await stored(request, T.fresh)).toMatchObject({ title: 'Paint it blue', description: 'Half a thought' })
+})
 
 test('the pencil opens a folded Description, a link and a selection stay what they were, and keys reach the title', async ({ page }) => {
   const card = await openList(page, T.own)

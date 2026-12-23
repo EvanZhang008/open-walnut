@@ -120,7 +120,7 @@ import { closedByHim, closeStillOpens, opensForLine, reopened, reopenedState, se
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
-import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, writeClosedLabel } from './thread-latest-write.js';
+import { applyDescription, applyLatest, closedLabelOnly, onlyLatestMoved, onlyWordsMoved, writeClosedLabel } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
@@ -802,7 +802,7 @@ export interface ThreadsFile {
   threads: OrgThread[];
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -2613,8 +2613,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   applyWatch(next, cur, patch, by, at);
   // Only its ask in other words: the thread is the decision, so nothing moved (no news, no new
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
-  // Nor its latest line alone (thread-latest-write.ts): his list does not re-sort for it.
-  if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next)) { next.updatedAt = cur.updatedAt; next.by = cur.by; }
+  // Nor its latest line alone, or its title and description in his words (thread-latest-write.ts): his list does not re-sort for it.
+  if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next) || onlyWordsMoved(cur, next, by)) { next.updatedAt = cur.updatedAt; next.by = cur.by; }
   // The Outdated flag given with other changes is set after them; one already there ends with a close or the node's new words.
   if (patch.outdated !== undefined) setOutdated(next, patch.outdated, by, at);
   if (next.outdated && !outdatedHolds(next)) delete next.outdated;

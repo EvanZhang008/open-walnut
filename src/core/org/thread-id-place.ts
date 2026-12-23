@@ -13,6 +13,7 @@
  *   moved: a live record here is answered from the node's file alone (no read of any task below).
  * - namedPlace: a caller that names whose record it is (`owner`, the web's card of a task below) gets
  *   that record. One that names none gets the reading every route had before (an older client, an op).
+ * - refuseMergedWords: his title or description for an id that names another thread now goes on neither.
  * - livesOn: a split or move from the node's list is done where the thread lives, on any node.
  *
  * Guard: tests/e2e/thread-id-below-routes-guard.test.ts.
@@ -63,6 +64,16 @@ export async function namedPlace(taskId: string, id: string, owner: unknown): Pr
     if (there?.node === owner && !mergedAway(there.thread)) return there;
   }
   throw new ThreadError('no_thread', 404, `No open thread ${id} of ${owner} on this node's Threads: read the thread again, or write it on ${owner}'s Threads.`);
+}
+
+/**
+ * His title or description is of the card he wrote it on: once that thread is merged into another it is
+ * refused, never written on the one the id names now, as every other write of a merged id is.
+ */
+export async function refuseMergedWords(taskId: string, id: string, owner: unknown): Promise<void> {
+  const node = typeof owner === 'string' && owner && owner !== taskId && (await viewerIdsOf(owner)).includes(taskId) ? owner : taskId;
+  const now = await threadIdNowOrBelow(node, id);
+  if (now !== id) throw new ThreadError('thread_merged', 409, `Thread ${id} was merged into ${now}: its title and description are no longer changed. Write them on ${now}.`);
 }
 
 /**

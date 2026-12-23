@@ -93,14 +93,19 @@ export function replyHead(text: string, max: number): string {
   return `${room.slice(0, end).trimEnd()}\u2026`;
 }
 
-const SKIP = new Set(['latest', 'latest_at', 'latestCut', 'updatedAt', 'by']);
+const LATEST_KEYS = ['latest', 'latest_at', 'latestCut'];
+const WORDS_KEYS = ['title', 'titled', 'titleHeld', 'description'];
 
-/** Whether `next` differs from `cur` only in its latest line (and who wrote last). Pure. */
-export function onlyLatestMoved(cur: OrgThread, next: OrgThread): boolean {
-  if ((cur.latest ?? '') === (next.latest ?? '')) return false;
+/** Whether `next` differs from `cur` in some of `keys` and in nothing else (but who wrote last, and when). Pure. */
+function onlyThese(cur: OrgThread, next: OrgThread, keys: readonly string[]): boolean {
   const a = cur as unknown as Record<string, unknown>;
   const b = next as unknown as Record<string, unknown>;
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((k) => !SKIP.has(k)));
-  return [...keys].every((k) => a[k] === b[k] || JSON.stringify(a[k]) === JSON.stringify(b[k]));
+  const moved = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== 'updatedAt' && k !== 'by' && a[k] !== b[k] && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  return moved.length > 0 && moved.every((k) => keys.includes(k));
 }
 
+/** Whether `next` differs from `cur` only in its latest line (and who wrote last). Pure. */
+export const onlyLatestMoved = (cur: OrgThread, next: OrgThread): boolean => (cur.latest ?? '') !== (next.latest ?? '') && onlyThese(cur, next, LATEST_KEYS);
+
+/** Whether `next` is `cur` with only its title or description in his words: he tidied the card and answered nothing on it. Pure. */
+export const onlyWordsMoved = (cur: OrgThread, next: OrgThread, by: ThreadWriter): boolean => by === 'human' && onlyThese(cur, next, WORDS_KEYS);

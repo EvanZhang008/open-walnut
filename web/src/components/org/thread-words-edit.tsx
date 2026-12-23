@@ -12,6 +12,7 @@ import { MicInput } from '@/components/common/BoxMic';
 import { ICON_PENCIL } from '@/components/common/Icons';
 import { THREAD_DESCRIPTION_MAX, THREAD_TITLE_MAX } from '../../../../src/core/org/threads-model-facts';
 import { useCardIds } from './card-ids';
+import { isImeKey } from '@/utils/ime-key';
 import { CardWriteFailure, failureOfPatch, failureWords, type WriteFailure } from './thread-write-failure';
 import { useWordsHeld } from './thread-words-held';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -50,7 +51,8 @@ export function WordsField({ t, state, what, onDone, children }: WordsOf & { wha
   const save = async (byKey: boolean) => {
     if (ended.current || saving) return;
     const next = lines ? draft.trim() : draft.replace(/\s+/g, ' ').trim();
-    if (!next || next === from) { end(byKey); return; }
+    // Untouched, blank or the same words: nothing to save.
+    if (draft === from || !next || next === from) { end(byKey); return; }
     setSaving(true);
     setFailed(null);
     let why = failureWords(null);
@@ -83,7 +85,12 @@ export function WordsField({ t, state, what, onDone, children }: WordsOf & { wha
         onKeyDown={(e) => {
           // The keys that end or fill the field are its own, never the pane's.
           if (e.key === 'Enter') e.stopPropagation();
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(true); }
+          if (e.key !== 'Escape') return;
+          e.stopPropagation();
+          // An Escape of the IME drops its candidate, not his words.
+          if (isImeKey(e.nativeEvent)) return;
+          e.preventDefault();
+          end(true);
         }}
       />
       <CardWriteFailure failure={failed} />
