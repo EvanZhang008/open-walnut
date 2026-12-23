@@ -325,7 +325,7 @@ describe('Walnut in use holds restarts apart', () => {
       expect(dp.slice(quietAt, stopAt)).toMatch(/dq_wait_quiet\n  if \[\[ "\$\{DQ_QUIET_HELD:-0\}" == "1" \]\]; then\n    dq_hold_moves\n    if declare -F dq_hold_freeze >\/dev\/null; then dq_hold_freeze; fi\n    wait_for_full_wake\n  fi/)
       expect(dp.match(/^  dq_wait_quiet$/gm)).toHaveLength(1)
       // The caller's default wait covers the pause's cap.
-      expect(q).toMatch(/DQ_BUSY_GAP \+ DQ_MOVE_HOLD \+ \$\{DQ_QUIET_MAX:-0\}/)
+      expect(q).toMatch(/DQ_BUSY_GAP\) \+ DQ_MOVE_HOLD \+ \$\{DQ_QUIET_MAX:-0\}/)
       expect(q).toMatch(/WALNUT_DEPLOY_URGENT="\$urgent_now" bash "\$DQ_SCRIPT"/)
       expect(q).toMatch(/dq_hold_in_use\(\) \{ :; \}; dq_wait_quiet\(\) \{ :; \}/)
     })

@@ -1,5 +1,6 @@
 /**
- * The deploy queue's stretches for a busy Mac and tight memory reach past its base gap
+ * The deploy queue's wait for a busy Mac reaches past the first moment a build may begin, and the one
+ * for tight memory past the gap itself
  * (scripts/lib/deploy-queue.sh DQ_BUSY_GAP, DQ_MEM_GAP). 2026-11-26 the gap went to 1200 s while
  * they stayed at 1200 and 600, so neither stretched anything until 11-30: a busy Mac restarted
  * production on the base gap like an idle one. Each default is read from the script itself.
@@ -21,13 +22,16 @@ function defaultOf(name: string, env: string): number {
 }
 
 describe('deploy queue gaps', () => {
-  it('a busy Mac and tight memory each stretch the gap past its base', () => {
+  it('a busy Mac holds the build past its first moment, tight memory past the gap itself, and the load wait stays short', () => {
     const gap = defaultOf('DQ_GAP', 'WALNUT_DEPLOY_MIN_GAP_SECS')
     const busy = defaultOf('DQ_BUSY_GAP', 'WALNUT_DEPLOY_BUSY_GAP_SECS')
     const mem = defaultOf('DQ_MEM_GAP', 'WALNUT_DEPLOY_MEM_GAP_SECS')
-    expect(busy).toBeGreaterThan(gap)
+    // A build may begin DQ_PREBUILD before the gap's end. At or under that, a busy Mac would hold nothing;
+    // over three minutes past it, the build misses the gap it could have used (2026-12-23: 166 minutes in two days).
+    const first = gap - defaultOf('DQ_PREBUILD', 'WALNUT_DEPLOY_PREBUILD_SECS')
+    expect(busy).toBeGreaterThan(first)
+    expect(busy - first).toBeLessThanOrEqual(180)
     expect(mem).toBeGreaterThan(gap)
-    expect(mem).toBeLessThanOrEqual(busy)
   })
 
   it('every hold of the runner that can outlast the busy stretch gives a busy Mac its window after it (2026-12-18: load 311)', () => {

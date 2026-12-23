@@ -49,13 +49,22 @@ describe('dev-prod.sh smoke boot ordering', () => {
   })
 
   it('builds this machine\'s file and the Linux siblings in ONE build-binary run, reusing the dist\'s web assets', () => {
-    expect(script).toMatch(/local -a args=\(--reuse-web --target "\$SELF_TARGET"\)/)
+    expect(script).toMatch(/local -a args=\(--deploy --reuse-web --target "\$SELF_TARGET"\)/)
     expect(script).toMatch(/FILE_TARGETS="\$\{WALNUT_DEVPROD_FILE_TARGETS-linux-x64 linux-arm64\}"/)
     // A failed sibling never blocks the deploy; a failed file for this machine aborts it, pre-kill.
     const retry = indexOfOrFail('building walnut-$SELF_TARGET alone')
     const abort = indexOfOrFail('Building the compiled file failed: deploy aborted')
     expect(abort).toBeLessThan(indexOfOrFail('kill -15 $existing_pids'))
     expect(retry).toBeLessThan(abort)
+  })
+
+  it('only this deploy packs the file fast: no release path passes --deploy', () => {
+    const root = path.resolve(path.dirname(SCRIPT), '..')
+    const callers = execFileSync('git', ['-C', root, 'grep', '--untracked', '-lE', 'build-binary\\.mjs|build:binary', '--', 'scripts', '.github', 'src', 'package.json'], { encoding: 'utf8' })
+      .trim().split('\n').filter((f) => f !== 'scripts/build-binary.mjs')
+    expect(callers).toContain('scripts/release-build.mjs')
+    const fast = callers.filter((f) => fs.readFileSync(path.join(root, f), 'utf8').split('\n').some((l) => /(^|[\s'"(])--deploy($|[\s'")])/.test(l) && !/^\s*(#|\/\/|\*)/.test(l)))
+    expect(fast).toEqual(['scripts/dev-prod.sh'])
   })
 
   it('self-tests the staged file before the smoke boot, and a failed selftest aborts pre-kill', () => {

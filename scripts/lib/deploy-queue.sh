@@ -72,23 +72,24 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
 (( DQ_PREBUILD <= DQ_GAP - DQ_ATTEMPT_GAP )) || DQ_PREBUILD=$(( DQ_GAP > DQ_ATTEMPT_GAP ? DQ_GAP - DQ_ATTEMPT_GAP : 0 ))
 # A busy Mac stretches the gap (2026-11-09: four deploys an hour, each a full build of the web app
 # and five compiled files, took this Mac's load to 200 to 400 with an iOS build and a test run, and
-# messages to sessions waited on the server's queue lock): once the gap is over, a deploy waits
-# while the Mac's 1-minute load stays over WALNUT_DEPLOY_BUSY_LOAD per CPU (4), until
-# WALNUT_DEPLOY_BUSY_GAP_SECS (720) after the last restart, or what that is past the gap after the
-# oldest commit waiting, whichever is later; then it goes whatever the load, so
-# the commits waiting go out together in one build. Both stretches reach past DQ_GAP: when the gap
-# went to 1200 (2026-11-26) they stayed at 1200 and 600, so a busy Mac or tight memory stretched
-# nothing, and 11-30 counted 24 restarts by 17:40 UTC, each refilling the server's caches (0.96 to
-# 1.2-1.8 GB) beside the deploy's own build (tests/scripts/deploy-queue-gaps.test.ts).
-# 720 since 2026-12-23: two minutes past the gap, or past a commit that came after it. The load seldom
-# eased in the longer wait: 4 of the 5 waits before the stop on 12-22 and 12-23 ran to their end.
-DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-720}"
-[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=720
-# Tight memory alone (critical pressure, dq_busy_mem) waits up to WALNUT_DEPLOY_MEM_GAP_SECS (720) after
-# the same start. Why warn and a full swap hold nothing: dq_busy_mem.
+# messages to sessions waited on the server's queue lock): once a build may begin (DQ_PREBUILD before
+# the gap's end, 180 s after the restart), it waits while the Mac's 1-minute load stays over
+# WALNUT_DEPLOY_BUSY_LOAD per CPU (4), until WALNUT_DEPLOY_BUSY_GAP_SECS (360) after the last restart, or
+# 180 s after the oldest commit waiting, whichever is later; then it goes whatever the load, so the
+# commits waiting go out together in one build. It counts from the restart, so it must stay past
+# DQ_GAP - DQ_PREBUILD or it holds nothing (2026-11-26 to 11-30 the gap had outgrown it, unseen:
+# tests/scripts/deploy-queue-gaps.test.ts).
+# 720 until 2026-12-23: the build waited 9 minutes beside a gap it could have used, 16 times on 12-22 and
+# 12-23 (166 minutes), most of them to the end with the load no lower. The build runs under the server's
+# priority (build-priority.sh) and takes its web app and type check from another machine, and the
+# restart itself still keeps the whole gap.
+DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-360}"
+[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=360
+# Tight memory (critical pressure, dq_busy_mem) waits up to WALNUT_DEPLOY_MEM_GAP_SECS (720) after the
+# restart, two minutes past the gap, or two minutes past a later commit: a build then costs the user's
+# own apps. Why warn and a full swap hold nothing: dq_busy_mem.
 DQ_MEM_GAP="${WALNUT_DEPLOY_MEM_GAP_SECS:-720}"
 [[ "$DQ_MEM_GAP" =~ ^[0-9]+$ ]] || DQ_MEM_GAP=720
-(( DQ_MEM_GAP <= DQ_BUSY_GAP )) || DQ_MEM_GAP=$DQ_BUSY_GAP
 # While a person uses Walnut, at most one restart per DQ_USE_GAP (dq_in_use, dq_urgent, dq_hold_in_use).
 # A copy of this file alone (a test fixture) has none of it: nobody is ever in use there.
 if [[ -f "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh" ]]; then
@@ -207,7 +208,7 @@ dq_last_wake() {
 
 # Memory tight, in words, else nothing (2026-11-11: a deploy's web build adds about 1.4 GB): macOS
 # memory pressure at critical (4); on Linux under 5% of memory available. It waits like a busy load,
-# bounded by the shorter DQ_MEM_GAP. Pressure at warn (2) and a swap over 90% used hold nothing
+# with its own bound, DQ_MEM_GAP. Pressure at warn (2) and a swap over 90% used hold nothing
 # (2026-11-24: this Mac sat at warn with its swap 96% used for hours; all 7 deploys that waited
 # for it to ease waited their whole 10 minutes, then built at the same memory, so the wait only
 # made every land 5 minutes later). WALNUT_DEPLOY_MEM_TEST stands in for the reading in tests
@@ -754,7 +755,7 @@ dq_runner() {
   rm -f "$q/disk" "$q/holding" "$q/frozen" "$q/in-use" "$q/stop-in-use"
   trap 'dq_unlock "'"$q"'"' EXIT
   dq_log "runner $$ started (gap ${DQ_GAP}s, ${DQ_USE_GAP}s while Walnut is in use)"
-  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" hold_said="" disk_since="" nogap web web_refused="" frozen frozen_said="" inuse=0 urgent="" use="" use_said="" urgent_said="" stop use_until use_end use_seen=0 use_where="" req_at urgent_now held_at=0 use_go="" wmem
+  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" hold_said="" disk_since="" nogap web web_refused="" frozen frozen_said="" inuse=0 urgent="" use="" use_said="" urgent_said="" stop use_until use_end use_seen=0 use_where="" req_at urgent_now held_at=0 use_go="" wmem bfrom mfrom early
   while :; do
     served="$(dq_served)"; served_sha="${served%% *}"; built="${served##* }"
     # Requests production already carries are answered.
@@ -807,7 +808,7 @@ dq_runner() {
     (( at + DQ_ATTEMPT_GAP - now > wait )) && wait=$(( at + DQ_ATTEMPT_GAP - now ))
     if [[ "$nogap" != "1" ]] && (( wait > 0 )); then
       dq_put "$q/next-at" "$(( now + wait ))"
-      # no held_at: the gap ends inside the busy stretch (DQ_BUSY_GAP past DQ_GAP), counted from the same restart
+      # no held_at: this wait ends inside the busy stretch (DQ_BUSY_GAP), counted from the same restart
       sleep $(( wait < 10 ? wait : 10 ))
       continue
     fi
@@ -858,8 +859,13 @@ dq_runner() {
     # is later: counted from the restart alone, a commit that came long after it built at once
     # whatever the load (2026-12-10 19:58Z: two hours after the last restart, a deploy built its
     # files at a load of 86 with 379 MB of memory free, during the user's call).
-    bfrom=$last
-    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at - DQ_GAP > bfrom )) && bfrom=$(( req_at - DQ_GAP ))
+    # The load's stretch counts the commit as come when a build may first begin (DQ_GAP - DQ_PREBUILD
+    # past the restart), the memory one as come at the gap's end.
+    bfrom=$last; mfrom=$last; early=$(( DQ_GAP - DQ_PREBUILD ))
+    if [[ "$req_at" =~ ^[0-9]+$ ]]; then
+      (( req_at - early > bfrom )) && bfrom=$(( req_at - early ))
+      (( req_at - DQ_GAP > mfrom )) && mfrom=$(( req_at - DQ_GAP ))
+    fi
     # And from the Mac's last wake (a gap before it, as for a commit), at most DQ_BUSY_GAP past the oldest commit (wakes come every
     # few minutes on a closed lid, and must not hold a deploy for good; DQ_WAKE_BUSY below gives each
     # wake its own window too, however old the commit): the bound ran out while it
@@ -867,9 +873,11 @@ dq_runner() {
     # its build when the lid opened at 20:49, into the wake's own rush (load 179, swap 5.8 of 7 GB,
     # the vite build at 2.9 GB beside the server catching up every window).
     wake="$(dq_last_wake)"
-    if [[ "$wake" =~ ^[0-9]+$ ]] && (( wake - DQ_GAP > bfrom )); then
-      bfrom=$(( wake - DQ_GAP ))
-      [[ "$req_at" =~ ^[0-9]+$ ]] && (( bfrom > req_at + DQ_BUSY_GAP )) && bfrom=$(( req_at + DQ_BUSY_GAP ))
+    if [[ "$wake" =~ ^[0-9]+$ ]]; then
+      at=$(( wake - early )); [[ "$req_at" =~ ^[0-9]+$ ]] && (( at > req_at + DQ_BUSY_GAP )) && at=$(( req_at + DQ_BUSY_GAP ))
+      (( at > bfrom )) && bfrom=$at
+      at=$(( wake - DQ_GAP )); [[ "$req_at" =~ ^[0-9]+$ ]] && (( at > req_at + DQ_MEM_GAP )) && at=$(( req_at + DQ_MEM_GAP ))
+      (( at > mfrom )) && mfrom=$at
     fi
     # A Deploy-Urgent commit (a security or data fix) waits for no busy Mac either: counted from the
     # commit, a busy Mac could otherwise hold it 40 minutes (the review of 2026-12-10).
@@ -894,7 +902,7 @@ dq_runner() {
     # 18:08:17Z waited for Walnut to be out of use until 19:01Z, its busy bound had run out at 18:48Z,
     # and the build began at a load of 100 on 14 cores with memory at warn; it took 10 minutes, not 5,
     # and the load went to 311 while the user worked in Chrome.
-    bend=$(( bfrom + DQ_BUSY_GAP )); mend=$(( bfrom + DQ_MEM_GAP ))
+    bend=$(( bfrom + DQ_BUSY_GAP )); mend=$(( mfrom + DQ_MEM_GAP ))
     wmem=$(( DQ_WAKE_BUSY < DQ_MEM_GAP ? DQ_WAKE_BUSY : DQ_MEM_GAP ))
     if [[ "$wake" =~ ^[0-9]+$ ]]; then
       (( wake + DQ_WAKE_BUSY > bend )) && bend=$(( wake + DQ_WAKE_BUSY ))
@@ -904,8 +912,9 @@ dq_runner() {
       (( held_at + DQ_WAKE_BUSY > bend )) && bend=$(( held_at + DQ_WAKE_BUSY ))
       (( held_at + wmem > mend )) && mend=$(( held_at + wmem ))
     fi
-    if [[ "$nogap" != "1" && -z "$urgent" ]] && (( bend > now )); then
-      busy="$(dq_busy_load)"; bwhy="load $busy, over $DQ_BUSY_LOAD per CPU"; [[ -z "$busy" ]] || busy="load $busy"
+    if [[ "$nogap" != "1" && -z "$urgent" ]] && (( bend > now || mend > now )); then
+      busy=; (( bend <= now )) || busy="$(dq_busy_load)"
+      bwhy="load $busy, over $DQ_BUSY_LOAD per CPU"; [[ -z "$busy" ]] || busy="load $busy"
       lim=$bend
       if [[ -z "$busy" ]] && (( mend > now )); then busy="$(dq_busy_mem)"; bwhy="$busy"; lim=$mend; fi
       if [[ -n "$busy" ]]; then
@@ -983,7 +992,7 @@ dq_runner() {
     if [[ "$nogap" != "1" ]] && (( last + DQ_GAP > now )) \
       && ! git -C "$SERVE_ROOT" grep -q -F dq_hold_gap "$target" -- scripts/dev-prod.sh 2>/dev/null; then
       dq_put "$q/next-at" "$(( last + DQ_GAP ))"
-      # no held_at: the gap ends inside the busy stretch (DQ_BUSY_GAP past DQ_GAP), counted from the same restart
+      # no held_at: a commit from before the stop's own hold (2026-11-23); the busy stretch had its time
       wait=$(( last + DQ_GAP - now )); sleep $(( wait < 10 ? wait : 10 ))
       continue
     fi
@@ -1156,7 +1165,7 @@ dq_request() {
   # The default wait covers a busy Mac's longer gap, a move's hold and the wait for a pause in the
   # input too (a commit that comes just after a deploy started waits for that build, the busy gap, a
   # move, its own build and dq_wait_quiet).
-  wfor=${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD + ${DQ_QUIET_MAX:-0} + DQ_STOP_BUSY + DQ_MOVE_HOLD ))}
+  wfor=${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + (DQ_MEM_GAP > DQ_BUSY_GAP ? DQ_MEM_GAP : DQ_BUSY_GAP) + DQ_MOVE_HOLD + ${DQ_QUIET_MAX:-0} + DQ_STOP_BUSY + DQ_MOVE_HOLD ))}
   now="$(date +%s)"; deadline=$(( now + wfor ))
   while :; do
     # Read before the look below, so a change during it ends the wait at once.

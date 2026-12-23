@@ -519,17 +519,28 @@ describe.concurrent('the deploy queue', () => {
     await runnerGone(f)
   }, 120_000)
 
+  it('a busy Mac holds the build of a commit that came long after the restart too, from the moment it came', async () => {
+    // Builds may begin 12 s before a 20 s gap's end, so the stretch of 14 s holds one 6 s past its commit.
+    const f = fixture()
+    const t0 = Math.floor(Date.now() / 1000)
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '20', WALNUT_DEPLOY_PREBUILD_SECS: '12', WALNUT_DEPLOY_ATTEMPT_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '14', WALNUT_DEPLOY_LOAD_TEST: '9999' }).done
+    expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 6)
+    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac is busy \(load 9999, over 4 per CPU\): the deploy waits/)
+    await runnerGone(f)
+  }, 60_000)
+
   it('tight memory stretches the gap like a busy load (2026-11-11: the web build of a deploy adds about 1.4 GB)', async () => {
     const f = fixture()
     stampNow(f)
     const t0 = Math.floor(Date.now() / 1000)
-    const tight = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '12', WALNUT_DEPLOY_MEM_TEST: 'memory pressure level 4' }).done
+    const tight = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '3', WALNUT_DEPLOY_MEM_GAP_SECS: '12', WALNUT_DEPLOY_MEM_TEST: 'memory pressure level 4' }).done
     expect(tight.code, tight.stderr).toBe(0)
     expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 12)
     expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac is busy \(memory pressure level 4\): the deploy waits/)
     expect(tight.stdout).toMatch(/Deploy queued: this Mac is busy \(memory pressure level 4\); the next deploy goes once it eases/)
     await runnerGone(f)
-    // Tight memory waits only up to its own, shorter gap (2026-11-24: it never eased for hours).
+    // Tight memory waits its own gap, past a shorter load wait (above) and short of a longer one (2026-11-24: it never eased for hours).
     const g = fixture()
     stampNow(g)
     const t1 = Math.floor(Date.now() / 1000)

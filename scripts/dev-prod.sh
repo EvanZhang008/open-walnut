@@ -789,8 +789,9 @@ if [[ "$REPO_ROOT" != "$SERVE_ROOT" ]]; then web_typecheck early; else web_typec
 # machine's target and the Linux ones come from ONE build-binary run, so every
 # file names the same commit. A sibling is optional: when the run fails, this
 # machine's file alone is built again, and a deploy without it aborts.
+# --deploy: no size report, and the archive packed fast.
 build_files() {
-  local -a args=(--reuse-web --target "$SELF_TARGET")
+  local -a args=(--deploy --reuse-web --target "$SELF_TARGET")
   local t
   for t in "$@"; do
     if [[ "$t" != "$SELF_TARGET" ]]; then args+=(--target "$t"); fi

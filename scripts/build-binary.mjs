@@ -7,6 +7,8 @@
  *   bun scripts/build-binary.mjs --target linux-x64   one target (repeatable)
  *   --reuse-web        keep an existing dist/web/static instead of rebuilding the web app
  *   --sourcemap        embed a source map (bigger file, readable stacks)
+ *   --deploy           a build this machine serves, never a release: the archive is packed at a level that
+ *                      takes a tenth of the time for 4% more bytes, and no size report is made
  *
  * Output: dist-bin/walnut-<target>, nothing else (staging is dist/binary-stage/).
  *
@@ -100,14 +102,21 @@ const DIRNAME_PACKAGES = {
 /** Size budget for one file (docs/plan/walnut-single-binary.md). */
 const BUDGET = { raw: 150 * 2 ** 20, gzip: 64 * 2 ** 20 }
 
+/**
+ * The archive's zstd level. A release is downloaded by everyone, so it packs as small as it can. A deploy
+ * builds many times a day at low priority: on the Mac 28 s at 19 (22.7 MB), 3 s at 9 (23.7 MB), 2026-12-23.
+ */
+const ARCHIVE_LEVEL = { release: 19, deploy: 9 }
+
 function parseArgs(argv) {
-  const out = { targets: [], reuseWeb: false, sourcemap: false }
+  const out = { targets: [], reuseWeb: false, sourcemap: false, deploy: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--all') out.targets.push(...Object.keys(TARGETS))
     else if (a === '--target') out.targets.push(argv[++i])
     else if (a === '--reuse-web') out.reuseWeb = true
     else if (a === '--sourcemap') out.sourcemap = true
+    else if (a === '--deploy') out.deploy = true
     else throw new Error(`unknown argument ${a}`)
   }
   if (out.targets.length === 0) out.targets.push(`${process.platform}-${process.arch}`)
@@ -283,13 +292,13 @@ function listFiles(root) {
   return out
 }
 
-function packTree(root) {
+function packTree(root, level) {
   const entries = listFiles(root).map((file) => ({
     path: path.relative(root, file).split(path.sep).join('/'),
     mode: fs.statSync(file).mode & 0o777,
     data: fs.readFileSync(file),
   }))
-  return { archive: packArchive(entries), files: entries.length, bytes: entries.reduce((n, e) => n + e.data.length, 0) }
+  return { archive: packArchive(entries, level), files: entries.length, bytes: entries.reduce((n, e) => n + e.data.length, 0) }
 }
 
 // ── The compile ─────────────────────────────────────────────────────────────
@@ -467,7 +476,7 @@ async function main() {
   const root = path.join(stage, 'root')
   const sqliteDylib = opts.targets.some((t) => t.startsWith('darwin-')) ? darwinSqlite() : null
   await stageTree(root, { version, sidecars: path.join(stage, 'sidecars'), sqliteDylib })
-  const packed = packTree(root)
+  const packed = packTree(root, opts.deploy ? ARCHIVE_LEVEL.deploy : ARCHIVE_LEVEL.release)
   const hash = crypto.createHash('sha256').update(packed.archive).digest('hex').slice(0, 12)
   const id = `${version}-${hash}`
   const archivePath = path.join(stage, 'assets.wna')
@@ -475,19 +484,22 @@ async function main() {
   console.log(`build-binary: ${packed.files} files, ${mb(packed.bytes)} unpacked, ${mb(packed.archive.length)} archived (${id}); daemon ${daemonVersion}`)
 
   const options = buildOptions({ version, archivePath, id, daemonVersion, sourcemap: opts.sourcemap })
-  const code = await codeReport(options)
+  // The size report bundles the code once more, compiles an empty program per target and gzips every
+  // file: minutes of a deploy's build, for numbers only a release is judged by.
+  const code = opts.deploy ? null : await codeReport(options)
   const rows = []
   for (const target of opts.targets) {
     const outfile = path.join(outDir, `walnut-${target}`)
     await compile(target, outfile, options, stage)
     assertNoBuildPaths(outfile, [repo, os.homedir()])
     signDarwin(target, outfile)
+    if (opts.deploy) continue
     const raw = fs.statSync(outfile).size
     const gzip = zlib.gzipSync(fs.readFileSync(outfile), { level: 6 }).length
     rows.push({ target, raw, gzip, runtime: await runtimeSize(target, stage) })
   }
 
-  console.log('\nbuild-binary: sizes')
+  if (rows.length > 0) console.log('\nbuild-binary: sizes')
   for (const r of rows) {
     const over = r.raw > BUDGET.raw || r.gzip > BUDGET.gzip ? '  OVER BUDGET' : ''
     console.log(`  walnut-${r.target.padEnd(17)} ${mb(r.raw).padStart(9)}  gzip ${mb(r.gzip).padStart(8)}   (bun runtime ${mb(r.runtime)}, code ${mb(code?.bytes ?? 0)}, assets ${mb(packed.archive.length)})${over}`)
