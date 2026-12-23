@@ -107,6 +107,9 @@ describe('no line of web/src words a task source by its id', () => {
 /** Other spellings of the To Do plugin's name ("Microsoft To-Do", src/integrations/ms-todo/manifest.json). */
 const OTHER_SPELLING = /Microsoft To Do|Microsoft Todo|\bMS To[ -]?Do\b|\bMS Todo\b/
 
+/** In a browser spec, whose own task titles may shorten it: only the full name misspelt. */
+const OTHER_SPELLING_READ = /Microsoft To Do|Microsoft Todo/
+
 /** Source text without its comments: prose may shorten the name, what is shown or sent may not. */
 function code(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
@@ -114,7 +117,9 @@ function code(text: string): string {
 
 describe('the To Do integration reads by one name', () => {
   const SRC = path.join(WEB_SRC, '../../src')
-  const files = [...walk(WEB_SRC, ['.tsx', '.ts']), ...walk(SRC, ['.ts', '.json'])]
+  // They read the name off the page: four stood red on main after it changed (2026-12-23).
+  const SPECS = path.join(WEB_SRC, '../../tests/e2e/browser')
+  const files = [...walk(WEB_SRC, ['.tsx', '.ts']), ...walk(SRC, ['.ts', '.json']), ...walk(SPECS, ['.ts'])]
     .filter((file) => !/\.test\.tsx?$/.test(file))
 
   it('scans the plugin and the web (the walk still finds them)', () => {
@@ -122,14 +127,16 @@ describe('the To Do integration reads by one name', () => {
     expect(rels).toContain('src/integrations/ms-todo/manifest.json')
     expect(rels).toContain('src/integrations/microsoft-todo.ts')
     expect(rels).toContain('web/src/components/tasks/task-move-project.ts')
+    expect(rels).toContain('tests/e2e/browser/filter-bar.spec.ts')
   })
 
   it('no string spells it another way than the plugin\'s own name', () => {
     const hits: string[] = []
     for (const file of files) {
       const text = file.endsWith('.json') ? fs.readFileSync(file, 'utf8') : code(fs.readFileSync(file, 'utf8'))
+      const other = file.startsWith(SPECS) ? OTHER_SPELLING_READ : OTHER_SPELLING
       text.split('\n').forEach((line, i) => {
-        if (OTHER_SPELLING.test(line)) hits.push(`${path.relative(path.join(WEB_SRC, '../..'), file)}:${i + 1} ${line.trim().slice(0, 120)}`)
+        if (other.test(line)) hits.push(`${path.relative(path.join(WEB_SRC, '../..'), file)}:${i + 1} ${line.trim().slice(0, 120)}`)
       })
     }
     expect(hits, 'write "Microsoft To-Do", or name the source through sourceDisplayName').toEqual([])

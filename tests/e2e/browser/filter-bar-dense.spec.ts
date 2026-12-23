@@ -98,7 +98,7 @@ test.describe('Owner: dense board', () => {
     // Source: two values, so no search focus; the selected row (its default, Any source) takes
     // it; names, not ids, with counts.
     await openFilterPage(page, 'source')
-    await expect(filterPage(page, 'source').locator('.fb-opt-label')).toHaveText(['Any source', 'Local', 'Microsoft To Do'])
+    await expect(filterPage(page, 'source').locator('.fb-opt-label')).toHaveText(['Any source', 'Local', 'Microsoft To-Do'])
     await expect(filterValue(page, 'source', 'Any source')).toBeFocused()
     await expect(filterPage(page, 'source').locator('.fb-opt-body .tp-count')).toHaveCount(2)
   })
@@ -126,9 +126,9 @@ test.describe('Owner: dense board', () => {
     await hits.first().click()
     await expect(filterChip(page, 'project')).toContainText('Project 21')
     await search.fill('todo')
-    await expect(hits.first()).toHaveAttribute('data-filter-value', 'Microsoft To Do')
+    await expect(hits.first()).toHaveAttribute('data-filter-value', 'Microsoft To-Do')
     await search.press('Enter')
-    await expect(filterChip(page, 'source')).toContainText('Microsoft To Do')
+    await expect(filterChip(page, 'source')).toContainText('Microsoft To-Do')
     await expect(filterChip(page, 'status')).toHaveCount(0)
     const todoHit = page.locator('.fb-search-results [role="option"][data-filter-dim="status"][data-filter-value="Not started"]')
     const index = await hits.evaluateAll((els) => els.findIndex((e) => e.getAttribute('data-filter-dim') === 'status' && e.getAttribute('data-filter-value') === 'Not started'))
@@ -266,9 +266,9 @@ test.describe('Owner: tags and counts', () => {
     const p01 = filterValue(page, 'project', 'Project 01').locator('.tp-count')
     await expect(p01).toHaveText('14')
     await openFilterPage(page, 'source')
-    await filterValue(page, 'source', 'Microsoft To Do').click()
-    await expect(filterValue(page, 'source', 'Microsoft To Do')).toHaveAttribute('aria-pressed', 'true')
-    // Project 01 = task 2, 32, 62...; Microsoft To Do = every 4th task: both = 32, 92, ... 392, 7 tasks.
+    await filterValue(page, 'source', 'Microsoft To-Do').click()
+    await expect(filterValue(page, 'source', 'Microsoft To-Do')).toHaveAttribute('aria-pressed', 'true')
+    // Project 01 = task 2, 32, 62...; Microsoft To-Do = every 4th task: both = 32, 92, ... 392, 7 tasks.
     await openFilterPage(page, 'project')
     await expect(p01).toHaveText('7')
     await filterValue(page, 'project', 'Project 01').click()

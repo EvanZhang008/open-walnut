@@ -452,7 +452,7 @@ test.describe('Themes, narrow panels and the view item', () => {
     await expect(page.getByTestId('filter-count')).toHaveText(/^\d+ tasks?$/, { useInnerText: true })
     await expect(page.getByTestId('filter-count')).toHaveAttribute('aria-label', /^\d+ tasks?$/)
     await page.screenshot({ path: `${SHOTS}/narrow-panel.png`, clip: await clipAround(page) })
-    await addFilter(page, 'source', 'Microsoft To Do')
+    await addFilter(page, 'source', 'Microsoft To-Do')
     await setStatus(page, ['Not started', 'Working', 'Needs you', 'Completed'])
     await closeFilterMenu(page)
     // F02: three filters are all on screen, no +N while the row has room for them.
