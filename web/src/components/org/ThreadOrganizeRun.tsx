@@ -30,9 +30,9 @@ import { NoticeClose } from '@/components/common/NoticeClose';
 import type { OrganizeActionRow, OrganizePreview } from '@/api/org-organize';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { CONFIRM_SEEN_WORDS, CONFIRM_UNDO_WORDS, PARTIAL_NOTE, RESEND_NOTE, RESEND_WORDS, confirmSendWords, confirmStaleWords, confirmSteps, requestNotAskedWords, requestOf, requestToWords, type MenuKnows, type RequestCount } from './thread-organize-model';
-import { continueOf, endedWhole, runBusy, runHead, stepLine, stepName, type OrganizeRun, type RunStep } from './thread-organize-run';
+import { continueOf, endedWhole, runBusy, runHead, stepLine, stepName, type DoneReader, type OrganizeRun, type RunStep } from './thread-organize-run';
 import { headRoomOf } from './thread-focus';
-import { readsMerges } from './thread-organize-undo';
+import { doneNow, readsMerges } from './thread-organize-undo';
 import { ThreadOrganizeMerges } from './ThreadOrganizeMerges';
 import { ThreadOrganizeResult } from './ThreadOrganizeResult';
 import type { OrganizeRunHandle } from './useThreadOrganize';
@@ -88,13 +88,13 @@ export function StaleConfirm({ request, replaces }: { request: RequestCount; rep
   );
 }
 
-function StepRow({ run, step, onResend }: { run: OrganizeRun; step: RunStep; onResend: () => void }) {
-  const line = stepLine(run, step);
+function StepRow({ run, step, done, onResend }: { run: OrganizeRun; step: RunStep; done: DoneReader; onResend: () => void }) {
+  const line = stepLine(run, step, done);
   const dom = useId();
   return (
     <li className="org-organize-step" data-testid="thread-organize-step" data-action={step.id} data-mark={line.mark}>
       <span className="org-organize-step-mark" aria-hidden="true">
-        {/* No check while its Retry stands, or with all its work left: a request not delivered to everyone, or threads none of which was read, is not done. */}
+        {/* No check while its Retry stands, with all its work left, or once all it changed was taken back (mark `undone`): a request not delivered to everyone, or threads none of which was read, is not done. */}
         {line.mark === 'done' && !line.undelivered && !line.unfinished ? ICON_CHECK : line.mark === 'running' ? <span className="wn-spinner" /> : null}
       </span>
       <span className="org-organize-step-name">{stepName(run, step)}</span>
@@ -139,12 +139,14 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
   const { load } = m;
   useEffect(() => { if (reads) load(); }, [reads, id, node]); // eslint-disable-line react-hooks/exhaustive-deps -- once per run that read the merges
   if (!run) return null;
-  const head = runHead(run);
+  // What each step did as it stands now (an Undo or a Reopen since changes it): the head, the rows and both check marks read this one reader.
+  const done = doneNow(run, handle.threads);
+  const head = runHead(run, done);
   const next = continueOf(run);
   return (
     <section ref={panel} className="org-organize-panel" aria-label="Organize" data-testid="thread-organize-panel" data-phase={run.phase} data-kind={run.kind} data-run={run.run}>
       <div className="org-organize-panel-head">
-        <span className="org-organize-step-mark" aria-hidden="true">{busy ? <span className="wn-spinner" /> : endedWhole(run) ? ICON_CHECK : null}</span>
+        <span className="org-organize-step-mark" aria-hidden="true">{busy ? <span className="wn-spinner" /> : endedWhole(run, done) ? ICON_CHECK : null}</span>
         <p className="org-organize-panel-said" role="status" data-testid="thread-organize-head">
           <strong>{head.title}</strong>{head.note && <span className="org-organize-panel-note">{head.note}</span>}
         </p>
@@ -157,7 +159,7 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
       </div>
       {run.steps.length > 0 && (
         <ol className="org-organize-steps" aria-label="Steps">
-          {run.steps.map((step) => <StepRow key={step.id} run={run} step={step} onResend={handle.resend} />)}
+          {run.steps.map((step) => <StepRow key={step.id} run={run} step={step} done={done} onResend={handle.resend} />)}
         </ol>
       )}
       {next && (

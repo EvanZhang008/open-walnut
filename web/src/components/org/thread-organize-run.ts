@@ -245,8 +245,15 @@ export function doneOf(step: RunStep): StepDone | null {
   return step.status === 'done' && step.result !== undefined ? stepDone(step.id, step.result) : null;
 }
 
-/** The panel's head: what the run is doing or how it ended, and a quiet note beside it. Pure. */
-export function runHead(s: OrganizeRun): { title: string; note: string } {
+/**
+ * Reads what a finished step did. The panel hands the reader of what stands NOW
+ * (thread-organize-undo.ts doneNow: an Undo or a Reopen since changes it); `doneOf` is what the step
+ * answered, before anything was taken back.
+ */
+export type DoneReader = (step: RunStep) => StepDone | null;
+
+/** The panel's head: what the run is doing or how it ended, and a quiet note beside it. `done`: the reader of what each step did. Pure. */
+export function runHead(s: OrganizeRun, done: DoneReader = doneOf): { title: string; note: string } {
   // No run: the merges opened from the menu.
   if (!s.steps.length) return { title: 'Merges', note: '' };
   // The steps the run counts: one left out at its start is neither done nor still to do.
@@ -256,7 +263,7 @@ export function runHead(s: OrganizeRun): { title: string; note: string } {
   const of = n > 1 ? `${ended} of ${n} done` : (steps[0] ?? s.steps[0])?.name ?? '';
   if (s.phase === 'running') return { title: 'Organizing', note: of };
   if (s.phase === 'stopping') return { title: 'Organizing', note: 'Stopping after this step' };
-  const did = s.steps.map(doneOf).filter((d): d is StepDone => !!d && !d.quiet).map((d) => d.words);
+  const did = s.steps.map(done).filter((d): d is StepDone => !!d && !d.quiet).map((d) => d.words);
   const said = did.length ? `${did.join('. ')}.` : '';
   if (s.phase === 'stopped') return { title: `Stopped after ${ended} of ${n}.`, note: said };
   if (s.phase === 'failed') {
@@ -275,18 +282,18 @@ export function runHead(s: OrganizeRun): { title: string; note: string } {
 /** Beside the head when a step ended with its answer lost. */
 export const UNLISTED_HEAD_WORDS = 'A step gave no answer: what it changed may not be listed here.';
 
-/** How a step's row is marked, and its words at the right. `undelivered`: the agents the send failed for, by name, with a Retry beside them. `unfinished`: the step answered with all its work left for another press (no check mark). */
-export interface StepLine { mark: 'done' | 'running' | 'next' | 'refused' | 'failed' | 'not-run'; words: string; details: string[]; undelivered?: string; unfinished?: true }
+/** How a step's row is marked, and its words at the right. `undone`: all it changed was taken back since (no check mark). `undelivered`: the agents the send failed for, by name, with a Retry beside them. `unfinished`: the step answered with all its work left for another press (no check mark). */
+export interface StepLine { mark: 'done' | 'undone' | 'running' | 'next' | 'refused' | 'failed' | 'not-run'; words: string; details: string[]; undelivered?: string; unfinished?: true }
 
-/** One step's row: done with its numbers, running, next, refused in the server's sentence, failed, or not run. Pure. */
-export function stepLine(s: OrganizeRun, step: RunStep): StepLine {
+/** One step's row: done with its numbers, undone, running, next, refused in the server's sentence, failed, or not run. `done`: the reader of what the step did. Pure. */
+export function stepLine(s: OrganizeRun, step: RunStep, done: DoneReader = doneOf): StepLine {
   const sends = step.id === 'stale';
   if (step.status === 'done') {
-    const d = doneOf(step);
+    const d = done(step);
     // Ended with no answer to show: left out of the run, or its answer lost.
     if (!d) return { mark: 'not-run', words: step.note ?? 'done', details: [] };
     const undelivered = sends ? notDeliveredWords(step.result as OrganizeResults['stale']) : null;
-    return { mark: 'done', words: d.words, details: d.details, ...(undelivered ? { undelivered } : {}), ...(d.unfinished ? { unfinished: true as const } : {}) };
+    return { mark: d.undone === 'all' ? 'undone' : 'done', words: d.words, details: d.details, ...(undelivered ? { undelivered } : {}), ...(d.unfinished ? { unfinished: true as const } : {}) };
   }
   if (step.status === 'refused') return { mark: 'refused', words: step.why ?? 'Refused by the server.', details: [] };
   if (step.status === 'failed') return { mark: 'failed', words: step.why ?? 'It did not finish.', details: [] };
@@ -299,9 +306,16 @@ export function stepLine(s: OrganizeRun, step: RunStep): StepLine {
 /** A request of the step that sends was recorded as asked with its hand-over not confirmed. */
 const unconfirmed = (x: RunStep): boolean => x.id === 'stale' && x.status === 'done' && ((x.result as OrganizeResults['stale'] | undefined)?.unsure?.length ?? 0) > 0;
 
-/** Did the run end with nothing left for him to see to: every step answered and none with all its work left, and its request delivered to everyone, each delivery confirmed? The head's check mark stands for that. Pure. */
-export function endedWhole(s: OrganizeRun): boolean {
-  return s.phase === 'done' && s.steps.length > 0 && !s.steps.some((x) => x.unlisted || !!stepLine(s, x).undelivered || !!stepLine(s, x).unfinished || unconfirmed(x));
+/**
+ * Did the run end with nothing left for him to see to: every step answered and none with all its work
+ * left, and its request delivered to everyone, each delivery confirmed? And does something it did
+ * still stand: a run whose every change was taken back since is not marked done. The head's check
+ * mark stands for that. `done`: the reader of what each step did. Pure.
+ */
+export function endedWhole(s: OrganizeRun, done: DoneReader = doneOf): boolean {
+  if (s.phase !== 'done' || !s.steps.length || s.steps.some((x) => x.unlisted || !!stepLine(s, x).undelivered || !!stepLine(s, x).unfinished || unconfirmed(x))) return false;
+  const changed = s.steps.map(done).filter((d): d is StepDone => !!d && !d.quiet);
+  return !changed.length || changed.some((d) => d.undone !== 'all');
 }
 
 /** A step's name on its row: the one that sends names its request while it has not gone. Pure. */

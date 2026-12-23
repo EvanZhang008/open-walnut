@@ -437,6 +437,9 @@ test('Compact replies alone: the combined boxes, the numbers, Undo and Undo all'
   await expect(frameRow).toContainText('Combined 2 replies: Cold frame')
   await frameRow.getByTestId('thread-organize-compact-key').click()
   await expect(frameRow.getByTestId('thread-organize-compact-done')).toHaveText('Undone')
+  // The head and the step's row say what stands now: one compact of the four was taken back.
+  await expect(result.getByTestId('thread-organize-head')).toHaveText('Combined 7 replies into 3 · 1 undone.')
+  await expect(step(page, 'compact').getByTestId('thread-organize-step-words')).toHaveText('Combined 7 replies into 3 · 1 undone')
   await expect(combinedOf(await openCard(page, T.frame))).toHaveCount(0, { timeout: 30_000 })
   await expect(boxesOf(page.locator(cardSel(T.frame)))).toHaveCount(2)
   expect(combined(await stored(request, T.frame))).toBe(false)
@@ -469,6 +472,9 @@ test('Compact replies alone: the combined boxes, the numbers, Undo and Undo all'
   await expect.poll(async () => (await threads(request)).filter(combined).map((t) => t.id), { timeout: 30_000 }).toEqual([T.barrel])
   await expect(result.getByTestId('thread-organize-undo-all')).toBeDisabled()
   await expect(result.getByTestId('thread-organize-undo-note')).toHaveText('Nothing is left to undo.')
+  // Only the barrel's replies are still combined (its Undo was refused): the head says that, never the four of the run's end.
+  await expect(result.getByTestId('thread-organize-head')).toHaveText('Combined 3 replies into 1 · 3 undone.')
+  await expect(step(page, 'compact')).toHaveAttribute('data-mark', 'done')
   await scrollList(page)
   await still(page, result, 'result-compact-again-1280-light')
   // The barrel's newer compact is undone where he made it, through the server's route.
@@ -1092,6 +1098,11 @@ async function walkHost(page: Page, root: Locator, name: string): Promise<void> 
   // Everything back, and the panel closed: the keys return to the key of this list.
   await p.getByTestId('thread-organize-undo-all').click()
   await expect(p.getByTestId('thread-organize-undo-all')).toBeDisabled({ timeout: 90_000 })
+  // Everything the run did was taken back: the head and the step's row say undone, with no check mark.
+  await expect(p.getByTestId('thread-organize-head')).toHaveText(/^Undone: \d+ repl(y is|ies are) separate again\.$/)
+  await expect(p.locator('[data-testid="thread-organize-step"][data-action="compact"]')).toHaveAttribute('data-mark', 'undone')
+  await expect(p.locator('.org-organize-step-mark svg')).toHaveCount(0)
+  await still(page, p, `panel-${name}-undone`)
   await p.getByTestId('thread-organize-panel-close').click()
   await expect(p).toHaveCount(0)
   await expect(k).toBeFocused()

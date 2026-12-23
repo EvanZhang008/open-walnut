@@ -27,8 +27,8 @@
  */
 import type { OrganizeResults } from '@/api/org-organize';
 import { closedBy } from '../../../../src/core/org/thread-closed-by';
-import { countOf, type CloseNow } from './thread-organize-model';
-import { runBusy, type OrganizeRun, type UndoMark } from './thread-organize-run';
+import { countOf, type CloseNow, type StepDone } from './thread-organize-model';
+import { doneOf, runBusy, type DoneReader, type OrganizeRun, type UndoMark } from './thread-organize-run';
 
 export const compactKey = (thread: string): string => `compact:${thread}`;
 export const closeKey = (thread: string): string => `close:${thread}`;
@@ -111,6 +111,45 @@ export function undoLeft(s: OrganizeRun, live?: readonly LiveThread[] | null): {
   return {
     compacts: u.compacts.map((c) => c.thread).filter((t) => open(compactKey(t))),
     closes: u.closes.map((c) => c.thread).filter((t) => open(closeKey(t)) && closeNowOf(s, t, live) === 'organize'),
+  };
+}
+
+/** What is left of a step's change (`left` of `of` still stand): its words as they are now, marked undone in whole or in part. Pure. */
+function leftOf(d: StepDone, of: number, left: number, gone: string, part: string): StepDone {
+  if (left >= of) return d;
+  return left > 0 ? { ...d, words: part, undone: 'part' } : { ...d, words: gone, undone: 'all' };
+}
+
+/**
+ * What each finished step did as it stands NOW, the ONE reader of it: the panel's head, each step's
+ * row and both check marks read this (ThreadOrganizeRun.tsx), never the step's answer alone. While
+ * all of a step's change stands, the step's own words; once some of it was taken back (Undo, Reopen,
+ * Undo all, or a thread he reopened on its card), what still stands and how much went back; once all
+ * of it went back, that it was undone. 2026-12-23: after "Undo all" the head still said "Combined 2
+ * replies into 1." under its check mark, and only "Nothing is left to undo." said otherwise. Pure.
+ */
+export function doneNow(s: OrganizeRun, live?: readonly LiveThread[] | null): DoneReader {
+  return (step) => {
+    const d = doneOf(step);
+    if (!d || d.quiet) return d;
+    const u = undoable(s);
+    if (step.id === 'compact') {
+      const stand = u.compacts.filter((c) => s.undo[compactKey(c.thread)] !== 'done');
+      const parts = (rows: readonly CompactChange[]): number => rows.reduce((n, c) => n + c.parts, 0);
+      const back = u.compacts.length - stand.length;
+      return leftOf(d, u.compacts.length, stand.length,
+        `Undone: ${countOf(parts(u.compacts), 'reply is', 'replies are')} separate again`,
+        `Combined ${countOf(parts(stand), 'reply', 'replies')} into ${stand.length} · ${back} undone`);
+    }
+    if (step.id === 'close') {
+      // Open again: reopened from here, or on its card since (closeNowOf).
+      const stand = u.closes.filter((c) => s.undo[closeKey(c.thread)] !== 'done' && closeNowOf(s, c.thread, live) !== 'reopened');
+      const back = u.closes.length - stand.length;
+      return leftOf(d, u.closes.length, stand.length,
+        `Undone: ${countOf(u.closes.length, 'thread is', 'threads are')} open again`,
+        `Closed ${countOf(stand.length, 'thread', 'threads')} · ${back} reopened`);
+    }
+    return d;
   };
 }
 

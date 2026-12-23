@@ -218,8 +218,12 @@ export function confirmStaleWords(p: RequestCount): string {
   return `This sends ${requestWords(p)}. Once sent it cannot be taken back. Nothing is closed and nothing is marked seen.`;
 }
 
-/** What one finished step did, in numbers. `quiet`: it found nothing to do. `unfinished`: it ended with all its work left for another press, so it carries no check mark. */
-export interface StepDone { words: string; quiet: boolean; details: string[]; unfinished?: true }
+/**
+ * What one finished step did, in numbers. `quiet`: it found nothing to do. `unfinished`: it ended with
+ * all its work left for another press, so it carries no check mark. `undone`: what it changed was
+ * taken back since, all of it (no check mark either) or part of it (thread-organize-undo.ts doneNow).
+ */
+export interface StepDone { words: string; quiet: boolean; details: string[]; unfinished?: true; undone?: 'all' | 'part' }
 
 const names = (rows: ReadonlyArray<{ title: string }>): string => rows.map((r) => titleOf(r.title)).join(', ');
 /** The tasks no agent took the request for, each with why: "Compost bin (no session), Plot 3 (session stopped)". */

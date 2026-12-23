@@ -29,13 +29,15 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { OrganizeActionId, OrganizeResults } from '../../web/src/api/org-organize'
 import {
   REFRESH_NOTE, STILL_NO_ANSWER_WORDS, STILL_UNCOUNTED_WORDS, UNLISTED_HEAD_WORDS, UNLISTED_WORDS, continueOf, doneOf, endedWhole, nextStep, reduceRun, runBusy, runHead, stepLine, stepName, stepsEnded, stepsLeft, stillToDoWords,
   type OrganizeRun, type RunEvent,
 } from '../../web/src/components/org/thread-organize-run'
 import {
-  COMPACT_AGAIN_WORDS, REPLACE_TITLE, closeAtOf, closeKey, closeNowOf, compactKey, newlySeen, outdatedDropped, proposalsOf, readsMerges, refusedWords, replaceWords, requestSent, runMerges, undoLeft, undoable,
+  COMPACT_AGAIN_WORDS, REPLACE_TITLE, closeAtOf, closeKey, closeNowOf, compactKey, doneNow, newlySeen, outdatedDropped, proposalsOf, readsMerges, refusedWords, replaceWords, requestSent, runMerges, undoLeft, undoable,
   type ListedPair, type LiveThread,
 } from '../../web/src/components/org/thread-organize-undo'
 import { NO_AGENT_WORDS, type RequestCount } from '../../web/src/components/org/thread-organize-model'
@@ -625,6 +627,71 @@ describe('the marks of the result', () => {
   it('every change taken back: nothing is left', () => {
     const all = [...THREADS.compacts.map(compactKey), ...THREADS.closes.map(closeKey)].map((key): RunEvent => ({ type: 'undo', key, mark: 'done' }))
     expect(undoLeft(run(all, ENDED))).toEqual({ compacts: [], closes: [] })
+  })
+
+  /**
+   * What the panel says is what stands NOW (thread-organize-undo.ts doneNow), from one reader: the
+   * head, each step's row and both check marks. 2026-12-23: after "Undo all" the head still said
+   * "Combined 2 replies into 1." under its check mark.
+   */
+  describe('the head, the rows and the check marks say what stands now', () => {
+    const undone = (keys: string[], from = ENDED): OrganizeRun => run(keys.map((key): RunEvent => ({ type: 'undo', key, mark: 'done' })), from)
+    const nowLine = (s: OrganizeRun, id: OrganizeActionId, live?: LiveThread[]) => stepLine(s, stepOf(s, id), doneNow(s, live))
+
+    it('nothing taken back: the step\'s own words, as before', () => {
+      const now = doneNow(ENDED)
+      expect(runHead(ENDED, now)).toEqual(runHead(ENDED))
+      expect(IDS.map((id) => stepLine(ENDED, stepOf(ENDED, id), now))).toEqual(IDS.map((id) => lineOf(ENDED, id)))
+      expect(endedWhole(ENDED, now)).toBe(true)
+      // A mark on its way, a failed or a refused one took nothing back.
+      const tried = run([{ type: 'undo', key: compactKey('th-compost-0'), mark: 'busy' }, { type: 'undo', key: compactKey('th-compost-1'), mark: { failed: 'Not undone. Try again.' } }, { type: 'undo', key: closeKey('th-seeds-0'), mark: { refused: 'No longer closed by Organize.' } }], ENDED)
+      expect(runHead(tried, doneNow(tried))).toEqual(runHead(ENDED))
+    })
+
+    it('part taken back: what still stands, and how much went back; the check marks stay', () => {
+      const s = undone([compactKey('th-compost-0'), closeKey('th-seeds-0'), closeKey('th-seeds-1')])
+      expect(nowLine(s, 'compact')).toEqual({ mark: 'done', words: 'Combined 5 replies into 2 · 1 undone', details: [] })
+      expect(nowLine(s, 'close')).toEqual({ mark: 'done', words: 'Closed 10 threads · 2 reopened', details: ['Kept 1 thread open'] })
+      expect(runHead(s, doneNow(s)).title).toBe('Combined 5 replies into 2 · 1 undone. Closed 10 threads · 2 reopened. 2 merges proposed. Request sent to 3 agents about 6 cards · cannot be taken back.')
+      expect(endedWhole(s, doneNow(s))).toBe(true)
+    })
+
+    it('all of a step taken back: it says undone and carries no check mark', () => {
+      const s = undone([...THREADS.compacts.map(compactKey), ...THREADS.closes.map(closeKey)])
+      expect(nowLine(s, 'compact')).toEqual({ mark: 'undone', words: 'Undone: 9 replies are separate again', details: [] })
+      expect(nowLine(s, 'close')).toEqual({ mark: 'undone', words: 'Undone: 12 threads are open again', details: ['Kept 1 thread open'] })
+      // What cannot be taken back still stands, so the run is still marked done.
+      expect(nowLine(s, 'stale').mark).toBe('done')
+      expect(runHead(s, doneNow(s)).title).toBe('Undone: 9 replies are separate again. Undone: 12 threads are open again. 2 merges proposed. Request sent to 3 agents about 6 cards · cannot be taken back.')
+      expect(endedWhole(s, doneNow(s))).toBe(true)
+    })
+
+    it('a run of one action, undone whole: the head says it was undone, with no check mark', () => {
+      const one = run([start('organize-press-2', 'one', [STEPS[0]!], null), began('compact'), { type: 'done', id: 'compact', result: { compacted: [{ thread: 'th-compost-0', title: 'Compost bin 0', parts: 2, model: true }], skipped: [] } }])
+      expect(runHead(one, doneNow(one))).toEqual({ title: 'Combined 2 replies into 1.', note: '' })
+      expect(endedWhole(one, doneNow(one))).toBe(true)
+      const back = undone([compactKey('th-compost-0')], one)
+      expect(runHead(back, doneNow(back))).toEqual({ title: 'Undone: 2 replies are separate again.', note: '' })
+      expect(stepLine(back, back.steps[0]!, doneNow(back)).mark).toBe('undone')
+      expect(endedWhole(back, doneNow(back))).toBe(false)
+    })
+
+    it('a thread he reopened on its card is open again too, read from the live list', () => {
+      const seen = run([{ type: 'saw', closed: { 'th-seeds-0': AT } }], ENDED)
+      const live: LiveThread[] = [{ id: 'th-seeds-0' }]
+      expect(nowLine(seen, 'close', live).words).toBe('Closed 11 threads · 1 reopened')
+      // The list has not shown the close yet: an open thread there says nothing.
+      expect(nowLine(ENDED, 'close', live).words).toBe('Closed 12 threads')
+    })
+
+    it('the panel reads the head, every row and both check marks through that one reader', () => {
+      const panel = readFileSync(join(process.cwd(), 'web/src/components/org/ThreadOrganizeRun.tsx'), 'utf8')
+      expect(panel).toMatch(/const done = doneNow\(run, handle\.threads\);/)
+      // A new reader of a step's result in the panel takes it too: none is called without it.
+      const calls = [...panel.matchAll(/\b(runHead|stepLine|endedWhole)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)
+      expect(calls).toEqual(['stepLine(run, step, done)', 'runHead(run, done)', 'endedWhole(run, done)'])
+      expect(panel).not.toMatch(/\bdoneOf\(|\bstepDone\(/)
+    })
   })
 
   it('show: the list of changes starts closed and is its own switch', () => {
