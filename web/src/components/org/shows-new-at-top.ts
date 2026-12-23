@@ -1,6 +1,10 @@
 /**
  * Whether a card that enters a list of threads ABOVE what he sees is simply drawn there, in view.
  *
+ * OFF since 2026-12-23 (DRAWN_IN_VIEW below): every view holds what he sees and shows a dot. The
+ * text under this line says what the rule was while it was on; the one place stays so that every
+ * view keeps asking it here and none writes its own.
+ *
  * THE rule, one for every view that lists the same threads newest first (the Threads list: its feed,
  * useFeedHold.ts R3, and its scroll keeper, useThreadsHold.ts; a time-ordered view of them): each
  * view calls `showsNewAtTop` (through `showsNewAtTopIn` for a list root) and never writes its own.
@@ -33,9 +37,17 @@ export const AT_TOP_PX = 1;
 /** Where he is in a list: at its very top, and typing in one of its fields (by his keys, or by his voice). */
 export interface ListTop { atTop: boolean; typing: boolean }
 
-/** THE rule: a card entering above what he sees is drawn in view. Pure. */
+/**
+ * Whether any place draws a new card in his view by itself. None does (2026-12-23, the user, after a
+ * new card at the very top pushed away the card he was talking to: "the thread in my page, you may
+ * not move its place ... show a dot and let the user click it; if it is not in my view, fine"):
+ * what he sees is his anchor wherever he is, at the very top too.
+ */
+const DRAWN_IN_VIEW = false as boolean;
+
+/** THE rule: a card entering above what he sees is drawn in view. Never now (DRAWN_IN_VIEW): it waits behind its dot. Pure. */
 export function showsNewAtTop(at: ListTop): boolean {
-  return at.atTop && !at.typing;
+  return DRAWN_IN_VIEW && at.atTop && !at.typing;
 }
 
 /**

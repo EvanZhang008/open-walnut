@@ -21,9 +21,8 @@
  *
  * With threads_feed_stable on (`stable`) ONE way keeps the list still instead, the same for the groups
  * and the plain list: the order is the data's (each list newest change first: core/org/
- * thread-view.ts orderedForHim) when he asks for it at the very top, typing in no field (his scroll
- * back there, the end of his writing, his return), and else every card
- * keeps the place this visit drew it at, new content or not (kept-order.ts); the scroll keeper holds the card he reads, else
+ * thread-view.ts orderedForHim) when the list is drawn anew (a new visit), and within a visit every card
+ * keeps the place it was drawn at, new content or not (kept-order.ts); the scroll keeper holds the card he reads, else
  * the card at the top of the view, at the very top too and wherever the pointer is (useScrollAnchor
  * `still`), but that at the very top, typing in no field, a card that enters or is placed again
  * above is let in and drawn in view (shows-new-at-top.ts, useScrollAnchor `topFree`); and a card that would land among the cards in view waits at its place behind a dot
@@ -224,11 +223,11 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const rows = useMemo(() => (stable ? [] : groups ? (Object.values(groups) as OrgThread[][]).flat() : [...open]).map((t) => ({ key: t.id })), [open, groups, stable]);
   const hold = usePointerHold(rows);
   const { shown, flat: given } = feedOf ?? {};
-  // Each list in the order this visit drew it, a new card entering by the true order; the true order again when he asks for it at the very top, not typing (kept-order.ts).
+  // Each list in the order this visit drew it, a new card entering by the true order (kept-order.ts).
   const lists = useMemo((): Readonly<Record<string, readonly OrgThread[]>> => groups ?? { open, hidden: given?.hidden ?? [], snoozed: given?.snoozed ?? [], closed: given?.closed ?? [] }, [groups, open, given?.hidden, given?.snoozed, given?.closed]);
   // The one rule of this list, read by its order, its feed and its keeper alike.
   const top = useShowsNewAtTop(stable, rootRef);
-  const kept = useKeptOrder(stable, lists, rootRef, top);
+  const kept = useKeptOrder(stable, lists);
   const keptOpen = groups ? open : kept.open!;
   const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);
   const sections = useMemo(() => (shown && flat ? feedSections(keptOpen, groups ? kept : null, shown, { hidden: flat.hidden, snoozed: flat.snoozed, closed: flat.closed, folds: { hidden: { open: flat.folds.hidden.open }, snoozed: { open: flat.folds.snoozed.open }, closed: { open: flat.folds.closed.open } } }) : null), [keptOpen, groups, kept, shown, flat?.hidden, flat?.snoozed, flat?.closed, flat?.folds.hidden.open, flat?.folds.snoozed.open, flat?.folds.closed.open]);
