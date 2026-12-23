@@ -21,8 +21,8 @@ import { FLOAT_GAP, ThreadFloat } from './ThreadFloat';
 import { ROW_LEVELS, rowLevel } from './top-row-fit';
 import '@/styles/top-thread-row.css';
 
-/** The chat's composer, the box its field and keys are in (ChatInput.tsx). */
-const COMPOSER = '.chat-input-row';
+/** The chat's own composer (ChatInput.tsx), never the answer field of a card in the chat, which is the same box and comes first. */
+const COMPOSER = '.session-panel-input .chat-input-row';
 
 interface TopThreadRowProps {
   t: OrgThread;

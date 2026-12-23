@@ -13,6 +13,8 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
+import { answerTaskList } from './task-list-stub'
+import { cardOpenLine } from '../../../src/lib/card-tag'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -20,7 +22,7 @@ const PROJECT = `Top float ${STAMP}`
 const SHOTS = process.env.TOP_FLOAT_SHOTS
 const made: string[] = []
 const lead = { task: '' }
-const FLAGS = ['top_thread', 'threads_chat_cards', 'threads_one_card', 'threads_modes', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays', 'threads_keys_below', 'threads_box_input', 'threads_conversation_status', 'chat_glass_edges']
+const FLAGS = ['top_thread', 'threads_ref_cards', 'threads_chat_cards', 'threads_one_card', 'threads_modes', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays', 'threads_keys_below', 'threads_box_input', 'threads_conversation_status', 'chat_glass_edges']
 
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
@@ -29,10 +31,17 @@ const PLAIN = 'th-00000000fc02'
 const ASK = 'TF2_ASK May I send this letter to all 38 guests of the north pier today?'
 const ASK2 = 'TF2_ASK2 What do we call the new pier?'
 const WHY = 'The power is off on Thursday from nine to noon, so the shore supply stops and the guests with fridges need to know a day ahead. '
-const ROWS = Array.from({ length: 12 }, (_v, n) => ({
+const ROWS: Array<Record<string, unknown>> = Array.from({ length: 12 }, (_v, n) => ({
   role: n % 2 === 0 ? 'user' : 'assistant', msgId: `tq-${n}`, timestamp: at(90 - n),
   text: n % 2 === 0 ? `TF2_ROW ${n}: how does the pier stand?` : `The tide is out at ${n}; the boats lie still. TF2_LAST`,
 }))
+const CARD_WORDS = 'TF2_CARD The pier has no name on the map yet.'
+const CARD_END = `<walnut-card thread="${PLAIN}" state="needs" ask="${ASK2}" latest="No name yet"/>`
+// The last reply is the second thread's card, so the chat holds an asking card with an answer field of its own.
+ROWS.push({
+  role: 'assistant', msgId: 'tq-card', timestamp: at(6), text: CARD_WORDS,
+  hidden: `${cardOpenLine(PLAIN)}\n${CARD_END}`, wrote: [{ id: PLAIN, title: 'A name' }],
+})
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -70,14 +79,24 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
-  test(`${width} x ${height}: the floating card opens at its question and choices, also when he pages to it`, async ({ page }) => {
+  test(`${width} x ${height}: the floating card opens at its question and choices, also when he pages to it`, async ({ page, request }) => {
     await pinPageFlags(page, FLAGS)
     await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+    await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+      if (new URL(route.request().url()).searchParams.get('raw') !== '1') return route.fallback()
+      const messages = ROWS.map((r) => (r.msgId === 'tq-card' ? { ...r, rawText: [cardOpenLine(PLAIN), CARD_WORDS, CARD_END].join('\n') } : r))
+      await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
+    })
+    // The lead's task holds the mocked session, so the card in the chat has a field to answer in.
+    const tasks = ((await (await request.get('/api/tasks')).json()) as { tasks: Array<{ id: string }> }).tasks
+    await answerTaskList(page, () => tasks.map((t) => (t.id === lead.task ? { ...t, session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] } : t)))
     const hist = await open(page)
     await waitForWs(page)
     await expect(hist).toContainText('TF2_LAST', { timeout: 60_000 })
     const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
     await pickCards(page, panel)
+    // A card in the chat that asks has an answer field too, drawn before the composer: it is not where the float ends.
+    await expect(hist.locator('.chat-input-row')).not.toHaveCount(0)
     await page.setViewportSize({ width, height })
     const top = panel.getByTestId('top-thread')
     await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
@@ -104,8 +123,8 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await expect(top.locator('.top-row-title-words')).toBeHidden()
     await expect(top.getByTestId('top-thread-row-title')).toHaveAttribute('aria-label', /Letter to the north pier/)
     const end = await float.evaluate((el) => el.getBoundingClientRect().bottom)
-    const composer = (await panel.locator('.chat-input-row').boundingBox())!
-    if (width === 1440) expect(composer.y - end).toBeLessThanOrEqual(12)
+    const composer = (await panel.locator('.session-panel-input .chat-input-row').boundingBox())!
+    if (width === 1440) { expect(composer.y - end).toBeLessThanOrEqual(12); expect(composer.y - end).toBeGreaterThanOrEqual(0) }
     if (width === 390) expect(end).toBeGreaterThan(height - 16)
     // There is old talk over it: without the landing this says nothing.
     expect(await float.evaluate((el) => el.scrollTop)).toBeGreaterThan(200)
