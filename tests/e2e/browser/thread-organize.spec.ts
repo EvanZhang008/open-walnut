@@ -79,6 +79,7 @@ import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED
 import { COMPACT_AGAIN_WORDS, REPLACE_TITLE } from '../../../web/src/components/org/thread-organize-undo'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 import type { OrganizeActionId, OrganizePreview } from '../../../web/src/api/org-organize'
+import { choiceOptions } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Allotment organize ${STAMP}`
@@ -668,7 +669,7 @@ test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and S
   // The pair's kept card now waits on his decision (the node asks him): Apply is refused in the server's words and the pair stays.
   const intoId = (await heater.getAttribute('data-into'))!
   const fromId = (await heater.getAttribute('data-from'))!
-  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${intoId}`, { reply: 'Decide: a bigger breaker, or a new heater?', state: 'needs', ...WHY, ...SEPARATE }, lead.sid)
+  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${intoId}`, { reply: 'Decide: a bigger breaker, or a new heater?', state: 'needs', options: choiceOptions('A bigger breaker', 'A new heater'), ...WHY, ...SEPARATE }, lead.sid)
   await heater.getByTestId('thread-organize-apply').click()
   await expect(heater.getByTestId('thread-organize-pair-refused')).toContainText('Not merged.', { timeout: 30_000 })
   await expect(heater.getByTestId('thread-organize-pair-refused')).toContainText('decision')

@@ -26,6 +26,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
+import { choiceOptions } from '../../helpers/choice-card'
 
 interface PlayData {
   viewport?: { width: number; height: number }
@@ -85,8 +86,8 @@ async function taskWithThreads(request: APIRequestContext, title: string, parent
 
 /** A thread the task's agent opened that waits on him (as its session does with thread_create). */
 async function needsThread(request: APIRequestContext, node: string, sid: string, title: string): Promise<string> {
-  // A real title asks yes or no: such a card carries its buttons, each naming its result.
-  const options = DATA ? { options: [{ label: 'Yes: go ahead as proposed', recommended: true }, { label: 'No: leave it as it is' }] } : {}
+  // Such a card carries its buttons, each naming its result; a real title asks yes or no.
+  const options = DATA ? { options: [{ label: 'Yes: go ahead as proposed', recommended: true }, { label: 'No: leave it as it is' }] } : { options: choiceOptions('The first one', 'The second one') }
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.', ...options }
   const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${node}/threads/open`, { title, text: `${title}? Both were priced this week: the first costs less, the second lasts twice as long.`, state: 'needs', from: 'node', ...why }, sid)
   await patch(request, `/api/v1/tasks/${node}/threads/${thread.id}`, { reply: `${title}: pick one. Both were priced this week: the first costs less, the second lasts twice as long.`, state: 'needs', ...why }, sid)

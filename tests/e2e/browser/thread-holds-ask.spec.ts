@@ -29,6 +29,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { presetPanelDesign } from './status-section-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { withAfterPick } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
@@ -160,7 +161,7 @@ test('the task\'s own thread waiting on him with options: the one card\'s row, n
   // His request, filed as a thread; the task asks him to pick, as its session does with thread_update.
   const filed = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: `Where should the practice notes live ${STAMP}?` })
   const own = filed.thread.id
-  const reply = 'Notes and artifacts: pick A or B.\nA (recommended): the vault.\nB: beside the code.'
+  const reply = withAfterPick('Notes and artifacts: pick A or B.\nA (recommended): the vault.\nB: beside the code.')
   const kind = { user_kind: 'user_own', user_kind_why: 'It is his own notes and where he keeps them' }
   const refused = await request.patch(`/api/v1/tasks/${taskId}/threads/${own}`, { data: { title: `Notes place ${STAMP}`, reply, state: 'needs', ...kind }, headers: { 'x-walnut-caller-sid': sid } })
   const body = (await refused.json()) as { error?: { code?: string } }
@@ -213,15 +214,16 @@ test('with the one-card setting off, the cards are today\'s: no frame, no option
   page.on('pageerror', (e) => errors.push(e.message))
   await setOneCard(request, false)
   const kind = { user_kind: 'user_own', user_kind_why: 'It is his own reading and how he keeps it' }
-  // A needs write listing choices goes without options, as before the setting.
+  // A needs write listing choices goes without options, as before the setting: a fact only he has, answered in
+  // words (any other choice carries its buttons with the setting on or off: core/org/ask-choice.ts).
   const needs = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: `Which reading app ${STAMP}?` })).thread.id
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${needs}`, {
-    title: `Reading app ${STAMP}`, reply: 'Pick one.\nA: the tablet app.\nB: paper.', state: 'needs', ...kind,
+    title: `Reading app ${STAMP}`, reply: 'Pick one.\nA: the tablet app.\nB: paper.', state: 'needs', user_kind: 'user_info', user_kind_why: 'Only he knows which one he reads in',
   }, { 'x-walnut-caller-sid': sid })
   // One with options stored (they are written either way): no buttons while it is off.
   const stored = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: `Which shelf ${STAMP}?` })).thread.id
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${stored}`, {
-    title: `Shelf ${STAMP}`, reply: 'Top shelf or the desk? The top shelf keeps the books dry; the desk keeps them at hand.', state: 'needs', ...kind,
+    title: `Shelf ${STAMP}`, reply: withAfterPick('Top shelf or the desk? The top shelf keeps the books dry; the desk keeps them at hand.'), state: 'needs', ...kind,
     options: [{ id: 'top', label: `Top shelf ${STAMP}`, recommended: true }, { id: 'desk', label: `The desk ${STAMP}` }],
   }, { 'x-walnut-caller-sid': sid })
   const read = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads`, { text: `Summarise the chapter ${STAMP}` })).thread.id

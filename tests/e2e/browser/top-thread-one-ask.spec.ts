@@ -35,6 +35,7 @@ import { startProofVideo } from './proof-video'
 import { PHONE } from './phone-helpers'
 import { expectNoTextOverlap } from './text-overlap-check'
 import { serverFlags } from './server-flags'
+import { choiceOptions } from '../../helpers/choice-card'
 
 interface PlayOption { label: string; recommended?: boolean }
 /** A real thread to play: what the user's own Interview task showed (TOP_ASK_DATA). */
@@ -238,11 +239,12 @@ async function otherKinds(request: APIRequestContext): Promise<void> {
   if (kinds.letter) return
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.' }
   const caller = { 'x-walnut-caller-sid': sid }
+  const days = choiceOptions('Tuesday evening', 'Saturday morning')
   kinds.needs = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads/open`, {
     title: `Mock round day ${STAMP}`, text: 'When do you want the mock round?', state: 'needs', from: 'node', ...why,
-    options: [{ id: 'tue', label: 'Tuesday evening', recommended: true }, { id: 'sat', label: 'Saturday morning' }],
+    options: days,
   }, caller)).thread.id
-  await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${kinds.needs}`, { reply: 'Pick the day for the mock round; Tuesday leaves two days to review it.', state: 'needs', ...why }, caller)
+  await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${kinds.needs}`, { reply: 'Pick the day for the mock round; Tuesday leaves two days to review it.', state: 'needs', options: days, ...why }, caller)
   // No summary yet: its opener is words he has not read, under their own fold. The shape the cards an
   // older version opened answered with no summary still have: a node opens it with one now
   // (core/org/thread-answered-readable.ts), so the summary comes off again by a write of his own, the

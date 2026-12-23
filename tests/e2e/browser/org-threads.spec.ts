@@ -35,6 +35,7 @@ import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { expectChatShown } from './org-view-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { choiceOptions } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -393,7 +394,7 @@ test('a thread waiting on him leads the VP\'s row and header, and the header has
   // thread and number"; "thread is better than need u ... thread should be the first one in the list".
   const title = `Pick a header design ${STAMP}`
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
-    data: { title, text: 'Which of the three?', from: 'node', user_kind: 'user_own', user_kind_why: 'He asked to pick the design himself' },
+    data: { title, text: 'Which of the three?', from: 'node', options: choiceOptions('The first design', 'The second design', 'The third design'), user_kind: 'user_own', user_kind_why: 'He asked to pick the design himself' },
     headers: { 'x-walnut-caller-sid': ids.leadSid },
   })
   expect(res.status(), await res.text()).toBe(201)

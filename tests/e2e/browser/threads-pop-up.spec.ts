@@ -26,6 +26,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { choiceOptions } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -36,6 +37,7 @@ let oneCardWas: OneCardWas | null = null
 const ids = { lead: '', owner: '', ownerSid: '', thread: '' }
 const SHOTS = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots`
 const ASK = `Turn the new thread store on in your own settings now, or wait a day? ${STAMP}`
+const ASK_OPTIONS = choiceOptions('Turn it on now', 'Wait a day')
 const REPLY = `Turn it on now ${STAMP}`
 
 test.describe.configure({ mode: 'serial' })
@@ -173,11 +175,11 @@ test.beforeAll(async ({ request }) => {
   ids.ownerSid = await startSession(request, ids.owner, fixtureRoot)
   // The subtask opens a thread that waits on him, as its own session does with thread_create.
   const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
-    title: `Thread store switch ${STAMP}`, text: ASK, state: 'needs', from: 'node',
+    title: `Thread store switch ${STAMP}`, text: ASK, state: 'needs', from: 'node', options: ASK_OPTIONS,
     user_kind: 'user_own', user_kind_why: 'It changes his own settings and data store.',
   }, ids.ownerSid)
   ids.thread = opened.thread.id
-  const asked = await request.patch(`/api/v1/tasks/${ids.owner}/threads/${ids.thread}`, { data: { reply: ASK, state: 'needs', user_kind: 'user_own', user_kind_why: 'It changes his own settings and data store.' }, headers: { 'x-walnut-caller-sid': ids.ownerSid } })
+  const asked = await request.patch(`/api/v1/tasks/${ids.owner}/threads/${ids.thread}`, { data: { reply: ASK, state: 'needs', options: ASK_OPTIONS, user_kind: 'user_own', user_kind_why: 'It changes his own settings and data store.' }, headers: { 'x-walnut-caller-sid': ids.ownerSid } })
   expect(asked.ok(), await asked.text()).toBe(true)
 })
 
@@ -304,7 +306,7 @@ test('on: his reply stays on the card through a redraw while the task has not re
   page.on('pageerror', (err) => pageErrors.push(err.message))
   const WORDS = `Paint the fence green, just do it ${STAMP}`
   const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
-    title: `Fence colour ${STAMP}`, text: `Green or white for the garden fence? ${STAMP}`, state: 'needs', from: 'node',
+    title: `Fence colour ${STAMP}`, text: `Green or white for the garden fence? ${STAMP}`, state: 'needs', from: 'node', options: choiceOptions('Green', 'White'),
     user_kind: 'user_own', user_kind_why: 'It is his own garden.',
   }, ids.ownerSid)
   const id = opened.thread.id
@@ -353,7 +355,7 @@ test('on, Threads by state: his reply moves the card out of Needs you to Working
   page.on('pageerror', (err) => pageErrors.push(err.message))
   const WORDS = `Delete the two long notes, just do it ${STAMP}`
   const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
-    title: `Long notes ${STAMP}`, text: `The first note is short now; delete the two long ones? ${STAMP}`, state: 'needs', from: 'node',
+    title: `Long notes ${STAMP}`, text: `The first note is short now; delete the two long ones? ${STAMP}`, state: 'needs', from: 'node', options: choiceOptions('Delete both', 'Keep them'),
     user_kind: 'user_own', user_kind_why: 'They are his own notes.',
   }, ids.ownerSid)
   const id = opened.thread.id
@@ -426,7 +428,7 @@ test('on, Threads by state: a card below snoozed says until when, and its Unsnoo
   page.on('pageerror', (err) => pageErrors.push(err.message))
   const WORDS = `Order it in January ${STAMP}`
   const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
-    title: `Seed catalogue ${STAMP}`, text: `Order the spring seed catalogue now or in January? ${STAMP}`, state: 'needs', from: 'node',
+    title: `Seed catalogue ${STAMP}`, text: `Order the spring seed catalogue now or in January? ${STAMP}`, state: 'needs', from: 'node', options: choiceOptions('Order it now', 'Wait until January'),
     user_kind: 'user_own', user_kind_why: 'It is his own garden.',
   }, ids.ownerSid)
   const id = opened.thread.id
@@ -500,13 +502,13 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
   const WORDS = `Put each code in the tab it belongs to ${STAMP}`
   // Two asks of one task at once: each says it is a decision of its own (thread-supersede.ts).
   const why = { user_kind: 'user_own', user_kind_why: 'It spends his own garden budget.', separate_reason: 'Each card here is a decision of its own.' }
-  const open = async (title: string) => (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
-    title: `${title} ${STAMP}`, text: `${title}? Both choices were priced this week and differ by a few dollars. ${STAMP}`, state: 'needs', from: 'node', ...why,
+  const open = async (title: string, ...picks: string[]) => (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
+    title: `${title} ${STAMP}`, text: `${title}? Both choices were priced this week and differ by a few dollars. ${STAMP}`, state: 'needs', from: 'node', options: choiceOptions(...picks), ...why,
   }, ids.ownerSid)).thread.id
   // Decisions in words: a question about where a button goes, with no picture, is refused by the
   // server's clarity gate (core/org/ask-clarity.ts), so the invented ones ask nothing about a screen.
-  const first = await open('Which supplier gets the seed order')
-  const second = await open('Should the shed paint wait until spring')
+  const first = await open('Which supplier gets the seed order', 'The one in town', 'The one by mail')
+  const second = await open('Should the shed paint wait until spring', 'Wait until spring', 'Paint it now')
   await flag(request, true)
   const was = (await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }).config?.experimental ?? {}
   const put = await request.put('/api/config', { data: { experimental: { brief_off: true, top_thread: true } } })
@@ -703,7 +705,7 @@ test('on: a picture pasted in the card below goes to the subtask with his words,
   await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${ownSid}/history?tail=40`)).json()) as { messages?: Array<{ text?: string }> }).messages?.some((m) => m.text === 'Started.') ?? false, { timeout: 60_000 }).toBe(true)
   const endTurn = await busyUntilEnded(request, ownSid)
   const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${own}/threads/open`, {
-    title: `Shed paint colour ${STAMP}`, text: `Which colour should the shed be painted? ${STAMP}`, state: 'needs', from: 'node',
+    title: `Shed paint colour ${STAMP}`, text: `Which colour should the shed be painted? ${STAMP}`, state: 'needs', from: 'node', options: choiceOptions('Green', 'Red'),
     user_kind: 'user_own', user_kind_why: 'It is his own shed.', separate_reason: 'A decision of its own.',
   }, ownSid)
   const id = opened.thread.id

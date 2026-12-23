@@ -31,6 +31,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { openKebabGroup } from './kebab-group-helpers'
 import { sessionComposer } from './session-composer'
 import { expectSplitBar } from './split-bar'
+import { withAfterPick } from '../../helpers/choice-card'
 
 const SCREENSHOT_DIR = '/tmp/human-inbox-tab'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -341,7 +342,7 @@ test('the tab lists only this session letters and the menu badge counts them whi
   await sendLetter(request, {
     subject: mine,
     type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes',
-    markdown: `## Migration\n\nPick a lane (${NONCE}).`,
+    markdown: withAfterPick(`## Migration\n\nPick a lane (${NONCE}).`),
     text: `Migration needs a lane (${NONCE}).`,
     actions: [{ id: 'blue', label: 'Blue/green' }],
   }, sid)

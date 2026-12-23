@@ -26,6 +26,7 @@ import { TINY_MP3_BASE64 } from './fixtures/tiny-audio'
 import { TINY_MP4_BASE64 } from './fixtures/tiny-video'
 import { expectTitleOnKeysLine } from './header-line'
 import { LETTER_HTML_MAX_BYTES } from '../../../src/core/human-inbox/types.js'
+import { withAfterPick } from '../../helpers/choice-card'
 
 const SCREENSHOT_DIR = '/tmp/inbox-item-actions'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -397,7 +398,7 @@ test('a task\'s answer for the user reads as that task\'s, never as "You"', asyn
   if (!originSid) originSid = await startOriginSession(request)
   const answeringSid = await startOriginSession(request)
   const letterId = await sendLetter(request, {
-    subject: BY_TASK_SUBJECT, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: `Which layout ships? (${NONCE})`,
+    subject: BY_TASK_SUBJECT, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', markdown: withAfterPick(`Which layout ships? (${NONCE})`),
     actions: [{ id: 'wide', label: 'Wide' }, { id: 'tall', label: 'Tall' }],
   }, originSid)
   // What human_inbox_answer sends: the answer route, with the answering session's caller id.

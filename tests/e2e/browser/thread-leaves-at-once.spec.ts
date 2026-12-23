@@ -32,6 +32,7 @@ import { startProofVideo } from './proof-video'
 import { pinPageFlags } from './page-flags'
 import { chromiumCpuClock, longTaskBudget, machineQuiet, referenceDrawMs, traceTaskTimes, type TaskTime } from './cpu-reference'
 import { serveProductionBundle } from './production-bundle'
+import { withAfterPick } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -69,7 +70,7 @@ async function answered(request: APIRequestContext, name: string): Promise<strin
 async function needs(request: APIRequestContext, name: string): Promise<string> {
   const { thread } = await call<{ thread: { id: string } }>(request, 'post', threadsUrl(), { text: `Which ${name} should we take ${STAMP}?` })
   await call(request, 'patch', `${threadsUrl()}/${thread.id}`, {
-    title: `Pick the ${name} ${STAMP}`, reply: `Two ${name}s fit: the small one or the big one.`, state: 'needs',
+    title: `Pick the ${name} ${STAMP}`, reply: withAfterPick(`Two ${name}s fit: the small one or the big one.`), state: 'needs',
     user_kind: 'user_own', user_kind_why: 'He picks what he pays for',
     options: [{ id: 'small', label: `Small ${name}`, recommended: true }, { id: 'big', label: `Big ${name}` }],
   }, ids.sid)

@@ -22,6 +22,7 @@ import { TAGGED_PASSAGE, TAGGED_READY, TAGGED_SESSION, TAGGED_TASK, TAGGED_TITLE
 import { discoverBrowserFixture } from './codex-test-audit'
 import { draftPanel, openDraft } from './draft-helpers'
 import { openCalendarTaskCreator } from './calendar-helpers'
+import { AFTER_PICK } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const NONCE = Date.now().toString(36)
@@ -210,7 +211,7 @@ test.describe('Every input box keeps its unsent draft', () => {
     const subject = `PW draft letter ${NONCE}`
     const sent = await request.post('/api/v1/human-inbox', {
       data: {
-        subject, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', html: `<p>Pick one (${NONCE}).</p>`, text: `Pick one (${NONCE}).`,
+        subject, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', html: `<p>Pick one (${NONCE}). ${AFTER_PICK}</p>`, text: `Pick one (${NONCE}).`,
         actions: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }],
       },
       headers: { 'x-walnut-caller-sid': sessionId },

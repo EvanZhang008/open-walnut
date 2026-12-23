@@ -31,7 +31,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
-import { NET_ASK, SEPARATE, STAMP, WHY, call, nodeThread } from './threads-hold-changes'
+import { NEEDS, NET_ASK, STAMP, call, nodeThread } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
 import {
   OUT, PROD, RAIL, boxOf, boxesOf, cardSel, copyOf, endTimer, footClashes, holdReads, inView, openCard, openLead,
@@ -117,7 +117,7 @@ test.afterAll(async ({ request }) => {
 
 /** The node writes on its thread (its session's caller id). */
 const asNode = (request: APIRequestContext, id: string, data: Record<string, unknown>) => call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${id}`, data, lead.sid)
-const toNeeds = (request: APIRequestContext, id: string) => asNode(request, id, { state: 'needs', reply: NET_ASK, ...WHY, ...SEPARATE })
+const toNeeds = (request: APIRequestContext, id: string) => asNode(request, id, { ...NEEDS, reply: NET_ASK })
 const stored = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/v1/tasks/${lead.task}/threads/${id}`)).json()) as { thread: { state: string; replyAt?: string; messages: Array<{ id: string; readAt?: string; answer?: { readAt?: string } }> } }).thread
 const y = async (l: Locator) => Math.round((await l.boundingBox())!.y * 10) / 10
 const pause = (page: Page, video: boolean) => (video ? page.waitForTimeout(1_000) : Promise.resolve())

@@ -28,6 +28,7 @@ import { openKebabGroup } from './kebab-group-helpers'
 import { mainComposer } from './threads-helpers'
 import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 import { pinPageFlags } from './page-flags'
+import { choiceOptions } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const API = `http://localhost:${TEST_PORT}`
@@ -363,7 +364,7 @@ test('Threads only: Pending triage stands after Needs you and before In progress
   // Its own threads: a decision for him, and one the agent is on.
   const sid = { 'x-walnut-caller-sid': sessionId }
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is its own subject.' }
-  const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Plant the pears or the plums? ${stamp}`, text: 'Both fit the bed; the pears fruit a year later.', state: 'needs', from: 'node', ...why }, sid)).thread.id
+  const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Plant the pears or the plums? ${stamp}`, text: 'Both fit the bed; the pears fruit a year later.', options: choiceOptions('Plant the pears', 'Plant the plums'), state: 'needs', from: 'node', ...why }, sid)).thread.id
   const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order the netting ${stamp}`, text: 'Comparing two sellers now.', reply: 'Comparing two sellers now.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${working}`, { state: 'working' }, sid)
   const view = panel.getByTestId('threads-only-view')

@@ -6,11 +6,14 @@
  */
 import { expect, type APIRequestContext, type Page } from '@playwright/test'
 import type { Pos } from './threads-hold-page'
+import { choiceOptions } from '../../helpers/choice-card'
 
 export const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 export const WHY = { user_kind: 'user_own', user_kind_why: 'It is his own garden.' }
 /** Each row is its own decision (the server folds one matter asked twice). */
 export const SEPARATE = { separate_reason: 'Each garden row is its own decision.' }
+/** A write that hands him a card or rewords one that waits on him: its kind and its buttons, each with what its tap starts. */
+export const NEEDS = { state: 'needs', ...WHY, ...SEPARATE, options: choiceOptions('Net it now', 'Wait until May') }
 /**
  * What a card that asks him says: its question, then the background and a pick, as the server
  * requires of every card that waits on him (core/org/ask-card-context.ts: the question alone is refused).
@@ -59,8 +62,8 @@ export const longReply = (k: number, lines = 4) => Array.from({ length: lines },
 /** The node opens a thread for him: answered (Done), needs (Needs you) or working. */
 export async function nodeThread(request: APIRequestContext, node: Node, state: 'answered' | 'needs' | 'working' = 'answered', title = `Row ${++n} ${STAMP}`): Promise<string> {
   const reply = state === 'needs' ? NET_ASK : longReply(n, state === 'answered' ? 4 : 1)
-  const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${node.task}/threads/open`, { title, text: state === 'needs' ? `${title}: ${NET_ASK}` : `${title}: where it stands.`, from: 'node', state: state === 'working' ? 'answered' : state, ...(state === 'needs' ? { ...WHY, ...SEPARATE } : { reply }) }, node.sid)
-  await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${thread.id}`, { reply, state, ...(state === 'needs' ? { ...WHY, ...SEPARATE } : {}) }, node.sid)
+  const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${node.task}/threads/open`, { title, text: state === 'needs' ? `${title}: ${NET_ASK}` : `${title}: where it stands.`, from: 'node', state: state === 'working' ? 'answered' : state, ...(state === 'needs' ? NEEDS : { reply }) }, node.sid)
+  await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${thread.id}`, { reply, state, ...(state === 'needs' ? NEEDS : {}) }, node.sid)
   return thread.id
 }
 export const patchThread = (c: Ctx, id: string, data: Record<string, unknown>, asHim = false) =>
@@ -76,7 +79,7 @@ export const present = (c: Ctx, id: string) => async () => (await c.page.locator
 export const gone = (c: Ctx, id: string) => async () => (await c.page.locator(sel(c.box, id)).count()) === 0
 /** The card a change moved away back in its own group, so the next cells read a list of the same density (the whole matrix drained Done). */
 export const restore = async (c: Ctx, id: string) => {
-  const own = c.targetGroup === 'needs' ? { state: 'needs', ...WHY, ...SEPARATE, reply: NET_ASK } : { state: 'answered', reply: longReply(n) }
+  const own = c.targetGroup === 'needs' ? { ...NEEDS, reply: NET_ASK } : { state: 'answered', reply: longReply(n) }
   await patchThread(c, id, own)
   const group = c.targetGroup === 'needs' ? 'needs' : 'read'
   const back = c.page.locator(`${c.box} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
@@ -95,7 +98,7 @@ export const placeIn = (c: Ctx, id: string) => c.page.evaluate(({ box, s }) => {
 /** The card `c.target` goes from Needs you to Done, or from Done to Needs you. */
 export async function toOtherGroup(c: Ctx): Promise<Run> {
   const to = c.targetGroup === 'needs' ? 'answered' : 'needs'
-  await patchThread(c, c.target!, { state: to, ...(to === 'needs' ? { ...WHY, ...SEPARATE, reply: NET_ASK } : { reply: longReply(n) }) })
+  await patchThread(c, c.target!, { state: to, ...(to === 'needs' ? { ...NEEDS, reply: NET_ASK } : { reply: longReply(n) }) })
   const now = to === 'needs' ? 'needs' : 'read'
   return {
     done: async () => (await c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="${now}"] [data-thread-id="${c.target}"]:not([data-copy])`).count()) === 1,
@@ -145,7 +148,7 @@ export const CHANGES: Change[] = [
     name: 'a card above grows', on: ['pane', 'rail'], target: true,
     run: async (c) => {
       const words = `Grown ${++n} ${STAMP}`
-      const keep = c.targetGroup === 'needs' ? { state: 'needs', ...WHY, ...SEPARATE } : { state: 'answered' }
+      const keep = c.targetGroup === 'needs' ? NEEDS : { state: 'answered' }
       await patchThread(c, c.target!, { reply: `${words}\n${longReply(n, 6)}`, ...keep })
       return {
         done: async () => (await c.page.locator(`${sel(c.box, c.target!)} [data-testid="org-thread-reply"]`).textContent({ timeout: 2_000 }).catch(() => ''))?.includes(words) ?? false,
@@ -201,7 +204,7 @@ export const CHANGES: Change[] = [
       await c.page.route(route, (r) => (r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: stale }) : r.continue()))
       const id = await nodeThread(c.request, c.node, 'needs')
       const fresh = await nodeThread(c.request, c.node, 'answered')
-      await patchThread(c, c.target!, { reply: `Reconnected ${STAMP}\n${longReply(n, 7)}`, state: c.targetGroup === 'needs' ? 'needs' : 'answered', ...(c.targetGroup === 'needs' ? { ...WHY, ...SEPARATE } : {}) })
+      await patchThread(c, c.target!, { reply: `Reconnected ${STAMP}\n${longReply(n, 7)}`, ...(c.targetGroup === 'needs' ? NEEDS : { state: 'answered' }) })
       await c.page.waitForTimeout(800)
       await c.page.unroute(route)
       await c.page.evaluate(() => {

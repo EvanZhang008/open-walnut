@@ -11,7 +11,7 @@
  * close (the close motion's). Invented garden data.
  */
 import { expect, type Page } from '@playwright/test'
-import { NET_ASK, SEPARATE, STAMP, WHY, call, longReply, nodeThread, patchThread, sel, type Ctx, type Node } from './threads-hold-changes'
+import { NEEDS, NET_ASK, STAMP, call, longReply, nodeThread, patchThread, sel, type Ctx, type Node } from './threads-hold-changes'
 
 export interface Pick { id: string; group: string | null; top: number; height: number; above: string | null; aboveGroup: string | null; above2: string | null; open: string | null; openGroup: string | null; offMid: number }
 export interface Run { done: () => Promise<boolean>; cleanup?: () => Promise<void>; note?: () => string }
@@ -34,7 +34,7 @@ export interface Change {
 /** A dot where cards wait to land (FeedDots.tsx), and the one at the top edge for a card for him that landed above. */
 export const HELD_DOT = '[data-testid="thread-feed-dot"]'
 export const TOP_DOT = '[data-testid="thread-feed-top-dot"]'
-const keepOf = (group: string | null) => (group === 'needs' ? { state: 'needs', ...WHY, ...SEPARATE } : { state: 'answered' })
+const keepOf = (group: string | null) => (group === 'needs' ? NEEDS : { state: 'answered' })
 export const BASE_LINES = 4
 export const shortReply = (group: string | null) => (group === 'needs' ? NET_ASK : longReply(1, BASE_LINES))
 const replyIn = (c: Ctx, id: string) => c.page.locator(`${sel(c.box, id)} [data-testid="org-thread-reply"]`)
@@ -103,7 +103,7 @@ const listed = (c: Ctx, id: string) => {
 }
 /** The card back in its own group (a card that waits there is drawn by a click on its dot). */
 export async function restoreIn(c: Ctx, id: string, group: string | null): Promise<void> {
-  await patchThread(c, id, group === 'needs' ? { state: 'needs', ...WHY, ...SEPARATE, reply: NET_ASK } : { state: 'answered', reply: longReply(3) })
+  await patchThread(c, id, group === 'needs' ? { ...NEEDS, reply: NET_ASK } : { state: 'answered', reply: longReply(3) })
   await expect.poll(async () => { await releaseHeld(c.page, c.box); return present(c, id)() }, { timeout: 20_000 }).toBe(true)
 }
 async function ackHim(c: Ctx, id: string) {
@@ -229,7 +229,7 @@ export const CHANGES: Change[] = [
     name: 'the row in the middle moves to another group', drives: ['updated'], on: ['only', 'pane', 'org'], who: 'self', onScreen: 'own-move',
     run: async (c) => {
       const to = c.targetGroup === 'needs' ? 'answered' : 'needs'
-      await patchThread(c, c.target!, { state: to, ...(to === 'needs' ? { ...WHY, ...SEPARATE, reply: NET_ASK } : { reply: longReply(2) }) })
+      await patchThread(c, c.target!, { state: to, ...(to === 'needs' ? { ...NEEDS, reply: NET_ASK } : { reply: longReply(2) }) })
       const now = to === 'needs' ? 'needs' : 'read'
       const inNew = async () => (await c.page.locator(`${c.box} [data-testid="org-thread-group"][data-group="${now}"] [data-thread-id="${c.target}"]:not([data-copy])`).count()) === 1
       return { done: async () => (await inNew()) || (await c.page.locator(`${c.box} ${HELD_DOT}`).count()) > 0 || (c.box.includes('session-threads-body') && (await present(c, c.target!)())), cleanup: () => restoreIn(c, c.target!, c.targetGroup) }
@@ -299,7 +299,7 @@ export const CHANGES: Change[] = [
       const id = await nodeThread(c.request, c.node, 'needs')
       return { done: arrived(c, id), cleanup: async () => {
         await ackHim(c, id)
-        for (const n of lastNeeds) await patchThread(c, n, { state: 'needs', ...WHY, ...SEPARATE, reply: NET_ASK })
+        for (const n of lastNeeds) await patchThread(c, n, { ...NEEDS, reply: NET_ASK })
         await releaseHeld(c.page, c.box)
       } }
     },

@@ -20,6 +20,7 @@ import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
 import { card, openLead, popUpFlag, removeTask, send, shot, startSession } from './lead-threads-helpers'
+import { withAfterPick } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -60,7 +61,7 @@ test.beforeAll(async ({ request }) => {
   // The task's own card asks him to pick one of the designs.
   ids.ask = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.owner}/threads/open`, {
     title: TASK_ASKS, text: 'Ten designs, one page.', state: 'needs', from: 'node',
-    reply: 'Pick one of the ten designs; I recommend 9, the widest at your window size.',
+    reply: withAfterPick('Pick one of the ten designs; I recommend 9, the widest at your window size.'),
     options: PICKS, design_review: 'sol: function 8/10, experience 8/10, interface 8/10; nothing to change',
     separate_reason: 'The task asks its own pick of the designs it made', ...KIND,
   }, ids.ownerSid)).thread.id

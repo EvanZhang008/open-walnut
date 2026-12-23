@@ -26,6 +26,7 @@ import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdApprovalsLock } from './approvals-lock'
 import { asksOf, pageToAsk, presetPanelDesign, setStatusSectionOpen, showSectionCard } from './status-section-helpers'
+import { withAfterPick } from '../../helpers/choice-card'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
@@ -65,8 +66,8 @@ test.beforeAll(async ({ request }) => {
   sid = (await post<{ sessionId: string }>(request, '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Garden ready ${STAMP}`, taskId })).sessionId
   await expect.poll(() => historyOf(request), { timeout: 90_000 }).toContain(`Garden ready ${STAMP}`)
   const from = { 'x-walnut-caller-sid': sid }
-  await post(request, '/api/v1/human-inbox', { subject: PUBLISH, type: 'action_required', user_kind: 'outward', user_kind_why: 'it goes out to the neighbours in his name', markdown: 'The newsletter has the planting dates and the work day.', actions: [{ id: 'yes', label: 'Publish' }, { id: 'no', label: 'Not yet' }] }, from)
-  await post(request, '/api/v1/human-inbox', { subject: PLAN, type: 'action_required', user_kind: 'user_own', user_kind_why: 'he decides how his garden is watered', markdown: 'Three plans, each tried on the shed tap.', actions: [{ id: 'dawn', label: 'Water at dawn' }, { id: 'dusk', label: 'Water at dusk' }, { id: 'drip', label: 'Drip all night' }] }, from)
+  await post(request, '/api/v1/human-inbox', { subject: PUBLISH, type: 'action_required', user_kind: 'outward', user_kind_why: 'it goes out to the neighbours in his name', markdown: withAfterPick('The newsletter has the planting dates and the work day.'), actions: [{ id: 'yes', label: 'Publish' }, { id: 'no', label: 'Not yet' }] }, from)
+  await post(request, '/api/v1/human-inbox', { subject: PLAN, type: 'action_required', user_kind: 'user_own', user_kind_why: 'he decides how his garden is watered', markdown: withAfterPick('Three plans, each tried on the shed tap.'), actions: [{ id: 'dawn', label: 'Water at dawn' }, { id: 'dusk', label: 'Water at dusk' }, { id: 'drip', label: 'Drip all night' }] }, from)
   expect((await request.patch(`/api/tasks/${taskId}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
   const asked = await request.put(`/api/v1/tasks/${taskId}/report`, { data: { state: 'needs', ask: CODE, ask_kind: 'text', ask_more: 'The lock takes four digits.' } })
   expect(asked.ok(), await asked.text()).toBe(true)
@@ -143,7 +144,7 @@ test('one question at a time, "1/3": the arrows and Left / Right page it, the fo
 
 test('a page the status drops while shown: the next one takes its place, the focus stays on an arrow', async ({ page, request }) => {
   const extra = `Order more compost for the beds ${STAMP}?`
-  const sent = await post<{ id: string }>(request, '/api/v1/human-inbox', { subject: extra, type: 'action_required', user_kind: 'user_own', user_kind_why: 'he decides what the garden money buys', markdown: 'Twelve bags of compost for the spring beds, about $90 from the garden fund.', actions: [{ id: 'yes', label: 'Order' }, { id: 'no', label: 'Wait' }], same_ask_reason: SEPARATE }, { 'x-walnut-caller-sid': sid })
+  const sent = await post<{ id: string }>(request, '/api/v1/human-inbox', { subject: extra, type: 'action_required', user_kind: 'user_own', user_kind_why: 'he decides what the garden money buys', markdown: withAfterPick('Twelve bags of compost for the spring beds, about $90 from the garden fund.'), actions: [{ id: 'yes', label: 'Order' }, { id: 'no', label: 'Wait' }], same_ask_reason: SEPARATE }, { 'x-walnut-caller-sid': sid })
   await expect.poll(async () => (await actionsOf(request)).length, { timeout: 60_000 }).toBe(4)
   const block = await openBlock(page)
   const at = block.getByTestId('action-page-at')
@@ -232,7 +233,7 @@ test('each page is answered on its own: an answered page stays marked, paging aw
 test('a sideways swipe on a touch screen pages it', async ({ browser, request }: { browser: Browser; request: APIRequestContext }) => {
   // A fresh question for this test (the one above answered them all).
   expect((await request.put(`/api/v1/tasks/${taskId}/report`, { data: { state: 'needs', ask: `Should the hose reel go by the shed ${STAMP}?`, ask_kind: 'yes_no' } })).ok()).toBe(true)
-  await post(request, '/api/v1/human-inbox', { subject: `Order more compost ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'he decides what the garden money buys', markdown: 'Twelve bags of compost for the spring beds, about $90 from the garden fund.', actions: [{ id: 'yes', label: 'Order' }, { id: 'no', label: 'Wait' }], same_ask_reason: SEPARATE }, { 'x-walnut-caller-sid': sid })
+  await post(request, '/api/v1/human-inbox', { subject: `Order more compost ${STAMP}?`, type: 'action_required', user_kind: 'user_own', user_kind_why: 'he decides what the garden money buys', markdown: withAfterPick('Twelve bags of compost for the spring beds, about $90 from the garden fund.'), actions: [{ id: 'yes', label: 'Order' }, { id: 'no', label: 'Wait' }], same_ask_reason: SEPARATE }, { 'x-walnut-caller-sid': sid })
   expect((await request.patch(`/api/tasks/${taskId}`, { data: { phase: 'NEED_ACTION' } })).ok()).toBe(true)
   await expect.poll(async () => (await actionsOf(request)).length, { timeout: 60_000 }).toBe(2)
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch: true })
