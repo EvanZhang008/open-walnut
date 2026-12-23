@@ -56,6 +56,9 @@
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
 }
+/* A key the stay turned off wears the off look at his press, with no fade of its own (buttons.css .btn fades 0.12 s):
+   the card greys at once, and a key still fading beside it looks like one he could press (2026-12-23, Add description). */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .btn[aria-disabled='true'] { transition: none; }
 /* "Undone", once his Undo put the card back live: a status a screen reader hears where the label stood,
    nothing drawn (D4: no word in sight, no key moves). */
 .thread-stay-undone {
