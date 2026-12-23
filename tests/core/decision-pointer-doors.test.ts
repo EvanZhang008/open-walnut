@@ -25,4 +25,8 @@ describe('the doors of a same-decision pointer', () => {
     // report-set.ts also marks the pointer it holds as told (markCardAnswerTold); status-question.ts only drops one.
     expect(where(/\bdecision_owner:/)).toEqual(['core/decision-owner.ts', 'core/sessions/report-set.ts', 'core/sessions/status-question.ts'])
   })
+
+  it('the clock tries an answered pointer again until its note went', () => {
+    expect(where(/\brunCardAnswers\(/)).toEqual(['core/sessions/card-answered.ts', 'core/sessions/needs-recheck.ts'])
+  })
 })

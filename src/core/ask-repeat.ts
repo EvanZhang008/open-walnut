@@ -88,7 +88,7 @@ import { tasksByIdOf } from './task-tree-index.js';
 import { log } from '../logging/index.js';
 import type { ProjectRecord, Task } from './types.js';
 import type { OrgThread } from './org/threads-model.js';
-import { hisOwnMessage } from './org/thread-answer-facts.js';
+import { decisionReply } from './org/thread-answer-facts.js';
 import { holdsDecisionId, holdsDecisionIdCertainly, wordsOnlyAskId } from './org/ask-id-words.js';
 import { ASK_ANSWER_HOLD_MS, SAME_ASK_REASON_MIN, SameAskError, askKey, askWords, outletVerb, sameAskText, type AskOutlet, type TreeAsk } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
@@ -174,8 +174,7 @@ export function answersOn(node: string, threads: readonly OrgThread[]): HisAnswe
     for (let i = t.messages.length - 1; i >= 0; i--) {
       const m = t.messages[i]!;
       const id = m.answers?.ask_id;
-      // Words typed in one box of the card (`re`) are about that box, never the decision's answer.
-      if (!id || m.answers!.stale || !hisOwnMessage(m) || !m.text?.trim() || m.re) continue;
+      if (!id || m.answers!.stale || !decisionReply(m)) continue;
       // A question back settles nothing; and a card that asked again after his words holds a question
       // he never saw (the id stays with a reworded ask), so its words are not what he answered.
       if (QUESTION_BACK.test(m.text) || (t.needsAt && Date.parse(t.needsAt) > Date.parse(m.at))) break;

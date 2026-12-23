@@ -263,6 +263,8 @@ export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
       // Two places asking him one decision at once: the one that gives way is told, and told again when
       // the place it left the decision to stops asking it (standing-asks.ts); never from a copy.
       part('standing asks', async () => { const m = await import('./standing-asks.js'); await m.runStandingAsks(); await m.runStandingEnded(); }),
+      // A task that pointed at a card he answered and was not told yet (card-answered.ts).
+      part('card answers', async () => (await import('./card-answered.js')).runCardAnswers()),
     ]),
   ])), SCAN_MS);
   timer.unref?.();

@@ -207,16 +207,18 @@ export async function keepReportRead(taskId: string, mark: AskReadMark): Promise
 }
 
 /**
- * Mark the report's pointer to card `thread` as told (sessions/card-answered.ts), under the task's
- * lock. False when the report points there no more or was marked already. Quiet.
+ * Mark the report's pointer to card `thread` as told at `toldAt` (sessions/card-answered.ts), or with
+ * `undo` take that very mark off again (the send failed), under the task's lock. False when the
+ * report points there no more, or the mark is not this one's to set or take. Quiet.
  */
-export async function markCardAnswerTold(taskId: string, thread: string): Promise<boolean> {
+export async function markCardAnswerTold(taskId: string, thread: string, toldAt: string, undo = false): Promise<boolean> {
   const { updateTaskRaw } = await import('../task-manager.js');
   const marked = await updateTaskRaw(taskId, (cur) => {
     const r = cur.status_report;
     const held = r?.decision_owner;
-    return r && held?.thread === thread && !held.told_at
-      ? { status_report: { ...r, decision_owner: { ...held, told_at: new Date().toISOString() } } } : null;
+    if (!r || !held || held.thread !== thread || (undo ? held.told_at !== toldAt : !!held.told_at)) return null;
+    const { told_at: _was, ...pointer } = held;
+    return { status_report: { ...r, decision_owner: { ...pointer, ...(undo ? {} : { told_at: toldAt }) } } };
   }, { push: false, source: 'card-answered' });
   return marked.changed;
 }

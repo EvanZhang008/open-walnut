@@ -386,6 +386,16 @@ export function hisOwnMessage(m: { via?: string; delivery?: { by?: string; state
 }
 
 /**
+ * A message that may be his answer to a decision on its card: his own words, never ones typed in one
+ * box of the card (`re`: about that box). Which decision it names and whether the words decide are
+ * the reader's own test. The one reading, shared by ask-repeat.ts answersOn,
+ * sessions/standing-asks.ts endedHow and card-pointer.ts. Pure.
+ */
+export function decisionReply(m: { via?: string; delivery?: { by?: string; state?: string }; text?: string; re?: unknown }): boolean {
+  return hisOwnMessage(m) && !m.re && !!m.text?.trim();
+}
+
+/**
  * An exchange (thread-view.ts exchangesOf: his messages and the answer that covers them) holds a
  * reply for him he has not read: an answer for him (answerForHim) under words he typed, not known
  * (his Acknowledge of it, a later message of his after he could read it, his Acknowledge of the

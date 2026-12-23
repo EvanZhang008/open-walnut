@@ -5,7 +5,7 @@
  * purpose: words read as nothing leave the node to act on them as before. Pure.
  * Guard: tests/core/org/thread-decision-words.test.ts.
  */
-import { asksQuestion } from './thread-question.js';
+import { asksQuestion, isReactionOnly } from './thread-question.js';
 
 const clean = (s: string): string => s.replace(/https?:\/\/\S+|`[^`]*`/g, ' ').normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim();
 const clauses = (s: string): string[] => s.split(/\n+/).flatMap((l) => clean(l).split(/[,.;!?\u3002\u3001]+/)).map((c) => c.trim()).filter(Boolean);
@@ -88,4 +88,19 @@ export function decidesInWords(text: string, options?: ReadonlyArray<{ label: st
   // A short label ("No", "Yes") is the whole clause, never a word in one ("no rush").
   if (labels.some((l) => (l.length <= 3 ? parts.some((c) => c.toLowerCase() === l) : t.length <= l.length + 24 && holdsLabel(t, l)) && !NOT_YET.test(t))) return true;
   return parts.some((c) => deciding(c)) && !but || (parts.length === 1 && BARE_YES.test(parts[0]!));
+}
+
+/** Something he wants before he decides: "tell me the price of both first", "send me the quote", "show me the plan before I pick" (xian gaosu wo, xian gei wo, xian rang wo kan, xian kan/cha/wen). */
+const WANTS_FIRST = new RegExp(String.raw`\bfirst$|\bbefore (?:i|we) (?:decide|choose|pick|say|answer)\b|^(?:(?:ok|okay|and|but|please|pls|can you|could you)\s+)*(?:tell|show|send|give) me\b|^(?:i )?need (?:more|to (?:see|know))\b`
+  + '|^(?:\u4f60)?\u5148(?:\u544a\u8bc9|\u7ed9\u6211|\u53d1|\u8ba9\u6211\u770b|\u770b|\u67e5|\u95ee)', 'i');
+
+/**
+ * His words on a decision card may be his answer to it: he decides in words (decidesInWords), or
+ * says something that neither asks, puts off, only reacts, nor wants something first ("Hazel.").
+ * For a reader that acts on the answer (card-pointer.ts): a question back is never one. Pure.
+ */
+export function mayAnswerDecision(text: string, options?: ReadonlyArray<{ label: string }>): boolean {
+  if (decidesInWords(text, options)) return true;
+  return !isReactionOnly(text) && !asksAboutDecision(text) && !asksForChoices(text) && !putsOff(text)
+    && !clauses(text).some((c) => WANTS_FIRST.test(c));
 }
