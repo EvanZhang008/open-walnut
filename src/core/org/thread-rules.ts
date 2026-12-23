@@ -75,7 +75,7 @@ const TAG_BODY = 'Your reply holds no other list of threads and no word of what 
   + 'line, a split, a merge, a mark) unless he asks: his cards show it. The line may add '
   + 'summary="where it stands for him, latest first, with the proof\'s path or URL" (240 characters, read alone: say what each thing is; '
   + 'longer with thread_update), title="..." for an untitled thread, and seen="yes" for your last answer there only where his words '
-  + `${GOES_ON}; otherwise he has not seen it. thread="th-..." `
+  + `${GOES_ON}. thread="th-..." `
   + 'merge="th-..." alone joins a thread to that open one (words="his words" too when he asked to combine them). When he '
   + 'asks you to close a thread or says it is done or no longer wanted, its line is state="done" words="his words, exactly". '
   + 'A decision he must make is state="needs" ask="what he decides" '
