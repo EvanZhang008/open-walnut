@@ -10,22 +10,8 @@ import { describe, expect, it } from 'vitest'
 import { decisionItems, threadItemText, threadNamesTask, waitsOnUser } from '../../src/core/sessions/owed-waits.js'
 import { threadAskText } from '../../src/core/org/thread-task-ask.js'
 
-// "Pay $45 or not is open (Robin's decision, spending); the order history page not read."
-const ND_ZH = '\u662f\u5426\u4ed8 $45 \u672a\u5b9a\uff08Robin \u7684\u51b3\u5b9a\uff0c\u82b1\u94b1\uff09\uff1b\u8ba2\u5355\u5386\u53f2\u9875\u6ca1\u8bfb\u3002'
-// "The new file is Maple Print's invoice: $45.00, no due date; whether to pay is left to Robin (reported to the lead)."
-const RESULT_ZH = '\u65b0\u6587\u4ef6\u662f Maple Print \u7684\u53d1\u7968\uff1a$45.00\uff0c\u65e0\u622a\u6b62\u65e5\u671f\uff1b\u662f\u5426\u4ed8\u6b3e\u4ea4 Robin \u5b9a\uff08\u5df2\u56de\u62a5 lead\uff09\u3002'
-// "Changed the password per Robin's decision" (past: not waiting).
-const PAST_ZH = '\u6309 Robin \u7684\u51b3\u5b9a\u6539\u4e86\u5bc6\u7801'
-// "Waiting for Robin's reply"
-const WAIT_ZH = '\u7b49 Robin \u56de\u590d'
-// "You decide"
-const YOU_DECIDE_ZH = '\u7531\u4f60\u51b3\u5b9a'
-// "No need to wait for Robin, it is already paid"
-const NO_WAIT_ZH = '\u4e0d\u7528\u7b49 Robin\uff0c\u5df2\u7ecf\u4ed8\u4e86'
-// "The order history page not read" (the task's own leftover, not the user's)
-const OWN_ZH = '\u8ba2\u5355\u5386\u53f2\u9875\u6ca1\u8bfb'
-// The lead's thread: "You decide: pay Maple Print's $45 or not?"
-const THREAD_ASK_ZH = '\u8981\u4f60\u5b9a\uff1a\u4ed8\u4e0d\u4ed8 Maple Print \u7684 $45\uff1f'
+// The lead's thread: "You decide: release version 4 today or not?" (as escapes: the repo keeps code ASCII)
+const THREAD_ASK_ZH = '\u8981\u4f60\u5b9a\uff1a\u7b2c 4 \u7248\u4eca\u5929\u53d1\u4e0d\u53d1\uff1f'
 
 describe('a line that says the user still has to decide or answer', () => {
   it('the case that showed it: its not_done, its result and its summary each say so', () => {
