@@ -223,19 +223,27 @@ final class CoreInstall {
         var base = AppCoreOps.environment
         base["OPEN_WALNUT_INSTALL_DIR"] = dir
         let env = BundledRuntime.installEnvironment(base: base, home: AppCoreOps.userHome, carried: what == "move" ? nil : AppCoreOps.carried())
-        let result = BundledRuntime.runInstaller(script: script, environment: env, onStart: { [self] process in if forScreen { keep(process) } }) { now in
+        var mine: Process?
+        let result = BundledRuntime.runInstaller(script: script, environment: env, onStart: { [self] process in if forScreen { mine = process; keep(process) } }) { now in
             guard forScreen else { return }
             HelperOutput.write(HelperLine.event("install", ["status": now.status, "fraction": now.fraction ?? NSNull()]))
         }
-        if forScreen { keep(nil) }
+        if let mine { forget(mine) }
         let rt = BundledRuntime(installDir: dir)
         return ["ok": result.success, "output": String(result.output.suffix(200_000)), "installed": rt.isInstalled(),
                 "version": rt.installedVersion(layout: rt.layout()) ?? NSNull()]
     }
 
-    private func keep(_ process: Process?) {
+    private func keep(_ process: Process) {
         lock.lock()
         setupProcess = process
+        lock.unlock()
+    }
+
+    /// Only its own: the person may have left this install, and another one runs.
+    private func forget(_ process: Process) {
+        lock.lock()
+        if setupProcess === process { setupProcess = nil }
         lock.unlock()
     }
 
@@ -257,15 +265,15 @@ final class CoreUpdate {
 
     func start() {
         updater.appPid = getppid()
-        updater.starts = AppUpdateStarts(cacheRoot: updater.cacheRoot)
-        // This program answers, so the app under it runs: an update to it has worked.
-        updater.starts?.started(updater.state.currentVersion)
         updater.dataHome = { [weak self] in self?.home }
         updater.onStateChange = { HelperOutput.write(HelperLine.event("update", ["state": Self.object($0)])) }
         // The swap waits for the app: it stops its server and quits.
         updater.stopServerAndQuit = { HelperOutput.write(HelperLine.event("quit-for-update", ["seconds": $0])) }
         updater.configure()
     }
+
+    /// The app shows its first window, or the person quits it: an update to it has worked.
+    func started() { updater.starts.started() }
 
     static func object(_ state: AppUpdateState) -> Any {
         (try? JSONSerialization.jsonObject(with: Data(state.json().utf8))) ?? NSNull()
@@ -281,7 +289,7 @@ final class CoreUpdate {
         }
         switch op {
         case "getState": reply([:])
-        case "check": updater.check(reason: "app") { reply(["checked": $0]) }
+        case "check": updater.check(reason: "app", asked: true) { reply(["checked": $0]) }
         case "download": updater.download { reply(["accepted": $0, "completed": $1]) }
         case "install": updater.install { reply(["accepted": $0, "completed": false, "failed": $1]) }
         case "release": done(updater.releaseURL(version: version ?? "")?.absoluteString)
@@ -333,6 +341,8 @@ func runAppCoreIfRequested(_ args: [String] = CommandLine.arguments) {
                 continue
             }
             let done = { (value: Any?) in HelperOutput.write(HelperLine.answer(request.id, value: value)) }
+            // Here and now: the app may be quitting, and this loop ends with its input.
+            if request.op == "started" { update.started(); done(nil); continue }
             if request.op == "update" {
                 let body = request.fields
                 DispatchQueue.main.async {

@@ -2,7 +2,7 @@
 # Puts a downloaded Walnut.app in place of the running one and opens it: the
 # step Squirrel's ShipIt does for an Electron app's quitAndInstall.
 # AppUpdater.swift copies the verified new app NEXT TO the old one first (same
-# folder, same volume, so both moves below are renames) and starts this script;
+# folder, same volume, so every move below is a rename) and starts this script;
 # the app then stops its server and quits. Nothing is replaced while it runs.
 #
 #   apply-update.sh <app pid> <installed Walnut.app> <new app> <log file>
@@ -13,16 +13,23 @@
 #
 # Never keep the old app as a copy: every copy is one more app with Walnut's
 # identity, and a process left running from one asks macOS for permissions
-# (Local Network, files) as that copy (2026-11-12). The old app is renamed
-# aside only for the swap and deleted in the same run, and the session hosts
-# that ran from it (the daemon's, a deploy's server) are ended so they start
-# again under the new app.
+# (Local Network, files) as that copy (2026-11-12). The old app has another
+# name only until the new one is known to work and is deleted in the same run, and
+# the session hosts that ran from it (the daemon's, a deploy's server) are ended so
+# they start again under the new app.
 #
-# Any failure puts the old app back and opens it, so the user is never left
-# without a Walnut. With WALNUT_APPLY_UPDATE_STARTED=<file> the new app says that
-# it started by writing that file (AppUpdateStarts); one that ends without it is a
-# failure too, and <file>.failed then holds $WALNUT_APPLY_UPDATE_VERSION, so it is
-# not offered again. Exit codes: 0 updated, 1 the old app kept, 2 bad arguments.
+# Whatever fails, and wherever this is stopped, one whole app is at the target:
+#  - the two apps change places in one step, so there is no moment without one;
+#  - which app is the old one is read from the disk (its inode, which a rename
+#    keeps), so every way out can tell what was done so far;
+#  - the work runs in a child, and this shell finishes for one that is killed.
+# When the old app could not be put back it stays under its other name, and that is opened.
+#
+# WALNUT_APPLY_UPDATE_STARTING=<file>: the new app says when it starts. The file is
+# made before the swap and the app removes it (AppUpdateStarts; removing works on a full
+# disk). An app that ends without that, or still has not after ten minutes, goes out
+# again, and <file>.failed then holds $WALNUT_APPLY_UPDATE_VERSION, so it is not
+# offered by itself again. Exit codes: 0 updated, 1 the old app kept, 2 bad arguments.
 
 pid="$1"; target="$2"; staged="$3"; log="${4:-/dev/null}"
 # Tests swap the opener for a stub (tests/scripts/apply-update.test.ts).
@@ -34,6 +41,7 @@ if [ -z "$pid" ] || [ -z "$target" ] || [ -z "$staged" ]; then
 fi
 case "$pid" in *[!0-9]*) say "refusing a pid that is not a number: $pid"; exit 2 ;; esac
 case "$target" in *.app) ;; *) say "refusing a target that is not an .app: $target"; exit 2 ;; esac
+[ -d "$target" ] || { say "no app at $target"; exit 2; }
 [ -d "$staged" ] || { say "no staged app at $staged"; exit 2; }
 
 # A planned restart's marker (src/core/planned-restart.ts): the server this update stops
@@ -58,135 +66,239 @@ write_planned_restart() {
     && mv -f "$marker.$$.tmp" "$marker" 2>/dev/null || rm -f "$marker.$$.tmp" 2>/dev/null
   return 0
 }
+# A build put in place by hand (pid 0) with no host ended: the app was quit first, and with it the
+# server it started; the new app starts it again on its build. The next boot finds the marker.
+by_hand() { [ "$pid" = 0 ] && [ -z "${old_hosts:-}" ] && write_planned_restart; }
 
 exe="$target/Contents/MacOS/Walnut"
 # Processes started from the app's executable: "<pid> host" for a session host
-# (`Walnut --session-host -- <program>`), "<pid> app" for anything else. Of a
+# (`Walnut --session-host -- <program>`), "<pid> main" for the app itself, "<pid> app"
+# for its other programs (`Walnut --app-core`). Of a
 # host's two generations (it re-execs itself once to disclaim) only the outer
 # one is listed: a signal to it reaches the inner one and the program below.
 app_processes() {
   ps -A -o pid= -o ppid= -o command= 2>/dev/null | awk -v exe="$exe" '
     { cmd = $0; sub(/^ *[0-9]+ +[0-9]+ /, "", cmd)
       if (cmd != exe && index(cmd, exe " ") != 1) next
-      if (index(cmd, exe " --session-host ") == 1) host[$1] = $2; else other[$1] = 1 }
+      if (index(cmd, exe " --session-host ") == 1) host[$1] = $2; else other[$1] = cmd == exe ? "main" : "app" }
     END { for (p in host) if (!(host[p] in host)) print p " host"
-          for (p in other) print p " app" }' || true
+          for (p in other) print p " " other[p] }' || true
 }
 
+only() { app_processes | awk -v kind="$1" '$2 == kind { print $1 }'; }
+runs() { [ -n "$(only main)" ]; }
+
+starting="${WALNUT_APPLY_UPDATE_STARTING:-}"
+open_flags=""
 if [ "$pid" = 0 ]; then
-  if app_processes | grep -q ' app$'; then
+  if app_processes | grep -v ' host$' | grep -q .; then
     say "Walnut is still running from $target; quit it first"
     exit 1
   fi
   open_flags="-g"
-else
-  open_flags=""
-  say "waiting for pid $pid to quit"
-  # 600 ticks of 0.1 s; a test shortens the wait.
-  ticks="${WALNUT_APPLY_UPDATE_WAIT_TICKS:-600}"
-  i=0
-  while kill -0 "$pid" 2>/dev/null; do
-    i=$((i + 1))
-    if [ "$i" -gt "$ticks" ]; then
-      # The app never quit (an alert, a hang): leave everything as it is.
-      say "pid $pid still running after $ticks ticks; update not applied"
-      exit 1
-    fi
-    sleep 0.1
+  starting=""
+fi
+
+# macOS answers an `open` right after a swap with an error now and then.
+open_it() {
+  tries=1
+  until "$open_app" $open_flags "$1"; do
+    [ "$tries" -ge 3 ] && { say "could not open $1"; return 1; }
+    tries=$((tries + 1))
+    sleep 1
+    runs && return 0
   done
-fi
+}
 
-# Taken before the swap: after it, a host the new app starts has the same command line.
-old_hosts="$(app_processes | awk '$2 == "host" { print $1 }')"
-
+# The two names an app has while it is not at the target; a run that is killed leaves them, and
+# the next one that finishes deletes them.
 backup="${target%.app}.previous-$$.app"
-if ! mv "$target" "$backup"; then
-  say "could not move $target aside"
-  "$open_app" $open_flags "$target"
-  exit 1
-fi
-if ! mv "$staged" "$target"; then
-  say "could not move $staged into place; putting the old app back"
-  mv "$backup" "$target"
-  "$open_app" $open_flags "$target"
-  exit 1
-fi
+aside="${target%.app}.previous-$$-aside.app"
+id() { ls -di "$1" 2>/dev/null | awk '{ print $1; exit }'; }
+old="$(id "$target")"
+in_place() { [ "$(id "$target")" = "$1" ]; }
+
+# `mv` onto a folder that is there would put the app inside it.
+move() { [ ! -e "$2" ] && mv "$1" "$2"; }
+# Both names change places at once: renameatx_np with RENAME_SWAP, or renameat2 on the Linux the
+# tests run on. No program of macOS does this, and Perl is the one there that can ask for it.
+exchange() {
+  perl -e 'my ($call, $here) = $^O eq "darwin" ? (488, -2) : (316, -100);
+    exit(syscall($call, $here, $ARGV[0], $here, $ARGV[1], 2) == 0 ? 0 : 1)' "$1" "$2" 2>/dev/null
+}
+# Puts the app whose inode is $1 at the target, from wherever this run left it.
+place() {
+  [ -n "$1" ] || return 1
+  in_place "$1" && return 0
+  from=""
+  for name in "$backup" "$aside"; do [ "$(id "$name")" = "$1" ] && from="$name"; done
+  [ -n "$from" ] || return 1
+  exchange "$from" "$target"
+  in_place "$1" && return 0
+  # Without that, in two steps.
+  free="$backup"; [ -e "$free" ] && free="$aside"
+  if [ -e "$target" ]; then move "$target" "$free" || return 1; fi
+  move "$from" "$target"
+  in_place "$1" && return 0
+  [ -e "$target" ] || move "$free" "$target"
+  return 1
+}
 
 # The app of these hosts is no longer in place, so whatever starts a host again (the
 # server for its daemon, launchd for a deploy's server) starts it from the one that is.
 # SIGTERM: the host passes it on, the daemon keeps its sessions for the next one.
 end_hosts() {
-  old_hosts="$1"
-  [ -n "$old_hosts" ] || return 0
+  [ -n "$1" ] || return 0
   write_planned_restart
-  say "ending the session hosts of the old app: $(echo $old_hosts)"
-  for h in $old_hosts; do
-    [ "$h" -gt 1 ] 2>/dev/null && kill -TERM "$h" 2>/dev/null
-  done
-  # 200 ticks of 0.1 s; a test shortens the wait.
-  host_ticks="${WALNUT_APPLY_UPDATE_HOST_TICKS:-200}"
-  i=0
+  say "ending the session hosts of the $2 app: $(echo $1)"
+  end_all "$1" "${WALNUT_APPLY_UPDATE_HOST_TICKS:-200}" || say "session hosts still running from the $2 app:$alive"
+}
+# SIGTERM, then a wait of $2 ticks of 0.1 s. False: `alive` still run.
+end_all() {
+  for p in $1; do [ "$p" -gt 1 ] 2>/dev/null && kill -TERM "$p" 2>/dev/null; done
+  ticks=0
   while :; do
     alive=""
-    for h in $old_hosts; do kill -0 "$h" 2>/dev/null && alive="$alive $h"; done
-    [ -z "$alive" ] && break
-    i=$((i + 1))
-    if [ "$i" -gt "$host_ticks" ]; then
-      say "session hosts still running from the old app after $host_ticks ticks:$alive"
-      break
-    fi
+    for p in $1; do kill -0 "$p" 2>/dev/null && alive="$alive $p"; done
+    [ -z "$alive" ] && return 0
+    ticks=$((ticks + 1))
+    [ "$ticks" -gt "$2" ] && return 1
     sleep 0.1
   done
 }
-end_hosts "$old_hosts"
 
-# Whether the new app said it started. No: it ended without a word (60 looks in a row, one
-# a second: macOS may check a new app for a while before it runs), and the old one goes back. One that still runs at the end is left alone.
-started="${WALNUT_APPLY_UPDATE_STARTED:-}"
-runs() { ps -A -o command= 2>/dev/null | awk -v exe="$exe" '$0 == exe { found = 1 } END { exit !found }'; }
+# Every other app of this run, and one a run before it could not delete (it was stopped).
+delete_rest() {
+  rm -rf "$backup"
+  rm -rf "$aside"
+  for left in "${target%.app}".previous-*.app; do
+    [ -d "$left" ] || continue
+    owner="${left##*.previous-}"; owner="${owner%.app}"
+    kill -0 "${owner%%-*}" 2>/dev/null && continue
+    rm -rf "$left" && say "removed a leftover old app: $left"
+  done
+}
+
+# The new app stays. One that says when it starts was opened before this.
+finish() {
+  trap : TERM HUP INT
+  delete_rest
+  say "updated $target"
+  if [ -z "$starting" ]; then
+    by_hand
+    [ -n "${stopping:-}" ] || runs || open_it "$target"
+  fi
+  exit 0
+}
+
+# An app that was opened and did not start. A hung one has nothing on the screen, and its files are
+# about to go. Looked for twice: one opened a moment ago may not show yet.
+end_new_app() {
+  for look in 1 2; do
+    mine="$(only main)"
+    if [ -n "$mine" ] && ! end_all "$mine" "${WALNUT_APPLY_UPDATE_APP_TICKS:-100}"; then
+      for p in $(only main); do
+        for q in $mine; do [ "$p" = "$q" ] && kill -KILL "$p" 2>/dev/null; done
+      done
+    fi
+    [ "$look" = 1 ] && [ -n "${stopping:-}" ] && sleep 1
+  done
+}
+
+# The old app stays, or comes back.
+go_back() {
+  trap : TERM HUP INT
+  say "$1"
+  back="$target"; new_hosts=""
+  # With no inode read at the start nothing was moved either.
+  if [ -n "$old" ] && ! in_place "$old"; then
+    # A second try: this one matters most.
+    if place "$old" || { sleep 1; place "$old"; }; then
+      say "the old app is back"
+    else
+      say "could not put the old app back"
+      for name in "$backup" "$aside"; do [ "$(id "$name")" = "$old" ] && back="$name"; done
+    fi
+    new_hosts="$(only host)"
+  fi
+  # The app that quit is gone and the old one is opened below, so what runs meanwhile is the new one.
+  if [ -n "$starting" ] && [ -e "$starting" ] && { [ -n "${has_quit:-}" ] || ! kill -0 "$pid" 2>/dev/null; }; then end_new_app; fi
+  end_hosts "$new_hosts" new
+  in_place "$old" && delete_rest
+  [ -n "$starting" ] && rm -f "$starting"
+  [ -n "${stopping:-}" ] || runs || open_it "$back"
+  exit 1
+}
+
+# This run was stopped: by a signal (the Mac shuts down), or its child was killed.
+settle() {
+  trap : TERM HUP INT
+  [ -n "$old" ] && [ -e "$target" ] && ! in_place "$old" && { [ -z "$starting" ] || [ ! -e "$starting" ]; } && finish
+  go_back "stopped before the new app had started"
+}
+
+# Whether the new app starts. macOS may check a new app for a while before it runs: 60 looks, one a
+# second. One that ran and is gone has ended. Moving the drafts of the app before it in may take
+# three minutes, with no window yet.
 did_start() {
-  i=0; missing=0
-  while [ "$i" -lt "${WALNUT_APPLY_UPDATE_START_LOOKS:-300}" ]; do
-    i=$((i + 1))
-    [ -e "$started" ] && return 0
-    if runs; then missing=0; else missing=$((missing + 1)); fi
-    [ "$missing" -ge "${WALNUT_APPLY_UPDATE_MISSING_LOOKS:-60}" ] && return 1
+  looks=0; missing=0; gone="${WALNUT_APPLY_UPDATE_MISSING_LOOKS:-60}"
+  while [ -e "$starting" ] && [ "$looks" -lt "${WALNUT_APPLY_UPDATE_START_LOOKS:-600}" ]; do
+    looks=$((looks + 1))
+    if runs; then missing=0; [ "$gone" -gt 5 ] && gone=5; else missing=$((missing + 1)); fi
+    [ "$missing" -ge "$gone" ] && break
     sleep 1
   done
-  say "the new app runs but has not said it started; kept"
-  return 0
+  [ ! -e "$starting" ]
 }
-if [ -n "$started" ] && [ "$pid" != 0 ]; then
-  rm -f "$started" "$started.failed"
-  "$open_app" "$target"
-  if ! did_start; then
-    say "the new app did not start; putting the old app back"
-    new_hosts="$(app_processes | awk '$2 == "host" { print $1 }')"
-    failed="${target%.app}.previous-$$-failed.app"
-    if mv "$target" "$failed" && mv "$backup" "$target"; then
-      printf '%s\n' "${WALNUT_APPLY_UPDATE_VERSION:-}" > "$started.failed"
-      end_hosts "$new_hosts"
-      rm -rf "$failed"
-      "$open_app" "$target"
-      exit 1
-    fi
-    say "could not put the old app back; the new one stays"
-    [ -d "$target" ] || mv "$failed" "$target"
-  fi
-  opened=1
-fi
 
-rm -rf "$backup"
-# An old app a run before this one could not delete (it was stopped mid-swap).
-for left in "${target%.app}".previous-*.app; do
-  [ -d "$left" ] || continue
-  owner="${left##*.previous-}"; owner="${owner%.app}"
-  kill -0 "$owner" 2>/dev/null && continue
-  rm -rf "$left" && say "removed a leftover old app: $left"
-done
-say "updated $target"
-# A build put in place by hand (pid 0) with no host ended: the app was quit first, and with it
-# the server it started; the new app starts it again on its build. The next boot finds it.
-[ "$pid" = 0 ] && [ -z "$old_hosts" ] && write_planned_restart
-[ -n "${opened:-}" ] || "$open_app" $open_flags "$target"
-exit 0
+update() {
+  trap 'stopping=1; settle' TERM HUP INT
+  if [ "$pid" != 0 ]; then
+    say "waiting for pid $pid to quit"
+    # 600 ticks of 0.1 s; a test shortens the wait.
+    ticks="${WALNUT_APPLY_UPDATE_WAIT_TICKS:-600}"
+    i=0
+    while kill -0 "$pid" 2>/dev/null; do
+      i=$((i + 1))
+      if [ "$i" -gt "$ticks" ]; then
+        # The app never quit (an alert, a hang): leave everything as it is.
+        say "pid $pid still running after $ticks ticks; update not applied"
+        exit 1
+      fi
+      sleep 0.1
+    done
+    has_quit=1
+  fi
+  [ -n "$old" ] || go_back "could not look at $target; update not applied"
+  if [ -n "$starting" ]; then
+    rm -f "$starting.failed"
+    printf '%s' "${WALNUT_APPLY_UPDATE_VERSION:-}" > "$starting"
+    [ -e "$starting" ] || go_back "could not make $starting (a full disk?); update not applied"
+  fi
+
+  # Taken before the swap: after it, a host the new app starts has the same command line.
+  old_hosts="$(only host)"
+  move "$staged" "$backup" || go_back "could not move $staged; update not applied"
+  place "$(id "$backup")" || go_back "could not put the new app in place"
+  end_hosts "$old_hosts" old
+  if [ -n "$starting" ]; then
+    by_hand
+    open_it "$target"
+    if ! did_start; then
+      printf '%s\n' "${WALNUT_APPLY_UPDATE_VERSION:-}" > "$starting.failed"
+      go_back "the new app did not start"
+    fi
+  fi
+  finish
+}
+
+( update ) &
+work=$!
+trap 'stopping=1; kill -TERM "$work" 2>/dev/null' TERM HUP INT
+wait "$work"; status=$?
+while kill -0 "$work" 2>/dev/null; do wait "$work"; status=$?; done
+trap : TERM HUP INT
+[ "$status" -lt 128 ] && exit "$status"
+# What the killed child was in the middle of (a rename) has ended after this.
+sleep 1
+settle

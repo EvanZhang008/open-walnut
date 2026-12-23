@@ -122,7 +122,7 @@ describe('every planned restart reason is known everywhere', () => {
   it('every writer of the marker in the repo writes a known reason', () => {
     const files = execFileSync('git', ['grep', '-l', 'planned-restart.json', '--', 'scripts', 'desktop', 'src'], { cwd: ROOT, encoding: 'utf8' })
       // The module itself and the data-home manifest only name the file; the Electron app only reads it.
-      .split('\n').filter((f) => f && f !== 'src/core/planned-restart.ts' && f !== 'desktop/electron/src/server/installed.ts' && !f.startsWith('src/core/home-manifest/'))
+      .split('\n').filter((f) => f && f !== 'src/core/planned-restart.ts' && !f.startsWith('desktop/electron/src/server/') && !f.startsWith('src/core/home-manifest/'))
     expect(files.sort()).toEqual(['desktop/DesktopUpdateBridge.swift', 'desktop/apply-update.sh', 'scripts/dev-prod.sh'])
     for (const f of files) {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -181,9 +181,15 @@ describe('every planned restart reason is known everywhere', () => {
 
   it('apply-update.sh writes the marker before it ends a host, and by hand before the new app opens', () => {
     const sh = fs.readFileSync(path.join(ROOT, 'desktop/apply-update.sh'), 'utf8')
-    const hosts = sh.indexOf('ending the session hosts of the old app')
-    expect(sh.lastIndexOf('write_planned_restart', hosts)).toBeGreaterThan(sh.indexOf('if [ -n "$old_hosts" ]'))
-    const opens = sh.lastIndexOf('"$open_app" $open_flags "$target"')
-    expect(sh.slice(sh.lastIndexOf('say "updated $target"', opens), opens)).toContain('[ "$pid" = 0 ] && [ -z "$old_hosts" ] && write_planned_restart')
+    const body = (name: string): string => { const at = sh.indexOf(`\n${name}() {`); return sh.slice(at, sh.indexOf('\n}', at)) }
+    const before = (text: string, first: string, then: string): void => {
+      expect(text).toContain(first)
+      expect(text.indexOf(then)).toBeGreaterThan(text.indexOf(first))
+    }
+    before(body('end_hosts'), 'write_planned_restart', 'end_all "$1"')
+    expect(sh).toContain('by_hand() { [ "$pid" = 0 ] && [ -z "${old_hosts:-}" ] && write_planned_restart; }')
+    // Both places that open the new app.
+    expect(sh.match(/open_it "\$target"/g)).toHaveLength(2)
+    for (const opens of ['finish', 'update']) before(body(opens), 'by_hand', 'open_it "$target"')
   })
 })

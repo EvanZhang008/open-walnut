@@ -2,6 +2,8 @@
  * The server's plain rules, with no Electron in them: when it is started again, and what the person
  * reads when it is not. They are the Swift app's (desktop/DesktopDiagnostics.swift, named by each).
  */
+import fs from 'node:fs'
+import path from 'node:path'
 
 /** ServerRestartPolicy: the waits before it is started again; a server that ran two minutes starts them over. */
 export class RestartPolicy {
@@ -21,6 +23,19 @@ export function endedSessionProblems(config: string): string[] {
     const problems = (JSON.parse(config) as { loginSession?: { problems?: unknown } }).loginSession?.problems
     return Array.isArray(problems) ? problems.filter((p) => p === 'user_lookup' || p === 'dns_config') as string[] : []
   } catch { return [] }
+}
+
+/**
+ * The server that stopped said another one takes its place: it left `local/last-planned-stop.json`
+ * (src/core/planned-restart.ts), or whoever stopped it left the plan. Two minutes: no start takes longer.
+ */
+export function comesBack(home: string, now = Date.now()): boolean {
+  return [['last-planned-stop.json', 'takenAt'], ['planned-restart.json', 'at']].some(([file, time]) => {
+    try {
+      const plan = JSON.parse(fs.readFileSync(path.join(home, 'local', file), 'utf8')) as Record<string, unknown>
+      return plan.reason === 'deploy' && Math.abs(now - new Date(plan[time] as string | number).getTime()) < 120_000
+    } catch { return false }
+  })
 }
 
 export const portInUse = (output: string): boolean => /eaddrinuse|address already in use/i.test(output)

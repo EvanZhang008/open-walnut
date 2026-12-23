@@ -208,13 +208,14 @@ rules in `AppUpdateMachine.swift`):
    over the running app (`--desktop-update-bridge`) gets the same notice and the
    same rule. Then the app stops its server
    (5 seconds at most), hands the swap to `apply-update.sh` and quits. The
-   script waits for the app to exit, swaps the new app into place with two
-   renames (the old one comes back if anything fails), ends the session hosts
+   script waits for the app to exit, lets the two apps change places in one
+   step (the old one comes back if anything fails, or the script is stopped), ends the session hosts
    that ran from the old app so they start again under the new one, deletes the
    old app and opens the new one. Sessions run in the session daemon, which keeps
    them for its successor, so they keep going across the restart. The app on
-   Electron (`electron/`) also says that it started: only then does the script delete
-   the one before it; a new app that ends without a word is taken out again.
+   Electron (`electron/`) also says that it started (`WalnutSaysItStarted` in its
+   Info.plist): only then does the script delete the one before it; a new app that ends
+   or hangs first is taken out again, and offered again once the person asks for updates.
 4. **The Walnut inside.** The new app carries the new release's Walnut. On its
    first launch it installs that copy over the older one before the server
    starts (offline, a few seconds), and never over a newer one (a runtime that

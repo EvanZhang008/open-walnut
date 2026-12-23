@@ -10,13 +10,14 @@
  * No Electron here: tests/desktop/electron-server.test.ts runs it against stand-in servers.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import net from 'node:net'
 import os from 'node:os'
 import type { Core, Holder, Launch, Setup } from './core'
-import { busyWords, endedSessionProblems, exitWords, gaveUpWords, portInUse, RestartPolicy, tail, timeoutWords } from './rules'
+import { busyWords, comesBack, endedSessionProblems, exitWords, gaveUpWords, portInUse, RestartPolicy, tail, timeoutWords } from './rules'
 import type { SetupStore } from './store'
 
 /** Milliseconds; a test shortens them. */
-export const CLOCKS = { check: 2000, startup: 180_000, holderPoll: 2000, holderAsk: 5000, readyPoll: 500, ready: 30_000, sessionAsk: 10_000, sessionAgain: 90_000, second: 1000 }
+export const CLOCKS = { check: 2000, startup: 180_000, holderPoll: 2000, holderAsk: 5000, readyPoll: 500, ready: 30_000, sessionAsk: 10_000, sessionAgain: 90_000, second: 1000, stop: 20_000, gone: 5000 }
 const OUTPUT_MAX = 262_144
 const MAX_REDISCOVERIES = 3
 
@@ -46,10 +47,25 @@ async function get(url: string, ms: number): Promise<{ status: number; text: str
   } catch { return null }
 }
 
+/** Nothing listens there. A server too busy to answer still does. */
+function refused(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ port, host: 'localhost' })
+    const say = (closed: boolean): void => { socket.destroy(); resolve(closed) }
+    socket.setTimeout(1000, () => say(false))
+    socket.once('connect', () => say(false))
+    socket.once('error', (err: NodeJS.ErrnoException) => say(err.code === 'ECONNREFUSED'))
+  })
+}
+
 export class ServerKeeper {
   /** The port of the server on show; null while there is none. */
   port: number | null = null
   private setup: Setup | null = null
+  /** The port `open` was last told, until a server starts there anew. */
+  private opened: number | null = null
+  /** A server of ours that was told to stop: it answers until it is gone. */
+  private stopping: ChildProcess | null = null
   /** One search or start at a time: a newer one makes what an older one was waiting for end there. */
   private run = 0
   private child: ChildProcess | null = null
@@ -71,28 +87,80 @@ export class ServerKeeper {
   start(setup: Setup): void {
     this.setup = setup
     this.port = null
-    this.begin((run) => this.discover(run, setup))
+    this.begin(async (run) => {
+      await this.stopped(run)
+      if (!this.past(run)) await this.discover(run, setup)
+    })
   }
 
   /** retryStart: a server of ours is stopped, and all counts start over. */
   retry(setup: Setup): void {
-    this.stop()
-    this.policy.reset()
-    this.rediscoveries = 0
+    this.reset()
     this.start(setup)
   }
 
-  /** The page could not be loaded from the server on show. Waits for that one: only its own exit, or a Retry, starts another. */
+  /** resetConfig: the same, and nothing is started. */
+  reset(): void {
+    this.stop()
+    this.policy.reset()
+    this.rediscoveries = 0
+  }
+
+  /** A window wants its page: the first one, one opened again, or one whose load failed. `open` says when. */
   again(): void {
-    const port = this.port
-    if (port === null) return
-    this.begin(async (run) => {
-      this.o.waiting('Walnut does not answer. Waiting for it...', true)
-      while (!this.past(run)) {
-        if ((await get(`http://localhost:${port}`, this.c.holderAsk))?.status === 200) return this.past(run) ? undefined : this.o.open(port)
-        await sleep(this.c.readyPoll)
+    const { port, run } = this
+    // Whoever looks for a server or starts one says so by itself.
+    if (port === null || this.opened !== port) return
+    this.watch(run, (async () => {
+      const there = await this.answers(port)
+      if (this.past(run) || this.port !== port) return
+      if (there) return this.show(port)
+      this.begin((now) => this.waitAgain(now, port))
+    })())
+  }
+
+  /**
+   * The server on show does not answer. One of ours is started again when it ends. Another one is waited
+   * for as long as it lives; once it is gone (nothing listens, nobody holds the data folder, and it did
+   * not say that another takes its place) the search starts over.
+   */
+  private async waitAgain(run: number, port: number): Promise<void> {
+    this.o.waiting('Walnut does not answer. Waiting for it...', true)
+    let goneAt: number | null = null
+    while (!this.past(run)) {
+      if (await this.answers(port)) return this.past(run) ? undefined : this.show(port)
+      if (!this.owns && this.setup) {
+        if (await this.isGone(this.setup, port)) goneAt ??= Date.now()
+        else goneAt = null
+        if (this.past(run)) return
+        if (goneAt !== null && Date.now() - goneAt >= this.c.gone) {
+          this.o.log('attached_server_gone', { port })
+          this.port = null
+          return this.discover(run, this.setup)
+        }
       }
-    })
+      await sleep(this.c.readyPoll)
+    }
+  }
+
+  private async isGone(setup: Setup, port: number): Promise<boolean> {
+    if (!await refused(port) || comesBack(setup.walnutHome)) return false
+    // A look that failed proves nothing.
+    return this.holder(setup).then((h) => h === null, () => false)
+  }
+
+  private async answers(port: number): Promise<boolean> { return (await get(`http://localhost:${port}`, this.c.holderAsk))?.status === 200 }
+
+  private show(port: number): void { this.opened = port; this.o.open(port) }
+
+  /** Our last server answers until it has ended: a search meanwhile would take it for another's. */
+  private async stopped(run: number): Promise<void> {
+    const child = this.stopping
+    if (!child || !running(child)) return
+    this.o.waiting('Waiting for the Walnut server to stop...')
+    await Promise.race([new Promise((r) => child.once('exit', r)), sleep(this.c.stop)])
+    // `reclaim` stops the one on record.
+    if (running(child) && child.pid && !this.past(run)) this.o.store.keepPid(child.pid)
   }
 
   /** stopServer: only the server this app started and saw listen. One still starting ends with the app. */
@@ -107,6 +175,7 @@ export class ServerKeeper {
     this.recovering = false
     if (!child) return null
     child.kill('SIGTERM')
+    this.stopping = child
     this.o.store.clearPid()
     setTimeout(() => { if (running(child)) child.kill('SIGINT') }, 3000).unref()
     return child
@@ -211,7 +280,7 @@ export class ServerKeeper {
     this.owns = false
     this.port = port
     this.readyAt = null
-    this.o.open(port)
+    this.show(port)
   }
 
   /**
@@ -290,6 +359,7 @@ export class ServerKeeper {
       clearTimeout(deadline)
       this.o.log('server_port_confirmed', { port })
       this.owns = true
+      this.opened = null
       this.port = port
       this.readyAt = Date.now()
       this.recovering = false
@@ -344,7 +414,7 @@ export class ServerKeeper {
       const up = (await get(`http://localhost:${port}`, this.c.check))?.status === 200
       if (this.past(run) || this.port !== port) return
       if (up) {
-        this.o.open(port)
+        this.show(port)
         return this.o.served(setup)
       }
       await sleep(this.c.readyPoll)

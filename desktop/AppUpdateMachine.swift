@@ -324,23 +324,36 @@ enum AppUpdatePolicy {
 
 // MARK: - Whether an installed version starts
 
-/// apply-update.sh waits for `mark` after it opened the new app. When that app ends without having
-/// written it, the script puts the old app back and names the version in `failedMark`.
+/// apply-update.sh makes `mark` before it opens a new app that says when it starts, and that app removes
+/// it. While it is there the script keeps the old app, and puts it back when the new one ends or hangs;
+/// `failedMark` then names the version. Whether an app says so is in its own Info.plist, read by the app
+/// that installs it: one without the key (every release of the Swift app) is swapped in with no wait.
 struct AppUpdateStarts {
+    /// Set by desktop/electron/package-mac.mjs.
+    static let plistKey = "WalnutSaysItStarted"
     let mark: URL
     var failedMark: URL { mark.appendingPathExtension("failed") }
 
-    init(cacheRoot: URL) { mark = cacheRoot.appendingPathComponent("started") }
+    init(cacheRoot: URL) { mark = cacheRoot.appendingPathComponent("starting") }
 
-    func started(_ version: String) {
-        try? FileManager.default.createDirectory(at: mark.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? Data(version.utf8).write(to: mark, options: .atomic)
+    /// What apply-update.sh is told for the new app at `app`; nil: that one never answers.
+    func mark(for app: URL) -> URL? {
+        let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+        return info?[Self.plistKey] as? Bool == true ? mark : nil
     }
 
+    /// Said by the app that runs.
+    func started() { try? FileManager.default.removeItem(at: mark) }
+
+    /// The version was put back. A check nobody asked for passes it over, or an app that updates by itself
+    /// would try it for ever.
     func failed(_ version: String) -> Bool {
         let name = try? String(contentsOf: failedMark, encoding: .utf8)
         return name?.trimmingCharacters(in: .whitespacesAndNewlines) == version
     }
+
+    /// The person asks for updates: what failed once may work now.
+    func offerAgain() { try? FileManager.default.removeItem(at: failedMark) }
 }
 
 // MARK: - The Walnut a relaunched app carries

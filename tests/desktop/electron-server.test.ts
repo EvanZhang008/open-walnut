@@ -37,6 +37,17 @@ async function servedBy(port: number): Promise<number | null> {
   try { return Number(/pid (\d+)/.exec(await (await fetch(`http://localhost:${port}/`)).text())?.[1]) } catch { return null }
 }
 
+/** Every question the keeper asks a server from now on: how many were answered (or given up), how many are open. */
+function questions(): { done: number; open: number } {
+  const count = { done: 0, open: 0 }
+  const real = globalThis.fetch
+  vi.spyOn(globalThis, 'fetch').mockImplementation((...ask) => {
+    count.open++
+    return real(...ask).finally(() => { count.open--; count.done++ })
+  })
+  return count
+}
+
 /** A server that runs already, not started by the app. */
 async function others(port: number, how: object = {}): Promise<ChildProcess> {
   const child = spawn(process.execPath, [STANDIN, 'web', '--port', String(port)], { env: { ...process.env, STANDIN: JSON.stringify(how) }, stdio: 'ignore' })
@@ -87,7 +98,7 @@ function make(over: Partial<World> = {}, core: Partial<Core> = {}, clocks: Parti
     },
     waiting: (words) => { seen.said.push(words) }, failed: (words) => { seen.failed.push(words) }, open: (port) => { seen.opened.push(port) },
     listens: () => { seen.events.push('listens') }, served: () => { seen.events.push('served') },
-    clocks: { check: 400, holderPoll: 50, holderAsk: 400, readyPoll: 50, sessionAgain: 200, second: 15, startup: 4000, ...clocks },
+    clocks: { check: 400, holderPoll: 50, holderAsk: 400, readyPoll: 50, gone: 400, sessionAgain: 200, second: 15, startup: 4000, ...clocks },
   })
   keepers.push(keeper)
   return { keeper, world, seen, store, setup }
@@ -106,6 +117,7 @@ beforeEach(async () => {
   ports = [await freePort(), await freePort()]
 })
 afterEach(async () => {
+  vi.restoreAllMocks()
   for (const k of keepers.splice(0)) { const child = childOf(k); if (child) started.add(child); k.quit() }
   // By the handles of children this file spawned, never by a pid from anywhere else.
   const runs = (c: ChildProcess): boolean => !!c.pid && c.exitCode === null && c.signalCode === null
@@ -178,18 +190,65 @@ describe('a server that runs already', () => {
     expect(seen.launched).toEqual([ports[0]])
   })
 
-  it('that stops answering a page is waited for, never replaced by one of ours', async () => {
+  const NO_ANSWER = 'Walnut does not answer. Waiting for it...'
+
+  it('that stops answering a page is waited for while it lives, never replaced by one of ours', async () => {
     const other = await others(ports[0])
     const { keeper, seen, setup } = make()
     keeper.start(setup)
     await until('the console', () => seen.opened.length)
-    other.kill('SIGKILL')
+    other.kill('SIGSTOP')
+    keeper.again()
+    await until('the words', () => seen.said.at(-1) === NO_ANSWER)
+    // Each takes as long as one that is gone is given.
+    const asked = questions()
+    await until('three more questions', () => asked.done >= 3)
+    expect(seen.launched).toEqual([])
+    other.kill('SIGCONT')
+    await until('the console again', () => seen.opened.length === 2)
+    expect(seen.opened).toEqual([ports[0], ports[0]])
+  })
+
+  it('that was stopping as it was shown: once it is gone, one of ours takes its place', async () => {
+    // The app quit and was opened again at once: its last server still answers for a while.
+    const other = await others(ports[0], { lingerMs: 600 })
+    const { keeper, seen, setup } = make({ holder: { pid: other.pid!, port: ports[0] } })
+    other.kill('SIGTERM')
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
     await until('its end', () => !alive(other.pid))
     keeper.again()
-    await until('the words', () => seen.said.at(-1) === 'Walnut does not answer. Waiting for it...')
+    await until('the console again', () => seen.opened.length === 2)
+    expect(seen.launched).toEqual([ports[0]])
+    expect(seen.events).toContain('attached_server_gone')
+  })
+
+  it('that a deploy stopped is waited for, however long the next one takes: never a second server', async () => {
+    const other = await others(ports[0])
+    const { keeper, seen, setup } = make()
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    fs.mkdirSync(path.join(home, 'local'))
+    fs.writeFileSync(path.join(home, 'local/last-planned-stop.json'), JSON.stringify({ reason: 'deploy', pid: other.pid, takenAt: Date.now() }))
+    other.kill('SIGKILL')
+    await until('its end', () => !alive(other.pid))
+    const asked = questions()
+    keeper.again()
+    // 50 ms apart at least, so twice the time one that is gone is given.
+    await until('twenty questions', () => asked.done >= 20)
+    expect(seen.launched).toEqual([])
     await others(ports[0])
     await until('the console again', () => seen.opened.length === 2)
-    expect(seen.launched).toEqual([])
+  })
+
+  it('that answers is shown to a window opened again with no word about waiting', async () => {
+    await others(ports[0])
+    const { keeper, seen, setup } = make()
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    keeper.again()
+    await until('the console again', () => seen.opened.length === 2)
+    expect(seen.said).not.toContain(NO_ANSWER)
   })
 
   it('is not looked past when the look itself fails: no server is started on a guess', async () => {
@@ -223,6 +282,55 @@ describe('a server of our own', () => {
     expect(seen.stopped).toEqual([`reclaim ${orphan.pid}`])
     expect(seen.launched).toEqual([ports[0]])
     expect(store.pid()).toBe(await servedBy(ports[0]))
+  })
+
+  it('is started anew by a Retry only once the last one has ended, and never taken for another\'s', async () => {
+    const { keeper, seen, setup } = make({ starts: [{ lingerMs: 700 }, {}] })
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    const first = childOf(keeper)!
+    started.add(first)
+    keeper.retry(setup)
+    await until('the console again', () => seen.opened.length === 2)
+    expect(seen.events.filter((e) => e === 'server_spawn_attempted' || e === 'server_process_exited')).toEqual(['server_spawn_attempted', 'server_process_exited', 'server_spawn_attempted'])
+    expect(alive(first.pid)).toBe(false)
+    expect(await servedBy(ports[0])).toBe(childOf(keeper)!.pid)
+    expect(seen.events).not.toContain('existing_server_attached')
+  })
+
+  it('that will not end is taken back by a Retry, as one left behind', async () => {
+    const { keeper, seen, world, setup } = make({ starts: [{ lingerMs: 1500 }, {}] }, {}, { stop: 200 })
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    const first = childOf(keeper)!
+    started.add(first)
+    world.orphan = first.pid!
+    keeper.retry(setup)
+    await until('the console again', () => seen.opened.length === 2)
+    expect(seen.stopped).toEqual([`reclaim ${first.pid}`])
+  })
+
+  it('is shown once to a window that asks while it starts', async () => {
+    const { keeper, seen, setup } = make({ starts: [{ listenAfterMs: 200 }] })
+    const asked = questions()
+    keeper.start(setup)
+    const asks = setInterval(() => { if (!seen.opened.length) keeper.again() }, 5)
+    try {
+      await until('the console', () => seen.events.includes('served'))
+      await until('every question to be answered', () => asked.open === 0)
+      expect(seen.opened).toEqual([ports[0]])
+      expect(seen.said).not.toContain('Walnut does not answer. Waiting for it...')
+    } finally { clearInterval(asks) }
+  })
+
+  it('has all its five tries again after Reset Setup', async () => {
+    const { keeper, seen, setup } = make({ starts: [{}, { exit: 3 }] })
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    await fetch(`http://localhost:${ports[0]}/die`)
+    await until('the error', () => seen.failed.length)
+    keeper.reset()
+    expect((keeper as unknown as { policy: RestartPolicy }).policy.attempts).toBe(0)
   })
 
   it('whose kept pid is another program now is forgotten, and what runs is shown', async () => {

@@ -24,6 +24,7 @@ that app's own update is not shown here.
 | `src/page-loads.ts` | a `page_load` line with its reason in `desktop.log` for every whole load of a page. An open page loads again only when its process died, or, after five minutes without a touch on the Mac, for a newer build or too much memory |
 | `src/page-care.ts`, `src/page-rules.ts`, `src/notice-card.ts` | a page that stays open for days: a newer build, too much memory, the card that asks |
 | `src/glass.ts`, `src/demo.ts` | View > Reduce Transparency; Open Demo and Reset Demo |
+| `src/first-start.ts` | the first lines that run: the app's name and folder, the first start of a version (below), the text size and Reduce Transparency of the Swift app |
 | `src/main.ts` | windows, links, permissions, a page process that dies, waiting for the server |
 | `src/menus.ts` | the menu bar and the right-click menu |
 | `src/notices.ts` | macOS notifications for approvals |
@@ -65,7 +66,7 @@ none of this and asks the launcher nothing.
 | File | What it holds |
 |---|---|
 | `setup.ts`, `store.ts` | the first launch, Reset Setup, the Walnut the app carries put over an older one; the setup in `config.json`, the installed app's own file |
-| `keeper.ts`, `rules.ts` | attach to the server that runs, else start one; restart it after a crash; what a quit and an update stop |
+| `keeper.ts`, `rules.ts` | attach to the server that runs, else start one; restart it after a crash; what a quit and an update stop. It is looked for from the launch on, beside the drafts that move in; only the page waits for those |
 | `screen.ts`, `ui/start.html` | the screen over the window until the console shows |
 | `opening.ts` | the console from the page kept last time when the server takes over 1.5 s |
 | `update.ts` | the page's `walnutUpdate` requests, the menu item, the ask before a restart with unsent words |
@@ -80,9 +81,27 @@ the `walnut` command, the download and check of an update. **Every stop of a pro
 start is there too**, by the installed app's rules, and looks at the process again right before the
 signal. Electron signals only its own child.
 
-**An update** is swapped in by `desktop/apply-update.sh` once the app has quit. The new app says that it
-started (`AppUpdateStarts`); one that ends without a word is taken out again, the old one is opened and
-that version is not offered again.
+A server of ours that was told to stop still answers for a while, so a Retry waits for its end. One that
+is not ours is waited for as long as it lives. Once nothing listens, nobody holds the data folder and no
+deploy said that another one comes (`local/last-planned-stop.json`), the search starts over.
+
+**An update** is swapped in by `desktop/apply-update.sh` once the app has quit. That script keeps the
+version before it until the new one says that it started: with its first window, or when the person quits
+before there is one (`AppUpdateStarts`, `src/first-start.ts`). One that ends, or shows nothing for ten
+minutes, is taken out and the old one is opened. The first start of a version ends at any uncaught error,
+since Electron would go on with nothing on the screen. A version that was taken out is passed over by the
+checks the app makes by itself, and offered again once the person asks for updates.
+
+**Known limits of the first update, from the Swift app to this one.** The Swift app that is installed does
+that update, with its own copy of the script:
+
+- A Swift release with `WalnutSaysItStarted` in its updater (`AppUpdateStarts.mark(for:)`) goes back as above,
+  and refuses a Mac with an older macOS than the new app needs. It has to be out before the switch is turned on.
+- A copy older than that release deletes itself as soon as this app is in place. If this app does not
+  start there, the person has to download Walnut again.
+- The same old copy does not look at the macOS version. It runs on macOS 12 and this app needs 13, so on
+  macOS 12 it ends with an app that does not open. Nothing in a new release can change what those copies do;
+  only the release feed could keep this app from them. Homebrew does refuse macOS 12.
 
 **A slow server.** Chromium has the page's code in its cache but asks the server for the page itself.
 `opening.ts` keeps that page and answers the one request with it through Chromium's debugger protocol,
@@ -90,7 +109,7 @@ attached only for that. (`navigationHistory.restore` does the same without one, 
 that has loaded nothing.)
 
 Its tests give it a stand-in server and launcher (`tests/fixtures/standin-*.cjs`):
-`tests/desktop/electron-server.test.ts`, `electron-setup.test.ts` and
+`tests/desktop/electron-server.test.ts`, `electron-setup.test.ts`, `electron-first-start.test.ts` and
 `tests/e2e/browser/electron-server.spec.ts`. An unpackaged run takes `WALNUT_DESKTOP_REPLACES=1` (as if
 the switch were on) and `WALNUT_DESKTOP_CORE=<script>`; a packaged app reads neither.
 
@@ -103,7 +122,6 @@ Electron asks for macOS 13; the Swift app ran on 12.
 | Part | Where it will come from |
 |---|---|
 | A server using this app for its session hosts and calendar | the server looks for `Walnut.app` only (`src/providers/session-host-core.ts`), so once this app has that name |
-| The console from its cache while a slow server starts | not found in Electron yet |
 
 ## The two extensions
 

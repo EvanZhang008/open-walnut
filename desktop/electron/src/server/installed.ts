@@ -10,13 +10,15 @@ import path from 'node:path'
 import { log, PORTS } from '../shell-state'
 import { startCore } from './core'
 import { ServerKeeper } from './keeper'
-import { StartScreen, type StartButton } from './screen'
+import { StartScreen, type StartButton, type StartState } from './screen'
 import { WalnutSetup } from './setup'
 import { SetupStore } from './store'
 import { startUpdate } from './update'
 
 export interface InstalledDeps {
   main(): BrowserWindow | null
+  /** The window the person is at. */
+  front(): BrowserWindow | null
   /** Every window that shows a page of the console. */
   consoleWindows(): BrowserWindow[]
   /** Puts the main window on screen, as its first page does. */
@@ -33,6 +35,8 @@ export interface InstalledDeps {
 }
 
 export interface Installed {
+  /** This version shows a window, or was quit before it did. */
+  started(): void
   /** A new main window. */
   window(win: BrowserWindow): void
   /** Resolves with the port once a server answers; until then the window says what goes on. */
@@ -49,17 +53,20 @@ export interface Installed {
 export function startInstalled(deps: InstalledDeps): Installed {
   const store = new SetupStore(app.getPath('userData'))
   let screen: StartScreen | null = null
-  let begun = false
+  /** What the screen says, also while no window is there to show it; null: the console is on. */
+  let says: StartState | null = null
   let shownPort: number | null = null
   let waiters: Array<(port: number) => void> = []
   let commandChecked = false
 
+  const show = (state: StartState): void => { says = state; screen?.show(state) }
+  const hide = (): void => { says = null; screen?.hide() }
+
   const core = startCore({
     installStep: ({ status, fraction }) => {
-      const now = screen?.on
-      if (now?.kind !== 'progress' || !now.title) return
+      if (says?.kind !== 'progress' || !says.title) return
       const percent = fraction === null ? null : Math.round(fraction * 100)
-      screen?.show({ ...now, words: percent === null ? status : `${status} ${percent}%`, percent })
+      show({ ...says, words: percent === null ? status : `${status} ${percent}%`, percent })
     },
     updateState: (state) => update.changed(state),
     quitForUpdate: (seconds) => void keeper.stopForUpdate(seconds * 1000).finally(deps.quitNow),
@@ -67,15 +74,15 @@ export function startInstalled(deps: InstalledDeps): Installed {
   const logged = (what: string) => (err: Error): void => log(what, { error: err.message })
   const keeper = new ServerKeeper({
     core, store, ports: PORTS, log,
-    waiting: (words, retry) => { deps.portChanged(keeper.port); screen?.show({ kind: 'progress', words, retry }) },
-    failed: (words) => { deps.portChanged(null); screen?.show({ kind: 'failed', words }) },
+    waiting: (words, retry) => { deps.portChanged(keeper.port); show({ kind: 'progress', words, retry }) },
+    failed: (words) => { deps.portChanged(null); show({ kind: 'failed', words }) },
     open: (port) => {
       deps.portChanged(port)
       const hear = waiters
       waiters = []
       if (hear.length) for (const tell of hear) tell(port)
       // Its server is back under a page that never left: the page connects again by itself.
-      else if (port === shownPort) screen?.hide()
+      else if (port === shownPort) hide()
       else deps.reopen()
     },
     listens: (kept) => void setup.updateBeside(kept).catch(logged('runtime_update_failed')),
@@ -84,10 +91,10 @@ export function startInstalled(deps: InstalledDeps): Installed {
   const setup = new WalnutSetup({
     core, store, keeper, ports: PORTS, userHome: app.getPath('home'), log,
     screens: {
-      choose: () => screen?.show({ kind: 'choose' }),
-      installing: (words, detail, existing) => screen?.show({ kind: 'progress', title: 'Welcome to Walnut', words, detail, existing }),
-      waiting: (words) => screen?.show({ kind: 'progress', words }),
-      failed: (words, details) => screen?.show({ kind: 'failed', words, details: details?.trim() ? details.slice(-4000) : undefined, log: store.installLog }),
+      choose: () => show({ kind: 'choose' }),
+      installing: (words, detail, existing) => show({ kind: 'progress', title: 'Welcome to Walnut', words, detail, existing }),
+      waiting: (words) => show({ kind: 'progress', words }),
+      failed: (words, details) => show({ kind: 'failed', words, details: details?.trim() ? details.slice(-4000) : undefined, log: store.installLog }),
       pickFolder: async (start) => {
         const win = deps.main()
         if (!win) return null
@@ -109,7 +116,7 @@ export function startInstalled(deps: InstalledDeps): Installed {
     },
   })
   const update = startUpdate({
-    core, fromConsole: deps.fromConsole, windows: deps.consoleWindows, main: deps.main, bringForward: deps.bringForward,
+    core, fromConsole: deps.fromConsole, windows: deps.consoleWindows, main: deps.main, front: deps.front, bringForward: deps.bringForward,
     unsaved: deps.unsaved, dataHome: () => setup.current?.walnutHome ?? null, menuChanged: deps.menuChanged,
   })
   app.on('quit', () => { core.stopInstall(); keeper.quit() })
@@ -139,15 +146,21 @@ export function startInstalled(deps: InstalledDeps): Installed {
     else void shell.openPath(store.installLog)
   }
 
+  // No window yet: the main one asks for the port once the drafts of the old app are in.
+  setup.begin()
   return {
+    started: () => core.started(),
     get port() { return keeper.port },
-    window(win) { screen = new StartScreen(win, pressed, () => deps.reveal(win)) },
+    window(win) {
+      screen = new StartScreen(win, pressed, () => deps.reveal(win))
+      if (says) screen.show(says)
+    },
     server() {
       const port = new Promise<number>((resolve) => waiters.push(resolve))
-      if (!begun) { begun = true; setup.begin() } else keeper.again()
+      keeper.again()
       return port
     },
-    shown() { shownPort = keeper.port; screen?.hide() },
+    shown() { shownPort = keeper.port; hide() },
     pageLoaded(wc, isMain) {
       update.pageLoaded(wc)
       if (!isMain || commandChecked) return

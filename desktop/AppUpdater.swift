@@ -27,8 +27,8 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
     /// The app that quits: this process, unless the updater runs beside it (the Electron app's
     /// launcher, desktop/electron/native/launcher/AppCore.swift).
     var appPid = ProcessInfo.processInfo.processIdentifier
-    /// Set by an app that says it started: apply-update.sh then keeps the old app until the new one did.
-    var starts: AppUpdateStarts?
+    /// apply-update.sh keeps the old app until a new one that says when it starts did.
+    let starts: AppUpdateStarts
 
     private(set) var state: AppUpdateState
     private var active: Action?
@@ -71,6 +71,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         cacheRoot = caches.appendingPathComponent("Walnut/Updates", isDirectory: true)
+        starts = AppUpdateStarts(cacheRoot: cacheRoot)
         super.init()
     }
 
@@ -101,15 +102,16 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
 
     // MARK: - Check
 
-    /// Returns false when the check did not run (disabled, busy, quitting).
+    /// Returns false when the check did not run (disabled, busy, quitting). `asked`: by the person.
     @discardableResult
-    func check(reason: String, done: ((Bool) -> Void)? = nil) -> Bool {
+    func check(reason: String, asked: Bool = false, done: ((Bool) -> Void)? = nil) -> Bool {
         guard configured, !quitting else { done?(false); return false }
         if state.status == .downloading {
             log.log("app_update_check_skipped", fields: ["reason": reason, "status": state.status.rawValue])
             done?(false); return false
         }
         guard tryStart(.check) else { done?(false); return false }
+        if asked { starts.offerAgain() }
         setState(AppUpdateMachine.onCheckStart(state, checkedAt: Self.now()))
         log.log("app_update_checking", fields: ["reason": reason])
         resolveLatest { [weak self] result in
@@ -151,8 +153,8 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
             }
             guard let version = AppUpdateFeed.version(fromRedirect: loc) else { done(.none); return }
             guard AppUpdateVersion.isNewer(version, than: self.state.currentVersion) else { done(.none); return }
-            // One that was put back because it did not start is not offered again, a newer one is.
-            guard self.starts?.failed(version) != true else { done(.none); return }
+            // One that was put back because it did not start waits until the person asks; a newer one does not.
+            guard !self.starts.failed(version) else { done(.none); return }
             // The release exists before its DMGs are attached (mac-app.yml runs after the
             // archives): until this Mac's is up, there is nothing to offer.
             guard let dmg = AppUpdateFeed.dmgURL(base: base, version: version, arch: self.state.hostArch) else { done(.none); return }
@@ -435,7 +437,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
         proc.standardError = FileHandle.nullDevice
         var env = ProcessInfo.processInfo.environment
         if let home = dataHome?(), !home.isEmpty { env["OPEN_WALNUT_HOME"] = home }
-        env["WALNUT_APPLY_UPDATE_STARTED"] = starts?.mark.path
+        env["WALNUT_APPLY_UPDATE_STARTING"] = starts.mark(for: placed)?.path
         env["WALNUT_APPLY_UPDATE_VERSION"] = state.downloadedVersion
         proc.environment = env
         do { try proc.run() } catch {

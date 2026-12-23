@@ -50,6 +50,8 @@ const [out] = await packager({
     WalnutTestCopy: !!testId,
     // The Dock puts a test copy that shows itself on macOS's list of apps.
     ...(testId ? { LSUIElement: true } : {}),
+    // The app that installs this one keeps the old one until it did (AppUpdateStarts, first-start.ts).
+    WalnutSaysItStarted: replacesInstalledApp,
     CFBundleIconFile: 'AppIcon.icns',
     // Where the app looks for its own updates (AppUpdater.swift); a build made to try has none.
     ...(process.env.WALNUT_APP_UPDATE_FEED ? { WalnutUpdateFeed: process.env.WALNUT_APP_UPDATE_FEED } : {}),

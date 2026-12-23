@@ -49,7 +49,7 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
         case "getState":
             reply([:])
         case "check":
-            updater.check(reason: "web") { checked in reply(["checked": checked]) }
+            updater.check(reason: "web", asked: true) { checked in reply(["checked": checked]) }
         case "download":
             updater.download { accepted, completed in reply(["accepted": accepted, "completed": completed]) }
         case "confirmInstall":
@@ -329,7 +329,7 @@ extension AppDelegate: WKScriptMessageHandlerWithReply {
             return
         }
         // A check from the menu answers, as a Mac app's does.
-        updater.check(reason: "menu") { [weak self] checked in
+        updater.check(reason: "menu", asked: true) { [weak self] checked in
             guard checked, let self = self else { return }
             let now = updater.state
             switch now.status {

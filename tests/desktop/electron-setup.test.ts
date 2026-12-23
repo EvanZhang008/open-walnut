@@ -26,7 +26,7 @@ function make(over: Partial<Core>, picks: { folder?: string; here?: boolean } = 
   const setup = new WalnutSetup({
     store, ports: [1, 2], userHome: dir, core: core as Core,
     log: (event, fields) => { seen.push(event === 'runtime_install_started' ? `${event} ${String(fields?.from)}` : event) },
-    keeper: { start: (s) => { starts.push(s) }, retry: () => { seen.push('retry') }, stop: () => { seen.push('stop'); return null } },
+    keeper: { start: (s) => { starts.push(s) }, retry: () => { seen.push('retry') }, reset: () => { seen.push('reset') } },
     screens: {
       choose: () => { seen.push('choose') }, waiting: (words) => { seen.push(words) },
       installing: (_words, _detail, existing) => { seen.push(`installing${existing ? ' or existing' : ''}`) },
@@ -138,7 +138,7 @@ describe('which Walnut runs', () => {
     const { setup, seen, store } = make({})
     store.save({ walnutHome: home, walnutSourceDir: '/rt', runtimeDir: '/rt' })
     setup.reset()
-    expect(seen).toEqual(['stop-install', 'stop', 'choose'])
+    expect(seen).toEqual(['stop-install', 'reset', 'choose'])
     expect(store.setup()).toBeNull()
   })
 

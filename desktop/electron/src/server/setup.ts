@@ -26,7 +26,7 @@ export interface SetupScreens {
 export interface SetupOptions {
   core: Core
   store: SetupStore
-  keeper: Pick<ServerKeeper, 'start' | 'retry' | 'stop'>
+  keeper: Pick<ServerKeeper, 'start' | 'retry' | 'reset'>
   ports: number[]
   /** NSHomeDirectory: where ~/.open-walnut is. */
   userHome: string
@@ -173,7 +173,7 @@ export class WalnutSetup {
   /** resetConfig, once the person said yes. */
   reset(): void {
     this.leave()
-    this.o.keeper.stop()
+    this.o.keeper.reset()
     this.o.store.forget()
     this.current = null
     this.retrySetup = null

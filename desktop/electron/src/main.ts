@@ -4,12 +4,13 @@
  * Walnut.app (desktop/main.swift, src/flavor.ts) it has its own name, bundle id and data, and never
  * starts, stops or updates a server; in that app's place it does (server/installed.ts).
  */
+import { takeOldChoices, versionStarted } from './first-start'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import path from 'node:path'
 import { CONSOLE_PERMISSIONS } from '../../../desktop-windows/src/model'
 import { acceptsLink, LINK_SCHEME, LinkQueue } from './app-link'
 import { sendToDemo } from './demo'
-import { APP_NAME as NAME, BUNDLE_ID, REPLACES_INSTALLED_APP } from './flavor'
+import { APP_NAME as NAME, BUNDLE_ID, REPLACES_INSTALLED_APP, VERSION } from './flavor'
 import { dressPage, setGlass } from './glass'
 import { dictationMenu, setDictationPort, startDictation } from './dictation'
 import { watchInstalledApp } from './installed-app'
@@ -27,8 +28,6 @@ import { nativeWindow } from './titlebar'
 
 const LOADING = path.join(__dirname, '..', 'ui', 'loading.html')
 
-app.setName(NAME)
-app.setPath('userData', process.env.WALNUT_DESKTOP_USER_DATA || path.join(app.getPath('appData'), NAME))
 if (BACKGROUND) {
   // Covered by every other window, the page still runs and draws as if in front.
   for (const s of ['disable-renderer-backgrounding', 'disable-background-timer-throttling', 'disable-backgrounding-occluded-windows', 'mute-audio']) app.commandLine.appendSwitch(s)
@@ -61,7 +60,7 @@ const windowOf = (wc: WebContents): BrowserWindow | null => BrowserWindow.fromWe
 /** The menu acts on the console's window in front, never on the quick bar's panel. */
 const front = (): BrowserWindow | null => { const w = BrowserWindow.getFocusedWindow(); return w && !quickBar.owns(w) ? w : main }
 /** The port a console answers on; null while the window still waits for one. */
-const livePort = (): number | null => (waiting || (installed && installed.port === null) ? null : port)
+const livePort = (): number | null => (waiting ? null : installed ? installed.port : port)
 
 const quickBar = new QuickBar({
   port: livePort,
@@ -151,12 +150,19 @@ async function mayDiscard(win: BrowserWindow, message: string, go: string, scope
   return unsaved === 'stuck' ? 'stuck' : 'go'
 }
 
+/** Once, by the first window or a quit before it: apply-update.sh keeps this version from then on. */
+function started(): void {
+  versionStarted()
+  installed?.started()
+}
+
 /** A window with something to show for the first time. */
 function reveal(win: BrowserWindow): void {
   if (shown.has(win)) return
   shown.add(win)
   if (BACKGROUND) win.showInactive()
   else win.show()
+  started()
 }
 
 function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWindow {
@@ -402,6 +408,7 @@ function menu(): void {
 function startServerSide(): void {
   installed = startInstalled({
     main: () => main,
+    front,
     consoleWindows: () => BrowserWindow.getAllWindows().filter((w) => !quickBar.owns(w) && isOwnPage(w.webContents.getURL(), true, port)),
     reveal, bringForward, fromConsole, unsaved: holdsUnsaved, menuChanged: menu,
     reopen: () => void showConsole(),
@@ -428,7 +435,7 @@ else {
   app.on('before-quit', (e) => {
     if (installed?.beingUpdated()) shutdown = true
     // No console yet, so nothing to ask about: only the move is stopped.
-    if (!ready) { quitting = true; stopMove(); return }
+    if (!ready) { quitting = true; stopMove(); started(); return }
     if (quitting || shutdown) return
     e.preventDefault()
     void (async () => {
@@ -446,11 +453,12 @@ else {
   app.on('window-all-closed', () => { if (ready) app.quit() })
   app.on('quit', () => log('app_quit'))
   void app.whenReady().then(async () => {
-    log('app_launched', { version: app.getVersion(), chrome: process.versions.chrome, pid: process.pid })
+    log('app_launched', { version: VERSION, chrome: process.versions.chrome, pid: process.pid })
     if (BACKGROUND && process.platform === 'darwin') app.setActivationPolicy('accessory')
     if (REPLACES_INSTALLED_APP && app.isPackaged && !BACKGROUND) app.setAsDefaultProtocolClient(LINK_SCHEME)
     permissions()
-    // Before the move: it also tells the updater that this version started, or an early quit would put the old one back.
+    if (REPLACES_INSTALLED_APP && process.platform === 'darwin') takeOldChoices()
+    // Before the move, which can take minutes: only the console's page waits for that, not its server.
     if (REPLACES_INSTALLED_APP) startServerSide()
     menu()
     const moved = await moveDraftsIn(REPLACES_INSTALLED_APP)

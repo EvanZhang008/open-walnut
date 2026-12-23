@@ -63,16 +63,21 @@ describe('no copy of Walnut.app beside it', () => {
 
   it('apply-update.sh renames the old app aside only for the swap and deletes it before it opens the new one', () => {
     const text = fs.readFileSync(path.join(ROOT, 'desktop/apply-update.sh'), 'utf8');
-    const asides = text.split('\n').filter((l) => /^\s*backup=/.test(l));
-    expect(asides).toEqual(['backup="${target%.app}.previous-$$.app"']);
-    const swapped = text.indexOf('mv "$staged" "$target"');
-    const ended = text.indexOf('kill -TERM "$h"');
-    const removed = text.indexOf('rm -rf "$backup"');
-    const opened = text.lastIndexOf('"$open_app" $open_flags "$target"');
+    const asides = text.split('\n').filter((l) => /^\s*(backup|aside)=/.test(l));
+    expect(asides).toEqual(['backup="${target%.app}.previous-$$.app"', 'aside="${target%.app}.previous-$$-aside.app"']);
+    const update = text.slice(text.indexOf('\nupdate() {'));
+    const swapped = update.indexOf('place "$(id "$backup")"');
+    const ended = update.indexOf('end_hosts "$old_hosts" old');
+    const finished = update.lastIndexOf('\n  finish\n');
+    const finish = text.slice(text.indexOf('\nfinish() {'));
+    const removed = finish.indexOf('delete_rest');
+    const opened = finish.indexOf('open_it "$target"');
+    expect(text).toMatch(/\ndelete_rest\(\) \{\n {2}rm -rf "\$backup"\n {2}rm -rf "\$aside"/);
     // The old app's session hosts end after the new app is in place, and before it is deleted.
     expect(swapped).toBeGreaterThan(0);
     expect(ended).toBeGreaterThan(swapped);
-    expect(removed).toBeGreaterThan(ended);
+    expect(finished).toBeGreaterThan(ended);
+    expect(removed).toBeGreaterThan(0);
     expect(opened).toBeGreaterThan(removed);
   });
 

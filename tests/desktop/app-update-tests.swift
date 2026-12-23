@@ -185,15 +185,29 @@ struct AppUpdateTests {
         precondition(!AppUpdatePolicy.runs(on: ventura, needs: "13.3"))
         precondition(!AppUpdatePolicy.runs(on: ventura, needs: "14"))
 
-        // A version that did not start is not offered again; the next one is.
+        // A version that did not start is offered again only once the person asks; the next one is.
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent("walnut-starts-\(getpid())")
         defer { try? FileManager.default.removeItem(at: cache) }
         let starts = AppUpdateStarts(cacheRoot: cache)
         precondition(!starts.failed("1.1.0"))
-        starts.started("1.0.0")
-        precondition(FileManager.default.fileExists(atPath: starts.mark.path))
+        starts.started() // with nobody waiting
+        try! FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try! "1.1.0".write(to: starts.mark, atomically: true, encoding: .utf8)
+        starts.started()
+        precondition(!FileManager.default.fileExists(atPath: starts.mark.path))
         try! "1.1.0\n".write(to: starts.failedMark, atomically: true, encoding: .utf8)
         precondition(starts.failed("1.1.0") && !starts.failed("1.2.0"))
+        starts.offerAgain()
+        precondition(!starts.failed("1.1.0"))
+
+        // The old app waits only for one that says it answers: every Swift release has no such key.
+        let next = cache.appendingPathComponent("next")
+        try! FileManager.default.createDirectory(at: next.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        for (info, waits) in [([AppUpdateStarts.plistKey: true], true), ([AppUpdateStarts.plistKey: false], false), ([:], false)] as [(NSDictionary, Bool)] {
+            precondition(info.write(to: next.appendingPathComponent("Contents/Info.plist"), atomically: true))
+            precondition((starts.mark(for: next) == starts.mark) == waits)
+        }
+        precondition(starts.mark(for: cache.appendingPathComponent("none")) == nil)
 
         // A relaunched app installs what it carries only when that is newer.
         precondition(RuntimeUpgrade.shouldInstallCarried(carried: "0.6.9", installed: "0.6.8"))

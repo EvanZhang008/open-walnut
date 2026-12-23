@@ -70,6 +70,8 @@ export interface Core {
   stopInstall(): void
   plannedRestart(home: string): Promise<void>
   update(op: 'getState' | 'check' | 'download' | 'install', home: string | null): Promise<UpdateAnswer>
+  /** This version shows a window, or was quit: apply-update.sh deletes the one before it. */
+  started(): void
   releasePage(version: string): Promise<string | null>
 }
 
@@ -124,6 +126,7 @@ export function startCore(events: CoreEvents): Core {
     stopInstall: () => helper?.tell('install-stop'),
     plannedRestart: (home) => ask('planned-restart', { home }, 2000),
     update: (op, home) => ask('update', { op, home }, op === 'getState' ? undefined : LONG),
+    started: () => void ask('started').catch((err: Error) => log('start_not_said', { error: err.message })),
     releasePage: (version) => ask('update', { op: 'release', version }),
   }
 }

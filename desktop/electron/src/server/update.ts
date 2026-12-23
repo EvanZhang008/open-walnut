@@ -16,6 +16,7 @@ export interface UpdateDeps {
   /** Every window that shows a page of the console. */
   windows(): BrowserWindow[]
   main(): BrowserWindow | null
+  front(): BrowserWindow | null
   bringForward(win: BrowserWindow): void
   unsaved(wc: WebContents, scope: 'leave'): Promise<boolean | 'stuck'>
   dataHome(): string | null
@@ -43,12 +44,18 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
     installable = may
     return answer
   }
-  const say = (title: string, detail: string, win = deps.main()): void => {
+  const say = (title: string, detail: string, win = asking() ?? deps.main()): void => {
     const box = { type: 'info' as const, message: title, detail, buttons: ['OK'] }
     void (win ? dialog.showMessageBox(win, box) : dialog.showMessageBox(box))
   }
   const send = (wc: WebContents, next: UpdateState): void => {
     void wc.executeJavaScript(`window.dispatchEvent(new CustomEvent('walnut:app-update', { detail: ${JSON.stringify(next)} }))`).catch(() => {})
+  }
+
+  /** The console's window in front, a pop-out too when the main one is closed. */
+  const asking = (): BrowserWindow | null => {
+    const all = deps.windows()
+    return all.find((w) => w === deps.front()) ?? all[0] ?? null
   }
 
   /** checkUpdateWindows: every window answered that a restart loses nothing, and none came or went meanwhile. */
@@ -143,13 +150,13 @@ export function startUpdate(deps: UpdateDeps): AppUpdate {
   async function fromMenu(): Promise<void> {
     if (!state) return
     if (!state.enabled) return say('Updates are off for this copy of Walnut', state.disabledReason ?? '')
-    if (installable) { if (await confirm(deps.main())) await run('install'); return }
+    if (installable) { if (await confirm(asking())) await run('install'); return }
     if (state.status === 'available') { await run('download'); return }
     const { checked, state: now } = await run('check')
     if (!checked) return
     if (now.status === 'up-to-date') return say('You\u2019re up to date', `Walnut ${now.currentVersion} is the newest version.`)
     if (now.status === 'error') return say('Could not check for updates', now.message ?? '')
-    const win = deps.main()
+    const win = asking() ?? deps.main()
     if (now.status !== 'available' || !win) return
     const r = await dialog.showMessageBox(win, {
       message: `Walnut ${now.availableVersion ?? ''} is available`, detail: `You have ${now.currentVersion}. Download it now? Walnut keeps running while it downloads.`,

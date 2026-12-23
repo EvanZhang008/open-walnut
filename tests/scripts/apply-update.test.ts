@@ -1,8 +1,8 @@
 /**
  * desktop/apply-update.sh: the step after the Mac app quits to update (what
  * Squirrel's ShipIt does). It waits for the app's pid, swaps the
- * staged new app into place with two renames and opens it; any failure puts the
- * old app back and opens that. Run for real on temp dirs with a stub opener.
+ * staged new app into place and opens it; any failure puts the old app back and
+ * opens that (apply-update-faults.test.ts cuts it off at every step). Run for real on temp dirs with a stub opener.
  * And the two build scripts ship it and compile the updater, so a release app
  * can always finish what it starts.
  */
@@ -251,33 +251,32 @@ describe('apply-update.sh', () => {
     expect(fs.readFileSync(s.opened, 'utf8').trim()).toBe(`-g ${s.target}`);
   });
 
-  describe('with a new app that says it started (WALNUT_APPLY_UPDATE_STARTED)', () => {
+  describe('with a new app that says when it starts (WALNUT_APPLY_UPDATE_STARTING)', () => {
     /** The old app quits; what is opened is written down, and `newApp` runs when that is the new one. */
     async function update(newApp: (mark: string) => string) {
       const s = scratch();
-      const mark = path.join(s.dir, 'started');
-      fs.writeFileSync(mark, 'an earlier update');
+      const mark = path.join(s.dir, 'starting');
       fs.writeFileSync(`${mark}.failed`, '1.0.9');
       const version = path.join(s.target, 'Contents', 'version');
       fs.writeFileSync(s.opener, `#!/bin/sh\necho "$(cat "${version}")" >> "${s.opened}"\n[ "$(cat "${version}")" = 1.0.0 ] || { ${newApp(mark)}; }\n`, { mode: 0o755 });
       const app = spawn('/bin/sleep', ['0.3'], { stdio: 'ignore' });
       const { status } = await run([String(app.pid), s.target, s.staged, s.log], {
-        WALNUT_APPLY_UPDATE_OPEN: s.opener, WALNUT_APPLY_UPDATE_STARTED: mark, WALNUT_APPLY_UPDATE_VERSION: '1.1.0', WALNUT_APPLY_UPDATE_MISSING_LOOKS: '2',
+        WALNUT_APPLY_UPDATE_OPEN: s.opener, WALNUT_APPLY_UPDATE_STARTING: mark, WALNUT_APPLY_UPDATE_VERSION: '1.1.0', WALNUT_APPLY_UPDATE_MISSING_LOOKS: '2',
       });
       const failed = fs.existsSync(`${mark}.failed`) ? fs.readFileSync(`${mark}.failed`, 'utf8').trim() : null;
       return { status, failed, version: fs.readFileSync(version, 'utf8'), opened: fs.readFileSync(s.opened, 'utf8').trim().split('\n'), log: fs.readFileSync(s.log, 'utf8'), left: fs.readdirSync(path.dirname(s.target)) };
     }
 
     it('keeps the new app, opened once, and deletes the old one', async () => {
-      const u = await update((mark) => `echo 1.1.0 > "${mark}"`);
+      const u = await update((mark) => `rm "${mark}"`);
       expect(u).toMatchObject({ status: 0, failed: null, version: '1.1.0', opened: ['1.1.0'], left: ['Walnut.app'] });
       expect(u.log).toContain('updated');
     });
 
     it('puts the old app back and opens it when the new one ends without a word, and names the version that failed', async () => {
-      const u = await update(() => 'exit 1');
+      const u = await update(() => ':');
       expect(u).toMatchObject({ status: 1, failed: '1.1.0', version: '1.0.0', opened: ['1.1.0', '1.0.0'], left: ['Walnut.app'] });
-      expect(u.log).toContain('the new app did not start; putting the old app back');
+      expect(u.log).toContain('the new app did not start');
     });
   });
 

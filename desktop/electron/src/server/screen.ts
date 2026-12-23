@@ -25,10 +25,9 @@ export class StartScreen {
   /** `reveal`: the window comes on screen now, as it does once a page has something to show. */
   constructor(private readonly win: BrowserWindow, private readonly pressed: (button: StartButton) => void, private readonly reveal: () => void) {
     win.on('resize', () => this.place())
-    win.on('closed', () => { this.view = null })
+    // A view outlives its window by itself.
+    win.on('closed', () => { this.view?.webContents.close(); this.view = null })
   }
-
-  get on(): StartState | null { return this.view && this.state }
 
   show(state: StartState): void {
     this.state = state

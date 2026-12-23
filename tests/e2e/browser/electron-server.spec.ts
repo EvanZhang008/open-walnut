@@ -40,10 +40,11 @@ async function launch(env: Record<string, string> = {}, args: string[] = []): Pr
   }, args))
   return app
 }
-/** The screen over the window; null when the console shows. */
+/** The screen over the window; null when the console shows. One that goes away as it is asked never answers (Electron settles no script of a view that closed). */
 const screen = (a: ElectronApplication): Promise<string | null> => a.evaluate(async ({ webContents }) => {
   const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith('/start.html'))
-  return wc ? await wc.executeJavaScript('document.body.innerText') as string : null
+  if (!wc) return null
+  return Promise.race([wc.executeJavaScript('document.body.innerText') as Promise<string>, new Promise<null>((r) => wc.once('destroyed', () => r(null)))])
 })
 const press = (a: ElectronApplication, id: string): Promise<void> => a.evaluate(({ webContents }, button) => {
   void webContents.getAllWebContents().find((w) => w.getURL().endsWith('/start.html'))!.executeJavaScript(`document.getElementById('${button}').click()`)
@@ -68,7 +69,8 @@ test.beforeEach(async () => {
   port = await reservePort()
   world()
 })
-test.afterEach(async () => {
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) await info.attach('desktop.log', { body: logged() })
   await app?.close().catch(() => {})
   app = null
   for (const c of others.splice(0)) if (c.exitCode === null && c.signalCode === null) { c.kill('SIGKILL'); await new Promise((r) => c.once('exit', r)) }
@@ -181,6 +183,108 @@ test('the app update: the page has its state, unsent words hold the restart, and
   app = null
   expect(alive(pid)).toBe(false)
   expect(asked()).toEqual(expect.arrayContaining(['update install', 'planned-restart']))
+})
+
+/** What the app is asked by a person who presses its Dock icon. */
+const dockIcon = (a: ElectronApplication): Promise<void> => a.evaluate(({ app: electron }) => { electron.emit('activate') })
+
+test('"Restart to Update" in the menu asks in the pop-out when that is the only window open', async () => {
+  world({ update: { ...UPDATE, status: 'downloaded', downloadedVersion: '1.1.0', downloadPercent: 100 } })
+  const a = await launch()
+  await consoleOf(a)
+  await a.evaluate(({ BrowserWindow, dialog }, url) => {
+    const asked: string[] = []
+    Object.assign(globalThis, { asked })
+    dialog.showMessageBox = (async (w: Electron.BrowserWindow, o: { message: string }) => { asked.push(`${o.message} ${w.webContents.getURL()}`); return { response: 1, checkboxChecked: false } }) as never
+    void BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`window.open(${JSON.stringify(url)})`)
+  }, `http://localhost:${port}/tasks/one`)
+  const urls = (): Promise<string[]> => a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.webContents.getURL()))
+  await expect.poll(urls).toHaveLength(2)
+  await expect.poll(async () => (await urls()).some((u) => u.endsWith('/tasks/one'))).toBe(true)
+  await a.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().endsWith('/tasks/one'))!.close() })
+  await expect.poll(urls).toHaveLength(1)
+  await clickMenu(a, 'Walnut', 'Restart to Update to 1.1.0\u2026')
+  await expect.poll(() => a.evaluate(() => (globalThis as unknown as { asked: string[] }).asked)).toEqual([`Install Walnut 1.1.0 and restart? http://localhost:${port}/tasks/one`])
+
+  await test.step('and the main window opened again shows the server that runs, with no word about waiting', async () => {
+    await dockIcon(a)
+    await expect.poll(async () => (await urls()).includes(`http://localhost:${port}/`)).toBe(true)
+    expect(await screen(a)).toBeNull()
+  })
+})
+
+test('a server that could not start: the main window opened again says so, with its Retry', async () => {
+  world({ server: { exit: 2, say: 'cannot read the data folder' } })
+  const a = await launch({}, ['-r', path.join(FIXTURES, 'electron-blank-window.cjs')])
+  await expect.poll(() => screen(a), { timeout: 30_000 }).toContain('Failed to Start')
+  // Another window keeps the app open, as a pop-out does.
+  await a.evaluate(({ BrowserWindow }) => {
+    const main = BrowserWindow.getAllWindows()[0]
+    new BrowserWindow({ show: false })
+    main.destroy()
+  })
+  await dockIcon(a)
+  await expect.poll(() => screen(a)).toContain('cannot read the data folder')
+  world()
+  await press(a, 'retry')
+  await consoleOf(a)
+})
+
+test.describe('the start of a version that an update put in place', () => {
+  const FAULTS = path.join(FIXTURES, 'electron-start-faults.cjs')
+  const HOLD = ['-r', path.join(FIXTURES, 'electron-blank-window.cjs'), '-r', FAULTS]
+
+  for (const fault of ['throws', 'rejects']) {
+    test(`that ${fault} ends at once and says nothing, so that the version before it comes back`, async () => {
+      const run = async (): Promise<number | null> => {
+        const child = spawn(electronBinary()!, ['--no-sandbox', '--ozone-platform=headless', '-r', FAULTS, path.join(import.meta.dirname, '../../../desktop/electron')], {
+          stdio: 'ignore', env: {
+            ...process.env, HOME: dir, WALNUT_DESKTOP_PORTS: String(port), WALNUT_DESKTOP_USER_DATA: file('data'), WALNUT_DESKTOP_E2E_BACKGROUND: '1', WALNUT_DESKTOP_REPLACES: '1',
+            WALNUT_DESKTOP_CORE: path.join(FIXTURES, 'standin-app-core.cjs'), WALNUT_DESKTOP_CORE_NODE: process.execPath, CORE_WORLD: file('world.json'), START_FAULT: fault,
+          },
+        })
+        others.push(child)
+        const timer = setTimeout(() => child.kill('SIGKILL'), 20_000)
+        const code = await new Promise<number | null>((r) => child.once('exit', r))
+        clearTimeout(timer)
+        return code
+      }
+      expect(await run()).toBe(1)
+      expect(logged()).toContain(fault === 'throws' ? 'made to fail at load' : 'made to fail once ready')
+      expect(asked()).not.toContain('started')
+    })
+  }
+
+  test('its server is looked for while the old drafts move in, and it has started only once a window shows', async () => {
+    fs.mkdirSync(file('data/moved-in'), { recursive: true })
+    fs.copyFileSync(path.join(FIXTURES, 'old-app-store/export.jsonl'), file('data/moved-in/export.jsonl'))
+    const a = await launch({ START_GATE: file('gate') }, HOLD)
+    // Its server is up and answers, and there is no window yet.
+    await expect.poll(() => fetch(`http://localhost:${port}/`).then((r) => r.ok, () => false), { timeout: 20_000 }).toBe(true)
+    const shows = (): Promise<number> => a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.isVisible()).length)
+    expect(await shows()).toBe(0)
+    expect(asked()).not.toContain('started')
+    fs.writeFileSync(file('gate'), '')
+    await consoleOf(a)
+    expect(await shows()).toBe(1)
+    expect(asked().filter((q) => q === 'started')).toHaveLength(1)
+    expect(asked().filter((q) => q === 'launch')).toHaveLength(1)
+    expect(logged().match(/"event":"console_opened"/g)).toHaveLength(1)
+  })
+
+  test('the person quits while the drafts move: the update has worked, and the server ends too', async () => {
+    fs.mkdirSync(file('data/moved-in'), { recursive: true })
+    fs.copyFileSync(path.join(FIXTURES, 'old-app-store/export.jsonl'), file('data/moved-in/export.jsonl'))
+    const a = await launch({ START_GATE: file('gate') }, HOLD)
+    await expect.poll(() => fetch(`http://localhost:${port}/`).then((r) => r.ok, () => false), { timeout: 20_000 }).toBe(true)
+    const pid = serverPid()
+    const gone = new Promise((r) => a.process().once('exit', r))
+    await a.evaluate(({ app: electron }) => { setTimeout(() => electron.quit(), 0) })
+    await gone
+    app = null
+    expect(asked()).toContain('started')
+    await expect.poll(() => alive(pid)).toBe(false)
+  })
 })
 
 test('Reset Setup asks, then offers the two ways; the walnut command says what it did', async () => {
