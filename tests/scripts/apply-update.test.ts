@@ -251,6 +251,43 @@ describe('apply-update.sh', () => {
     expect(fs.readFileSync(s.opened, 'utf8').trim()).toBe(`-g ${s.target}`);
   });
 
+  /** `ps` as another Mac might answer it. */
+  function otherPs(dir: string, body: string): Record<string, string> {
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+    return { PATH: `${bin}:${process.env.PATH}` };
+  }
+  async function running(exe: string): Promise<void> {
+    // `cat`: the app itself has no argument.
+    const gui = spawn('/bin/bash', ['-c', 'exec -a "$1" /bin/cat', 'x', exe], { stdio: ['pipe', 'ignore', 'ignore'] });
+    started.push(gui.pid!);
+    const line = () => spawnSync('ps', ['-ww', '-o', 'command=', '-p', String(gui.pid)], { encoding: 'utf8' }).stdout;
+    await vi.waitFor(() => expect(line().startsWith(exe)).toBe(true), 5000);
+  }
+
+  it('opens the new app also while another person on this Mac runs the same one', async () => {
+    const s = scratch();
+    const exe = path.join(s.target, 'Contents/MacOS/Walnut');
+    const env = otherPs(s.dir, `case " $* " in *" -U "*) ;; *) echo "4242 1 ${exe}" ;; esac; /bin/ps "$@"`);
+    const r = await run(['999999', s.target, s.staged, s.log], { ...env, WALNUT_APPLY_UPDATE_OPEN: s.opener });
+    expect(r.status).toBe(0);
+    expect(fs.readFileSync(s.opened, 'utf8').trim()).toBe(s.target);
+  });
+
+  it('opens nothing when the new app runs already, and sees one whose path is longer than a line of ps', async () => {
+    const s = scratch();
+    const target = path.join(s.dir, 'a folder with a name that is long enough to fill a line of the list', 'Walnut.app');
+    fs.mkdirSync(path.dirname(target));
+    fs.renameSync(s.target, target);
+    await running(path.join(target, 'Contents/MacOS/Walnut'));
+    const env = otherPs(s.dir, 'case "$*" in *ww*) /bin/ps "$@" ;; *) /bin/ps "$@" | cut -c1-79 ;; esac');
+    const r = await run(['999999', target, s.staged, s.log], { ...env, WALNUT_APPLY_UPDATE_OPEN: s.opener });
+    expect(r.status).toBe(0);
+    expect(fs.readFileSync(path.join(target, 'Contents', 'version'), 'utf8')).toBe('1.1.0');
+    expect(fs.existsSync(s.opened)).toBe(false);
+  });
+
   describe('with a new app that says when it starts (WALNUT_APPLY_UPDATE_STARTING)', () => {
     /** The old app quits; what is opened is written down, and `newApp` runs when that is the new one. */
     async function update(newApp: (mark: string) => string) {

@@ -163,7 +163,7 @@ export class ServerKeeper {
     if (running(child) && child.pid && !this.past(run)) this.o.store.keepPid(child.pid)
   }
 
-  /** stopServer: only the server this app started and saw listen. One still starting ends with the app. */
+  /** stopServer: only the server this app started and saw listen. One still starting goes on, its pid on record: the next start takes it back. */
   stop(): ChildProcess | null {
     const child = this.owns && this.child && running(this.child) ? this.child : null
     this.o.log('server_stop_requested', { owned: this.owns, port: this.port ?? 'none' })
@@ -181,7 +181,12 @@ export class ServerKeeper {
     return child
   }
 
-  quit(): void { this.quitting = true; this.stop() }
+  /** Our server ends after the app. Its pid stays on record: an app opened again at once must not show it as another's. */
+  quit(): void {
+    this.quitting = true
+    const child = this.stop()
+    if (child?.pid) this.o.store.keepPid(child.pid)
+  }
 
   /**
    * stopServerForUpdate: the server gets `ms` to end before the app is swapped. One still running
@@ -219,7 +224,7 @@ export class ServerKeeper {
     return this.o.core.holder(setup.walnutHome, [this.lastStarted, this.o.store.pid()].filter((p) => p !== null))
   }
 
-  private async discover(run: number, setup: Setup): Promise<void> {
+  private async discover(run: number, setup: Setup, waited = false): Promise<void> {
     this.o.log('server_discovery_started')
     const holder = await this.holder(setup)
     if (this.past(run)) return
@@ -236,7 +241,22 @@ export class ServerKeeper {
       if (this.past(run)) return
       return own.state === 'gone' || own.state === 'alive' ? this.launch(run, setup, index) : this.attachChecked(run, setup, port)
     }
-    return this.launch(run, setup, 0)
+    if (!waited && await this.lastOneEnds(run)) return this.past(run) ? undefined : this.discover(run, setup, true)
+    return this.past(run) ? undefined : this.launch(run, setup, 0)
+  }
+
+  /** The server of the last run of this app is there still and answers no page: it is stopping, or starting. True once it ended, answers, or had its time. */
+  private async lastOneEnds(run: number): Promise<boolean> {
+    const pid = this.o.store.pid()
+    const there = (): Promise<boolean> => this.o.core.isServer(pid!).catch(() => false)
+    if (pid === null || !await there()) return false
+    this.o.log('last_server_waited_for', { pid })
+    this.o.waiting('Waiting for the Walnut server to stop...')
+    for (const end = Date.now() + this.c.stop; Date.now() < end && !this.past(run) && await there();) {
+      for (const port of this.o.ports) if (await this.answers(port)) return true
+      await sleep(this.c.readyPoll)
+    }
+    return true
   }
 
   /** waitForRunningServer */

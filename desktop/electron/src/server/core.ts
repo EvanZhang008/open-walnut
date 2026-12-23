@@ -97,9 +97,11 @@ function program(): { command: string; args: string[] } | null {
 
 export function startCore(events: CoreEvents): Core {
   const run = program()
+  let started = false
   const helper = run && makeHelper({
     name: 'Walnut', ...run, log,
-    greeting: () => [],
+    // One that died with this unread leaves the update waiting, and an app in use would be taken out.
+    greeting: () => (started ? [{ op: 'started' }] : []),
     onEvent: (event, f) => {
       if (event === 'install') events.installStep({ status: String(f.status), fraction: typeof f.fraction === 'number' ? f.fraction : null })
       else if (event === 'update') events.updateState(f.state as UpdateState)
@@ -126,7 +128,10 @@ export function startCore(events: CoreEvents): Core {
     stopInstall: () => helper?.tell('install-stop'),
     plannedRestart: (home) => ask('planned-restart', { home }, 2000),
     update: (op, home) => ask('update', { op, home }, op === 'getState' ? undefined : LONG),
-    started: () => void ask('started').catch((err: Error) => log('start_not_said', { error: err.message })),
+    started: () => {
+      started = true
+      ask('started').catch((err: Error) => log('start_not_said', { error: err.message }))
+    },
     releasePage: (version) => ask('update', { op: 'release', version }),
   }
 }

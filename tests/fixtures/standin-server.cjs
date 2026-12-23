@@ -4,6 +4,7 @@
  *   listenAfterMs, never (never listens), exit (exits with this code first, after `say`),
  *   problems (loginSession), say (a line it prints first), deafTerm (ignores SIGTERM), lingerMs (still
  *   answers that long after SIGTERM, as a server that closes its stores first does),
+ *   closesAtTerm (listens no more from then on),
  *   silentToPages (a file: while it is there, no browser gets an answer; the app's own questions do)
  */
 const http = require('node:http')
@@ -16,7 +17,7 @@ const lock = process.env.OPEN_WALNUT_HOME && path.join(process.env.OPEN_WALNUT_H
 
 if (how.say) console.log(how.say)
 if (how.exit !== undefined) process.exit(how.exit)
-process.on('SIGTERM', () => { if (!how.deafTerm) setTimeout(() => process.exit(0), how.lingerMs || 0) })
+process.on('SIGTERM', () => { if (how.closesAtTerm) server.close(); if (!how.deafTerm) setTimeout(() => process.exit(0), how.lingerMs || 0) })
 const server = http.createServer((q, r) => {
   if (how.silentToPages && fs.existsSync(how.silentToPages) && /Chrome/.test(q.headers['user-agent'] || '')) return
   if (q.url === '/die') { r.end('bye'); return setTimeout(() => process.exit(7), 20) }

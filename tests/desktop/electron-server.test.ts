@@ -10,12 +10,19 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Core, Setup, Stopped } from '../../desktop/electron/src/server/core'
+import { startCore, type Core, type Setup, type Stopped } from '../../desktop/electron/src/server/core'
 import { ServerKeeper, type CLOCKS } from '../../desktop/electron/src/server/keeper'
 import { endedSessionProblems, exitWords, RestartPolicy, timeoutWords } from '../../desktop/electron/src/server/rules'
 import { SetupStore } from '../../desktop/electron/src/server/store'
 
-vi.mock('electron', () => ({ app: { isPackaged: false, on: () => {}, getPath: () => '/nonexistent' } }))
+/** What runs as the app quits. */
+const { quits, electron } = vi.hoisted(() => {
+  const quits: Array<() => void> = []
+  return { quits, electron: () => ({ app: { isPackaged: false, on: (event: string, f: () => void) => { if (event === 'quit') quits.push(f) }, getPath: () => '/nonexistent' } }) }
+})
+vi.mock('electron', electron)
+// The same package where it is installed for the app (a machine that builds it).
+vi.mock('../../desktop/electron/node_modules/electron/index.js', electron)
 
 const STANDIN = path.resolve(__dirname, '../fixtures/standin-server.cjs')
 const started = new Set<ChildProcess>()
@@ -269,9 +276,30 @@ describe('a server of our own', () => {
     expect(store.pid()).toBe(pid)
     expect(seen.events.filter((e) => e === 'listens' || e === 'served')).toEqual(['listens', 'served'])
     keeper.quit()
-    expect(store.pid()).toBeNull()
+    // On record until it has ended, for an app opened again at once.
+    expect(store.pid()).toBe(pid)
     await until('it to end', () => !alive(pid!))
+    await until('the record to go', () => store.pid() === null)
   })
+
+  for (const [how, what] of [[{ lingerMs: 600 }, 'answers still'], [{ lingerMs: 600, closesAtTerm: true }, 'answers no more']] as const) {
+    it(`that ${what} as the app is opened again right after a quit is never shown: the next one is`, async () => {
+      const one = make({ starts: [how] })
+      one.keeper.start(one.setup)
+      await until('the console', () => one.seen.opened.length)
+      const last = childOf(one.keeper)!
+      started.add(last)
+      one.keeper.quit()
+      if ('closesAtTerm' in how) await until('it to be silent', async () => (await servedBy(ports[0])) === null)
+      const two = make({ orphan: last.pid! })
+      two.keeper.start(two.setup)
+      await until('the console again', () => two.seen.opened.length)
+      expect(alive(last.pid)).toBe(false)
+      expect(await servedBy(ports[0])).toBe(childOf(two.keeper)!.pid)
+      expect(two.seen.launched).toEqual([ports[0]])
+      expect(two.seen.events).not.toContain('existing_server_attached')
+    })
+  }
 
   it('left behind by an earlier run is taken back: stopped, and a new one started on its port', async () => {
     const orphan = await others(ports[0])
@@ -462,5 +490,23 @@ describe('the plain rules', () => {
     expect(words).toContain('x'.repeat(300) + '...')
     expect(exitWords(1, '', 'hint')).toContain('No output was captured.')
     expect(timeoutWords(180, 'installing it before starting')).toContain('still installing a Walnut update')
+  })
+})
+
+describe('the word that this version started', () => {
+  it('is said again by a helper that takes the place of one that died with it unread', async () => {
+    const heard = path.join(dir, 'heard')
+    const helper = path.join(dir, 'helper.cjs')
+    // The first one ends at the first line it is sent, as if it had never read it.
+    fs.writeFileSync(helper, `const fs = require('node:fs'); process.stdin.on('data', (d) => { if (!fs.existsSync(${JSON.stringify(heard)})) { fs.writeFileSync(${JSON.stringify(heard)}, ''); process.exit(1) } fs.appendFileSync(${JSON.stringify(heard)}, d) })`)
+    vi.stubEnv('WALNUT_DESKTOP_CORE', helper)
+    vi.stubEnv('WALNUT_DESKTOP_CORE_NODE', process.execPath)
+    try {
+      startCore({ installStep: () => {}, updateState: () => {}, quitForUpdate: () => {} }).started()
+      await until('the word again', () => fs.existsSync(heard) && fs.readFileSync(heard, 'utf8').includes('"op":"started"'))
+    } finally {
+      vi.unstubAllEnvs()
+      for (const end of quits.splice(0)) end()
+    }
   })
 })

@@ -76,8 +76,10 @@ exe="$target/Contents/MacOS/Walnut"
 # for its other programs (`Walnut --app-core`). Of a
 # host's two generations (it re-execs itself once to disclaim) only the outer
 # one is listed: a signal to it reaches the inner one and the program below.
+# This person's only: another one logged in on this Mac may run the same app. And whole lines (ww).
+me="$(id -u)"
 app_processes() {
-  ps -A -o pid= -o ppid= -o command= 2>/dev/null | awk -v exe="$exe" '
+  ps -xww -U "$me" -o pid= -o ppid= -o command= 2>/dev/null | awk -v exe="$exe" '
     { cmd = $0; sub(/^ *[0-9]+ +[0-9]+ /, "", cmd)
       if (cmd != exe && index(cmd, exe " ") != 1) next
       if (index(cmd, exe " --session-host ") == 1) host[$1] = $2; else other[$1] = cmd == exe ? "main" : "app" }
