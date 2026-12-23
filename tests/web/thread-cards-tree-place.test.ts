@@ -16,8 +16,10 @@ import { describe, it, expect } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
-import { PLACES_MAX, cameFrom, cardsTreeRows, firstShown, forgetPlaces, keepPlace, placesOf, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
-import { TreeBody } from '../../web/src/components/org/thread-cards-tree'
+import { PLACES_MAX, firstShown, forgetPlaces, inFamilies, keepPlace, parentsHere, placesOf, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
+import { TreeFrame } from '../../web/src/components/org/thread-cards-tree'
+import { ThreadFoldedItem } from '../../web/src/components/org/thread-fold'
+import { threadBadge } from '../../web/src/components/org/thread-badge'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString()
@@ -34,7 +36,7 @@ const all = [
   thread('th-bbbbbb000001', 'Order the paper', 7, from('task-paper', 'Paper supply')),
   thread('th-cccccc000001', 'Repaint the gate', 10, { movedTo: { task: 'task-gate', title: 'Gate paint', at: at(11), by: 'agent' }, closed: { how: 'dropped', at: at(11), by: 'agent' } }),
 ]
-const rows = cardsTreeRows(all, true)
+const families = inFamilies({ open: all }, ['open'], parentsHere(all, true))
 
 describe('each view keeps its own place', () => {
   it('a view with no place saved starts at its top', () => {
@@ -130,37 +132,44 @@ describe('each view keeps its own place', () => {
   })
 })
 
-/** The Tree's body as it is drawn with `came` the row he came from: each key's row id and whether it is marked. */
-function drawnKeys(came: string | null): Array<{ id: string; current: boolean }> {
-  const html = renderToStaticMarkup(createElement(TreeBody, { all, failed: false, rows, nav: { open: () => {}, cameFrom: cameFrom(rows, came) }, node: 'task-lead' }))
+/** The Tree's rows as they are drawn with `came` the row he came from: each row's id, its indent and whether it is marked. */
+function drawnRows(came: string | null): Array<{ id: string; current: boolean; depth: string | null; from: string | null }> {
+  const nav = { open: () => {}, current: (t: OrgThread) => t.id === came }
+  const html = renderToStaticMarkup(createElement(TreeFrame, { treeRef: { current: null }, nav, name: 'Lead', families, hint: true },
+    createElement('ul', null, ...families.lists.open.map((t) => createElement(ThreadFoldedItem, { key: t.id, t, badge: threadBadge(t, true, Date.parse(at(60))), onShow: () => {} })))))
   const { document } = parseHTML(`<html><body>${html}</body></html>`)
-  return Array.from(document.querySelectorAll('[data-testid="org-request-tree-open"]')).map((key) => ({
-    id: (key as Element).closest('[data-thread-id]')?.getAttribute('data-thread-id') ?? '',
-    current: (key as Element).getAttribute('aria-current') === 'true',
+  return Array.from(document.querySelectorAll('li[data-thread-id]')).map((row) => ({
+    id: (row as Element).getAttribute('data-thread-id') ?? '',
+    current: (row as Element).getAttribute('aria-current') === 'true',
+    depth: (row as Element).getAttribute('data-depth'),
+    from: (row as Element).querySelector('[data-testid="org-thread-from"]')?.textContent ?? null,
   }))
 }
 
 describe('the row he came from', () => {
-  const keys = drawnKeys(null)
+  const rows = drawnRows(null)
 
-  it('the body draws a key for every kind of row, none marked with no row picked', () => {
-    const ids = keys.map((k) => k.id)
-    expect(ids, 'a named parent').toContain(PARENT)
+  it('the Tree draws the list\'s folded row for every kind of thread, none marked with no row picked', () => {
+    const ids = rows.map((k) => k.id)
     expect(ids, 'a sub-thread').toContain('th-aaaaaa000002')
+    expect(ids, 'a sub-thread of a named parent').toContain('th-aaaaaa000003')
     expect(ids, 'a thread of a task below').toContain('th-bbbbbb000001')
     expect(ids, 'a moved thread').toContain('th-cccccc000001')
-    expect(new Set(ids).size, 'one key per row').toBe(ids.length)
-    expect(keys.filter((k) => k.current)).toEqual([])
+    expect(new Set(ids).size, 'one row per thread').toBe(ids.length)
+    expect(rows.filter((k) => k.current)).toEqual([])
+    // A sub-thread is one indent in; a row names the task its card names.
+    expect(Object.fromEntries(rows.map((k) => [k.id, k.depth]))).toMatchObject({ 'th-aaaaaa000001': '0', 'th-aaaaaa000002': '1', 'th-aaaaaa000003': '1', 'th-bbbbbb000001': '0' })
+    expect(rows.find((k) => k.id === 'th-bbbbbb000001')!.from).toBe('From Paper supply')
+    expect(rows.find((k) => k.id === 'th-aaaaaa000001')!.from).toBeNull()
   })
 
-  it.each(keys.map((k) => [k.id] as const))('%s: its key is marked exactly when it is the row he came from', (id) => {
+  it.each(rows.map((k) => [k.id] as const))('%s: its row is marked exactly when it is the row he came from', (id) => {
     expect(id).not.toBe('')
-    for (const key of drawnKeys(id)) expect(key.current, `${key.id} with ${id} picked`).toBe(key.id === id)
+    for (const row of drawnRows(id)) expect(row.current, `${row.id} with ${id} picked`).toBe(row.id === id)
   })
 
   it('marks nothing when the row he picked is no longer drawn', () => {
-    expect(cameFrom(rows, 'th-dddddd000009')).toBeNull()
-    expect(drawnKeys('th-dddddd000009').filter((k) => k.current)).toEqual([])
+    expect(drawnRows('th-dddddd000009').filter((k) => k.current)).toEqual([])
   })
 })
 

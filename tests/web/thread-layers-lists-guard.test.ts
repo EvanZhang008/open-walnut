@@ -43,8 +43,8 @@ const LIST_COMPONENT = 'export const OrgThreads = memo(function OrgThreads('
 /** The names of the nested display, gone from the web source. */
 const NESTED = ['org-thread-parent"', 'org-thread-branch', 'org-thread-under', 'ThreadParentCard', 'ThreadBranchRow', 'drawEntries', 'layerLists', 'layerFlatLists', 'layerThreadGroups', 'plainLists', 'useLayerLists', 'LayerDragArea', 'LayerGrip', 'jumpToParent', 'LayerNote']
 /** Who reads a thread's parent in the web. */
-// The cards' Tree (request-view-tree-model.ts) reads the same parentLines.
-const PARENT_READERS = ['web/src/components/org/ThreadLayerMenu.tsx', 'web/src/components/org/ThreadParentLine.tsx', 'web/src/components/org/request-view-tree-model.ts']
+// The cards' Tree (thread-cards-tree-model.ts parentsHere) reads the same parentLines.
+const PARENT_READERS = ['web/src/components/org/ThreadLayerMenu.tsx', 'web/src/components/org/ThreadParentLine.tsx', 'web/src/components/org/thread-cards-tree-model.ts']
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

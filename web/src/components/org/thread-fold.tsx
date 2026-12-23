@@ -46,6 +46,7 @@ import { CARD_ROWS } from './leave-motion-names';
 import { STAY_GREYED, STAY_LIVE } from '@/utils/stay-live';
 import { useAckStayAttrs } from './ack-stay-store';
 import { useCardIds } from './card-ids';
+import { TREE_ROW_TITLE, taskLabelOf, useTreeRow } from './thread-tree-row';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -125,6 +126,8 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
  */
 export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid, latest = false, inList = false, status, boxKeys }: { status?: HeadStatus | null; boxKeys?: readonly string[]; focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string; latest?: boolean; inList?: boolean } = {}) {
   const byState = useExperimental('threads_fold_by_state');
+  // In the Tree every card is its one line, whatever its fold in the List is (thread-tree-row.ts): the fold kept is untouched.
+  const treeRow = useTreeRow();
   const group = byState ? foldGroupOf(badge) : badge.group;
   const below = useKeysBelow();
   // His press holds it in its list's stay: read here from the store its data-ack-stay reads (FoldPlace `stay`).
@@ -207,7 +210,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const latestHeld = nameHeld && !had;
   const keptRef = useKeptHeight(roomNow, kept && !roomNow);
   const cardRef = useLeanCallback((el: HTMLLIElement | null) => { keptRef.current = el; mark.current = el; }, [keptRef]);
-  return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef, readLine, peeked: read && !readLine };
+  return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded || !!treeRow, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef, readLine, peeked: read && !readLine };
 }
 
 /** The part of thread `id` drawn at the top of its card now: its head, pinned or not, or its one line. In the list his press is in (two panes may show the thread). */
@@ -320,6 +323,10 @@ export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see t
  * description the card draws, its time, for freshLatest). It is marked `data-tldr`. `description`: the
  * words of the open card's Description row (cardDescriptionOf), which its line never says, as the open
  * card's head never does, nor a sentence of its boxes' words (`boxWords`, the open card's everyBoxText): folded and open, the card says the same line.
+ *
+ * In the Tree (thread-tree-row.ts) this same row is every thread's row: its Show goes to the card in
+ * the List, a sub-thread is one indent in, the row he came from is marked, and it names the task the
+ * card names in the List (the task below it came from, or the one it was moved from).
  */
 export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false, read = false }: { read?: boolean; t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
   const names = useCardNames();
@@ -331,26 +338,33 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   const latest = shown.trim() ? shown : null;
   const title = ids(t.title);
   const stay = useAckStayAttrs(t.id);
+  const row = useTreeRow();
+  const li = useRef<HTMLLIElement>(null);
+  const child = !!row?.isChild(t);
+  const above = row?.nameAbove(t);
+  const from = row ? taskLabelOf(t, row.name) : null;
   const words = latest
-    ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
-        <span className="org-thread-folded-subject" data-testid="org-thread-title">{title}</span>
-        <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
-          <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{latest}</span>
-        </span>
-      </span>)
-    : <span className={FOLD_WORDS} data-testid="org-thread-title">{title}</span>;
-  return (
-    <li className="org-thread-folded" data-testid="org-thread" data-thread-id={t.id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(read ? { ...stay, ...STAY_GREYED } : {})}>
+  ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
+      <span className="org-thread-folded-subject" data-testid="org-thread-title">{title}</span>
+      <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
+        <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{latest}</span>
+      </span>
+    </span>)
+  : <span className={FOLD_WORDS} data-testid="org-thread-title">{title}</span>;
+  return (<>
+    {above !== undefined && <li className="org-thread-tree-name" data-testid="org-thread-tree-name">{above}</li>}
+    <li ref={li} className={`org-thread-folded${child ? ' is-branch' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(read ? { ...stay, ...STAY_GREYED } : {})} {...(row ? { 'data-depth': child ? 1 : 0, 'aria-current': row.current(t) ? 'true' as const : undefined } : {})}>
       <AtPressRoot scope={CARD_ROWS}>
-      <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={onShow} title="Show this thread's card"
+      <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"}
         mark={read ? <></> : <ThreadState badge={badge} threadId={t.id} />} words={words}
         {...(read ? { live: STAY_LIVE } : {})}
-        extra={read ? <FoldedStayLabel threadId={t.id} /> : unread || writing || undecided(t) ? (<>
+        extra={read ? <FoldedStayLabel threadId={t.id} /> : from || unread || writing || undecided(t) ? (<>
+          {from && <span className="org-thread-from org-thread-folded-from" data-testid="org-thread-from" data-origin={from.from} title={from.hover}>{from.words}</span>}
           {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet</span>}
           {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}
           {unread && <i className="task-unread-dot org-thread-folded-unread" role="img" aria-label="A reply you have not read" title="A reply you have not read" data-testid="org-thread-folded-unread" />}
         </>) : undefined} />
       </AtPressRoot>
     </li>
-  );
+  </>);
 });

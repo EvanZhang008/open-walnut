@@ -1,6 +1,6 @@
 /**
  * Sub-threads through the real server (experiment threads_layers; src/core/org/thread-branch-out.ts,
- * the Tree's model web/src/components/org/request-view-tree-model.ts):
+ * the Tree's model web/src/components/org/thread-cards-tree-model.ts):
  *
  *   1. Branch out of a later request is the split door's `request`: the request and its follow-up go
  *      into one sub-thread under the thread, numbers kept, the source open; the first request is
@@ -24,7 +24,7 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
 import { entriesOf } from '../../web/src/components/org/request-view-model'
-import { parentsHere, threadTree } from '../../web/src/components/org/request-view-tree-model'
+import { inFamilies, parentsHere } from '../../web/src/components/org/thread-cards-tree-model'
 import type { OrgThread as WebThread } from '../../web/src/api/org-threads'
 
 let server: Server
@@ -108,7 +108,10 @@ describe('sub-threads on a real server', () => {
     expect(entriesOf(src).map((e) => e.r.no)).toEqual([51])
     expect(src.closed).toBeFalsy()
     expect(parentsHere(list, true).get(subId)).toMatchObject({ id: SOURCE })
-    expect(threadTree(list, true).map((x) => [x.id, x.branches.map((b) => b.id)])).toEqual([[SOURCE, [subId]]])
+    // The Tree draws the sub-thread under its parent, one indent in.
+    const tree = inFamilies({ open: list }, ['open'], parentsHere(list, true))
+    expect(tree.lists.open.map((t) => t.id)).toEqual([SOURCE, subId])
+    expect([...tree.child].map((t) => t.id)).toEqual([subId])
     // One level is stored: the sub-thread's later request does not branch out (409), and nothing moves.
     const nested = await api('POST', `/api/v1/tasks/${node}/threads/${subId}/split`, { message: 'tm-b0b1b203', request: true, keep_open: true })
     expect(nested.status).toBe(409)

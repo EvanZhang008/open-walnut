@@ -1,32 +1,14 @@
-/* The Tree of a node's Threads (components/org/request-view-tree.tsx RequestTree, drawn by
-   thread-cards-tree.tsx for the cards' List / Tree): one whole-row key per thread with its branches
-   indented under it (a list row, .btn-block.btn-ghost; 44 px tall on a phone's width). A count line
-   wraps between its counts, never inside one. */
-.org-request-count { font-weight: 400; color: var(--fg-muted); }
+/* The Tree of a node's Threads (components/org/thread-cards-tree.tsx TreeFrame): the List's own lists,
+   every card as its one folded line (thread-fold.tsx ThreadFoldedItem), so a row looks as a folded
+   card does in the List. Only these are the Tree's own: the hint above the rows, a sub-thread's
+   indent under its parent, a named parent's name, the row he came from, and the task a row names. */
 .org-request-note { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
-.org-request-counts-part { white-space: nowrap; }
-.org-request-tree, .org-request-tree-branches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.org-request-tree { gap: 6px; }
-.org-request-tree-closed { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.org-request-tree-row { display: flex; flex-direction: column; min-width: 0; }
-.org-request-tree-open.btn { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: flex-start; gap: 2px 8px; padding-left: 28px; text-align: left; white-space: normal; }
-/* A row's signal (request-view-tree.tsx Signal): the card's Needs you dot, in the 16 px every key
-   keeps free before its name (8 px for the dot, 8 px to the name), so names stand in one column
-   with or without it. It is drawn in the name's first line and takes no room there: a name that
-   wraps keeps its dot beside its first words, and a count line that wraps starts under the name. */
-.org-request-tree-signal { width: 8px; margin: 0 8px 0 -16px; }
-.org-request-tree-title { color: var(--accent-text); font-weight: 500; overflow-wrap: anywhere; }
-.org-request-tree-branches { padding-left: 16px; border-left: 1px solid var(--border); margin-left: 8px; }
 .org-threads-tree-hint { margin-bottom: 8px; }
-/* The threads of tasks below in the Tree (thread-cards-tree.tsx BelowTasks): after the tree, under one quiet heading. */
-.org-threads-tree-part { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
-/* What can be pressed is drawn in the link colour, and only that: a thread's title and a named parent's
-   name (each inside its row's key). A task's name over its threads opens nothing: a heading of the
-   Tree, in its headings' quiet colour and size, told from them by its weight. */
-.org-request-tree-name { color: var(--accent-text); font-weight: 600; overflow-wrap: anywhere; }
-.org-threads-tree-task-name { padding: 4px 12px 0; font-size: var(--font-size-xs); font-weight: 600; color: var(--fg-muted); overflow-wrap: anywhere; }
-/* The line a row's key stands on (request-view-tree.tsx RowLine). The row he came from (back in the
-   Tree after its card) is the list's selected row: the light accent fill, under the key, in the key's corner. */
-.org-request-tree-line { display: flex; min-width: 0; border-radius: var(--radius-sm); }
-.org-request-tree-line:has(> .org-request-tree-open[aria-current='true']) { background: var(--accent-subtle); }
-@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .org-request-tree-open.btn { min-height: 44px; align-items: center; } }
+/* A sub-thread: one indent in, with the rule a tree draws beside its branches. */
+.org-threads-tree .org-thread-folded.is-branch { margin-left: 12px; padding-left: 12px; border-left: 1px solid var(--border); }
+/* A named parent (a name sessions gave sibling threads, no card of its own): a quiet heading over them, it opens nothing. */
+.org-thread-tree-name { list-style: none; padding: 4px 12px 0; font-size: var(--font-size-xs); font-weight: 600; color: var(--fg-muted); overflow-wrap: anywhere; }
+/* The row he came from (back in the Tree after its card) is the list's selected row: the light accent fill. */
+.org-threads-tree .org-thread-folded[aria-current='true'] > .top-thread-line { background: var(--accent-subtle); }
+/* The task a row names (its card's own words in the List), after its line and before Show: it gives way before the title does. */
+.top-thread-line > .org-thread-folded-from { flex: 0 2 auto; min-width: 0; max-width: 40%; font-size: var(--font-size-xs); color: var(--fg-muted); }

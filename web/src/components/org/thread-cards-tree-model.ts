@@ -1,143 +1,110 @@
 /**
- * What the Threads list's Tree holds (thread-cards-tree.tsx; experiment threads_cards_tree). The
- * Tree is a second look at the same cards, and the list draws a card (or a row) for every record the
- * node's read holds: the open ones in their groups, every closed one under Closed, a merged one as its
- * one line (OrgThreads.tsx closedAll, MergedThreadRow.tsx). So the Tree has a row for each record:
- *   tree    the node's own threads in the retired request view's tree (request-view-tree-model.ts threadTree,
- *           which leaves out a task's thread popped up here and a moved or merged copy);
- *   below   the threads of tasks below that came up here, by task, under "From tasks below": the live
- *           ones as rows, the closed ones and every thread of a task that completed folded under one
- *           line at its end (belowClosed), as the node's own closed threads are;
- *   other   the rest the retired request view leaves out (a thread moved or merged away, a record with no
- *           words yet), under "Moved or merged".
- * One row per thread id: a list jump goes by id (thread-focus.ts), so two rows of one id would open
- * the same card. A thread moved to a task below leaves a closed pointer here with its id, and its
- * record there comes up here too (threads_pop_up): the
- * Tree draws only the record from below, where its work is, which is the card the jump lands on.
- * A row opens its card in the list. Pure.
+ * What the Threads list's Tree holds (thread-cards-tree.tsx; experiment threads_cards_tree). The Tree
+ * is the List with every card as its one folded line (thread-fold.tsx ThreadFoldedItem) and each
+ * sub-thread under its parent: the same lists (the groups by state, or the flat lists), in the same
+ * order, drawn by the same components. This file only moves the sub-threads:
+ *
+ *   A family (a parent and its sub-threads, thread-layers-view.ts parentLines) stays together. It
+ *   stands where its FIRST member stands in the List's order: the parent's place, unless a sub-thread
+ *   stands earlier (one that needs him while its parent is at work), so nothing the List shows him
+ *   first is ever drawn lower, or under a folded group, in the Tree. The parent leads, its sub-threads
+ *   follow in the List's order, one indent in.
+ *   Sub-threads of a named parent (a name a session gave siblings, no thread of its own) stand
+ *   together where the first of them stands, under that name.
+ *   One row per thread id: a thread moved to a task below leaves a closed pointer here under the same
+ *   id as its record that came up from below, and the Tree draws the record (where its work is).
+ *
+ * Every thread that is in no family keeps the List's place exactly, so with no sub-thread the Tree's
+ * lists ARE the List's (tests/web/thread-cards-tree.test.ts guards it for the whole class). Pure.
  */
-import { changedForHimAt, decidesHere } from '@open-walnut/thread-view';
+import { parentLines, type ParentLine } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
-import { entriesOf, pageCounts } from './request-view-model';
-import { threadTree, type TreeNode } from './request-view-tree-model';
-
-/** The threads of one task below that came up here, the open ones first, each part newest change first. */
-export interface BelowGroup { id: string; title: string; threads: OrgThread[] }
-
-const newest = (a: OrgThread, b: OrgThread) => changedForHimAt(b).localeCompare(changedForHimAt(a)) || a.id.localeCompare(b.id);
-const openFirst = (a: OrgThread, b: OrgThread) => Number(!!a.closed) - Number(!!b.closed) || newest(a, b);
-
-/** The threads of tasks below that came up here, by task: the task with the newest change (open or closed) first. Pure. */
-export function belowGroups(all: readonly OrgThread[]): BelowGroup[] {
-  const by = new Map<string, OrgThread[]>();
-  for (const t of all) if (t.owner) (by.get(t.owner.task_id) ?? by.set(t.owner.task_id, []).get(t.owner.task_id)!).push(t);
-  return [...by.entries()]
-    .map(([id, threads]) => {
-      const latest = threads.slice().sort(newest)[0]!;
-      // The task's name as its newest thread carries it (a renamed task's older threads keep the old name).
-      return { id, title: latest.owner!.title, threads: threads.sort(openFirst), latest };
-    })
-    .sort((a, b) => newest(a.latest, b.latest))
-    .map(({ id, title, threads }) => ({ id, title, threads }));
-}
+import { liveHere } from './request-view-model';
 
 /**
- * A thread of a task below that is over: closed, or its task completed (its row carries the only
- * reasons it may still be listed for, thread-view.ts aboveReasonsOf: an open task's row carries none).
- * The Tree folds it, as it folds the node's own closed threads. Pure.
+ * Each live thread's parent here, by thread id: its line (parentLines, as the cards' "Parent:" line
+ * reads it) when the parent is a named parent or a live thread of this node; a parent no longer here
+ * leaves the thread at the top. Pure.
  */
-export const overBelow = (t: OrgThread): boolean => !!t.owner && (!!t.closed || t.above !== undefined);
-
-/** Everything the Tree draws: the node's own tree, the groups of tasks below (live rows, then the folded ones), and the rest. */
-export interface CardsTreeRows { tree: TreeNode[]; below: BelowGroup[]; belowClosed: BelowGroup[]; other: OrgThread[] }
-
-export const NO_ROWS: CardsTreeRows = { tree: [], below: [], belowClosed: [], other: [] };
-
-/** The groups with only the threads `keep` takes, the empty ones left out. Pure. */
-const groupsOf = (groups: readonly BelowGroup[], keep: (t: OrgThread) => boolean): BelowGroup[] =>
-  groups.map((g) => ({ ...g, threads: g.threads.filter(keep) })).filter((g) => g.threads.length > 0);
-
-const idsOf = (tree: readonly TreeNode[]): Set<string> => {
-  const out = new Set<string>();
-  const walk = (n: TreeNode) => { if (n.t) out.add(n.t.id); n.branches.forEach(walk); };
-  tree.forEach(walk);
-  return out;
-};
-
-export function cardsTreeRows(all: readonly OrgThread[], walnutOn: boolean): CardsTreeRows {
-  const tree = threadTree(all, walnutOn);
-  const inTree = idsOf(tree);
-  // A record from below whose id the own tree holds (an open copy a cut-off move left here) has its row there.
-  const every = belowGroups(all.filter((t) => !t.owner || !inTree.has(t.id))).filter((g) => g.threads.length > 0);
-  const fromBelow = new Set(every.flatMap((g) => g.threads.map((t) => t.id)));
-  // The rest, once each: a pointer to a thread that came up from below is that thread's row there.
-  const seen = new Set<string>();
-  const other = all.filter((t) => !t.owner && !inTree.has(t.id) && !fromBelow.has(t.id) && !seen.has(t.id) && !!seen.add(t.id)).sort(newest);
-  return { tree, below: groupsOf(every, (t) => !overBelow(t)), belowClosed: groupsOf(every, overBelow), other };
-}
-
-/**
- * The card offers him a decision (it reads Needs you, with its decision box): a thread waiting on him,
- * its decision not asked in a task, and his to answer here (decidesHere: a completed task's thread
- * that came up only for an unread answer is not). Pure.
- */
-export const offersDecision = (t: OrgThread): boolean =>
-  !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered) && decidesHere(t);
-
-/**
- * The counts a Tree row shows, as its card in the list says them: "needs you" exactly when the card
- * offers a decision. The request model reads a thread waiting on him with unread words and no question
- * or choices stored as for his information (thread-requests.ts openThreadStatus), while its card is in
- * Needs you with its decision box: there its newest request counts as needing him. A thread whose card
- * offers no decision (decidesHere) counts no request as needing him. A closed thread of a task below:
- * "Closed". Pure.
- */
-export function cardCounts(t: OrgThread): string {
-  if (t.closed && t.owner) return 'Closed';
-  const entries = entriesOf(t);
-  const decision = offersDecision(t);
-  const asNeeds = entries.some((e) => e.r.status === 'needs');
-  if (decision === asNeeds) return pageCounts(entries);
-  const last = entries.length - 1;
-  return pageCounts(entries.map((e, i) => {
-    if (decision) return i === last ? { ...e, r: { ...e.r, status: 'needs' as const } } : e;
-    return e.r.status === 'needs' ? { ...e, r: { ...e.r, status: 'fyi' as const } } : e;
-  }));
-}
-
-/** The ids of the threads the Tree has a row for. Pure. */
-export function treeIds(rows: CardsTreeRows): Set<string> {
-  const out = idsOf(rows.tree);
-  for (const g of [...rows.below, ...rows.belowClosed]) for (const t of g.threads) out.add(t.id);
-  for (const t of rows.other) out.add(t.id);
+export function parentsHere(all: readonly OrgThread[], walnutOn: boolean): Map<string, ParentLine> {
+  const lines = parentLines(all, walnutOn);
+  const live = new Set(all.filter(liveHere).map((t) => t.id));
+  const out = new Map<string, ParentLine>();
+  for (const [id, line] of lines) if (live.has(id) && (line.named || live.has(line.id))) out.set(id, line);
   return out;
 }
 
-/** The records of the node's read the Tree has no row for (none, by design: a guard reads it). Pure. */
-export function missingFromTree(all: readonly OrgThread[], rows: CardsTreeRows): OrgThread[] {
-  const ids = treeIds(rows);
-  return all.filter((t) => !ids.has(t.id));
+/** The List's lists with each family together (see the header). */
+export interface Families<K extends string> {
+  lists: Record<K, OrgThread[]>;
+  /** The rows drawn one indent in: a sub-thread under its parent, or under its named parent's name. */
+  child: ReadonlySet<OrgThread>;
+  /** The first sub-thread of a named parent, with that name: said on a line above its row. */
+  named: ReadonlyMap<OrgThread, string>;
 }
 
-/** An open thread is drawn below the node's own (the own tree's "No open threads" would say otherwise). Pure. */
-export const openBelow = (rows: CardsTreeRows): boolean => rows.below.length > 0;
+/** The record from below stands for the pointer a move left here under its id. */
+const isPointer = (t: OrgThread, below: ReadonlySet<string>): boolean => !t.owner && !!t.movedTo && below.has(t.id);
+
+/**
+ * `lists` (the List's own, each in the List's order) with every family together, `order` being the
+ * order the List draws them in. `parents`: each sub-thread's parent (parentsHere). Pure.
+ */
+export function inFamilies<K extends string>(lists: Readonly<Record<K, readonly OrgThread[]>>, order: readonly K[], parents: ReadonlyMap<string, ParentLine>): Families<K> {
+  const drawn = order.flatMap((k) => lists[k].map((t) => ({ k, t })));
+  const below = new Set(drawn.filter(({ t }) => !!t.owner).map(({ t }) => t.id));
+  const rows = drawn.filter(({ t }) => !isPointer(t, below));
+  // The node's own threads by id: only they have a parent here, or are one.
+  const own = new Map<string, OrgThread>();
+  for (const { t } of rows) if (!t.owner && !own.has(t.id)) own.set(t.id, t);
+  // The family a thread is in, by its head's id: its parent's (a parent of a parent: the topmost, so no
+  // row is drawn twice), a named parent's name id, or none (a thread alone, or a parent not drawn here).
+  const familyOf = (t: OrgThread): { id: string; name?: string } | null => {
+    if (t.owner || own.get(t.id) !== t) return null;
+    let line = parents.get(t.id);
+    for (let hops = 0; line && !line.named && hops < 8; hops++) {
+      const up = own.has(line.id) ? parents.get(line.id) : undefined;
+      if (!up) break;
+      line = up;
+    }
+    if (!line) return null;
+    if (line.named) return { id: line.id, name: line.title };
+    return own.has(line.id) && line.id !== t.id ? { id: line.id } : null;
+  };
+  const under = new Map<string, OrgThread[]>();
+  const names = new Map<string, string>();
+  for (const { t } of rows) {
+    const f = familyOf(t);
+    if (!f) continue;
+    (under.get(f.id) ?? under.set(f.id, []).get(f.id)!).push(t);
+    if (f.name !== undefined) names.set(f.id, f.name);
+  }
+  const out = Object.fromEntries(order.map((k) => [k, [] as OrgThread[]])) as Record<K, OrgThread[]>;
+  const child = new Set<OrgThread>();
+  const named = new Map<OrgThread, string>();
+  const placed = new Set<OrgThread>();
+  for (const { k, t } of rows) {
+    if (placed.has(t)) continue;
+    const f = familyOf(t);
+    const key = f?.id ?? (own.get(t.id) === t ? t.id : null);
+    const subs = key === null ? [] : under.get(key) ?? [];
+    // The family's head: the parent's own row (none for a named parent, and none for a thread alone but itself).
+    const head = f ? (names.has(f.id) ? null : own.get(f.id)!) : t;
+    for (const m of [...(head ? [head] : []), ...subs]) {
+      placed.add(m);
+      out[k].push(m);
+      if (m !== head) child.add(m);
+    }
+    if (f && !head && subs[0]) named.set(subs[0], names.get(f.id)!);
+  }
+  return { lists: out, child, named };
+}
 
 /** Where a tree row goes: the card's thread id, and the task below whose record it is (none: the node's own). */
 export interface RowCard { id: string; owner?: string }
 
-/**
- * The card a tree row opens: the thread's own; a named parent's (no card of its own) its first
- * sub-thread's; a thread of a task below names that task, so the jump lands on that record's card and
- * never on a pointer here with the same id; none for an id the Tree does not hold. Pure.
- */
-export function rowCard(rows: CardsTreeRows, id: string): RowCard | null {
-  for (const n of rows.tree) {
-    if (n.id === id) return n.t ? { id: n.id } : n.branches[0] ? { id: n.branches[0].id } : null;
-    if (n.branches.some((b) => b.id === id)) return { id };
-  }
-  for (const g of [...rows.below, ...rows.belowClosed]) if (g.threads.some((t) => t.id === id)) return { id, owner: g.id };
-  return rows.other.some((t) => t.id === id) ? { id } : null;
-}
+/** The card a row opens: its own record's, so a jump never lands on a pointer here with the same id. Pure. */
+export const rowCard = (t: Pick<OrgThread, 'id' | 'owner'>): RowCard => ({ id: t.id, ...(t.owner ? { owner: t.owner.task_id } : {}) });
 
 /**
  * A view's place in the list's one scroll box (List and Tree are drawn in the same box), as what he
@@ -199,6 +166,3 @@ export function restoredTop(place: ViewPlace | undefined, now: BoxNow): number {
   if (place.row && now.row !== null) return Math.max(0, now.top + now.row - place.row.offset);
   return Math.max(0, now.top + now.root - place.root);
 }
-
-/** The row marked as the one he came from: the last row he went to a card from, while the Tree still draws it. Pure. */
-export const cameFrom = (rows: CardsTreeRows, id: string | null): string | null => (id && rowCard(rows, id) ? id : null);

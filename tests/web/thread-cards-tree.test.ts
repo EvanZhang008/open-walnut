@@ -1,22 +1,27 @@
 /**
- * What the Threads list's Tree holds and where its rows go (web/src/components/org/thread-cards-tree-model.ts).
+ * What the Threads list's Tree holds (web/src/components/org/thread-cards-tree-model.ts inFamilies).
  *
- * The guard of the class: the Tree is a second look at the list's cards, and the list draws every
- * record of the node's read (each open one in a group, each closed one under Closed, a merged one as
- * its line), so every record has a row in the Tree. 2026-12-19 a walk found the threads of tasks below
- * that came up in a node's list drawn as cards there and missing from the Tree (the new screen's tree
- * leaves them out); a review then found the moved and merged ones the list's Closed draws missing too.
- * `missingFromTree` reads every record of the read, so a new kind the Tree leaves out fails here,
- * whatever its fields. Made-up threads only.
+ * The guard of the class: the Tree is the List with each sub-thread under its parent, never a second
+ * list with its own groups, order or rows. 2026-12-23 a first-use walk found the Tree still the retired
+ * view's tree: 28 rows sorted only by time, the threads that needed a decision scattered among them
+ * with no mark, each row a number of its own that no card carried. So:
+ *   - with no sub-thread, the Tree's lists ARE the List's, for every list and every state;
+ *   - with sub-threads, every thread that is in no family keeps its place, each family stands where
+ *     its first member stands in the List, and every record is drawn once;
+ *   - the source holds one row, one grouping and one order: the Tree file draws no row of its own and
+ *     sorts nothing.
+ * Made-up threads only.
  */
+import { readFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { NO_ROWS, cardCounts, belowGroups, cardsTreeRows, missingFromTree, openBelow, overBelow, rowCard, treeIds, type CardsTreeRows } from '../../web/src/components/org/thread-cards-tree-model'
+import { inFamilies, parentsHere, rowCard } from '../../web/src/components/org/thread-cards-tree-model'
+import { taskLabelOf } from '../../web/src/components/org/thread-tree-row'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { threadGroupWhy } from '../../src/core/org/thread-groups'
-import { decidesHere } from '../../src/core/org/thread-view'
-import type { TreeNode } from '../../web/src/components/org/request-view-tree-model'
+import { THREAD_GROUPS, groupThreads, type ThreadGroup } from '../../src/core/org/thread-groups'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString()
+const NOW = Date.parse(at(600))
 function thread(id: string, title: string, min: number, extra: Record<string, unknown> = {}): OrgThread {
   return {
     id, title, state: 'answered', createdAt: at(min), updatedAt: at(min + 1),
@@ -26,180 +31,178 @@ function thread(id: string, title: string, min: number, extra: Record<string, un
 }
 const under = (id: string, name?: string) => ({ branchOf: { id, ...(name ? { name } : {}), by: 'node', at: at(0), via: 'said' } })
 const from = (task: string, title: string) => ({ owner: { task_id: task, title } })
+const closed = (min: number) => ({ closed: { how: 'acked', at: at(min), by: 'human' } })
 
-const all = [
-  thread('th-aaaaaa000001', 'Release the catalogue', 1),
-  thread('th-aaaaaa000002', 'Pick the cover', 2, under('th-aaaaaa000001')),
-  thread('th-aaaaaa000003', 'Book the van', 3, under('tp-abcdef123456', 'Office move')),
-  thread('th-aaaaaa000004', 'Measure the desks', 4, under('tp-abcdef123456', 'Office move')),
-  thread('th-aaaaaa000005', 'Rename the tab', 5, { closed: { how: 'acked', at: at(6), by: 'human' } }),
-  // Threads of two tasks below that came up here, one of them closed.
-  thread('th-bbbbbb000001', 'Order the paper', 7, from('task-paper', 'Paper supply')),
-  thread('th-bbbbbb000002', 'Check the invoice', 8, { ...from('task-paper', 'Paper supply'), closed: { how: 'acked', at: at(9), by: 'human' } }),
-  thread('th-bbbbbb000003', 'Fix the printer', 9, from('task-printer', 'Printer repair')),
-  // The rest the new screen's tree leaves out: a merged copy, a moved copy, a record with no words yet.
-  thread('th-cccccc000001', 'Merged away', 10, { mergedInto: 'th-aaaaaa000001', closed: { how: 'dropped', at: at(10), by: 'agent' } }),
-  thread('th-cccccc000002', 'Moved away', 11, { movedTo: { task: 'task-elsewhere', title: 'Elsewhere', at: at(11), by: 'agent' }, closed: { how: 'dropped', at: at(11), by: 'agent' } }),
-  { ...thread('th-cccccc000003', 'Empty', 12), messages: [] } as unknown as OrgThread,
-]
-const rows = cardsTreeRows(all, true)
+/** The List's groups of `all`, as OrgThreads makes them (thread-groups.ts groupThreads). */
+const listOf = (all: readonly OrgThread[]) => groupThreads(all as never, NOW) as unknown as Record<ThreadGroup, OrgThread[]>
+const treeOf = (all: readonly OrgThread[]) => inFamilies(listOf(all), THREAD_GROUPS, parentsHere(all, true))
+const ids = (lists: Record<ThreadGroup, OrgThread[]>) => Object.fromEntries(THREAD_GROUPS.map((g) => [g, lists[g].map((t) => `${t.id}${t.owner ? `@${t.owner.task_id}` : ''}`)]))
 
-describe('the Tree holds every thread the list draws as a card', () => {
-  it('none is missing', () => {
-    expect(missingFromTree(all, rows).map((t) => t.id)).toEqual([])
-  })
-  it('the threads of tasks below are under their task, the open before the closed', () => {
-    // Paper supply's closed invoice (closed at minute 9) is as new as the printer's last words (minute 9): the
-    // closed thread counts, and the tie goes by id, so Paper supply leads.
-    expect(belowGroups(all).map((g) => [g.title, g.threads.map((t) => t.id)])).toEqual([
-      ['Paper supply', ['th-bbbbbb000001', 'th-bbbbbb000002']],
-      ['Printer repair', ['th-bbbbbb000003']],
-    ])
-  })
-  it('a merged or moved copy and a record with no words are under Moved or merged, newest first', () => {
-    expect(rows.other.map((t) => t.id)).toEqual(['th-cccccc000003', 'th-cccccc000002', 'th-cccccc000001'])
-  })
-  it('a task is placed by its newest change, closed threads too, and named as its newest thread names it', () => {
-    const renamed = [
-      thread('th-dddddd000001', 'Order toner', 1, from('task-ink', 'Ink')),
-      thread('th-dddddd000002', 'Return the cartridge', 30, { ...from('task-ink', 'Ink and toner'), closed: { how: 'acked', at: at(31), by: 'human' } }),
-      thread('th-dddddd000003', 'Book the courier', 20, from('task-post', 'Post room')),
-    ]
-    expect(belowGroups(renamed).map((g) => [g.title, g.threads.map((t) => t.id)])).toEqual([
-      ['Ink and toner', ['th-dddddd000001', 'th-dddddd000002']],
-      ['Post room', ['th-dddddd000003']],
-    ])
-  })
-  it('an open thread below is seen, so the own tree says no "No open threads"', () => {
-    expect(openBelow(rows)).toBe(true)
-    expect(openBelow(cardsTreeRows(all.filter((t) => !t.owner || t.closed), true))).toBe(false)
-  })
-  it('the guard sees a thread left out', () => {
-    expect(missingFromTree(all, { ...rows, below: [], belowClosed: [] }).map((t) => t.id).sort()).toEqual(['th-bbbbbb000001', 'th-bbbbbb000002', 'th-bbbbbb000003'])
-    expect(missingFromTree(all, { ...rows, other: [] }).map((t) => t.id).sort()).toEqual(['th-cccccc000001', 'th-cccccc000002', 'th-cccccc000003'])
-  })
-})
-
-describe('the threads of tasks below that are over are folded, as the node\'s own closed threads are', () => {
-  // A task below that completed: each of its rows carries the only reasons it may still be listed for (`above`).
-  const done = (id: string, title: string, min: number, extra: Record<string, unknown> = {}) => thread(id, title, min, { ...from('task-done', 'Bench repair'), above: ['reply_unread'], ...extra })
-  const withDone = [...all, done('th-eeeeee000001', 'Which paint', 20), done('th-eeeeee000002', 'Which brush', 21, { state: 'needs' })]
-  const r = cardsTreeRows(withDone, true)
-  const idsOf = (groups: CardsTreeRows['below']) => groups.map((g) => [g.title, g.threads.map((t) => t.id)])
-  it('a closed thread of a task below and every thread of a completed task are over; an open task\'s open thread and the node\'s own are not', () => {
-    expect(withDone.filter(overBelow).map((t) => t.id)).toEqual(['th-bbbbbb000002', 'th-eeeeee000001', 'th-eeeeee000002'])
-  })
-  it('the live rows hold none of them, the fold holds them all, under their tasks', () => {
-    expect(idsOf(r.below)).toEqual([['Paper supply', ['th-bbbbbb000001']], ['Printer repair', ['th-bbbbbb000003']]])
-    expect(idsOf(r.belowClosed)).toEqual([['Bench repair', ['th-eeeeee000002', 'th-eeeeee000001']], ['Paper supply', ['th-bbbbbb000002']]])
-  })
-  it('the guard of the class: no thread that is over stands among the live rows, and none is in both parts or in neither', () => {
-    const live = r.below.flatMap((g) => g.threads), folded = r.belowClosed.flatMap((g) => g.threads)
-    expect(live.filter(overBelow)).toEqual([])
-    expect(folded.filter((t) => !overBelow(t))).toEqual([])
-    expect([...live, ...folded].map((t) => t.id).sort()).toEqual(withDone.filter((t) => t.owner).map((t) => t.id).sort())
-    expect(new Set([...live, ...folded].map((t) => t.id)).size).toBe(live.length + folded.length)
-  })
-  it('a folded row is still a row: counted by the guard, and it opens its own record\'s card', () => {
-    expect(missingFromTree(withDone, r)).toEqual([])
-    expect(treeIds(r).has('th-eeeeee000001')).toBe(true)
-    expect(rowCard(r, 'th-eeeeee000001')).toEqual({ id: 'th-eeeeee000001', owner: 'task-done' })
-    expect(rowCard(r, 'th-bbbbbb000002')).toEqual({ id: 'th-bbbbbb000002', owner: 'task-paper' })
-  })
-  it('only folded threads below: no open thread is seen below', () => {
-    expect(openBelow(cardsTreeRows(withDone.filter((t) => !t.owner || overBelow(t)), true))).toBe(false)
-  })
-})
-
-describe('rowCard: the card a row opens', () => {
-  it('a thread, a sub-thread, a thread of a task below and a moved one open their own card', () => {
-    for (const id of ['th-aaaaaa000001', 'th-aaaaaa000002', 'th-aaaaaa000004', 'th-cccccc000002']) expect(rowCard(rows, id)).toEqual({ id })
-  })
-  it('a thread of a task below names its task, so the jump lands on that record and not on a pointer here', () => {
-    expect(rowCard(rows, 'th-bbbbbb000002')).toEqual({ id: 'th-bbbbbb000002', owner: 'task-paper' })
-  })
-  it('a named parent opens its first (oldest) sub-thread', () => {
-    expect(rows.tree.some((n) => n.id === 'tp-abcdef123456' && !n.t)).toBe(true)
-    expect(rowCard(rows, 'tp-abcdef123456')).toEqual({ id: 'th-aaaaaa000003' })
-  })
-  it('an id not in the Tree opens nothing', () => {
-    expect(rowCard(rows, 'th-aaaaaa000009')).toBeNull()
-    expect(rowCard(NO_ROWS, 'th-aaaaaa000001')).toBeNull()
-  })
-})
-
-/** Every row's thread id, as many times as the Tree draws it. */
-function rowIds({ tree, below, other }: CardsTreeRows): string[] {
-  const out: string[] = []
-  const walk = (n: TreeNode) => { if (n.t) out.push(n.t.id); n.branches.forEach(walk) }
-  tree.forEach(walk)
-  for (const g of below) for (const t of g.threads) out.push(t.id)
-  for (const t of other) out.push(t.id)
+const STATES = ['needs', 'answered', 'working', 'pending', 'new'] as const
+/** A sweep of made-up threads over every state, own and from below, open and closed, none under a parent. */
+function sweep(): OrgThread[] {
+  const out: OrgThread[] = []
+  let n = 0
+  for (const state of STATES) for (const below of [false, true]) for (const shut of [false, true]) {
+    n++
+    out.push(thread(`th-sweep${String(n).padStart(6, '0')}`, `Topic ${n}`, n * 3, { state, ...(below ? from(`task-${n % 3}`, `Task ${n % 3}`) : {}), ...(shut ? closed(n * 3 + 2) : {}) }))
+  }
   return out
 }
 
-describe('one row per thread id (a list jump goes by id)', () => {
-  // A thread moved to a task below: the closed pointer here keeps its id, and its record there came up here.
-  const pointer = thread('th-eeeeee000001', 'Order the paper', 3, { movedTo: { task: 'task-paper', title: 'Paper supply', at: at(4), by: 'agent' }, closed: { how: 'dropped', at: at(4), by: 'agent' } })
-  const there = thread('th-eeeeee000001', 'Order the paper', 5, { ...from('task-paper', 'Paper supply'), state: 'needs' })
-  const withMove = [...all, pointer, there]
-  const moved = cardsTreeRows(withMove, true)
-  it('a pointer whose thread came up from below has the one row there, where its card is', () => {
-    expect(rowIds(moved).filter((id) => id === 'th-eeeeee000001')).toEqual(['th-eeeeee000001'])
-    expect(moved.below.find((g) => g.id === 'task-paper')!.threads.map((t) => t.id)).toContain('th-eeeeee000001')
-    expect(moved.other.map((t) => t.id)).not.toContain('th-eeeeee000001')
-    expect(missingFromTree(withMove, moved)).toEqual([])
+describe('the Tree is the List: the same groups in the same order', () => {
+  it('with no sub-thread, every group of the Tree holds the List\'s threads in the List\'s order', () => {
+    const all = sweep()
+    const tree = treeOf(all)
+    expect(ids(tree.lists)).toEqual(ids(listOf(all)))
+    expect(tree.child.size).toBe(0)
+    expect(tree.named.size).toBe(0)
+    // The sweep reaches the groups he reads first and the folded ones.
+    for (const g of ['needs', 'working', 'done'] as const) expect(tree.lists[g].length, g).toBeGreaterThan(0)
+    expect(THREAD_GROUPS.filter((g) => tree.lists[g].length > 0).length).toBeGreaterThanOrEqual(4)
   })
-  it('no id is drawn twice, whatever the read holds', () => {
-    // An open copy a cut-off move left here, beside its record from below; two pointers of one id.
-    const copy = thread('th-eeeeee000002', 'Book the hall', 6)
-    const copyThere = thread('th-eeeeee000002', 'Book the hall', 7, from('task-hall', 'Hall booking'))
-    const twice = thread('th-eeeeee000003', 'Gone twice', 8, { mergedInto: 'th-aaaaaa000001', closed: { how: 'dropped', at: at(8), by: 'agent' } })
-    const odd = cardsTreeRows([...withMove, copy, copyThere, twice, { ...twice }], true)
-    const ids = rowIds(odd)
-    expect(ids.length).toBe(new Set(ids).size)
+
+  // The whole class: whatever sub-threads a list holds, a thread in no family never moves, and a
+  // family stands at its first member's place. Each case hangs some of the sweep's own threads under others.
+  const own = sweep().filter((t) => !t.owner)
+  const CASES: Array<[string, Array<[number, number]>]> = [
+    ['one sub-thread under a parent in the same group', [[1, 0]]],
+    ['a sub-thread that needs him under a parent at work', [[0, 4]]],
+    ['a closed sub-thread under an open parent', [[1, 2]]],
+    ['two parents, sub-threads in several groups', [[2, 0], [3, 0], [5, 4], [7, 4]]],
+    ['every other thread under the first', own.slice(1).map((_, i) => [i + 1, 0] as [number, number]).filter((_, i) => i % 2 === 0)],
+  ]
+  it.each(CASES)('%s', (_name, pairs) => {
+    const parentOf = new Map(pairs.map(([c, p]) => [own[c]!.id, own[p]!.id]))
+    const all = sweep().map((t) => (!t.owner && parentOf.has(t.id) ? { ...t, ...under(parentOf.get(t.id)!) } as OrgThread : t))
+    const list = listOf(all)
+    const tree = treeOf(all)
+    const flatList = THREAD_GROUPS.flatMap((g) => list[g].map((t) => ({ g, t })))
+    const flatTree = THREAD_GROUPS.flatMap((g) => tree.lists[g].map((t) => ({ g, t })))
+    // Every record once.
+    expect(flatTree.map((x) => x.t).sort((a, b) => a.id.localeCompare(b.id) || Number(!!a.owner) - Number(!!b.owner))).toEqual(flatList.map((x) => x.t).sort((a, b) => a.id.localeCompare(b.id) || Number(!!a.owner) - Number(!!b.owner)))
+    // The family of a record: its parent's id, or its own.
+    const fam = (t: OrgThread) => (t.owner ? `${t.id}@${t.owner.task_id}` : parentOf.get(t.id) ?? t.id)
+    // The Tree's families, in the order drawn, with the group each stands in ...
+    const treeFams = flatTree.filter((x, i) => flatTree.findIndex((y) => fam(y.t) === fam(x.t)) === i).map((x) => `${x.g}:${fam(x.t)}`)
+    // ... are the List's, each at its first member's place.
+    const listFams = flatList.filter((x, i) => flatList.findIndex((y) => fam(y.t) === fam(x.t)) === i).map((x) => `${x.g}:${fam(x.t)}`)
+    expect(treeFams).toEqual(listFams)
+    // A family is drawn together: its parent, then its sub-threads in the List's order, each one indent in.
+    for (const [child, parent] of parentOf) {
+      const at = flatTree.findIndex((x) => x.t.id === parent && !x.t.owner)
+      const subs = flatList.filter((x) => !x.t.owner && parentOf.get(x.t.id) === parent).map((x) => x.t.id)
+      expect(flatTree.slice(at + 1, at + 1 + subs.length).map((x) => x.t.id), `under ${parent}`).toEqual(subs)
+      expect(tree.child.has(all.find((t) => t.id === child && !t.owner)!), child).toBe(true)
+    }
+    expect(tree.child.size).toBe(parentOf.size)
+  })
+
+  it('what needs him is never drawn lower than the List draws it: a sub-thread that needs him brings its family to Needs you', () => {
+    const all = [
+      thread('th-aaaaaa000001', 'Plan the fair', 1, { state: 'working' }),
+      thread('th-aaaaaa000002', 'Pick the hall', 2, { state: 'needs', ...under('th-aaaaaa000001') }),
+      thread('th-aaaaaa000003', 'Print the flyers', 3, { state: 'working', ...under('th-aaaaaa000001') }),
+      thread('th-aaaaaa000004', 'Choose the date', 4, { state: 'needs' }),
+    ]
+    expect(ids(listOf(all)).needs).toEqual(['th-aaaaaa000004', 'th-aaaaaa000002'])
+    const tree = treeOf(all)
+    expect(ids(tree.lists).needs).toEqual(['th-aaaaaa000004', 'th-aaaaaa000001', 'th-aaaaaa000002', 'th-aaaaaa000003'])
+    expect(tree.lists.working).toEqual([])
+    expect([...tree.child].map((t) => t.id).sort()).toEqual(['th-aaaaaa000002', 'th-aaaaaa000003'])
+  })
+
+  it('sub-threads of a named parent stand together under its name, where the first of them stands', () => {
+    const all = [
+      thread('th-aaaaaa000001', 'Book the van', 1, { state: 'working', ...under('tp-abcdef123456', 'Office move') }),
+      thread('th-aaaaaa000002', 'Measure the desks', 2, { state: 'needs', ...under('tp-abcdef123456', 'Office move') }),
+      thread('th-aaaaaa000003', 'Water the plants', 3, { state: 'needs' }),
+    ]
+    const tree = treeOf(all)
+    expect(ids(tree.lists).needs).toEqual(['th-aaaaaa000003', 'th-aaaaaa000002', 'th-aaaaaa000001'])
+    expect([...tree.named].map(([t, name]) => [t.id, name])).toEqual([['th-aaaaaa000002', 'Office move']])
+    expect(tree.child.size).toBe(2)
+  })
+
+  it('a parent that is not in the lists (filtered out, or in Pending triage) leaves its sub-thread at its own place', () => {
+    const parent = thread('th-aaaaaa000001', 'Plan the fair', 1, { state: 'working' })
+    const sub = thread('th-aaaaaa000002', 'Pick the hall', 2, { state: 'needs', ...under('th-aaaaaa000001') })
+    const all = [parent, sub]
+    const lists = listOf([sub])
+    const tree = inFamilies(lists, THREAD_GROUPS, parentsHere(all, true))
+    expect(ids(tree.lists)).toEqual(ids(lists))
+    expect(tree.child.size).toBe(0)
+  })
+
+  it('one row per thread id: a thread moved to a task below is drawn as its record from below, not as the pointer left here', () => {
+    const pointer = thread('th-cccccc000001', 'Repaint the gate', 10, { movedTo: { task: 'task-gate', title: 'Gate paint', at: at(11), by: 'agent' }, closed: { how: 'dropped', at: at(11), by: 'agent' } })
+    const record = thread('th-cccccc000001', 'Repaint the gate', 10, { ...from('task-gate', 'Gate paint'), state: 'needs' })
+    const alone = thread('th-cccccc000002', 'Oil the hinge', 12, { movedTo: { task: 'task-gone', title: 'Hinges', at: at(13), by: 'agent' }, closed: { how: 'dropped', at: at(13), by: 'agent' } })
+    const lists = { open: [record], closed: [pointer, alone] }
+    const tree = inFamilies(lists, ['open', 'closed'], new Map())
+    expect(tree.lists.open).toEqual([record])
+    // A pointer whose record did not come up here keeps its row.
+    expect(tree.lists.closed).toEqual([alone])
+    expect(rowCard(record)).toEqual({ id: 'th-cccccc000001', owner: 'task-gate' })
+    expect(rowCard(alone)).toEqual({ id: 'th-cccccc000002' })
+  })
+
+  it('the flat lists go the same way: a family stands in the first list one of its threads is in', () => {
+    const parent = thread('th-aaaaaa000001', 'Plan the fair', 1)
+    const sub = thread('th-aaaaaa000002', 'Pick the hall', 2, under('th-aaaaaa000001'))
+    const other = thread('th-aaaaaa000003', 'Water the plants', 3)
+    const tree = inFamilies({ open: [other, sub], snoozed: [], hidden: [parent], closed: [] }, ['open', 'snoozed', 'hidden', 'closed'], parentsHere([parent, sub, other], true))
+    expect(tree.lists.open.map((t) => t.id)).toEqual(['th-aaaaaa000003', 'th-aaaaaa000001', 'th-aaaaaa000002'])
+    expect(tree.lists.hidden).toEqual([])
   })
 })
 
-describe('cardCounts: a row says "needs you" exactly when its card offers a decision', () => {
-  const waiting = { ...thread('th-ffffff000001', 'Pick the supplier', 1, from('task-paper', 'Paper supply')), state: 'needs' } as OrgThread
-  it('an open task\'s thread waiting on him needs him', () => {
-    expect(cardCounts(waiting)).toMatch(/needs you/i)
+describe('a row names the task its card names in the List', () => {
+  it('a thread of a task below says that task, as its card does', () => {
+    expect(taskLabelOf(thread('th-bbbbbb000001', 'Order the paper', 7, from('task-paper', 'Paper supply')), 'Lead')).toMatchObject({ words: 'From Paper supply', from: 'below' })
   })
-  it('a completed task\'s thread, up only for an unread answer, is no decision: for his information', () => {
-    const done = { ...waiting, above: ['reply_unread'] } as unknown as OrgThread
-    expect(cardCounts(done)).not.toMatch(/needs you/i)
-    expect(cardCounts(done)).toMatch(/for your information/i)
+  it('a thread moved here says the task it came from', () => {
+    expect(taskLabelOf(thread('th-bbbbbb000002', 'Check the invoice', 8, { movedFrom: { task: 'task-paper', title: 'Paper supply' } }), 'Lead')).toMatchObject({ words: 'Moved here from Paper supply' })
   })
-  it('a thread waiting on him with an unread answer and no question or choices stored needs him, as its card does', () => {
-    const unread = { ...waiting, messages: [{ ...waiting.messages[0]!, answer: { at: at(2), text: 'Here is what I found.' } }] } as unknown as OrgThread
-    expect(cardCounts(unread)).toMatch(/needs you/i)
-    expect(cardCounts({ ...unread, owner: undefined } as unknown as OrgThread)).toMatch(/needs you/i)
+  it('a thread he or this task opened here names no other task', () => {
+    expect(taskLabelOf(thread('th-bbbbbb000003', 'Fix the printer', 9), 'Lead')).toBeNull()
   })
-  it('a closed thread of a task below says Closed', () => {
-    expect(cardCounts({ ...waiting, closed: { how: 'acked', at: at(2), by: 'human' } } as unknown as OrgThread)).toBe('Closed')
-  })
+})
 
-  // The guard of the class: every thread a sweep of states makes, own and from below, says "needs you"
-  // exactly when its card reads Needs you and offers him the decision (thread-groups.ts threadGroupWhy,
-  // the group the list draws it in, and decidesHere, the card's decision box). A new state or field that
-  // splits the two fails here with the thread it made.
-  const STATES = ['needs', 'answered', 'working', 'pending', 'new'] as const
-  const sweep: OrgThread[] = []
-  let n = 0
-  for (const state of STATES) for (const unread of [false, true]) for (const choices of [false, true]) for (const asked of [false, true]) for (const where of ['own', 'below', 'below-done'] as const) {
-    n += 1
-    const base = thread(`th-${n.toString(16).padStart(12, '0')}`, `Case ${n}`, 1, where === 'own' ? {} : from('task-sweep', 'Sweep'))
-    sweep.push({
-      ...base, state,
-      messages: [{ ...base.messages[0]!, ...(unread ? { answer: { at: at(2), text: 'An answer.' } } : {}) }],
-      ...(choices ? { options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] } : {}),
-      ...(asked ? { askedIn: { task: 'task-asked', at: at(3) } } : {}),
-      ...(where === 'below-done' ? { above: ['reply_unread'] } : {}),
-    } as unknown as OrgThread)
-  }
-  it.each(sweep.map((t) => [t.title, t] as const))('%s', (_title, t) => {
-    const offers = threadGroupWhy(t as never, true, Date.parse(at(10))).group === 'needs' && decidesHere(t as never)
-    expect(/needs you/i.test(cardCounts(t)), JSON.stringify({ state: t.state, options: !!t.options, askedIn: !!t.askedIn, above: (t as { above?: unknown }).above, owner: !!t.owner, counts: cardCounts(t) })).toBe(offers)
+/**
+ * One row, one grouping, one order. The Tree's files draw no row and no group of their own and sort
+ * nothing: a second copy of any of them is how the Tree and the List came apart.
+ */
+describe('the Tree has no row, group or order of its own', () => {
+  const dir = join(process.cwd(), 'web/src/components/org')
+  const codeOf = (rel: string) => readFileSync(join(dir, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+  const view = codeOf('thread-cards-tree.tsx')
+  const model = codeOf('thread-cards-tree-model.ts')
+
+  it('the retired view\'s tree is gone', () => {
+    for (const f of ['request-view-tree.tsx', 'request-view-tree-model.ts']) expect(existsSync(join(dir, f)), f).toBe(false)
+  })
+  it('the Tree draws no row of its own: no <li>, no button, no state dot, no count line, no number', () => {
+    for (const own of ['<li', '<button', '<ul', 'GROUP_DOT', 'threadNo', 'threadLabel', 'pageCounts', 'DisclosureButton']) {
+      expect(view.includes(own), `${own} in thread-cards-tree.tsx`).toBe(false)
+      expect(model.includes(own), `${own} in thread-cards-tree-model.ts`).toBe(false)
+    }
+  })
+  it('the Tree sorts nothing and groups nothing: its lists are the List\'s, given to it', () => {
+    for (const own of ['.sort(', 'localeCompare', 'changedForHimAt', 'orderedForHim', 'groupThreads', 'threadGroupOf', 'createdAt', 'updatedAt']) {
+      expect(view.includes(own), `${own} in thread-cards-tree.tsx`).toBe(false)
+      expect(model.includes(own), `${own} in thread-cards-tree-model.ts`).toBe(false)
+    }
+  })
+  it('the list draws the Tree with its own list components and its own card', () => {
+    const list = codeOf('OrgThreads.tsx')
+    const frame = list.slice(list.indexOf('<TreeFrame'), list.indexOf('</TreeFrame>'))
+    expect(frame).toMatch(/<OrgThreadsByState key="tree"/)
+    expect(frame).toMatch(/<OrgThreadsFlat /)
+    expect(frame).toMatch(/card=\{\(t\) => card\(t\)\}/)
+    // The row is the folded card's own line, told it is in the Tree by the one context.
+    const fold = codeOf('thread-fold.tsx')
+    expect(fold).toMatch(/folded: drawnFolded \|\| !!treeRow/)
+    expect(fold.match(/className=\{`org-thread-folded/g)).toHaveLength(1)
   })
 })

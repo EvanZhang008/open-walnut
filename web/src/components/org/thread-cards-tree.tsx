@@ -3,17 +3,14 @@
  * threads_layers on).
  *
  *   List   the cards in their groups, as before.
- *   Tree   the node's tree (request-view-tree.tsx RequestTree, its model
- *          request-view-tree-model.ts threadTree): every thread of the node once, each sub-thread
- *          under its parent with its counts, closed ones with no sub-thread folded under "Closed".
- *          A row opens its card: back to List, and the card brought into view and marked through
- *          the one jump every thread link takes (thread-focus.ts askThreadFocus), the focus moved
- *          into it (focusCardWhenDrawn). A named parent (a name, no card of its own) opens its
- *          first sub-thread's card. Under it, "From tasks below": each task below whose threads
- *          came up here, with those threads, the ones that are over (closed, or their task
- *          completed) folded under one line; then "Moved or
- *          merged": a thread moved or merged away, as the list's Closed draws it
- *          (thread-cards-tree-model.ts: no card of the list is left out of the Tree).
+ *   Tree   the same list, every card as its one folded line (thread-fold.tsx ThreadFoldedItem: its
+ *          state's dot and word, its title, its line, the task it names), in the same groups and the
+ *          same order, drawn by the list's own components (OrgThreadsByState, OrgThreadsFlat); each
+ *          sub-thread stands under its parent, one indent in (thread-cards-tree-model.ts inFamilies).
+ *          What needs him is the list's first group, red as on its card. A row opens its card: back
+ *          to List, and the card brought into view and marked through the one jump every thread link
+ *          takes (thread-focus.ts askThreadFocus), the focus moved into it (focusCardWhenDrawn).
+ *          The folds of the groups are the List's own: a group he opened is open in both.
  *
  * The two views are drawn in one scroll box, and each keeps its own place there: the place is saved
  * when he leaves a view, however he leaves it (a row, the switch, a jump to a card), and taken again
@@ -33,7 +30,7 @@
  * sweep) shows the list first (`toList`), so the card it asks for is there to show. A list with no
  * task of its own has no card a row could bring into view: no switch there.
  */
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -41,16 +38,14 @@ import { tellKeeperOf } from '@/hooks/scroll-jump';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { usePageViewOf } from '@/utils/view-memory';
-import { DisclosureButton, SegmentedControl } from '@/components/controls';
-import { LoadingState } from '@/components/common/EmptyState';
-import { Counts, RequestTree, RowLine, Signal, type TreeNav } from './request-view-tree';
-import { threadLabel } from './request-view-tree-model';
+import { SegmentedControl } from '@/components/controls';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { PLACED_ATTR } from './leave-scroll';
-import { NO_ROWS, cameFrom, cardCounts, cardsTreeRows, firstShown, offersDecision, keepPlace, openBelow, placesOf, restoredTop, rowCard, type BelowGroup, type CardsTreeRows, type RowCard, type ViewPlace } from './thread-cards-tree-model';
+import { firstShown, inFamilies, keepPlace, parentsHere, placesOf, restoredTop, rowCard, type Families, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { CARD_HEAD, askThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
-// The tree's rows and counts (org-requests.css).
+import { TreeRowContext, type TreeRow } from './thread-tree-row';
+// The Tree's hint, indent and named parents (org-requests.css).
 import '@/styles/org-requests.css';
 
 export type CardsView = 'list' | 'tree';
@@ -140,114 +135,57 @@ function cardRead(root: Element, edge: number): { id: string; offset: number; ow
   return row ? { id: row.id, offset: row.top - edge, ...(row.owner ? { owner: row.owner } : {}) } : null;
 }
 
-/** How he goes to a view: by the switch, or for a card (a row of the Tree with its key, or a jump from outside). */
-type Go = (to: CardsView, row?: { id: string; key: Element | null }, forCard?: boolean) => void;
+/** The Tree's row that took him away: its record, and the row pressed. */
+interface RowLeft { id: string; owner?: string; key: Element | null }
+/** How he goes to a view: by the switch, or for a card (a row of the Tree, or a jump from outside). */
+type Go = (to: CardsView, row?: RowLeft, forCard?: boolean) => void;
+
+/** Every row of the Tree `root` that is thread `id`'s; `owner`: the task below whose record it is. */
+const treeRowIn = (root: Element | null, id: string, owner: string | undefined): HTMLElement | null => {
+  const rows = Array.from(root?.querySelectorAll<HTMLElement>(`li[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`) ?? []);
+  return rows.find((el) => ownerOfRow(el) === owner) ?? rows[0] ?? null;
+};
 
 /**
- * Where a tree row goes: back to List, its card asked into view (built at module level: it keeps no render alive, useLeanCallback.ts).
- * `go` leaves the Tree for the list, told which row was pressed; `from`: the row he came from.
+ * The Tree around the list's own lists: what a row does, said once above them, and the row every
+ * card of those lists draws as (thread-tree-row.ts), with its indent and its named parent's name.
  */
-function cardsNav(rows: CardsTreeRows, owner: string | undefined, go: Go, from: string | null): TreeNav {
-  return {
-    cameFrom: from,
-    open: (id, key) => {
-      const card = rowCard(rows, id);
-      // The list the pressed row stands in, read before the Tree goes: from the row itself (a press in WebKit leaves the focus on the page).
-      const at = key ?? document.activeElement;
-      const root = at?.closest('[data-testid="org-threads"]') ?? null;
-      go('list', { id, key: at }, true);
-      if (!card || !owner) return;
-      askThreadFocus(owner, card.id, card.owner ? { owner: card.owner } : {});
-      focusCardWhenDrawn(root, card);
-    },
-  };
-}
-
-/** The headings of the Tree's parts after the node's own tree. */
-export const BELOW_HEADING = 'From tasks below';
-export const OTHER_HEADING = 'Moved or merged';
-/** The fold of the threads of tasks below that are over: closed, or their task completed. */
-export const BELOW_CLOSED_HEADING = 'Closed, or its task is done';
-
-/** One thread's row, drawn as the tree's rows are (request-view-tree.tsx RequestTree): a whole row that opens its card. */
-function ThreadRow({ t, nav, depth, counts }: { t: OrgThread; nav: TreeNav; depth: number; counts: string }) {
+export function TreeFrame({ treeRef, nav, name, families, hint, children }: {
+  treeRef: RefObject<HTMLDivElement | null>;
+  nav: Pick<TreeRow, 'open' | 'current'>;
+  name: string;
+  /** The lists drawn inside, each family together (inFamilies); none: no sub-thread is indented. */
+  families: Pick<Families<string>, 'child' | 'named'> | null;
+  hint: boolean;
+  children: ReactNode;
+}) {
+  const row = useMemo<TreeRow>(() => ({
+    ...nav, name,
+    isChild: (t) => !!families?.child.has(t),
+    nameAbove: (t) => families?.named.get(t),
+  }), [nav, name, families]);
   return (
-    <li className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={t.id} data-depth={depth}>
-      <RowLine>
-        <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" aria-current={nav.cameFrom === t.id ? 'true' : undefined} onClick={(e) => nav.open(t.id, e.currentTarget)}>
-          <span className="org-request-tree-title">{offersDecision(t) && <Signal />}{threadLabel(t)}</span>
-          <Counts text={counts} testId="org-request-tree-counts" />
-        </button>
-      </RowLine>
-    </li>
-  );
-}
-
-/** A part of the Tree under its heading: the threads of tasks below, each task's name over its threads, or the rest as plain rows. */
-function TreePart({ heading, testId, children }: { heading: string; testId: string; children: ReactNode }) {
-  return (
-    <div className="org-threads-tree-part" data-testid={testId}>
-      <span className="org-request-note">{heading}</span>
-      <ul className="org-request-tree">{children}</ul>
-    </div>
-  );
-}
-
-const isFlag = (v: unknown): v is boolean => typeof v === 'boolean';
-
-/** The tasks below, each task's name over its threads. */
-function TaskGroups({ groups, nav }: { groups: readonly BelowGroup[]; nav: TreeNav }) {
-  return groups.map((g) => (
-    <li key={g.id} className="org-request-tree-row" data-testid="org-threads-tree-task" data-task-id={g.id}>
-      {/* The task's name is a heading over its threads, not a key: drawn as the Tree's headings are (org-requests.css). */}
-      <span className="org-threads-tree-task-name" data-testid="org-threads-tree-task-name">{g.title}</span>
-      <ul className="org-request-tree-branches">{g.threads.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={1} counts={cardCounts(t)} />)}</ul>
-    </li>
-  ));
-}
-
-/**
- * "From tasks below": the live threads by task, then the ones that are over (closed, or their task
- * completed: thread-cards-tree-model.ts overBelow) folded under one line he can open, as the node's own
- * closed threads are (request-view-tree.tsx RequestTree), kept per node as that fold is.
- */
-function BelowTasks({ groups, closed, nav, node }: { groups: readonly BelowGroup[]; closed: readonly BelowGroup[]; nav: TreeNav; node: string }) {
-  const [closedOpen, setClosedOpen] = usePageViewOf(REQUEST_VIEW_PAGE, 'tree-below-closed', node, false, isFlag);
-  const n = closed.reduce((sum, g) => sum + g.threads.length, 0);
-  return (
-    <div className="org-threads-tree-part" data-testid="org-threads-tree-below">
-      <span className="org-request-note">{BELOW_HEADING}</span>
-      {groups.length > 0 && <ul className="org-request-tree"><TaskGroups groups={groups} nav={nav} /></ul>}
-      {n > 0 && (
-        <div className="org-request-tree-closed" data-testid="org-threads-tree-below-closed">
-          <DisclosureButton expanded={closedOpen} data-testid="org-threads-tree-below-closed-toggle" trailing={<span className="org-request-count">{n} {n === 1 ? 'thread' : 'threads'}</span>} onClick={() => setClosedOpen((v) => !v)}>{BELOW_CLOSED_HEADING}</DisclosureButton>
-          {closedOpen && <ul className="org-request-tree"><TaskGroups groups={closed} nav={nav} /></ul>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** The Tree's body: the hint, the node's own tree, the threads of tasks below, then the moved and merged ones. */
-export function TreeBody({ treeRef, all, failed, rows, nav, node }: { treeRef?: RefObject<HTMLDivElement | null>; all: readonly OrgThread[] | null; failed: boolean; rows: CardsTreeRows; nav: TreeNav; node: string }) {
-  return (
-    <div ref={treeRef} className="org-threads-tree" data-testid="org-threads-tree">
-      {/* What a row does, said once above the rows: it leaves the Tree for the thread's card. */}
-      {all !== null && all.length > 0 && <p className="org-request-note org-threads-tree-hint" data-testid="org-threads-tree-hint">{TREE_HINT}</p>}
-      {/* The node's own tree; with none of its own, its "No threads yet" only when nothing else is drawn either. */}
-      {all === null ? !failed && <LoadingState size="section" title="Loading threads…" /> : (rows.tree.length > 0 || all.length === 0) && <RequestTree tree={rows.tree} nav={nav} node={node} noOpenLine={!openBelow(rows)} countsOf={cardCounts} needsOf={offersDecision} />}
-      {all !== null && (rows.below.length > 0 || rows.belowClosed.length > 0) && <BelowTasks groups={rows.below} closed={rows.belowClosed} nav={nav} node={node} />}
-      {all !== null && rows.other.length > 0 && <TreePart heading={OTHER_HEADING} testId="org-threads-tree-other">{rows.other.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={0} counts={t.closed ? 'Closed' : cardCounts(t)} />)}</TreePart>}
-    </div>
+    <TreeRowContext.Provider value={row}>
+      <div ref={treeRef} className="org-threads-tree" data-testid="org-threads-tree">
+        {/* What a row does, said once above the rows: it leaves the Tree for the thread's card. */}
+        {hint && <p className="org-request-note org-threads-tree-hint" data-testid="org-threads-tree-hint">{TREE_HINT}</p>}
+        {children}
+      </div>
+    </TreeRowContext.Provider>
   );
 }
 
 export interface CardsTree {
   /** The List / Tree switch for the bar's keys; null with the switch off. */
   key: ReactNode;
-  /** Tree is picked (and the switch on): the list draws `body` in place of its cards. */
+  /** Tree is picked (and the switch on): the list draws its lists inside a TreeFrame, every card as its row. */
   tree: boolean;
-  body: ReactNode;
+  /** The Tree's own element (TreeFrame), by which a saved row is found again. */
+  treeRef: RefObject<HTMLDivElement | null>;
+  /** What a row does and which one he came from (TreeFrame `nav`). */
+  nav: Pick<TreeRow, 'open' | 'current'>;
+  /** The List's lists, in the order it draws them, with each family together (thread-cards-tree-model.ts inFamilies). */
+  families: <K extends string>(lists: Readonly<Record<K, readonly OrgThread[]>>, order: readonly K[]) => Families<K>;
   /** Back to the cards: a jump to a card shows the list first. */
   toList: () => void;
 }
@@ -255,17 +193,18 @@ export interface CardsTree {
 /**
  * `node`: what the choice is kept by (the list's fold node); `owner`: the task
  * whose cards a row brings into view (none: no switch); `all`: the node's threads (null: not read
- * yet); `failed`: the read failed (the list says so above: no loading line here); `root`: the list's
- * own element, by which the box both views scroll in is found.
+ * yet); `root`: the list's own element, by which the box both views scroll in is found.
  */
-export function useCardsTree(node: string, owner: string | undefined, all: readonly OrgThread[] | null, failed: boolean, root: RefObject<HTMLElement | null>): CardsTree {
+export function useCardsTree(node: string, owner: string | undefined, all: readonly OrgThread[] | null, root: RefObject<HTMLElement | null>): CardsTree {
   const switchOn = useExperimental('threads_cards_tree');
   const layersOn = useExperimental('threads_layers');
   const walnutOn = useExperimental('threads_layers_auto');
   const on = switchOn && layersOn && !!owner;
   const [view, setView] = usePageViewOf<CardsView>(REQUEST_VIEW_PAGE, 'view', node, 'list', isView);
   const tree = on && view === 'tree';
-  const rows = useMemo<CardsTreeRows>(() => (tree && all ? cardsTreeRows(all, walnutOn) : NO_ROWS), [tree, all, walnutOn]);
+  // Each sub-thread's parent, as the cards' "Parent:" line reads it; read only while the Tree shows.
+  const parents = useMemo(() => parentsHere(tree && all ? all : [], walnutOn), [tree, all, walnutOn]);
+  const families = useCallback<CardsTree['families']>((lists, order) => inFamilies(lists, order, parents), [parents]);
   const shown: CardsView = tree ? 'tree' : 'list';
   // The view he is on his way to; each view's place in the one box both are drawn in is kept by node (model: placesOf).
   const entering = useRef<{ view: CardsView; restore: boolean } | null>(null);
@@ -273,12 +212,12 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   // box: still the view's place while the list stands there.
   const unreached = useRef<{ node: string; view: CardsView; place: ViewPlace; at: number } | null>(null);
   // The last row he went to a card from: the Tree's mark.
-  const [picked, setPicked] = useState<{ node: string; id: string } | null>(null);
+  const [picked, setPicked] = useState<{ node: string; id: string; owner?: string } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const cards = useSoon();
   // Every way out of a view goes through here, the list going off the page too (another tab of the
   // rail, another node): the place of the view he leaves is kept. `row`: the Tree's row that took him away.
-  const keep = useLeanCallback((row?: { id: string; key: Element | null }) => {
+  const keep = useLeanCallback((row?: RowLeft) => {
     const box = scrollBoxOf(root.current);
     // A box with no height is not on screen (a hidden pane): it shows no place to keep.
     if (!box || !box.clientHeight) return;
@@ -291,7 +230,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // The row the place is read by: the Tree's, the row he pressed; the List's, the card he reads.
     // Not a List at its very start (what lands above its first card while he is away shows when he
     // is back), nor one that stands where a restore fell short (the place kept is the one he left).
-    const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge }
+    const by = row?.key ? { id: row.id, offset: row.key.getBoundingClientRect().top - edge, ...(row.owner ? { owner: row.owner } : {}) }
       : shown === 'list' && !held && box.scrollTop > 0.5 && root.current ? cardRead(root.current, edge) : null;
     keepPlace(node, shown, { ...(held ?? { root: seen }), ...(by ? { row: by } : {}) });
   }, [shown, node]);
@@ -306,7 +245,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // With no card saved (he left it at its start, or the card is not known) it comes back as a new list.
     const left = forCard ? null : placesOf(node).list;
     if (to === 'list' && (forCard || left)) cards?.reopen(left?.row ? cardKey(left.row.id) : undefined, !!left && !left.row);
-    if (row) setPicked({ node, id: row.id });
+    if (row) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });
     setView(to);
   }, [shown, node, setView, cards, keep]);
   // The list comes on the page (the rail's tab picked again, his node picked again) in the view it
@@ -322,8 +261,21 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   }, []);
   // A jump to a card shows the list first; on the list it changes nothing.
   const toList = useLeanCallback(() => go('list', undefined, true), [go]);
-  const from = tree ? cameFrom(rows, picked && picked.node === node ? picked.id : null) : null;
-  const nav = useMemo(() => cardsNav(rows, owner, go, from), [rows, owner, go, from]);
+  // Where a row goes: back to List, its card asked into view; the row he came from last is marked.
+  const from = tree && picked && picked.node === node ? picked : null;
+  const nav = useMemo<CardsTree['nav']>(() => ({
+    current: (t) => !!from && from.id === t.id && from.owner === t.owner?.task_id,
+    open: (t, key) => {
+      const card = rowCard(t);
+      // The list the pressed row stands in, read before the Tree goes: from the row itself (a press in WebKit leaves the focus on the page).
+      const at = key ?? document.activeElement;
+      const listRoot = at?.closest('[data-testid="org-threads"]') ?? null;
+      go('list', { ...card, key: at }, true);
+      if (!owner) return;
+      askThreadFocus(owner, card.id, card.owner ? { owner: card.owner } : {});
+      focusCardWhenDrawn(listRoot, card);
+    },
+  }), [owner, go, from]);
   // The view he came to takes its saved place once it is drawn: once the node's threads are read
   // (a list that comes on the page before its read has no card to come back at yet).
   const ready = all !== null;
@@ -339,9 +291,8 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     const place = placesOf(node)[shown];
     const rowNow = (): number | null => {
       if (!place?.row) return null;
-      const id = CSS.escape(place.row.id);
       const line = shown === 'tree'
-        ? treeRef.current?.querySelector(`[data-testid="org-request-tree-row"][data-thread-id="${id}"] > .org-request-tree-line`)
+        ? treeRowIn(treeRef.current, place.row.id, place.row.owner)
         : root.current ? cardRowsOf(root.current).find((el) => el.getAttribute('data-thread-id') === place.row!.id && ownerOfRow(el) === place.row!.owner) : null;
       return line ? line.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
     };
@@ -386,6 +337,5 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   const key = useMemo(() => (on ? (
     <SegmentedControl<CardsView> key="cards-view" size="sm" aria-label="Show threads as" value={view} onChange={(v) => go(v)} options={OPTIONS} />
   ) : null), [on, view, go]);
-  const body = useMemo(() => (tree ? <TreeBody treeRef={treeRef} all={all} failed={failed} rows={rows} nav={nav} node={node} /> : null), [tree, all, failed, rows, nav, node]);
-  return { key, tree, body, toList };
+  return { key, tree, treeRef, nav, families, toList };
 }
