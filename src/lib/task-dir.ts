@@ -95,6 +95,16 @@ export function taskDirRepoIdleDays(env: Env, lowDisk = false): number {
   return days > 0 && lowDisk ? Math.min(days, TASK_DIR_REPO_IDLE_DAYS_LOW_DISK) : days
 }
 
+/** Hours Xcode's compile caches stay untouched before a low disk on this machine takes them (env WALNUT_XCODE_CACHE_IDLE_HOURS, 0 = never). */
+export const XCODE_CACHE_IDLE_HOURS = 6
+
+export function xcodeCacheIdleHours(env: Env): number {
+  const raw = env.WALNUT_XCODE_CACHE_IDLE_HOURS
+  const n = raw === undefined || raw === '' ? XCODE_CACHE_IDLE_HOURS : Number(raw)
+  const hours = Number.isFinite(n) && n >= 0 ? n : XCODE_CACHE_IDLE_HOURS
+  return hours > 0 ? Math.max(1, hours) : 0
+}
+
 /** taskDirLowDiskFloorBytes' default (GiB). */
 export const TASK_DIR_LOW_DISK_GB = 20
 

@@ -3,11 +3,12 @@
  * because each only redoes what Walnut already does on its own clock (sooner)
  * and touches nothing but Walnut's own rebuildable files and records.
  *
- *  - `disk-sweep`: the task-directory sweep now, as a low-disk round (finished
- *    tasks' directories and their build output, idle build output of tasks in
- *    use, rebuildable tool caches; never a repo with work found nowhere else),
- *    and the data home's old ad-hoc copies compressed (data-copy-compact.ts, lossless),
- *    with the space it freed measured on the data disk.
+ *  - `disk-sweep`: a low-disk round of this machine alone (finished tasks'
+ *    directories and their build output, idle build output of tasks in use and of
+ *    kept workspaces, rebuildable tool and compile caches; never a repo with work
+ *    found nowhere else), and the data home's old ad-hoc copies compressed
+ *    (data-copy-compact.ts, lossless). Its line says what went, by kind, and the
+ *    data disk's free space before and after.
  *  - `status-recheck`: the status check now, which re-derives what it can.
  *  - `host-reconnect`: a host link that is down and waiting out its backoff dials
  *    now (the human's Connect now). It never tears down a working link or its
@@ -17,8 +18,39 @@
  */
 
 import fsp from 'node:fs/promises'
+import type { SweepRow } from '../task-dir-sweep.js'
 
 const GiB = 1024 ** 3
+
+const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+
+const size = (bytes: number): string => bytes >= 0.05 * GiB ? `${(bytes / GiB).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`
+
+/**
+ * What a low-disk round took, by kind, and the free space before and after it. Free space is not
+ * "freed": other programs write meanwhile (2026-12-22: "0.0 GB freed" said nothing of what was done).
+ */
+export function diskSweepDetail(rows: readonly SweepRow[], copies: ReadonlyArray<{ before: number; after: number }>, freeBefore: number, freeAfter: number): string {
+  const sum = (f: (r: SweepRow) => number): number => rows.reduce((n, r) => n + f(r), 0)
+  const builds = (p: SweepRow['pruned']): number => (p ?? []).reduce((n, x) => n + x.builds.length, 0)
+  const repos = (p: SweepRow['pruned']): number => (p ?? []).reduce((n, x) => n + x.repos.length, 0)
+  const removed = sum((r) => r.removed?.length ?? 0)
+  const checkouts = sum((r) => repos(r.pruned) + repos(r.reposPruned))
+  const outputs = sum((r) => builds(r.pruned) + builds(r.buildsPruned) + (r.workspaceBuilds ?? 0))
+  const caches = sum((r) => r.cachesPruned?.bytes ?? 0)
+  const saved = copies.reduce((n, c) => n + Math.max(0, c.before - c.after), 0) / GiB
+  const did = [
+    ...(removed > 0 ? [`${count(removed, 'directory', 'directories')} removed`] : []),
+    ...(checkouts > 0 ? [`${count(checkouts, 'idle checkout')} removed`] : []),
+    ...(outputs > 0 ? [`${count(outputs, 'build folder')} removed`] : []),
+    ...(caches > 0 ? [`${size(caches)} of caches removed`] : []),
+    ...(copies.length > 0 ? [`${count(copies.length, 'data copy', 'data copies')} compressed (${saved.toFixed(1)} GB saved)`] : []),
+  ]
+  // A step that failed or was cut short is said, never read as nothing to clean.
+  const notFinished = rows.flatMap((r) => r.notFinished ?? [])
+  const gap = notFinished.length > 0 ? `; not finished: ${notFinished.join(', ')}` : ''
+  return `cleaned this machine: ${did.length > 0 ? did.join(', ') : notFinished.length > 0 ? 'nothing removed' : 'nothing idle to remove was found'}${gap}; free space ${(freeBefore / GiB).toFixed(1)} GB before, ${(freeAfter / GiB).toFixed(1)} GB after`
+}
 
 export async function runAutoFix(id: string, dataDir: string, labels?: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
   if (id === 'disk-sweep') {
@@ -29,14 +61,7 @@ export async function runAutoFix(id: string, dataDir: string, labels?: Record<st
     // The round compresses the data home's copies too; this call joins that pass to read what it did.
     const [rows, copies] = await Promise.all([sweepTaskDirsNow({ lowDisk: true }), compactDataCopies()])
     const after = await free()
-    const removed = rows.reduce((n, r) => n + (Array.isArray(r.removed) ? r.removed.length : 0), 0)
-    const saved = copies.reduce((n, c) => n + Math.max(0, c.before - c.after), 0) / GiB
-    const freed = Math.max(0, after - before) / GiB
-    return {
-      ok: true,
-      detail: `ran the task-directory sweep: ${removed} director${removed === 1 ? 'y' : 'ies'} removed, `
-        + `${copies.length} data cop${copies.length === 1 ? 'y' : 'ies'} compressed (${saved.toFixed(1)} GB saved), ${freed.toFixed(1)} GB freed`,
-    }
+    return { ok: true, detail: diskSweepDetail(rows, copies, before, after) }
   }
   if (id === 'status-recheck') {
     const { runStatusCheck } = await import('../status-consistency.js')

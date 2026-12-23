@@ -162,7 +162,7 @@ import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
 import { checkoutShareEnv } from './checkout-share.js'
-import { setRemoteReader, RemoteReadUnsupportedError, restoreForStart, archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { setRemoteReader, RemoteReadUnsupportedError, restoreForStart, archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, compileInPs, pruneCacheEntries, pruneXcodeCaches, xcodeCacheDirs, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -6517,7 +6517,8 @@ setRemoteReader(readRemoteHistory)
 /**
  * `taskdir.pruneCaches {olderThanMs, transpiler?, installOlderThanMs?}`: bun's transpiler cache
  * files older than olderThanMs (host-cache-prune-v1; `transpiler: false` skips them), and with
- * installOlderThanMs (a day or more, host-cache-prune-v2) bun's package cache entries older than that.
+ * installOlderThanMs (a day or more, host-cache-prune-v2) bun's package cache entries older than that,
+ * and with xcodeOlderThanMs (an hour or more, host-cache-prune-v3) Xcode's compile caches older than that.
  */
 /** Whether a bun install (or bunx) runs on this host now, or the process list cannot be read. */
 function bunInstallRunning(): Promise<boolean> {
@@ -6529,22 +6530,35 @@ function bunInstallRunning(): Promise<boolean> {
   })
 }
 
+/** Whether anything compiles on this host now, or the process list cannot be read. */
+function compileRunning(): Promise<boolean> {
+  return new Promise((resolve) => {
+    execFile('ps', ['-A', '-ww', '-o', 'comm='], { encoding: 'utf-8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => resolve(error ? true : compileInPs(String(stdout))))
+  })
+}
+
 async function cmdTaskDirPruneCaches(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const olderThanMs = Number(cmd.olderThanMs)
   if (!Number.isFinite(olderThanMs) || olderThanMs < 3_600_000) return sendError(ws, id, 'taskdir.pruneCaches: olderThanMs must be an hour or more')
   const installOlderThanMs = cmd.installOlderThanMs === undefined ? null : Number(cmd.installOlderThanMs)
   if (installOlderThanMs !== null && (!Number.isFinite(installOlderThanMs) || installOlderThanMs < 86_400_000)) return sendError(ws, id, 'taskdir.pruneCaches: installOlderThanMs must be a day or more')
+  const xcodeOlderThanMs = cmd.xcodeOlderThanMs === undefined ? null : Number(cmd.xcodeOlderThanMs)
+  if (xcodeOlderThanMs !== null && (!Number.isFinite(xcodeOlderThanMs) || xcodeOlderThanMs < 3_600_000)) return sendError(ws, id, 'taskdir.pruneCaches: xcodeOlderThanMs must be an hour or more')
   return runSweep(ws, id, cmd, 'taskdir.pruneCaches', async (stop) => {
-    const result: { removedFiles: number; removedBytes: number; dirs: string[]; stopped?: string } = cmd.transpiler === false
+    const result: { removedFiles: number; removedBytes: number; dirs: string[]; stopped?: string; skipped?: string } = cmd.transpiler === false
       ? { removedFiles: 0, removedBytes: 0, dirs: [] as string[] }
       : await pruneHostCaches(bunTranspilerCacheDirs(daemonEnv, HOME_DIR), olderThanMs, Date.now(), stop)
     if (installOlderThanMs !== null && !stop()) {
       const pkgs = await pruneCacheEntries(bunInstallCacheDirs(daemonEnv, HOME_DIR), installOlderThanMs, { busy: bunInstallRunning, stop })
       Object.assign(result, { removedFiles: result.removedFiles + pkgs.removedFiles, removedBytes: result.removedBytes + pkgs.removedBytes, dirs: [...result.dirs, ...pkgs.dirs] })
     }
+    if (xcodeOlderThanMs !== null && !stop()) {
+      const x = await pruneXcodeCaches(xcodeCacheDirs(HOME_DIR, os.tmpdir()), xcodeOlderThanMs, { busy: compileRunning, openPaths: (under) => readOpenPaths(under, childUse, stop), stop })
+      Object.assign(result, { removedFiles: result.removedFiles + x.removedFiles, removedBytes: result.removedBytes + x.removedBytes, dirs: [...result.dirs, ...x.dirs], ...(x.skipped ? { skipped: `Xcode caches: ${x.skipped}` } : {}) })
+    }
     const why = stop()
     if (why) result.stopped = why
-    if (result.removedFiles > 0) logMsg('info', 'host caches pruned', { ...result })
+    if (result.removedFiles > 0 || result.skipped) logMsg('info', 'host caches pruned', { ...result })
     return result
   })
 }

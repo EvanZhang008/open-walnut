@@ -49,9 +49,9 @@ export interface KeptBuildsPruned { host: string; pruned: Array<{ taskId: string
 /**
  * One pass over every host holding such a workspace. `idleDays`: the task directory sweep's;
  * `localIdleDays`: this machine's, shorter while its disk is low (the disk measured is this
- * machine's, so only `__local__` hurries, as for task directories).
+ * machine's, so only `__local__` hurries, as for task directories). `onlyHost`: that host alone.
  */
-export async function pruneKeptWorkspaceBuilds(opts: { idleDays: number; localIdleDays?: number }): Promise<KeptBuildsPruned[]> {
+export async function pruneKeptWorkspaceBuilds(opts: { idleDays: number; localIdleDays?: number; onlyHost?: string }): Promise<KeptBuildsPruned[]> {
   const deps = managerDeps()
   if (deps.cloudMode() || !(opts.idleDays > 0)) return []
   const now = deps.now()
@@ -59,6 +59,7 @@ export async function pruneKeptWorkspaceBuilds(opts: { idleDays: number; localId
   for (const t of await deps.listTasks()) {
     if (!workspaceBuildsPrunable(t)) continue
     const ws = t.workspace!
+    if (opts.onlyHost !== undefined && ws.host !== opts.onlyHost) continue
     // Only the Walnut that made a workspace touches it: a test server over copied tasks names the user's real folders.
     if (!(await madeHere(ws))) continue
     byHost.set(ws.host, [...(byHost.get(ws.host) ?? []), { taskId: t.id, root: ws.root!, kept: ws.state === 'kept' }])

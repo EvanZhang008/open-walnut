@@ -693,6 +693,10 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // extracted longer ago go (host-cache-prune.ts pruneCacheEntries). The server asks every host
   // with it every round (14 days; 3 on its own machine while the disk is low), never an older daemon.
   'host-cache-prune-v2',
+  // 'host-cache-prune-v3' — the same command also takes `xcodeOlderThanMs` (an hour or more): Xcode's
+  // compile caches nobody touched for that long go (host-cache-prune.ts pruneXcodeCaches). The server
+  // asks only its own machine, while its disk is low, never an older daemon.
+  'host-cache-prune-v3',
   // 'host-exec-v1' — a command for a task on another host (host-exec-core.ts):
   // `exec.run {jobId, taskId, command | argv, cwd, timeoutMs, background}` runs it
   // under the user's login shell (its process group killed at the deadline: 10 min,

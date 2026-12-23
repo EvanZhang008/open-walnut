@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { allAlarms, BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
 import { alarmRinging } from '../../../src/core/health-monitor/index.js'
 import type { AlarmInstanceState, AlarmOverride } from '../../../src/core/health-monitor/types.js'
+import { diskSweepDetail } from '../../../src/core/health-monitor/auto-fix.js'
 import { localDiskLow, sweepAlarmLineBytes, sweepAlarmRinging } from '../../../src/core/task-dir-sweep.js'
 import { taskDirLowDiskFloorBytes } from '../../../src/lib/task-dir.js'
 
@@ -106,6 +107,56 @@ describe('every alarm whose auto-fix is the sweep makes it a low-disk round', ()
       vi.doUnmock('../../../src/core/task-dir-sweep.js')
       vi.resetModules()
     }
+  })
+})
+
+describe('the low-disk round the auto-fix asks for', () => {
+  // 2026-12-22: 24 minutes for a round whose part on the low disk took 49 seconds.
+  it('ends while a round over the other hosts still runs, and asks none of them itself', async () => {
+    vi.resetModules()
+    const calls: string[] = []
+    let release = (): void => {}
+    const slow = new Promise<void>((r) => { release = r })
+    const conn = (host: string) => ({ host, hasCapability: (c: string) => c === 'task-dir-v1', send: async () => { calls.push(host); if (host !== '__local__') await slow; return { ok: true, dirs: [] } } })
+    vi.doMock('../../../src/providers/daemon-connection.js', () => ({ listConnectedDaemonsByHost: () => new Map([['cloud', [conn('cloud')]], ['__local__', [conn('__local__')]]]) }))
+    vi.doMock('../../../src/core/subagents/left-runs.js', () => ({ sweepLeftRuns: async () => { calls.push('left-runs') } }))
+    vi.doMock('../../../src/core/subagents/registry.js', () => ({ isLightSubagentLive: () => false }))
+    vi.doMock('../../../src/core/transfer/workspace.js', () => ({ pruneLocalTransfers: async () => 0 }))
+    vi.doMock('../../../src/core/data-copy-compact.js', () => ({ compactDataCopies: async () => [] }))
+    vi.doMock('../../../src/core/workspaces/build-prune.js', () => ({ pruneKeptWorkspaceBuilds: async (o: { onlyHost?: string }) => { calls.push(`workspaces:${o.onlyHost ?? 'every host'}`); return [] } }))
+    try {
+      const { sweepTaskDirsNow } = await import('../../../src/core/task-dir-sweep.js')
+      const all = sweepTaskDirsNow()
+      await vi.waitFor(() => expect(calls).toContain('cloud'))
+      expect(calls.indexOf('__local__')).toBeLessThan(calls.indexOf('cloud'))
+      calls.length = 0
+      const low = sweepTaskDirsNow({ lowDisk: true })
+      expect(sweepTaskDirsNow({ lowDisk: true })).toBe(low)
+      await low
+      expect(calls.filter((c) => c !== 'workspaces:__local__')).toEqual(['__local__'])
+      release()
+      await all
+    } finally {
+      release()
+      for (const m of ['providers/daemon-connection', 'core/subagents/left-runs', 'core/subagents/registry', 'core/transfer/workspace', 'core/data-copy-compact', 'core/workspaces/build-prune']) vi.doUnmock(`../../../src/${m}.js`)
+      vi.resetModules()
+    }
+  })
+})
+
+describe('the line the auto-fix leaves on the alarm', () => {
+  it('names what went by kind and the free space before and after', () => {
+    const rows = [
+      { host: '__local__', removed: ['a'], pruned: [{ taskId: 'b', repos: ['walnut'], builds: ['dd/Build'] }], reposPruned: [{ taskId: 'c', repos: ['x', 'y'], builds: [] }], cachesPruned: { files: 4, bytes: 2.6 * GiB }, workspaceBuilds: 2 },
+    ]
+    expect(diskSweepDetail(rows, [{ before: 2 * GiB, after: GiB / 2 }], 23.7 * GiB, 27 * GiB)).toBe(
+      'cleaned this machine: 1 directory removed, 3 idle checkouts removed, 3 build folders removed, 2.6 GB of caches removed, 1 data copy compressed (1.5 GB saved); free space 23.7 GB before, 27.0 GB after')
+  })
+
+  it('says nothing was found only when everything was looked at', () => {
+    expect(diskSweepDetail([{ host: '__local__' }], [], 24 * GiB, 23 * GiB)).toBe('cleaned this machine: nothing idle to remove was found; free space 24.0 GB before, 23.0 GB after')
+    expect(diskSweepDetail([{ host: '__local__', notFinished: ['pruneCaches'] }], [], 24 * GiB, 24 * GiB)).toBe('cleaned this machine: nothing removed; not finished: pruneCaches; free space 24.0 GB before, 24.0 GB after')
+    expect(diskSweepDetail([{ host: '__local__', cachesPruned: { files: 1, bytes: 12 * 1024 ** 2 } }], [], 24 * GiB, 24 * GiB)).toContain('12 MB of caches removed')
   })
 })
 

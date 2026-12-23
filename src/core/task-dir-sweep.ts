@@ -39,6 +39,10 @@
  * told to clear it (task-dir-size-notice.ts): run folders and data copies are
  * the task's to judge, so nothing of them is deleted here.
  *
+ * A low disk is this machine's, so a low-disk round (the disk alarm's auto-fix, the hourly round while it
+ * lasts) sweeps this machine alone and never waits for a round over the other hosts (2026-12-22: the
+ * alarm's fix ran 24 minutes, 49 seconds of them here and the rest on hosts whose disks were not low).
+ *
  * Every round also compresses the data home's old ad-hoc copies (data-copy-compact.ts):
  * kept losslessly, never deleted.
  *
@@ -57,7 +61,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../logging/index.js'
-import { taskDirBuildIdleDays, taskDirFreeTargetBytes, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays, taskDirRepoIdleDays } from '../lib/task-dir.js'
+import { taskDirBuildIdleDays, taskDirFreeTargetBytes, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays, taskDirRepoIdleDays, xcodeCacheIdleHours } from '../lib/task-dir.js'
 import type { TaskDirEntry, RemoveResult, PruneResult, BorrowsUnknown } from '../providers/task-dir-core.js'
 
 const DAY_MS = 86_400_000
@@ -76,8 +80,8 @@ export const OLD_HOST_SWEEP_WAIT_MS = 2 * 60 * 60_000
 
 /** Per host: when a sweep command there last timed out (the leader's own record; a host with the gate refuses an overlap itself). */
 const sweepTimedOutAt = new Map<string, number>()
-/** The hosts a round is sweeping now: one round per host at a time, whoever calls. */
-const hostsSweeping = new Set<string>()
+/** The hosts a round is sweeping now, each with when that ends: one round per host at a time, whoever calls. */
+const hostsSweeping = new Map<string, Promise<void>>()
 /** Tests: forget the per-host records. */
 export function resetSweepHostState(): void { sweepTimedOutAt.clear(); hostsSweeping.clear() }
 
@@ -193,7 +197,7 @@ async function sessionFolders(taskId: string): Promise<string[]> {
 
 type SweepConn = { host: string; hasCapability?: (c: string) => boolean; send: (cmd: string, p?: Record<string, unknown>, t?: number) => Promise<unknown> }
 
-type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; reposPruned?: PruneResult['pruned']; toldSize?: string[]; cachesPruned?: { files: number; bytes: number } }
+export type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; reposPruned?: PruneResult['pruned']; toldSize?: string[]; cachesPruned?: { files: number; bytes: number }; workspaceBuilds?: number; /** Steps that failed, were cut short or never ran: what the row says is not all there was. */ notFinished?: string[] }
 
 /**
  * The highest built-in line of an alarm on free space whose auto-fix is this sweep (disk.free:
@@ -265,6 +269,8 @@ export async function sweepTaskDirsOnce(deps?: {
   now?: number
   /** This machine's disk is low: the local host's idle wait shortens (default: the disk watermark). */
   lowDisk?: boolean
+  /** This machine alone (a low-disk round); a round sweeping it now is waited for, never skipped. */
+  localOnly?: boolean
   /** This machine's free space is under its everyday target (default: measured, unless the test names lowDisk). */
   underTarget?: boolean
   /** This machine's free bytes as the size notice reads them (tests); measured when absent. */
@@ -290,9 +296,12 @@ export async function sweepTaskDirsOnce(deps?: {
   const lowDisk = deps?.lowDisk ?? await localDiskLow()
   const underTarget = deps?.underTarget ?? (deps?.lowDisk !== undefined ? false : await localUnderFreeTarget())
   const results: SweepRow[] = []
-  for (const conn of conns) {
-    if (IS_EPHEMERAL && conn.host !== '__local__') continue
+  // This machine first: its disk is the one Walnut runs on, and a round over slow hosts can take half an hour.
+  for (const conn of [...conns].sort((a, b) => Number(b.host === '__local__') - Number(a.host === '__local__'))) {
+    if ((IS_EPHEMERAL || deps?.localOnly) && conn.host !== '__local__') continue
     if (!conn.hasCapability?.('task-dir-v1')) continue
+    // Waited for first: that round may leave a timeout behind, read below.
+    if (deps?.localOnly) while (hostsSweeping.has(conn.host)) await hostsSweeping.get(conn.host)
     const gated = conn.hasCapability?.('task-dir-sweep-gate-v1') === true
     const timedOut = sweepTimedOutAt.get(conn.host)
     const nowMs = deps?.now ?? Date.now()
@@ -301,13 +310,14 @@ export async function sweepTaskDirsOnce(deps?: {
       log.session.info('task dir sweep skipped: an earlier sweep command may still run there', { host: conn.host, timedOutAt: new Date(timedOut).toISOString() })
       continue
     }
-    hostsSweeping.add(conn.host)
+    let sweptHere = (): void => {}
+    hostsSweeping.set(conn.host, new Promise<void>((resolve) => { sweptHere = resolve }))
     try {
       const listed = await conn.send('taskdir.list', {}) as { ok?: boolean; error?: string; dirs?: TaskDirEntry[] }
       if (listed?.ok === false) throw new Error(listed.error || 'taskdir.list refused')
       const dirs = Array.isArray(listed?.dirs) ? listed.dirs : []
-      if (dirs.length === 0) continue
-      const tasks = new Map((await loadTasks(dirs.map((d) => d.taskId))).map((t) => [t.id, t]))
+      // No task directory yet: the host's tool caches below still pile up.
+      const tasks = new Map((dirs.length > 0 ? await loadTasks(dirs.map((d) => d.taskId)) : []).map((t) => [t.id, t]))
       const now = deps?.now ?? Date.now()
       const removable = leastRecentlyChecked(pickRemovable(dirs, tasks, { now, keepDays, home: WALNUT_HOME }), dirs, (d) => d.removeCheckedAt)
       // Each with the last use this list saw: the host keeps one a session used since.
@@ -321,10 +331,12 @@ export async function sweepTaskDirsOnce(deps?: {
       // working on (a timeout), or a refusal because an earlier one still runs there (`sweep_busy`),
       // ends this host's round: a next step would run beside it.
       let hostBusy = false
+      const notFinished = (what: string): void => { if (!row.notFinished?.includes(what)) (row.notFinished ??= []).push(what) }
       const step = async (name: string, fn: () => Promise<void>): Promise<void> => {
-        if (hostBusy) return
+        if (hostBusy) return notFinished(name)
         try { await fn() } catch (err) {
           const message = (err as Error).message
+          notFinished(name)
           if ((err as { errorKind?: string }).errorKind === 'sweep_busy') {
             hostBusy = true
             log.session.info('task dir sweep skipped: the host still runs an earlier sweep command', { host: conn.host, step: name, error: message })
@@ -337,8 +349,9 @@ export async function sweepTaskDirsOnce(deps?: {
       /** One sweep command: its budget named, its answer waited for that plus a margin; a refusal or `sweep_busy` throws. */
       const sweepCall = async <T>(cmd: string, params: Record<string, unknown>): Promise<T & { unfinished?: string[] }> => {
         const budgetMs = SWEEP_BUDGET_MS[cmd]!
-        const res = await conn.send(cmd, { ...params, budgetMs }, budgetMs + SWEEP_ANSWER_MARGIN_MS) as T & { ok?: boolean; error?: string; errorKind?: string; unfinished?: string[]; borrowsUnknown?: BorrowsUnknown }
+        const res = await conn.send(cmd, { ...params, budgetMs }, budgetMs + SWEEP_ANSWER_MARGIN_MS) as T & { ok?: boolean; error?: string; errorKind?: string; unfinished?: string[]; stopped?: string; borrowsUnknown?: BorrowsUnknown }
         if (res?.ok === false) throw Object.assign(new Error(res.error || `${cmd} refused`), { errorKind: res.errorKind })
+        if (res?.stopped || (res?.unfinished?.length ?? 0) > 0) notFinished(cmd.replace('taskdir.', ''))
         // Borrows the host could not learn keep every lender: said once for the round, below.
         if (res?.borrowsUnknown) row.borrowsUnknown = res.borrowsUnknown
         return res
@@ -397,12 +410,15 @@ export async function sweepTaskDirsOnce(deps?: {
       })
       // Rebuildable tool caches that never evict: bun's transcompiled files while this machine's disk is
       // low, and bun's package cache on every host every round (14 days; 3 here while the disk is low).
+      // Xcode's compile caches, shared by every project of the account, only here while the disk is low.
       const hurry = lowDisk && local
       const v2 = conn.hasCapability?.('host-cache-prune-v2') === true
+      const xcodeHours = hurry && conn.hasCapability?.('host-cache-prune-v3') ? xcodeCacheIdleHours(process.env) : 0
       if ((hurry && conn.hasCapability?.('host-cache-prune-v1')) || v2) await step('pruneCaches', async () => {
-        const params = { olderThanMs: DAY_MS, ...(hurry ? {} : { transpiler: false }), ...(v2 ? { installOlderThanMs: (hurry ? 3 : 14) * DAY_MS } : {}) }
-        const res = await sweepCall<{ removedFiles?: number; removedBytes?: number }>('taskdir.pruneCaches', params)
+        const params = { olderThanMs: DAY_MS, ...(hurry ? {} : { transpiler: false }), ...(v2 ? { installOlderThanMs: (hurry ? 3 : 14) * DAY_MS } : {}), ...(xcodeHours > 0 ? { xcodeOlderThanMs: xcodeHours * 3_600_000 } : {}) }
+        const res = await sweepCall<{ removedFiles?: number; removedBytes?: number; skipped?: string }>('taskdir.pruneCaches', params)
         row.cachesPruned = { files: res?.removedFiles ?? 0, bytes: res?.removedBytes ?? 0 }
+        if (res?.skipped) notFinished(res.skipped)
         if ((res?.removedFiles ?? 0) > 0) log.session.info('host caches pruned', { host: conn.host, ...row.cachesPruned })
       })
       if (lowDisk && conn.host === '__local__' && conn.hasCapability?.('task-dir-sizes-v1')) {
@@ -417,34 +433,52 @@ export async function sweepTaskDirsOnce(deps?: {
       }
       // 2026-12-12: every prune on a dev host kept all 200 of its directories for borrows it could not walk, and said so only as one reason per directory.
       if (row.borrowsUnknown) log.session.warn('task dir sweep: borrows not known on this host, so every lender stays', { host: conn.host, ...row.borrowsUnknown })
-      if (removable.length > 0 || prunable.length > 0 || buildPrunable.length > 0 || repoPrunable.length > 0 || (row.toldSize?.length ?? 0) > 0 || (row.cachesPruned?.files ?? 0) > 0) results.push(row)
+      if (removable.length > 0 || prunable.length > 0 || buildPrunable.length > 0 || repoPrunable.length > 0 || (row.toldSize?.length ?? 0) > 0 || (row.cachesPruned?.files ?? 0) > 0 || deps?.localOnly) results.push(row)
     } catch (err) {
       log.session.warn('task dir sweep failed', { host: conn.host, error: (err as Error).message })
+      if (deps?.localOnly) results.push({ host: conn.host, notFinished: ['list'] })
     } finally {
       hostsSweeping.delete(conn.host)
+      sweptHere()
     }
   }
+  // Not connected, too old, or an earlier command may still run there: said, never read as nothing to clean.
+  if (deps?.localOnly && results.length === 0) results.push({ host: '__local__', notFinished: ['its task directories and caches were not looked at'] })
   return results
 }
 
-let sweepInFlight: { rows: Promise<SweepRow[]>; lowDisk: boolean } | null = null
+/** The round over every host, and the low-disk round of this machine: each joined by its callers while it runs, neither waiting for the other. */
+let sweepInFlight: Promise<SweepRow[]> | null = null
+let lowSweepInFlight: Promise<SweepRow[]> | null = null
 
 /**
- * One round now, joined by every caller while it runs (the timers below, the health monitor's
- * disk fix). `lowDisk` (the disk alarm's auto-fix) never joins a calm round: it runs its own
- * low-disk round after that one, or the fix would free only what a calm round frees.
+ * One round now. `lowDisk` (the disk alarm's auto-fix, the hourly round while the disk is low) is a
+ * low-disk round of this machine alone: it never joins or queues behind a round over every host,
+ * which frees nothing here for most of its time, only behind that round's own turn on this machine.
  */
 export function sweepTaskDirsNow(opts: { lowDisk?: boolean } = {}): Promise<SweepRow[]> {
-  const lowDisk = opts.lowDisk === true
-  const cur = sweepInFlight
-  if (cur && (cur.lowDisk || !lowDisk)) return cur.rows
+  if (opts.lowDisk === true) {
+    if (lowSweepInFlight) return lowSweepInFlight
+    const rows = lowDiskRound().finally(() => { if (lowSweepInFlight === rows) lowSweepInFlight = null })
+    lowSweepInFlight = rows
+    return rows
+  }
+  if (sweepInFlight) return sweepInFlight
   // Transfer packs ride the same rounds: their own prune ran only when a new transfer started.
   // So do the data home's ad-hoc copies, compressed (data-copy-compact.ts).
   // And kept workspaces' build output (workspaces/build-prune.ts): task directories are not the only place it piles up.
-  const round = () => Promise.all([sweepTaskDirsOnce(lowDisk ? { lowDisk } : undefined), pruneTransfersQuietly(), sweepLeftSubagentRuns(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(lowDisk)]).then(([rows]) => rows)
-  const rows: Promise<SweepRow[]> = (cur ? cur.rows.catch(() => []).then(round) : round())
-    .finally(() => { if (sweepInFlight?.rows === rows) sweepInFlight = null })
-  sweepInFlight = { rows, lowDisk }
+  const rows: Promise<SweepRow[]> = Promise.all([sweepTaskDirsOnce(), pruneTransfersQuietly(), sweepLeftSubagentRuns(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly()]).then(([r]) => r)
+    .finally(() => { if (sweepInFlight === rows) sweepInFlight = null })
+  sweepInFlight = rows
+  return rows
+}
+
+/** What can be rebuilt on this machine, and nothing on another. */
+async function lowDiskRound(): Promise<SweepRow[]> {
+  const [rows, , , workspaceBuilds] = await Promise.all([sweepTaskDirsOnce({ lowDisk: true, localOnly: true }), pruneTransfersQuietly(), compactDataCopiesQuietly(), pruneKeptWorkspaceBuildsQuietly(true)])
+  const [here] = rows
+  if (workspaceBuilds === null) (here.notFinished ??= []).push('kept workspaces')
+  else if (workspaceBuilds > 0) here.workspaceBuilds = workspaceBuilds
   return rows
 }
 
@@ -456,15 +490,17 @@ async function pruneTransfersQuietly(): Promise<void> {
   } catch { /* next round */ }
 }
 
-/** Kept workspaces' rebuildable build output, on every host (workspaces/build-prune.ts). */
-async function pruneKeptWorkspaceBuildsQuietly(lowDisk: boolean): Promise<void> {
+/** Kept workspaces' rebuildable build output, on every host or, for a low disk, on this machine (workspaces/build-prune.ts). How many build folders went; null when a host did not answer. */
+async function pruneKeptWorkspaceBuildsQuietly(lowDisk = false): Promise<number | null> {
   try {
     const { IS_EPHEMERAL } = await import('../constants.js')
-    if (IS_EPHEMERAL) return
+    if (IS_EPHEMERAL) return 0
     const { pruneKeptWorkspaceBuilds } = await import('./workspaces/build-prune.js')
     const low = lowDisk || await localDiskLow() || await localUnderFreeTarget()
-    await pruneKeptWorkspaceBuilds({ idleDays: taskDirBuildIdleDays(process.env, false), localIdleDays: taskDirBuildIdleDays(process.env, low) })
-  } catch { /* next round */ }
+    const done = await pruneKeptWorkspaceBuilds({ idleDays: taskDirBuildIdleDays(process.env, false), localIdleDays: taskDirBuildIdleDays(process.env, low), ...(lowDisk ? { onlyHost: '__local__' } : {}) })
+    if (done.some((r) => r.error)) return null
+    return done.reduce((n, r) => n + r.pruned.reduce((m, p) => m + p.builds.length, 0), 0)
+  } catch { return null /* next round */ }
 }
 
 /** Ad-hoc copies in this server's own data home, kept but compressed: core/data-copy-compact.ts. */
@@ -485,24 +521,25 @@ async function sweepLeftSubagentRuns(): Promise<void> {
 
 export function startTaskDirSweep(): { stop: () => void } {
   let stopped = false
+  /** When this machine was last swept, by either round. */
   let lastRun = 0
-  const run = (): void => {
-    if (stopped || sweepInFlight) return
+  const run = (lowDisk = false): void => {
+    if (stopped || (lowDisk ? lowSweepInFlight : sweepInFlight)) return
     lastRun = Date.now()
-    void sweepTaskDirsNow().catch(() => { /* next round */ })
+    void sweepTaskDirsNow({ lowDisk }).catch(() => { /* next round */ })
   }
   // What subagents on other hosts left when this server stopped mid-run: soon after the start, not in 15 minutes.
   let leftRuns: { stop: () => void } | null = null
   void Promise.all([import('./subagents/left-runs.js'), import('./subagents/registry.js')])
     .then(([l, r]) => { if (!stopped) leftRuns = l.startLeftRunsSweep(r.isLightSubagentLive) }).catch(() => {})
-  const first = setTimeout(run, FIRST_SWEEP_MS)
+  const first = setTimeout(() => run(), FIRST_SWEEP_MS)
   first.unref?.()
-  const every = setInterval(run, SWEEP_EVERY_MS)
+  const every = setInterval(() => run(), SWEEP_EVERY_MS)
   every.unref?.()
-  // A low disk does not wait out the 6 hours: one round an hour while it lasts.
+  // A low disk does not wait out the 6 hours: one round of this machine an hour while it lasts.
   const low = setInterval(() => {
     if (Date.now() - lastRun < LOW_DISK_SWEEP_MS) return
-    void localDiskLow().then((isLow) => { if (isLow) run() })
+    void localDiskLow().then((isLow) => { if (isLow) run(true) })
   }, LOW_DISK_CHECK_MS)
   low.unref?.()
   return { stop: () => { stopped = true; leftRuns?.stop(); clearTimeout(first); clearInterval(every); clearInterval(low) } }

@@ -281,6 +281,92 @@ describe('sweepTaskDirsOnce', () => {
     expect(v1.calls.some((c) => c[0] === 'taskdir.pruneCaches')).toBe(false)
   })
 
+  it("Xcode's compile caches go only on this machine's low disk, from a host that knows them, after WALNUT_XCODE_CACHE_IDLE_HOURS (0 = never)", async () => {
+    const caps = ['task-dir-v1', 'host-cache-prune-v1', 'host-cache-prune-v2', 'host-cache-prune-v3']
+    const local = fakeConn('__local__', caps, [dir('a', 0.1)])
+    const remote = fakeConn('cloud', caps, [dir('a', 0.1)])
+    const older = fakeConn('__local__', caps.slice(0, 3), [dir('a', 0.1)])
+    const loadTasks = async () => [task('a', 'IN_PROGRESS')]
+    const asked = (c: typeof local) => c.calls.find((x) => x[0] === 'taskdir.pruneCaches')?.[1]?.xcodeOlderThanMs
+    await sweepTaskDirsOnce({ conns: [local.conn, remote.conn], loadTasks, now: NOW, lowDisk: true })
+    expect(asked(local)).toBe(6 * 3_600_000)
+    expect(asked(remote)).toBeUndefined()
+    await sweepTaskDirsOnce({ conns: [older.conn], loadTasks, now: NOW, lowDisk: true })
+    expect(asked(older)).toBeUndefined()
+    local.calls.length = 0
+    await sweepTaskDirsOnce({ conns: [local.conn], loadTasks, now: NOW, lowDisk: false, underTarget: true })
+    expect(asked(local)).toBeUndefined()
+    vi.stubEnv('WALNUT_XCODE_CACHE_IDLE_HOURS', '0')
+    try {
+      local.calls.length = 0
+      await sweepTaskDirsOnce({ conns: [local.conn], loadTasks, now: NOW, lowDisk: true })
+      expect(asked(local)).toBeUndefined()
+    } finally { vi.unstubAllEnvs() }
+  })
+
+  // 2026-12-22: the disk alarm's fix ran 24 minutes, 49 seconds of them on the Mac whose disk was low.
+  describe('a low-disk round is this machine alone', () => {
+    const caps = ['task-dir-v1', 'task-dir-prune-builds-v1']
+    const loadTasks = async () => [task('a', 'IN_PROGRESS')]
+
+    it('asks no other host, and waits only for the turn another round has on this machine', async () => {
+      const local = fakeConn('__local__', caps, [dir('a', 0.1)])
+      const remote = fakeConn('cloud', caps, [dir('a', 0.1)])
+      let freeLocal = (): void => {}
+      let freeRemote = (): void => {}
+      const held = (c: typeof local, gate: Promise<void>) => ({ ...c.conn, send: async (cmd: string, p?: Record<string, unknown>) => { if (cmd === 'taskdir.list') await gate; return c.conn.send(cmd, p) } })
+      // The round over every host: held on this machine, then on a host that never answers in time. The slow host is listed first.
+      const all = sweepTaskDirsOnce({
+        conns: [held(remote, new Promise<void>((r) => { freeRemote = r })), held(local, new Promise<void>((r) => { freeLocal = r }))],
+        loadTasks, now: NOW, lowDisk: false,
+      })
+      const mine = fakeConn('__local__', caps, [dir('a', 0.1)])
+      const other = fakeConn('cloud', caps, [dir('a', 0.1)])
+      const low = sweepTaskDirsOnce({ conns: [other.conn, mine.conn], loadTasks, now: NOW, lowDisk: true, localOnly: true })
+      await new Promise((r) => setTimeout(r, 20))
+      expect(mine.calls).toEqual([])
+      freeLocal()
+      const rows = await low
+      expect(mine.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.pruneBuilds'])
+      expect(other.calls).toEqual([])
+      expect(rows.map((r) => r.host)).toEqual(['__local__'])
+      // It ended while the other round was still on the slow host.
+      expect(remote.calls).toEqual([])
+      freeRemote()
+      await all
+      expect(remote.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.pruneBuilds'])
+    })
+
+    it('a step that failed, or a host that did not list, is on its row', async () => {
+      const f = fakeConn('__local__', caps, [dir('a', 0.1)])
+      const broken = { ...f.conn, send: async (cmd: string, p?: Record<string, unknown>) => { if (cmd === 'taskdir.pruneBuilds') throw new Error('nope'); return f.conn.send(cmd, p) } }
+      expect(await sweepTaskDirsOnce({ conns: [broken], loadTasks, now: NOW, lowDisk: true, localOnly: true })).toEqual([{ host: '__local__', notFinished: ['pruneBuilds'] }])
+      const gone = { ...f.conn, send: async () => { throw new Error('gone') } }
+      expect(await sweepTaskDirsOnce({ conns: [gone], loadTasks, now: NOW, lowDisk: true, localOnly: true })).toEqual([{ host: '__local__', notFinished: ['list'] }])
+      expect(await sweepTaskDirsOnce({ conns: [], loadTasks, now: NOW, lowDisk: true, localOnly: true })).toEqual([{ host: '__local__', notFinished: [expect.stringContaining('not looked at')] }])
+    })
+
+    it('a step cut short, one skipped after a timeout, and what a cache pass left out are on the row', async () => {
+      const all = [...caps, 'host-cache-prune-v1']
+      const answering = (over: Record<string, () => unknown>) => {
+        const f = fakeConn('__local__', all, [dir('a', 0.1)])
+        return { ...f.conn, send: async (cmd: string, p?: Record<string, unknown>) => over[cmd]?.() ?? f.conn.send(cmd, p) }
+      }
+      const left = async (over: Record<string, () => unknown>) => (await sweepTaskDirsOnce({ conns: [answering(over)], loadTasks, now: NOW, lowDisk: true, localOnly: true }))[0].notFinished
+      expect(await left({})).toBeUndefined()
+      expect(await left({ 'taskdir.pruneBuilds': () => ({ ok: true, pruned: [], unfinished: ['a'] }) })).toEqual(['pruneBuilds'])
+      expect(await left({ 'taskdir.pruneCaches': () => ({ ok: true, removedFiles: 0, removedBytes: 0, stopped: 'deadline', skipped: 'Xcode caches: a compile runs' }) })).toEqual(['pruneCaches', 'Xcode caches: a compile runs'])
+      expect(await left({ 'taskdir.pruneBuilds': () => { throw Object.assign(new Error('an earlier one runs'), { errorKind: 'sweep_busy' }) } })).toEqual(['pruneBuilds', 'pruneCaches'])
+    })
+
+    it('a machine with no task directory still has its caches cleaned', async () => {
+      const f = fakeConn('__local__', [...caps, 'host-cache-prune-v1', 'host-cache-prune-v3'], [])
+      const rows = await sweepTaskDirsOnce({ conns: [f.conn], loadTasks: async () => { throw new Error('nothing to load') }, now: NOW, lowDisk: true, localOnly: true })
+      expect(f.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.pruneCaches'])
+      expect(rows[0].cachesPruned?.files).toBe(1)
+    })
+  })
+
   // 2026-11-08: the second refill (30 to 8 GiB) was running tasks' own run folders, not build output.
   // On a low disk the local host measures open tasks' directories and tells each one over the limit.
   it('a low disk tells an open task over the size limit, once a day or again after 2 GB more, never a done one', async () => {

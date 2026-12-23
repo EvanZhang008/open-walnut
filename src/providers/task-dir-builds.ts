@@ -28,7 +28,11 @@ const MAX_DEPTH = 6
 const isDerivedData = (entries: fs.Dirent[]): boolean =>
   entries.some((e) => e.name === 'Build' && e.isDirectory())
   && entries.some((e) => (e.name === 'ModuleCache.noindex' || e.name === 'Index.noindex') && e.isDirectory())
-const DERIVED_PARTS = new Set(['Build', 'ModuleCache.noindex', 'Index.noindex', 'CompilationCache.noindex', 'SDKStatCaches.noindex'])
+/** Directly in a derived data folder, one compiler store each: gone whole. */
+export const XCODE_STORES = ['CompilationCache.noindex', 'SDKStatCaches.noindex', 'SDKExplicitPrecompiledModules', 'SDKExplicitPrecompiledModules.noindex']
+const DERIVED_PARTS = new Set(['Build', 'ModuleCache.noindex', 'Index.noindex', ...XCODE_STORES])
+/** The same inside one project's folder of Xcode's own derived data (host-cache-prune.ts), where `Build/Products` stays: someone may run that app. */
+export const XCODE_PROJECT_PARTS = [path.join('Build', 'Intermediates.noindex'), 'Index.noindex', 'ModuleCache.noindex', ...XCODE_STORES]
 
 /** Rebuildable wherever it is, when git does not track it. */
 /** src/binary/runtime-tree.ts RUNTIME_MARKER (a literal: this file is also the daemon's sidecar). */
@@ -107,7 +111,7 @@ const YIELD_EVERY_FILES = 1_000
  * whether the walk saw everything (over budget or unreadable: asked again next
  * round); and the newest time of anything in it.
  */
-async function scanBuild(root: string, stop?: SweepStop): Promise<{ repo: boolean; complete: boolean; newest: number }> {
+export async function scanBuild(root: string, stop?: SweepStop): Promise<{ repo: boolean; complete: boolean; newest: number }> {
   let dirs = BUILD_SCAN_DIRS
   let files = BUILD_SCAN_FILES
   let newest = 0

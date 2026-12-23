@@ -40,7 +40,7 @@ export { createBorrowIndex, BORROW_INDEX_FILE, type BorrowIndex, type BorrowAnsw
 export { createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, SWEEP_COMMANDS, type SweepStop, type SweepStopWhy } from './task-dir-sweep-gate.js'
 // Tool caches pruned while the disk is low (host-cache-prune.ts), and the session history
 // archive (transcript-archive.ts): the source twin loads both through this sidecar too.
-export { bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, pruneHostCaches, type CachePruneResult } from './host-cache-prune.js'
+export { bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, compileInPs, pruneCacheEntries, pruneHostCaches, pruneXcodeCaches, xcodeCacheDirs, type CachePruneResult } from './host-cache-prune.js'
 export { archiveTranscripts, liveTranscriptIdsFromPs, restoreForStart, resumeSourceId, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, plainFindResults, findNameMatch, type ArchiveReport } from './transcript-archive.js'
 // A read of an archived session answers from the archive, restoring nothing (transcript-read-through.ts).
 export { readThrough, isArchiveGone, movedSinceLook, READ_LOOKS, plainListing, openForRead, statForRead, readdirPlain, setRemoteReader, RemoteReadUnsupportedError, REMOTE_READ_PART_BYTES, type ArchivedFile, type ReadHandle, type RemoteReader } from './transcript-read-through.js'

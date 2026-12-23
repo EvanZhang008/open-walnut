@@ -14,12 +14,12 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { OUTSIDE_ENTRIES } from '../../src/core/home-manifest/outside-entries.js'
-import { pruneTaskBuilds, pruneWorkspaceBuilds, pruneCacheEntries, pruneHostCaches } from '../../src/providers/task-dir-core.js'
+import { pruneTaskBuilds, pruneWorkspaceBuilds, pruneCacheEntries, pruneHostCaches, pruneXcodeCaches } from '../../src/providers/task-dir-core.js'
 
 const SRC = path.resolve(__dirname, '../../src')
 
 /** Where agents build (checkouts, installs, derived data), and what reclaims it. */
-const CLEANUPS = { pruneTaskBuilds, pruneWorkspaceBuilds, pruneCacheEntries, pruneHostCaches } as const
+const CLEANUPS = { pruneTaskBuilds, pruneWorkspaceBuilds, pruneCacheEntries, pruneHostCaches, pruneXcodeCaches } as const
 type Covered = { cleanup: keyof typeof CLEANUPS }
 /** A cleanup a script runs itself: the script, and a line of it that does the removing. */
 type ScriptCovered = { script: string; marker: string }
@@ -99,6 +99,7 @@ const CACHE_FOLDERS: Record<string, Place> = {
 const HOST_CACHES: Record<string, Covered> = {
   bunTranspilerCacheDirs: { cleanup: 'pruneHostCaches' },
   bunInstallCacheDirs: { cleanup: 'pruneCacheEntries' },
+  xcodeCacheDirs: { cleanup: 'pruneXcodeCaches' },
 }
 
 const REPO = path.resolve(SRC, '..')

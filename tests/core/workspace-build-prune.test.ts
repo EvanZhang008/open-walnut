@@ -101,6 +101,12 @@ describe('pruneKeptWorkspaceBuilds', () => {
     expect(rows.get('a')!.workspace!.builds_pruned_at).toBeUndefined()
   })
 
+  it('a low-disk round names one host and no other is asked', async () => {
+    const { calls } = rig([task('here', ws({ state: 'ready' }), 'IN_PROGRESS'), task('there', ws({ state: 'ready', host: 'cloud' }), 'IN_PROGRESS')], () => ({ ok: true, pruned: [] }))
+    await pruneKeptWorkspaceBuilds({ idleDays: 2, localIdleDays: 0.25, onlyHost: '__local__' })
+    expect(calls.map((c) => c.host)).toEqual(['__local__'])
+  })
+
   it('a replica, or the pass turned off, asks nobody', async () => {
     const { calls } = rig([task('a', ws())], () => ({ ok: true, pruned: [] }))
     __setWorkspaceManagerDepsForTesting({ cloudMode: () => true, listTasks: async () => [task('a', ws())], rpc: async (h, c, p) => { calls.push({ host: h, cmd: c, params: p }); return {} } })
