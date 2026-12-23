@@ -140,6 +140,20 @@ async function draw(which: (typeof CARDS)[number], row: Row) {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
 const boxes = () => Array.from(host.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]'))
+const statusOf = (box: Element) => box.querySelector('[data-testid="org-conversation-status"]')!.getAttribute('data-status')
+const headWord = () => host.querySelector('[data-testid="org-thread-state"]')?.textContent?.trim()
+/** The head asks him to read exactly when a message of the card does; his decision and a snooze come from the thread. */
+const headAgrees = () => {
+  const head = headWord()
+  const asks = boxes().some((b) => statusOf(b) === 'read')
+  expect(head, host.innerHTML).toBeTruthy()
+  if (head === 'Need you to decide' || head === 'Wait') return
+  expect(head === 'Need you to read', `head "${head}" over [${boxes().map(statusOf).join(', ')}]`).toBe(asks)
+}
+const openEarlier = async () => {
+  const load = Array.from(host.querySelectorAll<HTMLElement>('[data-testid="org-thread-history"]')).find((b) => b.getAttribute('aria-expanded') !== 'true')
+  if (load) await act(async () => { load.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
+}
 
 describe('the card with its keys at the bottom', () => {
   it('every status and every kind of box has a card here', () => {
@@ -167,6 +181,24 @@ describe('the card with its keys at the bottom', () => {
     }
     // The foot: one field for the card.
     expect(host.querySelectorAll('textarea').length).toBeLessThanOrEqual(1)
+    await openEarlier()
+    headAgrees()
+  })
+
+  // The served status goes by his acts on each reply, the keys by the old read marks: each row here holds the two apart.
+  const APART: Record<string, [Row, string]> = {
+    'closed over words he never opened': [{ ...STATUSES.read, id: 'th-0b1c2d3e5c10', closed: { at: at(1), how: 'acked', by: 'agent' } }, 'Done'],
+    'open, read by the old mark, no act on the reply': [card('11', { ackedAt: at(2), reactedAt: at(2), messages: [asked(2, 30, 'How thick a layer?', { readAt: at(2), answer: { text: LONG, at: at(25), part: true }, replies: [reply(25, LONG)] })] }), 'WIP'],
+    'a note filed under no request': [card('12', { reply: 'The bed is dug.', replyAt: at(5), replyIs: 'reply', messages: [asked(2, 30, 'How thick a layer?', { readAt: at(20), answer: { text: 'Five.', at: at(25), part: true }, replies: [reply(25, 'Five.', { acted: { how: 'ack', at: at(20) } })] })] }), 'Need you to read'],
+    'his decision on a closed thread': [{ ...STATUSES.decide, id: 'th-0b1c2d3e5c13', closed: { at: at(1), how: 'acked', by: 'agent' } }, 'Done'],
+  }
+  it.each(CARDS.flatMap((c) => Object.keys(APART).map((k) => [c, k] as const)))('%s card, %s: its head says what its messages say', async (which, what) => {
+    const [row, word] = APART[what]!
+    await draw(which, row)
+    await openEarlier()
+    headAgrees()
+    expect(headWord()).toBe(word)
+    if (row.closed) for (const b of boxes()) expect(['read', 'decide']).not.toContain(statusOf(b))
   })
 
   it.each(CARDS)('%s card: the foot acknowledges the answers read to their end, beside the field, a decision or none', async (which) => {

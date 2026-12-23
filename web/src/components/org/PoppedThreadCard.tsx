@@ -49,7 +49,7 @@ import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine, useStayHeld } from './ConversationStatus';
+import { CardHeadName, useCardNames, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnPoppedCard, entryWords, everyBoxText, questionSaysTitle } from './thread-tldr';
@@ -121,7 +121,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Its word and dot: the thread's status from its conversations (threads_conversation_status), its
   // group and all it drives the list's; the switch off, the list's badge itself. Its state, its folded
   // line and its fold read this one badge (the fold reads only its group, the word it stands for and triage).
-  const badge = useHeadBadge(threadBadge(t, listed, now, useAtWork(), backing), useConversations(t));
+  const listBadge = threadBadge(t, listed, now, useAtWork(), backing);
   const names = useCardNames();
   // Its question row's words: the ask it holds, else its own (the title stands in only with the switch off: on, the head draws the title,
   // and a question its title says is not drawn again under it: QA 2026-12-18, a card that read its title twice).
@@ -130,9 +130,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const origin = threadOrigin(t, name);
   // Its task's name wherever the card says it (a task the server cannot read: "a task below", never its id).
   const below = ownerName(owner);
-  const { group } = badge;
+  const { group } = listBadge;
   // The result it carries for his thread: the card's own Acknowledge, one rule with the node's cards (thread-card-ack.ts poppedCardAck).
-  const carriedAck = poppedCardAck(t, group, badge.stands);
+  const carriedAck = poppedCardAck(t, group, listBadge.stands);
   const until = snoozed ? t.snoozed?.until : undefined;
   // A thread holding its task's own ask (core/org/thread-report-ask.ts): its question, then its
   // background once (thread-decision-words.ts: the node's own words for the decision, the ask's detail
@@ -169,6 +169,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const rowWords = useRowWords(t, description?.text);
   const built = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || letter ? 'after' : true) : false, now, carriedAck);
   const boxes = useMemo(() => messageRowsOf(built, rowWords), [built, rowWords]);
+  const badge = useHeadBadge(listBadge, useHeadStatus(t, boxed ? boxes : null, !!carriedAck));
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
   // holds it; then forgotten, so a message split or moved away later never comes back from here.
   const [sent, setSent] = useState<OrgThreadMessage | null>(null);

@@ -81,7 +81,7 @@ import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, carrierOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, readsWithOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot, useReadToEnd } from './keys-below';
@@ -91,7 +91,7 @@ import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
-import { boxStatusOf } from './conversation-status';
+import { cardBoxStatus } from './conversation-status';
 import { keepsTitle } from './thread-message-rows';
 import { withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
@@ -375,14 +375,12 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const beside = useChatBeside();
   const toast = useThreadToast();
   const showHis = (m: OrgThreadMessage) => { if (!showInChat(chatSid, m, groundRef.current)) toast.show({ text: CHAT_ROW_GONE_TEXT, toastReason: 'failure', ms: 4000 }); };
-  // Each box's own status (boxStatusOf): none with the switch off, or on a thread with no request data the server served no status for.
+  // Each box's own status (cardBoxStatus): none with the switch off, or on a thread with no request data the server served no status for.
   const conv = useConversations(t);
   const below = useKeysBelow();
-  const carrier = carrierOf(boxes) ?? undefined;
-  const readsWith = (b: Box) => (below && b.unread && !b.ack ? carrier : undefined);
+  const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);
   const wordOf = (b: Box, earlier = false): ReactNode => {
-    const readKey = below && b.kind !== 'decision' ? !!((!earlier && b.ack) || readsWith(b)) : undefined;
-    const s = conv && boxStatusOf(conv, { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) });
+    const s = conv && cardBoxStatus(conv, boxes, b, { earlier, below });
     return s ? <ConversationWord {...s} now={now} /> : null;
   };
   const row = (b: Box, earlier = false) => (b.kind === 'decision'

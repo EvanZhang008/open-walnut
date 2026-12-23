@@ -77,7 +77,7 @@ import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, SeenElsewhere, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
-import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
+import { CardHeadName, useCardNames, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, entryWords, everyBoxText, questionSaysTitle, sameWords } from './thread-tldr';
 import { cardDescriptionOf } from './thread-description';
@@ -322,8 +322,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Its state, its folded line and its fold read this one badge (the fold reads only its group, the word it stands for and triage).
   // His reply or choice on its decision holds the head as at his press for the stay (useStayLive): never Working under his hand.
   const headLive = useStayLive(t.id, live);
-  const head = liveHeadOf(t, headLive), conversations = useConversations(t);
-  const badge = useHeadBadge(threadBadge(head, listed, now, useAtWork(), backingNode(owner), shared), headLive ? null : conversations);
+  const head = liveHeadOf(t, headLive);
+  const listBadge = threadBadge(head, listed, now, useAtWork(), backingNode(owner), shared);
   const elsewhere = useContext(SeenElsewhere);
   const origin = threadOrigin(t, name, elsewhere);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place. In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
@@ -362,6 +362,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const everyOn = useExperimental('threads_ack_every_card');
   const rowWords = useRowWords(t, description?.text);
   const boxes = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords), [everyOn, drawnBoxes, rowWords]);
+  const headStatus = useHeadStatus(t, boxed ? boxes : null);
+  const badge = useHeadBadge(listBadge, headLive ? null : headStatus);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the

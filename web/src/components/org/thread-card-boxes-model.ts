@@ -173,6 +173,8 @@ export function timeLineOf<B extends { asked?: string; at: string } & OpenerShap
 
 /** The Acknowledge of the update an earlier one is carried by: it reads both. Pure. */
 export const carrierOf = <M extends ViewMessage>(b: Pick<CardBoxes<M>, 'open'>): CardBox<M>['ack'] | null => b.open.find((x) => x.kind === 'update' && !!x.ack)?.ack ?? null;
+/** The Acknowledge that reads `b` with no key of its own: an earlier update he has not read, by the newest one that carries it. Pure. */
+export const readsWithOf = <M extends ViewMessage>(boxes: Pick<CardBoxes<M>, 'open'>, b: CardBox<M>): CardBox<M>['ack'] | null => (b.unread && !b.ack ? carrierOf(boxes) : null);
 /** How many earlier updates he has not read (the ones a newer update carries) are on screen: in the time line, or behind Earlier while it is open. Pure. */
 export function carriedShown<M extends ViewMessage>(b: Pick<CardBoxes<M>, 'decision' | 'open' | 'earlier'>, at: { inLine: boolean; open: boolean }): number {
   const { hidden } = timeLineOf(boxesInTimeOrder(b), b.earlier);

@@ -8,14 +8,16 @@ import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
-import { boxStatusOf, conversationsOf, headBadgeOf, STATUS_LOOK, type ThreadConversations } from './conversation-status';
+import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, STATUS_LOOK, type HeadStatus, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
+import type { CardBoxes } from './thread-card-boxes-model';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 import { useCardIds } from './card-ids';
+import { useKeysBelow } from './keys-below';
 
 /**
  * What a card draws of the parts this switch adds (its conversations' status words, its Description
@@ -58,11 +60,24 @@ export function useConversations(t: OrgThread | undefined): ThreadConversations 
 }
 
 /**
+ * The status a card's head says (cardHeadStatus), or null with none. `boxes`: the card's boxes as
+ * drawn, null on a card that draws none; `cardReads`: the card's own Acknowledge reads them all, so no
+ * box has one (thread-card-boxes-model.ts readByCard). Held while his stay greys the card, as its boxes.
+ */
+export function useHeadStatus(t: OrgThread, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null, cardReads = false): { status: HeadStatus } | null {
+  const c = useConversations(t);
+  const below = useKeysBelow();
+  const now = useMemo(() => (c && below && c.of && boxes ? cardHeadStatus(c, boxes, { closed: !!t.closed, cardReads }) : c?.status ?? null), [c, below, boxes, t.closed, cardReads]);
+  const status = useStayHeld(t.id, now, { grey: true });
+  return useMemo(() => (status ? { status } : null), [status]);
+}
+
+/**
  * The card head's badge (headBadgeOf), the same object while its inputs hold (a card's badge is made anew
  * on every render: the memo reads its fields). With no conversations (the switch off, no request data,
  * or `null` handed in while a reply is written: the live word wins), the badge as it came.
  */
-export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: ThreadConversations | null): B {
+export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: Pick<ThreadConversations, 'status'> | null): B {
   const status = badge && c ? c.status : null;
   const { group, label, dot, stands } = badge ?? {};
   const made = useMemo(() => (status && group && label !== undefined && dot !== undefined ? headBadgeOf({ group, label, dot, ...(stands ? { stands } : {}) }, { status }) : null), [group, label, dot, stands, status]);

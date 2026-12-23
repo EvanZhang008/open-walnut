@@ -23,6 +23,8 @@ import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
 import { GROUP_DOT, type ThreadBadge } from './thread-badge';
 import { entriesOf, REQUEST_GROUP_LABEL } from './request-view-model';
+import { readsWithOf } from './thread-card-boxes-model';
+import type { CardBoxes } from '../../../../src/core/org/thread-card-boxes';
 
 /** How a status is drawn: its word (the retired request view's group word), its tone (NoticeStatus) and the head's dot (the old card's group dot). */
 export interface StatusLook { word: string; tone: NoticeTone; dot: string }
@@ -111,6 +113,30 @@ export function boxStatusOf(c: ThreadConversations, b: BoxRef): { status: BoxSta
 }
 
 /**
+ * What a box of the card `boxes` says (boxStatusOf). `below` (threads_keys_below): it asks to be read
+ * exactly when it has a key: its own Acknowledge, or the newest update's that reads this earlier one too
+ * (readsWithOf). `earlier`: drawn as a read one, with no key of its own. Pure.
+ */
+export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], { earlier, below }: { earlier: boolean; below: boolean }): ReturnType<typeof boxStatusOf> {
+  const readKey = below && b.kind !== 'decision' ? !!((!earlier && b.ack) || readsWithOf(boxes, b)) : undefined;
+  return boxStatusOf(c, { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) });
+}
+
+/**
+ * The head's status of a card drawn with its keys below: "Need you to read" exactly when one of its
+ * messages says so (cardBoxStatus), or `cardReads`, the card's own Acknowledge reads them all. The served
+ * status goes by acts per reply, the keys by the old read marks, and the two differ on a thread closed
+ * over words he never opened, on a reply a newer one replaced and on a note filed under no request: the
+ * head asked him to read with nothing to press, or said Done over a message with its key. A decision and
+ * a snooze stand. Pure.
+ */
+export function cardHeadStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>, { closed, cardReads }: { closed: boolean; cardReads: boolean }): HeadStatus {
+  const says = (earlier: boolean) => (b: CardBoxes['open'][number]) => cardBoxStatus(c, boxes, b, { earlier, below: true })?.status === 'read';
+  if (cardReads || boxes.open.some(says(false)) || boxes.earlier.some(says(true))) return c.status === 'wip' || c.status === 'done' ? 'read' : c.status;
+  return c.status !== 'read' ? c.status : closed ? 'done' : 'wip';
+}
+
+/**
  * The served status of the message a box draws: the reply with its words, else the most urgent of its
  * request's. His ask with no answer yet (none, or only "on it") is WIP while its request still works. A
  * box with an Acknowledge asks him to read it, whatever its words were filed as. A reply written before
@@ -131,7 +157,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   const said = (x: { status: MessageStatus5; until?: string }) => (x.status === 'acknowledged' && (b.readKey ?? !!b.ack) ? { status: 'read' as const } : { status: x.status, ...(x.until ? { until: x.until } : {}) });
   if (b.kind === 'decision') {
     const asked = urgent(c.requests.flatMap((r) => r.replies.filter((x) => x.kind === 'ask' && standingAsk(r.replies, t) === x).map((x) => read(x, r.replies))));
-    return served[DECISION_KEY] ? { status: served[DECISION_KEY] } : asked ? said(asked) : { status: 'decide' };
+    return served[DECISION_KEY] ? { status: served[DECISION_KEY] } : asked ? said(asked) : { status: t.closed ? 'acknowledged' : 'decide' };
   }
   const mine = requestsIn(c, b);
   const his = !!b.messages?.length || (b.kind === 'opener' && opener?.by === 'human') || mine.some((r) => r.messageIds.length > 0);
