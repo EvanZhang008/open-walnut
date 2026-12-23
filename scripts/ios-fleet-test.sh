@@ -506,12 +506,22 @@ keep_places() {
 # for GITHUB_AFTER_SECS (GO_GITHUB set, nothing slept), or give up once --wait is spent. When GitHub
 # can take it and no --wait was given, the wait lasts until it goes there.
 wait_turn() {
-  local now waited refused left
+  local now waited refused left gh_left
   twin_once
   now=$(date +%s); waited=$(( now - WAIT_START )); refused=$(( now - BLOCK_START ))
+  gh_left=$(( GITHUB_AFTER_SECS - refused ))
   if [ -n "$GH_SHA" ] && [ "$refused" -ge "$GITHUB_AFTER_SECS" ]; then
-    GO_GITHUB="$1, for $(dur "$refused")"
-    return 0
+    # A --wait that is spent sends it to GitHub after all: the hold never turns it into a "none could take it".
+    if [ "$refused" -ge $(( GITHUB_AFTER_SECS + GH_BACKLOG_HOLD_SECS )) ] || { [ "$WAIT_SET" = 1 ] && [ "$waited" -ge "$WAIT_SECS" ]; } \
+      || ! gh_backlog; then
+      GO_GITHUB="$1, for $(dur "$refused")"
+      return 0
+    fi
+    gh_left=$(( GITHUB_AFTER_SECS + GH_BACKLOG_HOLD_SECS - refused ))
+    if [ "$BACKLOG_SAID" = 0 ]; then
+      say "GitHub's macOS runners are backed up ($GH_BACKLOG): a run sent there now would wait behind them, so this one stays in the Macs' line, and goes to GitHub once that clears (looked at every $(dur "$GH_BACKLOG_CHECK_SECS")) or in $(dur "$gh_left") at most"
+      BACKLOG_SAID=1
+    fi
   fi
   clock_keep "$now"
   if [ "$waited" -ge "$WAIT_SECS" ] && { [ -z "$GH_SHA" ] || [ "$WAIT_SET" = 1 ]; }; then
@@ -522,10 +532,10 @@ wait_turn() {
   keep_places
   left=$(( WAIT_SECS - waited ))
   if [ -n "$GH_SHA" ]; then
-    [ "$WAIT_SET" = 1 ] && [ "$left" -lt $(( GITHUB_AFTER_SECS - refused )) ] || left=$(( GITHUB_AFTER_SECS - refused ))
+    [ "$WAIT_SET" = 1 ] && [ "$left" -lt "$gh_left" ] || left=$gh_left
   fi
   if [ "$WAIT_SAID" = 0 ]; then
-    if [ -n "$GH_SHA" ] && [ "$left" = $(( GITHUB_AFTER_SECS - refused )) ]; then
+    if [ -n "$GH_SHA" ] && [ "$left" = "$gh_left" ]; then
       say "$1; waiting for one (up to $(dur "$left") more, then a GitHub macOS runner takes it; asking again every ${WAIT_POLL} s)"
     else
       say "$1; waiting for one (up to $(dur "$WAIT_SECS"), asking again every ${WAIT_POLL} s; --wait 0 does not wait)"
@@ -692,6 +702,39 @@ gh_ready() {
     *) GH_READY_WHY="the gh check on $GH_HOST did not finish" ;;
   esac
   return 1
+}
+# GitHub's own line for a macOS runner (2026-12-23, the Walnut VP: in 260 of 305 minutes an Apple
+# silicon job of ours waited there while one of the five places was free): while a run of this
+# workflow has waited GH_BACKLOG_SECS (5 min) for a runner, a new one would wait behind it, so the run
+# stays in the Macs' line instead, up to GH_BACKLOG_HOLD_SECS (1 h) more. GH_BACKLOG says what was seen;
+# the line is looked at once every GH_BACKLOG_CHECK_SECS, and an answer that cannot be read is no backlog.
+GH_BACKLOG_SECS=${IOS_FLEET_GH_BACKLOG_SECS:-300}
+GH_BACKLOG_HOLD_SECS=${IOS_FLEET_GH_BACKLOG_HOLD_SECS:-3600}
+GH_BACKLOG_CHECK_SECS=${IOS_FLEET_GH_BACKLOG_CHECK_SECS:-300}
+GH_BACKLOG=""; GH_BACKLOG_AT=""; BACKLOG_SAID=0
+gh_backlog() {
+  local now got
+  now=$(date +%s)
+  if [ -z "$GH_BACKLOG_AT" ] || [ $(( now - GH_BACKLOG_AT )) -ge "$GH_BACKLOG_CHECK_SECS" ]; then
+    GH_BACKLOG_AT=$now
+    # shellcheck disable=SC2016
+    got=$(op_again host_exec "$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c",
+      "\"${GH:-gh}\" run list -R \"$1\" -w ios-fleet.yml -s queued -L 30 --json createdAt 2>/dev/null | python3 -c \"$3\" \"$2\"", "_",
+      sys.argv[2], sys.argv[3], sys.argv[4]], "timeout_ms": 30000}))' "$GH_HOST" "$GH_REPO" "$GH_BACKLOG_SECS" 'import calendar, json, sys, time
+try: runs = json.load(sys.stdin)
+except ValueError: runs = []
+ages = [time.time() - calendar.timegm(time.strptime(r["createdAt"], "%Y-%m-%dT%H:%M:%SZ")) for r in runs if r.get("createdAt")]
+old = [a for a in ages if a >= float(sys.argv[1])]
+if old: print("BACKLOG %d %d" % (len(old), max(old) // 60))')" 2>/dev/null) || got=""
+    GH_BACKLOG=$(printf '%s' "$got" | python3 -c 'import json, sys
+try: out = json.load(sys.stdin).get("output") or ""
+except ValueError: out = ""
+for l in out.splitlines():
+    w = l.split()
+    if len(w) == 3 and w[0] == "BACKLOG" and w[1].isdigit() and w[2].isdigit():
+        print("%s run%s of ours waiting there for a runner, the oldest %s min" % (w[1], "" if w[1] == "1" else "s", w[2])); break' 2>/dev/null)
+  fi
+  [ -n "$GH_BACKLOG" ]
 }
 GH_SHA=""; GH_NOT=""; GH_CHECKED=0; GH_BAD=""
 twin_once() {

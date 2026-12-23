@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { parse as parseYaml } from 'yaml'
 import { guardedPath } from '../setup/exec-guard.js'
 
@@ -21,6 +22,11 @@ const GH_RUN = path.join(ROOT, 'ios-native/tests/fleet/github-run.sh')
 const SCREEN = path.join(ROOT, 'ios-native/tests/fleet/screen-out.py')
 const WORKFLOW = path.join(ROOT, '.github/workflows/ios-fleet.yml')
 const SHA = 'a'.repeat(39) + 'b'
+/** The key at the end of a run's name, as github-run.sh makes it: what the run tests. */
+function key(args: string[], o: { mode?: string; video?: boolean; stub?: boolean; server?: string; runner?: string } = {}) {
+  const lines = [SHA, o.mode || 'unit', JSON.stringify(args).replace(/","/g, '", "'), String(!!o.video), String(!!o.stub), o.server || '', o.runner || 'macos-26', os.hostname()]
+  return createHash('sha1').update(lines.join('\n') + '\n').digest('hex').slice(0, 10)
+}
 let dir = ''
 let runDir = ''
 
@@ -41,6 +47,8 @@ interface Gh {
   noArtifact?: boolean
   /** The artifact's result.json (null: none). */
   result?: Record<string, unknown> | null
+  /** What a look for a run of the same tests (a list asking for status) answers. */
+  twins?: Record<string, unknown>[]
 }
 
 /** A fake `gh` that answers from gh.json and logs each call's arguments to gh-calls.jsonl. */
@@ -63,6 +71,8 @@ if (a[0] === 'workflow' && a[1] === 'run') {
   fs.appendFileSync(path.join(dir, 'dispatched-names'), (f ? f.slice(5) : '') + '\\n')
   process.stderr.write('Created workflow_dispatch event for ios-fleet.yml at main\\n'); process.exit(0)
 }
+// A look for a run GitHub already holds of the same tests (it asks for the runs' status).
+if (a[0] === 'run' && a[1] === 'list' && a.some((x) => x.includes('status'))) out(sc.twins || [])
 if (a[0] === 'run' && a[1] === 'list') {
   const n = turn('list')
   // Every run dispatched so far stays listed, newest first, as GitHub lists them.
@@ -100,6 +110,8 @@ const ghEnv = (gh: string, env: Record<string, string> = {}) => ({
   HOME: dir, PATH: guardedPath([path.dirname(gh)], process.env.PATH ?? '/usr/bin:/bin'), GH: gh,
   IOS_FLEET_GITHUB_REPO: 'o/r', IOS_FLEET_GH_POLL_SECS: '0', IOS_FLEET_GH_FIND_POLL_SECS: '0',
   IOS_FLEET_GH_INTEL_AFTER: '1', // the Intel retry's own tests turn it on; it is off by default (the next test)
+  IOS_FLEET_GH_ADOPT_SECS: '0', // a stopped run waiting for a runner is cancelled at once, except where a test says
+  IOS_FLEET_GH_ADOPT_POLL_SECS: '0.2',
   ...env,
 })
 
@@ -133,9 +145,10 @@ describe('github-run.sh', () => {
     const dispatch = r.calls.find((c) => c[0] === 'workflow')!
     expect(dispatch).toEqual(['workflow', 'run', 'ios-fleet.yml', '-R', 'o/r', '--ref', 'main',
       '-f', `sha=${SHA}`, '-f', 'mode=ui', '-f', 'args=["-only-testing:WalnutUITests/PluginAppsRealServerUITests", "two words"]',
-      '-f', 'video=true', '-f', 'stub=false', '-f', 'server=drawing', '-f', 'name=task-1-20261207T170000Z-123'])
+      '-f', 'video=true', '-f', 'stub=false', '-f', 'server=drawing',
+      '-f', `name=task-1-20261207T170000Z-123-k${key(['-only-testing:WalnutUITests/PluginAppsRealServerUITests', 'two words'], { mode: 'ui', video: true, server: 'drawing' })}`])
     // The run is the one with its own name (another run of the workflow is listed first), found on the second look.
-    expect(r.calls.filter((c) => c[0] === 'run' && c[1] === 'list')).toHaveLength(2)
+    expect(r.calls.filter((c) => c[0] === 'run' && c[1] === 'list' && !c.some((x) => x.includes('status')))).toHaveLength(2)
     expect(r.calls.filter((c) => c[0] === 'run' && c[1] === 'view').every((c) => c[2] === '7')).toBe(true)
     expect(r.stderr).toContain('github-run: run https://github.com/o/r/actions/runs/7')
     // Each state once, however often it was read.
@@ -183,10 +196,11 @@ describe('github-run.sh', () => {
     expect(long.stderr).toContain('gh run download 7 -R o/r -n ios-fleet-out')
     // Still running: never cancelled for being slow.
     expect(long.calls.some((c) => c[1] === 'cancel')).toBe(false)
-    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl') fs.rmSync(path.join(dir, f))
+    // Run 7 goes on, so this host would follow it next time (its record): a fresh host's view from here.
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === '.cache') fs.rmSync(path.join(dir, f), { recursive: true })
     const unseen = ghRun([SHA, 'unit'], fakeGh({ neverListed: true }), { IOS_FLEET_GH_FIND_SECS: '0' })
     expect(unseen.status).toBe(1)
-    expect(unseen.stderr).toContain('GitHub listed no run named "iOS fleet run task-1-20261207T170000Z-123" in 0 s after the dispatch; a run of that name is cancelled if one shows up')
+    expect(unseen.stderr).toContain(`GitHub listed no run named "iOS fleet run task-1-20261207T170000Z-123-k${key([])}" in 0 s after the dispatch; a run of that name is cancelled if one shows up`)
     const refused = ghRun([SHA, 'unit'], fakeGh({ dispatchFails: true }))
     expect(refused.status).toBe(1)
     expect(refused.stderr).toContain('HTTP 422')
@@ -203,7 +217,7 @@ describe('github-run.sh', () => {
     // The first names no runner, so a workflow older than the runner input still takes it.
     expect(dispatches[0]!.some((x) => x.startsWith('runner='))).toBe(false)
     expect(dispatches[1]).toContain('runner=macos-26-intel')
-    expect(dispatches[1]).toContain('name=task-1-20261207T170000Z-123-intel')
+    expect(dispatches[1]).toContain(`name=task-1-20261207T170000Z-123-k${key([])}-intel`)
     expect(r.stderr).toContain('GitHub gave https://github.com/o/r/actions/runs/7 no macos-26 runner (its job never started); running it on macos-26-intel instead')
     expect(r.calls.filter((c) => c[1] === 'download')).toEqual([['run', 'download', '9', '-R', 'o/r', '-n', 'ios-fleet-out', '-D', path.join(runDir, 'art')]])
     expect(r.result).toMatchObject({ exit: 0, state: 'passed', url: 'https://github.com/o/r/actions/runs/9', runner: 'macos-26-intel' })
@@ -296,6 +310,56 @@ describe('github-run.sh', () => {
     expect(out.calls.some((c) => c[0] === 'workflow')).toBe(false)
   })
 
+  it('follows a run of the same tests GitHub already holds instead of dispatching another, from any task', () => {
+    const twin = (id: number, k: string, status: string, at: string) => ({ databaseId: id, displayTitle: `iOS fleet run other-task-20261207T160000Z-9-k${k}`, status, createdAt: at })
+    const gh = fakeGh({ twins: [twin(12, key([]), 'completed', '2026-12-07T16:30:00Z'), twin(13, key(['-only-testing:WalnutTests/X']), 'queued', '2026-12-07T16:20:00Z'),
+      twin(11, key([]), 'in_progress', '2026-12-07T16:10:00Z')] })
+    const r = ghRun([SHA, 'unit'], gh)
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.calls.some((c) => c[0] === 'workflow')).toBe(false)
+    expect(r.stderr).toContain('GitHub already holds this run (the same commit, mode, tests and runner): following https://github.com/o/r/actions/runs/11 instead of dispatching another')
+    expect(r.calls.filter((c) => c[0] === 'run' && c[1] === 'view').every((c) => c[2] === '11')).toBe(true)
+    expect(r.calls.find((c) => c[1] === 'download')).toContain('11')
+    expect(r.result).toMatchObject({ exit: 0, url: 'https://github.com/o/r/actions/runs/11' })
+    // Its own name still carries its own key; IOS_FLEET_GH_FOLLOW=0 dispatches a run of its own.
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl') fs.rmSync(path.join(dir, f))
+    const own = ghRun([SHA, 'unit'], gh, { IOS_FLEET_GH_FOLLOW: '0' })
+    expect(own.status, own.stderr).toBe(0)
+    expect(own.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
+    expect(own.calls.some((c) => c[0] === 'run' && c[1] === 'list' && c.some((x) => x.includes('status')))).toBe(false)
+  })
+
+  it('never follows a run a stop here is cancelling, and runs its own when the run it followed ends cancelled', () => {
+    const twin = { databaseId: 11, displayTitle: `iOS fleet run other-task-20261207T160000Z-9-k${key([])}`, status: 'in_progress', createdAt: '2026-12-07T16:10:00Z' }
+    fs.mkdirSync(path.join(dir, '.cache/ios-fleet-gh/follow/11'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.cache/ios-fleet-gh/follow/11/.cancelled'), '')
+    const marked = ghRun([SHA, 'unit'], fakeGh({ twins: [twin] }))
+    expect(marked.status, marked.stderr).toBe(0)
+    expect(marked.stderr).not.toContain('GitHub already holds this run')
+    expect(marked.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
+    // Unmarked (another host's stop, or one a moment too late), it ends cancelled: no result, so a run of its own.
+    fs.rmSync(path.join(dir, '.cache'), { recursive: true, force: true })
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === 'dispatched-names') fs.rmSync(path.join(dir, f))
+    const r = ghRun([SHA, 'unit'], fakeGh({ twins: [twin], views: [{ status: 'completed', conclusion: 'cancelled' }, { status: 'completed', conclusion: 'success' }] }))
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stderr).toContain('the run it followed was cancelled by another caller; dispatching one of its own')
+    expect(r.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
+    expect(r.calls.find((c) => c[1] === 'download')).toContain('7')
+  })
+
+  it('follows the run this host last had for these tests, though GitHub lists it without its name yet', () => {
+    fs.mkdirSync(path.join(dir, '.cache/ios-fleet-gh/follow'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.cache/ios-fleet-gh/follow', `key-${key([])}`), '21\n')
+    const r = ghRun([SHA, 'unit'], fakeGh({ twins: [] }))
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stderr).toContain('following https://github.com/o/r/actions/runs/21 instead of dispatching another')
+    expect(r.calls.some((c) => c[0] === 'workflow')).toBe(false)
+    // A run it dispatched is written down for the next caller here.
+    const own = ghRun([SHA, 'unit', '--', '-only-testing:WalnutTests/Y'], fakeGh({ twins: [] }))
+    expect(own.status, own.stderr).toBe(0)
+    expect(fs.readFileSync(path.join(dir, '.cache/ios-fleet-gh/follow', `key-${key(['-only-testing:WalnutTests/Y'])}`), 'utf8').trim()).toBe('7')
+  })
+
   /** Start github-run.sh, send it TERM once its stderr shows `when`, and wait for the cancel it leaves behind. */
   async function stopWhen(gh: string, when: string, env: Record<string, string>) {
     const p = spawn('bash', [GH_RUN, runDir, SHA, 'unit'], { env: ghEnv(gh, env) })
@@ -327,10 +391,31 @@ describe('github-run.sh', () => {
     expect(r.calls.filter((c) => c[1] === 'cancel')).toEqual([['run', 'cancel', '9', '-R', 'o/r']])
   })
 
+  it('a stop leaves a run another caller follows; one still waiting for a runner keeps its place a while for a new caller', async () => {
+    // Another caller (a live process, by its pid and start time) follows run 7.
+    const other = spawn('sleep', ['30'])
+    const lstart = spawnSync('ps', ['-o', 'lstart=', '-p', String(other.pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } }).stdout.replace(/ +/g, ' ')
+    fs.mkdirSync(path.join(dir, '.cache/ios-fleet-gh/follow/7'), { recursive: true })
+    fs.writeFileSync(path.join(dir, '.cache/ios-fleet-gh/follow/7', String(other.pid)), lstart)
+    try {
+      const kept = await stopWhen(fakeGh({ views: [{ status: 'in_progress', step: 'Run' }] }), 'in_progress: Run', { IOS_FLEET_GH_POLL_SECS: '30' })
+      expect(kept.code).toBe(143)
+      await new Promise((r) => setTimeout(r, 1500))
+      expect(kept.calls.filter((c) => c[1] === 'cancel')).toEqual([])
+    } finally { other.kill() }
+    // Nobody follows a queued run: it is cancelled once IOS_FLEET_GH_ADOPT_SECS pass, not before.
+    fs.rmSync(path.join(dir, '.cache'), { recursive: true, force: true })
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl') fs.rmSync(path.join(dir, f))
+    const t0 = Date.now()
+    const queued = await stopWhen(fakeGh({ views: [{ status: 'queued' }] }), 'queued', { IOS_FLEET_GH_POLL_SECS: '30', IOS_FLEET_GH_ADOPT_SECS: '2' })
+    expect(queued.calls.filter((c) => c[1] === 'cancel')).toEqual([['run', 'cancel', '7', '-R', 'o/r']])
+    expect(Date.now() - t0).toBeGreaterThan(1800)
+  })
+
   it('a stop before the run was found still cancels it, found by its name', async () => {
     const r = await stopWhen(fakeGh({ listAfter: 2 }), 'asked GitHub for a macOS runner', { IOS_FLEET_GH_FIND_POLL_SECS: '0.5' })
     expect(r.code).toBe(143)
-    expect(r.err).toContain('stopped; cancelling the run named "iOS fleet run task-1-20261207T170000Z-123" on GitHub')
+    expect(r.err).toContain(`stopped; cancelling the run named "iOS fleet run task-1-20261207T170000Z-123-k${key([])}" on GitHub`)
     expect(r.calls.filter((c) => c[1] === 'cancel')).toEqual([['run', 'cancel', '7', '-R', 'o/r']])
   })
 })

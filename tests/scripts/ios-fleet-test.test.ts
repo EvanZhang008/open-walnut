@@ -50,16 +50,16 @@ interface Mac {
 
 /** A fake `walnut tools call <op> @args.json`: answers from scenario.json, logs every call.
  * `listFails`: host_list drops its answer (hub_timeout) this many times first. */
-function fakeWalnut(macs: Mac[], outTgz: string, fleet: { listFails?: number; localIsRemote?: boolean; taskText?: string; cardShape?: boolean; selfHost?: string; execSameHost?: boolean } = {}): string {
+function fakeWalnut(macs: Mac[], outTgz: string, fleet: { listFails?: number; localIsRemote?: boolean; taskText?: string; cardShape?: boolean; selfHost?: string; execSameHost?: boolean; ghBacklog?: string } = {}): string {
   const bin = path.join(dir, 'bin')
   fs.mkdirSync(bin, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ macs, outTgz, listFails: fleet.listFails || 0, localIsRemote: !!fleet.localIsRemote, taskText: fleet.taskText, cardShape: !!fleet.cardShape, selfHost: fleet.selfHost, execSameHost: !!fleet.execSameHost }))
+  fs.writeFileSync(path.join(dir, 'scenario.json'), JSON.stringify({ macs, outTgz, listFails: fleet.listFails || 0, localIsRemote: !!fleet.localIsRemote, taskText: fleet.taskText, cardShape: !!fleet.cardShape, selfHost: fleet.selfHost, execSameHost: !!fleet.execSameHost, ghBacklog: fleet.ghBacklog }))
   // The runtime running this test runs the fake (bun under `bun --bun vitest`): a run calls it a dozen
   // times and more, and node's start is twice bun's, the most of each run's time on a busy host.
   fs.writeFileSync(path.join(bin, 'walnut'), `#!${process.execPath}
 const fs = require('fs'), path = require('path')
 const dir = ${JSON.stringify(dir)}
-const { macs, outTgz, listFails, localIsRemote, cardShape, selfHost, execSameHost } = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'))
+const { macs, outTgz, listFails, localIsRemote, cardShape, selfHost, execSameHost, ghBacklog } = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'))
 const [, , tools, call, op, argRef] = process.argv
 const args = JSON.parse(fs.readFileSync(argRef.slice(1), 'utf8'))
 fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify({ op, args }) + '\\n')
@@ -119,6 +119,8 @@ if (op === 'host_exec') {
   const home = args.background && args.host === '__local__' && (args.argv[2].split('D="$HOME/')[1] || '').split('"')[0]
   if (home) { fs.mkdirSync(path.join(dir, home), { recursive: true }); fs.copyFileSync(outTgz, path.join(dir, home, 'out.tgz')) }
   if (!args.background && (mac(args.host) || {}).noGh && args.argv[2].includes(' auth status')) out({ exitCode: 4, running: false })
+  // GitHub's line for a macOS runner, as the gh host reads it (ghBacklog: what it prints while it is backed up).
+  if (!args.background && args.argv[2].includes(' run list ') && args.argv[2].includes('-s queued')) out({ exitCode: 0, running: false, output: ghBacklog ? ghBacklog + '\\n' : '' })
   out(args.background ? { jobId: 'hx-' + args.host, running: true } : { exitCode: 0, running: false })
 }
 if (op === 'host_exec_read') {
@@ -1335,6 +1337,7 @@ describe('a GitHub macOS runner', () => {
     expect(r.status, r.stderr).toBe(0)
     expect(r.stderr).toContain(`these iOS sources are GitHub main's ${gh.sha.slice(0, 12)} too`)
     expect(r.stderr).toMatch(/then a GitHub macOS runner takes it/)
+    expect(r.stderr).not.toContain("GitHub's macOS runners are backed up")
     expect(r.stderr).toMatch(/every iOS Mac that could take it is busy, for \d+ s: it runs on a GitHub macOS runner instead, at GitHub main /)
     const s = starts(r)
     expect(s.length).toBeGreaterThan(1)
@@ -1353,6 +1356,38 @@ describe('a GitHub macOS runner', () => {
     const fetch = r.calls.find((c) => c.op === 'host_copy' && c.args.from_host === 'gh-box')!
     expect(fs.readFileSync(path.join(path.dirname(String(fetch.args.to)), 'out/run.mp4'), 'utf8')).toBe('mp4')
     expect(fs.existsSync(clock())).toBe(false)
+  })
+
+  it("stays in the Macs' line while GitHub's macOS runners are backed up, for another --github-after at most", () => {
+    const gh = github({ ahead: true })
+    const bin = fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2, result: { exit: 75, state: 'busy', place: 'lane b: 2nd in line' } }, ghBox()], outTgz(), { ghBacklog: 'BACKLOG 2 14' })
+    steppingClock(bin)
+    const r = run(['unit'], bin, SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_WAIT_SECS: '5', IOS_FLEET_GITHUB_AFTER_SECS: '6',
+      IOS_FLEET_GH_BACKLOG_HOLD_SECS: '20', IOS_FLEET_GH_BACKLOG_CHECK_SECS: '0', IOS_FLEET_WAIT_POLL_SECS: '0', IOS_FLEET_KEEP_SECS: '0' })
+    expect(r.status, r.stderr).toBe(0)
+    const held = r.stderr.indexOf("GitHub's macOS runners are backed up (2 runs of ours waiting there for a runner, the oldest 14 min): a run sent there now would wait behind them, so this one stays in the Macs' line")
+    expect(held, r.stderr).toBeGreaterThan(-1)
+    expect(r.stderr.split("GitHub's macOS runners are backed up").length).toBe(2)
+    const went = r.stderr.search(/every iOS Mac that could take it is busy, for (\d+) s: it runs on a GitHub macOS runner instead/)
+    expect(went).toBeGreaterThan(held)
+    // It went once the hold was spent: refused for the hour (6 s here) and the hold (20 s) together.
+    expect(Number(r.stderr.slice(went).match(/for (\d+) s:/)![1])).toBeGreaterThanOrEqual(26)
+    const looks = r.calls.filter((c) => c.op === 'host_exec' && !c.args.background && line(c).includes('-s queued'))
+    expect(looks.length).toBeGreaterThan(1)
+    expect(looks.every((c) => c.args.host === 'gh-box' || c.args.host === '__local__')).toBe(true)
+    expect(starts(r).at(-1)!.args.host).toBe('gh-box')
+  })
+
+  it('a held run whose --wait is spent goes to GitHub after all, never "none could take it"', () => {
+    const gh = github({ ahead: true })
+    const bin = fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2, result: { exit: 75, state: 'busy', place: 'lane b: 2nd in line' } }, ghBox()], outTgz(), { ghBacklog: 'BACKLOG 1 9' })
+    steppingClock(bin)
+    const r = run(['--wait', '1', 'unit'], bin, SCRIPT, { IOS_FLEET_GITHUB_URL: gh.url, IOS_FLEET_WAIT_SECS: '10', IOS_FLEET_GITHUB_AFTER_SECS: '6',
+      IOS_FLEET_GH_BACKLOG_HOLD_SECS: '3600', IOS_FLEET_GH_BACKLOG_CHECK_SECS: '0', IOS_FLEET_WAIT_POLL_SECS: '0', IOS_FLEET_KEEP_SECS: '0' })
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.stderr).toContain("GitHub's macOS runners are backed up (1 run of ours waiting there for a runner, the oldest 9 min)")
+    expect(r.stderr).toMatch(/every iOS Mac that could take it is busy, for \d+ s: it runs on a GitHub macOS runner instead/)
+    expect(starts(r).at(-1)!.args.host).toBe('gh-box')
   })
 
   it('waits for a Mac as before when GitHub main lacks the sources, and says to land them first', () => {
