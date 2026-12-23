@@ -4,7 +4,7 @@
  * this app's Chromium (move-in.ts). The page is empty: none of the console's code runs beside it.
  */
 import { decode, encode, line, type Encoded } from './codec'
-import { applyPlan, asideOf, FILE_DRAFTS, isDraft, isWords, laterRecord, parse, planLocal, sameText, STASH, TIMES, type Aside, type Outcome } from './plan'
+import { applyPlan, asideOf, draftOfBase, FILE_DRAFTS, isDraft, isWords, laterRecord, parse, planLocal, sameText, STASH, TIMES, timesIn, type Aside, type Outcome } from './plan'
 
 interface StoreShape { name: string; keyPath: string | string[] | null; autoIncrement: boolean; indexes: Array<{ name: string; keyPath: string | string[]; unique: boolean; multiEntry: boolean }> }
 export type Entry =
@@ -189,7 +189,20 @@ async function moveRecord(db: IDBDatabase | null, e: Record_, write: boolean, re
   return mine === undefined ? 'placed' : 'replaced'
 }
 
+/** When each draft here was last written or removed. */
+export const times = (): Record<string, number> => timesIn([localStorage.getItem(TIMES[0])])
+/** The unsent words in these boxes, and the times: what the server's entries are held against. */
+export function words(boxes: string[]): { words: Record<string, string>; times: Record<string, number> } {
+  const at = times()
+  // The page stopped between a note's base and the note: the console would hold the server's note against this base, and drop it.
+  for (const k of boxes) {
+    const note = draftOfBase(k)
+    if (note !== undefined && boxes.includes(note) && localStorage.getItem(note) === null && at[k] === undefined) localStorage.removeItem(k)
+  }
+  return { words: Object.fromEntries(boxes.flatMap((k) => { const v = localStorage.getItem(k); return v === null ? [] : [[k, v]] })), times: at }
+}
+
 export const mark = (): string | null => localStorage.getItem(MARK)
 export const unmark = (): void => localStorage.removeItem(MARK)
 
-Object.assign(globalThis, { walnutMove: { send, load, moveIn, mark, unmark } })
+Object.assign(globalThis, { walnutMove: { send, load, moveIn, words, times, mark, unmark } })

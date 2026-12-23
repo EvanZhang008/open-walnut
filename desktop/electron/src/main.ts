@@ -13,7 +13,7 @@ import { APP_NAME as NAME, BUNDLE_ID, REPLACES_INSTALLED_APP } from './flavor'
 import { dressPage, setGlass } from './glass'
 import { dictationMenu, setDictationPort, startDictation } from './dictation'
 import { watchInstalledApp } from './installed-app'
-import { moveDraftsIn, stopMove, tell } from './move/move-in'
+import { beforeConsole, moveDraftsIn, stopMove, tell } from './move/move-in'
 import { installMenuBar, showContextMenu } from './menus'
 import { answerNotice } from './notices'
 import { because, noteLoads } from './page-loads'
@@ -263,6 +263,7 @@ async function showConsole(at?: string): Promise<void> {
         found = await findServer()
       }
     }
+    if (found !== null) await beforeConsole(found, () => main)
     if (found === null || !main) return
     port = found
     setDictationPort(found)

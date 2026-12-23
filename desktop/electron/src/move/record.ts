@@ -14,6 +14,8 @@ import path from 'node:path'
 
 export interface MoveRecord {
   moved: Set<string>
+  /** Was here, and is not: a power cut took it back. */
+  lost: Set<string>
   /** Batches not seen on the disk yet: Chromium puts localStorage there some seconds late. */
   pending: Map<string, { origin: string; versions: string[] }>
 }
@@ -24,16 +26,17 @@ function take(r: MoveRecord, line: string): void {
   const [what, a, batch, version] = line.split(' ')
   if (what === 'moved' && a && batch && version?.length === 64) {
     r.moved.add(version)
+    r.lost.delete(version)
     const p = r.pending.get(batch) ?? { origin: a, versions: [] }
     p.versions.push(version)
     r.pending.set(batch, p)
   } else if (what === 'checked' && a) r.pending.delete(a)
-  else if (what === 'lost' && a) r.moved.delete(a)
+  else if (what === 'lost' && a) { r.moved.delete(a); r.lost.add(a) }
 }
 
 /** A line cut short says nothing; its entry is looked at again and found in place. */
 export function readRecord(dir: string): MoveRecord {
-  const r: MoveRecord = { moved: new Set(), pending: new Map() }
+  const r: MoveRecord = { moved: new Set(), lost: new Set(), pending: new Map() }
   let text = ''
   try { text = fs.readFileSync(file(dir), 'latin1') } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err }
   for (const line of text.split('\n')) take(r, line)

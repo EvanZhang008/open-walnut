@@ -1,8 +1,8 @@
 /**
  * What becomes of each entry of the old app's store in this one (pure; tests/desktop/electron-move.test.ts).
  * One rule for two versions of the same words: the one with the later stamp is in place, the other
- * goes whole to a file, and the person is told. With no stamp on either, this app's stays. Texts are
- * never joined; only lists are, thing by thing. Planned again after the writes, every entry must
+ * goes whole to a file, and the person is told. With no stamp on either, this app's stays. Drafts are
+ * never joined; only lists without a time are, thing by thing. Planned again after the writes, every entry must
  * come out settled: that is the check.
  *
  * Every draft carries the time it was written (`walnut-drafts-meta`), and the page's own merge with
@@ -163,12 +163,10 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (
     }
     if (!isWords(key)) return 'setting'
     const [a, b] = [parse(mine), parse(value)]
-    if (isList(a) && isList(b)) {
+    // A list with a time is a draft like any other: the server may have carried it there from here, and it was sent since.
+    if (isList(a) && isList(b) && !isDraft(key)) {
       const { list, whole } = union(a, b)
-      if (list.length > a.length) {
-        writes.push([key, JSON.stringify(list)])
-        if (isDraft(key)) set[key] = now
-      }
+      if (list.length > a.length) writes.push([key, JSON.stringify(list)])
       if (!whole) aside({ label: key, text: value })
       return list.length > a.length ? 'joined' : whole ? 'settled' : 'aside'
     }

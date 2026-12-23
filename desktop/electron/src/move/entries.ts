@@ -6,11 +6,15 @@
 import { createHash } from 'node:crypto'
 import { decode, line, type Encoded } from './codec'
 import type { Export } from './file'
-import { contentOf, draftOfBase, FILE_DRAFTS, isList, isTimes, isWords, parse, stampKey, STASH, timesIn } from './plan'
+import { contentOf, draftOfBase, FILE_DRAFTS, isDraft, isList, isTimes, isWords, parse, stampKey, STASH, timesIn, type Aside } from './plan'
 import type { MoveRecord } from './record'
 
-/** One line of the export. `items`: the version of each thing in a list, which can be moved without the rest. */
-export interface Line { text: string; version: string; items: string[]; at: string; kind: string; key?: unknown; value?: unknown; name?: string; what?: string }
+/**
+ * One line of the export. `items`: the version of each thing in a list, which can be moved without the
+ * rest (a draft moves whole). `bare`: of the files beside a draft, the same without the draft's time. `wordsAt`: when the
+ * words beside those files were written there, 0 with none.
+ */
+export interface Line { text: string; version: string; items: string[]; bare: string[]; wordsAt: number; at: string; kind: string; key?: unknown; value?: unknown; name?: string; what?: string }
 
 export const versionOf = (text: string, stamp?: number): string => createHash('sha256').update(stamp === undefined ? text : `${text}\n${stamp}`, 'utf8').digest('hex')
 
@@ -26,19 +30,24 @@ function fileText(l: Line): string | null {
 export function readEntries(e: Export): Map<string, Line[]> {
   const out = new Map<string, Line[]>()
   for (const text of e.lines) {
-    const l = { ...JSON.parse(text) as Line, text, version: '', items: [] }
+    const l = { ...JSON.parse(text) as Line, text, version: '', items: [], bare: [], wordsAt: 0 }
     // Never written anywhere, and said by name like all that cannot be moved.
     if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(l.at)) Object.assign(l, { kind: 'unreadable', what: 'an entry of another site' })
     out.set(l.at, [...(out.get(l.at) ?? []), l])
   }
   for (const lines of out.values()) {
     const times = timesIn(lines.filter((l) => l.kind === 'local' && isTimes(String(l.key))).map((l) => String(l.value)))
+    const worded = new Set(lines.filter((l) => l.kind === 'local' && String(l.value).trim() !== '').map((l) => String(l.key)))
     for (const l of lines) {
       const key = l.kind === 'local' ? String(l.key) : null
       const stamp = key === null ? undefined : times[stampKey(key)]
       l.version = versionOf(fileText(l) ?? l.text, stamp)
-      const list = key !== null && isWords(key) ? parse(String(l.value)) : undefined
+      const list = key !== null && isWords(key) && !isDraft(key) ? parse(String(l.value)) : undefined
       if (isList(list)) l.items = list.map((v) => versionOf(line([l.at, key, contentOf(v)]), stamp))
+      if (isList(list) && stampKey(key!) !== key) {
+        l.bare = list.map((v) => versionOf(line([l.at, key, contentOf(v)])))
+        l.wordsAt = worded.has(stampKey(key!)) ? stamp ?? 0 : 0
+      }
     }
   }
   return out
@@ -46,6 +55,29 @@ export function readEntries(e: Export): Map<string, Line[]> {
 
 /** Its version is recorded, or everything in its list is. */
 export const isMoved = (l: Line, r: MoveRecord): boolean => r.moved.has(l.version) || (l.items.length > 0 && l.items.every((i) => r.moved.has(i)))
+/**
+ * Files moved before that only look new: their draft has another time there because the server told the
+ * old app that it was sent or cleared, which leaves the files where they were. With words beside them
+ * there that are later than anything here, they are part of a new message, and are not in this list.
+ * `asides`: the box here was written later than such new words, so those become a file, and these with them.
+ */
+export function knownFiles(all: Line[], r: MoveRecord, here: Record<string, number>): { versions: string[]; asides: Aside[] } {
+  const out = { versions: [] as string[], asides: [] as Aside[] }
+  for (const l of all) {
+    const known = l.items.map((v, i) => !r.moved.has(v) && r.moved.has(l.bare[i] ?? ''))
+    const draft = stampKey(String(l.key))
+    if (!known.includes(true) || l.wordsAt > (here[draft] ?? 0)) continue
+    out.versions.push(...l.items.filter((_v, i) => known[i]))
+    const words = all.find((x) => x.kind === 'local' && x.key === draft)
+    if (l.wordsAt > 0 && l.wordsAt !== here[draft] && words && !r.moved.has(words.version)) out.asides.push({ label: String(l.key), text: JSON.stringify((parse(String(l.value)) as unknown[]).filter((_v, i) => known[i])) })
+  }
+  return out
+}
+
+/** Words that were here and are not any more (a power cut), as the last export has them. */
+export const lostWords = (all: Iterable<Line[]>, r: MoveRecord): Aside[] => notMoved(all, r)
+  .filter((l) => l.kind === 'local' && isWords(String(l.key)) && String(l.value).trim() !== '' && [l.version, ...l.items].some((v) => r.lost.has(v)))
+  .map((l) => ({ label: String(l.key), text: String(l.value) }))
 /** All that is not here, never was, and is no mere shape of a database. */
 export const notMoved = (all: Iterable<Line[]>, r: MoveRecord): Line[] => [...all].flat().filter((l) => l.kind !== 'database' && !isMoved(l, r))
 

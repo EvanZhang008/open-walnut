@@ -9,10 +9,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { decode, encode, line, type Encoded } from '../../desktop/electron/src/move/codec.js'
-import { lineToMove, notMoved, readEntries, versionOf, wanted, type Line } from '../../desktop/electron/src/move/entries.js'
-import { asideKept, exportFile, exportOldStore, keepAsides, lastExport, otherVersions, readExport, storeSign } from '../../desktop/electron/src/move/file.js'
+import { knownFiles, lineToMove, lostWords, notMoved, readEntries, versionOf, wanted, type Line } from '../../desktop/electron/src/move/entries.js'
+import { asideKept, exportFile, exportOldStore, keepAsides, lastExport, otherVersions, readExport, readMoveState, storeSign } from '../../desktop/electron/src/move/file.js'
+import { NOT_KEPT, toTell } from '../../desktop/electron/src/move/notice.js'
 import { applyPlan, isDraft, isSettled, isWords, laterRecord, nameOf, planLocal, type Outcome } from '../../desktop/electron/src/move/plan.js'
 import { addToRecord, readRecord } from '../../desktop/electron/src/move/record.js'
+import { askServer, oweCheck, wouldGo, type Held, type ServerDrafts } from '../../desktop/electron/src/move/server-check.js'
+import type { Host } from '../../desktop/electron/src/move/steps.js'
 import { DRAFT_KEY_PREFIXES, planDraftMerge } from '../../web/src/utils/draft-merge.js'
 import { KEPT_ATTACHMENTS_PREFIX } from '../../web/src/utils/kept-attachments-key.js'
 import { DATABASES, LOCAL } from '../fixtures/old-app-store/made-up.js'
@@ -174,6 +177,12 @@ describe('what becomes of an entry', () => {
     expect(both.asides).toEqual(['[{"id":"b","n":1},{"id":"a"}]'])
   })
 
+  it('a list that is a draft has a time, so it is no longer joined: what the server carried to the old app and was sent here since stays out of the box', () => {
+    const [mine, old] = ['[{"pageKey":"new"}]', '[{"pageKey":"sent"}]']
+    const { store, asides } = move({ 'draft:ask-pages:s': old, [META]: at({ 'draft:ask-pages:s': 100 }) }, { 'draft:ask-pages:s': mine, [META]: at({ 'draft:ask-pages:s': 200 }) })
+    expect([store.get('draft:ask-pages:s'), asides]).toEqual([mine, [old]])
+  })
+
   it('a setting this app has stays its own; words are written before settings', () => {
     const { store, outcomes } = move({ 'open-walnut-theme': 'dark' }, { 'open-walnut-theme': 'light' })
     expect([store.get('open-walnut-theme'), outcomes['open-walnut-theme']]).toEqual(['light', 'setting'])
@@ -274,7 +283,7 @@ describe('which entries of an export are new here', () => {
   const site = 'http://localhost:3456'
   const local = (key: string, value: string, where = site): string => JSON.stringify({ at: where, kind: 'local', key, value })
   const read = (...lines: string[]): Line[] => [...readEntries({ id: 'e', from: '', at: '', lines }).values()].flat()
-  const having = (...lines: Line[]): ReturnType<typeof readRecord> => ({ moved: new Set(lines.flatMap((l) => [l.version, ...l.items])), pending: new Map() })
+  const having = (...lines: Line[]): ReturnType<typeof readRecord> => ({ moved: new Set(lines.flatMap((l) => [l.version, ...l.items, ...l.bare])), lost: new Set(), pending: new Map() })
   const keys = (lines: Line[]): unknown[] => lines.map((l) => l.key)
 
   it('a draft goes by its words and their time; its files and its base go by its time', () => {
@@ -282,6 +291,40 @@ describe('which entries of an export are new here', () => {
     expect(keys(wanted(box(100), having(...box(100))))).toEqual([])
     expect(keys(wanted(box(100, 2), having(...box(100))))).toEqual([META])
     expect(keys(wanted(box(300), having(...box(100))))).toEqual(['draft:a', 'draft:a:base', 'walnut.attachments:draft:a', META])
+  })
+
+  describe('the files of a draft that was sent here', () => {
+    const files = 'walnut.attachments:draft:a'
+    /** The old app's box: its words, or none, and the time of them or of their removal. */
+    const old = (words: string | null, time: number): Line[] => read(...(words === null ? [] : [local('draft:a', words)]), local(files, '[{"id":"f"}]'), local(META, at({ 'draft:a': time })))
+    const before = having(...old('words', 100))
+    const known = (all: Line[], sentAt: number): { fresh: unknown[]; asides: string[] } => {
+      const r = { ...before, moved: new Set(before.moved) }
+      const { versions, asides } = knownFiles(all, r, { 'draft:a': sentAt })
+      for (const v of versions) r.moved.add(v)
+      return { fresh: keys(notMoved([all], r)).filter((k) => k !== META), asides: asides.map((a) => a.text) }
+    }
+
+    it('stay sent when the old app took the removal from the server and kept them', () => {
+      expect(known(old(null, 200), 200)).toEqual({ fresh: [], asides: [] })
+      // Another browser wrote and sent in that box after that, and this app has not heard of it.
+      expect(known(old(null, 900), 200)).toEqual({ fresh: [], asides: [] })
+      // Not heard of there: as it was.
+      expect(known(old('words', 100), 200)).toEqual({ fresh: [], asides: [] })
+    })
+
+    it('move again beside words written there later, and go to a file where the box here was written later still', () => {
+      expect(known(old('new words', 300), 200)).toEqual({ fresh: ['draft:a', files], asides: [] })
+      expect(known(old('new words', 300), 400)).toEqual({ fresh: ['draft:a'], asides: ['[{"id":"f"}]'] })
+    })
+  })
+
+  it('words a power cut took back are known by the last export', () => {
+    const [a, b] = [read(local('draft:a', 'one')), read(local('draft:b', 'two'), local('zoom', '1'))]
+    const r = having(...a, ...b)
+    expect(lostWords([a, b], r)).toEqual([])
+    for (const l of b) { r.moved.delete(l.version); r.lost.add(l.version) }
+    expect(lostWords([a, b], r)).toEqual([{ label: 'draft:b', text: 'two' }])
   })
 
   it('a list without times goes thing by thing, whatever number the console gave each', () => {
@@ -305,6 +348,65 @@ describe('which entries of an export are new here', () => {
   it('an entry of another site is never written, and is said by name', () => {
     const [l] = read(local('draft:a', 'words', 'https://example.com'))
     expect([wanted([l!], having()), nameOf(notMoved([[l!]], having())[0]!)]).toEqual([[], 'an entry of another site, at example.com'])
+  })
+})
+
+describe('the words the server would take, before the console loads', () => {
+  const [note, base] = ['draft:board-mark:t:m', 'draft:board-mark:t:m:base']
+  const held = (words: Record<string, string>, times: Record<string, number>, origin = 'http://localhost:3456'): Held => ({ origin, words, times })
+  const texts = (h: Held, server: ServerDrafts | null): string[] => wouldGo(h, server).map((a) => a.text)
+
+  it('are those with a later entry there: other words, or a removal', () => {
+    const h = held({ 'draft:a': 'mine', 'draft:b': 'theirs', 'draft:c': ' \n' }, { 'draft:a': 100, 'draft:b': 100, 'draft:c': 100 })
+    expect(texts(h, { 'draft:a': { v: 'theirs', ts: 200 }, 'draft:b': { v: 'theirs', ts: 200 }, 'draft:c': { v: null, ts: 200 } })).toEqual(['mine'])
+    expect(texts(h, { 'draft:a': { v: null, ts: 101 } })).toEqual(['mine'])
+    for (const ts of [99, 100]) expect(texts(h, { 'draft:a': { v: null, ts } })).toEqual([])
+    expect(texts(h, {})).toEqual([])
+    // Words with no time are never taken: the console sends them up.
+    expect(texts(held({ 'draft:a': 'mine' }, {}), { 'draft:a': { v: 'theirs', ts: 900 } })).toEqual([])
+  })
+  it('are a note as well whose base alone is replaced', () => {
+    expect(texts(held({ [note]: 'my edit', [base]: 'A' }, { [note]: 300, [base]: 100 }), { [base]: { v: 'B', ts: 200 } })).toEqual(['my edit'])
+  })
+  it('are all that have a time when the server does not say', () => {
+    expect(texts(held({ 'draft:a': 'one', 'draft:b': 'no time', [note]: 'my edit', [base]: 'A' }, { 'draft:a': 1, [note]: 1, [base]: 1 }), null)).toEqual(['one', 'my edit'])
+  })
+
+  const lines = (...names: string[]): Line[] => names.map((key) => ({ kind: 'local', key }) as Line)
+  const setUp = (): { h: Host; dir: string; files(): string[] } => {
+    const dir = folder()
+    oweCheck(dir, 'http://localhost:3456', lines('draft:a', 'walnut.attachments:draft:a'))
+    oweCheck(dir, 'http://localhost:3456', lines('draft:b'))
+    oweCheck(dir, 'http://localhost:3457', lines('draft:a'))
+    return { h: { dir, store: null, log: () => {} } as unknown as Host, dir, files: () => (fs.existsSync(otherVersions(dir)) ? fs.readdirSync(otherVersions(dir)).map((f) => fs.readFileSync(path.join(otherVersions(dir), f), 'utf8')).sort() : []) }
+  }
+  const both = [held({ 'draft:a': 'one', 'draft:b': 'two' }, { 'draft:a': 1, 'draft:b': 1 }), held({ 'draft:a': 'elsewhere' }, { 'draft:a': 1 }, 'http://localhost:3457')]
+
+  it('are files, and the person is told; another port has its own server', async () => {
+    const { h, dir, files } = setUp()
+    expect(readMoveState(dir).unasked).toEqual({ 'http://localhost:3456': ['draft:a', 'draft:b'], 'http://localhost:3457': ['draft:a'] })
+    expect(await askServer(h, both, 3456, async () => ({ 'draft:a': { v: null, ts: 2 } }))).toEqual([both[1]])
+    expect(files()).toEqual(['one'])
+    expect(readMoveState(dir)).toEqual({ unasked: { 'http://localhost:3457': ['draft:a'] } })
+    const notice = toTell(h, null)!
+    expect([notice.kind, notice.message]).toEqual(['other-versions', '1 unsent draft was kept as text files.'])
+    notice.seen!()
+    expect(toTell(h, null)).toBeNull()
+  })
+  it('are files also when the server does not say, told as copies', async () => {
+    const { h, files } = setUp()
+    await askServer(h, both, 3456, async () => null)
+    expect(files()).toEqual(['one', 'two'])
+    expect(toTell(h, null)).toMatchObject({ kind: 'copies', message: '2 unsent drafts were also copied to text files.' })
+    keepAsides(h.dir, [{ label: 'draft:c', text: 'three' }])
+    const notice = toTell(h, NOT_KEPT)!
+    expect([notice.kind, notice.detail.includes('1 unsent draft was kept'), notice.detail.includes('2 unsent drafts were also copied')]).toEqual(['not-kept', true, true])
+  })
+  it('with no room for a file, the server is asked again at the next start', async () => {
+    const { h, dir } = setUp()
+    fs.writeFileSync(otherVersions(dir), 'in the way')
+    await expect(askServer(h, both, 3456, async () => ({ 'draft:a': { v: null, ts: 2 } }))).rejects.toThrow()
+    expect(Object.keys(readMoveState(dir).unasked!)).toHaveLength(2)
   })
 })
 

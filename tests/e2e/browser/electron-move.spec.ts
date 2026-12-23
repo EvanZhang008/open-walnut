@@ -35,9 +35,11 @@ const META = 'walnut-drafts-meta'
 let data = ''
 let server: http.Server
 let port = 0
+/** What the server says its drafts are; null: it never answers that. */
+let drafts: Record<string, { v: string | null; ts: number }> | null = {}
 let app: ElectronApplication | null = null
 const moved = (): string => path.join(data, 'moved-in')
-interface State { id?: string; tries?: number; told?: string[] }
+interface State { id?: string; tries?: number; told?: string[]; unasked?: Record<string, string[]> }
 const state = (): State => JSON.parse(fs.readFileSync(path.join(moved(), 'state.json'), 'utf8')) as State
 const others = (): string[] => { const dir = path.join(moved(), 'other-versions'); return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).sort() : [] }
 const events = (name: string): Array<Record<string, unknown>> => fs.readFileSync(path.join(data, 'desktop.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => e.event === name)
@@ -45,12 +47,17 @@ const events = (name: string): Array<Record<string, unknown>> => fs.readFileSync
 test.beforeEach(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-move-'))
   // `atOpen` is what the console's first script finds: the words have to be there by then.
-  server = http.createServer((_q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<!doctype html><title>Walnut</title><script>window.atOpen = Object.entries(localStorage)</script>') })
+  drafts = {}
+  server = http.createServer((q, r) => {
+    if (q.url === '/api/drafts') { if (drafts) { r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify({ drafts })) } return }
+    r.setHeader('Content-Type', 'text/html'); r.end('<!doctype html><title>Walnut</title><script>window.atOpen = Object.entries(localStorage)</script>')
+  })
   port = await listen(server)
 })
 test.afterEach(async () => {
   await app?.close().catch(() => {})
   app = null
+  server.closeAllConnections()
   server.close()
   fs.rmSync(data, { recursive: true, force: true })
 })
@@ -363,6 +370,61 @@ exit "$CODE"
     const { first } = await start()
     expect([first.has('draft:a'), others()]).toEqual([false, ['long words never moved']])
     expect(events('drafts_notice').at(-1)).toMatchObject({ kind: 'other-versions' })
+  })
+
+  test('a file sent here stays sent when the old app hears from the server that its draft is gone', async () => {
+    const files = ['walnut.attachments:draft:a', '[{"id":"f","name":"plan.txt"}]'] as const
+    oldAppHolds([entry('draft:a', 'please read this'), entry(...files), meta({ 'draft:a': 100 })])
+    const one = await start()
+    expect(one.first.get(files[0])).toBe(files[1])
+    await one.run(`localStorage.removeItem('${files[0]}'); ` + sent('draft:a', { 'draft:a': 200 }))
+    await quit()
+    // Opened once, nothing typed: the words and their time follow the server, the file stays.
+    oldAppHolds([entry(...files), meta({ 'draft:a': 200 })])
+    const two = await start()
+    expect([two.first.has(files[0]), two.first.has('draft:a'), others()]).toEqual([false, false, []])
+    await quit()
+    // New words beside it are a new message with that file.
+    oldAppHolds([entry('draft:a', 'and once more'), entry(...files), meta({ 'draft:a': 300 })])
+    const three = await start()
+    expect([three.first.get('draft:a'), three.first.get(files[0])]).toEqual(['and once more', files[1]])
+    expect(events('drafts_notice')).toHaveLength(0)
+  })
+
+  test('words the server has a later entry for are files before the console loads', async () => {
+    oldAppHolds([entry('draft:a', 'only here'), entry('draft:b', 'only here too'), entry('draft:c', 'as the server has it'), entry('draft:d', 'later here'), meta({ 'draft:a': 100, 'draft:b': 100, 'draft:c': 100, 'draft:d': 300 })])
+    drafts = { 'draft:a': { v: null, ts: 200 }, 'draft:b': { v: 'ok', ts: 200 }, 'draft:c': { v: 'as the server has it', ts: 200 }, 'draft:d': { v: null, ts: 200 } }
+    await start()
+    expect(others()).toEqual(['only here', 'only here too'])
+    expect(events('drafts_checked_with_server')).toMatchObject([{ answered: true, boxes: 4, kept: 2 }])
+    expect(events('drafts_notice')).toMatchObject([{ kind: 'other-versions' }])
+    expect(state().unasked).toEqual({})
+    await quit()
+    // Once for each move.
+    await start()
+    expect(events('drafts_checked_with_server')).toHaveLength(1)
+    expect(events('drafts_notice')).toHaveLength(1)
+  })
+
+  test('a server that does not say its drafts holds the window back for seconds only, and every moved draft is a file too', async () => {
+    oldAppHolds([entry('draft:a', 'only here'), meta({ 'draft:a': 100 })])
+    drafts = null
+    expect((await start()).first.get('draft:a')).toBe('only here')
+    expect(others()).toEqual(['only here'])
+    expect(events('drafts_checked_with_server')).toMatchObject([{ answered: false, kept: 1 }])
+    expect(events('drafts_notice')).toMatchObject([{ kind: 'copies' }])
+  })
+
+  test('the app is quit while it waits for a server: the next start asks before its console loads', async () => {
+    oldAppHolds([entry('draft:a', 'only here'), meta({ 'draft:a': 100 })])
+    drafts = { 'draft:a': { v: null, ts: 200 } }
+    app = await _electron.launch(launch(path.join(place, 'app'), { ...env(), WALNUT_DESKTOP_PORTS: '1' }))
+    await expect.poll(() => (fs.existsSync(path.join(data, 'desktop.log')) ? events('server_waited_for').length : 0), { timeout: 60_000 }).toBe(1)
+    await quit()
+    expect(others()).toEqual([])
+    await start()
+    expect(others()).toEqual(['only here'])
+    expect(events('drafts_moved')).toHaveLength(1)
   })
 
   test('comments submitted here stay submitted when one more is written in the old app', async () => {

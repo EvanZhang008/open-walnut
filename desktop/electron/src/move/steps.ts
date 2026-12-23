@@ -8,16 +8,16 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { isMoved, lineToMove, notMoved, readEntries, wanted, type Line } from './entries'
-import { asideKept, dropDamaged, exportFile, giveUpDamaged, keepAsides, lastExport, newOthers, otherVersions, readExport, readMoveState, saveMoveState, type Exported } from './file'
+import { isMoved, knownFiles, lineToMove, lostWords, notMoved, readEntries, wanted, type Line } from './entries'
+import { dropAsides, dropDamaged, exportFile, giveUpDamaged, keepAsides, lastExport, readExport, readMoveState, saveMoveState, type Exported } from './file'
+import { OLD_APP_OPEN, STARTS, type Notice } from './notice'
 import type { Report } from './page'
 import { isSettled, nameOf } from './plan'
 import { addToRecord, readRecord, type MoveRecord } from './record'
+import { oweCheck } from './server-check'
 
 /** The checked export goes after this long; until then it is the way back for any word. */
 const KEPT_MS = 30 * 86_400_000
-/** What cannot be moved is tried at this many starts, then said, and the move is finished. */
-export const STARTS = 3
 /** What one call hands the page. */
 const CHUNK = 4_000_000
 
@@ -39,9 +39,6 @@ export interface Host {
   log(event: string, detail?: Record<string, unknown>): void
 }
 
-/** What the person is told, once the console's window is there; nothing when all went well. `seen`: they were. */
-export type Notice = { kind: string; message: string; detail: string; show?: string; seen?: () => void } | null
-
 async function loadLines(page: MovePage, lines: string[]): Promise<void> {
   for (let i = 0; i < lines.length;) {
     const part: string[] = []
@@ -51,31 +48,27 @@ async function loadLines(page: MovePage, lines: string[]): Promise<void> {
 }
 
 /** Looks for the marks of earlier batches at this address. One that is not there never reached the disk: its entries are lost, and may move again. */
-async function checkMark(h: Host, page: MovePage, origin: string, record: MoveRecord): Promise<void> {
+async function checkMark(h: Host, page: MovePage, origin: string, all: Line[], record: MoveRecord): Promise<void> {
   const batches = [...record.pending].filter(([, p]) => p.origin === origin)
   if (batches.length === 0) return
   const mark = await page.call<string | null>('walnutMove.mark()')
   const lost = batches.filter(([id]) => id !== mark).flatMap(([, p]) => p.versions)
+  // Some of the words may be there without the rest.
+  if (lost.length > 0) oweCheck(h.dir, origin, all.filter((l) => lost.includes(l.version) || l.items.some((v) => lost.includes(v))))
   addToRecord(h.dir, record, [...lost.map((v) => `lost ${v}`), ...batches.map(([id]) => `checked ${id}`)])
   if (lost.length > 0) h.log('drafts_lost_since', { versions: lost.length })
   await page.call('walnutMove.unmark()')
 }
-async function checkMarks(h: Host, record: MoveRecord): Promise<void> {
+async function checkMarks(h: Host, entries: Map<string, Line[]>, record: MoveRecord): Promise<void> {
   for (const origin of new Set([...record.pending.values()].map((p) => p.origin))) {
     try {
       const page = await h.openPage(origin)
-      try { await checkMark(h, page, origin, record) } finally { page.close() }
+      try { await checkMark(h, page, origin, entries.get(origin) ?? [], record) } finally { page.close() }
     } catch (err) { if (h.stopped()) throw err } // Its batch stays unchecked, or its entries lost: both in the record.
   }
 }
 
 interface Tally { counts: Record<string, number>; problems: string[]; left: Map<string, string>; unchecked: boolean }
-
-/** The versions that will not be in place are files, or nothing goes on. */
-function keepAll(h: Host, asides: Report['asides']): void {
-  keepAsides(h.dir, asides)
-  if (!asides.every((a) => asideKept(h.dir, a))) throw new Error('a second version was not kept')
-}
 
 async function moveOrigin(h: Host, origin: string, all: Line[], record: MoveRecord, tally: Tally): Promise<void> {
   const batch = randomUUID()
@@ -86,16 +79,21 @@ async function moveOrigin(h: Host, origin: string, all: Line[], record: MoveReco
   let counted: Line[]
   const mine = new Map<Line, string[]>()
   try {
-    await checkMark(h, page, origin, record)
+    await checkMark(h, page, origin, all, record)
+    const here = await page.call<Record<string, number>>('walnutMove.times()')
+    const known = knownFiles(all, record, here)
+    keepAsides(h.dir, known.asides)
+    addToRecord(h.dir, record, known.versions.map((v) => `moved ${origin} ${batch} ${v}`))
     const lines = wanted(all, record)
     counted = lines.filter((l) => l.kind !== 'database')
     texts = lines.map((l) => lineToMove(l, record))
     await loadLines(page, texts)
-    keepAll(h, (await run(page, false)).asides)
+    keepAsides(h.dir, (await run(page, false)).asides)
+    oweCheck(h.dir, origin, lines)
     const moved = await run(page, true)
     // The same as before the writes, unless a database was not there to be looked into.
-    keepAll(h, moved.asides)
-    counted.forEach((l, i) => { if (moved.outcomes[i] !== 'failed') mine.set(l, [l.version, ...l.items].filter((v) => !record.moved.has(v))) })
+    keepAsides(h.dir, moved.asides)
+    counted.forEach((l, i) => { if (moved.outcomes[i] !== 'failed') mine.set(l, [l.version, ...l.items, ...l.bare].filter((v) => !record.moved.has(v))) })
     addToRecord(h.dir, record, [...new Set([...mine.values()].flat())].map((v) => `moved ${origin} ${batch} ${v}`))
     for (const o of moved.outcomes) tally.counts[o] = (tally.counts[o] ?? 0) + 1
     tally.problems.push(...moved.problems)
@@ -127,12 +125,12 @@ async function moveAll(h: Host, entries: Map<string, Line[]>, record: MoveRecord
   return tally
 }
 
-/** Nothing could be moved at this start. Said at the first and at the last try. `begun`: the store was read, and it is the entries that did not move. */
+/** Nothing could be moved at this start. Said at the first and at the last try (notice.ts has the last). `begun`: the store was read, and it is the entries that did not move. */
 export function failedStart(h: Host, begun: boolean): Notice {
   const { tries = 0, ...state } = readMoveState(h.dir)
   if (tries + 1 < STARTS) {
     saveMoveState(h.dir, { ...state, tries: tries + 1 })
-    return tries > 0 ? toTell(h) : { kind: 'not-moved', message: 'The unsent drafts of the old Walnut app were not moved yet.', detail: 'Nothing is lost: the old app still has them. Walnut tries again the next time it opens.' }
+    return tries > 0 ? null : { kind: 'not-moved', message: 'The unsent drafts of the old Walnut app were not moved yet.', detail: 'Nothing is lost: the old app still has them. Walnut tries again the next time it opens.' }
   }
   const { e } = begun ? lastExport(h.dir, () => {}) : { e: null }
   saveMoveState(h.dir, {
@@ -142,7 +140,7 @@ export function failedStart(h: Host, begun: boolean): Notice {
     ...(!begun && h.store !== null ? { store: h.sign() ?? undefined } : {}),
   })
   giveUpDamaged(h.dir)
-  return toTell(h)
+  return null
 }
 
 /** The end of a pass: finished, or tried again at the next start, or given up on by name. */
@@ -157,58 +155,30 @@ function finish(h: Host, tally: Tally): void {
   saveMoveState(h.dir, { ...state, at: Date.now(), told: [...told, ...news.map(([version]) => version)], unsaid })
 }
 
-/** What the files say the person was not told yet. It counts as told once they saw it, not when it was written. */
-function toTell(h: Host): Notice {
-  const { dir } = h
-  const { unsaid = [], gaveUp, toldFiles = [] } = readMoveState(dir)
-  const files = newOthers(dir, toldFiles)
-  const parts: Array<NonNullable<Notice>> = []
-  if (gaveUp) parts.push({ kind: 'gave-up', message: 'The unsent drafts of the old Walnut app could not be moved.', detail: `Walnut tried at ${STARTS} starts. They are still in the old app, which keeps them in the folder shown here.`, show: h.store ?? dir })
-  if (unsaid.length > 0) {
-    parts.push({
-      kind: 'left-behind', message: `${unsaid.length} ${unsaid.length === 1 ? 'entry' : 'entries'} of the old Walnut app could not be moved.`, show: dir,
-      detail: [...unsaid.slice(0, 5), ...(unsaid.length > 5 ? [`and ${unsaid.length - 5} more, listed in not-moved.txt`] : []), '', 'The old app still has them. Everything else was moved.'].join('\n'),
-    })
-  }
-  if (files.length > 0) {
-    parts.push({
-      kind: 'other-versions', message: `${files.length} unsent ${files.length === 1 ? 'draft was' : 'drafts were'} kept as text files.`, show: otherVersions(dir),
-      detail: 'The two Walnut apps held different words in the same place. The later ones are in Walnut, or were sent or cleared there. The others are kept whole in the folder shown here.',
-    })
-  }
-  const [first, ...rest] = parts
-  if (!first) return null
-  return {
-    ...first, detail: [first.detail, ...rest.flatMap((p) => ['', p.message, p.detail])].join('\n'),
-    seen: () => {
-      const { unsaid: names = [], gaveUp: _said, ...state } = readMoveState(dir)
-      saveMoveState(dir, { ...state, unsaid: names.filter((n) => !unsaid.includes(n)), toldFiles: [...(state.toldFiles ?? []), ...files] })
-    },
-  }
-}
-
-const OLD_APP_OPEN: Notice = { kind: 'old-app-open', message: 'Your unsent drafts are still in the old Walnut app.', detail: 'Quit the old Walnut app, then open this one again: they are moved as it starts.' }
-
-/** One start. `begin` is called once the entries are there and only the writing is left. */
+/** One start. `begin` is called once the entries are there and only the writing is left. Returns what no file says; toTell adds the rest. */
 export async function runMove(h: Host, begin: () => void): Promise<Notice> {
   const { dir } = h
   const record = readRecord(dir)
-  await checkMarks(h, record)
-  let state = readMoveState(dir)
   const last = lastExport(dir, (error) => h.log('export_damaged', { error }))
   let { e } = last
   let entries = e ? readEntries(e) : new Map<string, Line[]>()
+  await checkMarks(h, entries, record)
+  let state = readMoveState(dir)
   const told = new Set(state.told)
   let again = state.tries !== undefined || (e !== null && (e.id !== state.id || notMoved(entries.values(), record).some((l) => !told.has(l.version))))
   const sign = h.store === null ? null : h.sign()
   if (sign !== null && (sign !== state.store || state.tries !== undefined || last.damaged)) {
+    // The next export takes the place of this one. If the old app dropped them since (the server told it to), these have no other copy.
+    const lost = lostWords(entries.values(), record)
+    keepAsides(dir, lost)
     const { result, report } = await h.exportStore()
     if (h.stopped()) throw new Error('stopped')
     h.log('old_store_exported', { result, report })
+    const made = result === 'written' ? readExport(exportFile(dir)) : null
+    if (made) { e = made; entries = readEntries(made) }
+    if (result !== 'nothing') dropAsides(dir, lost.filter((a) => [...entries.values()].flat().some((l) => l.key === a.label && l.value === a.text)))
     if (result === 'old app open') return OLD_APP_OPEN
     if (result === 'failed') throw new Error('the old store could not be read')
-    const made = result === 'nothing' ? null : readExport(exportFile(dir))
-    if (made) { e = made; entries = readEntries(made) }
     const some = made !== null && [...entries.values()].flat().some((l) => l.kind !== 'database')
     // Every Walnut app keeps something there: a store with databases and no entry was not read.
     if (sign !== '' && !some) throw new Error('nothing was read from a store that is not empty')
@@ -228,5 +198,5 @@ export async function runMove(h: Host, begin: () => void): Promise<Notice> {
     dropDamaged(dir)
     fs.rmSync(exportFile(dir))
   }
-  return toTell(h)
+  return null
 }

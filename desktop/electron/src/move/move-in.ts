@@ -7,19 +7,23 @@
  * The export only reads: the old app finds everything as it left it, and what is typed there later is
  * moved at the next start of this one. What was moved is in one record (record.ts), and is not
  * moved again. Chromium puts localStorage on the disk some seconds late, so each batch leaves a mark
- * after its words, which the next start looks for. The steps are in steps.ts; here is what they need
- * of Electron.
+ * after its words, which the next start looks for. The steps are in steps.ts, and the look at the
+ * server's drafts right before the console loads in server-check.ts; here is what they need of Electron.
  */
 import { app, BrowserWindow, dialog, session, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { BACKGROUND, log } from '../shell-state'
 import { exportOldStore, folder, storeSign } from './file'
-import { failedStart, runMove, type Host, type MovePage, type Notice } from './steps'
+import { NOT_KEPT, toTell, type Notice } from './notice'
+import { askServer, heldWords, type Held, type ServerDrafts } from './server-check'
+import { failedStart, runMove, type Host, type MovePage } from './steps'
 
 const oldStore = (): string => path.join(app.getPath('home'), 'Library/WebKit/com.local.walnut-desktop')
 /** A page that hangs must not keep the console from opening. */
 const DEADLINE_MS = 180_000
+/** The window waits this long for the server's drafts, once after each move. */
+const SERVER_MS = 4000
 
 const script = (): string => path.join(__dirname, 'move-page.js')
 
@@ -47,16 +51,22 @@ async function openPage(origin: string): Promise<MovePage> {
   } catch (err) { close(); throw err }
 }
 
+let host: Host | null = null
+/** Words the server has to be asked about before the console opens; what the person is told waits for that too. */
+let held: Held[] = []
+let heading: Notice = null
+let told = false
+
 /**
  * Runs before the first window. Never throws and never holds the console back for long; what could
- * not be done is tried again at the next start. Returns what to tell the person. `replaces`: this
- * app took the old one's place, so it asks for that one's store; beside it, it only moves an export
- * that was put into its folder by hand.
+ * not be done is tried again at the next start. Returns what to tell the person, or null when
+ * beforeConsole will tell them. `replaces`: this app took the old one's place, so it asks for that
+ * one's store; beside it, it only moves an export that was put into its folder by hand.
  */
 export async function moveDraftsIn(replaces: boolean): Promise<Notice> {
   const dir = folder(app.getPath('userData'))
   if (!(replaces && fs.existsSync(oldStore())) && !fs.existsSync(dir)) return null
-  const host: Host = {
+  const h: Host = host = {
     dir, store: replaces ? oldStore() : null, openPage, log, sign: () => storeSign(oldStore()), stopped: () => stop.signal.aborted, flush: () => session.defaultSession.flushStorageData(),
     // The tool cannot look into the app's archive, so the page's code is also a file beside it.
     exportStore: () => exportOldStore(path.join(process.resourcesPath, 'old-app-store'), dir, path.join(process.resourcesPath, 'move-page.js'), stop.signal),
@@ -73,19 +83,42 @@ export async function moveDraftsIn(replaces: boolean): Promise<Notice> {
       stop.signal.addEventListener('abort', () => { open?.close(); no(new Error(String(stop.signal.reason))) })
       timer = setTimeout(() => stop.abort('took too long'), DEADLINE_MS)
     })
-    return said(await Promise.race([runMove(host, () => { begun = true }), stopped]))
-  } catch (err) {
-    log('drafts_not_moved', { error: (err as Error).message })
-    // A quit is no failure: the next start goes on.
-    return stop.signal.reason === QUIT ? null : said(failedStart(host, begun))
+    try { heading = await Promise.race([runMove(h, () => { begun = true }), stopped]) } catch (err) {
+      log('drafts_not_moved', { error: (err as Error).message })
+      // A quit is no failure: the next start goes on.
+      if (stop.signal.reason === QUIT) return null
+      try { heading = failedStart(h, begun) } catch (e) { log('drafts_state_not_written', { error: (e as Error).message }) }
+    }
+    held = await heldWords(h)
+    return held.length > 0 ? null : toTell(h, heading)
   } finally {
     clearTimeout(timer)
     protocol.unhandle('http')
   }
 }
-function said(notice: Notice): Notice {
-  if (notice) log('drafts_notice', { kind: notice.kind })
-  return notice
+
+/** The server's drafts as the console will read them (src/web/routes/drafts.ts: this Mac needs no token); null when it does not say. */
+async function serverDrafts(port: number): Promise<ServerDrafts | null> {
+  try {
+    const r = await fetch(`http://localhost:${port}/api/drafts`, { signal: AbortSignal.timeout(SERVER_MS) })
+    const { drafts } = await r.json() as { drafts?: ServerDrafts }
+    return r.ok && drafts && typeof drafts === 'object' ? drafts : null
+  } catch { return null }
+}
+
+/** A server answers at `port` and its console is about to load: what that would wipe is a file first. Never throws. */
+export async function beforeConsole(port: number, win: () => BrowserWindow | null): Promise<void> {
+  if (!host || held.length === 0) return
+  const before = held
+  try { held = await askServer(host, held, port, () => serverDrafts(port)) } catch (err) {
+    log('drafts_not_checked', { error: (err as Error).message })
+    held = []
+    heading ??= NOT_KEPT
+  }
+  if (held === before && told) return
+  told = true
+  tell(toTell(host, heading), win())
+  heading = null
 }
 
 const QUIT = 'the app quits'
@@ -95,7 +128,8 @@ export const stopMove = (): void => stop.abort(QUIT)
 /** Until they answered, the next start says it again. */
 export function tell(notice: Notice, win: BrowserWindow | null): void {
   if (!notice || !win) return
-  const { message, detail, show, seen } = notice
+  const { kind, message, detail, show, seen } = notice
+  log('drafts_notice', { kind })
   if (BACKGROUND) return seen?.()
   void dialog.showMessageBox(win, { type: 'info', message, detail, buttons: show ? ['OK', 'Show Files'] : ['OK'], defaultId: 0, cancelId: 0 })
     .then((r) => {

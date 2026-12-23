@@ -38,6 +38,10 @@ export interface MoveState {
   gaveUp?: boolean
   /** The files of `other-versions` the person was told of. */
   toldFiles?: string[]
+  /** The files there whose words may be in their box as well: the server did not say (server-check.ts). */
+  copies?: string[]
+  /** The boxes words were moved to, by address, since the server was last asked about them. No console opens there before it was. */
+  unasked?: Record<string, string[]>
 }
 
 export const folder = (userData: string): string => path.join(userData, 'moved-in')
@@ -80,10 +84,17 @@ export function newOthers(dir: string, told: string[]): string[] {
 }
 
 /** Named by what it holds, so a second try writes the same file, not another. */
-const asideFile = (dir: string, a: Aside): string => path.join(otherVersions(dir),
-  `${a.label.replace(/[^A-Za-z0-9._-]+/g, '-').slice(-80)}.${createHash('sha256').update(`${a.label}\n${JSON.stringify(a.text)}`).digest('hex').slice(0, 12)}.txt`)
+export const asideName = (a: Aside): string => `${a.label.replace(/[^A-Za-z0-9._-]+/g, '-').slice(-80)}.${createHash('sha256').update(`${a.label}\n${JSON.stringify(a.text)}`).digest('hex').slice(0, 12)}.txt`
+const asideFile = (dir: string, a: Aside): string => path.join(otherVersions(dir), asideName(a))
+/** They are files when it returns, or it throws and nothing goes on. */
 export function keepAsides(dir: string, asides: Aside[]): void {
   for (const a of asides) if (!asideKept(dir, a)) writePrivate(asideFile(dir, a), a.text)
+  if (!asides.every((a) => asideKept(dir, a))) throw new Error('a second version was not kept')
+}
+/** Files that turned out not to be needed; one the person was told of stays. */
+export function dropAsides(dir: string, asides: Aside[]): void {
+  const { toldFiles = [] } = readMoveState(dir)
+  for (const a of asides) if (!toldFiles.includes(asideName(a))) fs.rmSync(asideFile(dir, a), { force: true })
 }
 export function asideKept(dir: string, a: Aside): boolean {
   try { return fs.readFileSync(asideFile(dir, a), 'utf8') === Buffer.from(a.text, 'utf8').toString('utf8') } catch { return false }
