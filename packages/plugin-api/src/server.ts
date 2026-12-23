@@ -730,6 +730,15 @@ export interface LetterActionInput {
   description?: string
 }
 
+/** One machine's sign-in a letter asks the person to renew (`LetterSendInput.credential_ask`). */
+export interface LetterSignIn {
+  /** The machine that holds the credential, where the renewal runs; `__local__` is the one Walnut runs on. */
+  host: string
+  kind: 'ssh-certificate' | 'login-cookie' | 'login'
+  /** When the sign-in runs out, in epoch milliseconds, if known. */
+  expiresAt?: number
+}
+
 export interface LetterSendInput {
   subject: string
   /** The document. Exactly one of `markdown` or `html`. */
@@ -750,6 +759,13 @@ export interface LetterSendInput {
    * or an FYI is a notice. Ignored on a letter with actions.
    */
   userAsked?: boolean
+  /**
+   * A letter that asks the person to sign in names the machine and what to renew (up to 8 more
+   * machines in `also`), so one sign-in is one letter: it joins an open one about the same machine
+   * (`LetterSendResult.joined`). Walnut never reads this from the words: without it the letter
+   * stands alone. An older host ignores it.
+   */
+  credential_ask?: LetterSignIn & { also?: LetterSignIn[] }
 }
 
 /** Where a sent letter went. Absent fields on an older host: it was a letter. */

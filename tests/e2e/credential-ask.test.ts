@@ -11,6 +11,7 @@ import path from 'node:path'
 import { addTask } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { executeOp } from '../../src/ops/index.js'
+import { createPluginLetters } from '../../src/core/plugins/plugin-letters.js'
 
 let server: Server
 let root: string
@@ -149,8 +150,25 @@ describe('credential identity through the real letter API', () => {
     expect(again.letterId).toBe(first.letterId)
     expect(again.joinedLetter).toMatchObject({ yours: true })
     expect(again.instruction).toContain('your own letter')
+
+    // A plugin's letter that names the machine joins it too, and hears it is another sender's.
+    const warned: string[] = []
+    const logger = { warn: (m: string) => { warned.push(m) }, info: () => {}, error: () => {}, debug: () => {} }
+    const plugin = createPluginLetters({ pluginId: 'acme-signin', pluginName: 'Acme sign-in', logger } as never)
+    const letter = { subject: 'Sign-in needed', markdown: 'Please run acmelogin on remote-box to refresh the cookie.', actions: [{ id: 'done', label: 'Done' }] }
+    const sent = await plugin.send({ ...letter, credential_ask: { host: 'remote-box', kind: 'login-cookie' } })
+    expect(sent.letterId).toBe(first.letterId)
+    expect(sent.joined).toMatchObject({ letterId: first.letterId, yours: false })
+    // A plugin written before `joined` still hears it in its log.
+    expect(warned.join('\n')).toContain(`not this plugin's letter`)
     // Nothing above made a second letter.
     expect((await listLetters()).letters.filter(l => !l.archived)).toHaveLength(1)
+    // A plugin written before the field sends its letter as before: one of its own.
+    const plain = await plugin.send(letter)
+    expect(plain).toMatchObject({ outcome: 'letter' })
+    expect(plain.joined).toBeUndefined()
+    expect(plain.letterId).not.toBe(first.letterId)
+    await setArchived(plain.letterId, true)
   })
 
   // 2026-12-21: one round of sign-in, two letters every night: a dev box watch's letter that also

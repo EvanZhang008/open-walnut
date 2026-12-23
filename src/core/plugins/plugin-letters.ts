@@ -39,6 +39,8 @@ export interface PluginLetterInput {
   pin?: boolean
   /** A report the person set up or asked for: only then does a letter with no actions reach the inbox. */
   userAsked?: boolean
+  /** The machines whose sign-in the letter asks for, so it joins the one open letter about them (credential-ask.ts). */
+  credential_ask?: import('../human-inbox/letter-types.js').CredentialAsk
 }
 
 /**
@@ -140,6 +142,7 @@ export function createPluginLetters(o: PluginLettersOptions) {
         ...(input.taskRefs ? { taskRefs: [...input.taskRefs] } : {}),
         ...(input.pin !== undefined ? { pin: input.pin } : {}),
         ...(input.userAsked === true ? { userAsked: true } : {}),
+        ...(input.credential_ask !== undefined ? { credential_ask: input.credential_ask } : {}),
         // `local` matches the sender the inbox already uses for a caller with no session: a
         // plugin runs inside THIS server process, which is the box the human is looking at.
         sender: { sessionId: 'external', host: 'local', pluginId, pluginName: o.pluginName },
