@@ -8,7 +8,9 @@
  * waiting for the target's next message: held-notices-store.ts keeps it on disk, so a restart keeps
  * it), `carried` (held notes that rode the queue row named), `dropped` (a held note the hold let go
  * unsent, with why), `queued` (a row in the session's queue), `parked` (held back, with why),
- * `written` (in the CLI's input), `read` (the CLI started the line), `failed`, `cancelled`,
+ * `written` (in the CLI's input), `read` (the CLI started the line), `turn_failed` (the turn that took
+ * the lines named failed: read again in the next clean turn), `turn_ok` (a clean turn took them;
+ * delivery-turns.ts), `failed`, `cancelled`,
  * `removed` (a row that left the queue unsent, with what it was: session-queue-exits.ts), `told`
  * (a notice to its sender that it was set aside, still waits, or was voided unsent was queued:
  * held-notices-store.ts queueTell), `untold` (that notice was taken back before it reached the
@@ -36,12 +38,14 @@ import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
 import { observeDeliveryStep, startUndeliveredTell } from './undelivered-tell.js';
+import { TURN_ENDS_KEPT, TurnReads, turnCutShort, type TurnEnd, type TurnFailure } from './delivery-turns.js';
+import { isQuietTurn, quietTurnKind } from './quiet-turn.js';
 
 export const DELIVERY_LEDGER_DIR = (): string => path.join(WALNUT_HOME, 'cache', 'delivery-ledger');
 export const DELIVERY_KEEP_DAYS = 14;
 
 /** `told`: the sender of a message set aside or voided unsent was told so (undelivered-tell.ts); `untold`: that tell was taken back. Never a state. */
-export type DeliveryStep = 'sent' | 'held' | 'carried' | 'dropped' | 'queued' | 'parked' | 'written' | 'read' | 'failed' | 'cancelled' | 'removed' | 'told' | 'untold' | 'server_start';
+export type DeliveryStep = 'sent' | 'held' | 'carried' | 'dropped' | 'queued' | 'parked' | 'written' | 'read' | 'turn_ok' | 'turn_failed' | 'failed' | 'cancelled' | 'removed' | 'told' | 'untold' | 'server_start';
 
 export interface DeliveryLine {
   at: string;
@@ -55,8 +59,10 @@ export interface DeliveryLine {
   fromTaskId?: string;
   source?: string;
   title?: string;
-  /** carried: the held notes the row `id` carried. read: the queue rows the line carried. */
+  /** carried: the held notes the row `id` carried. read, turn_ok, turn_failed: the queue rows the lines carried. */
   ids?: string[];
+  /** turn_ok, turn_failed: the uuids of the CLI lines that turn took. */
+  lineUuids?: string[];
   /** read: the CLI line's uuid. */
   lineUuid?: string;
   /** parked, failed, dropped, removed: why. */
@@ -65,7 +71,7 @@ export interface DeliveryLine {
    * read: how, when no CLI line carried it (`threads`: its owner read it in its Threads; `cli`: the CLI
    * took a row put back while its line's fate was unknown). parked: `wait` for a hold that goes by
    * itself. dropped: `hold` for a note the hold dropped (its sender told there). told: what the
-   * sender was told of (ToldVia).
+   * sender was told of (ToldVia). server_start: `turn-ends` (delivery-turns.ts TURN_ENDS_KEPT).
    */
   via?: string;
   requestId?: string;
@@ -149,16 +155,45 @@ export function recordDelivery(line: Omit<DeliveryLine, 'at'> & { at?: string })
     lastStep.delete(row.id);
     lastStep.set(row.id, { step: row.step, at, ...(row.why ? { why: row.why } : {}), ...(row.via ? { via: row.via } : {}) });
   }
-  chain = chain.then(async () => {
-    if (!row.taskId && row.sessionId && taskOfSession) {
-      const taskId = await taskOf(row.sessionId);
-      if (taskId) row.taskId = taskId;
-    }
-    await fsp.mkdir(DELIVERY_LEDGER_DIR(), { recursive: true });
-    await fsp.appendFile(fileOf(row.at), `${JSON.stringify(row)}\n`, 'utf-8');
-    try { stepObserver?.(row); } catch { /* best effort */ }
-  }).catch((err) => log.session.warn('delivery ledger: a step was not recorded', { step: row.step, id: row.id, error: err instanceof Error ? err.message : String(err) }));
+  return inOrder(row.step, () => append(row), row.id);
+}
+
+/** One write of the ledger, after every write asked before it. */
+function inOrder(step: DeliveryStep | 'turn end' | 'seed', write: () => Promise<void>, id?: string): Promise<unknown> {
+  chain = chain.then(write).catch((err) => log.session.warn('delivery ledger: a step was not recorded', { step, id, error: err instanceof Error ? err.message : String(err) }));
   return chain;
+}
+
+async function append(row: DeliveryLine): Promise<void> {
+  if (!row.taskId && row.sessionId && taskOfSession) {
+    const taskId = await taskOf(row.sessionId);
+    if (taskId) row.taskId = taskId;
+  }
+  turns.note(row);
+  await fsp.mkdir(DELIVERY_LEDGER_DIR(), { recursive: true });
+  await fsp.appendFile(fileOf(row.at), `${JSON.stringify(row)}\n`, 'utf-8');
+  try { stepObserver?.(row); } catch { /* best effort */ }
+}
+
+/** Which messages the turn running in each session took, and which only failed turns read. */
+let turns = new TurnReads();
+
+/** The failed turn this message waits behind: delivered, and read again in its session's next clean turn. */
+export const turnFailureOf = (messageId: string): TurnFailure | null => turns.failureOf(messageId);
+
+/** For tests: forget the turns, as a restart does (startDeliveryLedger reads them back). */
+export function _resetDeliveryTurns(): void { turns = new TurnReads(); }
+
+/** A turn ended: what it took is read, or waits for the session's next clean turn. */
+function recordTurnEnd(end: TurnEnd): Promise<unknown> {
+  // Asked in the ledger's own order: a read recorded before this end is part of the turn.
+  return inOrder('turn end', async () => { const line = turns.lineOf(end); if (line) await append(line); });
+}
+
+/** The turns as the kept days left them; nothing of the lines is held. */
+async function seedTurns(): Promise<void> {
+  const { deliveryLineTail } = await import('./delivery-ledger-tail.js');
+  await deliveryLineTail((l) => { turns.note(l); return false; }).read(DELIVERY_KEEP_DAYS);
 }
 
 /**
@@ -248,6 +283,21 @@ export function onDeliveryEvent(event: BusEvent): Promise<unknown> | undefined {
       const d = eventData<'session:user-line'>(event);
       return recordDelivery({ at, step: 'read', sessionId: d.sessionId, lineUuid: d.uuid, ...(d.taskId ? { taskId: d.taskId } : {}), ...(d.rowIds?.length ? { ids: d.rowIds } : {}) });
     }
+    case EventNames.SESSION_RESULT: {
+      const d = eventData<'session:result'>(event);
+      // Walnut's own compaction reads no message for the session (quiet-turn.ts); a quiet turn of held notes does.
+      if (!d.sessionId || (isQuietTurn(d.sessionId, d.turnGen) && quietTurnKind(d.sessionId) !== 'held-notes')) return undefined;
+      // A turn a person stopped had its messages: only one that failed by itself reads them again.
+      const stopped = !!d.interrupted || !!d.compactionStopped || turnCutShort(d);
+      const ok = stopped || (!d.isError && !d.processDied);
+      return recordTurnEnd({ at, sessionId: d.sessionId, ok, stopped, ...(d.tookRows ? { rows: d.tookRows } : {}), ...(d.taskId ? { taskId: d.taskId } : {}), ...(ok ? {} : { why: d.result }) });
+    }
+    case EventNames.SESSION_ERROR: {
+      const d = eventData<'session:error'>(event);
+      // A batch that did not go in is no turn: its rows say where they are.
+      if (!d.sessionId || d.errorKind === 'delivery_failed') return undefined;
+      return recordTurnEnd({ at, sessionId: d.sessionId, ok: false, why: d.error, ...(d.tookRows ? { rows: d.tookRows } : {}), ...(d.taskId ? { taskId: d.taskId } : {}) });
+    }
     case EventNames.SESSION_BATCH_FAILED: {
       const d = eventData<'session:batch-failed'>(event);
       return Promise.all(d.messageIds.map((id) => recordDelivery({ at, step: d.parked ? 'parked' : 'failed', id, sessionId: d.sessionId, why: d.error.slice(0, 200) })));
@@ -287,12 +337,14 @@ const SUBSCRIBER = 'delivery-ledger';
  * tests/core/sessions/delivery-ledger-facts-ratchet.test.ts.
  */
 export const DELIVERY_LEDGER_EVENTS = [EventNames.SESSION_MESSAGE_QUEUED, EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_USER_LINE,
-  EventNames.SESSION_BATCH_FAILED, EventNames.SESSION_DELIVERY_HELD, EventNames.SESSION_QUEUED_CANCELLED, EventNames.SESSION_QUEUE_LEFT] as const;
+  EventNames.SESSION_BATCH_FAILED, EventNames.SESSION_DELIVERY_HELD, EventNames.SESSION_QUEUED_CANCELLED, EventNames.SESSION_QUEUE_LEFT,
+  EventNames.SESSION_RESULT, EventNames.SESSION_ERROR] as const;
 
 /** Every emitter of these events is covered by construction (as request-reached.ts). Prunes old days. */
 export function startDeliveryLedger(): { stop: () => void } {
   setDeliveryTaskResolver(async (sid) => (await (await import('../session-tracker.js')).getSessionByClaudeId(sid))?.taskId ?? undefined);
-  void recordDelivery({ step: 'server_start' });
+  void inOrder('seed', seedTurns);
+  void recordDelivery({ step: 'server_start', via: TURN_ENDS_KEPT });
   void pruneDeliveryLedger();
   // Installed before this returns (a static import): a step recorded by the boot's first lap is
   // told to its sender too, never written alone.
@@ -311,13 +363,13 @@ export async function pruneDeliveryLedger(nowMs = Date.now()): Promise<void> {
   for (const n of names) if (/^\d{4}-\d{2}-\d{2}\.ndjson$/.test(n) && n.slice(0, 10) < keep) await fsp.rm(path.join(DELIVERY_LEDGER_DIR(), n), { force: true });
 }
 
-export type DeliveryState = 'read' | 'written' | 'queued' | 'parked' | 'held' | 'carried' | 'dropped' | 'failed' | 'cancelled' | 'removed' | 'sent';
+export type DeliveryState = 'read' | 'turn_failed' | 'written' | 'queued' | 'parked' | 'held' | 'carried' | 'dropped' | 'failed' | 'cancelled' | 'removed' | 'sent';
 
 export interface DeliveryTrail {
   id: string; state: DeliveryState; sessionId?: string; taskId?: string; from?: string; title?: string;
   /** A held note: the message that carried it (its state is that message's). */
   carriedBy?: string;
-  /** Still waiting (held, parked, queued): minutes since the step it waits at, when the reader passed a clock. */
+  /** Still waiting (held, parked, queued, or for a clean turn): minutes since the step it waits at, when the reader passed a clock. */
   waitingMin?: number;
   /** removed with no step of its own: where it is not (settleGone). */
   gone?: string;
@@ -327,16 +379,27 @@ export interface DeliveryTrail {
   steps: DeliveryLine[];
 }
 
-/** Where one message's own steps got it to (a held note's carrier aside): read stays, else its last step. Pure. */
+/**
+ * Where one message's own steps got it to (a held note's carrier aside): read stays, else its last step.
+ * A turn that failed takes its read back, until a clean turn or another step of the message. Pure.
+ */
 function stateOf(steps: readonly DeliveryLine[]): DeliveryState {
-  if (steps.some((s) => s.step === 'read')) return 'read';
-  const last = [...steps].reverse().find((s) => s.step !== 'sent' && s.step !== 'told' && s.step !== 'untold');
-  return last ? (last.step as DeliveryState) : 'sent';
+  let own = steps.filter((s) => s.step !== 'sent' && s.step !== 'told' && s.step !== 'untold');
+  const failedAt = own.map((s) => s.step).lastIndexOf('turn_failed');
+  if (failedAt >= 0) {
+    // Late reports of the very line that failed are no new read: `cli` (the row left the queue as the CLI
+    // took it), and `written` with no step of a new send before it.
+    own = own.slice(failedAt + 1).filter((s) => !(s.step === 'read' && s.via === 'cli'));
+    while (own[0]?.step === 'written') own = own.slice(1);
+    if (!own.length) return 'turn_failed';
+  }
+  if (own.some((s) => s.step === 'read' || s.step === 'turn_ok')) return 'read';
+  return (own.at(-1)?.step as DeliveryState | undefined) ?? 'sent';
 }
 
 /**
  * Each message's steps and where it got to, from the ledger's lines (oldest first): read once the CLI
- * started a line carrying it, written once it is in the CLI's input; a held note is where the queue row
+ * started a line carrying it (turn_failed when that turn failed, until a clean one), written once it is in the CLI's input; a held note is where the queue row
  * that carried it is. Pure.
  */
 export function trailsOf(lines: readonly DeliveryLine[], nowMs?: number): DeliveryTrail[] {
@@ -362,11 +425,17 @@ export function trailsOf(lines: readonly DeliveryLine[], nowMs?: number): Delive
     if (open) open.read = true;
     return open?.id;
   };
+  /** The first line of a session, by the uuid it was read under: a turn's end names it by that alone. */
+  const startRead = new Map<string, string>();
   for (const l of lines) {
     if (l.step === 'server_start') continue;
+    if (l.step === 'turn_ok' || l.step === 'turn_failed') {
+      for (const id of new Set([...(l.ids ?? []), ...(l.lineUuids ?? []).flatMap((u) => startRead.get(u) ?? [])])) add(id, l);
+      continue;
+    }
     if (l.step === 'read') {
       for (const id of l.ids ?? []) add(id, l);
-      if (!l.ids?.length && !l.id) { const start = startOf(l); if (start) add(start, l); }
+      if (!l.ids?.length && !l.id) { const start = startOf(l); if (start) { add(start, l); if (l.lineUuid) startRead.set(l.lineUuid, start); } }
       else if (l.id && !l.ids?.length) add(l.id, l);
       continue;
     }
@@ -381,7 +450,7 @@ export function trailsOf(lines: readonly DeliveryLine[], nowMs?: number): Delive
     const state = carriedBy ? own.get(carriedBy) ?? 'carried' : own.get(id)!;
     const sessionId = steps.find((s) => s.sessionId)?.sessionId;
     const taskId = steps.find((s) => s.taskId)?.taskId;
-    const waitsAt = state === 'held' || state === 'parked' || state === 'queued' ? [...steps].reverse().find((s) => s.step === state)?.at : undefined;
+    const waitsAt = state === 'held' || state === 'parked' || state === 'queued' || state === 'turn_failed' ? [...steps].reverse().find((s) => s.step === state)?.at : undefined;
     const waitingMin = nowMs !== undefined && waitsAt ? Math.max(0, Math.round((nowMs - Date.parse(waitsAt)) / 60_000)) : undefined;
     return {
       id, state, ...(waitingMin !== undefined ? { waitingMin } : {}), ...(sessionId ? { sessionId } : {}), ...(taskId ? { taskId } : {}), ...(first.from ? { from: first.from } : {}),

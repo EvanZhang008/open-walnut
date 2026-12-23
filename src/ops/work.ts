@@ -9,7 +9,7 @@ import { defineOp, getOp } from './registry.js';
 import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult } from './doc-page.js';
 import { startTask, TASK_START_INPUT, THREAD_HANDOFF_ARG } from './task-execution.js';
 import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js';
-import { deliveryWaitLine, NO_REPLY_ASKED, sendBehindSlowHostLine, REPLY_ARRIVES_HINT, withOutcome } from './outcome.js';
+import { deliveryWaitLine, NO_REPLY_ASKED, sendBehindSlowHostLine, REPLY_ARRIVES_HINT, turnFailedLine, withOutcome } from './outcome.js';
 import { stoppedTargetAnswerLine } from '../core/sessions/stopped-target-words.js';
 import { MESSAGE_TEXT_HINT } from '../core/team-charter.js';
 import { USER_SPOKE_TEXT, USER_WORDS_BACK, userSaidLine, type UserSaid } from '../core/sessions/user-spoke.js';
@@ -504,13 +504,14 @@ defineOp({
     const waiting = delivery?.state === 'waiting' ? deliveryWaitLine(delivery, request.id) : '';
     const parked = delivery?.state === 'parked'
       ? `Your message was set aside before it reached that session (${String((delivery as { reason?: unknown }).reason ?? 'parked')}); it goes only if the user retries it there.` : '';
+    const failed = delivery?.state === 'turn_failed' ? turnFailedLine(delivery) : '';
     // An overdue request is still open until a reply settles it.
     const open = pending || status === 'expired';
     return withOutcome(
       { ...(body as Record<string, unknown> ?? {}) },
       waiting
         ? `${pending ? 'Still pending' : 'Overdue, still open'}, and your message has not reached that session yet. ${waiting}`
-        : parked ? `${pending ? 'Still pending' : 'Overdue, still open'}. ${parked}`
+        : parked || failed ? `${pending ? 'Still pending' : 'Overdue, still open'}. ${parked || failed}`
         : pending
         ? `Still pending: the other session has not answered yet${delivery?.state === 'queued' ? ' (your message is queued for it)' : ''}. Pending means "not settled", never "failed".`
         : `This request is ${status}; nothing is waiting on it any more.`,

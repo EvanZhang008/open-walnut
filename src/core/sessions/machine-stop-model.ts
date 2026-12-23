@@ -8,6 +8,7 @@ import { readCliVersionRefusal } from '../hosts/claude-cli-outdated.js'
 import { foldMessage } from '../health-monitor/signature.js'
 import { classifyTurnError } from '../../providers/daemon-core.js'
 import { shortModelId } from '../../providers/context-window.js'
+import { DEFAULT_ENGINE, resolveEngine } from '../agents/engine-registry.js'
 import type { SessionRecord } from '../types.js'
 import { isContextFullText } from './context-full.js'
 import { endpointWaitCause } from './endpoint-wait-takes.js'
@@ -23,6 +24,8 @@ export interface SessionErrorStop {
   /** The error in the engine's words. */
   reason: string
   cause: StopCause
+  /** Its error text is cleared: a message is being written to it now, and `reason` is what its last failure said. */
+  starting?: true
 }
 
 /** This session stands on an error: from when, on what, and why. Null for every other state, a person's Stop included. */
@@ -34,13 +37,39 @@ export function sessionErrorStop(
   // A message written to a stopped session clears its error text a moment before the row leaves 'error':
   // the move into that error still has the words, and without them a machine's fault reads as a plain error.
   const last = rec.status_history?.[0]
-  const reason = rec.errorMessage || w?.error || (last?.process_status === 'error' ? last.message : '') || ''
+  const own = rec.errorMessage || w?.error || ''
+  const reason = own || (last?.process_status === 'error' ? last.message : '') || ''
   return {
     host: rec.host || '__local__',
     since: w?.since ?? (rec.statusUpdatedAt || rec.last_status_change || new Date(0).toISOString()),
     reason,
     cause: causeOf(reason),
+    ...(!own && reason ? { starting: true as const } : {}),
   }
+}
+
+/** Its latest failure: a session tried again every few minutes still stops now, though its wait began hours ago. */
+export const failedAtOf = (rec: Pick<SessionRecord, 'statusUpdatedAt' | 'last_status_change'>, stop: Pick<SessionErrorStop, 'since'>): number =>
+  Math.max(Date.parse(stop.since) || 0, Date.parse(rec.statusUpdatedAt || rec.last_status_change || '') || 0)
+
+/** The model its last turn ran on. */
+export const ranModelOf = (rec: Pick<SessionRecord, 'modelMaxWindowModel' | 'model'>): string | undefined => rec.modelMaxWindowModel ?? rec.model
+
+/**
+ * The model its next turn runs on. A model picked while it had no process is only in `cliModel` until its
+ * next start; an alias (`opus[1m]`) of the family it ran names no newer model than the one it ran.
+ */
+export function nextModelOf(rec: Pick<SessionRecord, 'modelMaxWindowModel' | 'model' | 'cliModel' | 'engine'>): string | undefined {
+  const ran = ranModelOf(rec)
+  if (resolveEngine(rec.engine) !== DEFAULT_ENGINE || !rec.cliModel || !modelFamilyOf(rec.cliModel)) return ran
+  const alias = !/\d/.test(rec.cliModel.replace(/\[1m\]$/i, ''))
+  return alias && modelFamilyOf(rec.cliModel) === modelFamilyOf(ran) ? ran : rec.cliModel
+}
+
+/** Another model was picked since its last turn: what that turn met on its model says nothing of the next one. */
+export const switchedModel = (rec: Parameters<typeof nextModelOf>[0]): boolean => {
+  const ran = modelKey(ranModelOf(rec))
+  return !!ran && modelKey(nextModelOf(rec)) !== ran
 }
 
 export function causeOf(reason: string): StopCause {
@@ -73,11 +102,24 @@ export function graceOf(stop: Pick<SessionErrorStop, 'reason' | 'cause'>): numbe
 }
 
 /** A machine and a model (modelKey) that ended a turn cleanly, and when last (epoch ms). */
-export interface CleanRun { host: string; model: string; family: string; at: number }
+export interface CleanRun {
+  host: string; model: string
+  /** Empty for a model of no known family (another engine's). */
+  family: string
+  at: number
+  /** The engine, when it is not Claude Code: another engine has its own endpoint and its own CLI. */
+  engine?: string
+}
 
-/** One spelling of a model: an init line says `global.anthropic.claude-opus-5-6[1m]`, a turn's end `claude-opus-5-6`. */
+/** The engine as a clean run names it: none for Claude Code. */
+export const engineKey = (rec: Pick<SessionRecord, 'engine'>): string | undefined => {
+  const e = resolveEngine(rec.engine)
+  return e === DEFAULT_ENGINE ? undefined : e
+}
+
+/** One spelling of a model: an init line says `global.anthropic.claude-opus-5-6[1m]`, a turn's end `claude-opus-5-6`; its release date is no other model. */
 export function modelKey(model: string | null | undefined): string | undefined {
-  return model ? shortModelId(model).replace(/\[1m\]$/i, '').toLowerCase() : undefined
+  return model ? shortModelId(model).replace(/\[1m\]$/i, '').replace(/-20\d{6}$/, '').toLowerCase() : undefined
 }
 
 /**
@@ -85,9 +127,12 @@ export function modelKey(model: string | null | undefined): string | undefined {
  * session only reads error because nobody wrote to it since. The exact model, never its family: one the
  * machine still runs (Opus 5.5) says nothing of the next (Opus 5.6).
  */
-export function ranSince(clean: readonly CleanRun[], host: string, model: string | undefined, failedAt: number): boolean {
+export function ranSince(clean: readonly CleanRun[], rec: Pick<SessionRecord, 'host' | 'engine'>, model: string | undefined, failedAt: number): boolean {
   const key = modelKey(model)
-  return !!key && clean.some((c) => c.host === host && c.model === key && c.at > failedAt)
+  const host = rec.host || '__local__'
+  const engine = engineKey(rec)
+  // Another engine names its model one way in its record and another at a turn's end: any clean turn of it counts.
+  return clean.some((c) => c.host === host && c.engine === engine && c.at > failedAt && (engine ? true : !!key && c.model === key))
 }
 /** A clean turn older than this proves nothing about now. */
 export const PROVEN_FOR_MS = 24 * 60 * 60_000
@@ -110,7 +155,7 @@ export function pickFixPlace(input: {
   menus: Readonly<Record<string, ReadonlyArray<ModelRow>>>
   installed?: string
 }): FixPlace | null {
-  const usable = (r: CleanRun): boolean => input.now - r.at < PROVEN_FOR_MS
+  const usable = (r: CleanRun): boolean => !!r.family && !r.engine && input.now - r.at < PROVEN_FOR_MS
     && (r.host === input.own || input.connected.includes(r.host))
     && !input.stopped.some((s) => s.host === r.host && (s.all || s.families.includes(r.family)))
     && !input.tried.some((t) => t.host === r.host && (t.family ?? r.family) === r.family)

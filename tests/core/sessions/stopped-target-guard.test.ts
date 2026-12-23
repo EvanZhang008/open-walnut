@@ -187,12 +187,12 @@ describe('who takes a request its stopped target cannot', () => {
   const live = (id: string, taskId: string, host = 'devbox') => rec(id, { taskId, process_status: 'idle', host });
   const down = (id: string, taskId: string) => rec(id, { taskId, process_status: 'error', errorMessage: TOO_OLD, statusUpdatedAt: '2026-12-22T07:50:00.000Z' });
   const blip = (id: string, taskId: string) => rec(id, { taskId, process_status: 'error', errorMessage: 'API Error: 500', host: 'devbox', statusUpdatedAt: '2026-12-22T07:50:00.000Z' });
-  const ask = { target: STOPPED, targetTaskId: 'task-target', senders: ['sender'], moves: true };
+  const ask = { target: STOPPED, targetTaskId: 'task-target', sender: 'sender', moves: true };
 
   function deps(tasks: Task[], bySession: Record<string, SessionRecord | null>, over: Partial<PlanDeps> = {}): PlanDeps {
     return {
       tasks: async () => tasks, sessionOf: async (t) => bySession[t.id] ?? null,
-      turnOf: async () => ({ waits: [], stops: [] }), faultOf: async () => null, admits: async () => true, switchOn: async () => true, ...over,
+      turnOf: async () => ({ waits: [], stops: [] }), faultOf: async () => null, ranSince: async () => false, ownStop: async () => false, admits: async () => true, switchOn: async () => true, ...over,
     };
   }
   const tree = (): Task[] => [
@@ -294,8 +294,13 @@ describe('who takes a request its stopped target cannot', () => {
 
   it('the sender, or the asker of the request it hands on, is the nearest working one above: they decide', async () => {
     const d = deps(tree(), { 'lead-1': live('s-l1', 'lead-1') });
-    expect((await planStoppedTarget({ ...ask, senders: ['lead-1'] }, d)).kind).toBe('sender_is_next');
-    expect((await planStoppedTarget({ ...ask, senders: ['sender', 'lead-2'] }, deps(tree(), { 'lead-1': down('s-l1', 'lead-1') }))).kind).toBe('sender_is_next');
+    expect((await planStoppedTarget({ ...ask, sender: 'lead-1' }, d)).kind).toBe('sender_is_next');
+    const asker = await planStoppedTarget({ ...ask, asker: 'lead-2' }, deps(tree(), { 'lead-1': down('s-l1', 'lead-1') }));
+    expect(asker).toMatchObject({ kind: 'sender_is_next', asker: { taskId: 'lead-2', title: 'Task lead-2' } });
+    if (asker.kind !== 'sender_is_next') return;
+    const line = stoppedTargetAnswerLine({ ...asker.stopped, outcome: asker.kind, asker: asker.asker });
+    expect(line).toContain('is the one that asked for this, "Task lead-2" (lead-2)');
+    expect(line).not.toContain('You are the nearest');
   });
 
   it('a note, a plain turn error, or a send by session id: the sender is only told', async () => {

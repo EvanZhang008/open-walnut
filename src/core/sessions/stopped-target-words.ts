@@ -78,6 +78,10 @@ export interface StoppedWords {
   machineFault?: boolean;
   /** Not on an error yet: its next turn meets that fault. */
   expected?: boolean;
+  /** What stopped it is past: its model ran there since, or it was given another. */
+  over?: boolean;
+  /** A message is being written to it now. */
+  starting?: boolean;
   /** The send asked for a reply: the asker hears if the next turn fails too. */
   asked?: boolean;
 }
@@ -97,7 +101,9 @@ export function stoppedLine(s: StoppedWords, now = Date.now()): string {
     return `Sessions on the machine and model of ${s.taskId ?? s.sessionId} have failed every turn since ${s.since}${when ? ` (${when})` : ''}: ${clause(s.reason)}. `
       + `It has not failed yet, but its next turn meets the same error${s.cause === 'error' ? '' : `: ${STOP_CAUSE_WORDS[s.cause]}`}.`;
   }
-  const what = s.machineFault && !ownWords ? 'several sessions on its machine stopped on the same error, so its next turn likely fails too'
+  const what = s.over ? 'what stopped it is past: its model works there again, or it was given another one, so your message starts a turn that should run'
+    : s.starting && !s.machineFault ? 'another message is starting a turn there now, so whether it still fails is about to show'
+    : s.machineFault && !ownWords ? 'several sessions on its machine stopped on the same error, so its next turn likely fails too'
     : s.waitReason ? TURN_WAIT_WORDS[s.waitReason] : s.gaveUp ? TURN_GAVE_UP_WORDS[s.gaveUp] : STOP_CAUSE_WORDS[s.cause];
   const failsToo = !s.waitReason && !s.gaveUp && s.cause === 'error' && !s.machineFault && s.asked ? ' If that turn fails too, you are told.' : '';
   return `${s.taskId ?? s.sessionId} has stood on an error since ${s.sinceAtLeast ? 'at least ' : ''}${s.since}${when ? ` (${when})` : ''}: ${clause(s.reason)}. ${what.charAt(0).toUpperCase()}${what.slice(1)}.${failsToo}`;
@@ -105,7 +111,7 @@ export function stoppedLine(s: StoppedWords, now = Date.now()): string {
 
 /** The sender's answer about a target standing on an error (ops/work.ts task_send). */
 export function stoppedTargetAnswerLine(st: (StoppedWords & {
-  outcome: string; handedTo?: { taskId: string; title: string }; userTold?: boolean | 'unknown';
+  outcome: string; handedTo?: { taskId: string; title: string }; asker?: { taskId: string; title: string }; userTold?: boolean | 'unknown';
 }) | undefined, now = Date.now()): string {
   if (!st) return '';
   const who = st.taskId ?? st.sessionId;
@@ -119,6 +125,9 @@ export function stoppedTargetAnswerLine(st: (StoppedWords & {
           : st.userTold === false ? 'The user got no letter about it: the stop has just cleared, or the letter could not go out.'
             : 'Walnut is telling the user that this machine is stopped.');
     case 'sender_is_next':
+      if (st.asker) {
+        return `${head} The nearest working task above it is the one that asked for this, "${st.asker.title}" (${st.asker.taskId}): your message went to ${who} all the same, and it reads it once its turns work again. If it cannot wait, do it yourself or tell that task.`;
+      }
       return `${head} You are the nearest working task above it: your message went to it all the same, and it reads it once its turns work again. If it cannot wait: do it yourself, or if you lead, pass it to a running or a new task.`;
     default:
       return `${head}`;

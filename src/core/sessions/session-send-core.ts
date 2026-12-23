@@ -201,6 +201,8 @@ export interface SessionSendResult {
     outcome: Exclude<import('./stopped-target.js').StoppedPlan['kind'], 'none'>;
     passed?: import('./stopped-target.js').StoppedSession[];
     handedTo?: { taskId: string; title: string; sessionId: string };
+    /** sender_is_next: the nearest working task above is not the sender but the asker of the request it handed on. */
+    asker?: { taskId: string; title: string };
     /** Every task above was stopped too: whether the machine-stop watch told the user ('unknown': it did not answer in time). */
     userTold?: boolean | 'unknown';
   };
@@ -1434,19 +1436,18 @@ async function stoppedTargetPlan(
     // decision and 17 of a worker's questions asked for none, and each sat in a stopped session's queue.
     const moves = caller.kind === 'session' && !!byTask && !holdsQuietly(input) && !input.force && !input.keepTarget
       && input.replyKind !== 'start' && !input.liveOnly;
-    const senders: string[] = [];
-    if (caller.kind === 'session' && caller.record.taskId) senders.push(caller.record.taskId);
+    const sender = caller.kind === 'session' ? caller.record.taskId : undefined;
+    let asker: string | undefined;
     // A request handed on (hands_on) never goes back to its own asker: that asker decides.
     if (input.handsOn) {
       const handed = await getSessionRequest(input.handsOn).catch(() => null);
       const { getSessionByClaudeId } = await import('../session-tracker.js');
-      const askerTask = handed ? (await getSessionByClaudeId(handed.fromSessionId).catch(() => null))?.taskId : undefined;
-      if (askerTask) senders.push(askerTask);
+      asker = handed ? (await getSessionByClaudeId(handed.fromSessionId).catch(() => null))?.taskId : undefined;
     }
     return await st.planStoppedTarget({
       target: target.session,
       ...(byTask ? { targetTaskId: byTask } : {}),
-      senders, moves,
+      ...(sender ? { sender } : {}), ...(asker ? { asker } : {}), moves,
     }, deps);
   } catch (err) {
     log.session.warn('session_send: could not read whether the target stands on an error', {
@@ -1515,6 +1516,7 @@ async function stoppedTargetAnswer(
       outcome: plan.kind,
       ...(passed.length ? { passed } : {}),
       ...(plan.kind === 'hand_up' ? { handedTo: plan.to } : {}),
+      ...(plan.kind === 'sender_is_next' && plan.asker ? { asker: plan.asker } : {}),
       ...(userTold !== undefined ? { userTold } : {}),
     },
   };

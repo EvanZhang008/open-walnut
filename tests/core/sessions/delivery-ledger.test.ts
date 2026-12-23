@@ -16,9 +16,10 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { EventNames } from '../../../src/core/event-bus.js'
 import { DROP_WHY, _clearHeldNotices, dropParts, pendingHeldNotices } from '../../../src/core/sessions/held-notices.js'
 import { _resetHeldStoreForTesting } from '../../../src/core/sessions/held-notices-store.js'
+import { QUIET_TURN_KINDS, beginQuietTurn, endQuietTurn } from '../../../src/core/sessions/quiet-turn.js'
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js'
 import {
-  DELIVERY_LEDGER_DIR, START_LINE_PREFIX, deliveryLedgerWritten, onDeliveryEvent, pruneDeliveryLedger, readDeliveryLines, recordDelivery, setDeliveryTaskResolver, trailsOf, withStartLine,
+  DELIVERY_LEDGER_DIR, START_LINE_PREFIX, _resetDeliveryTurns, startDeliveryLedger, turnFailureOf, deliveryLedgerWritten, onDeliveryEvent, pruneDeliveryLedger, readDeliveryLines, recordDelivery, setDeliveryTaskResolver, trailsOf, withStartLine,
   type DeliveryLine,
 } from '../../../src/core/sessions/delivery-ledger.js'
 
@@ -274,5 +275,131 @@ describe('every way into a session has its row, with its task', () => {
     ], Date.parse(t(1200))).map((x) => [x.id, x]))
     expect(by['qm-reply-0001']).toMatchObject({ state: 'read', taskId: 'mtaskowner' })
     expect(by['qm-reply-0001'].waitingMin).toBeUndefined()
+  })
+})
+
+describe('the turn that took a message failed', () => {
+  const TOO_OLD = 'API Error: 400 Claude Code 2.1.322 does not support this model.'
+  const user = (uuid: string, ...rowIds: string[]) => onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: 's1', uuid, ...(rowIds.length ? { rowIds } : {}) }))
+  const end = (over: object = {}) => onDeliveryEvent(ev(EventNames.SESSION_RESULT, { sessionId: 's1', result: 'done', ...over }))
+  const stateOf = async (id: string) => trailsOf(await readDeliveryLines(1)).find((x) => x.id === id)?.state
+  beforeEach(() => _resetDeliveryTurns())
+
+  it('is not read until a clean turn, across failed turns, and an earlier read stays read', async () => {
+    await user('u-0', 'qm-old')
+    await end()
+    await user('u-1', 'qm-1')
+    expect(await stateOf('qm-1')).toBe('read')
+    await end({ isError: true, result: TOO_OLD })
+    expect(await stateOf('qm-1')).toBe('turn_failed')
+    expect(await stateOf('qm-old')).toBe('read')
+    expect(turnFailureOf('qm-1')).toMatchObject({ sessionId: 's1', why: TOO_OLD })
+    await user('u-2', 'qm-2')
+    await end({ isError: true, result: TOO_OLD })
+    expect([await stateOf('qm-1'), await stateOf('qm-2')]).toEqual(['turn_failed', 'turn_failed'])
+    await end()
+    expect([await stateOf('qm-1'), await stateOf('qm-2')]).toEqual(['read', 'read'])
+    expect(turnFailureOf('qm-1')).toBeNull()
+  })
+
+  it('a restart between the failure and the clean turn, or in the middle of the turn, forgets nothing', async () => {
+    startDeliveryLedger().stop()
+    await user('u-1', 'qm-1')
+    _resetDeliveryTurns()
+    startDeliveryLedger().stop()
+    await end({ isError: true, result: TOO_OLD })
+    expect(await stateOf('qm-1')).toBe('turn_failed')
+    _resetDeliveryTurns()
+    startDeliveryLedger().stop()
+    await deliveryLedgerWritten()
+    expect(turnFailureOf('qm-1')).not.toBeNull()
+    await end()
+    expect(await stateOf('qm-1')).toBe('read')
+  })
+
+  it('reads recorded by a version that kept no turn ends are never taken back', async () => {
+    await recordDelivery({ step: 'server_start' })
+    await user('u-1', 'qm-1')
+    _resetDeliveryTurns()
+    await recordDelivery({ step: 'server_start' })
+    startDeliveryLedger().stop()
+    _resetDeliveryTurns()
+    startDeliveryLedger().stop()
+    await user('u-2', 'qm-2')
+    await end({ isError: true, result: TOO_OLD })
+    expect(await stateOf('qm-2')).toBe('turn_failed')
+  })
+
+  it('a turn a person stopped had its message, and a batch that never went in is no turn', async () => {
+    await user('u-1', 'qm-1')
+    await onDeliveryEvent(ev(EventNames.SESSION_ERROR, { sessionId: 's1', error: 'no link', errorKind: 'delivery_failed' }))
+    expect(await stateOf('qm-1')).toBe('read')
+    await end({ isError: true, interrupted: true })
+    expect(await stateOf('qm-1')).toBe('read')
+    await user('u-2', 'qm-2')
+    await onDeliveryEvent(ev(EventNames.SESSION_ERROR, { sessionId: 's1', error: 'the process died' }))
+    expect(await stateOf('qm-2')).toBe('turn_failed')
+  })
+
+  it('a Stop settles its own turn only: what failed before it still waits for a clean one', async () => {
+    for (const cut of [{ interrupted: true }, { compactionStopped: true }, { stopReason: 'cancelled' }]) {
+      _resetDeliveryTurns()
+      const n = JSON.stringify(cut)
+      await user(`u-1${n}`, `qm-1${n}`)
+      await end({ isError: true, result: TOO_OLD })
+      await user(`u-2${n}`, `qm-2${n}`)
+      await end(cut)
+      expect([await stateOf(`qm-1${n}`), await stateOf(`qm-2${n}`)], n).toEqual(['turn_failed', 'read'])
+      await end()
+      expect(await stateOf(`qm-1${n}`), n).toBe('read')
+    }
+  })
+
+  it('a quiet turn of held notes is a turn with messages; a quiet compaction is none', async () => {
+    for (const kind of QUIET_TURN_KINDS) {
+      _resetDeliveryTurns()
+      const sid = `s-${kind}`
+      const at = (over: object) => onDeliveryEvent(ev(EventNames.SESSION_RESULT, { sessionId: sid, result: 'done', ...over }))
+      beginQuietTurn(sid, kind, 'test')
+      await onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: sid, uuid: `u-${kind}`, rowIds: [`qm-${kind}`] }))
+      await at({ isError: true, result: TOO_OLD })
+      expect(await stateOf(`qm-${kind}`), kind).toBe(kind === 'held-notes' ? 'turn_failed' : 'read')
+      await at({})
+      expect(await stateOf(`qm-${kind}`), kind).toBe('read')
+      endQuietTurn(sid, 'test')
+    }
+  })
+
+  it('an engine with no lines of its own names the rows its turn took, the written step late or not', async () => {
+    const written = (id: string) => onDeliveryEvent(ev(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: 's1', messageIds: [id] }))
+    await onDeliveryEvent(ev(EventNames.SESSION_ERROR, { sessionId: 's1', error: TOO_OLD, tookRows: ['qm-acp'] }))
+    await written('qm-acp')
+    expect(await stateOf('qm-acp')).toBe('turn_failed')
+    expect(turnFailureOf('qm-acp')).not.toBeNull()
+    _resetDeliveryTurns()
+    startDeliveryLedger().stop()
+    await written('qm-acp2')
+    await end({ tookRows: ['qm-acp2'], stopReason: 'end_turn' })
+    expect([await stateOf('qm-acp'), await stateOf('qm-acp2')]).toEqual(['read', 'read'])
+  })
+
+  it('a first line, and the notes a row carried, share it; a row sent again says where it is now', () => {
+    const lines: DeliveryLine[] = [
+      { at: t(0), step: 'written', id: `${START_LINE_PREFIX}s1-a`, sessionId: 's1' },
+      { at: t(1), step: 'read', sessionId: 's1', lineUuid: 'u-1' },
+      { at: t(1), step: 'turn_failed', sessionId: 's1', lineUuids: ['u-1'], why: 'x' },
+      { at: t(2), step: 'held', id: 'mid-1', sessionId: 's1' }, { at: t(2), step: 'carried', id: 'qm-1', ids: ['mid-1'], sessionId: 's1' },
+      { at: t(3), step: 'read', sessionId: 's1', lineUuid: 'u-2', ids: ['qm-1'] },
+      { at: t(4), step: 'turn_failed', sessionId: 's1', lineUuids: ['u-2'], ids: ['qm-1'], why: 'x' },
+      { at: t(4), step: 'read', id: 'qm-1', via: 'cli', sessionId: 's1' },
+      { at: t(5), step: 'read', sessionId: 's1', lineUuid: 'u-3', ids: ['qm-2'] },
+      { at: t(6), step: 'turn_failed', sessionId: 's1', lineUuids: ['u-3'], ids: ['qm-2'], why: 'x' },
+      { at: t(7), step: 'queued', id: 'qm-2', sessionId: 's1' },
+    ]
+    const by = Object.fromEntries(trailsOf(lines, Date.parse(t(14))).map((x) => [x.id, x]))
+    expect(by[`${START_LINE_PREFIX}s1-a`].state).toBe('turn_failed')
+    expect(by['qm-1']).toMatchObject({ state: 'turn_failed', waitingMin: 10 })
+    expect(by['mid-1'].state).toBe('turn_failed')
+    expect(by['qm-2'].state).toBe('queued')
   })
 })

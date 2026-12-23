@@ -172,6 +172,11 @@ messagesV1Router.get('/requests/:id', async (req: Request, res: Response, next: 
     if (!isFollower() && request.messageId && (request.status === 'pending' || request.status === 'expired')) {
       const { deliveryWaitOf } = await import('../../core/sessions/send-now.js')
       delivery = await deliveryWaitOf(request.messageId).catch(() => null)
+      if (!delivery) {
+        // Out of the queue: the turn that took it may have failed (sessions/delivery-turns.ts).
+        const failed = (await import('../../core/sessions/delivery-ledger.js')).turnFailureOf(request.messageId)
+        if (failed) delivery = { state: 'turn_failed', messageId: request.messageId, sessionId: failed.sessionId, reason: failed.why, failedAt: failed.at }
+      }
     }
     res.json(delivery ? { request, delivery } : { request })
   } catch (err) {

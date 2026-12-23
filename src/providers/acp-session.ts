@@ -828,6 +828,8 @@ export class AcpSession {
   private _steerRefusedEpoch = -1
   /** Queue rows (walnutMessageId) this instance saw the worker take, as a prompt or a steer. */
   private _takenMessageIds = new Set<string>()
+  /** Of them, the rows the running turn took: its end names them (the delivery ledger, sessions/delivery-turns.ts). */
+  private _turnRows: string[] = []
   /** Commands with an observed terminal fact. Recovery may append a missing
    * prompt-accepted fact after daemon repair already closed the turn. */
   private _terminalCommands = new Set<string>()
@@ -1080,7 +1082,10 @@ export class AcpSession {
     if (record.kind === 'meta') {
       const t = record.event.type
       if (t === 'background-work') this.noteBackgroundWork(record.event, v)
-      if (t === 'prompt-accepted' || t === 'steer-accepted') this.noteTaken(record.event.walnutMessageId)
+      if (t === 'prompt-accepted' || t === 'steer-accepted') {
+        this.noteTaken(record.event.walnutMessageId)
+        if (record.event.walnutMessageId) this._turnRows.push(record.event.walnutMessageId)
+      }
       // Only for a worker on this machine: its time and the Stop's are then one clock. A remote
       // worker's clock may run ahead of this one, so its prompt keeps a person's Stop (no takenAt).
       // A prompt-intent always sets it (the same command sent again is taken again); a
@@ -1132,6 +1137,8 @@ export class AcpSession {
       ? this.signInFacts() : null
     for (const { name, payload } of this.normalizer.normalize(record)) {
       const full: Record<string, unknown> = { ...payload, sessionId: this.trackingId(), taskId: this.taskId }
+      if ((name === 'session:result' || name === 'session:error') && v > this._committedV && this._turnRows.length > 0
+        && !(record.kind === 'meta' && record.event.type === 'error' && isOpRefusalRecord(record.event))) full.tookRows = [...this._turnRows]
       if (name === 'session:error' && usageLimit) {
         full.usageLimit = usageLimit
         this._turnLimitText = usageLimit.text ?? null
@@ -1192,6 +1199,7 @@ export class AcpSession {
 
     if (record.kind === 'meta'
       && (record.event.type === 'turn-ended' || record.event.type === 'turn-interrupted')) {
+      this._turnRows = []
       // The wake is queued before the turn's end moves the cursor past the record that told the
       // end: a restart in between reads that record again instead of losing the wake.
       this.firePendingWake()

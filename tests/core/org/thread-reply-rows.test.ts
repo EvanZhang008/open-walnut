@@ -63,6 +63,16 @@ describe('placeOfRow: where a claimed reply\'s row is', () => {
     }
   });
 
+  it('every state that says the reply is in the conversation never sends it again: a new state is placed here', () => {
+    const inConversation: Record<NonNullable<RowFacts['trail']>['state'], boolean> = {
+      read: true, turn_failed: true, written: true,
+      queued: false, parked: false, held: false, carried: false, dropped: false, failed: false, cancelled: false, removed: false, sent: false,
+    };
+    for (const [s, went] of Object.entries(inConversation) as Array<[keyof typeof inConversation, boolean]>) {
+      if (went) expect(sendsAgain(placeOfRow(facts({ ...here(s), claimAgeMs: 24 * 3600_000 }))), s).toBe(false);
+    }
+  });
+
   it('an earlier row of it went: delivered', () => {
     expect(placeOfRow(facts({ earlierWent: true, ...here('removed') }))).toBe('delivered');
   });
@@ -301,6 +311,8 @@ describe('placeUnplaced', () => {
   it('delivered names the row that went: the current one, else the earlier one', async () => {
     expect(await placeUnplaced(reply({ queued: 'qm-2', earlierRows: ['qm-1'] }), new Map([trail('qm-1', 'removed'), trail('qm-2', 'written')]), false, async () => undefined)).toEqual({ place: 'delivered', row: 'qm-2' });
     expect(await placeUnplaced(reply({ queued: 'qm-2', earlierRows: ['qm-1'] }), new Map([trail('qm-1', 'read')]), false, async () => undefined)).toEqual({ place: 'delivered', row: 'qm-1' });
+    // In the conversation, its turn failed: sent again it would be there twice.
+    expect(await placeUnplaced(reply({ queued: 'qm-2', earlierRows: ['qm-1'] }), new Map([trail('qm-1', 'turn_failed'), trail('qm-2', 'removed')]), false, async () => undefined)).toEqual({ place: 'delivered', row: 'qm-1' });
   });
 
   it('left unsent: every row asked on the session the ledger names; ready only when each is settled', async () => {

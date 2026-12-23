@@ -75,7 +75,8 @@ export function placeOfRow(f: RowFacts): RowPlace {
   if (f.inQueueHere) return 'here';
   if (f.wentOutAsLine) return 'delivered';
   const s = f.trail?.state;
-  if (s === 'read' || s === 'written' || f.earlierWent) return 'delivered';
+  // turn_failed: in the conversation, read again by the next clean turn. Sent again, it would be there twice.
+  if (s === 'read' || s === 'turn_failed' || s === 'written' || f.earlierWent) return 'delivered';
   if ((s === 'queued' || s === 'parked') && f.trail!.onHost) return f.trail!.current ? 'waits-on-host' : 'session-moved';
   if (s === 'cancelled') return 'taken-back';
   if (s === 'removed' || s === 'failed' || s === 'dropped') return 'left-unsent';
@@ -214,7 +215,7 @@ const loggedOnHost = new Set<string>();
 export async function placeUnplaced(m: ThreadMessage, trails: ReadonlyMap<string, DeliveryTrail>, mappedHere: boolean, ownerSid: () => Promise<string | undefined>): Promise<{ place: RowPlace; row?: string; ready?: boolean }> {
   const d = m.delivery!;
   const qm = d.queued;
-  const went = (r: string) => trails.get(r)?.state === 'read' || trails.get(r)?.state === 'written';
+  const went = (r: string) => { const s = trails.get(r)?.state; return s === 'read' || s === 'turn_failed' || s === 'written'; };
   const wentEarlier = rowsOf(d).find((r) => r !== qm && went(r));
   const sid = await ownerSid();
   const t = qm ? trails.get(qm) : undefined;

@@ -79,6 +79,8 @@ export interface OutboundSend {
   /** The one-line TL;DR the sender gave (`title`), the folded card's line. */
   title?: string;
   requestId?: string;
+  /** The server's id of the message, which its delivery ledger names it by. */
+  messageId?: string;
   repliedTo?: string;
   target?: OutboundTarget;
   /** `queued` / `deferred`, or the server's own outcome sentence when it sent one. */
@@ -325,6 +327,7 @@ export function detectOutboundCalls(tool: SessionHistoryTool, result?: string): 
     const inReplyTo = str(args?.in_reply_to) ?? str(args?.inReplyTo);
     const repliedTo = str(res?.repliedTo) ?? inReplyTo;
     const requestId = str(res?.requestId) ?? str(args?.request_id);
+    const messageId = str(res?.messageId);
     const target = targetFrom(res);
     const delivery = str(res?.delivery) ?? str(res?.outcome);
     // A non-JSON failure line is still the honest answer to "what happened": show
@@ -351,6 +354,7 @@ export function detectOutboundCalls(tool: SessionHistoryTool, result?: string): 
       ...(body ? { body } : {}),
       ...(str(args?.title) ? { title: str(args?.title)!.replace(/\s+/g, ' ').trim() } : {}),
       ...(requestId ? { requestId } : {}),
+      ...(messageId ? { messageId } : {}),
       ...(repliedTo ? { repliedTo } : {}),
       ...(target ? { target } : {}),
       ...(delivery ? { delivery } : {}),
@@ -367,6 +371,16 @@ export function detectOutboundSend(tool: SessionHistoryTool, result?: string): O
 }
 
 const REQUEST_ID = /^rq-[a-f0-9]{6,}$/;
+
+/**
+ * What the ledger says became of a send since its answer: read, or a turn that failed with it.
+ * Undefined for every other state: the card keeps the words the answer had.
+ */
+export function deliveredNowWords(now: { state: string; why?: string } | null | undefined): string | undefined {
+  if (now?.state === 'read') return 'Delivered and read by the session';
+  if (now?.state === 'turn_failed') return `Delivered, but the session's turn failed. It reads this again once its turns work${now.why ? `: ${now.why}` : ''}`;
+  return undefined;
+}
 
 /**
  * The request a reply card must look up to name its target, or undefined.

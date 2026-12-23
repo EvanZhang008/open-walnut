@@ -13,13 +13,16 @@ import { log } from '../../logging/index.js';
 
 export interface DeliveryWait {
   /** queued: in line, nothing holds it; waiting: the host did not take it in time, sent
-   *  again on a clock; parked: set aside (a stop, a refusal), it goes only on a person's Retry. */
-  state: 'queued' | 'waiting' | 'parked';
+   *  again on a clock; parked: set aside (a stop, a refusal), it goes only on a person's Retry;
+   *  turn_failed: delivered, but the turn that took it failed: read again in the next clean one. */
+  state: 'queued' | 'waiting' | 'parked' | 'turn_failed';
   messageId: string;
   sessionId: string;
   reason?: string;
   /** When Walnut sends it again by itself (ISO). */
   retryAt?: string;
+  /** turn_failed: when that turn ended (ISO). */
+  failedAt?: string;
 }
 
 async function runner() {

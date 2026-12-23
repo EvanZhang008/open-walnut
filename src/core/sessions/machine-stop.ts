@@ -39,10 +39,11 @@ import { MACHINE_STOPPED, MACHINE_STOPPED_DONE, MACHINE_STOPPED_JOINED_OVER } fr
 import { hostWords } from '../own-machine.js'
 import type { SessionRecord } from '../types.js'
 import {
-  FORM_WINDOW_MS, graceOf, modelKey, pickFixPlace, PROVEN_FOR_MS, ranSince, SESSIONS_FOR_A_MACHINE, sessionErrorStop, stopSignature,
+  engineKey, failedAtOf, FORM_WINDOW_MS, graceOf, modelKey, nextModelOf, pickFixPlace, PROVEN_FOR_MS, ranModelOf, ranSince, SESSIONS_FOR_A_MACHINE, sessionErrorStop, stopSignature, switchedModel,
   type CleanRun, type FixPlace, type SessionErrorStop, type StopCause,
 } from './machine-stop-model.js'
 import { isInfraSessionError } from '../session-error-kind.js'
+import { turnCutShort } from './delivery-turns.js'
 import { modelFamilyOf, type ModelRow } from './safeguard-stop.js'
 import { readCliVersionRefusal } from '../hosts/claude-cli-outdated.js'
 
@@ -115,10 +116,7 @@ export interface MachineStopDeps {
   statePath: string
 }
 
-const modelOf = (rec: SessionRecord): string | undefined => rec.modelMaxWindowModel ?? rec.model
-const familyOf = (rec: SessionRecord): string | null => modelFamilyOf(modelOf(rec))
-/** Its latest failure: a session tried again every few minutes still stops now, though its wait began hours ago. */
-const failedAt = (rec: SessionRecord, stop: SessionErrorStop): number => Math.max(Date.parse(stop.since) || 0, Date.parse(rec.statusUpdatedAt || rec.last_status_change || '') || 0)
+const familyOf = (rec: SessionRecord): string | null => modelFamilyOf(ranModelOf(rec))
 /** How long an open fault keeps the health monitor from opening investigations of its own. */
 export const HOLDS_INVESTIGATIONS_MS = 6 * 60 * 60_000
 const message = (err: unknown): string => err instanceof Error ? err.message : String(err)
@@ -169,8 +167,8 @@ export class MachineStops {
 
   handleEvent = (event: BusEvent): void => {
     if (event.name !== EventNames.SESSION_RESULT && event.name !== EventNames.SESSION_ERROR) return
-    const d = event.data as { sessionId?: string; isError?: boolean; interrupted?: boolean; model?: string }
-    if (!d.sessionId || d.interrupted) return
+    const d = event.data as { sessionId?: string; isError?: boolean; interrupted?: boolean; model?: string; stopReason?: string }
+    if (!d.sessionId || d.interrupted || turnCutShort(d)) return
     if (event.name === EventNames.SESSION_RESULT && !d.isError) { void this.noteClean(d.sessionId, d.model, event.timestamp); return }
     this.soon ??= setTimeout(() => { this.soon = null; void this.look() }, LOOK_DELAY_MS)
     this.soon.unref?.()
@@ -181,15 +179,17 @@ export class MachineStops {
     try {
       await this.loaded
       const rec = await this.deps.getSession(sid)
-      const ran = rec ? modelKey(model ?? modelOf(rec)) : undefined
+      const ran = rec ? modelKey(model ?? ranModelOf(rec)) : undefined
       const family = modelFamilyOf(ran)
-      if (!rec || !ran || !family) return
+      const engine = rec ? engineKey(rec) : undefined
+      // A model of no known family still tells of its own engine.
+      if (!rec || !ran || (!family && !engine)) return
       const host = rec.host || OWN_HOST
       // When it ran, not when it was heard: a host's turn told late says nothing about the failures since.
       const at = Math.min(ranAt ?? this.deps.now(), this.deps.now())
-      const known = this.clean.find((c) => c.host === host && c.model === ran)
+      const known = this.clean.find((c) => c.host === host && c.model === ran && c.engine === engine)
       if (known) known.at = Math.max(known.at, at)
-      else this.clean.push({ host, model: ran, family, at })
+      else this.clean.push({ host, model: ran, family: family ?? '', at, ...(engine ? { engine } : {}) })
       this.dirty = true
     } catch (err) {
       log.session.debug('machine stop: a clean turn was not noted', { sessionId: sid, error: message(err) })
@@ -205,8 +205,9 @@ export class MachineStops {
   /**
    * The open fault this session's turns meet, or null: one that enough sessions of its machine share
    * (never one a single request opened, reportChain). A session on an error meets it when that error is
-   * the fault's; any other when the very model it runs stands on it (every model, for an endpoint) and
-   * ended no turn cleanly there since the latest failure.
+   * the fault's; any other, or one given another model since, when the very model its next turn runs
+   * stands on it (every model, for an endpoint) and ended no turn cleanly there since the latest failure.
+   * Only sessions of its own engine speak for it: another engine has its own endpoint and its own CLI.
    */
   async faultFor(rec: SessionRecord): Promise<MachineStop | null> {
     await this.loaded
@@ -216,26 +217,38 @@ export class MachineStops {
     const keyOf = async (r: SessionRecord): Promise<{ key: string; at: number } | null> => {
       const one = await this.standing(r)
       const sig = one && stopSignature(one.stop, await this.deps.ownError(r))
-      return one && sig ? { key: `${one.stop.host}|${sig}`, at: failedAt(r, one.stop) } : null
+      return one && sig ? { key: `${one.stop.host}|${sig}`, at: failedAtOf(r, one.stop) } : null
     }
-    if (rec.process_status === 'error') {
+    if (rec.process_status === 'error' && !switchedModel(rec)) {
       const own = await keyOf(rec)
       return own ? open.find((s) => s.key === own.key) ?? null : null
     }
-    const model = modelKey(modelOf(rec))
+    const model = modelKey(nextModelOf(rec))
+    const engine = engineKey(rec)
     for (const s of open) {
       let latest = 0
-      let mine = s.cause === 'endpoint'
+      let mine = false
       for (const r of await this.deps.errorSessions()) {
-        if ((r.host || OWN_HOST) !== host) continue
+        if ((r.host || OWN_HOST) !== host || engineKey(r) !== engine) continue
         const k = await keyOf(r)
         if (k?.key !== s.key) continue
         latest = Math.max(latest, k.at)
-        if (model && modelKey(modelOf(r)) === model) mine = true
+        if (s.cause === 'endpoint' || (model && modelKey(ranModelOf(r)) === model)) mine = true
       }
-      if (latest && mine && !ranSince(this.clean, host, modelOf(rec), latest)) return s
+      if (latest && mine && !ranSince(this.clean, rec, nextModelOf(rec), latest)) return s
     }
     return null
+  }
+
+  /** The model its next turn runs ended a turn cleanly on its machine after `at`: what failed there by then is over. */
+  async ranThereSince(rec: SessionRecord, at: number): Promise<boolean> {
+    await this.loaded
+    return ranSince(this.clean, rec, nextModelOf(rec), at)
+  }
+
+  /** Its error is the session's own (its conversation, its limit): nothing its machine runs since ends it. */
+  async ownStop(rec: SessionRecord, stop: Pick<SessionErrorStop, 'reason' | 'cause'>): Promise<boolean> {
+    return stopSignature(stop, await this.deps.ownError(rec)) === null
   }
 
   /** The fault that speaks for this machine's log alarms now. Not for good: one nobody ends within hours no longer does. */
@@ -291,8 +304,10 @@ export class MachineStops {
     for (const rec of await this.deps.errorSessions()) {
       const stop = sessionErrorStop(rec)
       const sig = stop && stopSignature(stop, await this.deps.ownError(rec))
-      if (!stop || !sig) continue
-      if (ranSince(this.clean, stop.host, modelOf(rec), failedAt(rec, stop))) { over.add(`${stop.host}|${sig}`); continue }
+      // A message is being written to it: whether it still stands on that error is about to show, and what
+      // told its own errors apart (its usage limit) is cleared with the text.
+      if (!stop || !sig || stop.starting) continue
+      if (ranSince(this.clean, rec, ranModelOf(rec), failedAtOf(rec, stop))) { over.add(`${stop.host}|${sig}`); continue }
       const key = `${stop.host}|${sig}`
       groups.set(key, [...(groups.get(key) ?? []), { rec, stop, at: Date.parse(stop.since) || 0 }])
     }
@@ -322,7 +337,7 @@ export class MachineStops {
     const stop = sessionErrorStop(rec)
     if (!rec || !stop) return null
     const machines = stopSignature(stop, await this.deps.ownError(rec)) !== null
-    if (machines && ranSince(this.clean, stop.host, modelOf(rec), failedAt(rec, stop))) return null
+    if (machines && ranSince(this.clean, rec, ranModelOf(rec), failedAtOf(rec, stop))) return null
     return { rec, stop, at: Date.parse(stop.since) || 0 }
   }
 
@@ -492,7 +507,7 @@ export class MachineStops {
 /** The sessions of one error that make it the machine's: enough of them, stopped near each other, lately. */
 function together(all: Standing[], now: number): Standing[] | null {
   const sorted = [...all].sort((a, b) => a.at - b.at)
-  const lately = sorted.filter((s) => now - failedAt(s.rec, s.stop) < FORM_WINDOW_MS)
+  const lately = sorted.filter((s) => now - failedAtOf(s.rec, s.stop) < FORM_WINDOW_MS)
   return lately.length >= SESSIONS_FOR_A_MACHINE ? lately : null
 }
 

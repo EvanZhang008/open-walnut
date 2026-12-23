@@ -1,7 +1,7 @@
 /**
  * GET /api/delivery: where messages to sessions got to, from the delivery ledger
  * (core/sessions/delivery-ledger.ts). Read only. `id` (a message id), `task` (every session of the
- * task; its id or a prefix task_get takes), `session`, `state` (read, written, queued, parked, held, carried, dropped, failed, cancelled,
+ * task; its id or a prefix task_get takes), `session`, `state` (read, turn_failed, written, queued, parked, held, carried, dropped, failed, cancelled,
  * sent), `days` (1 to 14, default 3), `limit` (default 200, newest first). A lookup by `id`, and one by a
  * waiting state (held, parked, queued) or by `removed` (what a waiting one settles to), reads every kept day whatever `days` says: a message still waiting
  * began days ago, and a 3-day window hid one held 3.5 days (2026-12-06 audit). A message still waiting says
@@ -19,9 +19,9 @@ export const deliveryRouter = Router()
 /** The states of a message still on its way: its first step can be older than any short window. */
 export const DELIVERY_WAITING_STATES: ReadonlySet<string> = new Set(['held', 'parked', 'queued'])
 
-/** The states a query reads every kept day for: a waiting one, and `removed`, which a waiting message
+/** The states a query reads every kept day for: a waiting one, `turn_failed` (its session can stay stopped for days), and `removed`, which a waiting message
  *  settles to once it leaves this server's queue or hold (settleGone), its first step as old. */
-export const DELIVERY_LONG_READ_STATES: ReadonlySet<string> = new Set([...DELIVERY_WAITING_STATES, 'removed'])
+export const DELIVERY_LONG_READ_STATES: ReadonlySet<string> = new Set([...DELIVERY_WAITING_STATES, 'turn_failed', 'removed'])
 
 /** How many days of the ledger a query reads: all kept days for one message or a DELIVERY_LONG_READ_STATES state, else `days` (default 3). */
 export function deliveryDaysToRead(q: { days?: unknown; id?: string; state?: string }): number {

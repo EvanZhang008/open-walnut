@@ -14,7 +14,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { SessionHistoryTool } from '../../web/src/types/session';
-import { detectOutboundCalls, detectOutboundSend, replyRequestToLookUp } from '../../web/src/components/sessions/session-outbound';
+import { deliveredNowWords, detectOutboundCalls, detectOutboundSend, replyRequestToLookUp } from '../../web/src/components/sessions/session-outbound';
 
 function bash(command: string, extra: Partial<SessionHistoryTool> = {}): SessionHistoryTool {
   return { name: 'Bash', input: { command }, ...extra };
@@ -322,5 +322,19 @@ describe('replyRequestToLookUp', () => {
     expect(replyRequestToLookUp(detectOutboundSend(mcp({ in_reply_to: 'rq-1', text: 'go' }))!)).toBeUndefined();
     expect(replyRequestToLookUp(detectOutboundSend(mcp({ in_reply_to: '../config', text: 'go' }))!)).toBeUndefined();
     expect(replyRequestToLookUp(detectOutboundSend(mcp({ in_reply_to: 'rq-ZZZZZZZZ', text: 'go' }))!)).toBeUndefined();
+  });
+});
+
+describe('what became of a send since its answer', () => {
+  it('keeps the message id the delivery record names it by', () => {
+    const send = detectOutboundSend(mcp({ to: 'ab12cd34', text: 'go' }), JSON.stringify({ delivery: 'queued', messageId: 'qm-1', targetSessionId: 's' }))!;
+    expect(send.messageId).toBe('qm-1');
+  });
+
+  it('says read only for a read, and says a failed turn with why', () => {
+    expect(deliveredNowWords({ state: 'read' })).toBe('Delivered and read by the session');
+    expect(deliveredNowWords({ state: 'turn_failed', why: 'API Error: 500' })).toBe("Delivered, but the session's turn failed. It reads this again once its turns work: API Error: 500");
+    for (const state of ['written', 'queued', 'parked', 'held', 'removed']) expect(deliveredNowWords({ state })).toBeUndefined();
+    expect(deliveredNowWords(null)).toBeUndefined();
   });
 });

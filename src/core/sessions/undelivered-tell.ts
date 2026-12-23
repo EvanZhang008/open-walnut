@@ -42,6 +42,8 @@ export const STEP_MEANING: Readonly<Record<DeliveryStep, 'on-its-way' | 'deliver
   written: 'delivered', read: 'delivered',
   parked: 'set-aside',
   dropped: 'voided', removed: 'voided', cancelled: 'voided',
+  // The turn that took it failed or not: it is in the conversation either way, so its sender is not told "not delivered".
+  turn_ok: 'bookkeeping', turn_failed: 'bookkeeping',
   told: 'bookkeeping', untold: 'bookkeeping', server_start: 'bookkeeping',
 };
 

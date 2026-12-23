@@ -22,7 +22,8 @@
  * reset, an auto retry, a restart, a model switch, a compaction).
  */
 import type { SessionRecord, Task, TurnRetryReason } from '../types.js';
-import { graceOf, modelKey, sessionErrorStop, type StopCause } from './machine-stop-model.js';
+import { engineKey, failedAtOf, graceOf, modelKey, nextModelOf, ranModelOf, sessionErrorStop, switchedModel, type StopCause } from './machine-stop-model.js';
+import { isContextFullText } from './context-full.js';
 import { STOP_REASON_WORDS } from './stopped-target-words.js';
 
 export { STOP_CAUSE_WORDS, STOP_REASON_WORDS, TURN_GAVE_UP_WORDS, TURN_WAIT_WORDS, stoppedLine, stoppedTargetAnswerLine } from './stopped-target-words.js';
@@ -57,6 +58,10 @@ export interface StoppedSession {
   machineFault?: true;
   /** It stands on no error yet, but its next turn meets that fault: this very message would fail there. */
   expected?: true;
+  /** What stopped it is past (its model ran there since, or it was given another): its next turn works. */
+  over?: true;
+  /** A message is being written to it now: what its next turn meets is about to show. */
+  starting?: true;
   /** On a passed task: why it could not take the request. */
   passedAs?: 'stopped' | 'same_machine' | 'waiting';
 }
@@ -68,8 +73,8 @@ export type StoppedPlan =
   | { kind: 'told'; stopped: StoppedSession }
   /** Stopped; the request goes to `to`, the nearest working task above, past every one in `passed`. */
   | { kind: 'hand_up'; stopped: StoppedSession; to: { taskId: string; title: string; sessionId: string }; passed: StoppedSession[] }
-  /** Stopped; the sender (or the asker of the request it hands on) is the nearest working task above: queued as before. */
-  | { kind: 'sender_is_next'; stopped: StoppedSession; passed: StoppedSession[] }
+  /** Stopped; the sender (or `asker`, of the request it hands on) is the nearest working task above: queued as before. */
+  | { kind: 'sender_is_next'; stopped: StoppedSession; passed: StoppedSession[]; asker?: { taskId: string; title: string } }
   /** Stopped, and so is every task above it: queued as before; the machine-stop watch tells the user. */
   | { kind: 'all_stopped'; stopped: StoppedSession; passed: StoppedSession[] };
 
@@ -101,7 +106,7 @@ export function stoppedSession(rec: SessionRecord | null | undefined, taskId?: s
   const stop = sessionErrorStop(rec);
   if (!rec || !stop) return null;
   const reason = cut(stop.reason) || (rec.status_reason ? STOP_REASON_WORDS[rec.status_reason] : '') || 'no error text was kept';
-  return { ...(taskId ? { taskId } : {}), sessionId: rec.claudeSessionId, ...failingSince(rec, stop.since), reason, cause: stop.cause, host: stop.host };
+  return { ...(taskId ? { taskId } : {}), sessionId: rec.claudeSessionId, ...failingSince(rec, stop.since), reason, cause: stop.cause, host: stop.host, ...(stop.starting ? { starting: true as const } : {}) };
 }
 
 /** What the plan reads of an open fault of a machine (machine-stop.ts MachineStop). */
@@ -131,6 +136,10 @@ export interface PlanDeps {
   turnOf: (rec: SessionRecord) => Promise<TurnHolds>;
   /** The open fault of its machine this session's turns meet, or null (machine-stop.ts faultFor). */
   faultOf: (rec: SessionRecord) => Promise<OpenFault | null>;
+  /** The model this session's next turn runs ended a turn cleanly on its machine after `at` (machine-stop.ts ranThereSince). */
+  ranSince: (rec: SessionRecord, at: number) => Promise<boolean>;
+  /** Its error is the session's own: its conversation, its usage limit. */
+  ownStop: (rec: SessionRecord, stop: StoppedSession) => Promise<boolean>;
   /** The send's own gates take this task as its target (org off, a handed-over lead, a router area). */
   admits: (task: Task) => Promise<boolean>;
   /** The hand-up switch. */
@@ -144,6 +153,8 @@ export interface StopFacts {
   run: TurnHolds;
   /** An open fault of its machine is what stopped it. */
   fault: boolean;
+  /** What stopped it is past: its model ran there since, or it was given another model. */
+  over: boolean;
   now: number;
 }
 
@@ -152,9 +163,11 @@ export interface StopFacts {
  * error several sessions there stopped on), a wait or stop whose trait says so (turn-run.ts
  * TURN_RETRY_TRAITS requestGoesUp, total over every retry reason), or, with no wait at all, a cause of
  * the machine. A connection that dropped a moment ago is none yet: it has its grace (machine-stop-model.ts graceOf).
+ * None once its model ran there again, whatever its own wait gave up on, nor while a message is waking it.
  */
-export async function stopLasts(stop: Pick<StoppedSession, 'cause' | 'reason' | 'since'>, facts: StopFacts): Promise<boolean> {
+export async function stopLasts(stop: Pick<StoppedSession, 'cause' | 'reason' | 'since' | 'starting'>, facts: StopFacts): Promise<boolean> {
   if (facts.fault) return true;
+  if (facts.over || stop.starting) return false;
   const { TURN_RETRY_TRAITS } = await import('./turn-run.js');
   const { waits, stops } = facts.run;
   if (stops.some((w) => TURN_RETRY_TRAITS[w.reason].requestGoesUp)) return true;
@@ -163,18 +176,26 @@ export async function stopLasts(stop: Pick<StoppedSession, 'cause' | 'reason' | 
 }
 
 const hostOf = (rec: SessionRecord): string => rec.host || '__local__';
-const modelOf = (rec: SessionRecord): string | undefined => rec.modelMaxWindowModel ?? rec.model;
+
+/** Whether what stopped this session is past, from what its machine ran since (never for a session on no error). */
+async function isOver(rec: SessionRecord, stop: StoppedSession, deps: PlanDeps): Promise<boolean> {
+  if (isContextFullText(stop.reason)) return false;
+  if (stop.cause !== 'endpoint' && switchedModel(rec)) return true;
+  if (await deps.ownStop(rec, stop).catch(() => true)) return false;
+  return deps.ranSince(rec, failedAtOf(rec, stop)).catch(() => false);
+}
 
 /**
  * What a send does about a target that stands on an error. `moves`: a session's message that starts a
  * turn, reply asked or not, addressed to the task (`targetTaskId`); not a held note, a restart, an
  * answer for the user or a forced send.
- * `senders`: the sender's task, and the asker of a request it hands on: none of them is handed it.
+ * `sender`: the sender's task; `asker`: the asker's of a request it hands on: neither is handed it.
  */
 export async function planStoppedTarget(input: {
   target: SessionRecord;
   targetTaskId?: string;
-  senders: readonly string[];
+  sender?: string;
+  asker?: string;
   moves: boolean;
 }, deps: PlanDeps, now = Date.now()): Promise<StoppedPlan> {
   const fault = await deps.faultOf(input.target).catch(() => null);
@@ -187,29 +208,35 @@ export async function planStoppedTarget(input: {
     ...(!run.waits.length && run.stops[0] ? { gaveUp: run.stops[0].reason } : {}),
   };
   if (fault) stopped.machineFault = true;
-  if (!input.moves || !input.targetTaskId || !await stopLasts(first, { run, fault: !!fault, now })) return { kind: 'told', stopped };
+  const over = !fault && !first.expected && await isOver(input.target, first, deps);
+  if (over) stopped.over = true;
+  if (!input.moves || !input.targetTaskId || !await stopLasts(first, { run, fault: !!fault, over, now })) return { kind: 'told', stopped };
   const tasks = await deps.tasks();
   const own = tasks.find((t) => t.id === input.targetTaskId);
   if (own?.title) stopped.title = own.title;
   const { chainAbove } = await import('./reply-direction.js');
-  const targetModel = modelKey(modelOf(input.target));
+  const targetModel = modelKey(ranModelOf(input.target));
   const passed: StoppedSession[] = [];
   for (const task of await chainAbove(tasks, input.targetTaskId, { openOnly: true })) {
-    if (input.senders.includes(task.id)) return { kind: 'sender_is_next', stopped, passed };
+    if (task.id === input.sender) return { kind: 'sender_is_next', stopped, passed };
+    if (task.id === input.asker) return { kind: 'sender_is_next', stopped, passed, asker: { taskId: task.id, title: task.title } };
     if (task.org_role === 'router') continue;
     const rec = await deps.sessionOf(task).catch(() => null);
     // A task with no session to reach takes nothing: the next one up does.
     if (!rec || rec.archived) continue;
     const host = hostOf(rec);
-    const down = !!await deps.faultOf(rec).catch(() => null);
+    // In a turn now, it is answering: its machine serves it (as the target's own reading, expectedStop).
+    const answering = rec.process_status === 'running';
+    const down = !answering && !!await deps.faultOf(rec).catch(() => null);
     const holds = await deps.turnOf(rec).catch(() => NO_HOLDS);
     const stop = stoppedSession(rec, task.id);
     // Stopped for good, like the target: passed. A plain failed turn is not: the request starts a new one.
-    if (stop && await stopLasts(stop, { run: holds, fault: down, now })) { passed.push({ ...stop, passedAs: 'stopped' }); continue; }
+    if (stop && await stopLasts(stop, { run: holds, fault: down, over: await isOver(rec, stop, deps), now })) { passed.push({ ...stop, passedAs: 'stopped' }); continue; }
     // Not stopped yet, but its next turn fails the same way: its machine is at fault for its model, or
     // it runs the very model this machine's Claude Code is too old for. Or Walnut is continuing its
     // own turn: it cannot take more now.
-    const sameMachine = down || (stopped.cause === 'cli_outdated' && host === stopped.host && !!targetModel && modelKey(modelOf(rec)) === targetModel);
+    const sameMachine = down || (!answering && stopped.cause === 'cli_outdated' && host === stopped.host && engineKey(rec) === engineKey(input.target)
+      && !!targetModel && modelKey(nextModelOf(rec)) === targetModel && !await deps.ranSince(rec, failedAtOf(input.target, first)).catch(() => false));
     if (sameMachine || holds.waits.length) {
       passed.push({
         taskId: task.id, sessionId: rec.claudeSessionId, since: stop?.since ?? '', cause: stop?.cause ?? stopped.cause, host,
@@ -250,6 +277,8 @@ export function livePlanDeps(admits: PlanDeps['admits']): PlanDeps {
     },
     turnOf: async (rec) => (await import('./turn-run.js')).turnRunOf(rec),
     faultOf: async (rec) => await (await import('./machine-stop.js')).runningMachineStops()?.faultFor(rec) ?? null,
+    ranSince: async (rec, at) => await (await import('./machine-stop.js')).runningMachineStops()?.ranThereSince(rec, at) ?? false,
+    ownStop: async (rec, stop) => await (await import('./machine-stop.js')).runningMachineStops()?.ownStop(rec, stop) ?? true,
     admits,
     switchOn: async () => {
       const [{ experimentalConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);

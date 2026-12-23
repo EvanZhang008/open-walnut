@@ -18,6 +18,7 @@
  * Keep the strings SHORT: they ride on every write, and a paragraph nobody
  * reads is worse than a clause that lands.
  */
+import { clause } from '../utils/format.js';
 
 /**
  * The dispatch call, ready to run.
@@ -107,6 +108,14 @@ export function heldAwayResult(result: unknown, writes: number): unknown {
     outcome: `Saved on this host while the Walnut server is away: ${writes === 1 ? 'the write is' : `${writes} writes are`} journaled here, and Walnut applies ${writes === 1 ? 'it' : 'them'} when the server is back (its own checks decide again). Until then this answer cannot show what the server holds.`,
     next: 'Nothing else is required. Do not repeat the call; read it back once the server is back.',
   };
+}
+
+/** A message whose turn failed, for the agent that sent it (request_get; sessions/delivery-turns.ts). */
+export function turnFailedLine(d: unknown): string {
+  const f = (d ?? {}) as { reason?: unknown; failedAt?: unknown };
+  const at = typeof f.failedAt === 'string' && f.failedAt ? ` at ${f.failedAt}` : '';
+  const why = typeof f.reason === 'string' && f.reason ? ` (${clause(f.reason)})` : '';
+  return `Your message was delivered, but the turn that took it failed${at}${why}. The session reads it again once its turns work: do not send it again.`;
 }
 
 /**

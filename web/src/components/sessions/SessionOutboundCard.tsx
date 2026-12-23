@@ -22,13 +22,14 @@
 import { matchIdRef } from '../../../../src/lib/id-ref';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
+  deliveredNowWords,
   outboundDirectionGlyph,
   replyRequestToLookUp,
   splitOutboundHandle,
   type OutboundSend,
 } from './session-outbound';
 import { tooLongAnswer, TOO_LONG_ANSWER_NOTE } from './tool-run-phrase';
-import { fetchRequestAsker, peekSessionRecord } from '@/api/sessions';
+import { fetchDeliveryState, fetchRequestAsker, peekSessionRecord } from '@/api/sessions';
 import { sessionTextSource } from '@/utils/agent-text-source';
 import { candidateTaskId, resolveRefInIndex } from '@/components/chat/session-mention';
 import {
@@ -289,6 +290,18 @@ function ToLine({ send, resolved, direction, taskIds }: { send: OutboundSend; re
   );
 }
 
+/** What became of the message since, read each time its card is opened. */
+function useDeliveredNow(messageId: string | undefined): string | undefined {
+  const [now, setNow] = useState<{ id: string; words?: string } | null>(null);
+  useEffect(() => {
+    if (!messageId) return;
+    let alive = true;
+    void fetchDeliveryState(messageId).then((s) => { if (alive) setNow({ id: messageId, words: deliveredNowWords(s) }); });
+    return () => { alive = false; };
+  }, [messageId]);
+  return messageId && now?.id === messageId ? now.words : undefined;
+}
+
 export function SessionOutboundCard({
   send: transcriptSend, record, result, sessionCwd, sessionHost, sessionId, onSessionClick,
 }: {
@@ -311,12 +324,13 @@ export function SessionOutboundCard({
   const note = payloadNote(send);
   const title = send.title || send.fields.title || fallbackTitle(send.body) || note || undefined;
   const summary = send.fields.summary;
+  const nowWords = useDeliveredNow(open && !send.error ? send.messageId : undefined);
   const status = send.error
     ? send.error
-    : send.delivery === 'queued' ? 'Delivered to the session’s queue'
+    : nowWords ?? (send.delivery === 'queued' ? 'Delivered to the session’s queue'
       : send.delivery === 'deferred' ? 'Held: the target is waiting on a permission prompt'
         // The call worked; its answer was too long for the agent and went to a file.
-        : send.delivery ?? (tooLongAnswer(result) ? TOO_LONG_ANSWER_NOTE : undefined);
+        : send.delivery ?? (tooLongAnswer(result) ? TOO_LONG_ANSWER_NOTE : undefined));
   const direction = directionOf(send, send.fields.kind);
   const taskIds = useToTaskIds(send, resolved);
   const hasDetail = send.body !== undefined;

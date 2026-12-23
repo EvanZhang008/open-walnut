@@ -85,6 +85,8 @@ describe('an ACP turn the usage limit refused', () => {
     const words = 'Codex could not reach its model at http://127.0.0.1:9/v1 for 30 minutes (it retried 28 times by itself), so Walnut stopped the turn (network error).'
     const { sessionId, errors } = await run('connection', { text: 'Working on it.', message: words })
     expect(errors[0].usageLimit).toBeUndefined()
+    // The delivery ledger reads the messages the failed turn took from it (sessions/delivery-turns.ts).
+    expect(errors[0].tookRows).toEqual(['qm-limit'])
     await vi.waitFor(async () => {
       const rec = await getSessionByClaudeId(sessionId)
       expect(rec?.process_status).toBe('error')

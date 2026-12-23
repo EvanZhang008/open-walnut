@@ -91,6 +91,10 @@ async function send(to: Node, text: string): Promise<{ sent: Sent; outcome: stri
 const reached = (n: Node, text: string) => (['start', 'send'] as const)
   .some((cmd) => daemon.getCommandHistoryFor(cmd).some((c) => c.payload.sid === n.sid && JSON.stringify(c.payload).includes(text)))
 
+/** Where the delivery record says this message is. */
+const deliveryOf = async (id: string) =>
+  (await api<{ messages: Array<{ id: string; state: string }> }>('GET', `/api/delivery?id=${id}`)).json.messages.find((m) => m.id === id)?.state
+
 beforeAll(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   await install(NEW)
@@ -130,9 +134,18 @@ describe('a message to a task whose session stands on an error', () => {
     expect(outcome).toContain('version 2.1.323 or newer is required')
     await vi.waitFor(() => expect(reached(target, 'question for one')).toBe(true), { timeout: 30_000 })
     expect(reached(lead, 'question for one')).toBe(false)
+    // The turn that took it failed: not read, for the sender's request and the delivery record alike.
+    await vi.waitFor(async () => expect(await deliveryOf(sent.messageId)).toBe('turn_failed'), { timeout: 30_000 })
+    const asked = await api<{ delivery?: { state: string } }>('GET', `/api/v1/requests/${sent.requestId}`)
+    expect(asked.json.delivery?.state).toBe('turn_failed')
+    expect((getOp('request_get')!.mapResult!({ body: asked.json, args: { id: sent.requestId } } as never) as { outcome: string }).outcome)
+      .toMatch(/delivered, but the turn that took it failed .*do not send it again/)
     // Out of the way of the cases below: updated, it runs again.
     await install(NEW)
     await vi.waitFor(async () => expect((await getSessionByClaudeId(target.sid))?.endpointWait).toBeUndefined(), { timeout: 30_000 })
+    // Its next clean turn reads it.
+    await vi.waitFor(async () => expect(await deliveryOf(sent.messageId)).toBe('read'), { timeout: 30_000 })
+    expect((await api<{ delivery?: unknown }>('GET', `/api/v1/requests/${sent.requestId}`)).json.delivery).toBeUndefined()
   }, 90_000)
 
   it('switch on: the lead gets it, and the target never reads it once it runs again', async () => {
@@ -161,6 +174,8 @@ describe('a message to a task whose session stands on an error', () => {
     expect(first.sent.stoppedTarget).toMatchObject({ outcome: 'all_stopped', cause: 'cli_outdated', userTold: true })
     expect(first.outcome).toContain('Walnut told the user that this machine is stopped.')
     expect(first.outcome).toContain(`your message went to ${target.taskId} all the same`)
+    // Its turn on the first one is over: in it, the session reads as answering.
+    await vi.waitFor(async () => expect(await deliveryOf(first.sent.messageId)).toBe('turn_failed'), { timeout: 30_000 })
     const again = await send(target, 'second question for three')
     expect(again.sent.stoppedTarget).toMatchObject({ outcome: 'all_stopped', cause: 'cli_outdated' })
     for (const n of [vp, lead]) expect(reached(n, 'question for three')).toBe(false)

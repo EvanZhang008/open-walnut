@@ -14,6 +14,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-stopped-t
 
 import { MachineStops, type MachineStopDeps } from '../../../src/core/sessions/machine-stop.js'
 import { chainSessionIds, planStoppedTarget, stoppedTargetAnswerLine, type StoppedPlan } from '../../../src/core/sessions/stopped-target.js'
+import { switchedModel } from '../../../src/core/sessions/machine-stop-model.js'
+import { EventNames, type BusEvent } from '../../../src/core/event-bus.js'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
 
 const TOO_OLD = 'API Error: 400 Claude Code 2.1.322 does not support this model; version 2.1.323 or newer is required.'
@@ -33,6 +35,8 @@ function rig() {
   let told: boolean | undefined
   const recs = new Map<string, SessionRecord>()
   const letters: string[] = []
+  /** Sessions whose endpoint wait Walnut gave up on. */
+  const gaveUp = new Set<string>()
   const m = new MachineStops({
     now: () => now,
     errorSessions: async () => [...recs.values()].filter((r) => r.process_status === 'error'),
@@ -54,9 +58,9 @@ function rig() {
   ] as Task[]
   /** The send's own two steps: the plan, then the watch told of a stopped chain (session-send-core.ts). */
   const send = async (id = 'rq-1'): Promise<StoppedPlan> => {
-    const plan = await planStoppedTarget({ target: recs.get('target')!, targetTaskId: 't-target', senders: ['t-sender'], moves: true }, {
+    const plan = await planStoppedTarget({ target: recs.get('target')!, targetTaskId: 't-target', sender: 't-sender', moves: true }, {
       tasks: async () => tasks, sessionOf: async (t) => recs.get(t.id.slice(2)) ?? null,
-      turnOf: async () => ({ waits: [], stops: [] }), faultOf: (r) => m.faultFor(r),
+      turnOf: async (r) => ({ waits: [], stops: gaveUp.has(r.claudeSessionId) ? [{ reason: 'endpoint_wait' }] : [] }), faultOf: (r) => m.faultFor(r), ranSince: (r, at) => m.ranThereSince(r, at), ownStop: (r, s) => m.ownStop(r, s),
       admits: async () => true, switchOn: async () => true,
     }, now)
     if (plan.kind === 'all_stopped') {
@@ -69,7 +73,7 @@ function rig() {
   }
   /** Three sessions on one error: the machine's fault, its letter out. */
   const machineDown = async (error = TOO_OLD) => { for (const s of ['a', 'b', 'c']) fail(s, error); await m.look() }
-  return { m, recs, letters, put, fail, send, machineDown, told: () => told, pass: (ms: number) => { now += ms } }
+  return { m, recs, letters, gaveUp, put, fail, send, machineDown, told: () => told, pass: (ms: number) => { now += ms } }
 }
 
 describe('a machine at fault', () => {
@@ -155,5 +159,111 @@ describe('no fault of the machine yet', () => {
     r.pass(MIN)
     expect((await r.send()).kind).toBe('told')
     expect(r.letters).toEqual([])
+  })
+})
+
+describe('a session that works again is no stopped one', () => {
+  it('its model ran there since: the message stays, though its own wait gave up', async () => {
+    const r = rig()
+    r.fail('target', REFUSED); r.gaveUp.add('target'); r.put('lead', { host: 'devbox' })
+    r.pass(60 * MIN)
+    expect((await r.send()).kind).toBe('hand_up')
+    await r.m.noteClean('lead')
+    expect((await r.send()).kind, 'a clean turn on another machine proves nothing').toBe('hand_up')
+    r.put('other', {})
+    await r.m.noteClean('other')
+    const plan = await r.send()
+    expect(plan).toMatchObject({ kind: 'told', stopped: { over: true } })
+    if (plan.kind !== 'none') expect(stoppedTargetAnswerLine({ ...plan.stopped, outcome: 'told' })).toMatch(/What stopped it is past/)
+    // The same for a lead: it takes what its worker cannot.
+    r.fail('target', TOO_OLD); r.fail('lead', REFUSED); r.gaveUp.add('lead')
+    r.pass(MIN)
+    await r.m.noteClean('other')
+    r.fail('target', TOO_OLD, { modelMaxWindowModel: 'claude-fable-5-2' })
+    const up = await r.send()
+    expect(up.kind === 'hand_up' && up.to.taskId).toBe('t-lead')
+  })
+
+  it('an error of its own is not past because its model answers others', async () => {
+    const r = rig()
+    const own = ['Prompt is too long', 'You have hit your usage limit']
+    for (const words of own) {
+      r.fail('target', words); r.put('lead', {})
+      r.pass(MIN)
+      r.put('other', {}); await r.m.noteClean('other')
+      const plan = await r.send()
+      expect(plan.kind === 'told' && plan.stopped.over, words).toBeFalsy()
+      r.pass(MIN)
+    }
+  })
+
+  it('a Codex turn someone stopped, or whose worker went away, proves nothing', async () => {
+    for (const stopReason of ['cancelled', 'interrupted', 'end_turn']) {
+      const r = rig()
+      r.fail('target', DROPPED, { engine: 'codex' }); r.put('other', { engine: 'codex', modelMaxWindowModel: 'gpt-6-sol' })
+      const failedAt = T0
+      r.pass(MIN)
+      r.m.handleEvent({ name: EventNames.SESSION_RESULT, data: { sessionId: 'other', isError: false, stopReason }, timestamp: T0 + MIN } as unknown as BusEvent)
+      if (stopReason === 'end_turn') await vi.waitFor(async () => expect(await r.m.ranThereSince(r.recs.get('target')!, failedAt)).toBe(true))
+      else { await new Promise((ok) => setImmediate(ok)); expect(await r.m.ranThereSince(r.recs.get('target')!, failedAt), stopReason).toBe(false) }
+      r.m.stop()
+    }
+  })
+
+  it('a release date in the name is no other model', () => {
+    expect(switchedModel({ cliModel: 'claude-haiku-4-5', modelMaxWindowModel: 'claude-haiku-4-5-20251001' })).toBe(false)
+    expect(switchedModel({ cliModel: 'claude-haiku-5-5', modelMaxWindowModel: 'claude-haiku-4-5-20251001' })).toBe(true)
+  })
+
+  it('given another model since, with no process yet to say so: judged by the model it runs next', async () => {
+    const r = rig()
+    await r.machineDown()
+    r.fail('target', TOO_OLD, { cliModel: 'claude-opus-5-5[1m]' })
+    expect(await r.send()).toMatchObject({ kind: 'told', stopped: { over: true } })
+    // The alias of the family it ran names no other model.
+    r.fail('target', TOO_OLD, { cliModel: 'opus[1m]' }); r.put('lead', { cliModel: 'claude-opus-5-5' })
+    const plan = await r.send()
+    expect(plan.kind === 'hand_up' && plan.to.taskId).toBe('t-lead')
+  })
+
+  it('another engine has its own endpoint and its own CLI', async () => {
+    const r = rig()
+    for (const s of ['a', 'b', 'c']) r.fail(s, REFUSED)
+    await r.m.look(); r.pass(20 * MIN); await r.m.look()
+    r.put('target', { engine: 'codex', modelMaxWindowModel: 'gpt-5-codex' })
+    expect((await r.send()).kind).toBe('none')
+    r.fail('target', REFUSED); r.put('lead', { engine: 'codex', modelMaxWindowModel: 'gpt-5-codex' })
+    const plan = await r.send()
+    expect(plan.kind === 'hand_up' && plan.to.taskId).toBe('t-lead')
+    // Its own endpoint down, then one clean turn of it, whatever name the turn's end gives its model.
+    for (const s of ['x', 'y', 'z']) r.fail(s, REFUSED, { engine: 'codex', modelMaxWindowModel: 'gpt-5-codex' })
+    r.put('target', { engine: 'codex', modelMaxWindowModel: 'gpt-5-codex' })
+    expect((await r.send()).kind).not.toBe('none')
+    r.pass(MIN)
+    await r.m.noteClean('target', 'gpt-5.1-codex-max')
+    expect((await r.send()).kind).toBe('none')
+  })
+
+  it('a lead in a turn now is answering: it takes the message', async () => {
+    const r = rig()
+    await r.machineDown()
+    r.fail('target'); r.put('lead', { process_status: 'running' })
+    const plan = await r.send()
+    expect(plan.kind === 'hand_up' && plan.to.taskId).toBe('t-lead')
+  })
+
+  it('error text cleared as a message is written: no fault forms from what its last failure said', async () => {
+    const r = rig()
+    // Three sessions at their own usage limit, a message on its way into each: the wait and the text that named the limit are gone.
+    for (const s of ['a', 'b', 'c']) {
+      const at = new Date(T0).toISOString()
+      r.fail(s, undefined as never, { errorMessage: undefined, status_history: [{ timestamp: at, process_status: 'error', reason: 'api_error', changed_by: 'session-runner', message: 'API Error: 400 something of its own' }] })
+    }
+    await r.m.look()
+    expect(r.letters).toEqual([])
+    // Alone, such a session gets the next message too, right behind the first.
+    r.fail('target', undefined as never, { errorMessage: undefined, status_history: [{ timestamp: new Date(T0).toISOString(), process_status: 'error', reason: 'api_error', changed_by: 'session-runner', message: TOO_OLD }] })
+    r.put('lead', { host: 'devbox' })
+    expect(await r.send()).toMatchObject({ kind: 'told', stopped: { starting: true, cause: 'cli_outdated' } })
   })
 })

@@ -669,6 +669,22 @@ export async function fetchSessionsForTask(taskId: string): Promise<SessionRecor
   return res.sessions;
 }
 
+/** Where a sent message is now (the delivery ledger's state: core/sessions/delivery-ledger.ts), or null when it is not known. */
+export async function fetchDeliveryState(messageId: string): Promise<{ state: string; why?: string } | null> {
+  try {
+    const res = await apiGet<{ messages?: { id: string; state: string; steps?: { step: string; why?: string }[] }[] }>(
+      `/api/delivery?id=${encodeURIComponent(messageId)}`, undefined, { timeoutMs: 10_000 },
+    );
+    const m = res.messages?.find((x) => x.id === messageId);
+    if (!m) return null;
+    const why = [...(m.steps ?? [])].reverse().find((s) => s.step === m.state)?.why;
+    return { state: m.state, ...(why ? { why } : {}) };
+  } catch (err) {
+    log.warn('session', 'delivery state read failed', { messageId, error: String(err) });
+    return null;
+  }
+}
+
 const requestAskers = new Map<string, Promise<string | null>>();
 
 /**
