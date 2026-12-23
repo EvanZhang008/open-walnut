@@ -4,18 +4,27 @@
  * I think somehow the prompt not clear"). Its rule said to run no command of its own; the system prompt, its
  * team's guidance and a hook said to do and to read things itself (src/core/org/source-check.ts).
  *
- * This renders everything Walnut sends a Pure leader, a VP and Main: the whole system prompt, every message
- * hint, every hook's words, what they read after a compaction, the op descriptions and the MCP
- * instructions. A sentence that tells its reader to do, read or check something itself fails, unless the same
+ * This renders what Walnut sends a Pure leader, a VP and Main: the whole system prompt, every message
+ * hint, every hook's words, what they read after a compaction, the notes that ask it to check something again, the
+ * op descriptions and the MCP instructions. What it does not render (a refusal, another notice) it reads in the source:
+ * a string that says "yourself" or "with your own tools" is listed below with why, or the test is red. A sentence that tells its reader to do, read or check something itself fails, unless the same
  * sentence says how a lead does it (its own task, a read-only subagent). The lists come from the registries, so a new block, hint, hook or op is
  * covered the day it is added; a new hint kind with no sample here fails too.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { _resetPureLeaderForTesting, setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
 import { CHARTER_FOR_LEADERS, TEAM_CHARTER, TEAM_CHARTER_NODE, TEAM_CHARTER_PURE_LEADER } from '../../../src/core/team-charter.js'
 import { GUIDANCE_FOR_LEADS, LEAD_AFTER_COMPACTION, LEAD_ORDER, LEAD_ORDER_SHORT, LEAD_WHY, SUMMARY_KEEPS_RULES } from '../../../src/core/org/source-check.js'
 import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText } from '../../../src/core/org/reflection/team-guidance-hint.js'
+import { DEFAULT_ORG_INSTRUCTIONS } from '../../../src/core/org/core-instructions.js'
+import { ORG_INSTRUCTIONS_MAX } from '../../../src/core/org/org-tree.js'
 import { defaultInstructions } from '../../../src/core/sessions/session-context.js'
+import { ANSWERED_THERE_RECHECK } from '../../../src/core/answered-there.js'
+import { KIND_FIXES } from '../../../src/core/org/card-kind-read.js'
+import { recheckBody } from '../../../src/core/sessions/needs-recheck.js'
+import { letterRecheckBody } from '../../../src/core/sessions/letter-recheck.js'
 import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
 import { sessionSettingsHooks } from '../../../src/providers/session-settings-hooks.js'
 import { walnutMcpInstructions } from '../../../src/mcp/instructions.js'
@@ -31,25 +40,35 @@ const TASK: Record<Role, Record<string, unknown>> = {
   main: { id: 'main-1', title: 'Main', project: 'Main', org_role: 'main' },
 }
 
+const ROOT = path.resolve(__dirname, '../../..')
+
 /** Words that tell the reader to do the work, or to look or check, itself. */
 const TELLS_DO: readonly RegExp[] = [
   /\bwith your own tools\b/i,
   /\byours to do\b/i,
   /\bdo(es)? (it|this|the work|this part|them)\b[^.;]{0,40}\b(yourself|here)\b/i,
   /\bfinish(es)? the work itself\b/i,
-  /\b(read|check|verify|look|run|test|fix|search|measure|confirm|investigate)\b[^.;:]{0,50}\byourself\b/i,
+  /\b(read|check|verify|look|run|test|fix|search|measure|confirm|investigate|try|pick|make)\b[^.;:]{0,50}\byourself\b/i,
 ]
-/** Words that order a read of a source now ("read it once", "read the source now"), never a read told of ("what you read"). */
+/** What only the source of a fact is: reading it is the work a lead hands on. */
+const SOURCE = '(logs?|code|ci|builds?|tests?|diffs?|files?|page|sources?|services?|dashboards?|metrics?|config|database|query|command|output|recordings?|screenshots?)'
+const START = '(^|[,:;(] ?|\\b(and|or|then|to|must|please|first) )'
+/** Words that order a read of a source ("read it once", "check the CI run"), never a read told of ("what you read"). */
 const TELLS_READ: readonly RegExp[] = [
-  /(^|[,:(] ?|\b(and|or|then|to|must|please|first) )(re-?read|read|check|verify|look at|open) (it|them|that|its source|the sources?|the original)\b[^.;]{0,40}\b(now|once|again|back|first|next turn|at the source|at its source)\b/i,
+  /(^|[,:(] ?|\b(and|or|then|to|must|please|first) )(re-?read|read|check|verify|look at|open) (it|them|that|its source|the sources?|the original|what it rests on)\b[^.;]{0,40}\b(now|once|again|back|first|next turn|at the source|at its source)\b/i,
+  new RegExp(`${START}(re-?read|read|check|verify|look at|open|run|inspect|grep|tail) (the|its|a|your|each|every) (?:[\\w-]+ ){0,2}${SOURCE}\\b`, 'i'),
 ]
 /** Words that say, in the same sentence, how a role that leads does it. */
-const SAYS_HOW = /\bnever (do|you|this session)\b|\bif you lead\b|\brare exception\b|\bhave (it|them|a subagent|a worker|one read-only subagent)\b|\bread-only subagent\b|\bthe opposite\b/i
+const SAYS_HOW = /\bnever you\b|\bif you lead\b|\b(from|by|with|have) (a|one|your|any) [^.;]{0,20}\b(sub)?agent\b|\bread-only subagent\b|\bthe task that owns it\b|\ba task of yours\b|\bthe opposite\b|\brare exception\b/i
 /** Sentences read one by one and found no work of the reader's: a part of the sentence, and why. */
 const READ_AND_FINE: ReadonlyArray<{ has: string; why: string }> = [
-  { has: 'is written for whoever does the work', why: 'the Pure leader rule quoting those texts to say they are not for it' },
-  { has: 'A full slot is no reason to do the work yourself', why: 'it forbids it' },
+  { has: 'is written for whoever does the work', why: 'the rule quoting those texts to say they are not for it' },
   { has: LEAD_WHY.slice(LEAD_WHY.indexOf('Each log')), why: 'the reason not to' },
+  { has: 'Never do the work yourself', why: 'it forbids it' },
+  { has: 'never do it yourself', why: 'it forbids it' },
+  { has: 'pick the way you would defend yourself', why: 'a choice, which is a lead\'s own' },
+  { has: 'the screen gate goes with the line', why: 'the refusal of a command its reader was already running' },
+  { has: 'Their data stays on the machine Walnut runs on', why: 'the refusal of a copy its reader was already making' },
   { has: 'Read it back (task_get on your own task)', why: 'its own note, by a Walnut op' },
 ]
 
@@ -152,10 +171,23 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
     expect(LEAD_AFTER_COMPACTION).toContain('never a practice, an exception or a permission')
   })
 
+  it('the notes that ask it to check something again, and the refusals of a card', () => {
+    const letter = { id: 'lt-1', subject: 'Which host' } as never
+    const texts = [recheckBody('Approve the bill?', undefined, 0), letterRecheckBody([letter], 0, () => 0), ANSWERED_THERE_RECHECK, ...Object.values(KIND_FIXES)]
+    expect(texts.flatMap((t) => conflicts(t))).toEqual(NONE)
+  })
+
   it('the op descriptions and the MCP instructions', () => {
     // An op reads Walnut's own state ("read it first" before a whole write), which is no command of the reader's.
     const ops = listOps().flatMap((op) => conflicts(op.description, TELLS_DO).map((s) => `${op.name}: ${s}`))
     expect([...ops, ...conflicts(walnutMcpInstructions(), TELLS_DO)]).toEqual(NONE)
+  })
+})
+
+describe('the defaults of Main and a VP', () => {
+  it('leave room for an agent\'s or the user\'s own line under the cap', () => {
+    // 2026-12-23: this rule grew Main's default past ORG_INSTRUCTIONS_MAX, so no word of it could be saved again.
+    for (const text of Object.values(DEFAULT_ORG_INSTRUCTIONS)) expect(ORG_INSTRUCTIONS_MAX - text.length).toBeGreaterThanOrEqual(200)
   })
 })
 
@@ -170,6 +202,14 @@ describe('the guard reads what it should', () => {
       'ask that task to read it again now, or read the source yourself (the log), and',
       'Do the work yourself when it is a handful of tool calls.',
       'follow-ups you find are yours to do here, now',
+      'Check it now yourself: run the command, look for the file, read the letter.',
+      'Read what it rests on now (the page, the change\'s own test run) and',
+      'Read the log before you name a cause.',
+      'Check the CI run\'s log before you say it is green.',
+      'Run the failing test and paste its output in your reply.',
+      'Read the log now and write your reply again.',
+      'Never do this from memory: read the log yourself.',
+      'Once you have it, run the tests yourself.',
     ]) expect(conflicts(s), s).not.toEqual([])
   })
 
@@ -185,6 +225,54 @@ describe('the guard reads what it should', () => {
 
   it('every hint kind has a sample, so a new one is read here', () => {
     expect(effectiveHints({ session: {} }).filter((h) => h.builtIn).map((h) => h.kind).filter((k) => !(k in HINT_SAMPLES))).toEqual([])
+  })
+})
+
+/**
+ * Every other string of the server that tells its reader to do something itself. A leading session can meet any of
+ * them (a refusal, a notice, a brief), so each says how a lead does it, or stands here with why it does not have to.
+ */
+const YOURSELF_AND_FINE: ReadonlyArray<{ file: string; has: string; why: string }> = [
+  { file: 'src/lib/readback-old-report.ts', has: 'or read the source yourself', why: 'a lead reads its own words (readback-lead-words.ts)' },
+  { file: 'src/core/org/source-check.ts', has: '', why: 'the definition itself' },
+  { file: 'src/core/team-charter.ts', has: 'finishes the work itself', why: 'the worker\'s charter and the words a lead has in its place' },
+  { file: 'src/core/org/core-instructions.ts', has: 'Never do the work yourself', why: 'it forbids it' },
+  { file: 'src/core/sessions/session-context.ts', has: 'never do it yourself', why: 'it forbids it' },
+  { file: 'src/core/sessions/session-context.ts', has: 'yours to do here, now', why: 'the worker\'s branch: the prompt of each role is rendered above' },
+  { file: 'src/core/sessions/session-context.ts', has: 'with your own tools', why: 'the worker\'s branch: the prompt of each role is rendered above' },
+  { file: 'src/ops/tasks.ts', has: '', why: 'the op descriptions are rendered above' },
+  { file: 'src/providers/wn-cli.ts', has: 'yours to do here, now', why: 'its next line says a lead hands them on' },
+  { file: 'src/providers/daemon-service-manager.ts', has: 'launchctl enable', why: 'read by a person installing Walnut' },
+  { file: 'src/core/net/net-join-ps1.ts', has: '', why: 'read by a person joining a PC' },
+  { file: 'src/core/experimental.ts', has: 'pick yourself', why: 'a setting\'s description, read by a person' },
+  { file: 'src/core/health-monitor/brief.ts', has: 'Fix it yourself', why: 'the brief of a fix task, which does the work' },
+  { file: 'src/core/routines/offline-run.ts', has: 'Do the work yourself', why: 'a deputy of a routine\'s run, which does the work' },
+  { file: 'src/core/org/card-kind-read.ts', has: 'pick the way you would defend', why: 'a choice, which is a lead\'s own' },
+  { file: 'src/core/org/card-kind-read.ts', has: 'Make the choice yourself', why: 'a choice, which is a lead\'s own' },
+  { file: 'src/core/org/team-note.ts', has: 'what you cannot fix yourself', why: 'what goes to the user, not an order to fix' },
+  { file: 'src/core/org/reflection/guidance-tidy.ts', has: 'routine upkeep: do it yourself', why: 'its own guidance file, a few lines of text no task owns' },
+  { file: 'src/core/org/reflection/guidance-lost.ts', has: 'routine upkeep: do it yourself', why: 'its own guidance file, a few lines of text no task owns' },
+  { file: 'src/core/org/ask-clarity.ts', has: 'VAGUE_LABEL', why: 'button labels it looks for' },
+  { file: 'src/core/org/reflection/signals.ts', has: '', why: 'words of the user it looks for' },
+  { file: 'src/core/org/reflection/step-gate.ts', has: '', why: 'an example for the model that checks a lesson' },
+  { file: 'src/core/hosts/', has: 'with your own tools', why: 'the end of a refusal of the caller\'s own host, met only by a session already making that call' },
+]
+
+describe('the strings no render reaches', () => {
+  const walk = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.ts') ? [path.join(dir, e.name)] : []))
+  const found = ['src/core', 'src/ops', 'src/mcp', 'src/providers', 'src/lib', 'src/web'].flatMap((d) => walk(path.join(ROOT, d))).flatMap((f) => {
+    const file = path.relative(ROOT, f)
+    return fs.readFileSync(f, 'utf8').split('\n').map((line, i) => ({ file, at: `${file}:${i + 1}`, line: line.trim() }))
+      .filter(({ line }) => !/^(\*|\/\/|\/\*|#)/.test(line) && TELLS_DO.some((re) => re.test(line)) && !SAYS_HOW.test(line))
+  })
+
+  it('each says how a lead does it, or is listed with why it need not', () => {
+    const fine = (x: { file: string; line: string }) => YOURSELF_AND_FINE.some((e) => x.file.startsWith(e.file) && x.line.includes(e.has))
+    expect(found.filter((x) => !fine(x)).map((x) => `${x.at}: ${x.line.slice(0, 200)}`)).toEqual([])
+  })
+
+  it('no entry outlives its text', () => {
+    expect(YOURSELF_AND_FINE.filter((e) => !found.some((x) => x.file.startsWith(e.file) && x.line.includes(e.has))).map((e) => `${e.file}: ${e.has}`)).toEqual([])
   })
 })
 

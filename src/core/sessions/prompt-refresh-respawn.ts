@@ -72,7 +72,7 @@ export interface PromptRefreshRespawnDeps {
   /** Respawn on the current prompt; `stillWanted` is asked right before the old CLI is stopped.
    *  `folder`: respawn even with the prompt current, so the spawn moves it to its own folder.
    *  `hooks`: respawn even with the prompt current, so the new CLI runs this build's hooks. */
-  respawn: (sessionId: string, stillWanted: () => boolean, opts: Required<RespawnOpts>) => Promise<'respawned' | 'not-due' | 'gave-way'>;
+  respawn: (sessionId: string, stillWanted: () => boolean, opts: RespawnOpts) => Promise<'respawned' | 'not-due' | 'gave-way'>;
   /** The session's CLI runs another build's hooks (or one from before they were recorded): it reads them once, at start. */
   hooksBehind: (rec: SessionRecord) => boolean;
   /** A VP's or lead's session outside its own folder: its next spawn moves it (org-own-folder.ts). */
@@ -86,8 +86,12 @@ export interface PromptRefreshRespawnDeps {
   leaderPrompt?: (rec: SessionRecord) => Promise<LeaderPromptAnswer | null>;
 }
 
-/** What a respawn is for beyond a stale prompt: one type for every runner that takes it (a host's wrapper too). */
-export type RespawnOpts = { folder?: boolean; hooks?: boolean };
+/**
+ * What a respawn is for beyond a stale prompt: one type for every runner that takes it (a host's wrapper too).
+ * `prompt`: the prompt the decision was made on, already built (the leader's answer on a host; null: it built none),
+ * so nothing is asked a second time.
+ */
+export type RespawnOpts = { folder?: boolean; hooks?: boolean; prompt?: string | null };
 
 type RunnerView = {
   promptCacheOf(id: string): PromptCacheFacts | undefined;
@@ -302,8 +306,10 @@ export class PromptRefreshRespawn {
     if (asked === null && !this.deps.hooksBehind(rec)) return 'leader-away';
     const prompts = here || !!asked;
     const folder = here && await this.deps.folderDue(rec, task);
-    const hooks = this.deps.hooksBehind(rec) || (here ? hooksOfOtherRole(rec, task) : !!asked?.otherRole);
-    const verdict = this.verdict(rec, here ? this.deps.debtBytes(rec, task) : asked?.debtBytes ?? 0, folder, hooks);
+    const hooks = this.deps.hooksBehind(rec);
+    // A process of another role pays whatever the debt, but only with a prompt of the new role: its hooks are read from it.
+    const role = here ? hooksOfOtherRole(rec, task) : !!asked?.otherRole;
+    const verdict = this.verdict(rec, here ? this.deps.debtBytes(rec, task) : asked?.debtBytes ?? 0, folder, hooks || role);
     const base = { compactUuid: boundary, debtBytes: verdict.debtBytes, ...(verdict.rewriteTokens !== undefined ? { rewriteTokens: verdict.rewriteTokens } : {}) };
     const stamp = () => new Date(this.deps.now()).toISOString();
     if (!verdict.pays) {
@@ -336,8 +342,8 @@ export class PromptRefreshRespawn {
     this.firing.add(sessionId);
     await this.deps.saveSession(sessionId, { promptRefresh: { ...base, at: stamp(), outcome: 'respawned' } });
     try {
-      const done = await this.deps.respawn(sessionId, () => this.firing.has(sessionId) && !this.stopped, { folder, hooks });
-      if (done === 'not-due' && verdict.debtBytes > 0) {
+      const done = await this.deps.respawn(sessionId, () => this.firing.has(sessionId) && !this.stopped, { folder, hooks, ...(asked !== undefined ? { prompt: asked?.fresh ?? null } : {}) });
+      if (done === 'not-due' && (verdict.debtBytes > 0 || role)) {
         // Behind, and the current prompt was not built (over the spawn's cap, or not a prompt Walnut
         // built): its own outcome, never "current", which hid a session restated at every compaction.
         await this.deps.saveSession(sessionId, { promptRefresh: { ...base, at: stamp(), outcome: 'not-rebuilt' } });

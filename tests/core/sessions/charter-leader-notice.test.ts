@@ -21,7 +21,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
 import { buildSessionContext, composeSessionContext } from '../../../src/core/sessions/session-context.js'
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
-import { TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js'
+import { TEAM_CHARTER, TEAM_CHARTER_PURE_LEADER, TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js'
 import { setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
 import type { Config } from '../../../src/core/types.js'
 
@@ -54,7 +54,7 @@ describe('the charter a task reads follows whether it leads others', () => {
     expect(await charterAtSpawn(doneParent.id), 'only a complete subtask').toBe(TEAM_CHARTER_WORKER)
     expect(await charterAtSpawn(parent.id), 'an open subtask').toBe(TEAM_CHARTER)
     expect(await charterAtSpawn(director.id), 'Director yes').toBe(TEAM_CHARTER)
-    expect(await charterAtSpawn(pure.id), 'a Pure leader').toBe(TEAM_CHARTER)
+    expect(await charterAtSpawn(pure.id), 'a Pure leader').toBe(TEAM_CHARTER_PURE_LEADER)
   })
 
   it('a running worker that gains a subtask is told the leader bullets once, and not again', async () => {

@@ -59,7 +59,7 @@ function refusals(s: ReturnType<typeof session>, tool_name: string, tool_input: 
 
 /** A session where a claim is refusable: the person asked, a push is not read back, nothing was read since. */
 function primed(): ReturnType<typeof session> {
-  const s = session()
+  const s = session(undefined, { name: 'Alice', leads: true })
   s.ask('why did the pump stop, and is the fix pushed?')
   s.bash('git push origin main')
   return s

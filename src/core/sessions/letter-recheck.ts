@@ -44,7 +44,7 @@ export function letterRecheckBody(letters: readonly LetterRecord[], nowMs: numbe
   return [
     `Your ${letters.length === 1 ? 'letter asks' : 'letters ask'} the user for a decision, still unanswered:`,
     ...lines,
-    'The user may have done it outside Walnut, or the blocker may have cleared on its own. Check each one now yourself (human_inbox_get reads it).',
+    'The user may have done it outside Walnut, or the blocker may have cleared on its own. Check each one now (human_inbox_get reads it; if you lead, have a read-only subagent look at what it waited for).',
     ANSWERED_THERE_RECHECK,
     'No longer needed: settle it with one line the user reads, walnut tools call human_inbox_mark \'{"id":"<letter id>","settled":"<why nobody needs to answer>"}\', and carry on. '
       + `Still needed and nothing changed: leave it, and ${ACK_LINE_ONLY}. `

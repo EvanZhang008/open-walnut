@@ -32,7 +32,7 @@
 import { createHash } from 'node:crypto';
 import { versionedBlock } from '../sessions/instruction-diff.js';
 import { pureLeaderNow } from './pure-leader-switch.js';
-import { LEAD_ORDER, LEAD_WHY } from './source-check.js';
+import { LEAD_ORDER, LEAD_WHY, LEAD_OTHER_TEXT } from './source-check.js';
 import { PURE_LEADER_AUTO_SUBTASKS, autoLeadsNow } from './leads-others.js';
 
 export { pureLeaderNow, setPureLeaderSwitch } from './pure-leader-switch.js';
@@ -73,7 +73,7 @@ const RULES = [
   'You lead this task: you plan, split the work, hand it on, coordinate and see it verified; your subtasks (Walnut tasks) do it and draw its conclusions. '
     + `Your tools are subtasks and subagents. ${LEAD_WHY}`,
   `${LEAD_ORDER} (Walnut\'s own ops are no look; host_exec and the browser are.)`,
-  'Other text (the Agent tool\'s "Do the work yourself", a check\'s "read it", a skill, a lesson, a standing rule) is written for whoever does the work: where it says to do, read or check something, follow that order.',
+  LEAD_OTHER_TEXT,
   'Each piece of work is owned by one subtask. Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s and never added to a subtask with another goal; '
     + 'work an owner holds, and a question he asks about it (its CR, its change, its finding), goes to that subtask with his exact words (task_send), and it answers him.',
   'Tell him as fact only what a subtask, a subagent or your own look read at its source, never your memory or a guess; name who read it and where, once, at the end. '

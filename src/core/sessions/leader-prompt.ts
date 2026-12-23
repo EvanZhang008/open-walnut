@@ -14,6 +14,7 @@
  *
  * The leader away, or older than this route: the stored prompt stays, as before.
  */
+import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { PromptCacheFacts } from './prompt-cache.js';
 import { freshResumePrompt, promptDebtBytes, promptRefreshable, type RefreshRecord } from './prompt-refresh.js';
@@ -25,7 +26,7 @@ export interface LeaderPromptAsk {
   promptCache?: PromptCacheFacts;
   lastCompactUuid?: string;
   promptRefresh?: SessionRecord['promptRefresh'];
-  /** The host already decided to move it: only the build is left (freshResumePrompt). */
+  /** Build it whatever a resume's cost rule says: the host judges the answer itself (prompt-refresh-respawn.ts verdict). */
   decided?: boolean;
 }
 
@@ -81,15 +82,17 @@ export async function askLeaderPrompt(
     prompt: stored, ...(facts ? { promptCache: facts } : {}), ...(record.lastCompactUuid ? { lastCompactUuid: record.lastCompactUuid } : {}),
     ...(record.promptRefresh ? { promptRefresh: record.promptRefresh } : {}), ...(opts.decided ? { decided: true } : {}),
   };
+  // Said each time: a session that stays on another role's prompt unseen is what this is for.
+  const missed = (why: number | string) => log.session.warn('leader prompt: not given, the session stays on its stored prompt for now', { sessionId: record.claudeSessionId, taskId: record.taskId, why });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), LEADER_PROMPT_WAIT_MS); timer.unref?.(); });
   const res = await Promise.race([own.request('POST', `/api/v1/sessions/${encodeURIComponent(record.claudeSessionId)}/current-prompt`, ask, { sid: record.claudeSessionId }).catch(() => null), late])
     .finally(() => clearTimeout(timer));
-  if (!res) return null;
+  if (!res) { missed('no answer'); return null; }
   // A leader older than this route.
   if (res.status === 404) return NO_PROMPT_MOVE;
   const b = res.body as Partial<LeaderPromptAnswer> | null;
-  if (res.status !== 200 || !b || typeof b.debtBytes !== 'number') return null;
+  if (res.status !== 200 || !b || typeof b.debtBytes !== 'number') { missed(res.status); return null; }
   return { fresh: typeof b.fresh === 'string' && b.fresh ? b.fresh : null, debtBytes: b.debtBytes, otherRole: b.otherRole === true };
 }
 

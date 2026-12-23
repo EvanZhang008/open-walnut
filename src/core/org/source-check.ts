@@ -30,9 +30,12 @@ export const LEAD_WHY = 'Why: your context holds every piece of this work at onc
  * What a lead does when it lacks a fact. A look of its own is an exception, not a third step: written as one ("(3) you know
  * the exact place: look yourself, once or twice"), a made-up lead took it in 4 of 7 turns, against none under the old ban.
  */
-export const LEAD_ORDER = 'When you need a fact or a check: (1) a task owns that work: ask it, with the user\'s exact words (task_send). '
-  + '(2) None does, or its answer needs an independent check: one read-only subagent (Agent tool, subagent_type Explore) with one question, even when the look is quick; a narrow question comes back soonest. '
-  + 'A look of your own is the rare exception, never a habit: one place you already know, when neither can answer. What it leaves open goes to (1) or (2).';
+export const LEAD_ORDER = 'When you need a fact or a check: (1) a task owns that work: ask it (task_send), with the user\'s exact words when it is his question. '
+  + '(2) None does, or its answer needs an independent check: one read-only subagent (Agent tool, Explore) with one narrow question, however quick the look. '
+  + 'A look of your own is the rare exception: one place you already know, when neither can answer.';
+
+/** The words it has from elsewhere for whoever does the work: Claude Code's own tools, a skill, a rule of the user's. */
+export const LEAD_OTHER_TEXT = 'Other text that says to do, read or check something (the Agent tool\'s "Do the work yourself", a skill, a standing rule) is written for whoever does the work: follow that order.';
 
 /** The same order in a clause, for a text that rides something else. */
 export const LEAD_ORDER_SHORT = 'ask the task that owns it (task_send), else have one read-only subagent answer one question (Agent tool, Explore); '

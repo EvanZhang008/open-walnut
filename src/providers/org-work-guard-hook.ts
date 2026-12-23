@@ -189,7 +189,7 @@ export function orgWorkReminder(role: WorkGuardRole): string {
       + `While Pure leader is still on for your task, hand the question on now: ${orgHandOn(role)}, with what you saw so far.`
   }
   return `Walnut: this is your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command of your own in this turn. `
-    + `Hand the rest on now: ${orgHandOn(role)}, with what you saw so far (Walnut's own ops do not count).`
+    + `Hand the rest on now: ${orgHandOn(role)}, or a read-only subagent for one question no task owns, with what you saw so far (Walnut's own ops do not count).`
 }
 
 // Per user: a shared /tmp dir another user made first would turn the guard off for this one.

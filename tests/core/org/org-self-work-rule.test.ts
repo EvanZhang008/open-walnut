@@ -48,7 +48,7 @@ describe('Main and a VP never do the work themselves', () => {
     expect(ORG_SELF_COMMAND_LIMIT).toBe(3)
     for (const role of ['main', 'lead'] as const) {
       expect(DEFAULT_ORG_INSTRUCTIONS[role].split('\n')[0]).toBe(orgSelfWorkRule(role))
-      expect(orgSelfWorkRule(role)).toMatch(/^Never do the work yourself: your team does it/)
+      expect(orgSelfWorkRule(role)).toMatch(/^Never do the work yourself(, an investigation, script, build, review or test included)?: your team does it/)
       // 2026-12-22, the user: say why, and what to do when it lacks a fact.
       expect(orgSelfWorkRule(role)).toContain(`${LEAD_WHY} ${LEAD_ORDER}`)
       expect(orgSelfWorkRule(role)).toMatch(/waits for a free slot/)
@@ -72,7 +72,7 @@ describe('Main and a VP never do the work themselves', () => {
     expect(WORD_TO_USER_RULE).toMatch(/use your own words, end with one line on the source of what you did not check/)
     expect(SOURCE_CHECK_RULE).toMatch(/a risk says who it hits and how much/)
     // 2026-11-19: the kinds of claim the 11-18 misses were made of, and every surface the user reads.
-    for (const kind of ['a status label Walnut shows', 'a test result', 'your own memory of how something works', 'never merge two sources',
+    for (const kind of ['a status label (it can lag the task)', 'a test result', 'your own memory of how something works', 'never merge two sources',
       '"ask them to confirm"', 'names the commit', 'a Brief, a thread summary or a letter']) expect(SOURCE_CHECK_RULE).toContain(kind)
   })
 
@@ -122,7 +122,7 @@ describe('Main and a VP never do the work themselves', () => {
     }
     // The rule says Walnut reminds, and never that it refuses (2026-11-04: "remove this shodln;'t do this at all").
     for (const role of ['main', 'lead'] as const) {
-      expect(orgSelfWorkRule(role)).toMatch(/Walnut reminds you at your 3rd command in a turn and never stops one/)
+      expect(orgSelfWorkRule(role)).toMatch(/Walnut reminds you at your 3rd command in a turn, never stops one/)
       for (const text of [orgSelfWorkRule(role), orgWorkReminder(role), ORG_HAND_ON_HINT, defaultInstructions({ org_role: role, project: 'Walnut' })]) {
         expect(text).not.toMatch(/Walnut refuses (your|the) (next|4th)|refuses? (your|the) 4th/)
       }

@@ -23,7 +23,7 @@ import { NOTICE_GAP_MS, instructionNoticeFor } from '../../../src/core/sessions/
 import { dropStaleNotices } from '../../../src/core/sessions/stale-notice.js';
 import { buildSessionContext } from '../../../src/core/sessions/session-context.js';
 import { editOrgNode } from '../../../src/core/org/org-node-edit.js';
-import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
+import { TEAM_CHARTER_NODE, TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 
 const NOTICE = 'Walnut changed your default instructions';
 const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
@@ -157,7 +157,7 @@ describe('the gap goes on across a rebuilt prompt', () => {
     const { sid, old } = await seed();
     expect(await write(sid, await freeze(sid, 'First'), old)).toContain(FORWARD);
     // A live process's argv put back a still older prompt (spawn-prefix.ts): it lacks FORWARD and one more rule.
-    const OTHER = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40)!;
+    const OTHER = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40 && TEAM_CHARTER_NODE.includes(l))!;
     const older = old.split('\n').filter((l) => l.trim() !== OTHER.trim()).join('\n');
     await rebuilt(sid, older);
     const out = await write(sid, await freeze(sid, 'Next'), older);

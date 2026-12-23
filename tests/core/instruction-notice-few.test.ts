@@ -21,7 +21,7 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import { addTask, getTask, updateTask } from '../../src/core/task-manager.js';
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { NOTICE_GAP_MS, instructionNoticeForHost, isWalnutNotesOnly, noteInstructionNoticeStatedByHook } from '../../src/core/sessions/instruction-notice.js';
-import { TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
+import { TEAM_CHARTER_NODE, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
 import { WALNUT_PROMPT_MARK, buildSessionContext, defaultInstructions } from '../../src/core/sessions/session-context.js';
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../src/core/session-message-queue.js';
 import { HOOK_CONTEXT_MAX, collectOpenItems, fitHookContext } from '../../src/core/sessions/open-items.js';
@@ -58,7 +58,7 @@ async function line(sid: string, ...texts: string[]): Promise<string> {
   return batch.map((r) => r.message).join('\n\n');
 }
 /** A charter line other than FORWARD. */
-const CHARTER_LINE = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40)!;
+const CHARTER_LINE = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40 && TEAM_CHARTER_NODE.includes(l))!;
 /** The record forgets it was told `text`: as a deploy that rewords that rule looks to the session. */
 async function forget(sid: string, text: string) {
   const noted = (await getSessionByClaudeId(sid))!.taskRoutingNoted!;

@@ -17,6 +17,7 @@ export const READBACK_LEAD_WORDS: ReadonlyArray<readonly [from: string, to: stri
   ['Look commands this turn used up are no reason: read it next turn.', 'That you look little yourself is no reason: a read-only subagent reads it.'],
   ['Read the source now (', `H${HAVE} read the source (`],
   ['Read it now (', `H${HAVE} read it (`],
+  ['Read what it rests on now (', `H${HAVE} read what it rests on (`],
   ['Read its source now', `H${HAVE} read its source`],
   ['answers it, read the source now (', `answers it, h${HAVE} read the source (`],
   ['ask that task to read it again now (task_send, then wait for its answer), or read the source yourself (', 'ask that task to read it again now (task_send, then wait for its answer), or have one read-only subagent read the source ('],

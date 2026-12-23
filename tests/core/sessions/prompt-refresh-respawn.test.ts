@@ -325,11 +325,12 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
         await h.fireAll()
         return h
       }
-      const role = await run({ fresh: null, debtBytes: 900, otherRole: true })
-      expect(role.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: true })
+      // The prompt it decided on rides along, so the leader is asked once; with none built the runner is told so, and no CLI is stopped for it.
+      const role = await run({ fresh: 'the leader prompt', debtBytes: 900, otherRole: true })
+      expect(role.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: false, prompt: 'the leader prompt' })
       expect(role.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: 900 })
       const stale = await run({ fresh: null, debtBytes: MIN_REFRESH_DEBT_BYTES, otherRole: false })
-      expect(stale.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: false })
+      expect(stale.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: false, prompt: null })
       const current = await run({ fresh: null, debtBytes: 0, otherRole: false })
       expect(current.deps.respawn).not.toHaveBeenCalled()
       expect(current.get()!.promptRefresh).toMatchObject({ outcome: 'current' })

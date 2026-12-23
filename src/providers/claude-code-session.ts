@@ -18748,7 +18748,7 @@ export class SessionRunner {
     const { freshResumePrompt } = await sessionPort().recovery.loadPromptRefresh()
     const facts = this.findSessionByClaudeId(sessionId)?.promptCache ?? record.promptCache
     // Decided by the caller (its verdict holds the rules a resume's cost rule lacks): only built here.
-    const fresh = await freshResumePrompt(record, Date.now(), facts, { decided: true })
+    const fresh = opts.prompt !== undefined ? opts.prompt : await freshResumePrompt(record, Date.now(), facts, { decided: true })
     // `folder`: a VP or lead outside its own folder, which the spawn moves (org-own-folder.ts); `hooks`:
     // a CLI on an older build's hooks (prompt-refresh-respawn.ts hooksBehind): due with its prompt
     // current too, then respawned on the stored prompt.

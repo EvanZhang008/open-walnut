@@ -9,6 +9,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-leader-pr
 
 import { _resetPureLeaderForTesting, setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
 import { NO_PROMPT_MOVE, askLeaderPrompt, hooksOfOtherRole, LEADER_PROMPT_WAIT_MS } from '../../../src/core/sessions/leader-prompt.js'
+import { log } from '../../../src/logging/index.js'
 import { defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { promptDebtBytes, MIN_REFRESH_DEBT_BYTES } from '../../../src/core/sessions/prompt-refresh.js'
 
@@ -47,6 +48,15 @@ describe('asking the leader', () => {
     expect(await ask(api(404, { error: 'not found' }))).toEqual(NO_PROMPT_MOVE)
     expect(await ask(api(503, { error: { code: 'needs_leader' } }))).toBeNull()
     expect(await ask(api(200, 'x'))).toBeNull()
+  })
+
+  it('says it in the log each time the leader gave none, and nothing when it is only older or away', async () => {
+    const said = vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+    await ask(api(500, null)); await ask(api(400, {}))
+    expect(said.mock.calls.map((c) => (c[1] as { why: unknown }).why)).toEqual([500, 400])
+    await ask(api(404, {})); await ask(api(200, {}), false)
+    expect(said).toHaveBeenCalledTimes(2)
+    said.mockRestore()
   })
 
   it('never asks while the leader is away, and never holds a resume on a slow one', async () => {

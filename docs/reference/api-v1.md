@@ -210,7 +210,7 @@ path on the companion".
 | POST | `/api/v1/sessions/:id/terminate` | Kill the CLI process (cloud relays) |
 | POST | `/api/v1/sessions/:id/restart` | Respawn a fresh CLI — wakes a dead session (cloud relays) |
 | POST | `/api/v1/sessions/:id/retry` | Reconnect a failed/stopped session — never sends message text (cloud relays) |
-| POST | `/api/v1/sessions/:id/current-prompt` | For a host's own service (additive 2026-12): `{ prompt, promptCache?, lastCompactUuid?, promptRefresh?, decided? }` → `{ fresh, debtBytes, otherRole }`, the prompt its session should run on now; writes nothing |
+| POST | `/api/v1/sessions/:id/current-prompt` | For a host's own service (additive 2026-12): `{ prompt, promptCache?, lastCompactUuid?, promptRefresh?, decided? }` → `{ fresh, debtBytes, otherRole }`, the prompt its session should run on now; it only builds one, the session and its row stay as they are |
 | POST | `/api/v1/sessions/:id/recheck` | Re-probe the host and reconcile the record; no message, no spawn (cloud relays) |
 | POST | `/api/v1/sessions/:id/interrupt` | Stop the running turn only: the process, the queue and the session stay (cloud relays) |
 | POST | `/api/v1/sessions/:id/permission` | Answer a CLI tool-permission prompt (cloud relays) |

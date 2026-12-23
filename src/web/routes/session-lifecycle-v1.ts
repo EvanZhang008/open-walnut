@@ -394,7 +394,7 @@ sessionLifecycleV1Router.get('/sessions/:id/thread-ai-calls', async (req: Reques
   }
 })
 
-/** A host's own service asks for the current prompt of a session it runs (core/sessions/leader-prompt.ts). Writes nothing. */
+/** A host's own service asks for the current prompt of a session it runs (core/sessions/leader-prompt.ts). It only builds one: the session and its row stay as they are. */
 sessionLifecycleV1Router.post('/sessions/:id/current-prompt', async (req: Request, res: Response, next: NextFunction) => {
   const sessionId = validSid(req, res)
   if (!sessionId) return

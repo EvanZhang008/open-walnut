@@ -154,7 +154,7 @@ describe.each(SHELLS)('the org work reminder under %s', (shell) => {
     expect(call(shell, ...ls)).toBe('')
     const third = call(shell, ...ls)
     expect(third).toBe(orgWorkReminder('lead'))
-    expect(third).toMatch(/^Walnut: this is your 3rd command of your own in this turn\. Hand the rest to your team now: task_send/)
+    expect(third).toMatch(/^Walnut: this is your 3rd command of your own in this turn\. Hand the rest on now: task_send.*, or a read-only subagent for one question no task owns/)
     expect(third).not.toMatch(/refus/i)
     // The 4th and later: no refusal (call() fails on any permission decision), and no second reminder.
     for (let i = 0; i < 6; i++) expect(call(shell, ...ls)).toBe('')

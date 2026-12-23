@@ -2,6 +2,9 @@
  * The readback check for a session that leads others (2026-12-22): it asks a lead to have the source read, never to
  * read it itself, and what a lead's subagent read counts for the turn its answer starts.
  */
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { READBACK_LEAD_WORDS, forLead } from '../../src/lib/readback-lead-words.js'
 import { READBACK_GUARD_COMMAND, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
@@ -30,6 +33,15 @@ describe('the words a lead reads', () => {
     expect(w).not.toContain('subagent')
   })
 
+  it.each([false, true])('its program parses with no word on stderr (leads: %s)', (leads) => {
+    // Every command sends awk's errors to /dev/null: 2026-12-23 two functions of one name turned the whole check off unseen.
+    const s = session(undefined, { leads })
+    const dir = path.join(s.tmp, fs.readdirSync(s.tmp).find((d) => d.startsWith('walnut-readback-'))!)
+    const program = path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.awk'))!)
+    const r = spawnSync('awk', ['-f', program], { input: JSON.stringify({ session_id: 'p', hook_event_name: 'Stop', last_assistant_message: 'x' }), encoding: 'utf8', env: { PATH: '/usr/bin:/bin', WRB_DIR: dir } })
+    expect([r.status, r.stderr]).toEqual([0, ''])
+  })
+
   it('the two roles keep their program in two files, so neither runs the other\'s words', () => {
     const files = [false, true].map((leads) => JSON.stringify(readbackGuardHooks({}, null, leads)).match(/rb-[0-9a-f]{16}\.awk/g)!)
     for (const f of files) expect(new Set(f).size).toBe(1)
@@ -52,9 +64,9 @@ describe('what a subagent read', () => {
     const s = session(undefined, { leads: true })
     s.ask('why did the pump stop?')
     s.agentPost('a1b2c3', 'Bash', LOG)
-    expect(s.stop('It is not known yet.')).toBeNull()
+    s.stop('It is not known yet.')
     s.ask('and the other pump?')
-    expect(s.stop('It runs in another task.')).toBeNull()
+    s.stop('It runs in another task.')
     s.ask(ended('a1b2c3'))
     expect(s.stop(CAUSE)).toBeNull()
   })
@@ -76,6 +88,21 @@ describe('what a subagent read', () => {
     expect(late.stop(CAUSE)?.decision).toBe('block')
     const next = start(); next.ask('so why?')
     expect(next.stop(CAUSE)?.decision).toBe('block')
+  })
+
+  it('counts once: the same agent resumed, that read nothing since, gives no second read', () => {
+    const s = session(undefined, { leads: true })
+    s.ask('why did the pump stop?')
+    s.agentPost('a1b2c3', 'Bash', LOG)
+    s.stop('It is not known yet.')
+    s.ask(ended('a1b2c3'))
+    expect(s.stop(CAUSE)).toBeNull()
+    s.ask(ended('a1b2c3'))
+    expect(s.stop(CAUSE)?.decision).toBe('block')
+    s.agentPost('a1b2c3', 'Bash', LOG)
+    s.stop('It is not known yet.', { active: true })
+    s.ask(ended('a1b2c3'))
+    expect(s.stop(CAUSE)).toBeNull()
   })
 
   it('an id inside a call\'s own input or answer names no subagent', () => {

@@ -100,7 +100,7 @@ const SELF_KNOWLEDGE_PROMPT = `## Walnut operating contract
 
 - Do quick, simple work yourself when the user did not ask to track it; track and start what they asked for.
 - The task IS the work. \`task_create\` creates AND starts it; \`record_only: true\` saves a placeholder that runs nothing. \`task_start\` starts an existing task, \`task_send\` adds context or a question, \`task_history\` reads its conversation. Results come back by default; \`expect_reply: false\` opts out.
-- Start work only on the user's ask. Follow-ups you find are yours to do here, never new tasks.
+- Start work only on the user's ask. Follow-ups you find are yours to do here, never new tasks (if you lead: to hand on).
 - An accepted start is not finished work. A start that errors keeps the task: fix the cause, then \`task_start\` that id; never a second \`task_create\`.
 - Grouping is project, then folder inside it; an empty project means Inbox. A task created from inside another lands in its project and folder unless you name another project.
 - A task holds one conversation. Reuse only with an explicit task ID and the same deliverable; never guess from a similar title.

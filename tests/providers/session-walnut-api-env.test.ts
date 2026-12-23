@@ -41,6 +41,7 @@ import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-gua
 import { SOUND_GUARD_COMMAND, screenGateEndCommand } from '../../src/providers/sound-guard-hook.js'
 import { CODEX_PROVIDER_GUARD_COMMAND } from '../../src/providers/codex-provider-guard-hook.js'
 import { TYPECHECK_GUARD_COMMAND } from '../../src/providers/typecheck-guard-hook.js'
+import { compactSummaryHooks } from '../../src/providers/compact-summary-hook.js'
 import { readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
 import { userDataExportGuardHooks } from '../../src/providers/user-data-export-guard-hook.js'
@@ -119,8 +120,10 @@ const REPLY_LANGUAGE = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', 
 const TRANSCRIPT_GUARD = (transcriptReadGuardHooks({}) as { PreToolUse: unknown[] }).PreToolUse
 // And the user-data export guard on every shell command (user-data-export-guard-hook.ts).
 const EXPORT_GUARD = (userDataExportGuardHooks({}) as { PreToolUse: unknown[] }).PreToolUse
+// And what every compaction is asked for (compact-summary-hook.ts).
+const SUMMARY_RULE = compactSummaryHooks({}) as { PreCompact: unknown[] }
 const READBACK = readbackGuardHooks({}) as { PreToolUse: unknown[]; PostToolUse: unknown[]; PostToolUseFailure: unknown[]; Stop: unknown[]; UserPromptSubmit: unknown[] }
-const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...READBACK.PreToolUse, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END, ...READBACK.PostToolUse], PostToolUseFailure: [SCREEN_END, ...READBACK.PostToolUseFailure], Stop: [...STOP.Stop, ...READBACK.Stop], ...SUBAGENT_WAIT, UserPromptSubmit: READBACK.UserPromptSubmit }
+const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...READBACK.PreToolUse, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END, ...READBACK.PostToolUse], PostToolUseFailure: [SCREEN_END, ...READBACK.PostToolUseFailure], Stop: [...STOP.Stop, ...READBACK.Stop], ...SUBAGENT_WAIT, UserPromptSubmit: READBACK.UserPromptSubmit, ...SUMMARY_RULE }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 

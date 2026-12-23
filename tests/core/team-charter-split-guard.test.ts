@@ -9,7 +9,7 @@
  * Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { CHARTER_BULLETS, MESSAGE_TEXT_HINT, TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js'
+import { TEAM_CHARTER_NODE, TEAM_CHARTER_PURE_LEADER, CHARTER_BULLETS, MESSAGE_TEXT_HINT, TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js'
 import { DELEGATE_WORDS_SHORT } from '../../src/core/delegate-words.js'
 import { composeInstructions, type InstructionTask } from '../../src/core/sessions/session-context.js'
 import { _setOpenParentsForTesting } from '../../src/core/org/leads-others.js'
@@ -68,13 +68,16 @@ describe('the team charter a worker reads', () => {
     for (const task of [
       { id: 'mgarden0-0002', project: 'Garden' },
       { id: 'mgarden0-0007', project: 'Garden', director: 'yes' },
-      { id: 'mgarden0-0008', project: 'Garden', pure_leader: true },
-      { id: 'mgarden0-0003', org_role: 'lead', project: 'Garden' },
-      { id: 'mgarden0-0004', org_role: 'lead', project: 'Garden', org_vp_only: true },
-      { id: 'mgarden0-0005', org_role: 'main', project: 'Garden' },
       // The Personal AI passes on the user's requests: the whole charter (an ask task).
       { id: 'mgarden0-0006', walnut_agent: true },
     ] as InstructionTask[]) expect(charterOf(task), task.id).toBe(TEAM_CHARTER)
+    // The roles whose teams do the work read the whole in a leader's words (role-texts-guard.test.ts).
+    expect(charterOf({ id: 'mgarden0-0008', project: 'Garden', pure_leader: true })).toBe(TEAM_CHARTER_PURE_LEADER)
+    for (const task of [
+      { id: 'mgarden0-0003', org_role: 'lead', project: 'Garden' },
+      { id: 'mgarden0-0004', org_role: 'lead', project: 'Garden', org_vp_only: true },
+      { id: 'mgarden0-0005', org_role: 'main', project: 'Garden' },
+    ] as InstructionTask[]) expect(charterOf(task), task.id).toBe(TEAM_CHARTER_NODE)
     // Pure leader with its experiment off is no leader.
     setPureLeaderSwitch(false)
     expect(charterOf({ id: 'mgarden0-0008', project: 'Garden', pure_leader: true })).toBe(TEAM_CHARTER_WORKER)

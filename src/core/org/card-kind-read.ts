@@ -51,7 +51,7 @@ export type KindClass = (typeof KIND_CLASSES)[number];
 /** What the writer does instead, one clause per class, as the refusal says it. */
 export const KIND_FIXES: Readonly<Record<KindClass, string>> = {
   CHOICE: 'pick the way you would defend yourself (each one can be changed back), do it, and tell him in one line which you chose and why',
-  CHECK: 'read or try it yourself (logs, code, a dry run, a read-only query), act on what you find, and bring him only a result or a decision of his own kind',
+  CHECK: 'read or try it yourself (logs, code, a dry run, a read-only query), or if you lead have a read-only subagent do it, act on what you find, and bring him only a result or a decision of his own kind',
   OWN_STEP: 'it is the next step of work he gave you or already agreed to (a draft kept for him to see, a subtask, a new item of a request he approved, your own pace): do it now and tell him after',
   UNDO: 'put back what the agent changed, then tell him in one line',
   DECLINED: 'his own words already turned this down: drop it and the waits on it, tell him in one line that it is dropped, and never ask it again in other words',

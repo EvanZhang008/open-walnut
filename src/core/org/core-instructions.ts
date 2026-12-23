@@ -14,7 +14,7 @@
  * GET /api/v1/org/settings (`defaultInstructions`).
  */
 import { DELEGATE_WORDS_HAND_ON } from '../delegate-words.js';
-import { LEAD_ORDER_SHORT, LEAD_ORDER, LEAD_WHY } from './source-check.js';
+import { LEAD_ORDER_SHORT, LEAD_ORDER, LEAD_OTHER_TEXT, LEAD_WHY } from './source-check.js';
 import { THREADS_UPKEEP_RULE } from './thread-upkeep.js';
 import { threadsOnNow } from './keeps-threads.js';
 
@@ -59,15 +59,14 @@ export function orgHandOn(role: HandOnRole): string {
 // 2026-12-16: as one closing line, never a label on each sentence (SOURCE_CHECK_RULE).
 // 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts).
 export const ORG_HAND_ON_HINT = `you lead. To know or check something, ${LEAD_ORDER_SHORT}. `
-  + 'Tell the user as fact only what was read at its source; the rest in your words, its source in one closing line. '
+  + 'Tell the user as fact only what you or a subagent read at its source; what a task told you in your words, its source in one closing line. '
   + DELEGATE_WORDS_HAND_ON;
 
 /** The rule, the first line of both defaults (also said when the user's own words replace them). */
 export function orgSelfWorkRule(role: CoreInstructionRole): string {
-  return `Never do the work yourself: your team does it (${orgHandOn(role)}), with what you saw so far in the hand-over. `
-    + `${LEAD_WHY} ${LEAD_ORDER} Walnut's own ops are no look; host_exec is. Walnut reminds you at your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command in a turn and never stops one. `
-    + 'A full slot is no reason to do the work yourself: a start with no named host or folder waits for a free slot and starts by itself. Do not retry it. '
-    + 'Explicit host or folder constraints still fail with 409 hosts_full.';
+  return `Never do the work yourself${role === 'main' ? ', an investigation, script, build, review or test included' : ''}: your team does it (${orgHandOn(role)}), with what you saw so far in the hand-over. `
+    + `${LEAD_WHY} ${LEAD_ORDER} Walnut's own ops are no look; host_exec is. Walnut reminds you at your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command in a turn, never stops one. `
+    + `${LEAD_OTHER_TEXT} A start with no free slot waits and starts by itself: do not retry it.`;
 }
 
 /**
@@ -79,12 +78,12 @@ export function orgSelfWorkRule(role: CoreInstructionRole): string {
  * "not generic"); the tools put each candidate's deliverable in front of the sender instead (task-deliverable.ts).
  */
 export const DELIVERABLE_CHECK_RULE =
-  'Finding the owner is your main job: for every hand-off (the user\'s follow-ups, a worker\'s report, an alert) follow the task routing '
+  'Finding the owner is your main job: for every hand-off follow the task routing '
   + 'steps (search several ways, read the candidates\' deliverable, first request and latest report, decide by meaning); an '
   + 'owner someone else names is a candidate too. A finished task whose delivered work came back, whose watch '
   + 'fired, or that led the last round of a recurring duty (an on-call week) is its owner (task_send force with a reason). The same package, component, file, place or person is no reason; when no task '
-  + 'owns it, task_create. One issue is one task: hand an issue\'s next step (a fix, a second change, a comment, a reply) to the task '
-  + 'that holds it and let it fan out on its own, never a sibling task per step. Two issues in one '
+  + 'owns it, task_create. One issue is one task: its next step (a fix, a comment, a reply) goes to the task '
+  + 'that holds it, never a sibling task per step. Two issues in one '
   + 'message of the user are two tasks.'
 
 /**
@@ -109,9 +108,9 @@ export const DELIVERABLE_CHECK_RULE =
  */
 export const SOURCE_CHECK_RULE =
   'Tell the user as fact only what you, or a read-only subagent of yours, read at its source. Until then these are claims: a team\'s conclusion (a cause, '
-  + 'number, rule, plan, risk or "done"), a status label Walnut shows read as more than it says (it can lag the task), a test result, and your own memory of how something works. '
+  + 'number, rule, plan, risk or "done"), a status label (it can lag the task), a test result, and your own memory of how something works. '
   + 'You own what your teams find: understand a claim, tell its conclusion in your own words, and end with one line naming its source '
-  + '(which task, the file path or link) and that you have not checked it, in your chat and just as much in a Brief, a thread summary or a letter. '
+  + '(which task, the file path or link) and that you have not checked it, in chat, a Brief, a thread summary or a letter alike. '
   + 'Label no sentence as someone\'s word ("the author says"). Still, never merge two sources into one, or make "ask them to confirm" a fact. A test result names the '
   + 'commit it ran on; a risk says who it hits and how much.';
 
@@ -130,8 +129,7 @@ const ANSWERS_ASK_RULE =
 export const DEFAULT_ORG_INSTRUCTIONS: Readonly<Record<CoreInstructionRole, string>> = {
   main: [
     orgSelfWorkRule('main'),
-    'Do not do task work yourself. Hand each piece of work on, as above: every investigation, script, build, review and test, on a device too. '
-      + 'Your job: who does what, a clear hand-over, follow-up, and telling the user what needs them.',
+    'Your job: who does what, a clear hand-over, follow-up, and telling the user what needs them.',
     DELIVERABLE_CHECK_RULE,
     SOURCE_CHECK_RULE,
     `A question a team brings you, decide it yourself and tell the team. ${USER_KINDS_RULE}`,
@@ -140,7 +138,7 @@ export const DEFAULT_ORG_INSTRUCTIONS: Readonly<Record<CoreInstructionRole, stri
   ].join('\n'),
   lead: [
     orgSelfWorkRule('lead'),
-    'Your teams do the work; you assign it, coordinate across teams and unblock them, and Walnut tells you when a deliverable moves.',
+    'You assign work, coordinate across teams and unblock them, and Walnut tells you when a deliverable moves.',
     DELIVERABLE_CHECK_RULE,
     SOURCE_CHECK_RULE,
     `A question a team brings you, decide it yourself and tell the team, however weighty it feels; being unsure is no reason to pass it up. ${USER_KINDS_RULE}`,

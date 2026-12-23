@@ -233,7 +233,7 @@ export async function startHostResendFamily(o: { say?: Say; reapsGate?: import('
     (await import('../sessions/prompt-refresh-respawn.js')).startPromptRefreshRespawn(leaderPromptRunner(sessionRunner), (id) => idleArmed(id), {
       leaderPrompt: async (rec) => {
         const [{ askLeaderPrompt }, { selfOwnApi }] = await Promise.all([import('../sessions/leader-prompt.js'), import('./host-port.js')])
-        return askLeaderPrompt(selfOwnApi, rec, sessionRunner.promptCacheOf(rec.claudeSessionId) ?? rec.promptCache)
+        return askLeaderPrompt(selfOwnApi, rec, sessionRunner.promptCacheOf(rec.claudeSessionId) ?? rec.promptCache, { decided: true })
       },
     }).stop)
   await step('context-full-recovery', async () =>

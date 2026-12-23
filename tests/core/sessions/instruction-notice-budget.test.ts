@@ -30,7 +30,7 @@ import { buildSessionContext, defaultInstructions, type InstructionTask } from '
 import { refreshUserProfile } from '../../../src/core/sessions/user-profile-context.js';
 import { editOrgNode } from '../../../src/core/org/org-node-edit.js';
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js';
-import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
+import { TEAM_CHARTER_NODE, TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js';
 
 const NOTICE = 'Walnut changed your default instructions';
 const OLD_SENTENCE = 'This older sentence said the rule another way and is gone from it now.';
@@ -251,7 +251,7 @@ describe('a long rule told in full, then reworded again', () => {
 
 describe('one notice per session in the gap, whatever changed', () => {
   const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!;
-  const OTHER = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40)!;
+  const OTHER = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith('- ') && l !== FORWARD && l.length > 40 && TEAM_CHARTER_NODE.includes(l))!;
 
   /** A session spawned before FORWARD and OTHER were in its instructions. */
   async function seed(task: Awaited<ReturnType<typeof addTask>>['task']) {

@@ -15,7 +15,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-team-charter'))
 
-import { MESSAGE_TEXT_HINT, TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js'
+import { TEAM_CHARTER_NODE, MESSAGE_TEXT_HINT, TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js'
 import { buildSessionContext } from '../../src/core/sessions/session-context.js'
 import { renderSelfKnowledgeContract, SELF_KNOWLEDGE_PROMPT_MAX_CHARS } from '../../src/core/self-knowledge-contract.js'
 import { buildRoleSection } from '../../src/core/sessions/persona-sections.js'
@@ -94,7 +94,7 @@ describe('task session prompt (buildSessionContext: Claude Code, Codex non-lane,
   for (const [label, id, t] of cases) {
     it(`carries the charter once for a ${label}`, async () => {
       const { systemPrompt } = await buildSessionContext(id, '/x', 'h', t ? { task: t } : undefined)
-      expect(count(systemPrompt, whole.has(label) ? TEAM_CHARTER : TEAM_CHARTER_WORKER)).toBe(1)
+      expect(count(systemPrompt, t?.org_role ? TEAM_CHARTER_NODE : whole.has(label) ? TEAM_CHARTER : TEAM_CHARTER_WORKER)).toBe(1)
       if (!whole.has(label)) expect(count(systemPrompt, TEAM_CHARTER)).toBe(0)
     })
   }

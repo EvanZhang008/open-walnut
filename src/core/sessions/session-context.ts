@@ -940,6 +940,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
   const projectLead = task?.org_role === 'lead'
   const mainAgent = task?.org_role === 'main'
   const pureLeader = isPureLeader(task)
+  const leads = mainAgent || projectLead || pureLeader
   // A worker splits work with its own tools and makes a Walnut task only on the
   // user's signal; an ask is the dispatcher, whose persona decides (see 4 above).
   // Main routes work in its role line (2d, 2f), so the ask's rule would contradict it.
@@ -1033,13 +1034,15 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     + (mainAgent ? '' : 'When the rest of the work waits on something outside Walnut and the user (CI, '
     + 'a review, a reply), never ask the user to watch it: arm a trigger yourself '
     + '(walnut-trigger skill). It does not park this task: pass wait:true only once nothing is left for '
-    + 'the user to read, never when answering them; the fire brings it back. A build, test run, CI run, deploy or '
-    + 'land of your own change is still your work: the user reads the task as Working, so its status says working, '
+    + 'the user to read, never when answering them; the fire brings it back. '
+    + (leads ? 'A build, test run, CI run, deploy or land that a task of yours runs is work going on: the user reads the task as Working, so its status says working, '
+      : 'A build, test run, CI run, deploy or land of your own change is still your work: the user reads the task as Working, so its status says working, ')
     + 'never waiting. This session\'s own background commands and subagents wake it when they finish: '
     + 'never arm a trigger or a short wait_until for them, just end the turn; a trigger is for what runs '
     + 'outside this session (CI, a deploy, another host, a person). Give a trigger\'s park a short '
     + 'wait_until for when you expect it; when the clock '
-    + 'runs out first, check the thing and the trigger before parking again. When the next move is the '
+    + `runs out first, ${leads ? 'have the thing checked and read the trigger' : 'check the thing and the trigger'} before parking again. `
+    + 'When the next move is the '
     + 'user\'s (input, a review, a decision), it is Needs you (NEED_ACTION), never Waiting.\n\n')
     // The inbox (see 6b above).
     + 'The user\'s inbox is only for what needs them: send a letter (human_inbox_send) '

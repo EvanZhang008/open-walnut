@@ -25,7 +25,7 @@ export const ANSWERED_THERE_RULE = 'Ask the user each thing once. A step that fo
 
 /** The line a re-check of an open ask carries. */
 export const ANSWERED_THERE_RECHECK = 'When the ask is about a conversation or item outside Walnut (a Slack DM or channel, a mail '
-  + 'thread, a code review, a ticket), read it again there, the user\'s own replies included: when they already answered '
+  + 'thread, a code review, a ticket), read it again there (if you lead, have a read-only subagent read it), the user\'s own replies included: when they already answered '
   + 'there, the ask is done, so close it yourself (settle the letter, close the thread or set it answered with one line '
   + 'saying they answered there) instead of asking again.'
 

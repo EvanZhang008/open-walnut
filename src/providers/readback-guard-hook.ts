@@ -255,6 +255,7 @@ function load(   line, f) {
     else if (f[1] == "o") RO = 1
     else if (f[1] == "y") RDY += f[2]
     else if (f[1] == "z" && NOW - f[2] < KNOWNSECS) ZL[++NZ] = line
+    else if (f[1] == "Z") for (ik = 1; ik <= NZ; ik++) { split(ZL[ik], hp, "\t"); if (hp[3] == f[3]) ZL[ik] = "" }
     else if (f[1] == "u" || f[1] == "U") { if (!PA) { QF = ""; QW = "" } LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; RO = 0; RDY = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
     else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV; RO = 0; RDY = 0 } NA = 1; NT = fit(NT f[3] " ") } }
     else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT) ("gs" in CT) ("gp" in CT) ("a" in CT) ("us" in CT) ("up" in CT) ("os" in CT) ("op" in CT); EQF = QF; EQW = QW; QF = ""; QW = ""; EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
@@ -441,16 +442,18 @@ function callof(s,   p, x, sh) {
   return ""
 }
 # Which subagent made this call ("" for the session itself). A background one reads in the turn that started it, and
-# its answer comes as the next turn's message: its reads ("z") count for that turn (told(), 2026-12-22: a lead that
+# its answer comes as the next turn's message: its reads ("z") count for that turn (agentread(), 2026-12-22: a lead that
 # had a subagent read a cause was held for reading nothing). Its id is the notification's <task-id>.
 function agentof(s,   i, a) { i = index(s, "\"agent_id\""); if (!i || i > index(s, "\"tool_input\"")) return ""; a = rawval(s, "agent_id"); gsub(/[^A-Za-z0-9_-]/, "", a); return a }
-# Whether d carries the end of a subagent that read a source in the last day.
-function told(d,   ids, line, f, r) {
+# Whether d carries the end of a subagent that read a source in the last day. Its reads count once ("Z"): one sent
+# another message ends again under the same id, and counts then only for what it read since.
+function agentread(d,   ids, line, f, r, had, i) {
   ids = " "; r = 0
   while (match(d, /<task-id>[A-Za-z0-9_-]+<\/task-id>/)) { ids = ids substr(d, RSTART + 9, RLENGTH - 19) " "; d = substr(d, RSTART + RLENGTH) }
   if (ids == " ") return 0
-  while ((getline line < F) > 0) if (substr(line, 1, 2) == "z\t") { split(line, f, "\t"); if (index(ids, " " f[3] " ") && NOW - f[2] < KNOWNSECS) r = 1 }
-  close(F); return r
+  while ((getline line < F) > 0) if (line ~ /^[zZ]\t/) { split(line, f, "\t"); if (index(ids, " " f[3] " ")) { if (f[1] == "Z") delete had[f[3]]; else if (NOW - f[2] < KNOWNSECS) had[f[3]] = 1 } }
+  close(F); for (i in had) { r = 1; print "Z\t" NOW "\t" i >> F }
+  return r
 }
 function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, parts, hit, tk, pw, ar, c) {
   c = callof(s); tn = CTN; ti = CTI; op = COP; ar = CAR; cmd = CCMD; srv = CSRV; name = CNAME
@@ -1081,7 +1084,7 @@ function compact(   i, N, k, x) {
   # (A read of a source since the message that started the turn: after that message's line.)
   if (DM) print "m\t" LM > N
   # (Which subagents read a source in the last day, each once at its newest, the last 20.)
-  k = 0; for (i = NZ; i >= 1 && k < 20; i--) { split(ZL[i], hp, "\t"); if (!((hp[3], "z") in DN)) { DN[hp[3], "z"] = 1; k++; ZK[k] = ZL[i] } }
+  k = 0; for (i = NZ; i >= 1 && k < 20; i--) { if (ZL[i] == "") continue; split(ZL[i], hp, "\t"); if (!((hp[3], "z") in DN)) { DN[hp[3], "z"] = 1; k++; ZK[k] = ZL[i] } }
   for (i = k; i >= 1; i--) print ZK[i] > N
   # (The links and files the reads of the last day showed, the newest PLKEEP bytes; the decisions asked about in it.)
   k = 0; for (i = NP; i >= 1 && (k += length(PL[i])) < PLKEEP; i--); for (i++; i <= NP; i++) print PL[i] > N
@@ -1130,7 +1133,7 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     }
     # (A picture he sent that is in the message as an image, as Walnut's own reminder there says, is a source he
     # gave: seen with the message, so a read after it. One a notice quotes is none.)
-    tr = index(d, "<task-notification>") ? told(d) : 0
+    tr = index(d, "<task-notification>") ? agentread(d) : 0
     # (A link or a file the person named himself is his: a decision may name it.)
     if (p ~ /[^ \t\r\n]/) { x = places(p, PLMAX, 0); if (x != " ") print "p\t" NOW "\t" substr(x, 2, length(x) - 2) >> F }
     if (p ~ /[^ \t\r\n]/) { print (L ? "U" : "u") "\t" NOW >> F; d = cut(d, "<walnut-message", "</walnut-message>"); if (index(d, PICONE) || index(d, PICMANY)) print "t\t" NOW >> F; noteq(p, L) }

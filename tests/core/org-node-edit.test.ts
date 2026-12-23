@@ -319,9 +319,9 @@ describe('Walnut\'s default core instructions for the CEO and a VP', () => {
     const v = /Walnut's default for your role \((v[0-9a-f]{8}); your user may rewrite them\)/.exec(mainPrompt)?.[1];
     expect(v).toBeTruthy();
     expect(blockLines(mainPrompt, v!)).toEqual(DEFAULT_ORG_INSTRUCTIONS.main.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()));
-    // 2026-11-03: the 3-command rule leads both defaults (core-instructions.ts orgSelfWorkRule).
-    expect(DEFAULT_ORG_INSTRUCTIONS.main.split('\n')[0]).toMatch(/^Never do the work yourself: run at most 3 commands of your own in a turn/);
-    expect(first('main')).toMatch(/^Do not do task work yourself\. Hand each piece of work on, as above: every investigation/);
+    // The hand-on rule leads both defaults (core-instructions.ts orgSelfWorkRule).
+    expect(DEFAULT_ORG_INSTRUCTIONS.main.split('\n')[0]).toMatch(/^Never do the work yourself, an investigation, script, build, review or test included: your team does it/);
+    expect(first('main')).toMatch(/^Your job: who does what, a clear hand-over/);
     for (const line of DEFAULT_ORG_INSTRUCTIONS.lead.split('\n')) expect(defaultInstructions(lead)).toContain(line);
     expect(defaultInstructions(lead)).not.toContain(first('main'));
     expect(defaultInstructions(plain)).not.toContain('Your core instructions');
@@ -357,7 +357,7 @@ describe('Walnut\'s default core instructions for the CEO and a VP', () => {
     // Those words are the cleared block's own lines, one of them followed by more of the same block.
     const cleared = defaultInstructions(back);
     const lines = blockLines(cleared, /applies \((v[0-9a-f]{8}); your user may rewrite them\)/.exec(cleared)![1]!);
-    const teams = lines.findIndex((l) => l.startsWith('Your teams do the work;'));
+    const teams = lines.findIndex((l) => l.startsWith('You assign work, coordinate'));
     expect(teams).toBeGreaterThanOrEqual(0);
     expect(teams).toBeLessThan(lines.length - 1);
     expect(defaultInstructions(back)).not.toContain('Ship on Fridays only.');

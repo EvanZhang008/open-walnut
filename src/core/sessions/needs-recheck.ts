@@ -63,7 +63,7 @@ export function recheckBody(ask: string, checkedAt: string | undefined, nowMs: n
   const at = Date.parse(checkedAt ?? '');
   return [
     `Your status asks the user: "${ask}"${decisionId ? ` (decision ${decisionId})` : ''}${Number.isFinite(at) ? `, last checked ${agoWords(nowMs - at)}` : ''}.`,
-    'The user may have done it outside Walnut (a sign-in in a terminal, a tap on the phone, a review), and nothing told you. Check it now yourself: run the command, look for the file, read the letter, the review or the state it needed.',
+    'The user may have done it outside Walnut (a sign-in in a terminal, a tap on the phone, a review), and nothing told you. Check it now (if you lead, have a read-only subagent look): run the command, look for the file, read the letter, the review or the state it needed.',
     ANSWERED_THERE_RECHECK,
     'Done: carry on with the work, and your report no longer asks it; if a letter of yours asked it, settle that letter (human_inbox_mark with "settled": one line saying why)'
       // Threads off as a whole (the experiment threads): no thread of its asked anything.
