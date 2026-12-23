@@ -34,7 +34,8 @@ const AGAIN: ThreadPatch = { state: 'needs', ask: 'Publish the watering change?'
 const open = (title: string, reply: string) => openNodeThread(NODE, { title, text: reply, reply, from: 'node', ...KIND, options: OPTIONS, separate_reason: 'Each is about a change of its own' } as never, BY)
 const says = (threadId: string, text: string) => fileThreadMessage(NODE, { text, via: 'follow-up', threadId, at: new Date().toISOString() })
 const card = async (id: string) => (await readThreads(NODE)).threads.find((t) => t.id === id)!
-const later = () => new Promise((r) => setTimeout(r, 5))
+/** The next write is stamped later than the last: resolves once the clock shows a new millisecond. */
+const later = async () => { const at = Date.now(); while (Date.now() === at) await new Promise(setImmediate) }
 
 beforeEach(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }); setAnswerBeforeAsk(true); setThreadsPopUp(true) })
 afterEach(() => { setAnswerBeforeAsk(false); setThreadsPopUp(false) })
