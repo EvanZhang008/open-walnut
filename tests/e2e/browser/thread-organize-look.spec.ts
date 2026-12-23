@@ -117,6 +117,8 @@ test('a row with nothing to do is quieter than a live one, View prompt is a quie
   await page.mouse.move(8, 300)
   await menu.getByTestId('thread-organize-run').first().focus()
   await page.keyboard.press('ArrowRight')
+  // The pointer's fill eases out: read the key once it is gone.
+  await expect.poll(() => first.evaluate((el) => getComputedStyle(el).backgroundColor), { message: 'the icon key keeps no fill once the pointer left' }).toBe('rgba(0, 0, 0, 0)')
   const focused = await first.evaluate((el) => { const cs = getComputedStyle(el); return { on: document.activeElement === el, ring: cs.outlineStyle, fill: cs.backgroundColor } })
   note('A3 View prompt under the pointer and the keyboard', { hovered, focused })
   expect.soft(hovered.colour, 'View prompt takes the text colour under the pointer').toBe(fg)
