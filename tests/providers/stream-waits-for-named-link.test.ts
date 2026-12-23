@@ -7,7 +7,7 @@
  * each kind of the copies round logged a fault, and session calls and history reads failed.
  *
  * openStream is the one door for all of them, so the wait is proven there. The mock host refuses
- * a stream on an unnamed socket as the real one does (streamTarget), for every test that uses it.
+ * a stream on an unnamed socket as the real one does (streamTarget) whenever it takes streams (acceptStreams).
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'

@@ -5455,7 +5455,9 @@ export class DaemonConnection {
     // keeps a lane: its upload is what a relay ends that link on (ssh-upload-budget.ts).
     // It fails with nothing sent, and its round runs again once the lane is back. A host
     // network machine's session socket has no such relay: there it goes on that socket.
-    if (lane && purpose && PACED_STREAM_PURPOSES.has(purpose) && !this.isNetHost) {
+    // So does one whose lane went down with the last link and is not set up on this one yet: the
+    // link names its Walnut before the lane is back, and every waiting copy would take it at once.
+    if ((lane || (this.laneWanted && this.canKeepLane())) && purpose && PACED_STREAM_PURPOSES.has(purpose) && !this.isNetHost) {
       throw new Error(`the stream lane to ${this.hostKey} is not up; a background copy waits for it`)
     }
     // The host opens it only for a socket that named its Walnut, which a new link does seconds
@@ -5529,17 +5531,22 @@ export class DaemonConnection {
     return this.lane?.ready === true
   }
 
+  /** Whether this link can have a lane at all: a daemon that takes one, and a way to dial it. */
+  private canKeepLane(): boolean {
+    if (!this.hasCapability('stream-lane-v1')) return false
+    if (laneForwardForTesting()) return true
+    if (this.isNetHost) return this.netSessionPort() !== null
+    return !this.noSsh && !!this.sshTarget && !this._dialledDirect && !!this.remotePort
+  }
+
   private ensureLane(): void {
     // The lane is a link of its own, kept for every later stream: it carries no person mark.
     if (inCallerContext()) return outsidePersonCall(() => this.ensureLane())
-    if (!this.laneWanted || this.lane || !this._connected || this._destroyed) return
-    if (!this.hasCapability('stream-lane-v1')) return
+    if (!this.laneWanted || this.lane || !this._connected || this._destroyed || !this.canKeepLane()) return
     const testForward = laneForwardForTesting()
     // A host network machine: its walnut-net port, no SSH (buildSshArgs throws for one).
     const onNet = !testForward && this.isNetHost
     const remotePort = this.remotePort
-    if (!testForward && !onNet && (this.noSsh || !this.sshTarget || this._dialledDirect || !remotePort)) return
-    if (onNet && this.netSessionPort() === null) return
     const sshArgs = testForward || onNet ? [] : this.buildSshArgs({ useControlMaster: false })
     const sshHost = testForward || onNet ? '' : this.sshHostString
     const laneOpts = testForward || onNet ? {} : this.laneForwardOpts()

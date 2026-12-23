@@ -253,6 +253,17 @@ describe('DaemonConnection.openStream keeps a background stream off the session 
     expect(daemon.getCommandHistoryFor('stream.open').map((c) => c.connIndex)).toEqual([0])
   })
 
+  // A reconnect: the lane went down with the last link and the host server has not set it up on this one.
+  it("with a lane wanted and not set up yet, 'replica' still stays off the session link", async () => {
+    await setUp()
+    _setLaneForwardForTesting(async () => { throw new Error('connection refused') })
+    conn.keepStreamLane(true)
+    ;(conn as unknown as { closeLane(): void }).closeLane()
+    await expect(conn.openStream('follower', 'replica')).rejects.toThrow(/stream lane to lane-host is not up/)
+    expect(daemon.getCommandHistoryFor('stream.open')).toEqual([])
+    await expect(conn.openStream('follower', 'web')).rejects.toThrow('mock: nobody there')
+  })
+
   // The wiring of 'stream-early-data-v1' (sendsWithOpen): a read's stream is written before its
   // accept only to a daemon that says it holds what comes before it. The mock daemon refuses every
   // open ("nobody there"): an open that waited for its answer rejects, one written early resolves
