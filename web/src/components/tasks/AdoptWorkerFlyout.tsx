@@ -1,5 +1,5 @@
 import { EmptyState, UnavailableState } from '@/components/common/EmptyState';
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
@@ -7,7 +7,7 @@ import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer, type OverlayCloseReason } from '@/hooks/useOverlayLayer';
 import { log } from '@/utils/log';
 import { projectDisplayName } from '@/utils/project-display';
-import { adoptCandidates, resolveParent } from './adopt-candidates';
+import { adoptCandidates, adoptPicks, resolveParent, type TaskPicks } from './adopt-candidates';
 import '@/styles/subtask-pill.css';
 import '@/styles/pick-and-nav.css';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
@@ -55,7 +55,7 @@ function OpenAdoptWorkerFlyout({ open, anchorRef, anchorPoint, align, leader, on
   const [error, setError] = useState<string | null>(null);
   const tasks = store?.tasks;
   const byId = useMemo(() => new Map((tasks ?? []).map((t) => [t.id, t] as const)), [tasks]);
-  const candidates = useCallback((all: readonly Task[], query: string) => adoptCandidates(all, leader.id, query), [leader.id]);
+  const candidates = useMemo(() => adoptPicks(leader.id), [leader.id]);
   const pick = (candidate: Task) => {
     if (!store) { setError('The task list is not loaded here.'); return; }
     // The store may have moved on since the list rendered (another tab adopted it).
@@ -107,8 +107,8 @@ export function TaskPickFlyout({ open, anchorRef, anchorPoint, align, onClose, t
   title: ReactNode;
   /** Said when nothing can be picked, with no filter typed. */
   none: string;
-  /** Which tasks it lists for the typed filter; one function while nothing it reads changes (useCallback). */
-  candidates: (tasks: readonly Task[], query: string) => Task[];
+  /** Which tasks it lists for the typed filter; one function while nothing it reads changes. */
+  candidates: TaskPicks;
   rowHint: (t: Task) => string;
   /** A word after the row's project. */
   rowNote?: (t: Task) => string;

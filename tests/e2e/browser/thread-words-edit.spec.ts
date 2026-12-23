@@ -101,6 +101,9 @@ async function openCard(page: Page, id: string): Promise<Locator> {
     await shut.click()
   }
   await expect(card).toBeVisible({ timeout: 30_000 })
+  // One line, in any group, Pending triage too: nothing on it is his to read yet (thread-fold-default.ts cardStartsFolded).
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  await expect(card.getByTestId('org-thread-folded')).toHaveCount(0)
   if ((await card.getAttribute('data-folded')) === 'true') {
     await card.getByTestId('org-thread-title').click()
     await expect(card).not.toHaveAttribute('data-folded', 'true')

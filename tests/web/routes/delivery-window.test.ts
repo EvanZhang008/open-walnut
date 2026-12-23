@@ -62,8 +62,9 @@ describe('a message still waiting is found however long ago it began', () => {
   it('the window rule: one message or a waiting state reads every kept day, else days (1 to 14, default 3)', () => {
     expect(deliveryDaysToRead({ id: 'qm-x' })).toBe(DELIVERY_KEEP_DAYS)
     for (const state of DELIVERY_WAITING_STATES) expect(deliveryDaysToRead({ state })).toBe(DELIVERY_KEEP_DAYS)
-    // A held message settles to removed once it leaves the hold: its first step is as old.
-    expect(DELIVERY_LONG_READ_STATES).toEqual(new Set([...DELIVERY_WAITING_STATES, 'removed']))
+    // A held message settles to removed once it leaves the hold: its first step is as old. One whose turn failed can sit in a stopped session for days.
+    expect(DELIVERY_LONG_READ_STATES).toEqual(new Set([...DELIVERY_WAITING_STATES, 'turn_failed', 'removed']))
+    expect(deliveryDaysToRead({ state: 'turn_failed' })).toBe(DELIVERY_KEEP_DAYS)
     expect(deliveryDaysToRead({ state: 'removed' })).toBe(DELIVERY_KEEP_DAYS)
     expect(deliveryDaysToRead({ state: 'read' })).toBe(3)
     expect(deliveryDaysToRead({})).toBe(3)

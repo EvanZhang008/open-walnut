@@ -207,9 +207,10 @@ describe('the sweep of a Threads view', () => {
 
     // The stored state and close do not move. The group a card is DRAWN in follows what is unread on
     // it: the decision stays in Needs you and the cards with newer words stay where they were; a result
-    // whose every word is now read is no longer "For your information" (it reads as a result he has read).
+    // whose every word is now read is over for him at once (thread-known.ts resultOver): Acknowledged, or
+    // the folded Done where that group is drawn, never "For your information" nor Waiting.
     const groupsAfter = await groupsOf(allotment)
-    expect(groupsAfter).toMatchObject({ [DECIDE]: 'needs', [MIXED]: 'read', [RECENT]: 'read', [OLD_ONE]: 'waiting', [OLD_TWO]: 'waiting' })
+    expect(groupsAfter).toMatchObject({ [DECIDE]: 'needs', [MIXED]: 'read', [RECENT]: 'read', [OLD_ONE]: 'known', [OLD_TWO]: 'known' })
     expect(groupsAfter[SEEN]).toBe(groupsBefore[SEEN])
     expect(await older(allotment)).toEqual({ since: SINCE, node: 0, all: 1 })
   })

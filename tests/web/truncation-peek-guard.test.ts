@@ -58,6 +58,7 @@ const NOT_A_ROW: Record<string, string> = {
   // drag copy, the pinned card's drag copy, a Board card's title, the Adopt and Release headings,
   // the Leader flyout's heading.
   'components/org/TopThreadRow.tsx top-row-title-words': 'the title of the thread above a chat in its cards mode, not a task row: a click floats its card with the whole title, and the peek shows its cut words in place',
+  'components/org/thread-fold.tsx org-thread-folded-subject': 'the title of a thread card drawn as one line, not a task row: it has no task id and no peek zone around it, so no row widens there (peekAllowed); its cut words show in the tooltip, and a press on the line shows the whole card',
   'components/calendar/CalendarItemPopover.tsx cal-item-title-static': 'the heading of an open popover, not a row; it peeks when hovered itself',
   'components/sessions/SessionBrowserCard.tsx session-browser-tab-label': 'a web page tab of the agent browser, not a task',
 };

@@ -111,7 +111,7 @@ const ALLOWED_UNITS: string[] = [
   // A log label only; the person-only doors of the file use isPersonCaller.
   'src/web/routes/engine-sign-in.ts: a person label :: function by(req: Request): string {',
   // How an answer is shaped for the reader (cards drawn for the person's window); it records and allows nothing.
-  'src/web/routes/org-threads-v1.ts: a person label :: function shapeAnswer(req: Request, res: Response): void {',
+  'src/web/routes/org-threads-v1.ts: a person label :: function shapeAnswer(req: Request, res: Response, work: Work5): void {',
   // resolveCallerPlacement only when a session is named, to find the caller's own reports.
   "src/web/routes/org-v1.ts: a core rule that reads no sid as the person :: orgV1Router.get('/org/reports', async (req: Request, res: Response, next: NextFunction) =>",
   "src/web/routes/org-v1.ts: a core rule that reads no sid as the person :: orgV1Router.post('/org/report', async (req: Request, res: Response, next: NextFunction) =>",

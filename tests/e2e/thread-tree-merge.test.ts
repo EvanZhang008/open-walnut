@@ -106,6 +106,16 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 })
 
+/** A title sent to the merged id is of the card it was written on: refused naming the thread to write, which keeps its own (thread-id-place.ts refuseMergedWords). */
+async function refusedTitle(old: string, now: string): Promise<void> {
+  const was = (await stored(child, now))?.title
+  const r = await api<{ error?: { code?: string; message?: string } }>('PATCH', `/tasks/${child}/threads/${old}`, { title: 'A title of the old card' })
+  expect(r.status).toBe(409)
+  expect(r.json.error?.code).toBe('thread_merged')
+  expect(r.json.error?.message).toContain(`Write them on ${now}`)
+  expect((await stored(child, now))?.title).toBe(was)
+}
+
 describe('merge_into a thread on another task of the same tree', () => {
   it('down: the caller\'s thread moves to the subtask holding the target and is merged there', async () => {
     const r = await api<{ thread: OrgThread; merged?: string; merged_on?: { task: string } }>('PATCH', `/tasks/${parent}/threads/th-c00001`, { merge_into: 'th-c00003' })
@@ -128,9 +138,10 @@ describe('merge_into a thread on another task of the same tree', () => {
     const got = await api<{ thread: OrgThread }>('GET', `/tasks/${child}/threads/th-c00001`)
     expect(got.status).toBe(200)
     expect(got.json.thread.id).toBe('th-c00003')
-    const put = await api<{ thread: OrgThread }>('PATCH', `/tasks/${child}/threads/th-c00001`, { title: 'Image build red' })
+    const put = await api<{ thread: OrgThread }>('PATCH', `/tasks/${child}/threads/th-c00001`, { ask: 'Image build green again' })
     expect(put.status).toBe(200)
-    expect(put.json.thread).toMatchObject({ id: 'th-c00003', title: 'Image build red' })
+    expect(put.json.thread).toMatchObject({ id: 'th-c00003', ask: 'Image build green again' })
+    await refusedTitle('th-c00001', 'th-c00003')
     expect(await stored(child, 'th-c00001')).toBeUndefined()
     // His words sent to the old id on that task join the thread, never a new one.
     const filed = await fileThreadMessage(child, { text: 'is it green now?', via: 'follow-up', threadId: 'th-c00001', at: new Date().toISOString() })
@@ -188,9 +199,10 @@ describe('a thread merged on another task before merges kept its id', () => {
     const got = await api<{ thread: OrgThread }>('GET', `/tasks/${child}/threads/th-c0000d`)
     expect(got.status).toBe(200)
     expect(got.json.thread.id).toBe('th-c0000e')
-    const put = await api<{ thread: OrgThread }>('PATCH', `/tasks/${child}/threads/th-c0000d`, { title: 'Image cache size' })
+    const put = await api<{ thread: OrgThread }>('PATCH', `/tasks/${child}/threads/th-c0000d`, { ask: 'A smaller image cache' })
     expect(put.status).toBe(200)
-    expect(put.json.thread).toMatchObject({ id: 'th-c0000e', title: 'Image cache size' })
+    expect(put.json.thread).toMatchObject({ id: 'th-c0000e', ask: 'A smaller image cache' })
+    await refusedTitle('th-c0000d', 'th-c0000e')
     const filed = await fileThreadMessage(child, { text: 'did the cache shrink?', via: 'follow-up', threadId: 'th-c0000d', at: new Date().toISOString() })
     expect(filed).toMatchObject({ node: child, thread: { id: 'th-c0000e' }, created: false })
     // The pointer on the task it left is as it was, and a second pass writes nothing.

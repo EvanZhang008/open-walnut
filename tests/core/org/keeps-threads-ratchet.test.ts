@@ -30,6 +30,12 @@ const ALLOWED: Record<string, string> = {
   'core/org/reflection/pipeline.ts': 'caps corrections to the Org nodes\' own chats',
 }
 
+/**
+ * Whether the org is off for a task (org/org-enabled.ts: Main and the VPs are not woken then) asks what
+ * the task is, never whether it keeps Threads: that one shape is no hand test of the rule.
+ */
+const ORG_OFF_CHECK = /\borgOff && isOrgNode\(/g
+
 /** Every file that reads or writes a node's threads (it imports the store), and the routes and ops. */
 function threadFiles(): string[] {
   const out: string[] = []
@@ -177,7 +183,7 @@ describe('every thread path asks keepsThreads', () => {
     it(rel, () => {
       const src = fs.readFileSync(path.join(SRC, rel), 'utf8')
       if (ALLOWED[rel]) return
-      const hit = RAW_NODE_CHECK.exec(src)
+      const hit = RAW_NODE_CHECK.exec(src.replace(ORG_OFF_CHECK, 'orgOff && ('))
       expect(hit?.[0], `${rel} tests Main-or-lead by hand: use keepsThreads (core/org/keeps-threads.ts)`).toBeUndefined()
     })
   }

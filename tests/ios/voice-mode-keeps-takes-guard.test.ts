@@ -67,7 +67,7 @@ describe('voice mode keeps every take someone could have spoken in', () => {
     const body = (name: string) => new RegExp(`func ${name}\\([^)]*\\)[^{]*\\{([\\s\\S]*?)\\n {4}\\}`).exec(src)?.[1] ?? ''
     // The delete sits in the branch of a take nobody could have spoken in.
     expect(body('yieldTake')).toMatch(/if keep \{\s*recorder\.preserveAndStop[\s\S]*\} else \{\s*recorder\.cancel\(\)/)
-    expect(body('yieldTake')).toMatch(/let keep = takeRanAMoment && \(takeMayHoldWords \|\| nearSpeech\)/)
+    expect(body('yieldTake')).toMatch(/let keep = takePreRoll >= Self\.bargeInPreRoll \|\| takeRanAMoment && \(takeMayHoldWords \|\| nearSpeech\)\n/)
     // A take the person opened (a tap, talking over) never gives way to what arrives.
     expect(src).toMatch(/var takeMayHoldWords: Bool \{ detector\.hasSpeech \|\| takeFromTap \}/)
     // Leaving Walnut sends a take that ran a moment to the engine.

@@ -81,3 +81,9 @@ export function attachCandidates(tasks: readonly Task[], owner: string | undefin
     .filter((t) => (first.has(t.id) || (t.id !== owner && !isDoneTask(t))) && taskMatches(t, query))
     .sort((a, b) => Number(first.has(b.id)) - Number(first.has(a.id)) || stamp(b) - stamp(a));
 }
+
+/** What a picker lists for the words typed in its filter (AdoptWorkerFlyout.tsx TaskPickFlyout). */
+export type TaskPicks = (tasks: readonly Task[], query: string) => Task[];
+/** The two pickers' lists, made here so each holds only the ids it needs, never the render that asked for it. */
+export const adoptPicks = (leaderId: string): TaskPicks => (tasks, query) => adoptCandidates(tasks, leaderId, query);
+export const attachPicks = (owner: string | undefined, first: ReadonlySet<string>): TaskPicks => (tasks, query) => attachCandidates(tasks, owner, first, query);

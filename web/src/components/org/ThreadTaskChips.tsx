@@ -2,14 +2,14 @@
  * A thread's task chips: each task its live status dot and title, one click opens it. The card's
  * own chips and a Known card's "Waiting on" line (ThreadKnown.tsx) draw the same chip.
  */
-import { memo, useCallback, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import { userStateOf } from '@open-walnut/org-tree';
 import { shownState } from '@open-walnut/user-status';
 import type { OrgThread } from '@/api/org-threads';
 import { ICON_PLUS } from '@/components/common/Icons';
 import { TaskPickFlyout } from '@/components/tasks/AdoptWorkerFlyout';
-import { attachCandidates } from '@/components/tasks/adopt-candidates';
+import { attachPicks } from '@/components/tasks/adopt-candidates';
 import { useStoreTask } from '@/contexts/TasksContext';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import type { OverlayCloseReason } from '@/hooks/useOverlayLayer';
@@ -92,7 +92,7 @@ function AttachPicker({ t, state, node, anchorRef, onClose }: { t: OrgThread; st
   // One write at a time: each is made from the list the one before it left.
   const writing = useRef(false);
   const owner = t.owner?.task_id ?? node;
-  const candidates = useCallback((all: readonly Task[], query: string) => attachCandidates(all, owner, first, query), [owner, first]);
+  const candidates = useMemo(() => attachPicks(owner, first), [owner, first]);
   const press = async (task: Task) => {
     if (writing.current) return;
     writing.current = true;

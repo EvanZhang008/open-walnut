@@ -351,7 +351,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     if (k?.el?.isConnected) keepAt(k.el, k.top);
   }, [earlierOpen]);
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
-  const stay = useAckStaysOf((m) => m.stays.get(t.id));
+  const stay = useAckStaysOf((all) => all.stays.get(t.id));
   const decided = !!boxes.decision;
   const pictured = useMemo(() => withStayPictures(boxes.open, stay, () => boxesOfCard(stay!.row, cardView(stay!.row, NO_SHARED, { reply: true }), NO_SHARED, decided, now).open), [boxes.open, stay, decided, now]);
   // The replies a stored compact names are one box in the place of the newest of them (threads_compact): the others are drawn inside it.

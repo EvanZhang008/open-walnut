@@ -49,7 +49,8 @@ const doorImport = new RegExp(`(?:\\.\\./)+(?:${DOORS.map((d) => d.replace(/[/-]
 const WRAPPED: Record<string, RegExp> = {
   // A few lines may come first (the answer's own shaping: card-full-told.ts withoutFullTold), as in board-v1.ts.
   // A GET's handler runs in its read scope too (core/read-scope.ts), inside the deadline's.
-  'src/web/routes/org-threads-v1.ts': /function route\(fn[^\n]*\) \{\s*return \(req: Request, res: Response\) => \{[\s\S]{0,300}?\n\s*const run = req\.method === 'GET' \? \(\) => withReadScope\(\(\) => fn\(req, res\)\) : \(\) => fn\(req, res\)\n\s*withCallerAnswerBy\(req\.headers, run\)/,
+  // The whole handler is `answer`, what shapes the answer included, and only `run` (that handler) is run.
+  'src/web/routes/org-threads-v1.ts': /function route\(fn[^\n]*\) \{\s*return \(req: Request, res: Response\) => \{\s*const answer = async \(\) => \{(?:(?!\n {4}\})[\s\S])*?\n\s*await fn\(req, res\)\n\s*\}\n\s*const run = req\.method === 'GET' \? \(\) => withReadScope\(answer\) : answer\n\s*withCallerAnswerBy\(req\.headers, run\)/,
   'src/web/routes/board-v1.ts': /export function route\(fn: Handler\) \{[\s\S]{0,200}?await withCallerAnswerBy\(req\.headers, \(\) => fn\(req, res\)\)/,
   'src/web/routes/human-inbox-v1.ts': /async function guard\(\s*req: Request,[\s\S]*?withCallerAnswerBy\(req\.headers, fn\)/,
   'src/web/routes/task-v1.ts': /withCallerAnswerBy\(req\.headers, \(\) => setTaskReport\(/,

@@ -152,7 +152,7 @@ describe('lifecycle relay payloads on a REPLICA', () => {
     }
   })
 
-  it('POST permission relays requestId/allow/message', async () => {
+  it('POST permission relays requestId/allow/message, and that the person answered', async () => {
     bridgeRequestMock.mockResolvedValue({ ok: true, result: { status: 'resolved', requestId: 'req-9', allow: false } })
     const res = await request(createApp())
       .post(`/api/v1/sessions/${SID}/permission`)
@@ -160,7 +160,7 @@ describe('lifecycle relay payloads on a REPLICA', () => {
     expect(res.status).toBe(200)
     expect(bridgeRequestMock).toHaveBeenCalledWith(
       '__local__', 'session.control',
-      { action: 'permission', sessionId: SID, params: { requestId: 'req-9', allow: false, message: 'no thanks' } },
+      { action: 'permission', sessionId: SID, params: { requestId: 'req-9', allow: false, message: 'no thanks', person: true } },
       30_000,
     )
   })

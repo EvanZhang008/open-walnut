@@ -261,6 +261,8 @@ const UNKEYED_HAS: Record<string, string> = {
     "the session body's own direct children (the timeline, the thread stack): rendered output sits deeper",
   "web/src/styles/chat-reading.css: :root .session-panel-body:where([data-kept]):has(> :where([data-kept-anchor]:first-child) + :nth-child(2):not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])))":
     "the session body's own direct children (the timeline, the thread stack): rendered output sits deeper",
+  "web/src/styles/input-box.css: .mic-field-over:has(> [aria-invalid='true'])":
+    "a field over a thread card's own title or Description: its own textarea (no rendered output inside it)",
   "web/src/styles/input-box.css: .wn-field:has(> [aria-invalid='true'])":
     "a form field's own input (no rendered output inside it)",
 };
