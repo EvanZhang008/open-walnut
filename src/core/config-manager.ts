@@ -209,7 +209,7 @@ async function replicaConfig(): Promise<Config> {
   if (!built) {
     const [copy, favorites] = await Promise.all([configCopy.readConfigCopy(), prefsCopy.readFavoritesCopy()]);
     const { favorites: _never, ...copied } = (copy ?? {}) as Record<string, unknown>;
-    const config = normalizeReadConfig(withUserLanguages({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config));
+    const config = normalizeReadConfig(withCopiedSession({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config));
     // Under the versions it was asked at: a copy that changed during the reads is read again next time.
     built = replicaBuilt = { key, config, leaderMachine: copied.leader_machine };
   }
@@ -233,6 +233,12 @@ function withUserLanguages(config: Config): Config {
   if (typeof row.reply_language === 'string') session.reply_language = row.reply_language;
   if (row.outward_language && typeof row.outward_language === 'object') session.outward_language = row.outward_language;
   return { ...config, session };
+}
+
+/** The user's language settings and his Codex guard switch, each a copy-only row of its own, folded back into `session`. */
+function withCopiedSession(config: Config): Config {
+  const read = withUserLanguages(config);
+  return config.codex_provider_guard === true ? { ...read, session: { ...(read.session ?? {}), codex_provider_guard: true } } : read;
 }
 
 /**

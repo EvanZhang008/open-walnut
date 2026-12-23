@@ -1981,6 +1981,9 @@ export interface Config {
    *  other people (`session.reply_language`, `session.outward_language`), which the copy's session row
    *  leaves out, so a host's sessions hear a change of them (sessions/reply-language-context.ts). */
   user_languages?: { reply_language?: string; outward_language?: OutwardLanguageSetting };
+  /** Only in a replica's config copy, never in config.yaml: `session.codex_provider_guard` while it is on, so a
+   *  host that starts its own sessions gives them the hook too. */
+  codex_provider_guard?: boolean;
   /** Startup warmup of every explicitly configured host's session daemon.
    *  On by default: without it the FIRST folder-picker open on a host pays the
    *  whole first-connect cost (runtime install + daemon upload, minutes).

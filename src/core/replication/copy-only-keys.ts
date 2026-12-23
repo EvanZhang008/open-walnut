@@ -10,8 +10,9 @@
  *   leader_machine       the leader's platform where it is not a Mac (replication/leader-words.ts)
  *   leader_name          the leader machine's name after a leader switch (hosts/own-host-row.ts)
  *   user_languages       the user's Reply language and language for other people (sessions/reply-language-context.ts)
+ *   codex_provider_guard `session.codex_provider_guard` while it is on (providers/codex-provider-guard-hook.ts)
  */
-export const COPY_ONLY_CONFIG_KEYS: readonly string[] = ['hosts_run_sessions', 'leader_capabilities', 'host_engines', 'leader_machine', 'leader_name', 'user_languages']
+export const COPY_ONLY_CONFIG_KEYS: readonly string[] = ['hosts_run_sessions', 'leader_capabilities', 'host_engines', 'leader_machine', 'leader_name', 'user_languages', 'codex_provider_guard']
 
 const COPY_ONLY = new Set(COPY_ONLY_CONFIG_KEYS)
 

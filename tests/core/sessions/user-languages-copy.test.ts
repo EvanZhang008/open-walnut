@@ -31,7 +31,7 @@ vi.mock('../../../src/core/replication/kinds/config.js', async (orig) => ({
 }))
 import { configCopyRows } from '../../../src/core/replication/config-allowlist.js'
 import { getConfig } from '../../../src/core/config-manager.js'
-import { currentOutwardLanguage, currentReplyLanguage, refreshReplyLanguage } from '../../../src/core/sessions/reply-language-context.js'
+import { currentCodexProviderGuard, currentOutwardLanguage, currentReplyLanguage, refreshReplyLanguage } from '../../../src/core/sessions/reply-language-context.js'
 import { goneKnownHere } from '../../../src/core/sessions/block-sources.js'
 
 const OUTWARD = { language: 'English', tools: ['mcp__chat__post_message'], commands: [] }
@@ -84,5 +84,27 @@ describe('a host replica reads its languages from the row', () => {
     await refreshReplyLanguage()
     expect(goneKnownHere('reply-language')).toBe(false)
     expect(goneKnownHere('outward-language')).toBe(false)
+  })
+})
+
+// 2026-12-23: the guard became a setting, off by default. A host that starts its own sessions read its own
+// copy, which left the setting out, so the sessions of a user who had it on lost the hook.
+describe('the Codex provider guard reaches a host that starts its own sessions', () => {
+  const guardRow = (session: Record<string, unknown>) => configCopyRows(speaking(session) as never).rows.find((x) => x.key === 'codex_provider_guard')?.value
+  it('is copied as its own row while on, and not at all while off', () => {
+    replica = false
+    expect(guardRow({ codex_provider_guard: true })).toBe(true)
+    expect(guardRow({})).toBeUndefined()
+    expect(guardRow({ codex_provider_guard: false })).toBeUndefined()
+  })
+
+  it('the replica reads it as the session setting, and a session it starts gets the hook', async () => {
+    copy = { version: 1, session: { cron_policy: 'session-only' }, codex_provider_guard: true }
+    expect((await getConfig()).session?.codex_provider_guard).toBe(true)
+    await refreshReplyLanguage()
+    expect(currentCodexProviderGuard()).toBe(true)
+    copy = { version: 1, session: {} }
+    await refreshReplyLanguage()
+    expect(currentCodexProviderGuard()).toBe(false)
   })
 })

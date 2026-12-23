@@ -92,6 +92,9 @@ const ALLOW: Record<string, AllowSpec> = {
   // languages, so a host replica's sessions are told a change of them (sessions/reply-language-context.ts).
   // A row of its own: an older replica refuses only it, never the session row.
   user_languages: { reply_language: true, outward_language: { language: true, tools: true, commands: true } },
+  // Copy-only (derived from session.codex_provider_guard, only while it is on): a host that starts its own
+  // sessions gives them the hook too. A row of its own: an older replica refuses only it.
+  codex_provider_guard: true,
   session_limits: { '*': true },
   session: {
     cron_policy: true, output_mode: true, acp_walnut_mcp: true, acp_walnut_tools: true, idle_timeout_minutes: true, max_idle: true,
@@ -210,7 +213,7 @@ export const CONFIG_COPY_DROPPED_FIELDS: Readonly<Record<string, Readonly<Record
     // the whole session row); a replica's config read folds it back in (config-manager.ts replicaConfig).
     reply_language: 'the reply language every session\'s prompt carries, copied as its own row user_languages',
     outward_language: 'the language of words for other people, a line and a hook every session gets, copied as its own row user_languages',
-    codex_provider_guard: 'a hook of the sessions the leader starts; a host gets it inside the spawn template the leader pushes (providers/spawn-template.ts)',
+    codex_provider_guard: 'a hook of every session, copied as its own row codex_provider_guard',
     idle_compaction: 'the idle compaction runs on the Mac only (sessions/idle-compaction.ts)',
     local_idle_exit_minutes: 'the idle exit of the Mac\'s own sessions, sized for that machine (sessions/live-sessions.ts)',
     local_live_limit: 'the live session limit of the Mac\'s own machine (sessions/live-sessions.ts)',
@@ -441,6 +444,11 @@ function hostEnginesOf(hosts: unknown, aliasesOf?: (hostKey: string) => readonly
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+/** Whether the user turned the Codex provider guard on (`session.codex_provider_guard`). */
+function codexGuardOn(session: unknown): boolean {
+  return !!session && typeof session === 'object' && (session as Record<string, unknown>).codex_provider_guard === true
+}
+
 /** The copy-only `user_languages` row: the user's two language settings, `{}` when he set neither. */
 function userLanguagesOf(session: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -473,7 +481,7 @@ function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliases
   const speaks = process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0' && hostRunsSessionsAny(config as Partial<Config>)
   // user_languages goes with them, and always ({} for none): a replica then tells a cleared
   // setting from a leader that sends no row (sessions/block-sources.ts).
-  return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP], user_languages: userLanguagesOf(config.session) } : withOn
+  return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP], user_languages: userLanguagesOf(config.session), ...(codexGuardOn(config.session) ? { codex_provider_guard: true } : {}) } : withOn
 }
 
 /**
