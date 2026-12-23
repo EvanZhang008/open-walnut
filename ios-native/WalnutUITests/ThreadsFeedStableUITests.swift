@@ -195,8 +195,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
         // The touch slop takes some of the first drag.
         var moved = drag(app, by: -28, from: top)
         // On a slow machine the list glides past the finger (a 28 pt drag went 144 pt, GitHub 2026-12-23):
-        // what is tested starts from this place, so it is brought there.
-        for _ in 0..<4 where !(8..<32).contains(moved) { moved = drag(app, by: moved < 8 ? -10 : moved - 17, from: top) }
+        // what is tested starts from this place, so it is brought there by one more drag.
+        if !(8..<32).contains(moved) { moved = drag(app, by: moved < 8 ? -20 : moved - 17, from: top) }
         XCTAssertTrue((8..<32).contains(moved), "the list stands \(moved) pt off its top, not a finger's width")
     }
 
@@ -263,7 +263,10 @@ final class ThreadsFeedStableUITests: XCTestCase {
         let head = app.descendants(matching: .any)["org.threads.group.needs"].firstMatch
         XCTAssertTrue(scrollList(app, head, band: { listBand(app) }) { distanceIntoBand($0, listBand(app)) }, "the group's head is not in sight")
         try nudgeDown(app)
-        let before = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
+        _ = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
+        // Its key, not the card's own frame: that grows by the dot, which stands over the card's top.
+        let key = { (m: Moment) in m.root.first(id: "org.thread.\(Self.first)")?.first(id: "org.thread.box.ack")?.frame.minY }
+        let before = try XCTUnwrap(key(try moment()), "the gate hinge has no Acknowledge")
         shot(app, "1-newest-first")
 
         state.add(Self.entering)
@@ -274,7 +277,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         let numbers = rest.label("org.threads.group.needs").split { !$0.isNumber }
         XCTAssertEqual(numbers, ["7"], "the head does not count the waiting card: \(rest.label("org.threads.group.needs"))")
         XCTAssertEqual(dot.label, "Show new card")
-        XCTAssertEqual(try XCTUnwrap(rest.top(Self.first)), before, accuracy: 1, "the card he sees moved while the new one waits")
+        XCTAssertEqual(try XCTUnwrap(key(rest)), before, accuracy: 1, "the card he sees moved while the new one waits")
         shot(app, "2-dot-waiting")
 
         dot.tap()
