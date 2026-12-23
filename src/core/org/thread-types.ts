@@ -14,7 +14,6 @@ import type {
   AckUndo, CompleteCloseFields, HeldAsk, ThreadBranchRefused, ThreadChoice, ThreadFullTold, ThreadJoinAfter,
   ThreadLetter, ThreadMerged, ThreadOpened,
 } from './thread-mark-types.js';
-import type { MergeKept } from './thread-merged-record.js';
 import type { ReplyItemFields } from './thread-message-fields.js';
 import type { ThreadMessage, ThreadWriter } from './thread-message-types.js';
 import type { ReplyCardThreadFields } from './thread-reply-fields.js';
@@ -151,6 +150,27 @@ export interface ThreadWatched {
 export interface ThreadApart { reason: string; at: string; by: ThreadWriter; from: string[] }
 /** His tangent a reply line marked apart left this card for `to` (experiment threads_apart_own_card, reply-card-apart.ts): a line kept apart with this title names `to`, from any session of the task (`sid`, `at`: the split's, kept for reading the file). A line with no title: `title` empty and `why` its reason, which names `to` (QA r27); an older release reads the entry and matches no line. `msg`, an untitled record's: his first message that left; the record names `to` only for a line of the same session's turn that read it (review r27 M3). */
 export interface ThreadApartOut { to: string; title: string; why?: string; msg?: string; sid: string; at: string; by: ThreadWriter }
+
+/** One field of the kept thread a merge changed: what it held before (`was`; absent: it had none) and what the merge left, as a signature. */
+export interface KeptField { was?: unknown; left: string }
+
+/**
+ * What a merge keeps on the record of the thread it merged away, so the merge can be taken back
+ * (thread-unmerge.ts unmergeThread):
+ *  - `from`: the merged thread as it stood, every field but its messages (they live in the kept
+ *    thread, never twice): its summary and latest line, its first post, its read marks, its numbers;
+ *  - `marks`: per message that carried one, the merge mark and arrival time the merge wrote over;
+ *  - `into`: per field of the kept thread the merge changed, its value before and a signature of
+ *    what the merge left. Taking the merge back gives a field its old value only while it still
+ *    reads as the merge left it: anything written to the kept thread since stays;
+ *  - `branches`: the threads that hung under the merged one (the merge hung them under the kept one).
+ */
+export interface MergeKept {
+  from: Omit<OrgThread, 'messages'>;
+  marks?: Record<string, { mergedFrom?: string; arrivedAt?: string }>;
+  into: Record<string, KeptField>;
+  branches?: string[];
+}
 
 export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields, CompleteCloseFields {
   id: string;

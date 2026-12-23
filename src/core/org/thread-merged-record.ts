@@ -34,33 +34,17 @@
  * as the same closed record, carrying the field along untouched. Pure; no store import.
  */
 import crypto from 'node:crypto';
-import type { OrgThread, ThreadApart, ThreadWriter } from './threads-model.js';
+import type { ThreadWriter } from './thread-message-types.js';
+import type { KeptField, MergeKept, OrgThread, ThreadApart } from './thread-types.js';
 import { normalizeTurnWrites } from './turn-write-mark.js';
 import type { ThreadMerged, ThreadOpened } from './thread-mark-types.js';
 export type { ThreadMerged, ThreadOpened } from './thread-mark-types.js';
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
-/** One field of the kept thread a merge changed: what it held before (`was`; absent: it had none) and what the merge left, as a signature. */
-export interface KeptField { was?: unknown; left: string }
-
-/**
- * What a merge keeps on the record of the thread it merged away, so the merge can be taken back
- * (thread-unmerge.ts unmergeThread):
- *  - `from`: the merged thread as it stood, every field but its messages (they live in the kept
- *    thread, never twice): its summary and latest line, its first post, its read marks, its numbers;
- *  - `marks`: per message that carried one, the merge mark and arrival time the merge wrote over;
- *  - `into`: per field of the kept thread the merge changed, its value before and a signature of
- *    what the merge left. Taking the merge back gives a field its old value only while it still
- *    reads as the merge left it: anything written to the kept thread since stays;
- *  - `branches`: the threads that hung under the merged one (the merge hung them under the kept one).
- */
-export interface MergeKept {
-  from: Omit<OrgThread, 'messages'>;
-  marks?: Record<string, { mergedFrom?: string; arrivedAt?: string }>;
-  into: Record<string, KeptField>;
-  branches?: string[];
-}
+// What a merge keeps on its record (MergeKept, KeptField) is declared with the thread's own types
+// (thread-types.ts): the web reads those, and this module reads the server's store.
+export type { KeptField, MergeKept } from './thread-types.js';
 
 /** The kept thread's fields a taking back settles by a rule of its own, or never moves back (thread-unmerge.ts). */
 const INTO_OWN_RULE: ReadonlySet<string> = new Set(['id', 'messages', 'updatedAt', 'by', 'was', 'wasBy']);
