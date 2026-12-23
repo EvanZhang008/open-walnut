@@ -34,6 +34,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   const legs = args.includes('--all')
     ? LEGS
-    : legsToBuild(JSON.parse(execFileSync('gh', ['release', 'view', `v${version}`, '--json', 'assets'], { encoding: 'utf8' })).assets)
+    : legsToBuild(JSON.parse(execFileSync('gh', ['release', 'view', `v${version}`, '--json', 'assets'], { encoding: 'utf8', maxBuffer: 256 << 20 })).assets)
   process.stdout.write(`${JSON.stringify(legs)}\n`)
 }
