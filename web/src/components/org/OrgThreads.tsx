@@ -470,6 +470,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const summaryDrawn = bodyWithoutHead(summaryShown, headLine);
   // Nor the title again: a latest that is its title word for word gave way on the head's line, and is not drawn under it either.
   const latestShown = !!headLatest && !fold.latestHeld && !sameWords(headLatest.text, headLine) && !sameWords(headLatest.text, t.title);
+  // threads_keys_below: a card moved here says from where, whole, on a line of its own under its name; beside the name it was cut.
+  const movedLine = below && !folded && !closed && !!t.movedFrom;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
@@ -491,7 +493,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
             </span>{' \u00b7 '}
           </>)}
           {/* Where it came from, on every card: this task's own (his message, or its agent opened it), or a task below (thread-origin.ts). */}
-          <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{' \u00b7 '}
+          {!movedLine && <><span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{' \u00b7 '}</>}
           {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet{' \u00b7 '}</span>}
           {back && <span className="org-thread-back" data-testid="org-thread-back-from-known" title="You acknowledged it while its work ran; it came back with something new">New since you acknowledged{' \u00b7 '}</span>}
           {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}>Updated by {writer}</span>}{writer && ' \u00b7 '}

@@ -99,6 +99,9 @@
 .org-thread.is-keys-below .org-thread-box:not(.is-decision) > .org-thread-entry-meta::before { content: ''; position: absolute; inset: auto 0 100%; height: 10px; background: linear-gradient(transparent, var(--card-bg)); pointer-events: none; }
 .org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status { margin: 0; font-weight: 600; }
 .org-thread.is-keys-below .org-thread-box-end { gap: 6px; }
+/* Words to read are ink, a decision is red; every status that asks nothing of him is grey (his words, 2026-12-14). */
+.org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status[data-status='read'] .wn-notice-status { color: var(--fg); }
+.org-thread.is-keys-below .org-thread-entry-meta .org-conversation-status[data-status='read'] .wn-dot { background: var(--fg); }
 .org-thread.is-keys-below .org-thread-box-reply { margin: -6px 0 12px; }
 
 /* Greyed in place: one ground from edge to edge, and "Acknowledged" at its keys instead of the status it had. */

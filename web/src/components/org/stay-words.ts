@@ -30,10 +30,10 @@ export const FOLDED_WORD = 'Folded';
 export const UNDO_WORD = 'Undo';
 /** Where the Undo would be, on a greyed card or box whose press no Undo takes back (ack-stay-place.ts pressFinal): his choice, his Follow up, his answer to an approval. */
 export const NO_UNDO_WORDS = "Can't be undone";
-/** The key after Undo on every greyed card or box (threads_ack_clear): every greyed card and box of the list leaves now. */
-export const CLEAR_ALL_WORD = 'Clear all';
+/** It says what it clears: beside "Chose Saturday", a plain "Clear all" read as taking his choice back (2026-12-23). The key after Undo on every greyed card or box (threads_ack_clear): every greyed card and box of the list leaves now. */
+export const CLEAR_ALL_WORD = 'Clear all greyed';
 /** Its name for a screen reader: the visible words first (said aloud, "click Clear all" finds it), then how many it lets go. Pure. */
-export const clearAllName = (n: number): string => `${CLEAR_ALL_WORD}: ${n} greyed card${n === 1 ? '' : 's'} of this list`;
+export const clearAllName = (n: number): string => `${CLEAR_ALL_WORD}: ${n} card${n === 1 ? '' : 's'} of this list`;
 /** What a screen reader hears once his Undo put the card back live (no visible word: the card's keys keep their places). */
 export const UNDONE_WORD = 'Undone';
 /** The key beside the words of a card its node closed while it stays greyed: it opens the thread again. */
