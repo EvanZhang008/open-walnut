@@ -42,7 +42,6 @@ import { SOUND_GUARD_COMMAND, screenGateEndCommand } from '../../src/providers/s
 import { CODEX_PROVIDER_GUARD_COMMAND } from '../../src/providers/codex-provider-guard-hook.js'
 import { TYPECHECK_GUARD_COMMAND } from '../../src/providers/typecheck-guard-hook.js'
 import { compactSummaryHooks } from '../../src/providers/compact-summary-hook.js'
-import { readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
 import { userDataExportGuardHooks } from '../../src/providers/user-data-export-guard-hook.js'
 import { ALL_SESSION_HOOKS_OFF, clearSessionHookSwitches } from '../helpers/session-hook-switches.js'
@@ -116,14 +115,13 @@ const SUBAGENT_WAIT = { SubagentStop: [{ hooks: [{ type: 'command', command: SUB
 // And the note on a question to the user that names an id with no link (ask-links-hook.ts).
 const ASK_LINKS = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: ASK_LINKS_HOOK_COMMAND, timeout: 5 }] }
 const REPLY_LANGUAGE = { matcher: 'AskUserQuestion', hooks: [{ type: 'command', command: REPLY_LANGUAGE_HOOK_COMMAND, timeout: 5 }] }
-// And the readback check: before a report op, after every tool, and at the turn's end (readback-guard-hook.ts).
+// And the transcript read guard on every tool that can read or copy a file (transcript-read-guard-hook.ts).
 const TRANSCRIPT_GUARD = (transcriptReadGuardHooks({}) as { PreToolUse: unknown[] }).PreToolUse
 // And the user-data export guard on every shell command (user-data-export-guard-hook.ts).
 const EXPORT_GUARD = (userDataExportGuardHooks({}) as { PreToolUse: unknown[] }).PreToolUse
 // And what every compaction is asked for (compact-summary-hook.ts).
 const SUMMARY_RULE = compactSummaryHooks({}) as { PreCompact: unknown[] }
-const READBACK = readbackGuardHooks({}) as { PreToolUse: unknown[]; PostToolUse: unknown[]; PostToolUseFailure: unknown[]; Stop: unknown[]; UserPromptSubmit: unknown[] }
-const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...READBACK.PreToolUse, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END, ...READBACK.PostToolUse], PostToolUseFailure: [SCREEN_END, ...READBACK.PostToolUseFailure], Stop: [...STOP.Stop, ...READBACK.Stop], ...SUBAGENT_WAIT, UserPromptSubmit: READBACK.UserPromptSubmit, ...SUMMARY_RULE }
+const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT, ...SUMMARY_RULE }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 

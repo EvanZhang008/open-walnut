@@ -182,10 +182,10 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
   })
 
   it('every hook its Claude Code process starts with', () => {
-    const hooks = sessionSettingsHooks({}, { ...(role === 'leader' ? { pureLeader: true } : { orgRole: role }), prompt: OWN_READBACK_MARK, userName: 'Robin' })
+    const hooks = sessionSettingsHooks({}, { ...(role === 'leader' ? { pureLeader: true } : { orgRole: role }), prompt: OWN_READBACK_MARK })
     const words = hookWords(hooks)
-    // The extraction reads the readback check's words, the hook that showed it.
-    expect(words).toContain('gives a cause')
+    // The extraction reads a hook's own words: the temp-dir guard's.
+    expect(words).toContain('Temp directories are emptied')
     expect(conflicts(words)).toEqual(NONE)
   })
 
@@ -198,7 +198,7 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
   })
 
   it('asks the task that owns the work before it sends a subagent to look', () => {
-    const hooks = hookWords(sessionSettingsHooks({}, { ...(role === 'leader' ? { pureLeader: true } : { orgRole: role }), prompt: OWN_READBACK_MARK, userName: 'Robin' }))
+    const hooks = hookWords(sessionSettingsHooks({}, { ...(role === 'leader' ? { pureLeader: true } : { orgRole: role }), prompt: OWN_READBACK_MARK }))
     const texts = [defaultInstructions(TASK[role] as never), ...hintTexts(role).map(([, t]) => t), hooks, LEAD_AFTER_COMPACTION, GUIDANCE_FOR_LEADS]
     expect(texts.flatMap(skipsOwner)).toEqual(NONE)
   })
@@ -291,7 +291,6 @@ describe('the guard reads what it should', () => {
  * them (a refusal, a notice, a brief), so each says how a lead does it, or stands here with why it does not have to.
  */
 const YOURSELF_AND_FINE: ReadonlyArray<{ file: string; has: string; why: string }> = [
-  { file: 'src/lib/readback-old-report.ts', has: 'or read the source yourself', why: 'a lead reads its own words (readback-lead-words.ts)' },
   { file: 'src/core/org/source-check.ts', has: '', why: 'the definition itself' },
   { file: 'src/core/team-charter.ts', has: 'finishes the work itself', why: 'the worker\'s charter and the words a lead has in its place' },
   { file: 'src/core/org/core-instructions.ts', has: 'Never do the work yourself', why: 'it forbids it' },

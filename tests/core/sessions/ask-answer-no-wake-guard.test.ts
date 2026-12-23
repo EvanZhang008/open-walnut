@@ -81,7 +81,6 @@ describe('every path that takes an answers_ask keeps the rule', () => {
     // Prompt text only: the approvals-off line names answers_ask as the way to settle an outward ask.
     'src/core/sessions/reply-language-context.ts': (c) => { expect(c).not.toMatch(/answers_ask\s*:|answersAsk\s*:/) },
     // A pattern only: the readback check reads the flag in a call's arguments before the call is made; it delivers no answer.
-    'src/lib/readback-kinds.ts': (c) => { expect(c).not.toMatch(/answers_ask\s*:|answersAsk\s*:/) },
     // Op text only: task_ask_answer_withdraw names the answers it takes back; it delivers no answer.
     'src/ops/tasks.ts': (c) => { expect(c).not.toMatch(/answers_ask\s*:|answersAsk\s*:/) },
     // Notice text only: the waker of a prompt is told it may deny it with answers_ask; it delivers no answer.

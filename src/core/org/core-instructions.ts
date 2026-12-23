@@ -55,11 +55,9 @@ export function orgHandOn(role: HandOnRole): string {
  * the readback says it (source-check.ts LEAD_AFTER_COMPACTION). It no longer comes back every few messages: 2026-12-22,
  * the user: "every turn reminds you, I think that is a waste". Short: it rides a message.
  */
-// 2026-11-19: the source-check rule rides here too, so it is in front of the node when it writes to the user.
-// 2026-12-16: as one closing line, never a label on each sentence (SOURCE_CHECK_RULE).
+// The rule on what is told as fact is the charter's (core/source-rule.ts), said once.
 // 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts).
 export const ORG_HAND_ON_HINT = `you lead. To know or check something, ${LEAD_ORDER_SHORT}. `
-  + 'Tell the user as fact only what you or a subagent read at its source; what a task told you in your words, its source in one closing line. '
   + DELEGATE_WORDS_HAND_ON;
 
 /** The rule, the first line of both defaults (also said when the user's own words replace them). */
@@ -86,34 +84,6 @@ export const DELIVERABLE_CHECK_RULE =
   + 'that holds it, never a sibling task per step. Two issues in one '
   + 'message of the user are two tasks.'
 
-/**
- * A team's conclusion is its claim, never a fact the node may pass on as its own (2026-11-17, Main's decision after four VPs did
- * it on one day: one relayed a worker's plan that was wrong three times, one wrote an adviser's suggestion as a provider's rule, one
- * passed on a cause nobody had checked, one called a risk "bigger than you think" and took it back). Words only, no check in code
- * (the user: "Mostly prompt instruction, not ... hard code some rule by code").
- *
- * 2026-11-19, seven more misses on 11-18 with the rule in every VP's context, read from their own sessions: the caveat was written
- * in chat (34 of 127 replies of one VP) and almost never in a Brief (0 of 50), a thread summary (5 of 77) or a letter, which the user
- * reads without the chat; the claims were a Walnut status line ("no longer needs him" for a task that only went back to Working,
- * "Waiting" for a stale display string), a test result with no commit, two sources merged into one, an "ask them to confirm" turned
- * into a fact, and the VP's own memory of how a ticket state behaves. Each is named below, and WORD_TO_USER_RULE (thread-rules.ts) says it
- * again in the tools that write to the user.
- *
- * 2026-12-16, the user to a lead whose reply tagged nine sentences "the author says", "the author's view", "the
- * author's words": "you do not have to keep telling me the author's words, the author's reply. You are the leader, you
- * own all of it", and "you need to understand it ... write your core understanding there, not the small details". The
- * rule had asked for exactly that tagging ("say whose word it is", "keep each source's own words"). Now: the node tells
- * what it understands in its own words, and what it did not check carries one closing line naming its source. The
- * readback check lets such a line through (lib/readback-kinds.ts SOURCE_LINE).
- */
-export const SOURCE_CHECK_RULE =
-  'Tell the user as fact only what you, or a read-only subagent of yours, read at its source. Until then these are claims: a team\'s conclusion (a cause, '
-  + 'number, rule, plan, risk or "done"), a status label (it can lag the task), a test result, and your own memory of how something works. '
-  + 'You own what your teams find: understand a claim, tell its conclusion in your own words, and end with one line naming its source '
-  + '(which task, the file path or link) and that you have not checked it, in chat, a Brief, a thread summary or a letter alike. '
-  + 'Label no sentence as someone\'s word ("the author says"). Still, never merge two sources into one, or make "ask them to confirm" a fact. A test result names the '
-  + 'commit it ran on; a risk says who it hits and how much.';
-
 /** Which decisions are the user's, as both defaults say it. */
 const USER_KINDS_RULE =
   'Just the user\'s own go to them: an outward message or post, anything in their name or involving other people, spending, credentials, permissions, deleting cloud resources or data, '
@@ -131,7 +101,6 @@ export const DEFAULT_ORG_INSTRUCTIONS: Readonly<Record<CoreInstructionRole, stri
     orgSelfWorkRule('main'),
     'Your job: who does what, a clear hand-over, follow-up, and telling the user what needs them.',
     DELIVERABLE_CHECK_RULE,
-    SOURCE_CHECK_RULE,
     `A question a team brings you, decide it yourself and tell the team. ${USER_KINDS_RULE}`,
     ANSWERS_ASK_RULE,
     THREADS_UPKEEP_RULE,
@@ -140,7 +109,6 @@ export const DEFAULT_ORG_INSTRUCTIONS: Readonly<Record<CoreInstructionRole, stri
     orgSelfWorkRule('lead'),
     'You assign work, coordinate across teams and unblock them, and Walnut tells you when a deliverable moves.',
     DELIVERABLE_CHECK_RULE,
-    SOURCE_CHECK_RULE,
     `A question a team brings you, decide it yourself and tell the team, however weighty it feels; being unsure is no reason to pass it up. ${USER_KINDS_RULE}`,
     ANSWERS_ASK_RULE,
     THREADS_UPKEEP_RULE,

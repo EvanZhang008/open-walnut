@@ -21,7 +21,6 @@ import { ownReadbackHooks } from './own-readback-hook.js'
 import { subagentWaitHooks } from './subagent-wait-hook.js'
 import { askLinksHooks } from './ask-links-hook.js'
 import { replyLanguageHooks } from './reply-language-hook.js'
-import { readbackGuardHooks } from './readback-guard-hook.js'
 import { transcriptReadGuardHooks } from './transcript-read-guard-hook.js'
 import { userDataExportGuardHooks } from './user-data-export-guard-hook.js'
 import { createHash } from 'node:crypto'
@@ -38,16 +37,15 @@ import type { OutwardSetting } from '../lib/outward-language.js'
  * its own, says so.
  * The host spawn template starts asks only, never an org node, so it passes none.
  * `subagent`: the session is a subagent's (its lane), which reads no open items of its own.
- * `userName`: the user's own name (config.user.name), which the readback check knows him by.
  */
-export function sessionSettingsHooks(env: NodeJS.ProcessEnv = process.env, opts: { orgRole?: OrgRole; pureLeader?: boolean; prompt?: string; subagent?: boolean; outward?: OutwardSetting | null; userName?: string | null } = {}): Record<string, unknown> | null {
+export function sessionSettingsHooks(env: NodeJS.ProcessEnv = process.env, opts: { orgRole?: OrgRole; pureLeader?: boolean; prompt?: string; subagent?: boolean; outward?: OutwardSetting | null } = {}): Record<string, unknown> | null {
   const hooks: Record<string, unknown[]> = {}
   // A subagent's session (subagent_run host, core/subagents/on-host.ts) acts as its caller: what is
   // open "for it" (open_items) is its caller's, so the hooks that read that are not its own. Its
   // guards (git, /tmp, sound, approvals, ...) are the same as every session's.
   const own = !opts.subagent
   // Concatenate per event, so two sources on the same event never drop one.
-  for (const part of [own ? compactOpenItemsHooks(env) : null, compactSummaryHooks(env), gitTmpGuardHooks(env), approvalsGuardHooks(env), tmpWriteNoteHooks(env), cloneIdentityHooks(env), shellDollarGuardHooks(env), patternSignalGuardHooks(env), soundGuardHooks(env), typecheckGuardHooks(env), codexProviderGuardHooks(env), own ? stopUnansweredHooks(env) : null, subagentWaitHooks(env), askLinksHooks(env), replyLanguageHooks(env, opts.outward ?? null), orgWorkGuardHooks(opts.orgRole === 'router' ? undefined : opts.orgRole ?? (opts.pureLeader ? 'leader' : undefined), env), ownReadbackHooks(opts.orgRole, opts.prompt ?? '', env), readbackGuardHooks(env, opts.userName ?? null, opts.pureLeader || opts.orgRole === 'main' || opts.orgRole === 'lead'), transcriptReadGuardHooks(env), userDataExportGuardHooks(env)]) {
+  for (const part of [own ? compactOpenItemsHooks(env) : null, compactSummaryHooks(env), gitTmpGuardHooks(env), approvalsGuardHooks(env), tmpWriteNoteHooks(env), cloneIdentityHooks(env), shellDollarGuardHooks(env), patternSignalGuardHooks(env), soundGuardHooks(env), typecheckGuardHooks(env), codexProviderGuardHooks(env), own ? stopUnansweredHooks(env) : null, subagentWaitHooks(env), askLinksHooks(env), replyLanguageHooks(env, opts.outward ?? null), orgWorkGuardHooks(opts.orgRole === 'router' ? undefined : opts.orgRole ?? (opts.pureLeader ? 'leader' : undefined), env), ownReadbackHooks(opts.orgRole, opts.prompt ?? '', env), transcriptReadGuardHooks(env), userDataExportGuardHooks(env)]) {
     for (const [event, groups] of Object.entries(part ?? {})) hooks[event] = [...(hooks[event] ?? []), ...(groups as unknown[])]
   }
   return Object.keys(hooks).length > 0 ? hooks : null
@@ -58,8 +56,8 @@ let hooksVersion: string | undefined
  * The hooks this build gives a session, as one short hash: every role, with every hook on. A session
  * whose spawn recorded another (SessionRecord.appliedHooksVersion) runs an older set, since the CLI
  * reads its hooks once at start. Its next compaction respawns it on this one
- * (sessions/prompt-refresh-respawn.ts): 2026-12-04, a VP whose CLI had run since the day before told
- * the user an unchecked cause with no readback check mounted, hours after that check went live.
+ * (sessions/prompt-refresh-respawn.ts): 2026-12-04, a VP whose CLI had run since the day before kept
+ * working without a hook that had gone live hours earlier.
  */
 export function sessionHooksVersion(): string {
   if (hooksVersion) return hooksVersion

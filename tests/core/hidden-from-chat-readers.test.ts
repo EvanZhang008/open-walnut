@@ -16,12 +16,15 @@ import { describe, expect, it } from 'vitest'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { cliAddedOf } from '../../src/lib/walnut-added.js'
 import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
-import { HIDDEN_FROM_CHAT_MARK, readbackHoldKind } from '../../src/lib/hidden-from-chat.js'
+import { HIDDEN_FROM_CHAT_MARK, KEPT_AFTER_READBACK, readbackHoldKind } from '../../src/lib/hidden-from-chat.js'
 import { withWholeAssistantRawText, withoutAssistantRawText } from '../../src/lib/raw-reply.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
-import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 
 const ROOT = path.resolve(__dirname, '../..')
+
+// The notes a check Walnut had until 2026-12-23 wrote into transcripts (old chats still hold them), as it wrote them.
+const HELD_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${KEPT_AFTER_READBACK}: the user has read it. Never write it again, whole or in part, unless another note here asks for its translation. Do what this note asks, then write below it only what that adds or corrects, in a line or a few. Write no word about this note. `
+const QUIET_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${KEPT_AFTER_READBACK}: the user has read it. Never write it again. `
 
 /** A Stop hook's reason as Claude Code writes it into the transcript (an injected user line). */
 const feedback = (reason: string, uuid: string, parentUuid: string) => JSON.stringify({

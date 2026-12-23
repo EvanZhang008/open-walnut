@@ -116,6 +116,7 @@ import { oneMatterNow } from '../org/thread-one-matter.js'
 import { settleNow } from '../org/thread-settle.js'
 import { withDoneKinds } from '../org/thread-done-kind.js'
 import { TEAM_CHARTER, TEAM_CHARTER_NODE, TEAM_CHARTER_PURE_LEADER, TEAM_CHARTER_WORKER } from '../team-charter.js'
+import { SOURCE_RULE } from '../source-rule.js'
 import { leadsOthersNow } from '../org/leads-others.js'
 import { log } from '../../logging/index.js'
 import { WORK_PLACE_RULE, taskDirLine } from '../work-place.js'
@@ -1030,6 +1031,8 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     // subagent_run: the native Agent tool first, a Walnut subagent only where it cannot go (T3 Code's rule too).
     + 'Words: a "subagent" is your Agent tool (subagent_run only for another host or engine), '
     + 'never a Walnut task; a "subtask", "worker" or "task" is a Walnut task.\n\n'
+    // What may be told as fact: the one place it is said (source-rule.ts), for every role.
+    + SOURCE_RULE + '\n\n'
     // Waiting is the session's job (see 6 above). Not Main's: it never parks (2e).
     + (mainAgent ? '' : 'When the rest of the work waits on something outside Walnut and the user (CI, '
     + 'a review, a reply), never ask the user to watch it: arm a trigger yourself '

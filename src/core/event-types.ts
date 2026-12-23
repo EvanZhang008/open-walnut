@@ -901,7 +901,7 @@ export interface SessionReplySentBackEvent {
 }
 
 /**
- * A Stop hook (the readback check's, providers/readback-guard-hook.ts, or any other) sent the turn on past the
+ * A Stop hook sent the turn on past the
  * reply it had ended on: its note came down the session's stream right after that reply. The reply stays in every chat; the server logs
  * the hold. `msgId`: the held reply's message.
  */

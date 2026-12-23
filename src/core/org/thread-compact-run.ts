@@ -29,7 +29,6 @@
  * Nothing here runs on a follower (it holds no threads), and nothing marks anything read.
  */
 import { log } from '../../logging/index.js';
-import { THREAD_SOURCE_LINE } from '../../lib/readback-kinds.js';
 import { experimentCache } from '../experimental-cache.js';
 import { EXPERIMENTAL_FEATURES } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -269,13 +268,14 @@ async function dropSpentUndos(taskId: string, ids: readonly string[], now: numbe
   }
 }
 
-// The line as the readback hook's refusal asks for it, to its end; a line with more on it (a path, a
-// link) is left in his words.
+// A closing line such as "Source: this thread's own replies; not checked by me", to its end. A check Walnut had
+// until 2026-12-23 asked nodes for it; one that still writes it has it taken off the words he reads. Only that
+// form: a line with more on it (a path, a link) is left in his words.
+const THREAD_SOURCE_LINE = '(^|\n|\\\\n|":")[ \\t>*_#|0-9.)-]*(sources?|\u6765\u6e90|\u51fa\u5904)[ \\t*_]*(\\([^)\n]*\\))?[ \\t*_]*(:|\uff1a| - )[ \\t*_]*this thread(.|\u2019)?s (own )?(earlier )?repl(y|ies)';
 const THREAD_SOURCE_RE = new RegExp(`${THREAD_SOURCE_LINE}([ \\t]*([;,][ \\t]*not checked by me|\\([^)\\n]*\\)|\\.))*[ \\t]*(?=\\n|$)`, 'gi');
 /**
- * A node's combined words without the source line that names the thread's own replies (readback-kinds.ts
- * THREAD_SOURCE_LINE), and whether there was one: it answers Walnut's readback check, not him, and the
- * replies it names stay in the card's fold. Pure.
+ * A node's combined words without the source line that names the thread's own replies, and whether there was
+ * one: it answered a check, not him, and the replies it names stay in the card's fold. Pure.
  */
 export function withoutThreadSourceLine(text: string): { text: string; named: boolean } {
   let named = false;

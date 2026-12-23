@@ -20,7 +20,6 @@ import { NOTE_REORG_CAP } from '../core/note-budget.js'
 import { isInboxProject } from '../core/inbox-project.js'
 import { agentStatusView, summaryAt, SUMMARY_IS_HISTORY } from '../core/user-status.js'
 import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM, USER_KIND_WORDS_PARAM, DESIGN_REVIEW_PARAM } from '../core/org/user-kind.js'
-import { WORD_TO_USER_RULE } from '../core/org/thread-rules.js'
 import { laneById, normalizeLanes, placeCard } from '../core/boards/board-lanes.js'
 import { agentMemoryRoomWords, agentMemoryWriterNote, type AgentMemory } from '../core/sessions/agent-memory.js'
 import {
@@ -1506,7 +1505,7 @@ defineOp({
     + 'The answer is a receipt: the letter\'s size against its limit and the lines that break its rules (issues), never the letter itself; fix those lines with another write, and read the letter with brief_read. '
     + 'One thing per line: a line holding three or more of "；", ";" or "、" outside its task pills reads as a list and comes back '
     + 'in issues as "holds several things"; write each thing as its own line with its own task instead of joining them. '
-    + `${WORD_TO_USER_RULE} task defaults to your own task.`,
+    + 'task defaults to your own task.',
   answer: BRIEF_WRITE_ANSWER,
   input: {
     content: z.string().max(16000).optional().describe('The whole letter (Markdown, the three sections). Only your own lines are held to the length limit (`limit` in the reply); the lines Walnut adds, the headings and "None" lines are not counted'),

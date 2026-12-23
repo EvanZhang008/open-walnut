@@ -12,7 +12,7 @@ import {
 } from './org-answer-shapes.js'
 import { CONTENT_MAX_CHARS } from './answer.js'
 import type { OpCall } from './core.js'
-import { WORD_TO_USER_RULE, THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
+import { THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../core/org/thread-rules.js'
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
 import { THREAD_DESCRIPTION_MAX, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model-facts.js'
 import { LATEST_MAX } from '../lib/thread-latest.js'
@@ -35,7 +35,7 @@ import { callArgs, withCorrectedCall } from './thread-corrected-call.js'
  * (sessions/session-context.ts threadsLine, in the `org-role` block). Until 2026-11-22 every op
  * carried a 5 K copy, so the first thread_update of a process loaded 16 K, about 4.3K tokens
  * (1,718 calls in 7 days). A rule some keeper's prompt lacks rides the op it applies to:
- * THREADS_OPTIONS_RULE and WORD_TO_USER_RULE (no prompt), THREADS_MOVE_RULE (a task with Threads
+ * THREADS_OPTIONS_RULE (no prompt), THREADS_MOVE_RULE (a task with Threads
  * on gets another last line). Since 2026-12-11 the card-line rules of one matter (thread-rules.ts
  * threadsOneTagRules) leave three more to the op that meets them: when to open a thread, never as a
  * progress feed (thread_create below), and one place per update with the proof never only in a
@@ -352,7 +352,7 @@ defineOp({
     + 'ask him: {"id":"th-...","state":"needs","reply":"<what he decides, what you recommend>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
     + 'after he reacted: known "<tm-id>" or "all", or close "acked" or "dropped" (user_words quoting him when he asked for it); '
     + 'the same subject as another open thread: {"id":"th-...","merge_into":"th-..."} alone. '
-    + `A refusal names the call that goes through. Answers a receipt; thread_get reads the thread. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
+    + `A refusal names the call that goes through. Answers a receipt; thread_get reads the thread. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   // 2026-11-23: names agents sent for these in real use (72 hours of sessions): read as the declared ones
   // (thread_id is read as id by every thread op: arg-hints.ts).
   renamedInput: [{ from: 'summary', to: 'reply' }],
@@ -452,7 +452,7 @@ defineOp({
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","text":"<the post>","from":"mail","reply":"<what he decides and what you recommend>",'
     + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. `
     + 'For his chat: {"from":"chat","title":"...","tldr":"...","description":"..."} takes every message of his still held this turn, or the ones messages names. '
-    + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
+    + `${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
   renamedInput: [{ from: 'summary', to: 'reply' }],
   input: CREATE_INPUT,

@@ -56,8 +56,9 @@ export function sentBackForThreads(content: unknown): boolean {
 }
 
 /**
- * Words every note of the readback check's turn-end hold carries (providers/readback-guard-hook.ts, HELD_NOTE):
- * the reply before such a note told a cause, a number or a finished write with nothing read at its source. It
+ * Words every note of the readback check's turn-end hold carried. That check (a program that scanned a reply for
+ * claims) was removed on 2026-12-23; old transcripts hold its notes, so the readers below stay.
+ * The reply before such a note told a cause, a number or a finished write with nothing read at its source. It
  * stays in the chat, and the session writes below it only what the read adds or corrects.
  * 2026-12-23, the user, "see so many times": his answer was drawn, then gone, then ten seconds of tool calls,
  * then nearly the same answer again. From 2026-12-14 the note took the reply out of every chat and had it

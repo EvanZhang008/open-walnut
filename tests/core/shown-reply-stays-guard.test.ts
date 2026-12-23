@@ -23,11 +23,14 @@ import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
 import { lastWordsOf, noticeOfSaid } from '../../src/core/sessions/session-request-notify.js'
 import { replyLanguageKeptReason, replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
-import { READBACK_KEPT_SINCE, SENT_BACK_FOR_READBACK, HIDDEN_FROM_CHAT_MARK, sentBackReply } from '../../src/lib/hidden-from-chat.js'
+import { KEPT_AFTER_READBACK, READBACK_KEPT_SINCE, SENT_BACK_FOR_READBACK, HIDDEN_FROM_CHAT_MARK, sentBackReply } from '../../src/lib/hidden-from-chat.js'
 import { replyWasShown } from '../../src/lib/reply-language-live.js'
-import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { NO_ACTION_TAG, noActionRows } from '../../src/lib/turn-end-marker.js'
 import { shapeTurns } from '../../web/src/utils/turn-shape.js'
+
+// The notes a check Walnut had until 2026-12-23 wrote into transcripts (old chats still hold them), as it wrote them.
+const HELD_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${KEPT_AFTER_READBACK}: the user has read it. Never write it again, whole or in part, unless another note here asks for its translation. Do what this note asks, then write below it only what that adds or corrects, in a line or a few. Write no word about this note. `
+const QUIET_NOTE = `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${KEPT_AFTER_READBACK}: the user has read it. Never write it again. `
 
 const ROOT = path.resolve(__dirname, '../..')
 const REPLY = 'Yes, version two. It writes only its own table, and customers read the old one.'

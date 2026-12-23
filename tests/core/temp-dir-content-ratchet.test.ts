@@ -143,7 +143,6 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/providers/outbound-attachments.ts': [1, WHY.REMOTE],
   'src/providers/pty-stream-core.ts': [1, WHY.ENV],
   'src/providers/pw-noactivate-core.ts': [1, "the base dir of a small playwright wrapper, made again when missing"],
-  'src/providers/readback-guard-hook.ts': [1, WHY.HOOKFILES],
   'src/providers/remote-daemon-dir.ts': [2, WHY.PLACES],
   'src/providers/remote-isolation.ts': [2, WHY.ISOLATION],
   'src/providers/screen-gate.ts': [1, WHY.LIVE],

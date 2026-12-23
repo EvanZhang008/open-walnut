@@ -15,8 +15,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-org-self-work-rule'))
 
-import { DEFAULT_ORG_INSTRUCTIONS, ORG_SELF_COMMAND_LIMIT, SOURCE_CHECK_RULE, orgSelfWorkRule } from '../../../src/core/org/core-instructions.js'
-import { WORD_TO_USER_RULE } from '../../../src/core/org/thread-rules.js'
+import { DEFAULT_ORG_INSTRUCTIONS, ORG_SELF_COMMAND_LIMIT, orgSelfWorkRule } from '../../../src/core/org/core-instructions.js'
+import { SOURCE_RULE } from '../../../src/core/source-rule.js'
 import { coreInstructionsBlock, defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { orgRoleOfPrompt } from '../../../src/core/org/org-prompt-role.js'
 import { orgWorkReminder } from '../../../src/providers/org-work-guard-hook.js'
@@ -57,29 +57,16 @@ describe('Main and a VP never do the work themselves', () => {
     expect(orgSelfWorkRule('main')).toMatch(/org_send/)
   })
 
-  it('both defaults say a team\'s conclusion is no fact until checked at its source, with who a risk hits', () => {
-    // 2026-11-17: four VPs passed a worker's or an adviser's word to the user as fact on one day.
-    for (const role of ['main', 'lead'] as const) {
-      expect(DEFAULT_ORG_INSTRUCTIONS[role].split('\n')).toContain(SOURCE_CHECK_RULE)
-    }
-    expect(SOURCE_CHECK_RULE).toMatch(/only what you, or a read-only subagent of yours, read at its source/)
-    // 2026-12-16: told in the node's own words with one closing line on the source, never a label on each sentence.
-    expect(SOURCE_CHECK_RULE).toMatch(/tell its conclusion in your own words, and end with one line naming its source \(which task, the file path or link\) and that you have not checked it/)
-    expect(SOURCE_CHECK_RULE).toMatch(/Label no sentence as someone's word/)
-    expect(SOURCE_CHECK_RULE).not.toMatch(/whose word it is|each source's own words/)
-    expect(WORD_TO_USER_RULE).toMatch(/use your own words, end with one line on the source of what you did not check/)
-    expect(SOURCE_CHECK_RULE).toMatch(/a risk says who it hits and how much/)
-    // 2026-11-19: the kinds of claim the 11-18 misses were made of, and every surface the user reads.
-    for (const kind of ['a status label (it can lag the task)', 'a test result', 'your own memory of how something works', 'never merge two sources',
-      '"ask them to confirm"', 'names the commit', 'a Brief, a thread summary or a letter']) expect(SOURCE_CHECK_RULE).toContain(kind)
-  })
-
-  it('every tool that writes what the user reads says the source-check rule at the moment of writing', async () => {
+  it('what may be told as fact is said in one place, with its reason, and in no copy', async () => {
+    // 2026-12-23, the user: one paragraph in the prompt that gives the reason, no program that scans replies
+    // for words, and no copy of the rule in each role's instructions or in the ops that write to him.
+    expect(SOURCE_RULE).toMatch(/only what you, or an agent you sent, read at its source/)
+    expect(SOURCE_RULE).toMatch(/Why: they act on your word and cannot see what you read/)
+    expect(SOURCE_RULE).toMatch(/What the user just told you is known: act on it, it needs no source/)
+    expect(SOURCE_RULE.length).toBeLessThanOrEqual(450)
+    for (const role of ['main', 'lead'] as const) expect(DEFAULT_ORG_INSTRUCTIONS[role]).not.toMatch(/read at its source/)
     const { listOps } = await import('../../../src/ops/index.js')
-    const ops = new Map(listOps().map((op) => [op.name, op]))
-    for (const name of ['brief_write', 'thread_update', 'thread_create', 'human_inbox_send']) {
-      expect(ops.get(name)?.description, name).toContain(WORD_TO_USER_RULE)
-    }
+    for (const op of listOps()) expect(op.description, op.name).not.toMatch(/source of what you did not|read at its source/)
   })
 
   it('an org node reads no line telling it to do the work itself, in every role variant', () => {
