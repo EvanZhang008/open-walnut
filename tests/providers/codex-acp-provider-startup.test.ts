@@ -10,7 +10,7 @@
  * to `codex app-server` as startup `-c` overrides. These tests run the installed
  * adapter against a stand-in `codex` that records its argv.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -46,6 +46,35 @@ async function appServerArgv(codexConfig: string | undefined): Promise<string[]>
     child.kill('SIGKILL')
   }
 }
+
+/** The approvals_reviewer the adapter starts a thread with, against the mock Codex. */
+async function threadReviewer(extra: NodeJS.ProcessEnv): Promise<unknown> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-acp-reviewer-'))
+  dirs.push(dir)
+  const log = path.join(dir, 'log.jsonl')
+  const env: NodeJS.ProcessEnv = { ...process.env, CODEX_PATH: path.join(__dirname, 'mock-codex-app-server.mjs'), CODEX_HOME: dir, MOCK_CODEX_LOG: log, OPENAI_API_KEY: 'test' }
+  for (const key of ['CODEX_CONFIG', 'MODEL_PROVIDER', 'MOCK_REVIEWER']) delete env[key]
+  const child = spawn(process.execPath, [ADAPTER], { env: { ...env, ...extra }, stdio: ['pipe', 'ignore', 'ignore'] })
+  try {
+    child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1, clientCapabilities: {} } }) + '\n')
+    child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: dir, mcpServers: [] } }) + '\n')
+    const start = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '').split('\n').find((l) => l.includes('"thread/start"') && l.endsWith('}'))
+    await vi.waitFor(() => expect(start(), 'the adapter never started a thread').toBeTruthy(), { timeout: 20_000, interval: 50 })
+    return (JSON.parse(start()!) as { params: { config: Record<string, unknown> } }).params.config.approvals_reviewer
+  } finally {
+    child.kill('SIGKILL')
+  }
+}
+
+describe('codex-acp settles who reviews approvals', () => {
+  it('names the person when no config names a reviewer, and leaves a named one (Codex 0.180 reviews its own requests by default)', async () => {
+    expect(await threadReviewer({})).toBe('user')
+    expect(await threadReviewer({ MOCK_CONFIG_UNREADABLE: '1' })).toBe('user')
+    expect(await threadReviewer({ MOCK_REVIEWER: 'user' })).toBe('user')
+    expect(await threadReviewer({ MOCK_REVIEWER: 'auto_review' })).toBeUndefined()
+    expect(await threadReviewer({ CODEX_CONFIG: JSON.stringify({ approvals_reviewer: 'auto_review' }) })).toBe('auto_review')
+  }, 90_000)
+})
 
 describe('codex-acp starts app-server with the CODEX_CONFIG provider', () => {
   it('lifts model_provider and its model_providers entry to startup overrides', async () => {

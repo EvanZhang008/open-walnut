@@ -1,8 +1,8 @@
 /**
  * The thread config a direct Codex thread starts with (thread/start, thread/resume), as
  * the codex-acp adapter built it, and what the host's own Codex config says that Walnut
- * keeps (its MCP server names, its workspace-write sandbox table). Plus two small helpers
- * of the connection.
+ * keeps (its MCP server names, its workspace-write sandbox table, who reviews approvals).
+ * Plus two small helpers of the connection.
  */
 
 import type { AppServerRpc } from './rpc.js'
@@ -18,6 +18,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * The thread config, as the adapter built it: CODEX_CONFIG, the session folder
  * trusted (so its project instructions load), and the session's MCP mounts unless
  * Codex's own config already names a server of that name.
+ *
+ * Who reviews an approval request is always settled, never left to Codex's default: the
+ * reviewer CODEX_CONFIG or the host's own config names, else the person. Codex 0.180 turned
+ * its default for a workspace-write session on OpenAI's endpoint from the person to its own
+ * automatic review, so an upgrade alone would stop those requests from reaching the chat.
+ * The person is named even when the host's config names them: a resumed thread keeps the
+ * reviewer it saved over the host's config, and only the thread config outranks that.
  */
 export async function buildThreadConfig(
   rpc: AppServerRpc, base: Record<string, unknown>, env: NodeJS.ProcessEnv, cwd: string, mcpServers: AcpMcpServer[] | undefined,
@@ -27,6 +34,7 @@ export async function buildThreadConfig(
   projects[cwd] = { ...(isRecord(projects[cwd]) ? projects[cwd] as Record<string, unknown> : {}), trust_level: 'trusted' }
   config.projects = projects
   const host = await readHostConfig(rpc, cwd)
+  if (!config.approvals_reviewer && (host.reviewer ?? 'user') === 'user') config.approvals_reviewer = 'user'
   if (mcpServers && mcpServers.length > 0) {
     const own = env.DISABLE_MCP_CONFIG_FILTERING === 'true' ? new Set<string>() : host.mcpNames
     const mounts: Record<string, unknown> = isRecord(config.mcp_servers) ? { ...config.mcp_servers } : {}
@@ -44,18 +52,20 @@ export async function buildThreadConfig(
   return { config, workspaceWrite: host.workspaceWrite }
 }
 
-/** What the host's own Codex config says for this folder: its MCP server names and workspace-write table. */
-async function readHostConfig(rpc: AppServerRpc, cwd: string): Promise<{ mcpNames: Set<string>; workspaceWrite?: WorkspaceWriteTable }> {
+/** What the host's own Codex config says for this folder: its MCP server names, workspace-write table and approvals reviewer. */
+async function readHostConfig(rpc: AppServerRpc, cwd: string): Promise<{ mcpNames: Set<string>; workspaceWrite?: WorkspaceWriteTable; reviewer?: string }> {
   const mcpNames = new Set<string>()
   let workspaceWrite: WorkspaceWriteTable | undefined
+  let reviewer: string | undefined
   try {
     const resp: Record<string, unknown> = await rpc.request('config/read', { includeLayers: true, cwd }, CONFIG_READ_TIMEOUT_MS)
     const add = (c: unknown) => { if (isRecord(c) && isRecord(c.mcp_servers)) for (const n of Object.keys(c.mcp_servers)) mcpNames.add(n) }
     add(resp.config)
     for (const layer of Array.isArray(resp.layers) ? resp.layers : []) add(isRecord(layer) ? layer.config : undefined)
     if (isRecord(resp.config) && isRecord(resp.config.sandbox_workspace_write)) workspaceWrite = resp.config.sandbox_workspace_write
-  } catch { /* unread: every mount is offered, the mode's sandbox as it is */ }
-  return { mcpNames, workspaceWrite }
+    if (isRecord(resp.config) && typeof resp.config.approvals_reviewer === 'string') reviewer = resp.config.approvals_reviewer
+  } catch { /* unread: every mount is offered, the mode's sandbox as it is, the person reviews */ }
+  return { mcpNames, workspaceWrite, reviewer }
 }
 
 /** Codex's last model call of the turn, as ACP PromptResponse.usage: input net of the cached part, as the adapter reported it. */

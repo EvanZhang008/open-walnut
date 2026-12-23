@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index af0a0d9..5fed196 100755
+index af0a0d9..ef7abfd 100755
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -22065,14 +22065,167 @@ var Logger = class {
@@ -173,7 +173,21 @@ index af0a0d9..5fed196 100755
    }
    attachLogs(codex);
    const reader = createJSONRPCReader(codex.stdout);
-@@ -29710,7 +29863,8 @@ var CodexAcpServer = class _CodexAcpServer {
+@@ -27401,6 +27554,13 @@ var CodexAcpClient = class {
+       }]))
+     };
+     const configWithWorkspaceRoots = mergeSandboxWorkspaceWriteRoots(mergedConfig, additionalDirectories);
++    // Walnut: who reviews an approval request is never left to Codex's default, which 0.180 turned
++    // from the person to its own automatic review: the reviewer a config names, else the person
++    // (named even when the host's config names them: a resumed thread's saved reviewer outranks it).
++    if (!configWithWorkspaceRoots["approvals_reviewer"]) {
++      const host = await this.codexClient.configRead({ includeLayers: false, cwd: projectPath }).catch(() => null);
++      if ((host?.config?.["approvals_reviewer"] ?? "user") === "user") configWithWorkspaceRoots["approvals_reviewer"] = "user";
++    }
+     if (mcpServers.length === 0) {
+       return configWithWorkspaceRoots;
+     }
+@@ -29710,7 +29870,8 @@ var CodexAcpServer = class _CodexAcpServer {
        authMethods: getCodexAuthMethods(_params.clientCapabilities),
        _meta: {
          steering: {
@@ -183,7 +197,7 @@ index af0a0d9..5fed196 100755
          },
          goal: {
            version: GOAL_EXTENSION_VERSION,
-@@ -30022,6 +30176,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30022,6 +30183,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
      return null;
    }
    async loadSession(params) {
@@ -191,7 +205,7 @@ index af0a0d9..5fed196 100755
      logger.log("Loading session...", { sessionId: params.sessionId });
      const {
        sessionId,
-@@ -30042,6 +30197,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30042,6 +30204,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
      };
    }
    async resumeSession(params) {
@@ -199,7 +213,7 @@ index af0a0d9..5fed196 100755
      logger.log("Resuming session...", { sessionId: params.sessionId });
      const [sessionId, modelState, modeState] = await this.getOrCreateSession(params);
      logger.log("Session resumed", {
-@@ -30129,6 +30285,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30129,6 +30292,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
      return this.sessionOpenGenerations.get(sessionId) === this.getSessionGeneration(sessionId);
    }
    async newSession(params) {
@@ -207,7 +221,7 @@ index af0a0d9..5fed196 100755
      logger.log("Starting new session...");
      const [sessionId, modelState, modeState] = await this.getOrCreateSession(params);
      logger.log("New session created", {
-@@ -30389,6 +30546,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30389,6 +30553,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
     *     outcome of starting a new turn.
     */
    async performSteeringRequest(params) {
@@ -215,7 +229,7 @@ index af0a0d9..5fed196 100755
      logger.log("Steering session requested", {
        sessionId: params.sessionId,
        prompt: params.prompt
-@@ -30403,6 +30561,13 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30403,6 +30568,13 @@ Check ${configPath} and project .codex directories, especially their config.toml
          return { outcome: "injected" };
        }
      }
@@ -229,7 +243,7 @@ index af0a0d9..5fed196 100755
      return await this.startNewTurnFromSteering(params);
    }
    /**
-@@ -30541,7 +30706,8 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -30541,7 +30713,8 @@ Check ${configPath} and project .codex directories, especially their config.toml
      }
      return {
        sessionId,
@@ -239,7 +253,7 @@ index af0a0d9..5fed196 100755
      };
    }
    createSessionConfigOptions(sessionState) {
-@@ -31193,6 +31359,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
+@@ -31193,6 +31366,7 @@ Check ${configPath} and project .codex directories, especially their config.toml
      return turnId;
    }
    async prompt(params, signal, onTurnStarted) {
@@ -247,7 +261,7 @@ index af0a0d9..5fed196 100755
      logger.log("Prompt received", {
        sessionId: params.sessionId,
        prompt: params.prompt
-@@ -32728,7 +32895,10 @@ function startAcpServer() {
+@@ -32728,7 +32902,10 @@ function startAcpServer() {
      authRequest: authRequestString ?? null,
      defaultAuthRequest: defaultAuthRequest ?? null
    });

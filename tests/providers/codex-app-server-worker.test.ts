@@ -701,6 +701,46 @@ describe('direct Codex: approvals', () => {
     expect(answer).toEqual({ decision: 'acceptForSession' })
   })
 
+  const reviewer = (method: string) => requests(method).map((r) => (r.params!.config as { approvals_reviewer?: string }).approvals_reviewer)
+
+  it('every thread names the person as reviewer when nobody named one, on a start and on a resume (Codex 0.180 reviews its own requests by default)', async () => {
+    const { w, threadId } = await startSession()
+    expect(reviewer('thread/start')).toEqual(['user'])
+    await op(w, 'shutdown')
+    const w2 = await startWorker()
+    expect((await op(w2, 'loadSession', { providerSessionId: threadId, cwd: tmpDir })).ok).toBe(true)
+    expect(reviewer('thread/resume')).toEqual(['user'])
+    await op(w2, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'ASK_CMD' })
+    await waitFor(records, (r) => metas(r).some((e) => e.type === 'permission-requested'), 'permission request')
+  })
+
+  it('a host config Codex could not read leaves the person as reviewer', async () => {
+    await startSession({ MOCK_CONFIG_UNREADABLE: '1' })
+    expect(reviewer('thread/start')).toEqual(['user'])
+  })
+
+  it('a thread that saved automatic review asks the person again on a host whose config names the person', async () => {
+    const { w, threadId } = await startSession({ CODEX_CONFIG: JSON.stringify({ approvals_reviewer: 'auto_review' }) })
+    await op(w, 'shutdown')
+    const w2 = await startWorker({ MOCK_REVIEWER: 'user' })
+    expect((await op(w2, 'loadSession', { providerSessionId: threadId, cwd: tmpDir })).ok).toBe(true)
+    await op(w2, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'ASK_CMD' })
+    await waitFor(records, (r) => metas(r).some((e) => e.type === 'permission-requested'), 'permission request')
+  })
+
+  it('the reviewer the host\'s own config names stays', async () => {
+    const { w } = await startSession({ MOCK_REVIEWER: 'auto_review' })
+    expect(reviewer('thread/start')).toEqual([undefined])
+    await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'ASK_CMD' })
+    await waitTurn('c1')
+    expect(agentText()).toContain('reviewed by auto_review')
+  })
+
+  it('the reviewer CODEX_CONFIG names stays', async () => {
+    await startSession({ CODEX_CONFIG: JSON.stringify({ approvals_reviewer: 'auto_review' }) })
+    expect(reviewer('thread/start')).toEqual(['auto_review'])
+  })
+
   it('an MCP tool approval is marked as one and keeps its persist choice', async () => {
     const { pending, answer } = await ask('ASK_MCP', 'allow_session')
     const request = records().find((r) => r.kind === 'acp' && (r.frame as { method?: string }).method === 'session/request_permission')

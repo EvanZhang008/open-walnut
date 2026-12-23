@@ -49,7 +49,11 @@
  *                     the same turn; says "peeked", ends
  * thread/compact/start runs a compaction turn; review/start runs a child turn (its own id,
  * rootTurnId = the answered id) that says "review: <instructions>", ended under the root id.
- * config/read gives MOCK_SANDBOX_WW (JSON) as the [sandbox_workspace_write] table.
+ * config/read gives MOCK_SANDBOX_WW (JSON) as the [sandbox_workspace_write] table and
+ * MOCK_REVIEWER as the host's approvals_reviewer (MOCK_CONFIG_UNREADABLE: it fails).
+ * A thread whose config names no reviewer, on a host that names none, gets Codex 0.180's
+ * default: Codex reviews its own requests, and ASK_CMD and ASK_FILE never ask the client.
+ * A resumed thread keeps the reviewer it saved unless the resume's config names one, as Codex does.
  * A thread id ending in 0000locked: thread/resume fails as an unreadable rollout would.
  * A thread with a rollout under CODEX_HOME/sessions/<y>/<m>/<d>/rollout-*-<id>.jsonl resumes
  * only as Codex 0.171 resumes one: the provider id its session_meta records must be defined
@@ -339,6 +343,7 @@ async function runTurn(t, text) {
     case 'ASK_CMD': {
       const itemId = `call_${t.id}`
       notify('item/started', { threadId, turnId: t.id, item: { type: 'commandExecution', id: itemId, command: 'rm -rf build', cwd: '/tmp', status: 'inProgress', commandActions: [] } })
+      if (reviewer !== 'user') { message(t.id, `reviewed by ${reviewer}`); finish('completed'); return }
       const answer = await askClient('item/commandExecution/requestApproval', { threadId, turnId: t.id, itemId, command: 'rm -rf build', cwd: '/tmp', reason: 'cleanup' })
       log({ kind: 'approval-answer', method: 'item/commandExecution/requestApproval', answer })
       if (t.done) return
@@ -349,6 +354,7 @@ async function runTurn(t, text) {
     case 'ASK_FILE': {
       const itemId = `patch_${t.id}`
       notify('item/started', { threadId, turnId: t.id, item: { type: 'fileChange', id: itemId, status: 'inProgress', changes: [{ path: '/tmp/a.txt', kind: { type: 'add' }, diff: 'hello\n' }] } })
+      if (reviewer !== 'user') { message(t.id, `reviewed by ${reviewer}`); finish('completed'); return }
       const answer = await askClient('item/fileChange/requestApproval', { threadId, turnId: t.id, itemId, reason: null, grantRoot: null })
       log({ kind: 'approval-answer', method: 'item/fileChange/requestApproval', answer })
       if (t.done) return
@@ -374,11 +380,17 @@ async function runTurn(t, text) {
 
 function fail(id, message, data) { send({ id, error: { code: -32600, message, ...(data ? { data } : {}) } }) }
 
+/** Who reviews the thread's approval requests, as Codex 0.180 settles it on OpenAI's endpoint. */
+let reviewer = 'auto_review'
+const reviewerOf = (params, saved) => params.approvalsReviewer ?? params.config?.approvals_reviewer ?? saved ?? process.env.MOCK_REVIEWER ?? 'auto_review'
+
 async function handle(msg) {
   const { id, method, params = {} } = msg
   log({ kind: 'request', method, params })
   switch (method) {
     case 'initialize': return send({ id, result: { userAgent: 'mock-codex/0.167.0', codexHome: HOME, platformFamily: 'unix', platformOs: 'linux' } })
+    // The codex-acp adapter asks this before it starts a thread: this endpoint needs no sign-in.
+    case 'account/read': return send({ id, result: { account: null, requiresOpenaiAuth: false } })
     case 'model/list': return send({ id, result: { data: MODELS, nextCursor: null } })
     // The transcript read guard's hook (acp-transcript-guard.ts) as Codex lists it: trusted when the
     // hash on the command line is the one this mock "computes" (MOCK_CODEX_HOOK_HASH; any hash without it).
@@ -392,8 +404,10 @@ async function handle(msg) {
       }
       return send({ id, result: { data: [{ cwd: params.cwds?.[0] ?? '', hooks, errors: [], warnings: [] }] } })
     }
-    case 'config/read': return send({ id, result: { config: {
+    case 'config/read': if (process.env.MOCK_CONFIG_UNREADABLE) return fail(id, 'failed to load configuration')
+      return send({ id, result: { config: {
       model_provider: 'mock', mcp_servers: { own_server: { command: 'x' } },
+      ...(process.env.MOCK_REVIEWER ? { approvals_reviewer: process.env.MOCK_REVIEWER } : {}),
       ...(process.env.MOCK_SANDBOX_WW ? { sandbox_workspace_write: JSON.parse(process.env.MOCK_SANDBOX_WW) } : {}),
     }, origins: {}, layers: [] } })
     case 'mcpServerStatus/list': return send({ id, result: { data: [{ name: 'own_server', tools: { a: {}, b: {} }, resources: [], authStatus: 'unsupported' }], nextCursor: null } })
@@ -433,8 +447,9 @@ async function handle(msg) {
       return
     }
     case 'thread/start': {
+      reviewer = reviewerOf(params)
       threadId = randomUUID()
-      saveThread(threadId, { cwd: params.cwd, turns: [] })
+      saveThread(threadId, { cwd: params.cwd, turns: [], reviewer })
       // MOCK_UNSEEN_GOAL: the thread has an active goal Codex goes on with by itself (as after a resume).
       if (process.env.MOCK_UNSEEN_GOAL) setTimeout(() => { goal = { objective: 'COUNT 50', status: 'active', n: 50, step: 0, createdAt: 1795073268 }; goalTurn() }, 50)
       return send({ id, result: { thread: { id: threadId, turns: [] }, model: 'gpt-mock', modelProvider: 'mock', reasoningEffort: 'medium', cwd: params.cwd, approvalPolicy: 'on-request', sandbox: { type: 'workspaceWrite' } } })
@@ -453,6 +468,7 @@ async function handle(msg) {
       const named = params.modelProvider ?? params.config?.model_provider
       if (recorded && named && named !== recorded) return fail(id, `failed to load configuration: Cannot change this thread's model provider from \`${recorded}\` to \`${named}\` on resume.`)
       threadId = params.threadId
+      reviewer = reviewerOf(params, saved.reviewer)
       const turns = params.excludeTurns ? [] : saved.turns || []
       return send({ id, result: { thread: { id: threadId, turns }, model: 'gpt-mock', modelProvider: 'mock', reasoningEffort: 'high', cwd: params.cwd } })
     }

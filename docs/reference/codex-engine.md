@@ -354,7 +354,13 @@ Walnut or picked for the session:
 - the approval and sandbox policy of the session's permission mode. A start that names no mode
   takes it from `approval_policy` and `sandbox_mode` in `~/.codex/config.toml` on this machine.
   In the Agent mode (workspace write), your `[sandbox_workspace_write]` table (writable roots,
-  network access, the temp directory switches) is kept in the sandbox each turn sends.
+  network access, the temp directory switches) is kept in the sandbox each turn sends;
+- who reviews approval requests, when neither your `config.toml` nor `CODEX_CONFIG` names an
+  `approvals_reviewer`: you (`user`), so the requests come to the chat. Codex 0.180 changed its own
+  default to automatic review for workspace-write sessions on OpenAI's endpoint; Walnut always names
+  the reviewer, so a Codex upgrade does not change who approves. To have Codex review them itself,
+  write `approvals_reviewer = "auto_review"` in `config.toml`. One written in a project's own
+  `.codex/config.toml` counts only in a folder your `config.toml` already trusts.
 
 Codex profiles are a flag of Codex's own commands (`codex --profile <name>`), which
 `codex app-server` does not take, so a direct session runs on the base config, as the codex-acp
