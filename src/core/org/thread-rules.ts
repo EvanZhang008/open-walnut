@@ -28,14 +28,19 @@ import { APART_ASKS, JOIN_ASKS, UNDER_ASKS } from './thread-asks.js';
  * its turn keeps its threads (sessions/status-threads.ts). This replaces the rules above that ask
  * for a write each turn (the summary, its state, the known mark); what a line cannot do stays a call.
  */
+/**
+ * When an answer counts as seen, the one wording of every form of the rules (2026-12-23, the user: "when I am plainly
+ * asking on from it, I know it; in every other case I should not"). It is the agent's judgement: no code reads his words for it.
+ */
+export const GOES_ON = 'plainly go on from it (he asks further about it, or says ok to it)';
 const KEPT_LEGACY = ', in place of the earlier rules that had you write each thread\'s summary, state and '
   + 'known mark with thread_update every turn (those no longer apply)';
 const KEPT_BODY = ': answer him in the chat first and write no thread for each '
   + `message. Your line for each open thread goes in ${THREAD_LINE_CHANNEL}. It gives its state (working: you are on it `
   + 'now; waiting: a team or something outside has it; answered: the result he asked for is in; done: finished) and where it '
   + 'stands for him, latest first, with the proof\'s path or URL if any. Walnut writes that as its state and '
-  + 'the summary on his card, gives an untitled thread the title you name, and marks your answer known only where you say he '
-  + 'reacted to it in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). His '
+  + 'the summary on his card, gives an untitled thread the title you name, and marks your answer known only where you say his '
+  + `words ${GOES_ON}; otherwise he has not seen it. His `
   + 'Threads view shows a thread only when it needs him or its result is in. Call thread_update yourself only for what a line '
   + 'cannot do: a decision he must make (needs, with its options, user_kind and user_kind_why), a close he asked for in his own '
   + 'words (close with user_words quoting him), and a merge (merge_into), split or move. When Walnut could not ask you (a '
@@ -69,8 +74,8 @@ const TAG_ID = 'The thread id is one Walnut gave you (the note on his message, t
 const TAG_BODY = 'Your reply holds no other list of threads and no word of what you did to one (its '
   + 'line, a split, a merge, a mark) unless he asks: his cards show it. The line may add '
   + 'summary="where it stands for him, latest first, with the proof\'s path or URL" (240 characters, read alone: say what each thing is; '
-  + 'longer with thread_update), title="..." for an untitled thread, and seen="yes" only where he reacted to your earlier answer in his own '
-  + 'words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). thread="th-..." '
+  + 'longer with thread_update), title="..." for an untitled thread, and seen="yes" for your last answer there only where his words '
+  + `${GOES_ON}; otherwise he has not seen it. thread="th-..." `
   + 'merge="th-..." alone joins a thread to that open one (words="his words" too when he asked to combine them). When he '
   + 'asks you to close a thread or says it is done or no longer wanted, its line is state="done" words="his words, exactly". '
   + 'A decision he must make is state="needs" ask="what he decides" '
@@ -178,7 +183,7 @@ const CARD_STATES = 'state: working (you are on it), waiting (others have it), a
 /** Right after the states, in every card form and nowhere else in any Threads rules (SAID_AT). */
 const CARD_ID = 'Use only a thread id Walnut gave you, never a made-up one. ';
 // Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
-const CARD_SEEN = 'seen="yes" only where he reacted to your earlier answer in his own words (about it, an ok, a follow-up on it; unsure is not seen). ';
+const CARD_SEEN = `seen="yes" for your last answer there only where his words ${GOES_ON}; otherwise he has not seen it. `;
 /** What the card read (card-full.ts) catches while threads_card_full is on: said only while it is off (withCardRead). */
 const CARD_READ_WORDS = 'Write to him as "you", others by their role; point at nothing ("that one", "1, 2, 3") the card does not write out. ';
 const cardRest = (decision: string): string => CARD_ID + CARD_SEEN
@@ -293,8 +298,8 @@ export const threadsOneTagRules = (where: string, last: string, reply: ReplyRule
 
 export const THREADS_KNOWN_RULE =
   'Clean your threads yourself, on every turn that touches one: what he already knows leaves the card, what is still news '
-  + 'stays. An answer counts as known only once he reacted to it after you gave it (a reply about it, an ok '
-  + 'or thanks, a follow-up that builds on it, his Acknowledge). Silence after your answer is NOT knowing, however clear the '
+  + 'stays. An answer counts as known only once his words after it '
+  + `${GOES_ON}, or he pressed Acknowledge. ` + 'Silence after your answer is NOT knowing, however clear the '
   + 'answer: the thread stays open in answered with your answer on its card, and you never mark it known or close it then (Walnut '
   + 'refuses). Once he reacted, mark what he reacted to known (thread_update known: the last message of his you answered and he '
   + 'reacted to, or "all"), and close a thread he reacted to as finished (close: acked). When he asks you to close it or says it is '

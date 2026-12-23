@@ -432,6 +432,18 @@ describe('the node\'s answers, and what he already knows', () => {
     expect(updateThread(f, t.id, { known: m2.id }, 'task:lead-1', at(13)).thread.known?.through).toBe(m1.id)
     expect(updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(13)).thread.known?.through).toBe(m1.id)
   })
+
+  it('the node\'s mark reads the one answer he goes on from; an earlier one he never opened stays his to read; his own mark reads up to it', () => {
+    let f = file('first')
+    const t = f.threads[0]
+    f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
+    const [m1, m2] = f.threads[0].messages
+    f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)]])).file
+    f = fileMessage(f, { text: 'and the third?', via: 'follow-up', threadId: t.id, at: at(20) }).file
+    const read = (by: 'human' | 'task:lead-1') => updateThread(f, t.id, { known: 'all' }, by, at(21)).thread.messages.map((m) => !!m.readAt)
+    expect(read('task:lead-1')).toEqual([false, true, false])
+    expect(read('human')).toEqual([true, true, false])
+  })
 })
 
 describe('a thread the node opens itself', () => {

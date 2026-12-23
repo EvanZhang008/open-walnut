@@ -36,6 +36,7 @@ import { oneCardNow } from '../org/one-card.js';
 import { linesAreCards, threadsKeptNow } from '../org/threads-kept.js';
 import { replyIsCardNow } from '../org/reply-is-card-switch.js';
 import { replyTagNow } from '../org/reply-card-switch.js';
+import { GOES_ON } from '../org/thread-rules.js';
 import { markerRe } from './status-marker.js';
 import { JOINS_ASKED_MAX, readSplitLines, splitQuestionPart, type JoinedMessage } from './status-thread-split.js';
 import { MERGE_UNTITLED_LINE, MERGES_ASKED_MAX, mergeQuestionPart, readMergeLines, type HeldTitle } from './status-thread-title.js';
@@ -204,7 +205,7 @@ function keptBlock(listed: readonly string[], byRef: ReadonlyMap<string, ThreadR
     const spokenTitle = new Map(spoken.map((t) => [t.id, shownTitle(t.title)]));
     const where = (id: string) => refOfId.get(id) ?? (spokenTitle.has(id) ? `"${spokenTitle.get(id)}"` : 'another thread');
     const quoted = his.slice(0, HIS_SHOWN_MAX).map((w) => `${where(w.threadId)}: "${oneLine(w.text, HIS_TEXT_MAX)}"`);
-    parts.push(`${quoted.length ? `His messages since, newest first: ${quoted.join('; ')}. ` : ''}Of the threads he wrote elsewhere since, the ones whose answer he reacted to in those words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure: not seen): one line, refs only, FOR_USER_THREAD_SEEN: <ref>, <ref>. Leave the line out when none. Walnut marks that answer known, and closes a done one.`);
+    parts.push(`${quoted.length ? `His messages since, newest first: ${quoted.join('; ')}. ` : ''}Of the threads he wrote elsewhere since, the ones where those words, for its last answer, ${GOES_ON}; otherwise he has not seen it: one line, refs only, FOR_USER_THREAD_SEEN: <ref>, <ref>. Leave the line out when none. Walnut marks that answer known, and closes a done one.`);
   }
   parts.push(org
     ? 'What needs his decision is a thread_update into needs (with user_kind), never a thread line.'

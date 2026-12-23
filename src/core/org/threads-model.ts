@@ -1485,8 +1485,8 @@ function afterAllSaid(t: OrgThread, m: ThreadMessage): boolean {
 }
 
 /**
- * What he knows, as the node may mark it: the exchanges through the latest message of his whose
- * answer Walnut has read and he wrote after. A later mark asked for is cut back to it; none at all
+ * What he knows, as the node may mark it: the exchange of the latest message of his whose
+ * answer Walnut has read and he wrote after (his own mark: everything up to it). A later mark asked for is cut back to it; none at all
  * is refused.
  */
 function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadWriter): number {
@@ -1929,13 +1929,19 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (upTo < 0 && patch.known === 'all') throw new ThreadError('no_message', 409, `Thread ${id} holds no message of his yet: there is nothing he knows.`);
     if (upTo < 0) throw new ThreadError('no_message', 404, `No message ${patch.known} in thread ${id}.`);
     const through = knownThrough(file, cur, upTo, by);
-    next.known = { through: cur.messages[through].id, by, at };
+    // The user's own mark reads the thread up to there. The node's says he goes on from one answer: that one alone is
+    // read (its exchange: messages in a row that share it), and an earlier one he never opened stays his to read
+    // (2026-12-23, the user: "read is read, not read is not read").
+    const goneOn = cur.messages[through].answer;
+    const reads = (m: ThreadMessage, i: number): boolean => (by === 'human' ? i <= through : !!goneOn && m.answer?.at === goneOn.at && m.answer.text === goneOn.text);
+    // Holding words he must read himself (heldForHisAct) take no mark of the node's: none is kept, or a reader of old marks would take it for the whole start of the thread.
+    if (by === 'human' || !goneOn || !heldForHisAct(goneOn)) next.known = { through: cur.messages[through].id, by, at };
     // An agent's prefix mark never proves the user read this thread's summary.
     if (by === 'human') next.reactedAt = at;
     const readAt = by === 'human' ? at : lastReactionAt(file) ?? '';
-    // His own mark covers what he marked; the node's covers only what his last message could follow.
+    // The node's covers only what his last message could follow.
     // The node's mark never reads holding words with real words (heldForHisAct); his own Acknowledge of the card does.
-    next.messages = next.messages.map((m, i) => i <= through && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
+    next.messages = next.messages.map((m, i) => reads(m, i) && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
   // The node closes its own finished thread with its reason, no reaction of his (thread-node-close.ts):

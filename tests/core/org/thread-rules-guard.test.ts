@@ -15,7 +15,7 @@
  * to it ("the purpose is to keep the thread extremely concise").
  */
 import { describe, it, expect } from 'vitest'
-import { THREADS_KNOWN_RULE, THREADS_MOVE_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE } from '../../../src/core/org/thread-rules.js'
+import { GOES_ON, THREADS_KNOWN_RULE, THREADS_MOVE_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE } from '../../../src/core/org/thread-rules.js'
 import { THREADS_LINE } from '../../../src/core/sessions/session-context.js'
 import { threadHintText, threadsTidyOf, threadsTidyText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { promises as fs } from 'node:fs'
@@ -34,7 +34,8 @@ describe('the rule says what the user said', () => {
   it('silence after an answer is not knowing; only his reaction folds or closes', () => {
     expect(THREADS_KNOWN_RULE).toContain('Silence after your answer is NOT knowing')
     expect(THREADS_KNOWN_RULE).toContain('never mark it known or close it then')
-    expect(THREADS_KNOWN_RULE).toMatch(/reply about it, an ok or thanks, a follow-up that builds on it, his Acknowledge/)
+    // 2026-12-23, the user: seen only when he plainly asks on from it; every form of the rules says it in the same words.
+    expect(THREADS_KNOWN_RULE).toContain(`only once his words after it ${GOES_ON}, or he pressed Acknowledge`)
     expect(THREADS_KNOWN_RULE).toContain('on every turn that touches one')
   })
 
