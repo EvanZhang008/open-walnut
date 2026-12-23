@@ -64,7 +64,7 @@ test.afterAll(async ({ request }) => {
 
 interface Read { known: string | null; unchanged: boolean; digest?: string; bytes: number; titles: string[] }
 
-test('a read with nothing new is answered unchanged; a changed thread comes whole and shows', async ({ page, request }) => {
+test('a read with nothing new is answered unchanged; a changed thread comes and shows', async ({ page, request }) => {
   const listPath = `/api/v1/tasks/${ids.lead}/threads`
   const reads: Read[] = []
   const pending: Promise<void>[] = []
@@ -93,7 +93,7 @@ test('a read with nothing new is answered unchanged; a changed thread comes whol
   // 1. The first read asked for a digest and got the whole list.
   await expect.poll(async () => { await Promise.all(pending); return reads.length }, { timeout: 15_000 }).toBeGreaterThan(0)
   expect(reads[0]).toMatchObject({ known: '', unchanged: false })
-  expect(reads[0].digest).toMatch(/^\d+\.[0-9A-Za-z_-]+$/)
+  expect(reads[0].digest).toMatch(/^d\d+\.[0-9A-Za-z_-]+$/)
   expect(reads[0].titles).toContain(`The apples ${STAMP}`)
   const held = reads[reads.length - 1].digest
 
@@ -107,7 +107,7 @@ test('a read with nothing new is answered unchanged; a changed thread comes whol
   expect(same.bytes).toBeLessThan(100)
   await expect(card.getByTestId('org-thread-title')).toHaveText(`The apples ${STAMP}`)
 
-  // 3. The thread's title changes: the next read is the whole new list, drawn.
+  // 3. The thread's title changes: the next read brings that thread, drawn.
   const beforeEdit = reads.length
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.thread}`, { title: `The apples sorted ${STAMP}` }, ids.leadSid)
   await expect(card.getByTestId('org-thread-title')).toHaveText(`The apples sorted ${STAMP}`, { timeout: 20_000 })

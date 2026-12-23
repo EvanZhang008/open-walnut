@@ -6,7 +6,8 @@
  *
  *   GET   /api/v1/tasks/:id/threads[?open=1|closed=1][&limit=N][&answer_max=N][&known=<digest>]
  *                                                        (`known`, opt-in: the same bytes as the client holds answer { unchanged: true, digest },
- *                                                          else the answer with `digest` first: threads-known-digest.ts)
+ *                                                          else the answer with `digest` first: threads-known-digest.ts;
+ *                                                          with `&delta=1` only the threads that changed: threads-delta-answer.ts)
  *                                                        { task_id, threads, closed_count, shown_count }  (with threads_layers on, each
  *                                                          thread under a parent carries `parent` { id, title, named }; open first; each message with
  *                                                          the node's answer, read from its chat in the background; each thread's
@@ -114,6 +115,7 @@ import { withoutFullTold } from '../../core/org/card-full-told.js'
 import { cardStreamNow } from '../../core/org/card-stream-switch.js'
 import { turnCardsRead } from '../../core/org/turn-cards-read.js'
 import { queuedOnThreads, queuedServed, queuedSessionsOf } from '../../core/org/turn-queued.js'
+import { answerDeltaWhenAsked } from './threads-delta-answer.js'
 import { answerUnchangedWhenKnown } from './threads-known-digest.js'
 
 export const orgThreadsV1Router = Router()
@@ -129,6 +131,8 @@ export const orgThreadsV1Router = Router()
  * 2026-12-06, F2).
  */
 function shapeAnswer(req: Request, res: Response, work: Work5): void {
+  // `known` with `delta=1` (the web's list): what changed since the answer it holds, read off the threads as everything below shaped them.
+  answerDeltaWhenAsked(req, res)
   // threads_conversation_status: every thread an answer carries gets its status5, judged once (thread-status5-served.ts), on the copy sent.
   const add = status5Adder(undefined, work)
   const sent = res.json.bind(res)

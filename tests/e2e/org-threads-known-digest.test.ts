@@ -126,6 +126,25 @@ describe('the Threads poll with `known`', () => {
     expect((await read(`?known=${sha(now)}`)).text).toBe(`{"unchanged":true,"digest":"${sha(now)}"}`)
   })
 
+  it('with `delta=1` a changed thread comes alone, as the whole read draws it, and the held list with it is the whole list', async () => {
+    type Answer = { digest: string; base?: string; order?: string[]; unchanged?: boolean; threads: Array<{ id: string; title: string }>; shown_count: number }
+    await settled()
+    const first = JSON.parse((await read('?known=&delta=1')).text) as Answer
+    expect(first.order).toBeUndefined()
+    expect(JSON.parse((await read(`?known=${first.digest}&delta=1`)).text)).toEqual({ unchanged: true, digest: first.digest })
+    await writeThreadsFor(leadId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === 'th-000101' ? { ...t, title: 'Orchard moved' } : t)) }, out: undefined }))
+    const whole = JSON.parse(await settled()) as Answer
+    const poll = await read(`?known=${first.digest}&delta=1`)
+    const next = JSON.parse(poll.text) as Answer
+    expect(next.base).toBe(first.digest)
+    expect(next.threads.map((t) => t.id)).toContain('th-000101')
+    expect(next.threads.length).toBeLessThan(10)
+    expect(poll.bytes).toBeLessThan(150_000)
+    const by = new Map([...first.threads, ...next.threads].map((t) => [t.id, t] as const))
+    expect(next.order!.map((id) => by.get(id))).toEqual(whole.threads)
+    expect(next.shown_count).toBe(whole.shown_count)
+  })
+
   it('an error answer is the same with or without `known`', async () => {
     const plain = await read('', 'no-such-task')
     const opted = await read('?known=abc', 'no-such-task')
