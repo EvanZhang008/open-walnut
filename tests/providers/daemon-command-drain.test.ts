@@ -1123,7 +1123,7 @@ describe('standalone ACP command lifetime', () => {
       // acpStart hands the session the secrets the user shared with this host (secrets-core.ts).
       secretsSessionEnv: () => ({}), SECRETS_ROOT: () => '/fixture/secrets',
       // acpStart starts the agent with the test-browser silencer preload (pw-silence-core.ts).
-      pwSilenceAcpOptions: () => ({}), pwSilenceFile: async () => null,
+      pwSilenceAcpOptions: () => ({}), killGuardOf: () => ({}), pwSilenceFile: async () => null,
       // acpStart hands the worker its host-call entry (host-call-entry-v1); this frame names no home.
       hostCallTokens: { envFor: () => ({}) },
       // A started worker's owner goes on its record (daemon-spawn-journal.ts recordAcpRuntime).

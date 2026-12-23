@@ -49,12 +49,14 @@ export interface DaemonAcpSessionsDeps<W extends object> extends DaemonReplies<W
   /** The page silencer (pw-silence-core.ts). */
   pwSilenceFile: () => Promise<string | null>
   pwSilenceAcpOptions: (env: Record<string, string | null | undefined> | undefined, file: string | null) => Record<string, string>
+  /** What loads the kill guard (kill-guard-core.ts killGuardEnv). */
+  killGuardOf: (base: Record<string, string | null | undefined>, use?: { claude?: boolean; zdotdir?: boolean }) => Record<string, string>
   sendFrame: (ws: W, frame: Record<string, unknown>) => void
   logMsg: DaemonLog
 }
 
 export function createDaemonAcpSessions<W extends object>(deps: DaemonAcpSessionsDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, sessions, acp, usageBudget, budgetGate, sessionStartGate, demoQuiesce, hostCallTokens, recordAcpRuntime, isJournalSid, walnutThroughGateway, sessionPathWithShim, sessionPathDirs, sessionWalnutApiUrl, secretsSessionEnv, pwSilenceFile, pwSilenceAcpOptions, logMsg, sendOk, sendError, sendFrame } = deps
+  const { daemonEnv, DAEMON_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, sessions, acp, usageBudget, budgetGate, sessionStartGate, demoQuiesce, hostCallTokens, recordAcpRuntime, isJournalSid, walnutThroughGateway, sessionPathWithShim, sessionPathDirs, sessionWalnutApiUrl, secretsSessionEnv, pwSilenceFile, pwSilenceAcpOptions, killGuardOf, logMsg, sendOk, sendError, sendFrame } = deps
 
   async function cmdAcpStart(ws: W, id: number, cmd: Record<string, unknown>) {
     const params = cmd as unknown as AcpStartParams
@@ -89,6 +91,8 @@ export function createDaemonAcpSessions<W extends object>(deps: DaemonAcpSession
       // The page silencer, as for the native spawn (pw-silence-core.ts).
       // An engine's env that names NODE_OPTIONS or BUN_OPTIONS (null or '' = cleared) wins over the daemon's own.
       ...pwSilenceAcpOptions(params.env, await pwSilenceFile()),
+      // Its shells' kill, bash and zsh, and its Python's (kill-guard-core.ts).
+      ...killGuardOf({ ...daemonEnv, ...params.env }, { zdotdir: true }),
       // The address its Walnut named, or none ('' unsets this daemon's own): sessionWalnutApiUrl.
       OPEN_WALNUT_API_URL: sessionWalnutApiUrl(params.env) ?? '',
       // host-call-entry-v1, as for the native spawn ('' unsets): the worker's own WALNUT_SESSION_ID is the caller.

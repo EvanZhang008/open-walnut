@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# In an agent's session kill asks whose a process is (src/providers/kill-guard-core.ts): this script checks each itself.
+export WALNUT_KILL_OWN_CHECK='this script checks each process it stops by its own record'
 
 # What runs: the compiled walnut file (`bun scripts/build-binary.mjs`,
 # docs/plan/walnut-single-binary.md), built for this machine plus the Linux
@@ -2343,6 +2345,7 @@ launchd_job_argv() {
     -u WALNUT_RUNTIME_DIR
     -u BUN_BE_BUN
     -u WALNUT_LAUNCHER
+    -u WALNUT_KILL_OWN_CHECK
     PATH="$PATH"
     WALNUT_LAUNCHD_LABEL="$LAUNCH_LABEL"
     "${server_argv[@]:0:$last}"
@@ -2527,6 +2530,7 @@ launch_server() {
       -u WALNUT_RUNTIME_DIR \
       -u BUN_BE_BUN \
       -u WALNUT_LAUNCHER \
+      -u WALNUT_KILL_OWN_CHECK \
       "${server_argv[@]}" web --port "$PORT" \
       </dev/null >>"$SERVER_LOG" 2>&1 &
     pid=$!

@@ -169,6 +169,7 @@ import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createStateFileWriter, sweepStaleTemps } from './state-file-writer-core.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
+import { KILL_GUARD_DIRNAME, dropKillGuard, killGuardEnv, killGuardNodeEnv, killGuardThere, removeKillGuard, writeKillGuard } from './kill-guard-core.js'
 import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
 import { createHostMcp } from './host-mcp-core.js'
 import { createHostHttp } from './host-http-core.js'
@@ -401,6 +402,24 @@ const TASK_DIR_ROOT = taskDirRoot(daemonEnv, HOME_DIR)
 // Every session starts with the page silencer's preload in NODE_OPTIONS, so any Playwright it
 // runs is silent whatever branch it builds (pw-silence-core.ts).
 const PW_SILENCE_DIR = pwSilenceDir(TASK_DIR_ROOT)
+// An agent's kill checks what it reaches before it signals (kill-guard-core.ts): the guard's files,
+// beside the silencer; every session and host_exec run loads them once they are written.
+const KILL_GUARD_DIR = path.join(path.dirname(TASK_DIR_ROOT), KILL_GUARD_DIRNAME)
+const killGuardOn = daemonEnv.WALNUT_KILL_GUARD !== '0'
+// This process owns what it signals; started from inside a session, it is not that session's.
+dropKillGuard()
+/** Its files are there, written again when something took them: Node starts with no file it was told to load. */
+function killGuardReady(): boolean {
+  if (!killGuardOn) return false
+  if (killGuardThere(fs, KILL_GUARD_DIR)) return true
+  const wrote = writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR)
+  if (!wrote) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
+  return wrote
+}
+/** What loads the kill guard in a process whose env would have been `base`. */
+function killGuardOf(base: Record<string, string | null | undefined>, use: { claude?: boolean; zdotdir?: boolean } = {}): Record<string, string> {
+  return killGuardEnv(base, KILL_GUARD_DIR, killGuardReady(), use)
+}
 /** The preload file for a session start, checked without a synchronous file call (pw-silence-core.ts). */
 function pwSilenceFile(): Promise<string | null> {
   return ensurePwSilencePreloadAsync(PW_SILENCE_DIR, daemonEnv)
@@ -6328,6 +6347,8 @@ function writeWalnutShim() {
   // The editors' CLIs only where this host has them, found on this daemon's PATH (the user's login PATH).
   const hasCommand = (c: string) => commandOnPath(fs, daemonEnv.PATH, c, path.join, [LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR])
   if (!writeLaunchShims(fs, LAUNCH_SHIM_DIR, [GATEWAY_SHIM_DIR], path.join, hasCommand)) logMsg('warn', 'launch shims write failed', { dir: LAUNCH_SHIM_DIR })
+  if (!killGuardOn) removeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR)
+  else if (!writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR)) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
   installUserWalnutShim()
 }
 
@@ -6696,7 +6717,7 @@ async function cmdWorkspacePruneBuilds(ws: ServerWebSocket<WsData>, id: number, 
 // What is defined further down in the body is asked on use.
 const acpSessions = createDaemonAcpSessions({ daemonEnv, DAEMON_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT: () => SECRETS_ROOT,
   secretsSessionEnv: () => secretsSessionEnv(), sessions, acp, usageBudget, budgetGate, sessionStartGate, demoQuiesce, hostCallTokens, recordAcpRuntime, isJournalSid,
-  walnutThroughGateway, sessionPathWithShim, sessionPathDirs, sessionWalnutApiUrl, pwSilenceFile, pwSilenceAcpOptions, logMsg, sendOk, sendError, sendFrame })
+  walnutThroughGateway, sessionPathWithShim, sessionPathDirs, sessionWalnutApiUrl, pwSilenceFile, pwSilenceAcpOptions, killGuardOf, logMsg, sendOk, sendError, sendFrame })
 const { cmdAcpStart, cmdAcpOp, cmdAcpStop, cmdAcpSubscribe, cancelledStartPath, cmdCancelPendingStart } = acpSessions
 
 // ── Start a Claude session (daemon-session-start.ts) ──
@@ -6708,7 +6729,7 @@ const sessionStart = createDaemonSessionStart({ daemonEnv, SERVICE_MODE, STREAMS
   readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal,
   namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata,
   cronMetadataConfig: () => cronMetadataConfig, cronProcess, hostCallTokens, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf,
-  buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions,
+  buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, killGuardOf,
   turnSnapshots: { onTurnStart: (sid, cwd) => turnSnapshots.onTurnStart(sid, cwd) },
   ensureWatcher: (sid) => ensureWatcher(sid),
   addSubscriber: (ws, sid, fromOffset) => addSubscriber(ws, sid, fromOffset),
@@ -6880,7 +6901,7 @@ function plainChildEnv(): Record<string, string> {
 function hostExecEnv(): Record<string, string> {
   const env = plainChildEnv()
   env.HOME = daemonEnv.HOME || HOME_DIR
-  return env
+  return { ...env, ...killGuardOf(env), ...killGuardNodeEnv(env, KILL_GUARD_DIR, killGuardReady()) }
 }
 const hostExec = createHostExec({
   spawn: (command, args, opts) => spawn(command, args, opts),
@@ -6891,7 +6912,8 @@ const hostExec = createHostExec({
   stateDir: HOST_EXEC_DIR,
   // Detached runs are listed with the surviving ACP workers (detached-registry.ts): one dir for a rollback's stop.
   registryDir: DETACHED_RUNS_DIR,
-  env: hostExecEnv(),
+  // Read at each run: the kill guard's files are written after this line.
+  get env() { return hostExecEnv() },
   // The launch shims first, as in a session (session-env.ts); and a service set's runs find its
   // own `walnut` first, never the other Walnut's (own-walnut-first.ts).
   pathFirst: ownWalnutFirst(SET_ID) ? `${LAUNCH_SHIM_DIR}:${GATEWAY_SHIM_DIR}` : LAUNCH_SHIM_DIR,

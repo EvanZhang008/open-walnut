@@ -108,6 +108,8 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
   gateClaudeLaunch: (args: string[], shellSetupFile: string) => Promise<{ args: string[]; nodeDir?: string }>
   /** The page silencer (pw-silence-core.ts). */
   pwSilenceFile: () => Promise<string | null>
+  /** What loads the kill guard (kill-guard-core.ts killGuardEnv). */
+  killGuardOf: (base: Record<string, string | null | undefined>, use?: { claude?: boolean; zdotdir?: boolean }) => Record<string, string>
   pwSilenceOptions: (node: string | null | undefined, bun: string | null | undefined, file: string | null) => { NODE_OPTIONS: string | undefined; BUN_OPTIONS: string | undefined }
   /** Turn snapshots (daemon-transcripts.ts, made further down, so asked on use). */
   turnSnapshots: { onTurnStart: (sid: string, cwd: string) => unknown }
@@ -136,7 +138,7 @@ export function landStartTime<W extends object>(
 }
 
 export function createDaemonSessionStart<W extends object>(deps: DaemonSessionStartDeps<W>) {
-  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
+  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, killGuardOf, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
 
   async function cmdStart(ws: W, id: number, cmd: Record<string, unknown>) {
     const sid = cmd.sid as string
@@ -541,6 +543,8 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
         OPEN_WALNUT_API_URL: sessionWalnutApiUrl(settingsEnvOf(launch.args)),
         // The page silencer, first in NODE_OPTIONS (pw-silence-core.ts).
         ...pwSilenceOptions(daemonEnv.NODE_OPTIONS, daemonEnv.BUN_OPTIONS, await pwSilenceFile()),
+        // Its Bash tool's kill checks what it reaches, and its Python's (kill-guard-core.ts).
+        ...killGuardOf(daemonEnv, { claude: true }),
         // Never let OUR watchdog pid leak into the CLI's env. A CLI session that
         // runs `npm run dev:prod` would otherwise hand this stale pid to the
         // PRODUCTION daemon, whose watchdog would trip on the long-dead pid and

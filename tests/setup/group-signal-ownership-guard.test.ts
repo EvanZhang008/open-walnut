@@ -150,6 +150,9 @@ const BEFORE: Record<string, number> = {
   'tests/providers/host-exec-start-order.test.ts': 2,
   'tests/providers/host-exec-wait-core.test.ts': 2,
   'tests/providers/host-reach-core.test.ts': 1,
+  // Kill lines as text for the kill guard to judge: pids above 90,000,000, the shell's kill builtin off, and an
+  // `echo SENT` where the signal would go. None of them can reach a process.
+  'tests/providers/kill-guard-core.test.ts': 6,
   'tests/providers/local-daemon-service.test.ts': 3,
   'tests/providers/own-walnut-first.test.ts': 1,
   'tests/providers/pattern-kill-guard-hook.test.ts': 1,

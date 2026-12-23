@@ -1,0 +1,440 @@
+/**
+ * The kill guard (src/providers/kill-guard-core.ts): what an agent's kill may reach.
+ *
+ * Nothing here can signal anything. The process table is made up, its pids lie above any the
+ * system gives out (PID0), what sends a signal is an `echo SENT`, and the shells run with their own
+ * kill builtin switched off and a PATH whose `kill` is that echo too, so even a guard that failed
+ * to load would only print.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import {
+  KILL_FOREIGN_MAX, KILL_GUARD_SCRIPT, KILL_MAX, KILL_REFUSED, KILL_REFUSED_EXIT, KILL_SHIM_COMMANDS, STOP_TREE,
+  dropKillGuard, killGuardEnv, killGuardNodeEnv, removeKillGuard, withoutGuardVars, WITHOUT_KILL_GUARD_SH, killGuardFiles, killGuardNodePreload, killGuardPython, killGuardScript, killGuardShellFile, writeKillGuard,
+} from '../../src/providers/kill-guard-core.js'
+import { killBypassRefusal } from '../../src/core/hosts/host-exec-kill.js'
+import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-guard-hook.js'
+import { withoutSessionIdentity } from '../../src/providers/session-env.js'
+
+/** Above Linux's highest pid_max (4194304) and macOS's (99999): no process has one. */
+const PID0 = 90_000_000
+const P = (n: number) => PID0 + n
+const has = (cmd: string) => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0
+
+/**
+ * The made-up machine: init 1; a Walnut server 10 with two sessions' CLIs, mine (20) and another
+ * task's (30); my shell 21 runs the command, my test 22 has a child 23 and a grandchild 24; my
+ * earlier server 40 was handed to init and only its env names this task; a proxy 50 is nobody's.
+ */
+const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 'mine' | 'other']> = [
+  [P(10), 1, P(10), '/opt/open-walnut/daemon --service'],
+  [P(20), P(10), P(20), 'claude -p --output-format stream-json', 'mine'],
+  [P(21), P(20), P(21), '/bin/bash -c x', 'mine'],
+  [P(22), P(21), P(22), 'node test.js', 'mine'],
+  [P(23), P(22), P(22), 'node worker.js'],
+  [P(24), P(23), P(22), 'sleep 100'],
+  [P(30), P(10), P(30), 'claude -p --output-format stream-json', 'other'],
+  [P(31), P(30), P(31), '/bin/bash -c y', 'other'],
+  [P(32), P(31), P(31), 'node other-test.js', 'other'],
+  [P(40), 1, P(40), 'node server.js', 'mine'],
+  [P(41), P(40), P(41), 'renderer'],
+  [P(42), 1, P(40), 'left-in-its-group'],
+  [P(61), 1, P(61), 'walnut web'],
+  [P(62), P(61), P(62), 'node its-child.js'],
+  [P(50), 1, P(50), 'python3 proxy.py'],
+  ...Array.from({ length: 200 }, (_, i): [number, number, number, string] => [P(1000 + i), 1, P(1000 + i), `svc-${i}`]),
+]
+const ALL = ROWS.map((r) => r[0])
+
+/** The repo's scripts an agent runs that stop a process they did not start, each after its own check. */
+const KILL_TOOLS = ['scripts/deploy-committed.sh', 'scripts/dev-prod.sh', 'scripts/pw-cleanup.sh', 'scripts/walnut-sandbox.sh', 'scripts/onboarding-cleanroom.sh', 'scripts/leader-switch/real/cleanup.sh', 'scripts/leader-switch/real/mac/cleanup-recorded.sh']
+
+let root: string
+let guard: string
+let shellFile: string
+let bin: string
+
+beforeAll(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'kill-guard-'))
+  bin = path.join(root, 'bin')
+  fs.mkdirSync(bin)
+  const table = path.join(root, 'table'), env = path.join(root, 'env'), args = path.join(root, 'args'), owner = path.join(root, 'owner')
+  fs.writeFileSync(owner, ROWS.filter((r) => r[4]).map((r) => `${r[0]} task-${r[4]}`).join('\n') + '\n')
+  fs.writeFileSync(table, `    1     0     1 init\n${ROWS.map(([p, pp, pg, a]) => `${p} ${pp} ${pg} ${a.split(' ')[0]}`).join('\n')}\n`)
+  fs.writeFileSync(env, ROWS.filter((r) => r[4] === 'mine').map((r) => r[0]).join('\n') + '\n')
+  fs.writeFileSync(args, ROWS.map(([p, , , a]) => `${p} ${a}`).join('\n') + '\n')
+  const pick = (file: string) => `wk_pick '${file}'`
+  guard = path.join(root, KILL_GUARD_SCRIPT)
+  fs.writeFileSync(guard, killGuardScript({ table: `cat '${table}'`, envOf: pick(env), argsOf: pick(args), ownerOf: pick(owner), ceilOf: 'true', send: 'echo SENT', quick: false, graceSeconds: 0 })
+    .replace('export wk_key\n', `export wk_key\nwk_pick() { wk_from=$1; shift; for wk_x; do grep "^$wk_x\\( \\|$\\)" "$wk_from"; done; }\n`))
+  shellFile = path.join(root, 'shell.sh')
+  fs.writeFileSync(shellFile, killGuardShellFile(root, { send: 'echo SENT' }))
+  // The incident's own `ps -eo pid=,ppid=` reads the made-up table too; any other program named kill prints.
+  fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\nawk '{ print $1, $2 }' '${table}'\n`, { mode: 0o755 })
+  for (const c of KILL_SHIM_COMMANDS) fs.writeFileSync(path.join(bin, c), `#!/bin/sh\nexec /bin/sh '${guard}' ${c} "$@"\n`, { mode: 0o755 })
+})
+afterAll(() => { fs.rmSync(root, { recursive: true, force: true }) })
+
+const taskEnv = (extra: Record<string, string> = {}) => ({ PATH: `${bin}:/usr/bin:/bin`, HOME: root, WALNUT_TASK_DIR: '/t/mine', CLAUDE_PID: String(P(20)), ...extra })
+
+/** The guard asked for a kill by my shell (21). */
+function ask(args: string[], env: Record<string, string> = {}, from = P(21)) {
+  const r = spawnSync('/bin/sh', [guard, 'check', String(from), ...args], { env: taskEnv(env), encoding: 'utf8' })
+  return { code: r.status, text: r.stderr + r.stdout }
+}
+
+/** A line in a real bash or zsh whose own kill is off and whose guard only prints what it would send. */
+function line(shell: 'bash' | 'zsh', text: string, env: Record<string, string> = {}) {
+  const off = shell === 'bash' ? 'enable -n kill' : 'disable kill'
+  // $$ is this test's own shell, which the made-up table does not hold: it stands in as my shell 21.
+  const file = path.join(root, `shell-${shell}.sh`)
+  fs.writeFileSync(file, fs.readFileSync(shellFile, 'utf8').replaceAll('check "$$"', `check ${P(21)}`))
+  const r = spawnSync(shell, ['-c', `${off}; . '${file}'; ${text}`], { env: taskEnv(env), encoding: 'utf8' })
+  return { code: r.status, out: r.stdout, err: r.stderr, text: r.stdout + r.stderr }
+}
+
+describe('the incident of 2026-12-22, word for word', () => {
+  // 22:37:32Z: `s[p[i]]` creates the key it tests, so the END loop prints every process.
+  const INCIDENT = String.raw`P=$(cut -d' ' -f1 $R/pid)
+pkids=$(ps -eo pid=,ppid= | awk -v r=$P 'BEGIN{s[r]=1}{p[$1]=$2}END{do{c=0;for(i in p)if(!s[i]&&s[p[i]]){s[i]=1;c=1}}while(c);for(i in s)print i}')
+echo "$pkids" | tr '\n' ' '; kill -TERM $pkids`
+
+  it('names every process, and signals none', () => {
+    fs.writeFileSync(path.join(root, 'pid'), `${P(22)} x\n`)
+    const r = line('bash', INCIDENT, { R: root })
+    for (const p of ALL) expect(r.out, 'the list holds the whole machine').toContain(String(p))
+    expect(r.text).toContain(KILL_REFUSED)
+    expect(r.text).toContain(`${ALL.length + 2} processes at once`)
+    expect(r.text).toContain(STOP_TREE)
+    expect(r.text).not.toContain('SENT')
+  })
+})
+
+describe('the second one, 23:31Z: pids found by name, then written out', () => {
+  // Eight builds and lands matched `ps | grep`; one was the task's own. No list, no pattern on the line.
+  const found = [P(22), P(32), ...Array.from({ length: 6 }, (_, i) => P(1000 + i))]
+  it.each((['bash', 'zsh'] as const).filter(has))('%s: refuses all eight and says whose', (shell) => {
+    const r = line(shell, `kill ${found.join(' ')}`)
+    expect(r.text).toContain('7 of its 8 processes were not started by this task')
+    expect(r.text).toContain('task-other')
+    expect(r.text).not.toContain('SENT')
+  })
+})
+
+describe('what a kill may reach', () => {
+  const allowed: Array<[string, string[], number?]> = [
+    ['its own child', ['-TERM', String(P(22))]],
+    ['a child whose environment does not name the task', [String(P(23))]],
+    ['its own process group', ['-9', '--', `-${P(22)}`]],
+    ['a server it started earlier, now under init', ['-INT', String(P(40))]],
+    ['what a server of its own started, whose environment cannot be read', [String(P(41))]],
+    ['what it started itself, though its own name is a server\'s', [String(P(62))], P(61)],
+    ['its whole test', [P(22), P(23), P(24)].map(String)],
+    ['a pid that is gone', [String(P(77))]],
+    ['the group of that server, one of it left with a cleared environment', ['--', `-${P(40)}`]],
+    ['several in one word', [`${P(22)} ${P(23)}`]],
+    ['a job of its shell', ['%1']],
+    ['a look at one of another task', ['-0', String(P(32))]],
+    ['the same, spelled -s 0', ['-s', '0', String(P(32))]],
+    ['the list of signals', ['-l']],
+  ]
+  it.each(allowed)('lets through %s', (_what, args, from) => {
+    const r = ask(args, {}, from)
+    expect(r.code, r.text).toBe(0)
+    expect(r.text).toBe('')
+  })
+
+  const refused: Array<[string, string[], RegExp]> = [
+    ['every process: -1', ['-9', '-1'], /every process of this user/],
+    ['-1 with no signal', ['--', '-1'], /every process of this user/],
+    ['-1 alone', ['-1'], /every process of this user/],
+    ['-1 among others', [String(P(22)), '-1'], /every process of this user/],
+    ['another task\'s test', [String(P(32))], /not started by this task/],
+    ['one of another task among its own', [P(22), P(23), P(32)].map(String), /1 of its 3 processes/],
+    ['another task\'s group', ['-TERM', '--', `-${P(31)}`], /2 of its 2 processes|not started by this task/],
+    ['a process no task started', [String(P(50))], /python3 proxy\.py/],
+    ['its own engine', [String(P(20))], /this session's own engine/],
+    ['the server above it', [String(P(10))], /this session's own engine or a process above it/],
+    ['another session\'s engine', [String(P(30))], /a Walnut server or an engine's session/],
+    ['init', ['1'], /own engine or a process above it/],
+    ['a pid written another way: 0-padded', [`0${P(32)}`], /not a pid it can check/],
+    ['with a plus', [`+${P(32)}`], /not a pid it can check/],
+    ['every process, 0-padded', ['-9', '--', '-01'], /not a pid it can check/],
+    ['a group with no number', ['--', '-'], /not a pid it can check/],
+    ['a name', ['node'], /not a pid it can check/],
+    ['a signal after a harmless flag', ['-0', '-s', 'KILL', String(P(32))], /names two signals/],
+    ['the machine as a list', ALL.map(String), /processes at once/],
+    ['a list passed as one word', [ALL.slice(0, 100).join('\n')], /processes at once/],
+  ]
+  it.each(refused)('refuses %s', (_what, args, why) => {
+    const r = ask(args)
+    expect(r.code, r.text).toBe(KILL_REFUSED_EXIT)
+    expect(r.text).toMatch(why)
+    expect(r.text).toContain(STOP_TREE)
+  })
+
+  it('takes a reason for a few processes of others, never for a server, an engine or many', () => {
+    const reason = { WALNUT_KILL_REASON: 'the user asked to stop it' }
+    expect(ask([String(P(50))], reason).code).toBe(0)
+    expect(ask([String(P(50))], { WALNUT_KILL_REASON: 'yes' }).code).toBe(KILL_REFUSED_EXIT)
+    expect(ask(Array.from({ length: KILL_FOREIGN_MAX + 1 }, (_, i) => String(P(1000 + i))), reason).code).toBe(KILL_REFUSED_EXIT)
+    // Another task's process: only when the reason names that task.
+    expect(ask([String(P(32))], reason).code).toBe(KILL_REFUSED_EXIT)
+    expect(ask([String(P(32))], { WALNUT_KILL_REASON: 'the user asked to stop task-other' }).code).toBe(0)
+    for (const p of [P(10), P(20), P(30)]) expect(ask([String(p)], reason).code).toBe(KILL_REFUSED_EXIT)
+    expect(ask(['--', '-1'], reason).code).toBe(KILL_REFUSED_EXIT)
+  })
+
+  it('leaves whose a process is to a tool that checks it itself, never -1 or a machine\'s worth', () => {
+    const own = { WALNUT_KILL_OWN_CHECK: 'pid and start time checked here' }
+    expect(ask([String(P(10))], own).code).toBe(0)
+    expect(ask(['-9', '-1'], own).code).toBe(KILL_REFUSED_EXIT)
+    expect(ask(Array.from({ length: 501 }, (_, i) => String(P(5000 + i))), own).code).toBe(KILL_REFUSED_EXIT)
+    const root2 = path.resolve(__dirname, '../..')
+    for (const f of KILL_TOOLS) expect(fs.readFileSync(path.join(root2, f), 'utf8'), f).toMatch(/^export WALNUT_KILL_OWN_CHECK='.{10,}'$/m)
+  })
+
+  it('with no process table lets one plain pid through and refuses a list or a group', () => {
+    const blind = path.join(root, 'blind.sh')
+    fs.writeFileSync(blind, killGuardScript({ table: 'true', envOf: 'true', argsOf: 'true', ownerOf: 'true', ceilOf: 'true', send: 'echo SENT', quick: false }))
+    const run = (...a: string[]) => spawnSync('/bin/sh', [blind, 'check', String(P(21)), ...a], { env: taskEnv(), encoding: 'utf8' }).status
+    expect(run(String(P(50)))).toBe(0)
+    expect(run(String(P(22)), String(P(23)))).toBe(KILL_REFUSED_EXIT)
+    expect(run('--', `-${P(22)}`)).toBe(KILL_REFUSED_EXIT)
+  })
+
+  it('checks nothing outside an agent\'s work: the person\'s own shell keeps its kill', () => {
+    const r = spawnSync('/bin/sh', [guard, 'check', String(P(21)), String(P(50))], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' })
+    expect(r.status, r.stderr).toBe(0)
+  })
+})
+
+describe('however it is written', () => {
+  const all = ALL.join(' ')
+  const ways: Array<[string, string]> = [
+    ['a variable', `L='${all}'; for x in 1; do kill -TERM $(echo $L); done`],
+    ['a command substitution', `kill $(echo ${all})`],
+    ['xargs', `echo ${all} | xargs kill -9`],
+    ['xargs one at a time', `echo ${P(32)} ${P(50)} | xargs -n1 kill`],
+    ['a loop', `for p in ${P(32)} ${P(50)} ${P(1001)}; do kill -9 $p; done`],
+    ['a pipe into a loop', `printf '%s\\n' ${P(32)} ${P(50)} | while read p; do kill $p; done`],
+    ['env', `env kill ${P(32)}`],
+    ['errors hidden', `kill ${P(32)} 2>/dev/null`],
+    ['-1', 'kill -9 -1'],
+    ['a negative group', `kill -9 -- -${P(31)}`],
+  ]
+  const shells = (['bash', 'zsh'] as const).filter(has)
+  it.each(shells.flatMap((s) => ways.map(([what, text]) => [s, what, text] as const)))('%s: %s', (shell, _what, text) => {
+    const r = line(shell, text)
+    expect(r.text).toContain(KILL_REFUSED)
+    expect(r.text).not.toContain('SENT')
+  })
+
+  it.each(shells)('%s: a kill of its own goes out as written', (shell) => {
+    expect(line(shell, `kill -TERM ${P(22)}`).out.trim()).toBe(`SENT -TERM ${P(22)}`)
+    expect(line(shell, `echo ${P(22)} ${P(23)} | xargs kill -9`).out.trim()).toBe(`SENT -9 -- ${P(22)} ${P(23)}`)
+    expect(line(shell, `kill -0 ${P(50)}`).out.trim()).toBe(`SENT -0 ${P(50)}`)
+    expect(line(shell, `WALNUT_KILL_REASON='the user asked' kill ${P(50)}`).out.trim()).toBe(`SENT ${P(50)}`)
+  })
+
+  it('a bash script file, one on stdin, and sh where sh is bash', () => {
+    const file = path.join(root, 'shell-bash.sh')
+    line('bash', ':')
+    const script = path.join(root, 'stop.sh')
+    // `type` first: a script that did not get the function never reaches the kill.
+    const body = `[ "$(type -t kill)" = function ] || { echo NO-GUARD; exit 1; }\nkill $(echo ${P(32)} ${P(50)})\n`
+    fs.writeFileSync(script, body)
+    for (const [cmd, args, input] of [['bash', [script], undefined], ['bash', [], body], ['bash', ['-c', body], undefined]] as const) {
+      const r = spawnSync(cmd, [...args], { env: taskEnv({ BASH_ENV: file }), input, encoding: 'utf8' })
+      expect(r.stdout + r.stderr).toContain(KILL_REFUSED)
+      expect(r.stdout).not.toContain('SENT')
+    }
+    if (spawnSync('sh', ['-c', 'echo "${BASH_VERSION:-no}"'], { encoding: 'utf8' }).stdout.trim() === 'no') return
+    for (const shell of shells) {
+      const r = line(shell, `sh '${script}'`)
+      expect(r.text, shell).toContain(KILL_REFUSED)
+    }
+  })
+
+  it('pkill and killall signal only what this task started', () => {
+    const pg = path.join(root, 'pgbin')
+    fs.mkdirSync(pg, { recursive: true })
+    // The guard's own PATH starts at /usr/bin: the made-up pgrep is a function in its place.
+    const g = path.join(root, 'pg-guard.sh')
+    fs.writeFileSync(g, fs.readFileSync(guard, 'utf8').replace('export wk_key\n', 'export wk_key\npgrep() { echo "$WK_FOUND"; }\n').replaceAll('[ -d /proc/self ] && [ ! -d "/proc/$wk_p" ]', 'false'))
+    const run = (cmd: string, found: string, ...a: string[]) => spawnSync('/bin/sh', [g, cmd, ...a], { env: taskEnv({ WK_FOUND: found }), encoding: 'utf8' })
+    for (const cmd of ['pkill', 'killall']) {
+      expect(run(cmd, `${P(22)}\n${P(32)}`, '-9', 'node').status, cmd).toBe(KILL_REFUSED_EXIT)
+      expect(run(cmd, ALL.join('\n'), 'node').status, cmd).toBe(KILL_REFUSED_EXIT)
+      expect(run(cmd, `${P(22)}`, '-9', 'node').stdout.trim(), cmd).toBe(`SENT -9 -- ${P(22)}`)
+    }
+    // pgrep -l prints names beside the pids: a name is every process called so.
+    const named = run('pkill', `${P(22)} node`, '-l', 'test.js')
+    expect(named.status, named.stdout).toBe(KILL_REFUSED_EXIT)
+    expect(run('killall', '', '-s').status).toBe(2)
+  })
+})
+
+describe(STOP_TREE, () => {
+  const tree = (...a: string[]) => {
+    const r = spawnSync('/bin/sh', [guard, STOP_TREE, ...a], { env: taskEnv(), encoding: 'utf8' })
+    return { code: r.status, text: r.stdout + r.stderr }
+  }
+  it('stops a process and everything below it, and nothing else', () => {
+    const r = tree(String(P(22)))
+    const sent = r.text.split('\n').find((l) => l.startsWith('SENT -TERM'))!
+    expect(sent.split(' ').slice(3).map(Number).sort()).toEqual([P(22), P(23), P(24)])
+  })
+  it('-n only lists', () => {
+    const r = tree('-n', String(P(22)))
+    expect(r.code).toBe(0)
+    expect(r.text).toContain('node worker.js')
+    expect(r.text).not.toContain('SENT')
+  })
+  it('takes a server that was handed to init, with what it started', () => {
+    expect(tree(String(P(40))).text).toMatch(new RegExp(`SENT -TERM -- .*${P(41)}`))
+  })
+  it('stops at a signal it was not given, never at KILL', () => {
+    for (const a of [['-s'], ['-s', '0', String(P(22))]]) { const r = tree(...a); expect(r.code).toBe(2); expect(r.text).not.toContain('SENT') }
+  })
+  it('refuses another task\'s tree, an engine, and what is no pid', () => {
+    for (const p of [P(31), P(50), P(30), P(10)]) { const r = tree(String(p)); expect(r.code, r.text).toBe(KILL_REFUSED_EXIT); expect(r.text).not.toContain('SENT') }
+    for (const a of ['-1', '0', '1', 'node', `-${P(22)}`]) { const r = tree(a); expect(r.code, a).not.toBe(0); expect(r.text).not.toContain('SENT') }
+  })
+})
+
+describe('process.kill and os.kill', () => {
+  // The real call is replaced before the guard wraps it, so nothing reaches the system.
+  const cases = `[[${P(32)}, 15], [-1, 9], [${-P(31)}, 9]]`
+  it('Node: refuses as EPERM, passes signal 0 and what the check allows', () => {
+    const file = path.join(root, 'node.cjs')
+    fs.writeFileSync(file, `process.kill = (p, s) => { console.log('SENT', p, s); return true }\n${killGuardNodePreload(root).replaceAll('String(process.pid)', `'${P(21)}'`)}`)
+    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(file)}); for (const [p, s] of ${cases}) { try { process.kill(p, s) } catch (e) { console.log(e.code, p) } } process.kill(${P(32)}, 0); process.kill(${P(22)}, 'SIGTERM')`], { env: taskEnv(), encoding: 'utf8' })
+    expect(r.stdout.trim().split('\n'), r.stderr).toEqual([`EPERM ${P(32)}`, 'EPERM -1', `EPERM ${-P(31)}`, `SENT ${P(32)} 0`, `SENT ${P(22)} SIGTERM`])
+  })
+  it.skipIf(!has('python3'))('Python: the same, and the interpreter\'s own sitecustomize still runs', () => {
+    const dir = path.join(root, 'py'), own = path.join(root, 'py-own')
+    fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(own, { recursive: true })
+    const fake = `import os\ndef _f(p, s):\n    print('SENT', p, s)\nos.kill = _f\nos.killpg = _f\n`
+    fs.writeFileSync(path.join(dir, 'sitecustomize.py'), fake + killGuardPython(root).replaceAll('str(os.getpid())', `'${P(21)}'`))
+    fs.writeFileSync(path.join(own, 'sitecustomize.py'), "print('own ran')\n")
+    const code = `import os\nfor f, p in ((os.kill, ${P(32)}), (os.kill, -1), (os.killpg, ${P(31)})):\n    try:\n        f(p, 9)\n    except OSError as e:\n        print('EPERM' if e.errno == 1 else e, p)\nos.kill(${P(32)}, 0)\nos.kill(${P(22)}, 15)`
+    const r = spawnSync('python3', ['-c', code], { env: { ...taskEnv(), PYTHONPATH: `${dir}:${own}` }, encoding: 'utf8' })
+    expect(r.stdout.trim().split('\n'), r.stderr).toEqual(['own ran', `EPERM ${P(32)}`, 'EPERM -1', `EPERM ${P(31)}`, `SENT ${P(32)} 0`, `SENT ${P(22)} 15`])
+  })
+})
+
+describe('the ways around it that a line shows', () => {
+  const hook = (command: string) => spawnSync('sh', ['-c', PATTERN_KILL_GUARD_COMMAND], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' }).stdout
+  it.each([
+    '/bin/kill -9 $p', 'x; /usr/bin/kill 5', 'exec /bin/kill 5', 'builtin kill $x', 'command kill -TERM $x', 'FOO=1 command kill 4', 'sudo kill $x', 'sudo -u bob kill 5', 'sudo -n /bin/kill 5',
+    'echo 1 | xargs /bin/kill', 'timeout 5 /bin/kill 4', `bash -c '/bin/kill 5'`, 'unset -f kill; kill $x', 'if true; then builtin kill 3; fi', '/usr/bin/pkill -f node', 'sudo pkill node',
+    `WALNUT_KILL_OWN_CHECK='mine, honest' kill 5`, `WALNUT_KILL_OWN_CHECK='mine, honest' bash x.sh`, `export WALNUT_KILL_OWN_CHECK='mine, honest'; kill 5`,
+    `ssh box 'kill $(cat pids)'`, `ssh -o A=b box "ps | xargs kill"`, `ssh box 'kill -9 -1'`,
+  ])('host_exec and the Bash hook refuse %s', async (text) => {
+    expect(await killBypassRefusal(text)).toMatch(/^Walnut refused this command: /)
+    expect(hook(text)).toContain('"deny"')
+  })
+  it.each([
+    'kill $p', 'kill -0 $p', '/bin/kill -0 $p', 'command -v kill', 'type kill', 'grep -n "/bin/kill" src', 'rg "foo|/bin/kill" src', `git commit -m 'uses\n/bin/kill now'`, `cat > x <<'EOF'\n/bin/kill 5\nEOF`,
+    'cat docs/kill/notes.md', `ssh box 'kill 1234'`, `ssh box 'kill -0 $p'`, 'ssh box "kill -0 $(cat p)"', 'ssh box "docker kill $(docker ps -q)"', 'ssh -N box & p=$!; sleep 1; kill $p',
+    'node bin/killer.js', './kill-old.sh', 'walnut-stop-tree 5',
+  ])('both leave %s', async (text) => {
+    expect(await killBypassRefusal(text)).toBeNull()
+    expect(hook(text)).toBe('')
+  })
+})
+
+describe('its files and variables', () => {
+  it('writes every file whole, only when it changed, and each parses', () => {
+    const shim = path.join(root, 'w', 'launch-bin'), dir = path.join(root, 'w', 'kill-guard')
+    expect(writeKillGuard(fs, shim, dir)).toBe(true)
+    const files = killGuardFiles(shim, dir)
+    for (const f of files) {
+      expect(fs.readFileSync(f.path, 'utf8')).toBe(f.text)
+      if (/\.sh$|launch-bin/.test(f.path)) expect(spawnSync('bash', ['-n', f.path], { encoding: 'utf8' }).stderr, f.path).toBe('')
+      fs.utimesSync(f.path, 1, 1)
+    }
+    expect(writeKillGuard(fs, shim, dir)).toBe(true)
+    for (const f of files) expect(fs.statSync(f.path).mtimeMs).toBe(1000)
+    for (const c of KILL_SHIM_COMMANDS) expect(fs.statSync(path.join(shim, c)).mode & 0o111).toBeTruthy()
+  })
+  it('has no case inside $( ), which macOS\'s bash 3.2 cannot read', () => {
+    // A guard that does not parse answers no kill at all (found on a Mac, 2026-12-22).
+    for (const f of killGuardFiles('/s', '/g')) if (/\.sh$/.test(f.path)) for (const l of f.text.split('\n')) expect(l, f.path).not.toMatch(/\$\((?:(?!\)).)*\bcase\b/)
+  })
+  it.each((['bash', 'zsh'] as const).filter(has))('%s: loads under aliases of the names it defines', (shell) => {
+    const on = shell === 'bash' ? 'enable -n kill; shopt -s expand_aliases' : 'disable kill'
+    const file = path.join(root, `shell-${shell}.sh`)
+    line(shell, ':')
+    const r = spawnSync(shell, ['-c', `${on}; alias kill='kill -9' sh=bash zsh=zsh5\n. '${file}'\nkill ${P(32)}`], { env: taskEnv(), encoding: 'utf8' })
+    expect(r.stderr + r.stdout).toContain('not started by this task')
+  })
+  it('a server or session started from a tool that checks for itself never inherits its word', () => {
+    // dev-prod.sh exports it and starts the server: every session after would have been unchecked.
+    expect(withoutSessionIdentity({ WALNUT_KILL_OWN_CHECK: 'x', WALNUT_KILL_REASON: 'y', PATH: '/bin' })).toEqual({ PATH: '/bin' })
+    const starts = ['scripts/dev-prod.sh', 'scripts/lib/devprod-launcher.sh'].map((f) => fs.readFileSync(path.resolve(__dirname, '../..', f), 'utf8')).join('\n')
+    expect(starts.match(/-u WALNUT_KILL_OWN_CHECK/g)).toHaveLength(3)
+  })
+  it('off takes its files away, so what already names them loads nothing', () => {
+    const shim = path.join(root, 'off', 'launch-bin'), dir = path.join(root, 'off', 'kill-guard')
+    writeKillGuard(fs, shim, dir)
+    removeKillGuard(fs, shim, dir)
+    expect(fs.readdirSync(shim)).toEqual([])
+    expect(fs.existsSync(path.join(dir, KILL_GUARD_SCRIPT))).toBe(false)
+    const r = spawnSync('bash', ['-c', `. '${dir}/claude-env.sh'; type -t kill`], { env: { ...taskEnv(), BASH_ENV: `${dir}/shell.sh` }, encoding: 'utf8' })
+    expect(r.stdout.trim()).toBe('builtin')
+    // A host_exec run from before still names them: Node and zsh start as ever.
+    const env = { ...taskEnv(), ...killGuardNodeEnv({}, dir, true), ZDOTDIR: `${dir}/zsh` }
+    expect(spawnSync(process.execPath, ['-e', 'console.log(1)'], { env, encoding: 'utf8' }).stdout.trim()).toBe('1')
+    if (has('zsh')) {
+      fs.writeFileSync(path.join(root, '.zshenv'), 'echo own')
+      expect(spawnSync('zsh', ['-c', 'whence -w kill'], { env, encoding: 'utf8' }).stdout.trim().split('\n')).toEqual(['own', 'kill: builtin'])
+      fs.unlinkSync(path.join(root, '.zshenv'))
+    }
+  })
+  it('an app opened from a session or a host_exec run gets the person\'s own values back', () => {
+    const mine = { BASH_ENV: '/me/rc', PYTHONPATH: '/me/py', NODE_OPTIONS: '--max-old-space-size=9', PATH: '/usr/bin:/bin' }
+    for (const own of [mine, { PATH: '/usr/bin:/bin' }] as Array<Record<string, string>>) {
+      const run = { ...own, ...killGuardEnv(own, '/g/kill-guard', true, { claude: true, zdotdir: true }), ...killGuardNodeEnv(own, '/g/kill-guard', true) }
+      expect(withoutGuardVars(run)).toEqual(own)
+      const names = ['BASH_ENV', 'CLAUDE_ENV_FILE', 'ZDOTDIR', 'PYTHONPATH', 'NODE_OPTIONS', 'BUN_OPTIONS']
+      const r = spawnSync('/bin/sh', ['-c', `${WITHOUT_KILL_GUARD_SH.join('\n')}\n${names.map((n) => `echo "${n}=\${${n}-none}"`).join('\n')}`], { env: { ...run, BASH_ENV: run.BASH_ENV }, encoding: 'utf8' })
+      expect(r.stdout.trim().split('\n'), r.stderr).toEqual(names.map((n) => `${n}=${own[n] ?? 'none'}`))
+    }
+  })
+  it('a Walnut server started inside a session stops what it owns with the plain process.kill', () => {
+    const real = () => true
+    const proc = { kill: Object.assign(() => { throw new Error('checked') }, { walnutGuard: real }) as unknown }
+    dropKillGuard(proc)
+    expect(proc.kill).toBe(real)
+    dropKillGuard(proc)
+    expect(proc.kill).toBe(real)
+  })
+  it('without a guard that runs, one pid still goes and a list does not', () => {
+    const broken = path.join(root, 'broken')
+    fs.mkdirSync(broken, { recursive: true })
+    fs.writeFileSync(path.join(broken, KILL_GUARD_SCRIPT), 'if ;; then\n')
+    for (const dir of [broken, path.join(root, 'gone')]) {
+      const file = path.join(root, 'broken-shell.sh')
+      fs.writeFileSync(file, killGuardShellFile(dir, { send: 'echo SENT' }))
+      const run = (t: string) => { const r = spawnSync('bash', ['-c', `enable -n kill; . '${file}'; ${t}`], { env: taskEnv(), encoding: 'utf8' }); return r.stdout + r.stderr }
+      expect(run(`kill -TERM ${P(22)}`)).toContain(`SENT -TERM ${P(22)}`)
+      expect(run(`set -e; kill ${P(22)}`)).toContain(`SENT ${P(22)}`)
+      for (const t of [`kill ${P(22)} ${P(23)}`, `kill ${P(22)} ${P(23)} ${P(24)}`, `kill -9 -${P(22)}`, 'kill -9 -1']) expect(run(t), t).not.toContain('SENT')
+    }
+  })
+  it('keeps the person\'s own start files, and never takes its own for theirs', () => {
+    const env = killGuardEnv({ BASH_ENV: '/me/rc', CLAUDE_ENV_FILE: '/me/claude', PYTHONPATH: '/me/py' }, '/g/kill-guard', true, { claude: true })
+    expect(env).toEqual({
+      BASH_ENV: '/g/kill-guard/shell.sh', WALNUT_USER_BASH_ENV: '/me/rc',
+      CLAUDE_ENV_FILE: '/g/kill-guard/claude-env.sh', WALNUT_USER_CLAUDE_ENV_FILE: '/me/claude', PYTHONPATH: '/g/kill-guard/python:/me/py',
+    })
+    expect(killGuardEnv(env, '/g/kill-guard', true, { claude: true })).toEqual({ BASH_ENV: env.BASH_ENV, CLAUDE_ENV_FILE: env.CLAUDE_ENV_FILE, PYTHONPATH: env.PYTHONPATH })
+    expect(killGuardEnv({}, '/g/kill-guard', false, { claude: true })).toEqual({})
+  })
+  it('holds a cap no real kill came near', () => { expect(KILL_MAX).toBeLessThanOrEqual(64) })
+})

@@ -123,6 +123,9 @@ export function pwSilencePreloadSource(): string {
     '',
     'module.exports = { SILENCE_JS, install, isPlaywrightCore, quietWebkit, quietWebkitServer, isWebkitServer, machineHold, holdBrowserTypes, holdBrowsers, isBrowserTypeServer };',
     '',
+    "// What every Node program of a session loads besides: process.kill checks its target (src/providers/kill-guard-core.ts).",
+    "try { require(require('node:path').join(__dirname, '..', 'kill-guard', 'node.cjs')); } catch { /* not on this host */ }",
+    '',
   ].join('\n')
 }
 

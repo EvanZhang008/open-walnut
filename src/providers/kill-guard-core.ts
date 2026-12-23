@@ -1,0 +1,687 @@
+/**
+ * The kill guard: an agent signals only processes its own task started, never many at once by
+ * mistake, however the command was written.
+ *
+ * Why (2026-12-22): a task stopping one test of its own computed "the pid and its children" with an
+ * awk whose membership test created the keys it looked up, so the list was every process of the
+ * machine (2480 pids). `kill -TERM $pids` ended the host's Walnut server, a model proxy, 25 test
+ * runs, 5 lands and 4 sessions before it reached its own shell. Nothing on the command line showed
+ * it: no pkill, no pattern, one `kill` of a variable. Only the values the shell passes to kill tell,
+ * so the check runs there, right before the signal:
+ *
+ *  - `kill` in every bash and zsh under a session or a host_exec run is a shell function
+ *    (killGuardShellFile), and `kill`, `pkill`, `killall` run as programs (xargs, find -exec, env,
+ *    a program's subprocess) are shims first on PATH (killShimScript, in launch-bin);
+ *  - `process.kill` in Node and Bun (killGuardNodePreload) and `os.kill` / `os.killpg` in Python
+ *    (killGuardPython) ask the same script;
+ *  - the ways around those that a command line shows (/bin/kill, builtin kill, sudo kill, a computed
+ *    kill inside ssh) are refused before the command runs (pattern-kill-guard-hook.ts, for the Bash tool and host_exec).
+ *
+ * The rule (killGuardScript), all or nothing: every target is one this task started (below the
+ * session's CLI or the run's shell, or its environment names this task), there are at most
+ * KILL_MAX of them, and none is the session's own CLI, a process above it, an engine CLI or a Walnut
+ * server. A process of another task or of the person: only by a named reason on the line
+ * (WALNUT_KILL_REASON, which names the task a process belongs to), at most KILL_FOREIGN_MAX, and
+ * never an engine or a Walnut server. Whose a process is shows neither in how many there are nor in
+ * the line: an hour after the incident another task found eight processes by name, wrote their pids
+ * out, and killed seven that were other tasks' (over host_exec, whose runs carry the task's directory
+ * on that host, so the same task is recognised on every machine).
+ * `walnut-stop-tree <pid>` is the safe way to stop a process and everything below it.
+ *
+ * What it is not: a wall. It stops accidents, not a program that sets out to get around it. Not
+ * reached: a signal sent by compiled code or another language (perl, ruby, go), a script whose own
+ * first line names sh or zsh run by its path from zsh, a script file that says `command kill`,
+ * `env -i`, python -I / -E, and a host whose sh is not bash (dash).
+ *
+ * Bundled into the binary daemon, which writes the files at its start (session-env.ts beside).
+ */
+
+/** The most processes one kill may name or reach through a group. The most seen in 184,000 real host_exec runs: 5. */
+export const KILL_MAX = 64
+/** The most a stop-tree ends. */
+export const TREE_MAX = 500
+/** The most processes this task did not start that one kill with a reason may name. */
+export const KILL_FOREIGN_MAX = 5
+/** The exit code of a refusal, apart from kill's own 1. */
+export const KILL_REFUSED_EXIT = 97
+export const KILL_REFUSED = 'Walnut refused this kill: '
+export const KILL_REASON_ENV = 'WALNUT_KILL_REASON'
+/**
+ * Set, with why, at the top of a tool that stops processes it did not start after its own check of
+ * each (the deploy scripts replace the running server by its pid and start time). The rule on whose
+ * a process is then rests on that check; -1 and a list over TREE_MAX are refused all the same. In a
+ * script's own text only: a command line or a host_exec that sets it is refused (pattern-kill-guard-hook.ts).
+ */
+export const KILL_OWN_CHECK_ENV = 'WALNUT_KILL_OWN_CHECK'
+
+/** The guard itself, in KILL_GUARD_DIRNAME. */
+export const KILL_GUARD_SCRIPT = 'guard.sh'
+export const STOP_TREE = 'walnut-stop-tree'
+/** The names in the launch shims' dir (session-env.ts writeLaunchShims keeps them). */
+export const KILL_SHIM_COMMANDS = ['kill', 'pkill', 'killall', STOP_TREE] as const
+/** Everything else, beside the page silencer in the host's state dir (pw-silence-core.ts): a NODE_OPTIONS file that a /tmp sweep took would stop every Node program. */
+export const KILL_GUARD_DIRNAME = 'kill-guard'
+
+export interface KillGuardOptions {
+  /** Prints `pid ppid pgid comm` per process (tests give a made-up table). */
+  table?: string
+  /** A shell command that prints which of the pids in "$@" have $wk_key in their environment. */
+  envOf?: string
+  /** A shell command that prints `pid <task id>` for those of the pids in "$@" whose environment names a task. */
+  ownerOf?: string
+  /** A shell command that prints `pid args` for the pids in "$@". */
+  argsOf?: string
+  /** What sends the signal; tests give an `echo`, so nothing is ever signalled. */
+  send?: string
+  /** A shell command that prints the first process above "$1" that is not this task's by its environment, where that can be read. */
+  ceilOf?: string
+  /** The quick look at /proc before the table; off in tests with a made-up table. */
+  quick?: boolean
+  /** Seconds a stop-tree waits before SIGKILL. */
+  graceSeconds?: number
+}
+
+const shq = (s: string) => `'${s.split("'").join(`'\\''`)}'`
+
+/** An engine's CLI by command line: another session's is never an agent's to signal, even one of the same task. */
+const ENGINE_NAMES = 'claude|codex|codex-app-server|gemini|kiro-cli[^ /]*|opencode|goose|antigravity|agy'
+const ENGINE_ARGS = `(^|/)(${ENGINE_NAMES})( |$)|acp-worker`
+/** Engines and Walnut servers: never signalled when this task did not start them, with or without a reason. */
+const PROTECTED_ARGS = ENGINE_ARGS + '|(^|/)walnut[^ /]*( [^ ]*)? (web|daemon|serve|--session-host)|(^|/)daemon --|open-walnut[^ ]*/daemon|open-walnut[^ ]*/dist-bin/|/Walnut[.]app/Contents/MacOS/|(^|/)(systemd|launchd|sshd|dockerd|containerd)( |$)'
+/** The same by bare name, for a walk up from the caller. */
+const STOP_NAMES = `^(${ENGINE_NAMES}|daemon|walnut.*|Walnut|systemd|launchd|sshd|init)$`
+
+/**
+ * Classifies the targets. Input: the process table. Output lines: `N <count>`, `ALL`,
+ * `K <pid>` (never), `M <pid>` (this task's), `U <pid>` (not known by its place in the tree),
+ * `A <pid> <pid above it>` (the U's ancestors up to an engine or a server: one this task started
+ * makes what is below it this task's), `G <pid> <near pid>` (the U's group and children, whose environment may name the task when its
+ * own cannot be read), `T <pid>` for a tree's members. Every lookup of a pid asks `in` first: a
+ * bare p[x] creates the key, which is how the incident's own awk came to list the whole machine.
+ */
+const CLASSIFY_AWK = String.raw`
+function base(c) { sub(/^-/, "", c); sub(/.*\//, "", c); return c }
+function mine(p,   q, i) {
+  q = p
+  for (i = 0; i < 300 && (q in pp); i++) {
+    if (q in keep) return 0
+    if (q == top) return 1
+    if (cli != "" && pp[q] == cli) return 1
+    q = pp[q]
+  }
+  return 0
+}
+$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {
+  c = $0; sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+[0-9]+[ \t]+/, "", c)
+  pp[$1] = $2; pg[$1] = $3; cm[$1] = base(c); rows++
+}
+END {
+  if (rows < 2) { print "BLIND"; exit }
+  # From the caller's parent: a caller named walnut or codex still owns what it started.
+  top = me; p = (me != cli && (me in pp)) ? pp[me] : me
+  for (i = 0; i < 300 && p > 1 && (p in pp) && p != cli && p != ceil && cm[p] !~ stop; i++) { top = p; p = pp[p] }
+  for (i = 0; i < 300 && p > 1 && (p in pp); i++) { keep[p] = 1; p = pp[p] }
+  p = cli
+  for (i = 0; i < 300 && p > 1 && (p in pp); i++) { keep[p] = 1; p = pp[p] }
+  keep[0] = 1; keep[1] = 1
+  n = split(targets, t, " ")
+  for (i = 1; i <= n; i++) {
+    v = t[i]
+    if (v == "-1") { print "ALL"; exit }
+    if (v ~ /^-/ || v == "0") {
+      g = v; sub(/^-/, "", g)
+      if (v == "0") { if (!(me in pg)) continue; g = pg[me] }
+      for (q in pg) if (pg[q] == g) want[q] = 1
+    } else if (v in pp) want[v] = 1
+  }
+  if (tree) {
+    for (more = 1; more;) { more = 0; for (q in pp) if (!(q in want) && (pp[q] in want)) { want[q] = 1; more = 1 } }
+    delete want[self]
+  }
+  count = 0
+  for (q in want) count++
+  print "N", count
+  if (count > max) exit
+  for (q in want) {
+    if (tree) print "T", q
+    if (q in keep) print "K", q
+    else if (mine(q)) print "M", q
+    else {
+      print "U", q
+      p = pp[q]
+      for (i = 0; i < 300 && p > 1 && (p in pp) && !(p in keep) && cm[p] !~ stop; i++) { print "A", q, p; p = pp[p] }
+      # And the leader of its group, which started it or was started with it.
+      if (pg[q] != q && (pg[q] in pp) && !(pg[q] in keep)) print "A", q, pg[q]
+      near = 0
+      for (r in pp) if (near < 20 && r != q && (pp[r] == q || pg[r] == pg[q])) { print "G", q, r; near++ }
+    }
+  }
+}`
+
+const DEFAULTS: Required<KillGuardOptions> = {
+  table: 'ps -A -o pid= -o ppid= -o pgid= -o comm=',
+  envOf: 'wk_env_of',
+  ownerOf: 'wk_owner_of',
+  ceilOf: 'wk_ceil_of',
+  argsOf: 'wk_args_of',
+  send: 'wk_real_kill',
+  quick: true,
+  graceSeconds: 5,
+}
+
+/**
+ * The guard itself, POSIX sh with the system's ps and awk. `$1` says who asks:
+ *   check <caller pid> <kill's arguments...>   decide only (a shell function, node, python)
+ *   kill | pkill | killall <arguments...>      decide, then run it (the PATH shims)
+ *   walnut-stop-tree [-n] [-s SIG] <pid>...    list a tree, stop it, SIGKILL what stays
+ * Exit KILL_REFUSED_EXIT: refused, nothing signalled.
+ */
+export function killGuardScript(options: KillGuardOptions = {}): string {
+  const o = { ...DEFAULTS, ...options }
+  return `#!/bin/sh
+# Written by Walnut's host server (src/providers/kill-guard-core.ts): checks what a kill would reach
+# right before it is sent, so a wrong list never stops another task's processes.
+wk_mode=\${1-}; [ $# -gt 0 ] && shift
+# Bytes, so [A-Z] never takes in a lowercase letter.
+LC_ALL=C; export LC_ALL
+PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; export PATH
+if [ -n "\${WALNUT_TASK_DIR-}" ]; then wk_key="WALNUT_TASK_DIR=$WALNUT_TASK_DIR"
+elif [ -n "\${WALNUT_SESSION_ID-}" ]; then wk_key="WALNUT_SESSION_ID=$WALNUT_SESSION_ID"
+elif [ -n "\${WALNUT_HOST_EXEC_JOB-}" ]; then wk_key="WALNUT_HOST_EXEC_JOB=$WALNUT_HOST_EXEC_JOB"
+else wk_key=; fi
+export wk_key
+# macOS hides the environment of its own programs (bash, sleep): there what runs in the same group,
+# or right below one, speaks for it.
+if [ -r /proc/self/environ ]; then wk_near=; else wk_near=1; fi
+export wk_near
+wk_cli=\${CLAUDE_PID-}; case "$wk_cli" in *[!0-9]*) wk_cli= ;; esac
+wk_real_kill() { if [ -x /bin/kill ]; then /bin/kill "$@"; else /usr/bin/kill "$@"; fi; }
+wk_env_of() {
+  [ -n "$wk_key" ] && [ $# -gt 0 ] || return 0
+  if [ -r /proc/self/environ ]; then
+    # In portions: one grep reads them all (its -z: the variables end in a NUL).
+    (cd /proc && for wk_p; do printf '%s\\n' "$wk_p/environ"; done | xargs grep -lzxF -e "$wk_key" 2>/dev/null | sed 's|/.*||')
+  else
+    ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ if (index($0 " ", " " ENVIRON["wk_key"] " ")) print $1 }'
+  fi
+}
+wk_owner_of() {
+  [ $# -gt 0 ] || return 0
+  if [ -r /proc/self/environ ]; then
+    for wk_p; do tr '\\0' '\\n' 2>/dev/null < "/proc/$wk_p/environ" | awk -v p="$wk_p" '/^WALNUT_TASK_DIR=./ { sub(/.*\\//, ""); print p, $0; exit }'; done 2>/dev/null
+  else
+    ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ p = $1; if (match($0, / WALNUT_TASK_DIR=[^ ]+/)) { v = substr($0, RSTART, RLENGTH); sub(/.*\\//, "", v); print p, v } }'
+  fi
+}
+wk_ceil_of() {
+  [ -r /proc/self/environ ] || return 0
+  wk_p=$1
+  while wk_p=$(sed -n 's/^PPid:[^0-9]*//p' "/proc/$wk_p/status" 2>/dev/null); [ "\${wk_p:-0}" -gt 1 ]; do
+    [ -n "$(wk_env_of "$wk_p")" ] || { echo "$wk_p"; return; }
+  done
+}
+wk_args_of() { [ $# -gt 0 ] || return 0; ps -ww -o pid= -o args= -p "$(IFS=,; echo "$*")" 2>/dev/null; }
+wk_log() {
+  # verdict and counts only, for the refusal rate: never a command's text.
+  wk_f=\${0%/*}/log
+  case "$0" in */${KILL_GUARD_DIRNAME}/*) ;; *) return 0 ;; esac
+  [ "$(wc -c < "$wk_f" 2>/dev/null || echo 0)" -gt 1000000 ] && mv -f "$wk_f" "$wk_f.1"
+  printf '%s %s %s %s %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$wk_mode" "$1" "\${2:-0}" "\${wk_key##*/}" >> "$wk_f"
+} 2>/dev/null
+wk_how="To stop something this task started, with everything below it: ${STOP_TREE} <its pid> (-n only lists it)."
+wk_refuse() {
+  wk_log "refused:$1" "$2"
+  # An agent that hides kill's errors (2>/dev/null) still has to read why nothing happened.
+  if [ /dev/stderr -ef /dev/null ]; then printf '%s\\n' "${KILL_REFUSED}$3 Nothing was signalled. $wk_how"
+  else printf '%s\\n' "${KILL_REFUSED}$3 Nothing was signalled. $wk_how" >&2; fi
+  exit ${KILL_REFUSED_EXIT}
+}
+# Of the "pid args" lines on stdin, the pids no agent signals. A function of its own: macOS's bash 3.2
+# cannot read a case inside $( ).
+wk_never_of() {
+  while read -r wk_p wk_a; do
+    case "$wk_foreign " in *" $wk_p "*) wk_re=${shq(PROTECTED_ARGS)} ;; *) wk_re=${shq(ENGINE_ARGS)} ;; esac
+    printf '%s\\n' "$wk_a" | grep -Eq -e "$wk_re" && printf '%s ' "$wk_p"
+  done
+}
+# Decides for the targets in $1 (space-separated pids, -groups, 0), asked for by pid $2.
+wk_decide() {
+  wk_targets=$1 wk_me=$2 wk_tree=\${3-} wk_max=\${4:-${KILL_MAX}}
+  [ -n "$wk_key" ] || return 0
+  set -f; set -- $wk_targets; set +f
+  [ $# -gt 0 ] || return 0
+  wk_targets="$*"
+  for wk_t; do [ "$wk_t" = -1 ] && wk_refuse all 0 "-1 means every process of this user on the machine."; done
+  if [ "\${#${KILL_OWN_CHECK_ENV}}" -ge 10 ]; then wk_own=1 wk_max=${TREE_MAX}; else wk_own=; fi
+  [ $# -le "$wk_max" ] || wk_refuse many $# "it names $# processes at once (the most is $wk_max), and a computed list that long is almost always a wrong one: on 2026-12-22 one such list was the whole machine."
+${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]; then
+    wk_ok=1
+    for wk_t; do
+      case "$wk_t" in 0|-*) wk_ok=; break ;; esac
+      [ "$wk_t" != "$wk_cli" ] && [ -d "/proc/$wk_t" ] && [ -n "$(wk_env_of "$wk_t")" ] || { wk_ok=; break; }
+      wk_args_of "$wk_t" | sed 's/^ *[0-9]* *//' | grep -Eq -e ${shq(PROTECTED_ARGS)} && { wk_ok=; break; }
+    done
+    if [ -n "$wk_ok" ]; then wk_log ok $#; return 0; fi
+  fi
+` : ''}  wk_out=$(${o.table} 2>/dev/null | awk -v me="$wk_me" -v self="$$" -v cli="$wk_cli" -v ceil="$(${o.ceilOf} "$wk_me")" -v targets="$wk_targets" -v tree="$wk_tree" -v max="$wk_max" -v stop=${shq(STOP_NAMES)} ${shq(CLASSIFY_AWK)})
+  case "$wk_out" in
+    ''|BLIND*)
+      # No process table: one plain pid is still what its caller named; a group or a list is not checked, so not sent.
+      case "$wk_tree$#:$1" in 1:-*|1:0) ;; 1:*) return 0 ;; esac
+      wk_refuse blind $# "the process list of this machine could not be read, so a list or a group cannot be checked." ;;
+    ALL*) wk_refuse all 0 "-1 means every process of this user on the machine." ;;
+  esac
+  wk_n=$(printf '%s\\n' "$wk_out" | awk '$1 == "N" { print $2 }')
+  [ "$wk_n" -le "$wk_max" ] || wk_refuse many "$wk_n" "it would reach $wk_n processes at once (the most is $wk_max)."
+  if [ -n "$wk_own" ] && [ -z "$wk_tree" ]; then wk_log own-check "$wk_n"; return 0; fi
+  wk_list=$(printf '%s\\n' "$wk_out" | awk '$1 == "T" { printf "%s ", $2 }')
+  wk_never=$(printf '%s\\n' "$wk_out" | awk '$1 == "K" { printf "%s ", $2 }')
+  [ -z "$wk_never" ] || wk_refuse own-cli "$wk_n" "it would stop this session's own engine or a process above it (pid \${wk_never% })."
+  wk_u=$(printf '%s\\n' "$wk_out" | awk '$1 == "U" { print $2 }')
+  if [ -n "$wk_u" ]; then
+    # Theirs, and those above them, asked at once; on macOS those beside them too.
+    wk_env=$(${o.envOf} $(printf '%s\\n' "$wk_out" | awk '$1 == "U" && !s[$2]++ { print $2 } ($1 == "A" || $1 == "G" && ENVIRON["wk_near"]) && !s[$3]++ { print $3 }'))
+    export wk_env
+    wk_mine=" $(printf '%s\\n' "$wk_out" | awk 'BEGIN { n = split(ENVIRON["wk_env"], l, /[ \\n]+/); for (i = 1; i <= n; i++) h[l[i]] = 1 } $1 == "U" && ($2 in h) { print $2 } ($1 == "A" || $1 == "G" && ENVIRON["wk_near"]) && ($3 in h) { print $2 }' | tr '\\n' ' ')"
+    wk_foreign=
+    for wk_p in $wk_u; do
+      case "$wk_mine" in *" $wk_p "*) ;; *) wk_foreign="$wk_foreign $wk_p" ;; esac
+    done
+    wk_args=$(${o.argsOf} $wk_u)
+    wk_bad=$(printf '%s\\n' "$wk_args" | wk_never_of)
+    [ -z "$wk_bad" ] || wk_refuse protected "$wk_n" "pid \${wk_bad% } is a Walnut server or an engine's session, which only Walnut stops."
+    if [ -n "$wk_foreign" ]; then
+      wk_c=0; for wk_p in $wk_foreign; do wk_c=$((wk_c + 1)); done
+      wk_first=$(printf '%s\\n' "$wk_args" | awk -v l="$wk_foreign " 'index(l, " " $1 " ") && n++ < 3 { print substr($0, 1, 100) }' | sed 's/^ *//' | tr '\\n' ';')
+      # Whose they are: a reason counts for another task's process only when it names that task.
+      wk_tasks=$(${o.ownerOf} $wk_foreign | awk '!s[$2]++ { printf "%s ", $2 }')
+      wk_named=1
+      for wk_t in $wk_tasks; do case "\${${KILL_REASON_ENV}-}" in *"$wk_t"*) ;; *) wk_named= ;; esac; done
+      if [ -n "$wk_named" ] && [ "\${#${KILL_REASON_ENV}}" -ge 10 ] && [ $wk_c -le ${KILL_FOREIGN_MAX} ]; then wk_log "reason" $wk_c
+      else
+        [ -z "$wk_tasks" ] || wk_first="\${wk_first%;}; started by task \${wk_tasks% }"
+        wk_refuse foreign $wk_c "$wk_c of its $wk_n processes were not started by this task (\${wk_first%;}): finding a process by its name does not make it yours. Only when the user asked for exactly this, name why on the line, with the id of the task that started it: ${KILL_REASON_ENV}='<why, 10+ characters>' kill <pid> (at most ${KILL_FOREIGN_MAX})."
+      fi
+    fi
+  fi
+  wk_log ok "$wk_n"
+  return 0
+}
+# kill's own arguments: wk_pids gets the targets, wk_sig the signal; a listing or signal 0 passes.
+wk_parse() {
+  wk_pids= wk_sig=TERM wk_pass= wk_name=
+  case "\${1-}" in
+    -l*|-L|-V|--list*|--table|--version|--help|-h) wk_pass=1; return ;;
+    --signal=*) wk_sig=\${1#*=}; shift ;;
+    -s|-n|--signal) wk_sig=\${2-}; [ $# -ge 2 ] && shift 2 ;;
+    --) ;;
+    -s*) case "$1" in -stop|-STOP) wk_sig=STOP ;; *) wk_sig=\${1#-s} ;; esac; shift ;;
+    # A lone "-1" is a target when nothing follows it.
+    -*) if [ $# -gt 1 ]; then wk_sig=\${1#-}; shift; fi ;;
+  esac
+  # A second signal option (-0 -s KILL): bash takes the later one, so it is not a look.
+  case "\${1-}" in -[sn]*|--signal*) wk_refuse option 0 "it names two signals." ;; esac
+  [ "\${1-}" = -- ] && shift
+  [ "$wk_sig" = 0 ] || [ "$wk_sig" = EXIT ] && { wk_pass=1; return; }
+  set -f; wk_ifs=$IFS; IFS=' 	
+'
+  for wk_a in $*; do
+    case "$wk_a" in
+      %*) ;; # a job of the caller's own shell
+      0|[1-9]*|-[1-9]*) case "\${wk_a#-}" in *[!0-9]*) wk_name=$wk_a ;; *) wk_pids="$wk_pids $wk_a" ;; esac ;;
+      *) wk_name=$wk_a ;;
+    esac
+  done
+  IFS=$wk_ifs; set +f
+  # A word the check cannot read is never sent on for kill to read its own way (a name, 0123, -).
+  [ -z "$wk_name" ] || [ -z "$wk_key" ] || wk_refuse name 0 "\"$wk_name\" is not a pid it can check: name each process by its plain number."
+}
+case "$wk_mode" in
+  check)
+    wk_from=$1; shift
+    wk_parse "$@"; [ -z "$wk_pass" ] || exit 0
+    wk_decide "$wk_pids" "$wk_from"; exit 0 ;;
+  kill)
+    wk_parse "$@"
+    if [ -n "$wk_pass" ]; then ${o.send} "$@"; exit $?; fi
+    wk_decide "$wk_pids" "$PPID"
+    # What was checked is what is sent.
+    [ -n "$wk_pids" ] || { echo 'kill: no pid given' >&2; exit 2; }
+    ${o.send} "-$wk_sig" -- $wk_pids ;;
+  pkill|killall)
+    wk_sig=TERM
+    if [ "$wk_mode" = pkill ]; then
+      case "\${1-}" in --signal) wk_sig=\${2-}; [ $# -ge 2 ] || exit 2; shift 2 ;; --signal=*) wk_sig=\${1#*=}; shift ;; -[0-9]*|-[A-Z][A-Z]*) wk_sig=\${1#-}; shift ;; esac
+      wk_found=$(pgrep "$@")
+    else
+      while :; do case "\${1-}" in -s|--signal) wk_sig=\${2-}; [ $# -ge 2 ] || exit 2; shift 2 ;; -q|-v|-w|--quiet|--wait) shift ;; -[0-9]*|-[A-Z][A-Z]*) wk_sig=\${1#-}; shift ;; -*) wk_refuse option 0 "killall $1 is not one Walnut can check." ;; *) break ;; esac; done
+      wk_found=$(for wk_a; do pgrep -x -- "$wk_a"; done)
+    fi
+    wk_pids=
+    [ -z "$(printf %s "$wk_found" | tr -d '0-9 \\n')" ] || wk_refuse option 0 "$wk_mode $* prints more than pids, so what it would stop cannot be checked."
+    for wk_p in $wk_found; do [ "$wk_p" = "$$" ] || { [ -d /proc/self ] && [ ! -d "/proc/$wk_p" ]; } || wk_pids="$wk_pids $wk_p"; done
+    [ -n "$wk_pids" ] || exit 1
+    [ "$wk_sig" = 0 ] || wk_decide "$wk_pids" "$PPID"
+    ${o.send} "-$wk_sig" -- $wk_pids ;;
+  ${STOP_TREE})
+    wk_dry= wk_sig=TERM
+    while :; do case "\${1-}" in -n) wk_dry=1; shift ;; -s) wk_sig=\${2-}; wk_sig=\${wk_sig#SIG}; case "$wk_sig" in ''|0) echo '${STOP_TREE}: -s needs a signal' >&2; exit 2 ;; esac; shift 2 ;; --) shift; break ;; *) break ;; esac; done
+    [ $# -gt 0 ] || { echo 'usage: ${STOP_TREE} [-n] [-s SIGNAL] <pid>...  stops each process this task started and everything below it; -n only lists' >&2; exit 2; }
+    [ -n "$wk_key" ] || { echo '${STOP_TREE}: not in a Walnut session' >&2; exit 2; }
+    for wk_a; do case "$wk_a" in ''|0|1|*[!0-9]*) echo "${STOP_TREE}: not a pid: $wk_a" >&2; exit 2 ;; esac; done
+    wk_decide "$*" "$PPID" 1 ${TREE_MAX}
+    wk_list=\${wk_list% }
+    [ -n "$wk_list" ] || { echo '${STOP_TREE}: already gone'; exit 0; }
+    case " $wk_list " in *" $PPID "*) wk_refuse self "$wk_n" "the tree holds the shell that asked." ;; esac
+    ${o.argsOf} $wk_list | cut -c1-160
+    [ -z "$wk_dry" ] || exit 0
+    wk_names() { ${o.table} 2>/dev/null | awk -v l=" $wk_list " '$1 ~ /^[0-9]+$/ && index(l, " " $1 " ") { p = $1; sub(/^[ \\t]*[0-9]+[ \\t]+[0-9]+[ \\t]+[0-9]+[ \\t]+/, ""); print p, $0 }'; }
+    wk_before=$(wk_names)
+    ${o.send} "-$wk_sig" -- $wk_list 2>/dev/null
+    wk_i=0
+    while [ $wk_i -lt ${o.graceSeconds * 5} ]; do
+      [ -n "$(wk_names)" ] || { echo "stopped"; exit 0; }
+      sleep 0.2; wk_i=$((wk_i + 1))
+    done
+    # Still there under the same name: the same process, not a new one with its pid.
+    wk_left=$(wk_names | while read -r wk_p wk_c; do printf '%s\\n' "$wk_before" | grep -qxF -e "$wk_p $wk_c" && printf '%s ' "$wk_p"; done)
+    [ -z "$wk_left" ] || { ${o.send} -KILL -- $wk_left 2>/dev/null; echo "stopped (SIGKILL for \${wk_left% })"; } ;;
+  *) echo 'walnut-kill-guard: check | kill | pkill | killall | ${STOP_TREE}' >&2; exit 2 ;;
+esac
+`
+}
+
+/** A PATH shim: the guard, told which command it is. */
+export function killShimScript(command: string, guardDir: string): string {
+  return `#!/bin/sh\n# Written by Walnut's host server (src/providers/kill-guard-core.ts).\nexec /bin/sh ${shq(`${guardDir}/${KILL_GUARD_SCRIPT}`)} ${command} "$@"\n`
+}
+
+/**
+ * What every bash and zsh under a session reads at its start: `kill` as a function, since the
+ * shell's own kill is a builtin no PATH reaches. `kill -0` and `kill -l` never leave the shell (nine
+ * of ten real kills are `kill -0`). A missing guard (its dir swept) refuses only a list or a group.
+ * `sh` run by name goes through a bash that exports the function, which bash running as sh takes in
+ * (macOS, Amazon Linux); /bin/sh by its path, since a person's PATH may hold a `sh` that is zsh.
+ * `zsh` run by name gets its own start file.
+ */
+export function killGuardShellFile(guardDir: string, options: { send?: string } = {}): string {
+  const guard = shq(`${guardDir}/${KILL_GUARD_SCRIPT}`)
+  const own = shq(`${guardDir}/shell.sh`)
+  const send = options.send ?? 'builtin kill'
+  return `# Written by Walnut's host server (src/providers/kill-guard-core.ts): kill checks its targets first.
+unalias kill sh zsh 2>/dev/null || : # above the block: an alias is read into a function's name as it is parsed
+if [ -n "\${BASH_VERSION-}\${ZSH_VERSION-}" ]; then
+kill() {
+  case "\${1-}" in -0|-l|-L) case "\${2-}" in -[sn]*) ;; *) ${send} "$@"; return ;; esac ;; esac
+  __walnut_rc=0; /bin/sh ${guard} check "$$" "$@" </dev/null || __walnut_rc=$?
+  case $__walnut_rc in
+    0) ;;
+    ${KILL_REFUSED_EXIT}) return ${KILL_REFUSED_EXIT} ;;
+    # No check to be had (its files are gone, it broke): one plain pid still goes, a list or a group does not.
+    *) if [ $# -gt 2 ] || { [ $# = 2 ] && case "$1" in -*) false ;; esac; } || case "\${2-$1}" in 0*|*[!0-9]*|'') ;; *) false ;; esac; then
+        echo '${KILL_REFUSED}its check could not run on this machine (it is written again when the Walnut server here restarts), so only one pid at a time goes.' >&2; return ${KILL_REFUSED_EXIT}
+      fi ;;
+  esac
+  ${send} "$@"
+}
+sh() {
+  if [ -r ${own} ] && command -v bash >/dev/null 2>&1; then command bash -c '. "$1"; shift; exec /bin/sh "$@"' sh ${own} "$@"; else command sh "$@"; fi
+}
+zsh() { WALNUT_USER_ZDOTDIR=\${ZDOTDIR-} ZDOTDIR=${shq(`${guardDir}/zsh`)} command zsh "$@"; }
+if [ -n "\${BASH_VERSION-}" ]; then
+  export -f kill
+  if [ -z "\${__walnut_user_env-}" ] && [ -n "\${WALNUT_USER_BASH_ENV-}" ] && [ "$WALNUT_USER_BASH_ENV" != ${own} ] && [ -r "$WALNUT_USER_BASH_ENV" ]; then __walnut_user_env=1; . "$WALNUT_USER_BASH_ENV"; fi
+fi
+export BASH_ENV=${own}
+fi
+:
+`
+}
+
+/** Claude Code runs this before each Bash command (its CLAUDE_ENV_FILE): the shell file, then the person's own. */
+export function killGuardClaudeEnvFile(guardDir: string): string {
+  return `if [ -r ${shq(`${guardDir}/shell.sh`)} ]; then . ${shq(`${guardDir}/shell.sh`)}; fi
+if [ -n "\${WALNUT_USER_CLAUDE_ENV_FILE-}" ] && [ -r "$WALNUT_USER_CLAUDE_ENV_FILE" ]; then . "$WALNUT_USER_CLAUDE_ENV_FILE"; fi
+`
+}
+
+/** A zsh started with ZDOTDIR here: back to the person's own dotfiles at once, then the shell file. */
+export function killGuardZshenv(guardDir: string): string {
+  return `if [ -n "\${WALNUT_USER_ZDOTDIR-}" ]; then export ZDOTDIR="$WALNUT_USER_ZDOTDIR"; else unset ZDOTDIR; fi
+unset WALNUT_USER_ZDOTDIR
+[ -r "\${ZDOTDIR:-$HOME}/.zshenv" ] && . "\${ZDOTDIR:-$HOME}/.zshenv"
+[ -r ${shq(`${guardDir}/shell.sh`)} ] && . ${shq(`${guardDir}/shell.sh`)}
+:
+`
+}
+
+/**
+ * process.kill in Node and Bun, CommonJS. A child's own `child.kill()` never comes here (it signals
+ * through its handle). Answers a refusal as the EPERM the system gives for a process one may not signal.
+ */
+export function killGuardNodePreload(guardDir: string): string {
+  return `'use strict'
+// Written by Walnut's host server (src/providers/kill-guard-core.ts): process.kill checks its target first.
+;(() => {
+  try {
+    if (!process.env.WALNUT_TASK_DIR && !process.env.WALNUT_SESSION_ID) return
+    if (typeof process.kill !== 'function' || process.kill.walnutGuard) return
+    const guard = ${JSON.stringify(`${guardDir}/${KILL_GUARD_SCRIPT}`)}
+    const real = process.kill
+    const { spawnSync } = require('child_process')
+    const refuse = (text) => {
+      const e = new Error('kill EPERM: ' + text)
+      e.code = 'EPERM'; e.errno = -1; e.syscall = 'kill'
+      return e
+    }
+    const kill = function kill(pid, signal) {
+      const n = Number(pid)
+      if (signal === 0 || signal === '0' || n === process.pid || !Number.isInteger(n)) return real.call(process, pid, signal)
+      if (n === -1) throw refuse(${JSON.stringify(`${KILL_REFUSED}-1 means every process of this user on the machine. Nothing was signalled.`)})
+      const r = spawnSync('/bin/sh', [guard, 'check', String(process.pid), '-TERM', '--', String(n)], { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] })
+      if (r.status === ${KILL_REFUSED_EXIT}) throw refuse(((r.stderr || '') + (r.stdout || '')).trim())
+      if (r.status !== 0 && n <= 0) throw refuse(${JSON.stringify(`${KILL_REFUSED}its check could not run, so a whole group is not signalled.`)})
+      return real.call(process, pid, signal)
+    }
+    kill.walnutGuard = real
+    process.kill = kill
+  } catch { /* never in a program's way */ }
+})()
+`
+}
+
+/**
+ * process.kill as it was before the preload: for a Walnut server that runs in a session or a host_exec
+ * run and is none of theirs (web.ts forgetInheritedSessionIdentity). It stops only what it owns.
+ */
+export function dropKillGuard(proc: { kill: unknown } = process): void {
+  const real = (proc.kill as { walnutGuard?: unknown } | undefined)?.walnutGuard
+  if (typeof real === 'function') proc.kill = real
+}
+
+/** os.kill and os.killpg in Python (2.7 and 3), as sitecustomize; the interpreter's own sitecustomize still runs. */
+export function killGuardPython(guardDir: string): string {
+  return `# Written by Walnut's host server (src/providers/kill-guard-core.ts): os.kill checks its target first.
+def _walnut_kill_guard():
+    import os
+    if not (os.environ.get('WALNUT_TASK_DIR') or os.environ.get('WALNUT_SESSION_ID')) or not hasattr(os, 'kill'):
+        return
+    guard = ${JSON.stringify(`${guardDir}/${KILL_GUARD_SCRIPT}`)}
+    real_kill, real_killpg = os.kill, getattr(os, 'killpg', None)
+
+    def check(target, sig):
+        if int(sig) == 0 or target == os.getpid():
+            return
+        import errno
+        text, code = '', 0
+        if target == -1:
+            text, code = ${JSON.stringify(`${KILL_REFUSED}-1 means every process of this user on the machine. Nothing was signalled.`)}, ${KILL_REFUSED_EXIT}
+        else:
+            import subprocess
+            try:
+                p = subprocess.Popen(['/bin/sh', guard, 'check', str(os.getpid()), '-TERM', '--', str(target)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                text, code = p.communicate()[0].decode('utf-8', 'replace').strip(), p.returncode
+            except Exception:
+                code = -1
+            if code not in (0, ${KILL_REFUSED_EXIT}) and target <= 0:
+                text, code = ${JSON.stringify(`${KILL_REFUSED}its check could not run, so a whole group is not signalled.`)}, ${KILL_REFUSED_EXIT}
+        if code == ${KILL_REFUSED_EXIT}:
+            raise OSError(errno.EPERM, text)
+
+    def kill(pid, sig):
+        check(int(pid), sig)
+        return real_kill(pid, sig)
+
+    def killpg(pgid, sig):
+        check(-int(pgid) if int(pgid) else 0, sig)
+        return real_killpg(pgid, sig)
+
+    os.kill = kill
+    if real_killpg:
+        os.killpg = killpg
+
+
+def _walnut_next_sitecustomize():
+    import os
+    import sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = sys.path[:]
+    me = sys.modules.pop('sitecustomize', None)
+    sys.path[:] = [p for p in path if os.path.abspath(p or '.') != here]
+    try:
+        import sitecustomize  # noqa: F401
+    except ImportError:
+        if me is not None:
+            sys.modules['sitecustomize'] = me
+    finally:
+        sys.path[:] = path
+
+
+try:
+    _walnut_kill_guard()
+except Exception:
+    pass
+_walnut_next_sitecustomize()
+`
+}
+
+/** Every file of the guard, by path: `exec` ones are run, the rest only read. */
+export function killGuardFiles(shimDir: string, guardDir: string): Array<{ path: string; text: string; exec: boolean }> {
+  return [
+    { path: `${guardDir}/${KILL_GUARD_SCRIPT}`, text: killGuardScript(), exec: true },
+    ...KILL_SHIM_COMMANDS.map((c) => ({ path: `${shimDir}/${c}`, text: killShimScript(c, guardDir), exec: true })),
+    { path: `${guardDir}/shell.sh`, text: killGuardShellFile(guardDir), exec: false },
+    { path: `${guardDir}/claude-env.sh`, text: killGuardClaudeEnvFile(guardDir), exec: false },
+    { path: `${guardDir}/zsh/.zshenv`, text: killGuardZshenv(guardDir), exec: false },
+    { path: `${guardDir}/node.cjs`, text: killGuardNodePreload(guardDir), exec: false },
+    { path: `${guardDir}/python/sitecustomize.py`, text: killGuardPython(guardDir), exec: false },
+  ]
+}
+
+type GuardFs = Pick<typeof import('node:fs'), 'mkdirSync' | 'readFileSync' | 'writeFileSync' | 'renameSync' | 'chmodSync'>
+
+/** Write the guard's files, each only when its text changed and by rename, so no shell reads half of one. False: something could not be written. */
+export function writeKillGuard(fs: GuardFs, shimDir: string, guardDir: string): boolean {
+  try {
+    for (const d of [shimDir, guardDir, `${guardDir}/zsh`, `${guardDir}/python`]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
+    for (const f of killGuardFiles(shimDir, guardDir)) {
+      const mode = f.exec ? 0o755 : 0o644
+      let have: string | null = null
+      try { have = fs.readFileSync(f.path, 'utf8') } catch { /* none yet */ }
+      if (have === f.text) continue
+      const tmp = `${f.path}.tmp-${process.pid}`
+      fs.writeFileSync(tmp, f.text, { mode })
+      fs.chmodSync(tmp, mode)
+      fs.renameSync(tmp, f.path)
+    }
+    return true
+  } catch { return false }
+}
+
+/** Whether what a process is told to load is there: Node and Bun do not start without a file they were given. */
+export function killGuardThere(fs: Pick<typeof import('node:fs'), 'existsSync'>, guardDir: string): boolean {
+  return [KILL_GUARD_SCRIPT, 'shell.sh', 'claude-env.sh', 'node.cjs', 'zsh/.zshenv'].every((f) => fs.existsSync(`${guardDir}/${f}`))
+}
+
+/**
+ * Off: the shims, the guard and the shell file go, so nothing is checked any more. The files a program
+ * that still runs was told to load stay (a host_exec run outlives a restart of this server, and Node
+ * and Bun do not start without theirs): with the guard gone, each does nothing.
+ */
+export function removeKillGuard(fs: Pick<typeof import('node:fs'), 'unlinkSync'>, shimDir: string, guardDir: string): void {
+  for (const f of killGuardFiles(shimDir, guardDir)) {
+    if (!f.exec && !f.path.endsWith('/shell.sh')) continue
+    try { fs.unlinkSync(f.path) } catch { /* not there */ }
+  }
+}
+
+type Env = Record<string, string | null | undefined>
+
+/**
+ * The variables that load it, from what the process would have had: bash's BASH_ENV, zsh's ZDOTDIR,
+ * Claude Code's CLAUDE_ENV_FILE (its Bash tool, either shell) and Python's path. The person's own
+ * values are kept beside and still read. Empty while the guard is off or its files are not there.
+ */
+export function killGuardEnv(base: Env, guardDir: string, on: boolean, use: { claude?: boolean; zdotdir?: boolean } = {}): Record<string, string> {
+  if (!on) return {}
+  const shell = `${guardDir}/shell.sh`
+  const py = `${guardDir}/python`
+  const out: Record<string, string> = { BASH_ENV: shell, PYTHONPATH: [py, ...(base.PYTHONPATH ?? '').split(':').filter((d) => d && d !== py)].join(':') }
+  // A daemon started from inside a session has these already: its own never counts as the person's.
+  const kept = (key: string, own: string) => { const v = base[key]; return v && !v.includes(`/${KILL_GUARD_DIRNAME}/`) && v !== own ? v : undefined }
+  const bash = kept('BASH_ENV', shell)
+  if (bash) out.WALNUT_USER_BASH_ENV = bash
+  if (use.claude) {
+    out.CLAUDE_ENV_FILE = `${guardDir}/claude-env.sh`
+    const own = kept('CLAUDE_ENV_FILE', out.CLAUDE_ENV_FILE)
+    if (own) out.WALNUT_USER_CLAUDE_ENV_FILE = own
+  }
+  if (use.zdotdir) {
+    out.ZDOTDIR = `${guardDir}/zsh`
+    const own = kept('ZDOTDIR', out.ZDOTDIR)
+    if (own) out.WALNUT_USER_ZDOTDIR = own
+  }
+  return out
+}
+
+/** NODE_OPTIONS and BUN_OPTIONS that load the guard in a run with no page silencer (host_exec). */
+export function killGuardNodeEnv(base: Env, guardDir: string, on: boolean): Record<string, string> {
+  if (!on || /[\\"\s]/.test(guardDir)) return {}
+  const file = `${guardDir}/node.cjs`
+  const add = (own: string | null | undefined, flag: string) => (own?.includes(flag) ? own : [flag, own].filter(Boolean).join(' '))
+  return { NODE_OPTIONS: add(base.NODE_OPTIONS, `--require ${file}`), BUN_OPTIONS: add(base.BUN_OPTIONS, `--preload=${file}`) }
+}
+
+/** The keys killGuardEnv and killGuardNodeEnv may set. */
+export const KILL_GUARD_KEYS = ['BASH_ENV', 'CLAUDE_ENV_FILE', 'ZDOTDIR', 'PYTHONPATH', 'NODE_OPTIONS', 'BUN_OPTIONS'] as const
+const OWN = `/${KILL_GUARD_DIRNAME}/`
+
+/** An env without the guard, the person's own values back: for an app an agent opens, which is then the person's. */
+export function withoutGuardVars(env: Env): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) if (typeof v === 'string') out[k] = v
+  for (const k of ['BASH_ENV', 'CLAUDE_ENV_FILE', 'ZDOTDIR'] as const) {
+    const own = out[`WALNUT_USER_${k}`]
+    delete out[`WALNUT_USER_${k}`]
+    if (!out[k]?.includes(OWN)) continue
+    if (own) out[k] = own
+    else delete out[k]
+  }
+  const rest = (k: string, left: string) => { if (left) out[k] = left; else delete out[k] }
+  if (out.PYTHONPATH?.includes(OWN)) rest('PYTHONPATH', out.PYTHONPATH.split(':').filter((d) => !`${d}/`.includes(OWN)).join(':'))
+  if (out.NODE_OPTIONS?.includes(OWN)) rest('NODE_OPTIONS', out.NODE_OPTIONS.replace(/--require \S*\/kill-guard\/node\.cjs ?/g, '').trim())
+  if (out.BUN_OPTIONS?.includes(OWN)) rest('BUN_OPTIONS', out.BUN_OPTIONS.replace(/--preload=\S*\/kill-guard\/node\.cjs ?/g, '').trim())
+  return out
+}
+
+/** withoutGuardVars in POSIX sh, for the launch shims (session-env.ts launchShimScript). */
+export const WITHOUT_KILL_GUARD_SH = [
+  ...(['BASH_ENV', 'CLAUDE_ENV_FILE', 'ZDOTDIR'] as const).map((k) =>
+    `case "\${${k}-}" in *${OWN}*) if [ -n "\${WALNUT_USER_${k}-}" ]; then ${k}=$WALNUT_USER_${k}; export ${k}; else unset ${k}; fi ;; esac`),
+  // Its own part is first where it is set.
+  `case "\${PYTHONPATH-}" in *${OWN}python:*) PYTHONPATH=\${PYTHONPATH#*${OWN}python:}; export PYTHONPATH ;; *${OWN}python) unset PYTHONPATH ;; esac`,
+  `case "\${NODE_OPTIONS-}" in "--require "*${OWN}node.cjs\\ *) NODE_OPTIONS=\${NODE_OPTIONS#*${OWN}node.cjs }; export NODE_OPTIONS ;; "--require "*${OWN}node.cjs) unset NODE_OPTIONS ;; esac`,
+  `case "\${BUN_OPTIONS-}" in "--preload="*${OWN}node.cjs\\ *) BUN_OPTIONS=\${BUN_OPTIONS#*${OWN}node.cjs }; export BUN_OPTIONS ;; "--preload="*${OWN}node.cjs) unset BUN_OPTIONS ;; esac`,
+  // The function a bash above exported: the person's own app keeps its plain kill.
+  'unset -f kill 2>/dev/null || :',
+] as const

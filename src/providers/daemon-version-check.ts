@@ -255,6 +255,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/task-dir.ts',
   // The page silencer preload, written at every session start (rides the task-dir-core sidecar).
   'src/providers/pw-silence-core.ts',
+  // An agent's kill checks what it reaches (written at the start, loaded by every session and host_exec run).
+  'src/providers/kill-guard-core.ts',
   'src/providers/pw-noactivate-core.ts',
   'src/lib/machine-hold.ts',
   // Commands for tasks on other hosts (exec.*) — bundled into the binary AND

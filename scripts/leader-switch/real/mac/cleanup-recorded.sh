@@ -6,6 +6,8 @@
 #
 #   sh cleanup-recorded.sh <root>
 set -u
+# In an agent's session kill asks whose a process is (src/providers/kill-guard-core.ts): this script checks each itself.
+export WALNUT_KILL_OWN_CHECK='this script checks each process it stops by its own record'
 ROOT=${1:-}
 case "$ROOT" in /private/tmp/wrb-*) ;; *) echo "cleanup-recorded: refusing root '$ROOT'"; exit 2 ;; esac
 [ -f "$ROOT/run/pids.jsonl" ] || { echo "cleanup-recorded: no $ROOT/run/pids.jsonl"; exit 2; }

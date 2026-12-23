@@ -249,7 +249,7 @@ svc_write_run() {
     printf 'cd %s || exit 1\n' "$(svc_shq "$SERVE_ROOT")"
     printf '%s\n' 'WALNUT_LAUNCHER_SERVICE_PID=$$; export WALNUT_LAUNCHER_SERVICE_PID'
     printf '%s\n' 'c='
-    printf 'run() { /usr/bin/env -u OPEN_WALNUT_EPHEMERAL -u OPEN_WALNUT_HOME -u WALNUT_DAEMON_DIR -u WALNUT_DAEMON_STATE_DIR -u WALNUT_DAEMON_SUPERVISOR -u VITEST -u WALNUT_RUNTIME_DIR -u BUN_BE_BUN -u WALNUT_LAUNCHER -u WALNUT_LAUNCHD_LABEL -u WALNUT_LAUNCHER_PUTBACK -u L_LOCKED PATH=%s%s "$@" %s web --port %s </dev/null & c=$!; }\n' \
+    printf 'run() { /usr/bin/env -u OPEN_WALNUT_EPHEMERAL -u OPEN_WALNUT_HOME -u WALNUT_DAEMON_DIR -u WALNUT_DAEMON_STATE_DIR -u WALNUT_DAEMON_SUPERVISOR -u VITEST -u WALNUT_RUNTIME_DIR -u BUN_BE_BUN -u WALNUT_LAUNCHER -u WALNUT_KILL_OWN_CHECK -u WALNUT_LAUNCHD_LABEL -u WALNUT_LAUNCHER_PUTBACK -u L_LOCKED PATH=%s%s "$@" %s web --port %s </dev/null & c=$!; }\n' \
       "$(svc_shq "$(svc_abs_path "$PATH")")" "$envs" "$(svc_shq "$file")" "$(svc_shq "$PORT")"
     printf '%s\n' 'term=0'
     printf '%s\n' 'trap '"'"'term=1; [ -n "$c" ] && kill -TERM "$c" 2>/dev/null'"'"' TERM INT HUP'

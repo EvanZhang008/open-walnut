@@ -21,6 +21,8 @@
 #   scripts/onboarding-cleanroom.sh record out.mp4   # record the clean-room onboarding
 #   scripts/onboarding-cleanroom.sh stop
 set -uo pipefail
+# In an agent's session kill asks whose a process is (src/providers/kill-guard-core.ts): this script checks each itself.
+export WALNUT_KILL_OWN_CHECK='this script checks each process it stops by its own record'
 
 PORT=3457
 URL="http://localhost:${PORT}"

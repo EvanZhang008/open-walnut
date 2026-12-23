@@ -216,6 +216,31 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     }
   }, 90_000)
 
+  it('a session and a host_exec run check what a kill reaches before it is sent (kill-guard-core.ts)', async () => {
+    const dir = path.join(root, 'standalone' + '-kill')
+    await boot(dir, { BASH_ENV: '', CLAUDE_ENV_FILE: '', WALNUT_KILL_OWN_CHECK: '' })
+    const seen = path.join(dir, 'seen.txt')
+    // Pids above any the system gives out: even a kill nobody checked would reach nothing.
+    const list = 'kill -TERM $(seq 90000000 90000100)'
+    // As Claude Code runs a Bash command: its env file first, in the same shell.
+    const bashTool = `. "$CLAUDE_ENV_FILE"; type -t kill; ${list} 2>&1; echo 90000001 90000002 | xargs kill 2>&1; command -v walnut-stop-tree`
+    const script = `/bin/bash -c '${bashTool}' > '${seen}' 2>&1; echo END >> '${seen}'; exec /bin/sleep 60`
+    const reply = await rpc({ cmd: 'start', sid: 'kill-guard-session', args: ['/bin/sh', '-c', script], cwd: dir, message: 'init\n' })
+    expect(reply.ok, JSON.stringify(reply)).toBe(true)
+    const pid = Number((reply as { pid?: unknown }).pid ?? (reply as { result?: { pid?: unknown } }).result?.pid)
+    if (pid > 1) started.push(pid)
+    const said = await waitFile(seen)
+    expect(said.split('\n')[0]).toBe('function')
+    expect(said).toContain('it names 101 processes at once')
+    expect(said).toContain('/launch-bin/walnut-stop-tree')
+
+    const run = await rpc({ cmd: 'exec.run', jobId: 'hx-kill-guard', taskId: 'task-kill-guard', command: `type -t kill; ${list}; echo exit $?; bash -c '${list}'; command -v xargs >/dev/null && seq 90000000 90000100 | xargs kill`, cwd: '~', caller: { task: 'task-kill-guard', host: 'devbox' } })
+    const out = String((run as { output?: unknown }).output ?? (run as { result?: { output?: unknown } }).result?.output)
+    expect(out.split('\n')[0], JSON.stringify(run)).toBe('function')
+    expect(out).toContain('exit 97')
+    expect(out.match(/it names 101 processes at once/g)).toHaveLength(3)
+  }, 90_000)
+
   it('WALNUT_PW_SILENCE=0 on the daemon writes no preload and leaves NODE_OPTIONS as it was', async () => {
     const dir = path.join(root, 'standalone' + '-off')
     await boot(dir, { WALNUT_PW_SILENCE: '0' })
@@ -242,6 +267,8 @@ describe('every session spawn in the daemon carries the silencer', () => {
     for (const at of sites) {
       const around = src.slice(at, at + 600)
       expect(around, `daemon-standalone.ts at ${src.slice(0, at).split('\n').length}`).toMatch(/\.\.\.pwSilence(Acp)?Options\(/)
+      // And the kill guard (kill-guard-core.ts), beside it.
+      expect(src.slice(at, at + 1400), `daemon-standalone.ts at ${src.slice(0, at).split('\n').length}`).toMatch(/\.\.\.killGuardOf\(/)
     }
   })
 })

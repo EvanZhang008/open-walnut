@@ -26,6 +26,7 @@
  * purpose (LAUNCH_SHIM_COMMANDS).
  */
 import { withoutPwSilence } from './pw-silence-core.js'
+import { KILL_GUARD_KEYS, KILL_OWN_CHECK_ENV, KILL_REASON_ENV, KILL_SHIM_COMMANDS, WITHOUT_KILL_GUARD_SH, withoutGuardVars } from './kill-guard-core.js'
 
 /**
  * Each engine's own per-session markers, read from the engines themselves: Claude Code 2.1.322's
@@ -46,10 +47,18 @@ export const ENGINE_SESSION_KEYS = [
 export const WALNUT_SESSION_KEYS = [
   'WALNUT_SESSION_ID', 'WALNUT_TASK_DIR', 'WALNUT_AGENT_SOCKET', 'WALNUT_CALL_SOCKET', 'WALNUT_CALL_TOKEN', 'WALNUT_SECRETS_DIR',
   'WALNUT_TERMINAL_SESSION_ID',
+  // A host_exec run's (host-exec-core.ts): a server started in one is not that run.
+  'WALNUT_HOST_EXEC_JOB',
 ] as const
 
-/** A session's identity: what no server, daemon or other session started from it may inherit. */
-export const SESSION_IDENTITY_KEYS: readonly string[] = [...ENGINE_SESSION_KEYS, ...WALNUT_SESSION_KEYS]
+/**
+ * What one tool or one command says for its own kills (kill-guard-core.ts). A deploy script exports the
+ * first, and the server it starts would hand it to every session, whose kills nothing would then check.
+ */
+export const KILL_GUARD_WORDS = [KILL_OWN_CHECK_ENV, KILL_REASON_ENV] as const
+
+/** A session's identity, and those words: what no server, daemon or other session started from it may inherit. */
+export const SESSION_IDENTITY_KEYS: readonly string[] = [...ENGINE_SESSION_KEYS, ...WALNUT_SESSION_KEYS, ...KILL_GUARD_WORDS]
 
 /**
  * Set on every session by its daemon: the names of the variables the daemon added to the
@@ -61,8 +70,8 @@ export const SESSION_ADDED_ENV = 'WALNUT_SESSION_ADDED_ENV'
 /** Set on every session by its daemon: Walnut's own dirs on the session's PATH (its shims), colon-separated. */
 export const SESSION_PATH_DIRS = 'WALNUT_SESSION_PATH_DIRS'
 
-/** Never named in SESSION_ADDED_ENV, though a daemon sets them: the session's PATH and shell, and the silencer's two (dropped by withoutPwSilence). */
-const NOT_ADDED = new Set(['PATH', 'SHELL', 'HOME', 'NODE_OPTIONS', 'BUN_OPTIONS', SESSION_ADDED_ENV, SESSION_PATH_DIRS])
+/** Never named in SESSION_ADDED_ENV, though a daemon sets them: the session's PATH and shell, the silencer's two (dropped by withoutPwSilence), and the kill guard's (withoutGuardVars gives the person's own back). */
+const NOT_ADDED = new Set(['PATH', 'SHELL', 'HOME', 'NODE_OPTIONS', 'BUN_OPTIONS', SESSION_ADDED_ENV, SESSION_PATH_DIRS, ...KILL_GUARD_KEYS])
 
 /** What an app started from a session never keeps, by prefix: every engine's and Walnut's own, and the Anthropic settings Claude Code reads. */
 export const APP_DROP_PREFIXES = ['CLAUDE', 'CODEX_', 'WALNUT_', 'OPEN_WALNUT_', 'ANTHROPIC_'] as const
@@ -128,7 +137,7 @@ export function appLaunchEnv(env: Env): Record<string, string> {
   const added = new Set((env[SESSION_ADDED_ENV] ?? '').split(/\s+/).filter(Boolean))
   const pathDirs = new Set((env[SESSION_PATH_DIRS] ?? '').split(':').filter(Boolean))
   const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(env)) if (typeof v === 'string' && !added.has(k) && !isAppDropKey(k)) out[k] = v
+  for (const [k, v] of Object.entries(withoutGuardVars(env))) if (!added.has(k) && !isAppDropKey(k)) out[k] = v
   for (const k of ['NODE_OPTIONS', 'BUN_OPTIONS'] as const) {
     const left = withoutPwSilence(out[k], k)
     if (left === undefined) delete out[k]
@@ -174,6 +183,7 @@ export function launchShimScript(command: string, dropDirs: string[]): string {
     '#!/bin/sh',
     `# Written by Walnut's session daemon (src/providers/session-env.ts launchShimScript): ${command} started`,
     '# from an agent session gets the env a plain login has, without the session\'s own variables.',
+    ...WITHOUT_KILL_GUARD_SH,
     `__walnut_drop=\${${SESSION_PATH_DIRS}:-}`,
     // env and awk from the system dirs too: a session's PATH may have neither.
     `for __walnut_k in \${${SESSION_ADDED_ENV}:-} $(PATH="$PATH:/usr/bin:/bin"; env | awk '/^(${byPrefix})[A-Za-z0-9_]*=/ || /^(${byName})=/ { sub(/=.*/, ""); print }'); do`,
@@ -231,7 +241,8 @@ type ShimFs = Pick<typeof import('node:fs'), 'mkdirSync' | 'readFileSync' | 'wri
 /**
  * Write the launch shims into `dir` (0700): every LAUNCH_SHIM_COMMANDS one, and each
  * OPTIONAL_LAUNCH_SHIM_COMMANDS one `has` finds on this host; each only when its text changed, by
- * rename so a session never runs half a file; any other file there goes. `dropDirs`: Walnut's
+ * rename so a session never runs half a file; any other file there goes, but for the kill guard's
+ * (kill-guard-core.ts writeKillGuard writes those). `dropDirs`: Walnut's
  * other dirs on a session's PATH (the gateway shim's). Answers whether every shim is in place;
  * never throws.
  */
@@ -251,7 +262,7 @@ export function writeLaunchShims(fs: ShimFs, dir: string, dropDirs: string[], jo
       fs.renameSync(tmp, file)
     }
     for (const name of fs.readdirSync(dir)) {
-      if (!(want as string[]).includes(name)) { try { fs.unlinkSync(join(dir, name)) } catch { /* gone */ } }
+      if (!(want as string[]).includes(name) && !(KILL_SHIM_COMMANDS as readonly string[]).includes(name)) { try { fs.unlinkSync(join(dir, name)) } catch { /* gone */ } }
     }
     return true
   } catch { return false }

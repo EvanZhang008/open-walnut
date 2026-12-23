@@ -35,6 +35,10 @@ import { RUNTIME_DIR_PREFIX, isCallerChosenRuntime, pointsAtProductionRuntime, p
 import { stripGitRedirectEnv } from './git-env-isolation';
 import { EXEC_GUARD_HOME_PREFIX, formatHit, unattributedHitsSince, unreadHitsOfRun, type ExecGuardHit } from './exec-guard-core';
 
+// A suite an agent runs: its kills are held by its own guards (group-signal-ownership-guard.test.ts), and the
+// daemons under test end sessions they started with a stripped env (src/providers/kill-guard-core.ts).
+process.env.WALNUT_KILL_OWN_CHECK ??= 'the test suite, held by group-signal-ownership-guard';
+
 /** When this run started, for the exec guard's unattributed-hit check at teardown. */
 const RUN_STARTED_MS = Date.now();
 

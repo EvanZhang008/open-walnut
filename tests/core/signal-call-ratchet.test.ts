@@ -174,6 +174,9 @@ const INDIRECT_SIGNAL_BUDGET: Record<string, number> = {
   'src/web/terminal/dtach-master.ts': 1,
   // the pattern-kill guard's own text: the awk that recognises pkill/killall and the refusal it prints; it signals nothing
   'src/providers/pattern-kill-guard-hook.ts': 4,
+  // the kill guard's own text: the names of its PATH shims, the sh that checks a kill an AGENT's shell asked for and
+  // then sends that same one, and the `unset -f kill` of an app's env; this process writes the files and signals nothing
+  'src/providers/kill-guard-core.ts': 5,
   // the Stop hook's transcript scan and its time box, both background jobs of the hook's own sh: the scan ends
   // its timer (`kill $wd`) when it finishes first, the hook ends the scan (`kill $sc`) when the timer wakes first;
   // each pid is `$!` of a job that same script started a moment before, never one read from a record

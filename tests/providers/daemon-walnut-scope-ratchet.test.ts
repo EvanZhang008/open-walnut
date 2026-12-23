@@ -111,6 +111,7 @@ const FILES: Record<string, string> = {
   NET_STATE_DIR: 'host: one network identity per account (net.configure is the host\'s)',
   HUB_FORWARDS_FILE: 'host: this machine\'s own hub forwards, written on this machine only; each stream goes to the one Walnut leading here, or the one its forward names (hub-forward-core.ts)',
   SECRETS_ROOT: 'host: one store per account; each secret records the Walnut that wrote it (secrets-core.ts)',
+  KILL_GUARD_DIR: 'host: the kill guard\'s files, the same text whichever Walnut writes it (kill-guard-core.ts)',
   PW_SILENCE_DIR: 'host: one generated preload per account, the same text whichever Walnut writes it (pw-silence-core.ts)',
 }
 

@@ -28,6 +28,8 @@ The host. `host` is an alias or a selector ("@ios"), never your own host. The fi
 
 Dialogs on a Mac. The command runs in the user's session, so a dialog shows on their screen and the run waits for someone: a keychain read (`security`), `osascript ... with administrator privileges`, or a read of a place macOS guards (Desktop, Documents, Downloads, iCloud Drive, Mail, Messages, app containers, /Volumes, or du, find or grep -r over ~ or ~/Library). Walnut refuses those with 409 may_prompt: ask the user, then pass allow_prompts:true. A run found waiting at a dialog is stopped and comes back `blocked`.
 
+Kill. `kill`, `pkill` and `killall` there check what they reach first (agent-guards.md): only processes this task started, at most 64; a refusal exits 97 and signals nothing. `walnut-stop-tree <pid>` stops one and everything below it. A form that skips the check (/bin/kill, builtin kill, sudo kill) is 409 kill_unchecked.
+
 Sound. A command that makes sound there (say without -o, afplay or another player, a volume change or an unmute) is refused with 409 makes_sound, no override: render audio to a file or a virtual device instead.
 
 Input. A command that sends real input to the front window there (cliclick, xdotool, Peekaboo click or type, System Events keystrokes or clicks, an input event API in inline code) is refused with 409 foreground_input: drive a window the test owns from inside it (Playwright, XCUITest, xcrun simctl io); a command that truly must, names why on its own line: WALNUT_INPUT_REASON='<why, 10+ characters>' <command>. The same holds for an accessibility action (`perform action "AXPress"`, `set value`, agent-desktop's acting verbs), an app brought to the front (`activate`) and a driver of the iPhone Mirroring window.

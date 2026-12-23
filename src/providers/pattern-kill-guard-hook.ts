@@ -34,10 +34,11 @@ import { TMP_PATH_AWK, shQuoteAwk } from './tmp-path-awk.js'
 const KILL_AWK = TMP_PATH_AWK + String.raw`
 function base(w,   k) { k = w; sub(/^.*\//, "", k); return k }
 function isshell(w) { return w ~ /^(ba|z|da|k|c|tc|fi|a)?sh$/ }
-function hit(what) { if (found == "") found = what }
+# only: just the ways around the check (host_exec, whose own pkill and killall are checked there).
+function hit(what) { if (only && what !~ /^(BYPASS|SSH$|OWNCHECK$)/) return; if (found == "") found = what }
 # A new simple command; a pipe keeps what the pipeline fed so far (pgrep | xargs kill).
 function reset(st, piped) {
-  st["cmd"] = ""; st["skip"] = 0; st["eat"] = 0; st["prev"] = ""; st["ssh"] = 0; st["prefix"] = ""
+  st["cmd"] = ""; st["skip"] = 0; st["eat"] = 0; st["prev"] = ""; st["ssh"] = 0; st["prefix"] = ""; st["byp"] = ""; st["look"] = 0
   st["afterpipe"] = piped; if (!piped) st["pgpipe"] = 0
 }
 # The index of the ")" that closes the "(" before position i, or n + 1: quotes and
@@ -99,16 +100,21 @@ function word(st, w, depth,   b, v) {
   if (st["eat"]) { st["eat"] = 0; return }
   if (st["cmd"] == "" || st["ssh"] == 2) {
     if (st["ssh"] == 2) reset(st, 0)
+    if (w ~ /^WALNUT_KILL_OWN_CHECK=/) hit("OWNCHECK")
     if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) return
     if (w ~ /^[0-9]*[<>&]/) return
     # command -v / -V only looks a name up.
     if (st["skip"] && st["prefix"] == "command" && w ~ /^-[vV]$/) { st["cmd"] = "command"; st["skip"] = 0; return }
-    if (st["skip"] && w ~ /^-/) { if (w ~ /^-[ugCDnsIPLdEaSkt]$/) st["eat"] = 1; return }
+    if (st["skip"] && w ~ /^-/) { if (w ~ /^-[ugCDnsIPLdEaSkt]$/ && !(w == "-n" && st["prefix"] ~ /^(sudo|doas)$/)) st["eat"] = 1; return }
     if (st["skip"] && w ~ /^[0-9.]+[smhd]?$/) return
     b = base(w)
     # Prefixes and shell keywords: the command is the word after them.
     if (b ~ /^(sudo|doas|env|command|exec|nohup|time|nice|ionice|timeout|gtimeout|xargs|builtin|caffeinate|stdbuf|setsid|taskset|chrt|unbuffer|if|then|else|elif|do|while|until|!)$/) { st["skip"] = 1; st["prefix"] = b; return }
     st["cmd"] = b; st["skip"] = 0
+    if (b ~ /^(kill|pkill|killall)$/) { if (w ~ /\//) st["byp"] = w; else if (st["prefix"] ~ /^(builtin|command|sudo|doas)$/) st["byp"] = st["prefix"] " " b
+      # xargs gives it its targets: no word of the line follows.
+      if (st["prefix"] == "xargs") { if (st["byp"] != "") hit("BYPASS" st["byp"]); else if (inssh && b == "kill") hit("SSH") }
+    }
     if (st["afterpipe"] && (isshell(b) || b == "ssh")) pipedshell = 1
     if (b == "pkill" || b == "killall") hit(b)
     else if (b == "pgrep") { pgseen++; st["pgpipe"] = 1 }
@@ -117,12 +123,20 @@ function word(st, w, depth,   b, v) {
   }
   # ssh host command...: the words after the host are a command of their own.
   if (st["cmd"] == "ssh" && st["ssh"] == 0 && w !~ /^-/ && st["prev"] !~ /^-[pioFlJLRDWbcEemOQSwB]$/) { st["ssh"] = 2; st["prev"] = w; return }
+  # The ways around the check of what a kill reaches (kill-guard-core.ts); -0 and -l signal nothing.
+  if (st["byp"] != "" && w !~ /^-(0|l|L)$/) hit("BYPASS" st["byp"])
+  st["byp"] = ""
+  if ((st["cmd"] == "unset" || st["cmd"] == "unfunction") && w == "kill") hit("BYPASS" st["cmd"] " kill")
+  if (st["cmd"] == "export" && w ~ /^WALNUT_KILL_OWN_CHECK=/) hit("OWNCHECK")
+  if (st["cmd"] == "kill" && st["prev"] == "" && w ~ /^-(0|l|L)$/) st["look"] = 1
+  if (inssh && !st["look"] && st["cmd"] == "kill" && (st["prefix"] == "xargs" || w ~ /[$x]/ || w == "-1" && st["prev"] != "")) hit("SSH")
   if (st["cmd"] == "kill") for (v in pgvar) if (index(w, "$" v) || index(w, "$" "{" v)) hit("kill of pgrep output")
   st["prev"] = w
 }
 # A quoted string just closed: scanned as commands when a shell runs it.
 function quoted(st, qb, depth) {
-  if (strict || st["ssh"] == 2) { scan(qb, depth + 1); return }
+  if (st["ssh"] == 2) { inssh++; scan(qb, depth + 1); inssh--; return }
+  if (strict) { scan(qb, depth + 1); return }
   if (st["cmd"] == "") return
   if ((isshell(st["cmd"]) && st["prev"] ~ /^-[A-Za-z]*c[A-Za-z]*$/) || st["cmd"] == "eval" || st["cmd"] == "su") scan(qb, depth + 1)
 }
@@ -191,8 +205,20 @@ function scan(s, depth,   n, i, c, q, w, qb, st, j, hd, hdq, hdtab, hdsh, rest, 
   word(st, w, depth)
 }
 function deny(what) {
+  if (what == "OWNCHECK") {
+    printf "%s", jesc("Walnut refused this command: WALNUT_KILL_OWN_CHECK is for a tool that checks each process itself, in its own text, never on a command line. For a process this task did not start, name why with WALNUT_KILL_REASON.")
+    return
+  }
+  if (what == "SSH") {
+    printf "%s", jesc("Walnut refused this command: a computed kill over ssh is not checked on the other machine, where a wrong list stops everything. For a host Walnut knows, run it with host_exec, where kill checks its targets; else read the pids first, then kill them by number.")
+    return
+  }
+  if (sub(/^BYPASS/, "", what)) {
+    printf "%s", jesc("Walnut refused this command: " what " goes around the check of what a kill reaches. Write plain kill <pid>, which does the same and checks it, or walnut-stop-tree <pid> for a process and everything below it.")
+    return
+  }
   printf "%s", jesc("Walnut refused this command: it kills processes by a name pattern (" what "). A pattern also matches processes that are not yours: other sessions, their test servers and builds (on 2026-10-31 one pkill -f stopped every Claude Code session on the Mac). " \
-    "Stop only what you started: a background task with its own stop tool, or kill <pid> (kill -- -<pgid> for its group) with the pid you recorded when you started it ($! after a background start, or lsof -tiTCP:<port> -sTCP:LISTEN for a server on your own port). " \
+    "Stop only what you started: a background task with its own stop tool, walnut-stop-tree <pid> for a process and everything below it, or kill <pid> (kill -- -<pgid> for its group) with the pid you recorded when you started it ($! after a background start, or lsof -tiTCP:<port> -sTCP:LISTEN for a server on your own port). " \
     "If the words are only text you are writing, write it with the Write tool or a quoted heredoc (<<'EOF'), where the shell runs nothing.")
 }
 BEGIN { RS = "\001" }
@@ -208,7 +234,7 @@ BEGIN { RS = "\001" }
 /** The hook command: a fast `case` bail-out, then the awk check. */
 export const PATTERN_KILL_GUARD_COMMAND = [
   'in=$(cat 2>/dev/null)',
-  'case $in in *pkill*|*killall*|*pgrep*) ;; *) exit 0 ;; esac',
+  'case $in in *pkill*|*killall*|*pgrep*|*/kill*|*[!a-z]kill*|*WALNUT_KILL_OWN_CHECK*) ;; *) exit 0 ;; esac',
   // Too long to parse quickly: refuse only when pkill or killall is named at all.
   'if [ ${#in} -gt 100000 ]; then',
   // A JSON escape before the name (\n, \t) is a boundary too.
@@ -223,6 +249,13 @@ export const PATTERN_KILL_GUARD_COMMAND = [
   'printf \'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\\n\' "$msg"',
   'exit 0',
 ].join('\n')
+
+/**
+ * The same scanner for a host_exec line (src/core/hosts/host-exec-kill.ts), as awk's arguments: it reads
+ * `{"command":"..."}` on stdin and prints the refusal, JSON-escaped, or nothing. Only the ways around
+ * the host's own check of a kill: one rule, written once, for the Bash tool and host_exec.
+ */
+export const KILL_BYPASS_AWK_ARGS = ['-v', 'only=1', KILL_AWK.replace(/^[ \t]*#.*\n/gm, '')]
 
 const HOOK_TIMEOUT_SECS = 10
 

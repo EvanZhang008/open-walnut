@@ -346,6 +346,9 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/providers/host-script-detached.ts': { max: 12, why: 'a detached plugin script\'s result and output tails (exec.script, a command of its own): left for its own change' },
   'src/providers/host-script-core.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-guards.ts': { max: 0, why: CLEAN },
+  // The kill check of a line before it is sent to the host, and the Bash hook's scanner it runs.
+  'src/core/hosts/host-exec-kill.ts': { max: 0, why: CLEAN },
+  'src/providers/pattern-kill-guard-hook.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-watch.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-group.ts': { max: 0, why: CLEAN },
   'src/providers/host-exec-job.ts': { max: 0, why: CLEAN },
@@ -414,6 +417,7 @@ const PER_RUN: Record<string, { max: number; why: string }> = {
   'src/lib/answer-by.ts': { max: 0, why: CLEAN },
   'src/lib/awake-deadline.ts': { max: 0, why: CLEAN },
   'src/lib/sleep-ledger.ts': { max: 0, why: CLEAN },
+  'src/lib/spawn-off-thread.ts': { max: 0, why: CLEAN },
   'src/lib/task-dir.ts': { max: 0, why: CLEAN },
   'src/lib/worker-census.ts': { max: 0, why: CLEAN },
   'src/logging/index.ts': { max: 0, why: CLEAN },

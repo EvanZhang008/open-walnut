@@ -19,6 +19,8 @@
 # <root> is removed (made writable first: the standby copies are read-only on purpose) only once no process of the
 # rehearsal is left, unless --keep-root. Exit 0: clean; 3: a process is left (named), <root> kept; 2: refused.
 set -u
+# In an agent's session kill asks whose a process is (src/providers/kill-guard-core.ts): this script checks each itself.
+export WALNUT_KILL_OWN_CHECK='this script checks each process it stops by its own record'
 ROOT=${1:-}
 KEEP=${2:-}
 case "$ROOT" in

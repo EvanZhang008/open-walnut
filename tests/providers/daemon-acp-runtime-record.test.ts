@@ -79,7 +79,7 @@ describe('the record of whose ACP worker a runtime id is', () => {
       demoQuiesce: { fenced: false }, hostCallTokens: { envFor: () => ({}) } as never,
       recordAcpRuntime: (rt, home) => { const w = j.recordAcpRuntime(rt, home); writes.push(w); return w }, isJournalSid: j.isJournalSid,
       walnutThroughGateway: () => false, sessionPathWithShim: (p) => p, sessionPathDirs: () => '', sessionWalnutApiUrl: () => undefined,
-      pwSilenceFile: async () => null, pwSilenceAcpOptions: () => ({}),
+      pwSilenceFile: async () => null, pwSilenceAcpOptions: () => ({}), killGuardOf: () => ({}),
       sendOk: () => { replies.push({ ok: true }) }, sendError: () => { replies.push({ ok: false }) }, sendFrame: () => { replies.push({ ok: false }) },
       logMsg: () => {},
     })

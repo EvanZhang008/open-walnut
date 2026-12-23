@@ -30,6 +30,8 @@
 # daemon and tmpdir. Prod-safety is a hard rule here: :3456 is production.
 
 set -uo pipefail
+# In an agent's session kill asks whose a process is (src/providers/kill-guard-core.ts): this script checks each itself.
+export WALNUT_KILL_OWN_CHECK='this script checks each process it stops by its own record'
 
 PORT="${PW_TEST_PORT:-3457}"
 PROD_PORT=3456

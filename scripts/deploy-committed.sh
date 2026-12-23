@@ -25,6 +25,8 @@
 # The clone is kept for the next deploy (see REUSE_ROOT); a fresh clone, made when
 # that one is in use, is removed afterwards (WALNUT_DEPLOY_KEEP_BUILD=1 keeps it).
 set -euo pipefail
+# In an agent's session kill asks whose a process is (src/providers/kill-guard-core.ts): this script checks each itself.
+export WALNUT_KILL_OWN_CHECK='this script checks each process it stops by its own record'
 
 SERVE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 # An inherited GIT_DIR outranks -C (git exports one while it runs hooks).

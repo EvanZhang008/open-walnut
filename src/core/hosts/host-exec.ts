@@ -51,6 +51,7 @@ import { HOST_EXEC_DETACH_CAPABILITY, workSurvives } from './work-survives.js'
 import { judgeLine, soundGuardOn } from '../../providers/sound-guard.js'
 import { SCREEN_REFUSED, SCREEN_REFUSED_EXIT, gatedLine, screenAwaySeconds, screenGateOn, type ScreenGateOptions } from '../../providers/screen-gate.js'
 import { INPUT_PREFIX, refusalAdvice } from '../../providers/sound-rules.js'
+import { killBypassRefusal } from './host-exec-kill.js'
 
 export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
@@ -801,6 +802,8 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   // The line the host runs (host-exec-core.ts commandLine): argv too may start a dialog.
   const line = hasCommand ? params.command! : 'exec ' + params.argv!.map(shellQuote).join(' ')
   // Before the grant: a command it would refuse asks nothing of the user.
+  const unchecked = await killBypassRefusal(line)
+  if (unchecked) throw new HostExecError(`${unchecked} Nothing ran.`, 409, 'kill_unchecked')
   const gated = refuseSound(line)
   // Nor one that sends the user's data to another machine, or saves Walnut's answers on one without it (403 user_data_export).
   ;(await import('./user-data-copy.js')).refuseUserDataExport(line, normHost(host) === LOCAL)

@@ -42,6 +42,8 @@
 # record uses scripts/onboarding-chain.mjs and needs a real bearer token in the env:
 #   WALNUT_DEMO_BEARER_TOKEN=… scripts/walnut-sandbox.sh record demo/Final/onboarding-chain.mp4
 set -uo pipefail
+# In an agent's session kill asks whose a process is (src/providers/kill-guard-core.ts): this script checks each itself.
+export WALNUT_KILL_OWN_CHECK='this script checks each process it stops by its own record'
 
 # Overridable: :3457 doubles as the Playwright fixture port, whose orphan sweep
 # (pw-gate) reaps anything it finds listening there — a sandbox parked on 3457
