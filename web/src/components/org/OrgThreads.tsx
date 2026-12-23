@@ -56,7 +56,7 @@ import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
-import { cardMessages, cardView, exchangesOf, hasUnreadReply, messagesOnEntries, orderedForHim, overdueLine, plainLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
+import { cardMessages, cardView, changedForHimAt, exchangesOf, hasUnreadReply, messagesOnEntries, orderedForHim, overdueLine, plainLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
@@ -446,7 +446,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const from = useOpenerFrom(t.opener);
   // Its last change was another task's (its title, its line, its state): the meta line names it.
   const writer = useOtherWriter(t.by, owner?.id);
-  const lastAt = writer ? t.updatedAt : last?.at ?? t.updatedAt;
+  const lastAt = changedForHimAt(t) || (writer ? t.updatedAt : last?.at ?? t.updatedAt); // the time the list sorts by (newest first), so the heads read in order down the list
   // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
   const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid, latest: latest?.from === 'latest', inList, status: headStatus?.status, boxKeys: useMemo(() => boxKeysOf(boxed ? boxes : null), [boxed, boxes]) });
