@@ -4,7 +4,6 @@
  * and the fold took both 2200 px up and out of sight). The list's own keeper holds the row he reads, which is
  * the greyed one that goes: here it is the first row in view that this clear leaves as it is.
  */
-import { flushSync } from 'react-dom';
 import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
 import { CARD_ROWS } from './leave-motion-parts';
 
@@ -27,6 +26,9 @@ export function clearInPlace(from: Element | undefined, leaving: ReadonlySet<str
   const list = from && scrollerOf(from);
   const row = list ? firstLeftInView(list, leaving) : undefined;
   const top = row?.getBoundingClientRect().top;
-  flushSync(clear);
-  if (row?.isConnected && top !== undefined) keepAt(row, top);
+  clear();
+  // React draws a press's state in the microtask it queued just now: this one runs after it, before the frame is painted.
+  queueMicrotask(() => {
+    if (row?.isConnected && top !== undefined) keepAt(row, top);
+  });
 }

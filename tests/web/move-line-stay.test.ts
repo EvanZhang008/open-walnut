@@ -44,7 +44,7 @@ describe('a move line is dropped only for a card whose copy stays saying where i
     const list = blankComments(fs.readFileSync('web/src/components/org/OrgThreadsByState.tsx', 'utf8'))
     // Per card: a folded line (thread-moves.ts foldMoves) asks for each card it stands for, and goes only when every one stays.
     expect(list).toMatch(/moves\.filter\(\(m\) => m\.from === g && !\(movesStay && cardsOf\(m\)\.every\(\(id\) => movesStay\(\{ \.\.\.m, id, ids: undefined \}\)\)\)\)/)
-    expect(blankComments(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8'))).toMatch(/movesStay=\{went \? \(m\) => staysForMove\(m\.id, m\.from, went\) : undefined\}/)
+    expect(blankComments(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8'))).toMatch(/movesStay=\{went && !keysBelow \? \(m\) => staysForMove\(m\.id, m\.from, went\) : undefined\}/)
   })
 
   it('a copy that stays says only where it went: his press\'s word goes from every row of the card (r9 stills: "Followed up" over "Moved to")', () => {
