@@ -59,6 +59,10 @@ the cloud box, and never runs from an ephemeral server. It is off with automatic
 Settings can say so) or with `WALNUT_DAEMON_BOOT_START=0` (nothing is asked at all; the test
 setup sets it, so no test reaches a real host this way).
 
+However it was started, the service and every program it starts have the account's `USER` and
+`LOGNAME` (`src/lib/account-env.ts`): the boot script and the launcher set them when they are
+missing, and so do the daemon and the server at their own start.
+
 Updates follow the service: a host with a user service or the cron boot script gets each
 new daemon build as `walnut daemon update --yes --scope <user|cron>`.
 

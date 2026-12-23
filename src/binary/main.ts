@@ -78,6 +78,8 @@ if (first === '__selftest') {
   // `--status`, and a remote update's `--prewarm-folds`), which a compiled Mac fills with the host's own walnut file. `--version`
   // stays the CLI's; the daemon's own is `walnut __daemon --version`.
   if (first === '__daemon') process.argv.splice(2, 1)
+  // Before the service decides its role: the leader's and the follower's env are built from this one.
+  ;(await import('../lib/account-env.js')).fillAccountEnv(process.env)
   // The launcher's `--service`: the host's one Walnut service, as the follower or the leader, when
   // its mode file says so (service-entry.ts reads it and the spec before anything else loads; the
   // start hooks run first, service-start-hooks.ts), else the daemon.

@@ -17,6 +17,7 @@
 import path from 'node:path'
 import { checkDaemonServiceConfig, DAEMON_BOOT_SCRIPT_NAME, type DaemonServiceConfig } from './daemon-service-config.js'
 import { DAEMON_CRON_TAG, serviceSetExportLines, shq } from './service-set.js'
+import { ACCOUNT_ENV_SH } from '../lib/account-env.js'
 
 export { DAEMON_BOOT_SCRIPT_NAME } from './daemon-service-config.js'
 export const DAEMON_BOOT_STOP_NAME = 'daemon-boot.stop'
@@ -54,6 +55,7 @@ export function renderDaemonBootScript(config: DaemonServiceConfig): string {
     `STATE=${shq(c.stateDir)}`,
     `export HOME=${shq(c.home)}`,
     `export PATH=${shq(c.path)}`,
+    ACCOUNT_ENV_SH,
     `export WALNUT_DAEMON_DIR=${shq(c.runtimeDir)}`,
     `export WALNUT_DAEMON_STATE_DIR=${shq(c.stateDir)}`,
     ...serviceSetExportLines(c.serviceSet, c.stateDir),

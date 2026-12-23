@@ -115,6 +115,7 @@ import { ACP_HOST_FILES, ACP_HOST_WORKER } from './acp-host-artifacts.js'
 import { singleFile } from '../lib/single-file.js'
 import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js'
 import { accountInfo, knownAccount, primeAccount } from '../lib/account.js'
+import { fillAccountEnv } from '../lib/account-env.js'
 import { SHARED_PLACES_LEFT_ALONE, defaultDaemonDir, sharedPlacesAreOurs } from './daemon-shared-places.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
@@ -266,7 +267,8 @@ const hostTriggerJudge: HostTriggerJudge = {
 export async function createDaemonRuntime(options: DaemonRuntimeOptions): Promise<DaemonRuntime> {
 // The daemon's body, as it was when it was the whole program: not indented, so its lines and
 // their history stay as they were. Everything it holds lives in this closure, one per runtime.
-const daemonEnv = options.env
+// However this runtime was started, its children get the account's USER and LOGNAME (lib/account-env.ts).
+const daemonEnv = fillAccountEnv(options.env)
 /** The WebSocket door (its port, daemon.port): closed for a runtime its server calls directly (in-process-daemon.ts). */
 /** A daemon program of its own (exits, signals, its own error handlers); false: a runtime inside a server's process. */
 const LISTEN = options.listen !== false
@@ -3350,6 +3352,8 @@ const hostServers = createHostServerSupervisor({
     // A service set's own server (and what it starts) finds its own `walnut` first (own-walnut-first.ts).
     PATH: ownWalnutFirst(SET_ID) ? pathWithShim(daemonEnv.PATH, GATEWAY_SHIM_DIR, true) : daemonEnv.PATH ?? '',
     HOME: daemonEnv.HOME ?? HOME_DIR,
+    ...(daemonEnv.USER ? { USER: daemonEnv.USER } : {}),
+    ...(daemonEnv.LOGNAME ? { LOGNAME: daemonEnv.LOGNAME } : {}),
     ...(daemonEnv.LANG ? { LANG: daemonEnv.LANG } : {}),
     WALNUT_HOST_DAEMON_DIR: DAEMON_DIR,
   }),

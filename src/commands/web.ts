@@ -13,6 +13,7 @@ import os from 'node:os'
 import { dropGuardVars, dropKillGuard } from '../providers/kill-guard-core.js'
 import { takeExitOnOrphanRequest, watchForOrphan } from '../lib/exit-on-orphan.js'
 import { SESSION_IDENTITY_KEYS } from '../providers/session-env.js'
+import { fillAccountEnv } from '../lib/account-env.js'
 import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
 
 /** How long a SIGTERMed server may spend in stopServer() before it exits anyway. */
@@ -68,6 +69,8 @@ export async function runWeb(options: {
   // Before anything that may take a while: the app may die during an update check.
   const orphanParent = takeExitOnOrphanRequest()
   forgetInheritedSessionIdentity()
+  // Started from a clean environment (a cron, a script): what it starts still knows its account.
+  fillAccountEnv()
   // A looping parent started this server: a restart into an update is exit 75 to it
   // (restart-supervisor.ts). Read and removed before anything can inherit it.
   const { takeRestartSupervised, preloadRestartLoop } = await import('../core/self-update/restart-supervisor.js')

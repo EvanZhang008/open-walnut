@@ -12,6 +12,7 @@ import { performance } from 'node:perf_hooks'
 import { DAEMON_BOOT_PID_NAME, DAEMON_BOOT_SCRIPT_NAME, DAEMON_BOOT_STOP_NAME } from './daemon-service-boot-script.js'
 import { DAEMON_ARTIFACT_VERSIONS_DIR } from './daemon-service-artifact.js'
 import type { CronServiceDeps } from './daemon-service-cron.js'
+import { fillAccountEnv } from '../lib/account-env.js'
 
 type HostDeps = Pick<CronServiceDeps, 'spawnDetached' | 'serviceDaemon' | 'supervisor' | 'signal' | 'waitGone' | 'setStop'>
 
@@ -34,12 +35,13 @@ export function createCronServiceHost(opts: { home: string; stateDir: string; ru
   const versions = path.join(opts.stateDir, DAEMON_ARTIFACT_VERSIONS_DIR)
   return {
     async spawnDetached(program, args) {
-      // cron's own environment: the script exports everything the daemon needs, so nothing of this shell leaks in.
+      // cron's own environment, the account's names included: the script exports everything else the
+      // daemon needs, so nothing of this shell leaks in.
       const child = spawn(program, args, {
         cwd: opts.home,
         detached: true,
         stdio: 'ignore',
-        env: { HOME: opts.home, PATH: '/usr/bin:/bin', SHELL: '/bin/sh', LANG: process.env.LANG ?? 'C' },
+        env: fillAccountEnv({ HOME: opts.home, PATH: '/usr/bin:/bin', SHELL: '/bin/sh', LANG: process.env.LANG ?? 'C' }),
       })
       await new Promise<void>((resolve, reject) => {
         child.once('spawn', () => resolve())

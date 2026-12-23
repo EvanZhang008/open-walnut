@@ -43,6 +43,7 @@
  */
 import { DAEMON_BOOT_SCRIPT_HEADER, DAEMON_BOOT_PID_NAME, DAEMON_BOOT_STOP_NAME, shq } from './daemon-service-boot-script.js'
 import { checkDaemonServiceConfig, type DaemonServiceConfig } from './daemon-service-config.js'
+import { ACCOUNT_ENV_SH } from '../lib/account-env.js'
 
 export const LAUNCHER_MARK = '# walnut-launcher/1'
 export const LAUNCHER_HEADER = '# Open Walnut service launcher: keeps the session daemon running (started by systemd, launchd or cron).'
@@ -103,6 +104,7 @@ export function renderLauncherScript(config: DaemonServiceConfig, o: LauncherScr
     `STATE=${shq(c.stateDir)}`,
     `export HOME=${shq(c.home)}`,
     `export PATH=${shq(c.path)}`,
+    ACCOUNT_ENV_SH,
     `export WALNUT_DAEMON_DIR=${shq(c.runtimeDir)}`,
     `export WALNUT_DAEMON_STATE_DIR=${shq(c.stateDir)}`,
     `export WALNUT_DAEMON_SUPERVISOR=${o.backend === 'cron' ? 'cron' : 'launcher'}`,

@@ -39,6 +39,7 @@ import { plistWordLines, standInStartLines, UNXML_SED } from './daemon-update-st
 import { PROBATION_EVERY_SECONDS, PROBATION_SECONDS, probationRecordLines, probationStartLines, SNAPSHOT_DIR } from './daemon-update-probation.js'
 import { RUNTIME_KEEP_MS } from './daemon-core.js'
 import { MAX_SELF_RESTARTS_IN_STAY, SELF_RESTART_SH } from './daemon-self-restart.js'
+import { ACCOUNT_ENV_SH } from '../lib/account-env.js'
 
 export type UpdateTailOutcome = 'serving' | 'loaded' | 'restored' | 'standin' | 'down' | 'no-service' | 'stopped' | 'superseded'
 export interface UpdateTail { outcome: UpdateTailOutcome; words: string }
@@ -174,10 +175,11 @@ export function tailFunctionLines(o: UpdateTailOptions): string[] {
     't_start() { case $tk in',
     `  launchd) launchctl bootstrap "gui/$tu" "$tc" >/dev/null 2>&1;;`,
     `  systemd) systemctl --user daemon-reload >/dev/null 2>&1; systemctl --user reset-failed ${unit} >/dev/null 2>&1; systemctl --user start ${unit} >/dev/null 2>&1;;`,
-    // cron's own environment, as the manager starts it: the script exports what the daemon needs,
+    // cron's own environment, as the manager starts it, the account's names included (a script an
+    // older Walnut wrote fills in none): the script exports what the daemon needs,
     // and the runner's (the daemon's) WALNUT_BOOT_* counters must not reach the new supervisor.
     `  cron) [ -e "$tb/${DAEMON_BOOT_STOP_NAME}" ] && return 1; ts0=; command -v setsid >/dev/null 2>&1 && ts0=setsid`,
-    '    $ts0 env -i HOME="$HOME" PATH=/usr/bin:/bin LANG="${LANG:-C}" /bin/sh "$tc" </dev/null >/dev/null 2>&1 &;;',
+    `    $ts0 env -i HOME="$HOME" PATH=/usr/bin:/bin SHELL=/bin/sh LANG="\${LANG:-C}" /bin/sh -c '${ACCOUNT_ENV_SH}; exec /bin/sh "$1"' sh "$tc" </dev/null >/dev/null 2>&1 &;;`,
     'esac; }',
     `t_idle() { ! launchctl print ${job} 2>/dev/null | grep -q 'state = running'; }`,
     // launchd started our job at least once since it was loaded (runs = N): it starts jobs, and a job
