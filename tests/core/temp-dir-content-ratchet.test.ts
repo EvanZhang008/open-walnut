@@ -120,7 +120,8 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/providers/daemon-ownership.ts': [1, WHY.PLACES],
   'src/providers/daemon-service-launchd.ts': [4, WHY.THROWAWAY],
   'src/providers/daemon-service-update.ts': [1, WHY.THROWAWAY],
-  'src/providers/daemon-standalone.ts': [5, WHY.PLACES],
+  // One of them only finds the account's compiler cache folder, beside the temp dir macOS gives it (xcodeCacheDirs).
+  'src/providers/daemon-standalone.ts': [6, WHY.PLACES],
   'src/providers/daemon-start-cmd.ts': [2, WHY.PLACES],
   'src/providers/daemon-trial-cmd.ts': [2, WHY.THROWAWAY],
   'src/providers/daemon-update-probation.ts': [1, WHY.LIVE],

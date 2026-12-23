@@ -322,11 +322,11 @@ describe('sweepTaskDirsOnce', () => {
       })
       const mine = fakeConn('__local__', caps, [dir('a', 0.1)])
       const other = fakeConn('cloud', caps, [dir('a', 0.1)])
-      const low = sweepTaskDirsOnce({ conns: [other.conn, mine.conn], loadTasks, now: NOW, lowDisk: true, localOnly: true })
-      await new Promise((r) => setTimeout(r, 20))
-      expect(mine.calls).toEqual([])
-      freeLocal()
-      const rows = await low
+      // The other round is let go as the low-disk round reaches this machine: one that did not wait would ask at once, before it.
+      let doneBefore: number | undefined
+      const reached = { ...mine.conn, hasCapability: (c: string) => { freeLocal(); return mine.conn.hasCapability(c) }, send: (cmd: string, p?: Record<string, unknown>) => { doneBefore ??= local.calls.length; return mine.conn.send(cmd, p) } }
+      const rows = await sweepTaskDirsOnce({ conns: [other.conn, reached], loadTasks, now: NOW, lowDisk: true, localOnly: true })
+      expect(doneBefore).toBe(2)
       expect(mine.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.pruneBuilds'])
       expect(other.calls).toEqual([])
       expect(rows.map((r) => r.host)).toEqual(['__local__'])
