@@ -8,6 +8,7 @@
  * data dir, a copy: its shared handle reads only, the apply connection writes.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
 import Database from '../../src/lib/sqlite.js'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -15,7 +16,6 @@ import path from 'node:path'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { loopHoldMs } from '../helpers/wall-clock-cures.js'
-import { createMockConstants } from '../helpers/mock-constants.js'
 import { snapshotFiles } from '../helpers/replica-host-env.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-host-target', { CLOUD_MODE: false }))

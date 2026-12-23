@@ -28,8 +28,8 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
-import Database from '../../src/lib/sqlite.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import Database from '../../src/lib/sqlite.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-boot-load-budget'))
 

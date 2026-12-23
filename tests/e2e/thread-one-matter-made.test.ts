@@ -14,10 +14,10 @@
  * Mocked: constants and the model (the check's read seams); no CLI is started.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
 import { withAnswerBy } from '../../src/lib/answer-by.js'
 import fs from 'node:fs/promises'
 import type { Server } from 'node:http'
-import { createMockConstants } from '../helpers/mock-constants.js'
 import { never, timersRanOut } from '../helpers/wall-clock-cures.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-one-matter-made-e2e'))

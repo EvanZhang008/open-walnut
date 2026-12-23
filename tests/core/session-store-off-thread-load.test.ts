@@ -25,8 +25,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import Database from '../../src/lib/sqlite.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import Database from '../../src/lib/sqlite.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-session-off-thread-load'))
 const hook = vi.hoisted(() => ({

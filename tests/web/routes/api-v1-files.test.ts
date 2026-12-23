@@ -10,11 +10,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 // The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
 vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
+import { createMockConstants } from '../../helpers/mock-constants.js'
 import { withPreviewBridge } from '../../../src/web/preview-bridge.js'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-files'))
 

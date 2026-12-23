@@ -17,7 +17,6 @@
  *
  * Real: the server, the relay, the op executor, the route, the ceiling. Mocked: constants.
  */
-import { isTaskCopyWrite } from '../../src/web/v1-forward/policy.js'
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { Server as HttpServer } from 'node:http'
@@ -32,6 +31,7 @@ import { listTasks } from '../../src/core/task-manager.js'
 import { handleGatewayCapability } from '../../src/core/peers/capability-router.js'
 import { executeOp } from '../../src/ops/index.js'
 import { holdRelayJob } from '../../src/core/plugin-jobs/job-caller.js'
+import { isTaskCopyWrite } from '../../src/web/v1-forward/policy.js'
 import { UNPROVEN_NOTE } from '../../src/core/sessions/delegated-mode.js'
 
 const REFUSAL = 'A default session cannot start a task in bypass mode. Change the caller\'s mode first.'

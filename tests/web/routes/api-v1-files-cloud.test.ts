@@ -11,13 +11,13 @@
  * the PRIMARY ('__local__'). WRITES still never ride the bridge.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
 import { withPreviewBridge } from '../../../src/web/preview-bridge.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import http from 'node:http'
 import { once } from 'node:events'
 import type { Request, Response } from 'express'
-import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-files-cloud', { CLOUD_MODE: true }))
 

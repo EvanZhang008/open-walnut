@@ -11,8 +11,8 @@
  * value changed in place throws, and another connection's commit is never written over.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import Database from '../../src/lib/sqlite.js';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import Database from '../../src/lib/sqlite.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-test-derived-write'));
 

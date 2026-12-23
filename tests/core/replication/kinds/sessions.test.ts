@@ -8,11 +8,11 @@
  * apply connection. The leader side is the real round over a fixture of rows.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../../helpers/mock-constants.js'
 import Database from '../../../../src/lib/sqlite.js'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { createMockConstants } from '../../../helpers/mock-constants.js'
 import { startCopyHarness, stepsSince, type CopyHarness } from '../../../helpers/copy-kind-harness.js'
 
 vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-copy-sessions', { CLOUD_MODE: false }))

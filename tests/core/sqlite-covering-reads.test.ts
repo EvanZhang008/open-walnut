@@ -14,8 +14,8 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import Database, { type Database as DatabaseType } from '../../src/lib/sqlite.js'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import Database, { type Database as DatabaseType } from '../../src/lib/sqlite.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-covering-reads'))
 vi.mock('../../src/utils/session-liveness.js', () => ({ isSessionProcessAlive: async () => true }))

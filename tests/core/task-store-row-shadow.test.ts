@@ -16,8 +16,8 @@
  *      invalidate the shadow, so a later whole-store write re-writes their rows
  */
 import { describe, it, expect, vi } from 'vitest';
-import Database from '../../src/lib/sqlite.js';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import Database from '../../src/lib/sqlite.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-test-row-shadow'));
 

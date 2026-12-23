@@ -16,10 +16,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { createMockConstants } from '../../helpers/mock-constants.js';
 import { accountInfo } from '../../../src/lib/account.js';
 import type { Server as HttpServer } from 'node:http';
 import { vi } from 'vitest';
-import { createMockConstants } from '../../helpers/mock-constants.js';
 
 const execFileAsync = promisify(execFile);
 

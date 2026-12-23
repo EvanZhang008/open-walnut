@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterAll, afterEach } from 'vitest';
+import { createMockConstants } from '../helpers/mock-constants.js';
 import * as processUtils from '../../src/utils/process.js';
 const worker = vi.hoisted(() => ({ alive: true }));
 const host = vi.hoisted(() => ({ send: vi.fn(), hasCapability: vi.fn() }));
@@ -8,7 +9,6 @@ vi.mock('../../src/providers/daemon-connection.js', async importOriginal => ({
   getConnectedDaemonConnection: vi.fn(() => host),
   getDaemonConnection: vi.fn(async () => host),
 }));
-import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('inbox-item-recovery'));
 vi.mock('../../src/core/notifications/letter-bridge.js', () => ({ ensureLetterBridge() {}, mirrorLetterReadState: async () => {} }));
 import { sendLetter, getLetter } from '../../src/core/human-inbox/store.js';

@@ -13,8 +13,8 @@ import { endKeptWork } from '../helpers/end-kept-work.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import Database from '../../src/lib/sqlite.js';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import Database from '../../src/lib/sqlite.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-session-db'));
 // session-tracker pulls in session-liveness; mock it so it doesn't try to

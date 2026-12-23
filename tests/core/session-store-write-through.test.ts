@@ -12,8 +12,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
-import Database from '../../src/lib/sqlite.js';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import Database from '../../src/lib/sqlite.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-test-session-write-through'));
 vi.mock('../../src/utils/process.js', () => ({

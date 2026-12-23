@@ -16,8 +16,8 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 
 vi.hoisted(() => { process.env.WALNUT_STORE_CACHE = '0'; });
 
-import Database from '../../src/lib/sqlite.js';
 import { createMockConstants } from '../helpers/mock-constants.js';
+import Database from '../../src/lib/sqlite.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-test-untrusted-shadow'));
 
