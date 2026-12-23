@@ -450,7 +450,10 @@ struct OrgThreadsView: View {
                 defer { cameBack = true }
                 guard feedOn, !owesFocus, let id = store.leftAt else { return }
                 // The group a push opened for its card is folded again on a list made anew.
-                if id == focusThreadId, let fold = OrgThreadRevealModel.Fold.allCases.first(where: { $0.threads(in: sections).contains { $0.id == id } }) { revealFold(fold) }
+                if id == focusThreadId {
+                    if let fold = Fold.allCases.first(where: { $0.threads(in: sections).contains { $0.id == id } }) { revealFold(fold) }
+                    else if let group = OrgThreadGroupFolds.openGroupOf(id, sections: sections, now: now) { revealFold(group) }
+                }
                 try? await Task.sleep(for: OrgThreadsFirstDraw.frameGap)
                 guard !Task.isCancelled, !cameBack else { return }
                 feed.pageScrolls(); proxy.scrollTo(id, anchor: .top)

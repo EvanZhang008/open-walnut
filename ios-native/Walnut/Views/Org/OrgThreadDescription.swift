@@ -18,10 +18,12 @@ struct OrgThreadDescriptionRow: View {
 
     @State private var open = false
     @State private var writing = false
+    /// His words are on their way: the field takes no more until the answer.
+    @State private var saving = false
     /// The words he started from: unchanged, there is nothing to save.
     @State private var base: String?
     /// He pressed for the field: it takes the keyboard (one that comes back with his words does not).
-    @State private var asked = 0
+    @State private var asked = false
     @State private var focus = 0
 
     static func draftKey(card: String) -> String { "thread-description:\(card)" }
@@ -36,7 +38,7 @@ struct OrgThreadDescriptionRow: View {
 
     var body: some View {
         Group {
-            if writing {
+            if writing, canEdit {
                 field
             } else if let words {
                 shown(words)
@@ -57,7 +59,7 @@ struct OrgThreadDescriptionRow: View {
         base = words
         if let words { ComposerDrafts.shared.setDraft(words, key: draftKey) }
         writing = true
-        asked += 1
+        asked = true
     }
 
     private func shown(_ words: String) -> some View {
@@ -97,13 +99,22 @@ struct OrgThreadDescriptionRow: View {
     private var field: some View {
         VStack(alignment: .trailing, spacing: 6) {
             ReplyBox(placeholder: "Describe this thread", draftKey: draftKey, idPrefix: "org.thread.description",
-                     acceptsPictures: false, voiceBox: "thread-description", busy: !canEdit,
-                     failureNote: "Not saved. Your words are still here.", focusRequest: focus) { written, _ in
-                if let words = Self.saved(written, from: base) { guard await onSave(words) else { return false } }
+                     acceptsPictures: false, voiceBox: "thread-description",
+                     failureNote: "Not saved. Your words are still here.", letsGo: saving, focusRequest: focus) { written, _ in
+                if let words = Self.saved(written, from: base) {
+                    saving = true
+                    defer { saving = false }
+                    guard await onSave(words) else { return false }
+                }
                 writing = false
                 return true
             }
-            .task(id: asked) { if asked > 0 { focus += 1 } }
+            .disabled(saving)
+            .task(id: asked) { if asked { asked = false; focus += 1 } }
+            // Left with the words he started from: nothing of his to keep.
+            .onDisappear {
+                if let base, ComposerDrafts.shared.draft(draftKey) == base { ComposerDrafts.shared.clear(draftKey); writing = false }
+            }
             Button("Cancel") { ComposerDrafts.shared.clear(draftKey); writing = false }
                 .buttonStyle(.walnut(.tool, size: .small))
                 .accessibilityIdentifier("org.thread.description.cancel")
