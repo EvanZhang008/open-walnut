@@ -150,8 +150,23 @@ interface Fit {
   floor: number
 }
 
+/**
+ * While he pages the top keeps the height it had, so the chat under it never moves (top-held-height.ts): after the
+ * tallest card, every card stands in that card's room. A wheel over the chat lets it go, and the top takes the
+ * height of the card on show, the one the bound is about.
+ */
+async function turnToChat(page: Page, top: Locator): Promise<void> {
+  const room = top.locator('xpath=..')
+  if ((await room.getAttribute('data-held')) === null) return
+  const chat = (await panelOf(page).locator('.session-history').boundingBox())!
+  await page.mouse.move(chat.x + chat.width / 2, chat.y + chat.height - 40)
+  await page.mouse.wheel(0, 40)
+  await expect(room).not.toHaveAttribute('data-held', '')
+}
+
 /** What the newest box and its answer show of themselves, through the boxes' window and the window of the page. */
 async function measureFit(page: Page, top: Locator): Promise<Fit> {
+  await turnToChat(page, top)
   const card = top.getByTestId('org-thread')
   const newest = card.locator('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]').last()
   // Drawn, if not in sight: a top folded to its lean level hides the boxes (they measure 0).

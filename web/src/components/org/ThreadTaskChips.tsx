@@ -55,7 +55,7 @@ export const NO_CHIPS: readonly string[] = [];
 export const TaskChips = memo(function TaskChips({ t, state, node, ids }: ChipsProps) {
   const shown = ids ?? (t.tasks ?? []).filter((id) => id !== t.owner?.task_id);
   return (
-    <div className="org-thread-tasks" data-testid="org-thread-tasks">
+    <div className="org-thread-tasks" data-testid="org-thread-tasks" {...(shown.length ? {} : { 'data-none': '' })}>
       <AttachTask t={t} state={state} node={node} />
       {shown.map((id) => <TaskChip key={id} id={id} task={undefined} />)}
     </div>

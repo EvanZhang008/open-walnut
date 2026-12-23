@@ -42,6 +42,9 @@
 .top-thread-bar { flex: none; }
 .top-thread-list { flex: 0 1 auto; min-height: 0; }
 .top-thread-list > .org-thread { flex: 0 1 auto; min-height: 0; }
+/* A row that only offers "+ Task" is left to the whole card (Show all): on every compact card it took the
+   answer's lines (2026-12-23; thread-compact-fit.spec.ts). A thread with tasks keeps its row. */
+.top-thread-list .org-thread-tasks[data-none] { display: none; }
 /* Every row of the card keeps its height; only the blocks below shrink, and each scrolls what it
    no longer shows. A row that shrank without its own scroll would draw its words over the row
    under it (2026-11-23: a held ask's summary over the "Conversation" line), and the room's fit
