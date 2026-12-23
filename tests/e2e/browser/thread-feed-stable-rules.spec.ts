@@ -762,9 +762,9 @@ test('after he typed in a card and clicked in the chat beside the list, at the v
 })
 
 // His reply moves the card he wrote in to Working about half a second later and a "Moved to Working"
-// line takes its place for a few seconds: his own move, which the list draws at once. What is judged
-// starts after it: the next new card, wherever his move left the list standing.
-test('after his Send in the card he wrote in, at the very top: the next new card for him moves nothing and shows the top dot', async ({ page, request }) => {
+// line takes its place: his own move, which the list draws at once. The line stays for the visit
+// (his x takes it away). What is judged starts after his move: the line, then the next new card.
+test('after his Send in the card he wrote in, at the very top: the line it left stays with no clock, and the next new card for him moves nothing and shows the top dot', async ({ page, request }) => {
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
   const box = await openOnly(page, request)
   await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)).toHaveCount(0)
@@ -780,10 +780,15 @@ test('after his Send in the card he wrote in, at the very top: the next new card
   await page.mouse.move(5, 5)
   // His own move is over first: the card he answered has left its group (to Working).
   await expect.poll(groupOf, { timeout: 20_000, message: 'the card he answered leaves its group' }).not.toBe(group)
-  // The line it left in its place ("Moved to Working") goes by its own clock a few seconds later
-  // (thread-moves.ts): the end of his own move, over before the new card is made.
-  await expect(page.locator(`${box} [data-testid="org-thread-move-note"]`)).toHaveCount(0, { timeout: 30_000 })
+  // The line it left in its place ("Moved to Working") goes by no clock (thread-moves.ts MOVE_NOTE_MS
+  // was 6 s, and the cards below went up 38 px by themselves): past that time it still stands and no
+  // card he sees has moved, read every frame.
+  const note = page.locator(`${box} [data-testid="org-thread-move-note"]`)
+  await expect(note).toHaveCount(1, { timeout: 15_000 })
   await settled(page, box)
+  const rest = (await inView(page, box)).filter((id) => id !== mine)
+  expect(await worstMove(page, box, rest, 8_000), 'the line he left stays: nothing moves 6 s after his Send').toBeLessThanOrEqual(TOLERANCE)
+  await expect(note).toHaveCount(1)
   // The cards he sees but the one he wrote in (its own move to Working is his, and is no new card's).
   const shown = (await inView(page, box)).filter((id) => id !== mine)
   expect(shown.length).toBeGreaterThan(0)

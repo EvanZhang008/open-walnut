@@ -96,8 +96,10 @@ function keepFocusHome(root: HTMLElement | null, at: FocusPlace | null, groups: 
  *  into view. It goes by itself MOVE_NOTE_MS after it showed: a read that moved the card on out of
  *  sight only renames it, a new move (another group left: moveKey) is a new line with its own
  *  clock. Its × takes it away at once. One holding the focus hands it to its group's head, never to
- *  the page. */
-function MoveNote({ m, onShow, onDone, said }: { m: ThreadMove; onShow: (m: ThreadMove) => void; onDone: (id: string) => void; said?: MoveSaid | null }) {
+ *  the page. `kept` (threads_feed_stable: nothing he sees moves by itself): no clock; it stays for
+ *  the visit until his × (2026-12-23: its end 6 s after his Send moved the cards below it up 38 px
+ *  while he read them). */
+function MoveNote({ m, onShow, onDone, said, kept = false }: { m: ThreadMove; onShow: (m: ThreadMove) => void; onDone: (id: string) => void; said?: MoveSaid | null; kept?: boolean }) {
   const ref = useRef<HTMLLIElement>(null);
   const leave = useLeanCallback(() => {
     const li = ref.current;
@@ -107,9 +109,10 @@ function MoveNote({ m, onShow, onDone, said }: { m: ThreadMove; onShow: (m: Thre
   // A fold that takes in another card, or a batch of closes that grows (thread-moves.ts foldStanding), starts its clock again.
   const count = m.batch ?? cardsOf(m).length;
   useEffect(() => {
+    if (kept) return;
     const id = window.setTimeout(leave, MOVE_NOTE_MS);
     return () => window.clearTimeout(id);
-  }, [m.id, count, leave]);
+  }, [m.id, count, leave, kept]);
   return (
     <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} {...(m.ids ? { 'data-count': m.ids.length } : {})} role="status">
       {/* Where it is now first: a long title gives way, never the group. Many finished closes at once: one line, their count (thread-moves.ts foldMoves). */}
@@ -213,7 +216,7 @@ export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsO
     if (!list.some((t) => !feed?.waiting.has(t.id)) && !notes.length) return null;
     // Each line stands where its card stood, among the cards still there.
     const items: ReactNode[] = open ? feedItems(list, feed, (t) => card(t)) : [];
-    for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} said={m.ids ? null : movesSaid?.(m) ?? null} />);
+    for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} said={m.ids ? null : movesSaid?.(m) ?? null} kept={!!feed} />);
     const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
     // Needs you says how many of its cards still need him: the tab's number.
     const counted = needs && FOR_HIM_GROUPS.includes(g) ? { needs: needsAmong(list, needs) } : {};
