@@ -183,7 +183,7 @@ const CARD_STATES = 'state: working (you are on it), waiting (others have it), a
 /** Right after the states, in every card form and nowhere else in any Threads rules (SAID_AT). */
 const CARD_ID = 'Use only a thread id Walnut gave you, never a made-up one. ';
 // Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
-const CARD_SEEN = `seen="yes" for your last answer there only where his words ${GOES_ON}; otherwise he has not seen it. `;
+const CARD_SEEN = `seen="yes" for your last answer there only where his words ${GOES_ON}. `;
 /** What the card read (card-full.ts) catches while threads_card_full is on: said only while it is off (withCardRead). */
 const CARD_READ_WORDS = 'Write to him as "you", others by their role; point at nothing ("that one", "1, 2, 3") the card does not write out. ';
 const cardRest = (decision: string): string => CARD_ID + CARD_SEEN

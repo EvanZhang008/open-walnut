@@ -69,7 +69,7 @@ import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { maskedView } from '../credential-originals.js';
 import { CREDENTIAL_TITLE_WORDS, PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { CREDENTIAL_MASK, nothingLeft, withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
-import { ACK_PLACES, cardView, hasThreadNews, hasUnseenAnswer, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { ACK_PLACES, cardView, exchangesOf, hasThreadNews, hasUnseenAnswer, readAfter, readsWhatCameBefore, seenFrom, sharedAnswers, threadReactionAt, type AckPlaced } from './thread-view.js';
 import { readsNothingOnItsThread } from './reads-nothing.js';
 import { decisionBoxSeen } from './choice-reads.js';
 import { choiceSeenReadOn } from './choice-reads-seen.js';
@@ -104,7 +104,7 @@ import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { normalizeRequestFields, validTno } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
-import { actMarked, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
+import { actMarked, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 import { fullAnswer } from './thread-answer-earlier.js';
 import { owedBefore } from './reply-part.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
@@ -1348,6 +1348,10 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
     if (t.opener && reactedSince(file, t.opener)) return;
     throw notReacted('closed', t.opener?.at ?? '', words);
   }
+  // He went on from the last answer: that one he read. An earlier one he never did stays his to read, so the card stays open
+  // (2026-12-23, the user: "read is read, not read is not read").
+  const left = exchangesOf(t).slice(0, -1).find(unreadReplyOf);
+  if (left) throw notReacted('closed', left.answer!.at, words);
   if (last.answer && reactedSince(file, last.answer)) return;
   // His last message is a plain reaction to what the node said before it, sent after he could read
   // it (thread-view.ts readAfter: an "ok" a second after a long answer is not his reading of it).

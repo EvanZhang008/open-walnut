@@ -445,6 +445,20 @@ describe('the node\'s answers, and what he already knows', () => {
     expect(read('task:lead-1')).toEqual([false, true])
     expect(read('human')).toEqual([true, true])
   })
+
+  it('the node\'s close on what he goes on from waits while an earlier answer is his to read; his own words close it', () => {
+    let f = file('first')
+    const t = f.threads[0]
+    f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
+    const [m1, m2] = f.threads[0].messages
+    f = setAnswers(f, new Map([[m1.id, { ...answer(5), part: true }], [m2.id, { ...answer(12), part: true }]])).file
+    f = fileMessage(f, { text: 'and the third?', via: 'chat', at: at(20) }).file
+    // `second` joined from the chat: it says nothing about the first answer, so that one waits for him.
+    const joined = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => (m.id === m2.id ? { ...m, joined: 'recent' as const } : m)) } : x)) }
+    const close = (g: ThreadsFile) => updateThread(g, t.id, { close: 'acked' }, 'task:lead-1', at(21)).thread.closed?.how
+    expect(() => close(joined)).toThrow(/not_reacted|not known/)
+    expect(close(f)).toBe('acked')
+  })
 })
 
 describe('a thread the node opens itself', () => {
