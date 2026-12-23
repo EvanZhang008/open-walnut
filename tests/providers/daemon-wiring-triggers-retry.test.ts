@@ -32,7 +32,7 @@ describe('walnut-trigger', () => {
     expect(body).toMatch(/uuid = fireLineUuid\(messageId\)/)
     // No line rides the start; the fire goes as a marked send (records before the first byte, marker before the newline).
     expect(body).toMatch(/message: '', deferMessage: true, resume: true/)
-    expect(body).toMatch(/handleSendCommand\(sid, text, uuid, \[\{ message: text, messageId(: messageId)? \}\], \{ fromHost: true, bootWait: true \}\)/)
+    expect(body).toMatch(/handleSendCommand\(sid, text, uuid, \[\{ message: text, messageId(: messageId)? \}\], \{ fromHost: true, bootWait: true, progress \}\)/)
     // The old after-the-fact marker is gone: it left a window with no record at all.
     expect(body).not.toMatch(/handleAppendUserMarker\(sid, text, messageId\)|appendUserMarkerLine\(sid, started/)
     // A live resend of a fire carries the same uuid.

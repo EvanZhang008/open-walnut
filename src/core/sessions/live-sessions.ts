@@ -44,15 +44,12 @@ import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js';
 import { semanticLaneDecision } from '../search/semantic-default.js';
 import { execHostOf, rowOwnedHere, thisHostKey } from './session-row-owner.js';
 import { isHostReplica } from '../server-role.js';
+import { memoryLiveLimit, LIVE_GB_PER_SESSION, MIN_LIVE_LIMIT, MAX_LIVE_LIMIT } from '../../lib/memory-live-limit.js';
 
 export const DEFAULT_IDLE_EXIT_MINUTES = 30;
 /** A just-ended turn keeps its process this long before the live limit may stop it: the status
  *  question, the summary and a follow-up message usually come within it. */
 export const EVICT_MIN_QUIET_MS = 5 * 60_000;
-export const LIVE_GB_PER_SESSION = 2.4;
-export const MIN_LIVE_LIMIT = 4;
-export const MAX_LIVE_LIMIT = 64;
-const GB = 1024 ** 3;
 
 export interface LiveSessionConfig {
   local_idle_exit_minutes?: number;
@@ -110,11 +107,8 @@ export function localIdleExitMs(cfg: LiveSessionConfig | undefined, isolated = i
   return m === 0 ? null : m * 60_000;
 }
 
-/** The live process limit this machine's memory allows: never 0, never more than MAX_LIVE_LIMIT. */
-export function memoryLiveLimit(memTotalBytes = os.totalmem()): number {
-  const byMem = memTotalBytes > 0 ? Math.floor(memTotalBytes / GB / LIVE_GB_PER_SESSION) : MIN_LIVE_LIMIT;
-  return Math.min(MAX_LIVE_LIMIT, Math.max(MIN_LIVE_LIMIT, byMem));
-}
+// The memory rule itself is a leaf the host's process manager carries too (lib/memory-live-limit.ts).
+export { memoryLiveLimit, LIVE_GB_PER_SESSION, MIN_LIVE_LIMIT, MAX_LIVE_LIMIT };
 
 /** The live process limit on this machine; 0 = none (also with no setting on an isolated server). */
 export function localLiveLimit(cfg: LiveSessionConfig | undefined, memTotalBytes = os.totalmem(), isolated = isolatedServer()): number {

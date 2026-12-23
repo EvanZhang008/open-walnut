@@ -43,6 +43,11 @@ const KEPT: Kept[] = [
   { file: 'tests/e2e/host-judged-session-rewind-e2e.test.ts', line: "await waitFor(async () => (await steps.macRow(s))?.process_status === 'idle', 60_000, 'the Mac to read it idle').catch(steps.fail)", why: `${REMOTE}; the answer itself is awaited just before` },
   { file: 'tests/e2e/host-judged-session-rewind-e2e.test.ts', line: "await waitFor(async () => (await steps.macRow(sid))?.process_status === 'idle', 60_000, 'the Mac to read it idle').catch(steps.fail)", why: `${REMOTE}; the first turn is the only one sent` },
   { file: 'tests/e2e/host-judged-every-connection-e2e.test.ts', line: "await waitFor(async () => (await hostRow(sid))?.process_status !== 'running', 60_000, 'the interrupted turn to end on the host').catch(fail)", why: REMOTE },
+  {
+    file: 'tests/e2e/replica-cluster-stopped-session-send-e2e.test.ts',
+    line: "return states.every((t) => ['idle', 'running'].includes(String(t?.session_status?.process_status ?? t?.exec_session_status?.process_status ?? ''))) || null",
+    why: 'waits for the Mac\'s rows to read live again (idle or running) once it is back, not for a turn to end; the next step is taken by the host, not by those rows',
+  },
   { file: 'tests/e2e/session-snapshot-live.test.ts', line: "return r?.process_status === 'idle' ? r : undefined", why: PROJECTION },
   { file: 'tests/e2e/session-snapshot-live.test.ts', line: "if (r?.process_status !== 'idle') return undefined", why: PROJECTION },
   { file: 'tests/e2e/session-snapshot-live.test.ts', line: "if (r?.process_status !== 'running') return undefined", why: 'waits for the second turn to run (it keeps waiting while the row is not running), not for one to end' },

@@ -76,7 +76,9 @@ import { unpackReplicaSyncLists } from './replica-sync-gz.js'
 import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
+import { memoryLiveLimit } from '../lib/memory-live-limit.js'
 import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
@@ -2916,6 +2918,7 @@ const hostJournal = createHostJournal({
     replica: hostReplica,
     // A command or a copy on a host, answered here at once (the factory reads nothing at module scope).
     hostActs: { of: hostActsOf, words: hostActsWords },
+    requestIdOf: requestIdOfMessage,
     openItems: createOpenItemsText(),
     // A snippet never shows a code or a password (core/credential-text.ts).
     search: createOfflineSearch({ clean: withoutCredentials }),
@@ -2964,9 +2967,13 @@ const hostJournal = createHostJournal({
     deliver: (sid, text, messageId, o) => deliverFromOfflineHost(sid, text, messageId, o),
     // A stopped session started again for a trigger fire (trigger-host-resume-v1).
     resume: (home, sid, text, messageId, taskId) => resumeForTrigger(home, sid, text, messageId, taskId),
+    // A message's own line record, whichever process of the session it went into (trigger-resume-once).
+    reached: async (sid, messageId) => (await core.lineReachedBefore(path.join(STREAMS_DIR, sid + '.jsonl'), fireLineUuid(messageId), [messageId])) !== null,
+    // A message that would start a stopped session meets the limit a task's start here does (replica/away-starts.ts).
+    liveLimit: () => memoryLiveLimit(os.totalmem()),
+    // A stopped session's stream is still there: its size before the start is where a new request begins.
     streamOffset: (sid) => {
-      const s = sessions.get(sid)
-      try { return s ? fs.statSync(s.jsonlPath).size : undefined } catch { return undefined }
+      try { return fs.statSync(sessions.get(sid)?.jsonlPath ?? path.join(STREAMS_DIR, sid + '.jsonl')).size } catch { return undefined }
     },
     quoteAnswer: async (sid, last, v) => {
       const s = sessions.get(sid)

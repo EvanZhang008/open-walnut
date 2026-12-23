@@ -19,7 +19,7 @@
  *
  * No Walnut imports but one leaf: the CLI bundle and the daemon carry this file.
  */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { timeOrderedUuid } from './time-ordered-id.js'
 
 /** The argument key a caller re-running a call puts its id in. Never an op's own argument. */
@@ -81,6 +81,15 @@ export function callIdFor(args: Record<string, unknown>, newId?: () => string): 
  */
 export function messageIdOfCall(callId: string): string {
   return `qm-host-${callId.slice(3).split('_').join('-')}`
+}
+
+/**
+ * The id of the reply request a message opens while the leader is away, from the message's own id: a
+ * retry of the same call that finds the message in its session already (the answer lost, the record
+ * too) names the request the session was asked under, never a second one.
+ */
+export function requestIdOfMessage(messageId: string): string {
+  return `rq-${createHash('sha256').update(`walnut-request:${messageId}`).digest('hex').slice(0, 12)}`
 }
 
 /** FNV-1a, 32 bits, hex: a short stable tag for a route. */

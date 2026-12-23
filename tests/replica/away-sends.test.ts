@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Request, Response } from 'express'
 import { awaySends, callIdOfOpId, sendMessageIdOf, type AwaySendsDeps } from '../../src/replica/away-sends.js'
+import { PEER_RESUME_CAP } from '../../src/replica/away-resume.js'
 import { PEER_RELAY_CAP } from '../../src/replica/away-replies.js'
 import type { ReplicaWrite, ReplicaWriteResult } from '../../src/replica/dispatch.js'
 import type { PortAnswer, WriteActor, WritePort } from '../../src/replica/write-port.js'
@@ -349,5 +350,95 @@ describe('a message to a kept-local task while the cloud companion leads', () =>
     // Any other target the daemon will not hold goes on as before (the companion routes it).
     const other = harness({}, { peer: () => ({ kind: 'refused', code: 'needs_leader', message: 'the cloud companion leads', detail: { why: 'companion_leads' } }) })
     expect((await other.post({ to: 'mtaskzzz-0009', text: 'hi' })).body.error).toMatchObject({ code: 'needs_leader', why: 'companion_leads' })
+  })
+})
+
+describe('a target stopped on this host is started with the message (follower-peer-resume-v1)', () => {
+  const CAPS = ['journal-v2', 'follower-peer-v1', 'follower-peer-handoff-v1', PEER_RELAY_CAP, PEER_RESUME_CAP]
+  const rows = (id: string) => [{ kind: 'row', seq: 1, row: { id, fromSessionId: C, fromTaskId: 'tc', toSessionId: B, toTaskId: 'tb', preview: 'q', status: 'pending', createdAt: '2026-12-23T00:00:00Z' } }]
+  const stoppedHere = (over: Partial<AwaySendsDeps> = {}, o: Parameters<typeof harness>[1] = {}, more: Record<string, unknown> = {}) => harness({
+    capabilities: () => CAPS,
+    request: async (cmd) => (cmd === 'follower.pending' ? { records: o.pending ?? [] } : {
+      host: 'devbox', sessions: [{ sid: A, taskId: 'ta', taskTitle: 'Lead', state: 'idle' }, { sid: B, taskId: 'tb', taskTitle: 'Worker', state: 'working' }, { sid: C, taskId: 'tc', taskTitle: 'Other worker', state: 'stopped', ...more }],
+    }),
+    ...over,
+  }, o)
+  const starts = (p: Record<string, unknown>): ReplicaWriteResult => (p.kind === 'hold'
+    ? { kind: 'applied', reply: { delivery: 'queued', held: true, seq: 1 } }
+    : { kind: 'applied', reply: { delivered: true, resumed: true, messageId: p.messageId, targetSessionId: C, ...(p.ask ? { requestId: (p.ask as { id: string }).id } : {}) } })
+  const startsNone = (p: Record<string, unknown>): ReplicaWriteResult => (p.kind === 'hold'
+    ? { kind: 'applied', reply: { delivery: 'queued', held: true, seq: 1 } }
+    : { kind: 'refused', code: 'needs_leader', message: 'no', detail: { why: 'not_started' } })
+
+  it('the daemon is asked to start it, by the task alone (it picks the session), and the answer says so', async () => {
+    const h = stoppedHere({}, { peer: starts })
+    const r = await h.post({ to: 'tc', text: 'take this' })
+    expect(r.status).toBe(202)
+    expect(r.body).toMatchObject({ delivery: 'queued', via: 'host', offline: true, resumed: true, targetSessionId: C, targetTaskId: 'tc', requestId: expect.stringMatching(/^rq-[a-f0-9]{12}$/), messageId: 'qm-host-feedfacefeedface' })
+    expect(h.calls).toHaveLength(1)
+    expect(h.calls[0]).toMatchObject({ kind: 'send', resume: true, online: false, toTaskId: 'tc' })
+    expect(h.calls[0]).not.toHaveProperty('toSessionId')
+    // Asked again, it names the same request: the one the session was started with.
+    expect((await h.post({ to: 'tc', text: 'take this' })).body.requestId).toBe(r.body.requestId)
+  })
+
+  it('a session named by its id is named to the daemon', async () => {
+    const h = stoppedHere({}, { peer: starts })
+    expect((await h.post({ to: C, text: 'take this' })).body).toMatchObject({ resumed: true, targetSessionId: C })
+    expect(h.calls).toEqual([expect.objectContaining({ kind: 'send', resume: true, toSessionId: C })])
+  })
+
+  it('one it does not start is held as before, once, the whole call', async () => {
+    const h = stoppedHere({}, { peer: startsNone })
+    const r = await h.post({ to: 'tc', text: 'take this' })
+    expect(r).toMatchObject({ status: 202, body: { delivery: 'queued', targetSessionId: null } })
+    expect(h.calls.map((c) => c.kind)).toEqual(['send', 'hold'])
+    expect(h.calls[1]).toMatchObject({ args: { to: 'tc', text: 'take this', messageId: 'qm-host-feedfacefeedface' } })
+  })
+
+  it('a start that may have run is told so, never held too', async () => {
+    const h = stoppedHere({}, { peer: () => ({ kind: 'refused', code: 'hub_timeout', message: 'it may have run' }) })
+    expect((await h.post({ to: 'tc', text: 'take this' })).body.error).toMatchObject({ code: 'hub_timeout' })
+    expect(h.calls.map((c) => c.kind)).toEqual(['send'])
+  })
+
+  it('nothing is started for a quiet note, an answer for the user, a complete target, or by an older daemon: held', async () => {
+    for (const [body, over] of [
+      [{ to: 'tc', text: 'fyi', wake: false }, {}],
+      [{ to: 'tc', text: 'yes', answers_ask: true }, {}],
+      [{ to: 'tc', text: 'again', force: true, reason: 'one more part' }, { task: async (id: string) => ({ id, title: 'T', phase: id === 'tc' ? 'COMPLETE' : 'IN_PROGRESS' }) as never }],
+      [{ to: 'tc', text: 'take this' }, { capabilities: () => CAPS.filter((c) => c !== PEER_RESUME_CAP) }],
+    ] as Array<[Record<string, unknown>, Partial<AwaySendsDeps>]>) {
+      const h = stoppedHere(over, { peer: starts })
+      expect((await h.post(body)).status, JSON.stringify(body)).toBe(202)
+      expect(h.calls.map((c) => c.kind), JSON.stringify(body)).toEqual(['hold'])
+    }
+    // Forced, a quiet note wakes: started.
+    const forced = stoppedHere({}, { peer: starts })
+    await forced.post({ to: 'tc', text: 'fyi', wake: false, force: true })
+    expect(forced.calls).toEqual([expect.objectContaining({ kind: 'send', resume: true })])
+  })
+
+  it('what the Mac would refuse is refused before anything starts', async () => {
+    const complete = stoppedHere({ task: async (id: string) => ({ id, title: 'T', phase: id === 'tc' ? 'COMPLETE' : 'IN_PROGRESS' }) as never }, { peer: starts })
+    expect((await complete.post({ to: 'tc', text: 'again' })).body.error).toMatchObject({ code: 'target_complete' })
+    const retired = stoppedHere({ retiredLead: async (_from, to) => (to === 'tc' ? { successor: 'td', title: 'New lead' } as never : null) }, { peer: starts })
+    expect((await retired.post({ to: 'tc', text: 'take this' })).body.error).toBeTruthy()
+    expect([...complete.calls, ...retired.calls]).toEqual([])
+  })
+
+  it('while the Mac answers nothing changes: the send is its own', async () => {
+    const h = stoppedHere({ leaderAnswers: () => true }, { peer: starts })
+    expect((await h.post({ to: 'tc', text: 'take this' })).body.error).toMatchObject({ code: 'needs_leader', why: 'server_delivers' })
+    expect(h.calls).toEqual([])
+  })
+
+  it('an answer whose asker is stopped here starts it, with no relay; the one it does not start is held', async () => {
+    const h = stoppedHere({}, { peer: starts, pending: rows('rq-0a0a0a0a0a0a') })
+    expect((await h.post({ in_reply_to: 'rq-0a0a0a0a0a0a', text: 'the answer' })).body).toMatchObject({ delivery: 'queued', resumed: true, repliedTo: 'rq-0a0a0a0a0a0a', targetSessionId: C })
+    expect(h.calls).toEqual([expect.objectContaining({ kind: 'reply', resume: true, toSessionId: C })])
+    const none = stoppedHere({}, { peer: startsNone, pending: rows('rq-0b0b0b0b0b0b') })
+    expect((await none.post({ in_reply_to: 'rq-0b0b0b0b0b0b', text: 'the answer' })).status).toBe(202)
+    expect(none.calls.map((c) => [c.kind, c.relay ?? false])).toEqual([['reply', false], ['hold', false]])
   })
 })

@@ -1328,6 +1328,14 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // `needs_leader {why: not_relayed}`. Optional: without it the follower holds such an answer for
   // the Mac, as before.
   'follower-peer-relay-v1',
+  // 'follower-peer-resume-v1' (offline-host-core.ts startForMessage, replica/away-sends.ts): while no
+  // leader answers, a message or an answer the host's own server decided whose target is a session
+  // STOPPED on this host goes as `follower.peer {resume: true}` (a send may name the task alone): this
+  // daemon picks the session by the rule of a trigger fire, starts it with the message and journals
+  // `resume` beside the `row`, `delivery` and `settle` of any delivery, kinds every Mac drains. What it
+  // does not start answers `needs_leader {why: not_started}`, nothing written. Optional: without it the
+  // follower holds such a message for the Mac, as before.
+  'follower-peer-resume-v1',
   // 'follower-trigger-delivery-v1' (follower-trigger-delivery-core.ts): while no leader claims a
   // trigger fire, a follower that said `deliversTriggers: true` at follower.hello gets a
   // `trigger-delivery` event, picks the session with its copies, and answers

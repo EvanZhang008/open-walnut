@@ -179,6 +179,7 @@ function sendOutcome(body: unknown, args: Record<string, unknown>) {
       ? `Message queued for ${target}: it is parked on a human permission prompt, so the text lands after the human answers. Do NOT resend.`
         + (b.stoppedTarget ? ` ${stoppedTargetAnswerLine(b.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : '')
       : `Message queued for ${b.targetTaskId || b.taskId || target}${args.force === true ? ' (forced: if it was complete, this reopens it)' : ''}. Accepted for delivery, not a completed reply. Do NOT resend.`
+        + (b.resumed === true ? ' Its session was stopped on this host, and was started again with it.' : '')
         + (waiting ? ` ${waiting}` : '') + (said ? ` ${said}` : '')
         + (b.stoppedTarget ? ` ${stoppedTargetAnswerLine(b.stoppedTarget as Parameters<typeof stoppedTargetAnswerLine>[0])}` : '')
         + (typeof b.targetDeliverable === 'string' && b.targetDeliverable && !args.in_reply_to

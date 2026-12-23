@@ -691,6 +691,20 @@ queued op on the companion, and records of kinds the Mac's last drain did not na
 An older Mac never gets the kind and its caller hears the old words; an older daemon refuses the write
 and the host keeps its old refusal. E2E: `tests/e2e/away-asked-start-e2e.test.ts`.
 
+**A message to a session stopped on this host starts it here while the Mac is away** (2026-12: three such
+messages, two of them with the target's CLI ended by the idle reaper minutes before, waited 78 minutes
+for the Mac). `startForMessage` in `src/providers/offline-host-core.ts` is the one way, for a send, for
+an answer whose asker is stopped here, and for both callers (the host's own Walnut server asks with
+`follower.peer {resume: true}`, capability `follower-peer-resume-v1`; the process manager's own answer
+calls it directly). It picks the session by a trigger fire's rule (`triggerTargetOf`,
+`host-trigger-target.ts`), starts nothing over the live session limit, with a full journal or for a
+quiet note, and journals a `resume` beside the `delivery`, which every Mac already drains without
+sending again. A start that may have written is told as `hub_timeout`, never held too; one that wrote
+nothing (`not_started`) is held as before. Every away answer passes one fence first (`answeredBefore`), so
+its asker reads one, whether it runs, is started, or came up meanwhile; a person's message to a session
+being started waits for that one start. Every reason a stopped session is held after all is listed
+with why in `tests/replica/away-sends-companion-class.test.ts` (`STOPPED_HERE_HELD`, `NOT_STARTED_WHEN`).
+
 **A close made while the Mac is away calls off its kept start and carries its report** (2026-12-16:
 four tasks made and closed through the companion were started when the Mac came back, and their
 closes' reports never reached it). A close on the companion (a complete, a batch, a PATCH of the phase

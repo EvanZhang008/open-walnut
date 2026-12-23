@@ -13,11 +13,15 @@
  *                 up the org (reply-direction.ts goesUpIn, over the copy with this host's journal
  *                 folded in, so a task made here reports up too), or wake is false and not forced
  *                 (delivered now, it asks nothing). Its row is the daemon's, as its own offline
- *                 answer opens one (the "target ended without replying" watch there takes it). A target not running here is held for the
+ *                 answer opens one (the "target ended without replying" watch there takes it). A target
+ *                 stopped here is started with the message (`follower.peer {resume}`, the session a
+ *                 trigger fire would resume: offline-host-core.ts startForMessage), unless it is a quiet
+ *                 note, its task is complete, or the daemon starts none now (a limit, its session on
+ *                 another host). That, and any other target not running here, is held for the
  *                 Mac (the daemon's held op), for a Mac that drains `held-op`, and so is one the
  *                 Mac keeps local (kept-local-calls.ts), named by id: this host holds none of it.
  *     a reply     in_reply_to (one id or up to 20): the request from this host's journal or the
- *                 copy, the asker running here, written into its session and settled here
+ *                 copy, the asker running or stopped here, written into its session and settled here
  *                 (away-replies.ts)
  *   online (the Mac answers, `host_call_entry` on): only what the daemon's handleLocal takes,
  *     judged the same way; anything else (a quiet wake:false note the Mac holds, too) answers
@@ -41,7 +45,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import type { ReplicaWrite } from './dispatch.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
 import { escapeSenderWords } from '../providers/offline-host-core.js'
-import { messageIdOfCall, writeOpId } from '../lib/op-call-id.js'
+import { messageIdOfCall, requestIdOfMessage, writeOpId } from '../lib/op-call-id.js'
 import { refNamesId } from '../lib/id-ref.js'
 import { kit, replyTo, serverDelivers, type ReplyContext } from './away-replies.js'
 import { frameAsCaller, taskSessions } from './away-starts.js'
@@ -54,6 +58,7 @@ import type { Overlay } from './overlay.js'
 import { log } from '../logging/index.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 import { KEPT_LOCAL_CODE } from './kept-local-calls.js'
+import { notStarted, RESUME_TIMEOUT_MS, startsStopped } from './away-resume.js'
 
 /** The daemon capability `follower.peer` rides on. */
 export const PEER_CAP = 'follower-peer-v1'
@@ -200,9 +205,11 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
    * live here, else the first live one), a session id or one of 8 or more. Online: only what this host
    * names without doubt (handleLocal's localTarget): an exact task id with one live session here, a
    * session id of 8 or more (or a printed `Title [8hex]` handle) whose task runs only it. `elsewhere`:
-   * not running here (held for the Mac away; the Mac's online).
+   * not running here (held for the Mac away; the Mac's online). `stopped`: nothing of it runs here but
+   * a session of it is listed here; the daemon starts one with the message (`mayStart`), `sid` only
+   * when the call named that session, and `stopped` says why it is held when it does not.
    */
-  async function resolveTarget(to: string, view: { sessions: HostSession[] }, online: boolean): Promise<{ sid: string; taskId?: string; title?: string } | { elsewhere: string } | { error: PortAnswer }> {
+  async function resolveTarget(to: string, view: { sessions: HostSession[] }, online: boolean, mayStart: boolean): Promise<{ sid: string; taskId?: string; title?: string; stopped?: undefined } | { stopped: string; sid?: string; taskId?: string; title?: string } | { elsewhere: string } | { error: PortAnswer }> {
     const ref = to.trim()
     const found = online ? { task: (await deps.task(ref)) ?? undefined } : await deps.findTask(ref)
     if ('ambiguous' in found && found.ambiguous) return { error: refusalAnswer('ambiguous_peer', `"${ref}" matches several tasks`) }
@@ -212,7 +219,10 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
       if (current && (await deps.session(current))?.acp) return { elsewhere: `Task ${task.id} runs on an ACP engine` }
       const live = liveIn(view, task.id)
       if (online && live.length !== 1) return { elsewhere: `Task ${task.id} does not run exactly one session here` }
-      if (!live.length) return { elsewhere: `Task ${task.id} has no session running on this host` }
+      const none = `Task ${task.id} has no session running on this host`
+      const last = mayStart ? view.sessions.find((x) => x.sid === current && x.taskId === task.id) ?? view.sessions.find((x) => x.taskId === task.id) : undefined
+      if (!live.length && last) return { stopped: none, taskId: task.id, title: str(last.title) || str(task.title) }
+      if (!live.length) return { elsewhere: none }
       const s = live.find((x) => x.sid === current) ?? live[0]!
       return { sid: s.sid, taskId: task.id, title: str(s.title) || str(task.title) }
     }
@@ -221,9 +231,10 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     if (online && (key.length < 8 || !/^[0-9a-f-]+$/.test(key))) return { elsewhere: `"${ref}" is the server's to resolve` }
     const exact = view.sessions.filter((s) => (online ? s.sid.toLowerCase() : s.sid) === key)
     const hits = exact.length ? exact : key.length >= 8 ? view.sessions.filter((s) => (online ? s.sid.toLowerCase() : s.sid).startsWith(key)) : []
-    if (hits.length !== 1 || !isLive(hits[0])) return { elsewhere: `"${ref}" is not a session running on this host` }
+    if (hits.length !== 1 || (!isLive(hits[0]) && !mayStart)) return { elsewhere: `"${ref}" is not a session running on this host` }
     const s = hits[0]!
     if ((await deps.session(s.sid))?.acp) return { elsewhere: `Session ${s.sid} runs on an ACP engine` }
+    if (!isLive(s)) return { stopped: `"${ref}" is not a session running on this host`, sid: s.sid, ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.title ? { title: s.title } : {}) }
     if (online && s.taskId && liveIn(view, s.taskId).length !== 1) return { elsewhere: 'another session of that task runs here too' }
     return { sid: s.sid, ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.title ? { title: s.title } : {}) }
   }
@@ -289,7 +300,9 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     if (early) return early
     const earlyLead = named ? await retired(me.taskId, named, b, text) : { text }
     if ('error' in earlyLead) return earlyLead.error
-    const target = await resolveTarget(to, view, online)
+    // A quiet note starts nothing (it waits for its target's next message on the Mac): held as before.
+    const mayStart = startsStopped(deps, online, b)
+    const target = await resolveTarget(to, view, online, mayStart)
     if ('error' in target) return target.error
     if ('elsewhere' in target) return online ? serverDelivers(`${target.elsewhere}; your Mac delivers it.`) : hold(w, sid, b, mid, target.elsewhere)
     if (online && target.sid === sid) return serverDelivers('the target is the calling session')
@@ -304,6 +317,9 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     if (target.sid === sid) return refusalAnswer('self_send', 'target resolves to the calling session itself')
     const admitted = await admitComplete(target.taskId, b, lead.text, 'send')
     if ('error' in admitted) return admitted.error
+    const stopped = target.stopped
+    // A complete task is reopened by the Mac alone (host-trigger-target.ts), forced or not.
+    if (stopped !== undefined && target.taskId && (await deps.task(target.taskId))?.phase === 'COMPLETE') return hold(w, sid, b, mid, stopped)
     // The server's default (send-rules.ts opensRequest): a session asking another wants the answer,
     // except a note up to its own leaders (a report); a note that asks nothing (wake false, not forced)
     // is delivered now, since this host cannot hold it quietly, and opens none (online such a note went
@@ -313,7 +329,8 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     // The Mac's deadline: by kind (a lead or Main answers for its teams), longer when the default asked.
     const kind = replyKindOf(target.taskId ? (await deps.task(target.taskId))?.org_role : undefined)
     const secs = clampReplyTimeoutSecs(typeof b.reply_timeout === 'number' ? b.reply_timeout : undefined, b.expect_reply === undefined, kind)
-    const ask = asks ? { id: `rq-${hex(6)}`, preview: kit.requestPreview(text), secs } : undefined
+    // Away the request is named by the message: a retry of the call asks under the same id.
+    const ask = asks ? { id: online ? `rq-${hex(6)}` : requestIdOfMessage(mid), preview: kit.requestPreview(text), secs } : undefined
     // The work it hands on, journaled with the delivery: the Mac hands the caller's thread on when it
     // drains it (core/org/thread-handoff-run.ts handOffOfHostDelivery), so the message never waits on
     // the Mac for a thread. A daemon that cannot journal it: the Mac delivers it while it answers.
@@ -324,21 +341,29 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
       host: view.host, ...(ask ? { requestId: ask.id } : {}),
     }, { title: str(b.title) || undefined })
     // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
-    await attachJudgeFirst(target.sid, 'away-sends')
-    const r = peerAnswer(await w.call('follower.peer', {
-      kind: 'send', online, fromSessionId: sid, toSessionId: target.sid, ...(target.taskId ? { toTaskId: target.taskId } : {}),
+    await attachJudgeFirst(target.sid ?? null, 'away-sends')
+    const raw = await w.call('follower.peer', {
+      kind: 'send', online, ...(stopped !== undefined ? { resume: true } : {}), fromSessionId: sid, ...(target.sid ? { toSessionId: target.sid } : {}), ...(target.taskId ? { toTaskId: target.taskId } : {}),
       text: envelope, dupText: text, messageId: mid, ...(ask ? { ask } : {}), ...(handOff ? { handOff } : {}),
-    }, { timeoutMs: PEER_TIMEOUT_MS }))
+    }, { timeoutMs: stopped !== undefined ? RESUME_TIMEOUT_MS : PEER_TIMEOUT_MS })
+    if (stopped !== undefined && notStarted(raw)) return hold(w, sid, b, mid, stopped)
+    const r = peerAnswer(raw)
     if (!r.ok) return r.answer
-    deps.continued?.(target.sid)
+    // Held once already (this call asked again after its hold): the hold's own answer.
+    if (r.reply.held === true) return { answered: false, status: 202, body: { ...r.reply, delivery: 'queued', targetSessionId: null } }
+    const targetSid = typeof r.reply.targetSessionId === 'string' && r.reply.targetSessionId ? r.reply.targetSessionId : target.sid ?? ''
+    const resumed = r.reply.resumed === true
+    // The daemon started it: the runner of a session this host judges watches the new CLI (as a trigger fire's).
+    if (resumed) await attachJudgeFirst(targetSid, 'away-sends.resume')
+    deps.continued?.(targetSid)
     const requestId = typeof r.reply.requestId === 'string' ? r.reply.requestId : undefined
     const messageId = typeof r.reply.messageId === 'string' ? r.reply.messageId : mid
-    deps.log('info', 'replica: a message to a session on this host was delivered', { from: sid, to: target.sid, requestId, messageId, online, opId: w.opId })
+    deps.log('info', 'replica: a message to a session on this host was delivered', { from: sid, to: targetSid, requestId, messageId, online, resumed, opId: w.opId })
     return {
       answered: false, status: 202, body: {
         delivery: 'queued', via: 'host', host: view.host, ...(online ? {} : { offline: true }),
-        targetSessionId: target.sid, targetTitle: target.title ?? null, ...(target.taskId ? { targetTaskId: target.taskId } : {}),
-        target: { handle: kit.sessionHandle(target.title, target.sid), sessionId: target.sid, ...(target.taskId ? { taskId: target.taskId } : {}) },
+        targetSessionId: targetSid, targetTitle: target.title ?? null, ...(target.taskId ? { targetTaskId: target.taskId } : {}), ...(resumed ? { resumed: true } : {}),
+        target: { handle: kit.sessionHandle(target.title, targetSid), sessionId: targetSid, ...(target.taskId ? { taskId: target.taskId } : {}) },
         ...(requestId ? { requestId } : {}), messageId, ...(r.reply.duplicate === true ? { duplicate: true } : {}),
       },
     }

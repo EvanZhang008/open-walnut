@@ -64,8 +64,8 @@ const CHECK = /\battachJudgeFirst\(/g
 
 /** Each path: its write sites, the checks that guard them, and why. */
 const WRITERS: Record<string, { sites: number; checks: number; why: string }> = {
-  'src/replica/away-sends.ts': { sites: 2, checks: 1, why: 'the same-host send checks its target before follower.peer kind send; the other site is kind hold, which only keeps the message for the Mac' },
-  'src/replica/away-replies.ts': { sites: 2, checks: 1, why: 'the reply checks the asking session before follower.peer kind reply; the other site is kind reply with relay, whose asker runs on another host: nothing is written into a CLI here, and the companion checks that host\'s judged session before it delivers (backup-gateway.ts deliver, host-judged-direct.ts)' },
+  'src/replica/away-sends.ts': { sites: 2, checks: 2, why: 'the same-host send checks its target before follower.peer kind send, and again after it when the daemon started a stopped session with the message; the other site is kind hold, which only keeps the message for the Mac' },
+  'src/replica/away-replies.ts': { sites: 2, checks: 2, why: 'the reply checks the asking session before follower.peer kind reply, and again after it when the daemon started a stopped one with the answer; the other site is kind reply with relay, whose asker runs on another host: nothing is written into a CLI here, and the companion checks that host\'s judged session before it delivers (backup-gateway.ts deliver, host-judged-direct.ts)' },
   'src/replica/write-port.ts': { sites: 2, checks: 2, why: 'send and permission each check their session first; every away send (a plain note, a plugin job, a console send, a task message) goes through send' },
   'src/replica/away-trigger-delivery.ts': { sites: 1, checks: 2, why: 'a fire delivered to a session checks it before follower.trigger.deliver, and again after it, when the daemon resumed the session itself' },
   'src/host-server/alone-api.ts': { sites: 2, checks: 2, why: 'a message and a prompt\'s answer while the host is alone each check their session first' },

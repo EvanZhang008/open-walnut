@@ -7,6 +7,10 @@
  * here. The words are the server's (structured-reply.ts composeReplyText) in the reply envelope;
  * the daemon writes them into the asker's session and settles the request (`follower.peer`
  * kind `reply`: its own row turns `replied`, a copy's gets a `settle` record, the score rides).
+ * Away, an asker stopped on this host (the request names no other) is started with the answer
+ * (`follower.peer {resume: true}`, follower-peer-resume-v1), by the rules and limits of a send
+ * (away-sends.ts); what the daemon does not start is held for the Mac, never relayed: the companion
+ * has no session of it to reach either.
  * Away, an asker running on another host gets the answer through the cloud companion that leads,
  * as the daemon's own away answer carries one (`follower.peer {relay: true}`, follower-peer-relay-v1:
  * the daemon relays it under this call's message id and settles the request here under its op id);
@@ -20,6 +24,7 @@ import { composeReplyText, readStructuredReply, scoreProblem } from '../core/pee
 import { createEnvelopeKit } from '../core/peers/envelope-kit.js'
 import { escapeSenderWords } from '../providers/offline-host-core.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
+import { notStarted, RESUME_TIMEOUT_MS, startsStopped } from './away-resume.js'
 import type { AwaySendsDeps, HostSession } from './away-sends.js'
 
 export const kit = createEnvelopeKit()
@@ -39,7 +44,7 @@ export const serverDelivers = (message: string): PortAnswer => needsLeaderAnswer
 const RQ_RE = /^rq-[a-f0-9]{6,}$/
 const PENDING_TIMEOUT_MS = 3_000
 
-interface FoundRequest { id: string; fromSessionId: string; toSessionId?: string; toTaskId?: string; preview: string; carries?: unknown }
+interface FoundRequest { id: string; fromSessionId: string; toSessionId?: string; toTaskId?: string; preview: string; carries?: unknown; fromHost?: unknown }
 
 export interface ReplyContext {
   deps: AwaySendsDeps
@@ -120,30 +125,49 @@ async function replyOne(ctx: ReplyContext, find: ReturnType<typeof requestLookup
   const text = kit.buildReplyDeliveryText({ id, preview: row.preview }, {
     title: me.title, shortId: sid.slice(0, 8), host: ctx.view.host, sessionId: sid, ...(me.taskId ? { taskId: me.taskId } : {}),
   }, escapeSenderWords(admitted.text), { title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : undefined })
+  const given = { id, asker, askerTask, title: askerHere?.title ?? null, text, mid, part, rest }
   if (!isLive(askerHere)) {
     const why = `The asking session (${asker.slice(0, 8)}) is not running on this host`
+    // Stopped here: listed on this host, not running, and the request names no other host for it.
+    const stopped = !!askerHere && !hit.row.fromHost && startsStopped(deps, online, b)
+    if (stopped) return await answerAsker(ctx, { ...given, start: true }) ?? notHere(ctx, why, mayHold)
     const relayed = !online && deps.capabilities()?.includes(PEER_RELAY_CAP) === true
       ? await relayToAsker(ctx, { id, asker, askerTask, text, mid, part, rest })
       : null
     return relayed ?? notHere(ctx, why, mayHold)
   }
+  return (await answerAsker(ctx, given))!
+}
+
+/**
+ * The answer written into its asker's session on this host, live or (`start`) stopped and started with
+ * it. Null: the daemon started none and wrote nothing (only with `start`).
+ */
+async function answerAsker(ctx: ReplyContext, a: { id: string; asker: string; askerTask?: string; title: string | null; text: string; mid: string; part: number; rest: string[]; start?: boolean }): Promise<PortAnswer | null> {
+  const { b, me, sid, online, deps } = ctx
+  const { id, asker, askerTask, title, text, mid, part, rest } = a
   // A session this host judges: its runner watches the CLI before the line goes in (host-judged-lines.ts).
   await attachJudgeFirst(asker, 'away-replies')
-  const r = ctx.peerAnswer(await ctx.w.call('follower.peer', {
-    kind: 'reply', online, ...(part ? { part } : {}), fromSessionId: sid, toSessionId: asker, requestId: id, text, messageId: mid,
+  const raw = await ctx.w.call('follower.peer', {
+    kind: 'reply', online, ...(a.start ? { resume: true } : {}), ...(part ? { part } : {}), fromSessionId: sid, toSessionId: asker, requestId: id, text, messageId: mid,
     ...(me.taskId ? { replierTaskId: me.taskId } : {}), ...(b.score !== undefined ? { score: b.score } : {}), ...(rest.length ? { alsoSettle: rest } : {}),
-  }, { timeoutMs: ctx.timeoutMs }))
+  }, { timeoutMs: a.start ? RESUME_TIMEOUT_MS : ctx.timeoutMs })
+  if (a.start && notStarted(raw)) return null
+  const r = ctx.peerAnswer(raw)
   if (!r.ok) return r.answer
+  // Held once already (this call asked again after its hold): the hold's own answer.
+  if (r.reply.held === true) return { answered: false, status: 202, body: { ...r.reply, delivery: 'queued', targetSessionId: null } }
+  const resumed = r.reply.resumed === true
+  if (resumed) await attachJudgeFirst(asker, 'away-replies.resume')
   deps.continued?.(asker)
-  deps.log('info', 'replica: an answer to a request was delivered on this host', { requestId: id, from: sid, to: asker, online, opId: ctx.w.opId })
+  deps.log('info', 'replica: an answer to a request was delivered on this host', { requestId: id, from: sid, to: asker, online, resumed, opId: ctx.w.opId })
   const messageId = typeof r.reply.messageId === 'string' ? r.reply.messageId : mid
-  const title = askerHere?.title ?? null
   return {
     answered: false, status: 202, body: {
       delivery: 'queued', via: 'host', host: ctx.view.host, ...(online ? {} : { offline: true }),
       targetSessionId: asker, targetTitle: title, ...(askerTask ? { targetTaskId: askerTask } : {}),
       target: { handle: kit.sessionHandle(title, asker), sessionId: asker, ...(askerTask ? { taskId: askerTask } : {}) },
-      repliedTo: id, messageId, ...(r.reply.duplicate === true ? { duplicate: true } : {}),
+      repliedTo: id, messageId, ...(resumed ? { resumed: true } : {}), ...(r.reply.duplicate === true ? { duplicate: true } : {}),
     },
   }
 }

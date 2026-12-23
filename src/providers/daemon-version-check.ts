@@ -130,6 +130,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/tool-answer-fit.ts',
   'src/lib/tool-answer-size.ts',
   'src/lib/op-call-id.ts',
+  // How many live sessions this host's memory allows (a stopped session started for a message, startForMessage).
+  'src/lib/memory-live-limit.ts',
   'src/lib/time-ordered-id.ts',
   // Where the CLI and the MCP server keep the calls no Walnut answered, imported by both.
   'src/lib/no-answer-report.ts',

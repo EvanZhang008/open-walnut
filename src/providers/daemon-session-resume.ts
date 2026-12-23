@@ -1,6 +1,7 @@
 /**
  * Starting a stopped session again on this host, with the command it last ran: for a trigger
- * fire no server claimed (trigger-host-resume-v1), and for the bridge's resume, which builds the
+ * fire no server claimed (trigger-host-resume-v1), a person's or another session's message while
+ * the leader is away (offline-host-core.ts deliverHuman, startForMessage), and for the bridge's resume, which builds the
  * argv itself so the public bridge never names a command (bridgeResume).
  *
  * Created once per runtime by createDaemonRuntime (daemon-standalone.ts), at the place this code
@@ -12,6 +13,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { type SessionMode, MODE_CLI, type DaemonCore } from './daemon-core.js'
 import { buildClaudeArgv } from './claude-session-argv.js'
+import { lineWrittenPart } from './line-fate-core.js'
 import type { createHostResume } from './host-resume-core.js'
 import type { SessionData, WsData, SessionGate, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonCommand, DaemonEnv, DaemonLog, DaemonReplies } from './daemon-module-deps.js'
@@ -58,15 +60,15 @@ export function createDaemonSessionResume<W extends { data: WsData }>(deps: Daem
   let hostResumesStarting = 0
   const hostResumedAt = new Map<string, number>()
 
-  async function resumeForTrigger(home: string, sid: string, text: string, messageId: string, taskId: string): Promise<{ ok: true } | { ok: false; reason: string }> {
-    if (!isJournalSid(sid)) return { ok: false, reason: 'not a session id' }
+  async function resumeForTrigger(home: string, sid: string, text: string, messageId: string, taskId: string): Promise<{ ok: true } | { ok: false; reason: string; code: string; mayHaveRun?: true }> {
+    if (!isJournalSid(sid)) return { ok: false, reason: 'not a session id', code: 'bad_sid' }
     // The journal's first line decides when it names a Walnut. A line backfilled
     // from the older ledger names none (every session started before 2026-09-26),
     // and then the Walnut that asked for its latest spawn decides (below).
     // livedHere first: it reads the journal again on a miss, so the owner below is the file's as it is now.
-    if (!livedHere(sid)) return { ok: false, reason: 'no transcript of that session on this host' }
+    if (!livedHere(sid)) return { ok: false, reason: 'no transcript of that session on this host', code: 'no_transcript' }
     const journaled = journaledHome(sid)
-    if (journaled !== undefined && journaled !== walnutOfHome(home)) return { ok: false, reason: 'that session was started on this host for another Walnut' }
+    if (journaled !== undefined && journaled !== walnutOfHome(home)) return { ok: false, reason: 'that session was started on this host for another Walnut', code: 'other_walnut' }
     // trigger-resume-once: a try of a fire that already reached the session (a daemon killed
     // after the write, before the ack mark) starts nothing: the stream and its write records
     // are on disk, so they say so across a restart (core.lineReachedBefore).
@@ -78,19 +80,21 @@ export function createDaemonSessionResume<W extends { data: WsData }>(deps: Daem
     }
     const now = Date.now()
     for (const [k, at] of hostResumedAt) if (now - at >= HOST_RESUME_COOLDOWN_MS) hostResumedAt.delete(k)
-    if (hostResumedAt.has(sid)) return { ok: false, reason: 'this host resumed that session moments ago' }
-    if (hostResumesStarting >= HOST_RESUME_MAX_STARTING) return { ok: false, reason: 'other sessions are starting on this host' }
+    if (hostResumedAt.has(sid)) return { ok: false, reason: 'this host resumed that session moments ago', code: 'resumed_recently' }
+    if (hostResumesStarting >= HOST_RESUME_MAX_STARTING) return { ok: false, reason: 'other sessions are starting on this host', code: 'others_starting' }
     let busy = 0
     for (const s of sessions.values()) if (s.state === 'running' && s.foldState?.turnActive) busy++
-    if (busy >= HOST_RESUME_MAX_BUSY) return { ok: false, reason: 'this host is busy' }
+    if (busy >= HOST_RESUME_MAX_BUSY) return { ok: false, reason: 'this host is busy', code: 'host_busy' }
     const spawn = spawnRecordOf(sid)
-    if (!spawn) return { ok: false, reason: 'no spawn record of that session on this host' }
-    if (journaled === undefined && walnutOfHome(spawn.home ?? '') !== walnutOfHome(home)) return { ok: false, reason: 'this host has no record of starting that session for this Walnut' }
-    if (!fs.existsSync(spawn.cwd)) return { ok: false, reason: 'its folder is gone from this host' }
+    if (!spawn) return { ok: false, reason: 'no spawn record of that session on this host', code: 'no_spawn_record' }
+    if (journaled === undefined && walnutOfHome(spawn.home ?? '') !== walnutOfHome(home)) return { ok: false, reason: 'this host has no record of starting that session for this Walnut', code: 'walnut_unproven' }
+    if (!fs.existsSync(spawn.cwd)) return { ok: false, reason: 'its folder is gone from this host', code: 'folder_gone' }
     const args = hostResume.resumeArgs(spawn.args, sid, spawn.mode)
     hostResumedAt.set(sid, now)
     hostResumesStarting++
     const stopVersion = sessionStopVersions.get(sid) ?? 0
+    // How much of the line went into the CLI's pipe: any of it, and a failure is no proof it was not read.
+    const progress = { sent: 0, length: 0, lead: 0 }
     // The fire is decided now, after every stop this host recorded for the session: it carries that
     // stop as its fence, as a message the server sends after a stop does (session-send-core.ts), so a
     // session the person stopped wakes for it here as it does through the server. A stop still being
@@ -113,7 +117,7 @@ export function createDaemonSessionResume<W extends { data: WsData }>(deps: Daem
         // A last starter of another Walnut is never named for this Walnut's fire: the asker is.
         const owner = spawn.home && walnutOfHome(spawn.home) === walnutOfHome(home) ? spawn.home : home
         await startSessionProcess({ cmd: 'start', sid, args, cwd: spawn.cwd, message: '', deferMessage: true, resume: true, mode: spawn.mode, origin: { home: owner, task: taskId } }, undefined, current)
-        const sent = await core.handleSendCommand(sid, text, uuid, [{ message: text, messageId }], { fromHost: true, bootWait: true })
+        const sent = await core.handleSendCommand(sid, text, uuid, [{ message: text, messageId }], { fromHost: true, bootWait: true, progress })
         if (!('ok' in sent) || !sent.ok) {
           throw new Error('the fire did not go into the resumed session (' + String('reason' in sent ? sent.reason : (sent as { error?: string }).error) + ')')
         }
@@ -122,7 +126,8 @@ export function createDaemonSessionResume<W extends { data: WsData }>(deps: Daem
       return { ok: true }
     } catch (err) {
       logMsg('warn', 'trigger: host resume failed', { sid, taskId, messageId, error: (err as Error).message })
-      return { ok: false, reason: (err as Error).message }
+      const none = lineWrittenPart(progress.sent, progress.length, progress.lead) === 'none'
+      return { ok: false, reason: (err as Error).message, code: 'start_failed', ...(none ? {} : { mayHaveRun: true as const }) }
     } finally {
       hostResumesStarting--
     }

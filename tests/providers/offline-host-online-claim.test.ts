@@ -168,7 +168,7 @@ describe('an online hand-off is written once: by this host or by the leader, nev
   // The leader's link closes during the hand-off and the follower does not answer in time: the twins
   // relayed it to the leader captured when the call came, on its dead socket with the hand-off's time
   // spent, so nobody delivered it and the caller heard hub_timeout (tests/e2e/replica-cluster-handoff-cut-e2e.test.ts).
-  it('the hand-off times out with the leader gone: this host\'s own away answer delivers it once; the follower\'s late write is refused', async () => {
+  it('the hand-off times out with the leader gone: this host\'s own away answer delivers it once; the follower\'s late write writes nothing', async () => {
     const c = cluster()
     c.call()
     c.leader.answers = false
@@ -177,9 +177,9 @@ describe('an online hand-off is written once: by this host or by the leader, nev
     expect(c.relayed).toEqual([])
     expect(c.answers).toEqual([expect.objectContaining({ ok: true, result: expect.objectContaining({ messageId: MID }) })])
     expect(c.delivered).toEqual([SID_B])
-    for (const late of [PEER, { ...PEER, online: false, opId: 'op-away-late' }]) {
-      expect(await c.host.handleFollowerPeer(JHOME, late)).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'server_delivers' } } })
-    }
+    expect(await c.host.handleFollowerPeer(JHOME, PEER)).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'server_delivers' } } })
+    // Away it hears what the first did with this very message, never a refusal that would hold it too.
+    expect(await c.host.handleFollowerPeer(JHOME, { ...PEER, online: false, opId: 'op-away-late' })).toMatchObject({ ok: true, result: { messageId: MID, duplicate: true } })
     expect(c.delivered).toEqual([SID_B])
     expect(c.journal.records(JHOME).filter((r) => r.kind === 'delivery').map((r) => (r as { messageId?: string }).messageId)).toEqual([MID])
   })

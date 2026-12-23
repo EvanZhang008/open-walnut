@@ -503,7 +503,7 @@ export interface DaemonCore<S extends CoreSessionData = CoreSessionData> {
     message: string | undefined,
     uuid?: string,
     markers?: UserMarkerInput[],
-    opts?: { dedupe?: boolean; lostPid?: number | null; bootWait?: boolean; fromHost?: boolean; answers?: boolean },
+    opts?: { dedupe?: boolean; lostPid?: number | null; bootWait?: boolean; fromHost?: boolean; answers?: boolean; progress?: { sent: number; length: number; lead: number } },
   ) => Promise<SendResult>
   /**
    * Same as handleSendCommand but writes `raw` to the FIFO verbatim without
@@ -1369,7 +1369,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     rawMessage: string | undefined,
     uuid?: string,
     markers?: UserMarkerInput[],
-    opts?: { dedupe?: boolean; lostPid?: number | null; bootWait?: boolean; fromHost?: boolean; answers?: boolean },
+    opts?: { dedupe?: boolean; lostPid?: number | null; bootWait?: boolean; fromHost?: boolean; answers?: boolean; progress?: { sent: number; length: number; lead: number } },
   ): Promise<SendResult> {
     if (!sid || !rawMessage) return { error: 'send: missing sid or message' }
     const normalized = normalizeMarkers(markers)
@@ -1402,8 +1402,8 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     const pending = once.markers
     if (once.stripped) logger('info', 'send: left out an instruction notice this process was just given', { sid, pid: session.pid ?? null, messageIds: pending.map((m) => m.messageId) })
 
-    // How far the write got, for a failure's answer (lineWrittenPart).
-    const progress = { sent: 0, length: 0, lead: 0 }
+    // How far the write got, for a failure's answer (lineWrittenPart). `opts.progress`: the caller's own to read (daemon-session-resume.ts).
+    const progress = opts?.progress ?? { sent: 0, length: 0, lead: 0 }
     const written = (): LineWritten => lineWrittenPart(progress.sent, progress.length, progress.lead)
     try {
       // `uuid` is spread, never written as an explicit `undefined`: JSON.stringify

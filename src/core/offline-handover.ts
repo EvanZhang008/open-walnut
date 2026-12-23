@@ -1564,13 +1564,14 @@ async function applyRecord(
       // A session's task start that resumed it with its message hands its thread on, as a delivery's does.
       if (record.handOff) await handOffOfDelivery(host, record, offset);
       // The host started a stopped session again to hand it a trigger fire no
-      // server claimed (the fire itself is recorded from the trigger's replay).
+      // server claimed (the fire itself is recorded from the trigger's replay), or
+      // a message or an answer (its own `delivery` record beside this one).
       // Our record still says stopped; handover() has the connection look at it.
       const set = resumesToRescue.get(host) ?? new Set<string>();
       set.add(record.sid);
       resumesToRescue.set(host, set);
       result.replayed++;
-      log.session.info('offline handover: the host resumed a stopped session for a trigger fire', { host, sessionId: record.sid, taskId: record.taskId, messageId: record.messageId });
+      log.session.info('offline handover: the host resumed a stopped session with a fire or a message', { host, sessionId: record.sid, taskId: record.taskId, messageId: record.messageId });
       return;
     }
     case 'stop': {
