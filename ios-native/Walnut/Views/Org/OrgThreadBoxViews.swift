@@ -211,12 +211,14 @@ struct OrgThreadBoxStack: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows(slot)) { d in
                 let key = d.row.key
-                OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: behind.contains(key),
+                // One leaving as its grey box keeps the size it had: it is behind Earlier once it has gone.
+                let read = d.leave == nil && behind.contains(key)
+                OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: read,
                                 taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
                                 live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus,
                                 field: fieldOf(d.row, leaving: d.leave != nil),
                                 below: below, choices: below == nil ? nil : choicesOf(d.row, leaving: d.leave != nil),
-                                choseWord: choseWord, carried: behind.contains(key) ? carriedAck(d.row) : nil, asLine: lines?.contains(key) ?? true,
+                                choseWord: choseWord, carried: read ? carriedAck(d.row) : nil, asLine: lines?.contains(key) ?? true,
                                 onReplySend: { phase in if case .started = phase { followed.insert(key) } else if case .notRead = phase { followed.remove(key) } })
                     // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
                     .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(OrgAckStay.stayKey(d.row)),
