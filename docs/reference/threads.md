@@ -2378,6 +2378,8 @@ record stayed in Closed, two cards of one title):
   kept this gives back the id, title, state and messages; the summary stays in the kept thread's
   words and the node's next write gives the thread one again. With no record left (swept after
   its week) the thread is made under the same id from its messages.
+  Such a thread never comes back answered with nothing to read (`thread-answered-readable.ts`): it
+  reads as working until the node writes.
 - Rule 1 reads the two threads as reshaped on purpose (`guards.ts` `keptAmong`): each paragraph of
   a box he has not seen (a note may hold two cards' words, joined by a merge) is still unseen on a
   card of the node, paragraph for paragraph, or is the own words of one of the two under the read

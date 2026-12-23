@@ -160,6 +160,15 @@ describe('a merge taken back: the merged thread is a thread again under its own 
     expect(threadIdNow(back, A)).toBe(A)
   })
 
+  it('a merge made before the record kept anything, of a thread answered by its summary alone: back with nothing to read, it is not answered', () => {
+    // No answer under his message: the summary was all there was to read, and it stays in the kept thread's words.
+    const bare = thread(A, 'Greenhouse heater trips again', [{ id: A_1, at: at(10), text: 'Does the greenhouse heater still trip?', via: 'chat', readsNothing: true }], { reply: 'It tripped once more on Tuesday night.', replyAt: at(31), reply_by: BY })
+    const merged = merge(roundTrip(file(bare, heaterNight())), A, B, 100, false)
+    const back = roundTrip(unmergeThread(merged, B, A, 'human', at(110))!.file)
+    expect([of(back, A).reply, of(back, A).state]).toEqual([undefined, 'working'])
+    expect(of(back, A).messages.map((m) => m.id)).toEqual([A_1])
+  })
+
   it('with no record left (swept after its week) the thread is made under the same id, titled as the Organize record names it', () => {
     const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
     const swept = { ...merged, threads: merged.threads.filter((t) => t.id !== A) }

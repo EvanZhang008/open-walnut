@@ -31,6 +31,7 @@ const NAMED: Record<string, string> = {
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/threads-model.ts': 'its one writer (updateThread, a reply\'s part, with its digest), setReply, which drops it on any other write, the drop of one written beside another reply, and a merge\'s carry keeping the whole the card on top already held (applyCarry, thread-merge-carry.ts)',
+  'src/core/org/thread-unmerge.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): a split back gives the kept thread\'s summary back whole, every field as the merge found it, or none; no reader',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored whole on read, its words otherwise as written (read through descriptionOf as before)',
   'src/core/org/done-turn-end.ts': 'a late Done check undo puts back the fields one line wrote (UNDO_FIELDS), only while the card still holds them: no reader',
   'src/web/routes/org-threads-v1.ts': 'a read that cuts answers (the phone\'s) leaves it out of every row it lists (withoutWhole): the phone draws the head',
@@ -105,6 +106,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/thread-merge-carry.ts descriptionOf': [1, 'a merge keeps the part whole of the card on top, beside the note the other card\'s words go into'],
   'web/src/components/org/thread-tldr.ts descriptionOf': [2, 'threads_conversation_status: a card head\'s line (tldrOf, headTldrOf\'s fallback), a sentence of the summary on one line (credential-free), drawn on the card only, never handed on'],
   'src/core/org/card-line-below.ts descriptionOf': [1, 'belowPatchOn: a line for another task\'s thread that says again what its summary says reopens nothing (a compare, never handed on)'],
+  'src/core/org/organize/guards.ts descriptionOf': [1, 'keptAmong: the words a card split back out of a merge holds as its own, compared paragraph for paragraph with a box he has not seen (a compare, never handed on)'],
   'src/core/org/thread-view.ts descriptionOf': [1, 'cardView\'s entries (thread-card-entries.ts, the reply option): the description inside the entry it is, or an entry of its own'],
 }
 
@@ -153,6 +155,7 @@ describe('the readers of the description are listed, and no answer carries the w
 const EARLIER: Record<string, string> = {
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
   'src/core/org/threads-model.ts': 'its one writer (a reply\'s part, from replyEarlierOf), setReply, which drops it, the drop of one written beside another reply, and a merge\'s carry: the note beside a part kept whole, the other card\'s words added (applyCarry)',
+  'src/core/org/thread-unmerge.ts': 'a field name in the list of a summary\'s fields (SUMMARY_FIELDS): a split back gives the kept thread\'s summary back whole, the note with it, or none; no reader',
   'src/core/org/thread-open-tags.ts': 'takes a raw opening tag off the stored note on read, its words otherwise as written',
   'src/core/org/done-turn-end.ts': 'a late Done check undo puts back the fields one line wrote (UNDO_FIELDS), only while the card still holds them: no reader',
   'src/core/org/thread-view.ts': 'the view thread type (cardView reads it through earlierNoteOf)',

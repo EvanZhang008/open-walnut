@@ -30,8 +30,8 @@ import { waitsOnHim } from '../thread-settle.js';
 import { waitsOnHisDecision } from '../thread-one-matter.js';
 import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
 import { withoutEarlier } from '../reply-earlier-of.js';
-import { EARLIER_HEADS } from '../thread-reply-view.js';
-import { isFiledFirstPost } from '../thread-unmerge.js';
+import { descriptionOf, earlierNoteOf, EARLIER_HEADS } from '../thread-reply-view.js';
+import { isFiledFirstPost } from '../thread-first-post-filed.js';
 import { THREAD_REPLY_MAX } from '../thread-answer-max.js';
 import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { clause } from '../../../utils/format.js';
@@ -310,7 +310,7 @@ function keptAmong(u: UnseenWords, cards: readonly OrgThread[], reshaped: Readon
   // A reshaped card's own words, under the read marks it had: the kept card's as it stood before the write, the
   // returning card's as its record kept them at the merge (he read them on that card, before they were one box).
   const texts = reshaped.filter(({ before, after }) => !after.closed && ownMarks((before.mergeKept?.from ?? before) as OrgThread) === ownMarks(after))
-    .flatMap(({ after }) => [after.reply, after.replyWhole, after.replyEarlier, after.opener?.text]);
+    .flatMap(({ after }) => [after.reply, descriptionOf(after), earlierNoteOf(after), after.opener?.text]);
   const held = texts.flatMap(paragraphs);
   // A paragraph the box cut at its limit is the beginning of the words it was cut from, with a mark or with none:
   // by the limit itself (UnseenWords.cutAt), never by a beginning two cards happen to share.

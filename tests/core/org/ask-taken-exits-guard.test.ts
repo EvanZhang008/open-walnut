@@ -126,6 +126,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/thread-settle.ts': ['closed.settled:chat'],
   'src/core/org/thread-supersede.ts': ['state:pending', 'closed.how:dropped', 'replaced by its new card', 'replaced, stepped aside pending'],
   'src/core/org/thread-task-ask.ts': ['state:pending'],
+  // A merge split back with no record of the merged thread left: the thread made again from its messages, as a new one.
+  'src/core/org/thread-unmerge.ts': ['state:new'],
   'src/core/org/threads-model.ts': ['state:new', 'state:working', 'closed.how:acked', 'closed.by:agent', 'closed.by:human', 'closed.onHisWord', 'closed.merged', 'movedTo:carried there', 'snoozed.by:agent', 'snoozed.by:human'],
   'src/core/org/threads-store.ts': ['state:answered', 'state:pending', 'state:working', 'askOwner'],
   'src/core/sessions/status-thread-line.ts': ['state:answered', 'state:working'],

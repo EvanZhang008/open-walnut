@@ -22,6 +22,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
       ['core/human-inbox/letter-to-thread.ts: patchThread({ reply, ...(hit.state === \'needs\' ? { decision: \'same\' as c)', READ_HERE],
       ['core/org/card-line-below.ts: patchThread(patch)', 'a line on a thread another node holds, never while it waits on him; its TL;DR checked (thread-tldr-check.ts); no card-full read, which goes with threads_card_full'],
       ['core/org/card-line-below.ts: patchThread({ close: \'acked\', user_words: c.words, ...(c.summary?.trim())', 'closes the card on his own words: out of his sight'],
+      ['core/org/organize/merge.action.ts: writeThreadsFor((cur): { file: ThreadsFile; out: SplitBack; changed?: { kind)', 'his Split back of an Organize merge: each thread gets back the summary it held before the merge, words that were on his cards already; no session writes a summary here'],
       ['core/org/reply-card-decision.ts: openNodeThread(input)', NEEDS],
       ['core/org/reply-card-decision.ts: openNodeThreadChecks(input)', NEEDS],
       ['core/org/reply-card-decision.ts: patchThread(patch)', NEEDS],

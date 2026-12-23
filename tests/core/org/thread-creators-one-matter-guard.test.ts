@@ -44,8 +44,6 @@ const KNOWN: Record<string, 'checked' | string> = {
   'src/core/org/thread-audit-rules.ts mergeTakes moveThreadIn': 'the thread check\'s dry run of that trial move, on a copy of two cards: nothing is made',
   'src/core/org/threads-model.ts carryHisWords splitMessageInto': 'his words carried into the thread they close: no new card',
   'src/core/org/threads-model.ts splitMessageInto splitThreadMessage': 'a split straight into another thread: the one made only carries the message on',
-  'src/core/org/organize/merge.action.ts splitBackFile splitThreadMessage': 'a merge of the Organize key taken back: the messages that merge brought in are a thread of their own again, as they were before it; no new matter is made',
-  'src/core/org/organize/merge.action.ts splitBackFile splitMessageInto': 'the same split back, for the second message on: into the thread the first one made',
   'src/core/org/thread-join-check.ts splitOutRun splitThreadMessage': 'a split of messages joined only by their timing',
   'src/core/org/thread-join-check.ts splitOutRun splitMessageInto': 'a split of messages joined only by their timing',
   'src/core/org/thread-join-check.ts splitWhereItIs splitMessageInto': 'a split of a message joined only by its timing, done where it is now',

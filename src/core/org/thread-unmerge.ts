@@ -33,7 +33,8 @@
  */
 import { keptSig, mergedAway, type KeptField, type MergeKept } from './thread-merged-record.js';
 import { branchesAfterUnmerge } from './thread-layers.js';
-import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
+import { answeredEmpty } from './thread-answered-readable.js';
+import { isFiledFirstPost, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
 import { fallbackTitle, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 
 /** `taken`: ids of replies this step took off on purpose (the merged thread's first post as the merge filed it on the kept thread, still with the first post's words). */
@@ -83,19 +84,7 @@ function withFieldsBack(t: OrgThread, kept: Record<string, KeptField>, from: Fie
 }
 
 type Ref = { thread: string; id: string };
-type Reply = { id?: string; at?: string; text?: string; from?: string; acted?: unknown; replyTo?: Ref };
 type WithReplies = { replies?: Reply[]; replyTo?: Ref };
-type FirstPost = { id?: string; at: string; text: string };
-
-/**
- * Whether `r` is the merged thread's first post as the merge filed it on the kept thread (a reply
- * from the summary with the first post's time and words, thread-message-numbers.ts carryFirstPosts).
- * By its words, never by its id alone: the write layer may put new words into that reply and keep
- * its id (thread-requests-replies.ts fileOne), and then it is a reply of the kept thread, which stays.
- */
-export function isFiledFirstPost(r: Reply, post: FirstPost): boolean {
-  return r.from === 'summary' && r.at === post.at && r.text === post.text.slice(0, THREAD_ANSWER_MAX);
-}
 
 /**
  * `t` with that first post off the ONE place the merge filed it (under a message, or under its own
@@ -207,12 +196,15 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   const idHeld = !!post?.id && [...held.messages, held.opener].some((x) => (x as unknown as WithReplies | undefined)?.replies?.some((r) => r.id === post.id));
   const idFree = withAct && idHeld ? (({ id: _id, ...rest }) => rest)(withAct as typeof withAct & { id?: string }) : withAct;
   const firstBack = idFree !== opener ? { opener: idFree as OrgThread['opener'] } : {};
-  const thread: OrgThread = {
+  const built: OrgThread = {
     ...base, ...firstBack, messages: [...base.messages, ...back].sort((a, b) => a.at.localeCompare(b.at)), updatedAt: at, by,
     ...(marks?.length ? { turnWrites: marks } : {}),
     // He took it back out: its own matter by his word, so no check or follow-up puts it back (thread-audit-merge.ts cardRefusal).
     splitOut: at,
   };
+  // A record from before it kept the thread whole: the summary stayed in the kept thread's words, so a state of
+  // answered with nothing under it to read (thread-answered-readable.ts) is work still open, until the node writes.
+  const thread: OrgThread = !kept && answeredEmpty(built) ? { ...built, state: 'working' } : built;
 
   // Its id, and the ids that went back with it, name the kept thread no longer (threadIdNow).
   const was = (next.was ?? []).filter((id) => id !== fromId && !own.has(id));
