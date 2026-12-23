@@ -23,8 +23,11 @@
  *    second Needs you card under its group's head too (no dot); so the cases where a card waits
  *    (R1, R5, the move from another screen) have him scrolled down or typing in a card's field;
  *  - leaving a field: the list takes its true order only once the press that left the field has
- *    ended, never between his press and his click, not while he presses in the card he wrote in,
- *    and not on his return to the window while he types;
+ *    ended, never between his press and his click, and not on his return to the window while he
+ *    types; his typing is over at the end of ANY input of his that leaves no field of the list
+ *    focused: after his Send in the card he wrote in, and after a click in the chat beside the
+ *    list, the next new card is drawn at once at the top (2026-12-23 review: it waited behind a
+ *    dot for good);
  *  - R5: his return to the window lands what waits;
  *  - two cards waiting in two sections (the snoozed list and the in-progress list): two dots;
  *  - a waiting card closed from another screen before it lands: its dot goes, nothing moves;
@@ -548,25 +551,88 @@ test('leaving a field: the list takes its true order only once the press that le
   await page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
   await stays(800, 'his return while he types places nothing again')
   await expect(field).toBeFocused()
-  // He presses on the card he wrote in, beside the field: the focus leaves it at the press's start.
+  // He presses on another card: the focus leaves his field at the press's start. Nothing moves while
+  // the button is down; once it is up the list takes its true order.
   const edge = async (id: string) => { const r = (await page.locator(sel(box, id)).boundingBox())!; return { x: r.x + 3, y: r.y + Math.min(40, r.height / 2) } }
-  const own = await edge(mine)
-  await page.mouse.move(own.x, own.y, { steps: 3 })
-  await page.mouse.down()
-  await expect(field).not.toBeFocused()
-  await stays(600, 'between his press and its end nothing moves under the pointer')
-  await page.mouse.up()
-  await stays(800, 'a press in the card he was writing in leaves the list as it is')
-  // He presses on another card: nothing moves while the button is down; once it is up the list takes its true order.
   const next = await edge(other)
   await page.mouse.move(next.x, next.y, { steps: 3 })
   await page.mouse.down()
+  await expect(field).not.toBeFocused()
   await stays(600, 'between his press on another card and its end nothing moves under the pointer')
   await still(page, box, 'left-field-press-held')
   await page.mouse.up()
   await expect.poll(async () => { const now = await cardIds(page, cards); return now.indexOf(late) < now.indexOf(mine) }, { timeout: 10_000 }).toBe(true)
   await still(page, box, 'left-field-press-ended-true-order')
   await page.mouse.move(5, 5)
+})
+
+/** `id` is drawn in view at the top of the list, the list still at its very top, with no dot anywhere. */
+async function drawnAtTop(page: Page, box: string, id: string): Promise<void> {
+  await expect(page.locator(sel(box, id))).toHaveCount(1, { timeout: 15_000 })
+  await expect.poll(() => page.locator(sel(box, id)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return r.top >= v.top - 1 && r.top < v.bottom }, box)).toBe(true)
+  await settled(page, box)
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  await expect(page.locator(`${box} ${TOP_DOT}`)).toHaveCount(0)
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+}
+
+test('after his Send in the card he wrote in, at the very top: the next new card is drawn at once at the top, no dot', async ({ page, request }) => {
+  for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+  const box = await openOnly(page, request)
+  await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)).toHaveCount(0)
+  await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+  await settled(page, box)
+  const [mine] = await inView(page, box) as [string]
+  const field = await typeIn(page, box, mine, 'Mulch them after the frost')
+  // The most ordinary flow: he answers one card with its own Send key, then watches for the next.
+  await page.locator(`${sel(box, mine)} [data-testid$="follow-send"]`).first().click()
+  await expect(field).not.toBeFocused()
+  await page.mouse.move(5, 5)
+  await settled(page, box)
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  const fresh = await nodeThread(request, lead, 'needs')
+  needsMade.push(fresh)
+  await drawnAtTop(page, box, fresh)
+  await still(page, box, 'after-own-send-new-card-at-top')
+})
+
+test('after he typed in a card and clicked in the chat beside the list, at the very top: the next new card is drawn at once at the top, no dot', async ({ page, request }) => {
+  const node = await taskNode(request, 'Hedges')
+  for (let i = 0; i < 8; i++) await nodeThread(request, node, 'answered')
+  const box = await openPane(page, node)
+  await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+  await settled(page, box)
+  expect(await page.locator(box).evaluate((el) => el.scrollHeight - el.clientHeight), 'the list is longer than its view: a held card would show as a scroll').toBeGreaterThan(100)
+  const [mine] = await inView(page, box) as [string]
+  const field = await typeIn(page, box, mine, 'Trim the east side first')
+  // A plain spot of the chat column, outside the Threads pane: no key, no link, no field under it.
+  const panel = `.main-page-session-column .session-panel[data-session-id="${node.sid}"]`
+  const spot = await page.evaluate(({ panel, box }) => {
+    const p = document.querySelector(panel)!.getBoundingClientRect()
+    const pane = document.querySelector(box)!
+    for (let y = p.top + 60; y < Math.min(p.bottom, window.innerHeight) - 20; y += 20) {
+      for (let x = p.left + 20; x < p.right - 20; x += 20) {
+        const el = document.elementFromPoint(x, y)
+        if (!el || !document.querySelector(panel)!.contains(el) || pane.contains(el) || el.closest('[data-testid="org-threads"], .session-threads-body')) continue
+        if (el.closest('button, a, textarea, input, select, [role="button"], [contenteditable="true"], [tabindex]')) continue
+        return { x, y }
+      }
+    }
+    return null
+  }, { panel, box })
+  expect(spot, 'a plain spot of the chat beside the list').not.toBeNull()
+  await page.mouse.click(spot!.x, spot!.y)
+  await expect(field).not.toBeFocused()
+  await page.mouse.move(5, 5)
+  await settled(page, box)
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  const before = (await topsOf(page, box, [mine]))[0]!
+  const fresh = await nodeThread(request, node, 'answered')
+  await drawnAtTop(page, box, fresh)
+  // First of the list, and what he saw went down by it.
+  expect((await cardIds(page, `${box} [data-testid="org-thread"]:not([data-copy])`))[0]).toBe(fresh)
+  expect((await topsOf(page, box, [mine]))[0]! - before).toBeGreaterThan(40)
+  await still(page, box, 'after-click-in-chat-new-card-at-top')
 })
 
 test('R3, at the very top with the pointer on the second card: the first card growing as it is written moves nothing; a new card is then drawn at the top', async ({ page, request }) => {

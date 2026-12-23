@@ -15,9 +15,10 @@
  *    he is typing or dictating in a field of the list; the list mounted again; or he scrolls back to
  *    the very top, typing in no field): the list takes its true order again;
  *  - he leaves the field he typed in: the list takes its true order only once the input that left
- *    it has ENDED, and never while that input is in the card he was writing in (shows-new-at-top.ts
- *    useShowsNewAtTop, on let-go-input.ts). Leaving a field is the start of a press, and a list
- *    sorted again then moved under his pointer before his click landed.
+ *    it has ENDED, wherever that input was: the card he wrote in (its Send), another card, the chat
+ *    (shows-new-at-top.ts useShowsNewAtTop, on let-go-input.ts). Leaving a field is the start of a
+ *    press, and a list sorted again then moved under his pointer before his click landed; for the
+ *    same reason nothing is placed again while any press of his is down.
  * No clock per card: the order is read at each draw, and drawn again when he comes back.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';

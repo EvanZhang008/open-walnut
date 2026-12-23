@@ -2,12 +2,13 @@
  * A card that enters a list of threads above what he sees (web/src/components/org/
  * shows-new-at-top.ts, the one rule every view of these threads calls): at the very top with no
  * field being typed in it is drawn in view; once he scrolled, or while he types, nothing moves.
- * The browser side is tests/e2e/browser/thread-feed-stable-rules.spec.ts (R3, three cases).
+ * The browser side is tests/e2e/browser/thread-feed-stable-rules.spec.ts (R3, three cases); the
+ * rule's hook on real inputs is tests/web/shows-new-at-top-inputs.test.ts.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { AT_TOP_PX, listTopOf, showsNewAtTop, writingIn, writingOver } from '../../web/src/components/org/shows-new-at-top'
+import { AT_TOP_PX, freeAtTop, listTopOf, showsNewAtTop, writingOver } from '../../web/src/components/org/shows-new-at-top'
 import { roomAfterLetIn } from '../../web/src/hooks/scroll-anchor'
 import { aboveChanged } from '../../web/src/hooks/scroll-anchor-rows'
 import { holdDictationAt, onDictationChange } from '../../web/src/utils/dictation-live'
@@ -84,47 +85,40 @@ describe('where he is in a list (listTopOf)', () => {
   })
 })
 
-describe('his writing lasts until the input that left the field has ended (writingIn, writingOver)', () => {
-  const g = globalThis as { getComputedStyle?: unknown }
-  const was = g.getComputedStyle
-  beforeEach(() => { g.getComputedStyle = () => ({ overflowY: 'visible' }) })
-  afterEach(() => { g.getComputedStyle = was })
-  const card = (id: string) => ({ getAttribute: () => id, parentElement: null })
-  const inCard = (tagName: string, id: string) => ({ tagName, closest: () => card(id) })
-  const root = (inside: unknown[]) => ({ parentElement: null, contains: (el: unknown) => inside.includes(el) }) as unknown as HTMLElement
-  const doc = (activeElement: unknown) => ({ activeElement }) as Pick<Document, 'activeElement'>
-  it('the cards he writes in: the one whose field has the focus, and the one whose mic key a dictation runs at', () => {
-    const field = inCard('TEXTAREA', 'th-a')
-    const mic = inCard('DIV', 'th-b')
-    expect(writingIn(root([field]), doc(field))).toEqual(new Set(['th-a']))
-    expect(writingIn(root([field]), doc(null))).toBeNull()
-    expect(writingIn(root([inCard('BUTTON', 'th-a')]), doc(null))).toBeNull()
-    const end = holdDictationAt(() => mic as unknown as Element)
-    expect(writingIn(root([field, mic]), doc(field))).toEqual(new Set(['th-a', 'th-b']))
-    expect(writingIn(root([mic]), doc(null))).toEqual(new Set(['th-b']))
-    end()
-    expect(writingIn(root([mic]), doc(null))).toBeNull()
+describe('his writing lasts until the input that left the field has ended, and no longer (writingOver, freeAtTop)', () => {
+  it('over at the end of ANY input of his, once he writes in no field and no press is down', () => {
+    expect(writingOver({ typing: false, pressed: false })).toBe(true)
+    // No card is asked for: an input in the card he wrote in (its Send), in another, or outside the list ends it alike.
+    expect(writingOver.length).toBe(1)
   })
-  it('over at the end of an input outside the card he wrote in, once he writes in no field', () => {
-    expect(writingOver(new Set(['th-a']), new Set(['th-b']), false)).toBe(true)
-    expect(writingOver(new Set(['th-a']), new Set(), false)).toBe(true)
+  it('not over while he still writes (a focused field, a live dictation), nor while a press is down (its end asks again)', () => {
+    expect(writingOver({ typing: true, pressed: false })).toBe(false)
+    expect(writingOver({ typing: false, pressed: true })).toBe(false)
+    expect(writingOver({ typing: true, pressed: true })).toBe(false)
   })
-  it('not over while he still writes, nor at an input in the card he wrote in (its Send, its Acknowledge)', () => {
-    expect(writingOver(new Set(['th-a']), new Set(['th-b']), true)).toBe(false)
-    expect(writingOver(new Set(['th-a']), new Set(['th-a']), false)).toBe(false)
-    expect(writingOver(new Set(['th-a', 'th-p']), new Set(['th-p', 'th-x']), false)).toBe(false)
+  it('the list is free at the very top only with no writing remembered and no press down', () => {
+    expect(freeAtTop({ atTop: true, typing: false, wrote: false, pressed: false })).toBe(true)
+    expect(freeAtTop({ atTop: true, typing: false, wrote: true, pressed: false })).toBe(false)
+    // A card drawn at the top while a press is down moves what he presses on before his click.
+    expect(freeAtTop({ atTop: true, typing: false, wrote: false, pressed: true })).toBe(false)
+    expect(freeAtTop({ atTop: true, typing: true, wrote: false, pressed: false })).toBe(false)
+    expect(freeAtTop({ atTop: false, typing: false, wrote: false, pressed: false })).toBe(false)
   })
-  it('the list takes its order at the end of his input, never at a field\'s blur or a dictation\'s end, and not on his return while he writes', () => {
+  it('the list takes its order at the end of his input, never at a field\'s blur, and nothing lands on his return while he writes', () => {
     const read = (f: string) => fs.readFileSync(`${process.cwd()}/web/src/components/org/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
     const order = read('kept-order.ts')
     // A blur is the START of a press: a list sorted again then moves under the pointer before the click.
     expect(order).not.toMatch(/focusout|blur|onDictationChange/)
     expect(order).toContain('const free = back.current || top.free();')
     expect(order).toMatch(/if \(document\.visibilityState !== 'visible' \|\| !stale\.current \|\| listTopOf\(root\)\.typing\) return;/)
+    // The feed's R5 asks the same: his return lands nothing while he writes.
+    expect(read('useFeedHold.ts')).toContain("if (document.visibilityState === 'visible' && !listTopOf(rootRef.current).typing) land(")
     const rule = read('shows-new-at-top.ts')
-    // The repo's one mechanism for "never at a press's start" (let-go-input.ts), no second one.
-    expect(rule).toMatch(/useLetGoOnInput\(on, \(inside\) => \{[\s\S]*?writingOver\(wrote\.current, inside, listTopOf\(root\)\.typing\)/)
-    expect(rule).toContain('() => on && !wrote.current && showsNewAtTopIn(rootRef.current)')
+    // The repo's one mechanism for "never at a press's start" (let-go-input.ts), no second one; told of
+    // his inputs anywhere on the page, and of none of the cards they were in.
+    expect(rule).toContain('useLetGoOnInput(on, ended, true);')
+    expect(rule).toContain('onDictationChange(() => { note(); ended(); })')
+    expect(rule).not.toMatch(/cardsHolding|inside/)
     expect(rule).not.toMatch(/addEventListener\('(pointerdown|pointerup|mousedown|mouseup|click|keydown|keyup|focusout|blur)'/)
   })
 })

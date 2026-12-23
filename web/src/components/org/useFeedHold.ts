@@ -18,11 +18,13 @@
  *    seen since gets ONE dot at the top edge of the list, whose click scrolls to it; once the card
  *    was in view it goes.
  *  - R4, below the view: it lands at once, no mark.
- *  - R5, the page shown again or the window focused again: every waiting card lands (he was away).
+ *  - R5, the page shown again or the window focused again: every waiting card lands (he was away),
+ *    unless he is typing or dictating in a field of the list then: nothing moves while he writes.
  *  - At the very top of the list with no field of it being typed in (the same one rule), EVERY card
  *    that enters is drawn at once, in whatever group and wherever R1 to R4 would put it: he is where
  *    news comes in, so nothing waits behind a dot there. A card that waited while he typed lands
- *    once the input that left the field has ended (shows-new-at-top.ts useShowsNewAtTop).
+ *    once the input that left the field has ended, wherever that input was (shows-new-at-top.ts
+ *    useShowsNewAtTop); while a press of his is down nothing is drawn at once.
  * Nothing waits on the first draw, in a section he just opened, or in a folded one.
  * A move his own action caused never waits (2026-12-23: a card he pressed Unsnooze on vanished and
  * stood behind a dot above Working until he clicked it): R1 is for what others send. His actions are
@@ -42,7 +44,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { coveredTop, scrollBoxOf } from '@/utils/open-at-newest';
 import { listBarOf } from './thread-focus';
 import { onOwnWrite, ownMove } from '@/api/own-thread-writes';
-import { showsNewAtTopIn } from './shows-new-at-top';
+import { listTopOf, showsNewAtTopIn } from './shows-new-at-top';
 
 /** The view's top and bottom on the page: the scroll box clipped to the window. */
 export interface ViewSpan { top: number; bottom: number }
@@ -229,14 +231,15 @@ export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>,
   const present = unseen.filter((id) => !!sections && Object.values(sections.lists).some((l) => l.some((t) => t.id === id)));
   const land = useLeanCallback((ids: readonly string[]) => setFree((f) => new Set([...f, ...ids])), []);
   const seen = useLeanCallback((id: string) => setUnseen((u) => u.filter((x) => x !== id)), []);
-  // R5: his return lands every waiting card.
+  // R5: his return lands every waiting card, unless he is writing in a field of the list (the one
+  // rule's `typing`, as the order reads it on his return, kept-order.ts): the cards around it stay.
   useEffect(() => {
     if (!on) return;
-    const back = () => { if (document.visibilityState === 'visible') land([...latest.current.decided.waiting.keys()]); };
+    const back = () => { if (document.visibilityState === 'visible' && !listTopOf(rootRef.current).typing) land([...latest.current.decided.waiting.keys()]); };
     document.addEventListener('visibilitychange', back);
     window.addEventListener('focus', back);
     return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
-  }, [on, land]);
+  }, [on, land, rootRef]);
   // A write of his to a card that waits (it went behind its dot before the write was sent) lands it.
   useEffect(() => {
     if (!on) return;

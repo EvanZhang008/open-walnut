@@ -10,11 +10,41 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
  * The inputs of his that let a kept room go, in a Threads list: the END of a press and of a key, the
  * wheel, a finger's scroll. Never a press's start: what moves then moves under his pointer before his
  * click lands (2026-12-12 review: the held card's buttons moved 21 px between his pointerdown and the click).
+ * The click itself is an end too: a finger's tap leaves the field only after its pointerup (the focus
+ * goes at the mouse press the engine makes of the tap), so the frame after the click is the first that
+ * reads the page as his tap left it.
  */
-const AT_END = ['pointerup', 'pointercancel'] as const;
+const AT_END = ['pointerup', 'pointercancel', 'click'] as const;
 const AT_ONCE = ['wheel', 'touchmove', 'keyup'] as const;
 const THREADS_LIST = '[data-testid="org-threads"]';
 const THREAD_CARD = '[data-testid="org-thread"]';
+const NOWHERE: ReadonlySet<string> = new Set();
+
+/**
+ * The presses of his that are down now, page wide (a mouse button, a finger, a pen), kept while any
+ * list listens (useLetGoOnInput). A press that can no longer end here is dropped: the window lost the
+ * focus, a menu of the system took the press (contextmenu), or the mouse moves with no button down.
+ */
+const down = new Set<number>();
+let watchers = 0;
+const pressed = (e: Event) => { down.add((e as PointerEvent).pointerId ?? 0); };
+const released = (e: Event) => { down.delete((e as PointerEvent).pointerId ?? 0); };
+const dropped = () => { down.clear(); };
+const moved = (e: Event) => { if (down.size && (e as PointerEvent).pointerType === 'mouse' && !(e as PointerEvent).buttons) down.clear(); };
+const PRESS: readonly (readonly [() => EventTarget, string, (e: Event) => void])[] = [
+  [() => document, 'pointerdown', pressed], [() => document, 'pointerup', released], [() => document, 'pointercancel', released],
+  [() => document, 'pointermove', moved], [() => document, 'contextmenu', dropped], [() => window, 'blur', dropped],
+];
+function watchPresses(): () => void {
+  if (!watchers++) for (const [on, type, fn] of PRESS) on().addEventListener(type, fn, { capture: true, passive: true });
+  return () => {
+    if (--watchers) return;
+    for (const [on, type, fn] of PRESS) on().removeEventListener(type, fn, true);
+    down.clear();
+  };
+}
+/** A press of his is down now: what moves now moves under his pointer before his click lands. */
+export const pressPending = (): boolean => down.size > 0;
 
 /** The threads whose cards hold `target` (a card nested in another counts for both). */
 export function cardsHolding(target: Partial<Element> | null): ReadonlySet<string> {
@@ -66,13 +96,21 @@ function cardsWhereWheelBegan(e: Event, list: Element, seen: Seen): ReadonlySet<
  * whose cards the input was in (`inside`): what the list keeps past a turn so nothing moves at its end
  * (the head's room here, a card's group: turn-groups.ts) moves at his own action, never by itself,
  * and never under it: a press lets go the frame after it ends, once its click was delivered, and
- * nothing of the card he acts in goes (his Acknowledge, Reply or Show on the held card).
+ * nothing of the card he acts in goes (his Acknowledge, Reply or Show on the held card). While a
+ * press is down nothing lets go: a key released or a wheel turned then (the last key he typed, let
+ * up after he pressed a button) goes with that press, the frame after it ends.
+ * `anywhere`: his inputs outside every Threads list count too (the chat, the sidebar, another pane),
+ * told with no card (an empty `inside`): for what ends at ANY input of his (shows-new-at-top.ts).
  */
-export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>) => void): void {
+export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>) => void, anywhere = false): void {
   const go = useLeanCallback(letGo, []);
   useEffect(() => {
     if (!on) return;
+    const unwatch = watchPresses();
     let frame = 0;
+    // What waits for the frame after a press's end: the inputs told while it was down, then its own end.
+    let waits: ReadonlySet<string>[] = [];
+    let end: ReadonlySet<string> | null = null;
     // Each box over a Threads list as last seen, so a wheel is judged where it began (cardsWhereWheelBegan).
     const seen: Seen = new WeakMap();
     for (const list of document.querySelectorAll(THREADS_LIST)) {
@@ -83,25 +121,38 @@ export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>
     const listed = (e: Event) => {
       const el = e.target as Partial<Element> | null;
       const list = el?.closest?.(THREADS_LIST);
-      if (!list) return null;
-      return e.type === 'wheel' ? cardsWhereWheelBegan(e, list, seen) : cardsHolding(el);
+      if (!list) return anywhere ? NOWHERE : null;
+      return (e.type === 'wheel' ? cardsWhereWheelBegan(e, list, seen) : cardsHolding(el)) ?? (anywhere ? NOWHERE : null);
     };
-    const now = (e: Event) => { const inside = listed(e); if (inside) go(inside); };
-    const after = (e: Event) => {
+    const now = (e: Event) => {
       const inside = listed(e);
       if (!inside) return;
+      if (pressPending()) waits.push(inside); else go(inside);
+    };
+    const after = (e: Event) => {
+      // A click the page made itself (el.click()) is no input of his.
+      if (e.type === 'click' && e.isTrusted === false) return;
+      const inside = listed(e);
+      if (inside) end = inside;
+      if (!end && !waits.length) return;
       if (frame) cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { frame = 0; go(inside); });
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const all = end ? [...waits, end] : waits;
+        waits = []; end = null;
+        for (const x of all) go(x);
+      });
     };
     document.addEventListener('scroll', scrolled, { capture: true, passive: true });
     for (const x of AT_END) document.addEventListener(x, after, { capture: true, passive: true });
     for (const x of AT_ONCE) document.addEventListener(x, now, { capture: true, passive: true });
     // Only a frame asked for is cancelled: a list whose hold ends before any press asks none (a DOM with no frames too).
     return () => {
+      unwatch();
       if (frame) cancelAnimationFrame(frame);
       document.removeEventListener('scroll', scrolled, true);
       for (const x of AT_END) document.removeEventListener(x, after, true);
       for (const x of AT_ONCE) document.removeEventListener(x, now, true);
     };
-  }, [on, go]);
+  }, [on, go, anywhere]);
 }
