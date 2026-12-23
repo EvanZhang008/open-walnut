@@ -841,6 +841,7 @@ let sessionProjectionHandle: { stop: () => void } | null = null
 let threadAnswersHandle: { stop: () => void } | null = null
 let threadCompactHandle: { stop: () => void } | null = null
 let threadBenchmarkHandle: { stop: () => void } | null = null
+let oneRecordLookHandle: { stop: () => void } | null = null
 let mergedIdsHandle: { stop: () => void } | null = null
 let topicsHandle: { stop: () => void } | null = null
 let standbyHandle: { stop: () => void } | null = null
@@ -3718,6 +3719,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // Organize: the key at the top of a node's Threads and its four actions (experiment threads_organize, core/org/organize/).
   app.use('/api/v1', (await import('./routes/org-organize-v1.js')).orgOrganizeV1Router)
   app.use('/api/v1', (await import('./routes/thread-benchmark-v1.js')).threadBenchmarkV1Router)
+  // What one stored record per message would do to his threads, in counts (core/org/one-record-look.ts).
+  app.use('/api/v1', (await import('./routes/thread-one-record-v1.js')).threadOneRecordV1Router)
   // What the thread reminder's next pass would send, counted and never sent (core/org/thread-note-count.ts).
   app.use('/api/v1', (await import('./routes/thread-note-count-v1.js')).threadNoteCountV1Router)
   // A thread's message fields set by id: a reply's TL;DR, reply-to, snooze, the artifacts (experiment threads_requests, core/org/thread-message-numbers.ts).
@@ -5493,6 +5496,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // The Threads benchmark (experiment threads_benchmark): each node's day is counted every few hours, one row a day (core/org/thread-benchmark.ts).
     threadBenchmarkHandle?.stop()
     threadBenchmarkHandle = (await import('../core/org/thread-benchmark.js')).startThreadBenchmark({ ephemeral: IS_EPHEMERAL })
+    // What one stored record per message would do to his threads, counted once (core/org/one-record-look-run.ts).
+    oneRecordLookHandle?.stop()
+    oneRecordLookHandle = (await import('../core/org/one-record-look-run.js')).startLook({ ephemeral: IS_EPHEMERAL })
   }
 
   // Usage-limit wait: a turn the subscription's usage limit stopped continues once the window
@@ -9446,6 +9452,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   threadCompactHandle = null
   threadBenchmarkHandle?.stop()
   threadBenchmarkHandle = null
+  oneRecordLookHandle?.stop()
+  oneRecordLookHandle = null
   mergedIdsHandle?.stop()
   mergedIdsHandle = null
   if (topicsHandle) {

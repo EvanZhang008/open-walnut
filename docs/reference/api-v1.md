@@ -1507,6 +1507,12 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   answers `{ taskId, ran, why?, rows: [{ date, row }] }` (`ran: false, why: "off"` with the experiment off; `202
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner). Both are leader only
   (`503 primary_only` on a replica); the read answers `503 busy` past 5 s. Op `thread_benchmark`.
+- One record per message, looked at (additive, 2026-12-23, gone with the conversion): `GET /api/v1/org/threads-one-record[?all=1]`
+  answers `{ report }`: what the coming conversion of the Threads store would do, counted once by the leader some
+  minutes after it starts and never written to a thread (`core/org/one-record-look.ts`); null before that. `totals`
+  holds pairs `[before, after]` of `messages`, `unread`, `decisions`, `twice` (things a card draws twice) and
+  `threadsTwice`, with `gone` and `back` (unread that would read as read, and the reverse), `joined`, `added`, `lost` (`lostIn`: by field) and `extra`; `rows` the threads whose counts do
+  not add up, `all=1` every one. Ids and numbers only, never a word of a thread. 503 `primary_only` on a replica.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:

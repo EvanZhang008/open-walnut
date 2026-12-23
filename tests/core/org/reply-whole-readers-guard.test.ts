@@ -84,6 +84,7 @@ describe('a reply whole is read only through descriptionOf', () => {
  * small model, an agent's answer or a push would grow it eight times.
  */
 const CALLERS: Record<string, [number, string]> = {
+  'src/core/org/one-record-look.ts descriptionOf': [3, 'the look at one record per message: whether each word a thread says today is kept after, counted on the server and never handed on'],
   'src/core/org/answered-since.ts descriptionOf': [1, 'whether the summary\'s own words only hold the work (onlyHoldsWork): read whole, never handed on'],
   'src/core/org/thread-answered-readable.ts descriptionOf': [1, 'whether a card holds something to read: never answered with nothing to read (its description whole, or an answer)'],
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],

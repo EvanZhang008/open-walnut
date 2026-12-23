@@ -58,6 +58,9 @@ function readers(): Map<string, boolean> {
 const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-agent-files.ts > newestNodeWord': 'reactionHomeClear: the time and words of the node\'s newest word on a card in his sight (answered or waiting on him), holding words too, only to tell whether his bare ok may be about that card; it decides nothing that is owed and writes nothing',
   'src/core/org/answered-since.ts > pastHeld': 'asked only by answeredSince (for heldOwed and owedAnswer) and thread-owed.ts summaryAnswers, each after the held fact was asked (heldOpen, waitsForAnswer): here the answer being there only tells a message with nothing filed under it (answered by a summary of the whole thread, owed when the summary\'s write answered other messages) from one with holding words, whose time is then compared',
+  'src/core/org/one-record-look.ts > unreadNow': 'the look at one record per message (counts only): what the Acknowledge of the card reads, holding words too when that rule (cardSeenOf) names them; it decides nothing',
+  'src/core/org/one-record-look.ts > readNow': 'the look (counts only): the words the view says he read, whatever they are',
+  'src/core/org/one-record-look.ts > saidNow': 'the look (counts only): every word stored, holding words too, so one that goes missing is counted',
   'src/core/org/organize/outdated.ts > nodeWordsAt': 'when the node last wrote any words on the card, holding words too: any newer word of the node ends the Outdated flag (outdatedHolds); it decides nothing about what is owed to him',
   // The scan names the function above it: the line is ABOVE_REASONS reply_unread's `may`, written after unreadReplyLists.
   'src/core/org/thread-view.ts > unreadReplyLists': 'ABOVE_REASONS reply_unread `may`: a prefilter that can only say no; any answer, holding words too, only sends the thread on to unreadReplyLists, whose unreadReplies asks the held fact through answerForHim',

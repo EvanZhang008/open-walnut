@@ -1,0 +1,45 @@
+/**
+ * The look at one record per message on a real server (src/core/org/one-record-look-run.ts): nothing
+ * before it is made, then its counts on the route, with no word of the thread and the thread as it was.
+ * Mocked: constants.
+ */
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import type { Server } from 'node:http'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-one-record-look-e2e'))
+
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask } from '../../src/core/task-manager.js'
+import { runLook } from '../../src/core/org/one-record-look-run.js'
+
+let server: Server
+let root = ''
+let task = ''
+const call = async (method: string, path: string, body?: unknown) => {
+  const res = await fetch(`${root}${path}`, { method, headers: { 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  return { status: res.status, text: await res.text() }
+}
+
+beforeAll(async () => {
+  server = await startServer({ port: 0, dev: true })
+  root = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  // Two tasks: a project of one has no lead of its own, and only a lead keeps threads.
+  for (const title of ['Look after the orchard', 'Mend the ladder']) await addTask({ title, source: 'local', project: 'Orchard' })
+  task = (JSON.parse((await call('POST', '/api/v1/org/contact', { to: 'Orchard' })).text) as { task: { id: string } }).task.id
+}, 120_000)
+afterAll(async () => { await stopServer() })
+
+it('is null, then counts the store once made, and changes no thread', async () => {
+  expect(JSON.parse((await call('GET', '/api/v1/org/threads-one-record')).text)).toEqual({ report: null })
+  const opened = await call('POST', `/api/v1/tasks/${task}/threads/open`, { title: 'Pruning the pears', text: 'The pears are bare now and can be pruned.', from: 'node', state: 'answered' })
+  expect(opened.status, opened.text).toBeLessThan(300)
+  const list = async () => JSON.stringify((JSON.parse((await call('GET', `/api/v1/tasks/${task}/threads`)).text) as { threads: Array<{ messages: unknown; opener?: unknown; state: string }> }).threads.map((t) => [t.state, t.messages, t.opener]))
+  const before = await list()
+  await runLook()
+  const { report } = JSON.parse((await call('GET', '/api/v1/org/threads-one-record?all=1')).text) as { report: { threads: number; rows: Array<{ thread: string; node: string }>; totals: Record<string, unknown> } }
+  expect(report).toMatchObject({ threads: 1, totals: { lost: 0, extra: 0, messages: [1, 1] } })
+  expect(report.rows[0]!.node).toBe(task)
+  expect(JSON.stringify(report)).not.toMatch(/pear/i)
+  expect(await list()).toBe(before)
+})
