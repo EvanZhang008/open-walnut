@@ -6,8 +6,7 @@
  * 2026-10-29 (the org reflection): a task answering for the user quotes the user's words, and an
  * answer approving a step that is hard to undo or leaves Walnut needs words that name it (Main had
  * answered "clear everything" as a history rewrite and an npm unpublish); a decision letter
- * nobody needs any more is settled with a reason, and a completed task settles its own; a report
- * letter from a task answering another task's request is refused, since the asker tells the user.
+ * nobody needs any more is settled with a reason, and a completed task settles its own.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs/promises';
@@ -19,7 +18,6 @@ import { startServer, stopServer } from '../../src/web/server.js';
 import { getLetter, sendLetter } from '../../src/core/human-inbox/store.js';
 import { addTask, completeTask, updateTaskRaw } from '../../src/core/task-manager.js';
 import { createSessionRecord } from '../../src/core/session-tracker.js';
-import { createSessionRequest, settleReplied } from '../../src/core/session-requests.js';
 import { executeOp } from '../../src/ops/index.js';
 import { handleHumanInboxRelayAction } from '../../src/core/human-inbox/relay.js';
 
@@ -217,44 +215,5 @@ describe('the inbox, read by an agent', () => {
     expect(got).toMatchObject({ archived: true, archivedReason: 'settled' });
     expect(got!.settled!.reason).toMatch(/Ship build 141.*completed/);
     expect((await getLetter(other.id))!.archived).toBe(false);
-  });
-
-  it('a report letter from a task answering another task\'s request is refused, unless the user asked for it', async () => {
-    const lead = await addTask({ title: 'Walnut lead' });
-    const worker = await addTask({ title: 'Daemon timeout fix', parent_task_id: lead.task.id });
-    await createSessionRecord('s-lead', lead.task.id, '', WALNUT_HOME);
-    await createSessionRecord('s-worker', worker.task.id, '', WALNUT_HOME);
-    const rq = await createSessionRequest({ fromSessionId: 's-lead', toTaskId: worker.task.id, toSessionId: 's-worker', text: 'Fix the timeout. Reply when done' });
-    const send = (extra: Record<string, unknown> = {}) => run('human_inbox_send', { subject: 'Fixed and live', type: 'info', markdown: 'Done.', ...extra }, 's-worker');
-    await expect(send()).rejects.toThrow(new RegExp(`Walnut lead[\\s\\S]*${rq.id}[\\s\\S]*in_reply_to`));
-    // Answered a minute ago: still the asker's news to tell.
-    await settleReplied(rq.id);
-    await expect(send({ type: 'completion' })).rejects.toThrow(/already went to it/);
-    // A decision still goes: the task is blocked on the user.
-    expect((await send({ type: 'action_required', markdown: 'The fix needs the daemon to restart itself on the build host; agents cannot do that today.', actions: [{ id: 'a', label: 'Let agents restart the daemon' }], user_kind: 'permissions', user_kind_why: 'It widens what an agent may do' })).letterId).toBeTruthy();
-    // The user asked this task for the report (its own subject: the same one again within minutes is a duplicate).
-    expect((await send({ user_asked: true, subject: 'Timeout fix: the report you asked for' })).letterId).toBeTruthy();
-    // A task nobody asked sends as before.
-    const solo = await addTask({ title: 'Daily digest' });
-    await createSessionRecord('s-solo', solo.task.id, '', WALNUT_HOME);
-    expect((await run('human_inbox_send', { subject: 'Digest', type: 'completion', markdown: 'x' }, 's-solo')).letterId).toBeTruthy();
-    // A worker's question to its lead never silences the lead; a pinned standing report always goes.
-    await createSessionRequest({ fromSessionId: 's-worker', toTaskId: lead.task.id, toSessionId: 's-lead', text: 'Which port?' });
-    expect((await run('human_inbox_send', { subject: 'Team report', type: 'review', markdown: 'x' }, 's-lead')).letterId).toBeTruthy();
-    await createSessionRequest({ fromSessionId: 's-lead', toTaskId: worker.task.id, toSessionId: 's-worker', text: 'Status? Reply when done' });
-    expect((await send({ pin: true, type: 'completion', subject: 'Timeout fix: standing report' })).letterId).toBeTruthy();
-    // Another project's lead asking does not speak for this task's work; its own project's lead does.
-    const sender = (await addTask({ title: 'Inbox polish', project: 'Walnut' })).task;
-    const otherLead = (await addTask({ title: 'Marina lead', project: 'Marina' })).task;
-    const ownLead = (await addTask({ title: 'Walnut VP', project: 'Walnut' })).task;
-    await updateTaskRaw(otherLead.id, { org_role: 'lead' } as never);
-    await updateTaskRaw(ownLead.id, { org_role: 'lead' } as never);
-    await createSessionRecord('s-sender', sender.id, 'Walnut', WALNUT_HOME);
-    await createSessionRecord('s-marina', otherLead.id, 'Marina', WALNUT_HOME);
-    await createSessionRecord('s-vp', ownLead.id, 'Walnut', WALNUT_HOME);
-    await createSessionRequest({ fromSessionId: 's-marina', toTaskId: sender.id, toSessionId: 's-sender', text: 'Which port do you use?' });
-    expect((await run('human_inbox_send', { subject: 'Polish shipped', type: 'completion', markdown: 'x' }, 's-sender')).letterId).toBeTruthy();
-    await createSessionRequest({ fromSessionId: 's-vp', toTaskId: sender.id, toSessionId: 's-sender', text: 'Ship it. Reply when done' });
-    await expect(run('human_inbox_send', { subject: 'Polish shipped', type: 'completion', markdown: 'x' }, 's-sender')).rejects.toThrow(/Walnut VP/);
   });
 });

@@ -97,8 +97,7 @@ defineOp({
     + 'An info letter is only for a report the user asked for, and says so with user_asked:true: without it it is refused '
     + '(409 info_not_inbox; put progress or an FYI in your task\'s thread or note instead). '
     + 'A task answering another task\'s request (Main, a lead) sends its result in its reply to that task, '
-    + 'which tells the user; a report letter (info, completion, review) about that work is refused (409, '
-    + 'the request named) unless the user themself asked this task for a letter or report (user_asked:true). '
+    + 'which tells the user, never also as a letter. '
     + 'One place per update: any task that keeps Threads (Main, a VP, a task with Threads on) puts a result, answer or update about one of the user\'s '
     + 'Threads in that thread only (its card line, or thread_update), whether he is in the chat or away, never also a letter; a decision on it is its needs line; the inbox is for what has no thread. '
     + 'From a task that keeps Threads, Walnut files an info or completion letter as an update of its thread (the one `thread` names, else the open one its subject matches, else a new one), with no letter and no buzz, unless user_asked or pin. '
@@ -152,8 +151,7 @@ defineOp({
       })).max(ALSO_MAX).optional().describe('Other machines this same letter asks the user to renew in the same sign-in round, each with the step for it in the body; Walnut sends no separate letter for them while this one is open.'),
     }).optional().describe('For a credential renewal letter: identify its machine and kind, and state where to run the exact renewal command in the body. Same credential requests from any task or from Walnut itself reuse the open letter about that machine.'),
     user_asked: z.boolean().optional().describe(
-      'The user themself asked this task for this letter or report. Required on every info letter. Only then does a report letter go out '
-      + 'while this task answers another task\'s request, or a letter of Main or a lead about one of its open threads '
+      'The user themself asked this task for this letter or report. Required on every info letter. Only then does a letter of Main or a lead about one of its open threads go out '
       + '(only when he asked in his own words for it as a letter, not just for the result). It also keeps an info or completion letter '
       + 'of a task that keeps Threads out of that task\'s Threads (a digest he set up, "tell me when X")'),
     thread: z.string().regex(/^th-[a-f0-9]{6,32}$/).optional().describe(

@@ -50,8 +50,8 @@ export interface NewLetter {
   task_refs?: string[];
   pin?: boolean;
   /**
-   * The user themself asked this task for a letter or a report: send it even though the task
-   * answers another task's request (human-inbox/reply-instead.ts). Either spelling; never stored.
+   * The user themself asked this task for this letter or report: an info letter needs it
+   * (info-letter-rule.ts). Either spelling; never stored.
    */
   userAsked?: boolean;
   user_asked?: boolean;

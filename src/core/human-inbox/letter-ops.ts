@@ -156,20 +156,6 @@ export async function resolveLetterSender(callerSid: string | undefined): Promis
   }
 }
 
-/**
- * A report the asking task gives the user already (reply-instead.ts): refused with the request
- * named, unless the user themself asked for the letter. Also run before a letter is filed as a
- * thread update (letter-to-thread.ts), so that refusal reads the same either way.
- */
-export async function refuseReplyInstead(input: Omit<NewLetter, 'sender'>, sender: LetterSender): Promise<void> {
-  if (input.userAsked === true || input.user_asked === true) return;
-  const { findReplyInstead, replyInsteadMessage } = await import('./reply-instead.js');
-  const hit = await findReplyInstead(input.type, sender, Date.now(), { pinned: input.pin === true });
-  if (!hit) return;
-  log.notif.info('human-inbox: report letter refused, the asking task tells the user', { taskId: sender.taskId, askerTaskId: hit.taskId, requestId: hit.requestId });
-  throw new LetterError(replyInsteadMessage(hit), 'reply_instead', 409);
-}
-
 /** A caller's letter that went in (or was already in) the inbox. */
 /** A letter sent for a caller: how it landed (store.ts LetterSent), with the away thread and an open ask it names. */
 export type CallerLetterSent = import('./store.js').LetterSent & { addedToThread?: boolean; openAsk?: OpenAskHint; notice?: undefined }
@@ -213,8 +199,6 @@ export async function sendLetterAsCallerOnce(
       );
       return { notice, duplicate: false };
     }
-    // A task answering another task's request hears the more useful refusal: answer that task.
-    if (!opts.opKey) await refuseReplyInstead(input, sender);
     log.notif.info('human-inbox: info letter refused, the user did not ask for it', { taskId: sender.taskId, senderSessionId: sender.sessionId });
     throw new LetterError(INFO_NOT_INBOX_MESSAGE, INFO_NOT_INBOX, 409);
   }
@@ -229,11 +213,9 @@ export async function sendLetterAsCallerOnce(
   // A deliberate resend says why (duplicate-letter.ts); the reason is never stored.
   const resendReason = resendReasonOf(input);
   { const { resendReason: _a, resend_reason: _b, ...rest } = input; input = rest; }
-  // A host's journal op was written while the server was away and is never refused on the way in.
-  if (!opts.opKey) await refuseReplyInstead(input, sender);
   // A snoozed task is not raised before its date unless the session says why or the user asked
-  // for the letter (snooze-letter.ts). A host's journal op is never refused on the way in, as a
-  // report above: it was written while the server was away and the host holds no snooze check.
+  // for the letter (snooze-letter.ts). A host's journal op is never refused on the way in:
+  // it was written while the server was away and the host holds no snooze check.
   if (!opts.opKey && input.userAsked !== true && input.user_asked !== true) input = await admitSnoozedLetter(input, sender);
   else { const { snoozeReason: _a, snooze_reason: _b, ...rest } = input; input = rest; }
   // One sender, one letter per question (duplicate-letter.ts): the same subject again inside the

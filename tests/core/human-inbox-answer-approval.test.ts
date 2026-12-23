@@ -1,13 +1,10 @@
 /**
  * The approval rule for a task answering a letter in the user's place
- * (src/core/human-inbox/answer-approval.ts) and the report-letter rule for a task answering
- * another task's request (src/core/human-inbox/reply-instead.ts). Pure.
+ * (src/core/human-inbox/answer-approval.ts). Pure.
  */
 import { describe, it, expect } from 'vitest'
 import { checkTaskAnswer, isBareYes, namesOption, stepsIn } from '../../src/core/human-inbox/answer-approval.js'
-import { ANSWERED_RECENTLY_MS, OPEN_REQUEST_MS, replyInsteadOf } from '../../src/core/human-inbox/reply-instead.js'
 import { completionSettleReason, isLeftBehindDecision, letterActivityAt } from '../../src/core/human-inbox/decision-settle.js'
-import type { SessionRequest } from '../../src/core/session-requests.js'
 import type { LetterRecord } from '../../src/core/human-inbox/types.js'
 
 describe('a task answering for the user', () => {
@@ -126,36 +123,6 @@ describe('a task answering for the user', () => {
     expect(stepsIn('do not rewrite history; no need to unpublish')).toEqual([])
     expect(stepsIn('\u4e0d\u6539\u5199\u5386\u53f2\uff0c\u4e5f\u4e0d\u64a4\u56de')).toEqual([])
     expect(stepsIn('A \u4e0d\u6539\u5199\uff0cB \u5220\u622a\u56fe').map((s) => s.id)).toEqual(['delete'])
-  })
-})
-
-describe('a report letter while another task asked for the work', () => {
-  const NOW = Date.parse('2026-10-29T03:20:00Z')
-  const rq = (over: Partial<SessionRequest>): SessionRequest => ({
-    id: 'rq-1', fromSessionId: 's-main', toTaskId: 't-worker', preview: 'fix it', status: 'pending',
-    createdAt: '2026-10-29T02:00:00Z', deadlineAt: NOW + 3_600_000, ...over,
-  })
-  const askers = (sid: string) => ({ 's-main': 't-main', 's-self': 't-worker' } as Record<string, string>)[sid]
-  const base = { type: 'info' as const, senderTaskId: 't-worker', senderSessionId: 's-worker' }
-
-  it('an open or just-answered request from another task makes it a duplicate', () => {
-    expect(replyInsteadOf(base, [rq({})], askers, NOW)?.askerTaskId).toBe('t-main')
-    expect(replyInsteadOf(base, [rq({ status: 'expired' })], askers, NOW)).not.toBeNull()
-    expect(replyInsteadOf(base, [rq({ status: 'replied', settledAt: new Date(NOW - 60_000).toISOString() })], askers, NOW)).not.toBeNull()
-    expect(replyInsteadOf(base, [rq({ status: 'replied', settledAt: new Date(NOW - ANSWERED_RECENTLY_MS - 1).toISOString() })], askers, NOW)).toBeNull()
-    expect(replyInsteadOf(base, [rq({ status: 'withdrawn' })], askers, NOW)).toBeNull()
-  })
-
-  it('an open request stops counting a day after it was asked', () => {
-    expect(replyInsteadOf(base, [rq({ createdAt: new Date(NOW - OPEN_REQUEST_MS - 1).toISOString() })], askers, NOW)).toBeNull()
-  })
-
-  it('a decision, a person\'s request, its own session, or another task\'s request do not count', () => {
-    expect(replyInsteadOf({ ...base, type: 'action_required' }, [rq({})], askers, NOW)).toBeNull()
-    expect(replyInsteadOf(base, [rq({ fromSessionId: 's-person' })], askers, NOW)).toBeNull()
-    expect(replyInsteadOf(base, [rq({ fromSessionId: 's-self' })], askers, NOW)).toBeNull()
-    expect(replyInsteadOf(base, [rq({ toTaskId: 't-other' })], askers, NOW)).toBeNull()
-    expect(replyInsteadOf({ ...base, type: 'review' }, [rq({ toTaskId: undefined, toSessionId: 's-worker' })], askers, NOW)).not.toBeNull()
   })
 })
 

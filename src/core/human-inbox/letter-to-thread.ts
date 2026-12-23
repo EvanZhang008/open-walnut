@@ -127,11 +127,7 @@ export function updateSummary(input: Pick<SendInput, 'subject' | 'markdown' | 't
   return body && body !== subject ? `**${subject}**\n\n${body}` : subject;
 }
 
-/**
- * File `input` as a thread update when its sender keeps Threads; null = send it as a letter. Runs
- * the reply-instead refusal first (letter-ops.ts), so a task answering another task's request
- * hears to answer that task, whichever way its letter would have gone.
- */
+/** File `input` as a thread update when its sender keeps Threads; null = send it as a letter. */
 export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: string | undefined): Promise<FiledUpdate | null> {
   if (letterOnlyReason(input)) return null;
   const { isFollower } = await import('../server-role.js');
@@ -140,7 +136,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
   const store = await import('./store.js');
   // A letter the store would refuse is refused the same way, never filed half-checked.
   if (!store.checkLetterShape(input as unknown as Record<string, unknown>).ok) return null;
-  const { resolveLetterSender, refuseReplyInstead } = await import('./letter-ops.js');
+  const { resolveLetterSender } = await import('./letter-ops.js');
   const sender: LetterSender = await resolveLetterSender(callerSid);
   const taskId = sender.taskId;
   if (!taskId) return null;
@@ -149,7 +145,6 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
   const { keepsThreads } = await import('../org/keeps-threads.js');
   const { isTriageLetterSender } = await import('./letter-origin.js');
   if (!task || !filesUpdatesAsThreads(task, isTriageLetterSender(sender), keepsThreads)) return null;
-  await refuseReplyInstead(input, sender);
   const subject = str(input.subject);
   const named = str(input.thread) || undefined;
   const tasks = [...(input.taskRefs ?? input.task_refs ?? [])].filter((t): t is string => typeof t === 'string');
