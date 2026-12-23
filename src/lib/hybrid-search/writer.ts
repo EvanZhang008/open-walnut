@@ -22,8 +22,9 @@
  * (each SHA on its own leaf of the ident key, each vector on its own overflow
  * page), up to 735 ms on the event loop after a wake. The rows left are the
  * rows the delete-all protocol left (tests/lib/hybrid-search-diff-writes.test.ts).
- * Step 1 leaves the old version in its segment until enough of it is deleted
- * (db.ts FTS_MERGE).
+ * Step 2 keeps the row at its size, so a line added to a long note writes the
+ * pages behind it and not the row (doc-row.ts); step 1 leaves the old version
+ * in its segment until enough of it is deleted (db.ts FTS_MERGE).
  *
  * A content hash (fields + identifiers, NOT updatedAt) skips unchanged docs;
  * a pure timestamp change costs one UPDATE and no FTS work.
@@ -40,6 +41,7 @@
 import { createHash } from 'node:crypto';
 import { tokenize } from './tokenizer.js';
 import { createFtsTable, NAME_FIELD, REBUILD_PENDING_META, deleteMeta, type SearchDb } from './db.js';
+import { createDocRowUpdate } from './doc-row.js';
 import { isSqliteBusy, type Statement } from '../sqlite.js';
 import { createSpareStore, createVectorReuse, type PassagesOf } from './vector-reuse.js';
 import { coveredPositions, planResumedRows, readHeldRows, readVecRows, writeVecRows } from './vector-slots.js';
@@ -290,10 +292,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     `SELECT id, hash, updated_at FROM doc WHERE kind = ? AND ref = ?`,
   );
   const touchUpdatedAt = db.prepare(`UPDATE doc SET updated_at = ? WHERE id = ?`);
-  const updateDoc = db.prepare(
-    `UPDATE doc SET title = ?, summary = ?, note = ?, meta = ?, updated_at = ?, hash = ?
-     WHERE id = ?`,
-  );
+  const updateDoc = createDocRowUpdate(db);
   const insertDoc = db.prepare(
     `INSERT INTO doc (kind, ref, title, summary, note, meta, updated_at, hash)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -337,10 +336,10 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
     let docId: number;
     if (existing) {
       deleteFts.run(existing.id);
-      updateDoc.run(
-        doc.title, doc.summary ?? '', doc.note ?? '', doc.meta ?? '',
-        doc.updatedAt, hash, existing.id,
-      );
+      updateDoc(existing.id, {
+        title: doc.title, summary: doc.summary ?? '', note: doc.note ?? '', meta: doc.meta ?? '',
+        updatedAt: doc.updatedAt, hash,
+      });
       docId = existing.id;
     } else {
       const info = insertDoc.run(

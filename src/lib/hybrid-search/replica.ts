@@ -21,6 +21,7 @@
 
 import type { Statement } from '../sqlite.js';
 import { NAME_FIELD, docHeadHint, docVecHints, identDocFieldHint, ZERO_VEC_SQL, type SearchDb } from './db.js';
+import { createDocRowUpdate } from './doc-row.js';
 import { buildFtsColumns, readVecRows, syncIdentRows, writeVecRows } from './writer.js';
 import type { DocChangeListener } from './writer.js';
 
@@ -206,9 +207,7 @@ export interface ReplicaWriter {
 export function createReplicaWriter(db: SearchDb, onChange: DocChangeListener = () => {}): ReplicaWriter {
   const selectExisting = db.prepare(`SELECT id, hash, updated_at FROM doc WHERE kind = ? AND ref = ?`);
   const touch = db.prepare(`UPDATE doc SET updated_at = ? WHERE id = ?`);
-  const updateDoc = db.prepare(
-    `UPDATE doc SET title = ?, summary = ?, note = ?, meta = ?, updated_at = ?, hash = ? WHERE id = ?`,
-  );
+  const updateDoc = createDocRowUpdate(db);
   const insertDoc = db.prepare(
     `INSERT INTO doc (kind, ref, title, summary, note, meta, updated_at, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
@@ -243,7 +242,7 @@ export function createReplicaWriter(db: SearchDb, onChange: DocChangeListener = 
         // the rows that change are written).
         if (existing) {
           deleteFts.run(existing.id);
-          updateDoc.run(doc.title, doc.summary, doc.note, doc.meta, doc.updatedAt, doc.hash, existing.id);
+          updateDoc(existing.id, doc);
           docId = existing.id;
         } else {
           const info = insertDoc.run(doc.kind, doc.ref, doc.title, doc.summary, doc.note, doc.meta, doc.updatedAt, doc.hash);

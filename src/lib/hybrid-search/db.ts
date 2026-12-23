@@ -31,6 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database, { type Database as DatabaseType } from '../sqlite.js';
 import { ensureLateIndexes, hasIndex, type LateIndex, type LateIndexReport } from '../sqlite-late-index.js';
+import { addRowPadColumn } from '../sqlite-row-pad.js';
 import { setFtsMerge, type FtsMerge } from '../sqlite-fts-merge.js';
 import { PASSAGE_POLICY_VERSION } from './chunk.js';
 
@@ -175,6 +176,8 @@ CREATE TABLE IF NOT EXISTS doc (
   meta       TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL,
   hash       TEXT NOT NULL,
+  -- Zeros that keep the row at its size (sqlite-row-pad.ts; added 2026-12-22): no read names them.
+  row_pad    BLOB,
   UNIQUE(kind, ref)
 );
 CREATE INDEX IF NOT EXISTS doc_kind_updated ON doc(kind, updated_at);
@@ -383,6 +386,7 @@ function openedSearchDb(db: SearchDb, options: OpenOptions): OpenResult {
   db.pragma('secure_delete = FAST');
   db.exec(DDL);
   addPassageKeyColumn(db);
+  addRowPadColumn(db, 'doc');
   setFtsMerge(db, 'doc_fts', FTS_MERGE);
   ensureLateIndexes(db, DOC_LATE_INDEXES, { report: options.lateIndexReport });
 

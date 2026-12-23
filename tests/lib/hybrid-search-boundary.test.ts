@@ -20,6 +20,7 @@ const ALLOWED = [
   /^\.\.\/sqlite\.js$/,
   /^\.\.\/sqlite-late-index\.js$/,
   /^\.\.\/sqlite-read-worker\.js$/,
+  /^\.\.\/sqlite-row-pad\.js$/, // a row's size, and the pad column; SQLite only
   /^\.\.\/sqlite-fts-merge\.js$/, // an index's merge settings; SQLite only
   /^\.\.\/worker-census\.js$/, // counts its worker threads; imports nothing
   /^@huggingface\/transformers$/,
