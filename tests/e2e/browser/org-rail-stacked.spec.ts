@@ -264,7 +264,7 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   // The same list as a tree: cut by the pane the same way, it fades the same way.
   const keys = page.getByTestId('thread-list-bar-keys')
   await keys.getByTestId('org-threads-view-tree').click()
-  await expect(page.locator('[data-testid="org-rail"] [data-testid="org-request-tree-row"]').first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[data-testid="org-rail"] li[data-thread-id]').first()).toBeVisible({ timeout: 20_000 })
   await scrollList(page, 'top')
   let tree = top
   await expect.poll(async () => { tree = await sizes(page); return `${tree.more ?? 'no more'}, flush ${tree.cutFlush.length}, mask ${tree.mask === 'none' ? 'none' : 'fades'}` }, { timeout: 10_000 }).toBe('true, flush 0, mask fades')
@@ -276,7 +276,7 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   await page.evaluate(() => {
     const body = document.querySelector<HTMLElement>('[data-testid="org-rail"] .org-rail-body')!
     const foot = body.getBoundingClientRect().bottom
-    const row = Array.from(body.querySelectorAll<HTMLElement>('[data-testid="org-request-tree-row"]')).map((el) => el.getBoundingClientRect()).find((r) => r.bottom > foot - 1)
+    const row = Array.from(body.querySelectorAll<HTMLElement>('li[data-thread-id]')).map((el) => el.getBoundingClientRect()).find((r) => r.bottom > foot - 1)
     if (row) body.scrollTop = Math.max(0, body.scrollTop + Math.round(row.top + row.height / 2 - foot))
   })
   await expect.poll(async () => (await sizes(page)).mask, { timeout: 10_000 }).not.toBe('none')

@@ -169,7 +169,7 @@ test('Threads only: a Tree row picked with Enter lands its card below the bar ro
   await expect(view.getByTestId('org-threads-tree')).toBeVisible()
   // The oldest card: the last of the list, out of the view.
   const id = H[0]!
-  const open = view.locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`).getByTestId('org-request-tree-open').first()
+  const open = view.locator(`li[data-thread-id="${id}"]`).getByTestId('org-thread-show').first()
   await open.focus()
   // sweep-keys: the focused row button's own Enter, no swept card takes it.
   await page.keyboard.press('Enter')

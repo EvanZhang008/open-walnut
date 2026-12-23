@@ -11,4 +11,4 @@
 /* The row he came from (back in the Tree after its card) is the list's selected row: the light accent fill. */
 .org-threads-tree .org-thread-folded[aria-current='true'] > .top-thread-line { background: var(--accent-subtle); }
 /* The task a row names (its card's own words in the List), after its line and before Show: it gives way before the title does. */
-.top-thread-line > .org-thread-folded-from { flex: 0 2 auto; min-width: 0; max-width: 40%; font-size: var(--font-size-xs); color: var(--fg-muted); }
+.top-thread-line > .org-thread-folded-from { flex: 0 1 auto; min-width: 0; max-width: min(30%, 11em); font-size: var(--font-size-xs); color: var(--fg-muted); }

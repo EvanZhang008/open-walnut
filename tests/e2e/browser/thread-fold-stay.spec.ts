@@ -122,9 +122,9 @@ test('a card he acknowledged greys in place, a fold of its group takes it, and t
   // The List draws it once he opens it from its row of the Tree (as thread-cards-tree-stay.spec.ts does).
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
-  await rowOf(page, T.hedge).getByTestId('org-request-tree-open').first().scrollIntoViewIfNeeded()
+  await rowOf(page, T.hedge).getByTestId('org-thread-show').first().scrollIntoViewIfNeeded()
   await framesDrawn(page, 8)
-  await rowOf(page, T.hedge).getByTestId('org-request-tree-open').first().click()
+  await rowOf(page, T.hedge).getByTestId('org-thread-show').first().click()
   const card = page.locator(cardSel(T.hedge))
   await expect(card).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 12)

@@ -59,7 +59,7 @@ const CARDS = '[data-testid="org-thread"]:not([data-copy])'
 interface Shown { at: number; tree: boolean; cards: number; soon: number; real: boolean; marked: boolean; top: number | null; inView: boolean; focusIn: boolean }
 
 /** A row of the Tree, and the List side of the switch: what a press that brings the List back lands on. */
-const ROW_KEY = '[data-testid="org-request-tree-open"]'
+const ROW_KEY = '[data-testid="org-threads-tree"] [data-testid="org-thread-show"]'
 const LIST_KEY = '[data-testid="org-threads-view-list"]'
 
 /** From the press of `key` on (a Tree row, the switch's List side): what every frame shows of the card `id`. */
@@ -70,7 +70,7 @@ async function watchPress(page: Page, id: string, key = ROW_KEY): Promise<void> 
     const box = document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!
     const read = () => {
       const root = document.querySelector(list)
-      const card = root?.querySelector<HTMLElement>(`li[data-thread-id="${id}"]:not([data-copy]):not([data-testid="org-request-tree-row"])`) ?? null
+      const card = root?.querySelector<HTMLElement>(`li[data-thread-id="${id}"]:not([data-copy]):not([data-depth])`) ?? null
       const b = box.getBoundingClientRect()
       const r = card?.getBoundingClientRect()
       rec.frames.push({
@@ -114,7 +114,7 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     for (const [where, id] of [['top', order[1]!], ['middle', order[Math.floor(order.length / 2)]!], ['end', order[order.length - 3]!]] as const) {
       await treeKey(page).click()
       await expect(tree(page)).toBeVisible()
-      const key = rowOf(page, id).locator('> .org-request-tree-line [data-testid="org-request-tree-open"]')
+      const key = rowOf(page, id).getByTestId('org-thread-show')
       await key.scrollIntoViewIfNeeded()
       await framesDrawn(page, 4)
       await watchPress(page, id)

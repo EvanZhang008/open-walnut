@@ -180,44 +180,42 @@ for (const p of VIEWS) {
   })
 }
 
-/** Every row of the Tree: its counts, whether it carries the dot, and where its name starts inside its key. */
-const rowsOf = (page: Page) => page.evaluate((rail) => Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] [data-testid="org-request-tree-open"]`)).map((key) => {
-  const dot = key.querySelector<HTMLElement>('[data-testid="org-request-tree-signal"] i')
-  const name = key.querySelector<HTMLElement>('.org-request-tree-title, .org-request-tree-name')!
-  const d = dot?.getBoundingClientRect(), n = name.getBoundingClientRect()
-  return {
-    id: key.closest('[data-thread-id]')?.getAttribute('data-thread-id') ?? '', counts: key.querySelector('[data-testid="org-request-tree-counts"]')?.textContent ?? '',
-    dot: d ? { paint: getComputedStyle(dot!).backgroundColor, width: d.width, height: d.height, beforeName: d.right <= n.left, onFirstLine: d.top >= n.top - 1 && d.bottom <= n.top + 24 } : null,
-    nameAt: Math.round((n.left - key.getBoundingClientRect().left) * 10) / 10, lines: Math.round(n.height / 20),
-    // The name starts the key: nothing stands on a line of its own above it.
-    nameTop: Math.round(n.top - key.getBoundingClientRect().top),
-  }
-}), RAIL)
+/** Every thread's state as drawn under `scope` (the cards of the List, or the rows of the Tree): its group, its word and its dot. */
+const statesOf = (page: Page, scope: string) => page.evaluate(({ rail, scope }) => Array.from(document.querySelectorAll<HTMLElement>(`${rail} ${scope} li[data-thread-id]:not([data-copy])`)).flatMap((li) => {
+  const state = li.querySelector<HTMLElement>('[data-testid="org-thread-state"]')
+  const dot = state?.querySelector('i')
+  const name = li.querySelector('[data-testid="org-thread-title"]')
+  if (!state || !dot || !name) return []
+  const d = dot.getBoundingClientRect(), n = name.getBoundingClientRect()
+  return [{ id: li.dataset.threadId ?? '', group: state.dataset.group ?? '', word: (state.textContent ?? '').trim(), paint: getComputedStyle(dot).backgroundColor, width: d.width, height: d.height, beforeName: d.right <= n.left }]
+}), { rail: RAIL, scope })
 
 for (const v of [VIEWS[2], VIEWS[0]]) {
-  test(`a Tree row that needs him carries the card's Needs you dot, and names stay in one column: ${v.name}`, async ({ page }) => {
+  test(`a Tree row says its thread's state as its card does, a row that needs him with the card's own dot: ${v.name}`, async ({ page }) => {
     await openLook(page, look!, v.view, v.phone)
-    // The dot a card's head draws for Needs you, read off a card of the list.
-    const card = page.locator(`${RAIL} [data-testid="org-thread-state"][data-group="needs"] i`).first()
-    await expect(card).toBeAttached({ timeout: 30_000 })
-    const cardDot = await card.evaluate((el) => ({ paint: getComputedStyle(el).backgroundColor, width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height }))
+    // The state every card of the list draws: its group's dot and word.
+    await expect(page.locator(`${RAIL} [data-testid="org-thread-state"][data-group="needs"] i`).first()).toBeAttached({ timeout: 30_000 })
+    await expect(page.locator(`${RAIL} [data-testid="org-threads"] .is-soon`)).toHaveCount(0, { timeout: 120_000 })
+    const cards = new Map((await statesOf(page, '[data-testid="org-threads"]')).map((c) => [c.id, c]))
     await treeKey(page).click()
     await expect(rowOf(page, BELOW[0].thread)).toBeVisible({ timeout: 30_000 })
-    const rows = await rowsOf(page)
-    const needs = rows.filter((r) => /\bneeds? you\b/.test(r.counts))
-    note(`tree ${v.name}`, { rows: rows.length, needs: needs.length, cardDot, nameAt: [...new Set(rows.map((r) => r.nameAt))] })
+    const rows = await statesOf(page, '[data-testid="org-threads-tree"]')
+    const needs = rows.filter((r) => r.group === 'needs')
+    note(`tree ${v.name}`, { rows: rows.length, needs: needs.length })
     await treeShot(page, `tree-${v.view.width}`)
 
     expect(needs.length, 'a row that needs him').toBeGreaterThan(0)
     expect(rows.length - needs.length, 'a row that does not').toBeGreaterThan(0)
     expect(needs.map((r) => r.id), 'the task below that asks him is one').toContain(BELOW[0].thread)
+    // One way of marking: the row's dot and word are its card's, the dot before its name.
     for (const r of rows) {
-      if (/\bneeds? you\b/.test(r.counts)) expect(r.dot, `"${r.counts}" (${r.id}) carries the card's dot before its name`).toEqual({ ...cardDot, beforeName: true, onFirstLine: true })
-      else expect(r.dot, `"${r.counts}" (${r.id}) carries no dot`).toBeNull()
+      const card = cards.get(r.id)
+      if (!card) continue
+      expect({ group: r.group, word: r.word, paint: r.paint, width: r.width, height: r.height }, `${r.id}: the row's state is its card's`).toEqual({ group: card.group, word: card.word, paint: card.paint, width: card.width, height: card.height })
+      expect(r.beforeName, `${r.id}: the dot stands before the name`).toBe(true)
     }
-    expect(new Set(rows.map((r) => r.nameAt)).size, 'every name starts at one place in its key').toBe(1)
-    const long = rows.find((r) => r.id === BELOW[0].thread)!
-    expect(long.lines, 'the long name takes several lines').toBeGreaterThan(1)
-    expect(long.nameTop, 'a name of several lines still starts its key, its dot beside its first words').toBeLessThanOrEqual(8)
+    expect(rows.filter((r) => cards.has(r.id)).length, 'rows read against their cards').toBeGreaterThan(0)
+    // No second mark: the dot the retired tree drew on its own is gone.
+    await expect(page.locator(`${RAIL} [data-testid="org-request-tree-signal"]`)).toHaveCount(0)
   })
 }

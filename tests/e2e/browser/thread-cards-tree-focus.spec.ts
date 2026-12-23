@@ -151,19 +151,18 @@ async function openLead(page: Page): Promise<void> {
 
 const treeKey = (page: Page) => page.getByTestId('thread-list-bar-keys').getByTestId('org-threads-view-tree')
 const tree = (page: Page) => page.getByTestId('org-threads-tree')
-const rowOf = (page: Page, id: string) => tree(page).locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)
+const rowOf = (page: Page, id: string) => tree(page).locator(`li[data-thread-id="${id}"]`)
 const cardSel = (id: string, owner?: string) => `[data-testid="org-threads"] [data-testid="org-thread"][data-thread-id="${id}"]${owner ? `[data-owner="${owner}"]` : ''}:not([data-copy])`
 
-/** The Tree, with both of its folds open (each is kept per node once opened). */
+/** The Tree, with every group open (the List's own folds, kept per node once opened). */
 async function showTree(page: Page): Promise<void> {
   if (!(await tree(page).count())) await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
-  for (const toggle of ['org-request-tree-closed-toggle', 'org-threads-tree-below-closed-toggle']) {
-    const key = tree(page).getByTestId(toggle)
-    // A fold with nothing in it is not drawn; every row is asked for by name below, so a fold that is missing fails there.
-    if (!(await key.count())) continue
-    if ((await key.getAttribute('aria-expanded')) !== 'true') await key.click()
-    await expect(key).toHaveAttribute('aria-expanded', 'true')
+  const folded = tree(page).locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]')
+  for (let i = 0; i < 12 && (await folded.count()) > 0; i++) {
+    const before = await folded.count()
+    await folded.first().click()
+    await expect(folded).toHaveCount(before - 1)
   }
 }
 
@@ -191,7 +190,7 @@ const ROWS: Row[] = [
 async function land(page: Page, r: Row, how: 'Enter' | 'click'): Promise<void> {
   const what = `${r.name}, picked with ${how}`
   await showTree(page)
-  const open = rowOf(page, r.id).getByTestId('org-request-tree-open').first()
+  const open = rowOf(page, r.id).getByTestId('org-thread-show').first()
   await expect(open, `${what}: its row`).toBeVisible()
   if (how === 'Enter') {
     await open.focus()
@@ -216,7 +215,7 @@ async function land(page: Page, r: Row, how: 'Enter' | 'click'): Promise<void> {
   await expect(page.locator(sel), `${what}: its card is in view`).toBeInViewport()
 }
 
-test('the Tree folds the threads of tasks below that are over, and has one row per thread', async ({ page }) => {
+test('the Tree keeps the threads that are over in the List\'s folded groups, and has one row per thread', async ({ page }) => {
   await isolateUiPrefs(page)
   await pinPageFlags(page, HIS)
   await withOverRows(page)
@@ -224,27 +223,14 @@ test('the Tree folds the threads of tasks below that are over, and has one row p
   await openLead(page)
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
-  const below = tree(page).getByTestId('org-threads-tree-below')
-  await expect(below).toBeVisible()
-  // The live ones are rows; the closed one and the completed task's are not among them.
+  // The live ones are rows; the closed one and the completed task's are in groups the List folds, as in the List.
   for (const id of [T.belowNeeds, T.belowMoved]) await expect(rowOf(page, id)).toBeVisible()
   for (const id of [T.belowClosed, T.belowDone]) await expect(rowOf(page, id)).toHaveCount(0)
-  // One folded line says how many, closed by default; it opens them, under their tasks' names.
-  const fold = below.getByTestId('org-threads-tree-below-closed')
-  const toggle = fold.getByTestId('org-threads-tree-below-closed-toggle')
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-  await expect(toggle).toContainText('2 threads')
-  await toggle.click()
-  for (const id of [T.belowClosed, T.belowDone]) await expect(fold.locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)).toBeVisible()
-  await expect(fold.getByTestId('org-threads-tree-task')).toHaveCount(2)
-  // One row per thread: the thread moved to the task below has its one row there, none for the pointer here.
-  await expect(tree(page).locator(`[data-testid="org-request-tree-row"][data-thread-id="${T.belowMoved}"]`)).toHaveCount(1)
-  await expect(below.locator(`[data-testid="org-request-tree-row"][data-thread-id="${T.belowMoved}"]`)).toHaveCount(1)
   // Every record of the read has a row once the folds are open.
   await showTree(page)
   for (const r of ROWS) await expect(rowOf(page, r.id), r.name).toHaveCount(1)
   // That row opens the live record's card, marked; the pointer card is not marked, and is in the list's Closed.
-  await rowOf(page, T.belowMoved).getByTestId('org-request-tree-open').first().click()
+  await rowOf(page, T.belowMoved).getByTestId('org-thread-show').first().click()
   await expect(page.locator(cardSel(T.belowMoved, ids.child))).toHaveAttribute('data-focused', 'true')
   const pointer = page.locator(`[data-testid="org-threads"] [data-testid="org-thread"][data-thread-id="${T.belowMoved}"]:not([data-owner])`)
   if (await pointer.count()) await expect(pointer).not.toHaveAttribute('data-focused', 'true')
@@ -256,7 +242,7 @@ test('the Tree folds the threads of tasks below that are over, and has one row p
   // while that record was drawn (seen 2026-12-21 in this walk; no list of the user's holds such a pair).
   // With the pointer card drawn: the jump again marks the record from below, never the pointer under the same id.
   await showTree(page)
-  await rowOf(page, T.belowMoved).getByTestId('org-request-tree-open').first().click()
+  await rowOf(page, T.belowMoved).getByTestId('org-thread-show').first().click()
   await expect(page.locator(cardSel(T.belowMoved, ids.child))).toHaveAttribute('data-focused', 'true')
   await expect(pointer, 'the pointer card is drawn').toHaveCount(1)
   await expect(pointer).not.toHaveAttribute('data-focused', 'true')

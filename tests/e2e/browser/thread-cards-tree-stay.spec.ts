@@ -58,7 +58,8 @@ const drawn = (page: Page): Promise<Drawn> => page.evaluate((rail) => {
     treeUnderBar: treeEl ? Math.round(treeEl.getBoundingClientRect().top - bar.bottom) : null,
     scrolled: Math.round(box.getBoundingClientRect().top - root.getBoundingClientRect().top),
     copies: root.querySelectorAll('[data-leaving], [data-testid="thread-leaving"], [data-testid="thread-entry-leaving"]').length,
-    ofList: root.querySelectorAll('[data-testid="org-thread"], [data-testid="org-thread-groups"], .org-thread-list, section[data-group], [data-ack-stay]').length,
+    // The Tree is made of the list's own groups and rows: only what stands outside it is the List's.
+    ofList: Array.from(root.querySelectorAll('[data-testid="org-thread"], [data-testid="org-thread-groups"], .org-thread-list, section[data-group], [data-ack-stay]')).filter((el) => !el.closest('[data-testid="org-threads-tree"]')).length,
     twice: live.filter((id, i) => live.indexOf(id) !== i),
   }
 }, RAIL)
@@ -80,7 +81,7 @@ async function treeAlone(page: Page, rest: Drawn, what: string): Promise<void> {
 const rowInView = (page: Page, ids: readonly string[]) => page.evaluate(({ rail, ids }) => {
   const bar = document.querySelector(`${rail} [data-thread-list-bar]`)!.getBoundingClientRect().bottom
   const end = document.querySelector(`${rail} .org-rail-body`)!.getBoundingClientRect().bottom
-  const row = Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] [data-testid="org-request-tree-row"]`)).find((r) => {
+  const row = Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] li[data-thread-id]`)).find((r) => {
     const b = r.querySelector('button')?.getBoundingClientRect()
     return !!b && ids.includes(r.dataset.threadId ?? '') && b.top >= bar + 8 && b.bottom <= end - 8
   })
@@ -95,15 +96,15 @@ const rowInView = (page: Page, ids: readonly string[]) => page.evaluate(({ rail,
 async function restThenCard(page: Page, want?: string): Promise<{ rest: Drawn; id: string }> {
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
-  await expect(tree(page).getByTestId('org-request-tree-open').first()).toBeVisible({ timeout: 20_000 })
+  await expect(tree(page).getByTestId('org-thread-show').first()).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 8)
-  if (want) { await rowOf(page, want).getByTestId('org-request-tree-open').first().scrollIntoViewIfNeeded(); await framesDrawn(page, 8) }
+  if (want) { await rowOf(page, want).getByTestId('org-thread-show').first().scrollIntoViewIfNeeded(); await framesDrawn(page, 8) }
   const id = want ?? await rowInView(page, T.beds)
   expect(id, 'a row of the node\'s own threads is whole in the view').not.toBe('')
   const rest = await drawn(page)
   expect(rest, 'the Tree at rest is drawn alone').toMatchObject({ copies: 0, ofList: 0 })
   if (!want) expect(rest.scrolled, 'the Tree is at its top').toBe(0)
-  await rowOf(page, id).getByTestId('org-request-tree-open').first().click()
+  await rowOf(page, id).getByTestId('org-thread-show').first().click()
   await expect(page.locator(cardSel(id))).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 12)
   return { rest, id }

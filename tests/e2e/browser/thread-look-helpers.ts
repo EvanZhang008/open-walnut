@@ -109,7 +109,16 @@ export const setScroll = async (page: Page, top: number): Promise<void> => {
 export const treeKey = (page: Page) => page.locator(`${RAIL} [data-testid="thread-list-bar-keys"] [data-testid="org-threads-view-tree"]`)
 export const listKey = (page: Page) => page.locator(`${RAIL} [data-testid="thread-list-bar-keys"] [data-testid="org-threads-view-list"]`)
 export const tree = (page: Page) => page.locator(`${RAIL} [data-testid="org-threads-tree"]`)
-export const rowOf = (page: Page, id: string) => tree(page).locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)
+export const rowOf = (page: Page, id: string) => tree(page).locator(`li[data-thread-id="${id}"]`)
+/** Opens every group the Tree draws folded (the List's own folds), by its head: every thread of the list then has a row. */
+export async function openTreeGroups(page: Page): Promise<void> {
+  const folded = tree(page).locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]')
+  for (let i = 0; i < 12 && (await folded.count()) > 0; i++) {
+    const before = await folded.count()
+    await folded.first().click()
+    await expect(folded).toHaveCount(before - 1)
+  }
+}
 /** The bottom edge of what covers the list's top: the bar row kept there. */
 export const barBottom = (page: Page) => page.locator(`${RAIL} [data-thread-list-bar]`).evaluate((el) => el.getBoundingClientRect().bottom)
 

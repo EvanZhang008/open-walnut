@@ -6,15 +6,15 @@
  * switch shares the bar with the Organize key and the sweep's count), at 1440x900, 800 wide and 390 wide:
  *  - the bar holds List / Tree beside the Organize key, List picked, the keys beside the count from the
  *    keys' threshold up (KEYS_BESIDE) and under it below; the cards as before;
- *  - Tree: the cards give way to the tree, each sub-thread under its parent, a named parent with its
- *    sub-threads, a closed thread with a sub-thread still at the top, every row with its counts;
- *  - the threads of a task below that came up here (threads_pop_up) under the task's name, and a
- *    thread moved away under "Moved or merged": every card of the list has a row, and one row per id
- *    (a thread moved down to the task below keeps a pointer here with its id: its one row is below);
- *  - a row opens its card: back to List, that card in view and marked; a named parent's row opens its
- *    first sub-thread's card; a task below's and a moved one's open theirs; a row picked with the
- *    keyboard leaves the focus in its card; in the flat layout the moved-down thread's row lands on
- *    its record from below, never opening Closed for the pointer the move left here;
+ *  - Tree: the same list, every card as its one folded line, in the List's groups (Needs you first), each
+ *    sub-thread under its parent one indent in, a named parent's name over its sub-threads, a closed
+ *    thread with a sub-thread still with it; the threads of a task below (threads_pop_up) name that
+ *    task; one row per id (a thread moved down to the task below keeps a pointer here with its id: its
+ *    one row is the record from below);
+ *  - a row opens its card: back to List, that card in view and marked; a task below's and a moved one's
+ *    open theirs; a row picked with the keyboard leaves the focus in its card; in the flat layout the
+ *    moved-down thread's row lands on its record from below, never opening Closed for the pointer the
+ *    move left here;
  *  - the pick is kept: a reload comes back on the Tree;
  *  - twenty quick switches in a row (a fuzz of his clicks) end on what was last picked, no page error;
  *  - the switch off (or threads_layers off): no List / Tree, the cards drawn whatever was kept.
@@ -141,7 +141,16 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 const card = (page: Page, id: string) => page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`).first()
-const row = (page: Page, id: string) => page.locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)
+const row = (page: Page, id: string) => page.locator(`[data-testid="org-threads-tree"] li[data-thread-id="${id}"]`)
+/** Opens every group the Tree draws folded (the List's own folds): every thread of the list then has a row. */
+async function openGroups(page: Page): Promise<void> {
+  const folded = page.locator('[data-testid="org-threads-tree"] [data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]')
+  for (let i = 0; i < 12 && (await folded.count()) > 0; i++) {
+    const before = await folded.count()
+    await folded.first().click()
+    await expect(folded).toHaveCount(before - 1)
+  }
+}
 const listKey = (page: Page) => page.getByTestId('thread-list-bar-keys').getByTestId('org-threads-view-list')
 const treeKey = (page: Page) => page.getByTestId('thread-list-bar-keys').getByTestId('org-threads-view-tree')
 const pressed = (el: ReturnType<Page['locator']>) => el.evaluate((e) => e.getAttribute('aria-checked') ?? e.getAttribute('aria-pressed') ?? e.getAttribute('aria-selected') ?? e.getAttribute('data-active'))
@@ -246,35 +255,47 @@ async function walk(page: Page, project: string): Promise<void> {
   }
   await shot(page, 'list')
 
-  // Tree: the cards give way to the tree.
+  // Tree: the same list, every card as its one folded line.
   await treeKey(page).click()
-  await expect(page.getByTestId('org-threads-tree')).toBeVisible()
-  await expect(page.locator('[data-testid="org-threads"] [data-testid="org-thread"]')).toHaveCount(0)
+  const tree = page.getByTestId('org-threads-tree')
+  await expect(tree).toBeVisible()
+  await expect(page.locator('[data-testid="org-threads"] li.org-thread[data-thread-id]:not([data-copy])')).toHaveCount(0)
   // One line above the rows says what a row does.
   await expect(page.getByTestId('org-threads-tree-hint')).toHaveText('Pick a thread to go to its card in the list.')
-  for (const id of P_KIDS) await expect(row(page, P).locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)).toHaveAttribute('data-depth', '1')
-  await expect(row(page, NAMED)).toHaveAttribute('data-depth', '0')
-  await expect(row(page, NAMED).getByTestId('org-request-tree-name').first()).toHaveText('Office move')
-  for (const id of [VAN, DESKS]) await expect(row(page, NAMED).locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)).toBeVisible()
-  // A closed thread with a sub-thread stays at the top with it; a top thread's row has its counts.
-  await expect(row(page, TOUR).locator(`[data-testid="org-request-tree-row"][data-thread-id="${ROUTE}"]`)).toBeVisible()
-  await expect(row(page, PLAIN).getByTestId('org-request-tree-counts')).not.toBeEmpty()
-  // The threads of the task below that the list draws as cards are in the Tree too, under the task's name.
-  const below = page.getByTestId('org-threads-tree-below')
-  await expect(below).toBeVisible()
-  await expect(below.getByTestId('org-threads-tree-task')).toHaveCount(1)
-  for (const id of BELOW) await expect(below.locator(`[data-testid="org-request-tree-row"][data-thread-id="${id}"]`)).toBeVisible()
+  // What needs him is the first group, as in the List.
+  await expect(tree.getByTestId('org-thread-group').first()).toHaveAttribute('data-group', 'needs')
+  await openGroups(page)
+  const order = await tree.locator('li[data-thread-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')!))
+  // Each sub-thread right under its parent, one indent in; the parent stands with the sub-thread that needs him.
+  await expect(row(page, P)).toHaveAttribute('data-depth', '0')
+  for (const id of P_KIDS) await expect(row(page, id)).toHaveAttribute('data-depth', '1')
+  expect(order.slice(order.indexOf(P) + 1, order.indexOf(P) + 4).sort()).toEqual([...P_KIDS].sort())
+  await expect(tree.locator('[data-testid="org-thread-group"][data-group="needs"]').locator(`li[data-thread-id="${P}"]`)).toHaveCount(1)
+  // A named parent: its name over its sub-threads, which stand together.
+  await expect(tree.getByTestId('org-thread-tree-name')).toHaveText('Office move')
+  for (const id of [VAN, DESKS]) await expect(row(page, id)).toHaveAttribute('data-depth', '1')
+  expect(Math.abs(order.indexOf(VAN) - order.indexOf(DESKS))).toBe(1)
+  // A closed thread with a sub-thread stays with it.
+  expect(order.indexOf(ROUTE)).toBe(order.indexOf(TOUR) + 1)
+  await expect(row(page, ROUTE)).toHaveAttribute('data-depth', '1')
+  // A row is the List's folded row: its state, its title, no number of its own.
+  await expect(row(page, PLAIN).getByTestId('org-thread-state')).not.toBeEmpty()
+  await expect(row(page, PLAIN).getByTestId('org-thread-title')).toHaveText('Rename the phone tab')
+  // The threads of the task below are rows too, each naming its task as its card does.
+  for (const id of BELOW) {
+    await expect(row(page, id)).toBeVisible()
+    await expect(row(page, id).getByTestId('org-thread-from')).toContainText('Paper supply')
+  }
   // One row per id: the pointer the move left here (the same id, in the list's Closed) adds no second row.
-  await expect(page.getByTestId('org-threads-tree').locator(`[data-testid="org-request-tree-row"][data-thread-id="${BELOW[0]}"]`)).toHaveCount(1)
-  // Each part in the middle of the screen, clear of the bar kept at the list's top (sticky), for its picture.
-  await below.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await shot(page, 'tree-below')
-  await page.getByTestId('org-threads-tree-other').evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await shot(page, 'tree-other')
+  await expect(row(page, BELOW[0]!)).toHaveCount(1)
+  expect(new Set(order).size, 'one row per thread').toBe(order.length)
+  await row(page, MOVED).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await shot(page, 'tree-closed')
+  await tree.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await shot(page, 'tree')
 
   // A row opens its card: back to List, the card in view and marked.
-  await row(page, P_KIDS[2]).getByTestId('org-request-tree-open').first().click()
+  await row(page, P_KIDS[2]).getByTestId('org-thread-show').click()
   await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
   await expect(card(page, P_KIDS[2])).toHaveAttribute('data-focused', 'true')
   await expect(card(page, P_KIDS[2])).toBeInViewport()
@@ -284,26 +305,24 @@ async function walk(page: Page, project: string): Promise<void> {
   await page.getByTestId('org-threads').evaluate((el) => { let s: HTMLElement | null = el; while (s && s.scrollHeight <= s.clientHeight) s = s.parentElement; s?.scrollTo({ top: s.scrollHeight }) })
   await expect(card(page, BELOW[1]!)).not.toBeInViewport()
   await treeKey(page).click()
-  await row(page, BELOW[1]!).getByTestId('org-request-tree-open').first().click()
+  await row(page, BELOW[1]!).getByTestId('org-thread-show').click()
   // Its card is brought into view. (A task below's card, PoppedThreadCard.tsx, draws no focus mark for any
   // jump to it, a chat's thread line's either: only the place is checked here.)
   await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
   await expect(card(page, BELOW[1]!)).toBeInViewport()
 
-  // A thread moved away (drawn in the list's folded Closed) has its row under "Moved or merged", which opens its card.
+  // A thread moved away (in the list's folded Closed) has its row in that group, which opens its card.
   await treeKey(page).click()
-  const other = page.getByTestId('org-threads-tree-other')
-  await expect(other.locator(`[data-testid="org-request-tree-row"][data-thread-id="${MOVED}"]`)).toBeVisible()
-  await expect(other.getByTestId('org-request-tree-counts')).toHaveText('Closed')
-  await other.getByTestId('org-request-tree-open').first().click()
+  await expect(row(page, MOVED)).toBeVisible()
+  await row(page, MOVED).getByTestId('org-thread-show').click()
   await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
   await expect(card(page, MOVED)).toHaveAttribute('data-focused', 'true')
   await expect(card(page, MOVED)).toBeInViewport()
   await expect(card(page, MOVED).getByTestId('org-thread-moved-to')).toBeVisible()
 
-  // A named parent's row opens its first sub-thread's card.
+  // A sub-thread of a named parent opens its own card (the name is a heading: it opens nothing).
   await treeKey(page).click()
-  await row(page, NAMED).getByTestId('org-request-tree-open').first().click()
+  await row(page, VAN).getByTestId('org-thread-show').click()
   await expect(card(page, VAN)).toHaveAttribute('data-focused', 'true')
   await expect(card(page, VAN)).toBeInViewport()
 
@@ -340,7 +359,7 @@ test('List / Tree on the cards at 1440x900: the tree, a row opens its card, kept
   expect(read.threads.filter((t) => t.id === BELOW[0]).map((t) => !!t.owner).sort()).toEqual([false, true])
   // The keyboard: a row picked with Enter leaves the focus inside the card it opens, so Tab goes on from there.
   await treeKey(page).click()
-  await row(page, P_KIDS[2]).getByTestId('org-request-tree-open').first().focus()
+  await row(page, P_KIDS[2]).getByTestId('org-thread-show').focus()
   // sweep-keys: the focused row button's own Enter, no swept card takes it.
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
@@ -350,7 +369,7 @@ test('List / Tree on the cards at 1440x900: the tree, a row opens its card, kept
   await flags.set({ brief_off: false })
   await expect(page.getByTestId('org-thread-list-closed')).toHaveCount(0, { timeout: 20_000 })
   await treeKey(page).click()
-  await row(page, BELOW[0]!).getByTestId('org-request-tree-open').first().click()
+  await row(page, BELOW[0]!).getByTestId('org-thread-show').click()
   await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
   await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${BELOW[0]}"][data-owner]`)).toBeInViewport()
   await expect(page.getByTestId('org-thread-list-closed')).toHaveCount(0)

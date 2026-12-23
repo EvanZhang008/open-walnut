@@ -19,7 +19,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, cardSel } from './thread-leave-stay-helpers'
-import { PARENT, barBottom, cleanLook, listKey, note, openLook, paintOf, rowOf, scroller, seedLook, setScroll, shot, tree, treeKey, type Look } from './thread-look-helpers'
+import { PARENT, barBottom, cleanLook, listKey, note, openLook, openTreeGroups, rowOf, scroller, seedLook, setScroll, shot, tree, treeKey, type Look } from './thread-look-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -34,7 +34,7 @@ const DEEP = 1238
 const rowInView = (page: Page) => page.evaluate((rail) => {
   const bar = document.querySelector(`${rail} [data-thread-list-bar]`)!.getBoundingClientRect().bottom
   const end = document.querySelector(`${rail} .org-rail-body`)!.getBoundingClientRect().bottom
-  const row = Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] [data-testid="org-request-tree-row"]`)).find((r) => { const b = r.querySelector('button')!.getBoundingClientRect(); return b.top >= bar + 40 && b.bottom <= end - 8 })
+  const row = Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] li[data-thread-id]`)).find((r) => { const b = r.querySelector('button')!.getBoundingClientRect(); return b.top >= bar + 40 && b.bottom <= end - 8 })
   return row?.getAttribute('data-thread-id') ?? ''
 }, RAIL)
 /** A window short enough that the list and the Tree both scroll. */
@@ -58,7 +58,7 @@ const paintOfFill = (page: Page, name: string) => page.evaluate((name) => {
 const covered = (page: Page) => page.evaluate((rail) => {
   const bar = document.querySelector(`${rail} [data-thread-list-bar]`)?.getBoundingClientRect()
   if (!bar) return []
-  return Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] :is(.org-request-tree-open, .org-request-note, .org-threads-tree-task-name)`))
+  return Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] :is(li.org-thread-folded, .org-request-note, .org-thread-tree-name, [data-testid="org-thread-group-head"])`))
     .map((el) => ({ el, r: el.getBoundingClientRect() }))
     .filter(({ r }) => r.height > 0 && r.top < bar.bottom - 0.5 && r.bottom > bar.top + 0.5)
     .map(({ el, r }) => `${(el.textContent ?? '').slice(0, 40)} (${Math.round(bar.bottom - r.top)} px under the bar)`)
@@ -76,7 +76,7 @@ for (const theme of ['light', 'dark'] as const) {
     await treeKey(page).click()
     await expect(tree(page)).toBeVisible()
     await framesDrawn(page, 8)
-    const first = tree(page).getByTestId('org-request-tree-open').first()
+    const first = tree(page).getByTestId('org-thread-show').first()
     const opened = { bar: await barBottom(page), hint: (await tree(page).getByTestId('org-threads-tree-hint').boundingBox())!.y, row: (await first.boundingBox())!.y, scrollTop: await top(page), covered: await covered(page) }
     note(`B2 the Tree opened over a scrolled list (${theme})`, opened)
     await shot(page, page.locator(RAIL), `B2-${theme}-opened`, 0)
@@ -129,7 +129,7 @@ for (const theme of ['light', 'dark'] as const) {
     expect(left, 'the Tree scrolls in this window').toBeGreaterThan(100)
     const id = await rowInView(page)
     expect(id, 'a row is whole in the view').not.toBe('')
-    const picked = rowOf(page, id).getByTestId('org-request-tree-open').first()
+    const picked = rowOf(page, id).getByTestId('org-thread-show').first()
     const was = (await picked.boundingBox())!
     await picked.click()
     await expect(page.locator(cardSel(id))).toBeVisible({ timeout: 20_000 })
@@ -166,33 +166,31 @@ for (const theme of ['light', 'dark'] as const) {
     // The mark is of this visit: a reload starts fresh.
     await page.reload()
     await expect(tree(page)).toBeVisible({ timeout: 30_000 })
-    await expect(tree(page).getByTestId('org-request-tree-open').first()).toBeVisible({ timeout: 30_000 })
+    await expect(tree(page).getByTestId('org-thread-show').first()).toBeVisible({ timeout: 30_000 })
     expect.soft(await tree(page).locator('[aria-current="true"]').count(), 'rows marked after a reload').toBe(0)
   })
 }
 
-test('what can be pressed in the Tree looks pressable, and a task\'s name over its threads looks like a heading', async ({ page }) => {
+test('in the Tree a named parent\'s name and the task a row names are quiet words, never keys', async ({ page }) => {
   await openLook(page, look!, { width: 1280, height: 900, theme: 'light' })
   await treeKey(page).click()
-  await expect(tree(page).getByTestId('org-threads-tree-task')).toBeVisible({ timeout: 20_000 })
+  await expect(tree(page)).toBeVisible({ timeout: 20_000 })
+  await openTreeGroups(page)
+  await expect(tree(page).getByTestId('org-thread-from').first()).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 6)
   await shot(page, tree(page), 'B3')
-  const link = await paintOf(page, '--accent-text')
-  const words = await tree(page).evaluate((root) => Array.from(root.querySelectorAll<HTMLElement>('.org-request-tree-title, .org-request-tree-name, .org-request-note:not(.org-request-counts), .org-threads-tree-task-name')).map((el) => {
+  const words = await tree(page).evaluate((root) => Array.from(root.querySelectorAll<HTMLElement>('.org-thread-tree-name, [data-testid="org-thread-from"], [data-testid="org-thread-title"]')).map((el) => {
     const cs = getComputedStyle(el)
-    return { text: (el.textContent ?? '').slice(0, 40), key: !!el.closest('button'), colour: cs.color, weight: cs.fontWeight, size: cs.fontSize }
+    return { text: (el.textContent ?? '').slice(0, 40), kind: el.classList.contains('org-thread-tree-name') ? 'name' : el.dataset.testid === 'org-thread-from' ? 'from' : 'title', key: !!el.closest('button'), size: cs.fontSize }
   }))
-  const task = words.find((w) => w.text.startsWith('Fruit cage'))
-  // A named parent's name is a key (it opens its first sub-thread's card): the fixture draws one.
-  const parent = words.find((w) => w.text === PARENT.name)
-  expect(parent?.key, 'the Tree draws a named parent, inside its key').toBe(true)
-  note('B3 the Tree\'s words', { link, task, parent, thread: words.find((w) => w.key), heading: words.find((w) => w.text === 'From tasks below') })
-  expect(words.some((w) => w.key) && !!task, 'the Tree draws thread keys and a task\'s name').toBe(true)
-  for (const w of words) expect.soft(w.colour === link, `"${w.text}" is in the link colour exactly when it is a key`).toBe(w.key)
-  // The task's name is a heading of the tree: the quiet colour and size of its other headings, never a row's size.
-  const heading = words.find((w) => w.text === 'From tasks below')!
-  const thread = words.find((w) => w.key)!
-  expect.soft(task!.key, 'a task\'s name is no key').toBe(false)
-  expect.soft(task!.colour, 'a task\'s name is drawn as the tree\'s headings are').toBe(heading.colour)
-  expect.soft(parseFloat(task!.size), 'a task\'s name is smaller than a row\'s title').toBeLessThan(parseFloat(thread.size))
+  const task = words.find((w) => w.kind === 'from' && w.text.includes('Fruit cage'))
+  const parent = words.find((w) => w.kind === 'name' && w.text === PARENT.name)
+  const title = words.find((w) => w.kind === 'title')!
+  note('B3 the Tree\'s words', { task, parent, title })
+  expect(task, 'a thread of the task below names that task on its row').toBeTruthy()
+  expect(parent, 'the Tree draws the named parent\'s name').toBeTruthy()
+  for (const w of [task!, parent!]) {
+    expect.soft(w.key, `"${w.text}" is no key`).toBe(false)
+    expect.soft(parseFloat(w.size), `"${w.text}" is smaller than a row's title`).toBeLessThan(parseFloat(title.size))
+  }
 })

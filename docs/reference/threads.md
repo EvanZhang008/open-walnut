@@ -466,7 +466,7 @@ and replies are `threads_requests`'s.
   old rules let it read (an old entry unread now, never holding words he must read himself: those are
   told `he_has_it`, the rest marked, as `ack_answers` does); naming nothing it may read is refused. A request not numbered yet names the entry the old card holds for it
   (`ack_answers`).
-- **Request statuses from the old groups** (the retired screen's groups, kept for the statuses the cards' Tree and
+- **Request statuses from the old groups** (the retired screen's groups, kept for the statuses the
   status lines read; QA walk 2026-12-09 on a copy of real data; `thread-requests.ts openThreadStatus`, guard `tests/core/org/thread-request-old-groups.test.ts`,
   which enumerates every old group, reason and thread state from the source). The newest request of
   an open thread is the one its state speaks for; older requests keep their own status. A thread
@@ -2144,6 +2144,29 @@ Threads screens (`web/src/components/org/ThreadListBar.tsx`, `thread-list-bar-mo
 `web/src/styles/thread-list-bar.css`). At its left, what the sweep says (`threads_sweep`:
 `ThreadSweepBar.tsx`). At its right, the list's keys: List / Tree (`threads_cards_tree`) and the
 Organize key (`threads_organize`, `ThreadOrganize.tsx`).
+
+**The Tree is the List** (2026-12-23; `thread-cards-tree.tsx`, `thread-cards-tree-model.ts`,
+`thread-tree-row.ts`). A first-use walk found the Tree still the retired view's tree: its own rows
+sorted only by time, a number on each row that no card carried, and the threads that needed a
+decision scattered with no mark. Now there is one row, one grouping and one order for both views:
+
+- The Tree draws the List's own lists (the groups by state, or the flat lists) with the List's own
+  components (`OrgThreadsByState`, `OrgThreadsFlat`), in the same order, with the same folds: a group
+  he opened is open in both views.
+- Every thread is the one folded line the List draws for a folded card (`thread-fold.tsx`
+  `ThreadFoldedItem`): its state's dot and word (from `status5.thread` with
+  `threads_conversation_status`), its title, its line. A row that needs him is red because its card
+  is. The row also names the task its card names (the task below it came from, or the task it was
+  moved from) and carries no number of its own. Its Show goes to the card in the List.
+- A sub-thread stands under its parent with one more indent (`inFamilies`). A family stands where its
+  FIRST member stands in the List's order: the parent's place, unless a sub-thread stands earlier (one
+  that needs him while its parent is at work), so nothing the List shows first is drawn lower, or
+  under a folded group, in the Tree. Sub-threads of a named parent stand together under its name.
+- One row per thread id: a thread moved to a task below is drawn as its record from below, not as the
+  pointer the move left here. Watching (copies) is not drawn in the Tree.
+- Guards: `tests/web/thread-cards-tree.test.ts` (the Tree's lists are the List's for every state, and
+  the Tree's files draw no row and sort nothing) and `tests/e2e/browser/thread-tree-is-list.spec.ts`
+  (the two views read on one page and compared).
 
 **"Clear all" is not in the row** (2026-12-22). From 2026-12-15 the row also held "Clear all (n)", the
 list's own Clear all, with a kept room before it came and a focus rule after a press on it. With it
