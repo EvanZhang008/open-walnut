@@ -9,6 +9,20 @@
 .org-threads.is-feed-stable { position: relative; }
 .thread-feed-layer { position: absolute; top: 0; left: 0; right: 0; height: 0; }
 .thread-feed-dot { position: absolute; left: 50%; transform: translateX(-50%); width: 24px; height: 24px; margin: 0; padding: 0; list-style: none; z-index: 1; }
+/* Each list of cards keeps the layers its cards raise to itself (a card's pinned name, its close key,
+   its sticky rows, a waiting place's dot between two cards), ALWAYS: what the list's root draws over
+   the cards (the dots' layer above, which keeps nothing to itself; the list's bar, thread-list-bar.css)
+   is then above them all with one layer. Never only while the bar is kept at the top: in a narrow
+   list the bar scrolls away with the cards (ThreadListBar.tsx barKeptAtTop), the pinned name of a
+   card (thread-keys-below.css, layer 4) was then drawn over the dot at the view's top edge, and a
+   tap there opened the name's edit box (2026-12-23, a phone at 390 px).
+   Guards: tests/web/thread-sweep-bar-top-guard.test.ts, tests/e2e/browser/thread-feed-top-dot-over-head.spec.ts. */
+/* Every part of the root that holds cards, each named in its own selector: the groups, a list or a
+   group drawn with no groups around it (the plain list's Watching and unfiled), the Tree. */
+.org-threads > .org-thread-groups,
+.org-threads > .org-thread-list,
+.org-threads > .org-thread-group,
+.org-threads > .org-threads-tree { isolation: isolate; }
 /* Nothing at all (ThreadsEmpty): the empty line on its row (layout only). */
 .org-threads-empty-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .org-thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

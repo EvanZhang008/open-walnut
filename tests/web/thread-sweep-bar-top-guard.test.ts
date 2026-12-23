@@ -64,26 +64,45 @@ describe('the bar of a Threads list under a covered top', () => {
     expect(placed).toEqual([STICKY])
   })
 
-  it('the bar is one layer above the list: every list of cards keeps the layers its cards raise to itself', () => {
+  /** The one rule that keeps the cards' layers to the parts that hold them (org-threads.css). */
+  const keptRule = () => {
+    const kept = ['org-threads.css', 'thread-list-bar.css', 'thread-sweep.css', 'thread-keys-below.css'].flatMap((f) => rulesOf(readFileSync(join(STYLES, f), 'utf8')).filter(([, body]) => /isolation:\s*isolate/.test(body)).map(([sel]) => ({ f, sel })))
+    return { files: kept.map((k) => k.f), parts: (kept[0]?.sel ?? '').split(',').map((s) => s.trim()) }
+  }
+
+  it('the bar is one layer above the list: every part that holds cards keeps the layers its cards raise to itself', () => {
     const sheet = rulesOf(readFileSync(join(STYLES, 'thread-list-bar.css'), 'utf8'))
     expect(sheet.find(([sel]) => sel === STICKY)?.[1]).toMatch(/z-index:\s*1\b/)
-    const kept = sheet.find(([, body]) => /isolation:\s*isolate/.test(body))?.[0] ?? ''
-    // The cards' own raised layers (org-threads.css): each is inside one of the parts named.
-    for (const part of ['.org-thread-groups', '.org-thread-list']) expect(kept, part).toContain(part)
-    // Whenever the list draws the row, with the sweep or with a key alone: read from the row itself, never from one switch's mark.
-    expect(kept.startsWith('.org-threads:has(> [data-thread-list-bar]) > ')).toBe(true)
+    const { files, parts } = keptRule()
+    expect(files, 'one rule, beside the dots it serves').toEqual(['org-threads.css'])
+    // The cards' own raised layers: each is inside one of the parts named (the groups, a list or a group with no groups around it, the Tree).
+    expect(parts).toEqual(['.org-threads > .org-thread-groups', '.org-threads > .org-thread-list', '.org-threads > .org-thread-group', '.org-threads > .org-threads-tree'])
     const raised = rulesOf(readFileSync(join(STYLES, 'org-threads.css'), 'utf8')).filter(([, body]) => /z-index:\s*[1-9]/.test(body)).map(([sel]) => sel)
     // A new raised layer of the list outside a card, a card's list or the dots' layer must be added to the rule above.
     const outside = raised.filter((sel) => !/\.org-thread\b|\.thread-ask-card|\.thread-feed-dot/.test(sel))
     expect(outside).toEqual([])
   })
 
+  it('the cards keep their layers whatever the list draws: never only while its bar is kept at the top', () => {
+    // In a narrow list the bar scrolls away with the cards (ThreadListBar.tsx barKeptAtTop). A rule that
+    // hung on the kept bar let a card's pinned name (thread-keys-below.css, layer 4) be drawn over the
+    // dot at the view's top edge (layer 1), and a tap on the dot opened the name's edit box
+    // (2026-12-23, a phone at 390 px; in the page: tests/e2e/browser/thread-feed-top-dot-over-head.spec.ts).
+    const { parts } = keptRule()
+    expect(parts.length).toBeGreaterThan(0)
+    expect(parts.filter((sel) => /:has\(|\[data-|\.is-|@/.test(sel)), 'no condition on the rule').toEqual([])
+    // The pinned parts of a card are raised over the dots' layer number: only the rule above keeps them under it.
+    const dot = Number(/z-index:\s*(\d+)/.exec(rulesOf(readFileSync(join(STYLES, 'org-threads.css'), 'utf8')).find(([sel]) => sel === '.thread-feed-dot')?.[1] ?? '')?.[1])
+    const overs = [...readFileSync(join(STYLES, 'thread-keys-below.css'), 'utf8').matchAll(/--over-[a-z]+:\s*(\d+)/g)].map((m) => Number(m[1]))
+    expect(dot).toBe(1)
+    expect(Math.max(...overs)).toBeGreaterThan(dot)
+  })
+
   it('the dots of the list\'s own layer stay above the cards and under the bar: that layer keeps nothing to itself and is written before the bar', () => {
     // Kept to itself, the layer would be drawn under the lists of cards written after it: the dot at
     // the view's top edge then sits under a group's head and a press on it folds the group.
-    const kept = ['thread-list-bar.css', 'thread-sweep.css'].flatMap((f) => rulesOf(readFileSync(join(STYLES, f), 'utf8'))).filter(([, body]) => /isolation:\s*isolate/.test(body)).map(([sel]) => sel)
-    expect(kept.length, 'the rule that keeps the cards\' layers to their lists').toBe(1)
-    expect(kept.filter((sel) => sel.includes('thread-feed-layer'))).toEqual([])
+    const { parts } = keptRule()
+    expect(parts.filter((sel) => sel.includes('thread-feed-layer'))).toEqual([])
     // Same layer as the bar (1): the one written later is drawn on top.
     const list = readFileSync(join(__dirname, '../../web/src/components/org/OrgThreads.tsx'), 'utf8')
     const layer = list.indexOf('<FeedLayer ')
