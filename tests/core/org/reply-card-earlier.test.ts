@@ -38,9 +38,9 @@ describe('a card with no words of its own takes the words the turn gave its thre
     expect(out.map((c) => [c.thread, c.part?.trim()])).toEqual([[FENCE, fencePart], [SEEDS, seedsPart]])
   })
 
-  it('the newest message that holds a line for the thread with words above it wins', () => {
+  it('every message that holds a line for the thread with words above it gives them, oldest first', () => {
     const out = partsFromTurn(held(line(FENCE)), [`Older: posts ordered.\n${line(FENCE, 'working')}`, `${fencePart}\n${line(FENCE)}`, `${seedsPart}\n${line(SEEDS)}`])
-    expect(out[0].part?.trim()).toBe(fencePart)
+    expect(out[0].part?.trim()).toBe(`Older: posts ordered.\n\n${fencePart}`)
   })
 
   it('a placement line alone, after a message with another thread\'s result and line: no part, never that thread\'s words', () => {
