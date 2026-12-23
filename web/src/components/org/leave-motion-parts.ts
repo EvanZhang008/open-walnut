@@ -9,6 +9,7 @@ import { focusReads } from './useThreadsHold';
 import { LIST_BAR } from './thread-focus';
 import { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT, VIEW_CHANGE_MS } from './leave-motion-names';
 import { hovered, pointerNow, viewChangedAt, windowHis } from './leave-input';
+import { STAY_LIVE_SELECTOR } from '@/utils/stay-live';
 // The names and his input, each in its own file now; still given from here for every reader of the parts.
 export { CARD_ROWS, drawnAs, ENTRY_ROWS, entryDrawnAs, COVERS_ATTR, COVER_LIST_ATTR, COVER_LIST_PROPS, LEAVING_ATTR, LEFT_FLOW_EVENT, MAX_AT_ONCE, VIEW_CHANGE_MS } from './leave-motion-names';
 export { noteOwnLeave, heldNoLeave, ownLeaveCount, noteOwnEntryAcks, ANSWERED_MS, entryAcksAnswered, answersLeftByHimAt, LINE_LOOKS, entryLeftByHimAt, watchInput, whenVisibilityChanges, pointerNow, hovered, windowHis, viewChangedAt, leftByHimAt } from './leave-input';
@@ -353,7 +354,18 @@ export function focusKeeper(root: HTMLElement, listen: boolean, away?: () => voi
   };
 }
 
-const FOCUS_TARGETS = 'button:not([disabled]), a[href]';
+/**
+ * What a focus that moves on may take in another card. Its head is a pressable row, no `button`
+ * (OrgThreads.tsx pressProps), so it is named here: left out, the first key of the card took the focus
+ * instead, and since every card has a "+ Task" key that was a picker's key (2026-12-23).
+ */
+const FOCUS_TARGETS = 'button:not([disabled]), a[href], .org-thread-head[tabindex]:not([tabindex="-1"])';
+/**
+ * A key that only goes somewhere or opens a picker (utils/stay-live.ts STAY_LIVE on the key itself: a task
+ * chip, "+ Task", the owner link, a thread id) is never the focus's way on: a second Enter would open what
+ * he did not ask for. He reaches it with Tab.
+ */
+const takesFocusOn = (c: HTMLElement): boolean => !c.matches(STAY_LIVE_SELECTOR);
 /** A card's head: what opens it, the first control a focus that moves on to it takes. */
 const CARD_HEAD = '.org-thread-head';
 /** A card's x (it folds the card): the last control a moving focus takes. */
@@ -376,7 +388,7 @@ export function focusNearest(root: HTMLElement, el: HTMLElement, live: readonly 
     for (const [card, dy] of [[below[k], shift], [above[k], 0]] as const) {
       if (!card) continue;
       // Never a control of what is on its way out inside it (an answer leaving its card): it takes no focus.
-      const ctrls = Array.from(card.querySelectorAll<HTMLElement>(FOCUS_TARGETS)).filter((c) => c.getClientRects().length > 0 && !c.closest(`[${LEAVING_ATTR}]`));
+      const ctrls = Array.from(card.querySelectorAll<HTMLElement>(FOCUS_TARGETS)).filter((c) => c.getClientRects().length > 0 && !c.closest(`[${LEAVING_ATTR}]`) && takesFocusOn(c));
       // A card below from its top: its head first, never its x, which a second Enter would press to fold it.
       const rank = (c: Element) => (c.matches(CARD_HEAD) ? 0 : c.matches(CARD_FOLD) ? 2 : 1);
       if (dy) ctrls.sort((a, b) => rank(a) - rank(b));
