@@ -9,7 +9,7 @@
  * primary's minute clock as the node's letter. It starts the node's away thread when the user is
  * away (human-inbox/away-thread.ts), so the updates after it join it.
  */
-import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import path from 'node:path';
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
@@ -241,6 +241,7 @@ export async function tickReports(now = Date.now()): Promise<number> {
         await sendReport(task, s.since, now);
         sent++;
       } catch (err) {
+        loopFailed('report-clock', err);
         log.notif.warn('org report not sent, kept for the next minute', { taskId: s.taskId, error: err instanceof Error ? err.message : String(err) });
         // Put back unless a newer time replaced it meanwhile.
         await updateJsonFile<ScheduleFile>(SCHEDULE_FILE, { schedules: [] }, (f) => (

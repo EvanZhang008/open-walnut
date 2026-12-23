@@ -27,7 +27,11 @@ export interface CheckDue {
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
-const timeOf = (v: unknown): number => (typeof v === 'number' ? v : Date.parse(text(v)));
+/** Milliseconds, 2020 to 2100: epoch seconds or nanoseconds are a mistake, not a time. */
+const timeOf = (v: unknown): number => {
+  const ms = typeof v === 'number' ? v : Date.parse(text(v));
+  return ms > 1_577_836_800_000 && ms < 4_102_444_800_000 ? ms : NaN;
+};
 
 /** The `due` of a check's answer, each entry that reads right; `warn` hears why another was dropped. */
 export function dueField(raw: unknown, warn: (why: string) => void): CheckDue[] | undefined {

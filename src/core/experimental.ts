@@ -1320,7 +1320,7 @@ export const EXPERIMENTAL_FEATURES = [
     category: 'agents',
     name: 'Watches that stop are found and repaired',
     summary: 'A trigger, routine or other watch that stopped working and stays broken is told to the task above it.',
-    description: 'Every five minutes Walnut looks at everything that is meant to tell someone something later: triggers, routines, task watches, wait clocks, health metrics, mail waiting for the router, and reminders a check said it must send by a time. One that stopped, cannot read, or stayed quiet past its time is told once to the task that owns it; still broken hours later, once to the task above it. A closed or stopped owner is passed over. What you paused is never reported. Off: the first notice is the only one.',
+    description: 'Every five minutes Walnut looks at everything that is meant to tell someone something later: triggers, routines, task watches, wait clocks, health metrics, mail waiting for the router, and reminders a check said it must send by a time. One that stopped, cannot read, or stayed quiet past its time is told once to the task that owns it; still broken hours later, once to the task above it. A closed or stopped owner is passed over. What you paused is never reported. Walnut Health also watches Walnut\'s own clocks and has an agent look at one that hangs or keeps failing. Off: the first notice is the only one.',
     default: false,
   },
   {

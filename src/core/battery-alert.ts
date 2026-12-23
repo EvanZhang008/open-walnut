@@ -41,7 +41,7 @@
  * server's host wiring), off on every isolated server unless WALNUT_BATTERY_LETTER=1.
  */
 
-import { watchLoop, type WatchLoop } from './watch-guard/loops.js'
+import { loopFailed, watchLoop, type WatchLoop } from './watch-guard/loops.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
@@ -403,6 +403,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
 
   function check(): Promise<BatteryLevel | 'ok' | 'ac' | 'off' | null> {
     const run = chain.then(step).catch((err) => {
+      loopFailed('battery', err)
       log.web.warn('battery check step failed', { error: err instanceof Error ? err.message : String(err) })
       return null
     })

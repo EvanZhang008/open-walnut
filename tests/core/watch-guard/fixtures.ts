@@ -29,7 +29,8 @@ export interface World {
   /** Tasks whose session cannot run; the rest are live unless named in `sleeping`. */
   dead: Set<string>;
   sleeping: Set<string>;
-  ledger: FaultLedger;
+  /** Null: the guard never ran. */
+  ledger: FaultLedger | null;
   sent: Array<{ at: string; to: string; text: string }>;
   bells: string[];
   /** Run passes every five minutes until `until`, this one included. */
@@ -62,7 +63,7 @@ export function world(start: number, over: Partial<Pick<World, 'jobs' | 'tasks' 
       };
       return watchPass({
         on: async () => true, reads, tell: () => tell,
-        readLedger: async () => JSON.parse(JSON.stringify(w.ledger)) as FaultLedger,
+        readLedger: async () => JSON.parse(JSON.stringify(w.ledger)) as FaultLedger | null,
         writeLedger: async (l) => { w.ledger = JSON.parse(JSON.stringify(l)) as FaultLedger; },
         bell: async (f) => { w.bells.push(f.key); }, now: () => w.now,
       });

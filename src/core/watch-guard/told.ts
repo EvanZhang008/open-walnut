@@ -32,7 +32,9 @@ export async function noteWatchTold(kind: WatchKind, jobId: string, sinceMs: num
   try {
     if (!(await guardOn.on())) return;
     await serialLedger(async () => {
+      // With no record yet the first pass makes it, and takes this notice as given before it.
       const ledger = await readFaultLedger();
+      if (!ledger) return;
       noteTold(ledger, { to: 'owner', key: `${kind}:${jobId}`, kind, sinceMs }, row, row.atMs);
       await writeFaultLedger(ledger);
     });
@@ -41,10 +43,16 @@ export async function noteWatchTold(kind: WatchKind, jobId: string, sinceMs: num
   }
 }
 
-/** An unreadable record starts over: each fault still open is told once more, never none. */
-export async function readFaultLedger(): Promise<FaultLedger> {
-  const raw = await readJsonFile<FaultLedger>(watchFaultsPath(), {}).catch((): FaultLedger => ({}));
-  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+/** Null: no record yet. One that cannot be read now throws; a broken one starts over, each open fault told once more. */
+export async function readFaultLedger(): Promise<FaultLedger | null> {
+  try {
+    const raw = await readJsonFile<FaultLedger | null>(watchFaultsPath(), null, { readErrors: 'throw' });
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err) throw err;
+    log.cron.warn('watch guard: its record is broken and starts over', { error: err instanceof Error ? err.message : String(err) });
+    return {};
+  }
 }
 
 export const writeFaultLedger = (ledger: FaultLedger): Promise<void> => writeJsonFile(watchFaultsPath(), ledger);

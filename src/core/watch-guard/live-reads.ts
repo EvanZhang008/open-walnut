@@ -45,10 +45,16 @@ export function liveWatchReads(): WatchReads {
 }
 
 async function mailWaiting(): Promise<MailWaiting[]> {
-  const [{ readRouterAreas, accountBinding, activeRouter }, { mailIntakeQueue }, { readReconcileReport }, { chatSourcesEnabled }] = await Promise.all([
-    import('../router/areas.js'), import('../../integrations/mail/intake-pending.js'), import('../router/reconcile.js'), import('../router/plugin-intake.js'),
+  const [{ readRouterAreas, accountBinding, activeRouter }, { mailIntakeQueue }, { readReconcileReport, reconcileKinds }, { routerReadiness }] = await Promise.all([
+    import('../router/areas.js'), import('../../integrations/mail/intake-pending.js'), import('../router/reconcile.js'), import('../router/wake.js'),
   ]);
   const [areas, pending] = await Promise.all([readRouterAreas(WALNUT_HOME), mailIntakeQueue(WALNUT_HOME).read()]);
+  // A router someone paused, or an org switched off, hands nothing on by design.
+  const working = new Set<string>();
+  for (const area of areas.areas) {
+    const router = activeRouter(areas, area.id);
+    if (router && (await routerReadiness(area.id, router.taskId)).ready) working.add(area.id);
+  }
   const out = new Map<string, MailWaiting>();
   const at = (areaId: string): MailWaiting => {
     let row = out.get(areaId);
@@ -58,22 +64,22 @@ async function mailWaiting(): Promise<MailWaiting[]> {
   for (const e of pending.entries) {
     // A mailbox no router reads has a letter of its own to the user (mail/router-intake.ts notices).
     const bound = accountBinding(areas, 'mail', e.account);
-    if (!bound || !activeRouter(areas, bound.areaId)) continue;
+    if (!bound || !working.has(bound.areaId)) continue;
     const row = at(bound.areaId);
     row.waiting++;
     row.oldestMs = Math.min(row.oldestMs ?? e.at, e.at);
   }
   for (const area of areas.areas) {
-    if (!activeRouter(areas, area.id)) continue;
+    if (!working.has(area.id)) continue;
     const report = await readReconcileReport(area.id);
     // Only the kinds the check still looks at: one switched off leaves its last report behind.
-    const looked = [];
-    for (const a of report?.accounts ?? []) if (a.kind === 'mail' || await chatSourcesEnabled(a.kind)) looked.push(a);
+    const kinds = await reconcileKinds(areas, area.id);
+    const looked = (report?.accounts ?? []).filter((a) => kinds.has(a.kind));
     if (!report || !looked.length) continue;
     const row = at(area.id);
     row.checkedMs = report.at;
     const bad = looked.find((a) => a.error);
-    if (bad) row.error = `${bad.kind} ${bad.account}: ${bad.error}`;
+    if (bad) row.error = `${bad.kind}: ${bad.error}`;
   }
   return [...out.values()];
 }

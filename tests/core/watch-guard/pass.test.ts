@@ -1,6 +1,7 @@
 /** Every kind of watch: broken is told, paused or closed is not, and one fault is said once. */
 import { describe, expect, it } from 'vitest';
 import { HOUR, MIN, task, trigger, world, type World } from './fixtures.js';
+import { noteTold } from '../../../src/core/watch-guard/ledger.js';
 import { watchSources, type WatchReads } from '../../../src/core/watch-guard/sources.js';
 import type { WatchKind } from '../../../src/core/watch-guard/types.js';
 
@@ -27,7 +28,7 @@ const BROKEN: Record<WatchKind, (w: World) => void> = {
   'routine-failing': (w) => { w.jobs = [trigger('a', { check: undefined, state: { consecutiveErrors: 6, lastRunAtMs: T0, lastError: 'boom' } })]; },
   'clock-late': (w) => { w.jobs = [trigger('a', { check: undefined, schedule: { kind: 'at', at: '2026-12-21T23:00:00Z' } as never })]; },
   'due-missed': (w) => { w.jobs = [trigger('a', { state: { due: [{ id: 'x', atMs: T0 - HOUR, what: 'the lease ends' }] } })]; },
-  'task-watch-unheard': (w) => { w.tasks.push(task('watched', { watch: { by: 'owner', every_ms: HOUR, set_at: '', unheard_since: new Date(T0 - 7 * HOUR).toISOString() } })); },
+  'task-watch-unheard': (w) => { w.tasks.push(task('watched', { watch: { by: 'owner', every_ms: HOUR, set_at: '2026-12-20T00:00:00Z', unheard_since: new Date(T0 - 7 * HOUR).toISOString() } })); },
   'health-monitor-down': (w) => { w.reads = { loops: () => [{ id: 'health-monitor', kind: 'hung', sinceMs: T0 - HOUR, words: 'one pass has been running since then' }] }; },
   'health-metric-blind': (w) => { w.reads = { blindMetrics: () => [{ id: 'q', title: 'Queue wait', taskId: 'owner', sinceMs: T0 - 2 * HOUR, error: 'exit 127' }] }; },
   'mail-waiting': (w) => { w.reads = { mail: async () => [{ areaId: 'home', taskId: 'owner', waiting: 3, oldestMs: T0 - 2 * HOUR }] }; },
@@ -40,7 +41,7 @@ describe('every kind of watch', () => {
     await w.runTo(T0 + 20 * MIN);
     expect(w.sent, kind).toHaveLength(1);
     expect(w.sent[0]!.to).toBe(kind === 'health-monitor-down' ? 'main' : 'owner');
-    expect(Object.values(w.ledger).map((r) => r.kind)).toEqual([kind]);
+    expect(Object.values(w.ledger!).map((r) => r.kind)).toEqual([kind]);
     w.jobs = []; w.reads = {}; w.tasks = w.tasks.filter((t) => t.id !== 'watched');
     await w.runTo(T0 + 26 * HOUR);
     expect(w.sent).toHaveLength(1);
@@ -77,13 +78,84 @@ describe('what is never reported', () => {
   });
 });
 
+describe('the task above always hears of what stays broken', () => {
+  const TOLD = (w: World, id: string) => noteTold(w.ledger!, { to: 'owner', key: `trigger-stopped:${id}`, kind: 'trigger-stopped', sinceMs: w.now }, { to: 'owner', taskId: 'owner', atMs: w.now }, w.now);
+
+  it('its owner told again and again does not put it off', async () => {
+    const w = world(T0);
+    w.jobs = [stopped('a')];
+    for (let h = 0; h < 6; h++) { TOLD(w, 'a'); await w.runTo(w.now + 55 * MIN); }
+    expect(w.sent.map((s) => s.to)).toEqual(['lead']);
+    expect(w.sent[0]!.at).toBe(new Date(T0 + 2 * HOUR).toISOString());
+  });
+
+  it('one that breaks again and stays broken is told again, once the last telling is a day old', async () => {
+    const w = world(T0);
+    w.jobs = [stopped('a')];
+    TOLD(w, 'a');
+    await w.runTo(T0 + 3 * HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['lead']);
+    w.jobs = [trigger('a')];
+    await w.runTo(T0 + 13 * HOUR);
+    w.jobs = [stopped('a')];
+    TOLD(w, 'a');
+    await w.runTo(T0 + 77 * HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['lead', 'lead']);
+    expect(Date.parse(w.sent[1]!.at)).toBeLessThanOrEqual(T0 + 27 * HOUR);
+  });
+
+  it('the first break told only to the owner does not send the second straight up', async () => {
+    const w = world(T0);
+    w.jobs = [stopped('a')];
+    TOLD(w, 'a');
+    await w.runTo(T0 + HOUR);
+    w.jobs = [trigger('a')];
+    await w.runTo(T0 + 13 * HOUR);
+    w.jobs = [stopped('a')];
+    TOLD(w, 'a');
+    await w.runTo(T0 + 14 * HOUR);
+    expect(w.sent).toEqual([]);
+    await w.runTo(T0 + 15.5 * HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['lead']);
+  });
+
+  it('a wake that cannot judge yet is not a repair', async () => {
+    const w = world(T0);
+    BROKEN['clock-late'](w);
+    await w.runTo(T0 + HOUR);
+    w.reads = { settled: () => false };
+    await w.runTo(T0 + 1.5 * HOUR);
+    w.reads = {};
+    await w.runTo(T0 + 2.5 * HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
+  });
+
+  it('the first pass ever repeats nothing to owners: what is long broken goes up, once', async () => {
+    const w = world(T0);
+    w.ledger = null;
+    w.jobs = [stopped('old', { state: { lastCheck: { atMs: T0 - 50 * HOUR, outcome: 'error', error: 'exit 2' } as never } }), stopped('new', { state: { lastCheck: { atMs: T0 - 10 * MIN, outcome: 'error', error: 'exit 2' } as never } })];
+    await w.runTo(T0 + HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['lead']);
+    expect(w.sent[0]!.text).toContain('was told when it broke');
+    expect(w.sent[0]!.text).not.toContain('(new)');
+  });
+
+  it('a watch of Main itself ends with Main: nobody above, nothing tried again', async () => {
+    const w = world(T0);
+    w.jobs = [stopped('m', { executor: { type: 'main' } as never })];
+    await w.runTo(T0 + 6 * HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['main']);
+    expect(w.ledger!['trigger-stopped:m']!.nobodyLogMs).toBeUndefined();
+  });
+});
+
 describe('no flood', () => {
   it('a dozen broken at once is one message per reader', async () => {
     const w = world(T0);
     w.jobs = Array.from({ length: 12 }, (_, i) => stopped(`t${i}`));
     await w.runTo(T0 + 6 * HOUR);
     expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
-    expect(w.sent[0]!.text).toContain('and 4 more');
+    expect(w.sent[0]!.text).toContain('And 4 more, by id: trigger-stopped:t8, ');
   });
 
   it('one that stops, works and stops again within a day is the same fault', async () => {
@@ -108,6 +180,24 @@ describe('no flood', () => {
 });
 
 describe('clocks of a task', () => {
+  it('a one-time routine that ran and failed is told, for a day', async () => {
+    const at = { check: undefined, enabled: false, schedule: { kind: 'at', at: '2026-12-21T23:00:00Z' } as never };
+    const w = world(T0);
+    w.jobs = [trigger('once', { ...at, state: { lastRunAtMs: T0 - HOUR, lastStatus: 'error', lastError: 'no session' } }), trigger('older', { ...at, state: { lastRunAtMs: T0 - 40 * HOUR, lastStatus: 'error' } })];
+    await w.pass();
+    expect(w.sent.map((s) => s.to)).toEqual(['owner']);
+    expect(w.sent[0]!.text).toContain('no session');
+    expect(w.sent[0]!.text).not.toContain('older');
+  });
+
+  it('a task watch whose task gave a status since is heard, not unheard', async () => {
+    const w = world(T0);
+    BROKEN['task-watch-unheard'](w);
+    w.tasks.at(-1)!.status_report = { at: new Date(T0 - HOUR).toISOString() } as never;
+    await w.pass();
+    expect(w.sent).toEqual([]);
+  });
+
   it('a wait that woke nobody and a Board reminder that reached nobody are told to that task', async () => {
     const w = world(T0);
     w.reads = {
@@ -122,6 +212,6 @@ describe('clocks of a task', () => {
     expect(w.sent.map((s) => s.to)).toEqual(['owner']);
     expect(w.sent[0]!.text).toContain('ask about the date');
     expect(w.sent[0]!.text).not.toContain('long-ago');
-    expect(Object.keys(w.ledger)).toHaveLength(2);
+    expect(Object.keys(w.ledger!)).toHaveLength(2);
   });
 });

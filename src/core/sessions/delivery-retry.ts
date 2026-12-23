@@ -32,7 +32,7 @@
  * pending row waited STUCK_PENDING_MS with no turn running gets a send, on the same growing clock
  * (kept in memory: a restart sends every pending row anyway).
  */
-import { watchLoop, type WatchLoop } from '../watch-guard/loops.js';
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { HOLD_REASONS, STOP_PARKED_REASON } from '../relay-fates.js';
@@ -426,6 +426,7 @@ export function sweepDeliveryRetries(now = Date.now()): Promise<string[]> {
         // Rows just put back in line were sent for; the others may still have nothing sending them.
         if (back.length === 0) await kickStuckPending(sid, rows, now);
       } catch (err) {
+        loopFailed('delivery-retry', err);
         log.session.warn('delivery retry: a session\'s sweep failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) });
       }
     }
@@ -435,10 +436,13 @@ export function sweepDeliveryRetries(now = Date.now()): Promise<string[]> {
 
 /** Trigger fires the server keeps itself go on the same lap (routines/trigger-events.ts sweepOwedFires). */
 let firesLap: Promise<unknown> | null = null;
-function sweepKeptFires(): void {
-  firesLap ??= import('../routines/trigger-events.js')
+function sweepKeptFires(): Promise<unknown> {
+  return firesLap ??= import('../routines/trigger-events.js')
     .then((m) => m.sweepOwedFires())
-    .catch((err) => log.cron.warn('kept trigger fires sweep failed', { error: err instanceof Error ? err.message : String(err) }))
+    .catch((err) => {
+      loopFailed('delivery-retry', err);
+      log.cron.warn('kept trigger fires sweep failed', { error: err instanceof Error ? err.message : String(err) });
+    })
     .finally(() => { firesLap = null; });
 }
 
@@ -453,10 +457,10 @@ export function startDeliveryRetry(o: { ownOnly?: boolean; keptFires?: boolean }
   ownOnly = o.ownOnly === true;
   const fires = o.keptFires !== false;
   beat = watchLoop('delivery-retry', SWEEP_MS);
-  sweep = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => sweepDeliveryRetries()); if (fires) sweepKeptFires(); }, SWEEP_MS);
+  sweep = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => Promise.all([sweepDeliveryRetries(), fires && sweepKeptFires()])); }, SWEEP_MS);
   sweep.unref?.();
   void sweepDeliveryRetries();
-  if (fires) sweepKeptFires();
+  if (fires) void sweepKeptFires();
 }
 
 /** The gone-folder mark of a session whose folder is back (its panel's banner goes). */

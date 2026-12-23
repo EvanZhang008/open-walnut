@@ -19,6 +19,7 @@ import { MAX_CONSECUTIVE_CHECK_ERRORS } from '../../providers/trigger-check-core
 import { SIGNED_OUT_WORDS } from '../../providers/trigger-sign-in-core.js';
 import { checkStallOf } from '../routines/check-stalls.js';
 import { hostAwayOf, type HostAwayClock } from '../routines/host-away.js';
+import { watchDueAt } from '../sessions/task-watch.js';
 import { missedDue, type AskedSignIn } from './due.js';
 import type { LoopFault } from './loops.js';
 import type { WatchFault, WatchKind, WatchSource } from './types.js';
@@ -84,6 +85,7 @@ const nameOf = (job: CronJob): string => `"${job.name}" (${job.id})`;
 const show = (job: CronJob): string => `walnut tools call trigger_list '${JSON.stringify({ name: job.id, full: true })}'`;
 
 export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
+  const awake = (from: number, to: number): number => to - from - r.slept(from, to);
   const ownerOf = async (job: CronJob): Promise<string | undefined> => routineOwnerTaskId(job, await r.mainTaskId());
   const triggers = async (on: boolean): Promise<CronJob[]> => (await r.jobs()).filter((j) => j.check && j.enabled === on);
   const fault = async (job: CronJob, kind: WatchKind, sinceMs: number, problem: string, next: string): Promise<WatchFault> => {
@@ -139,7 +141,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
         const out: WatchFault[] = [];
         for (const job of await triggers(true)) {
           const since = job.state.machineFaultSinceMs;
-          if (!job.state.lastCheck?.fault || since === undefined || now - since < MACHINE_FAULT_QUIET_MAX_MS) continue;
+          if (!job.state.lastCheck?.fault || since === undefined || awake(since, now) < MACHINE_FAULT_QUIET_MAX_MS) continue;
           out.push(await fault(job, 'trigger-machine-fault', since,
             `The trigger ${nameOf(job)} has not checked for ${ago(now, since)}: its machine fails it (${lastError(job)})`,
             'nothing in its script is wrong; if the work cannot wait for the machine, watch it from another host.'));
@@ -170,7 +172,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
       whyNeverUp: 'told to the first task above it that is not on that host, and the host has an alarm of its own (host.down)',
       async faults(now) {
         const out: WatchFault[] = [];
-        if (!r.settled(now)) return out;
+        if (!r.settled(now)) return null;
         for (const job of await r.jobs()) {
           const away = hostAwayOf(job, now, r.awayClock);
           if (!away) continue;
@@ -222,8 +224,8 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
       upAfterMs: 2 * HOUR,
       async faults(now) {
         const out: WatchFault[] = [];
-        if (!r.settled(now)) return out;
-        const late = (atMs: number): boolean => now - atMs - r.slept(atMs, now) > CLOCK_LATE_MS;
+        if (!r.settled(now)) return null;
+        const late = (atMs: number): boolean => awake(atMs, now) > CLOCK_LATE_MS;
         for (const job of await r.jobs()) {
           if (job.check || !job.enabled || job.schedule.kind !== 'at') continue;
           const at = Date.parse(job.schedule.at);
@@ -232,6 +234,15 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           out.push(await fault(job, 'clock-late', at,
             `The one-time routine ${nameOf(job)} was due at ${iso(at)} and has not run.`,
             `do its work now, or start it: walnut tools call api '{"method":"POST","path":"/api/routines/${job.id}/run","body":{}}'.`));
+        }
+        // It ran once, failed, and never runs again. A day long: older ones are history.
+        for (const job of await r.jobs()) {
+          const ran = job.state.lastRunAtMs;
+          if (job.check || job.enabled || job.schedule.kind !== 'at' || job.state.lastStatus !== 'error' || job.state.pausedAtMs !== undefined || ran === undefined || now - ran > 24 * HOUR) continue;
+          const f = await fault(job, 'clock-late', ran,
+            `The one-time routine ${nameOf(job)} ran at ${iso(ran)} and failed: ${lastError(job)}`,
+            `do its work now, or run it again: walnut tools call api '{"method":"POST","path":"/api/routines/${job.id}/run","body":{}}'.`);
+          out.push({ ...f, key: `clock-late:failed:${job.id}` });
         }
         for (const { task, atMs } of await r.lateWaits(now)) {
           if (!late(atMs)) continue;
@@ -261,11 +272,13 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
       upAfterMs: 30 * MIN,
       async faults(now) {
         const owing = (await triggers(true)).filter((j) => j.state.due?.some((d) => d.atMs <= now));
+        // Its host may still hold a fire this machine slept through.
+        if (!r.settled(now)) return null;
         if (!owing.length) return [];
         const [letters, sameHost] = await Promise.all([r.letters(), r.sameHost()]);
         const out: WatchFault[] = [];
         for (const job of owing) {
-          for (const d of missedDue(job, letters, now, sameHost)) {
+          for (const d of missedDue(job, letters, now, sameHost, r.slept)) {
             const f = await fault(job, 'due-missed', d.atMs,
               `The trigger ${nameOf(job)} was to tell by ${iso(d.atMs)}: ${d.what}. Nothing went out`
                 + (d.signIn ? `: no letter to the user asks for ${d.signIn.host}'s sign-in that runs out at ${iso(d.signIn.expiresMs)}.` : ': it fired nothing for it.'),
@@ -285,6 +298,8 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           const w = task.watch;
           const since = Date.parse(w?.unheard_since ?? '');
           if (!w || !Number.isFinite(since) || task.phase === 'COMPLETE' || task.status === 'done') continue;
+          // A completion ended it, or a status since then restarted its clock.
+          if (watchDueAt(task) === null || Date.parse(task.status_report?.at ?? '') > since) continue;
           if (now - since < Math.max(UNHEARD_MS, 3 * w.every_ms)) continue;
           out.push({
             key: `task-watch-unheard:${task.id}:${w.by}`, kind: 'task-watch-unheard', sinceMs: since, taskId: w.by,
@@ -327,14 +342,15 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           const base = { kind: 'mail-waiting' as const, ...(m.taskId ? { taskId: m.taskId } : {}) };
           if (m.waiting > 0 && m.oldestMs !== undefined && now - m.oldestMs - r.slept(m.oldestMs, now) >= MAIL_WAIT_MS) {
             out.push({
-              ...base, key: `mail-waiting:${m.areaId}`, sinceMs: m.oldestMs,
+              // After a long stop or a pause the next poll takes them: only what is still there then is told.
+              ...base, key: `mail-waiting:${m.areaId}`, sinceMs: m.oldestMs, tellAfterMs: 15 * MIN,
               problem: `${m.waiting} new message${m.waiting === 1 ? ' has' : 's have'} waited to reach the router of area ${m.areaId}, the oldest since ${iso(m.oldestMs)}. Nobody has read ${m.waiting === 1 ? 'it' : 'them'}.`,
               next: 'read them in the mailbox itself now (the mail tools), then find why the intake refuses them: router/mail-intake-pending.json lists them, the server log says why ("mail intake").',
             });
           }
           if (m.checkedMs !== undefined && now - m.checkedMs - r.slept(m.checkedMs, now) >= MAIL_CHECK_LATE_MS) {
             out.push({
-              ...base, key: `mail-waiting:check:${m.areaId}`, sinceMs: m.checkedMs,
+              ...base, key: `mail-waiting:check:${m.areaId}`, sinceMs: m.checkedMs, tellAfterMs: HOUR,
               problem: `The hourly look for messages the router of area ${m.areaId} never got last ran at ${iso(m.checkedMs)}.`,
               next: 'a lost message is not found while it does not run: read the server log for "router reconcile".',
             });

@@ -40,8 +40,15 @@ export interface WatchSource {
   /** Still broken this long after its owner heard: the task above hears once. Null: never, and why. */
   upAfterMs: number | null;
   whyNeverUp?: string;
-  faults(now: number): Promise<WatchFault[]>;
+  /** Null: nothing can be said now (the server just started, this machine just woke). */
+  faults(now: number): Promise<WatchFault[] | null>;
 }
 
 /** Who heard of a fault. */
-export interface WatchTold { to: 'owner' | 'lead'; taskId: string; atMs: number }
+export interface WatchTold {
+  to: 'owner' | 'lead';
+  taskId: string;
+  atMs: number;
+  /** Told where it happened, before the guard kept a record: `atMs` is when it broke. */
+  before?: true;
+}

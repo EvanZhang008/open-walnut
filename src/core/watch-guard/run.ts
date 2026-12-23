@@ -14,7 +14,8 @@ export interface WatchPassDeps {
   on(): Promise<boolean>;
   reads: WatchReads;
   tell(): TellDeps;
-  readLedger(): Promise<FaultLedger>;
+  /** Null: no record yet. */
+  readLedger(): Promise<FaultLedger | null>;
   writeLedger(ledger: FaultLedger): Promise<void>;
   /** No task at all can hear it: the user's notifications (a Walnut with no org). */
   bell(fault: WatchFault): Promise<void>;
@@ -32,16 +33,19 @@ export function watchPass(deps: WatchPassDeps): Promise<number> {
     const unread: Record<string, string> = {};
     for (const [kind, source] of Object.entries(sources) as Array<[WatchKind, (typeof sources)[WatchKind]]>) {
       try {
-        faults.push(...await source.faults(now));
+        const broken = await source.faults(now);
+        if (!broken) continue;
+        faults.push(...broken);
         read.add(kind);
       } catch (err) {
         unread[kind] = err instanceof Error ? err.message : String(err);
       }
     }
     if (Object.keys(unread).length) log.cron.warn('watch guard: some watches could not be looked at', { unread });
-    const ledger = await deps.readLedger();
-    const before = JSON.stringify(ledger);
-    const steps = stepFaults(ledger, faults, read, sources, now);
+    const kept = await deps.readLedger();
+    const ledger = kept ?? {};
+    const before = JSON.stringify(kept);
+    const steps = stepFaults(ledger, faults, read, sources, now, !kept);
     let heard = 0;
     // Written before and after anyone is told: a fault seen is dated even when the telling is cut short.
     if (JSON.stringify(ledger) !== before) await deps.writeLedger(ledger);
@@ -60,7 +64,7 @@ export function watchPass(deps: WatchPassDeps): Promise<number> {
       if (row.nobodyLogMs !== undefined && now - row.nobodyLogMs < NOBODY_LOG_MS) continue;
       row.nobodyLogMs = now;
       log.cron.warn('watch guard: nobody could be told of a broken watch, tried again at the next pass', { fault: fault.key, kind: fault.kind });
-      if (!fault.taskId && !(await deps.reads.mainTaskId())) await deps.bell(fault);
+      if (!(await deps.reads.mainTaskId())) await deps.bell(fault);
     }
     await deps.writeLedger(ledger);
     return heard;

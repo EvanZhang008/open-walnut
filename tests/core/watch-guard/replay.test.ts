@@ -16,7 +16,7 @@ describe('a trigger that stopped on 12-20 12:36Z and was found 64 hours later', 
 
   // The owner heard it that second and only acknowledged it.
   const toldOwner = (w: ReturnType<typeof world>): void => {
-    noteTold(w.ledger, { to: 'owner', key: 'trigger-stopped:cr-watch', kind: 'trigger-stopped', sinceMs: STOPPED }, { to: 'owner', taskId: 'owner', atMs: STOPPED + 62 }, STOPPED + 62);
+    noteTold(w.ledger!, { to: 'owner', key: 'trigger-stopped:cr-watch', kind: 'trigger-stopped', sinceMs: STOPPED }, { to: 'owner', taskId: 'owner', atMs: STOPPED + 62 }, STOPPED + 62);
   };
 
   it('the task above hears two hours later, once, and nobody hears it again for the 64 hours', async () => {
@@ -72,11 +72,11 @@ describe('an early reminder that never went out on 12-22 17:44Z', () => {
   });
 
   it('a check with no sign_in is judged by its own fires', async () => {
-    const job = trigger('plain', { state: { due: [{ id: 'talk', atMs: at('2026-12-22T17:00:00Z'), what: 'the talk starts' }], dueFired: ['talk'] } });
+    const job = trigger('plain', { state: { due: [{ id: 'talk', atMs: at('2026-12-22T17:00:00Z'), what: 'the talk starts' }], dueFired: { talk: at('2026-12-22T17:01:00Z') } } });
     const w = world(at('2026-12-22T16:30:00Z'), { jobs: [job] });
     await w.runTo(at('2026-12-22T18:00:00Z'));
     expect(w.sent).toEqual([]);
-    job.state.dueFired = [];
+    job.state.dueFired = {};
     await w.pass();
     expect(w.sent.map((s) => s.to)).toEqual(['owner']);
   });

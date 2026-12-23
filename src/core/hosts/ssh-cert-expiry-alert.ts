@@ -22,7 +22,7 @@
  * The wording is generic; the user's own renew step comes from config `ssh_login_hint`.
  */
 
-import { watchLoop, type WatchLoop } from '../watch-guard/loops.js'
+import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { withoutOwnRows } from './this-machine-row.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -190,6 +190,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   let chain: Promise<unknown> = Promise.resolve()
   const serial = <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
     const next = chain.then(fn).catch((err) => {
+      loopFailed('ssh-login-expiry', err)
       log.session.warn('ssh certificate check step failed', { error: err instanceof Error ? err.message : String(err) })
       return fallback
     })

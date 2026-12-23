@@ -480,7 +480,7 @@ export function startThreadFollow(opts: { debounceMs?: number; firstMs?: number 
     }, { global: true, interest: [EventNames.TASK_CREATED, EventNames.TASK_UPDATED, EventNames.TASK_COMPLETED, EventNames.ORG_THREADS_CHANGED] });
   })();
   const beat = watchLoop('thread-follow', SCAN_MS);
-  const scan = setInterval(() => beat.tick(pass), SCAN_MS);
+  const scan = setInterval(() => beat.tick(() => current ?? pass()), SCAN_MS);
   scan.unref?.();
   const first = setTimeout(() => { void pass(); }, opts.firstMs ?? 30_000);
   first.unref?.();

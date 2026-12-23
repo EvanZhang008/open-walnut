@@ -63,7 +63,8 @@ async function setTriggerEnabled(
   const current = (await call('GET', path) as RoutineJobBody | undefined)?.job
   if (!current) throw new OwnRefusalError('not_found', `no trigger ${id}; trigger_list shows the ids`, { status: 404 })
   if (!current.check) throw badInput(`${id} ("${current.name ?? ''}") is a scheduled routine, not a trigger`)
-  if (current.enabled === enabled) return { job: current, changed: false }
+  // One Walnut stopped is off already, but not on purpose: a pause says it is (watch-guard/sources.ts).
+  if (current.enabled === enabled && !(!enabled && triggerRunState(current) === 'stopped')) return { job: current, changed: false }
   const answer = await call('PATCH', path, { enabled })
   // Saved on this host while the server is away (a host's follower): its own words.
   const away = awayAnswer(answer)
@@ -574,9 +575,7 @@ defineOp({
       { id: job.id ?? args.id, name: job.name, state, changed },
       changed
         ? `Paused "${job.name ?? args.id}": the host stops checking it within seconds; it stays on the task as Paused.`
-        : state === 'stopped'
-          ? `"${job.name ?? args.id}" was already off: Walnut stopped it after its check kept failing. Nothing changed.`
-          : `"${job.name ?? args.id}" was already paused; nothing changed.`,
+        : `"${job.name ?? args.id}" was already paused; nothing changed.`,
       'Tell the user it is paused and that trigger_resume turns it back on.',
     )
   },

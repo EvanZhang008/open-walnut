@@ -431,8 +431,8 @@ export type CronJobState = {
   unreadableSinceMs?: number;
   /** Check jobs only: what the watch must have told by a time, as its last quiet check said (providers/trigger-due-core.ts). */
   due?: CheckDue[];
-  /** Ids this trigger fired since it said it owes something by a time: the ones that kept their word (watch-guard/due.ts). */
-  dueFired?: string[];
+  /** The last ids it fired and when: what is due under one of them kept its word (watch-guard/due.ts). */
+  dueFired?: Record<string, number>;
   /** The run of unreadable checks (named by its start) the owning task or its lead was told about. */
   unreadableToldSinceMs?: number;
   /** When it was last told one (trigger-apply.ts UNREADABLE_TELL_AGAIN_MS). */

@@ -251,6 +251,15 @@ async function reconcileEnabled(kind: RouterSourceKind): Promise<boolean> {
   return kind === 'mail' || await chatSourcesEnabled(kind);
 }
 
+/** The kinds the hourly check looks at in an area now: bound, their source running, switched on. */
+export async function reconcileKinds(file: RouterAreasFile, areaId: string, deps: Pick<RouterReconcileDeps, 'enabled' | 'hasRecent'> = {}): Promise<Set<RouterSourceKind>> {
+  const hasRecent = deps.hasRecent ?? hasRouterRecent;
+  const kinds = new Set((file.accountBindings ?? []).filter((one) => one.areaId === areaId && hasRecent(one.kind)).map((one) => one.kind));
+  const on = new Set<RouterSourceKind>();
+  for (const kind of kinds) if (await (deps.enabled ?? reconcileEnabled)(kind)) on.add(kind);
+  return on;
+}
+
 /**
  * Runs the check when the last one is an hour old, in the background: the router wake's 5-minute
  * check calls it, so a slow source never holds the wake. One at a time per area.
@@ -267,9 +276,7 @@ export async function reconcileIfDue(areaId: string, deps: RouterReconcileDeps =
     if (last && now - last.at < ROUTER_RECONCILE_EVERY_MS && last.at <= now) return;
     const file = await (deps.readAreas ?? readRouterAreas)(home);
     const hasRecent = deps.hasRecent ?? hasRouterRecent;
-    const kinds = new Set((file.accountBindings ?? []).filter((one) => one.areaId === areaId && hasRecent(one.kind)).map((one) => one.kind));
-    const on = new Set<RouterSourceKind>();
-    for (const kind of kinds) if (await enabled(kind)) on.add(kind);
+    const on = await reconcileKinds(file, areaId, { enabled, hasRecent });
     if (!on.size) return;
     await reconcileArea(areaId, { ...deps, previous: last, hasRecent: (kind) => on.has(kind) && hasRecent(kind) });
   } catch (error) {

@@ -20,6 +20,7 @@ import * as ops from '../../../src/core/cron/ops.js'
 import { UNREADABLE_TELL_AFTER_MS, applyTriggerChecked, type TriggerCheckedApplied } from '../../../src/core/cron/trigger-apply.js'
 import type { CronServiceState } from '../../../src/core/cron/types.js'
 import { MAX_CONSECUTIVE_CHECK_ERRORS, type TriggerCheckedEvent } from '../../../src/providers/trigger-check-core.js'
+import { triggerRunState } from '../../../src/core/cron/trigger-run-state.js'
 import { checkLine } from '../../../src/ops/trigger-list-rows.js'
 
 const MIN = 60_000
@@ -202,7 +203,24 @@ describe('what a check says it must tell by a time', () => {
     expect((await stored(state, job.id)).state.due).toEqual(due)
     await applyTriggerChecked(state, blind(job.id))
     expect((await stored(state, job.id)).state.due).toEqual(due)
-    await applyTriggerChecked(state, checked(job.id, { outcome: 'quiet' }))
+    // A fire Walnut held back says nothing of what is owed.
+    await applyTriggerChecked(state, checked(job.id, { outcome: 'quiet', reason: 'rate-limited' }))
+    expect((await stored(state, job.id)).state.due).toEqual(due)
+    await applyTriggerChecked(state, checked(job.id, { outcome: 'quiet', reason: 'fire-false' }))
     expect((await stored(state, job.id)).state.due).toBeUndefined()
+  })
+})
+
+describe('a pause of a trigger Walnut stopped', () => {
+  it('is on purpose from then on; saving its form is not a pause', async () => {
+    const state = makeState()
+    const job = await addTrigger(state)
+    const broken = () => checked(job.id, { error: 'exit 2', consecutiveErrors: MAX_CONSECUTIVE_CHECK_ERRORS })
+    for (let i = 0; i < MAX_CONSECUTIVE_CHECK_ERRORS; i++) await applyTriggerChecked(state, broken())
+    expect(triggerRunState(await stored(state, job.id))).toBe('stopped')
+    await ops.update(state, job.id, { name: 'Renamed', enabled: false })
+    expect(triggerRunState(await stored(state, job.id))).toBe('stopped')
+    await ops.update(state, job.id, { enabled: false })
+    expect(triggerRunState(await stored(state, job.id))).toBe('paused')
   })
 })

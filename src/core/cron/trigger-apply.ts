@@ -30,7 +30,7 @@ import { checkErrorText, isTimeLimitError, timeLimitSeconds } from './trigger-ti
 import { beginOutwardSend, doorRefusalMessage, knownOpBy, knownOpOfEarlierRun, knownOpState, registersOps, reportOutwardSend } from '../leader/switch/doors.js';
 
 /** The most fired ids kept for a trigger that owes something by a time (CronJobState.dueFired). */
-const DUE_FIRED_MAX = 50;
+const DUE_FIRED_MAX = 20;
 /** A fire's delivery must not hang the socket handler that started it. */
 const DELIVER_TIMEOUT_MS = 2 * 60_000;
 /**
@@ -458,10 +458,10 @@ function recordTriggerCheck(state: CronServiceState, event: TriggerCheckedEvent)
     // on the Mac (2026-11-22), and nothing reads it (the routines copy and the revision leave it out).
   }
   const health = notCounted ? {} : checkHealth(job, event.outcome, atMs);
-  // Only a run that read its source says what is owed; a failed one leaves the last list standing.
-  if (event.outcome === 'quiet' && !event.replay) {
+  // Only a run that read its source and had nothing to say says what is owed: a failed one, or a fire
+  // Walnut held back (`rate-limited`, `all-seen`), leaves the last list standing.
+  if (event.outcome === 'quiet' && !event.replay && (event.due?.length || event.reason !== 'rate-limited' && event.reason !== 'all-seen')) {
     job.state.due = event.due?.length ? event.due : undefined;
-    if (!job.state.due) job.state.dueFired = undefined;
   }
 
   job.state.lastCheck = {
@@ -918,11 +918,10 @@ export async function applyTriggerFired(
       });
     if (!clockRun && result.status === 'ok') {
       // A fire read its source: a run of checks that could not is over.
-      target.state.unreadableSinceMs = undefined;
-      if (target.state.due) {
-        const ids = fresh.flatMap((e) => (e.items ?? []).map((it: { id: string }) => it.id));
-        target.state.dueFired = [...new Set([...(target.state.dueFired ?? []), ...ids])].slice(-DUE_FIRED_MAX);
-      }
+      if (newestEvent.atMs > (target.state.unreadableSinceMs ?? Infinity)) target.state.unreadableSinceMs = undefined;
+      // Kept whether or not it owes anything yet: a check may fire before the quiet run that lists what is due.
+      const ids = fresh.flatMap((e) => (e.items ?? []).map((it: { id: string }) => it.id));
+      if (ids.length) target.state.dueFired = Object.fromEntries([...Object.entries(target.state.dueFired ?? {}).filter(([id]) => !ids.includes(id)), ...ids.map((id): [string, number] => [id, newestEvent.atMs])].sort((a, b) => a[1] - b[1]).slice(-DUE_FIRED_MAX));
     }
     // A replayed backlog lands after the checks that ran since it was held, so
     // it replaces lastCheck only when it is not older than the one recorded.

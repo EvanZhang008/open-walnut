@@ -18,7 +18,7 @@ export const NOBODY_LOG_MS = 60 * 60_000;
 export interface FaultRow {
   kind: WatchKind;
   sinceMs: number;
-  /** When a pass (or the place it happened) first saw it. */
+  /** When it broke this time, as a pass or the place it happened first saw it. */
   seenMs: number;
   owner?: WatchTold;
   up?: WatchTold;
@@ -37,12 +37,25 @@ export interface FaultStep {
   told?: WatchTold;
 }
 
+/** It works again and then not: this break starts now, and who heard of the last one is kept (`counts`). */
+function reopen(row: FaultRow, now: number): void {
+  if (row.clearedMs === undefined) return;
+  row.clearedMs = undefined;
+  row.seenMs = now;
+}
+
+/** Whether a notice still counts: it was about this break, or about one less than a day ago. */
+const counts = (told: WatchTold | undefined, row: FaultRow, now: number): told is WatchTold =>
+  !!told && (told.atMs >= row.seenMs || now - told.atMs < SAME_FAULT_MS);
+
 /**
  * One pass over what is broken now. `read` are the kinds whose source answered: a source that failed
- * says nothing about its faults, so they stay as they are. Changes `ledger`; returns what to tell.
+ * says nothing about its faults, so they stay as they are. `firstPass`: there was no record yet, so a
+ * fault told where it happens was told before the guard was there, and the time above it counts from
+ * then. Changes `ledger`; returns what to tell.
  */
 export function stepFaults(
-  ledger: FaultLedger, faults: readonly WatchFault[], read: ReadonlySet<WatchKind>, rules: Record<WatchKind, KindRule>, now: number,
+  ledger: FaultLedger, faults: readonly WatchFault[], read: ReadonlySet<WatchKind>, rules: Record<WatchKind, KindRule>, now: number, firstPass = false,
 ): FaultStep[] {
   const steps: FaultStep[] = [];
   const open = new Set(faults.map((f) => f.key));
@@ -53,23 +66,30 @@ export function stepFaults(
   }
   for (const fault of faults) {
     const rule = rules[fault.kind];
-    const row = (ledger[fault.key] ??= { kind: fault.kind, sinceMs: fault.sinceMs, seenMs: now });
-    row.clearedMs = undefined;
-    if (row.up || row.owner?.to === 'lead') continue;
-    if (!row.owner) {
+    const row = (ledger[fault.key] ??= {
+      kind: fault.kind, sinceMs: fault.sinceMs, seenMs: now,
+      ...(firstPass && rule.toldWhereItHappens && fault.taskId ? { owner: { to: 'owner' as const, taskId: fault.taskId, atMs: fault.sinceMs, before: true as const }, seenMs: fault.sinceMs } : {}),
+    });
+    reopen(row, now);
+    if (counts(row.up, row, now)) continue;
+    if (!counts(row.owner, row, now)) {
       if (now - row.seenMs < (fault.tellAfterMs ?? 0)) continue;
       if (rule.toldWhereItHappens && now - row.seenMs < SITE_TELLS_MS) continue;
       steps.push({ fault, to: 'owner' });
-    } else if (rule.upAfterMs !== null && now - row.owner.atMs >= rule.upAfterMs) {
+    } else if (row.owner.to === 'owner' && rule.upAfterMs !== null && now - Math.max(row.owner.atMs, row.seenMs) >= rule.upAfterMs) {
       steps.push({ fault, to: 'up', told: row.owner });
     }
   }
   return steps;
 }
 
-/** Someone heard a step. */
+/**
+ * Someone heard a step. While a fault stays open its owner's first notice stands: the place it
+ * happens may say it again (each missed run, after a restart), and the task above is due by the first.
+ */
 export function noteTold(ledger: FaultLedger, step: Pick<FaultStep, 'to'> & { key: string; kind: WatchKind; sinceMs: number }, told: WatchTold, now: number): void {
   const row = (ledger[step.key] ??= { kind: step.kind, sinceMs: step.sinceMs, seenMs: now });
+  reopen(row, now);
   if (step.to === 'up') row.up = told;
-  else row.owner = told;
+  else if (!row.owner || row.owner.atMs < row.seenMs) row.owner = told;
 }

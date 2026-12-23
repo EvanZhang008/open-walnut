@@ -24,7 +24,7 @@ export interface TellDeps {
   /** The owner and the tasks above it, in the order they should hear; `owner` absent when it is gone or closed. */
   chain(taskId: string | undefined): Promise<{ owner?: Task; above: Task[] }>;
   /** Whether a message to this task is read: `live` now, `wakes` when it starts a turn, `no` otherwise. */
-  hears(task: Task, awayHost?: string): Promise<'live' | 'wakes' | 'no'>;
+  hears(task: Task, awayHost?: string, host?: string): Promise<'live' | 'wakes' | 'no'>;
   deliver(taskId: string, host: string | undefined, text: string, key: string): Promise<boolean>;
 }
 
@@ -33,7 +33,7 @@ const isOpen = (t: Pick<Task, 'phase' | 'status'>): boolean => t.phase !== 'COMP
 /** The task that hears this step now, or null. */
 export async function targetOf(step: Pick<FaultStep, 'fault' | 'to'>, deps: TellDeps): Promise<TellTarget | null> {
   const { owner, above } = await deps.chain(step.fault.taskId);
-  if (step.to === 'owner' && owner && await deps.hears(owner, step.fault.awayHost) !== 'no') return { task: owner, role: 'owner' };
+  if (step.to === 'owner' && owner && await deps.hears(owner, step.fault.awayHost, step.fault.host) !== 'no') return { task: owner, role: 'owner' };
   let wakes: Task | undefined;
   for (const task of above) {
     const how = await deps.hears(task, step.fault.awayHost);
@@ -49,7 +49,7 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 export function watchFaultMessage(role: 'owner' | 'lead', steps: readonly FaultStep[]): string {
   const lines = steps.slice(0, TELL_LIST_MAX).map(({ fault, to, told }) => {
     const why = role === 'owner' ? '' : to === 'up'
-      ? ` Its task (${fault.taskId}) heard this at ${iso(told!.atMs)} and it is still so.`
+      ? told!.before ? ` Its task (${fault.taskId}) was told when it broke, and it is still so.` : ` Its task (${fault.taskId}) heard this at ${iso(told!.atMs)} and it is still so.`
       : fault.taskId ? ` Its task (${fault.taskId}) could not be told: it is closed, or its session cannot run.` : ' It belongs to no task.';
     return `- ${fault.problem}${why}\n  Next: ${fault.next}`;
   });
@@ -64,7 +64,7 @@ export function watchFaultMessage(role: 'owner' | 'lead', steps: readonly FaultS
     body: [
       `${n} that should tell someone when something happens ${steps.length === 1 ? 'does' : 'do'} not do so now, so silence from ${steps.length === 1 ? 'it' : 'them'} means nothing:`,
       lines.join('\n'),
-      ...(more > 0 ? [`and ${more} more: walnut tools call trigger_list '{"state":"stopped"}'`] : []),
+      ...(more > 0 ? [`And ${more} more, by id: ${steps.slice(TELL_LIST_MAX).map((s) => s.fault.key).join(', ')}`] : []),
       role === 'owner'
         ? 'Repair it, or, when nobody needs it any more, pause or delete it: a watch that is paused on purpose is never reported. Left broken, the task above you hears of it once.'
         : 'Have its task repair it, or, when nobody needs it any more, pause or delete it. You hear of each once.',
@@ -77,6 +77,11 @@ export async function tellSteps(steps: readonly FaultStep[], deps: TellDeps, now
   const byTask = new Map<string, { target: TellTarget; steps: FaultStep[] }>();
   const out: Array<{ step: FaultStep; told: WatchTold | null }> = [];
   for (const step of steps) {
+    // Main's own watch: nobody stands above it, so its own notice was the last.
+    if (step.to === 'up' && await deps.chain(step.fault.taskId).then((c) => !c.above.length, () => false)) {
+      out.push({ step, told: { ...step.told!, atMs: now } });
+      continue;
+    }
     const target = await targetOf(step, deps).catch((err) => {
       log.cron.warn('watch guard: could not work out who hears', { fault: step.fault.key, error: err instanceof Error ? err.message : String(err) });
       return null;
@@ -113,11 +118,11 @@ export function liveTellDeps(): TellDeps {
       const above = statusFollowersOf(task, byId, vpOf, main).filter(isOpen);
       return { ...(isOpen(task) ? { owner: task } : {}), above: main && main.id !== task.id && !above.some((t) => t.id === main.id) ? [...above, main] : above };
     },
-    async hears(task, awayHost) {
-      const key = `${task.id} ${awayHost ?? ''}`;
+    async hears(task, awayHost, host) {
+      const key = `${task.id} ${awayHost ?? ''} ${host ?? ''}`;
       const known = heard.get(key);
       if (known) return known;
-      const how = await hearsNow(task, awayHost);
+      const how = await hearsNow(task, awayHost, host);
       heard.set(key, how);
       return how;
     },
@@ -129,11 +134,11 @@ export function liveTellDeps(): TellDeps {
 }
 
 /** A session stopped by an error its next turn meets again reads nothing (sessions/stopped-target.ts). */
-async function hearsNow(task: Task, awayHost?: string): Promise<'live' | 'wakes' | 'no'> {
+async function hearsNow(task: Task, awayHost?: string, host?: string): Promise<'live' | 'wakes' | 'no'> {
   const [{ getSessionsForTask }, { isLiveSessionStatus, pickDeliverySession }, { livePlanDeps, stopLasts, stoppedSession }] = await Promise.all([
     import('../session-tracker.js'), import('../routines/session-target.js'), import('../sessions/stopped-target.js'),
   ]);
-  const rec = pickDeliverySession(await getSessionsForTask(task.id).catch(() => []));
+  const rec = pickDeliverySession(await getSessionsForTask(task.id).catch(() => []), host ? { reachableHost: host } : {});
   if (!rec || (awayHost && (rec.host || '__local__') === awayHost)) return 'no';
   const deps = livePlanDeps(async () => true);
   const [run, fault] = await Promise.all([deps.turnOf(rec).catch(() => ({ waits: [], stops: [] })), deps.faultOf(rec).catch(() => null)]);

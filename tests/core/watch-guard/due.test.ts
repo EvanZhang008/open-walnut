@@ -15,6 +15,7 @@ describe('the due list a check prints', () => {
     const out = parse([
       { id: 'a', at: '2026-12-22T17:44:00Z', what: 'the lease ends' },
       { id: 'b', at: 'soon', what: 'x' }, { at: '2026-12-22T17:44:00Z' }, 'nonsense',
+      { id: 'seconds', at: 1_797_900_000, what: 'x' }, { id: 'nanos', at: '2026-12-22T17:44:00Z', what: 'x', sign_in: { host: 'devbox', expires: 1_797_900_000_000_000_000 } },
       { id: 'c', at: '2026-12-22T17:44:00Z', what: 'sign in', sign_in: { host: 'devbox', expires: '2026-12-22T19:14:00Z' } },
     ]);
     expect(out.due?.map((d) => d.id)).toEqual(['a', 'c']);
@@ -31,7 +32,11 @@ describe('what counts as told', () => {
   it('waits one period and the grace past the time', () => {
     expect(missedDue(job(), [], at + 300_000 + DUE_GRACE_MS - 1)).toEqual([]);
     expect(missedDue(job(), [], at + 300_000 + DUE_GRACE_MS)).toHaveLength(1);
-    expect(missedDue(job({ dueFired: ['a'] }), [], at + 9e9)).toEqual([]);
+    expect(missedDue(job({ dueFired: { a: at } }), [], at + 9e9)).toEqual([]);
+    // The same id fired for an earlier time tells nothing of this one.
+    expect(missedDue(job({ dueFired: { a: at - 7 * 86_400_000 } }), [], at + 9e9)).toHaveLength(1);
+    // Time this machine slept is not time it stayed quiet.
+    expect(missedDue(job(), [], at + 9e6, undefined, () => 9e6)).toEqual([]);
   });
 
   it('a letter counts only for that machine and that expiry: an unknown expiry is no evidence', () => {
