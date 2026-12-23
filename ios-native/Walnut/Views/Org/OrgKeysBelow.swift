@@ -88,6 +88,8 @@ enum OrgKeysBelow {
 
     /// The card has the key only from this many conversations with an Acknowledge of their own (web ACK_ALL_MIN).
     static let ackAllMin = 2
+    /// The most one press names (server thread-answer-ack.ts ACK_ANSWERS_MAX): the oldest, the rest by the next press.
+    static let ackAllMax = 50
 
     enum AckAll: Equatable {
         /// Reads these, each as its conversation drew it.
@@ -108,7 +110,7 @@ enum OrgKeysBelow {
         }.compactMap(\.ack)
         guard all.count >= ackAllMin else { return nil }
         let left = all.filter { !greyed.contains($0.id) }
-        return left.isEmpty ? .done : .reads(left)
+        return left.isEmpty ? .done : .reads(Array(left.prefix(ackAllMax)))
     }
 
     static func ackAllLabel(_ n: Int) -> String { "Acknowledge \(n) \(n == 1 ? "reply" : "replies")" }

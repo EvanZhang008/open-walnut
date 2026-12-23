@@ -504,6 +504,10 @@ final class OrgThreadsStore {
             settle(change, saved: false)
             refused(unpredict, threadId: threadId)
             AppLog.warn("org", "thread edit failed", ["taskId": taskId, "threadId": threadId, "error": error.localizedDescription])
+            // A server put back to an older release reads no reply by its id: ask what this one takes.
+            if OrgAckStay.ackIDs(edit).contains(where: OrgThreadItems.isReply), let now = try? await WalnutAPI().status() {
+                ServerClientSettings.shared.heard(now)
+            }
             await load()
             // Said after the read, which clears a read's own error: the refusal stays on the page.
             self.error = Self.refusedWords

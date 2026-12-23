@@ -67,12 +67,6 @@ enum OrgThreadItems {
         let closed = t.closed != nil
         let node = items.filter { $0.message == nil }
         let newest = node.last?.id, newestWords = node.last { $0.reply?.kind != "working" }?.id
-        let asks = decides ? node.last { $0.decision && $0.reply != nil } : nil
-        // News on the decision's own request before it asked is the way there: behind Earlier.
-        func ledToIt(_ x: Item) -> Bool {
-            guard let asks, let req = x.req else { return false }
-            return x.reply?.kind == "update" && x.at < asks.at && req == asks.req && x.reqNode == asks.reqNode
-        }
         var out = OrgThreadBoxes.Boxes(byReply: true)
         var his: [OrgThreadMessage] = []
         for x in items {
@@ -96,8 +90,9 @@ enum OrgThreadItems {
                 continue
             }
             if unread, !x.decision { b.ack = OrgThreadAckSeen(id: x.id, at: x.at) }
-            let shown = b.ack != nil || x.id == newest || x.id == newestWords
-            if shown && !ledToIt(x) { out.open.append(b) } else { b.unread = b.ack != nil; out.earlier.append(b) }
+            // Unread is always in sight with its key, the news that led to a decision too (the server's rule
+            // folds that behind Earlier, where the phone draws no key).
+            if b.ack != nil || x.id == newest || x.id == newestWords { out.open.append(b) } else { out.earlier.append(b) }
         }
         if let first = his.first, let last = his.last {
             var b = OrgThreadBoxes.Box(key: first.id, kind: .waiting, messages: his, text: nil, at: last.at, asked: first.at)
@@ -163,18 +158,26 @@ enum OrgThreadItems {
         return t
     }
 
-    /// What the thread says once those are read: the most urgent of what is left, nil for nothing.
+    /// What is left on the thread once those are read: the most urgent of it, nil for nothing.
     static func left(_ t: OrgThread) -> String? {
         let all = Set((of(t) ?? []).map(\.status))
         return ["decide", "read", "wait"].first(where: all.contains)
     }
+
+    /// Where the thread stands with nothing left to decide or read: its node's work, else it waits
+    /// (server nodeStands: WIP before Wait).
+    private static func stands(_ t: OrgThread) -> String { t.state == "working" || t.state == "new" ? "wip" : "wait" }
 
     /// The thread the moment he acknowledges the replies `seen` (server patchThread, by reply): those
     /// read and no other; with nothing left, an answered card that owes him nothing closes, else it is
     /// back with its work.
     static func afterAck(_ t: OrgThread, seen: [OrgThreadAckSeen], now: String) -> OrgThread {
         var t = reading(t, ids: Set(seen.map(\.id)), now: now)
-        if let left = left(t) { t.status5?.thread = left; return t }
+        if let left = left(t) {
+            let word = left == "wait" ? stands(t) : left
+            t.status5?.thread = word
+            return t
+        }
         let at = WalnutTask.parseISO(now) ?? Date()
         if t.state == "answered", t.closed == nil, !OrgThreadEntries.owesHim(t, now: at) {
             t.closed = .init(how: "acked", at: now, by: "human")
@@ -182,8 +185,22 @@ enum OrgThreadItems {
             t.status5?.thread = "done"
         } else {
             t.state = OrgHoldingAck.owedState(t, now: at) ?? (t.state == "answered" ? "working" : t.state)
-            t.status5?.thread = t.state == "pending" ? "wait" : "wip"
+            let word = stands(t)
+            t.status5?.thread = word
         }
+        t.updatedAt = now
+        t.shown = false
+        t.counted = false
+        return t
+    }
+
+    /// The thread once the server took his words on the reply `id` (server boxFollowUpOn): that one read,
+    /// and with nothing left to read it is the node's turn.
+    static func afterWords(_ t: OrgThread, on id: String, now: String) -> OrgThread {
+        var t = reading(t, ids: [id], now: now)
+        if let left = left(t), left != "wait" { t.status5?.thread = left; return t }
+        t.state = "working"
+        t.status5?.thread = "wip"
         t.updatedAt = now
         t.shown = false
         t.counted = false
@@ -197,18 +214,15 @@ enum OrgThreadItems {
         return nil
     }
 
-    /// `live` with the reads of the replies `ids` made since `was` undone (`OrgAckStay.asAtPress`).
-    static func unreading(_ live: OrgThread, _ was: OrgThread, ids: Set<String>) -> OrgThread {
+    /// `live` with the replies `ids`, which his presses read, drawn as before them (`OrgAckStay.asAtPress`).
+    static func unreading(_ live: OrgThread, ids: Set<String>) -> OrgThread {
         func back(_ rs: inout OrgThreadReplies?) {
-            for i in rs?.list.indices ?? 0..<0 {
-                guard let id = rs!.list[i].id, ids.contains(id), let w = reply(id, on: was) else { continue }
-                rs!.list[i].acted = w.acted
-            }
+            for i in rs?.list.indices ?? 0..<0 where ids.contains(rs!.list[i].id ?? "") { rs!.list[i].acted = nil }
         }
         var t = live
         back(&t.opener.replies)
         for i in t.messages.indices { back(&t.messages[i].replies) }
-        for id in ids where isReply(id) { t.status5?.messages?[id] = was.status5?.messages?[id] }
+        for id in ids where isReply(id) { t.status5?.messages?[id] = "read" }
         return t
     }
 }

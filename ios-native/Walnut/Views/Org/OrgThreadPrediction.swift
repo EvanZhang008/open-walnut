@@ -50,16 +50,8 @@ extension OrgThreadModel {
             // the card is the node's turn (his question now waits), never closed by his words.
             let seen = seen.map { [$0] } ?? []
             if let one = seen.first?.id, OrgThreadItems.isReply(one) {
-                var next = OrgThreadItems.reading(thread, ids: [one], now: at)
-                next.group = nil
-                next.stands = nil
-                if let left = OrgThreadItems.left(next) { next.status5?.thread = left; return next }
-                next.state = "working"
-                next.status5?.thread = OrgKeysBelow.Status.wip.rawValue
-                next.updatedAt = at
-                next.shown = false
-                next.counted = false
-                return next
+                t.status5 = thread.status5
+                return OrgThreadItems.afterWords(t, on: one, now: at)
             }
             var next = OrgThreadEntries.readingAcks(thread, seen: seen, now: at).thread
             for s in seen { next.status5?.boxes?[s.id] = OrgKeysBelow.Status.acknowledged.rawValue }

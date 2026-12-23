@@ -76,16 +76,16 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertNil(b.open[1].ack)
     }
 
-    func testNewsBeforeADecisionIsBehindEarlierWithItsOwnKey() throws {
+    func testNewsBeforeADecisionStaysInSightWithItsOwnKey() throws {
         let t = try thread("needs", "decide", served: ["rp-000000000021": "read", "rp-000000000022": "decide"],
                            his("cccc01", "09:00", "Pick a colour with me.", req: 1,
                                reply("21", "A1", "09:05", "Both paints are in the shop."), reply("22", "A2", "09:10", "Which colour?", kind: "ask", from: "ask")))
         let b = boxes(t, decision: true)
         XCTAssertEqual(b.decision?.text, "Which colour?")
         XCTAssertNil(b.decision?.ack)
-        XCTAssertEqual(b.open, [])
-        XCTAssertEqual(b.earlier.map { $0.ack?.id }, ["rp-000000000021"])
-        XCTAssertEqual(b.earlierNew, 1)
+        XCTAssertEqual(b.open.map { $0.ack?.id }, ["rp-000000000021"])
+        XCTAssertEqual(b.earlier, [])
+        XCTAssertEqual(OrgAckStay.othersWait(b, greyed: []), true, "his choice greys the decision alone")
     }
 
     func testTheFirstPostIsReadByItsOwnId() throws {
@@ -118,6 +118,26 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertEqual(boxes(stayed).open.compactMap { $0.ack?.id }, ["rp-000000000003", "rp-000000000004", "rp-000000000005"])
         XCTAssertFalse(OrgAckStay.boxNews("rp-000000000004", was: t, now: after))
         XCTAssertEqual(OrgAckStay.readBase(after), OrgAckStay.readBase(t))
+    }
+
+    /// The grey box and its Undo hang on the box as he pressed it, for a reply that came after his first press too.
+    func testAReplyThatCameAfterHisFirstPressGreysInItsPlaceToo() throws {
+        let first = try several()
+        var later = try press(first, "rp-000000000003")
+        later.messages[1].replies?.list.append(.init(id: "rp-000000000006", name: "A2", at: "2026-12-23T09:58:00.000Z", text: "Three is safer.", kind: "update"))
+        later.status5?.messages?["rp-000000000006"] = "read"
+        let after = try press(later, "rp-000000000006")
+        XCTAssertFalse(OrgAckStay.boxNews("rp-000000000006", was: first, now: after))
+        let drawn = boxes(OrgAckStay.asAtPress(after, first, boxes: ["rp-000000000003", "rp-000000000006"]))
+        XCTAssertEqual(drawn.open.last?.ack?.id, "rp-000000000006")
+        XCTAssertEqual(drawn.open.count, 4)
+    }
+
+    func testOnePressNamesNoMoreThanTheServerTakes() throws {
+        let many = (10..<70).map { reply("\($0)", "A\($0)", "09:\($0 % 50 + 10)", "News \($0).") }.joined(separator: ",")
+        let t = try thread("working", "read", served: [:], #"{"id":"tm-ffff01","at":"2026-12-23T09:00:00.000Z","text":"q","req":1,"replies":[\#(many)]}"#)
+        guard case .reads(let seen)? = OrgKeysBelow.ackAll(boxes(t), closed: false, greyed: []) else { return XCTFail("no key") }
+        XCTAssertEqual(seen.count, 50)
     }
 
     func testTheLastPressClosesTheCard() throws {

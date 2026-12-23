@@ -505,7 +505,7 @@ struct OrgThreadBoxRow: View {
     // MARK: - Its keys at its bottom (threads_keys_below)
 
     /// What its Acknowledge reads now: its own, or the one that reads it too. None once greyed.
-    private var readable: OrgThreadAckSeen? { stayed || boxStayed ? nil : earlier ? carried ?? (box.unread ? box.ack : nil) : box.ack }
+    private var readable: OrgThreadAckSeen? { stayed || boxStayed ? nil : earlier ? carried : box.ack }
 
     /// Its first words and its status on one line, with its Undo while he can take his Acknowledge back.
     private func lineBody(_ k: OrgBoxBelow) -> some View {
