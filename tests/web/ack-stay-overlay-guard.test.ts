@@ -27,12 +27,12 @@ function cssFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? cssFiles(path.join(dir, d.name)) : d.name.endsWith('.css') ? [path.join(dir, d.name)] : []))
 }
 const STAY = /\[data-ack-stay(?:-box)?\]/
-/** Its own label (and what is in it) and the group head's count are laid out by their own rules: out of the flow, or in the head. */
-const OWN_PARTS = /\.thread-ack-stay-label|\.thread-ack-stay-head|\.thread-ack-stay-ring/
+/** Its own label (and what is in it), the group head's count and the line a refused key leaves (it comes with that press) are laid out by their own rules: out of the flow, in the head, or under the key. */
+const OWN_PARTS = /\.thread-ack-stay-label|\.thread-ack-stay-head|\.thread-ack-stay-ring|\.org-thread-write-failed/
 /** What a greyed card or box may set: how it looks, never where or how big it is. */
 const LOOK = /^(--[\w-]+|color|background(-color)?|border-color|box-shadow|opacity|visibility|pointer-events|cursor|filter)$/
 /** Parts of a row of a card with its keys at the bottom that may go: its status, its read keys, the card's black key and what stood for it. */
-const IN_ROW = /^\.org-thread\.is-keys-below\[data-ack-stay\] .*> (\.org-conversation-status|:is\(\.org-thread-entry-ack, \.org-thread-box-menu\)|\.org-thread-ack-all)$/
+const IN_ROW = /^\.org-thread\.is-keys-below\[data-ack-stay\](?::not\(\[data-ack-gone\]\))? .*> (\.org-conversation-status|:is\(\.org-thread-entry-ack, \.org-thread-box-menu\)|\.org-thread-ack-all)$/
 const inRow = (r: Rule): boolean => r.props.every(([k, v]) => k === 'display' && v === 'none') && r.selector.split(/,\s*(?=\.org-thread)(?![^(]*\))/).every((s) => IN_ROW.test(s.trim()))
 
 type Rule = { file: string; selector: string; props: Array<[string, string]> }
