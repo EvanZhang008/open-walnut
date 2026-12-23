@@ -111,7 +111,8 @@ test('a row with nothing to do is quieter than a live one, View prompt is a quie
   // Under the pointer it takes the text colour and no fill, and the keyboard's place on it is the focus ring.
   const first = menu.getByTestId('thread-organize-view-prompt').first()
   await first.hover()
-  await framesDrawn(page, 4)
+  // The colour eases in: read it once it has arrived.
+  await expect.poll(() => first.evaluate((el) => getComputedStyle(el).color), { message: 'View prompt takes the text colour under the pointer' }).toBe(fg)
   const hovered = await first.evaluate((el) => { const cs = getComputedStyle(el); return { colour: cs.color, line: cs.textDecorationLine, fill: cs.backgroundColor } })
   await page.mouse.move(8, 300)
   await menu.getByTestId('thread-organize-run').first().focus()
