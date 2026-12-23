@@ -111,6 +111,8 @@ const LAST = 11, WHOLE = 12
 const SENT = 13
 /** Two answers each longer than the list, read by the card's own key; the same, and two short ones, written to in the card's field. */
 const ALL = 14, ASKED = 15, SHORT = 16
+/** Two long answers, the first one acknowledged and cleared with the second in view. */
+const CLEARED = 17
 const tallCard = (w: Width) => ({
   ...base(threadId(w, TALL), `Bulb rows ${w}`), state: 'answered',
   messages: [message(msg(w, TALL, 'short'), 1, 30, 'How do the rows go in the south bed?', LONG), message(msg(w, TALL, 'long'), 2, 20, 'And in the north bed?', LONG)],
@@ -142,7 +144,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), ...[ALL, ASKED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -828,6 +830,26 @@ for (const width of WIDTHS) {
     await card.getByTestId('thread-ack-stay-clear').first().click()
     await expect(other, 'Clear all folds it').toHaveCount(0)
     await page.screenshot({ path: `${STILLS}/reply-cleared-${width}.png` })
+  })
+  // 2026-12-23, QA: Clear all pressed at the end of a long greyed answer took the next one, in view, 2200 px up.
+  test(`${width}: Clear all folds a long greyed message, and the next one stays where he reads it`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, CLEARED))
+    const first = boxOf(card, msg(width, CLEARED, 'short')), next = boxOf(card, msg(width, CLEARED, 'long'))
+    await ackKey(first).click()
+    await next.evaluate((el) => {
+      el.scrollIntoView({ block: 'start' })
+      let s = el.parentElement!
+      while (!(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement!
+      s.scrollTop -= 320
+    })
+    await afterRest(page)
+    const top = (await next.boundingBox())!.y
+    await page.screenshot({ path: `${STILLS}/clear-before-${width}.png` })
+    await first.getByTestId('thread-ack-stay-clear').click()
+    await expect(first, 'Clear all folds it').toHaveCount(0)
+    await afterRest(page)
+    await page.screenshot({ path: `${STILLS}/clear-after-${width}.png` })
+    expect(Math.abs((await next.boundingBox())!.y - top), 'the next message stands where it stood').toBeLessThanOrEqual(1)
   })
   test(`${width}: words of his in a message's Reply stay as the card is read whole, and nothing moves`, async ({ page }) => {
     const card = await openCard(page, width, threadId(width, WORDS))
