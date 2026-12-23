@@ -30,6 +30,7 @@
  * Frozen-contract note: everything here is additive (docs/reference/api-v1.md).
  */
 
+import { endForGoneClient } from '../client-gone.js'
 import { logRouteError } from './route-error-log.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
@@ -289,7 +290,7 @@ projectsV1Router.post('/projects/:name/summary/regenerate', async (req: Request,
     res.on('close', () => { if (!res.writableFinished) gone.abort() })
     const { regenerateSummaryOnDemand } = await import('../../core/project-summary.js')
     const ok = await regenerateSummaryOnDemand(name, gone.signal)
-    if (gone.signal.aborted) return
+    if (gone.signal.aborted) return endForGoneClient(res)
     if (!ok) {
       sendError(res, 422, 'unprocessable', 'summary generation produced nothing (no tasks, or model unavailable)')
       return

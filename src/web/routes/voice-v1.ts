@@ -86,6 +86,7 @@
  * Frozen-contract note: additive (docs/reference/api-v1.md).
  */
 
+import { endForGoneClient } from '../client-gone.js'
 import { Readable, pipeline } from 'node:stream'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
@@ -275,10 +276,12 @@ voiceV1Router.post('/voice/speak', async (req: Request, res: Response, next: Nex
     // fallback now, the response just ends short (its chunked body cut).
     pipeline(stream, res, (err) => {
       if (err && !abort.signal.aborted) log.web.warn('tts stream broke', { engine: engine.id, chars: text.length, error: err instanceof Error ? err.message : String(err) })
+      // Cut short either way: pipeline only destroys the response, it never ends it.
+      if (err) endForGoneClient(res)
     })
   } catch (err) {
-    if (res.headersSent) { res.destroy(); return }
-    if (abort.signal.aborted && !res.writable) return
+    if (res.headersSent) { res.destroy(); return endForGoneClient(res) }
+    if (abort.signal.aborted && !res.writable) return endForGoneClient(res)
     if (isTtsError(err)) {
       log.web.warn('tts failed', { code: err.code, status: err.status, message: err.message })
       sendError(res, err.status === 499 ? 503 : err.status, err.code, err.message)

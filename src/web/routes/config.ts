@@ -1,6 +1,7 @@
 /**
  * Config routes — read/write application configuration.
  */
+import { endForGoneClient } from '../client-gone.js'
 import { experimentalConfigView, writeTestExperimental } from '../../core/experimental-prefs.js'
 import { effectiveExperimentalFlags, validExperimentalFlags } from '../../core/experimental.js'
 
@@ -591,7 +592,7 @@ configRouter.post('/test-provider', async (req: Request, res: Response, next: Ne
       deadline,
     ]).finally(() => { clearTimeout(timer); res.off('close', onClose) })
     const latencyMs = Date.now() - start
-    if (res.writableEnded || res.destroyed) return
+    if (res.writableEnded || res.destroyed) return endForGoneClient(res)
     if ((result as { aborted?: boolean }).aborted) {
       res.json({ ok: false, error: `No answer from ${pick.model} within ${Math.round(TEST_PROVIDER_TIMEOUT_MS / 1000)} s.`, model: pick.model })
       return

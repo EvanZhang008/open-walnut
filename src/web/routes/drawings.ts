@@ -33,6 +33,7 @@
  * (route-table.ts) and, when one reaches this router anyway, it answers needs_leader rather than a copy.
  */
 
+import { endForGoneClient } from '../client-gone.js'
 import express, { Router, type NextFunction, type Request, type Response } from 'express'
 import { isFollower } from '../../core/server-role.js'
 import { isNeedsLeaderError, NeedsLeaderError } from '../../core/replication/needs-leader.js'
@@ -257,7 +258,8 @@ drawingsRouter.post('/diagram', async (req, res, next) => {
     const gone = new AbortController()
     res.on('close', () => { if (!res.writableFinished) gone.abort() })
     const result = await makeDiagram(await bodyOf(req), { signal: gone.signal })
-    if (!gone.signal.aborted) res.json(result)
+    if (gone.signal.aborted) return endForGoneClient(res)
+    res.json(result)
   } catch (err) {
     fail(res, next, err)
   }

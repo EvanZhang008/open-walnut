@@ -14,6 +14,7 @@
  * literal '%' (e.g. "50% done") double-decodes and throws URIError → 500.
  */
 
+import { endForGoneClient } from '../client-gone.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import {
   ensureProject,
@@ -421,7 +422,7 @@ projectsRouter.post('/:name/summary/regenerate', async (req: Request, res: Respo
     res.on('close', () => { if (!res.writableFinished) gone.abort() })
     const { regenerateSummaryOnDemand } = await import('../../core/project-summary.js')
     const ok = await regenerateSummaryOnDemand(name, gone.signal)
-    if (gone.signal.aborted) return
+    if (gone.signal.aborted) return endForGoneClient(res)
     if (!ok) {
       res.status(422).json({ error: 'summary generation produced nothing (no tasks, or model unavailable)' })
       return

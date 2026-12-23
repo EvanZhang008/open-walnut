@@ -39,6 +39,7 @@
  * would otherwise be refused on every retry although the Mac was never frozen.
  */
 
+import { CLIENT_GONE_STATUS } from '../client-gone.js';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import { answerErrorCode, unconfirmedWrite } from '../../lib/unconfirmed-write.js';
 import { WALNUT_HOME } from '../../constants.js';
@@ -276,6 +277,8 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
     captureAnswer(res, (answer) => {
       orphan?.clear();
       const status = answer.status ?? 0;
+      // Its client had gone, and the handler stopped for that: nothing to keep, and a copy may run.
+      if (status === CLIENT_GONE_STATUS) return held.finish(null);
       const recorded: LedgerOutcome = { ...answer, source: 'http', route };
       if (settles(status, answer.body)) recordApplied(key, recorded, now());
       // A waiter gets this answer either way; only a settled one is kept for later retries.

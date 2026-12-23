@@ -31,6 +31,7 @@
  * Frozen-contract note: additive (docs/reference/api-v1.md).
  */
 
+import { endForGoneClient } from '../client-gone.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
 import { log } from '../../logging/index.js'
@@ -427,14 +428,14 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
       drafted = noteLiveDraft()
     }
     const result = await routeFeature(engines, { audio, format, language: lang })
-    if (gone.signal.aborted) return
+    if (gone.signal.aborted) return endForGoneClient(res)
     if (result.ok) {
       res.json({ text: result.output.text, durationMs: result.output.durationMs ?? 0, ...(asFinished ? { final: true } : {}) })
       return
     }
     sendError(res, 503, 'stt_unavailable', unavailableNotice(result.attempts))
   } catch (err) {
-    if (gone.signal.aborted) return
+    if (gone.signal.aborted) return endForGoneClient(res)
     next(err)
   } finally {
     drafted?.()

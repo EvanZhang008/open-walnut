@@ -2,6 +2,7 @@
  * STT (Speech-to-Text) API routes.
  */
 
+import { endForGoneClient } from '../client-gone.js';
 import express, { Router, type Request, type Response, type NextFunction } from 'express';
 import { unlink, stat, readFile, appendFile, rm, mkdir } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
@@ -245,7 +246,7 @@ sttRouter.post('/draft', express.json({ limit: DRAFT_BODY_LIMIT }), async (req: 
     res.json({ text: result.text, durationMs: result.durationMs, ...(result.audioMs !== undefined ? { audioMs: result.audioMs } : {}) });
   } catch (err) {
     // Nobody is listening for this answer, so there is nothing to report.
-    if (gone.signal.aborted) return;
+    if (gone.signal.aborted) return endForGoneClient(res);
     next(err);
   } finally {
     drafted();
