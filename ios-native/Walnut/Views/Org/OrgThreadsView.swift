@@ -510,11 +510,9 @@ struct OrgThreadsView: View {
                 let late = Date().timeIntervalSince(end) > 1
                 await releaseAckStays(animated: !late && !reduceMotion)
             }
-            // R5: back in the app, every card waiting behind a dot is drawn (he was away).
+            // R5: back in the app, the list is in its true order again (he was away).
             .onChange(of: scenePhase) { _, phase in
-                guard feedOn, phase == .active, !feed.waiting.isEmpty else { return }
-                feed.landAll()
-                feedTick += 1
+                if feedOn, phase == .active, feed.cameBack() { feedTick += 1 }
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active, ackFading.isEmpty, ackFadingBoxes.isEmpty, let end = ackStays.end, Date() >= end else { return }

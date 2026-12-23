@@ -51,6 +51,15 @@ final class OrgThreadFeedHold {
     private var view: ClosedRange<CGFloat>?
     private var offset: CGFloat = 0
     weak var scroll: UIScrollView?
+    /// The field of a card he last typed in (`OrgThreadFeedScrollProbe` tells it).
+    weak var field: UIView?
+    /// The order drawn is not the list's true one (a card kept its place this visit).
+    private var behind = false
+
+    /// The list is drawn in its true order now, new cards in it (`OrgThreadFeed.showsNewAtTop`).
+    private var showsNew: Bool {
+        OrgThreadFeed.showsNewAtTop(atTop: (view?.lowerBound ?? .infinity) <= 1, typing: field?.isFirstResponder ?? false)
+    }
 
     /// The row the screen is held by, the view that reported it and where its top was laid out.
     private var anchor: (key: String, by: UUID, y: CGFloat)?
@@ -108,6 +117,7 @@ final class OrgThreadFeedHold {
                  order: [String]? = nil, held: Set<String> = [], forHim: (OrgThread) -> Bool) -> [String: [OrgThread]] {
         if let focus { free.insert(focus) }
         readView()
+        if live, showsNew { startOver() }
         var out: [String: [OrgThread]] = [:]
         var now: [String: String] = [:]
         var stays: Set<String> = []
@@ -122,6 +132,7 @@ final class OrgThreadFeedHold {
         drawn = drawn?.mapValues { $0.subtracting(again) }
         placed = now
         kept = out.mapValues { $0.map(\.id) }
+        behind = lists.contains { $0.cards.map(\.id) != kept[$0.key] }
         sectionOrder = order ?? lists.map(\.key)
         self.open = open
         guard live else {
@@ -209,9 +220,21 @@ final class OrgThreadFeedHold {
         return Date().timeIntervalSince(at) < Self.actedSeconds
     }
 
-    /// His tap on a dot, his return to the app: these cards are drawn now.
+    /// His tap on a dot: these cards are drawn now.
     func land(_ ids: [String]) { free.formUnion(ids) }
-    func landAll() { free.formUnion(waiting.map(\.id)) }
+    /// The next draw is in the list's true order with every card in it, as a fresh open.
+    private func startOver() {
+        kept = [:]
+        placed = [:]
+        drawn = nil
+    }
+    /// He came back to the app: true order again (the row he was at still holds the screen), unless he
+    /// was typing in a card. Returns whether the list should draw again.
+    func cameBack() -> Bool {
+        guard behind || !waiting.isEmpty, field?.isFirstResponder != true else { return false }
+        startOver()
+        return true
+    }
     /// He reached the card the top dot named.
     func seen(_ id: String) { unseen.removeAll { $0 == id } }
 
@@ -219,7 +242,8 @@ final class OrgThreadFeedHold {
 
     /// Row `key` was laid out at `frame` (the content's space) by view `by`: when it is the row the
     /// screen is held by and it moved, the content above it changed, so the scroll moves with it and
-    /// every row he sees keeps its place on screen (web useScrollAnchor `still`, at the very top too).
+    /// every row he sees keeps its place on screen (web useScrollAnchor `still`); at the very top, where
+    /// new cards show, the list stays at its top.
     func laidOut(_ key: String, by: UUID, frame: CGRect) {
         rows[key] = Row(by: by, frame: frame)
         guard let a = anchor else { if view != nil { pickAnchor() }; return }
@@ -229,7 +253,7 @@ final class OrgThreadFeedHold {
         guard a.by == by else { pickAnchor(); return }
         guard abs(frame.minY - a.y) > 0.5 else { return }
         anchor = (key, by, frame.minY)
-        guard let scroll, scroll.window != nil, !quiet(scroll) else { return }
+        guard !showsNew, let scroll, scroll.window != nil, !quiet(scroll) else { return }
         // Never above the content's top; its end may not be measured yet in this pass, so never clamped there.
         let y = max(scroll.contentOffset.y + frame.minY - a.y, -scroll.adjustedContentInset.top)
         let moved = y - scroll.contentOffset.y
@@ -287,8 +311,8 @@ final class OrgThreadFeedHold {
     }
 
     /// His scroll (or the page's own): the view moved, so the screen is held by the row now at its
-    /// top. Returns whether the list should draw again (a waiting card's place left the view, or the
-    /// card the top dot names came into view).
+    /// top. Returns whether the list should draw again (he is back at the very top, a waiting card's
+    /// place left the view, or the card the top dot names came into view).
     func scrolled(offset: CGFloat, view: ClosedRange<CGFloat>) -> Bool {
         let ours = self.offset
         if let s = scroll, s.window != nil {
@@ -303,6 +327,7 @@ final class OrgThreadFeedHold {
         // Not his finger and not our own write: the page scrolls itself; hold off till it ends.
         if moved, abs(self.offset - ours) > 0.5, let s = scroll, s.window != nil, !s.isTracking, !s.isDecelerating { pageScrolls(0.3) }
         if moved || anchor == nil { pickAnchor() }
+        if showsNew, behind || !waiting.isEmpty { return true }
         guard !waiting.isEmpty || !unseen.isEmpty, let view = self.view else { return false }
         let before = waiting.map(\.id)
         let now = decide().waiting.map(\.id)
@@ -337,7 +362,8 @@ final class OrgThreadFeedHold {
     }
 }
 
-/// Finds the scroll view the list is drawn in, for the scroll keeper (`OrgThreadFeedHold.scroll`).
+/// Finds the scroll view the list is drawn in, for the scroll keeper (`OrgThreadFeedHold.scroll`), and
+/// the field in it he types in (`OrgThreadFeedHold.field`).
 struct OrgThreadFeedScrollProbe: UIViewRepresentable {
     let hold: OrgThreadFeedHold
 
@@ -351,6 +377,13 @@ struct OrgThreadFeedScrollProbe: UIViewRepresentable {
             super.init(frame: .zero)
             isUserInteractionEnabled = false
             isAccessibilityElement = false
+            for name in [UITextView.textDidBeginEditingNotification, UITextField.textDidBeginEditingNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(began), name: name, object: nil)
+            }
+        }
+        @objc private func began(_ note: Notification) {
+            guard let field = note.object as? UIView, let scroll = hold?.scroll, field.isDescendant(of: scroll) else { return }
+            hold?.field = field
         }
         required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 

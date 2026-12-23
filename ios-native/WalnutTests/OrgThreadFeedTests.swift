@@ -60,11 +60,11 @@ final class OrgThreadFeedTests: XCTestCase {
         head(hold, "read", y: 0)
         card(hold, "th-ccccc1", y: 42)
         card(hold, "th-ccccc2", y: 900)
-        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = hold.scrolled(offset: 2, view: 2...600)
         // Its place is at the top, in view: it waits behind the dot, as a new card does, and so does the new one with it.
         XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc1"])
         XCTAssertEqual(hold.waiting.map(\.id), ["th-ccccc2", "th-ccccc3"])
-        hold.landAll()
+        XCTAssertTrue(hold.cameBack(), "he came back to the app: draw again")
         XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc2", "th-ccccc3", "th-ccccc1"])
         XCTAssertTrue(hold.waiting.isEmpty)
     }
@@ -126,7 +126,7 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     /// The hold, laid out as a phone draws two cards of To review in view with more below them.
-    private func laidOut(_ hold: OrgThreadFeedHold, view: ClosedRange<CGFloat> = 0...600) {
+    private func laidOut(_ hold: OrgThreadFeedHold, view: ClosedRange<CGFloat> = 2...600) {
         head(hold, "read", y: 0)
         card(hold, "th-ccccc1", y: 42)
         card(hold, "th-ccccc2", y: 154)
@@ -154,6 +154,45 @@ final class OrgThreadFeedTests: XCTestCase {
         XCTAssertTrue(fresh.waiting.isEmpty)
     }
 
+    /// A field he types in.
+    private final class TypedField: UIView { override var isFirstResponder: Bool { true } }
+
+    func testAtTheVeryTopTheListIsInItsTrueOrderWithNewCardsUnlessHeIsTyping() throws {
+        XCTAssertTrue(OrgThreadFeed.showsNewAtTop(atTop: true, typing: false))
+        XCTAssertFalse(OrgThreadFeed.showsNewAtTop(atTop: true, typing: true))
+        XCTAssertFalse(OrgThreadFeed.showsNewAtTop(atTop: false, typing: false))
+        let c = try three()
+        let next = [(key: "read", cards: [c.again, c.new, c.a])]
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [c.a, c.b])], open: ["read"])
+        laidOut(hold, view: 0...600)
+        // Typing in a card: nothing he sees moves, the new card waits.
+        let field = TypedField()
+        hold.field = field
+        XCTAssertEqual(arrange(hold, next, open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"])
+        XCTAssertEqual(hold.waiting.map(\.id), ["th-ccccc3"])
+        XCTAssertFalse(hold.cameBack(), "typing: back in the app changes nothing")
+        XCTAssertFalse(hold.scrolled(offset: 0, view: 0...600))
+        // Done typing: the true order, the new card in it, and no dot.
+        hold.field = nil
+        XCTAssertTrue(hold.scrolled(offset: 0, view: 0...600), "at the very top with a card waiting: draw again")
+        XCTAssertEqual(arrange(hold, next, open: ["read"])["read"], ["th-ccccc2", "th-ccccc3", "th-ccccc1"])
+        XCTAssertTrue(hold.waiting.isEmpty)
+        XCTAssertNil(hold.topDot)
+        XCTAssertFalse(hold.scrolled(offset: 0, view: 0...600), "in its true order: no draw again")
+    }
+
+    func testBackAtTheVeryTopACardThatKeptItsPlaceTakesItsTrueOne() throws {
+        let c = try three()
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [c.a, c.b])], open: ["read"])
+        laidOut(hold)
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.a])], open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"], "scrolled down: nothing moves")
+        XCTAssertTrue(hold.waiting.isEmpty)
+        XCTAssertTrue(hold.scrolled(offset: 0, view: 0...600), "back at the very top: draw again")
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.a])], open: ["read"])["read"], ["th-ccccc2", "th-ccccc1"])
+    }
+
     func testNothingWaitsOnADrawHeDoesNotSeeNorACardHeActedOn() throws {
         let one = try thread("th-ccccd1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
         let two = try thread("th-ccccd2", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-03T09:00:00.000Z")
@@ -163,7 +202,7 @@ final class OrgThreadFeedTests: XCTestCase {
         head(hold, "read", y: 0)
         card(hold, "th-ccccd1", y: 42)
         head(hold, "working", y: 154)
-        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = hold.scrolled(offset: 2, view: 2...600)
         // The cards hidden (a reveal) or the phone's own copy before a read: no dot, and it is no first draw yet.
         XCTAssertEqual(arrange(hold, [("read", [one, two])], open: ["read"], live: false)["read"]?.count, 2)
         XCTAssertEqual(arrange(hold, [("read", [one, two])], open: ["read"])["read"]?.count, 2, "the first draw he sees: nothing waits")
@@ -195,7 +234,7 @@ final class OrgThreadFeedTests: XCTestCase {
         head(hold, "read", y: 0)
         card(hold, "th-ddddd1", y: 42)
         head(hold, "working", y: 154)
-        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = hold.scrolled(offset: 2, view: 2...600)
         _ = arrange(hold, [("read", [one, new])], open: ["read"])
         XCTAssertEqual(hold.waiting.map(\.id), ["th-ddddd3"])
         // He scrolls on: its place goes above the view, so the list draws again and it lands.
@@ -233,7 +272,7 @@ final class OrgThreadFeedTests: XCTestCase {
         XCTAssertEqual(mine.topDot, "th-eeeee9", "a card for him above the view: the top dot names it")
         card(mine, "th-eeeee9", y: 42)
         card(mine, "th-eeeee1", y: 154)
-        XCTAssertTrue(mine.scrolled(offset: 0, view: 0...600), "in view: the dot goes")
+        XCTAssertTrue(mine.scrolled(offset: 2, view: 2...600), "in view: the dot goes")
         XCTAssertNil(mine.topDot)
     }
 
@@ -242,7 +281,7 @@ final class OrgThreadFeedTests: XCTestCase {
         let needs = try thread("th-abcde9", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z", state: "needs")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("needs", []), ("read", [one])], open: ["needs", "read"])
-        // At the very top: To review's head is the first row he sees.
+        // To review's head is the first row he sees.
         head(hold, "read", y: 12)
         card(hold, "th-abcde1", y: 54)
         _ = hold.scrolled(offset: 0, view: 10...600)
@@ -259,7 +298,7 @@ final class OrgThreadFeedTests: XCTestCase {
         head(hold, "needs", y: 0)
         card(hold, "th-abcdf1", y: 42)
         head(hold, "working", y: 160)
-        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = hold.scrolled(offset: 2, view: 2...600)
         XCTAssertEqual(arrange(hold, [("needs", [need]), ("read", [new]), ("working", [])], open: ["needs", "read", "working"])["read"], [],
                        "R1: To review had no row; its place is in view between Needs you and Working")
         XCTAssertNil(hold.dot(underHead: "read"), "no head of its own drawn")
@@ -298,7 +337,7 @@ final class OrgThreadFeedTests: XCTestCase {
         head(hold, "read", y: 0)
         card(hold, "th-abcdh1", y: 42)
         head(hold, "working", y: 1000)
-        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = hold.scrolled(offset: 2, view: 2...600)
         // It entered To review far below what he sees, while its grey box still stands in Needs you.
         card(hold, "th-abcdh1", y: 800)
         XCTAssertEqual(arrange(hold, [("read", [one, moved])], open: ["read"], held: ["th-abcdh3"])["read"]?.count, 2)
@@ -319,7 +358,7 @@ final class OrgThreadFeedTests: XCTestCase {
         card(hold, "th-abcdi1", y: 42)
         head(hold, "watching", y: 160)
         head(hold, "working", y: 400)
-        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = hold.scrolled(offset: 2, view: 2...600)
         _ = arrange(hold, [("needs", [need]), ("read", [new]), ("working", [])], open: ["needs", "read", "working"], order: order)
         XCTAssertEqual(hold.layerDots.map(\.y), [156], "To review starts above Watching's head, not Working's")
     }
@@ -332,7 +371,7 @@ final class OrgThreadFeedTests: XCTestCase {
         head(hold, "read", y: 0)
         card(hold, "th-fffff1", y: 42)
         head(hold, "working", y: 154)
-        _ = hold.scrolled(offset: 0, view: 0...600)
+        _ = hold.scrolled(offset: 2, view: 2...600)
         XCTAssertEqual(arrange(hold, [("read", [one, new])], open: ["read"], focus: "th-fffff3")["read"]?.count, 2)
     }
 }

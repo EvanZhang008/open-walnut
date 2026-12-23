@@ -11,7 +11,9 @@ import Foundation
 /// - Within one visit a card that stays in its group with no new content keeps its place
 ///   (`keptOrder`), and so does one he sees; one entering a group is placed by the order, and one
 ///   with new content out of his sight enters it again.
-/// - Where an entering card lands (R1 to R4, `landing`): it waits behind a red dot when its place is
+/// - At the very top of the list with no card's field in use it is drawn in its true order, new cards
+///   and all (`showsNewAtTop`); so it is when he comes back to the app or opens the list again.
+/// - Else, where an entering card lands (R1 to R4, `landing`): it waits behind a red dot when its place is
 ///   in view with something he sees below it, else it lands at once.
 enum OrgThreadFeed {
     static let flagID = "threads_feed_stable"
@@ -51,6 +53,10 @@ enum OrgThreadFeed {
         for k in kept { out.append(k); out.append(contentsOf: after[k.id] ?? []) }
         return out
     }
+
+    /// Whether the list is drawn in its true order with every new card in it (2026-12-23): he is at its
+    /// very top and types in no card. Scrolled down or typing, nothing he sees moves (web showsNewAtTop). Pure.
+    static func showsNewAtTop(atTop: Bool, typing: Bool) -> Bool { atTop && !typing }
 
     // MARK: - Where an entering card lands
 

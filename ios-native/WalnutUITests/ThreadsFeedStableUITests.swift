@@ -4,7 +4,7 @@ import XCTest
 /// the ones on his screen stay where they are, a red dot for what waits; 2026-12-23: newest to
 /// oldest). Each group is ordered by when its cards last had new content (the server's `changedAt`),
 /// never by another change; a card entering where it would push what he sees waits behind one plain
-/// red dot until he taps it; a card entering above what he sees lands with the screen held still,
+/// red dot until he taps it, except at the list's very top, where it shows at once; a card entering above what he sees lands with the screen held still,
 /// and a card for him there gets one dot at the list's top that takes him to it.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
@@ -19,6 +19,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
     private static let first = "th-f0000a01"
     private static let second = "th-f0000a02"
     private static let entering = "th-f0000a03"
+    private static let later = "th-f0000a04"
     private static let needsHim = "th-f0000a09"
     private static let working = "th-f0000a05"
 
@@ -52,6 +53,11 @@ final class ThreadsFeedStableUITests: XCTestCase {
         var out = [answered(Self.second, "Shed roof", changed: state.has(Self.second) ? -1 : 40, updated: 5,
                             words: state.has(Self.second) ? "settled again" : "settled"),
                    answered(Self.first, "Gate hinge", changed: 30, updated: 30)]
+        // Older cards under them, so the list is longer than the screen.
+        for (i, title) in ["Porch lamp", "Gutter guard", "Mail box", "Back step"].enumerated() {
+            out.append(answered("th-f0000b0\(i + 1)", title, changed: 60 + Double(i), updated: 60 + Double(i)))
+        }
+        if state.has(Self.later) { out.append(answered(Self.later, "Lawn edge", changed: -0.5, updated: -0.5)) }
         if state.has(Self.entering) { out.append(answered(Self.entering, "Fence paint", changed: 0, updated: 0)) }
         if state.has(Self.needsHim) {
             out.append(["id": Self.needsHim, "title": "Tile colour", "state": "needs",
@@ -176,6 +182,42 @@ final class ThreadsFeedStableUITests: XCTestCase {
         return rest
     }
 
+    /// The list off its very top by a finger's width (slowly, so it does not glide on).
+    private func nudgeDown(_ app: XCUIApplication) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -36)), withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
+    /// `upper` is drawn above `lower`.
+    private func above(_ upper: String, _ lower: String) -> Bool {
+        guard let m = try? moment(), let a = m.top(upper), let b = m.top(lower) else { return false }
+        return a < b
+    }
+
+    func testAtTheVeryTopANewCardShowsAtOnceAndOneThatWaitedShowsOnceHeIsBackThere() throws {
+        try startFixture()
+        let app = try launchPaired()
+        self.app = app
+        XCTAssertTrue(app.descendants(matching: .any)["org.thread.\(Self.first)"].waitForExistence(timeout: 45), "no card for the gate hinge")
+        app.swipeDown()
+        XCTAssertNotNil(settledTop(Self.first), "the list never came to rest at its top")
+
+        state.add(Self.entering)
+        XCTAssertTrue(tellUntil { self.above(Self.entering, Self.first) }, "at the very top the new card did not show first")
+        XCTAssertFalse(try moment().has("org.threads.feedDot"), "a dot at the very top")
+        shot(app, "7-new-card-at-top")
+
+        nudgeDown(app)
+        state.add(Self.later)
+        let dot = app.descendants(matching: .any)["org.threads.feedDot"].firstMatch
+        XCTAssertTrue(tellUntil { dot.exists }, "scrolled down, the next card does not wait behind a dot")
+        shot(app, "8-scrolled-dot")
+        app.swipeDown()
+        XCTAssertTrue(poll { self.above(Self.later, Self.entering) }, "back at the very top the waiting card did not show")
+        XCTAssertFalse(try moment().has("org.threads.feedDot"), "the dot stayed at the very top")
+        shot(app, "9-back-at-top")
+    }
+
     func testAGroupIsNewestFirstAndANewCardWaitsBehindADotUntilHeTapsIt() throws {
         try startFixture()
         let app = try launchPaired()
@@ -189,6 +231,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         // The group's head in view, its first card under it: where a new card's place is.
         let head = app.descendants(matching: .any)["org.threads.group.read"].firstMatch
         XCTAssertTrue(scrollList(app, head, band: { listBand(app) }) { distanceIntoBand($0, listBand(app)) }, "the group's head is not in sight")
+        nudgeDown(app)
         let before = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
         shot(app, "1-newest-first")
 
@@ -198,7 +241,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         let rest = try moment()
         XCTAssertFalse(rest.has("org.thread.\(Self.entering)"), "the new card pushed in over what he sees")
         let numbers = rest.label("org.threads.group.read").split { !$0.isNumber }
-        XCTAssertEqual(numbers, ["3"], "the head does not count the waiting card: \(rest.label("org.threads.group.read"))")
+        XCTAssertEqual(numbers, ["7"], "the head does not count the waiting card: \(rest.label("org.threads.group.read"))")
         XCTAssertEqual(dot.label, "Show new card")
         XCTAssertEqual(try XCTUnwrap(rest.top(Self.first)), before, accuracy: 1, "the card he sees moved while the new one waits")
         shot(app, "2-dot-waiting")
@@ -228,6 +271,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
         let app = try launchPaired()
         self.app = app
         XCTAssertTrue(app.descendants(matching: .any)["org.thread.\(Self.first)"].waitForExistence(timeout: 45), "no card for the gate hinge")
+        XCTAssertNotNil(settledTop(Self.first), "the gate hinge never came to rest")
+        nudgeDown(app)
         // Where the gate hinge rests once the opening scroll has settled (two reads alike).
         let held = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
         shot(app, "4-before-needs")
