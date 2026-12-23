@@ -98,7 +98,7 @@ describe('the release build of the app on Electron', () => {
     put('bin/codesign', '#!/bin/sh\necho "$*" >> "$CALLS"\n')
     const sign = (env: Record<string, string>): string => {
       const calls = path.join(temp(), 'calls')
-      const run = spawnSync('bash', [path.join(dir, 'native/build-intents-extension.sh'), path.join(dir, 'Walnut.app')], { encoding: 'utf8', env: { HOME: dir, PATH: `${dir}/bin:/usr/bin:/bin`, CALLS: calls, ...env } })
+      const run = spawnSync('bash', [path.join(dir, 'native/build-intents-extension.sh'), path.join(dir, 'Walnut.app')], { encoding: 'utf8', env: { HOME: dir, PATH: guardedPath([path.join(dir, 'bin')], '/usr/bin:/bin'), CALLS: calls, ...env } })
       expect(run.stderr).toBe('')
       return fs.readFileSync(calls, 'utf8').replaceAll(`${dir}/`, '').trim()
     }

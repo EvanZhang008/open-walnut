@@ -7860,7 +7860,7 @@ body.walnut-dragging {
    (tests/web/home-row-vars-not-inherited.test.ts). The reading pane's split and the tree's columns
    (a chat column: useReaderSplit, SessionPanel's chatColStyle; opening a tree pane is a click), a
    side bar's width and its place (HomeCompanionPanel), the Notes tree's widest (NotesPage), a thread
-   card's tallest (ThreadCommentCard). */
+   card's tallest (ThreadCommentCard), the room under a floated card's messages (land-on-decision.ts). */
 @property --reader-a { syntax: '*'; inherits: false; }
 @property --reader-b { syntax: '*'; inherits: false; }
 @property --tree-cols { syntax: '*'; inherits: false; }
@@ -7869,6 +7869,7 @@ body.walnut-dragging {
 @property --home-companion-left { syntax: '*'; inherits: false; }
 @property --notes-tree-max { syntax: '*'; inherits: false; }
 @property --thread-card-maxh { syntax: '*'; inherits: false; }
+@property --land-room { syntax: '*'; inherits: false; }
 .main-page-right {
   min-width: min(var(--home-row-floor, 0px), calc(100% - var(--home-todo-w, 0px) - var(--home-side-bars, 0) * var(--home-side-bar-floor)));
 }

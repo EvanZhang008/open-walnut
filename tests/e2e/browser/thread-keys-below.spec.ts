@@ -819,7 +819,7 @@ for (const width of WIDTHS) {
       await afterRest(page)
       await page.screenshot({ path: `${STILLS}/tall-${from}-${width}.png` })
       const now = await seen(first)
-      if (from === 'start') expect(Math.abs(now.top - was), 'from its start: the line stands where its top was').toBeLessThanOrEqual(1)
+      if (from === 'start') expect(Math.abs(now.top - was), 'from its start: the line stands where its top was').toBeLessThanOrEqual(1) // wall-clock-ok: px on the page, no clock
       else expect(now.top, 'from its middle: the line is at the top of his view').toBeLessThan(180)
       expect(now.top).toBeGreaterThanOrEqual(0)
       expect(now.undo, `${from}: his Undo is in sight`).toBe(true)

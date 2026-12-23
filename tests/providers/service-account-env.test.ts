@@ -70,7 +70,7 @@ describe('code loaded into a process that started without USER', () => {
     fs.writeFileSync(plugin, "import os from 'node:os'\nimport * as ns from 'node:os'\nconst name = (o) => o.userInfo()['username']\nconsole.log(name(os), name(ns.default), process.env.USER)\n")
     const main = path.join(dir, 'main.ts')
     fs.writeFileSync(main, `import { fillAccountEnv } from ${JSON.stringify(path.join(ROOT, 'src/lib/account-env.ts'))}\nfillAccountEnv()\nawait import(${JSON.stringify(plugin)})\n`)
-    const r = spawnSync(testBun()!, [main], { encoding: 'utf8', env: { HOME: dir, PATH: '/usr/bin:/bin', ...env } })
+    const r = spawnSync(testBun()!, [main], { encoding: 'utf8', env: { HOME: dir, PATH: guardedPath([], '/usr/bin:/bin'), ...env } })
     expect(r.stderr).toBe('')
     expect(r.stdout.trim()).toBe(`${me} ${me} ${me}`)
   })

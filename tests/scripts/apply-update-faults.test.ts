@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { guardedPath } from '../setup/exec-guard.js'
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../desktop/apply-update.sh')
 const SH = process.env.WALNUT_APPLY_SHELL?.split(' ') ?? ['/bin/sh']
@@ -80,7 +81,7 @@ v=$(cat "$app/Contents/version"); echo $v >> $dir/opened; mkdir $dir/opened-$v; 
   const child = spawn(sh[0], [...sh.slice(1), SCRIPT, String(app.pid), target, staged, log], {
     stdio: 'ignore',
     env: {
-      ...process.env, PATH: `${bin}:/usr/bin:/bin`, FAULT: fault, AT: String(at), OPEN_WALNUT_HOME: path.join(dir, 'no-home'),
+      ...process.env, PATH: guardedPath([bin], '/usr/bin:/bin'), FAULT: fault, AT: String(at), OPEN_WALNUT_HOME: path.join(dir, 'no-home'),
       WALNUT_APPLY_UPDATE_OPEN: opener, WALNUT_APPLY_UPDATE_STARTING: path.join(dir, 'starting'), WALNUT_APPLY_UPDATE_VERSION: '1.1.0',
       WALNUT_APPLY_UPDATE_MISSING_LOOKS: '3', WALNUT_APPLY_UPDATE_START_LOOKS: '8', WALNUT_APPLY_UPDATE_APP_TICKS: '20', ...env,
     },

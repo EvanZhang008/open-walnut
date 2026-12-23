@@ -97,8 +97,8 @@ describe('the answer is taken out of the unprocessed mic', () => {
     const { left, cutter } = listen(played, mic);
     const trueMs = delay / RATE * 1000;
     expect(cutter.lagMs).not.toBeNull();
-    expect(cutter.lagMs!).toBeGreaterThanOrEqual(trueMs - 8);
-    expect(cutter.lagMs!).toBeLessThanOrEqual(trueMs + 2);
+    // From 8 ms under the true delay to 2 ms over it.
+    expect(Math.abs(cutter.lagMs! - (trueMs - 3))).toBeLessThanOrEqual(5);
     expect(rms(left, 5 * RATE)).toBeLessThan(0.1 * rms(mic, 5 * RATE));
   });
 

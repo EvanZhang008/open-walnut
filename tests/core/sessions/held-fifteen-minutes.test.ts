@@ -146,7 +146,7 @@ describe('a held note goes within 15 minutes, whatever its target is doing', () 
       const at = boot + 3 * MIN + off;
       await note(sid, `qm-${i}`, at);
       const waited = (await walk([sid], boot, at + 60 * MIN)).get(sid)! - at;
-      expect(waited, `came ${off} ms after a lap`).toBeLessThanOrEqual(COLD_HOLD_MAX_MS);
+      expect(waited, `came ${off} ms after a lap`).toBeLessThanOrEqual(COLD_HOLD_MAX_MS); // wall-clock-ok: the test drives the clock (walk), no real time passes
       // Still held for the others it could go with: never earlier than the look ahead.
       expect(waited).toBeGreaterThanOrEqual(COLD_HOLD_MAX_MS - HOLD_EARLY_MS);
       expect(isQuietRowId((await getQueue(sid))[0]!.id)).toBe(quiet);
@@ -160,7 +160,7 @@ describe('a held note goes within 15 minutes, whatever its target is doing', () 
       const at = boot + 3 * MIN + off;
       await note(sid, `qm-${i}`, at);
       const waited = (await walk([sid], boot, at + 60 * MIN, { restartAt: at + 12 * MIN + 59_000 })).get(sid)! - at;
-      expect(waited).toBeLessThanOrEqual(COLD_HOLD_MAX_MS);
+      expect(waited).toBeLessThanOrEqual(COLD_HOLD_MAX_MS); // wall-clock-ok: the test drives the clock (walk), no real time passes
     }
   });
 
@@ -172,7 +172,7 @@ describe('a held note goes within 15 minutes, whatever its target is doing', () 
     for (const [i, sid] of [...stopped, ...live].entries()) await note(sid, `qm-f${i}`, at + i);
     const went = await walk([...live, ...stopped], boot, at + 60 * MIN);
     expect(went.size).toBe(9);
-    for (const t of went.values()) expect(t - at).toBeLessThanOrEqual(COLD_HOLD_MAX_MS);
+    for (const t of went.values()) expect(t - at).toBeLessThanOrEqual(COLD_HOLD_MAX_MS); // wall-clock-ok: the test drives the clock (walk), no real time passes
     expect(new Set(live.map((s) => went.get(s))).size).toBe(1);
     // Starts stay spread: never more than the cap in one lap.
     for (const t of new Set(stopped.map((s) => went.get(s)))) expect(stopped.filter((s) => went.get(s) === t).length).toBeLessThanOrEqual(QUIET_DELIVERIES_PER_LAP);

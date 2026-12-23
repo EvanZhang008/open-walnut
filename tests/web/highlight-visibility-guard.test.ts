@@ -165,7 +165,7 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // A card greyed in place after his Acknowledge (threads_ack_stays): its own controls, hidden with their room kept.
   'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
   // The reply places of a card another's write took (gone-stay.ts): Reply, the mic and send, off.
-  'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-gone] .org-thread-box-reply-key, .org-thread[data-ack-gone] :is(.org-thread-follow, .org-answer-words):not(:focus-within) .mic-btn-wrapper, .org-thread[data-ack-gone] :is(.org-thread-follow, .org-answer-words):not(:focus-within) .wn-input-send': CONTROL,
+  'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-gone] .org-thread-box-reply-key': CONTROL,
   // A box greyed in place in its card (threads_ack_stays): its own Acknowledge and menu, under its "Acknowledged".
   'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices)': CONTROL,
   // The seat of a chat card's quiet-line Acknowledge: a hidden copy of the stay's label and Undo, kept only for its width (chat-thread-card-foot.tsx SeatRoom).

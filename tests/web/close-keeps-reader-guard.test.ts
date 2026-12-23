@@ -28,7 +28,7 @@ const files = fs.readdirSync(DIR).filter((f) => /\.tsx?$/.test(f)).sort()
 const read = (f: string) => strip(fs.readFileSync(path.join(DIR, f), 'utf8'))
 
 /** Every form that writes a box's scroll; reads (`=== 0`, `- to`, `x = b.scrollTop`) never match. */
-const WRITE = /\bscroll(?:Top|Left)\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)\s*[\w.]*\.scroll(?:Top|Left)\b|\.scroll(?:To|By)?\(|scrollIntoView(?:IfNeeded)?\(|\bscroll(?:Top|Left)\s*:/
+const WRITE = /\bscroll(?:Top|Left)\s*(?:[-+*/]?=(?!=)|\+\+|--)|(?:\+\+|--)\s*[\w.]*\.scroll(?:Top|Left)\b|\.scroll(?:To|By)?\(|scrollIntoView(?:IfNeeded)?\(|(?<![.\w])scroll(?:Top|Left)\s*:/
 
 /** `file: the line as written (trimmed)` → why it writes the scroll. */
 const WRITES: Record<string, string> = {
@@ -61,7 +61,7 @@ const WRITES: Record<string, string> = {
 describe('a close keeps what he reads where it is', () => {
   it('the pattern finds every form of a write and no read', () => {
     for (const w of ['b.scrollTop = x', 'b.scrollTop += 5', 'b.scrollTop -= x', 'el.scrollTop++', '++el.scrollTop', 'el.scrollLeft--', 'b.scroll({ top: 3 })', 'b.scrollTo(0, 1)', 'b.scrollBy(0, 1)', 'el.scrollIntoView()', 'el.scrollIntoViewIfNeeded()', 'Object.assign(b, { scrollTop: 1 })']) expect(w, w).toMatch(WRITE)
-    for (const r of ['const st = b.scrollTop', 'if (b.scrollTop === 0) return', 'Math.abs(b.scrollTop - to)', 'b.scrollTop <= 0', 'b.scrollTop >= max', 'el.scrollHeight - el.clientHeight', 'onScroll()', 'scrollBoxOf(root)']) expect(r, r).not.toMatch(WRITE)
+    for (const r of ['const st = b.scrollTop', 'if (b.scrollTop === 0) return', 'Math.abs(b.scrollTop - to)', 'b.scrollTop <= 0', 'b.scrollTop >= max', 'el.scrollHeight - el.clientHeight', 'onScroll()', 'scrollBoxOf(root)', 'fill(b, at ? b.scrollTop : 0)']) expect(r, r).not.toMatch(WRITE)
   })
 
   it('every scroll write of web/src/components/org is listed', () => {
