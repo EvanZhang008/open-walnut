@@ -15,6 +15,9 @@
  *  - R4, below the view: it lands at once, no mark.
  *  - R5, the page shown again or the window focused again: every waiting card lands (he was away).
  * Nothing waits on the first draw, in a section he just opened, or in a folded one.
+ * A move his own action caused never waits (2026-12-23: a card he pressed Unsnooze on vanished and
+ * stood behind a dot above Working until he clicked it): R1 is for what others send. His actions are
+ * known where every write of his passes (api/own-thread-writes.ts ownMove), never per key.
  *
  * Measured each render for the cards new to their section (the page as the last commit laid it out)
  * and, while one waits or a top dot shows, on his scroll and resizes once a frame, each waiting card at
@@ -29,6 +32,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { OrgThread } from '@/api/org-threads';
 import { coveredTop, scrollBoxOf } from '@/utils/open-at-newest';
 import { listBarOf } from './thread-focus';
+import { onOwnWrite, ownMove } from '@/api/own-thread-writes';
 
 /** The view's top and bottom on the page: the scroll box clipped to the window. */
 export interface ViewSpan { top: number; bottom: number }
@@ -121,9 +125,10 @@ export interface Decided { waiting: Map<string, Place>; landed: Map<string, Land
 
 /**
  * Of `sections`, the cards new to an open section the last commit drew (`drawn`) and how each lands
- * now; `free`: cards he landed himself (a dot, a jump to it, his return). Pure but for the page.
+ * now; `free`: cards he landed himself (a dot, a jump to it, his return) and cards he just acted on
+ * (ownMove). Pure but for the page.
  */
-export function waitingIn(root: HTMLElement | null, sections: FeedSections, drawn: ReadonlyMap<string, ReadonlySet<string>> | null, free: ReadonlySet<string>): Decided {
+export function waitingIn(root: HTMLElement | null, sections: FeedSections, drawn: ReadonlyMap<string, ReadonlySet<string>> | null, free: Pick<ReadonlySet<string>, 'has'>): Decided {
   const out: Decided = { waiting: new Map(), landed: new Map() };
   if (!root || !drawn) return out;
   const view = viewOf(root);
@@ -140,6 +145,9 @@ export function waitingIn(root: HTMLElement | null, sections: FeedSections, draw
   }
   return out;
 }
+
+/** `landed` (the cards he landed himself) with the cards he just acted on (api/own-thread-writes.ts): none of them waits. */
+export const orHisOwn = (landed: ReadonlySet<string>, now?: number): Pick<ReadonlySet<string>, 'has'> => ({ has: (id) => landed.has(id) || ownMove(id, now) });
 
 /** One dot for each place where cards wait. */
 export interface FeedDot { key: string; ids: string[]; place: Place }
@@ -165,7 +173,7 @@ export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>,
   const [unseen, setUnseen] = useState<readonly string[]>([]);
   const [, setLook] = useState(0);
   // Read in render: the page as the last commit laid it out is where a new card would land.
-  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, free) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
+  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free)) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
   const waitSig = sig(decided.waiting);
   const latest = useRef({ sections, decided, waitSig });
   latest.current = { sections, decided, waitSig };
@@ -192,6 +200,11 @@ export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>,
     window.addEventListener('focus', back);
     return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
   }, [on, land]);
+  // A write of his to a card that waits (it went behind its dot before the write was sent) lands it.
+  useEffect(() => {
+    if (!on) return;
+    return onOwnWrite(() => { if ([...latest.current.decided.waiting.keys()].some((id) => ownMove(id))) setLook((n) => n + 1); });
+  }, [on]);
   // His scroll or a resize, once a frame while a card waits or a top dot shows: each waiting card at
   // its own place, drawn anew only when the set of waiting cards changes; a marked card whose head is
   // in view is seen (only its foot showing under the top edge is not).

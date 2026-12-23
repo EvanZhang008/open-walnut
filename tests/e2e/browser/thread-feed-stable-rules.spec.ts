@@ -13,6 +13,9 @@
  *  - two cards waiting in two sections: two dots;
  *  - a waiting card closed from another screen before it lands: its dot goes, nothing moves;
  *  - a jump to a waiting card (a card's parent button to it): it lands and comes into view.
+ *  - his own move: a card he pressed Unsnooze on lands at once at its new place among the cards he
+ *    sees, with no dot (his writes are known in the page's client, api/own-thread-writes.ts); the
+ *    same move made from another screen still waits behind its dot.
  * STILLS_OUT=<dir>: stills of R1 and R3 (the dot at its place, the dot at the top edge). Never production.
  */
 import fs from 'node:fs'
@@ -268,6 +271,51 @@ test('R5, two sections, a close elsewhere, a jump: what waits lands on his retur
   await expect(page.locator(sel(box, e))).toHaveCount(1)
   await expect.poll(() => page.locator(sel(box, e)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return r.top >= v.top - 1 && r.top < v.bottom }, box)).toBe(true)
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+})
+
+test('his own move: a card he pressed Unsnooze on lands at once among the cards he sees, no dot; the same move from another screen waits', async ({ page, request }) => {
+  const node = await taskNode(request, 'Mint')
+  const ids: string[] = []
+  for (let i = 0; i < 5; i++) ids.push(await nodeThread(request, node, 'answered'))
+  // Two cards from the middle of the list put aside: each comes back between cards he sees.
+  const [, mine, theirs] = ids as [string, string, string]
+  const until = new Date(Date.now() + 3 * 86_400_000).toISOString()
+  for (const id of [mine, theirs]) await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${id}`, { snooze: until })
+  if (!DARK) await page.setViewportSize({ width: 1440, height: 1400 })
+  const box = await openPane(page, node)
+  const fold = page.locator(`${box} [data-testid="org-threads-snoozed"]`)
+  if ((await fold.getAttribute('aria-expanded')) !== 'true') await fold.click()
+  await expect(page.locator(`${box} [data-testid="org-thread-list-snoozed"]`)).toBeVisible()
+  await settled(page, box)
+  const openCards = `${box} [data-show="open"] > [data-testid="org-thread"]`
+  expect(await cardIds(page, openCards)).toHaveLength(3)
+  await still(page, box, 'own-unsnooze-before')
+  // His press: the card is drawn among his open cards within a second, with a card below it, and no dot.
+  await page.locator(`${sel(box, mine)} [data-testid="org-thread-unsnooze"]`).click()
+  const pressed = Date.now()
+  await expect(page.locator(`${openCards}[data-thread-id="${mine}"]`)).toHaveCount(1, { timeout: 1_000 })
+  const took = Date.now() - pressed
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+  const order = await cardIds(page, openCards)
+  expect(order.indexOf(mine)).toBeLessThan(order.length - 1)
+  const seen = await page.locator(sel(box, mine)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return (Math.min(r.bottom, v.bottom, window.innerHeight) - Math.max(r.top, v.top)) / r.height }, box)
+  // Most of it shows (the list scrolled for his press: the panel's header may cover its first line).
+  expect(seen).toBeGreaterThan(0.8)
+  await still(page, box, 'own-unsnooze-after')
+  // The read after his write changes nothing more: still no dot.
+  await settled(page, box)
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+  // The same move made from another screen (never this page's write) waits behind its dot: the list
+  // at its top, so that card's place is among the cards he sees.
+  await page.mouse.move(5, 5)
+  await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+  await settled(page, box)
+  await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${theirs}`, { snooze: '' })
+  await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${theirs}"]`)).toHaveCount(1, { timeout: 15_000 })
+  expect(await page.locator(`${openCards}[data-thread-id="${theirs}"]`).count()).toBe(0)
+  await still(page, box, 'other-unsnooze-waits')
+  test.info().annotations.push({ type: 'own-unsnooze-ms', description: String(took) })
+  console.log(`[own-move] the card he unsnoozed was drawn ${took} ms after his press (order: ${order.indexOf(mine) + 1} of ${order.length})`)
 })
 
 test('R3: at the very top, the first Needs you card arrives: nothing he sees moves, the top dot shows, its click goes to the card, the dot goes', async ({ page, request }) => {

@@ -2,6 +2,7 @@ import { getDeviceToken, renewSignIn } from './device-token';
 import { noteAuthRefusal } from './unpaired';
 import { isLongPollPath, sameRead, type SameReadDeps } from './same-read-turn';
 import { asDeadlineError } from '../utils/request-failure';
+import { noteOwnWrite, threadsNamed } from './own-thread-writes';
 import { mintOpId, isWriteMethod, OP_ID_HEADER, WAIT_HEADER, DEFAULT_WRITE_WAIT_MS } from './op-id';
 import { leaderErrorMessage, noteResponseHeaders } from './leader-presence';
 import { readsSuspended, onReadLifecycle, pageHiddenSince } from './read-lifecycle';
@@ -399,6 +400,15 @@ function priorityOf(method: string, extra?: RequestExtra): FetchPriority {
 }
 
 async function request<T>(method: string, path: string, body?: unknown, extra?: RequestExtra): Promise<T> {
+  // A write of his to a thread frees its card from the feed's dot, from now until a moment after the
+  // answer (own-thread-writes.ts): the one place every write passes, so no key has to say so itself.
+  const own = isWriteMethod(method) && extra?.readOnly !== true && !extra?.background ? threadsNamed(path, body) : [];
+  if (!own.length) return send<T>(method, path, body, extra);
+  noteOwnWrite(own);
+  try { return await send<T>(method, path, body, extra); } finally { noteOwnWrite(own); }
+}
+
+async function send<T>(method: string, path: string, body?: unknown, extra?: RequestExtra): Promise<T> {
   // One op id per user action that writes, minted before the queue so every
   // attempt of this call carries the same one (a host replica dedupes by it).
   if (isWriteMethod(method) && !extra?.opId) extra = { ...extra, opId: mintOpId() };
