@@ -183,6 +183,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     FoldedStayLabel: card('"Acknowledged" with its Undo on the line of a card he acknowledged whole: drawn on that card\'s own line at his press'),
     'org-thread-folded-words': card('a folded line\'s subject and latest'),
     'org-thread-title': card('a folded line\'s subject'),
+    'org-thread-folded-latest': card('a folded line\'s latest words, inside its words: left out where the line has none to say (a row of the Tree that names a task draws its words with the title alone)'),
     'org-thread-undecided': card('a folded line\'s "Not decided yet" (threads_answer_before_ask): drawn by his question, never by his acknowledge'),
     'org-thread-folded-unread': card('a folded line\'s unread dot'),
     'org-thread-folded-writing': card('a folded line\'s "Writing" mark while the session writes its words (threads_card_stream): the stream draws it, never his acknowledge'),
