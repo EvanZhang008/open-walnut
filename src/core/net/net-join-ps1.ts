@@ -129,7 +129,7 @@ export function ownWalnutLinuxScript(): string {
     '# Counted and timed: a server that takes connections and never answers costs 5 minutes, not 30.',
     "# Quiet while it waits (each refused try is the wait, not a fault); the service's own log says why at the end.",
     'i=0; end=$(($(date +%s) + 300))',
-    `until curl -fs -o /dev/null --max-time 5 http://127.0.0.1:${APP_CONSOLE_PORT}/api/config; do`,
+    `until curl -H x-walnut-caller:windows -fs -o /dev/null --max-time 5 http://127.0.0.1:${APP_CONSOLE_PORT}/api/config; do`,
     '  i=$((i + 1))',
     "  if [ \"$i\" -ge 300 ] || [ \"$(date +%s)\" -ge \"$end\" ]; then journalctl --user -u open-walnut-web.service -n 30 --no-pager; echo 'Walnut did not start (above).'; exit 1; fi",
     '  sleep 1',
