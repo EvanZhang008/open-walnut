@@ -116,9 +116,10 @@ function pauseUntilBack(ms: number, signal?: AbortSignal): Promise<void> {
 export interface UploadRetryOptions {
   signal?: AbortSignal;
   /**
-   * How long transient failures may go on, from the first try, before the last
-   * one is thrown. Unset: no limit (an attachment in a composer waits for Walnut
-   * as long as it is attached; removing it aborts). A send that uploads at send
+   * How long transient failures may go on, from the first one (a long upload may
+   * take longer than this before it fails), before the last one is thrown. Unset:
+   * no limit (an attachment in a composer waits for Walnut as long as it is
+   * attached; removing it aborts). A send that uploads at send
    * time passes one, so its own error and retry take over.
    */
   budgetMs?: number;
@@ -133,7 +134,7 @@ export interface UploadRetryOptions {
  * A real failure, or an abort, is thrown at once.
  */
 export async function withUploadRetry<T>(attempt: () => Promise<T>, opts: UploadRetryOptions = {}): Promise<T> {
-  const started = Date.now();
+  let failedAt: number | undefined;
   const delay = opts.delay ?? uploadRetryDelay;
   let limited = 0;
   for (let i = 0; ; i++) {
@@ -142,8 +143,9 @@ export async function withUploadRetry<T>(attempt: () => Promise<T>, opts: Upload
     } catch (err) {
       if (isAbort(err) || opts.signal?.aborted || !isTransientUploadError(err)) throw err;
       if (err instanceof UploadAttemptError && err.maxTries && ++limited >= err.maxTries) throw err;
+      failedAt ??= Date.now();
       const wait = delay(i);
-      if (opts.budgetMs !== undefined && Date.now() - started + wait > opts.budgetMs) throw err;
+      if (opts.budgetMs !== undefined && Date.now() - failedAt + wait > opts.budgetMs) throw err;
       opts.onWaiting?.(err instanceof Error && err.message ? err.message : UPLOAD_WAITING);
       await pauseUntilBack(wait, opts.signal);
       if (opts.signal?.aborted) throw new DOMException('Upload cancelled', 'AbortError');

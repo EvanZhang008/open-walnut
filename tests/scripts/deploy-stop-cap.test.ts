@@ -11,11 +11,15 @@ import path from 'node:path'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 
-function run(body: string): { out: string; secs: number } {
+/** Who holds the stop: a dictation (its marker's name says so) or a task move, stamped ahead so it never ages out. */
+const DICTATION = ['stt-take-1', 'a dictation'] as const
+const MOVE = ['zz-task', 'move to cloud'] as const
+
+function run(body: string, holds: ReadonlyArray<readonly [string, string]> = [DICTATION], extra: Record<string, string> = {}): { out: string; secs: number } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-cap-'))
   try {
     fs.mkdirSync(path.join(dir, 'moves'))
-    fs.writeFileSync(path.join(dir, 'moves', 'm'), `${process.pid} ${Math.floor(Date.now() / 1000)} take-1 tok a dictation\n`)
+    for (const [id, what] of holds) fs.writeFileSync(path.join(dir, 'moves', id), `${process.pid} ${Math.floor(Date.now() / 1000) + 600} ${id} tok ${what}\n`)
     const t0 = Date.now()
     const out = execFileSync('bash', ['-c', `SERVE_ROOT=${ROOT} JS_RUN=true DQ_SCRIPT=x; . scripts/lib/deploy-queue.sh; set -euo pipefail; exec 2>&1; ${body}`], {
       cwd: ROOT, encoding: 'utf8', timeout: 30_000,
@@ -23,6 +27,7 @@ function run(body: string): { out: string; secs: number } {
         PATH: process.env.PATH, HOME: dir, TMPDIR: dir, WALNUT_DEPLOY_QUEUE_DIR: path.join(dir, 'q'), WALNUT_DEPLOY_MOVES_DIR_TEST: path.join(dir, 'moves'),
         WALNUT_DEPLOY_STOP_MAX_SECS: '4', WALNUT_DEPLOY_STOP_BUSY_SECS: '900', WALNUT_DEPLOY_IN_USE_TEST: '0 web', WALNUT_DEPLOY_LOAD_TEST: '9999',
         WALNUT_DEPLOY_QUIET_POLL_SECS: '1', WALNUT_DEPLOY_STOP_BUSY_POLL_SECS: '1', WALNUT_DEPLOY_MOVE_POLL_SECS: '1',
+        ...extra,
       },
     })
     return { out, secs: (Date.now() - t0) / 1000 }
@@ -38,6 +43,42 @@ describe('one cap over every wait before the stop', () => {
     expect(out).toContain('the move runs again after the restart')
   })
 
+  it('a task move is not cut at the cap: it keeps its own bound, beside a dictation too, and its time uses up none of the cap', () => {
+    const { out, secs } = run('dq_stop_clock; dq_hold_moves; echo "LEFT=$(dq_stop_left 999)"', [DICTATION, MOVE], { WALNUT_DEPLOY_STOP_MAX_SECS: '3', WALNUT_DEPLOY_MOVE_HOLD_SECS: '7' })
+    expect(secs).toBeGreaterThanOrEqual(6)   // date +%s counts whole seconds
+    expect(out).toContain('the move (task zz-task (move to cloud)) still runs at the end of its 7s hold')
+    expect(Number(/LEFT=(\d+)/.exec(out)![1])).toBeGreaterThan(0)
+    // The cap used up by other waits: a dictation is cut at once, a move still is not.
+    const after = run('DQ_STOP_BY=1; dq_hold_moves; echo STOPS', [MOVE], { WALNUT_DEPLOY_MOVE_HOLD_SECS: '2' })
+    expect(after.out).toContain('at the end of its 2s hold')
+    expect(run('DQ_STOP_BY=1; dq_hold_moves; echo STOPS').out).toContain('min already')
+  })
+
+  it('a dictation that goes on after a move ends waits what is left of the cap, and says its own bound', () => {
+    const { out } = run('dq_stop_clock; { sleep 2; rm "$WALNUT_DEPLOY_MOVES_DIR_TEST/zz-task"; } & dq_hold_moves; echo STOPS', [DICTATION, MOVE], { WALNUT_DEPLOY_MOVE_HOLD_SECS: '600' })
+    expect(out).toMatch(/runs a move \(task zz-task .*\n(.*\n)*.*runs a move \(task stt-take-1 .*\n(.*\n)*.*the move \(task stt-take-1 .* still runs/)
+  })
+
+  it('a sleeping Mac or a freeze that held the stop starts the cap again, the wait for a pause included; one that did not hold does not', () => {
+    const dev = fs.readFileSync(path.join(ROOT, 'scripts/dev-prod.sh'), 'utf8')
+    const wake = /^wait_for_full_wake\(\) \{\n[\s\S]*?^\}$/m.exec(dev)![0]
+    const used = 'DQ_STOP_MAX=500; DQ_STOP_BY=1; DQ_QUIET_WAITED=180; n=0'
+    const left = 'echo "LEFT=$(dq_stop_left 999) WAITED=$DQ_QUIET_WAITED"'
+    const env = { WALNUT_DEVPROD_WAKE_POLL_SECS: '0' }
+    expect(run(`${used}; full_wake() { n=$(( n + 1 )); (( n > 2 )); }; ${wake}\nwait_for_full_wake; ${left}`, [], env).out).toMatch(/LEFT=[45]\d\d WAITED=0/)
+    expect(run(`${used}; full_wake() { :; }; ${wake}\nwait_for_full_wake; ${left}`, [], env).out).toContain('LEFT=0 WAITED=180')
+    const freeze = 'mkdir -p "$(dq_dir)"; echo "$(( $(date +%s) + 2 )) a drill" > "$(dq_dir)/freeze"'
+    expect(run(`${used}; ${freeze}; dq_hold_freeze; ${left}`, []).out).toMatch(/the freeze ended[\s\S]*LEFT=[45]\d\d WAITED=0/)
+    expect(run(`${used}; dq_hold_freeze; ${left}`, []).out).toContain('LEFT=0 WAITED=180')
+  })
+
+  it('a Mac that slept inside a wait has the whole cap from its wake; a wake before the clock started adds nothing', () => {
+    const left = (wake: string) => Number(/LEFT=(\d+)/.exec(run(`dq_stop_clock; DQ_STOP_BY=$(( DQ_STOP_BY - 3600 )); WALNUT_DEPLOY_WAKE_TEST=$(( $(date +%s) - ${wake} )); echo "LEFT=$(dq_stop_left 999)"`, [], { WALNUT_DEPLOY_STOP_MAX_SECS: '180' }).out)![1])
+    expect(left('10')).toBeGreaterThan(160)
+    expect(left('10')).toBeLessThanOrEqual(170)
+    expect(left('7200')).toBe(0)
+  })
+
   it('a wait keeps its own bound when that is shorter, or when no clock runs (the runner, an older caller)', () => {
     expect(run('DQ_STOP_BY=$(( $(date +%s) + 100 )); dq_stop_left 7').out).toBe('7')
     expect(run('dq_stop_left 1800').out).toBe('1800')
@@ -51,8 +92,8 @@ describe('one cap over every wait before the stop', () => {
     expect(at('then dq_stop_clock; fi')).toBeLessThan(at('then dq_hold_moves; fi'))
     const lib = ['deploy-queue.sh', 'deploy-in-use.sh'].map((f) => fs.readFileSync(path.join(ROOT, 'scripts/lib', f), 'utf8')).join('\n')
     // Not under the cap, each for its reason: the gap (it ends before the clock starts), a freeze (a person
-    // set it) and the in-use defer (it never waits, it exits). A new hold before the stop joins one side.
-    const free = new Set(['dq_hold_gap', 'dq_hold_freeze', 'dq_hold_in_use', 'dq_hold_set', 'dq_hold_clear', 'dq_hold_note'])
+    // set it), the in-use defer (it never waits, it exits) and a waiting call's look (production is not its to stop). A new hold before the stop joins one side.
+    const free = new Set(['dq_hold_gap', 'dq_hold_freeze', 'dq_hold_in_use', 'dq_hold_set', 'dq_hold_clear', 'dq_hold_note', 'dq_wait_change'])
     const holds = [...lib.matchAll(/^(dq_hold_\w+|dq_wait_\w+)\(\) \{([\s\S]*?)^\}/gm)].filter((m) => !free.has(m[1]) && m[1] !== 'dq_wait_quiet_for')
     expect(holds.map((m) => m[1]).sort()).toEqual(expect.arrayContaining(['dq_hold_busy', 'dq_hold_moves', 'dq_wait_quiet']))
     for (const [, name, body] of holds) expect(body, name).toContain('dq_stop_left')

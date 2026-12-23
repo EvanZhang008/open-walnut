@@ -326,6 +326,17 @@ describe.concurrent('the deploy queue', () => {
     await runnerGone(f)
   }, 90_000)
 
+  it('after a wake a busy Mac holds the build for what the busy bound is past the gap, not the whole bound', async () => {
+    const f = fixture()
+    fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
+    const t0 = Math.floor(Date.now() / 1000)
+    // The bound (600 s) is 5 s past the gap: counted from the wake itself it would outlast this test.
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '595', WALNUT_DEPLOY_BUSY_GAP_SECS: '600', WALNUT_DEPLOY_WAKE_BUSY_SECS: '2', WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_WAKE_TEST: String(t0), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '0' }).done
+    expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 5)
+    await runnerGone(f)
+  }, 90_000)
+
   it('a busy Mac holds a build the in-use wait let go after the busy bound ran out, for its window from then (2026-12-18: load 100 to 311)', async () => {
     // 2026-12-18 the commit of 18:08:17Z waited for Walnut to be out of use until 19:01Z; its busy bound
     // (counted from that commit) had run out at 18:48Z, so the build began at once at a load of 100 on
@@ -672,6 +683,16 @@ esac
     // The hold ends at its bound, by the hold's clock (the marker is too young to age out first).
     expect(fs.readFileSync(path.join(g.queue, 'runner.log'), 'utf8')).toMatch(/still runs at the end of its 6s hold: the deploy goes/)
     await runnerGone(g)
+
+    // The cap before the stop (2 s here) bounds the build's wait for a dictation, never for a move.
+    for (const [task, bound] of [['mvtask-5', 6], ['stt-take-5', 2]] as const) {
+      const c = fixture()
+      marker(c, task, process.pid, Math.floor(Date.now() / 1000) + 3_600)
+      const r = await call(c, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_STOP_MAX_SECS: '2', WALNUT_DEPLOY_MOVE_HOLD_SECS: '6' }).done
+      expect(r.code, r.stderr).toBe(0)
+      expect(fs.readFileSync(path.join(c.queue, 'runner.log'), 'utf8')).toContain(`still runs at the end of its ${bound}s hold: the deploy goes`)
+      await runnerGone(c)
+    }
 
     // A marker of a server no longer alive, and one older than the hold: no wait.
     const h = fixture()
@@ -1031,6 +1052,38 @@ echo "$bundle" > "$here/.walnut-web-swap-bundle"
     expect(deploys(f).filter((d) => d.kind === 'start').map((d) => d.sha)).toEqual([head])
     await runnerGone(f)
   }, 60_000)
+
+  it('a waiting runner starts again once its scripts changed, keeping the requests; not for a file that does not parse or load (2026-12-23: a runner two hours old kept the old gap)', async () => {
+    const f = fixture()
+    stampNow(f) // production just restarted
+    const lib = path.join(f.repo, 'scripts', 'lib', 'deploy-queue.sh')
+    const src = fs.readFileSync(lib, 'utf8')
+    const write = (text: string) => { fs.writeFileSync(`${lib}.new`, text); fs.renameSync(`${lib}.new`, lib) }
+    const log = () => { try { return fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8') } catch { return '' } }
+    // Each round of the wait writes next-at anew.
+    const round = () => { try { return fs.statSync(path.join(f.queue, 'next-at'), { bigint: true }).mtimeNs } catch { return 0n } }
+    const nextRound = async () => { const was = round(); await until(() => round() > was, 60_000, 'the runner to turn') }
+    // An hour's gap, longer than the test may run: only the changed script's gap lets the deploy go.
+    const waits = call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '3600' })
+    await until(() => round() > 0n, 60_000, 'the runner to wait')
+    const pid = runnerPid(f)
+    write(`${src}\ndq_half() {\n`)
+    await nextRound()
+    await nextRound()
+    write(`${src}\necho "$A_NAME_NOBODY_SET" > /dev/null\n`) // parses, and fails as it loads
+    await nextRound()
+    await nextRound()
+    expect(runnerPid(f)).toBe(pid)
+    expect(log()).not.toMatch(/starts again/)
+    write(`${src}\nDQ_GAP=1\n`)
+    const r = await waits.done
+    expect(r.code, r.stderr).toBe(0)
+    expect(r.stdout).toMatch(/production serves it now/)
+    expect(log()).toMatch(/runner \d+: the deploy scripts changed since it started; it starts again with them/)
+    expect(log()).toMatch(/runner \d+ started \(gap 1s/)
+    expect(deploys(f).filter((d) => d.kind === 'start')).toHaveLength(1)
+    await runnerGone(f)
+  }, 150_000)
 
   it('a runner lock left by a dead runner is taken over', async () => {
     const f = fixture()

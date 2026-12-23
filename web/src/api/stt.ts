@@ -5,7 +5,7 @@
 import { apiGet, apiPost, apiDelete } from './client';
 import { asDeadlineError } from '../utils/request-failure';
 import { deadlineSignal } from '../utils/deadline-signal';
-import { withUploadRetry } from './upload-retry';
+import { UploadAttemptError, withUploadRetry } from './upload-retry';
 
 /** How long a clip waits for a Walnut that does not answer (a deploy's restart takes seconds) before it fails. */
 export const CLIP_RESEND_BUDGET_MS = 60_000;
@@ -162,12 +162,24 @@ export async function transcribeAudio(
   /** A caller's own cancel, where it was said when not the page (a plugin: `plugin:<id>`), and the take id it was uploaded under while it recorded. */
   opts: { signal?: AbortSignal; surface?: string; take?: string } = {},
 ): Promise<TranscribeResult> {
-  const deadline = deadlineSignal(finalPassTimeoutMs(typeof audio === 'string' ? audio.length * 0.75 : audio.size));
+  const limitMs = finalPassTimeoutMs(typeof audio === 'string' ? audio.length * 0.75 : audio.size);
   // The page it was said on (a session, a plugin's composer), kept with the recording.
   const surface = (opts.surface ?? location.pathname).slice(0, 100);
-  const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
+  // Each try has the whole deadline, so one that failed late takes nothing from the next. A try the
+  // deadline ended is not sent again: Walnut has the clip and still hears it.
+  const timedOut = new AbortController();
+  const tries = opts.signal ? AbortSignal.any([opts.signal, timedOut.signal]) : timedOut.signal;
+  const inTime = async (send: (signal: AbortSignal) => Promise<Response>): Promise<TranscribeResult> => {
+    const deadline = deadlineSignal(limitMs);
+    try {
+      return await readTranscript(await send(opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline));
+    } catch (err) {
+      if (deadline.aborted) timedOut.abort();
+      throw err;
+    }
+  };
   // A restart may fall on the stop: the clip is sent again once Walnut answers, instead of a red Retry.
-  const res = await withUploadRetry(() => typeof audio === 'string'
+  return withUploadRetry(() => inTime((signal) => typeof audio === 'string'
     ? sttFetch('/api/stt/transcribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -179,7 +191,13 @@ export async function transcribeAudio(
       headers: { 'Content-Type': 'application/octet-stream' },
       body: audio,
       signal,
-    }), { signal, budgetMs: CLIP_RESEND_BUDGET_MS });
+    })), { signal: tries, budgetMs: CLIP_RESEND_BUDGET_MS });
+}
+
+/** A proxy's answers while Walnut restarts behind it: the clip is sent again, as when nobody answers. */
+const RESTARTING_STATUS = new Set([502, 503, 504]);
+
+async function readTranscript(res: Response): Promise<TranscribeResult> {
   if (!res.ok) {
     let message = res.statusText;
     let recordingId: string | undefined;
@@ -188,15 +206,15 @@ export async function transcribeAudio(
       if (data.error) message = data.error;
       if (typeof data.recordingId === 'string') recordingId = data.recordingId;
     } catch { /* use statusText */ }
-    throw new SttTranscribeError(message, recordingId);
+    throw new SttTranscribeError(message, recordingId, RESTARTING_STATUS.has(res.status));
   }
   return res.json();
 }
 
 /** A failed final pass; `recordingId` when the server kept the clip, so Retry hears it again in place. */
-export class SttTranscribeError extends Error {
-  constructor(message: string, readonly recordingId?: string) {
-    super(message);
+export class SttTranscribeError extends UploadAttemptError {
+  constructor(message: string, readonly recordingId?: string, restarting = false) {
+    super(message, restarting);
     this.name = 'SttTranscribeError';
   }
 }

@@ -64,6 +64,9 @@ unset WALNUT_DEPLOY_RUNNER
 if [[ "${WALNUT_DEPLOY_RUNNER_LOOP:-0}" == "1" ]]; then
   # Its own deploys are plain runs of this script.
   unset WALNUT_DEPLOY_RUNNER_LOOP
+  # What the runner runs, read before it is loaded: once it changes, the runner starts again on it (dq_reload).
+  DQ_CODE=("$DQ_SCRIPT" "$(dirname "$DQ_SCRIPT")"/lib/deploy-*.sh)
+  DQ_LOADED="$(cksum "${DQ_CODE[@]}" 2>/dev/null)" || DQ_LOADED=""
   # shellcheck source=lib/deploy-queue.sh
   source "$DQ_LIB"
   dq_runner || true

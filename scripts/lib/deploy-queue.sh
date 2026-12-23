@@ -124,22 +124,27 @@ dq_busy_load() {
 # 86) 110 of the user's 143 keys in Chrome took over 50 ms for four minutes. A Deploy-Urgent commit
 # waits for nothing. WALNUT_DEPLOY_STOP_BUSY_POLL_SECS (10) is how often it looks.
 # One cap over every wait between a ready build and the stop: a pause in the input, the Mac's load, a
-# move or a dictation, and the looks repeated after them. dev-prod.sh starts it once the gap since the
+# dictation, and the looks repeated after them. dev-prod.sh starts it once the gap since the
 # last restart is over (dq_stop_clock); each wait then lasts at most what is left (dq_stop_left).
 # 2026-12-23: a build was ready at 00:54:54Z and production stopped at 01:32Z, after 18 minutes for a
 # pause, 15 for the load, 1 for a pause again and a dictation that could have held 30 more, each within
-# its own bound. A dictation or a move cut by the restart goes on after it (the recorder keeps the clip
-# and sends it again). A freeze and a sleeping Mac are not under it: a person set one, and the other
-# cannot restart. WALNUT_DEPLOY_STOP_MAX_SECS (180). Guard: tests/scripts/deploy-stop-cap.test.ts.
+# its own bound. A dictation cut by the restart goes on after it (the recorder keeps the clip and sends
+# it again). Not under it, and none of its time counts: a task move (one that takes 15 minutes would be
+# cut by every restart; it keeps DQ_MOVE_HOLD), a freeze (a person set it) and a sleeping Mac (it cannot
+# restart). WALNUT_DEPLOY_STOP_MAX_SECS (180). Guard: tests/scripts/deploy-stop-cap.test.ts.
 DQ_STOP_MAX="${WALNUT_DEPLOY_STOP_MAX_SECS:-180}"
 [[ "$DQ_STOP_MAX" =~ ^[0-9]+$ ]] && DQ_STOP_MAX=$(( 10#$DQ_STOP_MAX )) || DQ_STOP_MAX=180
 DQ_STOP_BY=""
-dq_stop_clock() { DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); }
+# Started again after a freeze or a sleeping Mac held the stop: the waits before it count no more.
+dq_stop_clock() { DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); DQ_QUIET_WAITED=0; }
 # How long a wait with a bound of its own of $1 s may still last: all of it before dq_stop_clock ran.
 dq_stop_left() {
-  local left
-  [[ -n "$DQ_STOP_BY" ]] || { printf '%s' "$1"; return 0; }
-  left=$(( DQ_STOP_BY - $(date +%s) ))
+  local left by="$DQ_STOP_BY" wake
+  [[ -n "$by" ]] || { printf '%s' "$1"; return 0; }
+  # A Mac that slept inside a wait: the cap counts from its wake, or production stops as the user returns.
+  wake="$(dq_last_wake)"
+  [[ "$wake" =~ ^[0-9]+$ ]] && (( wake + DQ_STOP_MAX > by )) && by=$(( wake + DQ_STOP_MAX ))
+  left=$(( by - $(date +%s) ))
   (( left > 0 )) || left=0
   (( left < $1 )) || left=$1
   printf '%s' "$left"
@@ -270,11 +275,12 @@ dq_low_disk() {
 # nothing. A move cut anyway (a forced deploy, a crash) runs again by itself after the boot.
 DQ_MOVE_HOLD="${WALNUT_DEPLOY_MOVE_HOLD_SECS:-1800}"
 [[ "$DQ_MOVE_HOLD" =~ ^[0-9]+$ ]] || DQ_MOVE_HOLD=1800
-# "task <id> (<what>)" of a switch production runs now, else nothing. The data home is
+# "task <id> (<what>)" of a switch production runs now, else nothing; a move before a dictation, whose
+# hold is the shorter one (dq_is_take). The data home is
 # production's (an OPEN_WALNUT_HOME a caller's shell leaked never stands in for it), a rehearsal's
 # own; WALNUT_DEPLOY_MOVES_DIR_TEST stands in for the folder in tests.
 dq_moving() {
-  local dir f pid at task token what now
+  local dir f pid at task token what now take=""
   if [[ -n "${WALNUT_DEPLOY_MOVES_DIR_TEST:-}" ]]; then dir="$WALNUT_DEPLOY_MOVES_DIR_TEST"
   elif dq_rehearsal && [[ -n "${OPEN_WALNUT_HOME:-}" ]]; then dir="${OPEN_WALNUT_HOME%/}/local/running-switches"
   else dir="$HOME/.open-walnut/local/running-switches"; fi
@@ -287,37 +293,47 @@ dq_moving() {
     [[ "$pid" =~ ^[0-9]+$ && "$at" =~ ^[0-9]+$ ]] || continue
     (( pid > 1 && now - at < DQ_MOVE_HOLD )) || continue
     kill -0 "$pid" 2>/dev/null || continue
-    printf 'task %s (%s)' "${task:-unknown}" "${what:-a switch}"
+    what="task ${task:-unknown} (${what:-a switch})"
+    if dq_is_take "$what"; then take="$what"; continue; fi
+    printf '%s' "$what"
     return 0
   done
-  return 0
+  printf '%s' "$take"
 }
+# Whether that is a dictation (its marker is named stt-take-<id>, src/core/stt/take-ahead.ts), no move.
+dq_is_take() { [[ "$1" == "task stt-take-"* ]]; }
 
 # Right before production is stopped (dev-prod.sh, after its build and smoke boot): a move that
 # started while those ran holds the stop too (2026-11-12: a build took 28 minutes at a load of 70,
 # a move began 18 minutes in, and the restart cut it). Waits while dq_moving names one, at most
-# DQ_MOVE_HOLD from the start of this wait, and says which task. WALNUT_DEPLOY_MOVE_POLL_SECS (5)
+# DQ_MOVE_HOLD from the start of this wait (a dictation: what is left of the cap, dq_stop_left, which a
+# move's time does not use up), and says which task. WALNUT_DEPLOY_MOVE_POLL_SECS (5)
 # is how often it looks. Portable to bash 3.2.
 dq_hold_moves() {
-  local moving start now max poll="${WALNUT_DEPLOY_MOVE_POLL_SECS:-5}"
+  local moving start now was by kind said="" poll="${WALNUT_DEPLOY_MOVE_POLL_SECS:-5}"
   [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
   moving="$(dq_moving)"
   [[ -n "$moving" ]] || return 0
-  max="$(dq_stop_left "$DQ_MOVE_HOLD")"
-  if (( max == 0 )); then dq_log "production runs a move ($moving), but the restart has waited $(( DQ_STOP_MAX / 60 )) min already: production stops, and the move runs again after the restart"; return 0; fi
-  start="$(date +%s)"
-  dq_log "production runs a move ($moving): stopping it waits for the move to end, until $(dq_clock "$(( start + max ))") at the latest"
-  dq_hold_set "for a move production runs ($moving) to end, until $(dq_utc "$(( start + max ))") at the latest"
+  start="$(date +%s)"; now=$start
   while :; do
-    now="$(date +%s)"
-    sleep "$(( start + max - now < poll ? (start + max > now ? start + max - now : 1) : poll ))"
-    moving="$(dq_moving)"
-    if [[ -z "$moving" ]]; then dq_log "the move ended: production stops now"; dq_hold_clear; return 0; fi
-    now="$(date +%s)"
-    if (( now - start >= max )); then
-      dq_log "the move ($moving) still runs at the end of its ${max}s hold: production stops, and the move runs again after the restart"
+    kind=move; by=$(( start + DQ_MOVE_HOLD ))
+    if dq_is_take "$moving"; then kind=take; by=$(( now + $(dq_stop_left "$(( by - now ))") )); fi
+    if (( now >= by )); then
+      if [[ -z "$said" ]]; then dq_log "production runs a move ($moving), but the restart has waited $(( DQ_STOP_MAX / 60 )) min already: production stops, and the move runs again after the restart"
+      else dq_log "the move ($moving) still runs at the end of its $(( by - start ))s hold: production stops, and the move runs again after the restart"; fi
       dq_hold_clear; return 0
     fi
+    # Said again when a move follows a dictation, or the other way: the bound is another one.
+    if [[ "$said" != "$kind" ]]; then
+      said=$kind
+      dq_log "production runs a move ($moving): stopping it waits for the move to end, until $(dq_clock "$by") at the latest"
+      dq_hold_set "for a move production runs ($moving) to end, until $(dq_utc "$by") at the latest"
+    fi
+    sleep "$(( by - now < poll ? by - now : poll ))"
+    was=$now; now="$(date +%s)"
+    [[ "$kind" == take || -z "$DQ_STOP_BY" ]] || DQ_STOP_BY=$(( DQ_STOP_BY + now - was ))
+    moving="$(dq_moving)"
+    if [[ -z "$moving" ]]; then dq_log "the move ended: production stops now"; dq_hold_clear; return 0; fi
   done
 }
 
@@ -453,6 +469,7 @@ dq_hold_freeze() {
   while [[ -n "$(dq_frozen)" ]]; do sleep "$poll"; done
   dq_log "the freeze ended: production stops now"
   dq_hold_clear
+  dq_stop_clock
 }
 
 # Where dev-prod.sh keeps its stamps (its default_tmpdir, or a rehearsal's state dir).
@@ -708,6 +725,25 @@ dq_start_runner() {
 
 dq_log() { printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
 
+# A runner lives as long as anything waits, on the code it loaded at its start (2026-12-23: one started two
+# hours before a change of these files landed kept the old gap of an hour). Between two rounds, with no
+# deploy running, it starts again as the changed scripts, in the same environment; the requests stay. A
+# file that does not parse or load (main being written) is left until it changes again. One process a round.
+dq_reload() {
+  local q="$1" f code
+  [[ -n "${DQ_LOADED:-}" ]] || return 0
+  code="$(cksum "${DQ_CODE[@]}" 2>/dev/null)" || return 0
+  [[ "$code" != "$DQ_LOADED" && "$code" != "${DQ_UNPARSED:-}" ]] || return 0
+  for f in "${DQ_CODE[@]}"; do
+    bash -n "$f" 2>/dev/null || { DQ_UNPARSED="$code"; return 0; }
+  done
+  # And one that parses but fails as it loads would end this runner with requests waiting.
+  bash -c 'set -euo pipefail; . "$1"' _ "$DQ_LIB" > /dev/null 2>&1 < /dev/null || { DQ_UNPARSED="$code"; return 0; }
+  dq_log "runner $$: the deploy scripts changed since it started; it starts again with them, and what waits stays"
+  dq_unlock "$q"
+  WALNUT_DEPLOY_RUNNER_LOOP=1 exec bash "$DQ_SCRIPT"
+}
+
 # ── The runner ───────────────────────────────────────────────────────────────
 dq_runner() {
   local q; q="$(dq_dir)"
@@ -718,7 +754,7 @@ dq_runner() {
   rm -f "$q/disk" "$q/holding" "$q/frozen" "$q/in-use" "$q/stop-in-use"
   trap 'dq_unlock "'"$q"'"' EXIT
   dq_log "runner $$ started (gap ${DQ_GAP}s, ${DQ_USE_GAP}s while Walnut is in use)"
-  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" disk_since="" nogap web web_refused="" frozen frozen_said="" inuse=0 urgent="" use="" use_said="" urgent_said="" stop use_until use_end use_seen=0 use_where="" req_at urgent_now held_at=0 use_go="" wmem
+  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" hold_said="" disk_since="" nogap web web_refused="" frozen frozen_said="" inuse=0 urgent="" use="" use_said="" urgent_said="" stop use_until use_end use_seen=0 use_where="" req_at urgent_now held_at=0 use_go="" wmem
   while :; do
     served="$(dq_served)"; served_sha="${served%% *}"; built="${served##* }"
     # Requests production already carries are answered.
@@ -738,6 +774,7 @@ dq_runner() {
       if [[ -n "$(ls "$q/requests" 2>/dev/null)" ]] && dq_lock "$q"; then continue; fi
       break
     fi
+    dq_reload "$q"
     # A freeze holds every deploy, a web swap too, until its time (dq_frozen).
     frozen="$(dq_frozen)"
     if [[ -n "$frozen" ]]; then
@@ -823,15 +860,15 @@ dq_runner() {
     # files at a load of 86 with 379 MB of memory free, during the user's call).
     bfrom=$last
     [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at - DQ_GAP > bfrom )) && bfrom=$(( req_at - DQ_GAP ))
-    # And from the Mac's last wake, at most DQ_BUSY_GAP past the oldest commit (wakes come every
+    # And from the Mac's last wake (a gap before it, as for a commit), at most DQ_BUSY_GAP past the oldest commit (wakes come every
     # few minutes on a closed lid, and must not hold a deploy for good; DQ_WAKE_BUSY below gives each
     # wake its own window too, however old the commit): the bound ran out while it
     # slept, and the deploy of 2026-12-10 19:50 PT began in a dark wake, slept with the lid, and ran
     # its build when the lid opened at 20:49, into the wake's own rush (load 179, swap 5.8 of 7 GB,
     # the vite build at 2.9 GB beside the server catching up every window).
     wake="$(dq_last_wake)"
-    if [[ "$wake" =~ ^[0-9]+$ ]] && (( wake > bfrom )); then
-      bfrom=$wake
+    if [[ "$wake" =~ ^[0-9]+$ ]] && (( wake - DQ_GAP > bfrom )); then
+      bfrom=$(( wake - DQ_GAP ))
       [[ "$req_at" =~ ^[0-9]+$ ]] && (( bfrom > req_at + DQ_BUSY_GAP )) && bfrom=$(( req_at + DQ_BUSY_GAP ))
     fi
     # A Deploy-Urgent commit (a security or data fix) waits for no busy Mac either: counted from the
@@ -889,14 +926,16 @@ dq_runner() {
       elif [[ -z "$urgent" ]]; then dq_log "nobody has used Walnut for $(( DQ_USE_IDLE / 60 )) min: the deploy goes"; fi
       use_go=
     fi
-    # A move production runs now: the build waits for it, no longer than the stop would (DQ_STOP_MAX);
-    # the stop looks again (dq_hold_moves).
-    mhold=$(( DQ_MOVE_HOLD < DQ_STOP_MAX ? DQ_MOVE_HOLD : DQ_STOP_MAX ))
+    # A move production runs now: the build waits for it, at most DQ_MOVE_HOLD from now; for a dictation
+    # no longer than the stop would (DQ_STOP_MAX). The stop looks again (dq_hold_moves).
+    mhold=$DQ_MOVE_HOLD
     if [[ "$nogap" != "1" ]]; then
       moving="$(dq_moving)"
       if [[ -n "$moving" ]]; then
-        [[ -n "${hold_since:-}" ]] || { hold_since="$now"; dq_log "production runs a move ($moving): the deploy waits for it to end, until $(dq_clock "$(( now + mhold ))") at the latest"; }
+        if dq_is_take "$moving" && (( DQ_STOP_MAX < mhold )); then mhold=$DQ_STOP_MAX; fi
+        [[ -n "${hold_since:-}" ]] || hold_since="$now"
         if (( now < hold_since + mhold )); then
+          [[ "${hold_said:-}" == "$mhold" ]] || { hold_said=$mhold; dq_log "production runs a move ($moving): the deploy waits for it to end, until $(dq_clock "$(( hold_since + mhold ))") at the latest"; }
           dq_put "$q/next-at" "$(( hold_since + mhold ))"; dq_put "$q/moving" "$moving"
           held_at=$(( now + 5 ))
           sleep 5
@@ -907,7 +946,7 @@ dq_runner() {
         dq_log "the move ended (or its marker is past ${DQ_MOVE_HOLD} s): the deploy goes"
       fi
     fi
-    hold_since=; rm -f "$q/moving"
+    hold_since=; hold_said=; rm -f "$q/moving"
     rm -f "$q/next-at"
     # The newest commit of now. A waiting commit it does not carry goes alone, in
     # turn, unless that would take production back past the build it serves (a

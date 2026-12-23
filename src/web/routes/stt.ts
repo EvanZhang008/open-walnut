@@ -20,7 +20,7 @@ import { bootPolicy } from '../../core/boot-policy.js';
 import { noteSttVocabWritten, vocabWords } from '../../core/stt/vocab.js';
 import { NeedsLeaderError } from '../../core/replication/needs-leader.js';
 import { COPY_AS_OF_HEADER } from '../../core/replication/kinds/gate.js';
-import { finishTake, hearRest, hearWavIn, noteLiveDraft, TAKE_ID, MAX_TAKE_BYTES, type TakeResult } from '../../core/stt/take-ahead.js';
+import { finishTake, hearRest, hearWavIn, holdUntilText, noteLiveDraft, TAKE_ID, MAX_TAKE_BYTES, type TakeResult } from '../../core/stt/take-ahead.js';
 import { log } from '../../logging/index.js';
 
 export const sttRouter = Router();
@@ -126,15 +126,16 @@ sttRouter.post('/transcribe', express.json({ limit: '35mb' }), async (req: Reque
         // The part heard while it recorded (take-ahead.ts), when the clip is that take.
         const take = raw && typeof fields.take === 'string' && TAKE_ID.test(fields.take) ? fields.take : null;
         const current = take ? getOrCreateEngine(config) : null;
-        const ahead = take ? await finishTake(take, raw!, {
-          format, language: effectiveLanguage,
-          engine: current ? { name: current.name, ...(current.model ? { model: current.model } : {}) } : null,
-        }).catch((e: unknown) => {
-          log.stt.warn(`Take ${take}: the part heard ahead could not be used (${e instanceof Error ? e.message : String(e)}); hearing the whole clip`);
-          return null;
-        }) : null;
-        result = (ahead && take && await hearRest(take, ahead, hearWavIn(effectiveLanguage, config)))
-          || await transcribeAudio(config, sttReq);
+        result = !take ? await transcribeAudio(config, sttReq) : await holdUntilText(take, async () => {
+          const ahead = await finishTake(take, raw!, {
+            format, language: effectiveLanguage,
+            engine: current ? { name: current.name, ...(current.model ? { model: current.model } : {}) } : null,
+          }).catch((e: unknown) => {
+            log.stt.warn(`Take ${take}: the part heard ahead could not be used (${e instanceof Error ? e.message : String(e)}); hearing the whole clip`);
+            return null;
+          });
+          return (ahead && await hearRest(take, ahead, hearWavIn(effectiveLanguage, config))) || await transcribeAudio(config, sttReq);
+        });
       } catch (engineErr) {
         // Record the failure next to the saved audio so the recordings list
         // shows WHY this one has no text (and offers re-transcribe).

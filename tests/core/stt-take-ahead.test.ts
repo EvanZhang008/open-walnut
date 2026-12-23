@@ -11,16 +11,27 @@ import { join } from 'node:path';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('stt-take-ahead'));
+/** The deploy holds taken and not let go, by token. */
+const held = vi.hoisted(() => new Map<string, string>());
+vi.mock('../../src/core/sessions/running-switches.js', async (original) => {
+  const real = await original<typeof import('../../src/core/sessions/running-switches.js')>();
+  return {
+    ...real,
+    markSwitchRunning: (id: string, what: string) => { const token = real.markSwitchRunning(id, what); held.set(token, id); return token; },
+    clearSwitchRunning: (id: string, token: string) => { held.delete(token); return real.clearSwitchRunning(id, token); },
+  };
+});
 
 import { WALNUT_HOME } from '../../src/constants.js';
 import {
-  appendToTake, finishTake, hearRest, dropTake, noteLiveDraft, sameRepeat, decodeStart,
+  appendToTake, finishTake, hearRest, holdUntilText, dropTake, noteLiveDraft, sameRepeat, decodeStart,
   _resetTakesForTest, _takeCountForTest, _tuneTakesForTest, _takeDirForTest,
   MAX_TAKES, TAKE_IDLE_MS, HOLD_IDLE_MS, _takeHoldsDeployForTest, _sweepTakesForTest, _takeDecoderForTest, _takeSettledSecForTest, type HearWav, type EngineId,
 } from '../../src/core/stt/take-ahead.js';
 import { decodeToPcm } from '../../src/core/stt/audio-convert.js';
 import { SETTLE_MIN_SEC } from '../../src/core/stt/take-settle.js';
 import { removeBlockRepeat } from '../../src/lib/audio-block-repeat.js';
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
 import { pcmToWav, wavPcm } from '../../src/core/stt/wav-segment.js';
 import { speechPcm, repeatBlocks, RATE } from '../helpers/speech-pcm.js';
 
@@ -208,6 +219,53 @@ describe('the deploy hold', () => {
     expect(_takeHoldsDeployForTest(ID)).toBe(true);
     await dropTake(ID);
     expect(_takeHoldsDeployForTest(ID)).toBe(false);
+  });
+
+  it('does not go because the machine slept: only a minute awake without a part ends it', async () => {
+    const { hear } = stubHear();
+    let wall = Date.now();
+    let mono = 0;
+    __resetSleepLedgerForTest({ now: () => wall, monoNow: () => mono });
+    try {
+      await appendToTake(ID, 0, SMALL.subarray(0, 1000), opts(hear));
+      wall += 10 * 60_000;   // asleep: the monotonic clock stands still
+      _sweepTakesForTest(wall);
+      expect(_takeHoldsDeployForTest(ID)).toBe(true);
+      wall += HOLD_IDLE_MS + 5_000; mono += HOLD_IDLE_MS + 5_000;
+      _sweepTakesForTest(wall);
+      expect(_takeHoldsDeployForTest(ID)).toBe(false);
+      expect(_takeCountForTest()).toBe(1);
+    } finally { __resetSleepLedgerForTest(null); }
+  });
+
+  it('is not taken by an append still being written when its take ended', async () => {
+    const { hear } = stubHear();
+    await appendToTake(ID, 0, SMALL.subarray(0, 1000), opts(hear));
+    _sweepTakesForTest(Date.now() + HOLD_IDLE_MS + 5_000);
+    const late = appendToTake(ID, 1000, SMALL.subarray(1000, 2000), opts(hear));
+    // Microtasks alone: the append is past its checks and its write, which needs the event loop, is not done.
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    const dropped = dropTake(ID);
+    expect(await late).toMatchObject({ ok: true });
+    expect(await dropped).toBe(true);
+    expect([...held.values()]).toEqual([]);
+  });
+
+  it('lasts until the stop has its text, past the take itself, also when the engine fails', async () => {
+    const slow = hangingHear();
+    const { hear } = stubHear();
+    const clip = pcmToWav(speechPcm(60, 3));
+    await appendInParts(ID, clip, 1, hear);
+    await caughtUp(ID, 60);
+    const text = holdUntilText(ID, async () => hearRest(ID, (await finishTake(ID, clip, stopOpts()))!, slow.hear));
+    await vi.waitFor(() => expect(slow.hear).toHaveBeenCalled(), { timeout: 10_000 });
+    expect(_takeCountForTest()).toBe(0);
+    expect([...held.values()]).toEqual([`stt-take-${ID}-text`]);
+    slow.release();
+    expect((await text)!.text).toContain('late');
+    expect([...held.values()]).toEqual([]);
+    await expect(holdUntilText(ID, async () => { throw new Error('engine gone'); })).rejects.toThrow('engine gone');
+    expect([...held.values()]).toEqual([]);
   });
 });
 

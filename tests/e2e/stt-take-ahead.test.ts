@@ -144,8 +144,14 @@ describe('a long take heard ahead through the real server', () => {
     const clip = pcmToWav(speechPcm(6))
     expect((await append('take-e2e-hold-01', 0, clip.subarray(0, 4000))).status).toBe(200)
     await vi.waitFor(() => expect(existsSync(marker('take-e2e-hold-01'))).toBe(true))
-    expect((await stop(clip, 'take-e2e-hold-01')).status).toBe(200)
-    await vi.waitFor(() => expect(existsSync(marker('take-e2e-hold-01'))).toBe(false))
+    // The stop holds it until the engine has answered, past the take's own hold.
+    const text = `${marker('take-e2e-hold-01')}-text`
+    engine.mockImplementation(async () => {
+      await vi.waitFor(() => { expect(existsSync(text)).toBe(true); expect(existsSync(marker('take-e2e-hold-01'))).toBe(false) })
+      return { text: 'held', durationMs: 1, engine: 'stub' }
+    })
+    expect(await stop(clip, 'take-e2e-hold-01')).toMatchObject({ status: 200, body: { text: 'held' } })
+    await vi.waitFor(() => expect(existsSync(text)).toBe(false))
 
     expect((await append('take-e2e-hold-02', 0, clip.subarray(0, 4000))).status).toBe(200)
     await vi.waitFor(() => expect(existsSync(marker('take-e2e-hold-02'))).toBe(true))

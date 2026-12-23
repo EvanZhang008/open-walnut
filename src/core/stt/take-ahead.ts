@@ -21,6 +21,7 @@ import { readFile, appendFile, mkdir, rm, chmod, readdir, stat } from 'node:fs/p
 import { join } from 'node:path';
 import { TMP_DIR } from '../../constants.js';
 import type { BlockRepeatVerdict } from '../../lib/audio-block-repeat.js';
+import { awakeBetween } from '../../lib/sleep-ledger.js';
 import { getConfig } from '../config-manager.js';
 import type { Config } from '../types.js';
 import { decodeToPcm, convertTimeoutMs } from './audio-convert.js';
@@ -127,7 +128,7 @@ function serial<T>(t: Take, fn: () => Promise<T>): Promise<T> {
 function sweep(now = Date.now()): void {
   for (const t of takes.values()) {
     if (!t.finishing && now - t.touchedAt > TAKE_IDLE_MS) void forget(t, 'idle');
-    else if (!t.finishing && now - t.touchedAt > HOLD_IDLE_MS) release(t);
+    else if (!t.finishing && awakeBetween(t.touchedAt, now) > HOLD_IDLE_MS) release(t);
   }
   done.sweep(now);
   if (!takes.size && !done.size && sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
@@ -140,7 +141,9 @@ function release(t: Take): void {
   t.hold = null;
 }
 
+/** Not for a take that ended meanwhile (while its append was written): nothing would let that hold go. */
 function holdDeploy(t: Take): void {
+  if (takes.get(t.id) !== t || t.stopped) return;
   t.hold ??= markSwitchRunning(holdName(t.id), 'a dictation is being heard ahead');
 }
 
@@ -512,6 +515,16 @@ export async function hearRest(id: string, ahead: HeardAhead, hear: HearWav): Pr
     heardAheadSec: Math.round(ahead.aheadSec * 10) / 10,
     aheadEngineMs,
   };
+}
+
+/**
+ * Runs `hear`, all the stop does until the take has its text, with a deploy held: the take's own hold
+ * goes once its samples are read (finishTake), before its tail or the whole clip is heard.
+ */
+export async function holdUntilText<T>(id: string, hear: () => Promise<T>): Promise<T> {
+  const name = `${holdName(id)}-text`;
+  const token = markSwitchRunning(name, 'a dictation is being transcribed');
+  try { return await hear(); } finally { void clearSwitchRunning(name, token); }
 }
 
 /** Hears one piece of a take through the normal engine path in `language`, with `config` or the current one. */

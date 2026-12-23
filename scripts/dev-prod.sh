@@ -1688,7 +1688,7 @@ fi
 # A build the queue started before its gap ended stops the old server only at the gap's end
 # (dq_hold_gap), so restarts stay a gap apart.
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_gap; fi
-# From here every wait before the stop shares one cap (15 minutes).
+# From here every wait before the stop shares one cap (3 minutes; a task move has its own bound).
 if declare -F dq_stop_clock >/dev/null; then dq_stop_clock; fi
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_moves; fi
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
@@ -1720,6 +1720,8 @@ wait_for_full_wake() {
     sleep "${WALNUT_DEVPROD_WAKE_POLL_SECS:-10}"
   done
   dq_hold_clear
+  # The time it slept used up none of the cap (dq_hold_freeze does the same).
+  if declare -F dq_stop_clock >/dev/null; then dq_stop_clock; fi
   echo "The Mac is awake: the deploy goes on." >&2
 }
 wait_for_full_wake
