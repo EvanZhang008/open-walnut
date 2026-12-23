@@ -135,7 +135,9 @@ export function askWaitsOn(cur: OrgThread, patch: Pick<ThreadPatch, 'supersedes'
   if (cur.closed || patch.close || patch.reopen || liveHeld(cur, 'letter') || liveHeld(cur, 'choice')) return null;
   if (!wroteSinceNeeds(cur)) return null;
   // Put off in his newest words: his answer to an earlier question brings nothing back.
-  const newest = hisSinceAsk(cur).find((m) => !isReactionOnly(m.text));
+  // A button he pressed is his answer, whatever it says ("Not yet").
+  const labels = new Set([...(cur.options ?? []), ...((cur.askAfterAnswer?.patch.options as Array<{ label: string }> | undefined) ?? [])].map((o) => o.label.trim()));
+  const newest = hisSinceAsk(cur).find((m) => !isReactionOnly(m.text) && !labels.has(m.text.trim()));
   if (newest && putsOff(newest.text)) return newest;
   const last = lastWordOnAsk(cur);
   if (!last) return cur.askAfterAnswer ? hisSinceAsk(cur)[0] ?? null : null;

@@ -110,12 +110,38 @@ describe('a decision asked again on its own card', () => {
     expect(await card(t.id)).toMatchObject({ state: 'needs', options: [{ label: OPTIONS[0]!.label }, { label: OPTIONS[1]!.label }] })
   })
 
+  it('new choices kept aside behind his question come back without the old one', async () => {
+    const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
+    await later(); await patchThread(NODE, t.id, AGAIN, BY)
+    await later(); await says(t.id, 'What does watering through the pipe mean? Is it the real pipe?')
+    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], since_you_wrote: 'Looking into what the pipe means now', ...KIND }, BY)
+    const held = (await card(t.id)).askAfterAnswer
+    expect(held?.patch.options).toMatchObject([{ label: 'Roses' }, { label: 'Herbs' }])
+    expect(held?.patch.ask ?? '').not.toContain('watering')
+  })
+
+  it('a "Not yet" button he pressed is his answer, never words that put it off', async () => {
+    const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
+    await later(); await says(t.id, OPTIONS[1]!.label)
+    await later(); await patchThread(NODE, t.id, AGAIN, BY, undefined, { author: true, withAnswer: true })
+    expect((await card(t.id)).state).toBe('needs')
+  })
+
+  it('a question given only in its words has an id of its own once its choices are others', async () => {
+    const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
+    await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], ...KIND }, BY)
+    expect((await card(t.id)).askId).not.toBe(t.askId)
+  })
+
   it('two code reviews are two decisions, whatever words they share; the same question on the same one is one', () => {
     const options = OPTIONS.map((o) => o.label)
     const pruning = { id: 'th-aaaaaaaaaaaa', kind: 'thread' as const, title: 'Code review waits for you', asks: { ask: 'Is the code review for the pruning schedule ready to publish?', options, about: 'https://example.com/reviews/101' } }
     expect(otherAsksRefusal([pruning], {}, { ask: 'Is the code review for the greenhouse night alarm ready to publish?', options })).toBeNull()
     expect(otherAsksRefusal([pruning], {}, { ask: pruning.asks.ask, options, about: 'https://example.com/reviews/102' })).toBeNull()
     expect(otherAsksRefusal([pruning], {}, { ask: pruning.asks.ask, options, about: 'https://example.com/reviews/101' })).toContain(pruning.id)
+    // Two ids that link one plan are two reviews.
+    const plan = 'https://example.com/plan'
+    expect(otherAsksRefusal([{ ...pruning, asks: { ...pruning.asks, about: `CR-101 ${plan}` } }], {}, { ask: pruning.asks.ask, options, about: `CR-202 ${plan}` })).toBeNull()
   })
 
   it('a second card asking the same decision is still refused; one asking another is not', async () => {

@@ -31,10 +31,11 @@ const questionOf = (t: OrgThread) => ({ ask: threadAskText(t), ...(t.options?.le
 
 /**
  * A thread still in needs asks him another question now. One only in its summary (no `ask` written
- * either time) is not judged: a summary's first line is no stable question.
+ * either time) is judged by its choices alone: a summary's first line is no stable question.
  */
 function asksAnother(prev: OrgThread, t: OrgThread): boolean {
-  if (!prev.ask?.trim() && !t.ask?.trim()) return false;
+  const labels = (x: OrgThread) => (x.options ?? []).map((o) => o.label.trim()).sort().join('\n');
+  if (!prev.ask?.trim() && !t.ask?.trim()) return !!prev.options?.length && !!t.options?.length && labels(prev) !== labels(t);
   const was = questionOf(prev);
   const now = questionOf(t);
   const about = (x: OrgThread) => `${x.ask ?? ''}\n${x.reply ?? ''}`;

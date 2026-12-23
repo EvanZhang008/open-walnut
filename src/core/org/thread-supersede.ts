@@ -11,7 +11,7 @@
  * line); `separate_reason` says why the others are other decisions. Neither: 409
  * other_open_asks, naming them. Only for an ask of the SAME decision: the same question and choices, on the same thing
  * (sameDecision; 2026-12-23: a decision on one change was refused as the one another card held on another change).
- * One asked in other words is read by meaning where a card opens (thread-one-matter-check.ts), never by shared words here. Only a task's
+ * One asked in other words is the session's to see: thread_create's answer lists its open threads. Shared words alone never refuse it here. Only a task's
  * own asks are read: his own threads and other teams' asks are same-ask.ts's.
  *
  * Every id `supersedes` names is acted on or refused, never dropped without a word (2026-11-25, the

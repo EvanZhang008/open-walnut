@@ -1584,7 +1584,9 @@ function answeredWith(file: ThreadsFile, id: string, patch: ThreadPatch, by: Thr
  * and the decision is kept on the thread (`askAfterAnswer`, the newest held one replacing an older).
  */
 function holdAsk(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source: ThreadTextSource | undefined, opts: UpdateOpts, forId: string): { file: ThreadsFile; thread: OrgThread } {
-  const had = find(file, id).askAfterAnswer;
+  const was = find(file, id);
+  const had = was.askAfterAnswer;
+  const given = patch;
   // Asked again on the same card: this decision, whatever the write says of it (thread-return.ts).
   patch = { ...patch, decision: patch.decision ?? 'same' };
   let newer = !opts.keepAside;
@@ -1600,6 +1602,8 @@ function holdAsk(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWr
   // Nor does an ask with no words of its own (a card line with no summary) take its description off.
   if (had?.patch.reply !== undefined && (said === 'reply' || !asks.reply?.trim())) delete asks.reply;
   const before = had?.patch;
+  // New choices kept aside never wait under the question of the ones before.
+  if (withoutOldQuestion({ ...was, ...(before ? { ask: before.ask, options: before.options as OrgThread['options'] } : {}) }, given, by).ask === '') asks.ask = '';
   const whole: ThreadPatch = { ...(before ? { ask: before.ask, reply: before.reply, latest: before.latest, options: before.options } : {}), ...asks, ...(said && asks.reply ? { reply_is: said } : {}) };
   for (const k of Object.keys(whole) as Array<keyof ThreadPatch>) if (whole[k] === undefined) delete whole[k];
   const next: OrgThread = { ...answered.thread, askAfterAnswer: { patch: whole, by, at, for: forId, ...(source ? { source } : {}), ...(opts.line ? { line: true as const } : {}), ...(opts.author ? { author: true as const } : {}) }, updatedAt: at, by };
