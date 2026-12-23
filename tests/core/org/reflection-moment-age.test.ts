@@ -233,8 +233,9 @@ describe('review of e1b20d7bf1', () => {
     const dir = path.join(process.cwd(), 'src/core/org/reflection')
     const offenders: string[] = []
     for (const f of await fs.readdir(dir)) {
-      // records.ts and nightly.ts write the day record and the nightly note, dated by saidAt; judge.ts reads quotes.
-      if (!f.endsWith('.ts') || ['records.ts', 'nightly.ts', 'judge.ts', 'moment-age.ts'].includes(f)) continue
+      // records.ts and nightly.ts write the day record and the nightly note, dated by saidAt; judge.ts reads quotes;
+      // step-gate.ts gives the quote to the step check to read (findingInstruction), never to a session.
+      if (!f.endsWith('.ts') || ['records.ts', 'nightly.ts', 'judge.ts', 'moment-age.ts', 'step-gate.ts'].includes(f)) continue
       const src = await fs.readFile(path.join(dir, f), 'utf-8')
       for (const m of src.matchAll(/\$\{[^}]*user_quote[^}]*\}/g)) offenders.push(`${f}: ${m[0]}`)
     }

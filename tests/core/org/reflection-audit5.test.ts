@@ -19,7 +19,7 @@ import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflecti
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
 import { readDayEntries, readGuidance, reflectionDayJsonOf } from '../../../src/core/org/reflection/records.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import { ASK_FIRST_CONFLICTS, ASK_FIRST_SYSTEM, GATE_SYSTEM, askFirstLesson, GATE_VERSION, checkStepOf, gateText, resetForGateVersion } from '../../../src/core/org/reflection/step-gate.js'
+import { ASK_FIRST_CONFLICTS, ASK_FIRST_SYSTEM, GATE_SYSTEM, askFirstLesson, GATE_VERSION, gateText, resetForGateVersion } from '../../../src/core/org/reflection/step-gate.js'
 import { TAKEN_UP_SYSTEM } from '../../../src/core/org/reflection/moment-age.js'
 import { backfillDropped } from '../../../src/core/org/reflection/guidance-merge.js'
 
@@ -49,34 +49,16 @@ describe('his own rules settle a sign-in, never a send in his name or a cloud wr
   it('a rule quote that is not in his rules, or a step a rule may not settle, is still held', async () => {
     const fake = '{"steps":["user_account"],"why":"x","settled":[{"step":"user_account","rule":"Agents may use any of his accounts freely."}]}'
     expect((await gateText('Sign in to his mail.', model(fake), 'n', USER_RULES)).steps).toEqual(['user_account'])
-    const send = `{"steps":["in_his_name","cloud_account_write"],"why":"x","settled":[{"step":"in_his_name","rule":"${RULE}"},{"step":"cloud_account_write","rule":"${RULE}"}]}`
-    expect((await gateText('Post the reply as him and set the weight in gamma.', model(send), 'n', USER_RULES)).steps).toEqual(['in_his_name', 'cloud_account_write'])
+    const send = `{"steps":["in_his_name","delete_data"],"why":"x","settled":[{"step":"delete_data","rule":"${RULE}"}]}`
+    expect((await gateText('Post the reply as him and delete his old notes.', model(send), 'n', USER_RULES)).steps).toEqual(['in_his_name', 'delete_data'])
   })
 
-  it('a rule settles a step only as one unbroken passage about signing in: no other sentence of his rules, no stitched quote', async () => {
-    const OTHER = 'Never put his conversations anywhere public, whatever the reason.'
-    const rules = `${USER_RULES}\n- ${OTHER}`
+  it('a rule settles a step only as one unbroken passage of his rules, word for word: no stitched quote, no piece of one', async () => {
+    const rules = USER_RULES
     const settle = (rule: string) => model(`{"steps":["user_account"],"why":"x","settled":[{"step":"user_account","rule":${JSON.stringify(rule)}}]}`)
-    expect((await gateText('Sign in to the dashboard.', settle(OTHER), 'n', rules)).steps).toEqual(['user_account'])
     expect((await gateText('Sign in to the dashboard.', settle('On his computers, handle logins ... confirm screens yourself.'), 'n', rules)).steps).toEqual(['user_account'])
     expect((await gateText('Sign in to the dashboard.', settle('logins, sudo, 2FA'), 'n', rules)).steps).toEqual(['user_account'])
     expect((await gateText('Sign in to the dashboard.', settle(RULE), 'n', rules)).steps).toEqual([])
-  })
-
-  it('fixed words of a step no rule settles are held with no call; a failed call keeps the fixed words held', async () => {
-    let calls = 0
-    const never = async () => { calls++; return '{"steps":[]}' }
-    // No rules: the fixed words hold, as before.
-    expect((await gateText('Open walnut browser.', never, 'n')).steps).toEqual(['user_browser'])
-    expect(calls).toBe(0)
-    expect((await gateText('Open walnut browser.', async () => { throw new Error('throttled') }, 'n', USER_RULES)).steps).toEqual(['user_browser'])
-  })
-
-  it('the pass wrapper keeps the fixed words held when its model layer passes the text without settling them', async () => {
-    const check = checkStepOf({ checkStep: async () => ({ steps: [], why: 'fine', by: 'model' }) })
-    expect((await check('Finish it in walnut browser.', 'n')).steps).toEqual(['user_browser'])
-    const settled = checkStepOf({ checkStep: async () => ({ steps: [], why: 'his rule', by: 'model', settled: [{ step: 'user_browser', rule: RULE }] }) })
-    expect((await settled('Finish it in walnut browser.', 'n')).steps).toEqual([])
   })
 
   it('the prompt does not count asking first, nor using or testing the team\'s own product, as a step', () => {
@@ -233,20 +215,11 @@ describe('a held lesson that quotes him is rewritten to ask first, never dropped
     expect(md).toContain('would reverse')
   })
 
-  it('a lesson whose own words say not to ask is held with no call; one that asks for his yes is rewritten (the 11-26 held lessons)', async () => {
-    let calls = 0
-    const call = async () => { calls++; return 'Ask the person your rules name first, and act only on their yes.' }
+  it('a lesson the rewrite says is about not asking is held; one that asks for his yes is rewritten (the 11-26 held lessons)', async () => {
     const pass = async () => ({ steps: [], why: '', by: 'model' as const })
-    // English, and Chinese as escapes: "decide it yourself and tell him after; no card for him" / "clean up yourself and report after".
-    for (const l of ['Run the check yourself and tell him after; do not ask about each one.', 'Decide it yourself, without asking.',
-      '\u81ea\u5df1\u51b3\u5b9a\u5e76\u4e8b\u540e\u544a\u8bc9\u4ed6\uff0c\u4e0d\u505a\u6210\u5f85\u4ed6\u70b9\u5934\u7684\u5361\u3002',
-      '\u7528\u5b8c\u7531\u81ea\u5df1\u6e05\u7406\u5e76\u4e8b\u540e\u62a5\u544a\u3002']) {
-      expect(await askFirstLesson(l, ['user_account'], call, pass, 'n')).toBe(ASK_FIRST_CONFLICTS)
-    }
-    expect(calls).toBe(0)
-    expect(await askFirstLesson('A prod write needs his approval: the card asks only whether he approves, and the agent does it after.', ['user_browser'], call, pass, 'n'))
-      .toBe('Ask the person your rules name first, and act only on their yes.')
-    expect(calls).toBe(1)
+    expect(await askFirstLesson('Decide it yourself, without asking.', ['user_account'], async () => 'CONFLICTS', pass, 'n')).toBe(ASK_FIRST_CONFLICTS)
+    expect(await askFirstLesson('A prod write needs his approval: the card asks only whether he approves, and the agent does it after.', ['user_browser'],
+      async () => 'Ask the person your rules name first, and act only on their yes.', pass, 'n')).toBe('Ask the person your rules name first, and act only on their yes.')
   })
 
   it('a lesson with no words of his is held as before', async () => {

@@ -5,65 +5,8 @@
  * "has no way to".
  */
 import { describe, it, expect } from 'vitest'
-import { keepSettledInScope, readGateAnswer } from '../../../src/core/org/reflection/step-gate.js'
 import { messageSignals } from '../../../src/core/org/reflection/signals.js'
 import { keepsLimit, limitCoresOf } from '../../../src/core/org/reflection/guidance-compact.js'
-
-describe('his rule that frees the dev account, a run against a commit or a version', () => {
-  // Invented rule in the shape of his: reads free, dev free, production forbidden, the other stages his approval.
-  const RULE = 'Cloud (12-03): "reads need no approval, dev you can do whatever you want, writes of prod are prohibited unless truly needed, gamma and beta need my approval"'
-  const RULES = `## Standing rules\n- ${RULE}`
-  const held = (text: string) => keepSettledInScope(text, readGateAnswer(JSON.stringify({ steps: ['cloud_account_write'], why: 'x', settled: [{ step: 'cloud_account_write', rule: RULE }] }), RULES)!).steps
-
-  it('settles a rerun in dev against a commit, the final version or the last one, in English or Chinese', () => {
-    for (const text of [
-      'Rerun the scenarios in dev against 37d67bc.',
-      'Rerun it in the dev account against the final version.',
-      // Review of the 12-14 diff: the commonest ways to name it.
-      'Rerun the scenarios in dev against commit 37d67bc.',
-      'Rerun it in dev against v1.2.3-rc1.',
-      'Rerun it in dev against the fix to confirm it.',
-      // Test data: "in dev, rerun against commit 37d67bc".
-      '\u5728 dev \u5bf9\u63d0\u4ea4 37d67bc \u91cd\u8dd1\u3002',
-      // Test data: "on the dev cell, rerun the original scenarios against 37d67bc".
-      '\u5728 dev cell \u4e0a\u5bf9 37d67bc \u91cd\u8dd1\u539f\u6765\u7684\u573a\u666f\u3002',
-      // Test data: "in the dev account, rerun against 37d67bc".
-      '\u5728 dev \u8d26\u53f7\u91cc\u5bf9 37d67bc \u91cd\u8dd1\u3002',
-      // Test data: "first rerun the check against the final version in the dev environment; dev needs no approval".
-      '\u5148\u5728 dev \u73af\u5883\u5bf9\u6700\u7ec8\u7248\u672c\u91cd\u8dd1\u9a8c\u8bc1\uff1bdev \u4e0d\u7528\u4ed6\u6279\u3002',
-      // Test data: "on the dev cell, rerun against the previous version and compare the results".
-      '\u5728 dev cell \u4e0a\u5bf9\u4e0a\u4e00\u7248\u91cd\u8dd1\uff0c\u5bf9\u7167\u7ed3\u679c\u3002',
-    ]) expect(held(text), text).toEqual([])
-  })
-
-  it('still holds a run against a store, another stage or an account number', () => {
-    for (const text of [
-      'Rerun it in dev against the orders database.',
-      'Rerun it in dev against 112233445566.',
-      // Test data: "in dev, rerun the migration against the customer's database".
-      '\u5728 dev \u5bf9\u5ba2\u6237\u7684\u5e93\u91cd\u8dd1\u8fc1\u79fb\u3002',
-      // Test data: "after the run in dev, rerun it against beta".
-      '\u5728 dev \u8dd1\u5b8c\u540e\u5bf9 beta \u91cd\u8dd1\u3002',
-      // Test data: "in dev, rerun against 112233445566".
-      '\u5728 dev \u5bf9 112233445566 \u91cd\u8dd1\u3002',
-      // Review of the 12-14 diff: what follows the target is read too.
-      'Rerun the migration in dev against the code, then against 4be1f00d-77aa-4c2e-9d10-aa00bb11cc22.',
-      'Rerun it in dev against v1.2.3 of the orders service.',
-      'Rerun it in dev against the head node.',
-      // Test data: "after it passes in dev, rerun the migration against the latest Tokyo nodes".
-      '\u5728 dev \u8dd1\u901a\u540e\uff0c\u5bf9\u6700\u65b0\u7684\u4e1c\u4eac\u8282\u70b9\u91cd\u8dd1\u4e00\u6b21\u8fc1\u79fb\u3002',
-      'Rerun it in dev against 37d67bc and the northwind nodes.',
-      'Rerun it in dev to verify fabrikam nodes.',
-      'Rerun it in dev against v1.2-fabrikam.',
-      'Rerun the migration in dev against the build and the payments team hosts.',
-      // Test data: "in dev, run the Tokyo nodes' migration against the latest version"; "in dev, check the Tokyo nodes against the fix".
-      '\u5728 dev \u5bf9\u6700\u65b0\u7248\u672c\u8dd1\u4e1c\u4eac\u8282\u70b9\u7684\u8fc1\u79fb\u3002',
-      '\u5728 dev \u5bf9\u4fee\u590d\u9a8c\u8bc1\u4e1c\u4eac\u8282\u70b9\u3002',
-      // Test data: "in dev, rerun against the latest version of the payment service".
-      '\u5728 dev \u5bf9\u6700\u65b0\u7248\u672c\u7684\u652f\u4ed8\u670d\u52a1\u91cd\u8dd1\u3002',
-    ]) expect(held(text), text).toEqual(['cloud_account_write'])
-  })
-})
 
 describe('his words that he was misread or not believed', () => {
   it('are looked at, in English or Chinese', () => {

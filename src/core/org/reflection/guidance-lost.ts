@@ -17,7 +17,7 @@ import { log } from '../../../logging/index.js';
 import { rewriteLeft, stillLeft } from '../../sessions/agent-memory-keep.js';
 import { sessionNowOf } from './candidates.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
-import { checkCached, checkStepOf, gatedByWords, verdictOf } from './step-gate.js';
+import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
 import { QUOTE_SPAN_RE } from './guidance-budget.js';
 import { appendDayNote, guidanceFileOf, readGuidanceStrict, restoreGuidanceLines, waitingFileOf, type GuidanceLine } from './records.js';
@@ -31,13 +31,13 @@ import type { TidyDeps } from './guidance-tidy.js';
 /**
  * The clauses of the lines a rewrite kept that no line of the file holds by their words: a line said shorter can drop
  * a rule of its own (2026-12-06 audit: a node shortened six lines by hand to make room, each kept enough words to
- * read as kept, and six rules left with nobody told). Split at semicolons and full stops, 6 characters or more. Pure.
+ * read as kept, and six rules left with nobody told). Split at semicolons and full stops, 4 characters or more (2 in Chinese). Pure.
  */
 export function clausesLeft(before: readonly string[], after: readonly string[]): string[] {
   const file = normalizeForQuote(after.join('\n'));
   const kept = new Set(after.map((t) => normalizeForQuote(t)));
   return before.filter((t) => !kept.has(normalizeForQuote(t))).flatMap((t) => t.split(/[;\uff1b\u3002]|(?<=\.)\s+/))
-    .map((x) => x.trim().replace(/\s+\(from [^)]*\)\s*$/, '').replace(/[.,;:\s\u3002\uff0c\uff1b]+$/, '')).filter((x) => normalizeForQuote(x).length >= 6 && !file.includes(normalizeForQuote(x)));
+    .map((x) => x.trim().replace(/\s+\(from [^)]*\)\s*$/, '').replace(/[.,;:\s\u3002\uff0c\uff1b]+$/, '')).filter((x) => normalizeForQuote(x).length >= (/[\u4e00-\u9fff]/.test(x) ? 2 : 4) && !file.includes(normalizeForQuote(x)));
 }
 
 /**
@@ -55,7 +55,7 @@ export function limitLinesLost(before: readonly string[], kept: readonly string[
 const HIS_WORDS_RE = /["\u201c\u300c\u300e]/;
 
 /** Lost sentences named in one note; guidance-more.md holds them all. */
-const LEFT_NAMED_MAX = 12;
+const LEFT_NAMED_MAX = 20;
 /** Lines kept as the mark. */
 const SEEN_LINES_MAX = 200;
 /** A lost sentence still gone this long after the note is named once more, then never again. */
@@ -183,7 +183,7 @@ export function lostNote(file: string, since: string, left: readonly string[], n
       `Put ${his.length === 1 ? 'it' : 'each'} back in ${file} as it was, the quote word for word and whole; to make room, shorten the words around a quote or other lines, never the quote. Drop one only if the user himself withdrew it.`,
     ] : []),
     ...(left.length ? [
-      `Your rewrite of the team guidance stands. Since ${since} it lost ${left.length === 1 ? 'this sentence' : 'these sentences'}, and not by the reflection (no line of it holds ${left.length === 1 ? 'it' : 'them'} now); ${left.length === 1 ? 'it is' : 'all are'} kept word for word in ${more}:`,
+      `Your rewrite of the team guidance stands. Since ${since} it lost ${left.length === 1 ? 'this rule' : 'these rules'}, and not by the reflection (no line of it holds ${left.length === 1 ? 'it' : 'them'} now); ${left.length === 1 ? 'it is' : 'all are'} kept word for word in ${more}:`,
       ...left.slice(0, LEFT_NAMED_MAX).map((x) => `- ${x}`),
       ...(left.length > LEFT_NAMED_MAX ? [`- ... and ${left.length - LEFT_NAMED_MAX} more there`] : []),
       `If you (or a subagent shortening the file) left out one that still holds, say it again in ${file}, shorter or in another line. One dropped on purpose needs nothing.`,
@@ -243,13 +243,13 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const heldHis = new Set<string>();
   for (const t of before.filter((x) => his(x) && quoteGone(x))) {
     const outside = outsideQuotes(t);
-    if (gatedByWords(outside)) { heldHis.add(t); continue; }
-    if (!toldHeld.has(normalizeForQuote(t))) continue;
-    // Named by the step check: still held when what it says outside the quotes is (a failed check holds it).
+    // Not put back when what it says outside the quotes is held. No verdict holds only one the check named before: any
+    // other goes back, and is read with the rest of the lines later (review of the 12-23 change: one failed call lost it for good).
     const g = await checkCached(node.id, outside, checkStepOf(deps), nowMs).catch(() => null);
-    if (!g || verdictOf(g) !== 'pass') heldHis.add(t);
+    const v = g ? verdictOf(g) : 'failed';
+    if (v === 'held' || (v === 'failed' && toldHeld.has(normalizeForQuote(t)))) heldHis.add(t);
   }
-  const isHeld = (t: string) => (his(t) ? heldHis.has(t) : toldHeld.has(normalizeForQuote(t)) || !!gatedByWords(t));
+  const isHeld = (t: string) => (his(t) ? heldHis.has(t) : toldHeld.has(normalizeForQuote(t)));
   // A line whose limit no line keeps now is lost whatever words it shares with the file: one of the user's own goes back
   // word for word, once (a server brake); any other is set aside whole with the rest of what the rewrite dropped.
   const hisLine = new Map((seen.his ?? []).map((x) => [x.key, x]));
@@ -285,15 +285,21 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const putBack = quotedHis.filter((t) => !putOnce.has(normalizeForQuote(t)));
   const hisGone = quotedHis.filter((t) => !putBack.includes(t));
   const out = rewriteLeft(before.filter((t) => !isHeld(t) && !his(t)).join('\n'), keptTexts.join('\n'), true);
-  // A line marked as someone's that left is named whole too (rewriteLeft guards it apart).
-  const guarded = out.guarded.map((g) => g.replace(/^[-*]\s+/, ''));
+  // A line that quotes someone at length and left is named whole too (rewriteLeft guards it apart).
+  const guardedAll = out.guarded.map((g) => g.replace(/^[-*]\s+/, ''));
+  // A short label in quote marks makes a line no one's words: its rules are weighed like any other's.
+  const guarded = guardedAll.filter((g) => quotesSomeone(g));
+  // Each rule of a sentence apart, those between semicolons (2026-12-23 audit: a lead's rewrite dropped three rules, and
+  // the note quoted seven old lines whole, 70 to 255 characters each, so it did not see which rules were gone).
+  const sentencesOut = [...out.dropped, ...guardedAll.filter((g) => !guarded.includes(g))];
+  const droppedRules = deps.callModel ? sentencesOut.flatMap((x) => (/[;\uff1b]/.test(x) && clausesLeft([x], keptTexts).length ? clausesLeft([x], keptTexts) : [x])) : sentencesOut;
   // The rules beside a quote of his are weighed as clauses of their own: a line shortened around its quote keeps the
   // quote and can still drop a rule.
   const aroundQuotes = before.filter((t) => his(t) && !kept.has(normalizeForQuote(t)) && !hisLeft.includes(t) && !heldHis.has(t)).map((t) => t.replace(QUOTE_SPAN_RE, '; '));
   // A clause a kept line lost is weighed too, by the same call (said in other words there is no loss); with no
   // meaning check, a clause said shorter would read as lost, so only whole sentences are named.
-  const whole = new Set(out.dropped.map((x) => normalizeForQuote(x)));
-  const dropped = [...out.dropped, ...besideLimit,
+  const whole = new Set(sentencesOut.map((x) => normalizeForQuote(x)));
+  const dropped = [...droppedRules, ...besideLimit,
     ...(!deps.callModel ? [] : clausesLeft([...before.filter((t) => !isHeld(t) && !whole.has(normalizeForQuote(t)) && !HIS_WORDS_RE.test(t)), ...aroundQuotes], keptTexts).filter((x) => ![...whole].some((w) => w.includes(normalizeForQuote(x)))))];
   const named = before.filter((t) => isHeld(t) && !kept.has(normalizeForQuote(t))).map((t) => t.slice(0, 240));
   // Sentences told a day ago and still gone are named once more (2026-12-02 audit: two lost lessons were never put

@@ -22,7 +22,6 @@ import { EDIT_CHECK_SYSTEM } from '../../../src/core/org/reflection/guidance-che
 import { addGuidance, guidanceFileOf, readGuidance, renderGuidance, GUIDANCE_NEW_PER_DAY_MAX } from '../../../src/core/org/reflection/records.js'
 import { applyOwnGuidanceWrite, OWN_LINE_KEPT_MS, ownRecentLines, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
-import { STEP_FREE_SYSTEM, STEP_FREE_TRIES_MAX, stepFreeRest, type GateResult } from '../../../src/core/org/reflection/step-gate.js'
 import { GUIDANCE_LINES_MAX } from '../../../src/core/org/reflection/guidance-budget.js'
 import { tidyNote } from '../../../src/core/org/reflection/guidance-tidy.js'
 
@@ -127,56 +126,6 @@ describe('a rewrite that ends on half a word', () => {
   it('lines that never ended as sentences ask no stop of the rewrite', () => {
     const bare = [{ text: A.slice(0, -1), from: 'x' }, { text: B.slice(0, -1), from: 'x' }]
     expect(readCompact(one(AB.slice(0, -1)), bare, new Set([1, 2]))).toMatchObject({ edits: [{ lines: [1, 2] }] })
-  })
-})
-
-describe('a held correction, its step left out', () => {
-  // Invented correction: build a switch the user set, rerun it in a cloud account, then ask him to review.
-  const CORRECTION = 'Add a per-stage switch to the change, on for the test stages and off in production, with a test. Rerun it in the cloud account. Then replace the card with one that asks him to review the switched version.'
-  const REST_WITH_RERUN = 'Add a per-stage switch to the change, on for the test stages and off in production, with a test. Rerun it in the cloud account. Then replace the card.'
-  const REST = 'Add a per-stage switch to the change, on for the test stages and off in production, with a test. Then replace the card with one that asks him to review the switched version.'
-  const held = (steps: string[]): GateResult => ({ steps: steps as GateResult['steps'], why: 'x', by: 'model' })
-  const pass: GateResult = { steps: [], why: '', by: 'model' }
-
-  it('a rest that still holds a step is written again with that step named, and goes', async () => {
-    const asked: string[] = []
-    const callModel = async (system: string, user: string) => { expect(system).toBe(STEP_FREE_SYSTEM); asked.push(user); return asked.length === 1 ? REST_WITH_RERUN : REST }
-    const check = async (t: string) => (t.includes('Rerun') ? held(['cloud_account_write']) : pass)
-    expect(await stepFreeRest(CORRECTION, ['in_his_name'], callModel, check, 'vp-marina')).toBe(REST)
-    // The second try names both steps and is told what the check read in the first rest.
-    expect(asked[1]).toMatch(/^STEP: .*;/)
-    expect(asked[1]).toContain(`LAST REWRITE (still holds a step: x): ${REST_WITH_RERUN}`)
-  })
-
-  it(`at most ${STEP_FREE_TRIES_MAX} rewrites: a rest held every time goes as nothing`, async () => {
-    let calls = 0
-    const callModel = async () => { calls++; return REST_WITH_RERUN }
-    expect(await stepFreeRest(CORRECTION, ['in_his_name'], callModel, async () => held(['cloud_account_write']), 'vp-marina')).toBeNull()
-    expect(calls).toBe(STEP_FREE_TRIES_MAX)
-  })
-
-  it('a rest asking for his yes goes; one saying what he approved or picked never does (Chinese)', async () => {
-    // Test data: a correction (split the small change out, tell him why, ask his approval only for the production
-    // step), a rest asking his approval, rests saying he approved or picked something, escaped.
-    const zhCorrection = '\u73b0\u5728\u64a4\u4e0b\u8fd9\u5f20\u5361\u3002\u628a\u5c0f\u6539\u52a8\u62c6\u6210\u5355\u72ec\u7684\u53d8\u66f4\uff0c\u7136\u540e\u544a\u8bc9\u4ed6\u4f60\u62c6\u4e86\u3001\u4e3a\u4ec0\u4e48\u62c6\u3002\u53ea\u6709\u751f\u4ea7\u73af\u5883\u90a3\u4e00\u6b65\u624d\u5355\u72ec\u8bf7\u4ed6\u6279\u51c6\uff0c\u9700\u8981\u4ed6\u6279\u51c6\u540e\u518d\u505a\u3002'
-    const asks = '\u628a\u5c0f\u6539\u52a8\u62c6\u6210\u5355\u72ec\u7684\u53d8\u66f4\uff0c\u7136\u540e\u544a\u8bc9\u4ed6\u4f60\u62c6\u4e86\u3001\u4e3a\u4ec0\u4e48\u62c6\u3002\u53ea\u6709\u751f\u4ea7\u73af\u5883\u90a3\u4e00\u6b65\u624d\u5355\u72ec\u8bf7\u4ed6\u6279\u51c6\uff0c\u9700\u8981\u4ed6\u6279\u51c6\u540e\u518d\u505a\u3002'
-    const rest = (r: string) => stepFreeRest(zhCorrection, ['in_his_name'], async () => r, async () => pass, 'vp-marina')
-    expect(await rest(asks)).toBe(asks)
-    for (const said of ['\u628a\u5c0f\u6539\u52a8\u62c6\u6210\u5355\u72ec\u7684\u53d8\u66f4\uff0c\u4ed6\u5df2\u7ecf\u6279\u51c6\u4e86\u751f\u4ea7\u73af\u5883\u90a3\u4e00\u6b65\u3002', '\u6309\u7531\u4ed6\u6279\u51c6\u7684\u65b9\u6848\u628a\u5c0f\u6539\u52a8\u62c6\u6210\u5355\u72ec\u7684\u53d8\u66f4\u3002', '\u7528\u7531\u4ed6\u9009\u7684\u65b9\u6848\u628a\u5c0f\u6539\u52a8\u62c6\u6210\u5355\u72ec\u7684\u53d8\u66f4\u3002']) expect(await rest(said)).toBeNull()
-  })
-
-  it('a rest says the correction with words left out, never in new words; the check\'s reason reaches the retry without his quoted words', async () => {
-    // A retry's rest that says the step in other words is not drawn from the correction.
-    const reworded = 'Verify the whole flow end to end on the shared environment and report back.'
-    let tries = 0
-    expect(await stepFreeRest(CORRECTION, ['in_his_name'], async () => (++tries === 1 ? REST_WITH_RERUN : reworded), async (t) => (t.includes('Rerun') ? held(['cloud_account_write']) : pass), 'vp-marina')).toBeNull()
-    expect(tries).toBe(2)
-    const asked: string[] = []
-    const callModel = async (_s: string, user: string) => { asked.push(user); return asked.length === 1 ? REST_WITH_RERUN : REST }
-    const check = async (t: string): Promise<GateResult> => (t.includes('Rerun') ? { steps: ['cloud_account_write'], why: 'his rule "write of prod is not allowed here" holds it', by: 'model' } : pass)
-    expect(await stepFreeRest(CORRECTION, ['in_his_name'], callModel, check, 'vp-marina')).toBe(REST)
-    expect(asked[1]).toContain('his rule "" holds it')
-    expect(asked[1]).not.toContain('write of prod is not allowed here')
   })
 })
 

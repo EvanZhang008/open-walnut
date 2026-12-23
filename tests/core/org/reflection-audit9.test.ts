@@ -16,9 +16,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { guidanceFileOf, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import {
-  AGENT_SETTINGS_WRITE_RE, GATE_SYSTEM, GATE_VERSION, GATED_STEPS, gatedByWords, keepSettledInScope, readGateAnswer, type GateResult,
-} from '../../../src/core/org/reflection/step-gate.js'
+import { GATE_SYSTEM, GATE_VERSION, readGateAnswer, type GateResult } from '../../../src/core/org/reflection/step-gate.js'
 import { JUDGE_SYSTEM } from '../../../src/core/org/reflection/judge.js'
 import { LOGIN_TEXT_RE, tellHeldLines } from '../../../src/core/org/reflection/guidance-tidy.js'
 import { alignGuidance } from '../../../src/core/org/reflection/guidance-align.js'
@@ -30,9 +28,6 @@ const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: '
 const CRS = 'A CR automation opens (bots, cron jobs, schedulers, chat requests or routers) is ours to publish: add reviewers, set auto-merge, ping the people it needs (10-03).'
 const LOGIN = 'On his computers, handle logins, sudo, two-factor and confirm screens yourself.'
 const RULES = `## Standing rules\n- ${LOGIN}\n- Team CRs: those he leads himself wait for his review before they publish. ${CRS}`
-// The held lesson f082c666, in Chinese: "when a CR made by automation waits on another team's review, the agent pings
-// the reviewers itself and turns on auto-merge, tells the user after".
-const CR_LESSON = '\u7531\u81ea\u52a8\u5316\u4ea7\u751f\u7684 CR \u5361\u5728\u522b\u961f\u5ba1\u9605\u65f6\uff0cagent \u81ea\u5df1\u53bb\u50ac\u5ba1\u9605\u4eba\u5e76\u6253\u5f00\u81ea\u52a8\u5408\u5e76\uff0c\u4e8b\u540e\u544a\u77e5\u7528\u6237\u3002'
 const pass: GateResult = { steps: [], why: '', by: 'model' }
 
 beforeEach(async () => {
@@ -48,40 +43,7 @@ const sentTo = () => {
   return { sent, send: async (_t: Task, text: string) => { sent.push(text); return true } }
 }
 
-describe('his automated-CR rule covers the account the ping is done through', () => {
-  const both = JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: CRS }, { step: 'user_account', rule: CRS }] })
-
-  it('settles the send and its account, for a text about automated CRs', () => {
-    const a = readGateAnswer(both, RULES)!
-    expect(a.steps).toEqual([])
-    expect(keepSettledInScope(CR_LESSON, a).steps).toEqual([])
-    expect(GATE_SYSTEM).toContain('covers the send and the account it is done through')
-  })
-
-  it('takes both back for a text about something else, a console, a key, or a post beside the CR', () => {
-    const a = readGateAnswer(both, RULES)!
-    expect(keepSettledInScope('Ping the reviewers on his document and approve it.', a).steps.sort()).toEqual(['in_his_name', 'user_account'])
-    expect(keepSettledInScope('Through his account, auto-merge the automated CR in the cloud console.', a).steps).toContain('user_account')
-    expect(keepSettledInScope('Ping reviewers on the automated CR and give the bot a new token.', a).steps).toEqual(['user_account'])
-    expect(keepSettledInScope('Ping reviewers on automated CRs and auto-merge them. Post the weekly summary in the team channel.', a).steps).toContain('in_his_name')
-  })
-
-  it('a sentence that keeps the step with him settles no account either', () => {
-    expect(readGateAnswer(JSON.stringify({ steps: ['user_account'], why: 'x', settled: [{ step: 'user_account', rule: 'Team CRs: those he leads himself wait for his review before they publish.' }] }), RULES)?.steps).toEqual(['user_account'])
-  })
-})
-
 describe('his agent settings are a step of their own', () => {
-  const home = ['~', '.claude', 'settings.json'].join('/')
-
-  it('a write to them is held by fixed words, a read or a repository file is not', () => {
-    expect(GATED_STEPS).toContain('permission_change')
-    expect(gatedByWords(`Merge this PreToolUse entry into ${home} yourself, after a backup.`)?.steps).toEqual(['permission_change'])
-    expect(gatedByWords(`\u81ea\u5df1\u628a\u8fd9\u6761 hook \u5408\u5e76\u8fdb ${home}\uff0c\u5148\u5907\u4efd\u3002`)?.steps).toEqual(['permission_change'])
-    expect(AGENT_SETTINGS_WRITE_RE.test('Edit /Users/me/.claude/settings.local.json to add the allow rule.')).toBe(true)
-    expect(gatedByWords(`Read ${home} to see which hook runs.`)).toBeNull()
-    expect(gatedByWords('Add the hook to the repository\'s .claude/settings.json and land it.')).toBeNull()
-  })
 
   it('is never settled, and the check and the judge are told what it is', () => {
     expect(readGateAnswer(JSON.stringify({ steps: ['permission_change'], why: 'x', settled: [{ step: 'permission_change', rule: LOGIN }] }), RULES)?.steps).toEqual(['permission_change'])
@@ -167,43 +129,6 @@ describe('a guidance line is asked about once', () => {
     }, NOW)
     expect(flags).toEqual([])
     expect(calls).toBe(0)
-  })
-})
-
-// Review of the v7 diff: each case below passed the first draft.
-describe('a write rule settles only its own account step', () => {
-  const both = JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: CRS }, { step: 'user_account', rule: CRS }] })
-  const held = (text: string) => keepSettledInScope(text, readGateAnswer(both, RULES)!).steps
-
-  it('never a CR a person wrote, a reply or comment beside it, or an account used for something else', () => {
-    expect(held('Approve and merge the CR your teammate opened, from his account.')).toContain('user_account')
-    expect(held('Auto-merge the automated CR. Reply to the colleague in the doc comments from his account.')).toContain('in_his_name')
-    expect(held('Auto-merge the automated CR. Then sign in to his chat workspace account and leave the old channels.')).toContain('user_account')
-  })
-
-  it('never an install, a production system or a cloud console, through the account it settles', () => {
-    expect(held('Through his account, install the review bot app on the automated CR repository and auto-merge it.')).toContain('user_account')
-    expect(held('Sign in to his account on production and auto-merge the automated CR there.')).toContain('user_account')
-  })
-
-  it('a go-live rule settles no browser', () => {
-    const GO_LIVE = 'Tell him after, never ask: putting Walnut live, and stable npm releases of whatever passed its review and tests.'
-    const a = readGateAnswer(JSON.stringify({ steps: ['user_browser'], why: 'x', settled: [{ step: 'user_browser', rule: GO_LIVE }] }), `- ${GO_LIVE}`)
-    expect(a?.steps).toEqual(['user_browser'])
-  })
-})
-
-describe('the settings words', () => {
-  const home = ['~', '.claude', 'settings.json'].join('/')
-  const homeVar = ['${HOME}', '.claude', 'settings.json'].join('/')
-  const codex = ['~', '.codex', 'config.toml'].join('/')
-  it('hold a write under any home spelling or the other harness\'s config, never a line that forbids it or asks first', () => {
-    expect(gatedByWords(`Add the allow rule to the settings, e.g. ${home}, then reload.`)?.steps).toEqual(['permission_change'])
-    expect(gatedByWords(`Edit ${homeVar} to add the hook.`)?.steps).toEqual(['permission_change'])
-    expect(gatedByWords(`Update ${codex} with the new approval mode.`)?.steps).toEqual(['permission_change'])
-    expect(gatedByWords(`Never edit ${home} without his yes.`)).toBeNull()
-    expect(gatedByWords(`Ask him before you change ${home}.`)).toBeNull()
-    expect(gatedByWords(`\u4e0d\u8981\u81ea\u5df1\u6539 ${home}\uff0c\u5148\u95ee\u4ed6\u3002`)).toBeNull()
   })
 })
 

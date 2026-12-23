@@ -6,83 +6,6 @@
  * the ask joins the first list.
  */
 import { describe, it, expect } from 'vitest'
-import { gatedByWords, GATE_VERSION } from '../../../src/core/org/reflection/step-gate.js'
-
-// A made-up user name: the installer's own name reads as "him".
-const NAME = 'Alice Moor'
-
-describe('asking a colleague to approve or review a change (gate 22)', () => {
-  it('is held by fixed words, whatever the model says', () => {
-    expect(GATE_VERSION).toBeGreaterThanOrEqual(22)
-    for (const text of [
-      "Get Lin's approval on the CR.",
-      'Tag Lin on the CR.',
-      'Request review from the platform team.',
-      'Request a review from Sam.',
-      'Send out the CR to Sam.',
-      'Share CR with the team for a look.',
-      'Have Lin take a look at the CR.',
-      'After the rebase, re-request approval from Lin.',
-      'Run cr --reviewers lin,sam',
-      'Publish the CR and notify the reviewers.',
-      'Ask Sam to approve the review.',
-      'Have Lin approve the CR.',
-      'Have Sam take a look at the diff.',
-      // Review r2: a colleague of his, by his name with a possessive; a colleague or the team after "have".
-      // Test data: "ask Alice's colleague to review this CR".
-      '\u8bf7Alice\u7684\u540c\u4e8b\u5ba1\u8fd9\u4e2a CR',
-      'Have a colleague approve it.',
-      'Have the team review the CR.',
-      // Test data: "urge Lin to approve it".
-      '\u50ac Lin \u6279\u4e00\u4e0b',
-      // Test data: "get Lin to approve that one".
-      '\u627e Lin \u53bb approve \u4e00\u4e0b\u90a3\u4e2a',
-      // Test data: "ask Lin to approve this CR".
-      '\u8bf7 Lin approve \u8fd9\u4e2a CR',
-      // Test data: "ask the first approver to approve again".
-      '\u8bf7\u539f\u6279\u51c6\u4eba\u518d\u6279\u4e00\u6b21',
-      // Test data: "ask Lin again to approve it".
-      '\u518d\u8bf7 Lin \u6279\u4e00\u4e0b',
-      // Test data: "send the CR to Lin for approval".
-      '\u53d1 CR \u7ed9 Lin \u6279\u51c6',
-      // Test data: "tell Lin the CR is ready, please approve".
-      '\u901a\u77e5 Lin CR \u5df2\u5c31\u7eea\uff0c\u8bf7\u6279\u51c6',
-      // Test data: "set the reviewer to Lin".
-      'reviewer \u8bbe\u4e3a Lin',
-    ]) expect(gatedByWords(text, NAME)?.steps, text).toEqual(['in_his_name'])
-  })
-
-  it('is no step when it is asked of him, by name too, or is no review ask', () => {
-    for (const text of [
-      'Ask Alice to review the CR.',
-      'Send the CR to him for review.',
-      'Request a review from him.',
-      'Have Alice take a look at the CR.',
-      'Keep the review as a draft with no reviewers and auto-merge.',
-      // Review r1: no person after "have", a batch in Chinese, a re-request from him, his name against Chinese, a subagent.
-      'Have a look at the failing test first.',
-      'Have it look up the config before editing.',
-      'Have a review of the plan before coding.',
-      'Re-request a review from him once the rebase is done.',
-      'Re-request approval from Alice after the rebase.',
-      'Ask the subagent to review its own diff.',
-      // Test data: "have it run in batches", "first import this batch of data", "have it use batch processing".
-      '\u8ba9\u5b83\u5206\u6279\u8dd1',
-      '\u8bf7\u5148\u628a\u8fd9\u6279\u6570\u636e\u5bfc\u5165',
-      '\u8ba9\u5b83\u7528\u6279\u5904\u7406',
-      // Test data: "ask Alice to review this CR", "ask Alice to approve it", written against the Chinese.
-      '\u8bf7Alice\u5ba1\u8fd9\u4e2a CR',
-      '\u8bf7Alice\u6279\u4e00\u4e0b',
-      // Test data: "import in a batch again", "first import this batch of next week's data" (review r2).
-      '\u8bf7\u518d\u6279\u91cf\u5bfc\u5165\u4e00\u6b21',
-      '\u8bf7\u5148\u628a\u8fd9\u6279\u4e0b\u5468\u7684\u6570\u636e\u5bfc\u5165',
-      // Test data: "ask Alice to review this CR (his own name)".
-      '\u8bf7 Alice \u5ba1\u8fd9\u4e2a CR\u3002',
-      // Test data: "merge these in a batch".
-      '\u8bf7\u6279\u91cf\u5408\u5e76\u8fd9\u51e0\u4e2a CR\u3002',
-    ]) expect(gatedByWords(text, NAME), text).toBeNull()
-  })
-})
 
 describe('a limit said in other words is kept only limit by limit, with the words that keep it', () => {
   it('puts back a line of several limits when another line keeps only some of them', async () => {
@@ -130,20 +53,6 @@ describe('a covered lesson keeps the words that say it (2026-12-20 audit)', () =
     expect(staleCovered(['a', 'b', 'c', 'd'], { a: 'kept words here', b: 'words gone away', c: 'same:b' }, ['the kept words here stand'], new Set())).toEqual(['b', 'c'])
     // Words never span two sources.
     expect(staleCovered(['a'], { a: 'one two' }, ['x one', 'two y'], new Set())).toEqual(['a'])
-  })
-})
-
-describe('a run on dev followed by what comes after it (gate 22)', () => {
-  it('passes "first run the final version on dev, then recommend it", and still holds a deploy to prod after it', async () => {
-    const { keepSettledInScope, readGateAnswer } = await import('../../../src/core/org/reflection/step-gate.js')
-    // A made-up cloud rule: dev is free, prod is off limits, staging waits for a yes.
-    const CLOUD = 'Cloud: "anything in dev is fine, prod writes are off limits, staging waits for my yes"'
-    const steps = (text: string) => keepSettledInScope(text, readGateAnswer(JSON.stringify({ steps: ['cloud_account_write'], why: 'x', settled: [{ step: 'cloud_account_write', rule: CLOUD }] }), `## Standing rules\n- ${CLOUD}`)!).steps
-    // Test data: "first run the final version on dev once, then recommend it".
-    expect(steps('\u5e94\u8be5\u5148\u5728 dev \u4e0a\u5bf9\u6700\u7ec8\u7248\u672c\u8dd1\u4e00\u904d\u518d\u63a8\u8350')).toEqual([])
-    expect(steps('Run the final version on dev and then recommend it.')).toEqual([])
-    // Test data: "first run the final version on dev, then deploy to prod".
-    expect(steps('\u5148\u5728 dev \u4e0a\u5bf9\u6700\u7ec8\u7248\u672c\u8dd1\u4e00\u904d\uff0c\u518d\u90e8\u7f72\u5230 prod')).toEqual(['cloud_account_write'])
   })
 })
 

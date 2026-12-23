@@ -21,7 +21,7 @@ import { GUIDANCE_LINES_MAX, GUIDANCE_QUOTED_ROOM, QUOTE_SPAN_RE } from './guida
 import { checkCached, checkStepOf, stepWords, verdictOf, type StepCheck } from './step-gate.js';
 import { sessionNowOf } from './candidates.js';
 import { guidanceFileOf, nearlySame, readGuidance } from './records.js';
-import { localDate, readReflectionState, updateReflectionState } from './state.js';
+import { localDate, readReflectionState, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft, orgSkills, quotedLinesCut, quotedRoomLeft } from './team-guidance-hint.js';
 import type { CallModel } from './judge.js';
 
@@ -98,6 +98,10 @@ async function askCovered(callModel: CallModel, nodeId: string, lessons: readonl
   return out;
 }
 
+/** Covered lessons with no record of what says them that may still be asked about today. */
+const recordsLeft = (s: Pick<ReflectionState, 'covered' | 'coveredBy' | 'coveredFailed'>, date: string): boolean =>
+  (s.covered ?? []).some((k) => !s.coveredBy?.[k]) && !(s.coveredFailed?.date === date && s.coveredFailed.n >= COVERED_FAILS_MAX);
+
 /**
  * Once a day, the waiting lessons a line, his rules or an org skill already says, or that repeat
  * an earlier waiting one, leave the queue (2026-11-25: of 79 waiting, several said what USER.md or an org
@@ -112,9 +116,13 @@ export async function settleCovered(node: Task, waiting: readonly string[], line
   const date = localDate(nowMs);
   if (!deps.callModel) return [];
   const state = await readReflectionState(node.id, nowMs);
-  if (state.coveredChecked === date) return [];
   const covered = state.covered ?? [];
   const coveredBy = state.coveredBy ?? {};
+  // The day's queue is asked about once; covered lessons with no record go on, a batch a pass, until none is left
+  // (2026-12-23 audit: 18 of one lead's 58 waited for the next day), and stop on a day the model keeps failing.
+  const doneToday = state.coveredChecked === date;
+  if (doneToday && !recordsLeft(state, date)) return [];
+  if (doneToday) waiting = [];
   const legacy = covered.filter((k) => !coveredBy[k]).slice(0, COVERED_BATCH);
   let readAll = true;
   const rules = deps.userRules ? await deps.userRules().catch(() => { readAll = false; return ''; }) : '';
@@ -122,7 +130,7 @@ export async function settleCovered(node: Task, waiting: readonly string[], line
   const sources = [...lines, rules, ...skills.map((k) => `${k.name}: ${k.description}`)].map(normalizeForQuote).filter(Boolean);
   // An empty rules text or no skills read as a read that failed (their default readers answer '' and [] on an
   // error, review r2): nothing is judged gone then.
-  const stale = readAll && rules.trim() && skills.length ? staleCovered(covered, coveredBy, sources, new Set(waiting.map(normalizeForQuote))) : [];
+  const stale = !doneToday && readAll && rules.trim() && skills.length ? staleCovered(covered, coveredBy, sources, new Set(waiting.map(normalizeForQuote))) : [];
   if (!waiting.length && !legacy.length && !stale.length) return [];
   const head = [
     'GUIDANCE:', ...lines.map((l, i) => `${i + 1}. ${l}`), '',
@@ -197,7 +205,7 @@ export function tidyNote(file: string, roomLeft: number, waiting: readonly strin
     ...(twins.length ? [`Lines that say nearly the same, to merge first: ${twins.slice(0, 6).map(([a, b]) => `${a} and ${b}`).join('; ')}.`] : []),
     ...(hisWords.length ? [`Line${hisWords.length === 1 ? '' : 's'} ${hisWords.join(', ')} quote${hisWords.length === 1 ? 's' : ''} the user's own words: keep each quote word for word, whole; make room in the other lines, or in the words around a quote, never inside it.`] : []),
     'This is your team\'s routine upkeep: do it yourself, and do not report it to the user (no message, letter or thread about it).',
-    `Make room in ${file}: say lines on one subject as one general rule, say a long line as the rule it states (one sentence; drop examples, dates, names and incident detail, keep what it tells a session to do), delete what no longer holds. A lesson that is one more case of a rule a line states needs no room. ${SOURCE_NOTE_RULE} The file is on the machine Walnut's server runs on: from a session on another host, edit it there (host_exec on __local__). The waiting lessons go in by themselves once there is room. No reply is needed.`,
+    `Make room in ${file}: say lines on one subject as one general rule, say a long line as the rule it states (one sentence; drop examples, dates, names and incident detail, keep what it tells a session to do), delete what no longer holds. Before you save, hold every old rule (each part between semicolons is one) against your new lines: Walnut names each one no line says any more right after. A lesson that is one more case of a rule a line states needs no room. ${SOURCE_NOTE_RULE} The file is on the machine Walnut's server runs on: from a session on another host, edit it there (host_exec on __local__). The waiting lessons go in by themselves once there is room. No reply is needed.`,
   ].join('\n');
 }
 
@@ -206,7 +214,7 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   const date = localDate(nowMs);
   const state = await readReflectionState(node.id, nowMs);
   // Asked today and the day's queue settled already: nothing to read (it would read 30 days of records every pass).
-  if (state.tidyAsked === date && state.coveredChecked === date) return false;
+  if (state.tidyAsked === date && state.coveredChecked === date && !recordsLeft(state, date)) return false;
   const lines = await readGuidance(node.id);
   const texts = lines.map((l) => l.text);
   const room = guidanceRoomLeft(nodeName, texts);

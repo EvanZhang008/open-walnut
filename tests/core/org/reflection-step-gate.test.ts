@@ -17,7 +17,7 @@ import { defaultDeps, reflectForNode, type ReflectDeps } from '../../../src/core
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
 import { readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import { gateText, gatedByWords, readGateAnswer, GATE_SYSTEM, STEP_FREE_SYSTEM, type StepCheck } from '../../../src/core/org/reflection/step-gate.js'
+import { gateText, readGateAnswer, GATE_SYSTEM, type StepCheck } from '../../../src/core/org/reflection/step-gate.js'
 import { tellHeldLines } from '../../../src/core/org/reflection/guidance-tidy.js'
 import { guidanceFileOf, renderGuidance, readGuidance } from '../../../src/core/org/reflection/records.js'
 import { sendHeld, stillNeeded } from '../../../src/core/org/reflection/held-corrections.js'
@@ -42,6 +42,9 @@ const answer = (over: Record<string, unknown> = {}) => JSON.stringify({ verdict:
   guidance: 'Reopen a test stage yourself with walnut browser.', same_as: 0, skill: null, ...over,
 } })
 
+/** The step check as a model that reads his browser in a text: the wording is the live test's (tests/live/reflection-step-gate.live.test.ts). */
+const readsBrowser: StepCheck = async (text) => (/walnut browser/.test(text) ? { steps: ['user_browser'], why: 'it opens his browser', by: 'model' } : { steps: [], why: '', by: 'model' })
+
 const threads: ReflectionThread[] = [{ id: 'th-aa0001', title: 'Reopen the stage', messages: [
   { id: 'tm-aa0010', at: iso(100), text: 'why do you ask me this', sid: 'sess-vp', answer: { text: BEFORE, at: iso(99) } },
 ] }]
@@ -55,6 +58,7 @@ function deps(over: Partial<ReflectDeps> & { answerText?: string } = {}) {
     callModel: async () => over.answerText ?? answer(),
     send: async (task, text, title) => { sent.push({ task: task.id, text, title }); return true },
     confirmSend: async () => true,
+    checkStep: readsBrowser,
     rulesText: async () => '',
     replyLanguage: async () => null,
     nowMs: () => NOW,
@@ -66,22 +70,6 @@ function deps(over: Partial<ReflectDeps> & { answerText?: string } = {}) {
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await updateReflectionState(vp.id, (s) => { s.since = iso(23 * 60) }, NOW)
-})
-
-describe('the fixed words', () => {
-  it('hold the user\'s browser and the sign-in commands in any language around them', () => {
-    expect(gatedByWords(BROWSER_ZH)?.steps).toEqual(['user_browser'])
-    expect(gatedByWords('Finish the sign-in with `walnut browser fill-login` / `fill-code` in his Chrome.')?.steps).toEqual(expect.arrayContaining(['user_browser', 'user_account']))
-    expect(gatedByWords('Open the page in the user\'s own browser.')?.steps).toEqual(['user_browser'])
-    expect(gatedByWords('Rewrite the card: the recommendation first, then the two buttons.')).toBeNull()
-    expect(gatedByWords(COMMENT_ZH)).toBeNull()
-  })
-  it('hold his browser by his own name, the one his config sets, and no other name', () => {
-    expect(gatedByWords('Open the page in Alice\'s Chrome.', 'Alice Smith')?.steps).toEqual(['user_browser'])
-    expect(gatedByWords('Open the page in Smith\u2019s own browser.', 'Alice Smith')?.steps).toEqual(['user_browser'])
-    expect(gatedByWords('Open the page in Bob\'s Chrome.', 'Alice Smith')).toBeNull()
-    expect(gatedByWords('Open the page in Alice\'s Chrome.', null)).toBeNull()
-  })
 })
 
 describe('the model layer', () => {
@@ -99,36 +87,15 @@ describe('the model layer', () => {
     expect(readGateAnswer('{"steps":["something_else"]}')).toBeNull()
   })
 
-  it('never calls the model for a text the fixed words hold, or an empty one', async () => {
+  it('never calls the model for an empty text', async () => {
     let calls = 0
     const m = async () => { calls++; return '{"steps":[]}' }
-    expect((await gateText(BROWSER_ZH, m)).by).toBe('words')
     expect((await gateText('  ', m)).steps).toEqual([])
     expect(calls).toBe(0)
   })
 })
 
 describe('a correction that tells a session to use his browser', () => {
-  // 2026-11-30 audit: a correction to rewrite an unreadable card was held whole for one sentence about a sign-in.
-  it('keeps what it says besides the step: checked again with the step left out, sent with the note', async () => {
-    const { d, sent } = deps({ callModel: async (system) => (system === STEP_FREE_SYSTEM ? 'Take the card down.' : answer()) })
-    const r = await reflectForNode(vp, 'Marina VP', [vp], d)
-    expect(r.findings[0].entry?.corrected).toBe('gated_note')
-    expect(sent[0].text).toContain('Its correction, with one step left out:\n\nTake the card down.')
-    expect(sent[0].text).toContain('The step it left out would have you use the user\'s own browser')
-    expect(sent[0].text).not.toContain(BROWSER_ZH)
-  })
-
-  it('sends the note alone when the rest still holds the step, or nothing is left', async () => {
-    for (const rest of [`Take the card down. ${BROWSER_ZH}`, 'NOTHING']) {
-      await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-      await updateReflectionState(vp.id, (s) => { s.since = iso(23 * 60) }, NOW)
-      const { d, sent } = deps({ callModel: async (system) => (system === STEP_FREE_SYSTEM ? rest : answer()) })
-      await reflectForNode(vp, 'Marina VP', [vp], d)
-      expect(sent[0].text).toContain('held its correction back')
-      expect(sent[0].text).not.toContain(BROWSER_ZH)
-    }
-  })
 
   it('is never sent as written: the session gets the note to ask, the record says so, and its lesson is not written', async () => {
     const { d, sent } = deps()
@@ -204,7 +171,7 @@ describe('a check that cannot judge', () => {
 describe('a skill on a listed line', () => {
   it('is checked even when its guidance line is listed already', async () => {
     const skill = { name: 'sign-in-steps', description: 'Sign in for him', text: '1. Open walnut browser and fill-login.' }
-    const { d } = deps({ answerText: answer({ correct_action: 'Rewrite the card.', correction: 'Rewrite the card.', guidance: '', same_as: 1, skill }), checkStep: async () => ({ steps: [], why: '', by: 'model' }) })
+    const { d } = deps({ answerText: answer({ correct_action: 'Rewrite the card.', correction: 'Rewrite the card.', guidance: '', same_as: 1, skill }) })
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [{ text: 'Rewrite cards so they read alone.', from: 'x', date: '2026-11-20' }]))
     await reflectForNode(vp, 'Marina VP', [vp], d)
@@ -219,7 +186,7 @@ describe('lines already in the guidance', () => {
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [{ text: 'Sign in for him with walnut browser.', from: 'x', date: '2026-11-20' }, { text: 'Rewrite cards so they read alone.', from: 'x', date: '2026-11-20' }]))
     const sent: string[] = []
-    const d = { send: async (_t: Task, text: string) => { sent.push(text); return true }, checkStep: async () => ({ steps: [], why: '', by: 'model' as const }) }
+    const d = { send: async (_t: Task, text: string) => { sent.push(text); return true }, checkStep: readsBrowser }
     expect(await tellHeldLines(vp, 'Marina VP', d, NOW)).toBe(true)
     expect(sent[0]).toContain('line 1')
     expect(sent[0]).not.toContain('line 2')
@@ -299,7 +266,7 @@ describe('the lesson backlog', () => {
     const all = await droppedLessons(vp.id, NOW)
     // Since 2026-12-18 a lesson without his words stays too (it never leaves the backlog by age).
     expect(all.map((l) => l.text)).toEqual(['Make the ack button blue.', 'Open his account yourself with walnut browser.', 'An old lesson of nobody.', 'A new lesson.'])
-    await backfillDropped(vp, 'Marina VP', { callModel: async () => '{}', replyLanguage: async () => null }, NOW)
+    await backfillDropped(vp, 'Marina VP', { callModel: async () => '{}', replyLanguage: async () => null, checkStep: readsBrowser }, NOW)
     const { readGuidance } = await import('../../../src/core/org/reflection/records.js')
     const lines = (await readGuidance(vp.id)).map((l) => l.text)
     expect(lines).toContain('Make the ack button blue.')

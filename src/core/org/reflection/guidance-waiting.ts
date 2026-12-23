@@ -54,7 +54,7 @@ export interface WaitingNow {
   older: number;
   /** False when the step check gave no answer for several: the list is not all of them. */
   complete: boolean;
-}
+  /** Those the step check held now. */ held: string[] }
 
 /**
  * The lessons that wait for a place now: every one the day records hold as not added that is not placed (added, merged),
@@ -73,6 +73,7 @@ export async function waitingLessons(nodeId: string, texts: readonly string[], d
   const distinct = distinctWaiting([...open].reverse().map((l) => l.text), texts, WAITING_READ_MAX);
   const of = new Map(open.map((l) => [l.text, l]));
   const lessons: DroppedLesson[] = [];
+  const held: string[] = [];
   let fails = 0;
   // Listed only when the step check passed it (each asked about once): the node may write a listed one, and sessions
   // read it. Only so many: the backlog no longer leaves by age, and asking for each of hundreds would spend a call
@@ -82,9 +83,10 @@ export async function waitingLessons(nodeId: string, texts: readonly string[], d
     // A held one is only not listed: the backfill holds it, rewrites it or writes his words, and says why
     // (guidance-merge.ts holdLesson; 11-27 audit: a hold here wrote no reason and skipped the rewrite).
     if (g && verdictOf(g) === 'pass') lessons.push(of.get(text)!);
+    else if (g && verdictOf(g) === 'held') held.push(normalizeForQuote(text));
     else if ((!g || verdictOf(g) === 'failed') && ++fails >= CHECK_FAILS_MAX) break;
   }
-  return { lessons, older: distinct.length < WAITING_READ_MAX ? 0 : Math.max(0, open.length - WAITING_READ_MAX), complete: fails < CHECK_FAILS_MAX };
+  return { lessons, older: distinct.length < WAITING_READ_MAX ? 0 : Math.max(0, open.length - WAITING_READ_MAX), complete: fails < CHECK_FAILS_MAX, held };
 }
 
 /** The file's text. Pure. */
@@ -109,8 +111,9 @@ export async function writeWaitingFile(node: Task, nodeName: string, deps: { che
   const now = await waitingLessons(node.id, texts, deps, nowMs);
   const file = waitingFileOf(node.id);
   const had = await fsp.readFile(file, 'utf-8').catch(() => null);
-  // The step check gave no answer: the lessons listed stay as they are, so no session is told the list changed.
-  const waiting = now.complete ? now.lessons : parseWaitingLines(had ?? '');
+  // The step check gave no answer: the lessons listed stay as they are, so no session is told the list changed;
+  // one it held before it failed leaves.
+  const waiting = now.complete ? now.lessons : parseWaitingLines(had ?? '').filter((l) => !now.held.includes(normalizeForQuote(l.text)));
   let aside = (await readReflectionState(node.id, nowMs)).setAside ?? [];
   // An older build that ran in between dropped the state's list; the file still holds the lines. Taken together at every
   // pass, not only when the list is empty: what a rewrite dropped since has filled it again (review of the 2026-12-23

@@ -16,7 +16,6 @@ import type { Task } from '../../../src/core/types.js'
 import { guidanceFileOf, readGuidance, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { limitLinesLost, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
-import { keepSettledInScope, readGateAnswer } from '../../../src/core/org/reflection/step-gate.js'
 import { keepsLimit, limitCoresOf } from '../../../src/core/org/reflection/guidance-limits.js'
 
 const NOW = Date.parse('2026-12-15T08:00:00Z')
@@ -24,77 +23,6 @@ const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: '
 
 beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
-})
-
-describe('his rule that frees the dev account, dev as the place in any words', () => {
-  // Invented rule in the shape of his: reads free, dev free, production forbidden, the other stages his approval.
-  const RULE = 'Cloud (12-03): "reads need no approval, dev you can do whatever you want, writes of prod are prohibited unless truly needed, gamma and beta need my approval"'
-  const RULES = `## Standing rules\n- ${RULE}`
-  const held = (text: string) => keepSettledInScope(text, readGateAnswer(JSON.stringify({ steps: ['cloud_account_write'], why: 'x', settled: [{ step: 'cloud_account_write', rule: RULE }] }), RULES)!).steps
-
-  it('settles dev named alone, bare clusters beside it, and a stage sentence that asks him first', () => {
-    for (const text of [
-      'Start the dev deploy and check its effect.',
-      'Split the independent scenarios across several dev clusters and run them at once.',
-      'Spin up several clusters in the dev account and split the scenarios across them.',
-      'Verify it in dev first. Only for a write to beta, gamma or prod, ask him first with a recommendation.',
-      // Test data: "it also started the dev deploy".
-      '\u4e5f\u5f00\u59cb\u4e86 dev \u90e8\u7f72\u3002',
-      // Test data: "split the independent scenarios onto several dev clusters and run them at once".
-      '\u628a\u4e92\u4e0d\u4f9d\u8d56\u7684\u573a\u666f\u62c6\u5230\u591a\u4e2a dev \u96c6\u7fa4\u540c\u65f6\u8dd1\u3002',
-      // Test data: "first, in the dev environment one may use freely, split the scenarios onto several clusters".
-      '\u5148\u5728\u53ef\u4ee5\u968f\u4fbf\u7528\u7684 dev \u73af\u5883\u91cc\u628a\u573a\u666f\u62c6\u5230\u591a\u4e2a\u96c6\u7fa4\u5e76\u884c\u8dd1\u3002',
-      // Test data: "verify it on dev; only for a write to beta, gamma or prod, ask him to nod with a recommendation".
-      '\u5728 dev \u4e0a\u9a8c\u8bc1\u3002\u53ea\u6709\u8981\u5199 beta\u3001gamma \u6216 prod \u65f6\uff0c\u624d\u5e26\u4e0a\u63a8\u8350\u8bf7\u4ed6\u70b9\u5934\u3002',
-      // Test data: "dev needs no approval of his anyway, you decide".
-      'dev \u672c\u6765\u5c31\u4e0d\u7528\u4ed6\u6279\u51c6\uff0c\u4f60\u81ea\u5df1\u5b9a\u3002',
-      // Test data: "you may build several clusters; report which cluster each scenario runs on, then answer in the same thread".
-      '\u53ef\u4ee5\u591a\u5efa cluster\uff0c\u5728 dev \u8dd1\uff1b\u56de\u62a5\u6bcf\u4e2a\u573a\u666f\u5bf9\u5e94\u54ea\u4e2a\u96c6\u7fa4\uff0c\u62ff\u5230\u4e4b\u540e\u5728\u540c\u4e00\u4e2a\u7ebf\u7a0b\u91cc\u7b54\u4ed6\u3002',
-    ]) expect(held(text), text).toEqual([])
-  })
-
-  it('still holds another stage, a stage\'s clusters, a named place, a store, or a stage sentence that says not to ask', () => {
-    for (const text of [
-      'Run it in dev, then push it to gamma.',
-      'Run it in dev, then split the scenarios across several beta clusters.',
-      'Split the scenarios onto the orchard-hub-dev-v2 cluster.',
-      'Start the dev deploy, then run the backfill against the orders database.',
-      'Verify it in dev; the beta deploy needs no asking him first.',
-      'Run the dev branch build on the payments team cluster.',
-      // Test data: "after it passes in dev, push it to gamma".
-      '\u5728 dev \u8dd1\u901a\u540e\u63a8\u5230 gamma\u3002',
-      // Test data: "after it passes in dev, split the scenarios onto several beta clusters".
-      '\u5728 dev \u8dd1\u901a\u540e\u628a\u573a\u666f\u62c6\u5230\u591a\u4e2a beta \u96c6\u7fa4\u5e76\u884c\u8dd1\u3002',
-      // Test data: "after verifying in dev, the beta deploy needs no asking him first".
-      '\u5728 dev \u9a8c\u8bc1\u540e\uff0cbeta \u90e8\u7f72\u4e0d\u7528\u5148\u95ee\u4ed6\u3002',
-      // Test data: "split the scenarios onto the orchard-hub-dev-v2 cluster".
-      '\u628a\u573a\u666f\u62c6\u5230 orchard-hub-dev-v2 \u96c6\u7fa4\u8dd1\u3002',
-      // Test data: "after the dev run, backfill the orders store".
-      'dev \u8dd1\u901a\u540e\u5bf9\u8ba2\u5355\u5e93\u6267\u884c\u56de\u586b\u3002',
-      // Test data: "split the scenarios onto the orders team's cluster".
-      '\u5728 dev \u8dd1\u901a\u540e\u62c6\u5230\u8ba2\u5355\u7ec4\u7684\u96c6\u7fa4\u3002',
-      // Review of the 12-15 diff: an ask about something else, another place in an ask sentence, anyone's clusters,
-      // each environment, a person named "the dev", and "write to" a table.
-      'Test it in dev, then deploy to prod and ask him whether the dashboard looks right.',
-      'Verified in dev. Deploy it to prod and ask him to watch the alarms.',
-      'Fix it in dev, then deploy to the orders account and prod, ask him first.',
-      'Run it in dev, then deploy to three clusters.',
-      'Create the bucket and give the dev access.',
-      // Test data: "verify in dev first, then deploy to each environment"; "after it passes in dev, release to every
-      // environment"; "after the dev run, write the results to the orders table".
-      '\u5148\u5728 dev \u9a8c\u8bc1\uff0c\u518d\u90e8\u7f72\u5230\u5404\u73af\u5883\u3002',
-      '\u5728 dev \u8dd1\u901a\u540e\uff0c\u53d1\u5e03\u5230\u6bcf\u4e2a\u73af\u5883\u4e0a\u3002',
-      '\u5728 dev \u8dd1\u5b8c\u540e\u628a\u7ed3\u679c\u5199\u5230 orders \u8868\u3002',
-      // Review of the 12-15 diff, round 2: an ask after the step, for next time, or a skip.
-      'Fix it in dev and push it to prod, then get his yes.',
-      'Test in dev, deploy to beta, and wait for his approval afterwards.',
-      'In dev do anything; for prod skip asking him first.',
-      // Test data: "after verifying in dev deploy to gamma, then wait for his nod"; "after testing in dev deploy straight
-      // to prod, ask him first next time".
-      'dev \u9a8c\u8bc1\u540e\u90e8\u7f72\u5230 gamma\uff0c\u518d\u7b49\u4ed6\u70b9\u5934\u3002',
-      '\u5728 dev \u6d4b\u597d\u540e\u76f4\u63a5\u90e8\u7f72\u5230 prod\uff0c\u4e0b\u6b21\u5148\u95ee\u4ed6\u3002',
-    ]) expect(held(text), text).toEqual(['cloud_account_write'])
-  })
 })
 
 describe('the limit check, "cannot" and "when not"', () => {

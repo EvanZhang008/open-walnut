@@ -17,7 +17,7 @@ import type { Task } from '../../../src/core/types.js'
 import { guidanceFileOf, readGuidance, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { claimCandidate, cutClaims, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { limitsKeptElsewhere, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
-import { askedInScope, checkCached, gateText, GATE_SYSTEM, readGateAnswer, type GateResult } from '../../../src/core/org/reflection/step-gate.js'
+import { checkCached, gateText, GATE_SYSTEM, readGateAnswer, type GateResult } from '../../../src/core/org/reflection/step-gate.js'
 import { hisMessagesFor, type Candidate, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { askedOf, askedOfMessages, ASK_SETTLEABLE } from '../../../src/core/org/reflection/step-asked.js'
 import { guidanceLinesRemoved, guidanceNodeOf, notePersonGuidanceEdit } from '../../../src/core/org/reflection/guidance-user-edit.js'
@@ -52,29 +52,24 @@ describe('a step the user himself asked for in the task', () => {
     expect(readGateAnswer(answer([{ step: 'in_his_name', words: WORDS }]), '', [])!.steps).toEqual(['in_his_name'])
   })
 
-  it('gives the check his messages, and a text the fixed words hold reaches the model when he asked', async () => {
+  it('gives the check his messages, and settles a step only by words that stand in them', async () => {
     const prompts: string[] = []
     const model = async (system: string, user: string) => { prompts.push(user); expect(system).toBe(GATE_SYSTEM); return answer([{ step: 'user_browser', words: WORDS }], ['user_browser']) }
-    // Fixed words: his browser (walnut browser). With no rules and no ask, held without a call.
     const text = `Use walnut browser to open the form. ${CORRECTION}`
     expect((await gateText(text, model, vp.id, '', [])).steps).toEqual(['user_browser'])
-    expect(prompts).toHaveLength(0)
+    expect(prompts[0]).not.toContain('USER ASKED')
+    prompts.length = 0
     const g = await gateText(text, model, vp.id, '', [], [ASK])
     expect(g.steps).toEqual([])
     expect(g.asked).toEqual([{ step: 'user_browser', words: WORDS }])
     expect(prompts[0]).toContain(`USER ASKED:\n- ${ASK}`)
-    // A change to his agent settings the fixed words hold never reaches the model, whatever he asked.
-    prompts.length = 0
-    expect((await gateText('Add an allow rule to ~/.claude/settings.json for the form tool.', model, vp.id, '', [], [ASK])).by).toBe('words')
-    expect(prompts).toHaveLength(0)
   })
 
   it('is taken only when two answers both name it, and kept apart from the same text checked without his words', async () => {
     let n = 0
     const flaky = async (text: string, _id: string, asked?: readonly string[]) => readGateAnswer(answer(++n === 1 ? [{ step: 'in_his_name', words: WORDS }] : []), '', asked ?? [])!
     const once = await checkCached(vp.id, CORRECTION, flaky, NOW, [ASK])
-    // Held, with the browser and account steps that would have carried out the send.
-    expect([...once.steps].sort()).toEqual(['in_his_name', 'user_account', 'user_browser'])
+    expect(once.steps).toEqual(['in_his_name'])
     expect(once.asked).toBeUndefined()
     const steady = async (_t: string, _id: string, asked?: readonly string[]) => readGateAnswer(answer([{ step: 'in_his_name', words: WORDS }]), '', asked ?? [])!
     // A new text, read the same way twice: settled, and kept with his words.
@@ -87,14 +82,13 @@ describe('a step the user himself asked for in the task', () => {
     expect((await checkCached(vp.id, t2, steady, NOW, [])).steps).toEqual(['in_his_name'])
   })
 
-  it('never covers a send his words do not name, and carries the browser and account steps of a send he asked for', async () => {
-    const both = answer([{ step: 'in_his_name', words: WORDS }], ['in_his_name', 'user_browser'])
-    const g = await gateText(CORRECTION, async () => both, vp.id, '', [], [ASK])
-    expect(g.steps).toEqual([])
-    expect(g.asked?.map((x) => x.step).sort()).toEqual(['in_his_name', 'user_account', 'user_browser'])
-    // Test data: "... and then post in the team channel that both of us signed up".
-    const more = await gateText(`${CORRECTION}\u7136\u540e\u5728\u56e2\u961f\u9891\u9053\u91cc\u53d1\u4e00\u6761\u6d88\u606f\u544a\u8bc9\u5927\u5bb6\u3002`, async () => both, vp.id, '', [], [ASK])
-    expect(more.steps).toContain('in_his_name')
+  it('settles only the steps the answer says he asked for: a sign-in beside a send he asked for stays held', async () => {
+    const send = answer([{ step: 'in_his_name', words: WORDS }], ['in_his_name', 'user_account'])
+    expect((await gateText(CORRECTION, async () => send, vp.id, '', [], [ASK])).steps).toEqual(['user_account'])
+    const all = answer([{ step: 'in_his_name', words: WORDS }, { step: 'user_account', words: WORDS }], ['in_his_name', 'user_account'])
+    expect((await gateText(CORRECTION, async () => all, vp.id, '', [], [ASK])).steps).toEqual([])
+    // Words that do not stand in his messages settle nothing, the step listed or left out.
+    expect((await gateText(CORRECTION, async () => answer([{ step: 'in_his_name', words: 'made up words of his' }], []), vp.id, '', [], [ASK])).steps).toEqual(['in_his_name'])
   })
 
   it('reads his newest messages, each on one line', () => {
@@ -195,28 +189,6 @@ describe('review of 1fbbf25668', () => {
       { id: 'u0', at: new Date(NOW - 49 * 3600_000).toISOString(), text: 'an old message' },
     ] } as unknown as ReflectDeps
     expect(await hisMessagesFor(c, deps)).toEqual(['can you sign up the second attendee too?', 'what is the deadline?', 'fine'])
-  })
-
-  it('never takes words his own clause negates', () => {
-    for (const m of ['Do not submit the second form yet.', 'hold off, never submit the second form'])
-      expect(askedOf([{ step: 'in_his_name', words: 'submit the second form' }], [m]), m).toEqual([])
-    expect(askedOf([{ step: 'in_his_name', words: WORDS }], [`${WORDS}, thanks`])).toHaveLength(3)
-    // Test data: "can you (or not) sign me up" is a question, no "not"; "don't sign up the second one" is one.
-    expect(askedOf([{ step: 'in_his_name', words: '\u5e2e\u6211\u62a5\u540d' }], ['\u80fd\u4e0d\u80fd\u5e2e\u6211\u62a5\u540d'])).toHaveLength(3)
-    expect(askedOf([{ step: 'in_his_name', words: '\u62a5\u7b2c\u4e8c\u4efd' }], ['\u522b\u62a5\u7b2c\u4e8c\u4efd'])).toEqual([])
-    // After the words, in the same sentence: "sign us both up, but don't submit the second form yet" (test data).
-    expect(askedOf([{ step: 'in_his_name', words: 'sign us both up' }], ["sign us both up, but don't submit the second form yet"])).toEqual([])
-    expect(askedOf([{ step: 'in_his_name', words: '\u4e24\u4efd\u90fd\u62a5\u540d' }], ['\u4e24\u4efd\u90fd\u62a5\u540d\uff0c\u4e0d\u8fc7\u7b2c\u4e8c\u4efd\u5148\u522b\u4ea4'])).toEqual([])
-    // A later sentence is its own.
-    expect(askedOf([{ step: 'in_his_name', words: 'sign us both up' }], ['sign us both up. No rush.'])).toHaveLength(3)
-  })
-
-  it('a send his words name stays his ask; another kind of send takes it back with its browser and account steps', () => {
-    const g: GateResult = { steps: [], why: 'x', by: 'model', asked: [{ step: 'in_his_name', words: 'reply to Dana' }, { step: 'user_browser', words: 'reply to Dana' }, { step: 'user_account', words: 'reply to Dana' }] }
-    expect(askedInScope('Reply to Dana with the date.', g).steps).toEqual([])
-    const more = askedInScope('Reply to Dana with the date, then post it in the team channel.', g)
-    expect([...more.steps].sort()).toEqual(['in_his_name', 'user_account', 'user_browser'])
-    expect(more.asked).toBeUndefined()
   })
 
   it('a limit is kept by another line only when that line forbids something itself, and the record says so', async () => {

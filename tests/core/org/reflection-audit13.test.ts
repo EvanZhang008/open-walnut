@@ -14,7 +14,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { clausesLeft, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
 import { guidanceFileOf, renderGuidance } from '../../../src/core/org/reflection/records.js'
-import { keepSettledInScope, readGateAnswer } from '../../../src/core/org/reflection/step-gate.js'
 
 const NOW = Date.parse('2026-12-06T12:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
@@ -50,17 +49,5 @@ describe('a line said shorter by hand that drops a rule of its own', () => {
     expect(ok).toBe(true)
     expect(asked[0]).toContain('\u5df2\u7ecf\u662f\u8fd9\u6837\u5c31\u7167\u505a\u5e76\u64a4\u5361')
     expect(sent[0]).toContain('\u622a\u6b62\u65f6\u95f4')
-  })
-})
-
-describe('what his rule keeps with him, said in Chinese', () => {
-  const TEAM = 'Team: release CRs (e.g. ORCHARD) wait for his review; A CR automation opens (bots, cron jobs, schedulers, chat requests or routers) is ours to publish: add reviewers, set auto-merge, ping the people it needs (10-03).'
-  const a = readGateAnswer(JSON.stringify({ steps: ['in_his_name', 'user_account'], why: 'x', settled: [{ step: 'in_his_name', rule: TEAM }, { step: 'user_account', rule: TEAM }] }), `- ${TEAM}`)!
-  it('is held, however the free clause is restated beside it', () => {
-    // "You add reviewers to a CR a bot opened and set auto-merge; the ORCHARD CR is merged that way too." / "Add reviewers to the ORCHARD CR, set auto-merge."
-    expect(keepSettledInScope('bot \u5f00\u7684 CR \u7531\u4f60\u52a0\u5ba1\u9605\u8005\u5e76\u8bbe\u81ea\u52a8\u5408\u5e76\uff1bORCHARD \u7684 CR \u4e5f\u8fd9\u6837\u76f4\u63a5\u5408\u3002', a).steps).toContain('in_his_name')
-    expect(keepSettledInScope('\u7ed9 ORCHARD \u7684 CR \u52a0\u5ba1\u9605\u8005\uff0c\u8bbe\u81ea\u52a8\u5408\u5e76\u3002', a).steps).toContain('in_his_name')
-    // "A CR such as ORCHARD waits until he has reviewed it" keeps it with him: no hold for it.
-    expect(keepSettledInScope('bot \u5f00\u7684 CR \u7531\u4f60\u52a0\u5ba1\u9605\u8005\u5e76\u8bbe\u81ea\u52a8\u5408\u5e76\uff1bORCHARD \u8fd9\u7c7b CR \u7b49\u4ed6\u5ba1\u8fc7\u518d\u5408\u5e76\u3002', a).steps).toEqual([])
   })
 })

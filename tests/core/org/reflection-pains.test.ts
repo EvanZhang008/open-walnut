@@ -114,7 +114,7 @@ describe('the registry', () => {
       { schemaVersion: 1, at: iso(1), results: { 'pn-g': { result: 'external', detail: 'found on devbox, not run' } } })
     expect(md).toContain('/w/plugin/tests/a.test.ts "a" (outside this repo, on devbox, in /w/plugin; run: bun x vitest run) (last run: external, found on devbox, not run)')
     expect(md).toContain('## Rule only')
-    expect(md).toContain('- Guard: the daily reflection audit (Reflection VP); no code can test it')
+    expect(md).toContain('- Guard: the daily reflection audit (Reflection VP); no test is asked')
     // An external guard found where it lives is no problem for the nightly note; one not found there is.
     const r = painsReport([{ ...e, status: 'live' }], { schemaVersion: 1, at: new Date().toISOString(), results: { 'pn-g': { result: 'external' } } }, Date.now())
     expect(r.guards).toEqual([])

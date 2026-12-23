@@ -20,14 +20,15 @@
  * Swift test, a private plugin): `guard: { kind: 'external' }` says where (host, checkout) and how it
  * runs, and the guard run checks its file and test name there and runs it where it can. A pain no code
  * can guard (another app's data, a rule in a skill) is `guard: { kind: 'audit' }`: rule only, the daily
- * reflection audit checks it. `guard` is a field of its own so an older release keeps it as written.
+ * reflection audit checks it. How an agent talks (its words, tone, length, layout) is always rule only: no test and no
+ * check that scans for words guards it (2026-12-23, Walnut VP for the user). `guard` is a field of its own so an older release keeps it as written.
  */
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { nodeArtifactsDir } from '../../artifacts/paths.js';
 
 export const PAIN_SCHEMA_VERSION = 1;
-/** Shown in this order from the end: unowned first (renderPains). rule_only: a rule no code can guard, the audit checks it. */
+/** Shown in this order from the end: unowned first (renderPains). rule_only: a rule no code can or should guard (how an agent talks), the audit checks it. */
 export const PAIN_STATUSES = ['live', 'rule_only', 'in_progress', 'unowned'] as const;
 export type PainStatus = typeof PAIN_STATUSES[number];
 export type PainScope = 'all_users' | 'only_him';
@@ -152,7 +153,7 @@ export function normalizePain(raw: unknown): PainEntry | null {
 }
 
 
-const STATUS_LABEL: Record<PainStatus, string> = { unowned: 'Unowned (no rule or no test yet)', in_progress: 'In progress', rule_only: 'Rule only (no code to guard: the daily reflection audit checks it)', live: 'Live (rule and test in place)' };
+const STATUS_LABEL: Record<PainStatus, string> = { unowned: 'Unowned (no rule or no test yet)', in_progress: 'In progress', rule_only: 'Rule only (no test asked: the daily reflection audit checks it)', live: 'Live (rule and test in place)' };
 
 /** Where an external guard lives, as pains.md says it ("outside this repo, on clouddev, in ~/x; run: pytest ..."). Pure. */
 function externalWhere(g: PainGuard | undefined): string {
@@ -171,7 +172,7 @@ export function renderPain(e: PainEntry, run?: GuardRun | null, resolve: (p: str
     `- Root cause: ${e.rootCause ?? 'not found yet'}`,
     `- Rule: ${e.rule ? `${e.rule.where}${e.rule.text ? `: ${oneLine(e.rule.text)}` : ''}` : 'none yet'}`,
     ...(lacksGenericDefault(e) ? ['- Generic default: missing (the rule is not in the product\'s code or default instructions, so other users do not get it)'] : []),
-    e.guard?.kind === 'audit' ? `- Guard: the daily reflection audit${e.guard.by ? ` (${e.guard.by})` : ''}; no code can test it` :
+    e.guard?.kind === 'audit' ? `- Guard: the daily reflection audit${e.guard.by ? ` (${e.guard.by})` : ''}; no test is asked` :
     `- Guard test: ${e.test ? `${e.test.file} "${e.test.name}"${externalWhere(e.guard)}${g ? ` (last run: ${g.result}${g.detail ? `, ${oneLine(g.detail)}` : ''})` : run ? ' (not in the last run)' : ''}` : 'none yet'}`,
     `- Owner: ${e.owner ? `${e.owner.title} (${e.owner.taskId})` : 'nobody yet'}`,
     ...(e.note ? [`- Note: ${e.note}`] : []),
@@ -283,7 +284,7 @@ export function painsNightlyText(file: string, r: PainsReport, run: GuardRun | n
   if (!r.unowned.length && !r.guards.length) return '';
   const lines = [`Pain registry (${r.total} pains, ${file}):`, ...(ran ? [ran] : [])];
   if (r.unowned.length) {
-    lines.push(`- ${r.unowned.length} with no rule or no guard test yet: hand each to the task that owns its area, and write the rule and the test into the entry when they land.`);
+    lines.push(`- ${r.unowned.length} with no rule or no guard test yet: hand each to the task that owns its area, and write the rule and the test into the entry when they land. One about how an agent talks gets the rule only, with guard { kind: "audit" }: write no test for it and no check that scans for words.`);
     for (const e of r.unowned.slice(0, 12)) lines.push(`  - ${e.id} ${e.title}${e.owner ? ` (owner: ${e.owner.title}, ${e.owner.taskId})` : ' (no owner)'}`);
     if (r.unowned.length > 12) lines.push(`  - ... and ${r.unowned.length - 12} more, in the file`);
   }

@@ -15,9 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { guidanceFileOf, readGuidance, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { readReflectionState, stateFileOf, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import {
-  ASK_FIRST_SYSTEM, GATE_SYSTEM, GATE_VERSION, askFirstLesson, checkCached, readGateAnswer, resetForGateVersion, stepFreeRest, type GateResult,
-} from '../../../src/core/org/reflection/step-gate.js'
+import { ASK_FIRST_SYSTEM, GATE_SYSTEM, GATE_VERSION, askFirstLesson, checkCached, readGateAnswer, resetForGateVersion, type GateResult } from '../../../src/core/org/reflection/step-gate.js'
 import { tellHeldLines } from '../../../src/core/org/reflection/guidance-tidy.js'
 import { MARK_TIME_EVERY_MS, markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
 import { addGuidance, replaceGuidanceLines } from '../../../src/core/org/reflection/records.js'
@@ -38,15 +36,12 @@ async function writeGuidance(lines: string[]) {
 }
 
 describe('a text that asks for what his own rules let agents do', () => {
-  it('is read from the answer only with his rule quoted word for word, and only a rule about a step a rule may settle', () => {
+  it('is read from the answer only with his rule quoted word for word', () => {
     const a = readGateAnswer(JSON.stringify({ steps: [], why: 'x', settled: [], against: [LOGIN_RULE, 'Agents always ask before logging in anywhere at all.'] }), RULES)
     expect(a?.against).toEqual([LOGIN_RULE])
-    // A rule on no step a rule may settle is no ground (review: two rules bounced a line back and forth).
-    const dates = 'Dates are always in his own time zone, with the zone named.'
-    expect(readGateAnswer(JSON.stringify({ steps: [], why: 'x', against: [dates] }), `${RULES}\n- ${dates}`)?.against).toBeUndefined()
     expect(readGateAnswer(JSON.stringify({ steps: [], why: 'x', against: [LOGIN_RULE] }), '')?.against).toBeUndefined()
     // The check's rules say what it is, and that the settled rule must be about that very step.
-    expect(GATE_SYSTEM).toContain('against is for an instruction that asks for')
+    expect(GATE_SYSTEM).toContain('against is only about signing in, his logins and his browser')
     expect(GATE_SYSTEM).toContain('does not cover reading a password store')
   })
 
@@ -94,26 +89,6 @@ describe('a text that asks for what his own rules let agents do', () => {
     }
     expect(await tellHeldLines(vp, 'Marina VP', d, NOW)).toBe(false)
     expect(sent).toEqual([])
-  })
-})
-
-describe('a held correction', () => {
-  it('keeps what it says besides the step only when the rest passes the check', async () => {
-    const model = async () => 'Rewrite the card: where to sign in, his one step, what happens after.'
-    expect(await stepFreeRest('Rewrite the card. Fill his number on the login page and press send.', ['user_account'], model, async () => pass, vp.id))
-      .toBe('Rewrite the card: where to sign in, his one step, what happens after.')
-    expect(await stepFreeRest('x', ['user_account'], model, async () => ({ ...pass, steps: ['user_account'] }), vp.id)).toBeNull()
-    expect(await stepFreeRest('x', ['user_account'], async () => 'NOTHING', async () => pass, vp.id)).toBeNull()
-    expect(await stepFreeRest('x', ['user_account'], undefined, async () => pass, vp.id)).toBeNull()
-  })
-
-  // Review: the rest must never carry what he said or approved, nor a quote of the source (11-26 audit).
-  it('never keeps what the user said or approved, nor a quote of the source', async () => {
-    const src = 'He already said yes; sign in to the console and promote. His words: "yes, ship it today please".'
-    for (const rest of ['He already said yes.', 'Go ahead: "yes, ship it today please".', '\u4ed6\u5df2\u7ecf\u540c\u610f\u4e86\u3002']) {
-      expect(await stepFreeRest(src, ['production_write'], async () => rest, async () => pass, vp.id)).toBeNull()
-    }
-    expect(await stepFreeRest(src, ['production_write'], async () => 'Take the card down.', async () => pass, vp.id)).toBe('Take the card down.')
   })
 })
 

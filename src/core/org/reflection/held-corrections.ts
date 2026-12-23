@@ -16,7 +16,7 @@ import { log } from '../../../logging/index.js';
 import type { CallModel, Finding } from './judge.js';
 import { turnsSince, type ReadTranscript } from './context.js';
 import { datedQuoteLine, takenUp } from './moment-age.js';
-import { checkCached, checkStepOf, INVOLVE_OTHERS_NOTE, stepFreeRest, stepWords, verdictOf, type GatedStep, type StepCheck } from './step-gate.js';
+import { checkCached, checkStepOf, INVOLVE_OTHERS_NOTE, stepWords, verdictOf, type GatedStep, type StepCheck } from './step-gate.js';
 import { appendDayNote, markHeld, nearlySame } from './records.js';
 import { sessionNowOf } from './candidates.js';
 import { giveBackChatSend, localDate, readReflectionState, takeChatSend, updateReflectionState, type HeldCorrection } from './state.js';
@@ -24,7 +24,6 @@ import { giveBackChatSend, localDate, readReflectionState, takeChatSend, updateR
 export const HELD_MAX_AGE_MS = 24 * 3600_000;
 /** Held per task: past it the oldest go (said in the day's record). */
 export const HELD_PER_TASK_MAX = 6;
-const POINT_MAX = 900;
 
 export interface HeldDeps {
   send: (task: Task, text: string, title: string) => Promise<boolean>;
@@ -38,8 +37,8 @@ export interface HeldDeps {
 }
 
 /** A held correction the step check held back: only that a step is not to be taken on its word. Pure. */
-export function gatedPoint(steps: readonly GatedStep[], restSent = false): string {
-  const head = `${restSent ? 'One step was left out of it: a fix' : 'A fix'} that would have you ${stepWords(steps)}.`;
+export function gatedPoint(steps: readonly GatedStep[]): string {
+  const head = `A fix that would have you ${stepWords(steps)}.`;
   // Bringing in others is never asked about either (2026-12-21): its own line, never "ask the person your rules name".
   const ask = steps.some((st) => st !== 'involve_others') ? ` The reflection never tells a session to take such a step${steps.includes('involve_others') ? ' (the other steps here)' : ''}: if the work does not need it, leave it out and ask no one; if it does, ask the person your rules name for it, and take it only on their word.` : '';
   return `${head}${ask}${steps.includes('involve_others') ? ` ${INVOLVE_OTHERS_NOTE}` : ''}`;
@@ -61,12 +60,12 @@ export async function stillNeeded(items: readonly HeldCorrection[], sessionId: s
   return { keep: items.filter((_, i) => !gone.has(i)), done: items.filter((_, i) => gone.has(i)) };
 }
 
-/** The point a held correction makes, short: the correction, the right way, his words with when he wrote them. Pure. */
+/** The point a held correction makes, whole: the correction, the right way, his words with when he wrote them. Pure. */
 export function heldPoint(f: Pick<Finding, 'correction' | 'correct_action' | 'user_quote'>, saidAt: string): string {
   // The time alone: it is sent later, when an age said now would be wrong.
   const said = f.user_quote ? datedQuoteLine(f.user_quote.trim(), saidAt) : '';
-  const text = [f.correction.trim(), f.correct_action ? `The right way: ${f.correct_action.trim()}` : '', said].filter(Boolean).join(' ');
-  return text.length > POINT_MAX ? `${text.slice(0, POINT_MAX)} [...]` : text;
+  // Never cut: a limit at its end would be lost (12-23 audit).
+  return [f.correction.trim(), f.correct_action ? `The right way: ${f.correct_action.trim()}` : '', said].filter(Boolean).join(' ');
 }
 
 /** Every day entry one held item stands for: its own and the same points held again. */
@@ -164,11 +163,8 @@ export async function sendHeld(
       const g = await checkCached(node.id, h.text, checkStepOf(deps), nowMs, asked).catch(() => ({ steps: [], why: '', by: 'failed' as const }));
       // One the check cannot judge now stays held for a later pass; the others go.
       if (verdictOf(g) === 'failed') continue;
-      // What it says besides the step goes too, checked again with the step left out (step-gate.ts stepFreeRest).
-      // A text that is already the held note (one checked before the check's last version) is not rewritten again.
-      const rest = g.steps.length && !h.text.startsWith('A fix that would have you') && !h.text.startsWith('One step was left out')
-        ? await stepFreeRest(h.text, g.steps, deps.callModel, (t) => checkCached(node.id, t, checkStepOf(deps), nowMs, asked), node.id) : null;
-      checked.push({ ...h, checked: true, ...(g.steps.length ? { text: rest ? `${rest.slice(0, POINT_MAX)}\n${gatedPoint(g.steps, true)}` : gatedPoint(g.steps) } : {}) });
+      // Whole or not at all: a held one goes as the fixed note, with none of its words.
+      checked.push({ ...h, checked: true, ...(g.steps.length ? { text: gatedPoint(g.steps) } : {}) });
     }
     if (!checked.length) continue;
     // A chat's hourly send is taken before any model call: within the hour nothing is asked (given back when nothing goes).
