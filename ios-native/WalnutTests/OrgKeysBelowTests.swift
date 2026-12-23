@@ -42,10 +42,10 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(t.description, "Which lamp")
         XCTAssertEqual(t.group, "working", "his words move no card")
         XCTAssertEqual(t.status5?.boxes, ["tm-aaaa01": "wip"])
-        XCTAssertNil(OrgThreadDescriptionRow.saved("  \n", was: nil), "blank: nothing to save")
-        XCTAssertNil(OrgThreadDescriptionRow.saved("Which lamp ", was: "Which lamp"))
-        XCTAssertEqual(OrgThreadDescriptionRow.saved(" Which lamp", was: nil), "Which lamp")
-        XCTAssertEqual(OrgThreadDescriptionRow.saved(String(repeating: "a", count: 9000), was: nil)?.count, 8000)
+        XCTAssertNil(OrgThreadDescriptionRow.saved("  \n", from: nil), "blank: nothing to save")
+        XCTAssertNil(OrgThreadDescriptionRow.saved("Which lamp ", from: "Which lamp"))
+        XCTAssertEqual(OrgThreadDescriptionRow.saved(" Which lamp", from: nil), "Which lamp")
+        XCTAssertEqual(OrgThreadDescriptionRow.saved(String(repeating: "a", count: 9000), from: nil)?.count, 8000)
     }
 
     func testInForceNeedsTheBoxedCard() {

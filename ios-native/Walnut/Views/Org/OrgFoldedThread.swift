@@ -53,8 +53,8 @@ struct OrgFoldedThread: View {
         .padding(.trailing, 8)
         .padding(.vertical, stacks ? 8 : 2)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(OrgKeysBelowLook.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay { if lit { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.tint, lineWidth: 2.5).allowsHitTesting(false) } }
+        .background(OrgKeysBelowLook.card, in: Theme.Radius.shape(Theme.Radius.md))
+        .overlay { if lit { Theme.Radius.shape(Theme.Radius.md).strokeBorder(Theme.tint, lineWidth: 2.5).allowsHitTesting(false) } }
         .contentShape(Rectangle())
         .onTapGesture(perform: onShow)
     }

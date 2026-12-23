@@ -448,7 +448,9 @@ struct OrgThreadsView: View {
             .task(id: store.threads != nil) {
                 guard store.threads != nil, !cameBack else { return }
                 defer { cameBack = true }
-                guard feedOn, !owesFocus, let id = store.leftAt, id != focusThreadId else { return }
+                guard feedOn, !owesFocus, let id = store.leftAt else { return }
+                // The group a push opened for its card is folded again on a list made anew.
+                if id == focusThreadId, let fold = OrgThreadRevealModel.Fold.allCases.first(where: { $0.threads(in: sections).contains { $0.id == id } }) { revealFold(fold) }
                 try? await Task.sleep(for: OrgThreadsFirstDraw.frameGap)
                 guard !Task.isCancelled, !cameBack else { return }
                 feed.pageScrolls(); proxy.scrollTo(id, anchor: .top)
@@ -609,8 +611,9 @@ struct OrgThreadsView: View {
             ackUndoCard: ackStaysOn && stayed && ackStays.undoOf(t.id) != nil,
             ackUndoBoxes: ackStaysOn && !stayed ? ackStays.undoBoxes(t.id) : [],
             onAckUndo: { undoPress(t, box: $0) },
+            onDescribe: { await store.edit(t.id, .describe($0)) },
             onClearAll: ackStaysOn && stayed && ServerClientSettings.shared.isOn(OrgAckClearKey.experimentID)
-                ? { Task { await releaseAckStays(animated: !reduceMotion) } } : nil,
+                ? { Task { await releaseAckStays(animated: !reduceMotion, but: ackStays.unanswered.union(store.writing)) } } : nil,
             onEdit: { sendEdit(t, $0, card: false, leaving: leaving, stayed: stayed) },
             onCardAck: { sendEdit(t, $0, card: true, leaving: leaving, stayed: stayed) },
             onOpenTask: { cover.wrappedValue = .task($0) },
@@ -1212,13 +1215,14 @@ struct OrgThreadsView: View {
     /// The list's timer ran out: every greyed card and box fades together (230 ms), then they go and
     /// the cards below glide once, with no grey box (they stood already); `animated` false (seen late,
     /// Reduce Motion): they go at once. A press meanwhile cancels the task: they stay, faded back in.
-    private func releaseAckStays(animated: Bool) async {
-        let ids = Set(ackStays.stays.keys)
+    /// `but`: the cards that stay (his Clear all lets go of none whose write is still on its way).
+    private func releaseAckStays(animated: Bool, but kept: Set<String> = []) async {
+        let ids = Set(ackStays.stays.keys).subtracting(kept)
         // Greyed whole: these fade. One kept in its place by his words holds his new question and
         // maybe his focus: it goes from its place with them, unfaded.
-        let whole = ackStays.greyedIDs
-        let released = ackStays.releasedIDs
-        let boxes = ackStays.greyedBoxKeys
+        let whole = ackStays.greyedIDs.intersection(ids)
+        let released = ackStays.releasedIDs.intersection(ids)
+        let boxes = ackStays.greyedBoxKeys.filter { ids.contains(String($0.prefix { $0 != "\n" })) }
         let go = {
             leaves.forget(released)
             ackQuietBoxes = boxes
@@ -1515,6 +1519,8 @@ struct OrgThreadCard: View {
     var ackUndoCard = false
     var ackUndoBoxes: Set<String> = []
     var onAckUndo: (String?) -> Void = { _ in }
+    /// His words for its Description; whether the server took them.
+    var onDescribe: (String) async -> Bool = { _ in false }
     /// Every greyed card of the list goes now (`OrgAckClearKey`).
     var onClearAll: (() -> Void)?
 
@@ -1655,7 +1661,7 @@ struct OrgThreadCard: View {
         }
         // Words he left unsent, in any of its fields, keep it open.
         .background {
-            if keysBelow, canFollowUp, !closed {
+            if keysBelow, !closed {
                 OrgDraftWatch(keys: wordKeys) { holds in
                     // Words kept in a line open it, and it stays open when he empties them.
                     if holds, folds(cardStatus) { opened = true }
@@ -1702,7 +1708,9 @@ struct OrgThreadCard: View {
 
     /// Every field of the card he may have left words in.
     private var wordKeys: [String] {
-        [followUpKey] + ((boxes?.open ?? []) + (boxes?.earlier ?? [])).map { OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: $0.key) }
+        let own = [OrgThreadDescriptionRow.draftKey(card: followUpKey)]
+        guard canFollowUp else { return own }
+        return own + [followUpKey] + ((boxes?.open ?? []) + (boxes?.earlier ?? [])).map { OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: $0.key) }
     }
 
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
@@ -1759,7 +1767,8 @@ struct OrgThreadCard: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if keysBelow, ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID) {
-                OrgThreadDescriptionRow(text: t.description, canEdit: !closed && !ackStayed && !leaving, refused: refused) { onEdit(.describe($0)) }
+                OrgThreadDescriptionRow(text: t.description, canEdit: !closed && !ackStayed && !leaving,
+                                        draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey), onSave: onDescribe)
                     .padding(.horizontal, 4)
             }
             if snoozed, let s = t.snoozed {

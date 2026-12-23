@@ -23,6 +23,8 @@ final class OrgThreadsStore {
     /// His changes on their way, per thread, with the moment he made each (its stamp).
     @ObservationIgnored private var pending: [String: (change: OrgThreadChange, at: Date, token: Int)] = [:]
     @ObservationIgnored private var pendingSeq = 0
+    /// The threads with a change of his on its way.
+    var writing: Set<String> { Set(pending.keys) }
     /// When the last write was answered: the server's statuses for it may still be on their way.
     @ObservationIgnored private var settledAt = Date.distantPast
     /// The server counts this node's threads into its status (seen once on its row).

@@ -11,32 +11,37 @@ struct OrgThreadDescriptionRow: View {
 
     let text: String?
     let canEdit: Bool
-    /// His last change on this card was not taken: the words he wrote come back in the field.
-    let refused: Bool
-    let onSave: (String) -> Void
+    /// The words he has not saved: kept as every box's are, whatever becomes of the card.
+    let draftKey: String
+    /// Answers whether the server took them.
+    let onSave: (String) async -> Bool
 
     @State private var open = false
-    /// The words in the field while he writes; nil: no field.
-    @State private var writing: String?
-    @State private var sent: String?
-    @FocusState private var focused: Bool
+    @State private var writing = false
+    /// The words he started from: unchanged, there is nothing to save.
+    @State private var base: String?
+    /// He pressed for the field: it takes the keyboard (one that comes back with his words does not).
+    @State private var asked = 0
+    @State private var focus = 0
 
-    /// The words to send: trimmed and within the cap; nil when blank or as they were (nothing to save). Pure.
-    static func saved(_ written: String, was: String?) -> String? {
+    static func draftKey(card: String) -> String { "thread-description:\(card)" }
+
+    /// The words to send, within the cap; nil when they are the ones he started from. Pure.
+    static func saved(_ written: String, from base: String?) -> String? {
         let words = String(written.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxLength))
-        return words.isEmpty || words == was?.trimmingCharacters(in: .whitespacesAndNewlines) ? nil : words
+        return words.isEmpty || words == base?.trimmingCharacters(in: .whitespacesAndNewlines) ? nil : words
     }
 
     private var words: String? { text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
 
     var body: some View {
         Group {
-            if writing != nil {
+            if writing {
                 field
             } else if let words {
                 shown(words)
             } else if canEdit {
-                Button("Add description") { write("") }
+                Button("Add description") { write(nil) }
                     .buttonStyle(.plain)
                     .font(.footnote)
                     .foregroundStyle(Theme.secondaryOnCard)
@@ -45,12 +50,14 @@ struct OrgThreadDescriptionRow: View {
                     .accessibilityIdentifier("org.thread.description.add")
             }
         }
-        .onChange(of: refused) { _, now in if now, writing == nil, let sent, sent != text { write(sent) } }
+        .background { OrgDraftWatch(keys: [draftKey]) { if $0 { writing = true } } }
     }
 
-    private func write(_ words: String) {
-        writing = words
-        focused = true
+    private func write(_ words: String?) {
+        base = words
+        if let words { ComposerDrafts.shared.setDraft(words, key: draftKey) }
+        writing = true
+        asked += 1
     }
 
     private func shown(_ words: String) -> some View {
@@ -89,25 +96,17 @@ struct OrgThreadDescriptionRow: View {
 
     private var field: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            TextField("Description", text: Binding(get: { writing ?? "" }, set: { writing = $0 }), axis: .vertical)
-                .lineLimit(2...10)
-                .font(.subheadline)
-                .focused($focused)
-                .onAppear { focused = true }
-                .padding(10)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
-                .accessibilityIdentifier("org.thread.description.field")
-            HStack(spacing: 8) {
-                Button("Cancel") { writing = nil }
-                    .buttonStyle(.walnut(.tool, size: .small))
-                    .accessibilityIdentifier("org.thread.description.cancel")
-                Button("Save") {
-                    if let words = Self.saved(writing ?? "", was: text) { sent = words; onSave(words) }
-                    writing = nil
-                }
-                .buttonStyle(.walnut(.ink, size: .small))
-                .accessibilityIdentifier("org.thread.description.save")
+            ReplyBox(placeholder: "Describe this thread", draftKey: draftKey, idPrefix: "org.thread.description",
+                     acceptsPictures: false, voiceBox: "thread-description", busy: !canEdit,
+                     failureNote: "Not saved. Your words are still here.", focusRequest: focus) { written, _ in
+                if let words = Self.saved(written, from: base) { guard await onSave(words) else { return false } }
+                writing = false
+                return true
             }
+            .task(id: asked) { if asked > 0 { focus += 1 } }
+            Button("Cancel") { ComposerDrafts.shared.clear(draftKey); writing = false }
+                .buttonStyle(.walnut(.tool, size: .small))
+                .accessibilityIdentifier("org.thread.description.cancel")
         }
     }
 }

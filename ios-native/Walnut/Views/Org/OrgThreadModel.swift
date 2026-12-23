@@ -463,7 +463,7 @@ enum OrgThreadModel {
     /// "Acknowledge all" is the card's own Acknowledge too: nothing said.
     static func tellsWhereItWent(after edit: OrgThreadEdit) -> Bool {
         switch edit {
-        case .acknowledge, .ackAnswers: return false
+        case .acknowledge, .ackAnswers, .describe: return false
         default: return true
         }
     }

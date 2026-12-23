@@ -12,7 +12,7 @@ import SwiftUI
 extension OrgThreadCard: Equatable {
     /// The actions, never compared (the guard reads this list).
     static let actions = [
-        "onOpenParent", "onTakeOut", "onAckUndo", "onClearAll", "onEdit", "onCardAck", "onOpenTask", "onFollowUp",
+        "onOpenParent", "onTakeOut", "onAckUndo", "onClearAll", "onDescribe", "onEdit", "onCardAck", "onOpenTask", "onFollowUp",
         "onBoxFollowUp", "onPick", "onWhole", "onMove",
     ]
     /// Inputs compared by what the card shows from them, never whole (the guard reads this list):

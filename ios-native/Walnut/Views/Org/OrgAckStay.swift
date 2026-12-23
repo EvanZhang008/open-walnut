@@ -380,7 +380,12 @@ enum OrgAckStay {
             guard !stays.isEmpty else { return live }
             var out = live.map { t in
                 guard let s = stays[t.id] else { return t }
-                if s.whole || s.word != nil { return s.row }
+                if s.whole || s.word != nil {
+                    // Its Description is no part of what he pressed: the words it has now.
+                    var row = s.row
+                    row.description = t.description
+                    return row
+                }
                 if s.boxes.isEmpty { return t }
                 let drawn = OrgAckStay.asAtPress(t, s.row, boxes: s.boxes)
                 return s.kept ? OrgAckStay.inPlace(drawn, was: s.row) : drawn
@@ -394,6 +399,9 @@ enum OrgAckStay {
 
         /// The ids greyed whole. Pure.
         var greyedIDs: Set<String> { Set(stays.filter { $0.value.whole }.keys) }
+
+        /// The cards whose press or Undo the server has not answered. Pure.
+        var unanswered: Set<String> { Set(stays.filter { $0.value.pending || $0.value.undoing }.keys) }
 
         /// The cards among them greyed whole by a press of his other than Acknowledge (his choice or
         /// reply: `word`): their group's head says "handled" (web ThreadGroupHead.tsx groupStayed). Pure.

@@ -433,11 +433,12 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let add = card.buttons["org.thread.description.add"].firstMatch
         XCTAssertTrue(bringIntoSight(app, add), "no Add description")
         add.tap()
-        let field = card.descendants(matching: .any)["org.thread.description.field"].firstMatch
+        let field = card.descendants(matching: .any)["org.thread.description.input"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 8), "no field for it")
+        XCTAssertTrue(poll { keyboardTop(app) != nil }, "the field did not take the keyboard")
         field.typeText("A hose that reaches the back beds")
         shot(app, "1-writing")
-        card.buttons["org.thread.description.save"].firstMatch.tap()
+        card.buttons["org.thread.description.send"].firstMatch.tap()
         let row = card.buttons["org.thread.description"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8), "his words made no Description row")
         XCTAssertTrue(poll { self.state.described == "A hose that reaches the back beds" }, "not saved: \(state.described ?? "none")")
