@@ -107,7 +107,6 @@ const ERROR_CODES: Record<string, string> = {
   // A task answering a plugin's letter (an approval of a step outside Walnut) in the user's place:
   // the charter's approval rule, enforced in letter-ops.ts so the replica's relay meets it too.
   human_approval: 'human-approval-required',
-  // A report letter from a task that answers another task's request: the asker tells the user.
   // A task answering for the user without quoting the user's words.
   user_words: 'bad_request',
   // A letter from or about a snoozed task without a stated `snooze_reason` (snooze-letter.ts).

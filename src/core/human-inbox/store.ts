@@ -954,7 +954,7 @@ export async function sendLetterOnce(
     ...(refs.length > 0 ? { taskRefs: refs } : {}),
     ...(opKey ? { createdByOp: opKey } : {}),
     ...(opts.awayThread ? { awayThread: { ...opts.awayThread } } : {}),
-    ...(credentialAsk ? { credentialAsk } : {}),
+    ...(credentialAsk ? { credentialAsk, credentialNamed: true as const } : {}),
     ...(normalizeAskRead(input.askRead) ? { askRead: normalizeAskRead(input.askRead)! } : {}),
   };
   record.origin = letterOriginOf(record, !!kindOfLetter(record));

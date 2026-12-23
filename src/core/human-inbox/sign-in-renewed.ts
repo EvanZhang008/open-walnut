@@ -12,7 +12,8 @@
  *   - a sender says a machine it checked was renewed (reportSignInRenewed, `human_inbox_mark renewed`).
  *     A sign-in that works is no proof while the expiry the letter names is ahead: the warning comes
  *     hours before it. So such a report names the new expiry.
- * A letter that holds more than a sign-in (buttons, items, a pinned report) is never closed here.
+ * A letter that holds more than a sign-in (buttons, items, a pinned report), or whose sign-in an older
+ * Walnut guessed from its words (no `credentialNamed`), is never closed here.
  */
 import type { LetterAnsweredBy, LetterRecord } from './types.js';
 import { CREDENTIAL_KINDS, credentialAskContext, credentialScopes, type CredentialKind, type CredentialScope, type RenewedSignIn } from './credential-ask.js';
@@ -83,7 +84,7 @@ export async function reportSignInRenewed(id: string, raw: unknown, by?: LetterA
   const key = names.some((n) => n.host === host) || labelled.length !== 1 ? host : labelled[0]!;
   const wanted = await canonical(key);
   const reason = SIGN_IN_RENEWED_DONE[await walnutLetterLanguage()];
-  const close: SignInClose = (l) => (ownSignIn(l) || (!l.actions?.length && !l.items?.length && !l.pinned)
+  const close: SignInClose = (l) => (ownSignIn(l) || (l.credentialNamed && !l.actions?.length && !l.items?.length && !l.pinned)
     ? { settle: reason, ...(by ? { by } : {}) } : null);
   let renewed: RenewedOutcome = 'unchanged';
   for (const s of credentialScopes(letter.credentialAsk)) {

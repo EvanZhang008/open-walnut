@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fsp from 'node:fs/promises'
+import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('sign-in-renewed', { IS_EPHEMERAL: true }))
 /** What the certificate on disk says, in place of a real ssh. */
@@ -127,6 +128,19 @@ describe('a renewed sign-in leaves the open letters', () => {
     const decision = await sendLetterOnce({ subject: 'Sign in again on cloudbox, or drop the run?', type: 'action_required', markdown: 'Pick one.', actions: [{ id: 'drop', label: 'Drop the run' }], credentialAsk, sender: { sessionId: 's-1', taskId: 'task-1' } }, { quiet: true })
     expect((await reportSignInRenewed(decision.letter.id, { host: 'cloudbox' })).renewed).toBe('kept')
     expect((await getLetter(decision.letter.id))?.archived).toBe(false)
+  })
+  it('a sign-in an older version guessed from words is no reason to close: only one its writer named', async () => {
+    const { letter } = await sendLetterOnce({ subject: 'Sign in again on cloudbox', type: 'review', markdown: 'Then read what else is here.',
+      credentialAsk: { host: 'cloudbox', kind: 'login' }, sender: { sessionId: 's-1' } }, { quiet: true })
+    expect((await getLetter(letter.id))?.credentialNamed).toBe(true)
+    // The record as the older version wrote it: the ask, and no word on who named it.
+    const index = path.join(WALNUT_HOME, 'human-inbox', 'index.json')
+    const stored = JSON.parse(await fsp.readFile(index, 'utf8')) as { letters: Array<{ id: string; credentialNamed?: true }> }
+    for (const l of stored.letters) delete l.credentialNamed
+    await fsp.writeFile(index, JSON.stringify({ ...stored, updatedAt: new Date(Date.now() + 1000).toISOString() }))
+    expect((await getLetter(letter.id))?.credentialNamed).toBeUndefined()
+    expect((await reportSignInRenewed(letter.id, { host: 'cloudbox' })).renewed).toBe('kept')
+    expect((await getLetter(letter.id))?.archived).toBe(false)
   })
   it('a letter that asks no sign-in is untouched, and a malformed report is refused', async () => {
     const { letter } = await sendLetterOnce({ subject: 'Which plan?', type: 'review', markdown: 'Read it.', sender: { sessionId: 's-1' } }, { quiet: true })

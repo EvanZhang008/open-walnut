@@ -248,6 +248,8 @@ export interface LetterRecord {
   origin?: LetterOrigin;
   /** Credential owner and kind, independent of its login targets or the sending task. */
   credentialAsk?: CredentialAsk;
+  /** Its writer named the sign-in in `credential_ask` (absent on a letter of before 2026-12-23, whose ask may be a guess from its words). */
+  credentialNamed?: true;
   /**
    * A decision letter's card read (org/ask-read-mark.ts): set by its door (user-kind-letter.ts) or a
    * later read (org/card-owed.ts), never by a sender. None: owed a read.

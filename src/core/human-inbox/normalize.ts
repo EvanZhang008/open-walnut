@@ -240,6 +240,7 @@ function normalizeRecord(raw: unknown): LetterRecord | null {
     // A rewrite must keep it: it is how the node's next update of the absence finds its thread.
     ...awayThreadOf(r.awayThread),
     ...(normalizeCredentialAsk(r.credentialAsk) ? { credentialAsk: normalizeCredentialAsk(r.credentialAsk)! } : {}),
+    ...(r.credentialNamed === true ? { credentialNamed: true as const } : {}),
     // A rewrite must keep it: a decision letter's card read (org/card-owed.ts); dropped, it is read once more.
     ...(normalizeAskRead(r.askRead) ? { askRead: normalizeAskRead(r.askRead)! } : {}),
   });
