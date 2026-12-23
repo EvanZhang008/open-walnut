@@ -90,8 +90,10 @@ import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
 
-export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false }: {
+export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false, readWhole }: {
   node: string;
+  /** Drawn in a bound room (the top of a chat): its title is not renamed there, as the node's own card's. */
+  readWhole?: boolean;
   /** The node that may back its own threads (backingNode), as every list passes it; a thread of a task below is never backed by it. */
   backing?: string;
   /** The name of the node whose Threads list it (the hover of its origin line). */
@@ -281,7 +283,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // With threads_conversation_status its head names its thread always (amendment 1): its title and TLDR, whatever it holds,
         // above its question row kept whole (its links; none with a decision box, which says its question); a TLDR the row says is not drawn twice.
         // Else its decision says its question in its own box (boxed), or the card's question line.
-        {...(names ? { question: <><CardHeadName t={t} title {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
+        {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} drawn={headDrawn} desc={desc} line={headLine} />{askRow && !decision ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         detail={boxed
           ? <ThreadCardBoxes t={t} boxes={boxes} description={description} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && replyBody && card

@@ -68,8 +68,8 @@ describe('every card kind names its thread in its head', () => {
   it('the node\'s own card: its title and TLDR inside its head, never behind a state or box condition', () => {
     const src = read('web/src/components/org/OrgThreads.tsx')
     const card = src.slice(src.indexOf('function ThreadCard('), src.indexOf('\n}\n', src.indexOf('function ThreadCard(')))
-    const head = card.slice(card.indexOf('className="org-thread-head"'), card.indexOf('</button>', card.indexOf('className="org-thread-head"')))
-    const title = head.split('\n').find((l) => l.includes('data-testid="org-thread-title"'))
+    const head = card.slice(card.indexOf('className="org-thread-head"'), card.indexOf('</div>', card.indexOf('className="org-thread-head"')))
+    const title = head.split('\n').find((l) => l.includes('<ThreadTitle '))
     const tldr = head.split('\n').find((l) => l.includes('<CardHeadName'))
     expect(title, 'the head draws its title').toBeDefined()
     expect(tldr, 'the head draws its TLDR').toBeDefined()
@@ -83,7 +83,7 @@ describe('every card kind names its thread in its head', () => {
     const src = read('web/src/components/org/PoppedThreadCard.tsx')
     const line = src.split('\n').find((l) => l.includes('<CardHeadName'))
     expect(line, 'the popped card draws its name').toBeDefined()
-    expect(line).toMatch(/\{\.\.\.\(names \? \{ question: <><CardHeadName t=\{t\} title /)
+    expect(line).toMatch(/\{\.\.\.\(names \? \{ question: <><CardHeadName t=\{t\} title=\{readWhole \? true : state\} /)
     // The question row stays whole beside it (its links), drawn after the name.
     expect(line!.slice(line!.indexOf('<CardHeadName'))).toMatch(/testId="org-thread-popped-ask"/)
     // The switch is the only gate before the name: a decision is checked only on the line's other branch.

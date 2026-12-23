@@ -63,7 +63,8 @@ export function AskCardFrame({ title, question, detail, status, answer, tools, c
   // Its question and why are cut to a few lines; when they are, Show more under them shows them
   // whole in the card (2026-11-21, UI audit: a Yes / No card's why ended in an ellipsis with no way
   // to read the rest before answering). The one fold of every card (common/TextFold.tsx).
-  const text = useTextFold({ parts: ':scope > .ask-card-question, :scope > .ask-card-detail' });
+  // Words being edited in place (input-box.css, "Over the words") are whole: their mic hangs out of the box, which is no cut.
+  const text = useTextFold({ parts: ':scope > .ask-card-question:not(:has(.mic-field-over)), :scope > .ask-card-detail' });
   return (
     // A card with a box to type in (utils/truncation-peek-row.ts growsDown): hovering opens nothing,
     // its cut text shows as a tooltip and Show more shows it whole (2026-11-24, the user: only a

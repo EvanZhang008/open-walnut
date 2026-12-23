@@ -420,7 +420,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const earlierRow = hidden.length > 0 && !compact && (!formal || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
-  const descriptionRow = description ? <ThreadDescriptionRow threadId={t.id} description={description} source={threadSummarySource(t)} /> : null;
+  const descriptionRow = description ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
   return (<>
     {descriptionRow}

@@ -1,0 +1,20 @@
+/* A thread's title or Description written in place (components/org/thread-words-edit.tsx): the field
+   lies over the words it replaces, in their own type, so nothing moves when it opens or closes. Its
+   edge is an outline and its mic and failure line float under it: none of them takes room. */
+.org-thread-title[role='button'] { width: fit-content; max-width: 100%; cursor: text; }
+.org-thread-title[role='button']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.thread-words { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.thread-words > :is(.thread-words-drawn, .thread-words-typed) { grid-area: 1 / 1; min-width: 0; opacity: 0; }
+.thread-words-typed { white-space: pre-wrap; overflow-wrap: break-word; }
+/* The field itself: styles/input-box.css, "Over the words". Its mic stands outside it, under a title and,
+   for a Description, on its own row above it. Why a save did not go is a line of the box, under his words. */
+.thread-words .mic-field-mic { top: calc(100% + 6px); right: -4px; bottom: auto; background: var(--card-bg); border-radius: var(--radius-full); }
+.org-thread-description .thread-words .mic-field-mic { top: auto; bottom: calc(100% + 3px); }
+.thread-words > .org-thread-write-failed { grid-area: 2 / 1; position: relative; z-index: var(--over-foot, 1); margin: 0; font-weight: 400; line-height: 1.5; pointer-events: none; }
+/* A box that cuts its words shows them, and the mic under the field, while they are edited. */
+.ask-card-question:has(.thread-words) { overflow: visible; }
+/* The Description's pencil takes its row's room, never more height than the row; a chat card's stands in
+   the card's corner, over room its head keeps for it. */
+.thread-words-pencil { margin-block: -6px; }
+.chat-thread-card-head:has(> .thread-words-pencil) { position: relative; padding-right: 26px; }
+.chat-thread-card-head > .thread-words-pencil { position: absolute; top: 2px; right: -4px; }

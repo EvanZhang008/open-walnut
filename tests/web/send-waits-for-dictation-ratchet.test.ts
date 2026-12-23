@@ -227,6 +227,7 @@ const SELF_GATED: Record<string, Role> = {
   'components/memory/MemoryTreePanel.tsx|MicInput aria-label="Filter memory files"': FILTER,
   'components/org/OrgChannelList.tsx|MicInput data-testid="org-search"': FILTER,
   'components/org/OrgEditableName.tsx|MicInput data-testid=`${testId}-input`': OWN_ENTER,
+  'components/org/thread-words-edit.tsx|MicInput data-testid=`org-thread-${what}-input`': LEAVE,
   // A New Director's title: only its own Enter makes the task; leaving it empty closes it, sending nothing.
   'components/org/OrgNewDirector.tsx|MicInput data-testid="org-new-director-input"': OWN_ENTER,
   'components/org/OrgRouterSettings.tsx|MicInput data-testid="org-router-link-filter"': FILTER,

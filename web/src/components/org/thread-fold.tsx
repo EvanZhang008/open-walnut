@@ -34,6 +34,7 @@ const runningOf = (s: StoredSessionStatus | null): boolean => s?.process_status 
  */
 export const useSessionRunning = (sid: string | null | undefined): boolean => useSessionStatusOf(sid, runningOf);
 import { AckFoldContext } from './useAckStay';
+import { useHeldRows } from './thread-words-held';
 import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld } from './ack-stay';
 import { useCardIds } from './card-ids';
@@ -122,7 +123,9 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const holdFold = useContext(AckFoldContext);
   const stayHeld = useAckStaysOf((m) => foldHeld(m, t.id));
   const { byDefault, show } = fold;
-  const folded = fold.folded && !stayHeld;
+  // Open while he writes its title or description, whatever its word becomes.
+  const writing = useHeldRows().has(t.id);
+  const folded = fold.folded && !stayHeld && !writing;
   const id = on ? t.id : '';
   const holding = inTurn(t, live, true);
   const bound = id ? turnHolds.get(id) : undefined;

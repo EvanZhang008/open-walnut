@@ -66,6 +66,8 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
+import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
+import { useHeldRows } from '@/components/org/thread-words-held';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
@@ -266,7 +268,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
   const cardRef = useRef<HTMLElement>(null);
   const replyStays = useReplyStay(reply.goingAt, cardRef);
-  const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays);
+  // Nor while he writes its title or description.
+  const writing = useHeldRows().has(t?.id ?? '');
+  const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing);
   const asks = cardAsksOf(folded);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
@@ -301,6 +305,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // read, never hidden for what it repeats (thread-message-rows.ts, review r2 M1).
   const boxAck = asks.ack ? ack : null;
   const rowLook = light || folded;
+  const rename = useWordsEdit<HTMLButtonElement>();
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (
@@ -310,9 +315,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
       <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>
         {asks.head && (badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
         <span className="chat-thread-card-title">
-          <button type="button" className={`btn btn-link btn-link-inline${rowLook ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
-            title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>
+          {rename.editing && t ? <WordsField t={t} state={state} what="title" onDone={rename.done}>{title}</WordsField> : <button type="button" className={`btn btn-link btn-link-inline${rowLook ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
+            title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>}
         </span>
+        {/* Its title opens the thread, so a full card renames it by the pencil in its corner (thread-words-edit.tsx). */}
+        {t && host && !rowLook && <WordsPencil what="title" edit={rename} />}
         {folded
           ? <LightRowTail words={UPDATED_WORDS} latest={latest} replyKey={null} fold={{ open: opened, onToggle: toggle }} />
           : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
@@ -320,7 +327,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
       {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
       {t && <CardIdWordsOf id={t.id}><CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} /></CardIdWordsOf>}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
-      {t && !folded && !light && <ChatCardDescription t={t} row={seenCard.row} description={description} />}
+      {t && !folded && !light && <ChatCardDescription t={t} state={state} row={seenCard.row} description={description} />}
       {folded ? opened && <>
         {/* Its old words, read only, greyed with the card; his words sent from it under them. */}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-fold-words">

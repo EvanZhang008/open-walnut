@@ -151,7 +151,7 @@ describe('every card kind hands its head the words it draws', () => {
   })
   it('a thread of a task below: one list from drawnOnPoppedCard, its question row in it on both branches', () => {
     const src = read('web/src/components/org/PoppedThreadCard.tsx')
-    expect(src).toMatch(/<CardHeadName t=\{t\} title \{\.\.\.\(t\.heldAsk\?\.ask \? \{ ask: t\.heldAsk\.ask \} : \{\}\)\} drawn=\{headDrawn\} desc=\{desc\} line=\{headLine\} \/>/)
+    expect(src).toMatch(/<CardHeadName t=\{t\} title=\{readWhole \? true : state\} \{\.\.\.\(t\.heldAsk\?\.ask \? \{ ask: t\.heldAsk\.ask \} : \{\}\)\} drawn=\{headDrawn\} desc=\{desc\} line=\{headLine\} \/>/)
     const line = src.split('\n').find((l) => l.includes('const headDrawn = drawnOnPoppedCard('))!
     // Its question row, drawn only while it decides nothing (a decision says its question in its box), on the boxed and the plain branch.
     expect(line.match(/ask: (decides \? null : )?askRow/g)?.length, 'the question row on the boxed and the plain branch').toBe(2)

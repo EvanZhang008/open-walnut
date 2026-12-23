@@ -370,3 +370,30 @@ input[list]::-webkit-list-button { display: none !important; opacity: 0; }
     backdrop-filter: none;
   }
 }
+
+/* Over the words (`mic-field-over`, a MicInput of several rows): words a person edits where they read
+   them (components/org/thread-words-edit.tsx). The box lies exactly over them in their own type, with no
+   padding or border of its own, so nothing moves when it opens; its edge is drawn around it. */
+.mic-field.mic-field-over { position: absolute; inset: 0; z-index: 1; }
+.org-thread.is-keys-below .mic-field-over { z-index: var(--over-row); }
+.mic-field-over::before {
+  content: ''; position: absolute; inset: -3px -5px; border: 1px solid var(--input-focus-edge); border-radius: var(--radius-sm); background: var(--card-bg); pointer-events: none;
+}
+.mic-field-over:has(> [aria-invalid='true'])::before { border-color: var(--error); }
+.mic-field.mic-field-area.mic-field-over > textarea {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; resize: none;
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none;
+  background: transparent; color: inherit; font: inherit; line-height: inherit; letter-spacing: inherit; text-align: inherit; overflow-wrap: break-word;
+  -webkit-user-select: text; user-select: text; box-shadow: none; outline: none;
+}
+/* A phone zooms into a field under 16px, so phone-layout.css makes every one 16px. These words keep their
+   own size when they are larger (a pinned card's name, 17px); smaller ones (--font-size-md, 13px) are
+   16px drawn at 13 / 16: the same lines, in the same place. */
+@media (max-width: 768px) and (pointer: coarse), (pointer: coarse) and (max-height: 500px) {
+  .mic-field-over { --words-scale: .8125; }
+  .org-thread.is-keys-below .org-thread-title .mic-field-over { --words-scale: 1; }
+  .mic-field.mic-field-area.mic-field-over > textarea {
+    right: auto; bottom: auto; width: calc(100% / var(--words-scale)); height: calc(100% / var(--words-scale)); padding: 0;
+    font-size: max(var(--input-phone-text), 1em) !important; transform: scale(var(--words-scale)); transform-origin: 0 0;
+  }
+}

@@ -54,6 +54,7 @@ const BOXES: Record<string, Kind> = {
   'components/commands/CommandForm.tsx': form("a command's prompt text"),
   'components/workspaces/ProjectScriptsDialog.tsx': form("a project script's shell command"),
   'components/common/AppErrorBoundary.tsx': form('a crash report to copy'),
+  'components/common/BoxMic.tsx': form('MicInput of several rows: the shared field with the mic, for words edited in place'),
   'components/common/CollapsibleUrlEditor.tsx': form('a note editor'),
   'components/notes/RawMarkdownView.tsx': form('a raw markdown editor'),
   'components/org/AgentMemoryPanel.tsx': form("an agent's memory editor"),

@@ -91,7 +91,7 @@ describe('every kind of thread card shows its id with the switch on', () => {
   it('the id is a control of its own, never inside the card head\'s button', () => {
     const threads = files.find((f) => f.file === 'web/src/components/org/OrgThreads.tsx')!.text
     const head = threads.slice(threads.indexOf('className="org-thread-head"'))
-    expect(head.slice(0, head.indexOf('</button>'))).not.toMatch(/ThreadIdMark/)
+    expect(head.slice(0, head.indexOf('</div>'))).not.toMatch(/ThreadIdMark/)
   })
 
   it('every use of the mark jumps to its thread: it names the node that keeps it, or its own way to open it', () => {

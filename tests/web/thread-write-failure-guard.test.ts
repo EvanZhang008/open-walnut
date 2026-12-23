@@ -66,6 +66,8 @@ const API_CALLERS: Record<string, string> = {
 const WRITERS: Record<string, string> = {
   'web/src/components/org/useLeaveCard.ts': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/OrgThreads.tsx': 'web/src/components/org/OrgThreads.tsx',
+  // His title or description, written in place: the field keeps his words and says it under them.
+  'web/src/components/org/thread-words-edit.tsx': 'web/src/components/org/thread-words-edit.tsx',
   'web/src/components/org/PoppedThreadCard.tsx': 'web/src/components/org/PoppedThreadCard.tsx',
   'web/src/components/org/thread-card-answer.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/thread-card-boxes.tsx': 'web/src/components/org/thread-card-boxes.tsx',

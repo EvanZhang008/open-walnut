@@ -29,6 +29,7 @@ const BASELINE = path.join(__dirname, 'scroll-box-baseline.json');
  * come and go under the reader's wheel.
  */
 const ADDED: Record<string, string> = {
+  'styles/input-box.css :: .mic-field.mic-field-area.mic-field-over > textarea': 'made per edit: the field over a thread\'s title or description (thread-words-edit.tsx) is there from his press until his save or Escape, and scrolls only while the words as typed are taller than as drawn',
   'styles/top-thread-row.css :: .top-row-float': 'a popover made per open and closed by Escape, a press outside or its title (TopThreadRow.tsx): it scrolls the one card it floats while it is up, never comes and goes while he scrolls it',
   'styles/agent-memory.css :: .am-split > .am-body-wrap > .am-body': 'the reading body of a session\'s What it reads dialog (MemoryFold.tsx, SessionContextLayers.tsx): made when the dialog opens and gone when it closes, the one element its text scrolls in while it is up, never comes and goes while he scrolls it',
   'styles/globals.css :: .app-modal-message': 'made per open and rarely scrolled: the message of a confirm, alert or prompt dialog (ConfirmDialog.tsx) is drawn when the dialog opens and goes with it on a key of the dialog, Escape or a press on the scrim; it scrolls only when its words are taller than the window, so the dialog\'s keys stay in it, and never comes and goes while he scrolls it',

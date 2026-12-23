@@ -203,7 +203,7 @@ test('switch off: the list has no bar and no card frame takes the focus', async 
   await expect(rail(off).locator('.org-answer-option-n')).toHaveCount(0)
   expect(await card(off, T.decide).getAttribute('tabindex')).toBeNull()
   // A click on a card's words leaves the focus where a card without the sweep leaves it.
-  await card(off, T.decide).getByTestId('org-thread-title').click({ position: { x: 2, y: 2 } })
+  await card(off, T.decide).getByTestId('org-thread-time').click()
   expect(await off.evaluate(() => document.activeElement?.matches('li[data-testid="org-thread"]') ?? false)).toBe(false)
 })
 
@@ -218,7 +218,7 @@ test('the key counts the unseen cards, and a press puts the focus and the one ri
   await expect(rail(page).getByTestId('thread-sweep-older-ack')).toHaveText('Acknowledge all before Jan 1, 2021')
   expect(await card(page, T.decide).getAttribute('tabindex')).toBe('-1')
   // A click on a card's words focuses its frame and draws nothing: only the sweep's own focus is ringed.
-  await card(page, T.one).getByTestId('org-thread-title').click({ position: { x: 2, y: 2 } })
+  await card(page, T.one).getByTestId('org-thread-time').click()
   expect(await swept(page)).toBeNull()
   await expect.poll(() => ringed(page), { timeout: 5_000 }).toEqual([])
   await shot(page, 'light-1440-before')

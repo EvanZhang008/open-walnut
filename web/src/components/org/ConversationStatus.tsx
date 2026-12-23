@@ -20,6 +20,8 @@ import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 import { useCardIds } from './card-ids';
+import { ThreadTitle } from './thread-words-edit';
+import type { OrgThreadsState } from './useOrgThreads';
 
 /**
  * What a card draws of the parts this switch adds (its conversations' status words, its Description
@@ -143,7 +145,7 @@ export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc,
 
 /**
  * A card head's name of its thread with the switch on (amendment 1; thread-tldr.ts): `title` on a card
- * whose head draws none of its own (a thread of a task below), then its line (headTldrOf: its stored
+ * whose head draws none of its own (a thread of a task below; the list's state its rename writes to, or `true` where a press reads the card whole elsewhere), then its line (headTldrOf: its stored
  * `latest`, else the fallback; never empty while the thread has words besides its title), in body
  * text, whole (org-threads.css .org-thread-tldr; the one line: no grey latest line beside it). `drawn`:
  * the words the card draws whole besides its title, from its kind's helper (drawnOnNodeCard,
@@ -156,7 +158,7 @@ export function useHeadLine(t: OrgThread | null | undefined, { ask, drawn, desc,
  * on a thread with no `latest`: a reply written without one clears it, threads-model.ts setReply) moves no
  * box of the card (2026-12-19, thread-decision-card.spec.ts Z: box 0 went 23 px down). Off: nothing.
  */
-export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false, line, className = '' }: HeadLineOf & { t: OrgThread; title?: boolean; line?: string | null; className?: string }) {
+export function CardHeadName({ t, title, ask, drawn, desc, hold = false, line, className = '' }: HeadLineOf & { t: OrgThread; title?: true | OrgThreadsState; line?: string | null; className?: string }) {
   const on = useCardNames();
   const own = useHeadLine(t, { ...(ask ? { ask } : {}), drawn, desc: desc ?? null, hold }, line !== undefined);
   // Its ids out before the line is asked whether it says anything: a pointer-only line keeps the empty slot.
@@ -166,7 +168,7 @@ export function CardHeadName({ t, title = false, ask, drawn, desc, hold = false,
   const tldr = shown.trim() ? shown : null;
   return (
     <>
-      {title && <span className={`org-thread-title org-thread-head-name ${className}`.trim()} data-testid="org-thread-title">{ids(t.title)}</span>}
+      {title && <ThreadTitle t={t} {...(title === true ? {} : { state: title })} className={`org-thread-head-name ${className}`.trim()} />}
       {tldr
         ? <span className={`org-thread-tldr ${className}`.trim()} data-testid="org-thread-tldr">{tldr}</span>
         : <span className={`org-thread-tldr is-empty ${className}`.trim()} data-testid="org-thread-tldr-slot" aria-hidden="true">{'\u00a0'}</span>}

@@ -73,6 +73,8 @@ export interface OrgThread {
   ackUndo?: Array<{ at: string; boxes: string[] }>;
   title: string;
   titled?: boolean;
+  /** What the request is and why, in its own words (core/org/thread-latest-write.ts applyDescription). */
+  description?: string;
   ask?: string;
   state: OrgThreadState;
   reply?: string;
@@ -250,6 +252,7 @@ export interface OrgThreadPatch {
   /** The task whose record the card is (thread-owner.ts ownerField): set only on the request, never kept with the card. */
   owner?: string;
   title?: string;
+  description?: string;
   state?: OrgThreadState;
   close?: 'acked' | 'dropped';
   /** He read the answer to this message of his (tm-...): only that answer leaves the card (core/org/thread-answer-ack.ts). */

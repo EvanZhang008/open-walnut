@@ -15,7 +15,7 @@
  * writes words that has no mic; tests/web/mic-input-submit-waits.test.ts holds
  * the waiting).
  */
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type RefObject, type TextareaHTMLAttributes } from 'react';
 import { MicButton, type MicControl } from '@/components/common/MicButton';
 import { ownsMicControl } from '@/components/common/MicPopover';
 import { useSendAfterDictation, type DictationControl } from '@/hooks/useSendAfterDictation';
@@ -155,6 +155,11 @@ export interface MicInputProps extends Omit<InputHTMLAttributes<HTMLInputElement
   fieldClassName?: string;
   /** A smaller mic for a compact row. */
   compact?: boolean;
+  /**
+   * A box of several rows. `wrap`: one line of words that wraps, Enter submits it as ever. `lines`:
+   * Enter is a new line, Cmd or Ctrl with it submits. The same box and the same waits either way.
+   */
+  multiline?: 'wrap' | 'lines';
   micDisabled?: boolean;
   /** Parts of a field box (`wn-field`, SearchField) before and after the words: an icon, a clear key. */
   before?: ReactNode;
@@ -186,7 +191,7 @@ type Pending =
   | { kind: 'blur'; event: FocusEvent<HTMLInputElement>; target: unknown };
 
 /**
- * A one-line box with the composer's mic inside its right edge. Its owner submits it the plain way
+ * A one-line box (or, `multiline`, one of several rows) with the composer's mic inside its right edge. Its owner submits it the plain way
  * (`onEnter`, an Enter in its own `onKeyDown`, `onBlur`, its form), and the box makes every one of
  * them wait for words still being dictated:
  *
@@ -204,7 +209,7 @@ type Pending =
  *
  * With nothing being dictated every event passes straight through, as on a plain input.
  */
-export function MicInput({ value, setText, onEnter, target, ref, micRef, fieldClassName, compact, micDisabled, before, after, onChange, onKeyDown, onBlur, onFocus, disabled, readOnly, ...input }: MicInputProps) {
+export function MicInput({ value, setText, onEnter, target, ref, micRef, fieldClassName, compact, multiline, micDisabled, before, after, onChange, onKeyDown, onBlur, onFocus, disabled, readOnly, ...input }: MicInputProps) {
   const box = useRef<HTMLInputElement | null>(null);
   const ownMic = useRef<BoxMicHandle | null>(null);
   const mic = micRef ?? ownMic;
@@ -292,9 +297,12 @@ export function MicInput({ value, setText, onEnter, target, ref, micRef, fieldCl
     if (typeof ref === 'function') ref(el);
     else if (ref) (ref as RefObject<HTMLInputElement | null>).current = el;
   };
+  // The same box as several rows: everything the wiring reads of it (its value, its caret, its focus) an area has too.
+  const setAreaRefs = (el: HTMLTextAreaElement | null) => setRefs(el as unknown as HTMLInputElement | null);
   const keyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     // An IME's confirming Enter (Safari reports keyCode 229) is never a submit.
-    const enterKey = e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229;
+    const enterKey = e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229
+      && (multiline !== 'lines' || e.metaKey || e.ctrlKey);
     if (enterKey && !replaying.current && (gate.waiting || mic.current?.busy())) {
       e.preventDefault();
       e.stopPropagation();
@@ -327,23 +335,20 @@ export function MicInput({ value, setText, onEnter, target, ref, micRef, fieldCl
     if (pending.current?.kind === 'blur') { pending.current = null; gate.cancel(); }
     if (!unheard) onFocus?.(e);
   };
+  // The box's own wiring, on either element.
+  const own: InputHTMLAttributes<HTMLInputElement> = {
+    value, disabled, readOnly, onChange: onChange ?? ((e) => setText(e.target.value)), onKeyDown: keyDown, onBlur: blur, onFocus: focus,
+  };
   const cls = [compact ? 'mic-field-compact' : '', fieldClassName].filter(Boolean).join(' ') || undefined;
   return (
-    <MicField inline boxRef={dictationBox} text={value} setText={setText} handleRef={mic} target={target} disabled={disabled || readOnly || micDisabled} fieldClassName={cls}>
+    <MicField inline={!multiline} boxRef={dictationBox} text={value} setText={setText} handleRef={mic} target={target} disabled={disabled || readOnly || micDisabled} fieldClassName={cls}>
       {before}
       {/* The caller's own data-draft-key or data-no-draft (in `input`) wins: its MicInput tag is the box. */}
-      <input
-        data-no-draft="mirror"
-        {...input}
-        ref={setRefs}
-        value={value}
-        disabled={disabled}
-        readOnly={readOnly}
-        onChange={onChange ?? ((e) => setText(e.target.value))}
-        onKeyDown={keyDown}
-        onBlur={blur}
-        onFocus={focus}
-      />
+      {multiline ? (
+        <textarea data-no-draft="mirror" rows={1} {...(input as unknown as TextareaHTMLAttributes<HTMLTextAreaElement>)} ref={setAreaRefs} {...(own as unknown as TextareaHTMLAttributes<HTMLTextAreaElement>)} />
+      ) : (
+        <input data-no-draft="mirror" {...input} ref={setRefs} {...own} />
+      )}
       {after}
     </MicField>
   );

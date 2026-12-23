@@ -69,7 +69,8 @@
 /* The thread's Description under its head (thread-description-row.tsx): one folded row, opened whole,
    in the reply's own type, on the card's ground (it is the thread's, not a conversation's box). */
 .org-thread-description-row { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.org-thread-description { min-width: 0; font-size: var(--font-size-md); line-height: 1.5; overflow-wrap: break-word; }
+.org-thread-description-line { display: flex; align-items: center; gap: 2px; }
+.org-thread-description { cursor: text; min-width: 0; font-size: var(--font-size-md); line-height: 1.5; overflow-wrap: break-word; }
 
 /* The card above a chat keeps its one bounded room (top-thread.css): the stack gives way there, as its entries did. */
 .top-thread-list > .org-thread > .org-thread-boxes-ground { flex: 0 1 auto; min-height: 1.25em; overflow-y: auto; overscroll-behavior: contain; }
