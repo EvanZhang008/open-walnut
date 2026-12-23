@@ -99,30 +99,32 @@ describe('disk written by the server process', () => {
     expect(builtinAlarm('disk.written')?.threshold).toBe(DISK_WRITTEN_BUDGET_GB)
     const written = { bytes: 0 }
     const h = await harness(written)
-    // 2026-12-09's rate: 89 GiB a day is about 63 MB a minute. Over the budget well inside the day.
-    const perMinute = 63 * MB
+    // Over the budget in about an hour: each minute here is a whole tick, so a real day's rate (63 MB a
+    // minute on 2026-12-09) took 770 of them, past the time limit on a busy machine.
+    const perMinute = 600 * MB
     const toBudget = Math.ceil((DISK_WRITTEN_BUDGET_GB * GB) / perMinute)
     await h.minutes(toBudget - 5, () => { written.bytes += perMinute })
     expect(h.m.alarms['disk.written']?.state).toBe('OK')
     expect(h.fixes).toHaveLength(0)
-    await h.minutes(60, () => { written.bytes += perMinute })
+    await h.minutes(15, () => { written.bytes += perMinute })
     await h.m.flushed()
     expect(lastRow(h.m).v[DISK_WRITTEN_DAY_METRIC]).toBeGreaterThan(DISK_WRITTEN_BUDGET_GB)
     expect(h.m.alarms['disk.written']?.state).toBe('ALARM')
     expect(h.fixes.map((f) => f.alarmId)).toEqual(['disk.written'])
     // Still writing: no second task.
-    await h.minutes(120, () => { written.bytes += perMinute })
+    await h.minutes(45, () => { written.bytes += perMinute })
     expect(h.fixes).toHaveLength(1)
   })
 
   it('a day inside the budget stays quiet', async () => {
     const written = { bytes: 0 }
     const h = await harness(written)
-    // Five hours that write four fifths of the budget.
-    const perMinute = (DISK_WRITTEN_BUDGET_GB * GB * 0.8) / 300
-    await h.minutes(300, () => { written.bytes += perMinute })
+    // An hour that writes four fifths of the budget.
+    const perMinute = (DISK_WRITTEN_BUDGET_GB * GB * 0.8) / 60
+    await h.minutes(60, () => { written.bytes += perMinute })
     await h.m.flushed()
-    expect(lastRow(h.m).v[DISK_WRITTEN_DAY_METRIC]).toBeCloseTo(DISK_WRITTEN_BUDGET_GB * 0.8, 0)
+    // The minute being closed is not in its own sum.
+    expect(lastRow(h.m).v[DISK_WRITTEN_DAY_METRIC]).toBeCloseTo(DISK_WRITTEN_BUDGET_GB * 0.8 * (59 / 60), 0)
     expect(h.m.alarms['disk.written']?.state).toBe('OK')
     expect(h.fixes).toHaveLength(0)
   })
