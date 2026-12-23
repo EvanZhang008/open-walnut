@@ -22,6 +22,16 @@ detail lives elsewhere and is linked, never copied: [web/src/AGENTS.md](../../..
 
 ## Keep what works
 
+**First, before every numbered rule: the page stays still. What the user can see never moves, folds, reorders or leaves by itself, on any page, whatever he is doing (reading, typing, dictating). Every new design keeps this.**
+Why: when something moves or folds by itself he loses his place, and loses what he was in the middle of saying.
+
+- A press only greys. Acknowledge, Reply, choosing an option, Snooze: that card or box turns grey where it stands, at the same height, with all its words, saying what he did. It does not fold to a line, jump to another group or leave.
+- Only he clears. Greyed cards leave when he presses Clear (or the view is opened anew), never on a timer and never because he clicked somewhere else.
+- Something new that would land inside his view waits behind a dot; his click shows it. Outside his view it is added, and what he sees does not move a pixel. This holds for a new thread in a list and for a new message inside a thread.
+- What he said and what was answered stay in full, in time order. Unread is never folded.
+
+Example (2026-12-23): a rule that drew a new thread card at the top of the list went live while he was talking to another card; his card was pushed away mid-sentence, a card he had replied to left the list at once, another stayed with no grey and no word, and greyed cards left by themselves after five minutes. His words, translated: "on any page, while I am talking to a thread, it must stay fixed"; "what I clicked is clicked, grey it out, then there is Clear"; "to add a new conversation, show a dot and let the user click it; if it is not in my view, fine, show it"; "even with a new design you should not throw this away".
+
 1. **Never drop an existing feature: before you change a card or panel, list everything it has now (buttons, text, links, replies, states, inputs, shortcuts), and after the change check each one is still there and still works.**
    Example (2026-11-20): after a thread card was redesigned, the user's reply on it vanished from the card and never reached the task.
 2. **Walk the core flows again right after every release, on a copy of the user's data, and add a test for each.**

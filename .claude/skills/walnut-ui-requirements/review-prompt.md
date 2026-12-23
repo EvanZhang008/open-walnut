@@ -12,6 +12,8 @@ What the reviewer needs, as absolute paths (it starts with no context):
 
 - screenshots of the changed view at the user's window size, light theme, at least 1280 px wide;
   a short clip when the change moves (hover, expand, paging, a send);
+- for any list, card or chat: a clip in which each key of the changed view is pressed once and one
+  new item arrives while the view is open (item 12 needs it);
 - screenshots of the views right next to it (the same panel, the other kind of card in the same
   list), so it can compare;
 - the diff (`git diff <base>...HEAD -- web/src > <task dir>/review.diff`);
@@ -67,6 +69,13 @@ Check each item and say pass or fail with the evidence (picture and spot, or fil
 11. Asked for: every visible change in the pictures traces to the user's words in the brief. A
    shape, colour, icon or layout changed beyond them is a blocker until it was shown to him
    (SKILL.md rule 4).
+12. The page stays still (SKILL.md, the first line of "Keep what works"): in the clip, after each
+   press and when the new item arrives, nothing he could see moved, folded, was reordered or left.
+   The pressed card or box greyed where it stood, at its height, with its words; the new item
+   waits behind a dot when it would land in view, and is added without moving the view when it
+   lands outside it. Anything in view that moves without his own scroll or his click on a dot, a
+   card that folds, jumps or leaves after a press, or a greyed card that leaves without his Clear
+   is a blocker.
 
 Answer in this shape:
 SCORES function=<0-10> ux=<0-10> ui=<0-10>

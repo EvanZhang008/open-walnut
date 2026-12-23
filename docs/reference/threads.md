@@ -14,7 +14,19 @@ it. His Threads view shows a thread only when it needs him (`needs`) or its resu
 while it waits on him, and, on the one node whose own thread names that task on the same subject,
 while it holds a result for him (that node's thread waits behind it: `thread-subject-pairs.ts`).
 
-Two rules the user set and every part below serves:
+**The page stays still** comes before every rule on this page, and every new design keeps it
+(2026-12-23, the user, after a new card pushed away the card he was talking to; the full text is
+the first line of "Keep what works" in `.claude/skills/walnut-ui-requirements/SKILL.md`): what he
+can see never moves, folds, reorders or leaves by itself; a press only greys the card or box in
+place; greyed cards leave only by his Clear; something new that would land in his view waits
+behind a dot, and outside his view it is added without moving what he sees. Older rules below that
+say otherwise are wrong and go: greyed cards leaving after 5 minutes or at his next input elsewhere
+(`threads_ack_stays`), a card he read or pressed folding to one line or leaving its group, a card
+that leaves at his reply, and waiting cards landing at his return to the window
+(`threads_feed_stable` R5). The rule that drew a new card in view at the very top is off since
+2026-12-23.
+
+Two more rules the user set and every part below serves:
 
 - **One subject is one thread, kept by one task** (2026-11-23: "one thread is one issue"; "it should
   be maintained by a single task ... so that it wouldn't cause a single thread to appear in all
@@ -2307,35 +2319,25 @@ scroll), `tests/e2e/browser/thread-clear-all-top-keys.spec.ts` (one card alone r
 
 ### threads_feed_stable: where a card that enters a Threads list is drawn
 
-One rule decides it for every view of the same threads, and each view calls it and never writes its
-own: `showsNewAtTop({ atTop, typing })` in `web/src/components/org/shows-new-at-top.ts`. The list's
-order (`kept-order.ts`), its feed (`useFeedHold.ts` `waitingIn`) and its scroll keeper
-(`useScrollAnchor`'s `topFree`) all read it through `useShowsNewAtTop`.
+What he sees is his anchor, wherever he is in the list (2026-12-23, the user: "the thread in my
+page, you may not move its place ... show a dot and let the user click it; if it is not in my
+view, fine, you can show it"). The rule that drew a new card in view at the very top (landed and
+taken back on 2026-12-23) is off: `showsNewAtTop` in `web/src/components/org/shows-new-at-top.ts`
+answers no everywhere (`DRAWN_IN_VIEW`), and the list's feed (`useFeedHold.ts`), its scroll keeper
+(`useScrollAnchor`'s `topFree`) and any other view of the same threads still ask it there.
 
-- **At the very top of the list, typing in no field of it:** the list is in its true order, newest
-  change first. Every card that enters, in any group, is drawn at once and in view, with no dot. The
-  keeper lets go only for a card that entered or was placed again above the row it holds; a card
-  above that only changes size, or only leaves, is held as everywhere else.
-- **Scrolled down, or typing or dictating in a card's field:** nothing he sees moves and no card is
-  placed again. A card that would land among the cards in view waits behind a red dot at its place;
-  one for him that lands above the view puts a dot at the top edge of the list.
-- **Typing lasts until the input that left the field has ended.** Leaving a field is the start of a
-  press, so the list takes its true order (and waiting cards land) only once that press ended (at
-  its click, or the frame after a press that made none), a key was released or the wheel turned
-  (`let-go-input.ts`). Any input of his ends it,
-  wherever on the page it was: the card he wrote in (its Send, its Acknowledge), another card, the
-  chat, another pane. Dictation counts from the press on the mic key until its last words arrived
-  (`utils/dictation-live.ts`); when it ends with no field focused, the true order shows.
-- **While a press of his is still to end nothing is drawn at the top or placed again**, typing or
-  not: it would move what he presses on before his click. A press ends when its click is delivered,
-  or the frame after it went up when it makes none. That is all the list keeps of his typing: the
-  rule is read from what is true now (the focus, the dictation, the press, the scroll), so nothing
-  remembered can leave the list held. A key released or a wheel turned during a press
-  lets go with that press, the frame after it ends.
-- **His return** (the page shown or the window focused again) lands what waits and draws the true
-  order again, unless he is typing or dictating in a field of the list.
-- **A card he moves himself** (Unsnooze, Acknowledge, Undo, a reply, a choice, a drag) lands at
-  once: every write of his is noted in `web/src/api/own-thread-writes.ts`.
+- **A card that would land among the cards he sees** waits behind a red dot at its place; his
+  click, or Enter on the dot, shows it. One for him that lands above the view is drawn there, the
+  keeper holds what he reads, and a dot at the top edge of the list goes to it.
+- **A card already drawn keeps its place for the whole visit** (`kept-order.ts`): new content, the
+  end of his typing, his scroll back to the top and his return to the window place none again. The
+  true order, newest change first, is what a new visit draws (the list mounted again).
+- **A card that only changes size** above what he reads moves nothing: the keeper holds the card he
+  reads.
+- **A card he moves himself** (Unsnooze, Undo, a drag) lands at once: every write of his is noted
+  in `web/src/api/own-thread-writes.ts`.
+- Still to go, against the rule at the top of this page: at his return to the window the cards
+  waiting behind dots land (`useFeedHold.ts` R5).
 
 Guards: `tests/web/shows-new-at-top.test.ts`, `tests/web/own-thread-writes-guard.test.ts`; in the
 browser `tests/e2e/browser/thread-feed-stable-rules.spec.ts` and `thread-feed-stable.spec.ts`.
