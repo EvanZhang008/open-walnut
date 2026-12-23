@@ -41,7 +41,7 @@ export const FACT_KEYS: Readonly<Record<string, readonly [FactKeyClass, string]>
   requestId: own('the session\'s own permission request (host-permission.ts proves an answer against the host\'s list)'),
   id: own('a side question of this session (shown under it)'),
   threadId: own('a side thread of this session (shown under it)'),
-  rowIds: CLI, msgId: CLI, toolUseId: CLI, parentToolUseId: CLI, uuid: CLI, userUuid: CLI, replacesMsgId: CLI,
+  rowIds: CLI, msgId: CLI, toolUseId: CLI, parentToolUseId: CLI, uuid: CLI, userUuid: CLI,
   tasks: own('the CLI\'s own background jobs, not Walnut tasks'),
   agents: own('the CLI\'s own background agents'),
   members: own('the CLI\'s own team members'),

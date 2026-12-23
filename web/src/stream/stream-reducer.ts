@@ -102,8 +102,6 @@ export interface StreamingToolCallBlock {
 }
 
 export interface StreamingSystemBlock {
-  /** Exact main-lane response id whose content this notice preserves. */
-  replacesMsgId?: string;
   type: 'system';
   variant: 'compact' | 'error' | 'info';
   message: string;
@@ -202,7 +200,8 @@ export function lastMainLaneText(
 ): StreamingTextBlock | undefined {
   for (let i = blocks.length - 1; i >= Math.max(0, completedLen); i--) {
     const b = blocks[i];
-    if (b.type === 'system' && b.replacesMsgId) return undefined;
+    // The turn went on past this reply: what comes next is a new message.
+    if (b.type === 'text' && !b.parentToolUseId && b.stays) return undefined;
     // The model took a user line here: what it writes next is a new message.
     if (b.type === 'user_line') return undefined;
     if (b.type === 'text' && !b.parentToolUseId) return b;
@@ -612,18 +611,16 @@ export function backfillToolResult(
  */
 export function appendSystemBlock(
   blocks: readonly StreamingBlock[],
-  ev: { variant: 'compact' | 'error' | 'info'; message: string; detail?: string; progress?: boolean; uuid?: string; replacesMsgId?: string; cliError?: true },
+  ev: { variant: 'compact' | 'error' | 'info'; message: string; detail?: string; progress?: boolean; uuid?: string; cliError?: true },
 ): StreamingBlock[] {
   const row: StreamingSystemBlock = {
     type: 'system', variant: ev.variant, message: ev.message, detail: ev.detail,
     ...(ev.cliError ? { cliError: true as const } : {}),
     ...(ev.progress !== undefined ? { progress: ev.progress } : {}),
     ...(ev.uuid ? { uuid: ev.uuid } : {}),
-    ...(ev.replacesMsgId ? { replacesMsgId: ev.replacesMsgId } : {}),
   };
-  if (ev.replacesMsgId && ev.uuid && blocks.some(b => b.type === 'system' && b.uuid === ev.uuid)) {
-    return blocks as StreamingBlock[];
-  }
+  // A replayed notice is the one already up.
+  if (ev.uuid && ev.variant !== 'compact' && blocks.some(b => b.type === 'system' && b.uuid === ev.uuid)) return blocks as StreamingBlock[];
   const placement = placeSystemRow(blocks, row);
   if (placement.action === 'drop') return blocks as StreamingBlock[];
   if (placement.action === 'replace') {

@@ -6613,18 +6613,18 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         sendStreamEvent(sessionId, event.name, event.data)
       }
     } else if (event.name === 'session:system-event') {
-      const { sessionId, variant, message, detail, progress, uuid, replacesMsgId, cliError } = eventData<'session:system-event'>(event)
+      const { sessionId, variant, message, detail, progress, uuid, cliError } = eventData<'session:system-event'>(event)
       if (sessionId) {
-        sessionStreamBuffer.appendSystem(sessionId, variant, message, detail, progress, uuid, replacesMsgId, cliError)
+        sessionStreamBuffer.appendSystem(sessionId, variant, message, detail, progress, uuid, cliError)
         sendStreamEvent(sessionId, event.name, event.data)
       }
     } else if (event.name === 'session:reply-held') {
       // A Stop hook's note sent the turn on past the reply it ended on. The person has read that reply: it
       // stays, and what the session writes next comes below it (2026-12-23; sessions/reply-sent-back.ts).
-      const { sessionId, msgId, heldFor } = eventData<'session:reply-held'>(event)
+      const { sessionId, msgId, heldFor, wholeAgain } = eventData<'session:reply-held'>(event)
       if (sessionId && msgId) {
-        sessionStreamBuffer.keepReply(sessionId, msgId)
-        sendStreamEvent(sessionId, event.name, { sessionId, msgId })
+        sessionStreamBuffer.keepReply(sessionId, msgId, wholeAgain)
+        sendStreamEvent(sessionId, event.name, { sessionId, msgId, ...(wholeAgain ? { wholeAgain } : {}) })
         // The log's record of each readback hold, by what it was for: how a kind of hold is counted and read back.
         if (heldFor !== undefined) log.session.info('readback: a reply was held at its turn end', { sessionId, msgId, heldFor, kept: true })
       }

@@ -395,6 +395,8 @@ SOURCES=(
   src/providers/git-attribution-core.ts
   src/providers/git-commit-core.ts
   src/providers/offline-host-core.ts
+  src/core/sessions/notice-of-said.ts
+  src/core/sessions/stream-kept-replies.ts
   src/providers/host-slice-delta-core.ts
   src/ops/close-call.ts
   src/ops/arg-hints.ts

@@ -63,7 +63,7 @@ interface Harness {
 let dirs: string[] = []
 const journals: Array<ReturnType<typeof createOfflineJournal>> = []
 
-function harness(dir?: string): Harness {
+function harness(dir?: string, extra: Partial<OfflineHostDeps> = {}): Harness {
   const d = dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'offline-host-'))
   dirs.push(d)
   const delivered: Harness['delivered'] = []
@@ -88,6 +88,7 @@ function harness(dir?: string): Harness {
       return { ok: true }
     },
     onJournal: (home) => { journalPings.push(home) },
+    ...extra,
   }
   const host = createOfflineHost(deps)
   journals.push(host.journal)
@@ -611,6 +612,22 @@ describe('offline host: messages between sessions on this host', () => {
     expect(h.delivered.at(-1)!.sid).toBe(A)
     const rows = h.host.drain(HOME).records.filter((r): r is Extract<OfflineRecord, { kind: 'row' }> => r.kind === 'row' && r.row.id === requestId)
     expect(rows.map((r) => r.row.status)).toEqual(['pending', 'notified', 'replied'])
+  })
+
+  it('a turn sent on past its reply is quoted whole: the reply, then the line added below it', async () => {
+    const asked: Array<[string, number | undefined]> = []
+    const h = harness(undefined, { quoteAnswer: async (sid, last, v) => { asked.push([sid, v]); return { text: `The page is built. The menu opens on a tap.\n\n${last}` } } })
+    h.host.configure(slice())
+    await call(h, A, 'task_send', { to: B, text: 'Build it and tell me' })
+    await h.host.onResult(B, JSON.stringify({ type: 'result', is_error: false, result: 'I read the log: the tests passed.' }), 4_000)
+    expect(asked).toEqual([[B, 4_000]])
+    expect(h.delivered[1].text).toContain('The page is built. The menu opens on a tap.\n\nI read the log: the tests passed.')
+    // A stream that cannot be read leaves the notice with the result's own words.
+    const h2 = harness(undefined, { quoteAnswer: async () => { throw new Error('gone') } })
+    h2.host.configure(slice())
+    await call(h2, A, 'task_send', { to: B, text: 'q' })
+    await h2.host.onResult(B, JSON.stringify({ type: 'result', is_error: false, result: 'Only this.' }), 10)
+    expect(h2.delivered[1].text).toContain('Only this.')
   })
 
   it('an error result settles as error', async () => {

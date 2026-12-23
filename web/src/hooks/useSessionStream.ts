@@ -842,25 +842,17 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
 
   // Handle system events (compact, error, info notifications)
   useEvent('session:system-event', (data) => {
-    const { sessionId: sid, variant, message, detail, progress, uuid, replacesMsgId, cliError } = data as {
+    const { sessionId: sid, variant, message, detail, progress, uuid, cliError } = data as {
       sessionId: string; variant: 'compact' | 'error' | 'info'; message: string;
-      detail?: string; progress?: boolean; uuid?: string; replacesMsgId?: string; cliError?: true;
+      detail?: string; progress?: boolean; uuid?: string; cliError?: true;
     };
     if (!sessionId || sid !== sessionId || pageRests()) return;
 
     // Don't set isStreaming — system events are notifications, not active text streaming.
-    // Retries preserve the full failed response; no markup may leak into the new attempt.
-    if (replacesMsgId) {
-      flushPendingTextRaf();
-      textCut.current++;
-      streamBuffer.current = '';
-      currentTextMsgId.current = undefined;
-    } else {
-      interruptPendingText();
-    }
+    interruptPendingText();
     flushPendingThinking();
 
-    setBlocks((prev) => appendSystemBlock(prev, { variant, message, detail, progress, uuid, replacesMsgId, ...(cliError ? { cliError } : {}) }));
+    setBlocks((prev) => appendSystemBlock(prev, { variant, message, detail, progress, uuid, ...(cliError ? { cliError } : {}) }));
   });
 
   // Claude Code took a user line here: a marker block (renders nothing; the chat
@@ -876,9 +868,17 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
 
   // A Stop hook's note sent the turn on past the reply it had ended on: that reply stays an answer.
   useEvent('session:reply-held', (data) => {
-    const { sessionId: sid, msgId } = data as { sessionId: string; msgId: string };
+    const { sessionId: sid, msgId, wholeAgain } = data as { sessionId: string; msgId: string; wholeAgain?: true };
     if (!sessionId || sid !== sessionId || pageRests() || !msgId) return;
-    interruptPendingText();
+    if (wholeAgain) {
+      // Written again whole (a retry of a reply cut off): the new one takes no unfinished tag of this one.
+      flushPendingTextRaf();
+      textCut.current++;
+      streamBuffer.current = '';
+      currentTextMsgId.current = undefined;
+    } else {
+      interruptPendingText();
+    }
     setBlocks((prev) => markReplyStays(prev, msgId));
   });
 

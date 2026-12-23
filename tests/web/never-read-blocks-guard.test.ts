@@ -27,7 +27,7 @@ function body(src: string, name: string): string {
 /** Each place computeRenderFilter hides a block, by its line, and why. */
 const FILTER_HIDES: Record<string, string> = {
   'if (liveTail >= 0 && tailHasPersistedTwin(blocks[liveTail], messages, fullEv)) absorbed.add(liveTail);': 'read as its saved row: history holds the tail\'s whole text',
-  'if (isRetryNotice(block) && block.uuid && fullEv.systemMsgIds.has(block.uuid)) absorbed.add(i);': 'read as its saved row: the retry notice\'s own system row',
+  'if (block.type === \'system\' && block.uuid && fullEv.systemMsgIds.has(block.uuid)) absorbed.add(i);': 'read as its saved row: a notice\'s own system row',
   'for (const i of neverReadBlocks(blocks, { sentBackMsgIds: input.sentBackMsgIds })) absorbed.add(i);': 'never read: neverReadBlocks',
 }
 
@@ -55,9 +55,9 @@ describe('what he never reads is one rule, for the chat and the live card (guard
 
   it('no second copy of a never-read kind outside the one rule', () => {
     const own = body(filter, 'computeRenderFilter')
-    expect(own).not.toMatch(/replacesMsgId|sentBackBlockIndices|heldReplies/)
+    expect(own).not.toMatch(/sentBackBlockIndices|heldReplies/)
     for (const f of ['web/src/components/org/card-stream.ts', 'web/src/components/org/card-stream-model.ts']) {
-      expect(read(f), f).not.toMatch(/replacesMsgId|sentBackBlockIndices\(/)
+      expect(read(f), f).not.toMatch(/sentBackBlockIndices\(/)
     }
   })
 })

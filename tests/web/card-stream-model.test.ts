@@ -392,19 +392,15 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     expect(words([first, rewrite], new Set(['m1']), null)).toEqual(['\u82b1\u575b\u6df1\u56db\u5341\u5398\u7c73\u3002'])
   })
 
-  it('a response a retry replaced: its failed half that opened A is off the card, and the retry\'s words and end line are A\'s', () => {
-    const failed = block([cardOpenLine(A), 'The bed is forty'].join('\n'), 'm1')
-    const notice: StreamingBlock = { type: 'system', variant: 'error', message: 'The response stopped; retrying.', detail: 'The bed is forty', replacesMsgId: 'm1' }
-    const retry = block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')
-    const s = { blocks: [failed, notice, retry], completedLen: 0, isStreaming: true }
-    const cards = watchStep(NEW_WATCH, s, 'running', 0, neverReadBlocks(s.blocks)).cards!
-    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false, ends: true }])
-    // Read with the failed half, the retry starts A over (a later message's opening, card-pairs.ts), so
-    // while the retry has only its opening the card would show the failed half's words.
-    const early = block(cardOpenLine(A), 'm2')
-    const s2 = { blocks: [failed, notice, early], completedLen: 0, isStreaming: true }
-    expect([...(watchStep(NEW_WATCH, s2, 'running', 0, neverReadBlocks(s2.blocks)).cards ?? new Map()).values()].map((c) => c.words)).not.toContain('The bed is forty')
-    expect([...watchStep(NEW_WATCH, s2, 'running', 0).cards!.values()].map((c) => c.words)).toContain('The bed is forty')
+  it('a response cut off and retried: its half stays on the card until the retry writes, then the retry\'s words are the card\'s', () => {
+    const failed: StreamingBlock = { ...block([cardOpenLine(A), 'The bed is forty'].join('\n'), 'm1'), stays: true } as StreamingBlock
+    const notice: StreamingBlock = { type: 'system', variant: 'error', message: 'The response stopped; retrying.', uuid: 'n1' }
+    const wordsOf = (retry: StreamingBlock) => {
+      const s = { blocks: [failed, notice, retry], completedLen: 0, isStreaming: true }
+      return [...watchStep(NEW_WATCH, s, 'running', 0, neverReadBlocks(s.blocks)).cards!.values()].map((c) => c.words)
+    }
+    expect(wordsOf(block(cardOpenLine(A), 'm2'))).toContain('The bed is forty')
+    expect(wordsOf(block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2'))).toEqual(['The bed is forty centimetres deep.'])
   })
 
   it('a streaming reply not yet read in his language is held off the card as the chat holds it', () => {

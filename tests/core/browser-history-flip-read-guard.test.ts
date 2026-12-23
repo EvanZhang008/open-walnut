@@ -4,8 +4,8 @@
  *
  * The bug (2026-12-15, single-timeline-fault-injection.spec.ts FAULT C, red on main CI and green on
  * clouddev): the test rewrote its mocked history, injected a compaction's notice and waited for the
- * rewritten rows. A compaction's notice reads nothing (SessionChatHistory.tsx reads on a
- * system-event only for a retry, `replacesMsgId`). The rows came on clouddev only because the open's
+ * rewritten rows. A compaction's notice reads nothing (no system-event
+ * does). The rows came on clouddev only because the open's
  * own second read (useSessionHistory Phase 2, the whole history after the first screen) went out
  * half a second after the rewrite; on CI it had already answered, and nothing read again.
  *
@@ -13,7 +13,7 @@
  * a `history` URL), assigned again later in the file (a flip), and the text from that assignment
  * to the next `expect(`. That text must hold a read the product makes: a turn's end
  * (`session:result`, `session:batch-completed`), an error (`session:error`), a reconnect
- * (`_ws:reconnected`), a retry notice (`replacesMsgId`), a turn's first model output
+ * (`_ws:reconnected`), a turn's first model output
  * (`session:text-delta`, `session:thinking-delta`, `session:tool-use`, `session:permission-request`:
  * turn-prompt-refetch.ts), or the page's own navigation or a person's action (a click, a key, a
  * reload). A flip that is not a change of the rows, or whose read is one the product makes on a
@@ -39,7 +39,7 @@ const KEPT: Record<string, string> = {
 }
 
 /** What makes the page read history (see the header). */
-const READS = /['"](?:session:(?:result|batch-completed|error|text-delta|thinking-delta|tool-use|permission-request))['"]|_ws:reconnected|replacesMsgId|\.(?:click|dblclick|goto|reload|press|fill|type|tap)\(/
+const READS = /['"](?:session:(?:result|batch-completed|error|text-delta|thinking-delta|tool-use|permission-request))['"]|_ws:reconnected|\.(?:click|dblclick|goto|reload|press|fill|type|tap)\(/
 
 /** Each flip of a history mock in `src` with no read before the next expect: its trimmed line. */
 export function unreadFlips(src: string): string[] {

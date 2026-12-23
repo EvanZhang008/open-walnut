@@ -151,7 +151,7 @@ export const StreamingBlockView = memo(function StreamingBlockView({ block, sess
         variant={block.cliError ? CLI_ERROR_VARIANT : block.variant}
         message={block.message}
         detail={block.detail}
-        noticeId={block.uuid ?? block.replacesMsgId}
+        noticeId={block.uuid}
       />
     );
   }

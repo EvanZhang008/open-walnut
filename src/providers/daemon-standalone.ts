@@ -107,6 +107,8 @@ import { createAgentMemoryRoom } from '../core/sessions/agent-memory-room.js'
 import { createTriggerLabel } from '../core/routines/trigger-label.js'
 import { createTriggerWatches } from '../core/routines/trigger-watches.js'
 import { createEnvelopeKit } from '../core/peers/envelope-kit.js'
+import { joinSaid } from '../core/sessions/notice-of-said.js'
+import { readKeptReplies } from '../core/sessions/stream-kept-replies.js'
 import { createSendRules } from '../core/sessions/send-rules.js'
 import { createAcpDaemon } from './acp-daemon.js'
 import { ACP_HOST_FILES, ACP_HOST_WORKER } from './acp-host-artifacts.js'
@@ -2880,6 +2882,8 @@ function deliverFromOfflineHost(sid: string, text: string, messageId: string, o:
  * --stop). Only its migrate(), after daemon.pid names this process, copies slices and
  * leader records, imports v1 journals or sweeps.
  */
+/** The notice text a host writes itself while the server is away. */
+const noticeKit = createEnvelopeKit()
 const hostJournal = createHostJournal({
   fs, path,
   dir: OFFLINE_HOST_DIR,
@@ -2904,7 +2908,7 @@ const hostJournal = createHostJournal({
   log: (level, msg, data) => logMsg(level, msg, data),
   host: {
     drainsOf: (home) => leaderBook.drainsFor(home),
-    kit: createEnvelopeKit(),
+    kit: noticeKit,
     rules: createSendRules(),
     boards: createBoardOffline(),
     replica: hostReplica,
@@ -2961,6 +2965,12 @@ const hostJournal = createHostJournal({
     streamOffset: (sid) => {
       const s = sessions.get(sid)
       try { return s ? fs.statSync(s.jsonlPath).size : undefined } catch { return undefined }
+    },
+    quoteAnswer: async (sid, last, v) => {
+      const s = sessions.get(sid)
+      const kept = s ? await readKeptReplies(s.jsonlPath, v) : []
+      const clip = noticeKit.clipNoticeMessage
+      return joinSaid([...kept.filter((t) => t.trim() !== last.trim()), last], { last: clip, before: clip, max: noticeKit.NOTICE_LAST_MESSAGE_MAX })
     },
     onJournal: (home) => {
       for (const client of wsClients) {

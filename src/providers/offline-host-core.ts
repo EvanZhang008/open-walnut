@@ -477,6 +477,9 @@ export interface OfflineHostDeps {
    * Absent: this host never delivers a message itself while the server answers.
    */
   pendingPrompt?: (sid: string) => string | null
+  /** The answer, as a notice quotes it, of the turn whose result line ends at stream offset `v` and says `last`: with the
+   *  replies a Stop hook's note sent it on past (sessions/stream-kept-replies.ts). Absent: `last` alone. */
+  quoteAnswer?: (sid: string, last: string, v?: number) => Promise<{ text: string; clipped?: boolean } | undefined>
   /** The session's stream size now (the byte offset result lines carry as `v`). */
   streamOffset: (sid: string) => number | undefined
   /** Write one user message into the session's FIFO, with a turn-opening marker (send-markers-v1). */
@@ -4446,7 +4449,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   // ── turn ends and deadlines: the fallback notice for rows this host owns ──
 
-  async function notify(home: string, row: OfflineRequestRow, outcome: EnvelopeOutcome, lastText?: string): Promise<void> {
+  async function notify(home: string, row: OfflineRequestRow, outcome: EnvelopeOutcome, lastText?: string, v?: number): Promise<void> {
     // As on the server: no Walnut notice into a COMPLETE asker's session. Withdrawn
     // (nobody was told), so the server restores it if that task is reopened.
     const askerTask = sessionOf(home, row.fromSessionId)?.taskId
@@ -4468,12 +4471,14 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     const target = sessionOf(home, row.toSessionId)
     const task = row.toTaskId ? tasksWithOverlay(home).find((t) => t.id === row.toTaskId) : undefined
+    // The turn's whole answer: its result is only its last message. Read after the row settled above.
+    const whole = lastText && outcome === 'completed' ? await deps.quoteAnswer?.(row.toSessionId, lastText, v).catch(() => undefined) : undefined
     const text = kit.buildRequestNotification(row, outcome, {
       title: target?.title ?? task?.title,
       sessionId: row.toSessionId,
       taskId: row.toTaskId,
       phase: task?.phase,
-      lastMessage: lastText ? kit.clipNoticeMessage(lastText) : undefined,
+      lastMessage: whole ?? (lastText ? kit.clipNoticeMessage(lastText) : undefined),
     })
     const mid = `qm-offline-${deps.randomHex(8)}`
     const delivered = remoteHost
@@ -4511,7 +4516,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         if (owner?.phase === 'WAITING') continue
         let parsed: { result?: unknown; is_error?: unknown } = {}
         try { parsed = (parseLine ? parseLine() : JSON.parse(line)) as typeof parsed } catch { /* the outcome still stands */ }
-        await notify(home, row, parsed.is_error === true ? 'error' : 'completed', typeof parsed.result === 'string' ? parsed.result : undefined)
+        await notify(home, row, parsed.is_error === true ? 'error' : 'completed', typeof parsed.result === 'string' ? parsed.result : undefined, v)
       }
     }
   }

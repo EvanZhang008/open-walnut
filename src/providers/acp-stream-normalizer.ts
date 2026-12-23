@@ -22,6 +22,7 @@ export interface NormalizedEvent {
     | 'session:permission-request'
     | 'session:permission-resolved'
     | 'session:system-event'
+    | 'session:reply-held'
     | 'session:usage-update'
   payload: Record<string, unknown>
 }
@@ -48,8 +49,8 @@ export class AcpStreamNormalizer {
       if (event.type === 'user') this.answer = ''
       else if (event.type === 'text') this.answer += event.text
       else if (event.type === 'tool-use') this.answer = ''
-      // A provider retry replaces what it had written and streams the answer again.
-      else if (event.type === 'system' && event.replacesMsgId) this.answer = ''
+      // A provider retry streams the answer again, whole: the turn's answer is that one alone.
+      else if (event.type === 'reply-cut') this.answer = ''
       else if (event.type === 'result') {
         const result = this.answer.trim()
         this.answer = ''
@@ -143,10 +144,10 @@ function normalizeProjectedEvent(event: AcpProjectedEvent): NormalizedEvent[] {
           message: event.message,
           msgId: event.msgId,
           uuid: event.msgId,
-          ...(event.detail ? { detail: event.detail } : {}),
-          ...(event.replacesMsgId ? { replacesMsgId: event.replacesMsgId } : {}),
         },
       }]
+    case 'reply-cut':
+      return [{ name: 'session:reply-held', payload: { msgId: event.msgId, wholeAgain: true } }]
     case 'error':
       return [{
         name: 'session:error',

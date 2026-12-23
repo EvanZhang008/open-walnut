@@ -222,8 +222,8 @@ export function useCardStream(sid: string | undefined): CardStream {
     const read = () => {
       timer = null;
       const st = getStreamState(sid);
-      // What he never reads in the chat (a reply sent back or held for its language, a retried
-      // response) is on no card either: the chat's own rule (render-filter.ts neverReadBlocks).
+      // What he never reads in the chat (a reply sent back or held for its language) is on no
+      // card either: the chat's own rule (render-filter.ts neverReadBlocks).
       const unshown = st ? neverReadBlocks(st.blocks, { sentBackMsgIds: sentBackMsgIdsOf(sid), held: heldReplies(st.blocks, st.isStreaming, replyHoldScript()) }) : undefined;
       const r = watchStep(w, st, sessionStatusStore.getStatus(sid)?.process_status, Date.now(), unshown);
       w = r.w;

@@ -441,6 +441,7 @@ const ACP_EVENT_DESTINATIONS: Record<string, string[]> = {
   'session:tool-use': ['main-ai'],
   'session:tool-result': ['main-ai'],
   'session:system-event': ['main-ai'],
+  'session:reply-held': ['main-ai'],
   'session:usage-update': ['main-ai'],
   'session:result': ['main-ai', 'session-runner'],
   'session:error': ['main-ai', 'session-runner'],

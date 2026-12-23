@@ -26,6 +26,7 @@ import { isContextFullText } from './context-full.js';
 import { buildWalnutMessage, escapeBody, isWalnutFrame, parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import type { EnvelopeHandedOn } from '../peers/envelope-kit.js';
 import { clause } from '../../utils/format.js';
+import { joinSaid } from './notice-of-said.js';
 import { opensTurnRow, saidAtEnd, saidRow, turnEndTranscript } from './turn-end-transcript.js';
 import {
   stillReached,
@@ -199,25 +200,13 @@ export function noticeWordsOf(text: string): NoticeLastMessage | undefined {
   return ACK_LINE.test(text) ? { text: '', ack: true } : undefined;
 }
 
-/** The least of an earlier reply a notice still quotes beside the words that came after it. */
-const EARLIER_REPLY_MIN = 400;
-
 /**
  * What a turn said at its end (saidAtEnd, turnAnswerParts) as a notice holds it: its last message whole, the
  * replies before it cut first (the last one may correct them), each read on its own ("Prompt is too long" after
  * an answer leaves the answer).
  */
 export function noticeOfSaid(said: readonly string[]): NoticeLastMessage | undefined {
-  const last = said.at(-1);
-  if (last === undefined) return undefined;
-  const lastWords = noticeWordsOf(last);
-  const before = said.slice(0, -1).flatMap((t) => { const w = clipNoticeMessage(noticeText(t)); return w?.text.trim() ? [w.text] : []; }).join('\n\n');
-  if (!before) return lastWords;
-  if (!lastWords?.text.trim()) return clipNoticeMessage(before);
-  const room = NOTICE_LAST_MESSAGE_MAX - lastWords.text.length - 4;
-  if (before.length <= room) return { ...lastWords, text: `${before}\n\n${lastWords.text}` };
-  if (room < EARLIER_REPLY_MIN) return { ...lastWords, clipped: true };
-  return { ...lastWords, text: `${before.slice(0, cutEnd(before, room))}…\n\n${lastWords.text}`, clipped: true };
+  return joinSaid<NoticeLastMessage>(said, { last: noticeWordsOf, before: (t) => clipNoticeMessage(noticeText(t)), max: NOTICE_LAST_MESSAGE_MAX });
 }
 
 /** A last message as a notice quotes it. */

@@ -1143,7 +1143,7 @@ rl.on('line', line => {
   }, 30_000)
 
 
-  it('preserves a failed partial response as one retry detail through the real worker and history route', async () => {
+  it('a response cut off stays in the history, with the retry below it, through the real worker and history route', async () => {
     const started = await quickStart('stream-retry-check', 'codex')
     const sid = await sessionIdForTask(started.taskId, 'codex')
     await waitFor(() => eventsFor(sid, EventNames.SESSION_RESULT).length > 0, 15_000, 'retry turn result')
@@ -1152,14 +1152,19 @@ rl.on('line', line => {
     const history = await response.json() as { messages: Array<{ role: string; text: string; msgId?: string; systemDetail?: string }> }
     const retry = history.messages.filter(row => row.role === 'system' && row.text === 'Response interrupted. Codex is retrying.')
     expect(retry).toHaveLength(1)
-    expect(retry[0].systemDetail).toBe('Partial reply before transport stopped.')
+    expect(retry[0].systemDetail).toBeUndefined()
     expect(history.messages.filter(row => row.role === 'assistant' && row.text)).toEqual([
-      expect.objectContaining({ text: 'Final reply after recovery.' }),
+      expect.objectContaining({ text: 'Partial reply before transport stopped.' }),
+      expect.objectContaining({ text: 'Final reply after recovery.', afterStop: true, wholeAgain: true }),
     ])
     const notices = eventsFor(sid, EventNames.SESSION_SYSTEM_EVENT)
       .filter(event => event.data.message === 'Response interrupted. Codex is retrying.')
     expect(notices).toHaveLength(1)
-    expect(notices[0].data.replacesMsgId).toBe(retry[0].msgId)
+    expect(notices[0].data.uuid).toBe(retry[0].msgId)
+    expect(eventsFor(sid, EventNames.SESSION_REPLY_HELD).map(event => event.data.msgId)).toEqual([
+      history.messages.find(row => row.text === 'Partial reply before transport stopped.')!.msgId,
+    ])
+    expect(eventsFor(sid, EventNames.SESSION_RESULT).at(-1)!.data.result).toBe('Final reply after recovery.')
   }, 30_000)
 
   function findRuntimeId(): string {

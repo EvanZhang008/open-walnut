@@ -667,8 +667,6 @@ export interface SessionUserLinePayload {
 }
 
 export interface SessionSystemEventPayload {
-  /** Exact interrupted response preserved in this notice's detail. */
-  replacesMsgId?: string;
   sessionId: string;
   taskId?: string;
   variant: 'compact' | 'error' | 'info';
@@ -912,7 +910,7 @@ export interface SessionReplyHeldEvent {
   msgId: string;
   /** The readback check's only: what the hold was for, as its note says it (lib/hidden-from-chat.ts readbackHoldKind): the log's label. */
   heldFor?: string;
-  /** The note asked for the whole reply again (a hook from before 2026-12-23): the turn's cards take the rewrite alone. */
+  /** The whole reply is written again (a hook from before 2026-12-23, a Codex retry of a response cut off): the chat keeps both, the turn's cards take the rewrite alone. */
   wholeAgain?: true;
 }
 

@@ -543,6 +543,8 @@ export const DAEMON_SOURCE_FILES = [
   // The offline host and the envelope wording it shares with the server: same
   // import-or-inline rule (docs/plan/daemon-first-hosts.md).
   'src/providers/offline-host-core.ts',
+  'src/core/sessions/notice-of-said.ts',
+  'src/core/sessions/stream-kept-replies.ts',
   // The host copy as what changed (host-slice-delta-v1), made by the server and checked here: same rule.
   'src/providers/host-slice-delta-core.ts',
   // Which calls close which task, read as the op executor reads them (offline-host-core.ts holdOwnClose).

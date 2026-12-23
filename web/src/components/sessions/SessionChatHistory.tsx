@@ -1303,8 +1303,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // the swap until the selection clears is safe by design: the failure mode of
   // a stale filter is a brief DOUBLE-render next to the twin, never a vanish.
   const frozenHiddenBlocks = useSelectionFrozenWith(containerRef, liveHiddenBlocks);
-  // What he never reads (render-filter.ts neverReadBlocks: a sent-back or held reply, a retried
-  // response) leaves even under a selection.
+  // What he never reads (render-filter.ts neverReadBlocks: a sent-back or held reply) leaves even under a
+  // selection.
   const hiddenBlocks = useMemo(
     () => withNeverRead(frozenHiddenBlocks, blocks, { sentBackMsgIds, held }),
     [frozenHiddenBlocks, blocks, sentBackMsgIds, held],
@@ -1556,10 +1556,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
   });
 
-  useEvent('session:system-event', (data) => {
-    const d = data as { sessionId?: string; replacesMsgId?: string };
-    if (d.sessionId === sessionId && d.replacesMsgId) bumpHistory();
-  });
   useTurnWroteRefresh(sessionId, bumpHistory, linesAsk, instanceUid.current, messagesRef);
 
   // Batch delivery failed (e.g. SSH/daemon down): mark the matching optimistic

@@ -113,8 +113,13 @@ export type AcpProjectedEvent =
       msgId: string
       variant: 'error' | 'info'
       message: string
-      detail?: string
-      replacesMsgId?: string
+    }
+  | {
+      /** The provider cut the response `msgId` off and asks again: what it wrote stays, the retry goes below it. */
+      type: 'reply-cut'
+      ts: number
+      commandId: string
+      msgId: string
     }
   | {
       type: 'error'
@@ -367,20 +372,19 @@ export class AcpJournalProjector {
           || !error.codexErrorInfo?.responseStreamDisconnected
           || typeof error.codexErrorInfo.responseStreamDisconnected !== 'object') return []
         const segment = this.lastContentType === 'text' ? this.currentSegment : null
-        const msgId = segment?.text
-          ? this.segmentId(commandId, segment.ordinal)
-          : this.id(commandId, 'retry', String(this.segmentOrdinal++))
+        const cut = segment?.text ? segment : null
         // A retry is a new attempt even when the provider reuses its message id.
         this.currentSegment = null
         this.lastContentType = null
-        return [{
-          type: 'system', ts: record.ts, commandId, msgId, variant: 'error',
-          message: 'Response interrupted. Codex is retrying.',
-          ...(segment?.text ? {
-            replacesMsgId: msgId,
-            detail: interruptedDetail(segment.text, segment.thinking),
-          } : {}),
-        }]
+        return [
+          // The half answer was on the person's screen (2026-12-23: a shown answer never goes).
+          ...(cut ? [{ type: 'reply-cut' as const, ts: record.ts, commandId, msgId: this.segmentId(commandId, cut.ordinal) }] : []),
+          {
+            type: 'system', ts: record.ts, commandId, variant: 'error',
+            msgId: this.id(commandId, 'retry', String(cut ? cut.ordinal : this.segmentOrdinal++)),
+            message: 'Response interrupted. Codex is retrying.',
+          },
+        ]
       }
       case 'tool_call': {
         if (!update.toolCallId) return []
@@ -553,6 +557,8 @@ export class AcpHistoryFold {
   private readonly byMessageId = new Map<string, SessionHistoryMessage>()
   private readonly tools = new Map<string, SessionHistoryTool>()
   private unsettledMsgId?: string
+  /** A reply was cut off and is asked for again: the next assistant row goes on below it (history-parse.ts `afterStop`). */
+  private cutReply = false
   /** Rough resident-size gauge for cache budgeting (chars pushed, not bytes). */
   charCount = 0
   readonly messages: SessionHistoryMessage[] = []
@@ -561,11 +567,19 @@ export class AcpHistoryFold {
     this.projector = new AcpJournalProjector(runtimeId)
   }
 
+  /** The marks of the row that writes a cut reply again: a chat draws both, a reader of the answer takes the last. */
+  private takeCut(): { afterStop?: true; wholeAgain?: true } {
+    if (!this.cutReply) return {}
+    this.cutReply = false
+    return { afterStop: true, wholeAgain: true }
+  }
+
   push(record: JournalRecord): void {
     for (const event of this.projector.project(record)) {
       const timestamp = new Date(event.ts).toISOString()
       switch (event.type) {
         case 'user': {
+          this.cutReply = false
           const shown = projectUserText(event.text, event.ts)
           const message: SessionHistoryMessage = {
             role: 'user',
@@ -585,7 +599,7 @@ export class AcpHistoryFold {
         case 'thinking': {
           let message = this.byMessageId.get(event.msgId)
           if (!message) {
-            message = { role: 'assistant', text: '', timestamp, msgId: event.msgId }
+            message = { role: 'assistant', text: '', timestamp, msgId: event.msgId, ...this.takeCut() }
             this.messages.push(message)
             this.byMessageId.set(event.msgId, message)
           }
@@ -606,6 +620,7 @@ export class AcpHistoryFold {
             timestamp,
             msgId: event.msgId,
             tools: [tool],
+            ...this.takeCut(),
           }
           this.messages.push(message)
           this.byMessageId.set(event.msgId, message)
@@ -634,29 +649,12 @@ export class AcpHistoryFold {
           this.charCount += tool.result.length
           break
         }
+        case 'reply-cut':
+          this.cutReply = true
+          break
         case 'system': {
-          const target = event.replacesMsgId ? this.byMessageId.get(event.replacesMsgId) : undefined
-          if (target?.role === 'assistant' && target.text && !target.tools?.length) {
-            const priorLength = target.text.length + (target.thinking?.length ?? 0)
-            target.systemDetail = interruptedDetail(target.text, target.thinking)
-            target.role = 'system'
-            target.text = event.message
-            target.systemVariant = event.variant
-            delete target.thinking
-            delete target.unsettled
-            // The old text already counted; only the headline/separator are new.
-            this.charCount += event.message.length + target.systemDetail.length - priorLength
-          } else {
-            this.messages.push({
-              role: 'system',
-              text: event.message,
-              timestamp,
-              msgId: event.msgId,
-              systemVariant: event.variant,
-              ...(event.detail ? { systemDetail: event.detail } : {}),
-            })
-            this.charCount += event.message.length + (event.detail?.length ?? 0)
-          }
+          this.messages.push({ role: 'system', text: event.message, timestamp, msgId: event.msgId, systemVariant: event.variant })
+          this.charCount += event.message.length
           break
         }
         case 'error':
@@ -685,11 +683,6 @@ export class AcpHistoryFold {
     if (active?.role === 'assistant' && !active.tools?.length) active.unsettled = true
     this.unsettledMsgId = activeId
   }
-}
-
-/** Preserve the response verbatim, with its reasoning in the same collapsed detail. */
-function interruptedDetail(text: string, thinking?: string): string {
-  return thinking ? `${text}\n\n${thinking}` : text
 }
 
 /** Fold a complete journal into the existing session history DTO. */

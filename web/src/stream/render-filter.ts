@@ -143,19 +143,14 @@ export function computeRenderFilter(input: RenderFilterInput): RenderFilterResul
   // persisted copy can be partial: the ACP journal appends per chunk), so the
   // failure stays a brief double, never a vanish.
   if (liveTail >= 0 && tailHasPersistedTwin(blocks[liveTail], messages, fullEv)) absorbed.add(liveTail);
-  // A retry notice is not an accumulating model tail: its persisted system twin is final.
+  // A notice is not an accumulating model tail: its persisted system twin is final.
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
-    if (isRetryNotice(block) && block.uuid && fullEv.systemMsgIds.has(block.uuid)) absorbed.add(i);
+    if (block.type === 'system' && block.uuid && fullEv.systemMsgIds.has(block.uuid)) absorbed.add(i);
   }
-  // What he never reads, whatever history holds (the failed response a retry replaced, a sent-back reply).
+  // What he never reads, whatever history holds (a sent-back reply).
   for (const i of neverReadBlocks(blocks, { sentBackMsgIds: input.sentBackMsgIds })) absorbed.add(i);
   return { hidden: absorbed, unmatched: unmatched.filter(row => !absorbed.has(row.index)) };
-}
-
-/** An explicit retry notice: it keeps the failed response it replaced in its collapsed detail. */
-function isRetryNotice(block: StreamingBlock): block is Extract<StreamingBlock, { type: 'system' }> & { replacesMsgId: string } {
-  return block.type === 'system' && block.variant === 'error' && !!block.replacesMsgId && !!block.detail;
 }
 
 /**
@@ -163,8 +158,6 @@ function isRetryNotice(block: StreamingBlock): block is Extract<StreamingBlock, 
  * them by (computeRenderFilter, and its last step under a selection: withNeverRead) and a thread
  * card's live words leave them out by (components/org/card-stream-model.ts). Guard:
  * tests/web/never-read-blocks-guard.test.ts.
- *   - the text and thinking of a response an explicit retry notice replaced (kept only in the
- *     notice's fold; its exact message id, never a similarity match);
  *   - the text of a reply the turn-end reply-language check sent back (`sentBackMsgIds`,
  *     stream/sent-back.ts);
  *   - a reply held while its words may not read in his language (`held`, stream/sent-back.ts
@@ -173,13 +166,6 @@ function isRetryNotice(block: StreamingBlock): block is Extract<StreamingBlock, 
  */
 export function neverReadBlocks(blocks: readonly StreamingBlock[], opts: { sentBackMsgIds?: ReadonlySet<string>; held?: ReadonlyArray<{ index: number }> } = {}): Set<number> {
   const out = new Set<number>();
-  const retried = new Set<string>();
-  for (const b of blocks) if (isRetryNotice(b)) retried.add(b.replacesMsgId);
-  if (retried.size) {
-    blocks.forEach((b, i) => {
-      if ((b.type === 'text' || b.type === 'thinking') && !b.parentToolUseId && b.msgId && retried.has(b.msgId)) out.add(i);
-    });
-  }
   if (opts.sentBackMsgIds?.size) for (const i of sentBackBlockIndices(blocks, opts.sentBackMsgIds)) out.add(i);
   for (const h of opts.held ?? []) out.add(h.index);
   return out;

@@ -52,8 +52,6 @@ export interface StreamingToolCallBlock {
 }
 
 export interface StreamingSystemBlock {
-  /** Exact main-lane response id whose content this notice preserves. */
-  replacesMsgId?: string
   type: 'system'
   variant: 'compact' | 'error' | 'info'
   message: string
@@ -238,7 +236,8 @@ class SessionStreamBuffer {
   private carryPendingMarkup(entry: BufferEntry): void {
     entry.textAccumulator = ''
     const anchor = this.lastMainLaneBlock(entry.blocks)
-    if (!anchor || anchor.type !== 'text') return
+    // A reply the turn went on past is whole as it is: the next one takes no unfinished tag of it.
+    if (!anchor || anchor.type !== 'text' || anchor.stays) return
     const { safe, pending } = splitPendingMarkup(anchor.content)
     if (!pending) return
     entry.pendingMarkup = pending
@@ -417,7 +416,7 @@ class SessionStreamBuffer {
     }
   }
 
-  appendSystem(sessionId: string, variant: 'compact' | 'error' | 'info', message: string, detail?: string, progress?: boolean, uuid?: string, replacesMsgId?: string, cliError?: true): void {
+  appendSystem(sessionId: string, variant: 'compact' | 'error' | 'info', message: string, detail?: string, progress?: boolean, uuid?: string, cliError?: true): void {
     const entry = this.getOrCreate(sessionId)
     this.resetIfTurnEnded(entry, sessionId)
     const row: StreamingSystemBlock = {
@@ -426,9 +425,9 @@ class SessionStreamBuffer {
       ...(cliError ? { cliError } : {}),
       ...(detail ? { detail } : {}), ...(progress !== undefined ? { progress } : {}),
       ...(uuid ? { uuid } : {}),
-      ...(replacesMsgId ? { replacesMsgId } : {}),
     }
-    if (replacesMsgId && uuid && entry.blocks.some(b => b.type === 'system' && b.uuid === uuid)) return
+    // A replayed notice is the one already up.
+    if (uuid && variant !== 'compact' && entry.blocks.some(b => b.type === 'system' && b.uuid === uuid)) return
     // ONE compaction = ONE row, same rule the browser reducer applies — a snapshot
     // must not hand a reconnecting client the pile the live stream just avoided.
     const placement = placeSystemRow(entry.blocks, row)
@@ -438,13 +437,7 @@ class SessionStreamBuffer {
       this.touch(entry)
       return
     }
-    if (replacesMsgId) {
-      // A regenerated answer must not inherit an unfinished tag from the failed one.
-      this.releasePendingMarkup(entry)
-      entry.textAccumulator = ''
-    } else {
-      this.carryPendingMarkup(entry)  // ordinary cards carry unfinished tags forward
-    }
+    this.carryPendingMarkup(entry)  // a card carries an unfinished tag forward
     entry.thinkingAccumulator = ''
     this.touch(entry)
     entry.blocks.push(row)
@@ -560,10 +553,12 @@ class SessionStreamBuffer {
     return this.dropReplyAt(entry, sessionId, last, msgId)
   }
 
-  /** The turn went on past the reply `msgId` it had ended on: its text blocks say so (`stays`). */
-  keepReply(sessionId: string, msgId: string): void {
+  /** The turn went on past the reply `msgId`: its text blocks say so (`stays`). One written again whole hands no
+   *  unfinished tag to the new one. */
+  keepReply(sessionId: string, msgId: string, wholeAgain?: true): void {
     const entry = this.buffers.get(sessionId)
     if (!entry) return
+    if (wholeAgain) { this.releasePendingMarkup(entry); entry.textAccumulator = '' }
     entry.blocks = entry.blocks.map((b) => (b.type === 'text' && !b.parentToolUseId && b.msgId === msgId ? { ...b, stays: true as const } : b))
     this.touch(entry)
   }

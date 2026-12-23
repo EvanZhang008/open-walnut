@@ -189,6 +189,20 @@ describe('no other way out of the chat (guard)', () => {
     expect(reads, 'read the answer with turnAnswer (core/sessions/turn-answer.ts), or list the file with why it shows none').toEqual(Object.keys(NO_ANSWER).sort())
   })
 
+  // 2026-12-23: a Codex retry turned the half answer's own row into a notice, and a chat drew the retry in its place.
+  it('no engine\'s rows turn a reply already written into another row, or name one a later row replaces', () => {
+    expect(using(/\.role = 'system'|\breplacesMsgId\b/)).toEqual([])
+    const web = fs.readFileSync(path.join(ROOT, 'web/src/stream/stream-reducer.ts'), 'utf8')
+    expect(web).not.toMatch(/\breplaces\w*\?:/)
+  })
+
+  it('a host that quotes a turn\'s end while the server is away quotes the whole answer', () => {
+    const text = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
+    const quotes = text('src/providers/offline-host-core.ts').split('\n').filter((l) => /clipNoticeMessage\(/.test(l))
+    expect(quotes.map((l) => l.trim())).toEqual(['lastMessage: whole ?? (lastText ? kit.clipNoticeMessage(lastText) : undefined),'])
+    expect(text('src/providers/daemon-standalone.ts')).toMatch(/quoteAnswer: async[\s\S]{0,200}readKeptReplies\(/)
+  })
+
   it('only the reply-language check writes a note that sends a reply back', () => {
     expect(using(/\$\{SENT_BACK_FOR_/)).toEqual(['src/core/sessions/reply-language-stop.ts'])
   })

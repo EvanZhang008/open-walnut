@@ -484,34 +484,29 @@ function registerGlobalListeners(): void {
 
   // ── reply-held (a Stop hook's note sent the turn on past this reply: it stays an answer) ──
   onSessionEvent('session:reply-held', (data: unknown) => {
-    const { sessionId: sid, msgId } = data as { sessionId: string; msgId: string };
+    const { sessionId: sid, msgId, wholeAgain } = data as { sessionId: string; msgId: string; wholeAgain?: true };
     if (!sid || !msgId || !trackedSessions.has(sid)) return;
     const state = settledState(sid);
-    interruptText(state);
+    // Written again whole (a retry of a reply cut off): the new one takes no unfinished tag of this one.
+    if (wholeAgain) { flushText(state); state.textBuffer = ''; } else interruptText(state);
     state.blocks = markReplyStays(state.blocks, msgId);
   });
 
   // ── system-event ──
   onSessionEvent('session:system-event', (data: unknown) => {
-    const { sessionId: sid, variant, message, detail, progress, uuid, replacesMsgId, cliError } = data as {
+    const { sessionId: sid, variant, message, detail, progress, uuid, cliError } = data as {
       sessionId: string;
       variant: 'compact' | 'error' | 'info';
       message: string;
       detail?: string;
       progress?: boolean;
       uuid?: string;
-      replacesMsgId?: string;
       cliError?: true;
     };
     if (!sid || !trackedSessions.has(sid)) return;
     const state = settledState(sid);
-    if (replacesMsgId) {
-      flushText(state);
-      state.textBuffer = '';
-    } else {
-      interruptText(state);
-    }
-    state.blocks = appendSystemBlock(state.blocks, { variant, message, detail, progress, uuid, replacesMsgId, ...(cliError ? { cliError } : {}) });
+    interruptText(state);
+    state.blocks = appendSystemBlock(state.blocks, { variant, message, detail, progress, uuid, ...(cliError ? { cliError } : {}) });
   });
 
   // ── permission request/resolved ──
