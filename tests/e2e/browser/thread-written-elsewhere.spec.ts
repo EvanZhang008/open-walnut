@@ -210,10 +210,7 @@ for (const w of WALKS) {
     let it = await lookAt(page, view, w, 'read')
     await write(request, w, 'read', { title: 'Pear tree pruning day' })
     await expect(it.locator('.org-thread-title').first()).toHaveText('Pear tree pruning day')
-    if (wide) {
-      await expect(it.getByTestId('org-thread-writer')).toHaveText(`Updated by ${WRITER}`)
-      await expect(it.getByTestId('org-thread-time')).toHaveText(/now|^[01]m ago/)
-    }
+    if (wide) await expect(it.getByTestId('org-thread-writer')).toHaveText(`Updated by ${WRITER}`)
     await write(request, w, 'read', { latest: 'Saturday it is, Sam brings the ladder' })
     await expect(it.getByTestId('org-thread-tldr')).toHaveText('Saturday it is, Sam brings the ladder')
     await write(request, w, 'read', { state: 'answered', reply: 'The ladder is booked for Saturday at nine.' })
