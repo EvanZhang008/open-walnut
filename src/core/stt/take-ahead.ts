@@ -127,8 +127,11 @@ function serial<T>(t: Take, fn: () => Promise<T>): Promise<T> {
 
 function sweep(now = Date.now()): void {
   for (const t of takes.values()) {
-    if (!t.finishing && now - t.touchedAt > TAKE_IDLE_MS) void forget(t, 'idle');
-    else if (!t.finishing && awakeBetween(t.touchedAt, now) > HOLD_IDLE_MS) release(t);
+    if (t.finishing) continue;
+    // Awake time: a machine that slept mid take has not let it idle, and the page still sends to it.
+    const quietMs = awakeBetween(t.touchedAt, now);
+    if (quietMs > TAKE_IDLE_MS) void forget(t, 'idle');
+    else if (quietMs > HOLD_IDLE_MS) release(t);
   }
   done.sweep(now);
   if (!takes.size && !done.size && sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }

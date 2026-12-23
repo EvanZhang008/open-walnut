@@ -120,7 +120,8 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/standby/verify.ts': 1,
   'src/core/stt/live-forward.ts': 1,
   'src/core/stt/live-transcript.ts': 1,
-  'src/core/stt/take-ahead.ts': 2,
+  // A file a take left behind (a server that ended): its age on disk.
+  'src/core/stt/take-ahead.ts': 1,
   'src/core/stt/voice-archive-transcribe.ts': 2,
   'src/core/test-run-prefs.ts': 1,
   // When an open task's clones were last looked at (task-dir-sweep pickRepoPrunable): a record's grace, it stops nothing.

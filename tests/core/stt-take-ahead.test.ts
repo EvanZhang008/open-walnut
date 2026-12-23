@@ -23,6 +23,7 @@ vi.mock('../../src/core/sessions/running-switches.js', async (original) => {
 });
 
 import { WALNUT_HOME } from '../../src/constants.js';
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
 import {
   appendToTake, finishTake, hearRest, holdUntilText, dropTake, noteLiveDraft, sameRepeat, decodeStart,
   _resetTakesForTest, _takeCountForTest, _tuneTakesForTest, _takeDirForTest,
@@ -144,6 +145,24 @@ describe('append protocol', () => {
     await appendToTake('take-idle-02', 0, SMALL.subarray(0, 100), opts(hear));
     expect(await appendToTake('take-idle-01', 100, SMALL.subarray(100, 200), opts(hear))).toMatchObject({ ok: false, status: 410 });
     expect(_takeCountForTest()).toBe(1);
+  });
+
+  it('a take the machine slept through is kept: only awake time is idle time', async () => {
+    const { hear } = stubHear();
+    const start = Date.now();
+    let slept = 0;
+    __resetSleepLedgerForTest({ now: () => start + slept, monoNow: () => start });
+    try {
+      await appendToTake('take-slept-01', 0, SMALL.subarray(0, 100), opts(hear));
+      slept = 2 * 3_600_000;
+      _sweepTakesForTest(start + slept + 1_000);
+      expect(_takeCountForTest()).toBe(1);
+      expect(_takeHoldsDeployForTest('take-slept-01')).toBe(true);
+      _sweepTakesForTest(start + slept + TAKE_IDLE_MS + 60_000);
+      await vi.waitFor(() => expect(_takeCountForTest()).toBe(0));
+    } finally {
+      __resetSleepLedgerForTest(null);
+    }
   });
 
   it('a dropped take takes no more parts', async () => {
