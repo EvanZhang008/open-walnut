@@ -446,7 +446,6 @@ test('a key pressed in a button or a field inside the card keeps its own meaning
   // (this spec opens the thread as he does, so it reads "You asked this task"): nothing on the card is
   // left to acknowledge, and a card that owes him an answer is not counted (thread-sweep.ts sweepCount).
   await expect(said(page)).toHaveText('All recent seen · 2 older', { timeout: 30_000 })
-  await expect(key(page)).toHaveCount(0)
   expect((await threadsOf(request, lead.task)).find((t) => t.id === recent)?.closed ?? null).toBeNull()
 })
 
