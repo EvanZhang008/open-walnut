@@ -170,14 +170,17 @@ final class ThreadsFeedStableUITests: XCTestCase {
     private func moment() throws -> Moment { Moment(root: try XCTUnwrap(app).snapshot()) }
 
     /// Card `id`'s top once two reads a moment apart agree (the list at rest), nil if it never rests.
-    private func settledTop(_ id: String) -> CGFloat? {
+    private func settledTop(_ id: String, still seconds: TimeInterval = 0) -> CGFloat? {
         var last: CGFloat?
         var rest: CGFloat?
+        var since = Date()
         _ = pollUntil(timeout: 15) {
             let now = (try? self.moment())?.top(id)
             defer { last = now }
-            if let now, let last, abs(now - last) < 0.5 { rest = now; return true }
-            return false
+            guard let now, let last, abs(now - last) < 0.5 else { since = Date(); return false }
+            guard Date().timeIntervalSince(since) >= seconds else { return false }
+            rest = now
+            return true
         }
         return rest
     }
@@ -185,7 +188,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
     /// The list off its very top by a finger's width: 8 to 26 pt, its first head still in sight.
     private func nudgeDown(_ app: XCUIApplication) throws {
         app.swipeDown()
-        let top = try XCTUnwrap(settledTop(Self.first), "the list never came to rest at its top")
+        // The pull may read the list again, which holds it lower for a moment.
+        let top = try XCTUnwrap(settledTop(Self.first, still: 2), "the list never came to rest at its top")
         // The touch slop takes some of the first drag.
         var moved = drag(app, by: -28, from: top)
         if moved < 8 { moved = drag(app, by: -10, from: top) }

@@ -119,6 +119,8 @@ final class OrgThreadsStore {
     /// The card at the top of the list when he last let go of it (nil: the list's top), kept while the
     /// app runs: Tasks or the chat and back opens the list there again, never at its top.
     @ObservationIgnored var leftAt: String?
+    /// The request (`OrgThreadFocus.at`) whose card he acknowledged whole: it opens that card no more.
+    @ObservationIgnored var spentFocus: Date?
 
     // MARK: - One store per node
 

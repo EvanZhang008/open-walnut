@@ -34,6 +34,8 @@ struct OrgThreadsView: View {
     var topAt: Date? = nil
 
     private var focusThreadId: String? { activeFocus?.threadId }
+    /// That request has not brought its card into view yet.
+    private var owesFocus: Bool { OrgThreadRevealModel.owes(activeFocus, revealedAt: revealedAt.wrappedValue) }
     /// A card's parent line was tapped: the parent's card comes into view as a push brings one.
     @State private var ownFocus: OrgThreadFocus?
     /// Taps on each card's parent line, by thread and parent id: where its next tap goes (`OrgThreadLayers.target`).
@@ -280,7 +282,7 @@ struct OrgThreadsView: View {
         // so it does not show other cards first and then jump (2026-11-06 gate). A read that
         // brought none of his threads shows its retry at once, as a failed one shows its error.
         let hides = OrgThreadRevealModel.hidesCards(
-            owes: OrgThreadRevealModel.owes(activeFocus, revealedAt: revealedAt.wrappedValue), outcome: key.outcome,
+            owes: owesFocus, outcome: key.outcome,
             lastReadFailed: (store.lastRead?.failed ?? false) || broughtNone, scrolling: scrolling, cardsShown: cardsShown,
             waitedTooLong: holdExpired)
         // Nothing waits on a draw he does not see (the cards hidden, the phone's copy before a read).
@@ -290,7 +292,7 @@ struct OrgThreadsView: View {
             tasks.taskRows.row(id)?.parentTaskId
         }
         // The first draw lays out a few cards a frame (`OrgThreadsFirstDraw`); drawn whole, every card.
-        let first = firstDraw.draw(firstDraw.whole ? [] : firstDrawOrder(sections, now: now), focus: focusThreadId ?? (cameBack ? nil : store.leftAt))
+        let first = firstDraw.draw(firstDraw.whole ? [] : firstDrawOrder(sections, now: now), focus: cameBack || owesFocus ? focusThreadId : store.leftAt ?? focusThreadId)
         let fillKey = store.threads != nil && first.fills ? first : nil
         // Worked out once for every card of this draw: each card's own approvals (a card compares
         // only its own, never the whole list) and where the node's chat runs.
@@ -442,11 +444,11 @@ struct OrgThreadsView: View {
                 #endif
             }
             // Made again (he looked at Tasks or the chat): the card he left it at comes to the top. A
-            // thread asked for wins.
+            // thread asked for since wins; one shown before is where he left it (`reveal`).
             .task(id: store.threads != nil) {
                 guard store.threads != nil, !cameBack else { return }
                 defer { cameBack = true }
-                guard feedOn, activeFocus == nil, let id = store.leftAt else { return }
+                guard feedOn, !owesFocus, let id = store.leftAt, id != focusThreadId else { return }
                 try? await Task.sleep(for: OrgThreadsFirstDraw.frameGap)
                 guard !Task.isCancelled, !cameBack else { return }
                 feed.pageScrolls(); proxy.scrollTo(id, anchor: .top)
@@ -583,7 +585,7 @@ struct OrgThreadsView: View {
         return OrgThreadCard(
             thread: t, all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,
-            startsOpen: t.id == focusThreadId, compact: compact, followUpSentAt: store.followUpSentAt[t.id],
+            opensAt: t.id == focusThreadId && activeFocus?.at != store.spentFocus ? activeFocus?.at : nil, compact: compact, followUpSentAt: store.followUpSentAt[t.id],
             followUpKey: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), nodeTaskId: store.taskId, nodeSessionId: sessionId,
             nodeSessionPlace: drawn.place,
             approvals: drawn.approvals[t.id] ?? [],
@@ -928,6 +930,7 @@ struct OrgThreadsView: View {
             AccessibilityNotification.Announcement(OrgThreadRevealModel.missingText).post()
         case .show(let fold):
             revealedAt.wrappedValue = focus.at
+            store.leftAt = focus.threadId
             missingShown = false
             uncheckedShown = false
             if let fold { revealFold(fold) } else if let g = OrgThreadGroupFolds.openGroupOf(focus.threadId, sections: sections, now: now) { revealFold(g) }
@@ -1139,6 +1142,7 @@ struct OrgThreadsView: View {
         let takes = takesAway(t, .edit(edit), threads: threads, now: now)
         let pressed = ackStays.acknowledge(t, ids: ids, card: card, takesAway: takes, place: placeOf(threads)(t.id), at: now)
         if pressed.whole {
+            if t.id == focusThreadId { store.spentFocus = activeFocus?.at }
             // It becomes one line, in Watching too: what is under it stays where he sees it.
             if ServerClientSettings.shared.isOn(OrgKeysBelow.experimentID) {
                 for key in [t.id, "watching|\(t.id)"] { feed.fold(key, always: true) }
@@ -1455,7 +1459,8 @@ struct OrgThreadCard: View {
     let snoozed: Bool
     let busy: Bool
     let canFollowUp: Bool
-    var startsOpen = false
+    /// The request (a push, a link) it opens for, by its time.
+    var opensAt: Date?
     /// A thread with nothing for him (in progress, closed): one row until he taps it open.
     var compact = false
     /// His last Follow up on it from this phone, shown on the card for a few minutes.
@@ -1645,10 +1650,18 @@ struct OrgThreadCard: View {
             }
         }
         // Words he left unsent, in any of its fields, keep it open.
-        .background { if keysBelow, canFollowUp, !closed { OrgDraftWatch(keys: wordKeys) { holdsWords = $0 } } }
+        .background {
+            if keysBelow, canFollowUp, !closed {
+                OrgDraftWatch(keys: wordKeys) { holds in
+                    // Words kept in a line open it, and it stays open when he empties them.
+                    if holds, folds(cardStatus) { opened = true }
+                    holdsWords = holds
+                }
+            }
+        }
         // His Acknowledge of the last of it: its line, whoever opened it (the list holds what is under it, `pressStay`).
-        .onChange(of: ackStayed) { _, on in if on, keysBelow, !choiceHeld { opened = false } }
-        .onChange(of: startsOpen) { _, open in if open { opened = nil } }
+        .onChange(of: ackStayed) { _, on in if on, keysBelow, !choiceHeld { opened = holdsWords } }
+        .onChange(of: opensAt) { _, at in if at != nil { opened = nil } }
         // The card before it greyed whole after his Acknowledge: the reader's focus comes here.
         .onChange(of: focusCard) { _, key in if let key, key.hasPrefix("\(thread.id)#") { titleFocus = true } }
     }
@@ -1662,6 +1675,7 @@ struct OrgThreadCard: View {
         return ackStayed ? !choiceHeld : OrgKeysBelow.lineCard(status, answered: choiceHeld, writing: live != nil)
     }
 
+    private var startsOpen: Bool { opensAt != nil }
     /// Asked for by a push or a link, it is open until he folds it or acknowledges the last of it.
     private var opensItself: Bool { startsOpen && !(keysBelow && ackStayed) }
 

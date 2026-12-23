@@ -7,12 +7,15 @@ final class ThreadIdLinkUITests: XCTestCase {
     private static let known = "th-0a1b2c3d4e5f"
     private static let unknown = "th-1b2c3d4e5f60"
     private static let holder = "task-garden-plan"
+    private static let holderSession = "sess-garden-plan"
     private static let at = "2026-12-15T08:00:00.000Z"
     private var fixture: ChatPlaceFixtureServer?
 
     private static let holderRow: [String: Any] = {
         var row = ChatPlaceFixtureServer.taskRow(id: holder, title: "Plan the vegetable garden", phase: "IN_PROGRESS")
         row["threads_on"] = true
+        row["session_ids"] = [holderSession]
+        row["session_id"] = holderSession
         return row
     }()
     private static let threads: [String: Any] = [
@@ -27,6 +30,7 @@ final class ThreadIdLinkUITests: XCTestCase {
         var options = ChatPlaceFixtureServer.Options()
         options.history[ChatPlaceFixtureServer.askSessionID] = [ChatPlaceFixtureServer.historyRow(
             role: "assistant", text: "The pump is settled in \(Self.known) already.\n\nThe old one was \(Self.unknown) before.", at: Self.at)]
+        options.history[Self.holderSession] = [ChatPlaceFixtureServer.historyRow(role: "assistant", text: "The beds are planned.", at: Self.at)]
         let server = try ChatPlaceFixtureServer(options: options)
         server.extraRoutes = { method, target, _ in
             let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
@@ -34,6 +38,8 @@ final class ThreadIdLinkUITests: XCTestCase {
             case ("GET", "/api/v1/config"):
                 return (200, ["config": ["experimental": ["threads": true, "task_threads": true, "thread_id_links": true]]])
             case ("GET", "/api/v1/tasks"): return (200, ["tasks": [Self.holderRow], "syncedAt": Self.at])
+            case ("GET", "/api/v1/sessions/\(Self.holderSession)"):
+                return (200, ChatPlaceFixtureServer.sessionDetail(Self.holderSession, task: Self.holder, title: "Plan the vegetable garden"))
             case ("GET", "/api/v1/tasks/\(Self.holder)"): return (200, ["task": Self.holderRow])
             case ("GET", "/api/v1/tasks/\(Self.holder)/threads"): return (200, Self.threads)
             case ("GET", "/api/v1/threads/\(Self.known)/holder"):

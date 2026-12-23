@@ -22,7 +22,7 @@ extension OrgThreadCard: Equatable {
     static func == (a: Self, b: Self) -> Bool {
         guard a.thread == b.thread, a.shared == b.shared, a.name == b.name, a.now == b.now,
               a.snoozed == b.snoozed, a.busy == b.busy, a.canFollowUp == b.canFollowUp,
-              a.startsOpen == b.startsOpen, a.compact == b.compact, a.followUpSentAt == b.followUpSentAt,
+              a.opensAt == b.opensAt, a.compact == b.compact, a.followUpSentAt == b.followUpSentAt,
               a.followUpKey == b.followUpKey, a.nodeTaskId == b.nodeTaskId, a.nodeSessionId == b.nodeSessionId,
               a.nodeSessionPlace == b.nodeSessionPlace, a.approvals == b.approvals
         else { return false }

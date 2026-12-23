@@ -229,6 +229,8 @@ final class OrgThreadFeedTests: XCTestCase {
                 let hold = OrgThreadFeedHold()
                 hold.scroll = scroll
                 scroll.contentOffset.y = 2000
+                // Its draw reads where the list stands: no scroll of the page's own.
+                _ = arrange(hold, [], open: [], live: false)
                 card(hold, "z", y: 0, height: 1000)
                 card(hold, "a", y: 1010, height: 1400)
                 card(hold, "b", y: 2420, height: 200)

@@ -404,7 +404,7 @@ final class ChatPlaceFixtureServer {
     }
 
     /// `GET /sessions/:id`, for an open that comes before the session list.
-    private static func sessionDetail(_ id: String, task: String, title: String) -> [String: Any] {
+    static func sessionDetail(_ id: String, task: String, title: String) -> [String: Any] {
         [
             "session": [
                 "claudeSessionId": id, "taskId": task, "title": title, "process_status": "idle",
