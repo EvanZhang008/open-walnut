@@ -3476,6 +3476,14 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
       messageId: 'qm-0utb0und',
       queueDepth: 1,
     })
+    // What the delivery ledger says of it since: the peer's turn that took it failed (delivery-turns.ts).
+    const outboundEndAt = new Date().toISOString()
+    const ledgerDir = path.join(tmpBase, 'cache', 'delivery-ledger')
+    await fs.mkdir(ledgerDir, { recursive: true })
+    await fs.appendFile(path.join(ledgerDir, `${outboundEndAt.slice(0, 10)}.ndjson`), [
+      { step: 'read', lineUuid: 'pw-env-line-1', ids: ['qm-0utb0und'] },
+      { step: 'turn_failed', lineUuids: ['pw-env-line-1'], ids: ['qm-0utb0und'], why: 'API Error: Connection refused' },
+    ].map((l) => `${JSON.stringify({ at: outboundEndAt, sessionId: 'pw-envelope-peer-session', ...l })}\n`).join(''))
     // A REPLY whose answer the model cut short (2026-10-04: `| tail -3` kept only the
     // closing lines, so nothing in the transcript names the target). The card asks the
     // server who sent the request; the row is seeded settled, as the reply left it.

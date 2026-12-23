@@ -464,6 +464,9 @@ test('this session messaging another one cards too, mirroring the inbound card',
   await expect(outbound.locator('.provenance-body')).toHaveCount(0)
   await openCard(page, panel, outbound)
   await expect(outbound.locator('.provenance-body')).toContainText('ENVELOPE_OUTBOUND_BODY')
+  // Opened, it says what became of the message since: the turn that took it failed, so nobody read it yet.
+  await expect(outbound).toContainText("Delivered, but the session's turn failed. It reads this again once its turns work: API Error: Connection refused")
+  await expect(outbound).not.toContainText('Delivered to the session')
 
   // Same pill, same click contract as the receiving side; no session id on screen.
   await expect(outbound.locator('a.provenance-chip-task')).toHaveAttribute('data-task-id', 'pw-task-001')
