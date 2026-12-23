@@ -331,13 +331,14 @@ fine"): Playwright in Chromium for everything, WebKit only for a bug that depend
 **Ship fast; nothing artificial waits** (2026-12-23, the user on tests: "it shoudln't blck the goping online", and all waiting down to "almost zero"; it replaces the three sizes of 2026-11-02). One flow for every change:
 
 1. Write it.
-2. Run only the tests it touches, in Chromium (WebKit only for an engine bug, on a Linux dev host). A real failure is fixed; a run stuck in a queue or timed out is not waited for.
+2. Run only the tests it touches, a few minutes at most, in Chromium (WebKit only for an engine bug, on a Linux dev host). A real failure is fixed; a run stuck in a queue or timed out is not waited for.
 3. An agent really uses the feature once in an isolated Walnut and sees that it works; a bug is walked on the path that showed it. The main agent reads that evidence, not only a summary.
-4. One review, at the same time as step 3. Only a blocker brings another round, one reviewer on the fix.
+4. One review by one reviewer, at the same time as step 3 (more reviewers only when it stops processes or touches user data or permissions). Only a blocker brings another round, one reviewer on the fix.
 5. Land at once.
 6. After it is live: the main agent looks at prod itself, then the big tests, the full walk on a copy of real data and the video. A red one is fixed forward or reverted.
 
 Exceptions: a revert or a change of copy, CSS or docs needs no agent, its owner reads the diff; a change that stops processes or touches user data (a migration included) or permissions lands only after the tests it touches ran and passed; a look or feature the user has not seen is shown to them first, while the rest goes on. A bug fix still adds its guard test. When a tool cannot show a screenshot, say so; never call a DOM check a visual review.
+Guard: `tests/docs/ship-flow-guard.test.ts` fails when a rule file asks for the opposite again.
 
 - **A bug fix covers the whole class, with a guard test** (2026-10-29: three bugs reported fixed came back the same day; each first fix covered only the known case, a fixed list of note types, one of 29 components with the same render mistake). Name the class the bug belongs to, fix every member, and add a test that fails when a NEW member of the class appears (enumerate the members from the source, as the ratchets here do), not only one for the case that was reported.
 - **A bug is fixed when it works on the data that showed it.** Against the real data of the report; a green test on a fixture is not that proof. A bug that depends on the engine (scrolling, painting, layout, focus, input, media) is checked in the user's own engine too: the Mac app's WKWebView (WebKit acceptance on a Linux dev host, then the read-only look at live prod in the app) or the phone build.
@@ -358,7 +359,7 @@ first with `scripts/pw-cleanup.sh status`. Run a TypeScript script with `bun <fi
 
 ## Testing
 
-Every feature needs 1+ real E2E test through `startServer({ port: 0, dev: true })`. Only mock the Claude CLI. See [tests/AGENTS.md](./tests/AGENTS.md).
+A feature gets one real E2E test, which runs with the big tests after the ship, through `startServer({ port: 0, dev: true })`. Only mock the Claude CLI. See [tests/AGENTS.md](./tests/AGENTS.md).
 
 ## Conventions
 

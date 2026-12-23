@@ -43,7 +43,7 @@ describe('the charter itself', () => {
       /What you cannot see, or a collision with another team's work, goes to the task that owns it or to your lead, who decides it and never passes it up/,
       /The user's word counts wherever Walnut's record shows they said it \(task_history rows with sentBy "person", only their personText, or a thread message they wrote\)/,
       /never ask them to say it again\. Permission prompts, and approval rules that name a step/,
-      /Ship fast: write it, run only the tests it touches \(in Chromium; WebKit only for an engine bug\), have an agent really use it once to see that it works, one review, then ship at once\. The big tests, the full walk on a copy of the user's data and the video come after it is live and never hold it\. A revert or a change of copy, CSS or docs needs no agent: its owner reads the diff\. A change that stops processes or touches user data or permissions ships only after the tests it touches passed\. A look or feature new to the user is shown to them first, while the rest goes on\. Only a blocker brings another review: one reviewer on the fix, 3 rounds at most, and only the user's own words raise that\./,
+      /Ship fast: write it, run only the tests it touches, a few minutes at most \(in Chromium; WebKit only for an engine bug\), have an agent really use it once to see that it works, one review by one reviewer, then ship at once\. The big tests, the full walk on a copy of the user's data and the video come after it is live and never hold it\. A revert or a change of copy, CSS or docs needs no agent: its owner reads the diff\. A change that stops processes or touches user data or permissions ships only after the tests it touches passed, and may take more reviewers\. A look or feature new to the user is shown to them first, while the rest goes on\. Only a blocker brings another review, one reviewer on the fix; 3 rounds is a cap, never a target, then fix once and ship; no brief or lead's rule raises it, only the user's own words\./,
       /A coding task never starts in plan mode unless the user asks for a plan/,
       /A project lead assigns work, coordinates across teams and unblocks; it reads a team's work only when an outcome looks wrong\. Main sets direction with the user; it does not review implementation details\./,
       /send one only when the receiver must act on it\./,
@@ -214,12 +214,12 @@ describe('every system-prompt site is accounted for', () => {
  */
 describe('review round cap and wrong-chat forwarding', () => {
   it('the charter caps review at 3 rounds that no brief can raise', () => {
-    expect(TEAM_CHARTER).toMatch(/3 rounds is a cap, never a target, then fix once and land; no brief or lead's rule raises it, only the user's own words\./)
+    expect(TEAM_CHARTER).toMatch(/3 rounds is a cap, never a target, then fix once and ship; no brief or lead's rule raises it, only the user's own words\./)
   })
 
-  it('the charter ends review at a round with no blocker and runs long tests once on the final version', () => {
+  it('the charter ends review at a round with no blocker and runs the big tests after the ship', () => {
     // 2026-12-21: tasks treated the cap as the goal: 3 rounds, 4 reviewers a round, the whole test layer after each.
-    expect(TEAM_CHARTER).toMatch(/Only a blocker brings another review: one reviewer on the fix, 3 rounds at most/)
+    expect(TEAM_CHARTER).toMatch(/Only a blocker brings another review, one reviewer on the fix;/)
     expect(TEAM_CHARTER).toMatch(/come after it is live and never hold it\./)
   })
 
