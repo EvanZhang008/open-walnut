@@ -603,19 +603,23 @@ function defaultDeps(gaveUp: EndpointWaitDeps['gaveUp']): EndpointWaitDeps {
 /** A person stopped the session, its task is closed or gone, or its team was stopped (team_stop on it
  *  or any task above it, which also pauses this wake source: sessions/team-stop.ts). */
 async function defaultHoldsOff(rec: SessionRecord): Promise<string | null> {
-  if (rec.status_changed_by === 'user' || rec.status_reason === 'user_stopped' || rec.status_reason === 'user_terminated') return 'person-stopped'
+  if (personStopped(rec)) return 'person-stopped'
   if (!rec.taskId) return null
-  const { getTask } = await import('../task-manager.js')
-  let task = await getTask(rec.taskId).catch(() => null)
-  if (!task) return 'task-gone'
-  if (task.phase === 'COMPLETE') return 'task-complete'
-  for (let i = 0; task && i < 8; i++) {
-    if (task.team_stop) return 'team-stopped'
-    const parent: string | undefined = task.parent_task_id || undefined
-    task = parent ? await getTask(parent).catch(() => null) : null
-  }
-  return null
+  const { taskStanding, teamStopAbove } = await import('./task-standing.js')
+  const asker = { by: 'wait', sessionId: rec.claudeSessionId }
+  const { standing, task } = await taskStanding(rec.taskId, asker)
+  if (standing !== 'open') return standing === 'gone' ? 'task-gone' : 'task-complete'
+  if (task) return await teamStopAbove(task) ? 'team-stopped' : null
+  // Not in this host's copy: the leader says whether the team was stopped, which holds the wait and never ends it.
+  if ((await taskStanding(rec.taskId, { ...asker, continues: true })).standing !== 'open') return 'team-stopped'
+  // The leader took its time: a person's stop meanwhile counts.
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const now = await getSessionByClaudeId(rec.claudeSessionId).catch(() => null)
+  return now && personStopped(now) ? 'person-stopped' : null
 }
+
+const personStopped = (rec: SessionRecord): boolean =>
+  rec.status_changed_by === 'user' || rec.status_reason === 'user_stopped' || rec.status_reason === 'user_terminated'
 
 /** The same check for every wait that continues a session by itself (sessions/usage-limit-wait.ts too). */
 export const sessionWaitHoldsOff = defaultHoldsOff

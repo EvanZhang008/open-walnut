@@ -183,11 +183,7 @@ function defaultDeps(): ContextFullRecoveryDeps {
     gaveUp: async () => {},
     stopFence: async (id) => (await import('./session-stop.js')).sessionStops.fence(id),
     deleteQueued: async (id, messageId) => (await import('../session-message-queue.js')).deleteMessage(id, messageId),
-    taskOpen: async (taskId) => {
-      const { getTask } = await import('../task-manager.js');
-      const task = await getTask(taskId).catch(() => null);
-      return !!task && task.phase !== 'COMPLETE';
-    },
+    taskOpen: async (taskId) => (await import('./task-standing.js')).taskStillOpen(taskId, { by: 'context-full recovery' }),
     compactedSince: async (rec, since) => {
       const { readSessionHistoryTail } = await import('../session-history.js');
       const rows = await readSessionHistoryTail(rec.claudeSessionId, rec.cwd, rec.host ?? undefined, rec.outputFile, 2 * 1024 * 1024)

@@ -91,6 +91,8 @@ export function classifyRestartLoss(input: {
   facts: LossFacts
   /** null = no task, or the task is gone. */
   phase: TaskPhase | null
+  /** The task is open, but this host's copy does not hold it, so `phase` is a stand-in (task-standing.ts). */
+  phaseUnknown?: boolean
   cwdMissing: boolean
 }): { verdict: RestartLossVerdict; reason: string } {
   const { facts, phase } = input
@@ -105,6 +107,8 @@ export function classifyRestartLoss(input: {
       ? { verdict: 'wait_held', reason: 'waiting on something that outlives the process' }
       : { verdict: 'settled', reason: 'the last turn had finished' }
   }
+  // A cut turn shows the task was at work. Helpers alone do not: it may wait on the user already.
+  if (input.phaseUnknown && !facts.turnActive) return { verdict: 'handed_back', reason: 'no turn was cut, and this host does not hold the task' }
   if (input.cwdMissing) return { verdict: 'cwd_missing', reason: 'the working directory no longer exists' }
   return { verdict: 'resume', reason: `lost: ${lost.join(', ')}` }
 }

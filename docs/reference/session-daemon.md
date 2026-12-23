@@ -1581,6 +1581,18 @@ Either end alone talks as before: a host that does not pack answers plain, a lea
 ask is answered plain. `tests/core/session-channel/host-call-gzip.test.ts` holds both ends and
 counts the crossings of a made-up answer three windows long.
 
+### A task the host's copy does not hold is not a completed task
+
+A host's copies leave out every task kept local (`src/core/replication/host-private.ts`), and its
+sessions run there all the same. Code a host runs asks `src/core/sessions/task-standing.ts` whether a
+session's task is open: the copy's own row when it has one, else the leader over the host's link
+(`host/task-open`, `task-standing-door.ts`: one id out, one boolean back, only about a task with a
+session on that host). No answer (away, an older leader, 5 s) reads as open, with a line in the log.
+2026-12-23: read as completed, 45 of a user's 253 open tasks were skipped on a dev host by the idle
+compaction, and two turns a restart cut were never resumed. Ratchet:
+`tests/core/sessions/missing-task-is-not-complete-ratchet.test.ts`; E2E:
+`tests/e2e/kept-local-task-on-host-e2e.test.ts`.
+
 ## One daemon source, and auto-deploy
 
 **One daemon source:** `daemon-standalone.ts` and the modules it imports. It is compiled into the daemon binaries and into the walnut file (`walnut __daemon`), and a checkout with no built daemon runs it directly under bun. Build: `bash scripts/build-daemon.sh`. (Until 2026-11 a second, hand-synced copy, `daemon-source.ts`, ran on hosts under bun or node; it is gone, and so is the `ws` install and the bun probe.)

@@ -71,7 +71,8 @@ export function resolveAutoRecoverConfig(): AutoRecoverConfig {
 
 // ── Injectable deps (real by default; overridden in unit tests) ───────────────
 
-export interface AutoRecoverTask { phase: TaskPhase; isMain: boolean }
+/** `phaseUnknown`: open, but not in this host's copy, so `phase` is a stand-in. */
+export interface AutoRecoverTask { phase: TaskPhase; isMain: boolean; phaseUnknown?: boolean }
 
 export interface AutoRecoverDeps {
   now: () => number
@@ -213,16 +214,16 @@ export function defaultDeps(): AutoRecoverDeps {
       return judgedHereRecords(await listSessions())
     },
     getTask: async (taskId) => {
-      // getTask THROWS on an unknown id: a deleted task reads as "no task".
-      try {
-        const { getTask } = await import('../task-manager.js')
-        const task = await getTask(taskId)
-        if (!task) return null
+      const { taskStanding } = await import('./task-standing.js')
+      const { standing, task } = await taskStanding(taskId, { by: 'restart recovery' })
+      if (task) {
         const { isMainAgentTask } = await import('../org/main-stays-active.js')
         return { phase: task.phase, isMain: isMainAgentTask(task) }
-      } catch {
-        return null
       }
+      if (standing === 'gone') return null
+      // Open but not in this host's copy: read as at work, and only a cut turn is resumed (restart-loss.ts). A
+      // hand-back goes to the leader, which knows the phase and refuses one that does not apply.
+      return standing === 'open' ? { phase: 'IN_PROGRESS', isMain: false, phaseUnknown: true } : { phase: 'COMPLETE', isMain: false }
     },
     recoveryOwner: async (record) => {
       if (record.stopRequest?.state === 'pending') return 'daemon'

@@ -635,7 +635,7 @@ export class SessionAutoRecover {
         bootAt = new Date(boot).toISOString()
       }
     }
-    const { verdict, reason } = classifyRestartLoss({ facts, phase, cwdMissing: cwdOk === false })
+    const { verdict, reason } = classifyRestartLoss({ facts, phase, phaseUnknown: task?.phaseUnknown === true, cwdMissing: cwdOk === false })
     const lost = lostWork(facts)
     const loss: SessionRestartLoss = {
       at: nowIso,

@@ -57,7 +57,7 @@ function harness(over: Partial<IdleCompactionDeps> = {}): Harness {
     getSession: async () => state.rec,
     listSessions: async () => (state.rec ? [state.rec] : []),
     saveSession: async (_id, updates) => { saved.push(updates); if (state.rec) state.rec = { ...state.rec, ...updates }; },
-    getTask: async () => state.task,
+    standing: async () => ({ standing: !state.task ? 'gone' as const : state.task.phase === 'COMPLETE' ? 'closed' as const : 'open' as const, task: state.task }),
     live: () => ({ promptCache: state.live, inTurn: state.inTurn, outliving: state.outliving, cron: false }),
     queued: async () => state.queued,
     orgOffFor: async () => false,
@@ -477,12 +477,14 @@ describe('the settings', () => {
   it('skipReason is the one decision, pure', () => {
     const cfg = resolveIdleCompactionConfig({ idle_compaction: { enabled: true } }, {});
     const base = {
-      rec: record(), task: task(), facts: facts(), scheduledFor: facts().requestAt,
+      rec: record(), standing: 'open' as const, facts: facts(), scheduledFor: facts().requestAt,
       live: { inTurn: false, outliving: false, cron: false }, queued: 0, orgOff: false, nowMs: T0 + ONE_HOUR_MS - 60_000, cfg,
     };
     expect(skipReason(base)).toBeNull();
     expect(skipReason({ ...base, nowMs: T0 + ONE_HOUR_MS - 10_000 })).toBe('too-late');
     expect(skipReason({ ...base, orgOff: true })).toBe('org-off');
+    expect(skipReason({ ...base, standing: 'closed' })).toBe('task-complete');
+    expect(skipReason({ ...base, standing: 'gone' })).toBe('task-gone');
     expect(skipReason({ ...base, live: { ...base.live, cron: true } })).toBe('cron-armed');
   });
 });

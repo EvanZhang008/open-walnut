@@ -3804,13 +3804,14 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * What of a call closes the caller's own task (ops/close-call.ts closesOfCall): the whole call
    * (`whole`), or a bulk call's first own row as its single op, with the rest of the call (null when
    * nothing else is left; `dropped`: further rows of its own task taken out, not recorded). A toggle
-   * route closes only a task this host shows open (it reopens a complete one). Null: no own close.
+   * route closes only a task this host does not show complete (it reopens a complete one; a task
+   * the copy lacks is not known to be finished). Null: no own close.
    */
   function ownCloseOf(home: string, callerSid: string, name: string, args: Record<string, unknown>): OwnClose | null {
     const own = sessionOf(home, callerSid)?.taskId
     const call = own ? closesOfCall(name, args) : null
     if (!own || !call) return null
-    const mine = call.rows.filter((r) => namesOwnTask(home, own, r.ref) && (!r.toggle || (resolveTask(home, own).task?.phase ?? 'COMPLETE') !== 'COMPLETE'))
+    const mine = call.rows.filter((r) => namesOwnTask(home, own, r.ref) && (!r.toggle || resolveTask(home, own).task?.phase !== 'COMPLETE'))
     if (!mine.length) return null
     if (call.whole) return { taskId: own, whole: true }
     const rest = bulkWithout(name, call.read, new Set(mine.map((r) => r.index!)))

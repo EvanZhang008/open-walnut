@@ -122,11 +122,7 @@ function defaultDeps(): SafeguardSwitchDeps {
       return (await import('../session-message-queue.js')).sendMessageToSession(id, text, opts)
     },
     stopFence: async (id) => (await import('./session-stop.js')).sessionStops.fence(id),
-    taskOpen: async (taskId) => {
-      const { getTask } = await import('../task-manager.js')
-      const task = await getTask(taskId).catch(() => null)
-      return !!task && task.phase !== 'COMPLETE'
-    },
+    taskOpen: async (taskId) => (await import('./task-standing.js')).taskStillOpen(taskId, { by: 'safeguard switch' }),
     deleteQueued: async (id, messageId) => (await import('../session-message-queue.js')).deleteMessage(id, messageId),
     emitNote: (sessionId, taskId, message, variant) => {
       bus.emit(EventNames.SESSION_SYSTEM_EVENT, { sessionId, taskId, variant, message },

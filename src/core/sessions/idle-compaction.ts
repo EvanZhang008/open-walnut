@@ -51,6 +51,7 @@ import {
 } from './quiet-turn.js';
 import { isAcpEngine } from '../agents/engine-registry.js';
 import { IDLE_COMPACT_COMMAND } from './walnut-commands.js';
+import { taskStanding, type TaskStanding, type TaskStandingNow } from './task-standing.js';
 
 /** The send source of the idle compaction's `/compact` (send-sent-by: an agent's; framing passes it raw). */
 export const IDLE_COMPACT_SOURCE = 'idle-compact';
@@ -87,7 +88,8 @@ export interface IdleCompactionDeps {
   getSession: (sessionId: string) => Promise<SessionRecord | null>;
   listSessions: () => Promise<SessionRecord[]>;
   saveSession: (sessionId: string, updates: Partial<SessionRecord>) => Promise<unknown>;
-  getTask: (taskId: string) => Promise<Task | null>;
+  /** Where its task stands (task-standing.ts: a host's copy may not hold it). */
+  standing: (taskId: string, sessionId: string) => Promise<TaskStandingNow>;
   /** What the live runner knows: its cache facts, a running turn, work that outlives the turn. */
   live: (sessionId: string) => { promptCache?: PromptCacheFacts; inTurn: boolean | null; outliving: boolean; cron: boolean };
   /** Rows waiting in Walnut's queue for the session. */
@@ -117,7 +119,7 @@ function defaultDeps(): IdleCompactionDeps {
     listSessions: async () => judgedHereRecords(await (await import('../session-tracker.js')).listNonTerminalSessions()),
     // Its own bookkeeping is no activity of the session's: the session keeps its last-active time.
     saveSession: async (id, updates) => (await import('../session-tracker.js')).updateSessionRecordConditionally(id, updates, () => true, { preserveLastActiveAt: true }),
-    getTask: async (id) => (await import('../task-manager.js')).getTask(id).catch(() => null),
+    standing: (id, sessionId) => taskStanding(id, { by: 'idle compaction', sessionId }),
     live: (id) => {
       const runner = liveRunner;
       return {
@@ -179,7 +181,8 @@ const REASON_LOG_MAX = 20;
 /** Why a due compaction is not sent now, or null to send it. Pure; exported for tests. */
 export function skipReason(input: {
   rec: SessionRecord | null;
-  task: Task | null;
+  /** Where its task stands; `gone` for a session with none. */
+  standing: TaskStanding;
   facts: PromptCacheFacts | undefined;
   scheduledFor: string;
   live: { inTurn: boolean | null; outliving: boolean; cron: boolean };
@@ -188,7 +191,7 @@ export function skipReason(input: {
   nowMs: number;
   cfg: IdleCompactionConfig;
 }): string | null {
-  const { rec, task, facts, live, cfg, nowMs } = input;
+  const { rec, facts, live, cfg, nowMs } = input;
   if (!cfg.enabled) return 'off';
   if (!rec || rec.archived) return 'session-gone';
   if (rec.lane || rec.provider === 'embedded' || isAcpEngine(rec.engine)) return 'not-a-claude-session';
@@ -196,7 +199,7 @@ export function skipReason(input: {
   // Only a live CLI between turns: a stopped one (the user's Stop, an idle reap) is resumed only by a person.
   if (rec.process_status !== 'idle') return `status-${rec.process_status}`;
   if (rec.pendingPermission) return 'prompt-open';
-  if (!task || task.phase === 'COMPLETE') return 'task-complete';
+  if (input.standing !== 'open') return input.standing === 'gone' ? 'task-gone' : 'task-complete';
   if (input.orgOff) return 'org-off';
   if (!facts || facts.requestAt !== input.scheduledFor) return 'newer-request';
   if (rec.idleCompaction && Date.parse(rec.idleCompaction.sentAt) >= Date.parse(facts.requestAt)) return 'already-compacted';
@@ -393,12 +396,14 @@ export class IdleCompaction {
     if (mine?.requestAt === scheduledFor) this.timers.delete(sessionId);
     if (this.stopped) return 'stopped';
     const cfg = await this.deps.config();
+    const taskId = (await this.deps.getSession(sessionId))?.taskId;
+    const { standing, task }: TaskStandingNow = taskId ? await this.deps.standing(taskId, sessionId) : { standing: 'gone', task: null };
+    // Read after the task: a host may wait seconds on the leader, and a Stop meanwhile counts.
     const rec = await this.deps.getSession(sessionId);
-    const task = rec?.taskId ? await this.deps.getTask(rec.taskId) : null;
     const live = this.deps.live(sessionId);
     const facts = live.promptCache ?? rec?.promptCache;
     const why = skipReason({
-      rec, task, facts, scheduledFor, live,
+      rec, standing, facts, scheduledFor, live,
       queued: rec ? await this.deps.queued(sessionId) : 0,
       orgOff: task ? await this.deps.orgOffFor(task) : false,
       nowMs: this.deps.now(), cfg,

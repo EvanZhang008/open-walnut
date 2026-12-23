@@ -276,15 +276,18 @@ function runNext() {
   }
   setTimeout(() => finish(`echo: ${words}`), THINK_MS)
   function finish(reply, blocks = []) {
+    // "FILL ...": the request read a nearly full window from a one-hour cache, so an idle compaction is due (idle-compaction.ts).
+    const full = /^FILL\b/.test(words.trim())
+    const usage = { input_tokens: 1, output_tokens: 1, ...(full ? { cache_read_input_tokens: 172_000, cache_creation_input_tokens: 2_000, cache_creation: { ephemeral_1h_input_tokens: 2_000, ephemeral_5m_input_tokens: 0 } } : {}) }
     const message = {
       id: `msg_${crypto.randomBytes(6).toString('hex')}`, type: 'message', role: 'assistant', model: 'mock-model',
-      content: [...blocks, { type: 'text', text: reply }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 },
+      content: [...blocks, { type: 'text', text: reply }], stop_reason: 'end_turn', usage,
     }
     out({ type: 'assistant', message, parent_tool_use_id: null })
     const answerUuid = crypto.randomUUID()
     file({ type: 'assistant', uuid: answerUuid, parentUuid: parent, message })
     parent = answerUuid
-    out({ type: 'result', subtype: 'success', is_error: false, result: reply, duration_ms: THINK_MS, num_turns: 1, total_cost_usd: (turnsDone += 1) / 1000, usage: { input_tokens: 1, output_tokens: 1 } })
+    out({ type: 'result', subtype: 'success', is_error: false, result: reply, duration_ms: THINK_MS, num_turns: 1, total_cost_usd: (turnsDone += 1) / 1000, usage, ...(full ? { modelUsage: { 'mock-model': { contextWindow: 200_000 } } } : {}) })
     if (msg.uuid) out({ type: 'command_lifecycle', command_uuid: msg.uuid, state: 'completed' })
     out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
     busy = false

@@ -528,8 +528,8 @@ const sessionErrorCards = createSessionErrorCards({
     return (await getSessionByClaudeId(sid))?.taskId ?? null
   },
   taskDone: async (taskId) => {
-    const task = await getTask(taskId).catch(() => null)
-    return !task || task.phase === 'COMPLETE'
+    const { taskStillOpen } = await import('../core/sessions/task-standing.js')
+    return !(await taskStillOpen(taskId, { by: 'session error card' }))
   },
   publishRecovery: (keys) => publishRecovery(keys),
 })
@@ -6081,8 +6081,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     void broadcastDaemonStatus()
   }
 
-  // Before a host is dialled: its service asks for the current prompt of the sessions it runs.
-  if (!isFollower()) (await import('../core/sessions/leader-prompt-door.js')).installHostPromptAsk()
+  // Before a host is dialled: its service asks for the current prompt of the sessions it runs, and whether their tasks are open.
+  if (!isFollower()) {
+    ;(await import('../core/sessions/leader-prompt-door.js')).installHostPromptAsk()
+    ;(await import('../core/sessions/task-standing-door.js')).installHostTaskOpenAsk()
+  }
 
   // -- Remote host connect status: live push + startup warmup (primary only) --
   // Two halves of one behaviour. The PUSH turns every connect step into a
