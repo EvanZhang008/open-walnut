@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../../src/core/experimental.js';
 import { SUBTRACT_RATE } from '../../../web/src/voice/echo-subtract.js';
-import { answerNearText, answerSaid, clipToWav, Downsampler, isStopPhrase, StopWordReader } from '../../../web/src/voice/stop-word.js';
+import { answerNearText, answerSaid, clipToWav, Downsampler, isStopPhrase, SOUND_VIEWS, soundOnly, StopWordReader } from '../../../web/src/voice/stop-word.js';
 
 const RATE = SUBTRACT_RATE;
 
@@ -143,6 +143,13 @@ describe('what becomes of a clip', () => {
     return { state, reader, reads };
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  /** Both ways the clip is cut down (SOUND_VIEWS) read as words that are no stop phrase: reads `at` and `at + 1`. */
+  const noStop = async (reads: { say: (text: string) => void }[], at: number, text = '') => {
+    reads[at]!.say(text);
+    await settle();
+    reads[at + 1]!.say(text);
+    await settle();
+  };
 
   it('a stop phrase under an answer stops it, once', async () => {
     const { state, reader, reads } = setup();
@@ -150,14 +157,42 @@ describe('what becomes of a clip', () => {
     reads[0]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toEqual({ clips: 1, read: 1, stops: 1, failed: 0, own: 0 });
+    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 1, stops: 1, failed: 0, own: 0 });
   });
 
   it('other words stop nothing', async () => {
     const { state, reader, reads } = setup();
     reader.onClip(clip);
-    reads[0]!.say('The session.');
+    await noStop(reads, 0, 'The session.');
+    expect(state.stops).toBe(0);
+    expect(reads).toHaveLength(2);
+    expect(reader.counts).toMatchObject({ clips: 1, read: 1, asked: 2, stops: 0 });
+  });
+
+  it('the clip is read cut down to its sound, wide first; a stop phrase only the narrow cut reads stops the answer too', async () => {
+    const { state, reader, reads } = setup();
+    const word = new Float32Array(RATE);
+    // Half a second of what was left of the answer, then a word ten times as loud.
+    for (let i = 0; i < word.length; i++) word[i] = (i % 2 ? 1 : -1) * (i < RATE / 2 ? 0.01 : i < RATE * 0.8 ? 0.1 : 0.01);
+    reader.onClip(word);
+    expect(reads[0]!.clip).toEqual(soundOnly(word, SOUND_VIEWS[0]!));
+    reads[0]!.say('Conversation.');
     await settle();
+    expect(reads[1]!.clip).toEqual(soundOnly(word, SOUND_VIEWS[1]!));
+    expect(reads[1]!.clip.length).toBeLessThan(reads[0]!.clip.length);
+    reads[1]!.say('Stop.');
+    await settle();
+    expect(state.stops).toBe(1);
+    expect(reader.counts).toEqual({ clips: 1, read: 1, asked: 2, stops: 1, failed: 0, own: 0 });
+  });
+
+  it('the answer ended while the first cut was with the engine: the second is not read', async () => {
+    const { state, reader, reads } = setup();
+    reader.onClip(clip);
+    state.armed = false;
+    reads[0]!.say('');
+    await settle();
+    expect(reads).toHaveLength(1);
     expect(state.stops).toBe(0);
   });
 
@@ -231,12 +266,13 @@ describe('what becomes of a clip', () => {
     state.now = 900;
     reads[0]!.say('');
     await settle();
-    // A "stop" said right after a cough is the one read, and it stops the answer.
+    // A "stop" said right after a cough is the one read, and it stops the answer. The first clip is
+    // not read a second way: the engine's time goes to the clip that waits.
     expect(reads.map((x) => x.clip.length)).toEqual([1, 3]);
     reads[1]!.say('Stop.');
     await settle();
     expect(state.stops).toBe(1);
-    expect(reader.counts).toMatchObject({ clips: 3, read: 2 });
+    expect(reader.counts).toMatchObject({ clips: 3, read: 2, asked: 2 });
   });
 
   it('a clip that waited more than a second and a half for the engine is not read any more', async () => {
@@ -269,7 +305,8 @@ describe('what becomes of a clip', () => {
       state.now += 1000;
       reader.onClip(clip);
       const read = reads.at(-1)!;
-      if (how === 'ok') read.say(''); else read.refuse(new Error('no engine of your own'));
+      if (how === 'ok') await noStop(reads, reads.length - 1);
+      else read.refuse(new Error('no engine of your own'));
       await settle();
     };
     await next('refuse');
@@ -284,7 +321,8 @@ describe('what becomes of a clip', () => {
     expect(state.offs).toBe(1);
     reader.onClip(clip);
     reader.onClip(clip);
-    expect(reads).toHaveLength(6);
+    // Five refusals and the one clip that was read, both ways.
+    expect(reads).toHaveLength(7);
     expect(state.offs).toBe(1);
     expect(state.stops).toBe(0);
   });
@@ -307,6 +345,36 @@ describe('what becomes of a clip', () => {
     expect(state.stops).toBe(1);
   });
 
+  it('the second cut refused or out of time after the first was read: the engine did answer this clip, so it is no refusal in a row', async () => {
+    const { state, reader, reads } = setup();
+    for (let i = 0; i < 4; i++) {
+      state.now += 5000;
+      reader.onClip(clip);
+      reads.at(-1)!.say('');
+      await settle();
+      reads.at(-1)!.refuse(new Error('no engine of your own'));
+      await settle();
+    }
+    expect(reads).toHaveLength(8);
+    expect([reader.off, state.offs, reader.counts.failed]).toEqual([false, 0, 4]);
+  });
+
+  it('closed, or another answer begun, while the first cut was with the engine and read as other words: the second is not read', async () => {
+    const closed = setup();
+    closed.reader.onClip(clip);
+    closed.reader.close();
+    closed.reads[0]!.say('The session.');
+    await settle();
+    expect(closed.reads).toHaveLength(1);
+    const next = setup();
+    next.reader.onClip(clip);
+    next.state.answer = 2;
+    next.reads[0]!.say('The session.');
+    await settle();
+    expect(next.reads).toHaveLength(1);
+    expect(next.state.stops).toBe(0);
+  });
+
   it('closed: nothing more is read or stopped', async () => {
     const { state, reader, reads } = setup();
     reader.onClip(clip);
@@ -317,6 +385,53 @@ describe('what becomes of a clip', () => {
     reader.onClip(clip);
     expect(state.stops).toBe(0);
     expect(reads).toHaveLength(1);
+  });
+});
+
+describe('a clip cut down to its sound', () => {
+  const level = (x: Float32Array, from: number, to: number) => Math.sqrt(x.subarray(from, to).reduce((a, v) => a + v * v, 0) / (to - from));
+  /** 300 ms of what the subtraction left (0.008), a soft start of 60 ms (0.02), 240 ms of a word (0.1), 200 ms left again. */
+  const cut = () => {
+    const clip = new Float32Array(RATE * 0.8);
+    for (let i = 0; i < clip.length; i++) {
+      const t = i / RATE;
+      clip[i] = (i % 2 ? 1 : -1) * (t < 0.3 ? 0.008 : t < 0.36 ? 0.02 : t < 0.6 ? 0.1 : 0.008);
+    }
+    return clip;
+  };
+  const SILENCE = RATE * 0.3;
+
+  it('silence on both sides, and of the half second around the word only what the view keeps', () => {
+    for (const view of SOUND_VIEWS) {
+      const out = soundOnly(cut(), view);
+      expect(level(out, 0, SILENCE)).toBe(0);
+      expect(level(out, out.length - SILENCE, out.length)).toBe(0);
+      // The sound and what is kept around it: far shorter than the clip, and the word is in it at its level.
+      expect(out.length - 2 * SILENCE).toBeLessThan(RATE * 0.62);
+      expect(Math.max(...out)).toBeCloseTo(0.1, 5);
+    }
+  });
+
+  it('the wide cut keeps a soft start the narrow one leaves out', () => {
+    const [wide, narrow] = SOUND_VIEWS.map((view) => soundOnly(cut(), view));
+    // Wide: blocks from a sixth of the loudest count (the 0.02 start does), 150 ms kept around them.
+    expect(wide!.length - 2 * SILENCE).toBe(RATE * (0.3 + 0.3));
+    // Narrow: only blocks from a third of the loudest, 60 ms around them (the soft start falls inside that).
+    expect(narrow!.length - 2 * SILENCE).toBe(RATE * (0.24 + 0.12));
+  });
+
+  it('both ends fade in over one block: no click at the cut', () => {
+    const out = soundOnly(cut(), SOUND_VIEWS[1]!);
+    expect(Math.abs(out[SILENCE]!)).toBe(0);
+    expect(Math.abs(out[SILENCE + 1]!)).toBeLessThan(0.001);
+    expect(Math.abs(out[out.length - SILENCE - 1]!)).toBe(0);
+  });
+
+  it('a clip shorter than one block is left as it is, and a clip that is one sound from end to end keeps all of it', () => {
+    const tiny = new Float32Array(100).fill(0.1);
+    expect(soundOnly(tiny, SOUND_VIEWS[0]!)).toBe(tiny);
+    const whole = new Float32Array(RATE / 2).fill(0.1);
+    expect(soundOnly(whole, SOUND_VIEWS[0]!).length).toBe(whole.length + 2 * SILENCE);
   });
 });
 

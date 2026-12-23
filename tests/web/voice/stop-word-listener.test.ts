@@ -109,11 +109,13 @@ describe('the stop word\'s listener', () => {
     engine.answer = async () => 'The session.'
     worker!.onmessage!(clip())
     await settle()
-    expect(seen.stops).toBe(0)
+    await settle()
+    // Words that are no stop phrase: the clip was read both ways it is cut down (SOUND_VIEWS).
+    expect([engine.calls, seen.stops]).toEqual([2, 0])
     engine.answer = async () => 'Stop.'
     worker!.onmessage!(clip())
     await settle()
-    expect([engine.calls, seen.stops, seen.offs]).toEqual([2, 1, 0])
+    expect([engine.calls, seen.stops, seen.offs]).toEqual([3, 1, 0])
     listener!.close()
   })
 

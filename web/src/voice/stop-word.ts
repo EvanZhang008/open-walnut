@@ -244,6 +244,62 @@ export class ClipCutter {
   }
 }
 
+/** How a clip is cut down to its sound: what counts as the sound, and how much is kept around it. */
+export interface SoundView {
+  /** Blocks at least the loudest block's level over this are the sound. */
+  under: number;
+  /** Kept before its first such block and after its last. */
+  keepMs: number;
+}
+
+/**
+ * The two ways a clip is handed to the speech engine, the second only when the first read no
+ * stop phrase. A clip as the finder cuts it keeps 300 ms before the sound and 200 ms after it
+ * (a word's soft start and end), and those hold what the subtraction left of the answer: quiet,
+ * but words, and an engine given a short word after a quiet phrase writes the phrase. Measured
+ * 2026-12-23 with a local speech engine, on 21 takes of a lone "Stop." over an answer (6
+ * recorded on a silent sound card, 12 in two simulated rooms with reverberation, 3 in the real
+ * page on that sound card): as cut, 11 read as a stop phrase (0 of the 3 from the real page);
+ * the wide view 16 (3 of those 3); the narrow one 13 (3 of 3), one of them a take the wide one
+ * missed; one after the other 17. Of 464 clips of the same runs that held no stop phrase, no
+ * view read one as such. Both views were chosen among six tried on these same takes, so on
+ * other voices they will do somewhat worse than here.
+ *
+ * The second read costs the engine's time again (120 to 350 ms a read in those runs), so it is
+ * left out when a newer clip already waits: that one may be the "stop" itself.
+ */
+export const SOUND_VIEWS: readonly SoundView[] = [{ under: 6, keepMs: 150 }, { under: 3, keepMs: 60 }];
+/** The cut's ends fade over this long, and this much silence goes on each side: an engine reads a short sound better out of silence. */
+const VIEW_FADE = BLOCK;
+const VIEW_SILENCE = SUBTRACT_RATE * 0.3;
+
+/** The clip cut down to its sound (see SOUND_VIEWS), faded at both ends, with silence around it. */
+export function soundOnly(clip: Float32Array, view: SoundView): Float32Array {
+  const blocks = Math.floor(clip.length / BLOCK);
+  if (blocks === 0) return clip;
+  let loudest = 0;
+  const levels = new Float32Array(blocks);
+  for (let b = 0; b < blocks; b++) {
+    levels[b] = rms(clip, b * BLOCK, (b + 1) * BLOCK);
+    if (levels[b]! > loudest) loudest = levels[b]!;
+  }
+  let first = 0;
+  let last = blocks - 1;
+  while (first < last && levels[first]! < loudest / view.under) first++;
+  while (last > first && levels[last]! < loudest / view.under) last--;
+  const keep = Math.round(view.keepMs / 1000 * SUBTRACT_RATE);
+  const from = Math.max(0, first * BLOCK - keep);
+  const to = Math.min(clip.length, (last + 1) * BLOCK + keep);
+  const out = new Float32Array(VIEW_SILENCE * 2 + to - from);
+  out.set(clip.subarray(from, to), VIEW_SILENCE);
+  const fade = Math.min(VIEW_FADE, Math.floor((to - from) / 2));
+  for (let i = 0; i < fade; i++) {
+    out[VIEW_SILENCE + i] = out[VIEW_SILENCE + i]! * i / fade;
+    out[VIEW_SILENCE + to - from - 1 - i] = out[VIEW_SILENCE + to - from - 1 - i]! * i / fade;
+  }
+  return out;
+}
+
 /** A 16-bit mono WAV of the clip, the form the transcribe route takes. */
 export function clipToWav(clip: Float32Array, rate = SUBTRACT_RATE): Blob {
   const bytes = new DataView(new ArrayBuffer(44 + clip.length * 2));
@@ -375,14 +431,15 @@ export interface StopWordHooks {
   /** Which answer is being read now (any value that differs between two answers): words that come back under another answer stop nothing. */
   answer?: () => unknown;
   /** The person said a stop phrase over the answer. */
-  onStop: (heard: { clipMs: number; readMs: number }) => void;
+  onStop: (heard: { clipMs: number; readMs: number; view: number }) => void;
   /** The engine refused its third clip in a row: no more is asked of it (told once). */
   onOff?: () => void;
   now?: () => number;
 }
 
 /**
- * What becomes of each clip. One is with the speech engine at a time; the newest one that came
+ * What becomes of each clip. One is with the speech engine at a time (cut down to its sound, in
+ * up to two ways: SOUND_VIEWS, the second only while no newer clip waits); the newest one that came
  * meanwhile waits for it (a "stop" said right after a cough is not lost) unless it has gone
  * stale. A stop phrase stops the answer if that same answer is still being read when the words
  * come back and was not saying them itself when the clip came. An engine that refuses three times in a row is not asked
@@ -390,7 +447,8 @@ export interface StopWordHooks {
  * network that dropped for a moment, answers the next one).
  */
 export class StopWordReader {
-  readonly counts = { clips: 0, read: 0, stops: 0, failed: 0, own: 0 };
+  /** `read`: clips handed to the engine; `asked`: the engine's reads of them (up to one per view). */
+  readonly counts = { clips: 0, read: 0, asked: 0, stops: 0, failed: 0, own: 0 };
   private inFlight = false;
   private waiting: { clip: Float32Array; at: number; answer: unknown; near: string } | null = null;
   private failedInARow = 0;
@@ -421,13 +479,25 @@ export class StopWordReader {
     const began = this.now();
     this.inFlight = true;
     this.counts.read++;
-    void this.hooks.read(clip).then((text) => {
-      this.failedInARow = 0;
+    // The clip cut down to its sound, one way after the other, until one reads as a stop phrase
+    // (or the answer it was said over is no longer the one being read).
+    let view = 0;
+    const words = async (): Promise<string> => {
+      for (;;) {
+        this.counts.asked++;
+        const text = await this.hooks.read(soundOnly(clip, SOUND_VIEWS[view]!));
+        // The engine answered: whatever a later read does, it did not refuse this clip.
+        this.failedInARow = 0;
+        if (isStopPhrase(text) || view + 1 >= SOUND_VIEWS.length || this.waiting || this.closed || !this.hooks.armed() || this.hooks.answer?.() !== answer) return text;
+        view++;
+      }
+    };
+    void words().then((text) => {
       if (this.closed || !isStopPhrase(text) || !this.hooks.armed() || this.hooks.answer?.() !== answer) return;
       if (answerSaid(near, text)) { this.counts.own++; return; }
       this.counts.stops++;
       this.waiting = null;
-      this.hooks.onStop({ clipMs: Math.round(clip.length / SUBTRACT_RATE * 1000), readMs: Math.round(this.now() - began) });
+      this.hooks.onStop({ clipMs: Math.round(clip.length / SUBTRACT_RATE * 1000), readMs: Math.round(this.now() - began), view });
     }, (err: unknown) => {
       this.counts.failed++;
       if ((err as { late?: boolean } | null)?.late) return;
