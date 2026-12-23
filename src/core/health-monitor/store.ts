@@ -14,6 +14,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { noteDiskAppend, noteDiskWrite } from '../observability/disk-writes.js'
 import type { AlarmInstanceState, AlarmOverride, MinuteRow } from './types.js'
 import type { HourBuckets } from './log-alarms.js'
 
@@ -77,6 +78,7 @@ async function writeAtomic(file: string, text: string): Promise<void> {
   try {
     await fsp.writeFile(tmp, text, 'utf-8')
     await fsp.rename(tmp, file)
+    noteDiskWrite(file, Buffer.byteLength(text))
   } catch (err) {
     await fsp.rm(tmp, { force: true }).catch(() => {})
     throw err
@@ -104,7 +106,9 @@ export class HealthStore {
 
   async appendMinute(row: MinuteRow): Promise<void> {
     await fsp.mkdir(this.dir, { recursive: true })
-    await fsp.appendFile(path.join(this.dir, `minutes-${dayName(row.t)}.jsonl`), JSON.stringify(row) + '\n', 'utf-8')
+    const [file, line] = [path.join(this.dir, `minutes-${dayName(row.t)}.jsonl`), JSON.stringify(row) + '\n']
+    await fsp.appendFile(file, line, 'utf-8')
+    noteDiskAppend(file, Buffer.byteLength(line))
   }
 
   /** The rows of the last `MEMORY_MINUTES` before `nowMs`, oldest first. */

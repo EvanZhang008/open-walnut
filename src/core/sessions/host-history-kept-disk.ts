@@ -354,6 +354,7 @@ async function appendStep(file: string, text: string): Promise<boolean> {
   try {
     handle = await fsp.open(file, fsConstants.O_WRONLY | fsConstants.O_APPEND)
     await handle.writeFile(text)
+    noteDiskWrite(file, Buffer.byteLength(text))
     return true
   } catch {
     return false
@@ -419,7 +420,6 @@ function flush(file: string): Promise<void> {
       fileChanged(file)
       if (out.isVersion) noteVersionOnDisk(file, entry.copy.version, rows)
       else fileGone(file)
-      noteDiskWrite(file, Buffer.byteLength(out.text))
       // After the copy: a crash between the two leaves a side record of the copy before, which no longer matches it.
       if (out.isVersion) await writeSide(file, entry.copy.version, versionAt, rows).catch(() => {})
       else await fsp.unlink(sideOf(file)).catch(() => {})

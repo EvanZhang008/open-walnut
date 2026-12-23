@@ -133,7 +133,7 @@ describe('how often a kept host answer is written to disk', () => {
     await flushKeptAnswers()
     const [name] = (await fsp.readdir(dir())).filter((n) => n.endsWith(".jsonl"))
     const size = (await fsp.stat(path.join(dir(), name!))).size
-    expect(diskWritesSince()).toEqual([{ kind: 'host-answers/<id>.jsonl', bytes: size, writes: 1 }])
+    expect(diskWritesSince().filter((r) => r.kind.endsWith('.jsonl'))).toEqual([{ kind: 'host-answers/<id>.jsonl', bytes: size, writes: 1 }])
   })
 
   it('an answer of the version its file already holds is not written again, written or read back (2026-12-10)', async () => {

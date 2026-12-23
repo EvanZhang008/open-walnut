@@ -51,7 +51,7 @@ async function withValue(from: number, to: number, value: Record<string, unknown
   const rows = Array.from({ length: to - from }, (_, i) => row(from + i))
   return { version: await versionOfRows(head as never, rows as never), chars: JSON.stringify(rows).length, wire: { ...head, rows } as never }
 }
-const written = () => diskWritesSince().reduce((n, r) => n + r.bytes, 0)
+const written = () => diskWritesSince().filter((r) => r.kind.endsWith('.jsonl')).reduce((n, r) => n + r.bytes, 0)
 /** Write what waits, as the timer would. */
 async function write(copy: KeptOnDisk): Promise<number> {
   const before = written()

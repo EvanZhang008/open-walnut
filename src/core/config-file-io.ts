@@ -18,6 +18,7 @@
  */
 import fs from 'node:fs/promises'
 import yaml from 'js-yaml'
+import { noteDiskWrite } from './observability/disk-writes.js'
 import { sameStamp, stampOf, stampSettled, STAMP_SETTLED_MS, type FileStamp } from './file-stamp.js'
 
 export type ConfigFileState = 'ok' | 'missing' | 'empty' | 'unparseable' | 'unreadable'
@@ -361,6 +362,8 @@ export async function writeFileAtomic(filePath: string, content: string | Uint8A
   try {
     await fs.writeFile(tmp, content, { ...(typeof content === 'string' ? { encoding: 'utf-8' as const } : {}), ...(mode !== undefined ? { mode } : {}) })
     await fs.rename(tmp, filePath)
+    // About twenty stores write through here: counted once, for all of them (none counts its own).
+    noteDiskWrite(filePath, typeof content === 'string' ? Buffer.byteLength(content) : content.byteLength)
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => {})
     throw err

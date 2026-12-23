@@ -51,11 +51,8 @@ async function save(): Promise<void> {
   saveTimer = null;
   if (!storeFile) return;
   try {
-    const fs = await import('node:fs/promises');
-    const rows = [...called].map(([sid, ops]) => [sid, [...ops]]);
-    await fs.mkdir((await import('node:path')).dirname(storeFile), { recursive: true });
-    await fs.writeFile(`${storeFile}.tmp`, JSON.stringify(rows));
-    await fs.rename(`${storeFile}.tmp`, storeFile);
+    const { writeTextFile } = await import('../../utils/fs.js');
+    await writeTextFile(storeFile, JSON.stringify([...called].map(([sid, ops]) => [sid, [...ops]])));
   } catch { /* best effort: the line then names what was called since the restart */ }
 }
 

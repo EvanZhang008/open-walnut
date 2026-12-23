@@ -35,6 +35,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../logging/index.js'
 import { writeFileAtomic } from './config-file-io.js'
+import { noteDiskAppend } from './observability/disk-writes.js'
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js'
 
 const VERSION = 1
@@ -331,6 +332,7 @@ async function append(key: string, kept: Kept, w: DiskTailWindow): Promise<Kept 
   try {
     // Written where the counted data ends: bytes a crash left past it are cut.
     if (add.length > 0) await fh.write(add, 0, add.length, at)
+    noteDiskAppend(dataFile(key), add.length)
     await fh.truncate(at + add.length)
   } finally {
     await fh.close()
