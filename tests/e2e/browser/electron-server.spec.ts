@@ -97,12 +97,13 @@ test('a new Mac: Walnut is installed with no click, a failure can be tried again
   expect(alive(pid)).toBe(true)
   await a.close()
   await expect.poll(() => alive(pid)).toBe(false)
-  expect(fs.existsSync(file('data/server.pid'))).toBe(false)
 
-  await test.step('the next launch installs nothing', async () => {
+  await test.step('the next launch installs nothing, and has a server of its own', async () => {
     fs.rmSync(file('asked'))
     await consoleOf(await launch())
     expect(asked()).not.toContain('install')
+    expect(serverPid()).not.toBe(pid)
+    expect(alive(serverPid())).toBe(true)
   })
 })
 
