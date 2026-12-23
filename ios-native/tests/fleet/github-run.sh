@@ -8,11 +8,13 @@
 #   github-run.sh <run-dir> <sha> <unit|ui|build|run> [--video] [--stub] [--server FIXTURE]
 #                 [--runner macos-26|macos-26-intel] [--no-intel] [-- ARGS...]
 #
-# The run goes to an Apple silicon runner (macos-26). When GitHub gives its job none (it fails the job
-# after 15 min: "The job was not acquired by Runner of type hosted"), it runs once more on an Intel
-# one (macos-26-intel), unless --no-intel or less than 30 min of its time is left; --runner
-# macos-26-intel asks for Intel at once. Both are standard runners, free on a public repo. The result
-# line names the runner it ran on: a speed budget missed on Intel is Intel's, not a regression.
+# The run goes to an Apple silicon runner (macos-26); --runner macos-26-intel asks for an Intel one.
+# Both are standard runners, free on a public repo. The result line names the runner it ran on: a
+# speed budget missed on Intel is Intel's, not a regression. Intel is slow: on 2026-12-23 it built
+# the app in 54 min against 20 and ran the same tests 4 to 7 times slower, so neither a unit nor a ui
+# run ended within the workflow's 75 min. So a run GitHub gives no runner (it fails the job: "The
+# job was not acquired by Runner of type hosted") fails; only IOS_FLEET_GH_INTEL_AFTER=1 runs it once
+# more on Intel then, while 30 min of its time are left (--no-intel: never).
 #
 # <sha> is a commit of GitHub's main: the workflow runs no other (a runner tests only what is public
 # already, and pushing a task's unlanded work to be tested is a public push, which is not this
@@ -25,7 +27,7 @@
 # (between looks at the run, 30), IOS_FLEET_GH_FIND_SECS (how long to look for the dispatched run,
 # 300, looking every IOS_FLEET_GH_FIND_POLL_SECS, 3), IOS_FLEET_GH_MAX_SECS (how long to follow
 # it, 6600: under host_exec's 2 hours for a job, both runs together), IOS_FLEET_GH_RUNNER (the first
-# runner), IOS_FLEET_GH_INTEL_AFTER (0: no Intel run after a run that got no runner).
+# runner), IOS_FLEET_GH_INTEL_AFTER (1: an Intel run after a run that got no runner; 0 by default).
 set -uo pipefail
 {
 
@@ -66,7 +68,7 @@ RUN_DIR=${1:?run dir}; SHA=${2:?sha}; MODE=${3:?mode}; shift 3
 VIDEO=false; STUB=false; SERVER=""
 # The workflow's runners: Apple silicon by default, Intel when GitHub has no Apple silicon runner.
 DEFAULT_RUNNER=macos-26; INTEL_RUNNER=macos-26-intel
-RUNNER=${IOS_FLEET_GH_RUNNER:-$DEFAULT_RUNNER}; INTEL_AFTER=${IOS_FLEET_GH_INTEL_AFTER:-1}
+RUNNER=${IOS_FLEET_GH_RUNNER:-$DEFAULT_RUNNER}; INTEL_AFTER=${IOS_FLEET_GH_INTEL_AFTER:-0}
 while [ $# -gt 0 ]; do
   case $1 in
     --video) VIDEO=true ;;

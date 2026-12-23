@@ -98,7 +98,9 @@ process.stderr.write('fake gh: unknown call ' + a.join(' ')); process.exit(2)
 
 const ghEnv = (gh: string, env: Record<string, string> = {}) => ({
   HOME: dir, PATH: guardedPath([path.dirname(gh)], process.env.PATH ?? '/usr/bin:/bin'), GH: gh,
-  IOS_FLEET_GITHUB_REPO: 'o/r', IOS_FLEET_GH_POLL_SECS: '0', IOS_FLEET_GH_FIND_POLL_SECS: '0', ...env,
+  IOS_FLEET_GITHUB_REPO: 'o/r', IOS_FLEET_GH_POLL_SECS: '0', IOS_FLEET_GH_FIND_POLL_SECS: '0',
+  IOS_FLEET_GH_INTEL_AFTER: '1', // the Intel retry's own tests turn it on; it is off by default (the next test)
+  ...env,
 })
 
 function ghRun(args: string[], gh: string, env: Record<string, string> = {}) {
@@ -206,6 +208,15 @@ describe('github-run.sh', () => {
     expect(r.calls.filter((c) => c[1] === 'download')).toEqual([['run', 'download', '9', '-R', 'o/r', '-n', 'ios-fleet-out', '-D', path.join(runDir, 'art')]])
     expect(r.result).toMatchObject({ exit: 0, state: 'passed', url: 'https://github.com/o/r/actions/runs/9', runner: 'macos-26-intel' })
     expect(r.calls.some((c) => c[1] === 'cancel')).toBe(false)
+  })
+
+  it('by default a run GitHub gives no runner fails saying so, with no Intel run (Intel took over 75 min, 12-23)', () => {
+    const r = ghRun([SHA, 'unit'], fakeGh({ views: [{ status: 'completed', conclusion: 'failure', idle: true }] }), { IOS_FLEET_GH_INTEL_AFTER: '' })
+    expect(r.status).toBe(1)
+    expect(r.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
+    expect(r.stderr).toContain('GitHub gave the run no macos-26 runner: its job never started (https://github.com/o/r/actions/runs/7)')
+    expect(r.stderr).not.toContain('macos-26-intel instead')
+    expect(r.result).toMatchObject({ exit: 1, runner: 'macos-26', url: 'https://github.com/o/r/actions/runs/7' })
   })
 
   it('asks for Intel at once with --runner, and with --no-intel a run that got no runner fails saying so', () => {
