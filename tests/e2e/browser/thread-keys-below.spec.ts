@@ -784,7 +784,9 @@ for (const width of WIDTHS) {
   })
   // 2026-12-23, the user, after his Reply: "it collapsed again", with a fading copy of the card over the words under it.
   test(`${width}: his Reply only greys its message: what he sent stays whole, nothing folds, no copy lies over the words, and Clear all is what folds`, async ({ page, request }) => {
-    const id = threadId(width, SENT), card = await openCard(page, width, id), words = 'Then put the net back on Friday.'
+    const id = threadId(width, SENT), card = await openCard(page, width, id)
+    // Longer than the field shows at once (QA, 2026-12-23: the words sent stood 13 px taller than it, 77 px on a phone's width).
+    const words = `Then put the net back on Friday. ${'Peg it at the four corners and once in the middle, so no leaf gets under it. '.repeat(4)}`.trim()
     const box = boxOf(card, msg(width, SENT, 'short')), other = boxOf(card, msg(width, SENT, 'long'))
     await replyKey(box).click()
     await replyField(box).fill(words)
