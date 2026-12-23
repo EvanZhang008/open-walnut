@@ -43,7 +43,8 @@ afterAll(async () => { await fs.rm(WALNUT_HOME, { recursive: true, force: true }
 describe('a decision asked again on its own card', () => {
   it('with his pick and no question since, it is before him with its choices, though the write names no decision', async () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
-    const first = t.askId
+    const first = (await card(t.id)).askId
+    expect(first).toBeTruthy()
     await later(); await says(t.id, OPTIONS[0]!.label)
     expect((await card(t.id)).state).not.toBe('needs')
     await later(); await patchThread(NODE, t.id, AGAIN, BY, undefined, { author: true, withAnswer: true })
@@ -79,12 +80,12 @@ describe('a decision asked again on its own card', () => {
 
   it('another question while one waits takes its place: one set of buttons, an id of its own', async () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
-    const first = t.askId
+    const first = (await card(t.id)).askId
+    expect(first).toBeTruthy()
     await later(); await patchThread(NODE, t.id, { ...AGAIN, ask: 'Which bed gets the new hose first?', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first. Once you pick, I fit the hose there today.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }] }, BY)
     const now = await card(t.id)
     expect(now.options?.map((o) => o.label)).toEqual(['Roses', 'Herbs'])
     // His press on the first, still on a stale view, is never read as an answer to the second.
-    expect(first).toBeTruthy()
     expect(now.askId).not.toBe(first)
   })
 
@@ -129,8 +130,10 @@ describe('a decision asked again on its own card', () => {
 
   it('a question given only in its words has an id of its own once its choices are others', async () => {
     const t = await open('Publish the watering change?', 'Publish the watering change? I recommend it: it runs in the simulator only.')
+    const first = (await card(t.id)).askId
+    expect(first).toBeTruthy()
     await later(); await patchThread(NODE, t.id, { state: 'needs', reply: '**Which bed gets the new hose first?** I recommend the roses: they dry out first. Once you pick, I fit the hose there today.', options: [{ label: 'Roses', recommended: true }, { label: 'Herbs' }], ...KIND }, BY)
-    expect((await card(t.id)).askId).not.toBe(t.askId)
+    expect((await card(t.id)).askId).not.toBe(first)
   })
 
   it('two code reviews are two decisions, whatever words they share; the same question on the same one is one', () => {
