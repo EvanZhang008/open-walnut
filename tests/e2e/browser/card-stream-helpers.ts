@@ -28,8 +28,8 @@ export async function openHome(page: Page): Promise<void> {
 }
 
 /**
- * The words the session says, as the mock CLI reads them (`{thread}` is the thread his message went
- * to): 60 ms a chunk, paused at `[[gate]]` until `gate` is written.
+ * The words the session says, as the mock CLI reads them (`{thread}` is the thread his message was typed
+ * on, or, for his chat, the one the session opens itself: tests/providers/mock-claude-chat-thread.mjs): 60 ms a chunk, paused at `[[gate]]` until `gate` is written.
  */
 export function sayDirective(lines: readonly string[], gate: string): string {
   return `chunk-delay:60 stream-partial-say:${Buffer.from(lines.join('\n')).toString('base64url')} gate:${gate}`

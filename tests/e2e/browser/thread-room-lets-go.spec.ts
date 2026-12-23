@@ -6,11 +6,12 @@
  * room above its rows for good: the keeper held the card after it in its place while the pointer
  * rested where Pending triage's head had been, over the bare list, which no row was under.
  *
- * A mock session's task with Threads on. He asks; the reply opens its thread's words in Pending
- * triage and pauses half way (the mock CLI's gate); one answered thread comes in below it, the
- * list shorter than its box. The pointer rests on Pending triage's head, as his did after opening
- * it. The stream ends with a working word, so the card leaves Pending triage for the list of those
- * at work. Then no room is left at the top of the box that scrolls the list: the rows start where
+ * A mock session's task with Threads on. He asks; the session opens the thread for his chat itself
+ * (thread_create, Working from the start: Walnut opens no card) and its reply streams on that card, drawn
+ * open at the list's top, and pauses half way (the mock CLI's gate); one answered thread comes in below it, the
+ * list shorter than its box. He opens Working by its head, the card comes down into it, and the pointer
+ * rests on that head. The stream ends with a waiting word, so the card leaves Working, whose head goes with
+ * it, for the folded list of those waiting. Then no room is left at the top of the box that scrolls the list: the rows start where
  * its own padding puts them (on the code before, 243 px of room stayed: the recording's hole).
  * In Threads only and in the pane beside the chat, at 1280 and 800 wide. The switches the server acts
  * on are held (holdServerFlags); the ones that only choose what the page draws are pinned on each page
@@ -93,53 +94,54 @@ for (const where of [
     const fresh = (await measure(page, scope))
     expect(fresh?.inline ?? '', 'no room before the reply').toBe('')
 
-    // He asks (the task's first thread, so it opens its own); the reply's words stream on its card in
-    // Pending triage and pause half way.
+    // He asks; the session opens the thread for it, and the reply's words stream on its card, open at
+    // the list's top though it is Working (thread-fold.tsx), and pause half way.
     const gate = await gates.make(`${only ? 'only' : 'pane'}-${where.width}`)
     const composer = mainComposer(panel)
     await composer.fill(sayDirective([
       'Here is when to sow.', '',
       '<walnut-card open="{thread}"/>',
       `${FIRST} [[gate]]${SECOND}`,
-      '<walnut-card thread="{thread}" state="working" title="Carrot sowing" latest="Sowing the carrots after the thaw"/>', '',
+      '<walnut-card thread="{thread}" state="waiting" title="Carrot sowing" latest="Carrot sowing: waits for the thaw"/>', '',
       'Ask me about the peas next.',
     ], gate))
     await composer.press('Enter')
     const live = list.getByTestId('org-thread-live')
     await expect(live).toContainText(FIRST, { timeout: 60_000 })
-    // One answered thread comes in meanwhile, its card below Pending triage: the list is shorter than
+    // One answered thread comes in meanwhile, its card below the live one: the list is shorter than
     // its box, so no scroll can hold a row in place, only room.
     await threadsOf({ task: taskId, sid: sessionId }).answered(request, `fence ${where.width}`)
     await expect(list.locator('[data-testid="org-thread"]')).toHaveCount(2, { timeout: 30_000 })
     const before = (await measure(page, scope))!
     expect(before.inline, 'no room while it is written').toBe('')
-    // He opens Pending triage by its head (or it is open), and the pointer rests there: the first card
-    // below it, the one being written, is the one he reads.
-    const triage = list.locator('[data-testid="org-thread-group"][data-group="triage"]')
-    const head = triage.getByTestId('org-thread-group-head')
+    // He opens Working by its head (or it is open), and the pointer rests there: the card being written
+    // comes down into it, still open, and is the one he reads.
+    const working = list.locator('[data-testid="org-thread-group"][data-group="working"]')
+    const head = working.getByTestId('org-thread-group-head')
     await expect(head).toBeVisible()
-    if ((await triage.getAttribute('data-open')) !== 'true') await head.click()
+    if ((await working.getAttribute('data-open')) !== 'true') await head.click()
     else await head.hover()
-    await expect(triage).toHaveAttribute('data-open', 'true')
-    await expect(triage.getByTestId('org-thread-live')).toContainText(FIRST)
+    await expect(working).toHaveAttribute('data-open', 'true')
+    await expect(working.getByTestId('org-thread-live')).toContainText(FIRST)
     await page.waitForTimeout(400)
 
-    // Where the pointer rests: Pending triage's head.
+    // Where the pointer rests: Working's head.
     const rest = (await head.boundingBox())!
-    // The turn ends: the card leaves Pending triage for Working and folds to its line by itself.
+    // The turn ends: the card leaves Working for Waiting and folds to its line by itself.
     gates.open(gate)
     await expect(list.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
     await expect(list.getByTestId('org-thread-folded-writing')).toHaveCount(0, { timeout: 30_000 })
-    // It is in the group of those at work (the list is grouped by state as on the Org page with every
+    // It is in the group of those waiting (the list is grouped by state as on the Org page with every
     // group folding: thread-list-place.ts), that group folded; the answered card stands.
-    await expect(list.locator('[data-testid="org-thread-group"][data-group="working"]')).toHaveAttribute('data-open', 'false', { timeout: 30_000 })
+    await expect(list.locator('[data-testid="org-thread-group"][data-group="waiting"]')).toHaveAttribute('data-open', 'false', { timeout: 30_000 })
+    await expect(working, 'its head left with it').toHaveCount(0)
     await expect(list.locator('[data-testid="org-thread"]')).toHaveCount(1, { timeout: 30_000 })
     await page.waitForTimeout(1500)
 
-    // Measured with the pointer where it rests. Grouped by state (the pane), his click opened Pending
-    // triage and the card being written came down into it from the list's top: the head he clicked is
+    // Measured with the pointer where it rests. Grouped by state (the pane), his click opened
+    // Working and the card being written came down into it from the list's top: the head he clicked is
     // held under the pointer with room above the list. That head leaves with its group at the reply's
-    // end and Working's head is drawn where it stood: the room goes then, the rows glide up (once it
+    // end and Waiting's head is drawn where it stood: the room goes then, the rows glide up (once it
     // stayed for good, 243 px: useThreadsHold.ts somethingUnder).
     const under = await page.evaluate(([x, y]) => {
       const el = document.elementFromPoint(x!, y!) as HTMLElement | null
