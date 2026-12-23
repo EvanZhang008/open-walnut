@@ -12,6 +12,8 @@
 /* Nothing at all (ThreadsEmpty): the empty line on its row (layout only). */
 .org-threads-empty-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .org-thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+/* A Threads list says its width, for what a card in it leaves out when narrow (thread-ack-stay.css .thread-ack-stay-more). */
+.org-threads .org-thread-list { container: thread-list / inline-size; }
 /* Packed tight (2026-11-20, the user: "shoudl be narrow"): small padding and gaps, the words whole. */
 /* The card frame of a thread card: never drawn twice. */
 .org-thread {

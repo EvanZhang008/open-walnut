@@ -11,6 +11,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
+import { afterRest } from './thread-close-motion-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { answerTaskList } from './task-list-stub'
@@ -155,7 +156,7 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await onTop(q)
     if (width > 390) await onTop(card.getByTestId('org-answer-option').first())
     await onTop(card.getByTestId('org-thread-title').first())
-    await page.waitForTimeout(1_500)
+    await afterRest(page, 60)
     await onTop(q)
     await shot(page, `${width}-show-all`)
     // He scrolls to the old talk: it stays there.
@@ -164,7 +165,7 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await page.mouse.wheel(0, -300)
     await expect.poll(y).toBeGreaterThan(landed + 200)
     const his = await y()
-    await page.waitForTimeout(1_500)
+    await afterRest(page, 60)
     expect(Math.abs(await y() - his)).toBeLessThanOrEqual(1)
     // Show all, then Close: his column again, as it was.
     if (width === 390) return

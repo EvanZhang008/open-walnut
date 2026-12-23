@@ -125,8 +125,9 @@ test.beforeAll(async ({ request }) => {
     const threads = [ask(0, 'bean rows'), ask(1, 'pea sticks'), ask(2, 'leek bed'), ask(3, 'onion sets'), plain(4, 'mulch run', 'working'), plain(5, 'hose reel', 'pending')]
     fs.writeFileSync(`${walnutHome}/org/threads/${cleared.lead}.json`, JSON.stringify({ version: 1, taskId: cleared.lead, threads }))
     await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixture.fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: cleared.lead })
-    cleared.pressed = id(0)
-    cleared.beside = [id(1), id(2), id(3)]
+    // The list is newest first: the newest stands at its top, the others below it.
+    cleared.pressed = id(3)
+    cleared.beside = [id(0), id(1), id(2)]
     await expect.poll(async () => (cleared.sid = (await (await request.get(`/api/tasks/${cleared.lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   }
   for (const l of leads.values()) {

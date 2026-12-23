@@ -331,6 +331,9 @@
 .org-thread .org-thread-write-failed ~ .thread-ack-stay-label.is-end { margin-left: 0; }
 .org-thread .org-thread-entry-meta:has(> .thread-ack-stay-label.is-end, > .org-thread-box-end > .thread-ack-stay-label.is-end),
 .org-thread .org-thread-entry-ackline:has(> .thread-ack-stay-label.is-end) { container: stay-foot / inline-size; }
+/* What Clear all clears is said where the row holds it: a side rail at its narrowest has 219 px, and with it the box's
+   time broke in two and the key stood past the card's edge (2026-12-23). The key's name says it at every width. */
+@container thread-list (max-width: 387.98px) { .thread-ack-stay-more { display: none; } }
 @container stay-foot (max-width: 379.98px) {
   .thread-ack-stay-label.is-slot.is-end .thread-ack-stay-said {
     position: absolute;

@@ -5,7 +5,7 @@
  */
 import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
-import { ACK_WORD, CLEAR_ALL_WORD, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
+import { ACK_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
 import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } from './useAckStay';
@@ -356,7 +356,7 @@ const AT_PRESS: { style: CSSProperties; 'data-at-press': '' } = { style: { posit
 
 /** His Clear all of the list's greyed cards and boxes: the one key, wherever a stay offers it. */
 function ClearKey({ clear }: { clear: StayClear }) {
-  return <button type="button" className="btn btn-sm thread-ack-stay-key is-clear" data-testid="thread-ack-stay-clear" aria-label={clearAllName(clear.n)} onClick={(e) => clear.run(e.currentTarget)}>{CLEAR_ALL_WORD}</button>;
+  return <button type="button" className="btn btn-sm thread-ack-stay-key is-clear" data-testid="thread-ack-stay-clear" aria-label={clearAllName(clear.n)} onClick={(e) => clear.run(e.currentTarget)}>{CLEAR_ALL_PARTS[0]}<span className="thread-ack-stay-more">{CLEAR_ALL_PARTS[1]}</span></button>;
 }
 
 /**

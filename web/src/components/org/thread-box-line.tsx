@@ -16,6 +16,7 @@ import { boxReplyDraftKey } from './thread-box-draft';
 import { cardGreyed } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { useKeptUnder, useOpenAtPress } from './folded-at-ack';
+import { useKeysBelow } from './keys-below';
 import { AtPressRoot, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import type { CardBox } from './thread-card-boxes-model';
@@ -32,6 +33,7 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, chi
   /** The message whole; `fold`: its way back to the line, none on one that is never folded. */
   children: (fold: ReactNode) => ReactNode;
 }) {
+  const below = useKeysBelow();
   const mark = useRef<HTMLElement>(null);
   const stay = useBoxStay(t.id, b.ack?.id, b.ack?.at);
   const wrote = () => !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
@@ -39,7 +41,8 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, chi
   // The card's last message: its press greys the card whole a moment later, and a card kept open for words of his keeps this line.
   const cardHeld = useAckStaysOf((m) => cardGreyed(m, t.id));
   const line = useRef(false);
-  const acked = stay.on ? !openAt : line.current && cardHeld;
+  // threads_keys_below off: the message he acknowledges greys whole, in place, as it always did.
+  const acked = below && (stay.on ? !openAt : line.current && cardHeld);
   line.current = acked;
   useKeptUnder(acked, mark);
   const quiet = useStayHeld(t.id, isQuiet) || acked;

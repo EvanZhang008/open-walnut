@@ -165,7 +165,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     return ok;
   };
   return {
-    key: <button ref={keyRef} type="button" className="btn btn-sm btn-ghost org-thread-box-reply-key" data-testid="org-thread-box-reply" aria-expanded={open} {...STAY_LIVE} onClick={press}>Reply</button>,
+    key: <button ref={keyRef} type="button" className="btn btn-sm btn-ghost org-thread-box-reply-key" data-testid="org-thread-box-reply" aria-expanded={open} data-on={open ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
     field: open ? (
       <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>

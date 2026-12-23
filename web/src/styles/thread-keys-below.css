@@ -16,7 +16,7 @@
 
 /* What a card has room for is read from the list it is in, never from the window: a side panel on a wide
    screen is as narrow as a phone. The list, since a card cannot ask its own width. */
-.org-thread-list:has(> .org-thread.is-keys-below) { container: thread-cards / inline-size; }
+.org-thread-list:has(> .org-thread.is-keys-below) { container: thread-cards thread-list / inline-size; }
 
 .org-thread.is-keys-below {
   --keys-foot: 62px; --thread-ground: var(--bg-secondary);

@@ -94,8 +94,6 @@
    Both stay usable on what his stay greyed. There the word "Acknowledged" takes its place in the foot's row
    beside the key, never over it, and its hidden Acknowledge and menu give it their room, so nothing moves as it greys. */
 .org-thread-box-reply-key { flex: none; }
-/* Its field is open: the key looks pressed. */
-.org-thread-box-reply-key.btn[aria-expanded='true']:is(:not(:hover), :hover:not(:disabled):not([aria-disabled='true'])) { background: var(--accent-subtle); color: var(--accent-text); }
 .org-thread-box .org-thread-entry-meta[data-replies] { line-height: 14px; }
 .org-thread[data-ack-stay] .org-thread-box :is(.org-thread-box-reply-key, .org-thread-box-reply .org-thread-follow) { visibility: visible; }
 .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-end ~ :is(.org-thread-entry-ack, .org-thread-box-menu) { display: none; }

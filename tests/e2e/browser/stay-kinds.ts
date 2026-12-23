@@ -28,4 +28,4 @@ export const STAY_KINDS: Record<string, StayKind> = {
  * Words of stay-words.ts that name no stay: the keys beside the word, the words where an Undo would be on
  * a press none takes back, the hidden status his Undo leaves, and the ring's hover text.
  */
-export const NOT_A_STAY = ['UNDO_WORD', 'NO_UNDO_WORDS', 'UNDONE_WORD', 'CLEAR_ALL_WORD', 'REOPEN_WORD', 'UNSNOOZE_WORD', 'SHOW_WORD', 'RING_AFTER_ACK', 'RING_AFTER_PRESS', 'RING_AFTER_GONE', 'CHOSE_LABEL_MAX']
+export const NOT_A_STAY = ['UNDO_WORD', 'NO_UNDO_WORDS', 'UNDONE_WORD', 'CLEAR_ALL_WORD', 'CLEAR_ALL_PARTS', 'REOPEN_WORD', 'UNSNOOZE_WORD', 'SHOW_WORD', 'RING_AFTER_ACK', 'RING_AFTER_PRESS', 'RING_AFTER_GONE', 'CHOSE_LABEL_MAX']

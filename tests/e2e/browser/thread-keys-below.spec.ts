@@ -27,6 +27,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { afterRest } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
@@ -655,17 +656,17 @@ for (const width of WIDTHS) {
         await replyKey(box).click()
         await replyField(box).fill('Not sent yet')
         await box.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-        await page.waitForTimeout(400)
+        await afterRest(page)
         const tops = async () => { const [a, b] = [(await box.boundingBox())!, (await other.boundingBox())!]; return [Math.round(a.y), Math.round(b.y)] }
-        const was = await tops()
+        const before = await tops()
         await acks.first().click()
         await expect(card.getByTestId('thread-ack-stay-label').first()).toBeVisible()
         await expect(replyField(box)).toHaveValue('Not sent yet')
-        await page.waitForTimeout(400)
-        const now = await tops()
-        expect(now[0], 'the message stands where it was').toBe(was[0])
+        await afterRest(page)
+        const after = await tops()
+        expect(after[0], 'the message stands where it was').toBe(before[0])
         // On a phone its keys went from two lines to one.
-        expect(Math.abs(was[1]! - now[1]!), 'and the one under it').toBeLessThanOrEqual(width === 390 ? 20 : 0)
+        expect(Math.abs(before[1]! - after[1]!), 'and the one under it').toBeLessThanOrEqual(width === 390 ? 20 : 0)
         await card.getByTestId('thread-ack-stay-undo').first().click()
         await replyField(box).fill('')
         await page.keyboard.press('Escape')
@@ -691,7 +692,7 @@ for (const width of WIDTHS) {
         await replyField(box).fill('Not sent yet')
         const top = async () => Math.round((await card.boundingBox())!.y)
         await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
-        await page.waitForTimeout(400)
+        await afterRest(page)
         const was = await top()
         await acks.click()
         await expect(card.getByTestId('thread-ack-stay-label').first()).toBeVisible()
@@ -735,7 +736,7 @@ for (const width of WIDTHS) {
     await acks.first().click()
     await expect(lines).toHaveCount(2)
     await expect.poll(async () => (await stored(request, lead.task, id)).messages.every((m) => !!m.readAt || !!m.replies?.every((x) => x.acted)), { timeout: 30_000 }).toBe(true)
-    await page.waitForTimeout(400)
+    await afterRest(page)
     await expect(lines, 'filed: both still lines').toHaveCount(2)
     await expect(card.getByTestId('org-thread-folded'), 'the card stays open').toHaveCount(0)
     await expect(cardField(card)).toHaveValue('Kept for later')

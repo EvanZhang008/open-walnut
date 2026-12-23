@@ -258,6 +258,15 @@ describe('the combined box on a thread card', () => {
     expect(new Set(keys).size).toBe(keys.length)
   })
 
+  it('a message he acknowledged is one line only with the keys at the bottom: without them it greys whole, in place', async () => {
+    const t = heater(4), last = ref(3)
+    const stays = stayBoxes(NO_STAYS, t, [last.id], NOW, false, { [last.id]: last.at })
+    await draw(t, { ...ON, threads_keys_below: false }, stays)
+    expect([all('[data-testid="org-thread-box-line"]').length, all('[data-ack-stay-box]').length, one('[data-ack-stay-box] .org-thread-entry-meta') !== null]).toEqual([0, 1, true])
+    await draw(t, { ...ON, threads_keys_below: true }, stays)
+    expect([all('[data-testid="org-thread-box-line"]').length, all('[data-ack-stay-box]').length]).toEqual([1, 1])
+  })
+
   it('with the keys at the bottom one key counts: the card\'s, and the combined box\'s is a message\'s own; alone on the card, it counts', async () => {
     await draw(heater(4), { ...ON, threads_keys_below: true })
     expect(all('button').map(words).filter((w) => w.startsWith('Acknowledge'))).toEqual(['Acknowledge', 'Acknowledge', 'Acknowledge 4 replies'])
