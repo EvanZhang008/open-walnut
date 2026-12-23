@@ -9,13 +9,15 @@
  *  - which threads a write names: in its address, in what it sends, every card for a list write
  *    that names none, nothing for a write that is no thread's;
  *  - how long: from the write until OWN_MOVE_MS after its answer;
- *  - on a fake layout: the card he acted on lands at once at a place where someone else's waits.
+ *  - on a fake layout: the card he acted on lands at once at a place where someone else's waits;
+ *  - a neighbour that moved in the same commit is not measured by (stayedIn): a card below the view
+ *    that goes to the top beside a new card does not make the new card read as below the view.
  * Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { OWN_MOVE_MS, forgetOwnWrites, noteOwnWrite, onOwnWrite, ownMove, threadsNamed } from '../../web/src/api/own-thread-writes'
-import { orHisOwn, waitingIn, type FeedSections } from '../../web/src/components/org/useFeedHold'
+import { orHisOwn, placeIn, stayedIn, waitingIn, type FeedSections } from '../../web/src/components/org/useFeedHold'
 
 const A = 'th-aaaaaa01', B = 'th-bbbbbb02', N = 'th-cccccc03', Z = 'th-dddddd04'
 const card = (id: string): OrgThread => ({ id, title: `Row ${id}`, state: 'answered', createdAt: '2026-12-06T08:00:00.000Z', updatedAt: '2026-12-06T08:00:00.000Z', messages: [] }) as OrgThread
@@ -115,4 +117,28 @@ describe('on a page: his own move lands at once, someone else\'s waits (waitingI
     expect([...waitingIn(root(), after, drawn, orHisOwn(new Set(), 1_000 + OWN_MOVE_MS)).waiting.keys()]).toEqual([N])
   })
 
+  it('a card that went up its section in the same commit is not measured by: the new card waits', () => {
+    // A in view, B below the view. One read: N is new and B has new content, so the order is N, B, A.
+    const far = page({ [Z]: [100, 200], [A]: [300, 400], [B]: [900, 1000] })
+    const both = sections({ read: [card(Z)], working: [card(N), card(B), card(A)] })
+    const d = waitingIn(far, both, new Map([['working', new Set([A, B])], ['read', new Set([Z])]]), new Set())
+    // By B's old place (897) the new card read as below the view and landed among what he reads.
+    expect(d.waiting.get(N)).toEqual({ section: 'working', after: null, before: A })
+    expect(d.landed.size).toBe(0)
+  })
+})
+
+describe('the cards that keep their place (stayedIn)', () => {
+  const list = (...ids: string[]) => ids.map(card)
+  it('the same order: every card still in the list', () => {
+    expect([...stayedIn(list(A, N, B), new Set([A, B, Z]))].sort()).toEqual([A, B])
+  })
+  it('a card that went ahead of one drawn before it moved; the ones it passed did not', () => {
+    expect([...stayedIn(list(B, A), new Set([A, B]))]).toEqual([A])
+    expect([...stayedIn(list(Z, A, B), new Set([A, B, Z]))].sort()).toEqual([A, B])
+  })
+  it('a new card between a moved card and a kept one is placed by the kept one alone', () => {
+    const l = list(B, N, A)
+    expect(placeIn(l, stayedIn(l, new Set([A, B])), 'working', N)).toEqual({ section: 'working', after: null, before: A })
+  })
 })

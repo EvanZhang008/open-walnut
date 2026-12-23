@@ -94,8 +94,29 @@ export function placeY(root: HTMLElement, place: Place, sections: FeedSections):
   return null;
 }
 
+/**
+ * The cards of `list` that stand where the last commit drew them (`drawn`, in the order it drew
+ * them): still in the list, and ahead of no card that was drawn before them. A card with new content
+ * goes up its section (kept-order.ts: newest change first) in the same commit as a card entering it,
+ * and the page still has it at its old place: read as the entering card's neighbour, its old place
+ * was taken for where the new card lands (a card below the view that moved to the top beside a new
+ * one: the new one was judged below the view and landed into what he reads, with no dot). Pure.
+ */
+export function stayedIn(list: readonly OrgThread[], drawn: ReadonlySet<string>): Set<string> {
+  const was = new Map([...drawn].map((id, i) => [id, i] as const));
+  const out = new Set<string>();
+  let first = Infinity;
+  for (let k = list.length - 1; k >= 0; k--) {
+    const at = was.get(list[k]!.id);
+    if (at === undefined) continue;
+    if (at < first) out.add(list[k]!.id);
+    first = Math.min(first, at);
+  }
+  return out;
+}
+
 /** The place of `id` in its section: the nearest drawn cards before and after it. */
-function placeIn(list: readonly OrgThread[], drawn: ReadonlySet<string>, section: string, id: string): Place {
+export function placeIn(list: readonly OrgThread[], drawn: ReadonlySet<string>, section: string, id: string): Place {
   const i = list.findIndex((t) => t.id === id);
   let after: string | null = null;
   let before: string | null = null;
@@ -135,7 +156,8 @@ export function waitingIn(root: HTMLElement | null, sections: FeedSections, draw
   for (const [key, list] of Object.entries(sections.lists)) {
     const before = drawn.get(key);
     if (!before || !sections.open.has(key)) continue;
-    const kept = new Set([...before].filter((id) => list.some((t) => t.id === id)));
+    // Measured by the cards that keep their place only: one that moved in this commit is not there yet.
+    const kept = stayedIn(list, before);
     for (const t of list) {
       if (before.has(t.id)) continue;
       const place = placeIn(list, kept, key, t.id);
