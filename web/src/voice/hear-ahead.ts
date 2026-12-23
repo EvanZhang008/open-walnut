@@ -32,7 +32,7 @@ const PADDING_MS = 100;
  * clip was asked in, and the time the recorder took to begin counts against it, never for it. A clip
  * nobody measured (a server from before, or one that cannot decode it) is not believed.
  */
-function whole(clip: Take, audioMs: number | undefined): boolean {
+export function holdsWholeTake(clip: Pick<Take, 'ms'>, audioMs: number | undefined): boolean {
   return audioMs !== undefined && audioMs >= clip.ms - AHEAD_AFTER_MS + PADDING_MS;
 }
 
@@ -100,7 +100,7 @@ export class HearAhead {
       pass.ms = clip.ms;
       const heard = await this.host.hear(clip, signal);
       if (!heard || signal.aborted) return null;
-      if (!whole(clip, heard.audioMs)) return miss(heard.audioMs);
+      if (!holdsWholeTake(clip, heard.audioMs)) return miss(heard.audioMs);
       this.missed = 0;
       const text = heard.text.trim();
       // No words is for the whole take to say: it decides whether what was heard was a noise.

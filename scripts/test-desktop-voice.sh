@@ -1,0 +1,31 @@
+#!/bin/bash
+# Voice mode's recording in the Mac app's engine, on a CI Mac only: no real microphone, no sound.
+#  1. The recorder in the system's own WKWebView: is a take asked for in the middle whole?
+#  2. Voice mode's page in Playwright's WebKit: heard ahead when whole, heard at its end when not.
+set -euo pipefail
+if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    echo "test-desktop-voice: runs on a CI Mac only, never on a Mac a person uses"
+    exit 1
+fi
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$(mktemp -d "${TMPDIR:-/tmp}/walnut-voice-recorder.XXXXXX")"
+trap 'rm -rf "$OUT"' EXIT
+cd "$ROOT"
+# The server decodes every clip with it.
+command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg
+sw_vers
+failed=0
+bun build tests/desktop/voice-recorder-page.ts --target browser --format iife --outfile "$OUT/page.js"
+swiftc tests/desktop/voice-recorder-probe.swift -framework Cocoa -framework WebKit -o "$OUT/voice-recorder-probe"
+if "$OUT/voice-recorder-probe" "$OUT/page.js" "$OUT/clips.json"; then
+    bun tests/desktop/voice-recorder-judge.ts "$OUT/clips.json" || failed=1
+else
+    echo "voice recorder: the probe failed"
+    failed=1
+fi
+PW_WEBKIT=1 PW_IGNORE_LOAD=1 bun x playwright test tests/e2e/browser/voice-conversation.webkit.spec.ts --project webkit \
+    --workers=1 --retries=0 --reporter=list --output=test-results/desktop-voice \
+    -g "really runs|whole recording|less than was said|will not hand over|heard while its pause|pauses and talks on" | tee "$OUT/pages.log" || failed=1
+# A scenario that was skipped proved nothing.
+if grep -qE '[0-9]+ skipped' "$OUT/pages.log"; then echo "voice pages: a scenario was skipped"; failed=1; fi
+exit "$failed"
