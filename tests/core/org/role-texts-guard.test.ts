@@ -144,6 +144,7 @@ const HINT_SAMPLES: Record<string, Record<string, unknown>> = {
   'threads-tidy': { threadsTidy: { key: 'k', items: ['summary', 'reacted', 'untitled', 'state', 'decide'].map((why, i) => ({ id: `th-${i}`, title: 'Bill', state: 'answered', why })) } },
   'threads-held': {},
   'hand-on': {},
+  'still-lead': {},
   'team-guidance': {},
   'org-rules': {},
   'user-words': {},

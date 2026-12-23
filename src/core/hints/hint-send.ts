@@ -158,6 +158,8 @@ export function planHints(input: {
   const state = seededState(input.record);
   const send = state.sends + 1;
   const plan: HintPlan = { before: [], after: [], carried: [], told: {}, reasons: {} };
+  /** Kind → identity, of each hint that applies here and names kinds that say it in full. */
+  const covered = new Map<string, string>();
   for (const hint of input.hints) {
     if (!hint.enabled || input.skip?.has(hint.kind) || !hintApplies(hint, input.target)) continue;
     const request = input.requested?.[hint.kind];
@@ -182,6 +184,7 @@ export function planHints(input: {
     };
     const identity = hint.identity(content);
     if (identity === null) continue;
+    if (hint.coveredBy) covered.set(hint.kind, identity);
     // Only the hint's own triggers send it, whoever wrote the message and whatever the session's
     // role (2026-11-05: rules here added every_turn for every role and every person's message, so
     // the reply language rode every message though its triggers did not say so).
@@ -214,6 +217,19 @@ export function planHints(input: {
     if (rendered.part) (plan.part ??= []).push(hint.kind);
     plan.told[hint.kind] = identity;
     plan.reasons[hint.kind] = reasons;
+  }
+  // A hint another one on this message says in full adds no text and counts as told: its clock starts again.
+  for (const hint of input.hints) {
+    const identity = covered.get(hint.kind);
+    if (identity === undefined || !hint.coveredBy?.some((k) => plan.carried.some((c) => c.kind === k))) continue;
+    plan.told[hint.kind] = identity;
+    const at = plan.carried.findIndex((c) => c.kind === hint.kind);
+    if (at < 0) continue;
+    const block = renderHintBlock(hint.kind, plan.carried[at]!.text, plan.carried[at]!.arg);
+    plan.before = plan.before.filter((b) => b !== block);
+    plan.after = plan.after.filter((b) => b !== block);
+    plan.carried.splice(at, 1);
+    delete plan.reasons[hint.kind];
   }
   return plan;
 }

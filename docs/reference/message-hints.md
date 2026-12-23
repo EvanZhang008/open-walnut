@@ -151,6 +151,13 @@ and recorded as told once the CLI names its session. A fork, a rewind and a tran
 conversation and get none. Before 2026-11-05 a session's `session_start` hints went out on its
 second message, which a one-turn worker never received.
 
+`still-lead` (a lead and a Pure leader, never Main or a worker; every 5 messages): one sentence
+that it still leads and why it hands the work on (2026-12-23: asked for as a short line every few
+messages, so the rule holds and the context stays small). A hint
+may name kinds that say it in full (`coveredBy`: here `hand-on` and the rules after a compaction):
+on a message that carries one of them it adds no text and counts as told, so its 5 messages start
+again there (`tests/core/hints/still-lead-hint.test.ts`).
+
 A fork of the conversation that compacts (the turn-end report, a subagent) runs the same
 post-compaction hooks, and its statement is recorded like the session's own. It is void
 (`sessions/hook-statement.ts`), and the conversation still holds what it was told before it: every

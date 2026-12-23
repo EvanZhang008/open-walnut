@@ -110,7 +110,12 @@ interface HintSpec {
   identity(input: HintContentInput): string | null;
   /** Its text for this send, given why it is due; null = say nothing this time. */
   render(input: HintContentInput, reasons: ReadonlySet<MessageHintTrigger>): HintRender | null;
+  /** Kinds that say this and more: on a message that carries one, this hint counts as told and adds no text. */
+  coveredBy?: readonly string[];
 }
+
+/** The `still-lead` hint: who it is and why, in one sentence. */
+export const STILL_LEAD_TEXT = 'you still lead: hand the work to the task that owns it or to a subagent, never do it yourself, because your context has to hold all of your team\'s work.';
 
 const SCHEDULED: readonly MessageHintTrigger[] = HINT_TRIGGERS.filter((t) => t !== 'on_request');
 const periodicOnly = (reasons: ReadonlySet<MessageHintTrigger>) =>
@@ -343,6 +348,20 @@ const BUILT_IN: readonly HintSpec[] = [
     render: (i) => (i.userWords ? { text: i.userWords } : null),
   },
   {
+    kind: 'still-lead',
+    label: 'You still lead',
+    description: 'A lead (a VP or another lead, and a Pure leader): one sentence every 5 messages that it still leads and why it hands the work on. Not on a message that already carries its hand-on note or its rules after a compaction.',
+    allowed: ['every_n_turns'],
+    // 2026-12-23: asked for as a short line every few messages, so the rule holds and the context
+    // stays small. Between compactions a lead drifts into doing the
+    // work (one VP session ran 19 commands of its own in 83 turns); its full rules come only at the
+    // start and after a compaction, so this is one sentence, and never beside them.
+    defaults: { enabled: true, triggers: ['every_n_turns'], every_turns: 5, placement: 'after' },
+    coveredBy: ['hand-on', ROLE_RULES_HINT],
+    identity: (i) => (i.role === 'lead' || i.pureLeader ? 'lead' : null),
+    render: () => ({ text: STILL_LEAD_TEXT }),
+  },
+  {
     kind: ROLE_RULES_HINT,
     label: 'A lead\'s first rules after a compaction',
     description: 'What Main, a VP or another task that leads must do first of all, read again after its conversation was compacted. Claude Code sessions read it right after the compaction; this carries it with the next message for what did not arrive there.',
@@ -394,6 +413,8 @@ export interface EffectiveHint {
   overridden: boolean;
   /** The settings stored for it, as stored. */
   override?: MessageHintSettings;
+  /** Kinds that say this and more (HintSpec.coveredBy). */
+  coveredBy?: readonly string[];
   identity(input: HintContentInput): string | null;
   render(input: HintContentInput, reasons: ReadonlySet<MessageHintTrigger>): HintRender | null;
 }
@@ -465,6 +486,7 @@ export function effectiveHints(config: Pick<Config, 'session'> | null | undefine
       ...(builtIn ? {} : { text: typeof o?.text === 'string' ? o.text.trim() : undefined }),
       overridden: !!o,
       ...(o ? { override: o } : {}),
+      ...(spec.coveredBy ? { coveredBy: spec.coveredBy } : {}),
       identity: spec.identity,
       render: spec.render,
     };
@@ -498,7 +520,7 @@ export function hintApplies(hint: EffectiveHint, target: HintTarget): boolean {
 /** Does any enabled hint restrict by role or agent (so the send must read the task)? */
 export function needsTaskForAudience(hints: readonly EffectiveHint[]): boolean {
   // user-away reads the task to know it is Main or a lead (org/user-away.ts).
-  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === USER_WORDS_HINT || h.kind === ROLE_RULES_HINT || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'team-guidance' || h.kind === 'org-rules'));
+  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === USER_WORDS_HINT || h.kind === ROLE_RULES_HINT || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'still-lead' || h.kind === 'team-guidance' || h.kind === 'org-rules'));
 }
 
 export class HintSettingsError extends Error {

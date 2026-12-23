@@ -9,7 +9,7 @@
  */
 
 /** Every hint kind the registry defines (hint-registry.ts BUILT_IN), in its order. */
-export const BUILT_IN_HINT_KINDS = ['question', 'rich-output', 'sent-from', 'voice-reply', 'voice-interrupted', 'object-context', 'user-away', 'user-focus', 'brief', 'threads', 'threads-tidy', 'threads-held', 'hand-on', 'team-guidance', 'org-rules', 'user-words', 'role-rules'] as const;
+export const BUILT_IN_HINT_KINDS = ['question', 'rich-output', 'sent-from', 'voice-reply', 'voice-interrupted', 'object-context', 'user-away', 'user-focus', 'brief', 'threads', 'threads-tidy', 'threads-held', 'hand-on', 'team-guidance', 'org-rules', 'user-words', 'still-lead', 'role-rules'] as const;
 
 /** The hint that reads his own words back after a compaction whose hooks did not (sessions/user-words-readback.ts). */
 export const USER_WORDS_HINT = 'user-words';
