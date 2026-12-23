@@ -58,6 +58,9 @@
       "ABSENT_AFTER": "16e511ceddb4",
       "LAG_MIN_RMS": "904ca6468fa1",
       "LAG_MIN_FOLLOW": "c4301a130ca3",
+      "LAG_SURE_FOLLOW": "76f7997fbad8",
+      "LAG_SURE_SAMPLES": "181133740a0e",
+      "LAG_PEAK_NEAR_BEST": "632e7685e020",
       "LAG_MIN_OVER_REST": "22e28d53ca9d",
       "LAG_NEAR": "c7d39c538ac1",
       "LAG_GUARD": "e73eac193327",
@@ -69,7 +72,7 @@
       "SETTLE_SAMPLES": "3abdc30405d1",
       "PRE_EMPHASIS": "12393add7dfd",
       "SILENT_POWER": "784aee3a07d7",
-      "EchoSubtractor": "ef3754511707"
+      "EchoSubtractor": "a045bf54a7d7"
     },
     "stop-word": {
       "BLOCK": "ef31eccbdf6a",
@@ -136,10 +139,10 @@
       "takes": 6,
       "heard": 6,
       "date": "2026-12-23",
-      "commit": "3a08f1655d"
+      "commit": "f5c28b1f93"
     },
     {
-      "what": "the answer with nobody talking (57 clips read in all)",
+      "what": "the answer with nobody talking (56 clips read in all)",
       "how": "simulated-room",
       "covers": [
         "echo-subtract",
@@ -149,7 +152,7 @@
       "takes": 6,
       "heard": 0,
       "date": "2026-12-23",
-      "commit": "3a08f1655d"
+      "commit": "f5c28b1f93"
     },
     {
       "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
@@ -162,10 +165,10 @@
       "takes": 16,
       "heard": 11,
       "date": "2026-12-23",
-      "commit": "3a08f1655d"
+      "commit": "f5c28b1f93"
     },
     {
-      "what": "the answer with nobody talking (89 clips read in all)",
+      "what": "the answer with nobody talking (88 clips read in all)",
       "how": "simulated-room",
       "covers": [
         "echo-subtract",
@@ -175,7 +178,7 @@
       "takes": 16,
       "heard": 0,
       "date": "2026-12-23",
-      "commit": "3a08f1655d"
+      "commit": "f5c28b1f93"
     },
     {
       "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
@@ -188,10 +191,10 @@
       "takes": 16,
       "heard": 14,
       "date": "2026-12-23",
-      "commit": "3a08f1655d"
+      "commit": "f5c28b1f93"
     },
     {
-      "what": "the answer with nobody talking (87 clips read in all)",
+      "what": "the answer with nobody talking (86 clips read in all)",
       "how": "simulated-room",
       "covers": [
         "echo-subtract",
@@ -201,7 +204,7 @@
       "takes": 16,
       "heard": 0,
       "date": "2026-12-23",
-      "commit": "3a08f1655d"
+      "commit": "f5c28b1f93"
     },
     {
       "what": "a sentence said near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
@@ -336,8 +339,9 @@
     "a real room, a real speaker and a real voice (the loop device joins the page's speaker to its microphone with no room between)",
     "the first answer after a browser starts: in 4 of 6 such takes on 2026-12-23 (commits 0bcd41960 to d1eb2189c) the browser stopped cancelling the answer 3 to 8 s into it, and the answer paused twice with nobody talking and read on to its end, with the stop word on or off; in 10 such takes before and in every later answer it did not; the cause is not known",
     "a microphone that gives exact zeros while nobody talks (a noise gate): the stop word's listener waits for sound from it and may miss a first lone \"Stop.\" with headphones; seen on the silent loop device, which is why the headphones takes have the room's noise under them",
-    "the real page with the subtraction as it is now: the real-page runs of the stop word here were made on 2026-12-23 at commit 4c1115eab, before the subtraction learned from the pre-emphasised sound; the simulated-room runs are on the new one",
-    "a lone \"Stop.\" from a metre off on the real page with the new subtraction (with the old one, as a made-up room gives it over the speaker: heard in 3 of 6 takes)",
-    "a lone \"Stop.\" an eighth as loud as the answer at the microphone (three metres off, the speaker beside the microphone): read in 0 of 16 takes in simulated rooms and 0 of 3 on the real page; what is left of the answer after the subtraction is about as loud as the word"
+    "a lone \"Stop.\" an eighth as loud as the answer at the microphone (three metres off, the speaker beside the microphone): read in 0 of 16 takes in simulated rooms and 0 of 3 on the real page; what is left of the answer after the subtraction is about as loud as the word",
+    "the real page on macOS with the subtraction and the delay search as they are now: the real-page runs here were made on 2026-12-23 at commit 4c1115eab, before both changed; the simulated-room runs are on the new ones",
+    "a lone \"Stop.\" over the speaker on the real page on a Linux sound loop (Chromium 145, a loop whose own delay never moves, commit 291a76a487): heard in 12 of 24 takes, and the answer stopped in none of 6 with nobody talking. Heard in 10 of 13 takes where the listener worked on a delay of 117 ms or less, in 2 of 10 where it was 138 ms or more or moved during the take; why its delay falls in two groups there is not known",
+    "a lone \"Stop.\" from a metre off on the real page with the new subtraction (with the old one, as a made-up room gives it over the speaker: heard in 3 of 6 takes)"
   ]
 }
