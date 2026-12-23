@@ -37,7 +37,7 @@ export const KEYS_BESIDE = thresholdOf('.thread-list-bar-keys')
 /** From this width the decisions key stands in the count's line too (the row is one line); between KEYS_BESIDE and it, the decisions key is a line of its own under the count key. */
 export const ONE_LINE = thresholdOf('align-self: stretch')
 export const OLDER_BESIDE = thresholdOf('.thread-sweep-older-ask')
-/** From this width the Organize key beside a count says its word; under it the key is its icon (thread-organize.css, the word's first threshold: the one block that names no lower width). */
+/** From this width the Organize key beside a count says its word; under it the key is its icon (thread-organize.css: the one block that names no lower width). */
 export const ORGANIZE_WORD = Math.ceil(Number(fs.readFileSync('web/src/styles/thread-organize.css', 'utf8').match(/@container thread-list-bar \(max-width: ([\d.]+)px\) \{/)?.[1] ?? NaN))
 /** The width of the bar row in `root` inside its padding (px): what its layout follows. */
 export const rowInner = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`).first().evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })

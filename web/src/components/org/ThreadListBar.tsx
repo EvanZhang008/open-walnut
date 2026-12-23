@@ -17,8 +17,9 @@
  * 359 px wide) and on a line of their own under it in a narrower one; the decisions key, while a
  * decision is open, is a line of its own under the count up to the one line's threshold and in the
  * count's line from there (a row of 442 px is one line), all by the row's width alone
- * (thread-list-bar.css, container queries). Where the count's line has no room for the word of
- * Organize the key is its icon (thread-organize.css): that changes the key, never a line.
+ * (thread-list-bar.css, container queries). Where the count's line has no room for all it says, the
+ * count key's arrow gives way first, then the word of Organize to its icon (thread-organize.css):
+ * that changes a key, never a line.
  */
 import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { LIST_BAR } from './thread-focus';
@@ -97,10 +98,8 @@ export function ThreadListBar({ sweep, children }: ThreadListBarProps) {
     return el && view ? keepTabFocusBelowBar(el, view) : undefined;
   }, [keptAtTop]);
   if (row === 'none') return null;
-  // The decisions key is drawn: said on the row for a key whose look follows the room of the count's line (thread-organize.css).
-  const decision = swept && !!sweep?.words.open;
   return (
-    <div ref={rowRef} className={BAR_ROW} data-testid="thread-list-bar" {...(decision ? { 'data-decision': '' } : {})} {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}>
+    <div ref={rowRef} className={BAR_ROW} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {more.length > 0 && <div className="thread-list-bar-keys" data-testid="thread-list-bar-keys">{more}</div>}
     </div>

@@ -99,7 +99,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
     <div ref={barRef} className="thread-sweep" data-testid="thread-sweep">
       <div className="thread-sweep-top">
         {words.key
-          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: 'count' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}{ICON_ARROW_DOWN}</button>
+          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: 'count' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
           : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
         {/* The decisions that are open: a key of their own, beside the count key or after the words that
             stand in its place. Always this one place in the row, so the key stays the same element (and

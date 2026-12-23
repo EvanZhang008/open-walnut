@@ -20,6 +20,8 @@
    (thread-list-bar.css, by the row's width): its columns and lines are written here, with the line. */
 .thread-sweep-top { grid-template-columns: minmax(0, auto) minmax(0, 1fr); grid-auto-rows: minmax(28px, auto); row-gap: 4px; }
 .thread-sweep-top > .btn { flex: none; white-space: nowrap; }
+/* The count key's arrow: it goes to the next card (drawn where the line has room for it: thread-organize.css). */
+.thread-sweep-go { flex: none; display: inline-flex; align-items: center; }
 .thread-sweep-top > .thread-sweep-said { flex: 0 1 auto; }
 /* What stands in the key's place once nothing recent is left, and what says a batch was acknowledged:
    plain words behind a small check, one line, cut with an ellipsis as the note is (a block of text

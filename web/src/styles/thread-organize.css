@@ -10,26 +10,30 @@
 .org-organize-key { position: relative; display: inline-flex; align-items: center; gap: 4px; }
 /* The key's icon: drawn only where the row has no room for the word (below). */
 .org-organize-icon { flex: none; display: none; align-items: center; }
-/* THE WORD'S THRESHOLDS, written once: where the count's line of the bar row has no room for the
-   key's word the key is its icon, its word kept as its name for a screen reader (the way a stay
-   label's word gives way to its check mark, thread-ack-stay.css). The rules change the key alone,
-   never a line of the row (the row's own thresholds: thread-list-bar.css). What the count's line
-   holds with the word, in px (measured in Chromium on Linux / on a Mac):
-     the keys beside the count:   138 / 148 + 8 + 94 + 6 + 95 / 98 = 341 / 354: the word from 356,
-                                  so a phone 390 px wide (358 inside the row) keeps it;
-     the decisions key there too: 138 / 148 + 8 + 98 / 94 + 8 + 81 / 83 + 6 + 95 / 98 = 434 / 445:
-                                  the word from 450, while a decision is open (the row says so:
-                                  ThreadListBar.tsx `data-decision`), from the one line's threshold.
-   A count of three digits is 6 px wider than the first sum: at 356 the keys' column gives way by
-   that much (thread-list-bar.css), nothing wraps. With no count in the row the key always has room
-   for its word. */
-@container thread-list-bar (max-width: 355.98px) {
+/* WHAT GIVES WAY IN THE COUNT'S LINE of the bar row, written once, by the row's width alone
+   (thread-list-bar.css has the row's own thresholds; these rules change a key, never a line):
+   first the count key's arrow (the key keeps its name and its hover words), then the word of
+   Organize, which is its icon from there down, its word kept as its name for a screen reader (the
+   way a stay label's word gives way to its check mark, thread-ack-stay.css). What the line holds,
+   in px (measured in Chromium on Linux / on a Mac; List / Tree is 94 in a phone layout, 81 / 83
+   elsewhere):
+     the arrow and the word:  138 / 148 + 8 + 94 + 6 + 95 / 98 = 341 / 354: both from 356, so a
+                              phone 390 px wide (358 inside the row) has both;
+     the word, no arrow:      120 / 130 + 8 + 94 + 6 + 95 / 98 = 323 / 336: the word from 336, so
+                              the side rail at its default width (about 348 inside) keeps the word;
+     the icon and the arrow:  138 / 148 + 8 + 94 + 6 + 48 = 294 / 304, the keys' threshold: a
+                              phone 359 px wide (327 inside) is one line.
+   From the one line's threshold (428) the decisions key may stand in the line too: with it, the
+   arrow and the word hold 434 / 449, so up to 450 the arrow gives way again (431 without it: the
+   side pane of 442 px, 434 inside, keeps the word), whether a decision is open or not: the key's
+   look follows the width alone. A count of three digits is 6 px wider: the keys' column gives way
+   by that much (thread-list-bar.css), nothing wraps. */
+@container thread-list-bar ((min-width: 336px) and (max-width: 355.98px)) or ((min-width: 428px) and (max-width: 449.98px)) {
+  .thread-sweep-top > .btn > .thread-sweep-go { display: none; }
+}
+@container thread-list-bar (max-width: 335.98px) {
   .thread-sweep + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .thread-sweep + .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
-}
-@container thread-list-bar (min-width: 428px) and (max-width: 449.98px) {
-  .thread-list-bar[data-decision] .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .thread-list-bar[data-decision] .org-organize-key > .org-organize-icon { display: inline-flex; }
 }
 .org-organize-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 10px; }
 

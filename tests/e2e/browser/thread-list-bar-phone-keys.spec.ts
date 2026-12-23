@@ -80,7 +80,7 @@ const keysOf = (page: Page) => page.evaluate((rail) => {
   return {
     bar: r1(bar.getBoundingClientRect().height), lines, decision: !!bar.querySelector('[data-testid="thread-sweep-decisions"]'), line: r1(line.getBoundingClientRect().height), drawn, taps,
     inner: r1(bar.getBoundingClientRect().width - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)),
-    count: countKey && count ? { middle: r1(count.top + count.height / 2), right: r1(count.right), words: (countKey.textContent ?? '').trim(), name: countKey.getAttribute('aria-label') ?? '', arrow: shown(countKey.querySelector('svg')), tap: probe(countKey) } : null,
+    count: countKey && count ? { middle: r1(count.top + count.height / 2), right: r1(count.right), words: (countKey.textContent ?? '').trim(), name: countKey.getAttribute('aria-label') ?? '', arrow: shown(countKey.querySelector('.thread-sweep-go')), tap: probe(countKey) } : null,
     organize: organize ? { name: organize.getAttribute('aria-label') ?? (organize.textContent ?? '').trim(), word: shown(organize.querySelector('.btn-reserve')), icon: shown(organize.querySelector('.org-organize-icon')) } : null, keysLeft: r1(line.getBoundingClientRect().left),
     // The switch's own scroller never scrolls up and down (its targets fit inside it).
     stripScrolls: strip ? strip.scrollHeight - strip.clientHeight : 0,

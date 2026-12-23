@@ -41,7 +41,7 @@
      138 / 148  the count key, "99 to acknowledge" and its arrow
    +   8        the keys' margin
    +  94        List / Tree in a phone layout, where a segment is a finger wide (81 / 83 elsewhere)
-   +   6 + 48   the keys' gap, Organize as its icon (the word's thresholds: thread-organize.css)
+   +   6 + 48   the keys' gap, Organize as its icon (what gives way in this line: thread-organize.css)
    = 294 / 304. A phone 359 px wide (327 inside the row) holds it with room to spare, so its cards
    start one line higher; a narrower row keeps the keys on their own line. A count of
    three digits is wider than that: nothing wraps and nothing is pushed, the keys' column gives way
@@ -69,10 +69,9 @@
    +   8        the keys' margin
    +  81 /  83  List / Tree (94 in a phone layout, where the decisions key gives way)
    +   6 + 95 / 98  the keys' gap, Organize
-   = 434 / 445: 18 px more than the threshold, the count key's arrow (2026-12-23), so up to the
-   word's second threshold (thread-organize.css) Organize is its icon in this line, 48 px, and the line holds
-   387 / 395. The Org page's side pane, 442 px wide at his window (434 inside the row's padding),
-   is one line with room to spare, so a window a little narrower keeps it one.
+   = 434 / 449 with the count key's arrow, 416 / 431 without it: up to 450 the arrow is not
+   drawn (thread-organize.css). The Org page's side pane, 442 px wide at his window (434 inside the
+   row's padding), is one line with room to spare, so a window a little narrower keeps it one.
    A count of three digits or decisions of two are wider than that: nothing wraps and nothing is
    pushed; the decisions key gives way, cut with an ellipsis (its name for a screen reader is its
    whole words), after the note; the count key and the keys keep their size. The same holds for a
