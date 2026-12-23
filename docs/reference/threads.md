@@ -2362,7 +2362,13 @@ record stayed in Closed, two cards of one title):
   back only the items the merge added. A merged thread that held only its first post comes back
   from its record and is listed for a split back.
 - A kept thread that moved to another node since, or another thread under the merged thread's id,
-  is refused in words; nothing is written.
+  is refused in words; nothing is written. So is a split back out of any thread but the one the
+  merged thread's record says it went into: in a chain (A into B, B into C) the refusal names the
+  merge to split back first.
+- The first post the merge filed on the kept thread is known by its words (the first post's time
+  and text), wherever it hangs (under a message, under the kept thread's own first post) and
+  whether or not it had an id at the merge. A reply new words were written into since is a reply
+  of its own: it stays, with his mark and its id, and the first post takes a new id.
 - A merge of a merge keeps each hop of where a message was (`was.was`), so each split back gives
   it the number it had on that thread.
 - A message that comes home takes the number it had there back (`thread-message-numbers.ts`).
@@ -2372,7 +2378,9 @@ record stayed in Closed, two cards of one title):
   its week) the thread is made under the same id from its messages.
 - Rule 1 reads the two threads as reshaped on purpose (`guards.ts` `keptAmong`): each paragraph of
   a box he has not seen (a note may hold two cards' words, joined by a merge) is still unseen on a
-  card of the node, or is still that card's own words with none of its read marks moved. Until a
+  card of the node, paragraph for paragraph, or is the own words of one of the two under the read
+  marks that card had (the kept thread's before the write, the returning thread's as its record
+  kept them: a summary he had read on its own card before the merge reads as read again). Until a
   later merge into the same thread is split back too, the kept thread's box still holds, as its
   note, the summary of the thread that already came back.
 
@@ -2426,7 +2434,8 @@ Tests: `tests/core/org/organize-guards.test.ts`, `tests/core/org/organize-action
 `tests/core/org/organize-store-runs.test.ts`, `tests/core/org/organize-stale-once.test.ts`,
 `tests/core/org/organize-reopen.test.ts` (a close taken back only while it is still that close),
 `tests/core/org/organize-split-back-requests.test.ts` (split back and the store's own split door
-leave the same requests), `tests/core/org/thread-unmerge.test.ts` (a merge taken back: the thread
+leave the same requests), `tests/core/org/organize-split-back-generated.test.ts` (generated pairs through Apply and Split
+back: never refused, nothing lost or made seen), `tests/core/org/thread-unmerge.test.ts` (a merge taken back: the thread
 under its own id, the kept thread as it was, two merges in either order, the build before reads the
 record), `tests/e2e/thread-organize.test.ts`.
 ### A listed task's progress wakes no one (threads_work_ended_tell, retired 2026-12-21)

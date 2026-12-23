@@ -31,6 +31,7 @@ import { waitsOnHisDecision } from '../thread-one-matter.js';
 import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
 import { withoutEarlier } from '../reply-earlier-of.js';
 import { EARLIER_HEADS } from '../thread-reply-view.js';
+import { isFiledFirstPost } from '../thread-unmerge.js';
 import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { clause } from '../../../utils/format.js';
 import type { GuardContext } from '../thread-settle-types.js';
@@ -93,7 +94,12 @@ export interface UnseenWords { id: string; at: string; words: string; /** The en
 
 /** The paragraphs of a box's words, each on one line: an earlier note's head and the mark of a cut are no words of a card. */
 function paragraphs(text: string | undefined): string[] {
-  return (text ?? '').replace(EARLIER_HEADS, '\n\n').split(/\n\s*\n/).map((p) => oneLine(p).replace(/\u2026$/, '').trimEnd()).filter(Boolean);
+  return (text ?? '').replace(EARLIER_HEADS, '\n\n').split(/\n\s*\n/).map(oneLine).filter(Boolean);
+}
+/** One paragraph is the other, whole; or the one that was cut (its mark at the end) is the other's beginning. */
+function sameParagraph(a: string, b: string): boolean {
+  const cut = (x: string, y: string) => x.endsWith('\u2026') && y.startsWith(x.slice(0, -1).trimEnd());
+  return a === b || cut(a, b) || cut(b, a);
 }
 
 const NODE_WORDS: ReadonlySet<string> = new Set(['opener', 'description']);
@@ -162,12 +168,17 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
   if (before === after) return;
   if (ctx.taken?.size) {
     const taken = ctx.taken;
-    // Never gone: each is the first post of a thread this write reshapes.
-    const posts = new Set(after.threads.filter((t) => ctx.reshaped?.has(t.id) && !t.closed).map((t) => t.opener?.id));
-    for (const id of taken) if (!posts.has(id)) throw new OrganizeGuardError('seen', 'Not written: a first post would be gone from the node\'s threads. Organize removes no message.', {});
-    type Held = { replies?: Array<{ id?: string }> };
-    before = { ...before, threads: before.threads.map((t) => (t.messages.some((m) => (m as Held).replies?.some((r) => r.id && taken.has(r.id)))
-      ? { ...t, messages: t.messages.map((m) => ((m as Held).replies ? { ...m, replies: (m as Held).replies!.filter((r) => !(r.id && taken.has(r.id))) } as typeof m : m)) } : t)) };
+    // Never gone, never other words: each is, word for word, the first post of a thread this write reshapes.
+    const posts = after.threads.filter((t) => ctx.reshaped?.has(t.id) && !t.closed && t.opener?.text).map((t) => ({ at: t.opener!.at, text: t.opener!.text }));
+    type Held = { replies?: Array<{ id?: string; at?: string; text?: string; from?: string }> };
+    const first = (r: NonNullable<Held['replies']>[number]): boolean => !!r.id && taken.has(r.id) && posts.some((p) => isFiledFirstPost(r, p));
+    const without = <X extends Held>(x: X): X => (x.replies?.some(first) ? { ...x, replies: x.replies.filter((r) => !first(r)) } : x);
+    const found = new Set(before.threads.flatMap((t) => [t.opener as Held | undefined, ...t.messages as Held[]]).flatMap((x) => (x?.replies ?? []).filter(first).map((r) => r.id!)));
+    for (const id of taken) if (!found.has(id)) throw new OrganizeGuardError('seen', 'Not written: a reply would be gone from the node\'s threads. Organize removes no message.', {});
+    before = { ...before, threads: before.threads.map((t) => {
+      const [messages, opener] = [t.messages.map((m) => without(m as Held) as typeof m), t.opener ? without(t.opener as Held) as typeof t.opener : undefined];
+      return messages.some((m, i) => m !== t.messages[i]) || opener !== t.opener ? { ...t, messages, ...(opener ? { opener } : {}) } : t;
+    }) };
   }
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   const shared = sharedAnswers(before.threads);
@@ -234,6 +245,8 @@ function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: Rea
     if (!hit) { hit = unseenWordsOf(t, ctx.now, sharedAfter); named.set(t.id, hit); }
     return hit;
   };
+  let pairs: Array<{ before: OrgThread; after: OrgThread }> | undefined;
+  const reshapedPairs = () => (pairs ??= [...(ctx.reshaped ?? [])].flatMap((id) => { const [x, y] = [before.threads.find((t) => t.id === id), now.get(id)]; return x && y ? [{ before: x, after: y }] : []; }));
   let byMessage: Set<string> | undefined;
   const messagesNamed = (): Set<string> => (byMessage ??= new Set(after.threads.filter((t) => !t.mergedInto && !t.movedTo).flatMap((t) => namedOn(t).filter((u) => !NODE_WORDS.has(u.id)).map((u) => u.id))));
   for (const b of before.threads) {
@@ -252,7 +265,7 @@ function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: Rea
       }
       const own = oneLine(withoutEarlier(u.words));
       if (!own) continue;
-      if (dest && ctx.reshaped?.has(b.id) ? !keptAmong(u, b, dest, after.threads, namedOn) : !dest || !namedOn(dest).some((a) => a.words.includes(own))) {
+      if (dest && ctx.reshaped?.has(b.id) ? !keptAmong(u, after.threads, reshapedPairs(), namedOn) : !dest || !namedOn(dest).some((a) => a.words.includes(own))) {
         throw new OrganizeGuardError('seen', `Not written: words of the thread ${titleSaid(b)} you have not seen would read as seen, or be gone. Organize marks nothing as seen.`, { thread: b.id });
       }
     }
@@ -268,18 +281,20 @@ const ownMarks = (t: OrgThread): string => JSON.stringify([t.entriesRead ?? null
  * whole while one card's words in it were unseen; the split back puts each card's words back on its
  * own card. Each paragraph of the box (its own words, its earlier note, which may hold two cards'
  * words joined) must then be either still named
- * as unseen on a card of the node, or still held by this card as its own words with none of
- * its read marks changed: words he had read before the merge read as read again, by the marks he
- * left himself, and no part is gone.
+ * as unseen on a card of the node, paragraph for paragraph, or held by one of the reshaped cards as
+ * its own words under the read marks that card had (the kept card's before the write, the returning
+ * card's as its record kept them): words he had read before the merge read as read again, by the
+ * marks he left himself, and no part is gone.
  */
-function keptAmong(u: UnseenWords, before: OrgThread, dest: OrgThread, cards: readonly OrgThread[], namedOn: (t: OrgThread) => UnseenWords[]): boolean {
+function keptAmong(u: UnseenWords, cards: readonly OrgThread[], reshaped: ReadonlyArray<{ before: OrgThread; after: OrgThread }>, namedOn: (t: OrgThread) => UnseenWords[]): boolean {
   // Any card of the node: after an earlier split back the box may still hold, as its note, words whose own card is back already.
   const homes = cards.filter((t) => !t.closed && !t.movedTo && !t.mergedInto);
   const named = homes.flatMap((t) => namedOn(t).flatMap((a) => a.parts ?? [a.words]));
-  const held = [dest.reply, dest.replyWhole, dest.replyEarlier, dest.opener?.text].flatMap(paragraphs);
-  const untouched = ownMarks(before) === ownMarks(dest);
-  return (u.parts ?? paragraphs(withoutEarlier(u.words)))
-    .every((p) => named.some((w) => w.includes(p)) || (untouched && held.some((w) => w.includes(p))));
+  // A reshaped card's own words, under the read marks it had: the kept card's as it stood before the write, the
+  // returning card's as its record kept them at the merge (he read them on that card, before they were one box).
+  const held = reshaped.filter(({ before, after }) => !after.closed && ownMarks((before.mergeKept?.from ?? before) as OrgThread) === ownMarks(after))
+    .flatMap(({ after }) => [after.reply, after.replyWhole, after.replyEarlier, after.opener?.text].flatMap(paragraphs));
+  return (u.parts ?? paragraphs(withoutEarlier(u.words))).every((p) => named.some((w) => sameParagraph(w, p)) || held.some((w) => sameParagraph(w, p)));
 }
 
 /** What an action's write hands back, as threads-store.ts writeThreadsFor takes it. */

@@ -43,7 +43,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
-import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf } from '../../../src/core/org/thread-view.js'
+import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers, unreadReplyOf } from '../../../src/core/org/thread-view.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
@@ -52,6 +52,7 @@ import { _resetAuditWritesForTesting } from '../../../src/core/org/thread-audit-
 import { ORGANIZE_ACTIONS } from '../../../src/core/org/organize/registry.js'
 import { CLOSE_READ_MAX, CLOSE_READS_MAX, type CloseResult } from '../../../src/core/org/organize/close.action.js'
 import { CLOSE_WHY } from '../../../src/core/org/organize/closed-words.js'
+import { unseenWordsOf } from '../../../src/core/org/organize/guards.js'
 import { applyMerge, listMerges, mergePairs, mergePairsInTurns, splitBack } from '../../../src/core/org/organize/merge.action.js'
 import { organizePreview, previewShared } from '../../../src/core/org/organize/preview.js'
 import type { OrganizeAction, OrganizeActionId } from '../../../src/core/org/organize/types.js'
@@ -431,6 +432,25 @@ describe('merge', () => {
         expect((await stored(a.id)).tasks).toEqual(['task-fuse'])
         expect((await stored(b.id)).tasks).toBeUndefined()
       }
+    }, 60_000)
+
+    it('a merged thread whose summary he had read, into a kept thread whose summary he has not: the split back goes through, each as it was', async () => {
+      const [moving, kept] = pair()
+      // He read the moving card's summary on its own card (its own mark); the kept card's he has not read.
+      const from = { ...moving, reply: 'The heater tripped once more on Tuesday, and not since the fuse was changed.', replyAt: ago(189), entriesRead: { description: ago(189) } } as OrgThread
+      const into = { ...kept, reply: 'The heater trips at night because the breaker is too small; a bigger one comes on Monday.', replyAt: ago(309) } as OrgThread
+      const seeded = await seed([from, into])
+      const unseenOf = (f: ThreadsFile, tid: string) => unseenWordsOf(f.threads.find((t) => t.id === tid)!, NOW, sharedAnswers(f.threads)).map((u) => u.id)
+      const before = await store.readThreads(NODE)
+      expect([unseenOf(before, from.id), unseenOf(before, into.id)]).toEqual([[], ['description']])
+      await applyMerge(NODE, from.id, into.id, 'human')
+      expect(unseenOf(await store.readThreads(NODE), into.id)).toEqual(['description'])
+      const back = await splitBack(NODE, into.id, from.id, 'human')
+      expect(back.thread!.id).toBe(from.id)
+      const after = await store.readThreads(NODE)
+      expect([unseenOf(after, from.id), unseenOf(after, into.id)]).toEqual([[], ['description']])
+      expect([after.threads.find((t) => t.id === from.id)!.reply, after.threads.find((t) => t.id === into.id)!.reply]).toEqual([from.reply, into.reply])
+      expect(seeded.threads.length).toBe(2)
     }, 60_000)
 
     it('a failure in the middle writes nothing: no half split', async () => {

@@ -217,4 +217,68 @@ describe('a merge Organize applied, taken back with the requests layer on', () =
     const ids = everyItem(after).map(([, , id]) => id)
     expect(new Set(ids).size).toBe(ids.length)
   }, 60_000)
+
+  /** Every reply of the node's threads, wherever it hangs: under a message of his, under a first post. */
+  const everyReply = (all: OrgThread[]) => all.flatMap((t) => [
+    ...(((t.opener as unknown as { replies?: Reply[] } | undefined)?.replies ?? []).filter((r) => r.from !== 'opener').map((r) => [t.id, r.id, r.text])),
+    ...t.messages.flatMap((m) => ((m as unknown as { replies?: Reply[] }).replies ?? []).map((r) => [t.id, r.id, r.text])),
+  ])
+  const post = (node: string, text: string, min: number) => ({ text, at: at(min), from: 'task', by: `task:${node}` })
+  const opened = (node: string, id: string, title: string, text: string, min: number, messages: unknown[] = []) =>
+    ({ id, title, titled: true, state: 'answered', createdAt: at(0), updatedAt: at(60), by: `task:${node}`, messages, opener: post(node, text, min) }) as unknown as OrgThread
+  async function seedOpened(node: string, threadsOf: OrgThread[], numberFirst = true): Promise<void> {
+    const dir = path.join(WALNUT_HOME, 'org', 'threads')
+    await fsp.mkdir(dir, { recursive: true })
+    await fsp.writeFile(path.join(dir, `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads: threadsOf }))
+    if (numberFirst) await store.writeThreadsFor(node, (cur) => ({ file: cur, out: null }))
+  }
+  const FIRST = 'The greenhouse heater tripped again last night.'
+
+  it('two threads the node opened, no message of his: the first post the merge filed under the kept thread\'s own first post comes off', async () => {
+    const node = 'node-split-back-posts-only'
+    await seedOpened(node, [opened(node, FROM, 'Greenhouse heater tripped again', FIRST, 5), opened(node, INTO, 'Greenhouse heater trips at night', 'The greenhouse heater trips at night.', 4)])
+    await store.mergeThread(node, FROM, INTO, `task:${node}`, { carry: true, undo: true })
+    // The merge filed it on the kept thread, which has no request but its own first post.
+    expect(everyReply(await threads(node)).filter(([, , text]) => text === FIRST).map(([tid]) => tid)).toEqual([INTO])
+    const back = await splitBack(node, INTO, FROM, `task:${node}`)
+    expect([back.thread!.id, back.messages]).toEqual([FROM, []])
+    const after = await threads(node)
+    expect(everyReply(after).filter(([, , text]) => text === FIRST)).toEqual([])
+    expect((after.find((t) => t.id === FROM)!.opener as { text: string }).text).toBe(FIRST)
+    expect(after.some((t) => t.mergedInto)).toBe(false)
+  }, 60_000)
+
+  it('the merge is the node\'s first write with the requests layer on (the first post has no id yet): still one copy after the split back', async () => {
+    const node = 'node-split-back-first-write'
+    const [from, into] = seedOf(node)
+    await seedOpened(node, [{ ...from, opener: post(node, FIRST, 5) } as OrgThread, { ...into, opener: post(node, 'The greenhouse heater trips at night.', 4) } as OrgThread], false)
+    await store.mergeThread(node, FROM, INTO, `task:${node}`, { carry: true, undo: true })
+    expect(everyReply(await threads(node)).filter(([, , text]) => text === FIRST).length).toBe(1)
+    await splitBack(node, INTO, FROM, `task:${node}`)
+    const after = await threads(node)
+    expect(everyReply(after).filter(([, , text]) => text === FIRST)).toEqual([])
+    expect((after.find((t) => t.id === FROM)!.opener as { text: string }).text).toBe(FIRST)
+  }, 60_000)
+
+  it('new words written into the reply the merge filed (the same id) are a reply of their own: the split back never deletes it', async () => {
+    const node = 'node-split-back-rewritten'
+    const [from, into] = seedOf(node)
+    await seedOpened(node, [{ ...from, opener: post(node, FIRST, 5) } as OrgThread, { ...into, opener: post(node, 'The greenhouse heater trips at night.', 4) } as OrgThread])
+    await store.mergeThread(node, FROM, INTO, `task:${node}`, { carry: true, undo: true })
+    const filed = everyReply(await threads(node)).find(([, , text]) => text === FIRST)!
+    const NEW = 'NEW RESULT: the breaker was replaced and the heater holds.'
+    // The write layer puts new words into the newest unread reply and keeps its id (thread-requests-replies.ts fileOne): here, by hand.
+    const rewrite = (rs?: Reply[]) => rs?.map((r) => (r.id === filed[1] ? { ...r, text: NEW } : r))
+    await store.writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id !== INTO ? t : {
+      ...t, messages: t.messages.map((m) => ({ ...m, ...((m as unknown as { replies?: Reply[] }).replies ? { replies: rewrite((m as unknown as { replies?: Reply[] }).replies) } : {}) })),
+    } as OrgThread)) }, out: null }), { move: true })
+    expect(everyReply(await threads(node)).filter(([, id]) => id === filed[1]).map(([, , text]) => text)).toEqual([NEW])
+    await splitBack(node, INTO, FROM, `task:${node}`)
+    const after = await threads(node)
+    // The new words are still a reply, once, under its own id and under the message it hung under (which went home
+    // with its thread); the first post is back on its own thread too, and nothing holds its words twice.
+    expect(everyReply(after).filter(([, , text]) => text === NEW).map(([, id]) => id)).toEqual([filed[1]])
+    expect(everyReply(after).filter(([, , text]) => text === FIRST)).toEqual([])
+    expect((after.find((t) => t.id === FROM)!.opener as { text: string }).text).toBe(FIRST)
+  }, 60_000)
 })

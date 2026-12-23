@@ -46,8 +46,8 @@ export interface GuardContext extends Pick<SettleOpts, 'now' | 'tasks'> {
   /**
    * Ids of replies this write takes off on purpose: the first post of a merged thread, which the
    * merge filed on the kept thread as a reply and a split back puts on its own thread again
-   * (thread-unmerge.ts). Each must be the first post of a reshaped thread after the write; the rules
-   * then read the file before the write without them.
+   * (thread-unmerge.ts). Each must hold, word for word, the first post of a reshaped thread after
+   * the write; the rules then read the file before the write without them.
    */
   taken?: ReadonlySet<string>;
 }

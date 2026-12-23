@@ -271,6 +271,50 @@ describe('a merge taken back: the merged thread is a thread again under its own 
     }
   })
 
+  it('only out of the thread its record says it went into: a chain names the merge to split back first, an unrelated thread is refused', () => {
+    const before = roundTrip(file(heaterAgain(), heaterFan(), heaterNight()))
+    // The first went into the fan thread, which went into the night thread.
+    const chain = merge(merge(before, A, A2, 100), A2, B, 101)
+    for (const named of [A2, B]) expect(() => unmergeThread(chain, named, A, 'human', at(110)), named).toThrow(/went into "Greenhouse heater fan rattles", which was merged into "Greenhouse heater trips at night" since: split that merge back first/)
+    // A thread it never went into.
+    const one = merge(before, A, B, 100)
+    expect(() => unmergeThread(one, A2, A, 'human', at(110))).toThrow(/was not merged into this one: it went into "Greenhouse heater trips at night"/)
+    // The same holds for a thread that kept only its first post: nothing comes back half.
+    const post = { text: 'The greenhouse heater tripped again last night.', at: at(5), from: 'task', by: BY }
+    const first = { id: A, title: 'Greenhouse heater tripped again', titled: true, state: 'answered', createdAt: at(5), updatedAt: at(5), by: BY, messages: [], opener: post } as unknown as OrgThread
+    const posted = roundTrip(file(first, { ...heaterFan(), opener: { ...post, text: 'The heater fan rattles.', at: at(3) } } as OrgThread, { ...heaterNight(), opener: { ...post, text: 'The greenhouse heater trips at night.', at: at(4) } } as OrgThread))
+    const inner = roundTrip(mergeThreads(posted, A, A2, BY, at(100), { carry: true, undo: true }).file)
+    const outer = roundTrip(mergeThreads(inner, A2, B, BY, at(101), { carry: true, undo: true }).file)
+    expect(() => unmergeThread(outer, B, A, 'human', at(110))).toThrow(/split that merge back first/)
+    expect(() => unmergeThread(outer, A2, A, 'human', at(110))).toThrow(/split that merge back first/)
+  })
+
+  it('a reply-to on a third thread that named the first post where the merge filed it names it at home', () => {
+    const post = { id: 'rp-00000000a001', text: 'The greenhouse heater tripped again last night.', at: at(5), from: 'task', by: BY }
+    const first = { ...heaterAgain(), opener: post } as OrgThread
+    const night = { ...heaterNight(), opener: { ...post, id: 'rp-00000000b001', text: 'The greenhouse heater trips at night.', at: at(4) } } as OrgThread
+    const merged = roundTrip(mergeThreads(roundTrip(file(first, heaterFan(), night)), A, B, BY, at(100), { carry: true, undo: true }).file)
+    // As the write layer files it (thread-message-numbers.ts carryFirstPosts), and a reply-to on a third thread naming it there.
+    const filed = { id: post.id, at: post.at, filedAt: at(100), kind: 'update', from: 'summary', text: post.text, name: 'A2', was: { thread: A, n: 1 } }
+    const there = { ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, messages: t.messages.map((m) => (m.id === B_1 ? { ...m, replies: [filed] } : m)) }
+      : t.id === A2 ? { ...t, messages: t.messages.map((m) => ({ ...m, replyTo: { thread: B, id: post.id } })) } : t)) as OrgThread[] }
+    const r = unmergeThread(there, B, A, 'human', at(110))!
+    expect(r.taken).toEqual([post.id])
+    const replyTo = (t: OrgThread) => t.messages.map((m) => (m as unknown as { replyTo?: unknown }).replyTo)
+    expect(replyTo(of(r.file, A2))).toEqual([{ thread: A, id: post.id }])
+    expect((of(r.file, B).messages.find((m) => m.id === B_1) as unknown as { replies: unknown[] }).replies).toEqual([])
+    expect(of(r.file, A).opener).toMatchObject({ id: post.id, text: post.text })
+    // New words written into that reply since (the same id): it is the kept thread's reply now, and stays, with his mark.
+    const rewritten = { ...there, threads: there.threads.map((t) => (t.id === B ? { ...t, messages: t.messages.map((m) => (m.id === B_1 ? { ...m, replies: [{ ...filed, text: 'NEW RESULT: the breaker was replaced.', acted: { how: 'ack', at: at(105) } }] } : m)) } : t)) as OrgThread[] }
+    const kept = unmergeThread(rewritten, B, A, 'human', at(110))!
+    expect(kept.taken).toEqual([])
+    expect((of(kept.file, B).messages.find((m) => m.id === B_1) as unknown as { replies: Array<{ id: string; text: string; acted?: unknown }> }).replies.map((x) => [x.id, x.text, !!x.acted])).toEqual([[post.id, 'NEW RESULT: the breaker was replaced.', true]])
+    expect(of(kept.file, A).opener?.text).toBe(post.text)
+    // The guard takes a named reply off only when it holds the first post's words: a real reply named as taken is a reply gone.
+    const lost = { ...kept.file, threads: kept.file.threads.map((t) => (t.id === B ? { ...t, messages: t.messages.map((m) => (m.id === B_1 ? { ...m, replies: [] } : m)) } : t)) as OrgThread[] }
+    expect(() => guardWrite(rewritten, lost, { now: T0 + 200 * 60_000, reshaped: new Set([A, B]), taken: new Set([post.id]) })).toThrow(/a reply would be gone/)
+  })
+
   it('a kept thread that moved to another node since is refused in words, nothing made', () => {
     const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
     const moved = { ...merged, threads: merged.threads.map((t) => (t.id === B ? { ...t, closed: { how: 'dropped', at: at(105), by: 'human', told: true }, movedTo: { task: 'node-orchard', title: 'Orchard', at: at(105), by: 'human', kind: 'work' } } as OrgThread : t)) }
@@ -385,6 +429,17 @@ describe('Organize\'s rule 1 holds the write: nothing he has not seen reads as s
     const back = unmergeThread(merged, B, A, 'human', at(110))!.file
     expect(() => guardWrite(merged, back, ctx(A, B))).not.toThrow()
     expect(of(roundTrip(back), A).reply).toBe(noted.reply)
+  })
+
+  it('words that would be gone are not found inside another card\'s longer paragraph', () => {
+    const short = { ...heaterAgain(), reply: 'Work done.', replyAt: at(31) } as OrgThread
+    // An unrelated card he has not read, whose summary holds the same words inside a longer sentence.
+    const other = thread(A2, 'Shed roof', [q(A2_1, 40, 'Is the shed roof patched?', 'The roof is patched.')], { reply: 'Work done. The shed roof is patched and dry.', replyAt: at(41), reply_by: BY, reactedAt: at(40) })
+    const merged = merge(roundTrip(file(short, other, heaterNight())), A, B, 100)
+    const back = unmergeThread(merged, B, A, 'human', at(110))!.file
+    expect(() => guardWrite(merged, back, ctx(A, B))).not.toThrow()
+    const lost = { ...back, threads: back.threads.map((t) => { if (t.id !== A) return t; const { reply: _r, replyAt: _a, latest: _l, latest_at: _t, ...rest } = t; return rest as OrgThread }) }
+    expect(() => guardWrite(merged, lost, ctx(A, B))).toThrow(/you have not seen would read as seen, or be gone/)
   })
 
   it('refused when the merged thread\'s unseen summary would be gone', () => {
