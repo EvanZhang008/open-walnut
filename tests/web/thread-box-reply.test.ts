@@ -72,6 +72,8 @@ let active: Element | null = null
   const set = new WeakSet<object>()
   Object.defineProperty(area, 'value', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { set.add(this); this.textContent = v } })
   Object.defineProperty(area, 'defaultValue', { configurable: true, get(this: Element) { return this.textContent }, set(this: Element, v: string) { if (!set.has(this)) this.textContent = v } })
+  // This DOM has no caret; a refused send puts one after the words it gives back.
+  Object.defineProperty(area, 'setSelectionRange', { configurable: true, value: () => {} })
   dom.window.HTMLElement.prototype.focus = function focus(this: Element) { active = this }
   ;(dom.document as unknown as Record<string, unknown>).oninput = null
 }
