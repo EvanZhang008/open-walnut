@@ -819,12 +819,14 @@ export function useChat(agentId: string = 'general', conversationId: string | nu
   useEvent('session:result', (data) => {
     if (agentIdRef.current !== 'general') return;
     flushTextDelta();
-    const { result, taskId: eventTaskId, isError,
+    const { result: last, answerBefore, taskId: eventTaskId, isError,
             taskTitle, taskProject } = data as {
-      result?: string; taskId?: string; sessionId?: string; isError?: boolean;
+      result?: string; answerBefore?: string[]; taskId?: string; sessionId?: string; isError?: boolean;
       taskTitle?: string; taskProject?: string;
     };
-    if (!result || isError) return;
+    if (!last || isError) return;
+    // The turn's whole answer: a reply it had ended on before a Stop hook's note, then what it added.
+    const result = [...(answerBefore ?? []), last].join('\n\n');
     const prefix = '**Session Result**';
     const taskRef = eventTaskId ? buildTaskRef(eventTaskId, taskTitle, taskProject) : null;
     const content = taskRef

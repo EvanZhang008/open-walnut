@@ -2439,7 +2439,7 @@ export class ClaudeCodeSession {
       if (source !== 'state-running' || this._turnResultEmitted) this._personLineWait.turnReset()
       this._turnTexts.clear()
       this._lastReplyId = undefined
-      this._keptReplies.clear()
+      this._keptReplies = new Map()
       this._turnOpenLine = this._pendingOpenLine
       this._pendingOpenLine = undefined
       this._turnSeq++
@@ -2510,10 +2510,11 @@ export class ClaudeCodeSession {
     })
   }
 
-  /** The turn's kept replies as its result carries them (sessions/turn-answer.ts). */
-  private _answerBefore(): { answerBefore?: string[] } {
+  /** The turn's kept replies, for the one result that carries them (sessions/turn-answer.ts); an error carries none. */
+  private _takeAnswerBefore(isError?: boolean): { answerBefore?: string[] } {
     const texts = [...this._keptReplies.values()].filter((t) => t.trim())
-    return texts.length > 0 ? { answerBefore: texts } : {}
+    this._keptReplies = new Map()
+    return texts.length > 0 && !isError ? { answerBefore: texts } : {}
   }
 
   /** The reply-language check sent these messages back: they leave this turn's window (_turnTexts). */
@@ -2679,7 +2680,7 @@ export class ClaudeCodeSession {
       // that summary IS the turn's real answer). Error: the stored error text is
       // the signal; fullText would be pre-error prose.
       result: outcome?.isError ? (outcome.resultText ?? this.fullText) : this.fullText,
-      ...(isError ? {} : this._answerBefore()),
+      ...this._takeAnswerBefore(isError),
       // The words its withheld result already said (announceOwnEnd 'withheld'): heard, not read again.
       ...(!isError && outcome?.saidText !== undefined && outcome.saidText === this.fullText ? { wordsSaid: true as const } : {}),
       isError,
@@ -3946,7 +3947,7 @@ export class ClaudeCodeSession {
     this.fullText = ''
     this._turnTexts.clear()
     this._lastReplyId = undefined
-    this._keptReplies.clear()
+    this._keptReplies = new Map()
     this._emittedAssistantText = false  // Fresh process — nothing streamed yet
     this._failedLocalCommandThisTurn = false
     this._settledCommandFailure = false
@@ -5793,6 +5794,7 @@ export class ClaudeCodeSession {
         _lastEmittedText: this._lastEmittedText, _currentStreamMsgId: this._currentStreamMsgId,
         _warnedUnknownTypes: this._warnedUnknownTypes, _turnStartTs: this._turnStartTs,
         _firstThinkingTs: this._firstThinkingTs, _firstTextTs: this._firstTextTs, _firstToolTs: this._firstToolTs,
+        _keptReplies: this._keptReplies,
       }
       const eventAt = this._lastJsonlEventTs
       const offset = transport.fileSize
@@ -5880,6 +5882,7 @@ export class ClaudeCodeSession {
       this._toolInputFilePaths = new Map()
       this._emittedStreamKeys = new Set()
       this._lastEmittedText = new Map()
+      this._keptReplies = new Map()
       this._currentStreamMsgId = null
       this._warnedUnknownTypes = new Set()
       // No call of the turn before is open in the one this write starts (person-line-wait.ts).
@@ -10184,7 +10187,7 @@ export class ClaudeCodeSession {
         if ((msg as unknown as { isSynthetic?: unknown }).isSynthetic === true && !msg.parent_tool_use_id && this.claudeSessionId && this._lastReplyId
             && !this._isHistoryLine() && stopHookNote(msg.message?.content) && !sentBackKind(msg.message?.content, new Date().toISOString())) {
           // An older hook asked for the whole reply again: the turn's answer is that one alone.
-          if (asksWholeAgain(msg.message?.content)) this._keptReplies.clear()
+          if (asksWholeAgain(msg.message?.content)) this._keptReplies = new Map()
           else this._keptReplies.set(this._lastReplyId, this._turnTexts.get(this._lastReplyId) ?? '')
           bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, msgId: this._lastReplyId, ...(heldForReadback(msg.message?.content) ? { heldFor: readbackHoldKind(msg.message?.content) } : {}), ...(asksWholeAgain(msg.message?.content) ? { wholeAgain: true as const } : {}) },
             ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
@@ -10550,6 +10553,8 @@ export class ClaudeCodeSession {
             runningBgTasks: this._runningBgCount(), cliState: this._cliSessionState,
           })
           if (typeof result.result === 'string' && result.result) this.fullText = result.result
+          // What was added below a kept reply stays with it when a later summary becomes the result.
+          if (this._keptReplies.size > 0 && typeof result.result === 'string') this._keptReplies.set(this._lastReplyId ?? 'withheld', result.result)
           if (result.total_cost_usd !== undefined) this._lastResultCost = result.total_cost_usd
           // #870 (`Turn.deferredSettle`): record the withheld outcome so the turn later
           // completes WITH it. Pre-fix, the drain lane (_completeTurnOnIdle) hardcoded
@@ -11025,7 +11030,7 @@ export class ClaudeCodeSession {
             // (incident ed347bde — see _turnGen).
             turnGen: this._turnGen,
             result: resultText,
-            ...(effectiveIsError ? {} : this._answerBefore()),
+            ...this._takeAnswerBefore(effectiveIsError),
             totalCost: result.total_cost_usd,
             costDelta,
             duration: result.duration_ms,
