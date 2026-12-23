@@ -1,4 +1,5 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
+import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -237,4 +238,17 @@ test('unsaved work is asked about before a window closes or the app quits, and a
     expect((await windows(a)).length).toBe(1)
     await a.evaluate(({ dialog }) => { dialog.showMessageBoxSync = (() => 1) as never })
   } finally { server.close() }
+})
+
+test('a second start hands over to the app that runs, and ends without an error', async ({ baseURL }) => {
+  const a = await launch(new URL(baseURL!).port)
+  await consolePage(a)
+  const [program, ...args] = a.process().spawnargs
+  const second = spawn(program!, args.filter((s) => !/^--(inspect|remote-debugging)/.test(s)), { env: { ...process.env, WALNUT_DESKTOP_USER_DATA: data } })
+  let said = ''
+  for (const out of [second.stdout, second.stderr]) out.on('data', (d) => { said += String(d) })
+  const code = await new Promise((ends) => { second.once('exit', ends); setTimeout(() => { second.kill(); ends('still there') }, 20_000) })
+  expect(said).not.toMatch(/JavaScript error|Session can only|UnhandledPromise/)
+  expect(code).toBe(0)
+  expect((await windows(a)).length).toBe(1)
 })

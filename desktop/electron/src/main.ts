@@ -5,6 +5,7 @@
  * starts, stops or updates a server; in that app's place it does (server/installed.ts).
  */
 import { takeOldChoices, versionStarted } from './first-start'
+import './quit-ends'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import path from 'node:path'
 import { CONSOLE_PERMISSIONS } from '../../../desktop-windows/src/model'
@@ -451,7 +452,6 @@ else {
     })()
   })
   app.on('window-all-closed', () => { if (ready) app.quit() })
-  app.on('quit', () => log('app_quit'))
   void app.whenReady().then(async () => {
     log('app_launched', { version: VERSION, chrome: process.versions.chrome, pid: process.pid })
     if (BACKGROUND && process.platform === 'darwin') app.setActivationPolicy('accessory')
