@@ -245,8 +245,9 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     // Boxed (threads_card_boxes, 2026-12-05): a box with its own Acknowledge takes the card's away.
     // Boxed and listed For your information (group "read", the one rule of 2026-12-08: whatever he
     // must act on has a button): with no box Acknowledge the card keeps its own, whatever its state.
-    expect(card).toMatch(/else if cardAckDrawn, let cardAck = OrgThreadEntries\.cardAck\(entries, owes: owesHim\) \{/);
-    expect(card).toMatch(/var cardAckDrawn: Bool \{\s*!closed && !known && !waitsOnHim && boxes\?\.hasAck != true\s*&& \(OrgThreadTriage\.showsAcknowledge\(t\) \|\| \(boxes != nil && t\.group == "read"\)\)\s*&& OrgThreadEntries\.cardAck\(entries, owes: owesHim\) != nil\s*\}/);
+    expect(card).toMatch(/else if cardAckDrawn, let cardAck \{/);
+    expect(card).toMatch(/var cardAck: OrgThreadEntries\.CardAck\? \{[\s\S]{0,400}return OrgThreadEntries\.cardAck\(entries, owes: owesHim\)\s*\}/);
+    expect(card).toMatch(/var cardAckDrawn: Bool \{\s*!closed && !known && !waitsOnHim && boxes\?\.hasAck != true\s*&& \(OrgThreadTriage\.showsAcknowledge\(t\) \|\| \(boxes != nil && t\.group == "read"\)\)\s*&& cardAck != nil\s*\}/);
     expect(card).toMatch(/if waitsOnHim, canFollowUp, !choices\.isEmpty \{/);
     // The tools on the last line are the family's quiet tool.
     // A Menu drawn small grows its own frame to a finger (walnutMenuTouch, WalnutTouchTarget.swift).
