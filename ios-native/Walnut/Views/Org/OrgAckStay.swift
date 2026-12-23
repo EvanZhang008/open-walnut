@@ -4,7 +4,8 @@ import Foundation
 /// then every greyed card of that list leaves together (experiment `threads_ack_stays`; the web's
 /// rule for the phone, 2026-12-06: he picked "show it for three minutes, then it goes", over a card
 /// that greys and leaves after three seconds while he reads the next one; 2026-12-07 he asked for
-/// five minutes instead of three). The phone's twin of the web's
+/// five minutes instead of three). With Clear all (`threads_ack_clear`) no timer runs: the page stays
+/// still (2026-12-23) and they leave at his key. The phone's twin of the web's
 /// `web/src/components/org/ack-stay.ts` (ACK_STAY_MS).
 ///
 /// The server gets each Acknowledge at once; a greyed card is only the list's own picture of it,

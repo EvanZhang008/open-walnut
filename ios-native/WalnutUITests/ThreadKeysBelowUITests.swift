@@ -387,7 +387,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
     /// own fold makes it one line, and Show opens it again.
     func testTheLastAcknowledgeGreysTheCardWhereItStands() throws {
         long = true
-        let app = try launch(at: Self.garden)
+        // The list's timer would run out within the wait below: with Clear all no clock takes the card.
+        let app = try launch(at: Self.garden, ["-walnut.debugAckStaySeconds", "2"])
         let card = element(app, "org.thread.\(Self.garden)")
         let ack = card.buttons["org.thread.box.ack"].firstMatch
         XCTAssertTrue(bringIntoSight(app, ack), "Acknowledge is not in sight")
@@ -396,6 +397,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { !self.labels(app, Self.garden, "org.thread.acked").isEmpty }, "it does not say he acknowledged it")
         let line = card.buttons["org.thread.row"].firstMatch
         XCTAssertFalse(line.waitForExistence(timeout: 3), "his press folded the card")
+        XCTAssertFalse(labels(app, Self.garden, "org.thread.acked").isEmpty, "the clock took the greyed card")
         XCTAssertEqual(card.frame.minY, was.minY, accuracy: 2, "his press moved the card")
         XCTAssertEqual(card.frame.height, was.height, accuracy: 24, "his press changed the card's height")
         shot(app, "1-greyed-where-it-stands")

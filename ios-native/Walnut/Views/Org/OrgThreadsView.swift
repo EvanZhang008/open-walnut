@@ -536,10 +536,10 @@ struct OrgThreadsView: View {
             let kinds = doneKinds
             ackStays.settle(threads, place: placeOf(threads, shared: shared)) { OrgThreadModel.inView($0, shared: shared, now: Date(), doneKinds: kinds) }
         }
-        // The list's one timer: when it runs out every greyed card leaves together, in one motion.
+        // The list's one timer (`ackEnd`): when it runs out every greyed card leaves together, in one motion.
         // A press while they fade restarts it (this task is cancelled) and they stay.
-        .task(id: ackStays.end) {
-            guard let end = ackStays.end else { return }
+        .task(id: ackEnd) {
+            guard let end = ackEnd else { return }
             try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
             guard !Task.isCancelled else { return }
             // Seen late (back from the background or a sleep): simply gone, never a motion half run.
@@ -558,7 +558,7 @@ struct OrgThreadsView: View {
             Task { @MainActor in if feedOn, feed.isDue { feedTick += 1 } }
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active, ackFading.isEmpty, ackFadingBoxes.isEmpty, let end = ackStays.end, Date() >= end else { return }
+            guard phase == .active, ackFading.isEmpty, ackFadingBoxes.isEmpty, let end = ackEnd, Date() >= end else { return }
             Task { await releaseAckStays(animated: false) }
         }
         // A thread whose work waits on his approval: its fold opens, once per approval.
@@ -620,7 +620,7 @@ struct OrgThreadsView: View {
             ackUndoBoxes: ackStaysOn && !stayed ? ackStays.undoBoxes(t.id) : [],
             onAckUndo: { undoPress(t, box: $0) },
             onDescribe: { await store.edit(t.id, .describe($0)) },
-            onClearAll: ackStaysOn && stayed && ServerClientSettings.shared.isOn(OrgAckClearKey.experimentID)
+            onClearAll: ackStaysOn && stayed && clearsHimself
                 ? { Task { await releaseAckStays(animated: !reduceMotion, but: ackStays.unanswered.union(store.writing), clears: true) } } : nil,
             onEdit: { sendEdit(t, $0, card: false, leaving: leaving, stayed: stayed) },
             onCardAck: { sendEdit(t, $0, card: true, leaving: leaving, stayed: stayed) },
@@ -1346,10 +1346,15 @@ struct OrgThreadsView: View {
         .modifier(OrgThreadFeedHeadMark(hold: feedOn ? feed : nil, key: id, spacing: Self.cardSpacing) { landFeed($0) })
     }
 
+    private var clearsHimself: Bool { ServerClientSettings.shared.isOn(OrgAckClearKey.experimentID) }
+    /// When the greyed cards leave by themselves. Nil where he has Clear all: the page stays still, and
+    /// they go at his key alone (web useAckStay).
+    private var ackEnd: Date? { clearsHimself ? nil : ackStays.end }
+
     /// While a group holds greyed cards (`OrgAckStay`): "· 2 acknowledged, 1 handled" and the timer's pie.
     @ViewBuilder
     private func ackedNote(_ acked: OrgAckStay.Greyed) -> some View {
-        if acked.total > 0 { OrgAckStayCount(greyed: acked, end: ackStays.end) }
+        if acked.total > 0 { OrgAckStayCount(greyed: acked, end: ackEnd) }
     }
 
     /// The head of a group always open (the switch off): its name and count, never a button.
