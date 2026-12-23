@@ -363,8 +363,24 @@ XCB=(-project Walnut.xcodeproj -scheme Walnut -destination "platform=iOS Simulat
 look_ended
 UI_RUN=(bash tests/ui/run-ui-tests.sh "$@")
 [ "$STUB" = 0 ] || UI_RUN=(bash tests/ui/with-ui-stub.sh "$OUT/stub.log" "${UI_RUN[@]}")
+# On a runner the wall-clock perf gates are left to the Macs, as CI's own iOS job leaves them: one list,
+# IOS_CI_SKIP_UNIT in the sources' .github/workflows/ci.yml. A shared runner misses them by up to 2.7x,
+# so a red there says nothing of the code (2026-12-23: 4 to 12 of them over budget at 1.4 to 2.2x in
+# every full unit run on macos-26, a different set each time). A run that names its own tests runs them.
+RUNNER_SKIP=()
+if [ "$RUNNER" = 1 ] && [ "$MODE" = unit ]; then
+  NAMED=0; for arg in "$@"; do case $arg in -only-testing*) NAMED=1 ;; esac; done
+  # The sources' own list; else (none there, or a commit older than it) the one beside this script.
+  for CI_YML in ../.github/workflows/ci.yml "${SIM_LIB%/scripts/lib/sim-device.sh}/.github/workflows/ci.yml"; do
+    [ "$NAMED" = 0 ] && [ -f "$CI_YML" ] || continue
+    while IFS= read -r skip; do RUNNER_SKIP+=("$skip"); done \
+      < <(awk '/IOS_CI_SKIP_UNIT: >-/ { on = 1; next } on && $1 ~ /^-skip-testing:/ { print $1; next } on { exit }' "$CI_YML")
+    [ ${#RUNNER_SKIP[@]} = 0 ] || break
+  done
+  [ "$NAMED" = 1 ] || echo "remote-run: the perf gates are left to the Macs on a runner: ${#RUNNER_SKIP[@]} skipped (IOS_CI_SKIP_UNIT in $CI_YML)"
+fi
 case $MODE in
-  unit) "${XCBB[@]}" test "${XCB[@]}" -resultBundlePath "$OUT/Test.xcresult" -only-testing:WalnutTests "$@" & ;;
+  unit) "${XCBB[@]}" test "${XCB[@]}" -resultBundlePath "$OUT/Test.xcresult" -only-testing:WalnutTests ${RUNNER_SKIP[@]+"${RUNNER_SKIP[@]}"} "$@" & ;;
   build) "${XCBB[@]}" build-for-testing "${XCB[@]}" "$@" & ;;
   # This run holds its simulator alone (its own lock, or the queue's lease): the UI runner takes
   # no lane lock of the machine's on top (one would be the owner's own lane a).
