@@ -2282,6 +2282,33 @@ scroll), `tests/e2e/browser/thread-clear-all-top-keys.spec.ts` (one card alone r
 4.5 s after the press), `tests/e2e/browser/thread-clear-all-top-boxes.spec.ts` and
 `tests/e2e/browser/thread-clear-all-cut-card.spec.ts` (a greyed box let go by a greyed card's key).
 
+### threads_feed_stable: where a card that enters a Threads list is drawn
+
+One rule decides it for every view of the same threads, and each view calls it and never writes its
+own: `showsNewAtTop({ atTop, typing })` in `web/src/components/org/shows-new-at-top.ts`. The list's
+order (`kept-order.ts`), its feed (`useFeedHold.ts` `waitingIn`) and its scroll keeper
+(`useScrollAnchor`'s `topFree`) all read it through `useShowsNewAtTop`.
+
+- **At the very top of the list, typing in no field of it:** the list is in its true order, newest
+  change first. Every card that enters, in any group, is drawn at once and in view, with no dot. The
+  keeper lets go only for a card that entered or was placed again above the row it holds; a card
+  above that only changes size, or only leaves, is held as everywhere else.
+- **Scrolled down, or typing or dictating in a card's field:** nothing he sees moves and no card is
+  placed again. A card that would land among the cards in view waits behind a red dot at its place;
+  one for him that lands above the view puts a dot at the top edge of the list.
+- **Typing lasts until the input that left the field has ended.** Leaving a field is the start of a
+  press, so the list takes its true order (and waiting cards land) only the frame after that press
+  ended, a key was released or the wheel turned (`let-go-input.ts`), and not while that input is in
+  the card he was writing in. Dictation counts from the press on the mic key until its last words
+  arrived (`utils/dictation-live.ts`).
+- **His return** (the page shown or the window focused again) lands what waits; the order is drawn
+  true again unless he is typing or dictating in a field of the list.
+- **A card he moves himself** (Unsnooze, Acknowledge, Undo, a reply, a choice, a drag) lands at
+  once: every write of his is noted in `web/src/api/own-thread-writes.ts`.
+
+Guards: `tests/web/shows-new-at-top.test.ts`, `tests/web/own-thread-writes-guard.test.ts`; in the
+browser `tests/e2e/browser/thread-feed-stable-rules.spec.ts` and `thread-feed-stable.spec.ts`.
+
 ### threads_compact: several unread replies become one
 
 2026-12-14, the approved design (section 5a). The agent said one thing at 03:05, corrected it at
