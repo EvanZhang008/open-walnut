@@ -144,6 +144,25 @@ async function talkAndPause(page: Page) {
   await micGain(page, QUIET)
 }
 
+/** A word of 1.3 s and the gap before the next, never a pause: the page itself talks on as soon as it has heard the quiet (its level ring fell by half), so a slow page or test never makes it longer. */
+async function wordAndGap(page: Page) {
+  await micGain(page, LOUD)
+  await page.waitForTimeout(1_300)
+  await page.getByTestId('voice-orb').evaluate((orb, [quiet, loud]) => new Promise<void>((done) => {
+    const gain = (window as unknown as { __micGain: (g: number) => void }).__micGain
+    const level = () => Number(orb.style.getPropertyValue('--voice-level'))
+    const from = level()
+    const seen = new MutationObserver(() => {
+      if (level() > from / 2) return
+      seen.disconnect()
+      gain(loud)
+      done()
+    })
+    seen.observe(orb, { attributes: true, attributeFilter: ['style'] })
+    gain(quiet)
+  }), [QUIET, LOUD] as const)
+}
+
 /** A few soft words: how long the person talks, below what voice activity calls speech. */
 async function talkSoftly(page: Page) {
   await micGain(page, SOFT)
@@ -243,8 +262,8 @@ function hasFfmpeg(): boolean {
   try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 10_000 }); return true } catch { return false }
 }
 
-/** How much of a clip is loud, when the last loud moment ended, and how long it is (ms), decoded by ffmpeg as the server decodes it. */
-function loudMs(clip: { audio: string; format: string }): { loud: number; lastLoud: number; total: number } {
+/** How much of a clip is loud, when the last loud moment ended, how long it is (ms), and how many words (sounds with a gap between) it holds, decoded by ffmpeg as the server decodes it. */
+function loudMs(clip: { audio: string; format: string }): { loud: number; lastLoud: number; total: number; words: number } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-voice-clip-'))
   try {
     const file = path.join(dir, `clip.${clip.format}`)
@@ -253,14 +272,16 @@ function loudMs(clip: { audio: string; format: string }): { loud: number; lastLo
     const step = 320 // 20 ms
     let loud = 0
     let lastLoud = 0
+    let words = 0
     for (let i = 0; i + step * 2 <= pcm.length; i += step * 2) {
       let sum = 0
       for (let k = 0; k < step; k++) sum += pcm.readInt16LE(i + k * 2) ** 2
       if (Math.sqrt(sum / step) / 32768 < LOUD / 6) continue
+      if (!words || i / 32 - lastLoud >= 60) words++
       loud += 20
       lastLoud = i / 32 + 20
     }
-    return { loud, lastLoud, total: pcm.length / 32 }
+    return { loud, lastLoud, total: pcm.length / 32, words }
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
@@ -837,16 +858,14 @@ export function registerVoiceConversationScenarios(): void {
     await page.route('**/api/stt/save', (route) => { clips.kept ??= route.request().postDataJSON(); return route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }) })
     await openVoice(page)
     // Two words with a gap too short for a pause: the first is in an earlier part of the recording, the last just before the cut.
-    await micGain(page, LOUD)
-    await page.waitForTimeout(1_300)
-    await micGain(page, QUIET)
-    await page.waitForTimeout(250)
+    await wordAndGap(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     await expect.poll(() => !!clips.kept).toBe(true)
     // Decoded the way the server does it: a recording cut while it goes on has no ending of its own.
     const [ahead, kept] = [loudMs(clips.ahead!), loudMs(clips.kept!)]
-    expect(kept.loud).toBeGreaterThan(1_800)
+    expect(kept.words).toBeGreaterThanOrEqual(2)
+    expect(ahead.words).toBe(kept.words)
     expect(Math.abs(ahead.loud - kept.loud)).toBeLessThanOrEqual(40)
     expect(Math.abs(ahead.lastLoud - kept.lastLoud)).toBeLessThanOrEqual(40)
     // It ends in the quiet, before the pause was over.
