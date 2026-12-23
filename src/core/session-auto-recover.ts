@@ -139,7 +139,8 @@ export class SessionAutoRecover {
   private readonly cfg: AutoRecoverConfig
   private readonly deps: AutoRecoverDeps
   /** Sessions being classified (stamp written, verdict not yet). */
-  private readonly classifying = new Set<string>()
+  /** Losses being classified, by when each was taken on (ms). */
+  private readonly classifying = new Map<string, number>()
   /** Deaths waiting to learn whether their host is shutting down (sessions/shutdown-death.ts). */
   private readonly shutdownChecks = new Set<string>()
   /** Losses of a host's rows waiting for that host's word on whether it recovers them (awaitHostVerdict). */
@@ -364,7 +365,7 @@ export class SessionAutoRecover {
 
   private startClassify(record: SessionRecord, cause: RestartLossCause, before: LossBefore, fallbackInFlight: boolean): void {
     const sid = record.claudeSessionId
-    this.classifying.add(sid)
+    this.classifying.set(sid, this.deps.now())
     void this.classify(record, cause, before, fallbackInFlight)
       .catch(async (err) => {
         log.session.warn('restart recovery: classification failed', {
@@ -1076,6 +1077,9 @@ export class SessionAutoRecover {
     this.queue.clear()
     this.hostNextStart.clear()
   }
+
+  /** When the loss of this session now being classified was taken on (ms): its row does not say it yet. */
+  takenOnAt(sessionId: string): number | undefined { return this.classifying.get(sessionId) }
 
   // ── Test-only introspection ──
   hasPending(sessionId: string): boolean { return this.tracked(sessionId) }

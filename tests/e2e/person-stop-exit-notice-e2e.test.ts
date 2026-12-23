@@ -320,6 +320,32 @@ describe('the exit of a CLI a person\'s Stop ended', () => {
  * minute folds into nothing: server.ts publishErrorNotification) and moves the task to Needs you.
  * A Stop still pending when the order ends is withdrawn by the case itself, so no retry of it is left.
  */
+describe('a process found dead with no exit code (its host restarted under it)', () => {
+  /** The exit found by a write to the dead process, `lossAt` = when restart recovery noted a death of this session. */
+  async function foundDead(lossAt: (spawnedAt: number) => number | null): Promise<{ cards: number }> {
+    const c = await cliRuns()
+    const spawnedAt = Date.now() - 60_000
+    c.a._spawnedAtMs = spawnedAt
+    const at = lossAt(spawnedAt)
+    if (at !== null) await tracker.updateSessionRecord(c.sid, { restartLoss: { at: new Date(at).toISOString(), cause: 'host_restart', lost: ['turn'], state: 'skipped', verdict: 'handed_back' } })
+    daemon.emitEvent('exit', { sid: c.sid, code: -1 })
+    return told(c, 1)
+  }
+
+  // 2026-12-23: three restarts of one host gave three cards for deaths already handed back, and a health alarm.
+  it('restart recovery took that death already: no second card', async () => {
+    expect(await foundDead((spawnedAt) => spawnedAt + 30_000)).toMatchObject({ cards: 0 })
+  })
+
+  it('nothing took it: one card', async () => {
+    expect(await foundDead(() => null)).toMatchObject({ cards: 1 })
+  })
+
+  it('what it took was an older process\'s death: one card', async () => {
+    expect(await foundDead((spawnedAt) => spawnedAt - 1)).toMatchObject({ cards: 1 })
+  })
+})
+
 describe('random orders of a person\'s Stop, its answer, the CLI\'s exit and a resume', () => {
   type Ev = 'stop' | 'confirm' | 'exit' | 'resume'
   const EVENTS: Ev[] = ['stop', 'confirm', 'exit', 'resume']

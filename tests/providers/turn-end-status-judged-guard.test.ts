@@ -399,7 +399,7 @@ describe('a session\'s status writes judge a row a person ended', () => {
     walk(functionNamed('personEndOutlives'), (n) => { if (ts.isReturnStatement(n)) judge.push(squash(n)) })
     expect(judge).toEqual(['returnendedByPerson(row)&&exiting.spawnedAtMs<=Date.parse(row.status_history![0]!.timestamp)'])
     // The process it reads is read before the exit forgets it.
-    expect(squash(exit).includes('constexiting:ExitingProcess={spawnedAtMs:this._spawnedAtMs,pid:this.pid}')).toBe(true)
+    expect(squash(exit).includes('constexiting:ExitingProcess={spawnedAtMs:this._spawnedAtMs,pid:this.pid,lost:code===-1}')).toBe(true)
   })
 
   it('the exit\'s turn end says a person\'s end by the same judgment as its writes, and by nothing else', () => {

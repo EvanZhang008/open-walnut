@@ -412,8 +412,9 @@ function keepPersonEnd(row: SessionRecord, patch: Partial<SessionRecord>, sessio
   return rest
 }
 
-/** The process an exit is about: when this object spawned it (ms, 0 for one it attached to) and its pid. */
-interface ExitingProcess { spawnedAtMs: number; pid: number | null }
+/** The process an exit is about: when this object spawned it (ms, 0 for one it attached to), its pid, and
+ *  `lost`: it was found dead, with no exit code anyone read (its host restarted under it, mostly). */
+interface ExitingProcess { spawnedAtMs: number; pid: number | null; lost?: boolean }
 
 /**
  * Is `row`'s end a person's end of the exiting process (their Stop the host confirmed, made after
@@ -8163,7 +8164,7 @@ export class ClaudeCodeSession {
     // reported as "Session Error" on a turn that had already succeeded).
     const cleanStderr = stderr ? stripCliStartupNoise(stderr) : ''
     // The process this exit is about, read before the fields below forget it (exitWriteOn).
-    const exiting: ExitingProcess = { spawnedAtMs: this._spawnedAtMs, pid: this.pid }
+    const exiting: ExitingProcess = { spawnedAtMs: this._spawnedAtMs, pid: this.pid, lost: code === -1 }
     // A line delivered to the exited process opens no later turn (a cold resume starts its own).
     this._clearTurnOpenLine(true)
 
@@ -8379,6 +8380,7 @@ export class ClaudeCodeSession {
         error: errMsg,
         ...(startRecovering ? { startRecovery: true } : {}),
         ...(byPerson ? { endedByPerson: true as const } : {}),
+        ...(exiting.lost ? { lostProcessSpawnedAt: exiting.spawnedAtMs } : {}),
       }, ['main-ai', 'session-runner'], { source: 'session-runner' })
     }
     let row: SessionRecord | null = null

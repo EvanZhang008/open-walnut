@@ -130,3 +130,30 @@ export async function noteRestartDeath(
     return false
   }
 }
+
+/**
+ * Did restart recovery take on the death of the process spawned at `spawnedAt`? Either the loss it is classifying
+ * now (`takenOnAt`), or the one on the record once it has a verdict: a loss still without one may be a shutdown
+ * check that ends in "no shutdown". It must be newer than the spawn, or it is an older process's; with no spawn
+ * time (0: attached after a server restart) the two cannot be told apart, so the error is told. Pure.
+ */
+export function restartLossCovers(loss: SessionRecord['restartLoss'], spawnedAt: number, takenOnAt?: number): boolean {
+  if (!(spawnedAt > 0)) return false
+  if (takenOnAt !== undefined && takenOnAt >= spawnedAt) return true
+  return !!loss?.verdict && loss.cause !== 'start_died' && Date.parse(loss.at) >= spawnedAt
+}
+
+/** restartLossCovers for a session as it stands. False when it cannot be read: the error is told. */
+export async function restartToldDeath(sessionId: string, spawnedAt: number): Promise<boolean> {
+  try {
+    const { getSessionAutoRecover } = await import('../session-auto-recover.js')
+    const takenOnAt = getSessionAutoRecover()?.takenOnAt(sessionId)
+    const { getSessionByClaudeId } = await import('../session-tracker.js')
+    return restartLossCovers((await getSessionByClaudeId(sessionId))?.restartLoss, spawnedAt, takenOnAt)
+  } catch (err) {
+    log.session.warn('restart recovery: a death could not be checked; its error is told', {
+      sessionId, error: err instanceof Error ? err.message : String(err),
+    })
+    return false
+  }
+}

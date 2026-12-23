@@ -366,6 +366,12 @@ export interface SessionErrorEvent {
    * the queue's hand-on; nothing else: no error card, push, phase move, turn-error hook or error row.
    */
   endedByPerson?: true;
+  /**
+   * The process was found dead with no exit code, and this object spawned it then (ms; 0: attached to it).
+   * A restart of its host ends one so, and restart recovery may have told that death already
+   * (sessions/restart-death.ts restartToldDeath): then this is no second error card.
+   */
+  lostProcessSpawnedAt?: number;
   /** delivery_failed only: the host did not answer in time and the batch is sent again then (ISO). */
   retryAt?: string;
   /**

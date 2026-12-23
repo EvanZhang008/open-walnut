@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { restartWitness } from '../../../src/core/sessions/restart-death.js'
+import { restartLossCovers, restartWitness } from '../../../src/core/sessions/restart-death.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
 const NOW = Date.parse('2026-11-04T20:28:00.000Z')
@@ -20,6 +20,33 @@ const rec = (over: Partial<SessionRecord>): SessionRecord => ({
   lastActiveAt: '2026-11-04T20:20:00.000Z', last_status_change: '2026-11-04T20:20:00.000Z',
   ...over,
 } as SessionRecord)
+
+// 2026-12-23: a host restarted three times. Each death was taken by restart recovery at the reconnect, and each
+// was found once more, up to three minutes later, by a write to the dead process: three error cards for deaths
+// already told, and a health alarm.
+describe('restartLossCovers: the exit of a process found dead later', () => {
+  const at = (iso: string) => Date.parse(iso)
+  const SPAWNED = at('2026-11-04T20:20:00Z')
+  const loss = { at: '2026-11-04T20:25:00Z', cause: 'host_restart', lost: ['turn'], state: 'skipped', verdict: 'handed_back' } as NonNullable<SessionRecord['restartLoss']>
+
+  it('is told already when a loss newer than its spawn has its verdict, or is being classified', () => {
+    expect(restartLossCovers(loss, SPAWNED)).toBe(true)
+    expect(restartLossCovers(undefined, SPAWNED, at('2026-11-04T20:25:00Z'))).toBe(true)
+  })
+
+  it('is an error of its own when it is a newer process\'s, its spawn is unknown, or nothing took it', () => {
+    // The replacement of a process recovery is still taking care of.
+    expect(restartLossCovers(loss, at('2026-11-04T20:26:00Z'), at('2026-11-04T20:25:00Z'))).toBe(false)
+    expect(restartLossCovers(loss, 0, at('2026-11-04T20:25:00Z'))).toBe(false)
+    expect(restartLossCovers(undefined, SPAWNED)).toBe(false)
+    expect(restartLossCovers({ ...loss, cause: 'start_died' }, SPAWNED)).toBe(false)
+  })
+
+  it('is an error of its own while its loss has no verdict: a shutdown check that may find no shutdown', () => {
+    expect(restartLossCovers({ ...loss, state: 'pending', verdict: undefined }, SPAWNED)).toBe(false)
+    expect(restartLossCovers({ ...loss, verdict: undefined, reason: 'no shutdown: the process died on its own' }, SPAWNED)).toBe(false)
+  })
+})
 
 describe('restartWitness', () => {
   it('a live session found dead across a reconnect is a restart\'s', () => {

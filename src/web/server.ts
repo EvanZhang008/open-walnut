@@ -7385,6 +7385,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       }
       const { inboxOwnsStartFailure } = await import('../core/human-inbox/item-start-notification.js')
       let shouldPublish = !(taskId && !isDeliveryFailure && await inboxOwnsStartFailure(taskId, sessionId).catch(() => false))
+      // Its host restarted under it, and restart recovery took that death: it resumes the session or hands
+      // it back in its own words. The exit found later by a write to the dead process is no second error.
+      const lostSpawnedAt = eventData<'session:error'>(event).lostProcessSpawnedAt
+      if (shouldPublish && sessionId && lostSpawnedAt !== undefined) {
+        const { restartToldDeath } = await import('../core/sessions/restart-death.js')
+        if (await restartToldDeath(sessionId, lostSpawnedAt)) {
+          shouldPublish = false
+          log.web.info('session error of a process its host restart ended: restart recovery tells it, no card', { sessionId, taskId })
+        }
+      }
       // A send the host did not answer in time goes out again by itself, and its
       // bubble says so: nothing for the user to do, so no card.
       if (isDeliveryFailure && retryAt) shouldPublish = false
