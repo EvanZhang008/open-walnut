@@ -19,6 +19,7 @@ import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../
 import { HOOK_CONTEXT_MAX, collectOpenItems } from '../../../src/core/sessions/open-items.js';
 import { notePlaceCompaction } from '../../../src/core/sessions/place-notice.js';
 import { INSTRUCTION_HOOK_PARTS, _resetPartsServed, notePartServed, splitAtLines } from '../../../src/core/sessions/instruction-hook-parts.js';
+import { MORE_HOOK_PARTS } from '../../../src/core/sessions/restatement-parts.js';
 import { WORDS_HOOK_PARTS } from '../../../src/core/sessions/user-words-readback.js';
 import { compactOpenItemsHooks } from '../../../src/providers/compact-open-items-hook.js';
 import { renderDue, type Due } from '../../../src/core/sessions/instruction-diff.js';
@@ -260,7 +261,7 @@ describe('a long restatement rides the hooks of its own, right after the compact
     const { sid } = await oldSession('lead');
     const main = await collectOpenItems(sid, Date.now(), { afterCompaction: true, parts: INSTRUCTION_HOOK_PARTS });
     // Only the one line on tools to load again stands ahead of them (loaded-tools.ts).
-        expect(main.text.replace(/^Tools: [^\n]*\n\n/, '').startsWith('Restated after the compaction, first because they are your role\'s first rules.')).toBe(true);
+        expect(main.text.replace(/^Tools: [^\n]*\n\n/, '')).toMatch(/^<system-reminder>\nWalnut \(role-rules\): Restated after the compaction, first because/);
     expect(main.text).not.toContain(FORWARD);
     expect(main.text.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
   });
@@ -279,11 +280,17 @@ describe('the hooks and the op agree', () => {
   it('every compaction hook\'s arguments are ones open_items takes, and the main hook falls back to the old call', () => {
     const groups = (compactOpenItemsHooks({})!.SessionStart as Array<{ matcher: string; hooks: Array<{ command: string }> }>);
     const commands = groups.flatMap((g) => g.hooks.map((h) => h.command));
-    expect(commands).toHaveLength(1 + INSTRUCTION_HOOK_PARTS + WORDS_HOOK_PARTS);
+    expect(commands).toHaveLength(1 + INSTRUCTION_HOOK_PARTS + WORDS_HOOK_PARTS + MORE_HOOK_PARTS);
     for (const c of commands) expect(z.object(op.input).strict().safeParse(args(c)).success, c).toBe(true);
-    expect(commands[0]).toMatch(/"parts":4\}' 2>\/dev\/null \|\| walnut tools call open_items '\{"hook":"compact"\}' 2>\/dev\/null \|\| true$/);
-    expect(commands.slice(1, 1 + INSTRUCTION_HOOK_PARTS).map((c) => args(c).part)).toEqual(Array.from({ length: INSTRUCTION_HOOK_PARTS }, (_, i) => i + 1));
-    expect(commands.slice(1 + INSTRUCTION_HOOK_PARTS).map((c) => args(c).words_part)).toEqual(Array.from({ length: WORDS_HOOK_PARTS }, (_, i) => i + 1));
+    // Each fallback asks for less: a host with an older `walnut` refuses what it does not know.
+    const calls = [...commands[0].matchAll(/open_items '(\{[^']*\})'/g)].map((m) => Object.keys(JSON.parse(m[1])));
+    expect(calls).toEqual([['hook', 'parts', 'words_parts', 'more_parts'], ['hook', 'parts', 'words_parts'], ['hook', 'parts'], ['hook']]);
+    expect(commands[0]).toMatch(/2>\/dev\/null \|\| true$/);
+    const numbers = (key: string) => commands.slice(1).map((c) => args(c)[key]).filter((n) => n !== undefined);
+    const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+    expect(numbers('part')).toEqual(upTo(INSTRUCTION_HOOK_PARTS));
+    expect(numbers('words_part')).toEqual(upTo(WORDS_HOOK_PARTS));
+    expect(numbers('more_part')).toEqual(upTo(MORE_HOOK_PARTS));
   });
 
   it('a part hook prints only the part the server names: an older server\'s whole readback prints nothing', () => {
@@ -298,6 +305,10 @@ describe('the hooks and the op agree', () => {
     expect(map({ text: 'the whole readback' }, { hook: 'compact', words_part: 1, words_of: 3 })).toEqual({});
     expect(map({ text: 'his words', wordsPart: { part: 1, of: 1 } }, { hook: 'compact', words_part: 1, words_of: 3 }))
       .toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'his words' } });
+    // And a hook of what the main one had no room for.
+    expect(map({ text: 'the whole readback' }, { hook: 'compact', more_part: 1, more_of: 4 })).toEqual({});
+    expect(map({ text: 'the ORG rules', morePart: { part: 1, of: 2 } }, { hook: 'compact', more_part: 1, more_of: 4 }))
+      .toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'the ORG rules' } });
     expect(map({ text: '', instructionPart: { part: 4, of: 3 } }, { hook: 'compact', part: 4, of: 4 })).toEqual({});
   });
 });

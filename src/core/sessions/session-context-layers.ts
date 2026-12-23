@@ -316,17 +316,24 @@ async function compactionParts(record: SessionRecord, task: Task | undefined, ho
     const { collectOpenItems } = await import('./open-items.js')
     const { INSTRUCTION_HOOK_PARTS } = await import('./instruction-hook-parts.js')
     const { WORDS_HOOK_PARTS } = await import('./user-words-readback.js')
+    const { MORE_HOOK_PARTS } = await import('./restatement-parts.js')
+    const morePieces = Promise.all(Array.from({ length: MORE_HOOK_PARTS }, (_, i) =>
+      attempt(`Walnut\'s note after a compaction, the rest, part ${i + 1} of ${MORE_HOOK_PARTS}`, collectOpenItems(sid, now, { afterCompaction: true, morePart: i + 1, moreOf: MORE_HOOK_PARTS, preview: true }), HOOK_MS)))
     // His own words, in hooks of theirs (user-words-readback.ts).
     const wordsPieces = Promise.all(Array.from({ length: WORDS_HOOK_PARTS }, (_, i) =>
       attempt(`Your words in this task, part ${i + 1} of ${WORDS_HOOK_PARTS}`, collectOpenItems(sid, now, { afterCompaction: true, wordsPart: i + 1, wordsOf: WORDS_HOOK_PARTS, preview: true }), HOOK_MS)))
     // The hooks every Claude Code session gets (compact-open-items-hook.ts): the main one, then one per part.
     const [main, ...pieces] = await Promise.all([
-      attempt('Walnut\'s note after a compaction', collectOpenItems(sid, now, { afterCompaction: true, parts: INSTRUCTION_HOOK_PARTS, wordsParts: WORDS_HOOK_PARTS, preview: true }), HOOK_MS),
+      attempt('Walnut\'s note after a compaction', collectOpenItems(sid, now, { afterCompaction: true, parts: INSTRUCTION_HOOK_PARTS, wordsParts: WORDS_HOOK_PARTS, moreParts: MORE_HOOK_PARTS, preview: true }), HOOK_MS),
       ...Array.from({ length: INSTRUCTION_HOOK_PARTS }, (_, i) =>
         attempt(`Changed default instructions, part ${i + 1} of ${INSTRUCTION_HOOK_PARTS}`, collectOpenItems(sid, now, { afterCompaction: true, part: i + 1, of: INSTRUCTION_HOOK_PARTS, preview: true }), HOOK_MS)),
     ])
     if (!main.ok) gaps.push(main.gap)
     else if (main.value.text) out.push(part('hook', 'Walnut\'s note after a compaction', 'Its open work, its place, the message hints and more, read again', main.value.text))
+    const more = await morePieces
+    gaps.push(...more.flatMap((p) => (p.ok ? [] : [p.gap])))
+    const rest = more.map((p) => (p.ok ? p.value.text ?? '' : '')).filter(Boolean).join('\n\n')
+    if (rest) out.push(part('more', 'The rest of Walnut\'s note', 'What the note had no room for, in hooks of its own', rest))
     const words = await wordsPieces
     gaps.push(...words.flatMap((p) => (p.ok ? [] : [p.gap])))
     const said = words.map((p) => (p.ok ? p.value.text ?? '' : '')).filter(Boolean).join('\n\n')

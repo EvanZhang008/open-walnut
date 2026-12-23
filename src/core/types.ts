@@ -4170,6 +4170,8 @@ export interface SessionRecord {
   /** A Walnut status question in this ACP thread ended before its answer (a stop, a timeout, a user
    *  prompt): the thread may hold it unanswered, so the next user prompt says so (acp-session.ts). */
   acpControlCut?: boolean;
+  /** ACP engines with no instructions channel: the compaction (`lastCompactUuid`) after which a message carried the session context again. */
+  acpContextAfterCompact?: string;
   /** ACP sessions only: current base model selected through session/set_config_option. */
   acpModel?: string;
   /** Provider-advertised display name for `acpModel`. Absent on records written

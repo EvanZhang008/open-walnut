@@ -3,7 +3,8 @@
  * reads a task session's Walnut context on the FIRST prompt of each new provider
  * thread, as one Walnut hint block, so a Main or a lead there knows its role.
  * Codex keeps its developer instructions, a lane keeps its persona prefix, and a
- * thread that already read it (a loaded or warm one) never gets it again.
+ * thread that already read it (a loaded or warm one) never gets it again, until its
+ * engine compacts: the first prompt went with the summary, so the next one carries it.
  */
 import fs from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +13,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-acp-session-context'));
 
 import { WALNUT_HOME } from '../../src/constants.js';
-import { _resetSessionTrackerForTesting, createSessionRecord } from '../../src/core/session-tracker.js';
+import { _resetSessionTrackerForTesting, createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { _resetForTesting, addTask } from '../../src/core/task-manager.js';
 import { AcpSession, SESSION_CONTEXT_HINT_KIND } from '../../src/providers/acp-session.js';
 import { parseHinted } from '../../src/core/hints/hint-format.js';
@@ -99,6 +100,49 @@ describe('first prompt of a new provider thread', () => {
     const { session, prompts } = sessionOn('opencode', fresh('old-thread'), { providerSessionId: 'old-thread', runtimeId: 'acp-old', taskId: 'task-old' });
     await session.sendAccepted('continue', 'qm-1');
     expect(prompts()).toEqual(['continue']);
+  });
+
+  it.each(['opencode', 'goose', 'gemini', 'pi'] as const)('%s compacted: the next message carries it again, once, a server restart in between or not', async (engine) => {
+    const sid = `compacted-${engine}`;
+    await createSessionRecord(sid, 'task-c', 'marina', '/tmp', { initialProcessStatus: 'idle', engine, acpRuntimeId: `acp-${sid}`, messageCount: 40 });
+    await updateSessionRecord(sid, { lastCompactUuid: 'acp-fall-1' } as never);
+    const again = () => sessionOn(engine, fresh(sid), { providerSessionId: sid, runtimeId: `acp-${sid}`, taskId: 'task-c' });
+    const first = again();
+    await first.session.sendAccepted('continue', 'qm-1');
+    await first.session.sendAccepted('and then', 'qm-2');
+    expect(first.prompts()[0]).toContain(ROLE);
+    expect(parseHinted(first.prompts()[0]).text).toBe('continue');
+    expect(first.prompts()[1]).toBe('and then');
+    const restarted = again();
+    await restarted.session.sendAccepted('go on', 'qm-3');
+    expect(restarted.prompts()).toEqual(['go on']);
+    await updateSessionRecord(sid, { lastCompactUuid: 'acp-fall-2' } as never);
+    await restarted.session.sendAccepted('next', 'qm-4');
+    expect(restarted.prompts()[1]).toContain(ROLE);
+  });
+
+  it('a prompt the worker took before the compaction, sent again after a restart: the next new one still carries it', async () => {
+    const sid = 'compacted-repeat';
+    await createSessionRecord(sid, 'task-c', 'marina', '/tmp', { initialProcessStatus: 'idle', engine: 'goose', acpRuntimeId: `acp-${sid}`, messageCount: 40 });
+    await updateSessionRecord(sid, { lastCompactUuid: 'acp-fall-1' } as never);
+    const start = fresh(sid);
+    const { session, prompts } = sessionOn('goose', (command, params) => (
+      command === 'acpSend' && params?.commandId === 'acp-prompt:qm-1' ? { ok: true, result: { accepted: true, repeated: true } } : start(command, params)
+    ), { providerSessionId: sid, runtimeId: `acp-${sid}`, taskId: 'task-c' });
+    await session.sendAccepted('taken before', 'qm-1');
+    await session.sendAccepted('new', 'qm-2');
+    await session.sendAccepted('after', 'qm-3');
+    expect(prompts()[1]).toContain(ROLE);
+    expect(prompts()[2]).toBe('after');
+  });
+
+  it('codex compacted: never, its developer instructions outlive the summary', async () => {
+    await createSessionRecord('cdx-compacted', 'task-x', 'marina', '/tmp', { initialProcessStatus: 'idle', engine: 'codex', acpRuntimeId: 'acp-cdx', messageCount: 40 });
+    await updateSessionRecord('cdx-compacted', { lastCompactUuid: 'acp-cc-1' } as never);
+    const { session, prompts } = sessionOn('codex', fresh('cdx-compacted'), { providerSessionId: 'cdx-compacted', runtimeId: 'acp-cdx', taskId: 'task-x' });
+    vi.spyOn(session as unknown as { buildAdapterEnv(): Promise<undefined> }, 'buildAdapterEnv').mockResolvedValue(undefined);
+    await session.sendAccepted('hello', 'qm-1');
+    expect(prompts()).toEqual(['hello']);
   });
 
   it('a thread established but never prompted (a restart in between, or another instance attached): still owed', async () => {

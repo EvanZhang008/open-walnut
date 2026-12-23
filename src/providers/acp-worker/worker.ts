@@ -527,8 +527,9 @@ export class AcpWorker {
 
   private async opPrompt(params: PromptParams): Promise<unknown> {
     if (params.control === 'self-report') return this.opControlPrompt(params)
+    // `repeated`: taken before, so nothing of this copy reaches the engine (the server's session context in front of it).
     const dup = this.checkDuplicate('prompt', params.commandId)
-    if (dup) return dup
+    if (dup) return { ...(dup as Record<string, unknown>), repeated: true }
     await this.adapterTurnSettled()
     const conn = this.requireConn()
     if (!this.providerSessionId) throw <WorkerError>{ kind: 'no_session', message: 'no provider session — call newSession/loadSession first' }

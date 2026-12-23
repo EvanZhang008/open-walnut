@@ -15,12 +15,12 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-scl-gaps'
 const reads = vi.hoisted(() => ({
   hints: (): Promise<unknown[]> => Promise.resolve([]),
   notice: (): Promise<unknown> => Promise.resolve(null),
-  openItems: (_sid: string, _now: number, _opts: { part?: number; wordsPart?: number }): Promise<{ text?: string }> => Promise.resolve({ text: '' }),
+  openItems: (_sid: string, _now: number, _opts: { part?: number; wordsPart?: number; morePart?: number }): Promise<{ text?: string }> => Promise.resolve({ text: '' }),
 }))
 
 vi.mock('../../../src/core/hints/hint-send.js', () => ({ previewNextSendHints: () => reads.hints() }))
 vi.mock('../../../src/core/sessions/instruction-notice.js', () => ({ previewInstructionNotice: () => reads.notice() }))
-vi.mock('../../../src/core/sessions/open-items.js', () => ({ collectOpenItems: (sid: string, now: number, opts: { part?: number; wordsPart?: number }) => reads.openItems(sid, now, opts) }))
+vi.mock('../../../src/core/sessions/open-items.js', () => ({ collectOpenItems: (sid: string, now: number, opts: { part?: number; wordsPart?: number; morePart?: number }) => reads.openItems(sid, now, opts) }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: () => Promise.resolve({}) }))
 vi.mock('../../../src/core/task-manager.js', () => ({ getTask: () => Promise.resolve({ id: 't1', title: 'Sort the seed list', phase: 'IN_PROGRESS' }) }))
 vi.mock('../../../src/core/sessions/session-context.js', () => ({ composeSessionContext: () => Promise.resolve({ composed: { blocks: [] } }) }))
@@ -69,13 +69,18 @@ describe('session context layers: unavailable, partial and nothing due', () => {
   it('partial: a compaction part that fails is named, and the parts read still show with their own sizes', async () => {
     reads.openItems = (_sid, _now, opts) => {
       if (opts.wordsPart) return Promise.resolve({ text: opts.wordsPart === 1 ? 'Please label each tray.' : '' })
+      if (opts.morePart) return opts.morePart === 2 ? Promise.reject(new Error('read failed')) : Promise.resolve({ text: opts.morePart === 1 ? 'Rule 1: ask before you dig.' : '' })
       if (!opts.part) return Promise.resolve({ text: 'Open work: water the trays.' })
       if (opts.part === 2) return Promise.reject(new Error('read failed'))
       return Promise.resolve({ text: opts.part === 1 ? 'Changed: label each tray.' : '' })
     }
     const got = await readSessionContextLayers(record)
-    expect(got.compaction.parts.map((p) => p.id)).toEqual(['hook', 'words', 'instructions'])
-    expect(got.compaction.gaps).toEqual([{ what: 'Changed default instructions, part 2 of 4', why: 'failed' }])
+    expect(got.compaction.parts.map((p) => p.id)).toEqual(['hook', 'more', 'words', 'instructions'])
+    expect(got.compaction.gaps).toEqual([
+      { what: 'Walnut\'s note after a compaction, the rest, part 2 of 4', why: 'failed' },
+      { what: 'Changed default instructions, part 2 of 4', why: 'failed' },
+    ])
+    expect(got.compaction.parts.find((p) => p.id === 'more')!.text).toBe('Rule 1: ask before you dig.')
     const changed = got.compaction.parts.find((p) => p.id === 'instructions')!
     expect(changed.text).toBe('Changed: label each tray.')
     expect(changed.partial).toBe('part 2 of 4 failed')

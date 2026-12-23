@@ -3,12 +3,10 @@
  * a session's task (org-rules-store.ts orgRuleNodesFor), at its start, after a compaction, and when
  * they change. A session with none above it hears nothing; one told some hears when the last is gone.
  *
- * Its size: the whole text stays within ORG_RULES_HINT_ROOM (org-rules.ts, so the Org page names it;
- * 2026-12-11, the user: leave out what is not needed, be careful with context; a deep chain of full
- * Directors reached about 42 KB uncapped). Rules come first,
- * broadest layer first, each layer's rules said whole or, past the room, named by count and file; the
- * memory takes what is left the same way. The room holds one node's full list of rules, so the CEO's
- * are always said. An item longer than the write's limit (a hand edit) is cut
+ * Its size: every rule is said whole, broadest layer first (2026-12-23, the user: the ORG rules always
+ * arrive complete; a rule named only by its count was taken as told). The memory takes what is left of
+ * ORG_RULES_HINT_ROOM (org-rules.ts, so the Org page names it; 2026-12-11, the user: be careful with
+ * context), a list past it named by its count and file. An item longer than the write's limit (a hand edit) is cut
  * (org-rules.ts readableItems). The identity a session record keeps is a short digest, never the text.
  */
 import { createHash } from 'node:crypto';
@@ -17,7 +15,7 @@ import { screenDocumentForPrompt } from '../memory-safety.js';
 import { ORG_RULES_HINT_ROOM, ORG_RULES_MAX, readableItems, type OrgRuleItem } from './org-rules.js';
 import type { OrgRulesLayer } from './org-rules-store.js';
 
-/** Characters the whole text may fill: one node's 20 rules at their longest, with room to spare. */
+/** Characters past which a list of memories is only named. */
 export { ORG_RULES_HINT_ROOM };
 
 export interface OrgRulesState {
@@ -50,16 +48,18 @@ export const ORG_RULES_GONE_TEXT = 'ORG rules and memory: none are in force for 
  * The text's blocks, one per list, each item apart by a blank line: the injection screen replaces a
  * flagged block alone (memory-safety.ts splits on blank lines), so one bad item never hides the rest.
  */
-function blocks(s: OrgRulesState): string[] {
+function blocks(s: OrgRulesState, hidden: string[] = []): string[] {
   const list = (head: string, items: OrgRuleItem[]) => [head, ...items.map((i, n) => `${n + 1}. ${itemText(i)}`)].join('\n\n');
   let used = HEAD.length;
-  // A layer's list said whole while it fits the room, else named by its count and file.
+  // Rules are always said whole (2026-12-23: a session heard only that its VP has 20 of them). Memory gives
+  // way: a layer's list said whole while it fits the room, else named by its count and file.
   const fit = (l: OrgRulesState['layers'][number], kind: 'rules' | 'memory'): string => {
     const items = l[kind];
     if (!items.length) return '';
     const whole = list(`${l.name}, ${kind}:`, items);
-    const shown = used + whole.length + 2 <= ORG_RULES_HINT_ROOM ? whole
+    const shown = kind === 'rules' || used + whole.length + 2 <= ORG_RULES_HINT_ROOM ? whole
       : `${l.name}, ${kind}: ${items.length} items, not shown here for room; read them with org_rules (${l.file}).`;
+    if (shown !== whole) hidden.push(whole);
     used += shown.length + 2;
     return shown;
   };
@@ -82,10 +82,15 @@ function blocks(s: OrgRulesState): string[] {
 /** What changes the text: a digest, so a session's record never holds the rules themselves ('' for none). */
 export function orgRulesIdentity(s: OrgRulesState): string {
   if (!s.layers.length) return '';
-  return createHash('sha256').update(blocks(s).join('\n\n')).digest('hex').slice(0, 16);
+  // A list only named counts by its words too: a change behind the name is told as any other.
+  const hidden: string[] = [];
+  const shown = blocks(s, hidden);
+  return createHash('sha256').update([...shown, ...hidden].join('\n\n')).digest('hex').slice(0, 16);
 }
 
-/** The whole text, or null when none apply and the session was told none (`told` is its last identity). */
+/**
+ * The whole text, or null when none apply and the session was told none (`told` is its last identity).
+ */
 export function orgRulesText(s: OrgRulesState, told?: string): string | null {
   if (!s.layers.length) return told ? ORG_RULES_GONE_TEXT : null;
   // The file can be edited by hand: screened as the team guidance is, block by block.

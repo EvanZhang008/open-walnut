@@ -24,7 +24,8 @@ import { NOTICE_GAP_MS, instructionNoticeForHost, isWalnutNotesOnly, noteInstruc
 import { TEAM_CHARTER_NODE, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js';
 import { WALNUT_PROMPT_MARK, buildSessionContext, defaultInstructions } from '../../src/core/sessions/session-context.js';
 import { enqueueMessage, markProcessing, removeProcessed, resetCache } from '../../src/core/session-message-queue.js';
-import { HOOK_CONTEXT_MAX, collectOpenItems, fitHookContext } from '../../src/core/sessions/open-items.js';
+import { HOOK_CONTEXT_MAX } from '../../src/core/sessions/open-items.js';
+import { servedCompactHook } from '../helpers/compact-hook.js';
 import { notePlaceCompaction, pendingPlaceNotice } from '../../src/core/sessions/place-notice.js';
 import { editOrgNode } from '../../src/core/org/org-node-edit.js';
 import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js';
@@ -169,7 +170,7 @@ describe('a fork\'s compaction leaves what the conversation was told', () => {
     expect(await line(sid, 'First')).toContain(FORWARD);
     await shiftTold(sid, NOTICE_GAP_MS + 60_000);
     // A side question compacts: its hook restates everything, and no boundary of this conversation comes.
-    const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    const hook = await servedCompactHook(sid);
     expect(hook.text).toContain(FORWARD);
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted!.prior).toBeTruthy();
     expect(await line(sid, 'After the fork')).toBe('After the fork');
@@ -179,7 +180,7 @@ describe('a fork\'s compaction leaves what the conversation was told', () => {
     const { sid, task } = await seed();
     await line(sid, 'First');
     await shiftTold(sid, NOTICE_GAP_MS + 60_000);
-    await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    await servedCompactHook(sid);
     await editOrgNode(task.id, { instructions: 'Ship weekly.' });
     const out = await line(sid, 'Later');
     expect(out).toContain('Ship weekly.');
@@ -191,7 +192,7 @@ describe('a fork after a real compaction', () => {
   it('keeps the real compaction\'s statement, which still counts', async () => {
     const { sid } = await seed();
     // The conversation compacts: the hook restates, the boundary is read 2 s later.
-    expect((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text).toContain(FORWARD);
+    expect((await servedCompactHook(sid)).text).toContain(FORWARD);
     await notePlaceCompaction(sid, 'c1');
     expect(await line(sid, 'After')).toBe('After');
     // 15 minutes later its side question compacts; no boundary of this conversation comes.
@@ -200,7 +201,7 @@ describe('a fork after a real compaction', () => {
     await updateSessionRecord(sid, { lastCompactAt: back(rec.lastCompactAt!),
       taskRoutingNoted: { ...rec.taskRoutingNoted!, byHookAt: back(rec.taskRoutingNoted!.byHookAt!), toldAt: back(rec.taskRoutingNoted!.toldAt!) } });
     await shiftTold(sid, NOTICE_GAP_MS);
-    await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    await servedCompactHook(sid);
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted!.prior?.byHookAt).toBeTruthy();
     expect(await line(sid, 'After the fork')).toBe('After the fork');
   });
@@ -212,7 +213,7 @@ describe('a fork after a real compaction', () => {
     expect(note?.text).toContain('harbour-two');
     await note!.markTold();
     expect(await pendingPlaceNotice(sid)).toBeNull();
-    await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    await servedCompactHook(sid);
     expect((await getSessionByClaudeId(sid))!.placeNoted!.prior?.project).toBe('harbour-two');
     expect(await pendingPlaceNotice(sid)).toBeNull();
   });
@@ -252,13 +253,13 @@ describe('the compaction hook stays within what Claude Code shows the model', ()
     const sid = randomUUID();
     await createSessionRecord(sid, task.id, task.project, WALNUT_HOME);
     await updateSessionRecord(sid, { appliedAppendSystemPrompt: keep });
-    const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    const hook = await servedCompactHook(sid);
     expect(hook.text.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
     expect(hook.text).not.toContain(NOTICE);
     expect(hook.text).toContain('come in full in front of your next message');
     // A VP's core instructions lead (they fit whatever else is cut), then the pointer to the changes.
     // Only the one line on tools to load again stands ahead of them (loaded-tools.ts).
-    expect(hook.text.replace(/^Tools: [^\n]*\n\n/, '').startsWith('Restated after the compaction, first because they are your role\'s first rules.')).toBe(true);
+    expect(hook.text.replace(/^Tools: [^\n]*\n\n/, '')).toMatch(/^<system-reminder>\nWalnut \(role-rules\): Restated after the compaction, first because/);
     expect(hook.text.indexOf('Walnut changed some of your default instructions')).toBeGreaterThan(hook.text.indexOf('Your core instructions'));
     expect((await getSessionByClaudeId(sid))!.taskRoutingNoted).toBeUndefined();
     await notePlaceCompaction(sid, 'c1');
@@ -269,17 +270,9 @@ describe('the compaction hook stays within what Claude Code shows the model', ()
 
   it('changes that fit are stated by the hook and told', async () => {
     const { sid } = await seed();
-    const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
+    const hook = await servedCompactHook(sid);
     expect(hook.text).toContain(FORWARD);
     await notePlaceCompaction(sid, 'c1');
     expect(await line(sid, 'After')).toBe('After');
-  });
-
-  it('a hook text past the limit is cut at a line end and says where the rest is', () => {
-    const long = Array.from({ length: 400 }, (_, i) => `Line ${i} of a long team snapshot.`).join('\n');
-    const fit = fitHookContext(long);
-    expect(fit.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
-    expect(fit).toMatch(/snapshot\.\n\n\(Cut here: /);
-    expect(fitHookContext('short')).toBe('short');
   });
 });

@@ -21,7 +21,7 @@ export const ORG_RULES_MAX = 20;
 export const ORG_RULE_SENTENCES_MAX = 3;
 export const ORG_RULE_CHARS_MAX = 400;
 export const ORG_RULE_SOURCE_MAX = 300;
-/** The most characters the ORG rules hint sends a session (org-rules-hint.ts); the Org page names it too. */
+/** Past this many characters the ORG rules hint only names a list of memories; rules are always whole (org-rules-hint.ts). The Org page names it too. */
 export const ORG_RULES_HINT_ROOM = 9000;
 
 export type OrgRuleKind = 'rule' | 'memory';

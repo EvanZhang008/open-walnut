@@ -53,7 +53,9 @@ function stopBranch(): string {
   const src = fs.readFileSync(ROUTE, 'utf8')
   const start = src.indexOf("if (req.query.hook === 'stop') {")
   expect(start, 'the hook=stop branch').toBeGreaterThan(0)
-  return src.slice(start, src.indexOf('const { collectOpenItems }', start))
+  const end = src.indexOf('const { collectOpenItems', start)
+  expect(end, 'the read after the branch').toBeGreaterThan(start)
+  return src.slice(start, end)
 }
 
 /**

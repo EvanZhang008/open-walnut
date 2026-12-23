@@ -147,6 +147,8 @@ const HINT_SAMPLES: Record<string, Record<string, unknown>> = {
   'team-guidance': {},
   'org-rules': {},
   'user-words': {},
+  // Leading sessions only; its words are checked on their own below (LEAD_AFTER_COMPACTION, the core instructions).
+  'role-rules': {},
 }
 /** Kinds whose words are the user's, a page's or a list of threads: Walnut writes no rule there. */
 const HINTS_OF_DATA = new Set(['object-context', 'threads-held', 'org-rules', 'user-words'])

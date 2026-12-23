@@ -30,7 +30,7 @@ const L = 'leader' as const
 export const SESSION_FIELD_OWNER = {
   claudeSessionId: H, taskId: H, legacyTaskId: H, project: H, process_status: H, mode: H, modeChosen: H, modeFromImport: H,
   autoPermissionDenial: H, provider: H, engine: H, acpRuntimeId: H, acpJournalPath: H, acpCapabilities: H,
-  acpControlCut: H, acpModel: H, acpModelName: H, acpConfig: H, acpStartMode: H, lastAcceptedAcpCommandId: H,
+  acpControlCut: H, acpContextAfterCompact: H, acpModel: H, acpModelName: H, acpConfig: H, acpStartMode: H, lastAcceptedAcpCommandId: H,
   type: H, activity: H, last_status_change: H, startedAt: H, lastActiveAt: H, messageCount: H, cwd: H, host: H,
   hostname: H, host_label: H, description: H, pid: H, outputFile: H, planFile: H, planCompleted: H,
   fromPlanSessionId: H, forkedFromSessionId: H, startedIdle: H, rewoundAtMessageUuid: H, inPlaceRewinds: H, pendingResumeSessionAt: H,

@@ -14,7 +14,7 @@ import { buildSessionContext } from '../../src/core/sessions/session-context.js'
 import { renderSelfKnowledgeContract } from '../../src/core/self-knowledge-contract.js';
 import { sendMessageToSession, getQueue, enqueueMessage, resetCache, editMessage, deleteMessage,
   markProcessing, markNextProcessing, revertToPending, removeProcessed, removeTaken } from '../../src/core/session-message-queue.js';
-import { collectOpenItems } from '../../src/core/sessions/open-items.js';
+import { servedCompactHook } from '../helpers/compact-hook.js';
 import { notePlaceCompaction } from '../../src/core/sessions/place-notice.js';
 import { editOrgNode } from '../../src/core/org/org-node-edit.js';
 import { joinQueuedRows } from '../../src/lib/ai-only-envelope.js';
@@ -150,7 +150,7 @@ describe('changed default instructions for a session spawned before them', () =>
     const [row] = await markProcessing(sid);
     expect(copies(row.message)).toBe(1);
     // The session compacts before the line is taken: the hook restates, the server reads the boundary.
-    expect(copies((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text)).toBe(1);
+    expect(copies((await servedCompactHook(sid)).text)).toBe(1);
     await notePlaceCompaction(sid, 'c2');
     // The line written back as told must land on the new boundary, not the one it was attached on.
     await removeProcessed(sid, [row.id]);
@@ -428,16 +428,16 @@ describe('changed default instructions for a session spawned before them', () =>
     const { sid } = await seed('main');
     expect(copies((await deliver(sid, 'First'))[0].message)).toBe(1);
     // Hook first, then the server reads the boundary.
-    expect(copies((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text)).toBe(1);
+    expect(copies((await servedCompactHook(sid)).text)).toBe(1);
     await notePlaceCompaction(sid, 'one');
     expect(copies((await deliver(sid, 'After hook then boundary'))[0].message)).toBe(0);
     // Boundary first, then the hook.
     await notePlaceCompaction(sid, 'two');
-    expect(copies((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text)).toBe(1);
+    expect(copies((await servedCompactHook(sid)).text)).toBe(1);
     expect(copies((await deliver(sid, 'After boundary then hook'))[0].message)).toBe(0);
     // A session on the current prompt hears nothing from the hook.
     await updateSessionRecord(sid, { appliedAppendSystemPrompt: (await buildSessionContext((await getSessionByClaudeId(sid))!.taskId!)).systemPrompt });
-    expect(copies((await collectOpenItems(sid, Date.now(), { afterCompaction: true })).text)).toBe(0);
+    expect(copies((await servedCompactHook(sid)).text)).toBe(0);
   });
 });
 

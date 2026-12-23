@@ -345,6 +345,15 @@ export type OfflineJournalRecord = (OfflineRecord | (OfflineRecordV2 & { seq: nu
 }
 
 /** The v1 field names a gateway task_update overlays (unchanged), and the queueable set of journal v2. */
+/** `text` within `max`, ended at a line; a cut always says so, and how to read the rest. */
+function cutNamed(text: string, max: number): string {
+  if (text.length <= max) return text
+  const note = '\n\n(Not here, no room in this hook: the rest of what is open for your task. Read it before you act on it: walnut tools call open_items \'{}\')'
+  const room = max - note.length
+  const end = text.lastIndexOf('\n', room)
+  return `${text.slice(0, end > room / 2 ? end : room).trimEnd()}${note}`
+}
+
 /** Said by the main compaction hook while the server is away: his words come from its record (core/sessions/user-words-readback.ts). */
 const WORDS_AWAY_LINE = 'Walnut cannot be reached now, so what the user said in this task is not read back here; it comes whole, in his own words, '
   + 'with your next message once Walnut answers. Your summary may leave out some of it: before you change something he set, wait for that, or read it with '
@@ -1948,7 +1957,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // A hook of the instructions' own (the server's instruction-hook-parts.ts): this copy has no parts to give.
     if (args.hook === 'compact' && args.part !== undefined) return ok({})
     // Nor of the user's words: Walnut's record of them is the server's, and they come whole with the next message.
-    if (args.hook === 'compact' && args.words_part !== undefined) return ok({})
+    if (args.hook === 'compact' && (args.words_part !== undefined || args.more_part !== undefined)) return ok({})
     if (args.hook === 'compact') {
       let context = withTaskRouting(home, callerSid, text, true).text
       // Claude Code shows the model only a preview of a hook's text past 10,000 characters (the
@@ -1956,9 +1965,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (context.length > 9_500) {
         context = ['Walnut changed some of your default instructions since this session started. They are too long to '
           + 'restate here and come in full in front of your next message: where your system prompt differs from them, they win.', text]
-          .filter(Boolean).join('\n\n').slice(0, 9_500 - WORDS_AWAY_LINE.length - 2)
+          .filter(Boolean).join('\n\n')
       }
-      if (args.words_parts !== undefined) context = [WORDS_AWAY_LINE, context].filter(Boolean).join('\n\n').slice(0, 9_500)
+      if (args.words_parts !== undefined) context = [WORDS_AWAY_LINE, context].filter(Boolean).join('\n\n')
+      context = cutNamed(context, 9_500)
       return ok(context ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } } : {})
     }
     return ok({

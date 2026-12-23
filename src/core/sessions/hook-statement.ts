@@ -13,14 +13,22 @@
  * and every changed rule, a new one included, was marked told to the lead's main session, which
  * never received them).
  *
- * The rule: a hook statement counts only when the server read a boundary within
- * HOOK_BOUNDARY_MS of it, either side (the boundary is read after the hook almost always, before
- * it in a race). One no boundary came near is void: the next message tells those lines again.
+ * The rule: a hook statement counts only when the server read a boundary within HOOK_BOUNDARY_MS
+ * after it, or, in a race, at most HOOK_RACE_MS before it. One no boundary came near is void: the
+ * next message tells those lines again. (2026-12-23: a boundary up to 5 minutes before counted too,
+ * so a fork that compacted two minutes after its session vouched for what the session's hooks lost.)
  */
 import type { SessionHintState } from '../types.js'
 
 /** A hook statement and the boundary it answers are read this close together. */
 export const HOOK_BOUNDARY_MS = 5 * 60_000
+
+/**
+ * A statement this soon after a boundary answered THAT one, read before its hooks were done (each
+ * runs 20 s at most). Two compactions minutes apart are common in a long turn: the first one's
+ * statement carried onto the second hid what the second one's hooks never gave.
+ */
+export const HOOK_RACE_MS = 30_000
 
 /** True when `byHookAt` is a hook statement no compaction boundary of this session came near. */
 export function hookStatementVoid(byHookAt: string | undefined, record: { lastCompactAt?: string }): boolean {
@@ -28,7 +36,7 @@ export function hookStatementVoid(byHookAt: string | undefined, record: { lastCo
   const at = Date.parse(byHookAt)
   if (!Number.isFinite(at)) return false
   const read = record.lastCompactAt ? Date.parse(record.lastCompactAt) : NaN
-  return !(Number.isFinite(read) && Math.abs(read - at) < HOOK_BOUNDARY_MS)
+  return !(Number.isFinite(read) && read - at < HOOK_BOUNDARY_MS && at - read <= HOOK_RACE_MS)
 }
 
 /**
@@ -58,10 +66,10 @@ export function statementBoundary(current: { lastCompactUuid?: string }): { comp
 
 /**
  * Whether a hook statement made at `atMs` answered a boundary read at `nowMs`: made after the
- * boundary read before it (`prevCompactAt`) and within HOOK_BOUNDARY_MS of now.
+ * boundary read before it (`prevCompactAt`) and the hooks of that one, and within HOOK_BOUNDARY_MS of now.
  */
 export function answersBoundary(atMs: number, prevCompactAt: string | undefined, nowMs: number): boolean {
-  return Number.isFinite(atMs) && nowMs - atMs < HOOK_BOUNDARY_MS && (!prevCompactAt || atMs > Date.parse(prevCompactAt))
+  return Number.isFinite(atMs) && nowMs - atMs < HOOK_BOUNDARY_MS && (!prevCompactAt || atMs - Date.parse(prevCompactAt) > HOOK_RACE_MS)
 }
 
 /**

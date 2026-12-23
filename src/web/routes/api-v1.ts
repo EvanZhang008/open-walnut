@@ -20,6 +20,7 @@
 import { projectOrInbox } from '../../core/inbox-project.js'
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../../core/sessions/instruction-hook-parts.js'
 import { WORDS_HOOK_PARTS_MAX } from '../../core/sessions/user-words-readback.js'
+import { MORE_HOOK_PARTS_MAX } from '../../core/sessions/restatement-parts.js'
 import { offLanguageStepTexts, stepMissesScript, withoutOffLanguageStepRows } from '../../lib/reply-language-live.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { translatedStep, translateSteps, STEP_TRANSLATE_WAIT_MS } from '../../core/sessions/step-translate.js'
@@ -3942,7 +3943,8 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
         afterCompaction: afterCompaction || req.query.full === 'true',
         full: req.query.full === 'true',
         ...(afterCompaction ? { parts: count(req.query.parts), part: count(req.query.part), of: count(req.query.of),
-          wordsParts: count(req.query.words_parts, WORDS_HOOK_PARTS_MAX), wordsPart: count(req.query.words_part, WORDS_HOOK_PARTS_MAX), wordsOf: count(req.query.words_of, WORDS_HOOK_PARTS_MAX) } : {}),
+          wordsParts: count(req.query.words_parts, WORDS_HOOK_PARTS_MAX), wordsPart: count(req.query.words_part, WORDS_HOOK_PARTS_MAX), wordsOf: count(req.query.words_of, WORDS_HOOK_PARTS_MAX),
+          moreParts: count(req.query.more_parts, MORE_HOOK_PARTS_MAX), morePart: count(req.query.more_part, MORE_HOOK_PARTS_MAX), moreOf: count(req.query.more_of, MORE_HOOK_PARTS_MAX) } : {}),
       }),
     }, OPEN_ITEMS_MS)
     // What it carries of his words is told only once it is out: a late or broken answer leaves them due with the next message.

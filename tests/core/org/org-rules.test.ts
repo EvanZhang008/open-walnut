@@ -106,7 +106,7 @@ describe('the org-rules hint', () => {
     expect(orgRulesText({ layers: [] }, id)).toBe(ORG_RULES_GONE_TEXT)
   })
 
-  it('says the rules first, broadest first, and every list only while it fits the room', () => {
+  it('says every rule whole, broadest first, and a list of memories only while it fits the room', () => {
     const long = (p: string) => Array.from({ length: 20 }, (_, i) => ({ text: `${p} ${i} ${'x'.repeat(280)}.` }))
     const big: OrgRulesState = { layers: [
       { name: 'CEO', file: '/h/ceo.md', rules: long('Rule'), memory: [], over: 0 },
@@ -118,16 +118,18 @@ describe('the org-rules hint', () => {
     expect(text).not.toContain('Memory 0 ')
     // Small memory fits and is said whole.
     expect(orgRulesText(state())!.length).toBeLessThan(ORG_RULES_HINT_ROOM)
-    // The worst case: a chain of full Directors, every item at its longest. The CEO's rules are said
-    // whole, the rest is named, and the text stays within the room (it was about 42 KB uncapped).
+    // The worst case: a chain of full Directors, every item at its longest. Every rule is said whole,
+    // the last layer's too (one named only by its count was taken as told), and the memories are named.
     const longest = (p: string) => Array.from({ length: 20 }, (_, i) => ({ text: `${p} ${i} ${'y'.repeat(ORG_RULE_CHARS_MAX - 12)}.` }))
     const deep: OrgRulesState = { layers: ['CEO', 'Garden VP', 'Fleet', 'Zones', 'Balloons'].map((name) => (
       { name, file: `/h/${name}.md`, rules: longest(`${name} rule`), memory: longest(`${name} memory`), over: 0 }
     )) }
     const worst = orgRulesText(deep)!
-    expect(worst.length).toBeLessThan(ORG_RULES_HINT_ROOM + 2000)
-    for (let i = 0; i < 20; i++) expect(worst).toContain(`CEO rule ${i} `)
-    expect(worst).toContain('Garden VP, rules: 20 items, not shown here for room')
+    for (const l of deep.layers) for (const r of l.rules) expect(worst).toContain(r.text)
+    expect(worst).not.toMatch(/, rules: \d+ items, not shown/)
+    // A change behind a name is a change: the session is told, or it would keep the old words for good.
+    const changed: OrgRulesState = { layers: deep.layers.map((l, i) => (i === 4 ? { ...l, memory: [...l.memory.slice(0, 19), { text: 'Another lesson.' }] } : l)) }
+    expect(orgRulesIdentity(changed)).not.toBe(orgRulesIdentity(deep))
     expect(worst).toContain('Balloons, memory: 20 items, not shown here for room')
   })
 

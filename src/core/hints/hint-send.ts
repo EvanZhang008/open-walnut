@@ -24,12 +24,12 @@ import { generateId } from '../session-queue-store.js';
 import { ambientTestRun } from '../test-run.js';
 import { ambientAutomatedClient } from '../sessions/automated-client.js';
 import { requestSentFrom, sentFromArg, sentFromBlock, sentFromOfText, SENT_FROM_KIND, type SentFrom } from '../sessions/sent-from.js';
-import { composeEscaped, composeHinted, parseHinted, renderHintBlock, splitHinted, type CarriedHint } from './hint-format.js';
+import { composeEscaped, composeHinted, hintKindsIn, parseHinted, renderHintBlock, splitHinted, type CarriedHint } from './hint-format.js';
 import { trailingVoiceBlockAt, voiceReplyBlocks } from '../sessions/voice-reply.js';
 import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, type HintTarget } from './hint-registry.js';
 import { dueReasons } from './hint-schedule.js';
 import { hookStatementVoid } from '../sessions/hook-statement.js';
-import { USER_WORDS_HINT } from './hint-origin.js';
+import { ROLE_RULES_HINT, USER_WORDS_HINT } from './hint-origin.js';
 import { withAskSent } from '../sessions/ask-unanswered.js';
 import type { AwayState } from '../org/user-away.js';
 import type { BriefHintState } from '../sessions/brief-hint.js';
@@ -142,6 +142,8 @@ export function planHints(input: {
   teamGuidance?: TeamGuidanceState | null;
   /** The ORG rules and memory above this task (org/org-rules-hint.ts). */
   orgRules?: OrgRulesState | null;
+  /** Main's or a lead's first rules (org/role-rules.ts), said after a compaction only. */
+  roleRules?: string | null;
   /** His words in the task, when a compaction's readback of them is still due (userWordsDue). */
   userWords?: string | null;
   /** The cut of this session's last spoken answer it was not told yet (sessions/voice-cut.ts). */
@@ -166,6 +168,7 @@ export function planHints(input: {
       ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
       ...(input.orgRules ? { orgRules: input.orgRules } : {}),
+      ...(input.roleRules ? { roleRules: input.roleRules } : {}),
       ...(input.userWords ? { userWords: input.userWords } : {}),
       ...(input.voiceCut ? { voiceCut: input.voiceCut } : {}),
       ...(input.target.role ? { role: input.target.role } : {}),
@@ -251,7 +254,7 @@ export async function writeHintState(
   }
 }
 
-async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; orgRules?: OrgRulesState | null; userWords?: string | null; task?: Task }> {
+async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; orgRules?: OrgRulesState | null; userWords?: string | null; roleRules?: string | null; task?: Task }> {
   if (!record?.taskId || !needsTaskForAudience(hints)) return { target: { sessionId }, away: null };
   try {
     const { listTasksByIds } = await import('../task-manager.js');
@@ -262,7 +265,7 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
     // Brief, threads tidy); a person's message is still filed under its thread.
     if (target.role === 'main' || target.role === 'lead') {
       const { isOrgEnabled } = await import('../org/org-enabled.js');
-      if (!(await isOrgEnabled())) return { target, away: null, brief: null, threadsTidy: null, userWords: await userWordsDue(task, record, hints), ...(task ? { task } : {}) };
+      if (!(await isOrgEnabled())) return { target, away: null, brief: null, threadsTidy: null, userWords: await userWordsDue(task, record, hints), roleRules: await roleRulesDue(task, record, hints), ...(task ? { task } : {}) };
     }
     // Only a task that keeps Threads (Main, a lead, one with Threads on) hears whether the user is in its chat (hint user-away).
     const wantsAway = hearsAway(task) && hints.some((h) => h.kind === 'user-away' && h.enabled);
@@ -280,7 +283,8 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
     clock?.mark('hints.guidance');
     const orgRules = await orgRulesOf(task, hints);
     const userWords = await userWordsDue(task, record, hints);
-    return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, ...(task ? { task } : {}) };
+    const roleRules = await roleRulesDue(task, record, hints);
+    return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, ...(task ? { task } : {}) };
   } catch {
     return { target: { sessionId }, away: null };
   }
@@ -401,6 +405,12 @@ async function userWordsDue(task: Task | undefined | null, record: HintRecord | 
 /** A hint the compaction hooks stated outside stateHintsAfterCompaction, recorded as told. Never throws. */
 export async function noteHintStatedByHook(sessionId: string, kind: string, now = Date.now()): Promise<void> {
   await writeHintState(sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, { [kind]: 'words' }, { now, byHook: true, count: false }) }));
+}
+
+/** A lead's first rules, once its conversation was compacted (org/role-rules.ts); null for no lead, or before that. Never throws. */
+async function roleRulesDue(task: Task | undefined | null, record: HintRecord | null | undefined, hints: readonly EffectiveHint[]): Promise<string | null> {
+  if (!task || !record?.lastCompactUuid || !hints.some((h) => h.kind === ROLE_RULES_HINT && h.enabled)) return null;
+  return (await (await import('../org/role-rules.js')).roleRulesFor(task)) || null;
 }
 
 /** The ORG rules and memory above the task, for the `org-rules` hint; null when off or none. Never throws. */
@@ -605,7 +615,7 @@ async function hintedSendInScope(
     const config = opts.config !== undefined ? opts.config : await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
     const hints = effectiveHints(config);
     opts.clock?.mark('hints.config')
-    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, task } = await targetFor(sessionId, record, hints, opts.clock);
+    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, task } = await targetFor(sessionId, record, hints, opts.clock);
     // What is left after the last of targetFor's own marks: the ORG rules read.
     opts.clock?.mark('hints.orgRules')
     // A message composed upstream (the companion's voice hint) keeps those blocks.
@@ -632,7 +642,7 @@ async function hintedSendInScope(
     const voiceCut = voiceCutOf(sessionId, record, now());
     const plan = planHints({
       // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
-      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
+      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, userWords, roleRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
       ...(focus !== undefined ? { focus } : {}),
       ...(requested ? { requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),
@@ -769,12 +779,12 @@ export async function prepareStartHints<T extends StartHintData>(data: T, opts: 
     // A new conversation was told nothing, whatever a pre-seeded record holds.
     const record: HintRecord = { ...(data.taskId ? { taskId: data.taskId } : {}) } as HintRecord;
     const sid = data.preassignedSessionId ?? '';
-    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules } = await targetFor(sid, record, hints);
+    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, roleRules } = await targetFor(sid, record, hints);
     // Typed by a person (an agent's start is attributed too, framed as its own): it says which app it came from.
     const { isPersonSource } = await import('../sessions/send-sent-by.js');
     const typed = personStart && (data.sentFrom !== undefined || isPersonSource(data.attributionSource));
     const plan = planHints({
-      hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, skip: carried,
+      hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, roleRules, skip: carried,
       ...(focus !== undefined ? { focus } : {}),
       ...(personStart ? { sentBy: 'person' as const, inChat: true } : { sentBy: 'agent' as const }),
       // A person's first message says which app it came from, as every later one does.
@@ -817,38 +827,43 @@ export const QUEUE_HINT_SOURCES: ReadonlySet<string> = new Set([
 
 /**
  * The net under every message that ran no pipeline (an Ask conversation's turn, a line sent into a
- * running one, a source of its own): after a compaction it still carries the user's own words when they
- * are due, whatever sent it. No other hint. Never throws.
+ * running one, a health alarm, any source of its own): after a compaction it still carries the user's
+ * own words and the rules (RULE_HINTS) when they are due, whatever sent it: the session acts on that
+ * message too. No other hint. Never throws.
  */
-async function userWordsNet(sessionId: string, message: string): Promise<PreparedHintedSend> {
+async function compactionNet(sessionId: string, message: string): Promise<PreparedHintedSend> {
   const plain = escapedOnly(message);
   try {
     if ((await import('../server-role.js')).role() !== 'leader') return plain;
     const record = await (await import('../session-tracker.js')).getSessionByClaudeId(sessionId);
     if (!record?.taskId || !record.lastCompactUuid || record.profile?.areaId) return plain;
     const config = await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
-    const hints = effectiveHints(config);
     const task = (await (await import('../task-manager.js')).listTasksByIds([record.taskId]))[0];
     if (!task) return plain;
     // Whom the hint is for, as every send asks it (Settings may name some sessions only).
     const target = hintTargetOf(sessionId, task);
-    const words = await userWordsDue(task, record, hints.filter((h) => hintApplies(h, target)));
-    if (!words) return plain;
-    const enqueueText = composeEscaped(plain.enqueueText, { before: [renderHintBlock(USER_WORDS_HINT, words)], after: [] });
-    return { ...plain, enqueueText, changed: true, commit: (into?: string) => noteWordsCarried(into ?? sessionId) };
+    const hints = effectiveHints(config).filter((h) => (h.kind === USER_WORDS_HINT || RULE_HINTS.includes(h.kind)) && hintApplies(h, target));
+    // As targetFor: with the org off, Main and the VPs hear none of the org's own rules.
+    const orgOn = (target.role !== 'main' && target.role !== 'lead') || await (await import('../org/org-enabled.js')).isOrgEnabled();
+    const [userWords, roleRules, orgRules, teamGuidance] = await Promise.all([
+      userWordsDue(task, record, hints), roleRulesDue(task, record, hints), orgOn ? orgRulesOf(task, hints) : null, orgOn ? teamGuidanceOf(task, hints) : null,
+    ]);
+    const plan = planHints({ hints, target, record, config, userWords, roleRules, orgRules, teamGuidance, only: new Set(['after_compaction']) });
+    if (!plan.carried.length) return plain;
+    const enqueueText = composeEscaped(plain.enqueueText, { before: plan.before, after: plan.after });
+    return {
+      ...plain, enqueueText, changed: true,
+      commit: (into?: string) => writeHintState(into ?? sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, plan.told, { now: Date.now(), count: false }) })),
+    };
   } catch {
     return plain;
   }
 }
 
-async function noteWordsCarried(sessionId: string): Promise<void> {
-  await writeHintState(sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, { [USER_WORDS_HINT]: 'words' }, { now: Date.now(), count: false }) }));
-}
-
 /**
  * The pipeline for a message the queue composes itself (session-message-queue.ts).
  * Always returns the text to enqueue, escaped; it carries hints only for
- * QUEUE_HINT_SOURCES on the leader, which keeps the state (any other: userWordsNet). The caller commits it
+ * QUEUE_HINT_SOURCES on the leader, which keeps the state (any other: compactionNet). The caller commits it
  * when the row it enqueued holds `enqueueText`, which counts the send even when no
  * hint was due. Never throws.
  */
@@ -860,7 +875,7 @@ export async function prepareQueuedHintedSend(
   clock?: import('../../lib/step-clock.js').StepClock,
 ): Promise<PreparedHintedSend> {
   if (message.startsWith('/')) return escapedOnly(message);
-  if (!source || !QUEUE_HINT_SOURCES.has(source)) return userWordsNet(sessionId, message);
+  if (!source || !QUEUE_HINT_SOURCES.has(source)) return compactionNet(sessionId, message);
   try {
     // The state lives on the leader's record; a replica's copy may lag.
     const { role } = await import('../server-role.js');
@@ -882,20 +897,20 @@ export async function prepareQueuedHintedSend(
 }
 
 /**
- * The hints a compaction may have dropped, for the post-compaction hook to put into
- * context (open-items.ts), recorded as told by the hook. Every enabled hint that
- * has `after_compaction` and applies to this session is stated, whatever it was
- * told before, so the rest of an interrupted turn holds them too. Empty when none.
- * `preview`: what it would state now, recorded as nothing (a session's "What it reads" view).
- * Never throws.
+ * The hints a compaction may have dropped, for the post-compaction hooks to put into
+ * context (open-items.ts). Every enabled hint that has `after_compaction` and applies to
+ * this session is stated, whatever it was told before, so the rest of an interrupted turn
+ * holds them too, the rules first. Nothing is recorded here: `told` records the kinds the
+ * hooks really gave, whole (2026-12-23: the ORG rules were recorded as told and then cut off,
+ * so no later message brought them). Never throws.
  */
 export async function stateHintsAfterCompaction(
   record: SessionRecord,
   task?: Pick<Task, 'id' | 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null,
   config?: HintConfig,
   now = Date.now(),
-  opts: { preview?: boolean } = {},
-): Promise<string> {
+): Promise<{ blocks: RestatedHint[]; told: (kinds: ReadonlySet<string>) => Promise<void> }> {
+  const none = { blocks: [], told: async () => {} };
   try {
     const cfg = config !== undefined ? config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
     const hints = effectiveHints(cfg).filter((h) => h.triggers.includes('after_compaction'));
@@ -910,19 +925,34 @@ export async function stateHintsAfterCompaction(
     const threadsHeld = await threadsHeldOf(owner, hints);
     const teamGuidance = await teamGuidanceOf(owner, hints);
     const orgRules = await orgRulesOf(owner, hints);
+    const roleRules = owner ? await import('../org/role-rules.js').then((m) => m.roleRulesFor(owner)) : '';
     const plan = planHints({
-      hints, target, record, config: cfg, afterCompaction: true, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules,
+      hints, target, record, config: cfg, afterCompaction: true, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, roleRules,
     });
-    if (!plan.carried.length) return '';
-    if (!opts.preview) await writeHintState(record.claudeSessionId, (cur) => ({
-      hintState: advanceHintState(cur.hintState, cur, plan.told, { now, byHook: true, count: false }),
-      ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown', outputModeHookAt: new Date(now).toISOString() } : {}),
-    }));
-    return [...plan.before, ...plan.after].join('\n');
+    const label = new Map(hints.map((h) => [h.kind, h.label]));
+    const blocks = [...plan.before, ...plan.after].map((text) => { const kind = hintKindsIn(text)[0] ?? ''; return { kind, name: label.get(kind) ?? 'a message hint', text, rule: RULE_HINTS.includes(kind) }; });
+    // The rules lead: what a hook has no room for is never one of them while background stands in it.
+    const rank = (kind: string): number => { const i = RULE_HINTS.indexOf(kind); return i < 0 ? RULE_HINTS.length : i; };
+    blocks.sort((a, b) => rank(a.kind) - rank(b.kind));
+    return {
+      blocks,
+      told: async (kinds) => {
+        const told = Object.fromEntries(Object.entries(plan.told).filter(([kind]) => kinds.has(kind)));
+        if (!Object.keys(told).length) return;
+        await writeHintState(record.claudeSessionId, (cur) => ({
+          hintState: advanceHintState(cur.hintState, cur, told, { now, byHook: true, count: false }),
+          ...(told['rich-output'] ? { output_mode_injected: told['rich-output'] === 'rich' ? 'rich' : 'markdown', outputModeHookAt: new Date(now).toISOString() } : {}),
+        }));
+      },
+    };
   } catch {
-    return '';
+    return none;
   }
 }
+
+/** Hints that hold rules, in the order a compaction restates them, ahead of the others. */
+const RULE_HINTS: readonly string[] = [ROLE_RULES_HINT, 'org-rules', 'team-guidance', 'hand-on'];
+export interface RestatedHint { kind: string; name: string; text: string; rule: boolean }
 
 /** A hook-stated hint carried onto the boundary it answered (pure; it lives in hook-statement.ts). */
 export { hintStateAtBoundary } from '../sessions/hook-statement.js';

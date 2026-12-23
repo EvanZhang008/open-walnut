@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HIDDEN_FROM_CHAT_MARK } from '../lib/hidden-from-chat.js';
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../core/sessions/instruction-hook-parts.js';
 import { WORDS_HOOK_PARTS_MAX } from '../core/sessions/user-words-readback.js';
+import { MORE_HOOK_PARTS_MAX } from '../core/sessions/restatement-parts.js';
 import { REVIEW_SCORE_INPUT } from './review-score-input.js';
 // Type-only: erased at compile time, so work.ts never depends on core.ts at load
 // time (the ops modules are imported in a fixed order by ./index.ts).
@@ -653,7 +654,7 @@ defineOp({
     'the user\'s messages in your chat you have not answered yet, ' +
     'and where your task stands now (project, folder, leader). Walnut also puts this into your context after every compaction.',
   // A hook's call prints what a harness reads as it is: never shaped or cut.
-  answer: { ...OPEN_ITEMS_ANSWER, whole_for: (args) => args.hook !== undefined || args.words !== undefined },
+  answer: { ...OPEN_ITEMS_ANSWER, whole_for: (args) => args.hook !== undefined || args.words !== undefined || args.full === true },
   input: {
     words: z.string().regex(/^(?:all|(?:before:)?ua-[a-z0-9]{4,16})$/i).optional().describe(
       'What the user said in this task, in his own words (Walnut\'s record, which no compaction shortens): a message\'s id (ua-...) reads it whole, '
@@ -675,6 +676,9 @@ defineOp({
     words_parts: z.number().int().min(1).max(WORDS_HOOK_PARTS_MAX).optional().describe('Set by Walnut\'s compaction hook: the user\'s words come in that many hooks of their own'),
     words_part: z.number().int().min(1).max(WORDS_HOOK_PARTS_MAX).optional().describe('Set by one of Walnut\'s compaction hooks: only that part of the user\'s words (with `words_of`)'),
     words_of: z.number().int().min(1).max(WORDS_HOOK_PARTS_MAX).optional().describe('With words_part: how many such hooks there are'),
+    more_parts: z.number().int().min(1).max(MORE_HOOK_PARTS_MAX).optional().describe('Set by Walnut\'s compaction hook: that many hooks beside it carry what it has no room for'),
+    more_part: z.number().int().min(1).max(MORE_HOOK_PARTS_MAX).optional().describe('Set by one of Walnut\'s compaction hooks: only that part of what the main one had no room for (with `more_of`)'),
+    more_of: z.number().int().min(1).max(MORE_HOOK_PARTS_MAX).optional().describe('With more_part: how many such hooks there are'),
     full: z.boolean().optional().describe(
       'Everything Walnut restates after a compaction, uncut (your core instructions, what is open, changed instructions, '
       + 'hints, teams, MEMORY.md), as `text`: read it when the restatement says it was cut'),
@@ -704,6 +708,7 @@ defineOp({
       const piece = open.instructionPart as { part?: unknown } | undefined;
       if (args.part !== undefined && piece?.part !== args.part) return {};
       if (args.words_part !== undefined && (open.wordsPart as { part?: unknown } | undefined)?.part !== args.words_part) return {};
+      if (args.more_part !== undefined && (open.morePart as { part?: unknown } | undefined)?.part !== args.more_part) return {};
       return text ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } } : {};
     }
     if (args.words !== undefined && open.words === undefined) {

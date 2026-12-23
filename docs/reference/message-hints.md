@@ -292,9 +292,21 @@ what the user wrote in the task up to that compaction, whole. The compaction hoo
 session deliver it at once and record it as told, so the hint carries it only when they did not
 (`sessions/user-words-readback.ts`).
 
-After a compaction the CLI's SessionStart hook (`open_items`) states every hint
-with `after_compaction` right away and records it, so the rest of an interrupted
-turn holds it; the boundary the server reads later counts those as told.
+After a compaction the CLI's SessionStart hooks (`open_items`) state every hint
+with `after_compaction` right away, the rules first (`RULE_HINTS`: a lead's own first
+rules, the ORG rules, the team's guidance), so the rest of an interrupted turn holds them. A hint counts as told
+only when the hooks gave it to its last word and every answer left the server
+(`sessions/restatement-parts.ts`): one with no room is named in the hook, with the call
+that reads it, and rides the next message. An ORG rule is always said whole, in a hook
+or a message: only the memory gives way to `ORG_RULES_HINT_ROOM`.
+
+`role-rules` (Main, the leads and every other task that leads; after a compaction only, before the
+message) is what the session's role must do first of all (`org/role-rules.ts`): its core instructions
+and what leading means. The hooks give it first; the message carries it only when they did not.
+
+The rules and the user's words are due with whatever message comes first after a compaction, from any
+sender: one with no pipeline of its own (a health alarm, a line sent into a running turn) goes through
+`compactionNet` (`hint-send.ts`), which carries those hints and no other.
 
 ## Who and where
 

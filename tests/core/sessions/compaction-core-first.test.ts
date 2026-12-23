@@ -35,6 +35,9 @@ async function node(role: 'main' | 'lead', prompt: 'current' | 'ancient') {
   return { sid, task };
 }
 
+/** The role's rules, in the block every hint stands in. */
+const FIRST = /^<system-reminder>\nWalnut \(role-rules\): Restated after the compaction, first because they are your role's first rules\./;
+
 describe('the compaction readback of an org node', () => {
   for (const role of ['lead', 'main'] as const) {
     for (const prompt of ['current', 'ancient'] as const) {
@@ -43,15 +46,15 @@ describe('the compaction readback of an org node', () => {
         const hook = await collectOpenItems(sid, Date.now(), { afterCompaction: true });
         expect(hook.text.length).toBeLessThanOrEqual(HOOK_CONTEXT_MAX);
         // Only the one line on tools to load again stands ahead of them (loaded-tools.ts).
-        expect(hook.text.replace(/^Tools: [^\n]*\n\n/, '').startsWith('Restated after the compaction, first because they are your role\'s first rules.')).toBe(true);
+        expect(hook.text.replace(/^Tools: [^\n]*\n\n/, '')).toMatch(FIRST);
         expect(hook.text).toContain(orgSelfWorkRule(role));
         // 2026-11-17: a team's conclusion is no fact until checked at its source, read back after a compaction too.
         expect(hook.text).toContain(SOURCE_CHECK_RULE);
         const full = await collectOpenItems(sid, Date.now(), { afterCompaction: true, full: true });
-        expect(full.text.startsWith('Restated after the compaction')).toBe(true);
+        expect(full.text).toMatch(FIRST);
         expect(full.text).toContain('line 0: a tracking note');
         // Cut: it says so and how to read it all; uncut: full is the same text.
-        if (hook.text.includes('(Cut here:')) {
+        if (hook.text.includes('(Not here, no room')) {
           expect(hook.text).toContain(READ_ALL_AFTER_COMPACTION);
           expect(full.text.length).toBeGreaterThan(hook.text.length);
         }

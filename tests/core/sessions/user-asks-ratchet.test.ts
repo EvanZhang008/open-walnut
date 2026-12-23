@@ -65,7 +65,7 @@ describe('the user\'s words are kept for every task', () => {
     expect(question).toMatch(/applyOwedAnswer\(/)
     const open = fs.readFileSync(path.join(SRC, 'core/sessions/open-items.ts'), 'utf8')
     expect(open).toMatch(/owedReadbackFor\(/)
-    expect(open).toMatch(/const head = \(text: string\) => \[owed, /)
+    expect(open).toMatch(/const sections = [^\n]*\[\n\s*\{ name: [^\n]*text: owed, rule: true \}/)
     const stop = fs.readFileSync(path.join(SRC, 'web/routes/api-v1.ts'), 'utf8')
     expect(stop).toMatch(/owedAtStop\(sid\)/)
   })

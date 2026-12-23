@@ -358,7 +358,7 @@ describe('AcpWorker lifecycle', () => {
     const first = await op(worker, 'prompt', { commandId: 'cmd-x', walnutMessageId: 'qm-x', text: 'hi' })
     const retry = await op(worker, 'prompt', { commandId: 'cmd-x', walnutMessageId: 'qm-x', text: 'hi' })
     expect(retry.ok).toBe(true)
-    expect(retry.result).toEqual(first.result)
+    expect(retry.result).toEqual({ ...(first.result as object), repeated: true })
     const recs = await waitForJournal(turnEnded)
     expect(metas(recs).filter((e) => e.type === 'turn-started').length).toBe(1)
   })
@@ -456,7 +456,7 @@ describe('AcpWorker lifecycle', () => {
     await op(worker, 'loadSession', { providerSessionId: 'mock-session-restart', cwd: tmpDir })
     const retry = await op(worker, 'prompt', params)
     expect(retry.ok).toBe(true)
-    expect(retry.result).toEqual(first.result)
+    expect(retry.result).toEqual({ ...(first.result as object), repeated: true })
 
     const invocations = fs.readFileSync(promptLog, 'utf-8').trim().split('\n')
     expect(invocations).toHaveLength(1)

@@ -27,6 +27,7 @@ import { sendMessageToSession, getQueue, resetCache } from '../../../src/core/se
 import { frameAsWalnut } from '../../../src/core/sessions/send-frame.js'
 import { notePlaceCompaction } from '../../../src/core/sessions/place-notice.js'
 import { collectOpenItems } from '../../../src/core/sessions/open-items.js'
+import { servedCompactHook } from '../../helpers/compact-hook.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { createOpenItemsText } from '../../../src/core/sessions/open-items-text.js'
 import { RICH_OUTPUT_MODE_ON_INSTRUCTION } from '../../../src/core/sessions/output-mode.js'
@@ -275,7 +276,7 @@ describe('sendMessageToSession carries the note (real store and queue)', () => {
     // boundary line, and the next message repeated the note.
     it('a hook that runs before the server reads the boundary still counts for that boundary', async () => {
       const { sid } = await moved()
-      await collectOpenItems(sid, Date.now(), { afterCompaction: true }) // the hook answers first...
+      await servedCompactHook(sid) // the hook answers first...
       await notePlaceCompaction(sid, 'boundary-2') // ...then the boundary is read from the stream
       await sendMessageToSession(sid, 'after', { source: 'ui' })
       expect((await rows(sid))[0]).toBe('after')
@@ -283,7 +284,7 @@ describe('sendMessageToSession carries the note (real store and queue)', () => {
 
     it('a stale hook statement does not cover a later compaction', async () => {
       const { sid } = await moved()
-      await collectOpenItems(sid, Date.now(), { afterCompaction: true })
+      await servedCompactHook(sid)
       await notePlaceCompaction(sid, 'boundary-3', Date.now() + 10 * 60_000)
       await sendMessageToSession(sid, 'after', { source: 'ui' })
       expect((await rows(sid))[0]).toContain('outcome="moved"')
@@ -299,7 +300,7 @@ describe('sendMessageToSession carries the note (real store and queue)', () => {
     // 2026-10-30: a side question (the turn-end report) compacted; no boundary came to this stream.
     it('a fork\'s compaction hook does not count as told to the main conversation', async () => {
       const { sid } = await moved()
-      await collectOpenItems(sid, Date.now() - 10 * 60_000, { afterCompaction: true })
+      await servedCompactHook(sid, Date.now() - 10 * 60_000)
       const { getSessionByClaudeId, updateSessionRecord } = await import('../../../src/core/session-tracker.js')
       const rec = await getSessionByClaudeId(sid)
       await updateSessionRecord(sid, { placeNoted: { ...rec!.placeNoted!, byHookAt: new Date(Date.now() - 10 * 60_000).toISOString() } })
@@ -311,7 +312,7 @@ describe('sendMessageToSession carries the note (real store and queue)', () => {
       const { sid } = await moved()
       await notePlaceCompaction(sid, 'boundary-1')
       await new Promise((r) => setTimeout(r, 5))
-      await collectOpenItems(sid, Date.now(), { afterCompaction: true })
+      await servedCompactHook(sid)
       await notePlaceCompaction(sid, 'boundary-1') // a replay: nothing changes
       await sendMessageToSession(sid, 'one', { source: 'ui' })
       expect((await rows(sid))[0]).toBe('one')
@@ -319,7 +320,7 @@ describe('sendMessageToSession carries the note (real store and queue)', () => {
       // compact twice: the first boundary read takes the hook, the second does not.
       await notePlaceCompaction(sid, 'boundary-2')
       await new Promise((r) => setTimeout(r, 5))
-      await collectOpenItems(sid, Date.now(), { afterCompaction: true })
+      await servedCompactHook(sid)
       await new Promise((r) => setTimeout(r, 5))
       await notePlaceCompaction(sid, 'boundary-3')
       await new Promise((r) => setTimeout(r, 5))
@@ -334,7 +335,7 @@ describe('sendMessageToSession carries the note (real store and queue)', () => {
   // `rich-output` message hint's after_compaction trigger (src/core/hints/).
   describe('the compaction hook restates the rich instruction', () => {
     const RICH_ON = renderHintBlock('rich-output', RICH_OUTPUT_MODE_ON_INSTRUCTION)
-    const hook = (sid: string) => collectOpenItems(sid, Date.now(), { afterCompaction: true })
+    const hook = (sid: string) => servedCompactHook(sid)
     const told = (sid: string) => updateSessionRecord(sid, { output_mode_injected: 'rich' })
 
     it('a rich session gets the full instruction from the hook, and the next send nothing again', async () => {

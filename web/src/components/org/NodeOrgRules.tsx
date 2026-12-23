@@ -35,8 +35,8 @@ const whoReads = (node: OrgRulesView['node']): string => (
       : 'This Director\'s session and every session of the tasks below it are told these when each starts and after each compaction.'
 );
 
-/** What a session gets when every layer above it would not fit its room (org-rules-hint.ts `fit`). */
-const ROOM = `When all the layers together pass ${ORG_RULES_HINT_ROOM.toLocaleString('en-US')} characters, rules go before memories and broader layers before narrower ones; a list that does not fit is named by its count and file.`;
+/** What a session gets when the layers above it pass the room (org-rules-hint.ts `fit`). */
+const ROOM = `When all the layers together pass ${ORG_RULES_HINT_ROOM.toLocaleString('en-US')} characters, every rule is still sent whole; a list of memories that does not fit is named by its count and file.`;
 
 const FULL = `${ORG_RULES_MAX} is the most a list keeps: fold one into another or delete one to add.`;
 const ONE_BOX = 'One box is open at a time: save or cancel this one to edit, add or delete another.';

@@ -9,10 +9,12 @@
  */
 
 /** Every hint kind the registry defines (hint-registry.ts BUILT_IN), in its order. */
-export const BUILT_IN_HINT_KINDS = ['question', 'rich-output', 'sent-from', 'voice-reply', 'voice-interrupted', 'object-context', 'user-away', 'user-focus', 'brief', 'threads', 'threads-tidy', 'threads-held', 'hand-on', 'team-guidance', 'org-rules', 'user-words'] as const;
+export const BUILT_IN_HINT_KINDS = ['question', 'rich-output', 'sent-from', 'voice-reply', 'voice-interrupted', 'object-context', 'user-away', 'user-focus', 'brief', 'threads', 'threads-tidy', 'threads-held', 'hand-on', 'team-guidance', 'org-rules', 'user-words', 'role-rules'] as const;
 
 /** The hint that reads his own words back after a compaction whose hooks did not (sessions/user-words-readback.ts). */
 export const USER_WORDS_HINT = 'user-words';
+/** The hint that restates Main's or a lead's first rules after a compaction (org/role-rules.ts). */
+export const ROLE_RULES_HINT = 'role-rules';
 
 /**
  * Walnut text that rides a message outside the registry (no switch in Settings). `reply-language`

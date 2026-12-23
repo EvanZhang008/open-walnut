@@ -795,6 +795,10 @@ export class AcpSession {
    *  context yet. Only engines with no instructions channel owe it (every ACP
    *  engine but Codex): their first prompt carries it (sessionContextPrefix). */
   private _contextOwed = false
+  /** The write of the last compaction it saw: the next prompt waits for it. */
+  private _compactionNoted: Promise<void> = Promise.resolve()
+  /** Prompts asked of the worker, kept to tell a retry from a first send. */
+  private _askedCommands = new Set<string>()
   /** A status question ended before its answer: the next user prompt says so (noteControlCut). */
   private _controlCut = false
   private _mode: SessionMode
@@ -1331,7 +1335,7 @@ export class AcpSession {
     const sid = this._providerSessionId
     if (!sid) return
     log.session.info('acp: the engine compacted its conversation', { sessionId: sid, id })
-    void keepStoreWork(import('../core/sessions/place-notice.js').then((m) => m.notePlaceCompaction(sid, `acp-${id}`))).catch(() => {})
+    this._compactionNoted = keepStoreWork(import('../core/sessions/place-notice.js').then((m) => m.notePlaceCompaction(sid, `acp-${id}`))).then(() => {}, () => {})
   }
 
   /** The record's own context use, read once, before this server's first turn end writes over it. */
@@ -1866,6 +1870,16 @@ export class AcpSession {
   }
 
   /**
+   * The compaction that dropped the first prompt, and the session context with it (its role, the rules of
+   * its role): the next message carries it again, once. '' when none did. Read from the record, so a
+   * restart between the compaction and that message loses nothing.
+   */
+  private contextDroppedAt(row: SessionRecord | null | undefined): string {
+    const at = row?.lastCompactUuid ?? ''
+    return at && at !== row?.acpContextAfterCompact && this.contextRidesFirstPrompt() ? at : ''
+  }
+
+  /**
    * The session context as one Walnut hint block (hints/hint-format.ts), so every
    * display takes it off the person's bubble by structure and lists it under the
    * message instead. '' when there is none to send; never throws.
@@ -2393,9 +2407,17 @@ export class AcpSession {
     const conn = await this.ensureConn()
 
     const commandId = `acp-prompt:${walnutMessageId}`
-    const owed = this._contextOwed
+    // A compaction just seen is on the record before it is read here.
+    await this._compactionNoted
+    const rowBefore = await getSessionByClaudeId(this.trackingId()).catch(() => undefined)
+    // A retry of a prompt the worker may have taken is answered without a new prompt: it proves nothing carried
+    // (an older worker does not say `repeated`; after a restart only its answer tells).
+    const retried = this._askedCommands.has(commandId)
+    this._askedCommands.add(commandId)
+    const compactedAt = this.contextDroppedAt(rowBefore)
+    const owed = this._contextOwed || !!compactedAt
     const prefix = owed ? await this.sessionContextPrefix() : ''
-    const cut = this._controlCut || (await getSessionByClaudeId(this.trackingId()).catch(() => undefined))?.acpControlCut === true
+    const cut = this._controlCut || rowBefore?.acpControlCut === true
     const lead = [prefix, cut ? renderHintBlock(CONTROL_CUT_HINT_KIND, CONTROL_CUT_NOTE) : ''].filter(Boolean).join('\n\n')
     // The person's end this message goes out over, read last before it goes: its turn is new work
     // over that Stop, so the Stop does not hold back its end (commitTerminal).
@@ -2416,6 +2438,7 @@ export class AcpSession {
     if (!sendResp.ok) {
       // Refused: no turn of it runs (the lazy resume below reads the row again for its own send).
       this._sentOverPersonEnd.delete(commandId)
+      this._askedCommands.delete(commandId)
       const kind = (sendResp as { errorKind?: string }).errorKind
       if (kind === 'budget_paused') throw new BudgetPausedError()
       if (kind === 'budget_checking') throw new BudgetCheckingError()
@@ -2429,6 +2452,9 @@ export class AcpSession {
       throw new Error('acpSend failed: ' + sendResp.error)
     }
     if (owed) this._contextOwed = false
+    // A context that could not be read was not sent: it stays due.
+    const repeated = retried || (sendResp as { result?: { repeated?: boolean } }).result?.repeated === true
+    if (compactedAt && prefix && !repeated) await keepStoreWork(updateSessionRecord(this.trackingId(), { acpContextAfterCompact: compactedAt } as Partial<SessionRecord>)).catch(() => {})
     if (cut) {
       this._controlCut = false
       void keepStoreWork(updateSessionRecord(this.trackingId(), { acpControlCut: undefined } as Partial<SessionRecord>)).catch(() => {})

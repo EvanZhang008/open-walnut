@@ -30,6 +30,9 @@ import { putHintContext } from '../../../src/core/hints/hint-context.js'
 import { walnutMcpInstructions } from '../../../src/mcp/instructions.js'
 import { listOps } from '../../../src/ops/index.js'
 import { LISTING_ROLES, listedForRole, type ListingRole } from '../../../src/ops/op-groups.js'
+import { readWholeCall } from '../../../src/core/sessions/user-words-readback.js'
+import { defaultOrgInstructions } from '../../../src/core/org/core-instructions.js'
+import { LEAD_AFTER_COMPACTION } from '../../../src/core/org/source-check.js'
 
 const SRC = path.resolve(__dirname, '../../../src')
 
@@ -205,6 +208,8 @@ describe('every op a message hint names is listed for the roles that get it', ()
     'threads-tidy': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, threadsTidy: tidy as never }] },
     'threads-held': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, threadsHeld: held as never }] },
     brief: { roles: ORG, inputs: [{ config: null, record: null, brief: { at: null, stale: true, words: '2 lines moved since', key: 'k' } }] },
+    'user-words': { roles: ALL_ROLES, inputs: [{ config: null, record: null, userWords: `What the user said in this task. ${readWholeCall('ua-1')}` }] },
+    'role-rules': { roles: ORG, inputs: (['main', 'lead'] as const).map((r) => ({ config: null, record: null, roleRules: `${defaultOrgInstructions(r)}\n${LEAD_AFTER_COMPACTION}` })) },
     'hand-on': { roles: ORG, inputs: [{ config: null, record: null, role: 'main' }, { config: null, record: null, role: 'lead' }] },
   }
 

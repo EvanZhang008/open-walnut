@@ -22,7 +22,9 @@ import { createOpenItemsText, type OpenAsk, type OpenItemsInput, type OpenSubtas
 import type { SessionRecord, Task } from '../types.js';
 import { INSTRUCTION_HOOK_PARTS, instructionsInPartsLine, notePartServed } from './instruction-hook-parts.js';
 import { cutWords, noteWordsPartServed, readWords, WORDS_HOOK_PARTS, wordsForMainHook, wordsInPartsLine, wordsReadback, wordsReadbackText } from './user-words-readback.js';
-import { USER_WORDS_HINT } from '../hints/hint-origin.js';
+import { log } from '../../logging/index.js';
+import { layOutRestatement, type RestatedSection } from './restatement-parts.js';
+import { ROLE_RULES_HINT, USER_WORDS_HINT } from '../hints/hint-origin.js';
 import { withoutCredentials } from '../credential-text.js';
 
 export type { OpenAsk, OpenBoard, OpenSubtask, OpenWait } from './open-items-text.js';
@@ -49,20 +51,15 @@ export const READ_ALL_AFTER_COMPACTION = `walnut tools call open_items '{"full":
 const INSTRUCTIONS_LATER = 'Walnut changed some of your default instructions since this session started. They are too long to '
   + 'restate here and come in full in front of your next message: where your system prompt differs from them, they win.';
 
-/** The hook's text within HOOK_CONTEXT_MAX: cut at a line end, saying where the rest is. */
-export function fitHookContext(text: string): string {
-  if (text.length <= HOOK_CONTEXT_MAX) return text;
-  const tail = `\n\n(Cut here: a hook may add only so much. ${READ_ALL_AFTER_COMPACTION} reads it all.)`;
-  const room = HOOK_CONTEXT_MAX - tail.length;
-  const end = text.lastIndexOf('\n', room);
-  return `${text.slice(0, end > room / 2 ? end : room).trimEnd()}${tail}`;
-}
-
 export interface OpenItems extends OpenItemsInput {
   /** The answer to one hook of his words' own: which part, of how many there are (user-words-readback.ts). */
   wordsPart?: { part: number; of: number };
   /** Call once the answer is out: only then is what it carries of his words recorded as told (api-v1.ts). A function, so no JSON holds it. */
   delivered?: () => Promise<void>;
+  /** The answer to one hook of the rest: which, of how many hold something (restatement-parts.ts). */
+  morePart?: { part: number; of: number };
+  /** Inside this module: the restatement over its hooks, the main one's first. */
+  laidOut?: string[];
   /** The block the session reads; '' when nothing is open and there is no place to state. */
   text: string;
   /** The user's messages in this task's chat it has not answered yet (user-asks.ts), oldest first. */
@@ -185,7 +182,62 @@ export async function overdueFor(sid: string, taskId: string, now = Date.now()):
 export async function collectOpenItems(
   callerSid: string | undefined,
   now = Date.now(),
-  opts: { afterCompaction?: boolean; full?: boolean; parts?: number; part?: number; of?: number; wordsParts?: number; wordsPart?: number; wordsOf?: number; preview?: boolean } = {},
+  opts: OpenItemsOpts = {},
+): Promise<OpenItems> {
+  if (!opts.afterCompaction || opts.full || opts.part || opts.wordsPart) return collectOnce(callerSid, now, opts);
+  const maxParts = 1 + (opts.moreOf ?? opts.moreParts ?? 0);
+  const want = opts.morePart ? opts.morePart + 1 : 1;
+  const compose = (): Promise<OpenItems> => collectOnce(callerSid, now, {
+    ...opts, moreParts: maxParts - 1,
+    // A hook of the rest names only itself: it is of the version whose main hook names these.
+    ...(opts.morePart ? { parts: INSTRUCTION_HOOK_PARTS, wordsParts: WORDS_HOOK_PARTS } : {}),
+  });
+  if (maxParts === 1 || opts.preview) return partOf(await compose(), want, async (tell) => tell());
+  // The hooks of one compaction ask side by side: they read one composition, so no section falls between them.
+  const key = (callerSid ?? '').trim();
+  for (const [k, r] of rounds) if (now - r.at > ROUND_MS) rounds.delete(k);
+  let round = rounds.get(key);
+  if (!round || round.maxParts !== maxParts || round.asked.has(want)) {
+    round = { at: now, maxParts, asked: new Set(), out: new Set(), composed: compose() };
+    rounds.set(key, round);
+  }
+  round.asked.add(want);
+  const mine = round;
+  const composed = await mine.composed;
+  return partOf(composed, want, async (tell) => {
+    mine.out.add(want);
+    // Told once every part left the server in time: a part that never came leaves it all due with the next message.
+    if (mine.out.size === (composed.laidOut?.length ?? 1)) await tell();
+  });
+}
+
+const rounds = new Map<string, { at: number; maxParts: number; asked: Set<number>; out: Set<number>; composed: Promise<OpenItems> }>();
+/** The hooks of one compaction run at once, each at most 20 s (compact-open-items-hook.ts). */
+const ROUND_MS = 30_000;
+
+/** Hook `want`'s part of a composed restatement; `out` hears when its answer left the server. */
+function partOf(all: OpenItems, want: number, out: (tell: () => Promise<void>) => Promise<void>): OpenItems {
+  const { laidOut, delivered, ...rest } = all;
+  const tell = delivered ?? (async () => {});
+  const parts = laidOut ?? [rest.text];
+  if (want === 1) return { ...rest, text: parts[0] ?? '', ...(delivered ? { delivered: () => out(tell) } : {}) };
+  const text = parts[want - 1];
+  if (!text) return { ...EMPTY, morePart: { part: want - 1, of: parts.length - 1 } };
+  return { ...EMPTY, text, morePart: { part: want - 1, of: parts.length - 1 }, ...(delivered ? { delivered: () => out(tell) } : {}) };
+}
+
+interface OpenItemsOpts {
+  afterCompaction?: boolean; full?: boolean; preview?: boolean;
+  parts?: number; part?: number; of?: number;
+  wordsParts?: number; wordsPart?: number; wordsOf?: number;
+  /** The session has that many hooks beside the main one for what that has no room for (restatement-parts.ts); `morePart` of `moreOf`: one of them asks. */
+  moreParts?: number; morePart?: number; moreOf?: number;
+}
+
+async function collectOnce(
+  callerSid: string | undefined,
+  now: number,
+  opts: OpenItemsOpts,
 ): Promise<OpenItems> {
   const sid = (callerSid ?? '').trim();
   if (!sid) return EMPTY;
@@ -243,7 +295,8 @@ export async function collectOpenItems(
     }
     // Where the task stands, read back after a compaction (place-notice.ts).
     const { statePlaceAfterCompaction } = await import('./place-notice.js');
-    const place = await statePlaceAfterCompaction(caller.record, task, { byHook: !!opts.afterCompaction && !opts.full, preview: !!opts.preview });
+    // A compaction's hooks record it once they gave it (`delivered` below).
+    const place = await statePlaceAfterCompaction(caller.record, task, { byHook: !!opts.afterCompaction && !opts.full, preview: !!opts.preview || (!!opts.afterCompaction && !opts.full) });
     if (place) {
       items.place = {
         project: place.project,
@@ -269,17 +322,19 @@ export async function collectOpenItems(
     // turn is covered before the next send (hints/hint-send.ts).
     if (opts.afterCompaction) {
       const { stateHintsAfterCompaction } = await import('../hints/hint-send.js');
-      const hints = await stateHintsAfterCompaction(caller.record, task, undefined, now, { preview: !!opts.preview });
-      if (hints) items.text = [items.text, hints].filter(Boolean).join('\n\n');
+      const hints = await stateHintsAfterCompaction(caller.record, task, undefined, now);
+      // The background, behind every rule: what is open, then the rest as it is added here.
+      const open = items.text;
+      const background: RestatedSection[] = [{ name: 'your open work and place', text: open }];
       // A plugin's AI-only brief comes back whole with the next message; here only that it comes (app-brief.ts).
       const { briefAfterCompactionLine } = await import('./app-brief.js');
       const brief = briefAfterCompactionLine(task.id);
-      if (brief) items.text = [items.text, brief].filter(Boolean).join('\n\n');
+      if (brief) background.push({ background: true, name: 'the App brief line', text: brief });
       // A lead reads its teams back in full: the summary drops what earlier notes told it (org/team-note.ts).
       if (task.org_role === 'lead' && task.phase !== 'COMPLETE') {
         const { teamSnapshotText } = await import('../org/team-note.js');
         const teams = await teamSnapshotText(task, now);
-        if (teams) items.text = [items.text, teams].filter(Boolean).join('\n\n');
+        if (teams) background.push({ background: true, name: 'your teams', text: teams });
       }
       // Its own MEMORY.md read back whole: a summary must not be where it lives (agent-memory.ts).
       // A session spawned with the own-readback hook reads it there instead, once (own-readback.ts).
@@ -287,7 +342,7 @@ export async function collectOpenItems(
       const { ownReadbackHooked } = await import('./own-readback.js');
       // The full read (open_items full:true) is everything, uncut, so it keeps it either way.
       const memory = task.phase !== 'COMPLETE' && (opts.full || !ownReadbackHooked(caller.record)) ? agentMemoryAfterCompaction(task, await (await import('../artifacts/node-memory.js')).readNodeMemory(task.id).catch(() => undefined)) : '';
-      if (memory) items.text = [items.text, memory].filter(Boolean).join('\n\n');
+      if (memory) background.push({ background: true, name: 'your MEMORY.md', text: memory });
       // Every default-instruction line that changed since spawn: the summary may have dropped the notices.
       const { instructionNoticeFor, instructionRestatementParts, noteInstructionNoticeStatedByHook } = await import('./instruction-notice.js');
       await (await import('./prompt-inputs.js')).refreshPromptInputs();
@@ -296,14 +351,8 @@ export async function collectOpenItems(
       // it is not told, so the next message carries it (the compaction made everything due again).
       // Main's or a VP's core instructions lead, always (2026-11-03: a VP spawned before they existed
       // held them only in notices; its 47 KB restatement reached the model as a 2 KB preview, and it
-      // did the work itself right after the compaction). Counted in the room the notice needs.
-      const core = (task.org_role === 'main' || task.org_role === 'lead') && task.phase !== 'COMPLETE'
-        ? await import('./session-context.js').then((m) => m.coreInstructionsBlock(task)) : '';
-      // A session that leads, after its role's rules where it has them: the summary's account of what it did is no rule (org/source-check.ts, 2026-12-22).
-      const { isPureLeader } = await import('../org/pure-leader.js');
-      const leads = task.phase !== 'COMPLETE' && (task.org_role === 'main' || task.org_role === 'lead' || isPureLeader(task));
-      const role = leads ? (await import('../org/source-check.js')).LEAD_AFTER_COMPACTION : '';
-      const lead = [core ? `Restated after the compaction, first because they are your role's first rules.\n${core}` : '', role].filter(Boolean).join('\n');
+      // did the work itself right after the compaction): the first of the hint blocks (org/role-rules.ts).
+      const role = hints.blocks.find((h) => h.kind === ROLE_RULES_HINT)?.text ?? '';
       // His words, answered ones too: the summary of a summary keeps less of them each time
       // (user-words-readback.ts). Whole in hooks of their own; a session spawned before those gets the
       // newest here, and what did not fit whole comes with its next message (the `user-words` hint).
@@ -323,7 +372,7 @@ export async function collectOpenItems(
       // The tools it had loaded, to load again in one call: the compaction dropped their schemas (loaded-tools.ts).
       // Only the hook's text: a `full` read is also made by engines with no ToolSearch.
       const tools = !opts.full ? (await import('./loaded-tools.js')).reloadToolsLine(sid, caller.record.mcpToolsCalled) : '';
-      const headLen = [owed, recent, tools, lead].filter(Boolean).join('\n\n').length;
+      const headLen = [owed, recent, tools, role].filter(Boolean).join('\n\n').length;
       const request = sk.userRequestReadback(task, HOOK_CONTEXT_MAX - headLen - sk.REQUEST_READBACK_RESERVE);
       // His unanswered messages stay first, ahead of the role's rules too (a cut never takes them).
       // The tools line ahead of the role's rules: a lead's restatement is cut from its end, and the line
@@ -331,25 +380,47 @@ export async function collectOpenItems(
       // Tools line; ledger O20). Right after his unanswered messages, ahead of his recent words and the
       // goal's text (2026-12-08: it stood 2.3 KB into the hook, behind them, and 4 of 7 refused calls
       // were on tools it named).
-      const head = (text: string) => [owed, tools, recent, request, lead, text].filter(Boolean).join('\n\n');
+      // The rules (his unanswered messages, the role's, the ORG's, the team's) stand ahead of what the
+      // session can look up again: with no room for all, the background gives way (restatement-parts.ts).
+      const sections = (instructions: string): RestatedSection[] => [
+        { name: 'his unanswered messages', text: owed, rule: true },
+        { name: 'the tools to load again', text: tools, rule: true },
+        ...hints.blocks.filter((h) => h.text).map(({ name, text, rule }) => ({ name, text, rule })),
+        { name: 'your changed default instructions', text: instructions },
+        { name: 'what the user said', text: recent },
+        { name: 'what this task was set to do', text: request },
+        ...background,
+      ];
+      const length = (list: readonly RestatedSection[]): number => list.filter((x) => x.text).reduce((n, x) => n + x.text.length + 2, 0);
+      let instructions = '';
+      let restated = false;
       if (changed && opts.parts && !opts.full) {
         // The session has hooks of the instructions' own: they carry them, whole, right now.
-        const split = instructionRestatementParts(caller.record, task, HOOK_CONTEXT_MAX);
-        items.text = head([instructionsInPartsLine(split?.parts.length ?? 1, opts.parts), items.text].filter(Boolean).join('\n\n'));
-      } else if (changed && (opts.full || changed.length + head(items.text).length + 2 <= HOOK_CONTEXT_MAX)) {
-        items.text = head([changed, items.text].filter(Boolean).join('\n\n'));
+        instructions = instructionsInPartsLine(instructionRestatementParts(caller.record, task, HOOK_CONTEXT_MAX)?.parts.length ?? 1, opts.parts);
+      } else if (changed && (opts.full || length(sections(changed)) <= HOOK_CONTEXT_MAX)) {
+        instructions = changed;
         // A full read reaches the model as a tool result Claude Code may cut too: it tells nothing.
-        if (!opts.full && !opts.preview) await noteInstructionNoticeStatedByHook(caller.record, task);
+        restated = !opts.full;
       } else if (changed) {
-        // First, so a cut of the rest never takes it.
-        items.text = head([INSTRUCTIONS_LATER, items.text].filter(Boolean).join('\n\n'));
-      } else {
-        items.text = head(items.text);
+        instructions = INSTRUCTIONS_LATER;
       }
+      const list = sections(instructions);
       // `full` (open_items full:true): the whole restatement, uncut, for a session whose hook copy was cut.
-      if (!opts.full) items.text = fitHookContext(items.text);
-      // Told once it is out, and only when the cut to the hook's room left his words whole.
-      if (recentWhole && items.text.includes(recent)) items.delivered = () => wordsTold(sid);
+      if (opts.full) items.text = list.map((x) => x.text).filter(Boolean).join('\n\n');
+      else {
+        const laid = layOutRestatement(list, { max: HOOK_CONTEXT_MAX, maxParts: 1 + (opts.moreParts ?? 0), readAll: READ_ALL_AFTER_COMPACTION });
+        items.laidOut = laid.parts;
+        items.text = laid.parts[0];
+        if (laid.left.length) log.session.info('compaction readback: no room for all of it', { sessionId: sid, left: laid.left });
+        if (!opts.preview) items.delivered = async () => {
+          // Only what they gave to its last word is told: the rest is due again with the next message.
+          const whole = (text: string): boolean => laid.whole.has(text);
+          await hints.told(new Set(hints.blocks.filter((h) => whole(h.text)).map((h) => h.kind)));
+          if (place && whole(open)) await statePlaceAfterCompaction(caller.record, task);
+          if (restated && whole(changed!)) await noteInstructionNoticeStatedByHook(caller.record, task);
+          if (recentWhole && whole(recent)) await wordsTold(sid);
+        };
+      }
     }
     return items;
   } catch (error) {
