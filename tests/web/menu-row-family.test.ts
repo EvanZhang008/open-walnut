@@ -17,6 +17,10 @@
  *      --bg-secondary, the pickers and the other menus in --bg-hover. The user's pick, 2026-12-15: all
  *      of them the light grey, with blue left to the current value (the Picked row's name). The
  *      scan reads the stylesheets of web/src; a plugin's styles (strings in its own source) are not in it.
+ *   5. A row has the family's corner wherever it stands in a menu: the corner rule names the row list
+ *      class for class. 2026-12-23, a sweep of the session panel's menus: the corner was given to
+ *      role'd rows and to direct children only, so the task menu's group toggles and the rows a group
+ *      opens (plain buttons inside the group) answered the pointer with a square fill.
  * The drawn height of the big menus' rows is checked in tests/e2e/browser/big-menu-shape.spec.ts.
  */
 import { describe, expect, it } from 'vitest';
@@ -282,5 +286,14 @@ describe('a menu trigger is on while its menu is open', () => {
       }
     }
     expect(off).toEqual([]);
+  });
+});
+
+describe('one corner for every menu row', () => {
+  it('the corner rule names the row list class for class, so a row nested in a group is round too', () => {
+    const m = FAMILY_CSS.match(/html \.wn-menu :is\(([^)]*)\),\s*html \.wn-menu \[role\^='menuitem'\][^{]*\{\s*border-radius:\s*var\(--overlay-row-radius\)/);
+    expect(m, 'overlay-family.css has no corner rule that names the row list').not.toBeNull();
+    const corner = [...m![1].matchAll(/\.([\w-]+)/g)].map((x) => x[1]).sort();
+    expect(corner).toEqual([...familyRows()].sort());
   });
 });

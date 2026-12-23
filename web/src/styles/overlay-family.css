@@ -126,8 +126,23 @@ html .wn-overlay [data-more='true'] {
   mask-image: var(--more-below-mask);
 }
 
-/* Every row of a menu has the same corner: a role'd row anywhere in it, and a plain button or link
-   that is a row of the list itself (a direct child), so a menu that forgot the role matches too. */
+/* Every row of a menu has the same corner: a row of the family's list (the row rule below, class for
+   class: tests/web/menu-row-family.test.ts) wherever it stands in the menu, a role'd row anywhere in
+   it, and a plain button or link that is a row of the list itself (a direct child), so a menu that
+   forgot the role matches too. A group's toggle and the rows it opens are neither direct children nor
+   role'd: the task menu's groups (Status, Open, Move) answered the pointer with a square fill beside
+   the round rows above them (2026-12-23, a sweep of the session panel's menus). */
+html .wn-menu :is(
+  .task-kebab-item, .task-kebab-project-opt, .wn-context-menu-item,
+  .chat-plus-menu-item, .chat-send-menu-item, .composer-overflow-item,
+  .agent-menu-item, .cmd-menu-item, .model-picker-row, .pw-menu-item,
+  .mic-history-menu-item, .mic-retry-item, .thread-menu-item, .trigger-picker-option, .trigger-picker-row,
+  .notes-chat-switcher-item, .notes-format-block-item, .notes-tag-item, .tag-autocomplete-item,
+  .sfe-path-suggest-item, .sdc-item, .session-taskbar-more-row, .draft-v6-wm-row,
+  .leader-sub-row, .tp-pri-opt, .tp-cols-opt, .fb-item, .dm-row,
+  .cal-cal-option, .cal-cals-row, .kanban-menu-row, .kanban-changes-row, .mail-rules-picker-option,
+  .dm-view, .machine-pick-row
+),
 html .wn-menu [role^='menuitem'],
 html .wn-menu [role='option'],
 html .wn-menu > :is(button, a) {
