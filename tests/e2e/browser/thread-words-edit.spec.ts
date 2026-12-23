@@ -301,9 +301,31 @@ test('the pencil opens a folded Description, a link and a selection stay what th
   await page.mouse.up()
   expect((await page.evaluate(() => getSelection()?.toString() ?? '')).length).toBeGreaterThan(3)
   await expect(field(card, 'description')).toHaveCount(0)
-  // A thread with no description has no row to edit.
-  await expect((await openCard(page, T.plain)).getByTestId('org-thread-description-row')).toHaveCount(0)
 })
+
+for (const s of [{ name: 'own card', id: T.plain, card: (p: Page) => openList(p, T.plain) }, { name: 'chat card', id: T.chat, card: openChat }]) {
+  test(`${s.name}: a thread with no Description takes one where it would stand`, async ({ page, request }) => {
+    const was = (await stored(request, s.id)).description ?? ''
+    if (was) await send(request, 'patch', `/api/v1/tasks/${nodeOf(s.id)}/threads/${s.id}`, { description: '' })
+    const card = await s.card(page)
+    await expect(card.getByTestId('org-thread-description-row')).toHaveCount(0)
+    const add = card.getByRole('button', { name: 'Add description' })
+    await card.screenshot({ path: `${SHOTS}/add-description-${s.name.replace(' ', '-')}.png` })
+    // Nothing written: it is offered again, with the focus back on it.
+    await add.click()
+    await expect(field(card, 'description')).toBeFocused()
+    await field(card, 'description').press('Escape')
+    await expect(add).toBeFocused()
+    await add.click()
+    await field(card, 'description').fill('The shears are blunt.')
+    await card.screenshot({ path: `${SHOTS}/add-description-${s.name.replace(' ', '-')}-field.png` })
+    await field(card, 'description').press('ControlOrMeta+Enter')
+    await expect(card.getByTestId('org-thread-description')).toHaveText('The shears are blunt.')
+    await expect(add).toHaveCount(0)
+    expect((await stored(request, s.id)).description).toBe('The shears are blunt.')
+    await send(request, 'patch', `/api/v1/tasks/${nodeOf(s.id)}/threads/${s.id}`, { description: was })
+  })
+}
 
 for (const look of ['light', 'dark'] as const) {
   for (const width of [1440, 390]) {

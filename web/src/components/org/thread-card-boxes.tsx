@@ -94,7 +94,7 @@ import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
 import { cardBoxStatus } from './conversation-status';
 import { keepsTitle } from './thread-message-rows';
-import { withDescription, type ThreadDescription } from './thread-description';
+import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { scrollerOf, tellKeepers } from '@/hooks/scroll-jump';
@@ -426,7 +426,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const earlierRow = hidden.length > 0 && !compact && (!formal || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
-  const descriptionRow = description ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
+  const descriptionRow = description || (formal && !ownDescriptionOf(t)) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
   return (<>
     {descriptionRow}
