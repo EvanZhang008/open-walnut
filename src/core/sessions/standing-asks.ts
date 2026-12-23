@@ -171,21 +171,35 @@ async function sameAmong(
   const pair = (k: HisAnswer) => `${placeKey(gives)}|${placeKey(k)}`;
   const unread = fresh.filter((k) => !judged.has(pair(k)));
   if (!unread.length || budget.calls >= JUDGED_PER_PASS) return null;
-  const { sameAskByMeaningJudged, MEANING_LIST_MAX } = await import('../same-ask-meaning.js');
+  const { sameAskByMeaningJudged, MEANING_LIST_MAX, withDetail } = await import('../same-ask-meaning.js');
   const words = gives.threadId && !gives.byTitle ? `${gives.title}\n${gives.ask}` : gives.ask;
   // Those that share a word with it, at most MEANING_LIST_MAX a call: the rest are listed by a later pass, once these were judged.
   const listed = meaningCandidates([{ text: words }], unread, MEANING_LIST_MAX, nowMs, true);
   if (!listed.length) return null;
   const list: TreeAsk[] = listed.map((a) => ({
     taskId: a.node, title: titleOf(a.node), ask: a.ask, ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }), at: a.at, relation: 'elsewhere',
+    // What he reads under each question: a headline that names no object ("send the review out?")
+    // is told apart by the review its detail names (2026-12-23: two reviews to one reviewer read as one decision).
+    ...(a.more ? { detail: a.more } : {}),
   }));
   // Counted before it is asked: a model that answers nothing still spends the pass's calls.
   budget.calls += 1;
-  const read = await sameAskByMeaningJudged(gives.node, words, list);
+  const asked = withDetail(words, gives.more);
+  const read = await sameAskByMeaningJudged(gives.node, asked, list);
   if (!read.judged) return null;
+  const at = read.hit ? listed.findIndex((a) => a.node === read.hit!.taskId && (a.threadId || undefined) === read.hit!.threadId) : -1;
+  if (at >= 0) {
+    // A SAME is read once more, that place alone, before anyone is told: one stray verdict of the
+    // model wakes nobody (2026-12-23: one of the first two pairs found was two decisions).
+    budget.calls += 1;
+    const again = await sameAskByMeaningJudged(gives.node, asked, [list[at]!], { again: true });
+    // Not judged: nothing is marked, so the whole list is read again by a later pass.
+    if (!again.judged) return null;
+    for (const k of listed) markJudged(pair(k), nowMs);
+    return again.hit ? { keeps: listed[at]!, level: 'meaning' } : null;
+  }
   for (const k of listed) markJudged(pair(k), nowMs);
-  const keeps = read.hit && listed.find((a) => a.node === read.hit!.taskId && (a.threadId || undefined) === read.hit!.threadId);
-  return keeps ? { keeps, level: 'meaning' } : null;
+  return null;
 }
 
 let inPass = false;

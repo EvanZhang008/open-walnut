@@ -128,6 +128,8 @@ export interface HisAnswer {
   byTitle?: true;
   /** A task's own question waiting on him: the decision id its report holds, so another decision asked there later is known apart (ask-standing.ts placeKey). */
   statusId?: string;
+  /** An open place's detail as he reads it under the question (a report's ask_more, a card's reply): it names what the question is about when the question does not. Read by the model only (sessions/standing-asks.ts). */
+  more?: string;
 }
 
 export type RepeatLevel = 'id' | 'words' | 'alike' | 'meaning';

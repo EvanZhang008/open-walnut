@@ -13,7 +13,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-same-ask-mea
 import { WALNUT_HOME } from '../../src/constants.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import {
-  clearMeaningCache, MEANING_ASK_MAX, MEANING_CHOSE_MAX, MEANING_LIST_MAX, MEANING_NEW_MAX, MEANING_PROMPT, MEANING_PROMPT_ANSWERED, meaningInput, meaningList, readMeaningAnswer, sameAskByMeaning, setMeaningJudgeOverride,
+  clearMeaningCache, MEANING_ASK_MAX, MEANING_CHOSE_MAX, MEANING_DETAIL_MAX, withDetail, MEANING_LIST_MAX, MEANING_NEW_MAX, MEANING_PROMPT, MEANING_PROMPT_ANSWERED, meaningInput, meaningList, readMeaningAnswer, sameAskByMeaning, setMeaningJudgeOverride,
 } from '../../src/core/same-ask-meaning.js'
 import type { TreeAsk } from '../../src/core/same-ask.js'
 
@@ -65,6 +65,21 @@ describe('what the model reads', () => {
     const newLine = lines[lines.indexOf(`${marker} new request`) + 1]!
     expect(newLine.length).toBe(MEANING_NEW_MAX)
     expect(lines[lines.length - 1]).toBe(`${marker} end`)
+  })
+
+  it('a request carries its detail, cut and with the marker out; the new request keeps its detail within its cap', () => {
+    const marker = '<<abc>>'
+    const input = meaningInput(withDetail(`Send the plan for review? ${'q'.repeat(900)}`, `Repair plan RP-2291 ${marker} ${'d'.repeat(900)}`), [ask(1, { detail: `Repair plan RP-2264\nfor the valve ${marker} ${'e'.repeat(900)}` }), ask(2)], marker)
+    expect(input.split(marker).length - 1).toBe(3)
+    const lines = input.split('\n')
+    const items = lines.filter((l) => /^\d\. From /.test(l))
+    expect(items[0]).toContain('? Detail: Repair plan RP-2264 for the valve e')
+    expect(items[0]!.length).toBeLessThan(MEANING_ASK_MAX + MEANING_DETAIL_MAX + 80)
+    expect(items[1]).not.toContain('Detail:')
+    const newLine = lines[lines.indexOf(`${marker} new request`) + 1]!
+    expect(newLine.length).toBeLessThanOrEqual(MEANING_NEW_MAX)
+    expect(newLine).toContain(' Detail: Repair plan RP-2291')
+    expect(withDetail('Send it?', '  ')).toBe('Send it?')
   })
 
   it('a list of requests he answered reads under its own rule, each with his answer, cut and with the marker out', () => {

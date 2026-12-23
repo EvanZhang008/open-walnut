@@ -696,6 +696,8 @@ export interface TreeAsk {
   at?: string;
   /** The meaning check found it (same-ask-meaning.ts), not the words: the refusal says so. */
   byMeaning?: boolean;
+  /** What he reads under the question (a report's ask_more, a card's reply): the meaning check reads it to know what the question is about. */
+  detail?: string;
   /** A decision he answered on that card (ask-repeat.ts), with his words: the meaning check lists it as answered, never as open. */
   answered?: string;
   /** Where that task stands to the writer's task. */

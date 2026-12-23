@@ -138,7 +138,8 @@ describe('a lead\'s card and its task\'s card ask one decision in other words (t
     __resetStandingAsks()
     sameAs('Seed orders')
     expect(await pass()).toEqual([])
-    expect(judged, 'the pair was read').toHaveLength(1)
+    // Read, and the SAME read once more before it counts.
+    expect(judged, 'the pair was read').toHaveLength(2)
     expect(sent).toHaveLength(0)
     expect((await getTask(lead.id)).standing_asks ?? []).toHaveLength(0)
     await setSwitches({ asks_standing_tell: true })
@@ -157,8 +158,8 @@ describe('a lead\'s card and its task\'s card ask one decision in other words (t
     expect(note).toContain(TASK_ASK.slice(0, 60))
     expect(note).toContain('Your card lists that task')
     expect(note).toContain('thread_update th-1ead0001')
-    // The model read the lead's card against the task's, never the other way round.
-    expect(judged).toHaveLength(1)
+    // The model read the lead's card against the task's, never the other way round, and its SAME once more.
+    expect(judged).toHaveLength(2)
     expect(judged[0]).toContain(LEAD_TITLE)
     expect((await getTask(lead.id)).standing_asks).toHaveLength(1)
     expect((await getTask(seeds.id)).standing_asks ?? []).toHaveLength(0)
@@ -335,5 +336,56 @@ describe('the pass under trouble', () => {
     const second = await pass()
     expect([...first, ...second].sort()).toEqual([...later].sort())
     expect(await pass()).toEqual([])
+  })
+})
+
+describe('two repair plans sent to one inspector (the 2026-12-23 false pair, on invented data)', () => {
+  const A_ASK = 'Send the repair plan to inspector Marlow for his review now, and with or without a trial week on the test bed first?'
+  const A_MORE = 'Repair plan RP-2291 gives the pump controller its own power line, so one pump keeps its timer when the fans start. Also open, on its own card: repair plan RP-2264 for the valve watcher.'
+  const B_ASK = 'Repair plan RP-2264 (restart the valve watcher when its link to the well goes quiet): send it to inspector Marlow for review, keep it as a draft, or drop it?'
+  const B_MORE = 'RP-2264 restarts the valve watcher when the link to the well stops answering. Draft since Monday.'
+  let pump: { id: string; sid: string }
+  let valve: { id: string; sid: string }
+
+  beforeAll(async () => {
+    await clearCards()
+    valve = await taskWithSession('Valve watcher', 'Orchard')
+    pump = await taskWithSession('Pump controller', 'Allotment')
+    await putCard(valve.id, needsCard(valve.id, 'th-7a1e0001', 'Valve watcher repair plan', 5, { ask: B_ASK, reply: B_MORE }))
+    await putCard(pump.id, needsCard(pump.id, 'th-9c3d0001', 'Pump controller repair plan', 1, { ask: A_ASK, reply: A_MORE }))
+  })
+
+  it('the model reads what each question is about, and a SAME it does not say again tells nobody', async () => {
+    __resetStandingAsks()
+    // The first read says SAME, the second read of that place alone says they are two decisions.
+    setMeaningJudgeOverride(async (input) => { judged.push(input); return judged.length === 1 ? 'SAME: 1' : 'NONE' })
+    expect(await pass()).toEqual([])
+    expect(judged).toHaveLength(2)
+    // Each side with its detail: the headline of one names no plan, its detail does.
+    expect(judged[0]).toContain('Detail: Repair plan RP-2291')
+    expect(judged[0]).toContain('Detail: RP-2264 restarts the valve watcher')
+    expect(judged[1]!.split('\n').filter((l) => /^\d+\. From /.test(l))).toHaveLength(1)
+    expect(sent).toHaveLength(0)
+    expect((await getTask(pump.id)).standing_asks ?? []).toHaveLength(0)
+    // The pair was judged: not read again.
+    expect(await pass()).toEqual([])
+    expect(judged).toHaveLength(0)
+  })
+
+  it('a SAME the model says twice is told', async () => {
+    __resetStandingAsks()
+    sameAs('Valve watcher')
+    expect(await pass()).toEqual([pump.id])
+    expect(judged).toHaveLength(2)
+  })
+
+  it('a second read the model does not answer leaves the pair for a later pass', async () => {
+    await updateTaskRaw(pump.id, { standing_asks: [] } as never, { source: 'test' })
+    __resetStandingAsks()
+    setMeaningJudgeOverride(async (input) => { judged.push(input); if (judged.length === 1) return 'SAME: 1'; throw new Error('no model') })
+    expect(await pass()).toEqual([])
+    expect(sent).toHaveLength(0)
+    sameAs('Valve watcher')
+    expect(await pass()).toEqual([pump.id])
   })
 })

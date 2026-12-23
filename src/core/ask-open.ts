@@ -45,6 +45,7 @@ export function openOn(node: string, threads: readonly OrgThread[]): HisAnswer[]
       // Since it began to ask, else since it was made: never its last change (a message or a read moves that, and an old card would read as the later one).
       at: t.needsAt ?? t.createdAt, tasks: [...new Set([node, ...(t.tasks ?? [])])],
       ...(asked ? {} : { byTitle: true as const }),
+      ...(t.reply?.trim() ? { more: t.reply } : {}),
     });
   }
   return out;
@@ -57,7 +58,7 @@ export function openStatusAsks(everything: readonly Task[]): HisAnswer[] {
     const s = t.user_status;
     const r = t.status_report;
     if (t.phase === 'COMPLETE' || t.status === 'done' || s?.state !== 'needs' || s.source !== 'session' || r?.state !== 'needs' || !r.ask?.trim()) continue;
-    out.push({ node: t.id, threadId: '', title: t.title, ask: r.ask, decision: OPEN_ASK, certain: false, chose: '', open: true, at: r.ask_since ?? r.at, tasks: [t.id], ...(r.ask_id ? { statusId: r.ask_id } : {}) });
+    out.push({ node: t.id, threadId: '', title: t.title, ask: r.ask, decision: OPEN_ASK, certain: false, chose: '', open: true, at: r.ask_since ?? r.at, tasks: [t.id], ...(r.ask_id ? { statusId: r.ask_id } : {}), ...(r.ask_more?.trim() ? { more: r.ask_more } : {}) });
   }
   return out;
 }
