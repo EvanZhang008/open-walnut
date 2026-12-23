@@ -8576,19 +8576,22 @@ body.walnut-dragging {
   max-height: 66px; overflow-y: auto;
 }
 .vd-sw { color: var(--fg-muted); }
+/* A condition in the sentence wears the filter chip's look (.fb-chip, filter-bar-row.css): a
+   hairline pill, the value in --fg, a muted cross that fills one shade on hover. No accent
+   box and no red: removing a condition is no danger, and a small thing is round. */
 .vd-sc {
-  display: inline-flex; align-items: center; vertical-align: baseline;
+  display: inline-flex; align-items: stretch; vertical-align: baseline;
   max-width: 160px; margin: 0 1px;
-  background: var(--accent-subtle); border: 1px solid var(--accent);
-  color: var(--accent); border-radius: var(--radius-sm); font-weight: 500; font-size: var(--font-size-sm);
+  background: var(--bg-elevated); border: 1px solid var(--border);
+  color: var(--fg); border-radius: var(--radius-full); font-weight: 500; font-size: var(--font-size-sm);
   line-height: 1.4;
 }
-.vd-sc-label { padding: 1px 2px 1px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-sc-label { padding: 1px 4px 1px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vd-sc-x {
-  background: none; border: none; color: inherit; opacity: 0.6; cursor: pointer;
-  line-height: 1; padding: 1px 6px 1px 3px; border-radius: var(--radius-full);
+  background: none; border: none; color: var(--fg-muted); cursor: pointer;
+  line-height: 1; padding: 1px 6px 1px 4px; border-radius: 0 var(--radius-full) var(--radius-full) 0;
 }
-.vd-sc-x:hover { opacity: 1; color: var(--error); }
+.vd-sc-x:hover { background: var(--bg-hover); color: var(--fg); }
 
 /* Body: rail + detail. FIXED at 320px via flex-basis so interacting never
    resizes the panel (the shipped menu-rule incident class). Do NOT write

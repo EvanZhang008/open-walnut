@@ -149,6 +149,27 @@ describe('an applied filter is one chip', () => {
     expect(files.filter((f) => /\bvd-clear\b/.test(f.text)).map((f) => f.rel)).toEqual([])
   })
 
+  it('a condition in the View panel\'s sentence wears the chip\'s look: a hairline pill, no accent box, no red cross', () => {
+    const css = files.filter((f) => f.rel.endsWith('.css')).map((f) => code(f.text)).join('\n')
+    const rule = (selector: string) => {
+      const at = css.indexOf(`${selector} {`)
+      expect(at, `${selector} has a rule`).toBeGreaterThan(-1)
+      return css.slice(at, css.indexOf('}', at))
+    }
+    const chip = rule('\n.fb-chip')
+    const token = rule('\n.vd-sc')
+    for (const decl of ['border: 1px solid var(--border)', 'border-radius: var(--radius-full)']) {
+      expect(chip.replace(/\s+/g, ' '), `the chip: ${decl}`).toContain(decl)
+      expect(token.replace(/\s+/g, ' '), `the sentence token: ${decl}`).toContain(decl)
+    }
+    expect(token, 'the token takes the chip\'s fill and text colour').toMatch(/background: var\(--bg-elevated\)[\s\S]*color: var\(--fg\)/)
+    expect(token, 'no accent box').not.toMatch(/--accent/)
+    const crossHover = rule('\n.vd-sc-x:hover')
+    expect(crossHover.replace(/\s+/g, ' ')).toContain('background: var(--bg-hover); color: var(--fg)')
+    expect(rule('\n.fb-chip-x:hover').replace(/\s+/g, ' ')).toContain('background: var(--bg-hover); color: var(--fg)')
+    expect(`${rule('\n.vd-sc-x')}${crossHover}`, 'removing a condition is no danger: no red').not.toMatch(/--error|--danger|opacity/)
+  })
+
   it('no condition draws nothing', () => {
     expect(renderToStaticMarkup(createElement(TaskFilterChips, { query: DEFAULT_TASK_QUERY_FILTER_STATE, onQueryChange: () => {} }))).toBe('')
   })
