@@ -28,10 +28,9 @@ import { useEffect, useId, useRef } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import type { OrganizeActionRow, OrganizePreview } from '@/api/org-organize';
-import { jumpTo } from '@/hooks/scroll-jump';
 import { CONFIRM_SEEN_WORDS, CONFIRM_UNDO_WORDS, PARTIAL_NOTE, RESEND_NOTE, RESEND_WORDS, confirmSendWords, confirmStaleWords, confirmSteps, requestNotAskedWords, requestOf, requestToWords, type MenuKnows, type RequestCount } from './thread-organize-model';
 import { continueOf, endedWhole, runBusy, runHead, stepLine, stepName, type DoneReader, type OrganizeRun, type RunStep } from './thread-organize-run';
-import { headRoomOf } from './thread-focus';
+import { bringUnderBar, shownUnderBar } from './thread-focus';
 import { doneNow, readsMerges } from './thread-organize-undo';
 import { ThreadOrganizeMerges } from './ThreadOrganizeMerges';
 import { ThreadOrganizeResult } from './ThreadOrganizeResult';
@@ -118,24 +117,30 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
   const run = handle.run;
   const panel = useRef<HTMLElement>(null);
   const m = useOrganizeMerges(node);
-  // A run he started with the list scrolled down (the key stays at its top): its panel, the list's
-  // first row, is brought into view, clear of the list's bar row whatever that row holds (the sweep's
-  // lines too: thread-focus.ts headRoomOf). His own press, so the list's keepers are told (jumpTo).
-  // A run that was already here when the list was drawn moves nothing.
-  const id = run?.run;
-  const shown = useRef(id);
-  useEffect(() => {
-    const el = panel.current;
-    if (id && id !== shown.current && el) {
-      if (el.parentElement) el.style.scrollMarginTop = `${headRoomOf(el.parentElement)}px`;
-      jumpTo(el, { block: 'nearest' });
-    }
-    shown.current = id;
-  }, [id]);
   const busy = runBusy(run);
   // The node's merges, read once the run's merge read ended (or the merges were opened alone): the
   // result counts what is left to check and what he merged from this list, not from the step's answer.
   const reads = !!run && !busy && readsMerges(run);
+  // What he waits for is in front of him when it comes: the panel's top just under the list's bar
+  // row (thread-focus.ts bringUnderBar, the one write for it) when the run starts, and again at each
+  // change of what it says (a step began or ended, the run ended, its merges were read): the panel
+  // grows with its result, and a list that kept the card he read in place moved the panel's top up
+  // under the bar (2026-12-23: a result that read as nothing happened). A top that already shows
+  // under the bar is never moved. A change he undid was his press in the panel: only a panel with
+  // no part in view comes back for it. A run that was already here when the list was drawn moves nothing.
+  const id = run?.run;
+  const said = run ? [id, run.phase, ...run.steps.map((s) => s.status), reads && m.loaded, reads && !!m.error].join(' ') : '';
+  const undone = run ? Object.values(run.undo).filter((u) => u === 'done').length : 0;
+  const placed = useRef({ said, undone });
+  useEffect(() => {
+    const el = panel.current;
+    const root = el?.parentElement;
+    const was = placed.current;
+    placed.current = { said, undone };
+    if (!said || !el || !root || (said === was.said && undone === was.undone)) return;
+    const shown = shownUnderBar(root, el);
+    if (said !== was.said ? !shown.top : !shown.any) bringUnderBar(root, el);
+  }, [said, undone]);
   const { load } = m;
   useEffect(() => { if (reads) load(); }, [reads, id, node]); // eslint-disable-line react-hooks/exhaustive-deps -- once per run that read the merges
   if (!run) return null;

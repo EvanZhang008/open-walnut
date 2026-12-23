@@ -650,6 +650,8 @@ test('a thread Organize closed says so on its closed card', async ({ page, reque
 test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and Split back', async ({ page, request }) => {
   await openList(page)
   const before = await threads(request)
+  // The list at its top, as he opened it: the run's panel comes in above the cards he was reading.
+  await scrollList(page)
   const result = await runOne(page, 'merge')
   // Run alone, its proposals open at once; nothing merged by the run.
   const merges = result.getByTestId('thread-organize-merges')
@@ -659,6 +661,16 @@ test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and S
   const compost = pair(T.compostOne, T.compostTwo)
   await expect(heater).toHaveCount(1, { timeout: 30_000 })
   await expect(compost).toHaveCount(1)
+  // The result is in front of him when it arrives: the panel grew with its proposals after the run
+  // began, and its top is still in the view, just under the bar row's bottom edge (the list kept the
+  // card he read in place and so took the panel's top up under the bar, all but its bottom edge).
+  const place = async () => {
+    const bar = (await page.locator('[data-testid="org-rail"] [data-thread-list-bar]').boundingBox())!
+    const p = (await panel(page).boundingBox())!
+    return { top: Math.round(p.y), bar: Math.round(bar.y + bar.height), under: p.y >= bar.y + bar.height - 1 && p.y <= bar.y + bar.height + 24 }
+  }
+  await expect.poll(place, { timeout: 10_000 }).toMatchObject({ under: true })
+  await still(page, page.getByTestId('org-rail'), 'result-under-bar-1280-light')
   const listed = await merges.getByTestId('thread-organize-pair').count()
   await expect(step(page, 'merge').getByTestId('thread-organize-step-words')).toHaveText(listed === 1 ? '1 merge proposed' : `${listed} merges proposed`)
   expect((await threads(request)).map((t) => [t.id, !!t.closed, !!t.mergedInto, t.messages.length])).toEqual(before.map((t) => [t.id, !!t.closed, !!t.mergedInto, t.messages.length]))

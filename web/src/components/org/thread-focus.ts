@@ -148,6 +148,30 @@ export function scrollCardToTop(root: HTMLElement, id: string): () => void {
 const END_ROOM = 48;
 
 /**
+ * `el`'s top to the top of the view of the list `root`, just below the bar row the list keeps there
+ * (headRoomOf, read now: the row can hold the sweep's lines too). The ONE write that brings a row of
+ * the list under the bar (a card asked for: scrollToTop; the Organize panel: ThreadOrganizeRun.tsx).
+ * His own act, so the list's keepers are told (jumpTo); returns whether they were. The row keeps the
+ * scroll margin until its caller takes it off.
+ */
+export function bringUnderBar(root: Element, el: HTMLElement): boolean {
+  el.style.scrollMarginTop = `${headRoomOf(root)}px`;
+  return jumpTo(el, { block: 'start', behavior: 'auto' });
+}
+
+/**
+ * Where `el` stands in the view of the list `root`, below its bar row: `top`, its start shows there
+ * with some of what follows (END_ROOM); `any`, some part of it shows. A row whose start shows is
+ * never moved: what he reads stays where it is.
+ */
+export function shownUnderBar(root: Element, el: Element): { top: boolean; any: boolean } {
+  const view = viewOf(el);
+  const from = Math.max(view.top, listBarOf(root)?.getBoundingClientRect().bottom ?? view.top);
+  const r = el.getBoundingClientRect();
+  return { top: r.top >= from - 0.5 && r.top + Math.min(END_ROOM, r.height) <= view.bottom + 0.5, any: r.bottom > from && r.top < view.bottom };
+}
+
+/**
  * The card of thread `id` in `root` with its bottom at the bottom of the view: once, nothing held
  * after. Room the list keeps at its bottom (a sticky row's scroll padding) can leave a short view's
  * card still under the bar (`floor`, its bottom): then its end comes to just below the bar.
@@ -219,10 +243,9 @@ function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null
     card = typeof find === 'string' ? root.querySelector<HTMLElement>(find) : find();
     if (!card) return;
     // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
-    card.style.scrollMarginTop = `${headRoomOf(root)}px`;
     // His own act: the list's keeper holds this card from here, never the row under a still pointer.
     // Where the pointer rests is read from the first jump that told it, as the keeper reads it.
-    if (jumpTo(card, { block: 'start', behavior: 'auto' }) && first) { first = false; his.restart(); }
+    if (bringUnderBar(root, card) && first) { first = false; his.restart(); }
   }, () => { if (card) card.style.scrollMarginTop = ''; });
 }
 
