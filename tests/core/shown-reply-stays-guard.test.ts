@@ -18,6 +18,7 @@ import { saidAtEnd } from '../../src/core/sessions/turn-end-transcript.js'
 import { replyFromRows, type ReplyRow } from '../../src/core/topics/topic-replies.js'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { propertiesOf } from '../helpers/source-calls.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
 import { lastWordsOf, noticeOfSaid } from '../../src/core/sessions/session-request-notify.js'
@@ -200,7 +201,9 @@ describe('no other way out of the chat (guard)', () => {
     const text = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
     const quotes = text('src/providers/offline-host-core.ts').split('\n').filter((l) => /clipNoticeMessage\(/.test(l))
     expect(quotes.map((l) => l.trim())).toEqual(['lastMessage: whole ?? (lastText ? kit.clipNoticeMessage(lastText) : undefined),'])
-    expect(text('src/providers/daemon-standalone.ts')).toMatch(/quoteAnswer: async[\s\S]{0,200}readKeptReplies\(/)
+    const quoteAnswer = propertiesOf(text('src/providers/daemon-standalone.ts'), 'quoteAnswer')
+    expect(quoteAnswer).toHaveLength(1)
+    expect(quoteAnswer[0]).toContain('await readKeptReplies(')
   })
 
   it('only the reply-language check writes a note that sends a reply back', () => {

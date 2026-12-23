@@ -184,7 +184,10 @@ for (const [id, name, open] of [
     await key().click()
     await page.keyboard.type('trellis')
     await expect(row).toBeVisible()
-    const at0 = await box(picker)
+    // Its rows went from all to one: it takes its new place two frames after them (useMenuPlacement.ts), and that place is the one it keeps.
+    let at0 = await box(picker)
+    let same = 0
+    await expect.poll(async () => { const last = String(at0); at0 = await box(picker); return (same = String(at0) === last ? same + 1 : 0) }, { intervals: [200] }).toBeGreaterThan(1)
     await row.click()
     await expect(row).toHaveAttribute('data-picked', 'true')
     await expect(chip()).toHaveText(TASK)

@@ -30,3 +30,15 @@ export function ifsOn(source: string, callee: string, file = 'source.ts'): strin
   walk(sf)
   return out
 }
+
+/** What each property `name:` of an object is set to, whole, without its comments. */
+export function propertiesOf(source: string, name: string, file = 'source.ts'): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const out: string[] = []
+  const walk = (n: ts.Node): void => {
+    if (ts.isPropertyAssignment(n) && n.name.getText(sf) === name) out.push(printer.printNode(ts.EmitHint.Unspecified, n.initializer, sf))
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  return out
+}

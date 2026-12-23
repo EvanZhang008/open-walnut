@@ -68,6 +68,8 @@ const CARRIED: Record<string, string> = {
 
 /** Fields that cannot explain a referent: ids, times, flags, counts, fixed labels. */
 const CANNOT_EXPLAIN = new Set([
+  // `t.needsAt` and `t.reportAsk`: when his decision was asked (ThreadDecisionOnly.tsx compares the times), never words; a task's own ask reaches the face through askFaceIn.
+  't.needsAt', 't.reportAsk',
   't.id', 't.closed', 't.owner', 't.watched', 't.updatedAt', 't.state', 't.askAfterAnswer', 't.snoozed', 't.ackedAt',
   // A merged record is drawn as one quiet line, never as a card (and never read: a read needs it open).
   't.mergedInto',
