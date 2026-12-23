@@ -143,7 +143,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const drawnOnly = !!opts?.drawnOnly;
   const on = useExperimental('threads_ack_stays');
   const clearOn = useExperimental('threads_ack_clear');
-  const [held, setHeld] = useState<{ key: string; m: AckStays }>({ key, m: NO_STAYS });
+  const [held, setHeld] = useState<{ key: string; m: AckStays; left?: OrgThread[] | null }>({ key, m: NO_STAYS });
   if (held.key !== key) setHeld({ key, m: NO_STAYS });
   // His answers the server did not take, by thread, in order: what a list that moved on after one goes back to (top-onward.tsx).
   const [refused, setRefused] = useState<readonly string[]>([]);
@@ -156,13 +156,15 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // held card's own read beside it (`live`): that row goes with its stay, which is no leaving of the card's.
   const lastRead = useRef<{ key: string; rows: OrgThread[] | null }>({ key, rows: null });
   const was = on && lastRead.current.key === key ? lastRead.current.rows : null;
-  // News on a greyed card takes it out of the set in this render (ack-stay-draw.ts settleStays).
+  // News on a greyed card takes it out of the set in this render (ack-stay-draw.ts settleStays). The cards one read took out are greyed
+  // once (`left`: that read): news in the same read ends such a grey, and greyed again for it the list never came to rest (2026-12-23, the page crashed).
+  const left = held.left === given.threads;
   const m = useMemo(() => {
-    const gone = goneBetween(was, given.threads, drawnOnly ? (t) => openCards.current.has(t.id) : undefined);
+    const gone = left ? [] : goneBetween(was, given.threads, drawnOnly ? (t) => openCards.current.has(t.id) : undefined);
     const b = gone.length ? stayGone(base, gone, Date.now()) : base;
     return b.stays.size && live ? settleStays(b, live, new Set(listedForHim(live, minute).map((t) => t.id)), every, away) : b;
-  }, [base, given.threads, live, away, minute, every]);
-  if (m !== base) setHeld({ key, m });
+  }, [base, left, given.threads, live, away, minute, every]);
+  if (m !== base) setHeld({ key, m, left: given.threads });
   useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
   const latest = useRef(m);
   useLayoutEffect(() => { latest.current = m; });
