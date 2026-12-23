@@ -291,8 +291,8 @@ SessionLongScrollUITests	0.4	1
 SessionLongScrollUITests/testScrollingUpALongSessionWithTheMacAwayLoadsItAllTheWayBack	0.4	1
 SessionMidTurnOrderUITests	0.1	1
 SessionMidTurnOrderUITests/testAMidTurnMessageStaysBelowWhatWasOnScreen	0.1	1
-SessionOpenSpeedUITests	36.2	1
-SessionOpenSpeedUITests/testASessionOpenedBeforeShowsItsRowsWithNoServerAnswer	36.2	1
+SessionOpenSpeedUITests	60.0	1
+SessionOpenSpeedUITests/testASessionOpenedBeforeShowsItsRowsWithNoServerAnswer	60.0	1
 SessionStreamStormUITests	0.8	7
 SessionStreamStormUITests/testABlipShowsNothingAndAnOutageShowsTheChipThenTheBanner	0.2	1
 SessionStreamStormUITests/testAHeldRestartReleasedAfterLeavingKeepsTheSessionClosed	0.1	1

@@ -80,6 +80,22 @@ final class SessionOpenSpeedUITests: XCTestCase {
         XCTAssertNotEqual(again["ms"], "-", "opening a session this phone had opened waited for the server to show its rows: \(again)")
         XCTAssertEqual(again["freshMs"], "-", "the server answered a held read: \(again)")
         XCTAssertGreaterThan(Int(again["rows"] ?? "") ?? 0, 0, "the second open showed no rows: \(again)")
+
+        // The first open of a new run of the app: the copy is on disk only, and the app reads it
+        // into memory as it comes to the front (`SessionPageCopy.holdRecent`). Left for the chat
+        // first, so the new run does not start on the session itself.
+        app.leaveChatPeerForTheChat()
+        app.terminate()
+        let relaunched = launchPaired()
+        holdTranscripts()
+        openTheSession(relaunched)
+        let fresh = try waitForOpens(3)[2]
+        fixture?.releaseHeld()
+        print("[measured] first open after a launch: \(fresh["ms"] ?? "-") ms from the tap to rows on screen (budget \(Self.budgetMs) ms), no server answer yet: \(fresh)")
+        XCTAssertEqual(fresh["from"], "tap", "the first open after a launch was not timed from its tap: \(fresh)")
+        XCTAssertNotEqual(fresh["ms"], "-", "the first open after a launch waited for the server to show its rows: \(fresh)")
+        XCTAssertEqual(fresh["freshMs"], "-", "the server answered a held read: \(fresh)")
+        XCTAssertGreaterThan(Int(fresh["rows"] ?? "") ?? 0, 0, "the first open after a launch showed no rows: \(fresh)")
     }
 
     // MARK: - Driving the app
@@ -117,12 +133,14 @@ final class SessionOpenSpeedUITests: XCTestCase {
     /// and its clock's line for session "s1" was read as this test's first open).
     private func waitForOpens(_ count: Int, timeout: TimeInterval = 40) throws -> [[String: String]] {
         let end = Date().addingTimeInterval(timeout)
-        var opens: [[String: String]] = []
         repeat {
-            opens = UITestAppLog.shared.text().split(separator: "\n")
-                .filter { $0.contains("perf: session open") }
-                .map(Self.fields)
-                .filter { $0["sessionId"] == BigSession.sessionID }
+            for line in UITestAppLog.shared.text().split(separator: "\n").map(String.init)
+            where line.contains("perf: session open") && !openLines.contains(line) {
+                let open = Self.fields(Substring(line))
+                guard open["sessionId"] == BigSession.sessionID else { continue }
+                openLines.append(line)
+                opens.append(open)
+            }
             if opens.count >= count { return opens }
             _ = UITestAppLog.shared.waitForBatch(after: Date(), timeout: 2)
         } while Date() < end
@@ -131,6 +149,11 @@ final class SessionOpenSpeedUITests: XCTestCase {
     }
 
     private struct MissingOpens: Error {}
+
+    /// Every open read so far, kept: the log hands out its last 400 lines only, and a relaunch
+    /// logs enough to push the earlier opens out of them.
+    private var openLines: [String] = []
+    private var opens: [[String: String]] = []
 
     private static func fields(_ line: Substring) -> [String: String] {
         var out: [String: String] = [:]
