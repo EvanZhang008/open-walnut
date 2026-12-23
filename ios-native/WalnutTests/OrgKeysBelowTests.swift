@@ -34,6 +34,20 @@ final class OrgKeysBelowTests: XCTestCase {
         """.utf8))
     }
 
+    func testItsDescriptionIsHisToWriteAndAloneInTheWrite() throws {
+        var t = try thread(#","status5":{"thread":"wip","boxes":{"tm-aaaa01":"wip"}},"group":"working","description":"Why the lamp""#)
+        XCTAssertEqual(t.description, "Why the lamp")
+        XCTAssertEqual(OrgThreadEdit.describe("Which lamp, and for how long").body.keys.sorted(), ["description"])
+        t = OrgThreadModel.optimistic(t, .edit(.describe("Which lamp")), now: Date())
+        XCTAssertEqual(t.description, "Which lamp")
+        XCTAssertEqual(t.group, "working", "his words move no card")
+        XCTAssertEqual(t.status5?.boxes, ["tm-aaaa01": "wip"])
+        XCTAssertNil(OrgThreadDescriptionRow.saved("  \n", was: nil), "blank: nothing to save")
+        XCTAssertNil(OrgThreadDescriptionRow.saved("Which lamp ", was: "Which lamp"))
+        XCTAssertEqual(OrgThreadDescriptionRow.saved(" Which lamp", was: nil), "Which lamp")
+        XCTAssertEqual(OrgThreadDescriptionRow.saved(String(repeating: "a", count: 9000), was: nil)?.count, 8000)
+    }
+
     func testInForceNeedsTheBoxedCard() {
         XCTAssertTrue(OrgKeysBelow.inForce { _ in true })
         XCTAssertFalse(OrgKeysBelow.inForce { $0 != OrgKeysBelow.experimentID })

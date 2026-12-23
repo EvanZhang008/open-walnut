@@ -31,11 +31,13 @@ final class ThreadKeysBelowUITests: XCTestCase {
         private let lock = NSLock()
         private var sends: [[String: Any]] = []
         private var acked: [String] = []
+        private var description: String?
         /// Each Acknowledge as the server records it, for its Undo.
         private var records: [[String: Any]] = []
         func send(_ json: [String: Any]) { lock.lock(); defer { lock.unlock() }; sends.append(json) }
         func write(_ json: [String: Any]) {
             lock.lock(); defer { lock.unlock() }
+            if let words = json["description"] as? String { description = words }
             if let at = (json["unack"] as? [String: Any])?["at"] as? String, let i = records.firstIndex(where: { $0["at"] as? String == at }) {
                 let boxes = records.remove(at: i)["boxes"] as? [String] ?? []
                 acked.removeAll(where: boxes.contains)
@@ -50,6 +52,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
             lock.lock(); defer { lock.unlock() }
             return records.filter { ($0["boxes"] as? [String] ?? []).contains(id) }
         }
+        var described: String? { lock.lock(); defer { lock.unlock() }; return description }
         var allAcked: [String] { lock.lock(); defer { lock.unlock() }; return acked }
     }
 
@@ -79,6 +82,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
              "replyAt": Self.times["a1"]!, "messages": fence, "status5": ["thread": "decide"],
              "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a2"]!, "shown": true, "counted": true],
             ["id": Self.hose, "title": "Garden hose", "state": "answered", "messages": hose, "status5": ["thread": "read"],
+             "description": state.described ?? "",
              "createdAt": Self.times["q1"]!, "updatedAt": Self.times["q3"]!, "shown": true, "counted": true],
             // Everything on it read, and it waits on the shop.
             ["id": Self.shed, "title": "Shed roof", "state": "pending", "messages": shed, "status5": ["thread": "wait"],
@@ -131,6 +135,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
                     "threads_card_boxes": true, "threads_close_motion": true, "threads_ack_stays": true,
                     "threads_box_input": true, "threads_keys_below": true, "threads_feed_stable": true,
+                    "threads_conversation_status": true, "threads_ack_clear": true,
                 ]], "sendCapabilities": ["thread-box-v1"]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow()], "syncedAt": Self.iso(0)])
@@ -419,6 +424,27 @@ final class ThreadKeysBelowUITests: XCTestCase {
         card.buttons["org.thread.ackUndo"].firstMatch.tap()
         XCTAssertTrue(poll { ack.exists }, "Undo did not bring the card back")
         shot(app, "3-undone")
+    }
+
+    /// A card with no Description offers one; his words are saved under its name, folded, and open whole.
+    func testHeAddsADescription() throws {
+        let app = try launch(at: Self.hose)
+        let card = element(app, "org.thread.\(Self.hose)")
+        let add = card.buttons["org.thread.description.add"].firstMatch
+        XCTAssertTrue(bringIntoSight(app, add), "no Add description")
+        add.tap()
+        let field = card.descendants(matching: .any)["org.thread.description.field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "no field for it")
+        field.typeText("A hose that reaches the back beds")
+        shot(app, "1-writing")
+        card.buttons["org.thread.description.save"].firstMatch.tap()
+        let row = card.buttons["org.thread.description"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8), "his words made no Description row")
+        XCTAssertTrue(poll { self.state.described == "A hose that reaches the back beds" }, "not saved: \(state.described ?? "none")")
+        XCTAssertTrue(bringIntoSight(app, row), "the row is out of sight")
+        row.tap()
+        XCTAssertTrue(card.descendants(matching: .any)["org.thread.description.text"].firstMatch.waitForExistence(timeout: 8), "it did not open")
+        shot(app, "2-open")
     }
 
     /// He looks at the chat and comes back: the list is where he left it.

@@ -355,7 +355,7 @@ ThreadIdLinkUITests	60.0	1
 ThreadInstantUITests	102.7	2
 ThreadInstantUITests/testAcknowledgeDropsTheNodesCountEverywhereBeforeTheServerAnswers	65.1	1
 ThreadInstantUITests/testOpeningTheBriefDropsItsDotOnTheBarAtOnce	37.6	1
-ThreadKeysBelowUITests	470.0	9
+ThreadKeysBelowUITests	510.0	10
 ThreadPushCalendarDraftUITests	96.2	1
 ThreadPushCalendarDraftUITests/testThreadPushKeepsAnUnsubmittedCalendarDraft	96.2	1
 ThreadPushColdOfflineReviewUITests	94.3	1

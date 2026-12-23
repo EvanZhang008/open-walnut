@@ -35,7 +35,7 @@ extension OrgThreadModel {
         // reads the phone's own rule until the next read brings the server's word again. A watch,
         // its place, or a parent moves no card, so those keep it.
         switch change {
-        case .edit(.watch), .edit(.watchAt), .edit(.branchOf): break
+        case .edit(.watch), .edit(.watchAt), .edit(.branchOf), .edit(.describe): break
         default:
             t.group = nil
             t.stands = nil
@@ -89,6 +89,8 @@ extension OrgThreadModel {
         case .edit(.watchAt(let place)):
             t.watched = .init(at: place, by: watch(t)?.by ?? "human")
             t.pinned = nil
+        case .edit(.describe(let words)):
+            t.description = words
         case .edit(.reopen):
             t.closed = nil
             // The server ends the node's done with a reopen (threads-model.ts): the ordinary answered kind again.

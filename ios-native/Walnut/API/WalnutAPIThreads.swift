@@ -218,6 +218,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// where a card is grouped and what each conversation says; a server before it sends none.
     struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil }
     var status5: Status5? = nil
+    /// What the request is and why, its own words (additive, experiment threads_conversation_status), never a reply's.
+    var description: String? = nil
     /// The thread it branched from (additive, experiment threads_layers; server thread-layers.ts):
     /// `id` a thread of this node (`th-`) or a named parent (`tp-`); `name` that parent's name, or the
     /// parent thread's title when it was put under it; `via` said, moved or split.
@@ -310,6 +312,8 @@ enum OrgThreadEdit: Equatable {
     case watch(Bool)
     /// Its place on the Watching list (an ISO time; oldest first).
     case watchAt(String)
+    /// Its Description, in his words.
+    case describe(String)
     /// Hang it under a thread (`th-`) or a named parent (`tp-`); "" takes it out. `name`: a named
     /// parent's name, sent only by an undo that brings back a parent nothing else carries any more.
     case branchOf(String, name: String? = nil)
@@ -335,6 +339,7 @@ enum OrgThreadEdit: Equatable {
         // `pin` too: a Mac on the build before the watch reads only that name.
         case .watch(let on): return ["watch": AnyEncodable(on), "pin": AnyEncodable(on)]
         case .watchAt(let at): return ["watch_at": AnyEncodable(at)]
+        case .describe(let words): return ["description": AnyEncodable(words)]
         case .branchOf(let id, let name):
             var body: [String: AnyEncodable] = ["branch_of": AnyEncodable(id)]
             if let name { body["branch_name"] = AnyEncodable(name) }

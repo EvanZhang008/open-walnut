@@ -609,6 +609,8 @@ struct OrgThreadsView: View {
             ackUndoCard: ackStaysOn && stayed && ackStays.undoOf(t.id) != nil,
             ackUndoBoxes: ackStaysOn && !stayed ? ackStays.undoBoxes(t.id) : [],
             onAckUndo: { undoPress(t, box: $0) },
+            onClearAll: ackStaysOn && stayed && ServerClientSettings.shared.isOn(OrgAckClearKey.experimentID)
+                ? { Task { await releaseAckStays(animated: !reduceMotion) } } : nil,
             onEdit: { sendEdit(t, $0, card: false, leaving: leaving, stayed: stayed) },
             onCardAck: { sendEdit(t, $0, card: true, leaving: leaving, stayed: stayed) },
             onOpenTask: { cover.wrappedValue = .task($0) },
@@ -1513,6 +1515,8 @@ struct OrgThreadCard: View {
     var ackUndoCard = false
     var ackUndoBoxes: Set<String> = []
     var onAckUndo: (String?) -> Void = { _ in }
+    /// Every greyed card of the list goes now (`OrgAckClearKey`).
+    var onClearAll: (() -> Void)?
 
     /// A thread card's corners, which every card of the list wears (a parent's card, a message on
     /// its way to its thread), so they read as one family.
@@ -1754,6 +1758,10 @@ struct OrgThreadCard: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            if keysBelow, ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID) {
+                OrgThreadDescriptionRow(text: t.description, canEdit: !closed && !ackStayed && !leaving, refused: refused) { onEdit(.describe($0)) }
+                    .padding(.horizontal, 4)
+            }
             if snoozed, let s = t.snoozed {
                 Label("Snoozed until \(OrgThreadModel.backAt(s.until, now: now))", systemImage: "moon.zzz")
                     .font(.footnote)
@@ -1943,12 +1951,17 @@ struct OrgThreadCard: View {
                 // His choice says its word where the choices were; with none drawn, here.
                 if choseWhereChoices == nil, let w = ackChoseWord ?? ackChoseBoxWord { OrgAckStayPill(word: w) }
                 else if ackStayed && choseWhereChoices == nil {
-                    HStack(spacing: 8) {
-                        OrgAckStayPill()
-                        if ackUndoCard { OrgAckUndoKey { onAckUndo(nil) } }
-                    }
+                    ViewThatFits(in: .horizontal) { stayKeys(compact: false); stayKeys(compact: true) }
                 }
             }
+    }
+
+    private func stayKeys(compact: Bool) -> some View {
+        HStack(spacing: 8) {
+            OrgAckStayPill(compact: compact)
+            if ackUndoCard { OrgAckUndoKey { onAckUndo(nil) } }
+            if let onClearAll { OrgAckClearKey(action: onClearAll) }
+        }
     }
 
     @ViewBuilder
