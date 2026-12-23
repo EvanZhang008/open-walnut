@@ -130,8 +130,9 @@ describe('the head of the sweep, row by row of its words', () => {
     expect(open.tagName).toBe('BUTTON')
     expect(open.getAttribute('type')).toBe('button')
     expect(open.className).toBe('btn btn-link btn-link-inline')
-    // Before the count key, never inside it; each names its run.
-    expect(open.parentElement!.nextElementSibling).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
+    // Before the count key (the first thing of the count's part of the line), never inside it; each names its run.
+    expect(open.parentElement!.nextElementSibling!.className).toBe('thread-sweep-count')
+    expect(open.parentElement!.nextElementSibling!.firstElementChild).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
     expect(open.getAttribute(SWEEP_RUN_KEY)).toBe('decisions')
     expect(list.querySelector('[data-testid="thread-sweep-key"]')!.getAttribute(SWEEP_RUN_KEY)).toBe('count')
     expect(sweepRunKeyOf(list, 'decisions')).toBe(open)
@@ -153,7 +154,7 @@ describe('the head of the sweep, row by row of its words', () => {
     expect(text(list, 'thread-sweep-said')).toBe('All seen')
     // The decisions key is the first thing the line says, before the words.
     expect(list.querySelector('.thread-sweep-top')!.textContent).toBe('1 decision openAll seen')
-    expect(list.querySelector('.thread-sweep-top > [data-testid="thread-sweep-open"]:first-child + [data-testid="thread-sweep-said"]')).not.toBeNull()
+    expect(list.querySelector('.thread-sweep-top > [data-testid="thread-sweep-open"]:first-child + .thread-sweep-count > [data-testid="thread-sweep-said"]:first-child')).not.toBeNull()
     const open = list.querySelector('.thread-sweep-top > [data-testid="thread-sweep-open"]:first-child > [data-testid="thread-sweep-decisions"]')!
     expect(open.tagName).toBe('BUTTON')
     expect(open.textContent).toBe('1 decision open')

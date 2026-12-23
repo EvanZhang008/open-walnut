@@ -103,10 +103,14 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
             the key stays the same element (and keeps his focus) when the count key gives way to the
             words or comes back. */}
         {words.open && <span className="thread-sweep-open" data-testid="thread-sweep-open"><DecisionsKey sweep={sweep} /></span>}
-        {words.key
-          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: 'count' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
-          : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
-        <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
+        {/* The count and its note are one part of the line: in a row of the middle widths, under a
+            decisions key, they are the line under it, the row's whole width (thread-list-bar.css). */}
+        <span className="thread-sweep-count">
+          {words.key
+            ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: 'count' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
+            : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
+          <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
+        </span>
       </div>
       {sweep.refused && (
         <p className="thread-sweep-refused" role="alert" data-testid="thread-sweep-refused">

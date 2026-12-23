@@ -1066,8 +1066,9 @@ describe('the run panel', () => {
     expect(all(tid('thread-organize-step-words')).map(words)).toEqual(['None closed: the model\'s answer could not be read'])
     expect(all(tid('thread-organize-step-detail')).map(words)).toEqual(['3 threads left for the next run'])
     expect(one(tid('thread-organize-result'))).toBeNull()
-    // Nothing of it is done: no check mark on the step or on the head.
-    expect(all('.org-organize-step-mark').map((el) => el.querySelector('svg'))).toEqual([null, null])
+    // Nothing of it is done: no check mark on the step or on the head, and no room kept for one (every line starts at the panel's edge).
+    expect(all('.org-organize-step-mark')).toEqual([])
+    expect(one('.org-organize-steps')!.hasAttribute('data-marks')).toBe(false)
     expect(document.body.textContent).not.toContain('Nothing to')
     // A model that kept every thread open: the step says how many, and the result lists them with why.
     await draw(panelOf(runOf(pressed('close', { closed: [], kept: [{ thread: 'th-seeds-1', title: 'Seed tray 1', why: 'a date still to come' }], left: 2, model: true }))).el)

@@ -7,13 +7,15 @@
  *
  *  - the row is its own query container, and each threshold is written once, as a `min-width` (a row
  *    of a width between two whole pixels is on one side of it, never on neither); between the keys'
- *    threshold and the one line's the decisions key is a line of its own, named, in a grid;
+ *    threshold and the one line's the decisions key is a line of its own, named, in a grid on the
+ *    row's own columns, and the count's part under it has the row's whole width;
  *  - no line of the row wraps: the count's line, the keys, and every line under the count by one
  *    rule on the line's place, whose words are cut on one line and whose keys keep their size;
  *  - the keys' line is never wider than the row and its keys keep their size; in the count's line
  *    the decisions key is the one that gives way, its words cut with an ellipsis;
  *  - the row holds no Clear all and keeps no room for one;
- *  - on a phone every line of the row is a finger tall by one rule, not line by line;
+ *  - on a phone every line of the row is a finger tall by one rule, not line by line (the two keys
+ *    of the older cards' confirm with them);
  *  - the sweep's box draws nothing at every width (one value, no state that turns it on and off);
  *  - what the rule replaced stays gone: the measured fit and the unseen room for Clear all.
  */
@@ -44,18 +46,31 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect((BAR + SWEEP).match(/@container/g)).toHaveLength(3)
   })
 
-  it('between the keys\' threshold and the one line\'s the decisions key is a line of its own, by its name: the line is a grid there, never a wrapping flex', () => {
+  it('between the keys\' threshold and the one line\'s the decisions key is a line of its own, by its place: the line is a grid on the row\'s own columns there, never a wrapping flex, and the count\'s part under the decisions key has the row\'s whole width', () => {
     const blocks = [...BAR.matchAll(/@container thread-list-bar \(min-width: (\d+)px\) \{\n([\s\S]*?)\n\}/g)].map((m) => ({ at: Number(m[1]), body: m[2]! }))
     const keys = blocks.find((b) => b.body.includes('.thread-list-bar-keys'))!
     const one = blocks.find((b) => b.body.includes('align-self: stretch'))!
     expect(keys.at).toBeLessThan(one.at)
-    // The keys' block lays the count's box out as a grid; the decisions key, the box's first child,
-    // takes the whole first line (no line is named: what follows it falls on the line under it).
+    // The keys' block lays the count's box out as a grid, the row's whole width (no column of its own:
+    // every line of the sweep spans the row), on the row's own two columns.
     expect(keys.body).toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*display:\s*grid/)
-    expect(keys.body).toMatch(/\.thread-sweep-top > \.thread-sweep-open \{[^}]*grid-column:\s*1 \/ -1/)
+    expect(keys.body).not.toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*grid-column/)
+    expect(bodyOf(SWEEP, '.thread-sweep > *')).toMatch(/grid-column:\s*1 \/ -1/)
+    expect(bodyOf(SWEEP, '.thread-sweep-top')).toMatch(/grid-template-columns:\s*subgrid/)
+    // The decisions key, the box's first child, is the first line, in the first column: it ends before
+    // the keys. The count's part stands in the first column too, beside the keys, and only after a
+    // decisions key does it span the row: it falls on the line under it (no line is named), where
+    // nothing stands beside it. 2026-12-23: kept to the first column there, its words were cut in a line half empty.
+    expect(keys.body).toMatch(/\.thread-sweep-top > \.thread-sweep-open \{[^}]*grid-column:\s*1;/)
+    expect(keys.body).toMatch(/\.thread-sweep-top > \.thread-sweep-count \{[^}]*grid-column:\s*1;[^}]*display:\s*flex/)
+    expect(keys.body).toMatch(/\.thread-sweep-top > \.thread-sweep-open \+ \.thread-sweep-count \{\s*grid-column:\s*1 \/ -1;\s*\}/)
     expect(keys.body).not.toMatch(/grid-row:\s*2/)
-    // The one line's block takes it back: one flex line, as under the keys' threshold.
-    expect(one.body).toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*display:\s*flex/)
+    // The count's part is the element after the decisions key, and holds the count key (or the words) and the note.
+    expect(read('components/org/ThreadSweepBar.tsx')).toMatch(/\{words\.open && <span className="thread-sweep-open"[^\n]*\n(?:\s*\{\/\*[\s\S]*?\*\/\}\n)?\s*<span className="thread-sweep-count">/)
+    // The one line's block takes it back: one flex line in the first column, as under the keys' threshold, the count's part no box of its own.
+    expect(one.body).toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*grid-column:\s*1;[^}]*display:\s*flex/)
+    expect(one.body).toMatch(/\.thread-sweep-top > \.thread-sweep-count \{\s*display:\s*contents;\s*\}/)
+    expect(bodyOf(SWEEP, '.thread-sweep-count')).toMatch(/display:\s*contents/)
     // A phone 390 px wide (358 inside the row) is past the keys' threshold; the side pane (434 inside) past the one line's.
     expect(keys.at).toBeLessThanOrEqual(358)
     expect(one.at).toBeLessThanOrEqual(434)
@@ -87,7 +102,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(keys).toMatch(/min-width:\s*0/)
     expect(keys).toMatch(/max-width:\s*100%/)
     for (const key of ['.thread-list-bar-keys > .btn', '.thread-list-bar-keys > .wn-seg']) expect(bodyOf(BAR, key), key).toMatch(/flex:\s*none/)
-    expect(bodyOf(SWEEP, '.thread-sweep-top > .btn')).toMatch(/flex:\s*none/)
+    expect(bodyOf(SWEEP, '.thread-sweep-count > .btn')).toMatch(/flex:\s*none/)
     expect(bodyOf(SWEEP, '.thread-sweep-open')).toMatch(/flex:\s*0 [1-9]\d* auto/)
     expect(bodyOf(SWEEP, '.thread-sweep-top .thread-sweep-open > .btn')).toMatch(/min-width:\s*0/)
   })
@@ -115,9 +130,9 @@ describe('the bar row of a Threads list: its height depends on its width and its
     }
   })
 
-  it('on a phone every line of the row is a finger tall by one rule', () => {
+  it('on a phone every line of the row is a finger tall by one rule, and so are the two keys of the older cards\' confirm', () => {
     const tall = rulesOf(BAR).filter(([, body]) => /min-height:\s*44px/.test(body)).map(([sel]) => sel.replace(/\s+/g, ' '))
-    expect(tall).toEqual([':is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > p, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys'])
+    expect(tall).toEqual([':is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > .thread-sweep-top, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep > p, :is(.app-shell-navigation, .is-phone-layer) .thread-list-bar > .thread-sweep + .thread-list-bar-keys, :is(.app-shell-navigation, .is-phone-layer) .thread-sweep-scope-acts > .btn:where(:not(.btn-icon))'])
   })
 
   it('the Organize key keeps one width: the room of its wider words, the spinner in the caret\'s place', () => {
@@ -132,7 +147,7 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(blocks.map((b) => b.at)).toEqual(['((min-width: 336px) and (max-width: 355.98px)) or ((min-width: 428px) and (max-width: 449.98px))', '(max-width: 335.98px)'])
     // The arrow's second place starts at the one line's threshold, where the decisions key may join the count's line.
     expect(BAR).toMatch(/@container thread-list-bar \(min-width: 428px\) \{\n[^}]*align-self: stretch/)
-    expect(blocks[0]!.rules.map(([sel]) => sel)).toEqual(['.thread-sweep-top > .btn > .thread-sweep-go'])
+    expect(blocks[0]!.rules.map(([sel]) => sel)).toEqual(['.thread-sweep-count > .btn > .thread-sweep-go'])
     expect(blocks[1]!.rules).toHaveLength(2)
     for (const [sel] of blocks[1]!.rules) expect(sel, 'a rule under the word\'s threshold names the key\'s word or its icon').toMatch(/\.org-organize-key > \.(btn-reserve|org-organize-icon)$/)
     // The word is hidden from the eye only (the key's name is still its word), and the count key keeps its name with no arrow.

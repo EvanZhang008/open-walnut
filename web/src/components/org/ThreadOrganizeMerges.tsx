@@ -55,14 +55,14 @@ export function ThreadOrganizeMerges({ m }: { m: OrganizeMergesHandle }) {
         <strong>{mergesHeadWords(proposed, merged)}</strong>
         {proposed > 0 && <span className="org-organize-merges-note">{MERGES_NOTE}</span>}
       </p>
-      {reading && <LoadingState size="row" testId="thread-organize-merges-loading" />}
+      {reading && <LoadingState size="row" className="org-organize-merges-said" testId="thread-organize-merges-loading" />}
       {m.error && (
         <div className="org-organize-menu-note is-failed" role="alert" data-testid="thread-organize-merges-failed">
           <span>{m.error}</span>
           <button type="button" className="btn btn-sm" onClick={m.load}>Retry</button>
         </div>
       )}
-      {!m.loading && !m.error && !m.rows.length && <EmptyState size="row" title="No pair is proposed now, and no merge is left to split back." testId="thread-organize-merges-none" />}
+      {!m.loading && !m.error && !m.rows.length && <EmptyState size="row" className="org-organize-merges-said" title="No pair is proposed now, and no merge is left to split back." testId="thread-organize-merges-none" />}
       {m.rows.length > 0 && (
         <ul className="org-organize-pairs">
           {m.rows.map((row) => {

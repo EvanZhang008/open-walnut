@@ -263,6 +263,10 @@ const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
     return out
   }
   const count = part('thread-sweep-key'), said = part('thread-sweep-said'), open = part('thread-sweep-open'), decisions = part('thread-sweep-decisions')
+  // A row with no decisions key is drawn as the page draws one: the key is out of the row, never
+  // only unseen (what follows the key in the line is laid out by the key before it: thread-list-bar.css).
+  const openIn = open?.parentElement ?? null, openBefore = open?.nextSibling ?? null
+  const decisionsShown = (on: boolean) => { if (!open || !openIn) return; if (!on) open.remove(); else if (!open.isConnected) openIn.insertBefore(open, openBefore) }
   const note = part('thread-sweep-note'), organize = part('thread-organize-key')
   const olderWords = part('thread-sweep-older-words'), olderKey = part('thread-sweep-older-ack')
   const COUNT = count ? ['1 new', '999 to acknowledge'] : ['All seen', 'All recent seen · 999 older']
@@ -288,14 +292,14 @@ const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
   const drawn = Object.entries({ count, said, decisions, note, organize, 'older words': olderWords, 'older key': olderKey, 'list / tree': part('org-threads-view-list') }).filter(([, el]) => !!el).map(([n]) => n)
   const widest = (busy: boolean) => {
     say(count ?? said, COUNT[1]!)
-    if (open) open.style.display = ''
+    decisionsShown(true)
     say(decisions, DECISIONS[2]!)
     say(olderWords, OLDER[1]![0]); say(olderKey, OLDER[1]![1])
     if (busy) runs(true)
   }
   for (const c of COUNT) for (const d of DECISIONS) for (const n of NOTE) for (const o of OLDER) for (const busy of [false, true]) {
     say(count ?? said, c)
-    if (open) open.style.display = d ? '' : 'none'
+    decisionsShown(!!d)
     if (d) say(decisions, d)
     noted.data = n
     say(olderWords, o[0]); say(olderKey, o[1])
@@ -308,7 +312,7 @@ const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
   noted.data = ''
   // What the keys' threshold is the sum of (thread-list-bar.css): a count of two digits, one decision, the keys.
   const first = count ?? said
-  say(first, count ? '99 to acknowledge' : 'All seen'); if (open) open.style.display = ''; say(decisions, '9 decisions open'); runs(false)
+  say(first, count ? '99 to acknowledge' : 'All seen'); decisionsShown(true); say(decisions, '9 decisions open'); runs(false)
   const spanOf = decisions?.querySelector('span') ?? null
   const wholeOpen = open ? open.getBoundingClientRect().width - (spanOf?.clientWidth ?? 0) + (spanOf?.scrollWidth ?? 0) : 0
   const keysLine = row.querySelector<HTMLElement>('.thread-list-bar-keys')
@@ -338,7 +342,7 @@ const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
   runs(false)
   noted.remove()
   for (const back of undo.splice(0).reverse()) back()
-  if (open) open.style.display = ''
+  decisionsShown(true)
   // Every part that holds words, one at a time, with six times its words.
   const rest = read()
   const holders = Array.from(row.querySelectorAll<HTMLElement>('*')).filter((el) => Array.from(el.childNodes).some((n) => n.nodeType === Node.TEXT_NODE && !!n.textContent?.trim()) && el.getBoundingClientRect().width > 0)
@@ -372,6 +376,13 @@ const walk = (page: Page, phone: boolean) => page.evaluate(([rail, phone]) => {
   }
   return { heights, faults, stretched, parts: holders.length, organize: [...organizeAt], sum99, decisionsCut, keysBeside, decisionsBeside, olderBeside, keysNeed, olderNeed, drawn, noteWas, sums }
 }, [RAIL, phone] as const)
+
+/** The decisions key taken out of the row for a picture of a row with none, and put back where it stood (the page draws nothing meanwhile: the list is at rest). */
+const decisionsKey = (page: Page, on: boolean) => page.evaluate(([rail, on]) => {
+  const w = window as unknown as { __barOpen?: { el: HTMLElement; into: HTMLElement; before: Node | null } }
+  if (!on) { const el = document.querySelector<HTMLElement>(`${rail} [data-testid="thread-sweep-open"]`)!; w.__barOpen = { el, into: el.parentElement!, before: el.nextSibling }; el.remove(); return }
+  if (w.__barOpen) { w.__barOpen.into.insertBefore(w.__barOpen.el, w.__barOpen.before); w.__barOpen = undefined }
+}, [RAIL, on] as const)
 
 /** A picture of the row and the top of the first card under it. */
 async function shot(page: Page, l: Layout, state: string): Promise<void> {
@@ -489,10 +500,9 @@ for (const l of LAYOUTS) {
     const before = await walk(page, !!l.phone)
     holds(l, at, before, 'nothing greyed')
     // The pictures: the count alone, with the decisions key (the row as the page drew it), and with the widest words (the cut case).
-    const open = page.locator(`${RAIL} [data-testid="thread-sweep-open"]`)
-    await open.evaluate((el) => { el.style.display = 'none' })
+    await decisionsKey(page, false)
     await shot(page, l, 'count')
-    await open.evaluate((el) => { el.style.display = '' })
+    await decisionsKey(page, true)
     await shot(page, l, 'count-decisions')
     if (SHOTS && l.shot) {
       const words = (count: string | null, decisions: string | null) => page.evaluate(([rail, count, decisions]) => {

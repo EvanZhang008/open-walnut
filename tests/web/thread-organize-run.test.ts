@@ -712,7 +712,7 @@ describe('the marks of the result', () => {
       expect(panel).toMatch(/const done = doneNow\(run, handle\.threads, \{ rows: m\.loaded \? m\.rows : null, split: m\.split \}\);/)
       // A new reader of a step's result in the panel takes it too: none is called without it.
       const calls = [...panel.matchAll(/\b(runHead|stepLine|endedWhole)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)
-      expect(calls).toEqual(['stepLine(run, step, done)', 'runHead(run, done)', 'endedWhole(run, done)'])
+      expect(calls).toEqual(['runHead(run, done)', 'endedWhole(run, done)', 'stepLine(run, step, done)'])
       expect(panel).not.toMatch(/\bdoneOf\(|\bstepDone\(/)
     })
   })

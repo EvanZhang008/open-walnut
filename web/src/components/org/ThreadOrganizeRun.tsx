@@ -29,7 +29,7 @@ import { ICON_CHECK } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import type { OrganizeActionRow, OrganizePreview } from '@/api/org-organize';
 import { CONFIRM_SEEN_WORDS, CONFIRM_UNDO_WORDS, PARTIAL_NOTE, RESEND_NOTE, RESEND_WORDS, confirmSendWords, confirmStaleWords, confirmSteps, requestNotAskedWords, requestOf, requestToWords, type MenuKnows, type RequestCount } from './thread-organize-model';
-import { continueOf, endedWhole, runBusy, runHead, stepLine, stepName, type DoneReader, type OrganizeRun, type RunStep } from './thread-organize-run';
+import { continueOf, endedWhole, runBusy, runHead, stepLine, stepMark, stepName, type OrganizeRun, type RunStep, type StepLine } from './thread-organize-run';
 import { bringUnderBar, shownUnderBar } from './thread-focus';
 import { doneNow, readsMerges } from './thread-organize-undo';
 import { ThreadOrganizeMerges } from './ThreadOrganizeMerges';
@@ -87,15 +87,13 @@ export function StaleConfirm({ request, replaces }: { request: RequestCount; rep
   );
 }
 
-function StepRow({ run, step, done, onResend }: { run: OrganizeRun; step: RunStep; done: DoneReader; onResend: () => void }) {
-  const line = stepLine(run, step, done);
+/** `line`: what the row says (stepLine). `marks`: the list keeps a column for the marks (one of its rows draws one). */
+function StepRow({ run, step, line, marks, onResend }: { run: OrganizeRun; step: RunStep; line: StepLine; marks: boolean; onResend: () => void }) {
+  const mark = stepMark(line);
   const dom = useId();
   return (
     <li className="org-organize-step" data-testid="thread-organize-step" data-action={step.id} data-mark={line.mark}>
-      <span className="org-organize-step-mark" aria-hidden="true">
-        {/* No check while its Retry stands, with all its work left, or once all it changed was taken back (mark `undone`): a request not delivered to everyone, or threads none of which was read, is not done. */}
-        {line.mark === 'done' && !line.undelivered && !line.unfinished ? ICON_CHECK : line.mark === 'running' ? <span className="wn-spinner" /> : null}
-      </span>
+      {marks && <span className="org-organize-step-mark" aria-hidden="true">{mark === 'check' ? ICON_CHECK : mark === 'spinner' ? <span className="wn-spinner" /> : null}</span>}
       <span className="org-organize-step-name">{stepName(run, step)}</span>
       {/* A refusal or a failure is said aloud when it comes; it clears with its step (Retry, Refresh). */}
       {line.mark === 'refused' || line.mark === 'failed'
@@ -148,10 +146,17 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
   const done = doneNow(run, handle.threads, { rows: m.loaded ? m.rows : null, split: m.split });
   const head = runHead(run, done);
   const next = continueOf(run);
+  // Every line of the panel starts at its one left edge: a mark takes room only where one is drawn
+  // (the head's own; the steps' column while a step has one), so with no mark the head, the steps and
+  // the sections under them start together (2026-12-23: after a Split back nothing was marked, and
+  // the head and the step stood 22 px right of "Merges").
+  const headMark = busy ? <span className="wn-spinner" /> : endedWhole(run, done) ? ICON_CHECK : null;
+  const lines = run.steps.map((step) => stepLine(run, step, done));
+  const marks = lines.some((line) => stepMark(line) !== null);
   return (
     <section ref={panel} className="org-organize-panel" aria-label="Organize" data-testid="thread-organize-panel" data-phase={run.phase} data-kind={run.kind} data-run={run.run}>
       <div className="org-organize-panel-head">
-        <span className="org-organize-step-mark" aria-hidden="true">{busy ? <span className="wn-spinner" /> : endedWhole(run, done) ? ICON_CHECK : null}</span>
+        {headMark && <span className="org-organize-step-mark" aria-hidden="true">{headMark}</span>}
         <p className="org-organize-panel-said" role="status" data-testid="thread-organize-head">
           <strong>{head.title}</strong>{head.note && <span className="org-organize-panel-note">{head.note}</span>}
         </p>
@@ -163,8 +168,8 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
         ) : <NoticeClose onClose={handle.close} label={run.steps.length ? 'Close the Organize result' : 'Close the merges'} testId="thread-organize-panel-close" className="org-organize-panel-close" />}
       </div>
       {run.steps.length > 0 && (
-        <ol className="org-organize-steps" aria-label="Steps">
-          {run.steps.map((step) => <StepRow key={step.id} run={run} step={step} done={done} onResend={handle.resend} />)}
+        <ol className="org-organize-steps" aria-label="Steps" data-marks={marks ? '' : undefined}>
+          {run.steps.map((step, i) => <StepRow key={step.id} run={run} step={step} line={lines[i]!} marks={marks} onResend={handle.resend} />)}
         </ol>
       )}
       {next && (

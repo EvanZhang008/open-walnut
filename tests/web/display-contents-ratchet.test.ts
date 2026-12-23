@@ -110,6 +110,10 @@ const KNOWN_RULES: ReadonlyArray<readonly [string, Finding]> = [
   ['web/src/styles/thread-map.css :: .thread-map-list', 'one value'],
   // The sweep's box in a Threads list's bar row (ThreadSweepBar.tsx): its lines and the row's keys share the row's own grid, at every width.
   ['web/src/styles/thread-sweep.css :: .thread-sweep', 'one value'],
+  // The count's part of that row's first line (ThreadSweepBar.tsx: the count key or the words in its place, and the note): a flex line of
+  // its own only between the row's two thresholds (thread-list-bar.css), no box elsewhere. It holds a key, words and a live region: no query container.
+  ['web/src/styles/thread-sweep.css :: .thread-sweep-count', 'flips, no container'],
+  ['web/src/styles/thread-list-bar.css :: @container thread-list-bar (min-width: 428px) :: .thread-sweep-top > .thread-sweep-count', 'flips, no container'],
   ['web/src/styles/thread-stay-field.css :: .thread-stay-live', { flips: "with a card held by his choice (stay-said.tsx keeps one tree: thread-stay-live, then thread-stay-field and thread-stay-under); the decision's field and its composer stand inside", guard: 'tests/e2e/browser/thread-reply-stays.spec.ts' }],
   ['packages/browser-extension/src/ui.css :: .item:has(.revealed) .row-text', 'flips, no container'],
 ];

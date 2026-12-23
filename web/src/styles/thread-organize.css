@@ -29,7 +29,7 @@
    look follows the width alone. A count of three digits is 6 px wider: the keys' column gives way
    by that much (thread-list-bar.css), nothing wraps. */
 @container thread-list-bar ((min-width: 336px) and (max-width: 355.98px)) or ((min-width: 428px) and (max-width: 449.98px)) {
-  .thread-sweep-top > .btn > .thread-sweep-go { display: none; }
+  .thread-sweep-count > .btn > .thread-sweep-go { display: none; }
 }
 @container thread-list-bar (max-width: 335.98px) {
   .thread-sweep + .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
@@ -118,18 +118,25 @@
 .org-organize-panel-close { flex: none; }
 .org-organize-step-mark { flex: none; width: 14px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--fg-secondary); }
 .org-organize-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* A step's row: its name, and what it did at the right. The columns are named, so a row reads the
+   same with the marks' column before them or without it. */
 .org-organize-step {
   /* What a step did never takes more than about half the row: its name keeps the rest and wraps. */
-  display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(55%); column-gap: 8px; row-gap: 2px; align-items: start;
+  display: grid; grid-template-columns: [name] minmax(0, 1fr) [words] fit-content(55%) [end]; column-gap: 8px; row-gap: 2px; align-items: start;
   padding: 6px 0; min-width: 0;
 }
+/* The marks' column (a check, a spinner), before the names: only in a list where a row draws a mark
+   (ThreadOrganizeRun.tsx), so with none every row starts at the panel's left edge, as the head and
+   the sections under the steps do. */
+.org-organize-steps[data-marks] > .org-organize-step { grid-template-columns: [mark] 14px [name] minmax(0, 1fr) [words] fit-content(55%) [end]; }
+.org-organize-step > .org-organize-step-mark { grid-column: mark; }
 .org-organize-step + .org-organize-step { border-top: 1px solid var(--border); }
-.org-organize-step-name { grid-column: 2; min-width: 0; overflow-wrap: anywhere; }
-.org-organize-step-words { grid-column: 3; min-width: 0; text-align: right; color: var(--fg-secondary); overflow-wrap: anywhere; }
+.org-organize-step-name { grid-column: name; min-width: 0; overflow-wrap: anywhere; }
+.org-organize-step-words { grid-column: words; min-width: 0; text-align: right; color: var(--fg-secondary); overflow-wrap: anywhere; }
 .org-organize-step[data-mark='next'] .org-organize-step-name,
 .org-organize-step[data-mark='not-run'] .org-organize-step-name { color: var(--fg-secondary); }
-.org-organize-step:is([data-mark='refused'], [data-mark='failed']) .org-organize-step-words { grid-column: 2 / -1; text-align: left; color: var(--error); }
-.org-organize-step-detail { grid-column: 2 / -1; color: var(--fg-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.org-organize-step:is([data-mark='refused'], [data-mark='failed']) .org-organize-step-words { grid-column: name / end; text-align: left; color: var(--error); }
+.org-organize-step-detail { grid-column: name / end; color: var(--fg-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 /* The agents the request was not delivered to, with the Retry for them alone. */
 .org-organize-step-undelivered { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; color: var(--error); }
 .org-organize-continue { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -163,6 +170,10 @@
 /* The merge proposals: a section of the panel, each pair with its own keys. */
 .org-organize-merges { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border); }
 .org-organize-merges-note { color: var(--fg-secondary); font-size: var(--font-size-sm); }
+/* The section's loading and empty lines are the family's row state (EmptyState.tsx), which keeps a
+   row's inset for a list or a menu: here they are lines of the panel, and start at its left edge as
+   its other lines do. */
+.org-organize-panel .org-organize-merges > .org-organize-merges-said { padding-inline: 0; }
 .org-organize-pairs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .org-organize-pair { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 12px; padding: 8px 0; min-width: 0; }
 .org-organize-pair + .org-organize-pair { border-top: 1px solid var(--border); }

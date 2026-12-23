@@ -285,6 +285,10 @@ export const UNLISTED_HEAD_WORDS = 'A step gave no answer: what it changed may n
 /** How a step's row is marked, and its words at the right. `undone`: all it changed was taken back since (no check mark). `undelivered`: the agents the send failed for, by name, with a Retry beside them. `unfinished`: the step answered with all its work left for another press (no check mark). */
 export interface StepLine { mark: 'done' | 'undone' | 'running' | 'next' | 'refused' | 'failed' | 'not-run'; words: string; details: string[]; undelivered?: string; unfinished?: true }
 
+/** What a step's row draws before its name: a check once it is done whole (never while its Retry stands, with all its work left, or once all it changed was taken back), a spinner while it runs, else nothing. Pure. */
+export const stepMark = (line: StepLine): 'check' | 'spinner' | null =>
+  line.mark === 'done' && !line.undelivered && !line.unfinished ? 'check' : line.mark === 'running' ? 'spinner' : null;
+
 /** One step's row: done with its numbers, undone, running, next, refused in the server's sentence, failed, or not run. `done`: the reader of what the step did. Pure. */
 export function stepLine(s: OrganizeRun, step: RunStep, done: DoneReader = doneOf): StepLine {
   const sends = step.id === 'stale';
