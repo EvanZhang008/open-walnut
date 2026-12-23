@@ -2599,6 +2599,7 @@ export async function createSessionRecord(
         if (extra?.host && existing.host !== extra.host) materialChange = true;
         if (extra?.fromPlanSessionId && existing.fromPlanSessionId !== extra.fromPlanSessionId) materialChange = true;
         if (extra?.forkedFromSessionId && existing.forkedFromSessionId !== extra.forkedFromSessionId) materialChange = true;
+        if (extra?.rewoundAtMessageUuid && existing.rewoundAtMessageUuid !== extra.rewoundAtMessageUuid) materialChange = true;
         if (extra?.cliModel && existing.cliModel !== extra.cliModel) materialChange = true;
         if (extra?.effort && existing.effort !== extra.effort) materialChange = true;
         if (extra?.subagentModel && existing.subagentModel !== extra.subagentModel) materialChange = true;
@@ -2660,6 +2661,7 @@ export async function createSessionRecord(
         if (extra?.host) existing.host = extra.host;
         if (extra?.fromPlanSessionId) existing.fromPlanSessionId = extra.fromPlanSessionId;
         if (extra?.forkedFromSessionId) existing.forkedFromSessionId = extra.forkedFromSessionId;
+        if (extra?.rewoundAtMessageUuid) existing.rewoundAtMessageUuid = extra.rewoundAtMessageUuid;
         if (extra?.cliModel) existing.cliModel = extra.cliModel;
         if (extra?.effort) existing.effort = extra.effort;
         if (extra?.subagentModel) existing.subagentModel = extra.subagentModel;
@@ -4679,6 +4681,28 @@ const cutPromptResynced = new Set<string>();
 /** Stored spawn prompts (session id and hash) found not cut in this process: their text is not read again. */
 const spawnPromptNotCut = new Set<string>();
 
+/** A row's in-place rewind cuts as one string: two rows hold the same cuts when these are equal. */
+const rewindCutsOf = (row: SessionRecord): string => JSON.stringify((row.inPlaceRewinds ?? []).map((c) => [c.uuid, c.lastUuidAtCommit]));
+
+/**
+ * A host recorded an in-place rewind of a session it runs (its row's `inPlaceRewinds` changed): every
+ * copy of the session's history this server holds still reads the turn that was taken back, so each
+ * is dropped (session-history.ts invalidateSessionHistoryCaches). Here, on the host's own record,
+ * so it holds whoever asked for the rewind and whether or not its answer reached this server
+ * (sessions/session-rewind.ts). Never throws: a history cache is not the channel's to fail on.
+ */
+function dropHistoryOfRewound(row: SessionRecord): void {
+  const sessionId = row.claudeSessionId;
+  void import('./session-history.js')
+    .then(({ invalidateSessionHistoryCaches }) => invalidateSessionHistoryCaches(sessionId, row.host || undefined))
+    .catch((err: unknown) => {
+      log.session.warn('host channel: the history kept of a rewound session was not dropped', { sessionId, error: err instanceof Error ? err.message : String(err) });
+    });
+  // His words of a rewind asked from here (rewind-words-owed.ts): that rewind's own cut says the host
+  // carried it out, before its answer is here or with the answer lost.
+  void import('./sessions/rewind-words-owed.js').then(({ settleRewoundWords }) => settleRewoundWords(row)).catch(() => {});
+}
+
 /**
  * Is the spawn prompt a row holds now one an older host's log cut (exactly FACT_INLINE_CAP UTF-16
  * units, fact-log.ts capRecord)? A payload's text says so itself. A stripped row has only its stub,
@@ -4733,7 +4757,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   // Records left out for a reason no list above says (applied before, deleted here): said after the commit (dropped-records.ts).
   const dropped = new Map<string, string[]>();
   const drop = (reason: string, sid: string): void => { const l = dropped.get(reason); if (l) l.push(sid); else dropped.set(reason, [sid]); };
-  const announce: Array<{ record: SessionRecord; status: boolean; content: boolean }> = [];
+  const announce: Array<{ record: SessionRecord; status: boolean; content: boolean; cuts?: boolean }> = [];
   // Rows whose cut spawn prompt this batch asks for (cutPromptResynced), noted once it committed.
   const cutAsked = new Set<string>();
   await withWriteLock(writeCall, async () => {
@@ -4849,6 +4873,8 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
         status: !before || !statusProjectionEquals(canonicalStatusProjection(before), canonicalStatusProjection(next))
           || normalizedStatusRevision(before) !== normalizedStatusRevision(next),
         content: !before || searchContentProjection(before) !== searchContentProjection(next),
+        // The host rewound it in place: the history this server holds of it reads the cut turn (below).
+        cuts: !!before && rewindCutsOf(before) !== rewindCutsOf(next),
       });
       }
       if (batch.snapshot) {
@@ -4928,6 +4954,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
     try {
       if (a.status) emitSessionStatusChanged(a.record, {}, ['*'], { source: 'host-channel' });
       if (a.content) bus.emit(EventNames.SESSION_CONTENT_UPDATED, { sessionId: a.record.claudeSessionId }, ['*'], { source: 'host-channel' });
+      if (a.cuts) dropHistoryOfRewound(a.record);
     } catch (err) {
       log.session.warn('host channel: announcing a row failed', { hostId, sessionId: a.record.claudeSessionId, error: err instanceof Error ? err.message : String(err) });
     }

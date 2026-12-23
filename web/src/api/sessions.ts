@@ -1746,6 +1746,14 @@ export async function previewRewind(sessionId: string, messageUuid: string): Pro
   return res.preview;
 }
 
+/**
+ * How long the page waits for a rewind's answer. It stops the session's CLI, records the cut and
+ * starts the CLI again, on the session's own host when a host runs it: the server waits for that
+ * host up to three minutes (host-judged-controls.ts REWIND_ON_HOST_TIMEOUT_MS). A page that gave up
+ * sooner said "failed" over a rewind that then went through.
+ */
+const REWIND_WAIT_MS = 200_000;
+
 /** Commit the rewind: optional file restore, then a rewound continuation session. */
 export async function rewindSession(
   sessionId: string,
@@ -1758,7 +1766,7 @@ export async function rewindSession(
     ...(opts?.restoreFiles !== undefined ? { restore_files: opts.restoreFiles } : {}),
     ...(opts?.keepSource !== undefined ? { keep_source: opts.keepSource } : {}),
     ...(opts?.message !== undefined ? { message: opts.message } : {}),
-  });
+  }, { timeoutMs: REWIND_WAIT_MS });
 }
 
 // ── Forensic Observability ──

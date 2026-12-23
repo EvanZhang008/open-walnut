@@ -48,7 +48,7 @@ import { withoutRowAsides } from '../lib/raw-reply.js';
 import { ownString } from '../lib/own-string.js';
 import { jsonlLineCheckOf, jsonlLineMatches } from '../lib/jsonl-line-check.js';
 import { ReadMarks } from './history-read-marks.js';
-import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHostHistory, viaJudgingHost } from './sessions/host-history-reads.js';
+import { dropKeptHostHistoryOf, keptHostHistoryOf, keptHostHistoryState, noteSessionHistoryRewound, shareHistoryBudget, shareRewoundCheck, shedKeptHostHistory, viaJudgingHost } from './sessions/host-history-reads.js';
 import { LEAN_ROWS_ARG } from './sessions/history-lean-rows.js';
 
 // The parser itself (parseSessionMessages and the row types) lives in history-parse.ts, pure, so
@@ -241,6 +241,11 @@ export async function invalidateSessionHistoryCaches(sessionId: string, host?: s
   if (host) cacheDelete(cacheKey(sessionId, host));
   dropTailWindows(`${cacheKey(sessionId)}|`);
   if (host) dropTailWindows(`${cacheKey(sessionId, host)}|`);
+  // A session its host parses (sessions/host-history-reads.ts): the answers kept here hold the same
+  // rows, and so does a read of it begun before this, or one the host answered moments ago
+  // (sessions/host-history-inflight.ts: neither is joined, kept or stands for the next read).
+  noteSessionHistoryRewound(sessionId);
+  if (host) dropKeptHostHistoryOf(host, sessionId);
   // The over-ceiling dead-set memo's key holds the cuts too, so a new cut already
   // misses it; dropped anyway, so its memory and its disk copy do not outlive them.
   dropDeadSets(sessionId);
@@ -296,6 +301,9 @@ registerMemoryHolder({
   },
 });
 shareHistoryBudget(() => ({ budget: historyCacheBudgetChars, other: parsedHistoryCache.chars }));
+// A kept answer loaded back from disk is held back for a session rewound in place, by the same
+// read of the row's cuts this module's parse filters by (host-history-kept.ts servesWhileAway).
+shareRewoundCheck(async (sessionId) => (await getInPlaceRewinds(sessionId)) !== undefined);
 
 /**
  * Resolved remote path cache — sessionId@host → full remote path of the JSONL

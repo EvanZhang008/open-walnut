@@ -2032,6 +2032,10 @@ export class ClaudeCodeSession {
   fromPlanSessionId?: string
   /** Source session ID when this session was forked from another session */
   forkedFromSessionId?: string
+  /** A rewind's copy: the source's message this session resumed at (`--resume-session-at`). Kept on
+   *  the row this object persists, so the server that runs the copy says where its ancestors'
+   *  history ends (sessions/fork-prefix.ts), a host that runs and judges it included. */
+  rewoundAtMessageUuid?: string
   /** A transfer's attempt id: announced once, after the first init's whole
    *  persist/rename/migrate chain (TRANSFER_FORK_INIT), then cleared. */
   transferAttemptId?: string
@@ -13867,6 +13871,7 @@ export class ClaudeCodeSession {
         host: this._host ?? undefined,
         fromPlanSessionId: this.fromPlanSessionId,
         forkedFromSessionId: this.forkedFromSessionId,
+        rewoundAtMessageUuid: this.rewoundAtMessageUuid,
         cliModel: this._cliModel,
         effort: this._effort,
         subagentModel: this._subagentModel,
@@ -16968,6 +16973,7 @@ export class SessionRunner {
     session._testDaemonUrl = this._testDaemonUrl
     if (data.fromPlanSessionId) session.fromPlanSessionId = data.fromPlanSessionId
     if (data.forkedFromSessionId) session.forkedFromSessionId = data.forkedFromSessionId
+    if (data.forkedFromSessionId && data.resumeSessionAtMessageUuid) session.rewoundAtMessageUuid = data.resumeSessionAtMessageUuid
     if (data.transferAttemptId) session.transferAttemptId = data.transferAttemptId
     this.sessions.set(mapKey, session)
 

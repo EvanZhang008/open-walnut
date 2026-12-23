@@ -88,6 +88,31 @@
  *   --resume-session-at <anchor> --fork-session` under a new id → archive source
  *   (best-effort, AFTER the spawn so a failed archive can never leave the task
  *   with no session at all; `keepSource` skips it).
+ *
+ * ## A session its host runs and judges (docs/plan/one-service-every-host.md, phase 2)
+ *
+ * Everything an in-place rewind touches is that host's: the live CLI, the
+ * transcript, the parse its history reads answer from, and the two fields of the
+ * row the rewind writes (`inPlaceRewinds`, `pendingResumeSessionAt`: host fields,
+ * sessions/session-row-owner.ts). So the leader hands the whole in-place rewind
+ * to the host as one `lifecycle` call (host-judged-controls.ts
+ * rewindInPlaceOnHost → host-lifecycle.ts rewindSessionInPlace), which runs the
+ * steps above on its own row, and keeps only its own part: his words in the
+ * task (user-asks.ts) and the history this server holds of the session.
+ * 2026-12-23: the leader ran the commit itself, its write of both fields was
+ * left out as another server's (session-tracker.ts ownedPartOf), and the rewind
+ * answered `rewound` with nothing rewound: the message still in the history
+ * and the CLI back at the abandoned turn.
+ *
+ * The cut reaches the leader's copy of the row twice, on purpose: with the
+ * call's answer (at once, so the first read after it is asked with the cut) and
+ * as the host's own row record on the channel, where a changed cut drops this
+ * server's history of the session whoever started the rewind and whether or not
+ * its answer arrived (session-tracker.ts, the host's row changes).
+ *
+ * A fork rewind stays the leader's: it stops the source (handed to its host,
+ * session-lifecycle.ts terminateSession) and starts a new session, which goes to
+ * the host as any start does, its rewind point with it.
  */
 
 import { keepStoreWork } from '../../lib/kept-work.js';
@@ -100,6 +125,8 @@ import { log } from '../../logging/index.js';
 import type { SessionHistoryMessage } from '../session-history.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { isByteCeilingError } from '../byte-ceiling.js';
+import { cliHostOf, cliLinkOfReadName } from './session-row-owner.js';
+import { judgeOf, taskSideOnLeader } from './judge-of.js';
 
 /** File-rewind outcome as the CLI reports it (SDKControlRewindFilesResponse). */
 export interface RewindFilesReport {
@@ -266,7 +293,9 @@ export async function probeRewindViaDaemon(
   let conn: import('../../providers/daemon-connection.js').DaemonConnection | null = null;
   try {
     const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js');
-    const found = getConnectedDaemonConnection(target.host ?? '__local__');
+    // By the daemon link, whichever name the caller holds: a history read knows the session by the
+    // name its files are read by, which on the host that runs it is the host's own key.
+    const found = getConnectedDaemonConnection(cliLinkOfReadName(target.host));
     if (found && found.hasCapability('rewind-probe-v1')) conn = found;
   } catch { /* provider layer unavailable (tests) */ }
   if (!conn) return null;
@@ -400,7 +429,7 @@ async function resolveRewindTarget(sessionId: string, messageUuid: string): Prom
   // auto-upgrades — so undefined falls through to the read, null does not.
   let resumeAnchorUuid: string | null | undefined;
   const probe = await probeRewindViaDaemon(
-    { sessionId, cwd: record.cwd, host: record.host }, { uuid: messageUuid },
+    { sessionId, cwd: record.cwd, host: cliHostOf(record) }, { uuid: messageUuid },
   );
   if (probe && typeof probe.onChain === 'boolean') {
     if (!probe.onChain) throw new SessionControlError(OFF_CHAIN, 409);
@@ -500,10 +529,42 @@ export async function rewindSessionToMessage(
   input: RewindInput,
   source = 'web-api',
 ): Promise<RewindResult> {
+  if ((input.mode ?? 'in-place') !== 'in-place') return rewindNow(sessionId, input, source);
+  // One in-place rewind of a session at a time: each stops its CLI, adds its cut
+  // to the list the row held when it began, and starts the CLI again. Two at
+  // once would lose the first one's cut and stop a CLI the other is starting.
+  if (rewindingInPlace.has(sessionId)) {
+    throw new SessionControlError('This session is being rewound already. Wait for it to come back, then rewind again if it is still needed.', 409, { code: 'rewind_under_way' });
+  }
+  rewindingInPlace.add(sessionId);
+  try {
+    return await rewindNow(sessionId, input, source);
+  } finally {
+    rewindingInPlace.delete(sessionId);
+  }
+}
+
+/** The sessions an in-place rewind is under way for, on this server. */
+const rewindingInPlace = new Set<string>();
+
+async function rewindNow(
+  sessionId: string,
+  input: RewindInput,
+  source: string,
+): Promise<RewindResult> {
   const { record, messages, index, target, resumeAnchorUuid } = await resolveRewindTarget(
     sessionId, input.messageUuid,
   );
   const droppedMessages = Math.max(0, messages.length - index);
+  const inPlace = (input.mode ?? 'in-place') === 'in-place';
+
+  // A session its host runs and judges: that host rewinds it in place, whole
+  // (see the header). Asked before the file restore, which is a step of the
+  // host's own rewind, on its own live CLI.
+  if (inPlace && judgeOf(sessionId) === 'host') {
+    const { rowOfHis } = await import('./user-asks.js');
+    return rewindInPlaceOnItsHost(sessionId, input, record, target, resumeAnchorUuid, droppedMessages, rowOfHis(messages, target));
+  }
 
   // ── 1. Files first, while the source CLI is still alive ──
   // It holds the in-memory fileHistory state that `rewind_files` operates on, and
@@ -529,7 +590,7 @@ export async function rewindSessionToMessage(
     }
   }
 
-  if ((input.mode ?? 'in-place') === 'in-place') {
+  if (inPlace) {
     const { rowOfHis } = await import('./user-asks.js');
     return rewindInPlace(sessionId, input, record, target, resumeAnchorUuid, droppedMessages, files, rowOfHis(messages, target));
   }
@@ -673,6 +734,68 @@ export async function rewindSessionToMessage(
 }
 
 /**
+ * The leader's half of an in-place rewind of a session its host runs and judges
+ * (see the header). The host carries the rewind out whole and answers the
+ * result; what is left here is this server's own: his words in the task, and
+ * every copy of the session's history it holds, which reads the rewound turn
+ * until it is dropped (the transcript did not change, its meaning did).
+ *
+ * Nothing of this server's is dropped before the rewind is known to have
+ * happened: a refusal there (off the chain, the first message, an older host
+ * that cannot take the call) leaves this side as it was. His words are owed
+ * from the moment the host is asked (rewind-words-owed.ts) and dropped at the
+ * first word that it happened: the host's row record with this rewind's cut
+ * (session-tracker.ts applyHostChannelBatch, which drops this server's history
+ * too) or the answer here. A call whose answer was lost (a timeout, a dropped
+ * link) throws with them still owed, for its row to settle.
+ */
+async function rewindInPlaceOnItsHost(
+  sessionId: string,
+  input: RewindInput,
+  record: import('../types.js').SessionRecord,
+  target: SessionHistoryMessage,
+  resumeAnchorUuid: string,
+  droppedMessages: number,
+  hisRow: import('./user-asks.js').RowOfHis,
+): Promise<RewindResult> {
+  const { rewindInPlaceOnHost } = await import('./host-judged-controls.js');
+  const { oweRewoundWords, forgetRewoundWords, confirmRewoundWords } = await import('./rewind-words-owed.js');
+  // Before the host is asked: its row record of the cut may be here before its answer is. The row
+  // this rewind goes back to and the cuts this server's copy holds name that cut among any others.
+  const words = oweRewoundWords(sessionId, {
+    taskId: record.taskId, hisRow, anchor: resumeAnchorUuid, cuts: record.inPlaceRewinds?.length ?? 0,
+  });
+  let result: RewindResult;
+  try {
+    result = await rewindInPlaceOnHost(sessionId, {
+      messageUuid: input.messageUuid,
+      ...(input.restoreFiles ? { restoreFiles: true } : {}),
+    });
+  } catch (err) {
+    // No answer is not a refusal: the host may have rewound it, and its row says so when it did.
+    // Any other failure is one: nothing went back.
+    if (!(err instanceof SessionControlError && err.extra?.code === 'host_rewind_unconfirmed')) forgetRewoundWords(sessionId, words);
+    throw err;
+  }
+  // The rewind is done by now: what follows is this server catching up, and none of it turns the
+  // answer into a failure. The history first: it is what the person looks at next.
+  const { invalidateSessionHistoryCaches } = await import('../session-history.js');
+  await invalidateSessionHistoryCaches(sessionId, record.host ?? undefined);
+  await confirmRewoundWords(sessionId, words);
+  log.session.info('session rewound in place by its host', {
+    sessionId, taskId: record.taskId, host: record.host, messageUuid: input.messageUuid,
+    droppedMessages, restoredFiles: result.files?.canRewind ?? null,
+    targetLabel: labelOf(target)?.slice(0, 60),
+  });
+  return {
+    ...result,
+    // The words this server read of the message: the same row the host cut at.
+    ...(result.restoredPrompt === undefined && promptOf(target) ? { restoredPrompt: promptOf(target) } : {}),
+    ...(record.taskId ? { taskId: record.taskId } : {}),
+  };
+}
+
+/**
  * In-place rewind: same session id, same transcript. The CLI is stopped, the
  * rewind point is verified to be ON the chain the CLI would load
  * (computeCliLoadedChain), the record gets the cut appended to
@@ -733,7 +856,7 @@ async function rewindInPlace(
     // arrived — i.e. just BEFORE its user line (see targetQueueKeys).
     let trailingQueueKeys: string[] = [];
     const probe = await probeRewindViaDaemon(
-      { sessionId, cwd: record.cwd, host: record.host }, { uuid: input.messageUuid },
+      { sessionId, cwd: record.cwd, host: cliHostOf(record) }, { uuid: input.messageUuid },
     );
     if (probe) {
       if (probe.lastUuidAtCommit) lastUuidAtCommit = probe.lastUuidAtCommit;
@@ -777,7 +900,10 @@ async function rewindInPlace(
       // the ABANDONED branch tip (see the field's doc in types.ts).
       pendingResumeSessionAt: resumeAnchorUuid,
     });
-    await (await import('./user-asks.js')).dropRewoundWords(record.taskId, sessionId, hisRow);
+    // His words in the task are the leader's to drop: on a host that runs this
+    // session the task store is a copy, and its leader drops them when this
+    // rewind answers (rewindInPlaceOnItsHost).
+    if (!taskSideOnLeader(sessionId)) await (await import('./user-asks.js')).dropRewoundWords(record.taskId, sessionId, hisRow);
     await invalidateSessionHistoryCaches(sessionId, record.host ?? undefined);
   } catch (err) {
     // Never leave a stopped session behind an error: respawn best-effort, then

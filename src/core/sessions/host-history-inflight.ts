@@ -153,6 +153,28 @@ export function noteSessionHistoryChanged(sid: string): void {
   }
 }
 
+/** The change count of each session's last in-place rewind, at most CHANGES_KEPT sessions (newest last). */
+const rewoundAt = new Map<string, number>()
+
+/**
+ * `sid` was rewound in place (session-history.ts invalidateSessionHistoryCaches): its transcript's
+ * bytes are the same and their meaning is not. A read begun before this answers with the turn that
+ * was taken back, so beside not being joined (as after any change) its answer is not kept either
+ * (beganBeforeRewind): a kept answer is what a failed read falls back to.
+ */
+export function noteSessionHistoryRewound(sid: string): void {
+  noteSessionHistoryChanged(sid)
+  rewoundAt.delete(sid)
+  rewoundAt.set(sid, changes)
+  if (rewoundAt.size > CHANGES_KEPT) rewoundAt.delete(rewoundAt.keys().next().value!)
+}
+
+/** Whether a read of `sid` begun at change count `seq` (changesNow) began before its last rewind. */
+export function beganBeforeRewind(sid: string, seq: number): boolean {
+  const at = rewoundAt.get(sid)
+  return at !== undefined && seq < at
+}
+
 /** `host`'s link came back: rows of any of its sessions may have been written meanwhile. */
 export function noteHostLinkBack(host: string): void {
   hostChange.set(host, ++changes)
@@ -257,5 +279,6 @@ export function _forgetHostReadsInFlightForTesting(): void {
   sessionChange.clear()
   hostChange.clear()
   keptFrom.clear()
+  rewoundAt.clear()
   forgottenUpTo = 0
 }

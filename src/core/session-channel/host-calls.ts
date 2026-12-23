@@ -51,6 +51,8 @@ export const HOST_CALL_ALLOWLIST = {
     'readTranscriptPage',
     // The held lines the host keeps for sessions its leader took back (sessions/handed-holds-back.ts).
     'heldLinesForLeader', 'dropLinesHandedBack',
+    // An in-place rewind, carried out whole where the session runs: the cut is its row's (sessions/session-rewind.ts).
+    'rewindSessionInPlace',
   ],
   // Each of these may reach the host while its leader believes it did not (a read goes with its
   // stream's open, leader-links.ts isSessionRead): a member here changes nothing a second ask, or

@@ -11,11 +11,15 @@
  *          plan and exec slots follow here, on the leader
  *   checks readSessionSupervision, lineAlreadyRan, cancelPendingStart (host-lifecycle.ts): what the
  *          host's own daemon says of its own session, asked by the host (session-command-gate.ts)
+ *   rewind rewindSessionInPlace on the host (session-rewind.ts): its files, its CLI's stop and
+ *          return, the cut on its row; his words in the task and this server's history follow here
  */
-import type { SessionMode, SessionRecord } from '../types.js'
+import type { InPlaceRewindCut, SessionMode, SessionRecord } from '../types.js'
+import type { RewindResult } from './session-rewind.js'
 import type { TerminateResult } from './session-lifecycle.js'
 import type { HOST_CALL_ALLOWLIST } from '../session-channel/host-calls.js'
 import { hostTakesChecks } from './session-command-gate.js'
+import { log } from '../../logging/index.js'
 
 export type HostLifecycleMember = (typeof HOST_CALL_ALLOWLIST)['lifecycle'][number]
 
@@ -74,6 +78,62 @@ async function takeAnsweredStop(sessionId: string, result: TerminateResult | nul
   if (kept && kept.id !== stop.id && kept.requestedAt > stop.requestedAt) return
   const stopRequest = { ...(kept?.id === stop.id ? kept : {}), ...stop } as NonNullable<SessionRecord['stopRequest']>
   await writingAsHost(() => updateSessionRecord(sessionId, { stopRequest }))
+}
+
+/** How long the link waits for a host's rewind: its file restore (30 s), its CLI's stop, two transcript reads and the respawn. */
+const REWIND_ON_HOST_TIMEOUT_MS = 180_000
+
+/** What rewindSessionInPlace answers (host-lifecycle.ts): the rewind's result and the row's cuts after it. */
+interface HostRewindAnswer { result?: RewindResult; inPlaceRewinds?: InPlaceRewindCut[] }
+
+/**
+ * An in-place rewind of a host-run session, carried out by its host: the result. A host from before
+ * the member cannot rewind a session it runs, and nothing else may (the cut is its row's): refused
+ * as a host that needs its update, with nothing changed. The cut the host answered is taken into
+ * the leader's row at once, as the host's own writer (takeAnsweredStop's reason: the row record that
+ * says the same comes later over the channel, and a read between the two would be asked without it).
+ */
+export async function rewindInPlaceOnHost(sessionId: string, input: { messageUuid: string; restoreFiles?: boolean }): Promise<RewindResult> {
+  const { SessionControlError } = await import('./session-controls.js')
+  let answer: HostRewindAnswer | null
+  try {
+    answer = await onJudgingHost(sessionId, 'rewindSessionInPlace', [input], { timeoutMs: REWIND_ON_HOST_TIMEOUT_MS }) as HostRewindAnswer | null
+  } catch (err) {
+    if (err instanceof SessionControlError) throw err
+    const message = err instanceof Error ? err.message : String(err)
+    if (/no_such_member|not_allowed/.test(message)) {
+      throw new SessionControlError('The Walnut service on the host that runs this session needs an update before it can rewind it; it updates itself with its next deploy.', 409, { code: 'host_needs_update' })
+    }
+    // A lost answer or a failure there: either may have rewound it. Its row record says so when it did (session-tracker.ts).
+    throw new SessionControlError(`The rewind did not finish on the host that runs this session (${message}). Open the session again to see whether it went back, before trying again.`, 503, { code: 'host_rewind_unconfirmed' })
+  }
+  if (!answer?.result || answer.result.status !== 'rewound') {
+    throw new SessionControlError('The host that runs this session gave no result for the rewind. Open the session again to see whether it went back, before trying again.', 502, { code: 'host_rewind_unconfirmed' })
+  }
+  // The rewind is done on the host by now: a row write that failed here is not its failure (the
+  // host's row record brings the same cut over the channel).
+  await takeAnsweredCuts(sessionId, answer.inPlaceRewinds).catch((err) => {
+    log.session.warn('rewind: the cut the host answered was not written to this server\'s row; its row record brings it', { sessionId, error: err instanceof Error ? err.message : String(err) })
+  })
+  return answer.result
+}
+
+/**
+ * The cuts a host's rewind answered, into the leader's row: only a list longer than the one held
+ * (cuts are only ever added, so a list as long is a later rewind's record, here already). Judged
+ * in the write's own section (session-tracker.ts updateSessionRecordConditionally): the host's row
+ * record of the same rewind may be on its way through the same lock.
+ */
+async function takeAnsweredCuts(sessionId: string, cuts: InPlaceRewindCut[] | undefined): Promise<void> {
+  if (!Array.isArray(cuts) || cuts.length === 0) return
+  const { updateSessionRecordConditionally } = await import('../session-tracker.js')
+  const { judgedByHost, writingAsHost } = await import('./session-row-owner.js')
+  await writingAsHost(() => updateSessionRecordConditionally(
+    sessionId, { inPlaceRewinds: cuts },
+    (row) => judgedByHost(row) && (row.inPlaceRewinds?.length ?? 0) < cuts.length,
+    // The rewind is the host's fact, not activity seen here.
+    { preserveLastActiveAt: true, judgeStub: true },
+  ))
 }
 
 /**

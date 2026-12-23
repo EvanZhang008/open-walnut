@@ -32,6 +32,9 @@ export async function copyMayShow(
 ): Promise<boolean> {
   const { getCachedSessionHistory } = await import('../session-history.js')
   if ((getCachedSessionHistory(sessionId, host, { confirmed: true })?.length ?? 0) > 0) return true
+  // A session rewound in place shows no copy from disk before its host confirmed it (host-history-kept.ts
+  // servesWhileAway: the copy may hold the turn taken back), so its open waits for the host, not for a cut.
+  if (record?.inPlaceRewinds?.length) return false
   const key = await diskCopyKey(sessionId, record, host, skipSubagents, opts)
   return key !== undefined && (await import('./host-history-kept.js')).vouchedOnDisk(host, key)
 }
@@ -52,8 +55,9 @@ async function diskCopyKey(
  * may be shown before its host answers, or undefined. A copy held in memory that the host answered in
  * this run (or this side's own parse), else the kept copy of that very read loaded back from disk,
  * when its side record vouches for it and it was used as lately as a copy in memory is still held
- * (servesWhileAway). None for a journal session, a read that runs here, or a copy refused: a refused
- * copy stays in memory for its read's ask, and every later ask checks it again.
+ * (servesWhileAway). None for a journal session, a read that runs here, a session rewound in place
+ * (its copy on disk may hold the turn taken back), or a copy refused: a refused copy stays in memory
+ * for its read's ask, and every later ask checks it again.
  */
 export async function historyCopyToShow(
   sessionId: string, record: SessionRecord | null | undefined, host: string, skipSubagents: boolean, opts?: { maxColdReadBytes?: number },

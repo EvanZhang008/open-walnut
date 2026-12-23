@@ -19,6 +19,9 @@
  *   interrupt  a held turn, Stop, the interrupted answer
  *   link       the Mac's link to the host cut: what the panel shows; mended: the next turn answers
  *   reload     the page reloaded: the same messages in the same order
+ *   rewind     the last message taken back in its dialog: it and its answer gone at once, its words
+ *              in the input box; the page reloaded: still gone; the next turn answers after the turn
+ *              before it (2026-12-23: on a host-judged session the dialog answered and nothing went)
  *   stop       Terminate in the session menu: the row stopped, the pill
  * and the last test asserts the two walks saw the same, step by step (the table is written to
  * HOST_PARITY_OUT, default test-results/host-judged-parity). Each walk first proves which path it
@@ -376,6 +379,54 @@ async function walk(page: Page, mode: Mode): Promise<Record<string, Step>> {
   const after = await settledTimeline(again)
   steps.reload = { before, after, same: JSON.stringify(before) === JSON.stringify(after) }
   await caption(page, 'Reload the page: the conversation is all there')
+  await hold(page)
+
+  // ── rewind ──
+  await caption(page, 'Rewind: take the last message back')
+  const lastAsk = again.locator('.session-msg', { hasText: 'ROUND after reconnect' }).first()
+  await lastAsk.hover()
+  await lastAsk.locator('.msg-rewind-btn').click()
+  const dialog = page.locator('.rewind-dialog')
+  await expect(dialog).toBeVisible({ timeout: 30_000 })
+  await hold(page)
+  // What the person sees at each step of the rewind, beside the table (evidence, not compared).
+  const shot = (name: string) => again.screenshot({ path: path.join(OUT, `rewind-${mode}-${name}.png`) }).catch(() => undefined)
+  await page.screenshot({ path: path.join(OUT, `rewind-${mode}-1-dialog.png`) }).catch(() => undefined)
+  const rewindAnswered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/sessions\/[^/]+\/rewind$/.test(new URL(r.url()).pathname) && !/"dry_run":\s*true/.test(r.request().postData() ?? ''), { timeout: 240_000 })
+  await dialog.getByRole('button', { name: 'Rewind', exact: true }).click()
+  const rewindAnswer = await rewindAnswered
+  const rewindBody = await rewindAnswer.json().catch(() => ({})) as Record<string, unknown>
+  expect(rewindAnswer.status(), JSON.stringify(rewindBody)).toBe(200)
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 })
+  // At once: the message and its answer leave the conversation, and its words are back in the input box.
+  await expect(again.locator('.session-msg-user .session-msg-content', { hasText: 'ROUND after reconnect' })).toHaveCount(0, { timeout: 15_000 })
+  await expect(answersSaying(again, 'echo: ROUND after reconnect')).toHaveCount(0, { timeout: 15_000 })
+  const restored = await again.locator('.chat-input-textarea').inputValue()
+  const rewoundTimeline = await settledTimeline(again)
+  await shot('2-right-after')
+  await caption(page, 'Gone, and its words are back in the input box')
+  await hold(page, 1_500)
+  // A reload reads the history again: the turn does not come back.
+  await caption(page, 'Reload the page: the message stays gone')
+  await page.reload()
+  await expect(again).toBeVisible({ timeout: 60_000 })
+  await expect(assistantSaying(again, 'echo: interrupted')).toBeVisible({ timeout: 60_000 })
+  const rewoundReloaded = await settledTimeline(again)
+  await shot('3-after-reload')
+  await hold(page)
+  for (const [when, lines] of [['right after the rewind', rewoundTimeline], ['after the reload', rewoundReloaded]] as const) {
+    expect(lines.filter((l) => l.includes('ROUND after reconnect')), `the rewound message and its answer ${when}`).toEqual([])
+  }
+  await caption(page, 'The next message goes on from before it')
+  await send(page, again, 'ROUND after rewind')
+  await expect(assistantSaying(again, 'echo: ROUND after rewind')).toBeVisible({ timeout: 120_000 })
+  steps.rewind = {
+    answer: pick(rewindBody, ['status', 'mode']), restoredToInputBox: restored,
+    afterRewind: rewoundTimeline, afterReload: rewoundReloaded, sameAfterReload: JSON.stringify(rewoundTimeline) === JSON.stringify(rewoundReloaded),
+    next: await textOf(assistantSaying(again, 'echo: ROUND after rewind')), answers: await answerCount(again, 'echo: ROUND after rewind'),
+    after: await settledTimeline(again),
+  }
+  await shot('4-next-turn')
   await hold(page)
 
   // ── stop ──

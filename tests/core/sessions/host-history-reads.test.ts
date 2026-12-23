@@ -30,7 +30,7 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
 import { CLAUDE_HOME, WALNUT_HOME } from '../../../src/constants.js'
 import {
   HistoryReadFailedError, encodeProjectPath, extractPlanContent, getCachedSessionHistory, getOrphanFinishedAgentIds, historyWindowStart,
-  isSourceFoundHistory, isWindowedHistory, markHistoryRows, readSessionHistory, readSessionHistoryRange, readSessionHistoryTail,
+  invalidateSessionHistoryCaches, isSourceFoundHistory, isWindowedHistory, markHistoryRows, readSessionHistory, readSessionHistoryRange, readSessionHistoryTail,
   readSessionHistoryTailWindow, readSessionRowToolResult, readSingleSubagentHistory, _resetHistoryCacheForTesting,
   _settleHistoryWarmupsForTesting,
 } from '../../../src/core/session-history.js'
@@ -40,6 +40,9 @@ import {
   setHostHistoryCaller, viaJudgingHost,
 } from '../../../src/core/sessions/host-history-reads.js'
 import { FRESH_ANSWER_MS, _setFreshAnswerMsForTesting } from '../../../src/core/sessions/host-history-inflight.js'
+import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
+import { dropKeptHostHistoryOf, heldForAsk, kept } from '../../../src/core/sessions/host-history-kept.js'
+import { copyMayShow, historyCopyToShow } from '../../../src/core/sessions/history-copy-first.js'
 import { HOST_HISTORY_ANSWERED, _parkedHistoryForTesting, _setHistoryPagingForTesting, answerHistoryRead } from '../../../src/core/sessions/host-history-answer.js'
 import { HOST_CALL_ALLOWLIST, HOST_HISTORY_WIRE } from '../../../src/core/session-channel/host-calls.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
@@ -273,6 +276,157 @@ describe('an unchanged transcript moves no body (B1)', () => {
     expect(reads()).toHaveLength(1)
     expect(y).toBe(x)
     expect(z).toBe(x)
+  })
+})
+
+describe('an in-place rewind its host recorded (the cut is on the host\'s row: sessions/session-rewind.ts)', () => {
+  // 2026-12-23: a rewind of a host-judged session changed nothing a reader saw. The cut is the
+  // host's to record and its parse to apply; what the leader holds of the session's history (the
+  // answer of moments ago, the kept answer a failed read falls back to) still read the turn.
+  const words = (rows: ReadonlyArray<{ role?: string; text?: string }> | undefined) =>
+    (rows ?? []).filter((r) => r.text?.trim()).map((r) => `${r.role}: ${r.text!.split(' ').slice(0, 2).join(' ')}`)
+  const three = ['user: question 0', 'assistant: answer 0', 'user: question 1', 'assistant: answer 1', 'user: question 2', 'assistant: answer 2']
+  const read = () => readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
+  /** The host rewound the session to before question 2: the cut is on its row. */
+  const hostRewinds = () => { hostRows.set(SID, { ...hostRows.get(SID)!, inPlaceRewinds: [{ uuid: 'la1', lastUuidAtCommit: 'la2', at: '2026-11-24T10:01:00.000Z' }] }) }
+
+  it('once the leader dropped its history of the session, no answer of moments ago and no kept answer shows the turn again', async () => {
+    _setFreshAnswerMsForTesting(FRESH_ANSWER_MS)
+    await writeLong(3, 10)
+    expect(words(await read())).toEqual(three)
+    hostRewinds()
+    // Until the leader hears of the cut, the answer of moments ago stands for the next read and the
+    // kept answer is what a failed read shows: both hold the turn.
+    const asked = reads().length
+    expect(words(await read())).toEqual(three)
+    expect(reads().length).toBe(asked)
+    expect(words(getCachedSessionHistory(SID, HOST))).toEqual(three)
+    await invalidateSessionHistoryCaches(SID, HOST)
+    expect(getCachedSessionHistory(SID, HOST)).toBeUndefined()
+    expect(words(await read())).toEqual(three.slice(0, 4))
+    // Asked of the host, whole: no kept version was named to it.
+    expect(reads().length).toBe(asked + 1)
+    expect(reads().at(-1)!.kind).toBe('full')
+    expect(reads().at(-1)!.read?.known).toBeUndefined()
+    expect(words(getCachedSessionHistory(SID, HOST))).toEqual(three.slice(0, 4))
+  })
+
+  it('an answer the host gave before the rewind, arriving after it, answers its own read and is kept nowhere', async () => {
+    await writeLong(3, 10)
+    let arrive!: () => void
+    const onTheWay = new Promise<void>((r) => { arrive = r })
+    setHostHistoryCaller((async (host: string, body: Parameters<typeof wireCaller>[1]) => { const a = await wireCaller(host, body); await onTheWay; return a }) as never)
+    const early = read()
+    await vi.waitFor(() => expect(sent.at(-1)?.kind).toBe('full'))
+    hostRewinds()
+    await invalidateSessionHistoryCaches(SID, HOST)
+    arrive()
+    expect(words(await early)).toEqual(three)
+    expect(getCachedSessionHistory(SID, HOST)).toBeUndefined()
+    setHostHistoryCaller(wireCaller)
+    expect(words(await read())).toEqual(three.slice(0, 4))
+    expect(reads().at(-1)!.kind).toBe('full')
+  })
+
+  it('a `same` the host gave before the rewind, arriving after it, does not keep the copy from before it again', async () => {
+    await writeLong(3, 10)
+    expect(words(await read())).toEqual(three)
+    let arrive!: () => void
+    const onTheWay = new Promise<void>((r) => { arrive = r })
+    setHostHistoryCaller((async (host: string, body: Parameters<typeof wireCaller>[1]) => { const a = await wireCaller(host, body); await onTheWay; return a }) as never)
+    // Asked with the version this server holds: the host, not rewound yet, says it still stands.
+    const early = read()
+    await vi.waitFor(() => expect(sent.at(-1)?.kind).toBe('same'))
+    hostRewinds()
+    await invalidateSessionHistoryCaches(SID, HOST)
+    arrive()
+    // The copy that `same` was about went with the rewind: the read asks again whole, and what it
+    // gets is kept nowhere (it began before the rewind).
+    expect(words(await early)).toEqual(three.slice(0, 4))
+    expect(getCachedSessionHistory(SID, HOST)).toBeUndefined()
+    setHostHistoryCaller(wireCaller)
+    expect(words(await read())).toEqual(three.slice(0, 4))
+    expect(words(getCachedSessionHistory(SID, HOST))).toEqual(three.slice(0, 4))
+  })
+
+  /** This server restarted: nothing held in memory, the answers it kept still on disk. */
+  async function restartLeader(): Promise<void> {
+    setHostHistoryCaller(null)
+    await flushKeptAnswers()
+    await _resetHostHistoryReadsForTesting({ restartOnly: true })
+    _resetHistoryCacheForTesting()
+    noteHostReadsHistory(HOST, 'answers')
+    setHostHistoryCaller(wireCaller)
+  }
+  const hostAway = () => setHostHistoryCaller((async () => { throw new Error('no answer from the host') }) as never)
+
+  it('after a restart, a copy on disk of a session rewound in place is shown to nobody until its host confirms it', async () => {
+    // A rewind drops the copies this server holds in memory, with their files. A copy on disk it
+    // did not hold then (a restart since, other arguments) stays, and nothing on it says which
+    // side of the rewind it is from.
+    await writeLong(3, 10)
+    expect(words(await read())).toEqual(three)
+    await restartLeader()
+    // Never rewound: the copy from disk is what a page's open shows first, and what a failed read falls back to.
+    expect(await copyMayShow(SID, hostRows.get(SID) as never, HOST, true)).toBe(true)
+    expect(words(await historyCopyToShow(SID, hostRows.get(SID) as never, HOST, true))).toEqual(three)
+    hostAway()
+    await expect(read()).rejects.toBeInstanceOf(HistoryReadFailedError)
+    expect(words(getCachedSessionHistory(SID, HOST))).toEqual(three)
+
+    // Restarted again, then rewound while the copy is only on disk: the drop finds nothing to drop.
+    await restartLeader()
+    hostRewinds()
+    await invalidateSessionHistoryCaches(SID, HOST)
+    expect(await copyMayShow(SID, hostRows.get(SID) as never, HOST, true)).toBe(false)
+    expect(await historyCopyToShow(SID, hostRows.get(SID) as never, HOST, true)).toBeUndefined()
+    hostAway()
+    await expect(read()).rejects.toBeInstanceOf(HistoryReadFailedError)
+    expect(getCachedSessionHistory(SID, HOST)).toBeUndefined()
+    // The host back: asked with the copy's version (the copy still saves a whole answer when
+    // nothing changed), it answers what the conversation holds now, and that is what is kept.
+    setHostHistoryCaller(wireCaller)
+    sent.length = 0
+    expect(words(await read())).toEqual(three.slice(0, 4))
+    expect(reads()[0]!.read?.known).toBeTruthy()
+    expect(words(getCachedSessionHistory(SID, HOST))).toEqual(three.slice(0, 4))
+  })
+
+  it('a copy still loading from disk when the session is rewound is not kept when it lands', async () => {
+    await writeLong(3, 10)
+    expect(words(await read())).toEqual(three)
+    const key = [...kept.keys()].find((k) => kept.peek(k)?.member === 'readSessionHistory')!
+    expect(key).toBeTruthy()
+    await restartLeader()
+    // A read begins the copy's load, which asks the row whether it was rewound (not yet); the rewind
+    // comes before the copy lands. Nothing is held of the session then, so the drop finds no entry.
+    const asked = heldForAsk(HOST, SID, 'readSessionHistory', key)
+    hostRewinds()
+    expect(dropKeptHostHistoryOf(HOST, SID)).toBe(0)
+    // The copy lands, however long its load took (an ask that stopped waiting names the load).
+    const held = await asked
+    if (held && 'loading' in held) await held.loading
+    expect(kept.has(key)).toBe(false)
+    // So a read that fails next has no copy from before the rewind to fall back to.
+    hostAway()
+    await expect(read()).rejects.toBeInstanceOf(HistoryReadFailedError)
+    expect(getCachedSessionHistory(SID, HOST)).toBeUndefined()
+  })
+
+  it('a copy on disk the host says is still its answer serves again, rewound or not', async () => {
+    await writeLong(3, 10)
+    hostRewinds()
+    expect(words(await read())).toEqual(three.slice(0, 4))
+    await restartLeader()
+    // Held back until the host's word.
+    expect(await historyCopyToShow(SID, hostRows.get(SID) as never, HOST, true)).toBeUndefined()
+    sent.length = 0
+    expect(words(await read())).toEqual(three.slice(0, 4))
+    expect(reads()[0]!.kind).toBe('same')
+    // Confirmed: what a failed read falls back to from now on.
+    hostAway()
+    await expect(read()).rejects.toBeInstanceOf(HistoryReadFailedError)
+    expect(words(getCachedSessionHistory(SID, HOST))).toEqual(three.slice(0, 4))
   })
 })
 

@@ -68,9 +68,10 @@ export { HOST_HISTORY_ANSWERED, answerHistoryRead } from './host-history-answer.
 export { HOST_READ_SLOW_MS, HOST_READ_STEPS_MS } from './host-history-delta.js'
 export { _ageHostReadsForTesting } from './host-history-inflight.js'
 export {
-  DISK_LOAD_MS, KEPT_ANSWER_IDLE_MS, KEPT_ONE_OFF_IDLE_MS, STALE_ANSWER_MARGIN_MS, dropIdleKeptHostHistory, keptHostHistoryOf,
-  keptHostHistoryState, keptHostHistoryUse, shareHistoryBudget, shedKeptHostHistory,
+  DISK_LOAD_MS, KEPT_ANSWER_IDLE_MS, KEPT_ONE_OFF_IDLE_MS, STALE_ANSWER_MARGIN_MS, dropIdleKeptHostHistory, dropKeptHostHistoryOf, keptHostHistoryOf,
+  keptHostHistoryState, keptHostHistoryUse, shareHistoryBudget, shareRewoundCheck, shedKeptHostHistory,
 } from './host-history-kept.js'
+export { noteSessionHistoryRewound } from './host-history-inflight.js'
 
 /** How long a leader waits for one answer (or one page): the legacy remote read's budget (session-file-reader.ts READ_TIMEOUT). */
 export const HOST_HISTORY_DEADLINE_MS = 120_000

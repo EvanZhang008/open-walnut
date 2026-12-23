@@ -14,6 +14,25 @@ export { continueFolderHere } from './task-dir-bring-back.js'
 /** Its task is complete: stop it now, or when its turn ends, or no more (a reopen); and the leader's word that its last turn is summarized (host-judged-complete.ts; only asked of a host naming SESSION_COMPLETE_STOP_CAP). */
 export { takeCompletionStop, completionSummaryDone } from './host-judged-complete.js'
 
+/**
+ * An in-place rewind of a session this host runs, whole (session-rewind.ts): its files, its CLI's
+ * stop, the cut on its own row, its own parse of the transcript, its CLI back at the point before
+ * the message. Answers the rewind's result and the cuts its row holds after it, which the leader
+ * takes into its copy of the row at once (host-judged-controls.ts rewindInPlaceOnHost). A rewind
+ * the session refuses (off the chain, the first message) keeps its status for whoever asked.
+ */
+export async function rewindSessionInPlace(sid: string, input?: unknown): Promise<unknown> {
+  const o = (input && typeof input === 'object' ? input : {}) as { messageUuid?: unknown; restoreFiles?: unknown }
+  const { rewindSessionToMessage } = await import('./session-rewind.js')
+  const result = await rewindSessionToMessage(sid, {
+    messageUuid: typeof o.messageUuid === 'string' ? o.messageUuid : '',
+    mode: 'in-place',
+    ...(o.restoreFiles === true ? { restoreFiles: true } : {}),
+  }, 'host-lifecycle')
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  return { result, inPlaceRewinds: (await getSessionByClaudeId(sid))?.inPlaceRewinds ?? [] }
+}
+
 /** Did the line already run in this host's CLI of `sid` (resend-already-ran.ts)? */
 export async function lineAlreadyRan(sid: string, lineUuid?: string, messageIds?: string[]): Promise<boolean> {
   const { resendAlreadyRan } = await import('./resend-already-ran.js')

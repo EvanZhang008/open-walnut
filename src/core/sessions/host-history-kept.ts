@@ -10,7 +10,7 @@ import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import type { SessionHistoryMessage } from '../session-history.js'
 import type { HistoryWire } from './host-history-answer.js'
 import { ONE_OFF_READS, slowLineDue } from './host-history-delta.js'
-import { _resetKeptAnswersForTesting, flushKeptAnswers, keptAnswerDropped, keptOnDisk, keptVersionOnDisk, loadKeptAnswer } from './host-history-kept-disk.js'
+import { _resetKeptAnswersForTesting, flushKeptAnswers, forgetKeptAnswer, keptAnswerDropped, keptOnDisk, keptVersionOnDisk, loadKeptAnswer } from './host-history-kept-disk.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
 
 /**
@@ -25,9 +25,10 @@ export const STALE_ANSWER_MARGIN_MS = 500
 
 /**
  * `diskUsedAt`: a copy loaded back from disk that the host has not confirmed yet, last used then
- * (host-history-kept-disk.ts). `chars`: its size by the shared budget (set by keep).
+ * (host-history-kept-disk.ts). `rewound`: such a copy of a session rewound in place (loadHeld).
+ * `chars`: its size by the shared budget (set by keep).
  */
-export interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown; diskUsedAt?: number; chars?: number }
+export interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown; diskUsedAt?: number; rewound?: true; chars?: number }
 
 /**
  * How long a kept answer may sit unread. A poll that finds the version unchanged is answered `same`
@@ -160,11 +161,13 @@ async function loadHeld(host: string, sid: string, member: HostHistoryRead, key:
   let loaded = diskLoads.get(key)?.done
   if (!loaded) {
     const load = { stale: false, done: Promise.resolve() }
+    // Asked beside the load, not after it: one row read (servesWhileAway says what it is for).
+    const rewound = rewoundInPlace(sid)
     load.done = loadKeptAnswer(host, key)
-      .then(async (copy) => (copy ? { copy, value: await fromWire(copy.wire) } : null), () => null)
+      .then(async (copy) => (copy ? { copy, value: await fromWire(copy.wire), rewound: await rewound } : null), () => null)
       .then((got) => {
-        // An answer kept or dropped meanwhile (a read that landed, its eviction, a reset) is newer than the disk.
-        if (got && !load.stale && !kept.has(key)) keep(key, { sid, member, version: got.copy.version, value: got.value, diskUsedAt: got.copy.usedAt }, got.copy.chars)
+        // An answer kept or dropped meanwhile (a read that landed, its eviction, a reset, a rewind) is newer than the disk.
+        if (got && !load.stale && !kept.has(key)) keep(key, { sid, member, version: got.copy.version, value: got.value, diskUsedAt: got.copy.usedAt, ...(got.rewound ? { rewound: true as const } : {}) }, got.copy.chars)
       })
       .finally(() => { if (diskLoads.get(key) === load) diskLoads.delete(key) })
     diskLoads.set(key, load)
@@ -184,11 +187,29 @@ async function loadHeld(host: string, sid: string, member: HostHistoryRead, key:
 
 /**
  * Whether a kept answer may stand in for a host that does not answer: one held here, or one from
- * disk used as lately as a copy in memory would still be held (KEPT_ANSWER_IDLE_MS), never one days old.
+ * disk used as lately as a copy in memory would still be held (KEPT_ANSWER_IDLE_MS), never one days
+ * old, and never one of a session rewound in place: a rewind drops the copies this server holds in
+ * memory with their files, but one kept on disk under arguments nothing here held then stays, and
+ * nothing on it says which side of the rewind it is from. Shown, it would bring back the turn he
+ * took back. It still gives the ask its version, and serves once the host says `same`.
  */
 export function servesWhileAway(e: KeptAnswer | undefined): e is KeptAnswer {
   if (!e) return false
-  return e.diskUsedAt === undefined || usedLately(e.diskUsedAt, e.member)
+  return e.diskUsedAt === undefined || (!e.rewound && usedLately(e.diskUsedAt, e.member))
+}
+
+/**
+ * Whether `sid` was ever rewound in place, by its row here (the host's cuts are on the leader's copy:
+ * session-tracker.ts applyHostChannelBatch, host-judged-controls.ts takeAnsweredCuts).
+ * session-history.ts gives its own reader of the row's cuts (shareRewoundCheck), the one its parse
+ * filters by: this module reads no row itself. Never rejects.
+ */
+let rewoundCheck: (sid: string) => Promise<boolean> = async () => false
+const rewoundInPlace = (sid: string): Promise<boolean> => rewoundCheck(sid).catch(() => false)
+
+/** session-history.ts: whether a session's row holds an in-place rewind cut. */
+export function shareRewoundCheck(read: (sid: string) => Promise<boolean>): void {
+  rewoundCheck = read
 }
 
 /**
@@ -246,6 +267,30 @@ export function keptHostHistoryOf(sid: string, o: { confirmed?: boolean } = {}):
     if (e.sid === sid && e.member === 'readSessionHistory' && Array.isArray(e.value) && servesWhileAway(e)) found = e.value as SessionHistoryMessage[]
   }
   return found
+}
+
+/**
+ * `sid`'s history means something else now though its transcript's bytes are the same (an in-place
+ * rewind: session-history.ts invalidateSessionHistoryCaches): every answer kept of it is wrong, and
+ * goes from memory and from disk. A kept answer is the history a failed read's caller finds
+ * (keptHostHistoryOf) and what stands in for the host while it is away, so the turn he took back
+ * would be shown again. A copy still loading from disk is not kept when it lands. A copy on disk
+ * under arguments nothing here holds now stays (the files are named by a hash of their key, none by
+ * its session): loaded later, it is marked as a rewound session's and shown to nobody until the host
+ * says it is still its answer (loadHeld, servesWhileAway).
+ */
+export function dropKeptHostHistoryOf(host: string, sid: string): number {
+  let dropped = 0
+  for (const key of kept.keys()) {
+    if (kept.peek(key)?.sid !== sid) continue
+    kept.delete(key)
+    staleLoad(key)
+    forgetKeptAnswer(host, key)
+    dropped++
+  }
+  // hostReadKey begins with the session's id.
+  for (const key of diskLoads.keys()) if (key.startsWith(`${sid}\u0000`)) staleLoad(key)
+  return dropped
 }
 
 /** Memory pressure (session-history.ts setHistoryCacheShedding lowered the shared budget): fit it, the newest kept. */

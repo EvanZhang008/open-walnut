@@ -43,7 +43,9 @@ const WAKES: Record<string, string> = {
   'runner.reinitialize': 'prepared on the leader first (HOST_RESPAWNS, respawnOnHost)',
   'session.retryCancelledLines': 'fallback',
   'lifecycle.changeSessionModeOf': 'fallback (a mode change may restart the CLI on the host)',
+  'lifecycle.rewindSessionInPlace': 'fallback (an in-place rewind stops the CLI and starts it again on the host; a start that fails leaves the cut and the resume point recorded, and the next send, prepared on the leader, resumes there)',
   'runner.changePermissionMode': 'acts on a live CLI only: its folder is there',
+  'session.rewindFiles': 'acts on a live CLI only (it restores that CLI\'s own file checkpoints): its folder is there',
   'runner.recoverCancelledForSession': 'never spawns: puts cancelled rows back',
   'runner.getOrAttachLiveSession': 'a lookup of what runs; starts nothing',
   'runner.findOrAttachAcpSession': 'a lookup of what runs; starts nothing',
@@ -52,7 +54,7 @@ const WAKES: Record<string, string> = {
   'lifecycle.sendFolderWaiting': 'sent only once the folder is back (folder-gone.ts sendWaiting)',
   'lifecycle.sendQueuedRowNow': 'the host sends its own row through its own delivery, which checks the folder there (a gone one parks the row: sessions/folder-wait.ts)',
 }
-const WAKE_NAME = /retry|restart|resume|spawn|reinit|attach|recover|send|ModeOf|PermissionMode/i
+const WAKE_NAME = /retry|restart|resume|spawn|reinit|attach|recover|send|ModeOf|PermissionMode|rewind/i
 
 /** The helper, or a wrapper of it whose body calls it (checked below). */
 const PREP = /\b(prepareFolderForHost|prepareHostSessionFolder|folderReadyForResume)\(/
@@ -141,7 +143,7 @@ describe('every start or resume this leader hands a host makes its folder ready 
     expect(wakes.filter((n) => !WAKES[n])).toEqual([])
     expect(Object.keys(WAKES).filter((n) => !named.includes(n))).toEqual([])
     // The ones the fallback alone covers, said out loud.
-    expect(Object.keys(WAKES).filter((n) => WAKES[n].startsWith('fallback')).sort()).toEqual(['lifecycle.changeSessionModeOf', 'session.retryCancelledLines'])
+    expect(Object.keys(WAKES).filter((n) => WAKES[n].startsWith('fallback')).sort()).toEqual(['lifecycle.changeSessionModeOf', 'lifecycle.rewindSessionInPlace', 'session.retryCancelledLines'])
   })
 
   it('the runner\'s own spawn uses the same helper, with no second copy beside it', () => {

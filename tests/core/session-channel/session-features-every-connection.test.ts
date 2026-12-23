@@ -27,7 +27,7 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 
 type Cell = { file: string; test: string } | { notOffered: string }
 type Connection = 'local' | 'ssh' | 'bridge'
-type Feature = 'start' | 'send' | 'turn-end' | 'interrupt' | 'stop' | 'permission' | 'resume' | 'mode'
+type Feature = 'start' | 'send' | 'turn-end' | 'interrupt' | 'stop' | 'permission' | 'resume' | 'mode' | 'rewind'
 
 const EVERY = 'tests/e2e/host-judged-every-connection-e2e.test.ts'
 const C1 = { file: EVERY, test: 'C1 local:' }
@@ -36,6 +36,7 @@ const C3 = { file: EVERY, test: 'C3 bridge:' }
 const CLUSTER = 'tests/e2e/host-judged-session-cluster-e2e.test.ts'
 const LIFECYCLE = 'tests/e2e/host-judged-session-lifecycle-e2e.test.ts'
 const PHONE = 'tests/e2e/companion-host-listener-e2e.test.ts'
+const REWIND = 'tests/e2e/host-judged-session-rewind-e2e.test.ts'
 
 const MATRIX: Record<Feature, Record<Connection, Cell[]>> = {
   start: {
@@ -78,6 +79,14 @@ const MATRIX: Record<Feature, Record<Connection, Cell[]>> = {
     ssh: [{ file: LIFECYCLE, test: 'L5:' }],
     bridge: [C3],
   },
+  // In place (the default): the session's own host stops its CLI, records the cut on its row and
+  // starts the CLI again. 2026-12-23: the leader did it for a host's session and its write of the
+  // cut was left out as another server's, so the message stayed.
+  rewind: {
+    local: [{ file: REWIND, test: 'R5:' }],
+    ssh: [{ file: REWIND, test: 'R1, R2:' }],
+    bridge: [{ notOffered: 'the phone app has no Rewind and the frozen /api/v1 names no rewind route, so the companion\'s listener carries no rewind call: a rewind is made from the console' }],
+  },
 }
 
 /** Each route the host's session side serves: the feature it carries, or why it is none of a person's. */
@@ -93,6 +102,7 @@ const ROUTE_FEATURE: Record<string, Feature | { none: string }> = {
 const CALL_FEATURE: Record<string, Feature> = {
   'lifecycle.terminateSession': 'stop',
   'lifecycle.changeSessionModeOf': 'mode',
+  'lifecycle.rewindSessionInPlace': 'rewind',
   'session.resolvePermissionRequest': 'permission',
   'acp.resolvePermissionRequest': 'permission',
 }

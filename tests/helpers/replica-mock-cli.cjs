@@ -40,6 +40,8 @@
  * `--resume <id> --fork-session --session-id <new>` starts <new>'s transcript as a copy of <id>'s from the same folder,
  * as the real CLI does: it ends with "No conversation found" at once when there is none, and writes <new>'s file only
  * with its first user line (an idle fork that ends before one leaves no transcript: real CLI 2.1.322, 2026-11-29).
+ * `--resume <id> --resume-session-at <uuid>` loads the conversation up to that row (a rewind): the next turn is filed
+ * under it, a second branch of the same transcript; with `--fork-session` the copy holds the rows up to it.
  *
  * "please leave <n> turns elsewhere after <path>" answers "echo: left"; then, once <path> exists, n made-up
  * turns ("elsewhere ask 1", "elsewhere reply 1.") join the transcript with nothing said on this CLI's
@@ -95,7 +97,16 @@ if (argv.includes('--fork-session') && flag('--resume') && !fs.existsSync(transc
 let parent = null
 const lastUuid = (lines) => { try { return JSON.parse(lines[lines.length - 1]).uuid || null } catch { return null } }
 try { parent = lastUuid(fs.readFileSync(transcript, 'utf8').trim().split('\n')) } catch { /* a new session */ }
+// `--resume <id> --resume-session-at <uuid>` (a rewind): the conversation is loaded up to that row, as the real CLI
+// loads it. A copy (`--fork-session`) holds the rows up to it; the same session keeps its file whole and files its
+// next turn under that row, a second branch of the same transcript.
+const resumeAt = flag('--resume') ? flag('--resume-session-at') : null
+if (forkPending && resumeAt) {
+  const at = forkPending.findIndex((l) => { try { return JSON.parse(l).uuid === resumeAt } catch { return false } })
+  if (at >= 0) forkPending = forkPending.slice(0, at + 1)
+}
 if (forkPending) parent = lastUuid(forkPending)
+else if (resumeAt) parent = resumeAt
 function writeFork() {
   if (!forkPending) return
   fs.mkdirSync(path.dirname(transcript), { recursive: true })

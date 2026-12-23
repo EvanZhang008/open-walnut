@@ -16,7 +16,7 @@ import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../pr
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 import { countForPage, type PageTally } from '../hosts/read-progress.js'
-import { changesNow, keepsNewest, noteHostAnswer } from './host-history-inflight.js'
+import { beganBeforeRewind, changesNow, keepsNewest, noteHostAnswer } from './host-history-inflight.js'
 import { noteHostConfirmed } from './host-history-final-range.js'
 import { getConfig } from '../config-manager.js'
 import { experimentalEnabled } from '../experimental.js'
@@ -115,6 +115,9 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
       host, sid, member, extra, id, held, asides, call,
       stillKept: keptAsAsked, dropKept: () => { kept.delete(key); staleLoad(key); forgetKeptAnswer(host, key) },
       keepHeld: () => {
+        // Asked before the session was rewound in place: the copy this `same` is about holds the turn
+        // that was taken back, and the rewind dropped it. Not kept again: the read asks whole.
+        if (beganBeforeRewind(sid, seq)) return false
         if (!held || held.chars === undefined || kept.has(key)) return keptAsAsked()
         // A pending copy is kept as a plain answer (its load is over).
         keep(key, pending ? { sid: pending.sid, member: pending.member, version: pending.version, value: pending.value, ...(pending.diskUsedAt !== undefined ? { diskUsedAt: pending.diskUsedAt } : {}) } : held, held.chars)
@@ -157,6 +160,8 @@ export async function readOnHost(sid: string, host: string, member: HostHistoryR
   }
   if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`)
   const value = await fromWire(answer.wire)
+  // Asked before the session was rewound in place: it holds the turn that was taken back, so it answers this read and is kept nowhere.
+  if (beganBeforeRewind(sid, seq)) return value
   // A read begun after the session changed kept its answer first: that one stays (it has the newer rows).
   if (!keepsNewest(key, seq)) return value
   keep(key, { sid, member, version: answer.version, value }, answer.chars)

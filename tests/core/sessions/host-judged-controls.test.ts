@@ -1,7 +1,8 @@
 /**
  * The controls a leader hands whole to the host that runs a session (host-judged-controls.ts):
  * a stop and a mode change go as one `lifecycle` call to that host; the leader writes only its own
- * fields and moves the task's slots.
+ * fields and moves the task's slots. An in-place rewind goes the same way, and the cuts the host
+ * answers are in the leader's row at once.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -10,6 +11,8 @@ const m = vi.hoisted(() => ({
   rows: new Map<string, Record<string, unknown>>(),
   updates: [] as Array<[string, Record<string, unknown>]>,
   slots: [] as unknown[][],
+  /** The row store refuses its next conditional write. */
+  failWrite: false,
 }))
 
 vi.mock('../../../src/providers/host-judged-runner.js', () => ({ hostJudgedSession: () => m.proxy }))
@@ -21,12 +24,23 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
     m.rows.set(sid, row)
     return row
   },
+  updateSessionRecordConditionally: async (sid: string, u: Record<string, unknown>, should: (row: Record<string, unknown>) => boolean) => {
+    if (m.failWrite) throw new Error('the session store is locked')
+    const held = m.rows.get(sid)
+    if (!held || !should(held)) return null
+    m.updates.push([sid, u])
+    const row = { ...held, ...u }
+    m.rows.set(sid, row)
+    return row
+  },
 }))
 vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
   reconcileModeSlots: async (...args: unknown[]) => { m.slots.push(args) },
 }))
 
-import { HostNeedsUpdateError, changeModeOnHost, onJudgingHost, terminateOnHost } from '../../../src/core/sessions/host-judged-controls.js'
+import { HostNeedsUpdateError, changeModeOnHost, onJudgingHost, rewindInPlaceOnHost, terminateOnHost } from '../../../src/core/sessions/host-judged-controls.js'
+import { SessionControlError } from '../../../src/core/sessions/session-controls.js'
+import { HostCallError } from '../../../src/core/session-channel/host-api.js'
 import { _resetSessionCommandGateForTesting, noteHostTakesChecks } from '../../../src/core/sessions/session-command-gate.js'
 
 describe('host-judged controls', () => {
@@ -104,5 +118,80 @@ describe('host-judged controls', () => {
     m.proxy.call.mockResolvedValue(true)
     expect(await onJudgingHost('s1', 'lineAlreadyRan', ['u1', []])).toBe(true)
     expect(m.proxy.call).toHaveBeenLastCalledWith('lineAlreadyRan', ['u1', []], 'lifecycle')
+  })
+})
+
+describe('an in-place rewind of a host-run session', () => {
+  const cut = (uuid: string) => ({ uuid, lastUuidAtCommit: `${uuid}-tip`, at: '2026-12-23T00:00:00.000Z' })
+  const rewound = { status: 'rewound', mode: 'in-place', sourceSessionId: 's1', sessionId: 's1', title: 'T', sourceArchived: false, restoredPrompt: 'again' }
+
+  beforeEach(() => {
+    m.proxy = { host: 'devbox', call: vi.fn() }
+    m.rows.clear()
+    m.updates = []
+    m.failWrite = false
+  })
+
+  it('a row write that fails here after the host rewound does not turn its answer into a failure', async () => {
+    m.rows.set('s1', { claudeSessionId: 's1', judge: 'host', host: 'devbox' })
+    m.proxy!.call.mockResolvedValue({ result: rewound, inPlaceRewinds: [cut('a1')] })
+    m.failWrite = true
+    // The rewind is done on the host: its row record brings the same cut over the channel.
+    expect(await rewindInPlaceOnHost('s1', { messageUuid: 'u3' })).toEqual(rewound)
+    expect(m.updates).toEqual([])
+  })
+
+  it('goes to the host as one lifecycle call, and the cuts it answers are in the leader\'s row at once', async () => {
+    m.rows.set('s1', { claudeSessionId: 's1', judge: 'host', host: 'devbox' })
+    m.proxy!.call.mockResolvedValue({ result: rewound, inPlaceRewinds: [cut('a1')] })
+    expect(await rewindInPlaceOnHost('s1', { messageUuid: 'u3', restoreFiles: true })).toEqual(rewound)
+    // Longer than a call's default wait: the host stops the CLI, reads its transcript twice and respawns it.
+    expect(m.proxy!.call).toHaveBeenCalledWith('rewindSessionInPlace', [{ messageUuid: 'u3', restoreFiles: true }], 'lifecycle', 180_000)
+    // Only the cuts: the resume point is the host's spawn plumbing, cleared there at the next turn's end.
+    expect(m.updates).toEqual([['s1', { inPlaceRewinds: [cut('a1')] }]])
+  })
+
+  it('cuts the row already holds (the host\'s own record came first, or a later rewind\'s) are not written back', async () => {
+    m.proxy!.call.mockResolvedValue({ result: rewound, inPlaceRewinds: [cut('a1')] })
+    for (const row of [
+      { judge: 'host', host: 'devbox', inPlaceRewinds: [cut('a1')] },
+      { judge: 'host', host: 'devbox', inPlaceRewinds: [cut('a1'), cut('a2')] },
+      // A row no host judges (taken back meanwhile) is this server's own to write.
+      { host: 'devbox' },
+    ]) {
+      m.rows.set('s1', { claudeSessionId: 's1', ...row })
+      await rewindInPlaceOnHost('s1', { messageUuid: 'u3' })
+    }
+    expect(m.updates).toEqual([])
+  })
+
+  it('a host from before the member is refused as one that needs its update, with nothing written', async () => {
+    m.rows.set('s1', { claudeSessionId: 's1', judge: 'host', host: 'devbox' })
+    for (const error of ['not_allowed', 'no_such_member']) {
+      m.proxy!.call.mockRejectedValue(new HostCallError('rewindSessionInPlace', 'devbox', error))
+      const err = await rewindInPlaceOnHost('s1', { messageUuid: 'u3' }).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(SessionControlError)
+      expect(err).toMatchObject({ statusCode: 409, extra: { code: 'host_needs_update' } })
+    }
+    expect(m.updates).toEqual([])
+  })
+
+  it('a refusal of the session on its host (off the chain, the first message) is the same refusal here', async () => {
+    const refusal = new SessionControlError('This is the first message of the conversation', 409)
+    m.proxy!.call.mockRejectedValue(refusal)
+    await expect(rewindInPlaceOnHost('s1', { messageUuid: 'u1' })).rejects.toBe(refusal)
+  })
+
+  it('a lost answer, a failure on the host and an answer with no result never read as rewound', async () => {
+    m.rows.set('s1', { claudeSessionId: 's1', judge: 'host', host: 'devbox' })
+    m.proxy!.call.mockRejectedValue(new Error('host call timed out after 180000ms'))
+    await expect(rewindInPlaceOnHost('s1', { messageUuid: 'u3' })).rejects.toMatchObject({ statusCode: 503, extra: { code: 'host_rewind_unconfirmed' } })
+    m.proxy!.call.mockRejectedValue(new HostCallError('rewindSessionInPlace', 'devbox', 'Could not read the session transcript to record the rewind'))
+    await expect(rewindInPlaceOnHost('s1', { messageUuid: 'u3' })).rejects.toMatchObject({ statusCode: 503, extra: { code: 'host_rewind_unconfirmed' } })
+    for (const answer of [null, {}, { result: { status: 'refused' } }, { inPlaceRewinds: [cut('a1')] }]) {
+      m.proxy!.call.mockResolvedValue(answer)
+      await expect(rewindInPlaceOnHost('s1', { messageUuid: 'u3' })).rejects.toMatchObject({ statusCode: 502, extra: { code: 'host_rewind_unconfirmed' } })
+    }
+    expect(m.updates).toEqual([])
   })
 })

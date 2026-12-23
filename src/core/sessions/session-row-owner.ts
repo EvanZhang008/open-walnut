@@ -178,6 +178,17 @@ export function cliHostOf(row: Pick<SessionRecord, 'judge' | 'host'> | null | un
 }
 
 /**
+ * That same daemon link, for a caller that holds only the name a session's files are read by
+ * (readHostOf) and no row: `'__local__'` for this machine, which on a host replica its own key names
+ * too. A read of a session's files knows it by that name, and the pool holds a host's own daemon as
+ * `'__local__'` alone: asked by the host's key there, no link is found.
+ */
+export function cliLinkOfReadName(host: string | null | undefined): string {
+  if (!host || host === '__local__') return '__local__'
+  return host === thisHostKey() ? '__local__' : host
+}
+
+/**
  * The name a read of a session's files goes by (DaemonFileReader and link() of hosts/link.ts, the
  * stream and transcript readers, their caches): the row's host, undefined for a row of none (a
  * reader that takes a string reads that as '__local__'). Not cliHostOf: on a host replica link.ts
