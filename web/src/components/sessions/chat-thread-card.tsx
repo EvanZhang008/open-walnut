@@ -202,7 +202,13 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // Until the turn's end stores this part, the thread's state and line are those of the reply before: its head
   // says neither, from its opening line on (2026-12-23: "Need you to read" over a new question, with nothing to
   // press and no word why, for nine minutes while a Stop hook had sent the turn on).
-  const going = !!t && inTurn && !light && !standing?.foot;
+  // Its decision may be stored before that end (the check that sends a turn on writes it first: org/reply-card-stop.ts):
+  // once the thread asks this part's own question, the card offers its choices at once.
+  const askStored = !!t && piece.closed && piece.tag?.state === 'needs' && offersDecision(t) && sameWords(piece.tag.ask, t.ask)
+    && (piece.tag.options ?? []).join('\n') === (t.options ?? []).map((o) => o.label).join('\n');
+  // `decided`: it asked here on this page, and stays while it says what he chose, whatever the turn does.
+  const [decided, setDecided] = useState(false);
+  const going = !!t && inTurn && !light && !standing?.foot && !askStored && !decided;
   const goingLong = useAfter(GOING_AFTER_MS, going && piece.closed && !!running);
   const badge = (past || going) && !light ? null : badgeNow;
   const said = conv && (answer || conv.of) ? boxStatusOf(conv, answer ? { key: answer.box, text: words, ack: answer.ack } : { key: '', text: words }) : null;
@@ -312,7 +318,6 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const asksLater = at.id !== piece.thread && (cardsHere.includes(at.id) || cardsHere.slice(cardsHere.lastIndexOf(piece.thread) + 1).some((id) => threadNow(id, threads).thread.id === at.id));
   const asksIt = !!t && boxed && !!Decision && !light && !going && !cardsDrawn.newer.some((c) => !c.light) && !asksLater;
   const decides = asksIt && offersDecision(t) && !t.askedIn;
-  const [decided, setDecided] = useState(false);
   // Its decision's box says these words, as they were written again since.
   // What he chose, while that stands there: the head says it too, never still "Needs you".
   const [{ says: boxSays, chose }, setBox] = useState<BoxSays>({ says: false });

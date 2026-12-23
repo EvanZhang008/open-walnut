@@ -214,8 +214,11 @@ export function sameAskNewWords(threads: readonly OrgThread[], c: CardTag): stri
   return up && !flat(up.reply ?? '').includes(flat(words)) ? up.id : undefined;
 }
 
+/** The line asks the question its thread asks, or asked last (his answer leaves it there). Pure. */
+export const sameAskAs = (t: Pick<OrgThread, 'ask'>, c: Pick<CardTag, 'ask'>): boolean => (t.ask ?? '').trim() === cut(c.ask ?? '', THREAD_ASK_MAX).trim();
+
 export function askedAlready(t: Pick<OrgThread, 'state' | 'closed' | 'ask' | 'options'>, c: CardTag): boolean {
-  if (t.closed || t.state !== 'needs' || (t.ask ?? '').trim() !== cut(c.ask ?? '', THREAD_ASK_MAX).trim()) return false;
+  if (t.closed || t.state !== 'needs' || !sameAskAs(t, c)) return false;
   return JSON.stringify((t.options ?? []).map((o) => o.label)) === JSON.stringify(c.options ?? []);
 }
 

@@ -28,7 +28,7 @@
  */
 import { log } from '../../logging/index.js';
 import { clearHeld, holdsCards, stopCheckDone, takeHeld } from './reply-card-held.js';
-import { hostHandOffWait } from '../host-handoff-wait.js';
+import { turnDecisions } from './reply-held-decision.js'; import { hostHandOffWait } from '../host-handoff-wait.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { readCardTurn, turnJoinsRow, turnPairsRow, turnReplyTexts, withTurnParts } from '../../lib/card-turn.js';
 import { unpairedOf } from './turn-unpaired.js';
@@ -312,7 +312,7 @@ interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread
  * `refuse`, and what is written goes into `out` as it is written, so a throw part way keeps it; its end
  * (reply-card-end.ts) lists every accepted line however it ends, from `refused`: a copy of the refusals.
  */
-async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) => Promise<ThreadsFile>; task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string>; refused: ReadonlyMap<string, LineRefusal>; said: readonly SaidRefusal[] }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; refused: () => readonly LineRefusal[]; out: CardsWritten; unwritten: LineUnwritten[]; blocks: readonly (readonly CardTag[])[]; said: boolean; place: import('./reply-card-merged.js').TurnPlace; own: TurnOwn; held: Set<string>; made?: Map<string, { before: OrgThread; after: OrgThread }>; again?: string; prevEndedAt?: string; newer?: ReadonlySet<string> }): Promise<void> {
+async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) => Promise<ThreadsFile>; task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string>; refused: ReadonlyMap<string, LineRefusal>; said: readonly SaidRefusal[]; early?: ReadonlyMap<string, string> }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; refused: () => readonly LineRefusal[]; out: CardsWritten; unwritten: LineUnwritten[]; blocks: readonly (readonly CardTag[])[]; said: boolean; place: import('./reply-card-merged.js').TurnPlace; own: TurnOwn; held: Set<string>; made?: Map<string, { before: OrgThread; after: OrgThread }>; again?: string; prevEndedAt?: string; newer?: ReadonlySet<string> }): Promise<void> {
   const { task, sessionId, mine, refuse, stillWriting } = x;
   // An end older than a write a newer turn made on a thread: its lines there are not written, only told; its words are still filed (turn-end-late.ts).
   const older = olderEndLines(x.cards, x.newer);
@@ -350,7 +350,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean) 
     // The turn's bound: a line yields to the session's own op of this turn (reply-card-op.ts), after a restart too.
     const bound = turnBound(sessionId, x.prevEndedAt);
     const yielded: string[] = [];
-    for (const c of needs) {
+    for (const c of turnDecisions(mine, needs, current, (t, m) => sawMessage(t, m, x.saw), applied, refuse)) {
       // One write per line: refused by the check before the turn's end after its answer was given up
       // on (the session never heard it), or still being written by it: named here, never written again.
       // Built as the Stop check builds the same refusal (its key), so it is told once, like every other.

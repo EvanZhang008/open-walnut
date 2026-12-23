@@ -35,6 +35,7 @@ describe('a turn\'s card lines that went unwritten or unchecked are told', () =>
   it('every queued write of a turn\'s card lines is wrapped so a throw outside applyReplyCards is told', () => {
     const allowed: Record<string, string> = {
       'src/core/org/thread-settle-run.ts': 'settles threads on the clock; no session wrote lines in it',
+      'src/core/org/reply-held-decision.ts': 'stores a held reply\'s decision before the turn\'s end, which reads the same line again: one not written here is written, or told, there',
     }
     const files = fs.readdirSync('src', { recursive: true }).map(String).filter((f) => f.endsWith('.ts')).map((f) => `src/${f}`)
     const callers = files.filter((f) => /\bqueueCardWrite\(/.test(code(f)) && !/export function queueCardWrite\(/.test(code(f)))

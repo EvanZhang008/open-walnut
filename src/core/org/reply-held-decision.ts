@@ -1,0 +1,89 @@
+/**
+ * A decision in a reply the Stop hook held is stored while the turn goes on (2026-12-23: a card said a decision
+ * was his for nine minutes with nothing to press, since its line was written at the turn's end only). A decision
+ * line with no summary of its own takes the reply's words as its description, which the check before the turn's
+ * end does not see (reply-card-stop.ts `waits`): once the turn is sent on, the words he already reads in the chat
+ * are the reply, so the line is written here from them, through the turn end's own write. The turn's end then
+ * knows it is up (reply-card-held.ts noteAskedEarly). A reply taken back to be written again is never read here
+ * (web/routes/api-v1.ts); a line refused or set aside is left for the turn's end, which writes it and tells it as before.
+ */
+import { readCardTags, type CardTag } from '../../lib/card-tag.js';
+import { log } from '../../logging/index.js';
+import { noteLineAsks } from '../sessions/status-thread-asked.js';
+import { queueCardWrite } from '../sessions/status-thread-carded.js';
+import { cardReadNow } from './card-read-now.js';
+import { applyNeedsCard, cardsNow, needsKey, sameAskAs, upAlready } from './reply-card-decision.js';
+import { holdsCards, noteAskedEarly } from './reply-card-held.js';
+import { turnBound } from './reply-card-op.js';
+import type { CardStop } from './reply-card-stop.js';
+import { refusal, type LineRefusal } from './reply-card-told.js';
+import { replyPartText } from './reply-part.js';
+import { asksAboutDecision } from './thread-decision-words.js';
+import type { OrgThread, ThreadMessage } from './threads-model.js';
+import { writtenByTurn } from './turn-wrote.js';
+
+/**
+ * Whether he settled what `t` asked since `at`, in words `unread` says the reply never saw. A question of his about
+ * it settles nothing: the store sets the decision aside until it has its answer (thread-held-ask.ts). Pure.
+ */
+function settledSince(t: OrgThread, at: string | undefined, unread: (m: ThreadMessage) => boolean = () => true): boolean {
+  if (!at || t.state === 'needs' || t.askAfterAnswer) return false;
+  const his = t.messages.filter((m) => m.at > at && unread(m));
+  return his.length > 0 && !his.some((m) => asksAboutDecision(m.text));
+}
+
+/**
+ * The decision lines a turn's end writes, of `needs`, over `threads` as they are. One his thread asked before this end
+ * (this turn stored it early, `mine.early`, or its question is the thread's own) that he settled in words the reply never
+ * saw is not asked again: its thread goes to `answered`, and a line that asks in other words, which may be another
+ * decision, is told to the session. One stored early that still waits, asked in other words, is that same one: the session
+ * was never told it is up. A new decision has a thread of its own. Pure but for `answered` and `refuse`.
+ */
+export function turnDecisions(mine: { asked: ReadonlySet<string>; early?: ReadonlyMap<string, string> }, needs: readonly CardTag[], threads: readonly OrgThread[], saw: (t: OrgThread, m: ThreadMessage) => boolean, answered: string[], refuse: (r: LineRefusal) => void): CardTag[] {
+  return needs.flatMap((c) => {
+    const t = c.decision === 'new' ? undefined : threads.find((x) => x.id === c.thread);
+    if (!t) return [c];
+    const early = mine.early?.get(t.id), same = sameAskAs(t, c);
+    if (early && t.state === 'needs' && !c.decision && !mine.asked.has(needsKey(c))) return [{ ...c, decision: 'same' as const }];
+    if (!settledSince(t, early ?? (same ? t.needsAt : undefined), (m) => !saw(t, m))) return [c];
+    answered.push(t.id);
+    if (!same) refuse(refusal.needs(c, new Error(`he answered the decision on ${t.id} while this turn ran, so this one was not put to him: read his answer first, and ask again only when it is another decision`)));
+    return [];
+  });
+}
+
+/** Write the decisions `waits` of session `sid`'s held reply, whose words are `reply`. In the queue of the session's card writes, so the turn's end comes after. Never throws. */
+export function askHeldDecisions(input: { sid: string; reply: string | undefined; waits: NonNullable<CardStop['waits']>; nowMs?: number }): Promise<void> {
+  const { sid, reply, waits: { taskId, cards, prevEndedAt } } = input;
+  if (!reply?.trim() || !cards.length) return Promise.resolve();
+  const at = new Date(input.nowMs ?? Date.now()).toISOString();
+  const bound = turnBound(sid, prevEndedAt);
+  return queueCardWrite(sid, async () => {
+    const store = await import('./threads-store.js');
+    for (const wait of cards) {
+      let note: ReturnType<typeof noteAskedEarly> | undefined;
+      try {
+        // The turn's end took the check's lines meanwhile: it writes them all.
+        if (!holdsCards(sid)) return;
+        const file = await store.readThreads(taskId);
+        const c = cardsNow(file, readCardTags(reply, cardReadNow(true)).cards).find((x) => needsKey(x) === needsKey(wait));
+        if (!c || !replyPartText(c.part)) continue;
+        // He settled this very question before it was stored: the turn's end, which knows what the reply saw, decides.
+        const t = file.threads.find((x) => x.id === c.thread);
+        if (t && sameAskAs(t, c) && settledSince(t, t.needsAt)) continue;
+        note = noteAskedEarly(sid, c.thread, needsKey(c), at);
+        // Up already from an earlier turn: he may answer it now, and the turn's end must know as much.
+        if (upAlready(file.threads, c)) continue;
+        const saidOut = note.said;
+        const put = await writtenByTurn({ sid, at }, () => applyNeedsCard(taskId, sid, c, bound, saidOut));
+        if (put.aside || put.yielded) { note.undo(); continue; }
+        log.task.info('reply card lines: a held reply\'s decision is stored before its turn ends', { taskId, sessionId: sid, thread: c.thread });
+      } catch (err) {
+        note?.undo();
+        // The turn's end went on without it (a write that outlasted its place in the queue): the next status question names it.
+        if (!holdsCards(sid)) noteLineAsks(taskId, [wait.thread], []);
+        log.task.info('reply card lines: a held reply\'s decision waits for the turn\'s end', { taskId, sessionId: sid, thread: wait.thread, why: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  });
+}

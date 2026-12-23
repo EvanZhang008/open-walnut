@@ -86,6 +86,7 @@ describe('every way a turn writes a thread is seen by the link', () => {
     // late) leaves the reply with no line (2026-12-10: card lines read at an end that streamed nothing).
     const TIME_ONLY: Record<string, string> = {
       'src/core/org/reply-card-stop.ts': 'the check runs while the turn still works, at the moment its last words are written: its own time is that turn\'s',
+      'src/core/org/reply-held-decision.ts': 'a held reply\'s decision, stored right after that check with the time it began',
       'src/core/org/card-line-below.ts': 'a line written on a thread another node holds at the writer\'s turn end; the reply row is a row of the writer\'s chat, not of that node\'s, so the end\'s time places it',
     }
     const files: string[] = []

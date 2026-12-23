@@ -1,12 +1,13 @@
 /**
  * The cards of one thread over several turns of a live session, as they stand while the page stays open
  * (2026-12-23, a check on made-up data): a card with a newer one below keeps its own line and says no state
- * of now, and the same words said twice are on the thread for both cards.
+ * of now, the same words said twice are on the thread for both cards, and a decision stored before the turn's
+ * end can be answered at once.
  * A real mock session writes every reply, so rows go from streaming to saved as in use.
  */
 import fs from 'node:fs'
-import { expect, test } from '@playwright/test'
-import { gates as gatesOf, helperWithThreads, sayDirective } from './card-stream-helpers'
+import { expect, test, type Page } from '@playwright/test'
+import { api, gates as gatesOf, helperWithThreads, sayDirective } from './card-stream-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdsStill } from './holds-still-helpers'
@@ -30,11 +31,11 @@ test.beforeAll(async ({ request }) => {
 })
 test.afterAll(async ({ request }) => { if (release) await release(request); for (const id of made) await removeTask(request, id).catch(() => {}) })
 
-test('a card with a newer one below keeps its own words, and the same words twice are both on the thread', async ({ page }) => {
-  test.setTimeout(300_000)
+/** A mock session with Threads on, drawn as cards in its chat. */
+async function gardenChat(page: Page, title: string) {
   await pinPageFlags(page, FLAGS)
   await page.setViewportSize({ width: 1440, height: 900 })
-  const { panel, pane } = await helperWithThreads(page, made, `Hose ${STAMP}`)
+  const { panel, pane, taskId, sessionId } = await helperWithThreads(page, made, `${title} ${STAMP}`)
   if (await pane.isVisible()) await panel.getByTestId('session-threads-chip').click()
   await pickCards(page, panel)
   const open = async (name: string, ready = true) => { const f = await gates.make(name); if (ready) fs.writeFileSync(f, 'open'); return f }
@@ -48,7 +49,12 @@ test('a card with a newer one below keeps its own words, and the same words twic
     foot: e.getAttribute('data-foot'), state: e.querySelector('.org-thread-state')?.textContent?.trim() ?? '',
     line: e.querySelector('.org-thread-tldr')?.textContent?.trim() ?? '',
   })))
+  return { cards, open, say, read, taskId, sessionId }
+}
 
+test('a card with a newer one below keeps its own words, and the same words twice are both on the thread', async ({ page }) => {
+  test.setTimeout(300_000)
+  const { cards, open, say, read } = await gardenChat(page, 'Hose')
   await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Garden hose" latest="Hose mended"/>'], await open('a'), 'is the hose mended?')
   await expect(cards.first()).toHaveAttribute('data-foot', 'ack', { timeout: 90_000 })
   const id = (await cards.first().getAttribute('data-thread-id'))!
@@ -63,4 +69,56 @@ test('a card with a newer one below keeps its own words, and the same words twic
   await expect(cards.nth(2)).toHaveAttribute('data-foot', 'ack', { timeout: 60_000 })
   // The saved rows take the streamed ones' place meanwhile.
   await holdsStill(page, async () => expect((await read()).slice(0, 2).map((c) => [c.state, c.line]), 'the older ones say their own line, and no state of now').toEqual([['', 'Hose mended'], ['', 'Hose mended']]), 3_000)
+})
+
+/** A thread of his answered, then a reply on it that asks him a decision and is held by the stop check, its turn going on until `end`. */
+async function heldDecision(page: Page, title: string, gate: string) {
+  const chat = await gardenChat(page, title)
+  const { cards, open, say, sessionId } = chat
+  await say(['<walnut-card open="{thread}"/>', HOSE, '<walnut-card thread="{thread}" state="answered" title="Tulip bulbs" latest="They came this morning"/>'], await open(`${gate}1`), 'are the bulbs here?')
+  await expect(cards.first()).toHaveAttribute('data-foot', 'ack', { timeout: 90_000 })
+  const id = (await cards.first().getAttribute('data-thread-id'))!
+  const line = `<walnut-card thread="${id}" state="needs" ask="Which day do we plant the bulbs?" options="1 November; 15 November" kind="user_own" why="only you know your free days" latest="Pick a planting day"/>`
+  const last = await open(`${gate}2`, false)
+  await say([`<walnut-card open="${id}"/>`, 'Which day do we plant the bulbs? The soil is ready on both. Once you pick, I plant them that morning.', line, '', `Next [[gate]] ${REST}`], last, 'when do we plant them?')
+  await expect(cards).toHaveCount(2, { timeout: 90_000 })
+  const card = cards.nth(1)
+  const choices = card.getByTestId('org-answer-option').filter({ visible: true })
+  await expect(card).toHaveAttribute('data-closed', 'true', { timeout: 60_000 })
+  await expect(choices, 'nothing is stored yet, so nothing to press').toHaveCount(0)
+  // What the session's Stop hook sends: the reply's last lines, its words as x (stop-unanswered-hook.ts), with one line
+  // no reader takes, so the turn is sent on.
+  const res = await page.request.get(`/api/v1/me/open?hook=stop&reply_lang=0:0&last_lines=${encodeURIComponent(`x\n${line}\n<walnut-card thread="${id}" state="nearly"/>`)}`, { headers: { 'x-walnut-caller-sid': sessionId } })
+  expect(((await res.json()) as { stop: unknown }).stop, 'the turn is sent on').not.toBeNull()
+  await expect(choices, 'the turn still goes on').toHaveText([/1 November/, /15 November/], { timeout: 15_000 })
+  return { ...chat, id, card, choices, end: () => fs.writeFileSync(last, 'open') }
+}
+const stateOf = async (taskId: string) => (await api<{ threads: Array<{ id: string; state: string }> }>('GET', `/api/v1/tasks/${taskId}/threads`)).threads.map((t) => [t.id, t.state])
+
+test('a decision in a reply the stop check held offers its choices while the turn still goes on, and keeps them at its end', async ({ page }) => {
+  test.setTimeout(300_000)
+  const { card, choices, end, id, taskId } = await heldDecision(page, 'Bulbs', 'd')
+  end()
+  await expect(card).toHaveAttribute('data-foot', /.+/, { timeout: 60_000 })
+  await holdsStill(page, async () => expect(await choices.count(), 'his choices stay as the turn ends').toBe(2), 3_000)
+  expect(await stateOf(taskId), 'the turn end writes no second decision').toEqual([[id, 'needs']])
+})
+
+test('he chooses while the turn still goes on: the card says what he chose, and its end does not ask him again', async ({ page }) => {
+  test.setTimeout(300_000)
+  const { card, choices, end, id, taskId } = await heldDecision(page, 'Planting', 'p')
+  await choices.first().click()
+  await expect(card).toContainText('Chose 1 November', { timeout: 20_000 })
+  // Longer than a card waits before it says its reply is still being worked on.
+  await holdsStill(page, async () => expect(await card.textContent(), 'what he chose stays').toContain('Chose 1 November'), 6_000)
+  end()
+  // The turn's end puts his question on the thread and writes the reply's lines; only then is "not asked again" said of
+  // anything. Read on the thread: the mock session keeps no row of what he sent, so its next turn's reply and this one
+  // are one turn to the chat, which folds the card away.
+  const now = async () => (await api<{ threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }>('GET', `/api/v1/tasks/${taskId}/threads`)).threads.find((t) => t.id === id)
+  await expect.poll(async () => (await now())?.messages.some((m) => m.text.endsWith('when do we plant them?')), { timeout: 60_000 }).toBe(true)
+  await holdsStill(page, async () => {
+    expect((await now())?.state, 'he is not asked again').not.toBe('needs')
+    expect(await page.locator('[data-testid="org-answer-option"]:enabled').count(), 'nothing to choose').toBe(0)
+  }, 5_000)
 })

@@ -114,6 +114,8 @@ export interface CardStop {
   reason: string | null;
   /** The threads the reason names. */
   threads: string[];
+  /** The decision lines in order (never a new one, which opens a thread of its own at the turn's end) that wait for the reply's words, and their task and when the turn before this one ended: stored at once when the turn is sent on (reply-held-decision.ts). */
+  waits?: { taskId: string; cards: CardTag[]; prevEndedAt?: string };
 }
 
 /**
@@ -311,6 +313,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   for (const value of new Set(read.unnamed)) things.push({ key: `unnamed:${value}`, kind: 'unnamed', line: CARD_STOP_LINES.unnamed(value) });
   const good: CardTag[] = [];
   const asked: string[] = [];
+  const waits: CardTag[] = [];
   // The decision lines the store refused, with why: the turn's end names them when this check's answer was given up on.
   const refusedNeeds = new Map<string, LineRefusal>();
   // threads_reply_said: the places of the lines it writes that the store refused, handed on for the turn's end to tell.
@@ -382,8 +385,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
     if (placeHeld(tried.card, tried.file, c.thread) || apartHeld) { good.push(c); continue; }
     // threads_reply_is_card: a decision with no summary of its own takes the reply's words as its description, which the
-    // shape does not hold (above the line, or the turn's last message with words: reply-card-earlier.ts): written at the turn's end.
-    if (replyIsCard && c.state === 'needs' && !c.summary?.trim()) { good.push(c); continue; }
+    // shape does not hold (above the line, or the turn's last message with words: reply-card-earlier.ts): written at the turn's end, or once the turn is sent on.
+    if (replyIsCard && c.state === 'needs' && !c.summary?.trim()) { good.push(c); if (!c.rides && c.decision !== 'new') waits.push(c); continue; }
     // A decision a merge line carried is written with that merge at the turn's end, only when it goes through (lib/card-merge-line.ts).
     if (c.rides) { good.push(c); continue; }
     // A decision already up with these words and choices stands as it is (an earlier turn's line, repeated).
@@ -456,7 +459,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // (reply-card-told.ts); a Done check verdict sent back now is not told again (done-read.ts), as its line asks once.
   // A long-running server: forget the oldest names.
   while (nudged.size > 2000) nudged.delete(nudged.keys().next().value as string);
-  return { reason: due.length ? cardStopReason(due.map((x) => x.line), due.filter((x) => asksNoLine(x.kind)).length) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))] };
+  const waiting = waits.filter((c) => !things.some((x) => x.thread === c.thread)).map(({ part: _p, ...c }) => c);
+  return { reason: due.length ? cardStopReason(due.map((x) => x.line), due.filter((x) => asksNoLine(x.kind)).length) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))], ...(waiting.length ? { waits: { taskId, cards: waiting, ...(prevEnd ? { prevEndedAt: prevEnd } : {}) } } : {}) };
 }
 
 /**

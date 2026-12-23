@@ -31,7 +31,7 @@ const HANDS_SAID = /\bsaidLines\b|\{\s*said\s*[,}]|\bx\.said\b/
 const HANDS_OUT = /\bsaidOut\b/
 /** A line's own doors, which build its word themselves, and the files that call them. */
 const LINE_DOORS = ['applyNeedsCard', 'applyCloseCard'] as const
-const LINE_DOOR_FILES = ['reply-card.ts', 'reply-card-stop.ts'] as const
+const LINE_DOOR_FILES = ['reply-card.ts', 'reply-card-stop.ts', 'reply-held-decision.ts'] as const
 /** A door whose out object carries the list (its line outcomes and refused places in one), by how the file builds that object. */
 const OUT_IN_OBJECT: Readonly<Record<string, RegExp>> = { applyThreadLines: /const said: [^\n]*= \{ said: saidOut \};/ }
 /** Doors into the store that are no `store.` call. */

@@ -16,9 +16,10 @@ import type { SaidRefusal } from './thread-requests-said.js';
  * before its answer (the Stop hook had stopped waiting), the session never heard them, so the turn's
  * end names them in its refused list and writes none of them a second time. `said`: the places its
  * written lines named that the store refused (threads_reply_said): the turn's end writes those lines
- * no more, so it tells these, whether or not the check's answer reached the session.
+ * no more, so it tells these, whether or not the check's answer reached the session. `early`: the
+ * threads whose decision was stored while the held turn went on, and when (reply-held-decision.ts).
  */
-const held = new Map<string, { at: number; cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal>; said: SaidRefusal[]; turn?: { gaveUp?: boolean } }>();
+const held = new Map<string, { at: number; cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal>; said: SaidRefusal[]; early: Map<string, string>; turn?: { gaveUp?: boolean } }>();
 const HELD_MS = 60 * 60_000;
 const HELD_MAX = 500;
 
@@ -70,8 +71,20 @@ export async function stopCheckDone(sessionId: string): Promise<Set<string>> {
 export function holdCards(sessionId: string, cards: readonly CardTag[], asked: Iterable<string> = [], now = Date.now(), turn?: object, refused: ReadonlyMap<string, LineRefusal> = new Map(), said: readonly SaidRefusal[] = []): void {
   if (turn && checking.get(sessionId)?.turn !== turn) return;
   held.delete(sessionId);
-  held.set(sessionId, { at: now, cards: [...cards], asked: new Set(asked), refused: new Map(refused), said: [...said], ...(turn ? { turn: turn as { gaveUp?: boolean } } : {}) });
+  held.set(sessionId, { at: now, cards: [...cards], asked: new Set(asked), refused: new Map(refused), said: [...said], early: new Map(), ...(turn ? { turn: turn as { gaveUp?: boolean } } : {}) });
   if (held.size > HELD_MAX) held.delete(held.keys().next().value!);
+}
+
+/**
+ * A decision line of the held reply is written while the turn goes on (at `at`): the turn's end writes it no second
+ * time. Noted before the write, which may outlast its place in the queue; answers what takes the note back when
+ * nothing was written. `said`: where the write puts the places the store refused, for the turn's end to tell.
+ */
+export function noteAskedEarly(sessionId: string, thread: string, key: string, at: string): { said: SaidRefusal[]; undo: () => void } {
+  const h = held.get(sessionId);
+  h?.asked.add(key);
+  h?.early.set(thread, at);
+  return { said: h?.said ?? [], undo: () => { h?.asked.delete(key); h?.early.delete(thread); } };
 }
 
 /** Whether a check before the turn's end left lines for this session, or is still reading them. */
@@ -80,11 +93,11 @@ export function holdsCards(sessionId: string): boolean {
 }
 
 /** What the check left: its lines, the decisions it wrote, (only when its answer never reached the session) the ones it refused, and the places it was refused. */
-export function takeHeld(sessionId: string, now: number): { cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal>; said: SaidRefusal[] } {
+export function takeHeld(sessionId: string, now: number): { cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal>; said: SaidRefusal[]; early: Map<string, string> } {
   const h = held.get(sessionId);
   held.delete(sessionId);
-  if (!h || now - h.at > HELD_MS) return { cards: [], asked: new Set(), refused: new Map(), said: [] };
-  return { cards: h.cards, asked: h.asked, refused: h.turn?.gaveUp ? h.refused : new Map(), said: h.said };
+  if (!h || now - h.at > HELD_MS) return { cards: [], asked: new Set(), refused: new Map(), said: [], early: new Map() };
+  return { cards: h.cards, asked: h.asked, refused: h.turn?.gaveUp ? h.refused : new Map(), said: h.said, early: h.early };
 }
 
 /** Tests only: forget every held line and check. */

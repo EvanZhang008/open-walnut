@@ -3915,6 +3915,11 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
         reason, ...(requests ? { requests: requests.requests } : {}), ...(asks ? { asks: asks.asks } : {}), ...(owed ? { owedUser: owed.asks } : {}),
         ...(threads.length ? { threads } : {}),
       } : null })
+      // The turn goes on past this reply, which stays in the chat: its decision is his to make now, not at the turn's end.
+      if (reason && sid && cards?.waits && (!language || language.kept)) {
+        const { askHeldDecisions } = await import('../../core/org/reply-held-decision.js')
+        void askHeldDecisions({ sid, reply: candidate?.text, waits: cards.waits })
+      }
       return
     }
     const { collectOpenItems, readWordsForCaller } = await import('../../core/sessions/open-items.js')
