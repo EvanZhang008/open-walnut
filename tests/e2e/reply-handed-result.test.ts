@@ -25,7 +25,7 @@ import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000b2601'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000b2602'
@@ -68,7 +68,7 @@ async function send(sid: string, body: Record<string, unknown>): Promise<Record<
 async function handedQuestion(text: string): Promise<{ thread: string; id: string; rq: string }> {
   await say(text)
   const rows = await cliTakes()
-  const thread = filedUnder(rows[0])
+  const thread = await cardOf(rows[0])
   await tick()
   const sent = await send(SID, { to: worker, thread, text: `Please look into this and tell me: ${text}`, expect_reply: true })
   const rq = String(sent.requestId)

@@ -20,7 +20,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a0ff0'
 const WRONG = 'The hedge by the north fence needs a trim before the frost.'
@@ -38,7 +38,7 @@ const threadNow = async (id: string) => of((await readThreads(flow.taskId)).thre
 async function askAndAnswer(question: string, reply: string): Promise<{ thread: string; message: string }> {
   await say(question)
   const rows = await cliTakes()
-  const thread = filedUnder(rows[0])
+  const thread = await cardOf(rows[0])
   await questionAfter(await turnEnds(rows, `${reply}\n\n<walnut-card thread="${thread}" state="answered"/>`))
   await vi.waitFor(async () => { expect((await threadNow(thread)).messages[0].answer?.text).toContain(reply) }, { timeout: 10_000, interval: 100 })
   return { thread, message: (await threadNow(thread)).messages[0].id }

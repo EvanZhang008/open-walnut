@@ -23,7 +23,7 @@ import { doneLateSettled } from '../../src/core/org/done-read.js'
 import { CARD_STOP_LINES } from '../../src/core/org/reply-card-stop.js'
 import { DONE_LATE_TAIL, DONE_UNDONE_TAIL, unwrittenText } from '../../src/core/org/reply-card-told.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000d0a7e'
 const HANDED = 'Handed to the nursery task; it reports back here.'
@@ -56,7 +56,7 @@ describe('a late Done check verdict', () => {
   it('the card is written as given at once; the late handed verdict takes it off again and rides his next message, once, from one call', async () => {
     await say('Buy a dozen clay pots.')
     const rows = await cliTakes()
-    const pots = filedUnder(rows[0])
+    const pots = await cardOf(rows[0])
     const line = `<walnut-card thread="${pots}" state="answered" title="Clay pots" summary="${HANDED}"/>`
     const reply = `The nursery task has it.\n\n${line}`
     const key = `card-line:${pots}:nothing`

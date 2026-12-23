@@ -29,7 +29,7 @@ import { settleNow } from '../../src/core/org/thread-settle.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cliTakes, filedUnder, flow, of, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import '../../src/ops/index.js'
 
@@ -58,7 +58,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function askAndAnswer(question: string, reply: string): Promise<string> {
   await say(question)
   const rows = await cliTakes()
-  const id = filedUnder(rows[0])
+  const id = await cardOf(rows[0])
   await turnEnds(rows, reply)
   await vi.waitFor(async () => { expect((await thread(id)).messages[0].answer?.text).toContain(reply) }, { timeout: 10_000 })
   const r = await asSession('thread_update', { id, state: 'answered' })
@@ -90,7 +90,7 @@ describe('a thread with nothing left for him closes by itself', () => {
     first = await askAndAnswer('How often should the tomatoes be watered?', 'Every two days, deeper in hot weather.')
     await say('Where should the new compost bin go?')
     const rows = await cliTakes()
-    const bin = filedUnder(rows[0])
+    const bin = await cardOf(rows[0])
     await turnEnds(rows, 'By the shed, out of the afternoon sun.')
     // Its answer is read a moment after the turn's end (thread-answers.ts RESULT_SETTLE_MS). Until
     // then a sweep reads his words only up to this message (thread-settle.ts beforeHisOpenWord), so
@@ -120,7 +120,7 @@ describe('a thread with nothing left for him closes by itself', () => {
     const pots = await askAndAnswer('How many clay pots fit on the porch shelf?', 'Twelve small pots, or eight medium ones.')
     await say('Do the hedge clippers need sharpening?')
     const rows = await cliTakes()
-    const next = filedUnder(rows[0])
+    const next = await cardOf(rows[0])
     // Not when his message is filed: at the end of the turn it started.
     await sleep(500)
     expect((await thread(pots)).closed).toBeUndefined()

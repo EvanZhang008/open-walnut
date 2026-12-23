@@ -29,7 +29,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { threadIdNow, type OrgThread } from '../../src/core/org/threads-model.js'
 import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
-import { cliTakesAndAnswers, filedUnder, filedUnderNow, flow, hintOf, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakesAndAnswers, filedUnderNow, flow, hintOf, opensHisChat, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import '../../src/ops/index.js'
@@ -166,7 +166,7 @@ describe('the reply that answers his message joins it to the thread of its subje
     await switches(false)
     await say('Should the cuts be sealed with paint?')
     const rows = await cliTakesAndAnswers()
-    const id = filedUnder(rows[0])
+    const id = await cardOf(rows[0])
     const note = hintOf(rows[0])
     expect(note).toContain(`filed as new thread ${id}.`)
     expect(note).not.toContain('for now')

@@ -26,7 +26,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { threadIdNow, type OrgThread } from '../../src/core/org/threads-model.js'
 import { shownToHim } from '../../src/core/org/thread-view.js'
 import { decisionOneCardNow, joinLaterNow } from '../../src/core/org/thread-one-matter.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f01d'
@@ -60,7 +60,7 @@ describe('a new decision on a card\'s matter', () => {
     // A card of the node's asks him a decision.
     await say(FIRST)
     let rows = await cliTakes()
-    const basil = filedUnder(rows[0])
+    const basil = await cardOf(rows[0])
     flow.statusAnswer = WORKING
     const first = `<walnut-card thread="${basil}" state="needs" title="Basil planter" ask="${PLANTER}" summary="${withAfterPick('Both were priced this week: the first costs less, the second lasts twice as long.')}" options="Self-watering planter (recommended); Terracotta trough" ${KIND}/>`
     expect((await stopHook(`x\n\n${first}`)).decision).toBeUndefined()

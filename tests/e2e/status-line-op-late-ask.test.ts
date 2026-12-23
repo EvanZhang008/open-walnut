@@ -37,7 +37,7 @@ import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
 import { runStatusReconcile } from '../../src/core/sessions/status-reconcile.js'
 import { runWatchPass } from '../../src/core/sessions/task-watch.js'
 import { settleStatusQuestion } from '../../src/core/sessions/status-question.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000e0a75'
 const WATCHER_SID = '5e55104a-0000-4000-8000-0000000e0a76'
@@ -97,7 +97,7 @@ describe('a status answer asked late about the op\'s turn never replaces the op\
   it('a first turn, answered as usual', async () => {
     await say('Can you plan the garage shelves?')
     const rows = await cliTakes()
-    id = filedUnder(rows[0])
+    id = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, `On it.\n\n<walnut-card thread="${id}" state="working" title="${TITLE}" summary="Measuring the wall."/>`))
     expect((await card(id)).state).toBe('working')
   }, 40_000)

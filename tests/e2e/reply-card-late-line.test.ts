@@ -46,7 +46,7 @@ import { askKey } from '../../src/core/same-ask.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyNeedsCard } from '../../src/core/org/reply-card-decision.js'
 import { readCardTags } from '../../src/lib/card-tag.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
 /** What the cards here say under their question: the choices weighed, then what follows the pick. */
@@ -68,7 +68,7 @@ describe('a decision line later than the status answer\'s read', () => {
     await setTag(true, { threads_one_card: true })
     await say('Raised bed or straight in the ground for the tomatoes? Put it to me as a decision.')
     let rows = await cliTakes()
-    const tomatoes = filedUnder(rows[0])
+    const tomatoes = await cardOf(rows[0])
     // The session says the decision in its status answer: the task's own ask, with its decision id.
     flow.statusAnswer = [
       'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${ASK}`,
@@ -109,7 +109,7 @@ describe('a decision line later than the status answer\'s read', () => {
     const BEANS = 'Should the beans go up canes or a net?'
     await say('Canes or a net for the runner beans? Put it to me as a decision.')
     let rows = await cliTakes()
-    const beans = filedUnder(rows[0])
+    const beans = await cardOf(rows[0])
     flow.statusAnswer = [
       'FOR_USER_STATE: needs-you', `FOR_USER_ASK: ${BEANS}`, 'FOR_USER_ASK_OWN: spending: a net costs twice the budget he set', 'FOR_USER_ASK_KIND: single',
       'FOR_USER_ASK_OPTIONS: Canes (recommended) | Net', 'FOR_USER_NOW: The choice is laid out for him.', 'FOR_USER_NEXT: He picks, then I buy.',
@@ -148,7 +148,7 @@ describe('a decision line later than the status answer\'s read', () => {
   it('a card line puts a decision the report never asked on its thread: a teammate\'s same_as binds to it, one card', async () => {
     await say('Wood or plastic for the compost bin? Put it to me as a decision.')
     const rows = await cliTakes()
-    const bin = filedUnder(rows[0])
+    const bin = await cardOf(rows[0])
     flow.statusAnswer = 'FOR_USER_STATE: needs-you\nFOR_USER_NOW: The bin choice waits for him.\nFOR_USER_NEXT: He picks, then I order.'
     const ASK_BIN = 'Wood or plastic for the compost bin?'
     const endedAt = await turnEnds(rows, `Both last.\n\n<walnut-card thread="${bin}" state="needs" title="Compost bin" ask="${ASK_BIN}" summary="${PRICED}" options="Wood (recommended); Plastic" kind="spending" why="the wooden bin costs twice the budget he set"/>`)
@@ -183,7 +183,7 @@ describe('a decision line later than the status answer\'s read', () => {
   it('N2: the status answer asks the card\'s decision again in other words, no choices: it names the card\'s id, one card', async () => {
     await say('Should the pond get a pump? Put it to me as a decision.')
     const rows = await cliTakes()
-    const pond = filedUnder(rows[0])
+    const pond = await cardOf(rows[0])
     const CARD = 'Add a pump to the pond?'
     // The session repeats it as FOR_USER_ASK, in its own words, naming the id the question gave the card.
     flow.statusAnswer = (prompt: string) => [

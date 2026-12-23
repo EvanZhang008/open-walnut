@@ -259,6 +259,13 @@ export async function cardOf(row: QueuedMessage, on: { base: string; taskId: str
   return (JSON.parse(body) as { thread: { id: string } }).thread.id
 }
 
+/** The cards several messages of his are on, in their order (cardOf, one open after the other). */
+export async function cardsOf(rows: readonly QueuedMessage[]): Promise<string[]> {
+  const ids: string[] = []
+  for (const r of rows) ids.push(await cardOf(r))
+  return ids
+}
+
 /**
  * The flow's session joins thread `from` into `into` during its turn, by the call (thread_update
  * merge_into): a card line's merge= merges nothing (thread-agent-files-switch.ts mergeLineRefused).

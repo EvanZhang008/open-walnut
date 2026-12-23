@@ -22,7 +22,7 @@ import { log } from '../../src/logging/index.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 import { resendNoteText } from '../../src/core/sessions/safeguard-stop.js'
 import { composeHinted } from '../../src/core/hints/hint-format.js'
-import { cliTakes, errorTurnEnds, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, errorTurnEnds, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000e4404'
 const QUESTION = 'Which ferry leaves the harbour first on Sunday morning?'
@@ -51,7 +51,7 @@ describe('an error turn answers nothing on his thread', () => {
   it('the error line is not filed; the next real reply is', async () => {
     await say(QUESTION)
     const rows = await cliTakes()
-    const thread = filedUnder(rows[0])
+    const thread = await cardOf(rows[0])
     await errorTurnEnds(rows, REFUSAL)
     // The job the turn's result starts runs a moment later; then once more by hand, finished up to now.
     await new Promise((r) => setTimeout(r, 2500))
@@ -80,7 +80,7 @@ describe('an error turn answers nothing on his thread', () => {
     const real = 'The north pier is open every evening this week; only Thursday closes early, at six.'
     await say(question)
     const rows = await cliTakes()
-    const thread = filedUnder(rows[0])
+    const thread = await cardOf(rows[0])
     // A refusal past any text cap, its result not flagged as an error: the turn-complete hooks and the card reader see it.
     const long = `${REFUSAL}\n\n${'Claude Code cannot continue this request with Lumen 3. '.repeat(8)}`
     expect(long.length).toBeGreaterThan(600)
@@ -102,7 +102,7 @@ describe('an error turn answers nothing on his thread', () => {
     const question = 'Did the booking go through after the outage this morning?'
     await say(question)
     const rows = await cliTakes()
-    const thread = filedUnder(rows[0])
+    const thread = await cardOf(rows[0])
     const reply = 'API Error: 529 was transient; the retry went through and both seats are booked.'
     await questionAfter(await turnEnds(rows, `${reply}\n\n<walnut-card thread="${thread}" state="answered"/>`))
     await vi.waitFor(async () => { expect((await threadNow(thread)).state).toBe('answered') }, { timeout: 10_000, interval: 100 })
@@ -116,7 +116,7 @@ describe('an error turn answers nothing on his thread', () => {
     const question = 'Is the evening crossing still running after the timetable change?'
     await say(question)
     const rows = await cliTakes()
-    const thread = filedUnder(rows[0])
+    const thread = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, `<walnut-card thread="${thread}" state="answered"/>`))
     await vi.waitFor(() => { expect(toldAbout(thread).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read/) }, { timeout: 10_000, interval: 100 })
     await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
@@ -133,7 +133,7 @@ describe('an error turn answers nothing on his thread', () => {
     const real = _shape.startsWith('his') ? 'Yes: the tender takes up to six bicycles at noon.' : 'It stops at the island pier only on weekdays.'
     await say(question)
     const rows = await cliTakes()
-    const thread = filedUnder(rows[0])
+    const thread = await cardOf(rows[0])
     // The queued row carries his words and the threads hint Walnut added to them.
     expect(rows[0].message).toContain('system-reminder')
     await errorTurnEnds(rows, REFUSAL)

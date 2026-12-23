@@ -27,7 +27,7 @@ import { cardStopEnd } from '../../src/core/org/reply-card-stop.js'
 import { resetSummaryNudges } from '../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
-import { cliAnswers, cliTakes, filedUnder, flow, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds, type Asked } from '../helpers/reply-card-flow.js'
+import { type Asked, cardOf, cliAnswers, cliTakes, flow, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000901e'
 let taskId = ''
@@ -51,7 +51,7 @@ const THREAD_WRITE = /thread_update|merge_into|close: acked|known:/
 async function newSubject(text: string, answer: string, title: string): Promise<{ id: string; hook: { decision?: string; reason?: string }; q: Asked }> {
   await say(text)
   const rows = await cliTakes()
-  const id = filedUnder(rows[0])
+  const id = await cardOf(rows[0])
   await cliAnswers(rows)
   const line = `<walnut-card thread="${id}" state="answered" title="${title}"/>`
   // The CLI runs the Stop hook before the turn ends, with the reply's last lines.
@@ -113,7 +113,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
   it('a reply with no line for the new thread still goes back, alone, as the line to write and no other words', async () => {
     await say('And how big a barrel?')
     const rows = await cliTakes()
-    const size = filedUnder(rows[0])
+    const size = await cardOf(rows[0])
     await cliAnswers(rows)
     const held = await stopHook('x\n\nx')
     expect(held.decision).toBe('block')
@@ -150,7 +150,7 @@ describe('his message on a new subject after answered threads: no turn is sent b
     resetSummaryNudges()
     await say('Last one: when do we prune the apple trees?')
     const rows = await cliTakes()
-    const prune = filedUnder(rows[0])
+    const prune = await cardOf(rows[0])
     await cliAnswers(rows)
     const held = await stopHook('x\n\nx')
     expect(held.decision).toBe('block')

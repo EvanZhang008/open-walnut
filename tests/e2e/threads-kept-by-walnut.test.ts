@@ -8,7 +8,8 @@
  * summary his message outdated. With the switch off, its turn end is held until it rewrites the
  * summary (the Stop hook) and its status question asks nothing about threads. On: the turn ends
  * with no hold, the status question lists both threads with what each lacks, and the answer's lines
- * write the title, the state, the summary, the known mark and the close, by the lead itself. A
+ * write the title, the state, the known mark and the close, by the lead itself, its words nowhere
+ * (a status answer moves a thread's state alone, 2026-12-19). A
  * reaction the answer claims where he never wrote is not asked and not written.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -134,7 +135,9 @@ describe('Walnut keeps a lead\'s Threads', () => {
     expect(fence.closed).toMatchObject({ how: 'acked', by: `task:${taskId}` })
     expect(fence.known).toBeTruthy()
     const seeds = byId.get(SEEDS)!
-    expect(seeds).toMatchObject({ title: 'Spring seed order', titled: true, state: 'working', reply: 'Comparing two seed suppliers on price and delivery.', by: `task:${taskId}` })
+    expect(seeds).toMatchObject({ title: 'Spring seed order', titled: true, state: 'working', by: `task:${taskId}` })
+    // A status answer moves the state alone: its words are written nowhere (2026-12-19, status-thread-line.ts stateOnlyLine).
+    expect(JSON.stringify([fence, seeds])).not.toMatch(/the posts are set|Comparing two seed suppliers/)
     // He wrote nothing after the seeds answer: its claimed reaction was not asked, nothing is known.
     expect(seeds.known).toBeUndefined()
   })
@@ -174,7 +177,9 @@ describe('Walnut keeps a lead\'s Threads', () => {
     expect(report.from_threads).toBeUndefined()
     const threads = (await readThreads(taskId)).threads
     expect(threads.length).toBe(before)
-    expect(threads.find((t) => t.id === SEEDS)).toMatchObject({ state: 'pending', reply: 'The purchasing team orders on Monday.' })
+    const seeds = threads.find((t) => t.id === SEEDS)!
+    expect(seeds.state).toBe('pending')
+    expect(JSON.stringify(seeds)).not.toContain('orders on Monday')
   })
 
   it('on: a session whose engine takes no status question keeps the old asks', async () => {

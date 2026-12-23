@@ -21,7 +21,7 @@ import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { yieldedText } from '../../src/core/org/reply-card-told.js'
-import { cliTakes, filedUnder, flow, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000b0a75'
 const LONG = 'Two metres keeps the deer out. The posts go in on Monday and the wire on Tuesday, both from the timber yard by the station; the gate comes last.'
@@ -41,7 +41,7 @@ describe('a card line beside the same turn\'s thread_update changes the thread o
   it('a first turn: the line writes the thread', async () => {
     await say('How tall should the orchard fence be?')
     const rows = await cliTakes()
-    fence = filedUnder(rows[0])
+    fence = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, `Two metres.\n\n<walnut-card thread="${fence}" state="answered" title="Orchard fence" summary="Two metres."/>`))
     expect(await fenceNow(fence)).toMatchObject({ state: 'answered', reply: 'Two metres.' })
   }, 40_000)

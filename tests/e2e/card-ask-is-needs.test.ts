@@ -26,7 +26,7 @@ import { ASK_RULES } from '../../src/core/org/card-ask.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ca5e1'
 const ASKS = 'The card reader is set up, but its first sign-in sent a code to your phone. Send me that code and I finish the setup.'
@@ -65,7 +65,7 @@ describe('a card written as a result that asks him: its writer is told', () => {
   it('a card line: written as given, and what it asks rides his next message with the two ways out', async () => {
     await say('Is the card reader ready?')
     const rows = await cliTakes()
-    id = filedUnder(rows[0])
+    id = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, [
       'Nearly.',
       '',
@@ -98,7 +98,7 @@ describe('a card written as a result that asks him: its writer is told', () => {
     const reads = firstReads.length
     await say('And the greenhouse heater?')
     const rows = await cliTakes()
-    const other = filedUnder(rows[0])
+    const other = await cardOf(rows[0])
     expect(other).not.toBe(id)
     await questionAfter(await turnEnds(rows, ['Installed.', '', `<walnut-card thread="${other}" state="answered" title="Greenhouse heater" summary="${HEATER}"/>`].join('\n')))
     await cardFullSettled()

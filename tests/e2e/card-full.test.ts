@@ -27,7 +27,7 @@ import { longTextHint } from '../../src/core/org/ask-clarity.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000cf011'
 const THIN = '11 changes merged today; 2 are left.'
@@ -62,7 +62,7 @@ describe('an answered card that only counts is written, and its session is told 
   it('a card line: written as given, shown to him, and what it leaves unsaid rides his next message', async () => {
     await say('Are all the reviews out? What is left?')
     const rows = await cliTakes()
-    id = filedUnder(rows[0])
+    id = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, [
       'Most are merged.',
       '',

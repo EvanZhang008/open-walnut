@@ -2,7 +2,7 @@
  * A line's summary never loses its end without a word (src/core/org/card-full.ts lineSummaryMax,
  * experiment threads_card_full; 2026-12-02: a session rewrote a card he had complained about in one
  * line, and its stored summary was exactly 240 characters, cut mid-sentence, the session never told).
- * On a real server, both doors a line takes: a reply's card line, and the status question's line.
+ * On a real server: a reply's card line (the status question's line writes no words, 2026-12-19).
  *   - switch on: a summary past 240 characters is written whole; one past the store's own cap (2,000)
  *     keeps its first 2,000 and the session is told what was dropped (it rides its next message);
  *   - switch off: today's cut at 240, byte for byte.
@@ -21,7 +21,7 @@ import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { cardFullSettled } from '../../src/core/org/card-full.js'
 import { PROGRESS_MAX } from '../../src/core/sessions/status-threads.js'
 import { clearRiding, ridingKeys } from '../../src/core/sessions/status-riding.js'
-import { cliTakes, filedUnder, flow, listed, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, listed, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000cf012'
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Checking the garden beds.'
@@ -51,7 +51,7 @@ async function switches(tag: boolean, full: boolean): Promise<void> {
 async function askAndEnd(question: string, reply: (id: string) => string, status: string | ((prompt: string) => string) = WORKING): Promise<string> {
   await say(question)
   const rows = await cliTakes()
-  const id = filedUnder(rows[0])
+  const id = await cardOf(rows[0])
   flow.statusAnswer = status
   await questionAfter(await turnEnds(rows, reply(id)))
   await cardFullSettled()
@@ -89,19 +89,22 @@ describe('a line\'s summary is written whole with threads_card_full on, and a cu
     await turnEnds(next, 'Looking.')
   }, 90_000)
 
-  it('status line, on: past 240 characters it is written whole; past 2,000 it is cut and told', async () => {
+  // Since 2026-12-19 a status answer moves a thread's state alone (status-thread-line.ts stateOnlyLine): no length to cut, nothing to tell.
+  it('status line, on: its words are written nowhere, short of the cap or past it, and nothing is told', async () => {
     await switches(false, true)
     clearRiding()
-    const q = 'Which beds get the most sun?'
-    const id = await askAndEnd(q, () => 'Beds 1 and 2, in the afternoon.', (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, q)} | answered | ${LONG}`)
-    expect((await thread(id)).reply).toBe(LONG)
+    const end = LONG.slice(-40)
+    for (const [q, said, words] of [
+      ['Which beds get the most sun?', 'Beds 1 and 2, in the afternoon.', LONG],
+      ['When do the beans need picking?', 'In about two weeks.', HUGE],
+    ] as const) {
+      const id = await askAndEnd(q, () => said, (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, q)} | answered | ${words}`)
+      const t = await thread(id)
+      expect(t.state).toBe('answered')
+      expect(JSON.stringify(t)).not.toContain(end)
+      expect(JSON.stringify(t)).not.toContain(words.slice(0, 60))
+    }
     expect(ridingKeys(SID).filter((k) => k.endsWith(':cut'))).toEqual([])
-    const q2 = 'When do the beans need picking?'
-    const id2 = await askAndEnd(q2, () => 'In about two weeks.', (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, q2)} | answered | ${HUGE}`)
-    const reply = (await thread(id2)).reply!
-    expect(HUGE.startsWith(reply)).toBe(true)
-    expect(reply.length).toBeGreaterThan(THREAD_REPLY_MAX - 100)
-    expect(ridingKeys(SID)).toContain(`card-line:${id2}:cut`)
   }, 120_000)
 
   it('switch off: a card line\'s summary is cut at 240 characters, as today, and nothing is told', async () => {

@@ -33,7 +33,7 @@ import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { turnEndRead } from '../../src/core/org/thread-answers.js'
 import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
-import { cliTakes, filedUnder, flow, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, mergesThread, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
 
@@ -54,6 +54,8 @@ export interface Case {
   name: string; kinds: Kind[]; msgs: (x: string, h: string, w: string, w2: string) => string[]; merges?: true; both?: true; oneLine?: true
   /** Run before the turn ends, after he asked (the session's own thread_update merging his thread mid-turn). */
   pre?: (x: string, h: string) => Promise<void>
+  /** Its one line merges a thread the session's call merged already, so no line is left to write: the chat's read files the whole reply, as with no line at all. */
+  wholeReply?: true
   /** The merge target is a fresh thread of its own (a case that closes or holds it), not the home thread. */
   ownHome?: true
   /** The words may reach no card (a refused merge, two lines of one thread in one message): filed at most once, and when on none, the session's next message says so with this text, once. */
@@ -127,7 +129,7 @@ export const CASES: Case[] = [
   { name: 'one message: merge alone', kinds: ['merge'], merges: true, msgs: (x, h, w) => [`${w}\n\n${line('merge', x, h)}`] },
   ...(['working', 'update', 'answered'] as Kind[]).map((k): Case => ({ name: `one message: ${k} on the target, then merge`, kinds: [k, 'merge'], merges: true, msgs: (x, h, w) => [`${w}\n\n${line(k, h, h)}\n${line('merge', x, h)}`] })),
   // Two messages: words with each line (or none), then a merge alone; then words above the merge too.
-  ...([...STATE_KINDS, 'none'] as Kind[]).map((k): Case => ({ name: `two messages: ${k}, then merge alone`, kinds: [k, 'merge'], merges: true, msgs: (x, h, w) => [k === 'none' ? w : `${w}\n\n${line(k, x, h)}`, line('merge', x, h)] })),
+  ...([...STATE_KINDS, 'none'] as Kind[]).map((k): Case => ({ name: `two messages: ${k}, then merge alone`, kinds: [k, 'merge'], merges: true, ...(k === 'needs' || k === 'done' ? { ownHome: true as const } : {}), msgs: (x, h, w) => [k === 'none' ? w : `${w}\n\n${line(k, x, h)}`, line('merge', x, h)] })),
   { name: 'two messages: working, then words and merge', kinds: ['working', 'merge'], merges: true, msgs: (x, h, w) => [`Looking into it now.\n\n${line('working', x, h)}`, `${w}\n\n${line('merge', x, h)}`] },
   { name: 'two messages: open pair, then merge alone', kinds: ['open', 'answered', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${x}"`)}\n${w}\n${tag(`thread="${x}" state="answered"`)}`, line('merge', x, h)] },
   // QA r13: an opening line on the target (or his thread) whose pair a merge line closes, as sessions join a follow-up.
@@ -149,7 +151,7 @@ export const CASES: Case[] = [
     msgs: (x, h, w) => { const head = `${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}`; return split ? [head, line(k, h, h)] : [`${head}\n${line(k, h, h)}`] },
   }))),
   // Reviewer B m4 P2: a merge line alone, then a message of words with no line (reply-card-earlier.ts: the merge line takes them).
-  { name: 'two messages: merge alone, then words with no line', kinds: ['merge', 'none'], merges: true, msgs: (x, h, w) => [line('merge', x, h), w] },
+  { name: 'two messages: merge alone, then words with no line', kinds: ['merge', 'none'], merges: true, wholeReply: true, msgs: (x, h, w) => [line('merge', x, h), w] },
   // Reviewer B M1, the merge done before the turn's end (the session's own thread_update): the line is done already, its words still land.
   { name: 'merged mid-turn, then target opened, words, merge, the target\'s own answered line', kinds: ['open', 'merge', 'answered'], merges: true, pre: mergeNow, msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}\n${tag(`thread="${h}" state="answered"`)}`] },
   { name: 'merged mid-turn, then words and the merge line alone', kinds: ['merge'], merges: true, pre: mergeNow, msgs: (x, h, w) => [`${w}\n\n${line('merge', x, h)}`] },
@@ -217,9 +219,11 @@ async function runCase(c: Case, home: string): Promise<void> {
   if (c.ownHome) home = await freshHome(bed)
   await say(question)
   const rows = await cliTakes()
-  const x = filedUnder(rows[0])
+  const x = await cardOf(rows[0])
   if (c.merges) expect(x, c.name).not.toBe(home)
-  await c.pre?.(x, home)
+  // A merge is the session's own call (thread_update merge_into); a card line's merge= alone merges nothing (thread-agent-files-switch.ts mergeLineRefused).
+  if (c.pre) await c.pre(x, home)
+  else if (c.merges) await mergeNow(x, home)
   const msgs = c.msgs(x, home, words, more)
   let ended: number
   if (msgs.length === 1) await questionAfter(ended = await turnEnds(rows, msgs[0]))
@@ -243,9 +247,9 @@ async function runCase(c: Case, home: string): Promise<void> {
   expect(t.mergedInto, `${c.name}: never on a thread merged away`).toBeUndefined()
   if (c.merges && !c.oneLine) expect(t.id, `${c.name}: on the merge's target`).toBe(home)
   // With a merge, the turn's end files it (its part), whatever the chat's read after it does.
-  if (c.merges && !c.oneLine) expect(m.answer?.part, `${c.name}: filed by the turn's end`).toBe(true)
+  if (c.merges && !c.oneLine && !c.wholeReply) expect(m.answer?.part, `${c.name}: filed by the turn's end`).toBe(true)
   // No line at all: today's rule, the chat's read files the whole reply (thread-answers.ts), no part.
-  if (c.kinds.length === 1 && c.kinds[0] === 'none') expect(m.answer?.part, `${c.name}: the whole reply, filed by the chat's read`).toBeFalsy()
+  if (c.wholeReply || (c.kinds.length === 1 && c.kinds[0] === 'none')) expect(m.answer?.part, `${c.name}: the whole reply, filed by the chat's read`).toBeFalsy()
   const req = requestsOf(t).find((r) => r.no === (m as { req?: number }).req)
   const shape = JSON.stringify(req?.replies.map((r) => ({ name: r.name, kind: r.kind, from: r.from })))
   expect(req?.replies.length, `${c.name}: one reply on his request, got ${shape}`).toBe(1)
@@ -301,7 +305,7 @@ async function toldOnce(c: Case, marks: readonly string[]): Promise<void> {
 async function freshHome(bed: string): Promise<string> {
   await say(`How deep should the ${bed} bed be dug, round ${round}?`)
   const rows = await cliTakes()
-  const h = filedUnder(rows[0])
+  const h = await cardOf(rows[0])
   await questionAfter(await turnEnds(rows, `Dig it a spade deep.\n\n<walnut-card thread="${h}" state="answered"/>`))
   await vi.waitFor(async () => { expect((await holder(`How deep should the ${bed} bed be dug, round ${round}?`))[0]?.m.answer).toBeTruthy() }, { timeout: 10_000, interval: 200 })
   return h
@@ -378,7 +382,7 @@ export function sliceSuite(name: SliceName, extra?: () => void): void {
       await vi.waitFor(() => { expect(replySaidNow() === run.said && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
       await say('How often should the compost heap be turned?')
       const rows = await cliTakes()
-      home = filedUnder(rows[0])
+      home = await cardOf(rows[0])
       await questionAfter(await turnEnds(rows, `Turn it every two weeks in summer.\n\n<walnut-card thread="${home}" state="answered"/>`))
       await vi.waitFor(async () => { expect((await holder('How often should the compost heap be turned?'))[0]?.m.answer).toBeTruthy() }, { timeout: 10_000, interval: 200 })
     }, 60_000)
@@ -437,7 +441,8 @@ async function mergeAcrossNodes(o: { title: string; target: string; targetTitle:
   ] }))
   await say(o.question)
   const rows = await cliTakes()
-  const x = filedUnder(rows[0])
+  const x = await cardOf(rows[0])
+  await mergesThread(x, o.target)
   const ended = await turnEnds(rows, o.line(x))
   await questionAfter(ended)
   return { sub, ended }

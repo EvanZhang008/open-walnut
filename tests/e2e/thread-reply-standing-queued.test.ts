@@ -20,7 +20,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { hisLastUnanswered } from '../../src/core/org/thread-reply-standing.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000b0a7'
 const NOTICE = '<walnut-message kind="notification" from="Walnut: subtask" outcome="done">The soil probe reader finished: its result is in its report.</walnut-message>'
@@ -43,7 +43,7 @@ describe('a turn end\'s line over a message of his it never read', () => {
     flow.statusAnswer = lineFor('Water the beans', 'waiting', 'Watering the beans now.')
     await say('Water the beans today, please.')
     const rows = await cliTakes()
-    const beans = filedUnder(rows[0])
+    const beans = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, 'Watering the beans now.'))
     const first = of((await readThreads(flow.taskId)).threads, beans)!
     expect(first.state).toBe('pending')

@@ -27,7 +27,7 @@ import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { CARD_STOP_LINES, cardStopReason } from '../../src/core/org/reply-card-stop.js'
 import { ASKED_MARK, linesThatAsked } from '../../src/core/sessions/status-thread-asked.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
 /** What the cards here say under their question: the choices weighed, then what follows the pick. */
@@ -64,7 +64,7 @@ describe('a decision line after his words on its thread', () => {
     await setTag(true, { threads_one_card: true, threads_answer_before_ask: false })
     await say('Terracotta trough or self-watering planter for the basil? Put it to me as a decision.')
     const rows = await cliTakes()
-    basil = filedUnder(rows[0])
+    basil = await cardOf(rows[0])
     flow.statusAnswer = WORKING
     const line = `<walnut-card thread="${basil}" state="needs" title="Basil planter" ask="Terracotta trough or self-watering planter for the basil?" summary="${PRICED}" options="Self-watering planter (recommended); Terracotta trough" ${KIND}/>`
     expect((await stopHook(`x\n\n${line}`)).decision).toBeUndefined()

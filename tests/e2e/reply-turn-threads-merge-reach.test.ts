@@ -52,12 +52,15 @@ const named = (r: Row | undefined) => [...(r?.thread ? [r.thread] : []), ...(r?.
 
 let compost = ''
 
+/** What the turn refused, without the label note on a written line (its thread has no description yet: reply-card-told.ts `described`). */
+const refusedNotWritten = <R extends { reason?: string }>(refused: readonly R[]): R[] => refused.filter((r) => !/: your line was written; /.test(r.reason ?? ''))
+
 /** A peer's note and the turn's reply with a line for `thread`, ended as the turn-end hook ends it: the reply's message id. */
 async function turn(note: string, words: string, thread: string, summary: string): Promise<string> {
   const reply = `${words}\n${answeredLine(thread, summary)}`
   const id = (await writeChat([{ type: 'user', text: peerNote(note) }, { type: 'assistant', text: reply }])).at(-1)!
   const out = await applyReplyCards({ task: (await getTask(chat.leadId)) as Task, sessionId: SID, reply, replyIds: [id], endedAt: new Date().toISOString() })
-  expect(out.refused.filter((r) => r.thread === thread), JSON.stringify(out)).toEqual([])
+  expect(refusedNotWritten(out.refused).filter((r) => r.thread === thread), JSON.stringify(out)).toEqual([])
   return id
 }
 const wroteOn = (rows: Row[], msgId: string) => rows.find((r) => r.msgId === msgId)?.wrote

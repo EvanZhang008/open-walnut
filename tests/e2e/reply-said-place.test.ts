@@ -34,7 +34,7 @@ import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { pendingRiding, ridingKeys } from '../../src/core/sessions/status-riding.js'
-import { cliTakes, errorTurnEnds, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, errorTurnEnds, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0b31'
 const DEPTH = 'Plant the tulip bulbs 15 cm deep, pointed end up; in the clay beds too, since clay keeps them cool.'
@@ -57,7 +57,7 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
   it('C3/C12: the bulb result with continues="#1" is #1\'s reply while his compost question #2 waits', async () => {
     await say('How deep do the tulip bulbs go?')
     const first = await cliTakes()
-    id = filedUnder(first[0])
+    id = await cardOf(first[0])
     await questionAfter(await turnEnds(first, `Checking how clay changes the depth first.\n\n<walnut-card thread="${id}" state="waiting"/>`))
     await say('And should the bed get compost first?', id)
     const second = await cliTakes()
@@ -90,7 +90,7 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
   it('M2: a decision line the Stop check writes, with continues="#9": written there, its refused place told once at the turn\'s end', async () => {
     await say('Which tulip mix do we order for the back bed?')
     const rows = await cliTakes()
-    const mix = filedUnder(rows[0])
+    const mix = await cardOf(rows[0])
     const line = `<walnut-card thread="${mix}" state="needs" ask="Which tulip mix?" summary="${withAfterPick('Two mixes are in stock this week: the first flowers early, the second lasts a week longer.')}" options="Early mix; Late mix" kind="spending" why="the late mix costs twice the bulb budget" continues="#9"/>`
     await stopHook(`Two mixes are in stock.\n\n${line}`)
     // Written by the check itself, before the turn's end.
@@ -151,7 +151,7 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
     const HIS = 'The hedge is trimmed already, close the hedge thread.'
     await say(HIS)
     const rows = await cliTakes()
-    const hedge = filedUnder(rows[0])
+    const hedge = await cardOf(rows[0])
     const held = await stopHook(`Closing it.\n\n<walnut-card thread="${hedge}" state="done" words="${HIS}" continues="#9"/>`)
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(`names a place for its reply that Walnut cannot take: continues="#9"`)

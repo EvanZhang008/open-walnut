@@ -24,7 +24,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { ThreadMessage } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea21e'
 const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
@@ -42,7 +42,7 @@ async function msg(text: string): Promise<{ t: string; m: ThreadMessage }> {
 async function turn(text: string, reply: (x: string) => string, threadId?: string): Promise<string> {
   await say(text, threadId)
   const rows = await cliTakes()
-  const x = filedUnder(rows[0])
+  const x = await cardOf(rows[0])
   await questionAfter(await turnEnds(rows, reply(x)))
   // The chat's read after the turn has run too.
   await new Promise((r) => setTimeout(r, 1500))

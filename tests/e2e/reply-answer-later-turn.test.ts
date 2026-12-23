@@ -26,7 +26,7 @@ import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { waitsForAnswer } from '../../src/core/org/thread-answer-facts.js'
 import { answerInReply } from '../../src/core/sessions/status-thread-line.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cardsOf, cliTakes, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000fa7e1'
 const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true, threads_layers: true, threads_card_stream: true }
@@ -41,7 +41,7 @@ const home = async (id: string): Promise<OrgThread> => (await readThreads(flow.t
 async function matter(ask: string, answer: string): Promise<string> {
   await say(ask)
   const rows = await cliTakes()
-  const id = filedUnder(rows[0])
+  const id = await cardOf(rows[0])
   await questionAfter(await turnEnds(rows, `${answer}\n\n${card(`thread="${id}" state="answered"`)}`))
   return id
 }
@@ -50,7 +50,7 @@ async function matter(ask: string, answer: string): Promise<string> {
 async function threeInAMinute(asks: readonly string[]): Promise<{ rows: Awaited<ReturnType<typeof cliTakes>>[]; cards: string[] }> {
   const rows: Awaited<ReturnType<typeof cliTakes>>[] = []
   for (const q of asks) { await say(q); rows.push(await cliTakes()) }
-  return { rows, cards: rows.map((r) => filedUnder(r[0])) }
+  return { rows, cards: await cardsOf(rows.map((r) => r[0])) }
 }
 
 /** A later turn a subtask's report started answers the three item by item, its line naming the first. */

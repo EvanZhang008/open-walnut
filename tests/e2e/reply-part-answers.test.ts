@@ -22,7 +22,7 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardView, sharedAnswers } from '../../src/core/org/thread-view.js'
 import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cardsOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2501'
 const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
@@ -55,7 +55,7 @@ describe('every question keeps its own answer', () => {
   it('a reply with no line: the whole reply is filed under his message, as today', async () => {
     await say('Which day is the farmers market?')
     const rows = await cliTakes()
-    const market = filedUnder(rows[0])
+    const market = await cardOf(rows[0])
     const REPLY = 'The farmers market is on Saturday morning, from eight until noon.'
     const endedAt = await turnEnds(rows, REPLY)
     await vi.waitFor(async () => { expect(of(await threads(), market)!.messages[0].answer?.text).toBe(REPLY) }, { timeout: 20_000, interval: 300 })
@@ -69,8 +69,8 @@ describe('every question keeps its own answer', () => {
     await say('Separately: which seed potatoes should I order for spring?')
     const rows = await cliTakes()
     expect(rows).toHaveLength(2)
-    fence = filedUnder(rows[0])
-    const seeds = filedUnder(rows[1])
+    fence = await cardOf(rows[0])
+    const seeds = await cardOf(rows[1])
     expect(seeds).not.toBe(fence)
     const endedAt = await turnEnds(rows, `${FENCE}\n\n${line(fence, ' title="Orchard fence"')}\n\n${SEEDS}\n\n${line(seeds, ' title="Seed potatoes"')}`)
     await vi.waitFor(async () => {
@@ -114,7 +114,7 @@ describe('every question keeps its own answer', () => {
   it('a holding reply, then the result in a turn he did not start: his question\'s answer is the result', async () => {
     await say('Separately: can you price the gate hinges at the yard?')
     const rows = await cliTakes()
-    const gate = filedUnder(rows[0])
+    const gate = await cardOf(rows[0])
     const HOLD = 'On it: I asked the yard for the hinge prices.'
     const RESULT = 'The yard has galvanised hinges at 18 a pair; two pairs hold the gate.'
     const held = await turnEnds(rows, `${HOLD}\n\n${line(gate, ' title="Gate hinges"').replace('answered', 'working')}`)
@@ -136,7 +136,7 @@ describe('every question keeps its own answer', () => {
     await say('How many rows of onions fit in the north bed?')
     await say('Separately: when do the hens get their grit?')
     const rows = await cliTakes()
-    const [onions, hens] = rows.map(filedUnder)
+    const [onions, hens] = await cardsOf(rows)
     const ids = [of(await threads(), onions)!.messages.at(-1)!.id, of(await threads(), hens)!.messages.at(-1)!.id]
     const ONIONS = 'Six rows of onions fit in the north bed.'
     const HENS = 'The hens get their grit every Sunday.'

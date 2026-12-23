@@ -20,7 +20,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { settleNow } from '../../src/core/org/thread-settle.js'
 import { groupThreads } from '../../src/core/org/thread-groups.js'
 import { runThreadRecheck } from '../../src/core/org/thread-recheck.js'
-import { cliTakes, filedUnder, flow, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, filedUnder, flow, listed, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000d0e01'
@@ -49,7 +49,7 @@ const lineFor = (prompt: string, question: string, line: string, summary: string
 async function asked(question: string, reply: string, line: 'done' | 'answered', summary: string, also: Array<[string, string, string]> = []): Promise<string> {
   await say(question)
   const rows = await cliTakes()
-  const id = filedUnder(rows[0])
+  const id = await cardOf(rows[0])
   flow.statusAnswer = (prompt) => `${WORKING}${lineFor(prompt, question, line, summary)}${also.map(([q, l, w]) => lineFor(prompt, q, l, w)).join('')}`
   await questionAfter(await turnEnds(rows, reply))
   await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })

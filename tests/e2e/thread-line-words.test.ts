@@ -29,7 +29,7 @@ import { shownToHim } from '../../src/core/org/thread-view.js'
 import { unwrittenText } from '../../src/core/org/reply-card-told.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { lineWordsCurrentNow } from '../../src/core/sessions/status-thread-line.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f02e'
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planting the balcony.'
@@ -62,7 +62,7 @@ describe('a status line\'s newer words on a card he has not read', () => {
     // His question, answered on its card; he has not read it.
     await say('What grows on our balcony?')
     const rows = await cliTakes()
-    const basil = filedUnder(rows[0])
+    const basil = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, `Basil and thyme.\n\n${line(basil, 'answered', RESULT, 'Balcony garden')}`))
     expect((await inHisView()).map((t) => [t.id, t.state, t.reply])).toEqual([[basil, 'answered', RESULT]])
 

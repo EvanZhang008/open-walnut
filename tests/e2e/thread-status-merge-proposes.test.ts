@@ -26,14 +26,14 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import { MERGE_UNTITLED_LINE } from '../../src/core/sessions/status-thread-title.js'
-import { cliTakesAndAnswers, filedUnder, flow, hintOf, listed, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakesAndAnswers, flow, hintOf, listed, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f5e1'
 const COMPOST = 'Compost turning'
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Helping with the garden.'
 const threads = async () => (await readThreads(flow.taskId)).threads
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
-async function asks(text: string, threadId?: string) { await say(text, threadId); const rows = await cliTakesAndAnswers(); return { rows, id: filedUnder(rows[0]) } }
+async function asks(text: string, threadId?: string) { await say(text, threadId); const rows = await cliTakesAndAnswers(); return { rows, id: await cardOf(rows[0]) } }
 const settled = (id: string) => vi.waitFor(async () => expect((await thread(id)).forNow).toBeUndefined(), { timeout: 20_000, interval: 100 })
 
 /** The ref the status question lists a thread under, by the start of its title. */

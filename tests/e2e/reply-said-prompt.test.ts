@@ -24,7 +24,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
 import { SAID_RULE, SAID_STATES } from '../../src/core/org/thread-rules.js'
 import { buildSessionContext } from '../../src/core/sessions/session-context.js'
-import { cliTakes, filedUnder, flow, hintOf, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, hintOf, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0b3d'
 const SWITCHES = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true }
@@ -53,9 +53,10 @@ describe('the prompt and the note teach the line\'s word on its reply', () => {
 
     await say('How deep do the tulip bulbs go?')
     const first = await cliTakes()
-    id = filedUnder(first[0])
+    // His chat is held under no thread; its note gives the number the session opens it by (thread_create from chat).
     const bulbs = numberIn(hintOf(first[0]))
-    expect(hintOf(first[0])).toContain(`filed as new thread ${id} for now (#${bulbs}).`)
+    expect(hintOf(first[0])).toContain(`his message (#${bulbs}) is chat until a thread takes it.`)
+    id = await cardOf(first[0])
     await questionAfter(await turnEnds(first, `Checking how clay changes the depth first.\n\n<walnut-card thread="${id}" state="waiting"/>`))
 
     await say('And should the bed get compost first?', id)

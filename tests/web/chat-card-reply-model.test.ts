@@ -163,22 +163,36 @@ describe('a Reply on a card he acknowledged, filed by the server\'s own rule', (
   const under = (threads: OrgThread[], id: string, sends: ReadonlyMap<string, string> = new Map()) =>
     sentRepliesOf(threads.find((x) => x.id === id)!, CARD_ROW, 'card-ack', sends, threads).map((r) => [r.m.text, r.t.id, r.waits])
 
-  it('an hour later: the server opens a thread that follows it; his words still sit under the card he replied on, waiting', () => {
+  // Since 2026-12-19 a reply on a closed card opens that card again, however long ago it closed (threads-model.ts fileMessage).
+  it('an hour later: the server opens the same thread again; his words sit under the card he replied on, waiting', () => {
     const { id, file } = acknowledged()
     const target = replyTargetOf(web(file.threads).find((x) => x.id === id)!, EMPTY, START + 60 * 60_000, 'description')
     expect(target).toEqual({ threadId: id, re: null })
     const r = fileMessage(file, { text: 'Can it wait until the weekend?', via: 'follow-up', threadId: target.threadId, key: 'send-9', at: min(60) })
-    expect([r.created, r.thread.follows]).toEqual([true, id])
+    expect([r.created, r.thread.id, r.thread.follows, !!r.thread.closed]).toEqual([false, id, undefined, false])
     const threads = web(r.file.threads)
+    expect(under(threads, id)).toEqual([['Can it wait until the weekend?', id, true]])
+    // The page that sent it holds its send id: the same, under that card alone.
+    expect(under(threads, id, new Map([['send-9', 'card-ack']]))).toEqual([['Can it wait until the weekend?', id, true]])
+    expect(under(threads, id, new Map([['send-9', 'card-other']]))).toEqual([])
+    // The node's answer under his words ends the wait.
+    const answered = threads.map((x) => ({ ...x, messages: x.messages.map((m) => (m.key === 'send-9' ? { ...m, answer: { at: min(70), text: 'Yes, Saturday is fine.', part: true } } : m)) })) as OrgThread[]
+    expect(under(answered, id)).toEqual([['Can it wait until the weekend?', id, false]])
+  })
+
+  it('a thread an older server opened to follow the closed card, as stored: his words still sit under the card he replied on', () => {
+    const { id, file } = acknowledged()
+    const next = 'th-00000000dd09'
+    const follow = thread(next, [{ id: 'tm-00000000dd19', at: min(60), text: 'Can it wait until the weekend?', via: 'follow-up', key: 'send-9' }], { state: 'new', follows: id, createdAt: min(60), updatedAt: min(60) })
+    const threads = [...web(file.threads), follow]
     // The card he acknowledged stays closed: nothing of it comes back.
     expect(threads.find((x) => x.id === id)!.closed).toBeTruthy()
-    expect(under(threads, id)).toEqual([['Can it wait until the weekend?', r.thread.id, true]])
-    // The page that sent it holds its send id: the same, under that card alone.
-    expect(under(threads, id, new Map([['send-9', 'card-ack']]))).toEqual([['Can it wait until the weekend?', r.thread.id, true]])
+    expect(under(threads, id)).toEqual([['Can it wait until the weekend?', next, true]])
+    expect(under(threads, id, new Map([['send-9', 'card-ack']]))).toEqual([['Can it wait until the weekend?', next, true]])
     expect(under(threads, id, new Map([['send-9', 'card-other']]))).toEqual([])
     // The node's answer under his words, on the thread that follows it, ends the wait.
-    const answered = threads.map((x) => (x.id !== r.thread.id ? x : { ...x, state: 'answered', messages: x.messages.map((m) => ({ ...m, answer: { at: min(70), text: 'Yes, Saturday is fine.', part: true } })) })) as OrgThread[]
-    expect(under(answered, id)).toEqual([['Can it wait until the weekend?', r.thread.id, false]])
+    const answered = threads.map((x) => (x.id !== next ? x : { ...x, state: 'answered', messages: x.messages.map((m) => ({ ...m, answer: { at: min(70), text: 'Yes, Saturday is fine.', part: true } })) })) as OrgThread[]
+    expect(under(answered, id)).toEqual([['Can it wait until the weekend?', next, false]])
   })
 
   it('minutes later: the server opens the same thread again, and his words are under its card as stored', () => {

@@ -39,7 +39,7 @@ import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, snapshotSettles, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, snapshotSettles, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000d0a75'
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Fitting the kitchen shelves.'
@@ -86,7 +86,7 @@ describe('a status answer\'s line never replaces the op\'s summary of its turn',
   it('a first turn: the thread is answered, and the status answer stores this session\'s report', async () => {
     await say('Can you plan the kitchen shelves?')
     const rows = await cliTakes()
-    id = filedUnder(rows[0])
+    id = await cardOf(rows[0])
     await questionAfter(await turnEnds(rows, `On it.\n\n<walnut-card thread="${id}" state="working" title="${TITLE}" summary="Measuring the wall."/>`))
     expect((await getTask(flow.taskId)).status_report).toMatchObject({ session_id: SID, turn_ended_at: expect.any(String) })
   }, 40_000)

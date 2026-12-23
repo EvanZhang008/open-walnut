@@ -32,7 +32,7 @@ import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.j
 import { lostResultText } from '../../src/core/org/reply-card-told.js'
 import { REFUSED_RULE } from '../../src/core/sessions/status-thread-asked.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
-import { cliTakes, filedUnder, flow, listed, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cardsOf, cliTakes, flow, listed, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000701d'
 const KIND = 'kind="spending" why="tulips cost twice the budget he set"'
@@ -67,7 +67,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     await say('Paint the shed green.')
     const rows = await cliTakes()
     expect(rows).toHaveLength(3)
-    ;[gate, seeds, shed] = rows.map(filedUnder)
+    ;[gate, seeds, shed] = await cardsOf(rows)
     expect(new Set([gate, seeds, shed]).size).toBe(3)
     await questionAfter(await turnEnds(rows, [
       'I will look at the hinges first; the seeds and the paint are under way.',
@@ -84,7 +84,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
   it('the question names the refused merge and decision on their rows, and the closed thread\'s line rides his next message', async () => {
     await say('And the fence posts: larch or oak?')
     const rows = await cliTakes()
-    fence = filedUnder(rows[0])
+    fence = await cardOf(rows[0])
     const q = await questionAfter(await turnEnds(rows, [
       'Larch: it lasts longer in wet ground.',
       '',
@@ -127,7 +127,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
     const q2 = await questionAfter(await turnEnds(next, [
       'The compost goes behind the shed.',
       '',
-      `<walnut-card thread="${filedUnder(next[0])}" state="answered" title="Compost heap" summary="Behind the shed, out of the wind."/>`,
+      `<walnut-card thread="${await cardOf(next[0])}" state="answered" title="Compost heap" summary="Behind the shed, out of the wind."/>`,
       `<walnut-card thread="${gate}" merge="${shed}"/>`,
       BARE_SEEDS(seeds),
       `<walnut-card thread="${shed}" state="answered" summary="Bought a second tin of green for the door."/>`,
@@ -140,7 +140,7 @@ describe('a turn\'s end tells every line it did not write, with no Stop check', 
   it('a refusal the Stop check sent back in the turn is said at its end as well', async () => {
     await say('Which bulbs for the border?')
     const rows = await cliTakes()
-    const bulbs = filedUnder(rows[0])
+    const bulbs = await cardOf(rows[0])
     const line = `<walnut-card thread="${bulbs}" state="needs" title="Border bulbs" ask="Tulips or daffodils for the border?" summary="${withAfterPick('Both were priced this week: tulips cost more, daffodils come back each year.')}" options="Daffodils; Tulips"/>`
     const held = await stopHook(`Two kinds suit it.\n\n${line}`)
     expect(held.decision).toBe('block')

@@ -28,7 +28,7 @@ import { linesThatAsked } from '../../src/core/sessions/status-thread-asked.js'
 import { getTask } from '../../src/core/task-manager.js'
 import type { Task } from '../../src/core/types.js'
 import { CARD_SPAN_MAX } from '../../src/lib/card-tag.js'
-import { cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000c0a11e5'
 const WORDS = 'The rye is booked for Monday.'
@@ -59,7 +59,7 @@ describe('a card tag over several lines', () => {
     await setTag(true)
     await say('Can you order the rye for Monday and draft the note to the neighbour?')
     const rows = await cliTakes()
-    const bread = filedUnder(rows[0])
+    const bread = await cardOf(rows[0])
     flow.statusAnswer = 'FOR_USER_STATE: needs-you\nFOR_USER_NOW: The note waits for his yes.'
     const endedAt = await turnEnds(rows, `${WORDS}\n\n${decision(bread, 'Send the note to the neighbour?')}`)
     await questionAfter(endedAt)
@@ -78,7 +78,7 @@ describe('a card tag over several lines', () => {
   it('at the Stop hook a start with no end in the shape is never sent back nor noted; the whole reply at the turn end writes the card', async () => {
     await say('And ask the mill about the spelt flour, as a decision for me.')
     const rows = await cliTakes()
-    const flour = filedUnder(rows[0])
+    const flour = await cardOf(rows[0])
     const start = `<walnut-card thread="${flour}" state="needs" ask="Order spelt from the mill?" summary="The mill has spelt.`
     const good = `${start}\n${withAfterPick('It costs more than the usual flour.')}"\n  options="Order; Wait"\n  kind="spending" why="it costs more than the usual flour"/>`
     // The older hook's shape of that reply: the tag's first line, the rest as words.
@@ -96,7 +96,7 @@ describe('a card tag over several lines', () => {
   it('at the Stop hook a readable decision over lines passes and is written right then', async () => {
     await say('And the oat delivery, as a decision for me too.')
     const rows = await cliTakes()
-    const oats = filedUnder(rows[0])
+    const oats = await cardOf(rows[0])
     const good = `<walnut-card thread="${oats}" state="needs" ask="Take the oat delivery on Friday?"\n  summary="${withAfterPick('The farm can come on Friday.')}"\n  options="Friday; Next week" kind="spending" why="it is a bigger order than usual"/>`
     expect(JSON.stringify(await stopHook(`x\n\n${good}`))).not.toContain('card line')
     expect(of((await readThreads(flow.taskId)).threads, oats)).toMatchObject({ state: 'needs', ask: 'Take the oat delivery on Friday?' })
@@ -108,7 +108,7 @@ describe('a card tag over several lines', () => {
   it('a tag that truly never closes is hidden from him and told at the turn end', async () => {
     await say('And the barley, as a decision for me.')
     const rows = await cliTakes()
-    const barley = filedUnder(rows[0])
+    const barley = await cardOf(rows[0])
     const start = `<walnut-card thread="${barley}" state="needs" ask="Order barley?" summary="Two sacks are left.`
     const reply = `Barley is low.\n${start}\nOne is opened.`
     // The shape is not sent back for it...

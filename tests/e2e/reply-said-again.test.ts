@@ -22,7 +22,7 @@ import { requestsOf } from '../../src/core/org/thread-requests.js'
 import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { threadsRequestsNow } from '../../src/core/org/thread-requests-switch.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000f0b41'
 const FIRST = 'Water the tomatoes deeply every 2 to 3 days; potted ones may need it daily.'
@@ -44,7 +44,7 @@ describe('a result said again in a later turn', () => {
   it('is the corrected answer\'s newest word, never a second reply under his newest request', async () => {
     await say('How often should I water the tomatoes?')
     const first = await cliTakes()
-    const id = filedUnder(first[0])
+    const id = await cardOf(first[0])
     await questionAfter(await turnEnds(first, `${FIRST}\n\n<walnut-card thread="${id}" state="answered"/>`))
     await say('That answer was wrong for summer, please correct it.', id)
     const second = await cliTakes()

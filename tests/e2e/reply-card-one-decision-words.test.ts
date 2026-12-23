@@ -21,7 +21,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { Task } from '../../src/core/types.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
-import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000dec2e'
@@ -55,7 +55,7 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     await setTag(true, { threads_one_card: true })
     await say('Raised bed or straight in the ground for the tomatoes? Put it to me as a decision.')
     const rows = await cliTakes()
-    const tomatoes = filedUnder(rows[0])
+    const tomatoes = await cardOf(rows[0])
     flow.statusAnswer = asking('raised bed or planting straight in the  ground for the tomatoes?', 'Raised bed (recommended) | In the ground')
     await questionAfter(await turnEnds(rows, `Both work.\n\n${line(tomatoes, 'Raised bed or planting straight in the ground for the tomatoes?', 'Raised bed (recommended); In the ground')}`))
     expect((await waitingOnHim()).map((t) => t.id)).toEqual([tomatoes])
@@ -68,13 +68,13 @@ describe('a decision a card asks, asked again in the status answer with no id', 
     // A subject of its own first: his next messages go there, never onto the card they are about.
     await say('When should the shed be painted?')
     let rows = await cliTakes()
-    shed = filedUnder(rows[0])
+    shed = await cardOf(rows[0])
     flow.statusAnswer = WORKING
     await questionAfter(await turnEnds(rows, `Late spring, once it is dry.\n\n<walnut-card thread="${shed}" state="answered" title="Painting the shed"/>`))
 
     await say('Larch or oak for the orchard fence posts? Put it to me as a decision.')
     rows = await cliTakes()
-    const fence = filedUnder(rows[0])
+    const fence = await cardOf(rows[0])
     const CARD = 'Larch or oak for the orchard fence posts?'
     flow.statusAnswer = asking('Which wood should the orchard fence posts be: larch or oak?', 'Larch (recommended) | Oak')
     await questionAfter(await turnEnds(rows, `Both last.\n\n${line(fence, CARD, 'Larch (recommended); Oak')}`))
@@ -109,7 +109,7 @@ describe('a decision a card asks, asked again in the status answer with no id', 
   it('reworded and never declared: two stay, and it is told no second time', async () => {
     await say('Rubber or clay liner for the pond? Put it to me as a decision.')
     let rows = await cliTakes()
-    const pond = filedUnder(rows[0])
+    const pond = await cardOf(rows[0])
     const OWN = 'Which liner should the pond get: rubber or clay?'
     flow.statusAnswer = asking(OWN, 'Rubber (recommended) | Clay')
     await questionAfter(await turnEnds(rows, `Rubber is cheaper.\n\n${line(pond, 'Rubber or clay liner for the pond?', 'Rubber (recommended); Clay')}`))

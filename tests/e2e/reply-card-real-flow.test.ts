@@ -34,7 +34,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { STATUS_SETTLE_MS } from '../../src/core/sessions/status-question.js'
 import { cardedNow, CARDS_WAIT_MAX_MS, queueCardWrite } from '../../src/core/sessions/status-thread-carded.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliAnswers, cliTakes, filedUnder, flow, hintOf, listed, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, filedUnder, flow, hintOf, listed, of, questionAfter, readTime, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
 /** What the cards here say under their question: the choices weighed, then what follows the pick. */
@@ -65,7 +65,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     await setTag(true)
     await say('How tall should the orchard fence be?')
     const rows = await cliTakes()
-    fence = filedUnder(rows[0])
+    fence = await cardOf(rows[0])
     // One instruction for the title, in the line: never a thread_update beside it.
     expect(hintOf(rows[0])).toBe(`filed as new thread ${fence}. End your reply with: <walnut-card thread="${fence}" state="answered" title="..."/> (state: working, waiting, answered, done; title: a short one of your own).`)
     expect(of((await readThreads(taskId)).threads, fence)?.titled).toBeFalsy()
@@ -105,7 +105,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     const rows = await cliTakes()
     expect(rows).toHaveLength(2)
     expect(filedUnder(rows[0])).toBe(fence)
-    seeds = filedUnder(rows[1])
+    seeds = await cardOf(rows[1])
     expect(seeds).not.toBe(fence)
     // A thread that has its title is asked for none.
     expect(hintOf(rows[0])).toContain(`End your reply with: <walnut-card thread="${fence}" state="answered"/> (state: working, waiting, answered, done).`)
@@ -164,7 +164,7 @@ describe('a real turn end on an isolated server: the line is written before the 
   it('a merge: his new message joins the thread the session names, and the thread it was filed under is not asked about', async () => {
     await say('And the gate, which way should it swing?')
     const rows = await cliTakes()
-    const gate = filedUnder(rows[0])
+    const gate = await cardOf(rows[0])
     expect(gate).not.toBe(fence)
     // The hint names the open threads and gives the merge as the call.
     expect(hintOf(rows[0])).toContain(`Same subject as an open one: thread_update {"id":"${gate}","merge_into":"th-..."} instead.`)
@@ -182,7 +182,7 @@ describe('a real turn end on an isolated server: the line is written before the 
   it('a reaction: once his answer is kept, a line that says he reacted marks it known and closes the thread', async () => {
     await say('What colour for the shed?')
     let rows = await cliTakes()
-    shed = filedUnder(rows[0])
+    shed = await cardOf(rows[0])
     let endedAt = await turnEnds(rows, `Green, like the gate.\n\n<walnut-card thread="${shed}" state="answered" title="Shed colour"/>`)
     await questionAfter(endedAt)
     // Here answers are kept when his Threads are read (no job does it on an isolated server).
@@ -197,7 +197,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     // He reacts in his next chat message, which is about something else and is filed on its own.
     await say('Green is good, thanks. Next: where does the water butt go?')
     rows = await cliTakes()
-    const butt = filedUnder(rows[0])
+    const butt = await cardOf(rows[0])
     expect(butt).not.toBe(shed)
     endedAt = await turnEnds(rows, `By the shed downpipe.\n\n<walnut-card thread="${shed}" state="done" seen="yes"/>\n<walnut-card thread="${butt}" state="answered" title="Water butt place"/>`)
     const q = await questionAfter(endedAt)
@@ -210,7 +210,7 @@ describe('a real turn end on an isolated server: the line is written before the 
   it('a line written without seeing his newer message is not written, and the question asks about that thread', async () => {
     await say('Should the bench be painted too?')
     const rows = await cliTakes()
-    const bench = filedUnder(rows[0])
+    const bench = await cardOf(rows[0])
     // He writes again in that thread while the turn runs: the line waits in the queue, unread.
     await say('Make it two coats.', bench)
     expect((await getQueue(SID)).filter((r) => r.status === 'pending')).toHaveLength(1)
@@ -233,7 +233,7 @@ describe('a real turn end on an isolated server: the line is written before the 
   it('a write still running when the question\'s wait runs out: every thread is asked as before, and the line lands when the write ends', async () => {
     await say('Where does the compost heap go?')
     const rows = await cliTakes()
-    const compost = filedUnder(rows[0])
+    const compost = await cardOf(rows[0])
     // The session's write before this one hangs for longer than the question waits, holding the
     // chain all that time (its own hold given: by default one write holds it no longer than the
     // question waits, tests/core/sessions/status-thread-carded.test.ts).
@@ -255,7 +255,7 @@ describe('a real turn end on an isolated server: the line is written before the 
     await setTag(false)
     await say('How deep is the pond?')
     const rows = await cliTakes()
-    const pond = filedUnder(rows[0])
+    const pond = await cardOf(rows[0])
     expect(rows[0].message).not.toContain('walnut-card')
     const before = of((await readThreads(taskId)).threads, pond)!
 

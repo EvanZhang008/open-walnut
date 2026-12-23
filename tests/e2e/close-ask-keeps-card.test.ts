@@ -32,7 +32,7 @@ import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-stat
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { flow, filedUnder, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, cliTakes, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import '../../src/ops/index.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000c105'
@@ -67,7 +67,7 @@ const asSession = (name: string, args: Record<string, unknown>) =>
 async function resultThenAsk(question: string, result: string, answer: (prompt: string, id: string) => string): Promise<string> {
   await say(question)
   const rows = await cliTakes()
-  const id = filedUnder(rows[0]!)
+  const id = await cardOf(rows[0]!)
   flow.statusAnswer = (p) => answer(p, id)
   await questionAfter(await turnEnds(rows, `${result}\n\n<walnut-card thread="${id}" state="answered"/>`))
   await doneLateSettled(SID)

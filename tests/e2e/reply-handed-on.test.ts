@@ -42,7 +42,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { WALNUT_HOME } from '../../src/constants.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliAnswers, cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, noticeTurnEnds, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2502'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000a2503'
@@ -97,7 +97,7 @@ async function olderAndNewer(opts: { alsoOnOlder?: true } = {}): Promise<{ post:
   post += 1
   await say(`Separately: is the orchard gate post ${post} still loose?`)
   const rows1 = await cliTakes()
-  const older = filedUnder(rows1[0])
+  const older = await cardOf(rows1[0])
   await tick()
   await nodePatch(older, { add_tasks: [worker] })
   await questionAfter(await turnEnds(rows1, `The fence task looks at the post.\n\n<walnut-card thread="${older}" state="working" title="Gate post ${post}"/>`))
@@ -146,7 +146,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('a hand-off turn with no line: holding words with the task, his question still waits; the result fills it', async () => {
     await say('Why is the orchard fence still not up?')
     const rows = await cliTakes()
-    const fence = filedUnder(rows[0])
+    const fence = await cardOf(rows[0])
     await tick()
     await nodePatch(fence, { add_tasks: [worker] })
     await tick()
@@ -189,7 +189,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('a turn that handed on, with a working line: the part is the hand-off\'s row, never the description', async () => {
     await say('Separately: can the gate hinges be ordered this week?')
     const rows = await cliTakes()
-    const gate = filedUnder(rows[0])
+    const gate = await cardOf(rows[0])
     await tick()
     await nodePatch(gate, { add_tasks: [worker] })
     await tick()
@@ -208,7 +208,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('a plain answer turn: the answer, as before', async () => {
     await say('Separately: which day is the farmers market?')
     const rows = await cliTakes()
-    const market = filedUnder(rows[0])
+    const market = await cardOf(rows[0])
     const REPLY = 'The farmers market is on Saturday morning.'
     const ended = await turnEnds(rows, REPLY)
     const endedAsked = questionAfter(ended)
@@ -222,7 +222,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('the incident\'s turn-2 order: task_send names his new thread, the only line merges it, the read files the reply on the older one', async () => {
     await say('Why is the orchard gate open again?')
     const rows1 = await cliTakes()
-    const older = filedUnder(rows1[0])
+    const older = await cardOf(rows1[0])
     await tick()
     await nodePatch(older, { add_tasks: [worker] })
     const ended1 = await turnEnds(rows1, `The fence task looks at the gate.\n\n<walnut-card thread="${older}" state="working" title="Orchard gate"/>`)
@@ -230,7 +230,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     // His new message opens a thread of its own; the node gives it to the task naming that thread.
     await say('The hens got out through it again last night.')
     const rows2 = await cliTakes()
-    const prov = filedUnder(rows2[0])
+    const prov = await cardOf(rows2[0])
     expect(prov).not.toBe(older)
     const q2 = of(await threads(), prov)!.messages[0].id
     await tick()
@@ -333,7 +333,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     try {
       await say('Separately: who clears the ditch by the orchard?')
       const rows = await cliTakes()
-      const ditch = filedUnder(rows[0])
+      const ditch = await cardOf(rows[0])
       await tick()
       await nodePatch(ditch, { add_tasks: [worker] })
       await tick()
@@ -380,7 +380,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     const hensTask = (await addTask({ title: 'Mend the hen house door', project: 'Garden' })).task.id
     await say('Separately: why is the hen house door still loose?')
     const rows = await cliTakes()
-    const hens = filedUnder(rows[0])
+    const hens = await cardOf(rows[0])
     await tick()
     await nodePatch(hens, { add_tasks: [hensTask] })
     await tick()
@@ -430,7 +430,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     for (const [words, write] of cases) {
       await say(words)
       const rows = await cliTakes()
-      const t = filedUnder(rows[0])
+      const t = await cardOf(rows[0])
       await tick()
       await write(t)
       await tick()
@@ -458,7 +458,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     await vi.waitFor(() => { expect(replyIsCardNow()).toBe(false) }, { timeout: 5000 })
     await say('Separately: who mends the shed roof?')
     const rows = await cliTakes()
-    const shed = filedUnder(rows[0])
+    const shed = await cardOf(rows[0])
     await tick()
     await nodePatch(shed, { add_tasks: [worker] })
     await tick()

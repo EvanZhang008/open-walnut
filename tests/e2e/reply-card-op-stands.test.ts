@@ -35,7 +35,7 @@ import { lineWordsCurrentNow } from '../../src/core/sessions/status-thread-line.
 import { resetTurnEnds } from '../../src/core/sessions/turn-ends.js'
 import { resetHeldCards } from '../../src/core/org/reply-card.js'
 import { getSessionHookDispatcher } from '../../src/core/session-hooks/index.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000c0a75'
 const NOTICE = '<walnut-message kind="notification" from="Walnut: subtask" outcome="done">The second hook was delivered.</walnut-message>'
@@ -78,7 +78,7 @@ describe('a card line never replaces the op\'s fuller summary', () => {
   it('the op writes the whole summary in its turn; the line that says only its state stands beside it', async () => {
     await say('Can you put up the bike rack and tell me how to use it?')
     const rows = await cliTakes()
-    id = filedUnder(rows[0])
+    id = await cardOf(rows[0])
     await op({ id, title: 'Bike rack', state: 'answered', reply: LONG })
     await questionAfter(await turnEnds(rows, `It is up.\n\n${line(id)}`))
     expect(await rack(id)).toMatchObject({ state: 'answered', reply: LONG })

@@ -25,7 +25,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { clearWholeVerdicts } from '../../src/core/org/card-whole.js'
 import { queueCardWrite } from '../../src/core/sessions/status-thread-carded.js'
-import { cliAnswers, cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 import { withAfterPick } from '../helpers/choice-card.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000a7e2'
@@ -63,7 +63,7 @@ describe('a decision line refused after the turn\'s status question', () => {
     clearWholeVerdicts()
     await say('Raised bed or straight in the ground for the tomatoes? Put it to me as a decision.')
     const rows = await cliTakes()
-    const tid = filedUnder(rows[0])
+    const tid = await cardOf(rows[0])
     judge(7_000)
     reads = 0
     // The session's write before this turn's is still on its way (a slow store): it holds the turn's
@@ -95,7 +95,7 @@ describe('a decision line refused after the turn\'s status question', () => {
     clearWholeVerdicts()
     await say('Wood or stone edging for the herb bed? Put it to me as a decision.')
     const rows = await cliTakes()
-    const tid = filedUnder(rows[0])
+    const tid = await cardOf(rows[0])
     judge(0)
     const before = (await notes()).length
     const endedAt = await turnEnds(rows, `Both last.\n\n${line(tid, 'Herb edging')}`)
