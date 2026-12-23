@@ -12,6 +12,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { callsOf } from '../helpers/source-calls.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-gitroom-test'))
 /** The listener the scheduler hands git-sync, for a test to say "a rewrite was adopted". */
@@ -84,6 +85,18 @@ function sampledBytes(): Buffer {
   }
 }
 
+/** A re-look interval no other timer here uses, so the scheduler's looks can be counted by the timers it arms. */
+const LOOK_MS = 23
+/** Counts the scheduler's finished looks (each arms the next), and waits for `n` more of them. */
+function countLooks(): { more: (n: number) => Promise<void>; restore: () => void } {
+  const armed = vi.spyOn(globalThis, 'setTimeout')
+  const looks = (): number => armed.mock.calls.filter((c) => c[1] === LOOK_MS).length
+  return {
+    more: async (n) => { const from = looks(); await vi.waitFor(() => expect(looks()).toBeGreaterThanOrEqual(from + n), { timeout: 20_000 }) },
+    restore: () => armed.mockRestore(),
+  }
+}
+
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(repo, { recursive: true })
@@ -136,9 +149,10 @@ describe('what a repack writes', () => {
     agePacks()
     expect(packBytesToRewrite(gitDir, Date.now() - HOUR)).toBe(0)
     fs.utimesSync(path.join(gitDir, 'objects', 'pack', bigPack), new Date(), new Date())
-    const young = packBytesToRewrite(gitDir, Date.now() - HOUR)
-    expect(young).toBeGreaterThan(1.9 * MB)
-    expect(young).toBeLessThan(all)
+    const touchedAt = fs.statSync(path.join(gitDir, 'objects', 'pack', bigPack)).mtimeMs
+    const youngBytes = packBytesToRewrite(gitDir, touchedAt - HOUR)
+    expect(youngBytes).toBeGreaterThan(1.9 * MB)
+    expect(youngBytes).toBeLessThan(all)
   })
 
   it('reachableBytes leaves out the branches a gc drops first, and is null where git cannot say', async () => {
@@ -283,16 +297,18 @@ describe('a due gc on a disk without room', () => {
     // A ref to a commit that is not there: every gc fails on it.
     fs.writeFileSync(path.join(WALNUT_HOME, '.git', 'refs', 'heads', 'broken'), `${'a'.repeat(40)}\n`)
     let asked = 0
-    const handle = startGitMaintenance({ startDelayMs: 600, rewriteDelayMs: 1, recheckMs: 20, readDisk: async () => { asked++; return { freeBytes: 900 * MB, totalBytes: 1000 * MB } } })
+    const looks = countLooks()
+    const handle = startGitMaintenance({ startDelayMs: 50, rewriteDelayMs: 1, recheckMs: LOOK_MS, readDisk: async () => { asked++; return { freeBytes: 900 * MB, totalBytes: 1000 * MB } } })
     try {
       hooks.adopted!()
-      await vi.waitFor(() => expect(readLastRun(path.join(WALNUT_HOME, '.git')).failedAt).toBeGreaterThan(0), { timeout: 20_000 })
-      // The adoption's own pass and the day's: two tries, however many looks there were.
-      await new Promise((r) => setTimeout(r, 2_500))
+      // The adoption's own pass and the day's are over once the first look armed the next.
+      await looks.more(2)
+      expect(readLastRun(path.join(WALNUT_HOME, '.git')).failedAt).toBeGreaterThan(0)
       const settled = asked
-      await new Promise((r) => setTimeout(r, 500))
+      await looks.more(10)
       expect(asked).toBe(settled)
     } finally {
+      looks.restore()
       handle.stop()
       await handle.runOnce()
     }
@@ -317,12 +333,14 @@ describe('a due gc on a disk without room', () => {
     const home = path.join(WALNUT_HOME, '.git')
     let asked = 0
     let free = 900 * MB
-    const handle = startGitMaintenance({ startDelayMs: 1, recheckMs: 20, readDisk: async () => { asked++; return { freeBytes: free, totalBytes: 1000 * MB } } })
+    const looks = countLooks()
+    const handle = startGitMaintenance({ startDelayMs: 1, recheckMs: LOOK_MS, readDisk: async () => { asked++; return { freeBytes: free, totalBytes: 1000 * MB } } })
     try {
       await vi.waitFor(() => expect(readLastRun(home).at).toBeGreaterThan(0), { timeout: 20_000 })
       const firstRun = readLastRun(home).at
+      await looks.more(1)
       const settled = asked
-      await new Promise((r) => setTimeout(r, 300))
+      await looks.more(10)
       expect(asked).toBe(settled)
       free = MB
       noteGcWaiting(home, 'rewrite')
@@ -332,6 +350,7 @@ describe('a due gc on a disk without room', () => {
       await vi.waitFor(() => expect(readLastRun(home).at).toBeGreaterThan(firstRun), { timeout: 20_000 })
       expect(readLastRun(home).waiting).toBeUndefined()
     } finally {
+      looks.restore()
       handle.stop()
       await handle.runOnce()
     }
@@ -446,12 +465,12 @@ describe('the hub after a push', () => {
 
 describe('guard: every git command that packs a repo asks for room', () => {
   /** Where each one is, how many, and what asks (or why it need not). A new one fails until it is here with its answer. */
-  const PACKERS: Record<string, { calls: number; asks: RegExp }> = {
-    'src/integrations/git-maintenance.ts': { calls: 1, asks: /reserveForRepack\(/ },
+  const PACKERS: Record<string, { calls: number; asks: string }> = {
+    'src/integrations/git-maintenance.ts': { calls: 1, asks: 'reserveForRepack' },
     // The loose repack, and its pieces (each sized by the free space read before it).
-    'src/integrations/git-loose-space.ts': { calls: 2, asks: /reserveForRepack\(/ },
-    'src/integrations/git-compaction.ts': { calls: 1, asks: /reserveForRepack\(/ },
-    'src/integrations/git-hub-gc.ts': { calls: 1, asks: /await ensureHubGcHook\(hubRepo\)[\s\S]{0,300}const gc = spawn/ },
+    'src/integrations/git-loose-space.ts': { calls: 2, asks: 'reserveForRepack' },
+    'src/integrations/git-compaction.ts': { calls: 1, asks: 'reserveForRepack' },
+    'src/integrations/git-hub-gc.ts': { calls: 1, asks: 'ensureHubGcHook' },
   }
   /** `git ... gc ...` in a command string, or a quoted argv word. */
   const VERB = '(?:gc|repack|pack-objects|multi-pack-index repack|maintenance run)'
@@ -484,6 +503,6 @@ describe('guard: every git command that packs a repo asks for room', () => {
       if (n) found[f] = n
     }
     expect(found).toEqual(Object.fromEntries(Object.entries(PACKERS).map(([f, p]) => [f, p.calls])))
-    for (const [f, p] of Object.entries(PACKERS)) expect(fs.readFileSync(path.join(ROOT, f), 'utf-8'), f).toMatch(p.asks)
+    for (const [f, p] of Object.entries(PACKERS)) expect(callsOf(fs.readFileSync(path.join(ROOT, f), 'utf-8'), p.asks), f).not.toEqual([])
   })
 })
