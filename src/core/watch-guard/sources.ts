@@ -216,7 +216,9 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
         for (const job of await r.jobs()) {
           const errors = job.state.consecutiveErrors ?? 0;
           if (job.check || !job.enabled || job.schedule.kind === 'at' || judgesSlots(job, now) || errors < MAX_CONSECUTIVE_CHECK_ERRORS) continue;
-          out.push(await fault(job, 'routine-failing', job.state.lastRunAtMs ?? now,
+          // Since its last good run: the last failed one moves with every run, and would read as a new break.
+          const lastOk = (job.state.runLog ?? []).find((e) => e.status === 'ok')?.atMs ?? job.createdAtMs;
+          out.push(await fault(job, 'routine-failing', lastOk,
             `The routine ${nameOf(job)} failed its last ${errors} runs: ${sentence(lastError(job))}`,
             `read its run history (walnut tools call api '{"method":"GET","path":"/api/routines/${job.id}"}'), fix it, or pause it.`));
         }
@@ -234,7 +236,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           if (job.check || !job.enabled || job.schedule.kind !== 'at') continue;
           const at = Date.parse(job.schedule.at);
           if (!Number.isFinite(at) || !late(at) || (job.state.lastRunAtMs ?? 0) >= at || job.state.runningAtMs !== undefined || job.state.retrySlotMs !== undefined) continue;
-          if (job.state.clockHost && !r.linkUp(job.state.clockHost, at, now)) continue;
+          if (job.state.clockHost && !r.linkUp(job.state.clockHost, Math.max(at, now - CLOCK_LATE_MS), now)) continue;
           out.push(await fault(job, 'clock-late', at,
             `The one-time routine ${nameOf(job)} was due at ${iso(at)} and has not run.`,
             `do its work now, or start it: walnut tools call api '{"method":"POST","path":"/api/routines/${job.id}/run","body":{}}'.`));

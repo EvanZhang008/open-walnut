@@ -145,6 +145,32 @@ describe('the task above always hears of what stays broken', () => {
     expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
   });
 
+  it.each(['*/10 9-17 * * *', '0,30 8,20 * * *', '*/30 * * * *'])('a routine on %s that fails every run: its owner once, the task above once', async (expr) => {
+    const w = world(T0);
+    const job = trigger('a', { check: undefined, schedule: { kind: 'cron', expr, tz: 'UTC' } as never, createdAtMs: T0 - 30 * 24 * HOUR, state: { consecutiveErrors: 6, lastError: 'boom' } });
+    w.jobs = [job];
+    for (; w.now < T0 + 5 * 24 * HOUR; w.now += 5 * MIN) { job.state.lastRunAtMs = w.now - (w.now % (10 * MIN)); await w.pass(); }
+    expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
+  });
+
+  it('a one-time routine held by a host goes up though a restart forgot the link of before', async () => {
+    const w = world(T0);
+    BROKEN['clock-late'](w);
+    w.jobs[0]!.state.clockHost = 'devbox';
+    w.reads = { linkUp: (_h, from) => w.now < T0 + 30 * MIN || from >= T0 + 30 * MIN };
+    await w.runTo(T0 + 6 * HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
+  });
+
+  it('health metrics that cannot be judged hold nothing back on the first pass', async () => {
+    const w = world(T0);
+    w.ledger = null;
+    w.reads = { blindMetrics: () => null };
+    w.jobs = [stopped('old')];
+    await w.runTo(T0 + 2 * HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['lead']);
+  });
+
   it('a stalled trigger goes up though a restart forgot the link of before', async () => {
     const w = world(T0);
     BROKEN['trigger-stalled'](w);

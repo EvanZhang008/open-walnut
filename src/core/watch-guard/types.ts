@@ -5,6 +5,7 @@ export interface WatchFault {
   /** One fault, one key: the same key again is the same fault. */
   key: string;
   kind: WatchKind;
+  /** When it broke. The same for as long as it stays broken: another moment after a gap reads as a new break (ledger.ts). */
   sinceMs: number;
   /** The task that owns the watch; none: the org's Main hears of it. */
   taskId?: string;

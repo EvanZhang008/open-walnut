@@ -35,16 +35,17 @@ export function watchPass(deps: WatchPassDeps): Promise<number> {
     for (const [kind, source] of Object.entries(sources) as Array<[WatchKind, (typeof sources)[WatchKind]]>) {
       try {
         const broken = await source.faults(now);
-        if (!broken) { unsettled = true; continue; }
+        if (!broken) { unsettled ||= !!source.toldWhereItHappens; continue; }
         faults.push(...broken);
         read.add(kind);
       } catch (err) {
+        unsettled ||= !!source.toldWhereItHappens;
         unread[kind] = err instanceof Error ? err.message : String(err);
       }
     }
     if (Object.keys(unread).length) log.cron.warn('watch guard: some watches could not be looked at', { unread });
     const kept = await deps.readLedger();
-    // The first record is made once every kind can be judged: it takes what is broken then as told where it happened.
+    // The first record takes what is broken then as told where it happened: it waits until all of those kinds can be judged.
     if (!kept && unsettled) return 0;
     const ledger = kept ?? {};
     const before = JSON.stringify(kept);
