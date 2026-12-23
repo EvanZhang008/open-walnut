@@ -18,10 +18,12 @@ walnut_web_prebuilt_dir() { printf '%s\n' "${WALNUT_WEB_PREBUILT_DIR:-${XDG_CACH
 # A fetch of the bundle of tree $1 still on its way is marked by <tree>.pending in the same folder
 # (the tool that fetches it writes the mark first and removes it once the .tgz is in place or it
 # gave up). Waits while that mark is there and younger than WALNUT_WEB_PREBUILT_PENDING_MAX_SECS
-# (1500), at most WALNUT_WEB_PREBUILT_WAIT (300 s): a build here costs more than that wait.
+# (1500), at most WALNUT_WEB_PREBUILT_WAIT (20 s): time for a copy on its last yards, no more. A deploy starts
+# minutes after its land since 2026-12-23, before that build is done: one waited the whole 300 s of then for
+# nothing and built here in 74 s, as the seven deploys before it had (1 to 3 minutes each).
 walnut_web_prebuilt_wait() {
-  local tree=$1 d pend at now start=$SECONDS wait="${WALNUT_WEB_PREBUILT_WAIT:-300}" max="${WALNUT_WEB_PREBUILT_PENDING_MAX_SECS:-1500}" poll="${WALNUT_WEB_PREBUILT_POLL_SECS:-5}"
-  [[ "$wait" =~ ^[0-9]+$ ]] || wait=300
+  local tree=$1 d pend at now start=$SECONDS wait="${WALNUT_WEB_PREBUILT_WAIT:-20}" max="${WALNUT_WEB_PREBUILT_PENDING_MAX_SECS:-1500}" poll="${WALNUT_WEB_PREBUILT_POLL_SECS:-5}"
+  [[ "$wait" =~ ^[0-9]+$ ]] || wait=20
   [[ "$max" =~ ^[0-9]+$ ]] || max=1500
   [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
   d=$(walnut_web_prebuilt_dir); pend="$d/$tree.pending"
