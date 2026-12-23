@@ -25,7 +25,8 @@ import type { OrgThread, ThreadMessage } from '../../src/core/org/threads-model.
 import { cardOf, cardsOf, cliTakes, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2501'
-const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true }
+// Numbered requests: a session opens a thread for one of his two messages of a turn by its number (thread_create messages=["#n"]).
+const ON = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true }
 const FENCE = 'The fence is two metres of welded mesh, so the deer stay out; the posts go in on Monday.'
 const SEEDS = 'Order Charlotte seed potatoes, about 5 kg, from the shop by the station before Friday.'
 const line = (thread: string, more = '') => `<walnut-card thread="${thread}" state="answered"${more}/>`

@@ -120,6 +120,8 @@ test('a lead\'s turn end: nothing in his Threads comes and goes, the cards keep 
   await video.caption('A lead with a dozen threads: results to read, work in hand, work a team has')
   await video.hold(1500)
 
+  const askedNow = async () => ((await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads: Array<{ id: string; state: string; reply?: string }> }).threads.find((t) => t.id === ids.asked)
+  expect((await askedNow())?.state, 'no line on it yet').toBe('new')
   // He sends a chat message; the turn ends and its status answer comes: a line only for the thread
   // whose card has no words yet (the fixture CLI answers as a node following the question does).
   await page.evaluate(() => { (window as unknown as { __probeOn: boolean }).__probeOn = true })
@@ -128,10 +130,8 @@ test('a lead\'s turn end: nothing in his Threads comes and goes, the cards keep 
   await page.keyboard.type('snapshot-clean-turn:Noted, thanks. reword-threads')
   await page.keyboard.press('Enter')
   await video.caption('He sends a chat message: the turn ends and its status answer comes')
-  await expect.poll(async () => {
-    const file = (await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json()) as { threads: Array<{ id: string; reply?: string }> }
-    return file.threads.find((t) => t.id === ids.asked)?.reply ?? ''
-  }, { timeout: 120_000 }).toMatch(/check \d+ says/)
+  // The status answer writes a thread's state alone, never its words (status-thread-line.ts stateOnlyLine).
+  await expect.poll(async () => (await askedNow())?.state, { timeout: 120_000 }).toBe('working')
   await page.waitForTimeout(8000)
   const flashes = await page.evaluate(() => (window as unknown as { __flash: unknown[] }).__flash)
   const after = await cardOrder(page)
@@ -141,6 +141,7 @@ test('a lead\'s turn end: nothing in his Threads comes and goes, the cards keep 
   await video.stop('threads-turn-end-still')
   console.log('FLASHES', JSON.stringify(flashes, null, 1))
   console.log('ORDER', JSON.stringify({ before, after }))
+  expect((await askedNow())?.reply ?? '', 'the status answer\'s words are on no card').toBe('')
   expect(flashes).toEqual([])
   expect(after).toEqual(before)
   expect(wordsAfter).toEqual(wordsBefore)

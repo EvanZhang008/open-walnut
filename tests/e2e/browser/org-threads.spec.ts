@@ -68,6 +68,9 @@ async function threads(request: APIRequestContext): Promise<Thread[]> {
   return ((await res.json()) as { threads: Thread[] }).threads
 }
 
+/** The lead's open threads: one merged into another stays in the list closed, as the record of where it went. */
+const openThreadsOf = async (request: APIRequestContext): Promise<Thread[]> => (await threads(request)).filter((t) => !t.closed)
+
 /** The lead's session keeping a thread current (its thread_update op calls this route). */
 async function leadUpdates(request: APIRequestContext, id: string, data: unknown): Promise<void> {
   const res = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${id}`, { data, headers: { 'x-walnut-caller-sid': ids.leadSid } })
@@ -148,10 +151,10 @@ test.afterAll(async ({ request }) => {
 test('a request becomes a thread the lead keeps; asks about one subject are one thread, and a wrong merge splits out', async ({ page, request }) => {
   await openThreads(page)
   const detail = page.getByTestId('org-detail')
-  const before = (await threads(request)).length
+  const before = (await openThreadsOf(request)).length
   const first = `The Org page is a mess: add a Threads view ${STAMP}`
   await sendToLead(page, first)
-  await expect.poll(async () => (await threads(request)).length, { timeout: 30_000 }).toBe(before + 1)
+  await expect.poll(async () => (await openThreadsOf(request)).length, { timeout: 30_000 }).toBe(before + 1)
   const t1 = (await threads(request)).find((t) => t.messages[0]?.text === first)!
   // Shown at once, in Walnut's words until the lead titles it.
   await expect(card(page, t1.id)).toHaveAttribute('data-state', 'new')
@@ -169,35 +172,35 @@ test('a request becomes a thread the lead keeps; asks about one subject are one 
   await expect(c1.locator(`[data-testid="org-thread-task"][data-task-id="${ids.work}"]`)).toContainText(`Build Threads ${STAMP}`)
   await expect(c1.locator(`[data-testid="org-thread-task"][data-task-id="${ids.work}"] i`)).toHaveCount(1)
 
-  // A second ask right after the first is the same conversation: it joins the first thread at once
-  // (core/org/threads-model.ts SAME_CONVERSATION_MS), never a card of its own. Joined only for its
-  // timing, it is marked for the node to check and stays off the card's count until then
-  // (a8e1e721d5, thread-view.ts uncheckedJoin); the conversation lists it.
-  const second = `and group my asks about one subject ${STAMP}`
+  // A second ask right after the first is a thread of its own while its turn runs, however soon it
+  // follows: only the lead joins them (thread-chat-first.ts), and does here.
+  const second = `snapshot-long-turn:6000:and group my asks about one subject ${STAMP}`
   await sendToLead(page, second)
+  const t2 = async () => (await threads(request)).find((t) => t.messages[0]?.text === second)
+  await expect.poll(async () => !!(await t2()), { timeout: 30_000 }).toBe(true)
+  await leadUpdates(request, (await t2())!.id, { merge_into: t1.id })
   await expect.poll(async () => (await threads(request)).find((t) => t.id === t1.id)?.messages.map((m) => [m.text, m.joined ?? '']), { timeout: 30_000 })
-    .toEqual([[first, ''], [second, 'recent']])
-  expect((await threads(request)).length).toBe(before + 1)
+    .toEqual([[first, ''], [second, '']])
+  expect((await openThreadsOf(request)).length).toBe(before + 1)
   // The whole conversation opens from the toggle in the card body.
   await c1.getByTestId('org-thread-history').click()
   await expect(c1.getByTestId('org-thread-history')).toHaveAttribute('aria-expanded', 'true')
   await expect(c1.getByTestId('org-thread-message')).toHaveCount(2)
-  await expect(c1.getByTestId('org-thread-count')).toHaveText(/^1 message/)
+  await expect(c1.getByTestId('org-thread-count')).toHaveText(/^2 messages/)
   await expect(c1.getByTestId('org-thread-message').nth(0)).toContainText(first)
   await expect(c1.getByTestId('org-thread-message').nth(1)).toContainText(second)
   await shot(page, 'merged')
 
   // The user splits it out again: its own thread, the first keeps one message.
   await c1.getByTestId('org-thread-message').nth(1).getByTestId('org-thread-split').click()
-  await expect.poll(async () => (await threads(request)).length, { timeout: 15_000 }).toBe(before + 2)
+  await expect.poll(async () => (await openThreadsOf(request)).length, { timeout: 15_000 }).toBe(before + 2)
   await expect(c1.getByTestId('org-thread-message')).toHaveCount(1)
-  const split = (await threads(request)).find((t) => t.messages[0]?.text === second)!
+  const split = (await openThreadsOf(request)).find((t) => t.messages[0]?.text === second)!
   await expect(card(page, split.id).getByTestId('org-thread-title')).toHaveText(second)
   // The lead merges it back (same subject after all).
   await leadUpdates(request, split.id, { merge_into: t1.id })
   await expect(card(page, split.id)).toHaveCount(0)
   await expect(c1.getByTestId('org-thread-message')).toHaveCount(2)
-  // Placed by the user and the lead, it is no timing join any more: the card counts it.
   await expect(c1.getByTestId('org-thread-count')).toHaveText(/^2 messages/)
 })
 

@@ -15,9 +15,13 @@ export async function send<T>(request: APIRequestContext, method: 'post' | 'patc
   return (await res.json()) as T
 }
 
-/** The experiment threads_pop_up on or off. */
+/**
+ * The experiment threads_pop_up on, or put back: removed, as a bare fixture has it. A stored `false`
+ * outlives the spec and beats every_experiment for each spec after it on that server (2026-12-23:
+ * thread-reply-stays' grouped walk found none of the cards of a task below).
+ */
 export async function popUpFlag(request: APIRequestContext, on: boolean): Promise<void> {
-  const res = await request.put('/api/config', { data: { experimental: { threads_pop_up: on } } })
+  const res = await request.put('/api/config', { data: { experimental: { threads_pop_up: on || null } } })
   expect(res.ok(), await res.text()).toBe(true)
 }
 

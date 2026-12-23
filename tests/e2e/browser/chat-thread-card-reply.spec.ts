@@ -7,8 +7,8 @@
  * stored thread (so after a reload too). Escape or Cancel closes the field with its draft kept and the
  * focus back on the key; a greyed card stays greyed; a send the server does not take keeps the field
  * open with his words and its "Not sent" line. At a 420 px column the key and the field stay whole
- * inside the card. A Reply on a card he acknowledged long before (its thread closed) is filed by the
- * server as a thread that follows it: the card stays closed and greyed, and his words still sit under it.
+ * inside the card. A Reply on a card he acknowledged long before (its thread closed) opens that same
+ * card again, his words under it.
  * His Reply greys the card in place once the server took it (2026-12-14, chat-thread-card-grey.ts): the
  * list's word, its Acknowledge gone, its top where it was, a second Reply from the greyed card sent as
  * the first; the answer is a new card at full strength and the old one, nothing open on it any more, folds
@@ -460,7 +460,7 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   expect(errors).toEqual([])
 })
 
-test('a Reply on a card he acknowledged long before: a thread that follows it; his words sit under the card, which stays as he left it', async ({ page, request }) => {
+test('a Reply on a card he acknowledged long before opens that same card again, his words under it', async ({ page, request }) => {
   const { hist, errors } = await openChat(page)
   const fern = cardOf(hist, T.fern)
   // Closed by his Acknowledge: greyed, and it still takes a Reply.
@@ -489,16 +489,15 @@ test('a Reply on a card he acknowledged long before: a thread that follows it; h
   }
   await expect(waits).toHaveCount(1, { timeout: 1_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 5_000 })
-  // As the server files a Follow up on a thread closed that long: a thread of its own that follows it. The card he acknowledged stays closed.
-  await expect.poll(async () => (await storedAll(request)).find((x) => x.follows === T.fern)?.messages[0]?.text ?? '', { timeout: 20_000 }).toContain('CR_FERNREPLY')
-  expect((await stored(request, T.fern))?.closed).toBeTruthy()
-  await expect(fern).toHaveAttribute('data-ack-stay-box', '')
+  // However long ago it closed, his words open that card again (since 2026-12-19, threads-model.ts fileMessage): no thread follows it.
+  await expect.poll(async () => (await stored(request, T.fern))?.messages.at(-1)?.text ?? '', { timeout: 20_000 }).toContain('CR_FERNREPLY')
+  expect((await stored(request, T.fern))?.closed).toBeFalsy()
+  expect((await storedAll(request)).filter((x) => x.follows === T.fern)).toEqual([])
   await shot(page, fern, 'reply-sent-closed')
-  // After a reload the page holds no send of its own: his words are read from the thread that follows the card's.
+  // After a reload the page holds no send of its own: his words are read from the card's thread.
   await page.reload()
   await expect(hist).toContainText('CR_FERN', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 30_000 })
-  await expect(fern).toHaveAttribute('data-ack-stay-box', '')
   expect(errors).toEqual([])
 })
 
