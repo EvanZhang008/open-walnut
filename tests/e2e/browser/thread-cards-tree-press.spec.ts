@@ -21,7 +21,7 @@
  * Made-up threads only (thread-look-helpers.ts).
  */
 import { expect, test, type Page } from '@playwright/test'
-import { framesDrawn } from './thread-close-motion-helpers'
+import { afterRest, framesDrawn } from './thread-close-motion-helpers'
 import { RAIL } from './thread-leave-stay-helpers'
 import { cleanLook, listKey, note, openLook, rowOf, scroller, seedLook, setScroll, tree, treeKey, type Look, type SeedParts } from './thread-look-helpers'
 
@@ -153,7 +153,10 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       // The switch in view, as he must have it to press it: a short view keeps no bar at its top
       // (thread-list-bar-model.ts barKeptAtTop), so there the list is at its start when he leaves it.
       await treeKey(page).scrollIntoViewIfNeeded()
-      await framesDrawn(page, 8)
+      // That scroll can take the box to its start (a phone), and the rows then glide to their place for
+      // about 0.3 s (web/src/hooks/room-glide.ts; 2026-12-23: the card read at 411 px mid-glide, at rest
+      // at 202): read once they are there.
+      await afterRest(page, 8)
       // The card he reads: the first that shows below the list's bar, and where its top stands in the box.
       const left = await page.evaluate(({ rail, list, cards }) => {
         const box = document.querySelector(`${rail} .org-rail-body`)!.getBoundingClientRect()
