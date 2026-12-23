@@ -176,7 +176,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Each box is its message's row (thread-message-rows.ts).
   const rowWords = useRowWords(t, description?.text);
   const built = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || letter ? 'after' : true) : false, now, carriedAck);
-  const boxes = useMemo(() => messageRowsOf(built, rowWords), [built, rowWords]);
+  // Its own Acknowledge (the result it carries, footKey below) reads an unread row that only repeats its head (messageRowsOf).
+  const ownKey = boxed && !!carriedAck && saysToHim(built, rowWords);
+  const boxes = useMemo(() => messageRowsOf(built, rowWords, ownKey), [built, rowWords, ownKey]);
   const footKey = cardAckKept(boxed, boxes) && !!carriedAck && saysToHim(built, rowWords);
   const headStatus = useHeadStatus(t, boxed ? boxes : null, footKey);
   const badge = useHeadBadge(listBadge, headStatus);

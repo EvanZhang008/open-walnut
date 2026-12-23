@@ -51,7 +51,7 @@
  */
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
-import { cardView, readMsFor, type CardView } from '@open-walnut/thread-view';
+import { cardView, hisOpener, readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
@@ -206,7 +206,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {/* On an old card a message of his that is only the title the head draws: no bubble while the box says more (bubblesOf). */}
       {bubbles.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
       {/* An opener he wrote is drawn as he wrote it; an unread answer that is only the title is drawn whole (thread-message-rows.ts). */}
-      {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} his={b.kind === 'opener' && t.opener?.by === 'human'} whole={keepsTitle({ ...b, ack }, t.title)} /> : null}
+      {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} his={b.kind === 'opener' && hisOpener(t.opener)} whole={keepsTitle({ ...b, ack }, t.title)} /> : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {below && <i className="org-thread-box-last" aria-hidden="true" />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>

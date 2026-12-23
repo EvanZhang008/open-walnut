@@ -364,7 +364,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Each box is its message's row (thread-message-rows.ts); threads_ack_every_card: every unread word for him has its own Acknowledge (a closed card's too).
   const everyOn = useExperimental('threads_ack_every_card');
   const rowWords = useRowWords(t, description?.text);
-  const boxes = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords), [everyOn, drawnBoxes, rowWords]);
+  // The card's own Acknowledge, were no row to keep a key (footAck below): what reads an unread row that only repeats its head (messageRowsOf).
+  const ownKey = boxed && cardAck && showsAcknowledge(t) && !!ackPatch && saysToHim(drawnBoxes, rowWords);
+  const boxes = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords, ownKey), [everyOn, drawnBoxes, rowWords, ownKey]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the

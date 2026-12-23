@@ -19,6 +19,7 @@
  */
 import { REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadReply, type ThreadRequestView } from '../../../../src/core/org/thread-requests';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
+import { hisOpener } from '@open-walnut/thread-view';
 import type { NoticeTone } from '@/components/common/NoticeCard';
 import type { OrgThread } from '@/api/org-threads';
 import { GROUP_DOT, type ThreadBadge } from './thread-badge';
@@ -171,14 +172,14 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
     return served[DECISION_KEY] ? { status: served[DECISION_KEY] } : asked ? said(asked) : { status: t.closed ? 'acknowledged' : 'decide' };
   }
   const mine = requestsIn(c, b);
-  const his = !!b.messages?.length || (b.kind === 'opener' && opener?.by === 'human') || mine.some((r) => r.messageIds.length > 0);
+  const his = !!b.messages?.length || (b.kind === 'opener' && hisOpener(opener)) || mine.some((r) => r.messageIds.length > 0);
   const works = !t.closed && (mine.length ? mine.some((r) => r.status === 'working' || r.status === 'needs') : b.kind === 'opener');
   const words = flat(b.text ?? '');
   const from = (mine.length ? mine : c.requests).flatMap((r) => r.replies.map((x) => read(x, r.replies)));
   const drawn = words ? from.filter((x) => flat(x.r.text) === words) : [];
   // His own words, or his ask on "on it": no word of the node here is for him. The open decision filed under
   // his ask is said once, by its own box where the card draws one.
-  const answers = (b.kind === 'opener' && opener?.by === 'human' ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || x.r.kind !== 'working'));
+  const answers = (b.kind === 'opener' && hisOpener(opener) ? [] : drawn.length ? drawn : mine.length ? from : []).filter((x) => !(b.decisionApart && x.stands) && (!his || x.r.kind !== 'working'));
   const best = b.live ? undefined : urgent(answers);
   if (best && !(b.readKey === false && best.status === 'read')) return said(best);
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };

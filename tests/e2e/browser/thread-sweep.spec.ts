@@ -442,14 +442,12 @@ test('a key pressed in a button or a field inside the card keeps its own meaning
   await page.keyboard.press('Enter')
   // Sent as his Follow up: the server has his words on the thread.
   await expect.poll(async () => (await threadsOf(request, lead.task)).find((t) => t.id === recent)?.messages.some((x) => x.text === 'Water the 2 beds 1 more time'), { timeout: 30_000 }).toBe(true)
-  // His Follow up read the box it was typed in; the node's update beside it is still his to acknowledge.
-  await expect(key(page)).toHaveText('1 new', { timeout: 30_000 })
-  await key(page).click()
-  await expect.poll(() => swept(page), { timeout: 15_000 }).toBe(recent)
-  await readToEnd(page, recent)
-  await settle(page)
-  await page.keyboard.press('Enter')
+  // His Follow up read the node's update it was typed under, and the card's first post is his own
+  // (this spec opens the thread as he does, so it reads "You asked this task"): nothing on the card is
+  // left to acknowledge, and a card that owes him an answer is not counted (thread-sweep.ts sweepCount).
   await expect(said(page)).toHaveText('All recent seen · 2 older', { timeout: 30_000 })
+  await expect(key(page)).toHaveCount(0)
+  expect((await threadsOf(request, lead.task)).find((t) => t.id === recent)?.closed ?? null).toBeNull()
 })
 
 test('at 390 px wide and dark: the bar, the focused card and the choice fit and read', async ({ page: narrow, request }) => {

@@ -15,6 +15,12 @@
  *    whose unseen words are all from before it is named whole (results written before the moment:
  *    thread-shapes.ts OLD_RESULTS, so the older side is walked, not only the recent one);
  *  - a card waiting on his decision keeps its decision box whatever was read beside it.
+ *  - the rows the page draws (thread-message-rows.ts messageRowsOf, which takes a row or its key away):
+ *    over first posts of every writer and wording (his own, the node's, words that only repeat the
+ *    title or the Description), every word the sweep counts unseen has a key on the card that reads it,
+ *    one press of the card's keys leaves nothing unseen that has no key, and every card the sweep
+ *    counts has a key (2026-12-21: the page took the key off his own first post and off a first post
+ *    that repeats the title, the sweep still counted both, and one Enter left a box no key could read);
  * Walked four times: with his choice reading its decision's box or not (threads_choice_reads_box, the
  * two branches of thread-sweep.ts decisionOwn) and with holding words acknowledged or not
  * (threads_holding_ack), each a configuration people run. Invented garden data.
@@ -25,15 +31,18 @@ import { setDoneKindRead, threadGroupWhy, type ThreadGroup } from '../../src/cor
 import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
 import { setReplyTag } from '../../src/core/org/reply-card-switch'
 import { setOneMatter } from '../../src/core/org/one-matter-switch'
-import { ackAnswersOn } from '../../src/core/org/thread-answer-ack'
+import { ackAnswersOn, owesHim } from '../../src/core/org/thread-answer-ack'
 import { olderAcks, sweepCount, sweepUnseen, type SweepThread } from '../../src/core/org/thread-sweep'
 import { readOlder } from '../../src/core/org/thread-sweep-batch'
 import type { OrgThread } from '../../src/core/org/threads-model'
 import { boxesOfCard, readByCard, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
-import { ackOffer, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
+import { ackOffer, cardAckDrawn, cardAckPatch, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
+import { messageRowsOf, saysToHim } from '../../web/src/components/org/thread-message-rows'
+import { hisOpener } from '../../src/core/org/thread-view'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { serverShows } from '../../web/src/components/org/thread-group-folds'
 import { ANSWERS, MOMENT, NOW, OLD_RESULTS, shapes, type T } from './thread-shapes'
+import type { ViewMessage } from '../../src/core/org/thread-view'
 
 const GATES = { replyCard: true, asked: false, held: false, known: false, needs: false, choice: false, letter: false }
 /** A moment after every word of the generated threads: each unseen word is older than it. */
@@ -204,4 +213,94 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     }
     expect(seen).toBeGreaterThan(5)
   })
+
+  /**
+   * First posts: who wrote it (he, or the node), what it says (words of its own, only the title, only
+   * the Description), with or without a Description, a follow-up of his beside it (none, answered,
+   * still asking), in every state.
+   */
+  const openers = (): Array<{ name: string; t: T }> => {
+    const out: Array<{ name: string; t: T }> = []
+    const reply = 'The beds are planned for spring.'
+    for (const state of ['answered', 'working', 'pending', 'new', 'needs']) for (const by of ['human', 'task:garden']) for (const words of ['own', 'title', 'description']) for (const desc of [false, true]) for (const more of ['none', 'answered', 'asking']) {
+      const text = words === 'own' ? 'The north bed is dug and ready for planting.' : words === 'title' ? 'The north bed' : reply
+      const messages: ViewMessage[] = more === 'none' ? [] : [{ id: 'tm-q1', at: '2026-12-09T10:00:00.000Z', text: 'and the hedge?', via: 'follow-up', readsNothing: true, ...(more === 'answered' ? { answer: { text: 'Prune the hedge in March.', at: '2026-12-09T11:00:00.000Z', part: true } } : {}) }]
+      const t = { id: 'th-000000a11001', title: 'The north bed', state, createdAt: '2026-12-09T09:00:00.000Z', updatedAt: '2026-12-09T11:00:00.000Z', by,
+        opener: { text, at: '2026-12-09T09:00:00.000Z', from: 'node', by }, messages,
+        ...(desc ? { reply, replyAt: '2026-12-09T09:30:00.000Z', replyIs: 'reply' } : {}) } as T
+      out.push({ name: `opener/${state}/${by === 'human' ? 'his' : 'node'}/${words}/${desc ? 'desc' : '-'}/${more}`, t })
+    }
+    return out
+  }
+
+  /** The card as the page draws its rows: `formal`, its Description is drawn in its head, so a row never says it again. */
+  function drawnRows(t: T, formal: boolean): { counted: boolean; unseen: string[]; keyed: string[]; cardKey: boolean; cardReads: readonly { id: string; at?: string }[] | 'close' | null } {
+    const c = own(t)
+    const card = cardView(t, NO_SHARED, { reply: true })
+    const gates = { ...GATES, needs: c.group === 'needs' }
+    const words = { title: t.title, description: formal ? (t as { reply?: string }).reply ?? null : null, hisOpener: hisOpener(t.opener) }
+    const patch = cardAckPatch(card, gates)
+    // The card's own Acknowledge, were no row to keep a key (OrgThreads.tsx ownKey).
+    const ownKey = cardAckDrawn(t, gates, patch) && saysToHim(c.boxes, words)
+    const rows = messageRowsOf(c.boxes, words, ownKey)
+    const keyed = acksOf(rows)
+    return {
+      counted: sweepCount([{ t: sweepT(t), group: c.group, shown: c.shown }], undefined, NOW).recent.length > 0,
+      unseen: unseenOf(t), keyed, cardKey: ownKey && !keyed.length,
+      cardReads: !patch ? null : patch.close ? 'close' : patch.ack_answers ?? null,
+    }
+  }
+
+  it.each([{ formal: false }, { formal: true }])('the rows the page draws leave no unseen word without a key, and no counted card without one (first posts of every writer and wording; Description in the head: $formal)', ({ formal }) => {
+    const loose: string[] = []
+    let withUnseen = 0
+    let counted = 0
+    const walked = [...all, ...openers()]
+    for (const { name, t } of walked) {
+      const d = drawnRows(t, formal)
+      if (d.unseen.length) withUnseen++
+      if (d.counted) counted++
+      const said = `unseen ${d.unseen.join(',') || 'none'}; keys ${d.keyed.join(',') || 'none'}; the card's own key: ${d.cardKey}`
+      // A key of a row reads its own words: every unseen word has one, or the card's own key reads them all.
+      const bare = d.unseen.filter((u) => !d.keyed.includes(u))
+      const byCard = d.cardKey && (d.cardReads === 'close' || (Array.isArray(d.cardReads) && bare.every((u) => d.cardReads !== 'close' && (d.cardReads as Array<{ id: string; at?: string }>).some((r) => `${r.id}@${r.at ?? ''}` === u))))
+      if (bare.length && !byCard) loose.push(`${name}: unseen words with no key (${said})`)
+      // No key over words the core says he read.
+      const extra = d.keyed.filter((k) => !d.unseen.includes(k))
+      if (extra.length) loose.push(`${name}: a key over words he read: ${extra.join(',')} (${said})`)
+      if (d.counted && !d.keyed.length && !d.cardKey) loose.push(`${name}: counted with no key (${said})`)
+    }
+    expect(withUnseen).toBeGreaterThan(150)
+    expect(counted).toBeGreaterThan(150)
+    expect(loose).toEqual([])
+  })
+
+  it('a card he followed up on, drawn where he pressed in the results group with nothing unseen, is not counted: its own Acknowledge sends nothing while it owes him an answer', () => {
+    let owed = 0
+    for (const { name, t } of [...all, ...openers()]) {
+      const card = cardView(t, NO_SHARED, { reply: true })
+      // A card that waits on his decision is drawn in Needs you: its decision's words are answered, never unseen.
+      if (t.state === 'needs' || !owesHim(card) || unseenOf(t).length) continue
+      owed++
+      // The page's own rule: no patch, so no Acknowledge of the card's own (thread-card-ack.ts cardAckPatch).
+      expect(cardAckPatch(card, GATES), name).toBeNull()
+      expect(sweepCount([{ t: sweepT(t), group: 'read', shown: true }], undefined, NOW).recent, name).toEqual([])
+    }
+    expect(owed).toBeGreaterThan(20)
+  })
+
+  it('his own first post is never unseen: not counted, no key, and the node\'s reply beside it is the one thing to read', () => {
+    for (const { name, t } of openers()) {
+      if (!hisOpener(t.opener)) continue
+      expect(unseenOf(t).filter((u) => u.startsWith('opener@')), name).toEqual([])
+      expect(acksOf(own(t).boxes).filter((u) => u.startsWith('opener@')), name).toEqual([])
+    }
+    // The card of the red sweep spec: his first post, the node's reply. One read takes all, and the server closes the card.
+    const t = openers().find((x) => x.name === 'opener/answered/his/own/desc/none')!.t
+    const unseen = sweepUnseen(sweepT(t), NOW)
+    expect(unseen.map((u) => u.id)).toEqual(['description'])
+    const read = ackAnswersOn(t, unseen.map(({ id, at }) => ({ id, at })), AT, NO_SHARED)
+    expect(read).toMatchObject({ ok: true, last: true, skipped: [] })
+  })
 })
+

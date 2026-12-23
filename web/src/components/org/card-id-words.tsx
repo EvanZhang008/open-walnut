@@ -8,6 +8,7 @@
  * Guard: tests/web/thread-card-face-round2.test.ts (1).
  */
 import { useMemo, type ReactNode } from 'react';
+import { hisOpener } from '@open-walnut/thread-view';
 import { AgentTextWords } from '@/components/common/AgentText';
 import { useExperimental } from '@/hooks/useExperimental';
 import { withoutThreadIds } from './thread-id-words';
@@ -46,5 +47,5 @@ export function HisOwnWords({ children }: { children: ReactNode }) {
 /** What a card draws itself, which its rows never say again (thread-message-rows.ts). */
 export function useRowWords(t: { id: string; title: string; opener?: { by?: string } }, description: string | null | undefined): CardWords {
   const ids = useRichIds(t.id);
-  return useMemo(() => ({ title: t.title, description: description ?? null, hisOpener: t.opener?.by === 'human', ...(ids ? { ids } : {}) }), [t.title, description, t.opener?.by, ids]);
+  return useMemo(() => ({ title: t.title, description: description ?? null, hisOpener: hisOpener(t.opener), ...(ids ? { ids } : {}) }), [t.title, description, t.opener?.by, ids]);
 }

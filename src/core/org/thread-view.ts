@@ -143,8 +143,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   /** The user's last reaction on this subject, retained when its message is split out. */
   reactedAt?: string;
   closed?: { by: string };
-  /** The node opened the thread itself: its first post. */
-  opener?: { text: string; at: string; from: string; ref?: string };
+  /** The thread's first post: the node's, or his own (`by`: who wrote it, hisOpener). */
+  opener?: { text: string; at: string; from: string; ref?: string; by?: string };
   /**
    * A node entry of his card he acknowledged on its own (a boxed card's box, thread-answer-ack.ts):
    * the time of the opener or of the description he read. It reads that entry only while the entry
@@ -461,6 +461,16 @@ function hostNow<M extends ViewMessage>(card: ViewThread<M>, exchanges: readonly
   return summaryHost(card, exchanges, NONE, true);
 }
 
+/**
+ * The first post is his own words (he opened the thread himself, `by: 'human'`): never words for him to
+ * read. The ONE rule for it: the exchange it makes is read from the start (exchangesOf `known`), so no
+ * entry, no count of the sweep, no news and no "last unread" of the server waits on it, and the page
+ * draws it as his, with no Acknowledge (web thread-message-rows.ts). 2026-12-21 the page alone took the
+ * Acknowledge off his opener: the sweep still counted it and the server still kept the card open for
+ * it, so one Enter read the reply and left a box no key could read. Pure.
+ */
+export const hisOpener = (o: { by?: string } | null | undefined): boolean => o?.by === 'human';
+
 function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange<M>[] {
   exchangesWorked++;
   const out: ThreadExchange<M>[] = [];
@@ -468,7 +478,7 @@ function exchangesOfNow<M extends ViewMessage>(t: ViewThread<M>): ThreadExchange
   const ackedByHim = t.closed?.by === 'human';
   if (t.opener) {
     const o = t.opener;
-    out.push({ n: 0, messages: [], opener: o, known: ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || t.entriesRead?.opener === o.at || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
+    out.push({ n: 0, messages: [], opener: o, known: hisOpener(o) || ackedByHim || (!!t.ackedAt && t.ackedAt >= o.at) || t.entriesRead?.opener === o.at || readAfter(o, t.reactedAt) || t.messages.some((m) => readsWhatCameBefore(m) && readAfter(o, m.at)) });
   }
   // Read once per thread, not once per exchange (review round 1 of 2026-12-06, M6): whether any
   // message carries a read time, and from each place on the newest message of his that reads what

@@ -15,7 +15,7 @@
  * Pure: no store, no node-only import. The web reads it by relative path, as it reads
  * thread-answer-ack.ts; the server's routes are src/web/routes/org-threads-sweep-v1.ts.
  */
-import { cardSeenOf, type AckSeen } from './thread-answer-ack.js';
+import { cardSeenOf, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { decisionPick, entrySeen, type DecisionShape } from './choice-reads.js';
 import { choiceReadsRead } from './reads-nothing.js';
 import { cardMessages, cardView, exchangesOf, holdingAckRead, inOneRead, isInterim, seenFrom, unreadReplyOf, type CardView, type ViewThread } from './thread-view.js';
@@ -73,10 +73,12 @@ function decisionOwn(t: SweepThread, card: CardView): AckSeen[] {
  * One card as the sweep reads it: the words on `t` he has not seen (sweepUnseen), and whether the card
  * draws holding rows (`holding`: the node's "on it" under a question of his that still waits). Holding
  * rows take the card's own Acknowledge away while no answer on it can be read (web thread-card-ack.ts
- * cardAckPatch), so a card with them and nothing unseen offers none. Pure but for the switches.
+ * cardAckPatch), so a card with them and nothing unseen offers none; so does a question of his the card
+ * still owes an answer (`owes`, thread-answer-ack.ts owesHim: the same patch is null with nothing unread).
+ * Pure but for the switches.
  */
-function sweepRead(t: SweepThread, now: number, shared: ReadonlySet<string>): { unseen: SweepUnseen[]; holding: boolean } {
-  if (t.closed) return { unseen: [], holding: false };
+function sweepRead(t: SweepThread, now: number, shared: ReadonlySet<string>): { unseen: SweepUnseen[]; holding: boolean; owes: boolean } {
+  if (t.closed) return { unseen: [], holding: false, owes: false };
   return inOneRead(() => {
     const live = cardMessages(t, now);
     const on = live === t.messages ? t : { ...t, messages: live };
@@ -96,7 +98,7 @@ function sweepRead(t: SweepThread, now: number, shared: ReadonlySet<string>): { 
       if (x && isInterim(x) && !(holdingAckRead() && unreadReplyOf(x))) continue;
       out.push({ id: s.id, at, seen: x?.answer ? seenFrom(x.answer) : at });
     }
-    return { unseen: out, holding: card.waiting.some((x) => isInterim(x)) };
+    return { unseen: out, holding: card.waiting.some((x) => isInterim(x)), owes: owesHim(card) };
   });
 }
 
@@ -156,7 +158,9 @@ export interface SweepCount { recent: string[]; older: string[]; decisions: stri
  * since nothing on it can be read by time. A node's own card in the results group with nothing unseen
  * that draws holding rows is not counted: its own Acknowledge would send nothing, so the card offers
  * none (holding words he can read on a working or answered card, with threads_holding_ack off: they
- * put the card in the results group and carry no Acknowledge). The card of a task below keeps its own
+ * put the card in the results group and carry no Acknowledge), nor one with nothing unseen that owes him
+ * an answer (he followed up on a card he had read: the list holds it in the results group where he
+ * pressed, its own Acknowledge sends nothing, and the bar would count a card no key clears). The card of a task below keeps its own
  * Acknowledge there (the result it carries), so it stays counted. A thread given twice (its Watching
  * copy) counts once.
  *
@@ -173,7 +177,7 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
       met.add(c.t.id);
       const card = sweepRead(c.t, now, c.shared ?? NONE);
       const at = newestAt(card.unseen);
-      const counted = at !== null || (c.group === 'read' && !(card.holding && !c.t.owner));
+      const counted = at !== null || (c.group === 'read' && !((card.holding || card.owes) && !c.t.owner));
       const served = c.t.status5?.thread;
       const decides = served === undefined ? !counted && c.group === 'needs' : served === SWEEP_DECIDE;
       if (decides) out.decisions.push(c.t.id);

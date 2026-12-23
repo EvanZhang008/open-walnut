@@ -28,9 +28,9 @@ export function ownWordsOf(text: string | null | undefined, card: CardWords): st
   return said && said !== flat(drawn(card.description ?? '')) ? said : '';
 }
 
-/** An answer he has not read whose words are only the title: drawn whole, title included, never an Acknowledge over nothing. */
+/** Words he has not read that are only the title (an answer, or a first post that kept its row: messageRowsOf): drawn whole, title included, never an Acknowledge over nothing. */
 export function keepsTitle(b: Pick<CardBox, 'kind' | 'text' | 'ack'>, title: string | null | undefined): boolean {
-  return !!b.ack && b.kind !== 'opener' && !!b.text?.trim() && !bodyWithoutTitle(b.text, title).trim();
+  return !!b.ack && !!b.text?.trim() && !bodyWithoutTitle(b.text, title).trim();
 }
 
 /** One box as a row of the card. */
@@ -50,11 +50,25 @@ export function saysToHim(boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'
   return [boxes.decision, ...boxes.open, ...boxes.earlier].some((b) => !!b && messageRowOf(b, card).who === 'ai');
 }
 
-/** The card's boxes as its rows draw them: a row not drawn is gone, a row that asks no read has no Acknowledge. */
-export function messageRowsOf<B extends CardBoxes>(boxes: B, card: CardWords): B {
+/**
+ * The card's boxes as its rows draw them: a row not drawn is gone, a row that asks no read has no Acknowledge.
+ *
+ * Never over words he has not read that nothing else on the card reads (the class "the count holds a
+ * card no key can clear": the sweep counts every unread word of the core's one rule, thread-sweep.ts).
+ * An unread row of the AI's that says only the title or the Description has no row of its own only
+ * while the card's own Acknowledge reads it (`cardKey`: the card draws one, and no other row keeps a
+ * key, so it is drawn: cardAckKept). Anywhere else it keeps its row and its key: beside another unread
+ * row (one "Acknowledge n replies" then reads both), and on a card with no Acknowledge of its own
+ * (still at work, or waiting). Guard: tests/web/thread-sweep-ack-guard.test.ts walks the rows.
+ */
+export function messageRowsOf<B extends CardBoxes>(boxes: B, card: CardWords, cardKey = false): B {
+  const asksRead = (b: B['open'][number]): boolean => !!b.ack && messageRowOf(b, card).asks === 'read';
+  const cardReads = cardKey && !boxes.decision?.ack && !boxes.open.some(asksRead);
   let changed = false;
   const rows = (xs: B['open']): B['open'] => xs.flatMap((b) => {
     const r = messageRowOf(b, card);
+    // The AI's words he has not read, with nothing else to read them: its row and its key stay.
+    if (b.ack && r.who === 'ai' && r.asks !== 'read' && !!b.text?.trim() && !cardReads) return [b];
     if (!r.drawn) { changed = true; return []; }
     if (b.ack && r.asks !== 'read') { changed = true; return [{ ...b, ack: null }]; }
     return [b];

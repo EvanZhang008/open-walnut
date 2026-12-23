@@ -35,7 +35,7 @@
  * is an open box, with the Acknowledge the server takes for it (review round 1, S3).
  */
 import type { CardEntry, CardView, ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
-import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
+import { cardMessages, carriedNoteText, exchangesOf, hasNodeWords, hisOpener, holdingAckRead, isInterim, summaryAt, summaryUnread, toldWaits, unreadReplyOf } from './thread-view.js';
 import { descriptionOf, splitEarlier, summaryHost, type Described } from './thread-reply-view.js';
 import { askedAfterSummary, decisionApart, decisionEntryOf, decisionWordsOf, type DecisionShape } from './choice-reads.js';
 import { choiceReadsRead } from './reads-nothing.js';
@@ -197,7 +197,8 @@ const byTime = <T extends { at: string }>(xs: T[]): T[] =>
  */
 function plainBox<M extends ViewMessage>(x: ThreadExchange<M>, shared: boolean, open = false, waits = true): CardBox<M> {
   const asked = x.messages[0]?.at ?? '';
-  if (x.opener) return { key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: x.opener.text, at: x.opener.at, ack: null, exchange: x };
+  // His own first post (hisOpener) is read from the start, yet heads the card as his first message does (`opens`), never behind Earlier.
+  if (x.opener) return { key: 'opener', ackId: 'opener', kind: 'opener', messages: [], text: x.opener.text, at: x.opener.at, ack: null, exchange: x, ...(hisOpener(x.opener) ? { opens: true as const } : {}) };
   const ans = x.answer;
   const kind: BoxKind = !ans ? 'waiting' : isInterim(x) ? 'holding' : 'answer';
   const id = lastId(x);
