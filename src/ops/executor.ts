@@ -419,8 +419,13 @@ async function rawRequest(
     // The answer's own code at any status, kept apart from the words (a 5xx's message names its number).
     const named = typeof e === 'object' && typeof e?.code === 'string' ? e.code : typeof body?.code === 'string' ? body.code : undefined
     const apiCode = named && /^[a-z][a-z0-9_]{0,63}$/.test(named) ? named : undefined
+    // Two shapes name the wait too: the error's `retryAfter` (seconds), and `retryAfterMs` beside it (sendV1Error's extra).
     const wait = typeof e === 'object' ? (e as { retryAfter?: unknown }).retryAfter : undefined
-    const retryAfterMs = typeof wait === 'number' && Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) * 1000 : undefined
+    // A repeat of a message already sent names none: sent again later, it would arrive twice.
+    const extra = body as { retryAfterMs?: unknown; repeat?: unknown; duplicate?: unknown } | undefined
+    const beside = extra?.repeat === true || extra?.duplicate === true ? undefined : extra?.retryAfterMs
+    const waitMs = typeof wait === 'number' ? wait * 1000 : beside
+    const retryAfterMs = typeof waitMs === 'number' && Number.isFinite(waitMs) && waitMs > 0 ? Math.min(waitMs, 3_600_000) : undefined
     return {
       ok: false, status: res.status, ...(apiCode ? { code: apiCode } : {}), ...(retryAfterMs ? { retryAfterMs } : {}),
       message: `${API_ERROR_OPENING}${code}): ${msg}${res.status === 507 ? DISK_FULL_HINT : ''}`,

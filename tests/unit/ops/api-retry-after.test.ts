@@ -37,6 +37,16 @@ describe('an API refusal\'s wait', () => {
     }
   })
 
+  it('is read beside the error too, as a send the rate limit refused answers it', async () => {
+    answer = { status: 429, body: { error: { code: 'throttled', message: 'peer send throttled' }, retryAfterMs: 43_210 } }
+    expect(await run()).toMatchObject({ ok: false, code: 'throttled', retryAfterMs: 43_210 })
+    answer = { status: 429, body: { error: { code: 'throttled', message: 'peer send throttled' }, retryAfterMs: 'soon' } }
+    expect(await run()).not.toHaveProperty('retryAfterMs')
+    // The same words, already delivered: a wait would have a script send them twice.
+    answer = { status: 429, body: { error: { code: 'throttled', message: 'the same words were just sent to this session' }, retryAfterMs: 300_000, repeat: true } }
+    expect(await run()).not.toHaveProperty('retryAfterMs')
+  })
+
   it('is absent when the answer names none or a junk one, and capped at an hour', async () => {
     answer = { status: 503, body: { error: { code: 'queue_full', message: 'full' } } }
     expect(await run()).not.toHaveProperty('retryAfterMs')

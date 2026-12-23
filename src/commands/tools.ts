@@ -469,12 +469,16 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
       const lost = r.result === undefined && (r.lost || /^Walnut request (timed out|failed)/.test(r.message))
       // A lost answer: the call's id and how to read it ride the one error (its notes and its detail); stdout stays empty.
       const lostDetail = lost ? lostCallDetail(name, callId) : undefined
-      const notes = lost ? lostLines().split('\n') : r.unreachable ? awayLines(name, parsed) : []
+      // A refusal that passes by itself says when: a script that cannot read it drops the call (2026-12-23: 28 task_send).
+      const wait = !lost && r.retryAfterMs !== undefined ? r.retryAfterMs : undefined
+      const notes = lost ? lostLines().split('\n') : r.unreachable ? awayLines(name, parsed)
+        : wait !== undefined ? [`Try again in ${Math.ceil(wait / 1000)} s.`] : []
+      const waitDetail = wait !== undefined && r.result === undefined ? { retryAfterMs: wait } : undefined
       // No Walnut answered (the server and the daemon inside it restarting): the code printed below is
       // kept for the real-use monitor, told with the session's next answered call (providers/session-no-answer.ts).
       noteSessionFailure(name, opFailureCode(r.message))
       // An op's partial result keeps its place on stdout (with --json, it is the error's detail).
-      fail(opFailureCode(r.message), r.message, 1, { notes, detail: lostDetail, partial: r.result, asWritten: refusedAsWritten(r), answer: r.unreachable ? null : answerKey(r.status, r.code) })
+      fail(opFailureCode(r.message), r.message, 1, { notes, detail: lostDetail ?? waitDetail, partial: r.result, asWritten: refusedAsWritten(r), answer: r.unreachable ? null : answerKey(r.status, r.code) })
       return
     }
     // A 200 with an EMPTY body leaves result undefined, and JSON.stringify would
