@@ -389,6 +389,8 @@ struct OrgThreadsView: View {
                 .padding(.bottom, 240)
                 .opacity(hides ? 0 : 1)
             }
+            // Pulled down with the list, as in the letters; a scroll above it leaves it up while he types.
+            .scrollDismissesKeyboard(.interactively)
             .environment(\.orgThreadConversationEnds, ends)
             .environment(\.orgThreadConversationOpened, conversationOpener)
             .coordinateSpace(.named(Self.scrollSpace))
