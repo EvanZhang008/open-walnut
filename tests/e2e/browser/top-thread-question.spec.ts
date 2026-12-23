@@ -8,8 +8,8 @@
  * reason, and one that asks with no choices. Invented harbour data.
  */
 import fs from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
-import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { MOCK_SESSION_ID, mockSession, open, refuseMockRpc, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -70,6 +70,15 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
+/** The top's box stood still for a while: its fit has run (it runs a frame or two after what changed it). */
+async function settled(room: Locator): Promise<void> {
+  await room.evaluate((el) => new Promise<void>((done) => {
+    let was = '', same = 0
+    const look = () => { const r = el.getBoundingClientRect(); const now = `${r.top},${r.height},${(el as HTMLElement).dataset.room}`; same = now === was ? same + 1 : 0; was = now; if (same >= 12) done(); else requestAnimationFrame(look) }
+    look()
+  }))
+}
+
 test('in every room the card says what he decides, the arrows page, and nothing of it is an empty frame', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -86,20 +95,25 @@ test('in every room the card says what he decides, the arrows page, and nothing 
   if (await show.isVisible().catch(() => false)) await show.click()
   await expect(top).toHaveAttribute('data-form', 'card', { timeout: 30_000 })
   const seen: string[] = []
-  for (const [width, height] of [[1600, 1300], [1280, 900], [1280, 800], [1280, 700], [1280, 600], [900, 800], [390, 844], [390, 700]] as const) {
+  for (const [width, height] of [[1600, 1300], [1280, 900], [1280, 800], [1280, 700], [1280, 600], [900, 800], [390, 844], [390, 700], [390, 520], [390, 420]] as const) {
     await page.setViewportSize({ width, height })
     for (const [id, ask] of [[LETTER, ASK], [PLAIN, ASK2]] as const) {
-      await page.waitForTimeout(350)
+      await settled(room)
       if ((await top.getAttribute('data-thread-id')) !== id) await top.getByTestId(id === LETTER ? 'top-thread-prev' : 'top-thread-next').click()
       await expect(top).toHaveAttribute('data-thread-id', id)
-      await page.waitForTimeout(250)
-      const level = `${await room.getAttribute('data-room')}${(await room.getAttribute('data-words')) !== null ? '+words' : ''}`
+      // He turns to the chat: paging holds the height it had (the last test), and this one reads each card's own.
+      await hist.dispatchEvent('wheel')
+      await settled(room)
+      const level = `${await room.getAttribute('data-room')}${(await room.getAttribute('data-words')) !== null ? '+words' : ''}${(await room.getAttribute('data-question')) !== null ? '+question' : ''}`
       const where = `${width}x${height} ${id === LETTER ? 'five choices' : 'no choices'} at ${level}`
       seen.push(where)
       await shot(page, `${width}x${height}-${id === LETTER ? 'five' : 'none'}-${level}`)
       const question = top.getByTestId('org-thread-decision-question')
       await expect(question, where).toBeInViewport({ ratio: 1 })
       await expect(question, where).toContainText(ask)
+      // Whole, not its first words: only a room of a few lines gives it one.
+      if (height >= 700) expect(level, where).not.toMatch(/^(min|box)$/)
+      if (!/^(min|box)$/.test(level)) expect(await question.evaluate((el) => Math.max(el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth)), where).toBeLessThanOrEqual(1)
       await expect(top.getByTestId('top-thread-pos'), where).toBeInViewport({ ratio: 1 })
       expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight), where).toBeLessThanOrEqual(1)
       // The words that scroll keep about three lines, or all they have, or they are not drawn at all.
@@ -133,13 +147,15 @@ test('paging moves nothing under the card: the top keeps its height until he tur
   const show = top.getByTestId('top-thread-show')
   if (await show.isVisible().catch(() => false)) await show.click()
   await expect(top).toHaveAttribute('data-form', 'card', { timeout: 30_000 })
-  await page.waitForTimeout(500)
+  if ((await top.getAttribute('data-thread-id')) !== LETTER) await top.getByTestId('top-thread-prev').click()
+  await hist.dispatchEvent('wheel')
+  await settled(room)
   const row = hist.locator('.session-msg', { hasText: 'TQ_ROW 10' }).first()
   const look = async () => ({ top: Math.round((await room.boundingBox())!.height), row: Math.round((await row.boundingBox())!.y), card: Math.round((await top.boundingBox())!.height) })
   const seen = [await look()]
   for (let k = 0; k < 4; k++) {
-    await top.getByTestId('top-thread-next').click()
-    await page.waitForTimeout(350)
+    await top.getByTestId(k % 2 === 0 ? 'top-thread-next' : 'top-thread-prev').click()
+    await settled(room)
     seen.push(await look())
     if (k < 2) await shot(page, `paged-${k + 1}`)
   }
@@ -151,7 +167,31 @@ test('paging moves nothing under the card: the top keeps its height until he tur
   await row.hover()
   await page.mouse.wheel(0, -40)
   await expect.poll(async () => { const s = await look(); return Math.abs(s.top - s.card) }).toBeLessThanOrEqual(14)
-  await expect(room).not.toHaveAttribute('data-over', '')
+  await expect(room).not.toHaveAttribute('data-held', '')
+})
+
+test('an answer the server refuses brings its card back and says so, though he was moved on', async ({ page }) => {
+  await pinPageFlags(page, FLAGS)
+  await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('TQ_LAST', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickMode(page, panel, 'on')
+  await closeMenus(page)
+  await page.setViewportSize({ width: 1600, height: 1300 })
+  const top = panel.getByTestId('top-thread')
+  const show = top.getByTestId('top-thread-show')
+  if (await show.isVisible().catch(() => false)) await show.click()
+  if ((await top.getAttribute('data-thread-id')) !== LETTER) await top.getByTestId('top-thread-prev').click()
+  await expect(top).toHaveAttribute('data-thread-id', LETTER)
+  // The send is refused, a moment late: he is on the next card by then.
+  await refuseMockRpc(page, 'session:send', 'down', 1_500)
+  await top.getByTestId('org-answer-option').filter({ hasText: 'Tomorrow at nine' }).click()
+  await expect(top).toHaveAttribute('data-thread-id', PLAIN, { timeout: 5_000 })
+  await expect(top).toHaveAttribute('data-thread-id', LETTER, { timeout: 20_000 })
+  await expect(top.getByTestId('top-thread-answered')).toHaveText('Your answer was not sent')
+  await expect(top.getByTestId('org-answer-option').filter({ hasText: 'Tomorrow at nine' })).toBeEnabled()
 })
 
 test('his answer brings the next card at once, the bar says what he chose, and a press on it goes back', async ({ page }) => {

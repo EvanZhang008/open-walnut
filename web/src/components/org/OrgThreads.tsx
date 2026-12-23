@@ -104,7 +104,7 @@ import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardEarlierOpen, CardHeadLine, CardWords, titleOnly } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
-import { CardDecisionBoxes, type DecisionKind } from './thread-card-decision';
+import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
 import { CardField } from './thread-card-field';
@@ -355,7 +355,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxThread = useMemo(() => (held ? storedOfHeld(rows?.t ?? t, heldWords?.boxReply ?? null) : rows?.t ?? t), [held, rows, t, heldWords?.boxReply]);
   const boxView = useMemo(() => (held ? cardView(boxThread, shared, replyCard ? { reply: true } : undefined) : rowCard), [held, boxThread, shared, replyCard, rowCard]);
   const boxCard = useMemo(() => (known ? { ...card, entries: [], waiting: [] } : boxView), [card, boxView, known]);
-  const decisionKind: DecisionKind | null = !boxed ? null : heldItem && owner ? 'held' : oneCard && letter ? 'letter' : choice ? 'choice' : held && needs ? 'behind' : needs ? 'needs' : null;
+  const decisionKind: DecisionKind | null = !boxed ? null : decisionKindOf({ t, held: !!held, item: !!heldItem && !!owner, oneCard, letter, choice });
   const drawnBoxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
   // A formal thread's Description (thread-description.ts), decided once here for its head and its boxes (review r1 of 2026-12-18, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.

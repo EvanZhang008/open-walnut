@@ -5,7 +5,7 @@
  * so its boxes, choices, letter, Acknowledge and field are that card's own and every write goes to the
  * task that owns it. What differs is the place: the card stays where it is after his press (a list
  * takes it away), and it says whose it is; that name is the one control that leaves for the task.
- * Under a chat card that shows its words already it draws its decision alone (`decisionOnly`).
+ * Under a chat card that shows its words already it draws its decision alone (`decisionOnly`, ThreadDecisionOnly.tsx).
  *
  * Seen from a task that leads the owner, his reply goes the way the leader's own list sends it: filed
  * on the owner's record, kept while the owner is away, and the leader's session told what he said.
@@ -13,6 +13,7 @@
 import { useMemo, useRef } from 'react';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
+import type { OrgThread } from '@/api/org-threads';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { useStoreTask } from '@/contexts/TasksContext';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -27,6 +28,7 @@ import { SessionCardStream } from './card-stream-provider';
 import { ThreadItem } from './OrgThreads';
 import type { OrgThreadsState } from './org-threads-state';
 import { offersDecision } from './thread-cards-tree-model';
+import { ThreadDecisionOnly } from './ThreadDecisionOnly';
 import { useAckStay } from './useAckStay';
 import { COVER_LIST_PROPS } from './leave-motion-names';
 import { FROM_BELOW, SeenElsewhere } from './thread-origin';
@@ -44,28 +46,22 @@ function stayingState(listed: OrgThreadsState): OrgThreadsState {
 /** With the words the owner's session is writing on it now, as its own Threads list shows them. */
 export function ThreadRefCard(props: ThreadRefCardProps) {
   const owner = useStoreTask(props.node);
-  if (props.decisionOnly) return <DecisionCard {...props} />;
-  return <SessionCardStream sessionId={owner ? resolveTaskSessionId(owner) : null}><WholeCard {...props} /></SessionCardStream>;
-}
-
-function WholeCard(props: ThreadRefCardProps) {
-  const listed = useOrgThreads(props.node, true);
-  // Without the list's own "taken away" marks: here the card is redrawn in place by its record.
-  const state = useMemo(() => stayingState(listed), [listed]);
-  return <RefCard {...props} state={state} />;
+  return <SessionCardStream sessionId={owner ? resolveTaskSessionId(owner) : null}>{props.decisionOnly ? <DecisionCard {...props} said={props.decisionOnly.said} /> : <RefCard {...props} />}</SessionCardStream>;
 }
 
 /** His choice greys it where it stands, saying what he chose, as in a list (useAckStay); then it is gone, and the chat card is the one it was. */
-function DecisionCard(props: ThreadRefCardProps) {
-  const { state, provide, greyed } = useAckStay(useOrgThreads(props.node, true), `ref:${props.node}:${props.id}`, { node: props.node });
-  const t = state.threads?.find((x) => x.id === props.id && !x.owner);
-  if (!t || (!offersDecision(t) && !greyed.stays.has(t.id))) return null;
-  return provide(<RefCard {...props} state={state} />);
-}
-
-function RefCard({ viewer, node, id, below, compact, decisionOnly, end, state }: ThreadRefCardProps & { state: OrgThreadsState }) {
+function DecisionCard({ viewer, node, id, below, said }: ThreadRefCardProps & { said: string }) {
+  const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node });
   const all = state.threads;
   const t = all?.find((x) => x.id === id && !x.owner);
+  const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });
+  if (!t) return state.error && !all ? <UnavailableState size="row" title={THREAD_NOT_READ} /> : null;
+  if (!offersDecision(t) && !greyed.stays.has(t.id)) return null;
+  return provide(<ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={followUp} now={now} tasks={tasks} said={said} />);
+}
+
+/** What a card of `node`'s thread `t` needs away from its list: its task, its tasks, and where his words go. */
+function useRefParts({ viewer, node, below, all, t }: { viewer: string; node: string; below: boolean; all: readonly OrgThread[] | null | undefined; t: OrgThread | undefined }) {
   const owner = useStoreTask(node) ?? undefined;
   const now = useMinuteNow();
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
@@ -74,14 +70,24 @@ function RefCard({ viewer, node, id, below, compact, decisionOnly, end, state }:
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const keys = useRef(new Map<string, string>());
   const followUp: OnFollowUp = below ? leaderFollowUp(viewer, node, t?.askId, keys.current) : sessionId ? threadFollowUp(send, sessionId) : null;
+  return { owner, now, shared, tasks, followUp };
+}
+
+function RefCard({ viewer, node, id, below, compact, end }: ThreadRefCardProps) {
+  const listed = useOrgThreads(node, true);
+  // Without the list's own "taken away" marks: here the card is redrawn in place by its record.
+  const state = useMemo(() => stayingState(listed), [listed]);
+  const all = listed.threads;
+  const t = all?.find((x) => x.id === id && !x.owner);
+  const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });
   const from = (viewer !== node || end) && <div className="thread-ref-head">{viewer !== node && <ThreadRefFrom node={node} />}{end && <span className="thread-ref-end">{end}</span>}</div>;
   // Not on screen yet, or not to be had: said, never an empty place.
   if (!t) {
-    return <div className="thread-ref-card" data-testid="thread-ref-card" data-thread-id={id} data-owner={node} data-away="true">{from}{state.error || all ? <UnavailableState size="row" title={state.error ? THREAD_NOT_READ : THREAD_NOT_LISTED} detail={listed.error ?? undefined} /> : <LoadingState size="row" title={THREAD_LOADING} />}</div>;
+    return <div className="thread-ref-card" data-testid="thread-ref-card" data-thread-id={id} data-owner={node} data-away="true">{from}{listed.error || all ? <UnavailableState size="row" title={listed.error ? THREAD_NOT_READ : THREAD_NOT_LISTED} detail={listed.error ?? undefined} /> : <LoadingState size="row" title={THREAD_LOADING} />}</div>;
   }
   return (
-    <div className="thread-ref-card" data-testid="thread-ref-card" data-thread-id={id} data-owner={node} {...(decisionOnly ? { 'data-decision-only': '' } : {})}>
-      {!decisionOnly && from}
+    <div className="thread-ref-card" data-testid="thread-ref-card" data-thread-id={id} data-owner={node}>
+      {from}
       <SeenElsewhere.Provider value={viewer !== node}>
       <ul className="org-thread-list" {...COVER_LIST_PROPS}>
         <ThreadItem t={t} all={all ?? []} shared={shared} tasks={tasks} state={state} onFollowUp={followUp}

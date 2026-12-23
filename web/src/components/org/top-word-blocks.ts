@@ -1,3 +1,6 @@
+/** The decision's own words, fitted by themselves at one level (SessionActionStrip decisionWordsRoom). */
+export const DECISION_WORDS_BLOCK = '.org-thread-decision-words';
+
 /**
  * The blocks of a card's words that give way in the top of a chat, one list for both readers: the
  * room's fit (SessionActionStrip floorWords keeps each one's floor of lines) and the fade with "Show
@@ -6,7 +9,7 @@
  * and the reply box). Ratchet: tests/web/top-word-blocks.test.ts.
  */
 export const TOP_WORD_BLOCKS = [
-  '.org-thread-summary', '.org-thread-entries', '.org-thread-desc', '.org-thread-unread', '.org-thread-conversation', '.ask-card-detail', '.org-thread-decision-words',
+  '.org-thread-summary', '.org-thread-entries', '.org-thread-desc', '.org-thread-unread', '.org-thread-conversation', '.ask-card-detail', DECISION_WORDS_BLOCK,
 ] as const;
 
 /** The list as one selector list. */

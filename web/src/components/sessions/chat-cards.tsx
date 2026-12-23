@@ -23,7 +23,7 @@ import { useChatThreadsSettled } from './chat-cards-threads';
 import { ChatThreadCard, type ChatWordsProps } from './chat-thread-card';
 import { useThreadsOf } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
-import { writtenIsShown } from './chat-thread-card-model';
+import { lightPartOf, writtenIsShown } from './chat-thread-card-model';
 import { useWrittenReply } from './written-replies';
 
 /**
@@ -72,12 +72,13 @@ export function ChatCardPieces({ pieces: chat, msgId, rowAt, rowThreads, streami
 }) {
   // The piece still written while the reply streams is the one holding its last words, wherever a fold put it.
   const { pieces, tail } = chat;
+  const rowCards = pieces.flatMap((p) => (p.kind === 'card' && !lightPartOf(p, p.text) ? [p.thread] : [])).join(' ');
   return (
     <>
       {pieces.map((p, i) => {
         // The first piece keeps the reply's own scope, so nothing of it is built again when a card arrives below it.
         const scope = i === 0 ? msgId : `${msgId ?? ''}:p${i}`;
-        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowId={msgId} rowThreads={rowThreads} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === tail} md={md} />;
+        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowId={msgId} rowThreads={rowThreads} rowCards={rowCards} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === tail} md={md} />;
         const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === tail);
         return text ? <RichMarkdown key={`w${i}`} text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} /> : null;
       })}

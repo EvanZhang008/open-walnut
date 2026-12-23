@@ -53,6 +53,16 @@ import { CardFieldSlotContext, type CardFieldSlot } from './card-field-slot';
 export const DECISION_KINDS = ['held', 'behind', 'needs', 'letter', 'choice'] as const;
 export type DecisionKind = typeof DECISION_KINDS[number];
 
+/**
+ * Which decision body a boxed card draws, null when it asks none: his task's ask while its item is in
+ * (`item`), a letter's buttons, a Board choice's, his task's ask a step behind its item, else the
+ * thread's own decision. One rule for the card and for its decision drawn by itself (ThreadDecisionOnly). Pure.
+ */
+export function decisionKindOf(a: { t: Pick<OrgThread, 'closed' | 'askedIn' | 'state'>; held: boolean; item: boolean; oneCard: boolean; letter: boolean; choice: boolean }): DecisionKind | null {
+  const needs = (a.oneCard || a.held) && !a.t.closed && !a.t.askedIn && a.t.state === 'needs';
+  return a.item ? 'held' : a.oneCard && a.letter ? 'letter' : a.choice ? 'choice' : a.held && needs ? 'behind' : needs ? 'needs' : null;
+}
+
 /** The card's boxes as ThreadCardBoxes takes them, but the decision's parts (given here). */
 type BoxesProps = Omit<Parameters<typeof ThreadCardBoxes>[0], 'decision' | 'boxes'>;
 

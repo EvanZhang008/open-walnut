@@ -179,7 +179,8 @@ describe('every kind of card that draws a combined box has Compact and Undo in i
     const PARENTS: Record<string, string[]> = {
       ThreadCard: ['web/src/components/org/OrgThreads.tsx'],
       PoppedThreadCard: ['web/src/components/org/OrgThreads.tsx'],
-      CardDecisionBoxes: ['web/src/components/org/OrgThreads.tsx'],
+      // ThreadDecisionOnly draws the decision's box alone (no open or earlier box): it has no combined box to compact.
+      CardDecisionBoxes: ['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/ThreadDecisionOnly.tsx'],
     }
     for (const [name, parents] of Object.entries(PARENTS)) {
       const at = FILES.filter((f) => new RegExp(`<${name}\\b`).test(code(f)))

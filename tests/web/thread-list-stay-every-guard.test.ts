@@ -32,6 +32,7 @@ type AckStayOpts = import('../../web/src/components/org/useAckStay').AckStayOpts
 const CALLERS: Record<string, { list: true } | { list: false; why: string }> = {
   'web/src/components/org/OrgThreads.tsx': { list: true },
   'web/src/components/actions/SessionActionStrip.tsx': { list: false, why: 'the one card above a chat, not a Threads list' },
+  'web/src/components/org/ThreadRefCard.tsx': { list: false, why: 'one decision under the chat card that names its thread, not a Threads list' },
 }
 
 /** `src` as code only: comments and every string, template and pattern blanked, each index kept. */

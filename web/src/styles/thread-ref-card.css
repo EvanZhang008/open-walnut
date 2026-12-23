@@ -7,7 +7,5 @@
 .thread-ref-end { flex: none; margin-left: auto; }
 /* Where a clicked thread link stood: the floating card is placed by it (org/ThreadPeek.tsx). */
 .thread-peek-spot { position: fixed; pointer-events: none; }
-/* The decision alone, under a chat card that shows the thread's title and words already: no frame of its
-   own, and of its card only the question, the choices and the field. */
-.thread-ref-card[data-decision-only] .org-thread { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }
-.thread-ref-card[data-decision-only] :is(.org-thread-head, .org-thread-tldr, .org-thread-summary, .org-thread-conversation, .org-thread-boxes-ground > :not(.org-thread-boxes), .org-thread-boxes > :not(.is-decision), .is-decision > .org-thread-decision-words) { display: none; }
+/* Its decision alone, under a chat card that has the frame (org/ThreadDecisionOnly.tsx): none of its own. */
+.org-thread.thread-decision-only { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }

@@ -297,6 +297,8 @@ interface CardBoxesProps {
    * hands its words to its head too (so its TLDR is none of its sentences); drawn on a formal thread only.
    */
   description: ThreadDescription | null;
+  /** The card around these boxes draws the description row itself (a chat card): none here, nor its Add key. */
+  describedAbove?: true;
   /**
    * The card waits on his decision, as the card itself says it: the one value its own "Acknowledge n
    * replies" reads too (CardAckAll.tsx), so a combined box knows whether that key is drawn. Never
@@ -312,7 +314,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, reply = null }: CardBoxesProps) {
+function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, reply = null }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -422,7 +424,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const earlierRow = hidden.length > 0 && !compact && (!formal || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
-  const descriptionRow = description || ((formal || below) && !compact && !ownDescriptionOf(t)) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
+  const descriptionRow = !describedAbove && (description || ((formal || below) && !compact && !ownDescriptionOf(t))) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
   return (<>
     {descriptionRow}

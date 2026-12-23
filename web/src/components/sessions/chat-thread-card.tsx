@@ -57,7 +57,7 @@ import type { ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import type { OrgThread } from '@/api/org-threads';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { useExperimentalFlags } from '@/hooks/useExperimental';
+import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -72,7 +72,7 @@ import { useWordsWritten } from '@/components/org/thread-words-held';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
-import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
+import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, sameWords } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
 import { offersDecision } from '@/components/org/thread-cards-tree-model';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
@@ -107,7 +107,7 @@ export interface ChatWordsProps { cwd?: string | undefined; host?: string | unde
 export { CHAT_CARD_ROWS };
 const UNKNOWN_TITLE = 'A thread';
 
-export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, scope, streaming, md }: {
+export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
   /** The reply row's time: an answer read from the row is filed at it. */
   rowAt: string;
@@ -115,6 +115,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   rowId?: string | undefined;
   /** The row's thread entries as served (`thread`, `wrote`): the one of this thread names when its turn filed the part (ReplyThread.turnAt). */
   rowThreads?: readonly ReplyThread[] | undefined;
+  /** The threads the row draws full cards for, by the ids it names: a card whose thread was merged into one of them leaves its decision to that card. */
+  rowCards?: string | undefined;
   /** The reply row is still written: its time is the client's and its answer still grows, so no Acknowledge yet. */
   rowStreaming: boolean;
   /** The words' scope for the renderer (one per piece of the row). */
@@ -159,14 +161,14 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const drawnAt = drawnAtOf(rowAt, rowStreaming);
   const cardsDrawn = useThreadCardsHeard(drawn, t ? at.id : undefined, drawnAt);
   const standing = useMemo(() => liveStandingOf(own, words, cardsDrawn.older), [cardsDrawn.older, own, words]);
-  usePutDrawnCard(drawn, key, t ? { thread: at.id, at: drawnAt, closed: piece.closed, words, standing } : null);
+  // A light card asks nothing of him: never an Acknowledge, whatever its standing, and greyed. Light from its own
+  // end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
+  const light = !!t && lightPartOf(piece, words);
+  usePutDrawnCard(drawn, key, t ? { thread: at.id, at: drawnAt, closed: piece.closed, words, standing, light } : null);
   const answer = standing?.answer ?? null;
   const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
   const press = marks?.press;
   const failed = marks?.failed;
-  // A light card asks nothing of him: never an Acknowledge, whatever its standing, and greyed. Light from its own
-  // end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
-  const light = !!t && lightPartOf(piece, words);
   const ack = answer?.ack ?? null;
   const title = t?.title || there?.title || where.title || piece.tag?.title || (at.gone ? GONE_TITLE : UNKNOWN_TITLE);
   // Its words as drawn under the title, never saying the title again (thread-tldr.ts bodyWithoutTitle).
@@ -277,24 +279,31 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const replyStays = useReplyStay(reply.goingAt, cardRef);
   // Nor while he writes its title or description.
   const writing = useWordsWritten(t?.id);
-  const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing);
-  const asks = cardAsksOf(folded);
   // The thread waits on his decision: its newest card here asks it, with the thread card's own question,
-  // choices and field (org/ThreadRefCard.tsx), and nothing else (2026-12-23, his walk: "for you to decide"
-  // over an Acknowledge, and no choices). Drawn on after his choice, while that says what he chose.
+  // choices and field (org/ThreadDecisionOnly.tsx), and nothing else (2026-12-23, his walk: "for you to
+  // decide" over an Acknowledge, and no choices). Drawn on after his choice, while that says what he chose.
   const Decision = host?.refCard;
-  const decides = !!t && !!Decision && !light && !folded && !rowStreaming && !cardsDrawn.newer.length && offersDecision(t);
+  const boxes = useExperimental('threads_card_boxes'), oneCard = useExperimental('threads_one_card');
+  const boxed = boxes && oneCard;
+  const asksIt = !!t && boxed && !!Decision && !light && !rowStreaming && !cardsDrawn.newer.some((c) => !c.light) && !(at.id !== piece.thread && rowCards?.split(' ').includes(at.id));
+  const decides = asksIt && offersDecision(t) && !t.askedIn;
   const [decided, setDecided] = useState(false);
   if (decides && !decided) setDecided(true);
+  // Nor under a light row of its thread while it asks, or says what he chose.
+  const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing || (asksIt && (decides || decided)));
+  const asks = cardAsksOf(folded, decides);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
   // Its head's line (CardHeadName below, the same call), and its words as drawn under it: never opening with that line again (thread-tldr.ts bodyWithoutHead).
   // Its words count only while drawn: a fold shut draws none, so its head keeps its line (review r1 of 2026-12-19, P2).
   const wordsDrawn = folded && !opened ? null : shown;
   const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });
-  const headLine = useHeadLine(headOf, { drawn: headDrawn, desc: headDesc });
+  const ownLine = useHeadLine(headOf, { drawn: headDrawn, desc: headDesc });
+  // The question its decision box asks right below is not its head's line too.
+  const askedBelow = decided && asksIt && sameWords(ownLine, t?.heldAsk?.ask ?? t?.ask);
+  const headLine = askedBelow ? null : ownLine;
   const drawnWords = useMemo(() => bodyWithoutHead(shown, headLine), [shown, headLine]);
-  const replyKey = asks.reply && !decides ? reply.key : null;
+  const replyKey = asks.reply ? reply.key : null;
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
   // the store records (his press here or in the Threads list, or read another way), after a reload too.
   const kind = decides ? null : light ? 'light' : t ? standing?.foot ?? null : null;
@@ -317,7 +326,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const latest = folded || (light && look?.kind === 'line' && look.link === 'latest') ? { threadId: at.id, onOpen: () => open(at) } : null;
   // The white card's Acknowledge, its box's: only on a card that asks. Its one answer is AI words he has not
   // read, never hidden for what it repeats (thread-message-rows.ts, review r2 M1).
-  const boxAck = asks.ack && !decides ? ack : null;
+  const boxAck = asks.ack ? ack : null;
   const rowLook = light || folded;
   const rename = useWordsEdit<HTMLButtonElement>();
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
@@ -339,7 +348,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card whose thread is read, here or in the task that holds it (threads_conversation_status, amendment 1). */}
-      {headOf && <CardIdWordsOf id={headOf.id}><CardHeadName t={headOf} drawn={headDrawn} desc={headDesc} line={headLine} /></CardIdWordsOf>}
+      {headOf && !askedBelow && <CardIdWordsOf id={headOf.id}><CardHeadName t={headOf} drawn={headDrawn} desc={headDesc} line={headLine} /></CardIdWordsOf>}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
       {t && !folded && !light && <ChatCardDescription t={t} state={state} row={seenCard.row} description={description} />}
       {folded ? opened && <>
@@ -356,7 +365,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           {drawnWords && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
         {reply.sent}
-        {decided && t && Decision && host?.chat && !folded && !cardsDrawn.newer.length && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly />}
+        {decided && asksIt && t && Decision && host?.chat && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly={{ said: words }} />}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {(boxAck || grey?.seat === 'foot' || ((failed || markFailed) && !line) || (!line && replyKey)) && (
           <div className="org-thread-entry-meta chat-thread-card-foot">

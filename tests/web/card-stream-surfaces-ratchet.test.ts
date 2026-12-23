@@ -50,7 +50,8 @@ const STREAMED: Record<string, string[]> = {
   'web/src/components/sessions/ThreadsOnlyView.tsx': ['props.sessionId'],
   [`${ORG}/TopThread.tsx`]: ['props.sessionId'],
   [`${ORG}/OrgTaskRail.tsx`]: ['streamSession'],
-  [`${ORG}/ThreadRefCard.tsx`]: ['owner ? resolveTaskSessionId(owner) : null'],
+  // One provider for its two cards: the whole one, and the decision alone.
+  [`${ORG}/ThreadRefCard.tsx`]: ['owner ? resolveTaskSessionId(owner) : null', 'owner ? resolveTaskSessionId(owner) : null'],
 }
 
 interface Decl { name: string; at: number; isDefault: boolean }

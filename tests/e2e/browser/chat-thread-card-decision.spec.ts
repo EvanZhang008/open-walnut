@@ -13,6 +13,7 @@ import { pinPageFlags } from './page-flags'
 import { pickCards } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { answerTaskList } from './task-list-stub'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -23,20 +24,28 @@ const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'thr
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const PRICE = 'th-00000000ce01', FENCE = 'th-00000000ce02'
+// OLD was merged into ROOF, which waits on him; the reply's card names OLD.
+const PRICE = 'th-00000000ce01', FENCE = 'th-00000000ce02', OLD = 'th-00000000ce03', ROOF = 'th-00000000ce04'
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 const REPLY_AT = at(20)
 const FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
 const QUESTION = 'CD_Q From which day does the winter price start?'
 const PRICE_WORDS = 'CD_PRICE Last year it started on the first of November, and two guests asked why so early.'
 const FENCE_WORDS = 'CD_FENCE The fence is painted; both gates close.'
+const ROOF_WORDS = 'CD_ROOF The roof leaks over the shed door.'
+const ROOF_Q = 'CD_ROOFQ Do we mend the roof or cover it?'
+const LIGHT = 'CD_LIGHT The price list is still being checked.'
 const CHOICES = ['1 November', '15 November', '1 December']
-const endOf = (id: string) => `<walnut-card thread="${id}" state="${id === PRICE ? 'needs' : 'answered'}" latest="Filed"/>`
-const PARTS: Array<[string, string]> = [[PRICE, PRICE_WORDS], [FENCE, FENCE_WORDS]]
+const endOf = (id: string) => `<walnut-card thread="${id}" state="${id === FENCE ? 'answered' : 'needs'}" latest="Filed"/>`
+const PARTS: Array<[string, string]> = [[PRICE, PRICE_WORDS], [FENCE, FENCE_WORDS], [OLD, ROOF_WORDS]]
 const RAW = PARTS.map(([id, words]) => [cardOpenLine(id), words, endOf(id)].join('\n')).join('\n\n')
+// A newer row of the price's thread that only says the work goes on: one light line, which takes no decision off the card above it.
+const LIGHT_RAW = [cardOpenLine(PRICE), LIGHT, `<walnut-card thread="${PRICE}" state="working" latest="Checking"/>`].join('\n')
 const ROWS = [
   { role: 'user', msgId: 'cd-1', timestamp: at(21), text: 'CD_ASK how do the price and the fence stand?' },
-  { role: 'assistant', msgId: 'cd-2', timestamp: REPLY_AT, text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${endOf(id)}`).join('\n') },
+  { role: 'assistant', msgId: 'cd-2', timestamp: REPLY_AT, text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${endOf(id)}`).join('\n'), wrote: [{ id: PRICE, title: 'Winter price' }, { id: FENCE, title: 'Fence' }, { id: ROOF, title: 'Roof' }] },
+  { role: 'user', msgId: 'cd-2b', timestamp: at(16), text: 'CD_MORE is the list checked?' },
+  { role: 'assistant', msgId: 'cd-3', timestamp: at(15), text: LIGHT, hidden: `${cardOpenLine(PRICE)}\n<walnut-card thread="${PRICE}" state="working" latest="Checking"/>` },
 ]
 
 test.setTimeout(240_000)
@@ -49,10 +58,12 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Garden ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
   lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead.task)
-  const thread = (id: string, title: string, words: string, more: object) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', reply: words, replyAt: FILED_AT, createdAt: at(60), updatedAt: FILED_AT, messages: [], ...more })
+  const thread = (id: string, title: string, words: string, more: object) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', reply: words, replyAt: FILED_AT, createdAt: at(60), updatedAt: FILED_AT, messages: [{ id: `tm-${id.slice(3, -2)}${id.slice(-2)}`, at: at(60), text: 'CD_OLD a question from before', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(50), answer: { text: 'CD_OLD an answer from before', at: at(59), sid: MOCK_SESSION_ID } }], ...more })
   writeLeadThreads(walnutHome, lead.task, [
     thread(PRICE, 'Winter price', PRICE_WORDS, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
     thread(FENCE, 'Fence', FENCE_WORDS, {}),
+    thread(OLD, 'Old roof', ROOF_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
+    thread(ROOF, 'Roof', ROOF_WORDS, { state: 'needs', ask: ROOF_Q, askId: 'ak-00000000ce04', needsAt: FILED_AT, options: [{ id: 'o-0', label: 'Mend it' }, { id: 'o-1', label: 'Cover it' }] }),
   ])
 })
 
@@ -68,36 +79,52 @@ test('a card that waits on his decision asks it with its choices, and never an A
   await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     if (new URL(route.request().url()).searchParams.get('raw') !== '1') return route.fallback()
-    await route.fulfill({ json: { messages: ROWS.map((r) => ({ ...r, ...(r.msgId === 'cd-2' ? { rawText: RAW } : {}) })), cursor: ROWS.length, delta: false } })
+    await route.fulfill({ json: { messages: ROWS.map((r) => ({ ...r, ...(r.msgId === 'cd-2' ? { rawText: RAW } : r.msgId === 'cd-3' ? { rawText: LIGHT_RAW } : {}) })), cursor: ROWS.length, delta: false } })
   })
+  // The lead's task holds the mocked session: his choice goes there, as in his chat.
+  const tasks = ((await (await request.get('/api/tasks')).json()) as { tasks: Array<{ id: string }> }).tasks
+  await answerTaskList(page, () => tasks.map((t) => (t.id === lead.task ? { ...t, session_id: MOCK_SESSION_ID, session_ids: [MOCK_SESSION_ID] } : t)))
   const hist = await open(page)
   await waitForWs(page)
   await expect(hist).toContainText('CD_ASK', { timeout: 60_000 })
   await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
   const card = (id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
-  const price = card(PRICE), fence = card(FENCE)
+  const price = card(PRICE).first(), fence = card(FENCE), roof = card(OLD)
 
   await expect(price.getByTestId('org-thread-decision-question')).toBeVisible({ timeout: 30_000 })
   await expect(price.getByTestId('org-thread-decision-question')).toContainText(QUESTION)
   await expect(price.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(CHOICES.length)
-  await page.waitForTimeout(400)
+  await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: `${SHOTS}/1-asks.png` })
   // Its words once, its title once, and no key that would put the question away unanswered.
   await expect(price.getByText(PRICE_WORDS).filter({ visible: true })).toHaveCount(1)
+  await expect(price.getByText(QUESTION).filter({ visible: true })).toHaveCount(1)
+  await expect(price.getByTestId('org-thread-description-add').filter({ visible: true })).toHaveCount(1)
   await expect(price.getByText(`Winter price ${STAMP}`).filter({ visible: true })).toHaveCount(1)
   await expect(price.getByRole('button', { name: /Acknowledge/ }).filter({ visible: true })).toHaveCount(0)
   await expect(price.getByTestId('chat-thread-card-reply')).toHaveCount(0)
+  await expect(card(PRICE), 'the light row is there, under it').toHaveCount(2)
+  await expect(card(PRICE).last()).toContainText(LIGHT)
+  await expect(card(PRICE).last().getByTestId('org-answer-option')).toHaveCount(0)
+  // A card whose thread was merged asks what the thread it went into asks.
+  await expect(roof.getByTestId('org-thread-decision-question')).toContainText(ROOF_Q)
+  await expect(roof.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(2)
   // Nothing to decide: as before.
   await expect(fence.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(fence.getByTestId('org-answer-option')).toHaveCount(0)
 
+  await page.evaluate(() => {
+    const w = window as unknown as { __capturedWs: WebSocket; __sent: string[] }
+    const send = w.__capturedWs.send.bind(w.__capturedWs)
+    w.__sent = []
+    w.__capturedWs.send = (d) => { w.__sent.push(String(d)); send(d) }
+  })
   await price.getByTestId('org-answer-option').filter({ hasText: '1 December' }).click()
   await expect(price).toContainText('Chose 1 December', { timeout: 20_000 })
-  await page.waitForTimeout(400)
+  await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: `${SHOTS}/2-chose.png` })
-  await expect.poll(async () => {
-    const res = await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json() as { threads?: Array<{ id: string; state: string }> }
-    return res.threads?.find((t) => t.id === PRICE)?.state
-  }, { timeout: 20_000 }).not.toBe('needs')
+  // One message went into this chat's session, on this thread, saying his choice.
+  const sends = (await page.evaluate(() => (window as unknown as { __sent: string[] }).__sent)).map((d) => JSON.parse(d) as { method?: string; payload?: { sessionId?: string; threadId?: string; message?: string } }).filter((f) => f.method === 'session:send')
+  expect(sends.map((f) => [f.payload?.sessionId, f.payload?.threadId, f.payload?.message])).toEqual([[MOCK_SESSION_ID, PRICE, '1 December']])
   expect(errors).toEqual([])
 })

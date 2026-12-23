@@ -93,6 +93,8 @@ export interface AckStayList {
   provide: (tree: ReactNode) => ReactNode;
   /** The greyed set itself (none while the switch is off). */
   greyed: AckStays;
+  /** His answers on a decision the server did not take, by thread, in order (none while the switch is off). */
+  refused: readonly string[];
 }
 
 /**
@@ -124,6 +126,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const clearOn = useExperimental('threads_ack_clear');
   const [held, setHeld] = useState<{ key: string; m: AckStays }>({ key, m: NO_STAYS });
   if (held.key !== key) setHeld({ key, m: NO_STAYS });
+  // His answers the server did not take, by thread, in order: what a list that moved on after one goes back to (top-onward.tsx).
+  const [refused, setRefused] = useState<readonly string[]>([]);
   const base = on && held.key === key ? held.m : NO_STAYS;
   // The node's rows, with a held card's own row read on its own when the list holds it no more (stay-row-read.ts).
   const { rows: live, away } = useStayRows(opts?.node ?? key, given.threads, base);
@@ -341,7 +345,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     // The one way the write's answer reaches the stay: taken, his words read as sent; refused, the stay before is back.
     return (ok = false) => {
       end();
-      if (!ok) setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, was, owed) }));
+      if (!ok) { setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, was, owed) })); setRefused((r) => [...r, threadId]); }
       else if (sent) setHeld((h) => ({ key: h.key, m: sentAccepted(h.m, threadId) }));
     };
   }, [live, every, onward]);
@@ -454,7 +458,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // Read per card from this store (ack-stay-store.tsx): a press draws its card, not every card of the list.
   const store = useAckStaysStore(m);
   const provide = (tree: ReactNode): ReactNode => (on ? <AckStaysStoreContext.Provider value={store}><AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckReopenContext.Provider value={reopen}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></AckReopenContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider></AckStaysStoreContext.Provider> : tree);
-  return { state, provide, greyed: m };
+  return { state, provide, greyed: m, refused };
 }
 
 /**

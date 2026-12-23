@@ -135,9 +135,9 @@
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > :not(.org-thread-box-choices, .org-thread-decision-question) { display: none; }
 .session-top[data-room="lean"][data-words] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words { display: block; overflow-y: auto; overscroll-behavior: contain; }
 .session-top[data-room="lean"][data-words] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words .org-thread-summary { display: block; max-height: none; overflow: visible; }
-.session-top[data-room="lean"] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.session-top:is([data-room="lean"], [data-room="min"][data-question]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 /* Less room still: the question on one line above the field. A decision box with neither a question of
    its own (the title says it) nor a field is an empty frame there: not drawn. */
-.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question * { display: inline; white-space: nowrap; }
-.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision:not(:has(.org-thread-decision-question, textarea)) { display: none; }
+.session-top:is([data-room="min"], [data-room="box"]):not([data-question]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question * { display: inline; white-space: inherit; }
+.session-top[data-bare]:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision { display: none; }

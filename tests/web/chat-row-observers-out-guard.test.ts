@@ -126,6 +126,7 @@ const OBSERVERS: Record<string, Entry> = {
   'components/sessions/ThreadReviewSidebar.tsx': { kinds: ['never in a row taken out', 'never in a row taken out'], note: 'the review layer, 0 px tall', users: ['components/sessions/useThreadReviewPane.tsx'] },
 
   // Not in a chat row.
+  'components/actions/top-held-height.ts': { kinds: ['not in a chat row'], note: 'the panel\'s top strip', users: ['components/actions/SessionActionStrip.tsx'] },
   'components/actions/SessionActionStrip.tsx': { kinds: ['not in a chat row', 'not in a chat row', 'not in a chat row'], note: 'the panel\'s top strip', users: ['components/sessions/SessionPanel.tsx'] },
   'components/board/BoardReplyDock.tsx': { kinds: ['not in a chat row'], note: 'board', users: ['components/board/TaskBoardPane.tsx'] },
   'components/board/kanban/KanbanAddTask.tsx': { kinds: ['not in a chat row'], note: 'board', users: ['components/board/kanban/KanbanLane.tsx'] },

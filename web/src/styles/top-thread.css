@@ -20,9 +20,10 @@
   flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 8px; min-width: 0;
   max-height: calc(var(--session-top-room, calc(100% / 3)) + var(--session-top-extra, 0px)); min-height: 0;
 }
-/* Paging, on a card taller than the height the top keeps (actions/top-held-height.ts): the card lies over the chat. */
-.session-top[data-over] { position: relative; z-index: 2; }
-.session-top[data-over] > .top-thread { flex: none; }
+/* Paging, while the top keeps its height (actions/top-held-height.ts): the card stands as it was fitted,
+   and one taller than that height lies over the chat. */
+.session-top[data-held] { position: relative; z-index: 1; }
+.session-top[data-held] > .top-thread { flex: none; }
 .session-top > .action-needed.is-strip {
   margin: 0; flex: 0 0.2 auto; overflow-y: auto; overscroll-behavior: contain;
   /* About one item always shows: a letter waiting on him never folds to nothing. */
@@ -88,15 +89,15 @@
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card > :not(.ask-card-answer),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list :is(.ask-card-tools, .org-thread-held-ask > :not(.ask-card)),
 .session-top:is([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) > .action-needed.is-strip,
-.session-top[data-room="box"] .top-thread-bar > :not(.top-thread-close, .top-thread-whole),
 .session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-answer-options,
 /* The key to a card opened whole says what it opens: its choices where the room hides them, else all of it. */
 .session-top:is([data-room="min"], [data-room="box"]) .top-thread-whole[data-choices] > .top-thread-whole-all,
 .session-top:not([data-room="min"], [data-room="box"]) .top-thread-whole > .top-thread-whole-choices,
 /* Show all for a thread waiting on him whose words are whole: only where its choices are hidden (min, box). */
 .session-top:not([data-room="min"], [data-room="box"]) .top-thread-whole[data-folded-only],
-.session-top[data-room="box"] .top-thread-list .org-thread-head { display: none; }
-.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread-title { grid-row: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Box: the title goes too, where the card draws the question under it (data-asks); else the title is the question. */
+.session-top[data-room="box"][data-asks] .top-thread-list .org-thread-head { display: none; }
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-title { grid-row: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Lean: the TLDR (threads_conversation_status, org-threads.css) stays, right under the title line, no
    empty row between, ONE line cut with an ellipsis (the cards elsewhere draw it whole and wrapping; the
    lean room has room for one line: review r1 of 2026-12-18, P4); on a card of a task below its title
@@ -107,8 +108,8 @@
 /* A card of a task below has no title of its own: its question is its title line there, on one line
    above its choices (2026-11-29, his data at 1280 x 800: a decision of a task below showed its
    buttons and its box and no question, since lean kept only a title the card does not have). */
-.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question * { display: inline; white-space: nowrap; }
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]:not([data-asks])) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question * { display: inline; white-space: nowrap; }
 /* From lean down nothing of the card gives way any more (its words are hidden, its choices never
    shrink): the top takes what its rows need, even past the share, up to the most a level may take
    of the body (SessionActionStrip MIN_SHARE), measured by the fit; a share smaller than them cut the
@@ -129,19 +130,10 @@
    never a share smaller than them (2026-11-27, a phone with its keyboard up: a third of a few lines was
    less than two lines, and the second ran over the chat, which then took its taps). */
 .session-top:not(:has(> :not(.is-hidden))) { max-height: none; }
-/* Min keeps the bar whole: he pages on however little room is left. Box keeps its × and the key to
-   the whole card alone, in the card's top right corner and out of the flow,
-   so the card still folds to its line however little room is left (2026-11-27, a 390 px phone: the bar
-   went whole, its × with it, and nothing folded the card back), and the choices those levels hide stay
-   one press away (2026-12-15 review: at min a decision showed its title and its box, no choice and no
-   way to one). The card's row keeps clear of them. */
-.session-top[data-room="box"] .top-thread { position: relative; }
-.session-top[data-room="box"] .top-thread-bar { position: absolute; top: 0; right: 0; z-index: 1; }
-/* The padding first, then the room on the right: the other way round the shorthand set the right
-   back to 8 px, under the corner's keys (2026-12-15 review). */
+/* Min and box keep the bar whole, its arrows, its key to the choices and its ×: he pages on, answers and
+   folds the card however little room is left (2026-11-27 and 2026-12-15 kept the last two in the
+   card's corner; 2026-12-23, his walk on a phone: no arrows). */
 .session-top:is([data-room="min"], [data-room="box"]) .top-thread-list > .org-thread { padding: 6px 8px; gap: 4px; }
-.session-top[data-room="box"] .top-thread-list > .org-thread { padding-right: 52px; }
-.session-top[data-room="box"] .top-thread[data-whole] .top-thread-list > .org-thread { padding-right: 124px; }
 .top-thread-bar { display: flex; align-items: center; gap: 4px; font-size: var(--font-size-sm); color: var(--fg-muted); }
 .top-thread-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .top-thread-pos { font-variant-numeric: tabular-nums; color: var(--fg); font-weight: 500; }

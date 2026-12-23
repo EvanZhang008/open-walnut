@@ -11,6 +11,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { orgNodePath } from '@/apps/mail/mail-route-model';
 import { askThreadsView } from '@/components/sessions/session-threads-model';
+import { resolveTaskSessionId } from '@/utils/session-status';
 import { askThreadFocus } from './thread-focus';
 
 /** Is the page on show the Org page? */
@@ -27,7 +28,8 @@ export function useOpenThread(): (node: string, thread?: string, here?: string) 
     if (thread && here) { askThreadFocus(here, thread); return; }
     if (thread) askThreadFocus(node, thread);
     const task = store?.get(node) ?? null;
-    if (task?.org_role && keepsThreads(task) && onOrgPage()) { navigate(orgNodePath(task)); return; }
+    // A lead with no session yet has no chat for the view to stand beside: its node, as before.
+    if (task?.org_role && keepsThreads(task) && (onOrgPage() || !resolveTaskSessionId(task))) { navigate(orgNodePath(task)); return; }
     askThreadsView(node);
     openTask(node);
   }, [store, navigate, openTask]);

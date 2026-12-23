@@ -9,6 +9,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
+import { closeMenus, pickMode } from './chat-cards-mode-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -39,7 +40,8 @@ test.beforeAll(async ({ request }) => {
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   const thread = (id: string, title: string, ago: number) => ({
     id, title: `${title} ${STAMP}`, titled: true, state: 'needs', ask: `${title}: replace it this week?`, askId: `ak-${id.slice(3)}`, reply: WORDS.repeat(12), replyAt: at(ago), createdAt: at(90), updatedAt: at(ago), needsAt: at(ago),
-    options: ['Yes, this week', 'Next month'].map((label, k) => ({ id: `o-${k}`, label })), messages: [],
+    options: ['Yes, this week', 'Next month'].map((label, k) => ({ id: `o-${k}`, label })),
+    messages: [{ id: `tm-${id.slice(3)}`, at: at(90), text: 'An older question', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(80), answer: { text: 'An older answer', at: at(89), sid: MOCK_SESSION_ID } }],
   })
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads: [thread(FIRST, 'The east rope', 4), thread(SECOND, 'The west lamp', 6)] }))
@@ -53,18 +55,22 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-for (const [width, height] of [[1440, 820], [390, 844]] as const) {
+for (const [width, height] of [[1440, 640], [390, 640]] as const) {
   test(`${width} px: Show all opens the lead's thread beside its chat, on the page he is on`, async ({ page }) => {
-    await page.setViewportSize({ width, height })
     await pinPageFlags(page, FLAGS)
     await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
     await expect(await open(page)).toContainText('LO_LAST', { timeout: 60_000 })
     await waitForWs(page)
+    await pickMode(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`), 'on')
+    await closeMenus(page)
+    await page.setViewportSize({ width, height })
     const where = new URL(page.url()).pathname
     const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
     const top = panel.getByTestId('top-thread')
     await expect(top).toBeVisible({ timeout: 30_000 })
     await shot(page, `${width}-1-chat`)
+    const show = top.getByTestId('top-thread-show')
+    if (await show.isVisible().catch(() => false)) await show.click()
     await top.getByTestId('top-thread-next').click()
     await expect(top).toHaveAttribute('data-thread-id', SECOND)
     await top.getByTestId('top-thread-whole').click()

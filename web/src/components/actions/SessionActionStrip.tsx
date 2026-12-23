@@ -16,6 +16,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
 import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/components/org/TopThread';
+import { useOnwardOnceAnswered } from '@/components/org/top-onward';
 import { freeHeld, holdHeight, keepHeld, releaseHeld } from './top-held-height';
 import { AgentText } from '@/components/common/AgentText';
 import { taskTextSource } from '@/utils/agent-text-source';
@@ -28,7 +29,7 @@ import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
-import { TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
+import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
 import { floorBoxes, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 import { useAckStay } from '@/components/org/useAckStay';
 
@@ -116,14 +117,15 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
 inbox) and each block keeps two lines (snug: an open conversation beside the summary, at 800 px
 tall). Then the card keeps its title line, its question, its choices and its box, and the decision's own
  * words scroll in the room those leave (lean with `words`, decisionWordsRoom), then without them (lean); then
- * the title line, the question and the box, the choices behind the bar's "N choices" (min); then the box alone (a phone with its keyboard up leaves a
+ * the title line, the question and the box, the choices behind the bar's "N choices" (min): the
+ * question in up to three lines while that is within half the body (`question`), else on one; then the box alone (a phone with its keyboard up leaves a
  * body of a few lines: the box he is typing in stays in sight, the chat keeps the rest). Read by
  * top-thread.css as data-room.
  */
 const ROOM_LEVELS = [
   { room: 'full', share: 3, floor: 3 }, { room: 'full', share: 2, floor: 3 }, { room: 'snug', share: 2, floor: 2 },
-  { room: 'lean', share: 2, floor: 0, words: true }, { room: 'lean', share: 2, floor: 0 }, { room: 'min', share: 3, floor: 0 }, { room: 'box', share: 3, floor: 0 },
-] as const satisfies ReadonlyArray<{ room: string; share: number; floor: number; words?: true }>;
+  { room: 'lean', share: 2, floor: 0, words: true }, { room: 'lean', share: 2, floor: 0 }, { room: 'min', share: 2, floor: 0, question: true }, { room: 'min', share: 3, floor: 0 }, { room: 'box', share: 3, floor: 0 },
+] as const satisfies ReadonlyArray<{ room: string; share: number; floor: number; words?: true; question?: true }>;
 /** The most a level with no cap (lean, min) may take of the body before the next one is tried. */
 const MIN_SHARE = 0.6;
 /**
@@ -202,7 +204,7 @@ const DECISION_WORDS_MIN = 64;
  * inside it, never under DECISION_WORDS_MIN (the level then does not fit, and the next one hides them). A null `cap`: no room set (every other level).
  */
 function decisionWordsRoom(top: HTMLElement, cap: number | null): void {
-  const w = top.querySelector<HTMLElement>('.top-thread-list .org-thread-decision-words');
+  const w = top.querySelector<HTMLElement>(`.top-thread-list ${DECISION_WORDS_BLOCK}`);
   if (!w) return;
   w.style.maxHeight = '';
   if (cap === null) return;
@@ -218,9 +220,18 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
     if (!el || !body) return;
     const header = body.closest('.session-panel')?.querySelector(':scope > .session-panel-header') ?? null;
     const fit = () => {
+      // Where he was in the decision's words: the fit measures them whole, which starts them again at the top.
+      const read = el.querySelector<HTMLElement>(`.top-thread-list ${DECISION_WORDS_BLOCK}`)?.scrollTop ?? 0;
       freeHeld(el);
+      // What the tightest rooms go by (thread-card-boxes.css, top-thread.css): the question drawn under the
+      // title, and a decision box with neither a question nor a field, which would be an empty frame.
+      const asks = !!el.querySelector('.top-thread-list .org-thread-decision-question');
+      el.toggleAttribute('data-asks', asks);
+      el.toggleAttribute('data-bare', !asks && !el.querySelector('.top-thread-list .org-thread-box[data-kind="decision"] textarea'));
       fitCard();
       keepHeld(el);
+      const words = read ? el.querySelector<HTMLElement>(`.top-thread-list ${DECISION_WORDS_BLOCK}`) : null;
+      if (words) words.scrollTop = read;
     };
     const fitCard = () => {
       // The body runs on under the composer's glass (a negative bottom margin, session-scroll-glass.css):
@@ -260,11 +271,12 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
           if (rows0 < 0) rows0 = rows;
           el.style.setProperty('--session-top-extra', `${grow ? Math.min(rows, Math.max(0, most - room)) : 0}px`);
           el.dataset.share = String(level.share);
-          const words = 'words' in level;
+          const words = 'words' in level, question = 'question' in level;
+          el.toggleAttribute('data-question', question);
           el.toggleAttribute('data-words', words);
           decisionWordsRoom(el, words ? Math.floor(Math.min(most, h * MIN_SHARE)) : null);
           if (at === ROOM_LEVELS.length - 1 || (stripOnly && level.room === 'full' && level.share === 2)) break;
-          if (UNCAPPED.has(level.room) ? el.offsetHeight <= Math.min(most, h * MIN_SHARE) : el.scrollHeight <= el.clientHeight + 1) break;
+          if (UNCAPPED.has(level.room) ? el.offsetHeight <= Math.min(most, h * (question ? 1 / level.share : MIN_SHARE)) : el.scrollHeight <= el.clientHeight + 1) break;
           spill = el.scrollHeight - el.clientHeight;
         }
         return { at, rows: Math.max(0, rows0) };
@@ -401,7 +413,7 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
   // His Acknowledge of the card above the chat greys it in place for the stay, as in a Threads list
   // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
-  const { state: threads, provide, greyed } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id });
+  const { state: threads, provide, greyed, refused } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list } = useTopThreads(threads);
   const paged = useTopCursor(list);
@@ -418,7 +430,9 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   const [hidden, setHidden] = useTopHidden();
   const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
   // Paging changes the card and nothing under it: the top keeps the height it had (top-held-height.ts).
-  const cursor: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
+  const moves: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
+  const { note, clear } = useOnwardOnceAnswered(list, moves, greyed, refused);
+  const cursor: TopCursor = { ...moves, step: (to) => { clear(); moves.step(to); } };
   // Nothing to show draws nothing: an empty first child would still move the chat under the glass header.
   if (!shown) return null;
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
@@ -428,7 +442,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
-      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} greyed={greyed} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
+      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
     </div>
     </ChatBeside.Provider>
   );

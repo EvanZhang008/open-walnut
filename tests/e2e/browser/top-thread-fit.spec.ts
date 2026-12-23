@@ -151,6 +151,8 @@ for (const boxed of [true, false]) {
       await page.setViewportSize({ width: 1280, height: 720 })
       for (let i = 0; i < 4 && (await top.getAttribute('data-thread-id')) !== id; i++) await top.getByTestId('top-thread-next').click()
       await expect(top).toHaveAttribute('data-thread-id', id)
+      // He turns to the chat: until then a card he paged to keeps the room the one before it had (top-held-height.ts).
+      await hist.dispatchEvent('wheel')
       const card = top.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
       // 720 first (the walk's window), then shorter windows, which fold the top by levels (lean, min).
       for (const height of [720, 660, 600, 540]) {
@@ -178,15 +180,11 @@ for (const boxed of [true, false]) {
         // Whatever the level shows of them, whole: never cut, faded or out of reach.
         expect(await choiceFaults(top), `at 1280 x ${height}, ${level}`).toEqual([])
         if (/^(min|box)$/.test(level)) {
-          // The level hides the choices: Show all stays in the card's corner, pressable, clear of its
-          // title line, and is how he reaches them.
+          // The level hides the choices: the bar's key stays over the card, pressable, and is how
+          // he reaches them.
           const whole = top.getByTestId('top-thread-whole')
           await expect(whole).toBeVisible()
           await pressable(whole)
-          const keyLeft = (await whole.boundingBox())!.x
-          const title = card.locator('.org-thread-title, .ask-card-question, .org-thread-decision-question').filter({ visible: true }).first()
-          // Min keeps the whole bar above the card; box puts its keys in the card's corner, beside the title.
-          if (level === 'box' && await title.count()) expect(await title.evaluate((el) => el.getBoundingClientRect().right), 'the title line ends before the corner keys').toBeLessThanOrEqual(keyLeft + 1)
           await shot(page, panel, `card-${boxed ? 'boxed' : 'plain'}-${count}-choices-1280x${height}-${level}`, 400)
         }
       }

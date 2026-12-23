@@ -73,6 +73,7 @@ const SURFACES: Record<string, { kind: Kind; why: string }> = {
   'web/src/components/actions/ActionNeeded.tsx': { kind: 'none', why: 'the Action needed items: a thread is no item (action-needed.ts ACTION_KIND_OF_SOURCE)' },
   'web/src/components/org/OrgThreads.tsx': { kind: 'none', why: 'the thread card itself' },
   'web/src/components/org/ThreadChoiceAnswer.tsx': { kind: 'none', why: 'a thread\'s Board choice, answered on the thread card' },
+  'web/src/components/org/ThreadDecisionOnly.tsx': { kind: 'none', why: 'a thread\'s own decision, drawn inside that thread\'s card in the chat; the status item it reads is the held ask of that thread' },
   'web/src/components/org/ThreadLetterAnswer.tsx': { kind: 'none', why: 'a thread\'s decision letter, answered on the thread card' },
   'web/src/components/org/org-answered.ts': { kind: 'none', why: 'tells an answered ask from a new one' },
   'web/src/components/org/OrgBrief.tsx': { kind: 'none', why: 'the Brief\'s freshness key' },

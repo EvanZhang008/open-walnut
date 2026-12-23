@@ -44,7 +44,7 @@ describe('his Reply\'s stay (pure)', () => {
   it('the chat card holds its fold on the stay beside the press (wiring)', () => {
     const src = readFileSync(join(__dirname, '../../web/src/components/sessions/chat-thread-card.tsx'), 'utf8')
     expect(src).toMatch(/const replyStays = useReplyStay\(reply\.goingAt, cardRef\);/)
-    expect(src).toMatch(/pressHolds\(press, pressUndo\) \|\| replyStays \|\| writing\);/)
+    expect(src).toMatch(/pressHolds\(press, pressUndo\) \|\| replyStays \|\| writing \|\| \(asksIt && \(decides \|\| decided\)\)\);/)
     expect(src).toMatch(/<section ref=\{cardRef\} className="chat-thread-card"/)
     expect(readFileSync(join(__dirname, '../../web/src/components/sessions/chat-card-reply.tsx'), 'utf8')).toMatch(/goingAt: going\?\.at \?\? null/)
   })

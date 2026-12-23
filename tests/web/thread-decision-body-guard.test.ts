@@ -298,6 +298,7 @@ describe('every decision is one box: its question, description, choices and own 
     const SURFACES: Record<string, string> = {
       [CARD]: 'the node\'s own cards: CardDecisionBoxes, with a decision or without one (one tree, 2026-12-17)',
       [POPPED]: 'a thread of a task below: ThreadCardBoxes with its decision\'s parts when it waits on him',
+      [`${ORG_DIR}/ThreadDecisionOnly.tsx`]: 'the decision alone in a chat card: CardDecisionBoxes given the decision\'s box and no other',
       [DECISION]: 'the decision body kinds of the node\'s card, each through draw()',
     }
     const drawers = webFiles().filter((f) => /<(ThreadCardBoxes|CardDecisionBoxes)\b/.test(codeAlone(read(f))))

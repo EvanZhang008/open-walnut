@@ -257,7 +257,7 @@ import { createTimelineShare } from './timeline-share';
 import { workspaceOf } from '@/components/workspaces/workspace-text';
 import { ShortcutHint } from '@/keyboard/ShortcutHint';
 import { usePureLeaderRow } from './use-pure-leader-row';
-import { THREADS_SWITCH_PATH, setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, threadsPickEffect, useThreadsViewAskTick, type ThreadsPick } from './session-threads-model';
+import { THREADS_SWITCH_PATH, askThreadsView, setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, threadsPickEffect, useThreadsViewAskTick, type ThreadsPick } from './session-threads-model';
 import { noteOnlySend } from './threads-only-sends';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { orgThreadsNow } from '@/components/org/useOrgThreads';
@@ -2084,7 +2084,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // The chat's view is read when it runs (a lean callback runs the latest committed draw), never a
   // dependency: one made again on each switch to Threads and back made a new host, and every bubble
   // of the chat drew again on the click (tests/web/reply-host-stable.test.ts).
-  const showOwnThreads = useLeanCallback(() => showThreadsView(), []);
+  // A nested panel has no split view: its task opens in its own column, which takes the ask.
+  const showOwnThreads = useLeanCallback(() => { if (inset && ownId) askThreadsView(ownId); showThreadsView(); }, [inset, ownId]);
   const replyHost = useMemo<ReplyThreadHost | null>(() => {
     if (!ownId) return null;
     if (outerReplyHost?.chat === ownId) return outerReplyHost;

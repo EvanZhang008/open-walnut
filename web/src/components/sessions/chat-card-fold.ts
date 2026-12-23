@@ -37,7 +37,7 @@ import type { PartStanding } from './chat-thread-card-model';
  * still streaming is the chat's newest), whether its end line came, its words as drawn, and its standing
  * on the thread as it draws it (after any take-over, liveStandingOf; null: none yet).
  */
-export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null }
+export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean }
 
 /** The time a card's row stands at among the chat's cards: a row still streaming is below every saved one. Pure. */
 export function drawnAtOf(rowAt: string, streaming: boolean): number {
@@ -163,18 +163,19 @@ export function liveStandingOf(own: PartStanding | null, words: string, older: r
 /**
  * What a card draws of the parts that ask him something. A folded card draws none of them: no state head
  * (its state word and dot), no Reply, no Acknowledge; its words only once he opens the row. The card reads
- * these, so no part that asks can show on a folded card. Pure.
+ * these, so no part that asks can show on a folded card. `decides`: it asks him the thread's decision, and
+ * that alone, with the decision's own field (chat-thread-card.tsx). Pure.
  */
 export interface CardAsks { head: boolean; reply: boolean; ack: boolean; words: 'shown' | 'on-open' }
-export function cardAsksOf(folded: boolean): CardAsks {
-  return folded ? { head: false, reply: false, ack: false, words: 'on-open' } : { head: true, reply: true, ack: true, words: 'shown' };
+export function cardAsksOf(folded: boolean, decides = false): CardAsks {
+  return folded ? { head: false, reply: false, ack: false, words: 'on-open' } : { head: true, reply: !decides, ack: !decides, words: 'shown' };
 }
 
 /** One string for what a drawn card says to the others: equal strings, nothing to tell. */
 function sigOf(c: DrawnCard): string {
   const s = c.standing;
   const a = s?.answer;
-  return [c.thread, c.at, c.closed, flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
+  return [c.thread, c.at, c.closed, !!c.light, flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
 }
 
 /**
@@ -266,11 +267,12 @@ export function usePutDrawnCard(store: DrawnCards | null, key: string, card: Dra
   const closed = !!card?.closed;
   const words = card?.words;
   const standing = card?.standing;
+  const light = !!card?.light;
   useLayoutEffect(() => {
     if (!store) return undefined;
-    store.set(key, thread ? { thread, at, closed, words, standing } : null);
+    store.set(key, thread ? { thread, at, closed, words, standing, light } : null);
     return undefined;
-  }, [store, key, thread, at, closed, words, standing]);
+  }, [store, key, thread, at, closed, words, standing, light]);
   useLayoutEffect(() => () => { store?.set(key, null); }, [store, key]);
 }
 

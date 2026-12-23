@@ -29,6 +29,7 @@ const BASELINE = path.join(__dirname, 'scroll-box-baseline.json');
  * come and go under the reader's wheel.
  */
 const ADDED: Record<string, string> = {
+  'styles/thread-card-boxes.css :: .session-top[data-room="lean"][data-words] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words': 'the one element of a decision\'s words on the card above a chat: it is drawn with the card and stays through every room; only in this one does it scroll, and only where the words are longer than the room',
   'styles/input-box.css :: .mic-field.mic-field-area.mic-field-over > textarea': 'made per edit: the field over a thread\'s title or description (thread-words-edit.tsx) is there from his press until his save or Escape, and scrolls only while the words as typed are taller than as drawn',
   'styles/top-thread-row.css :: .top-row-float': 'a popover made per open and closed by Escape, a press outside or its title (TopThreadRow.tsx): it scrolls the one card it floats while it is up, never comes and goes while he scrolls it',
   'styles/agent-memory.css :: .am-split > .am-body-wrap > .am-body': 'the reading body of a session\'s What it reads dialog (MemoryFold.tsx, SessionContextLayers.tsx): made when the dialog opens and gone when it closes, the one element its text scrolls in while it is up, never comes and goes while he scrolls it',

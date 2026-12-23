@@ -117,14 +117,13 @@ export function topForm(cardsOn: boolean, hidden: boolean): TopForm {
 }
 
 /**
- * Where the top goes once he answered the thread at `i` (its card held greyed whole, saying what he
- * chose): the next one after it he has not answered, then round from the first; -1 when each one is
- * answered, and the top stays. Pure.
+ * Where the top goes once he answered the thread at `i`: the next one after it he has not dealt with (`done`:
+ * its card held greyed whole), then round from the first; -1 when there is none, and the top stays. Pure.
  */
-export function nextToAnswer(list: readonly Pick<OrgThread, 'id'>[], i: number, answered: (id: string) => boolean): number {
+export function nextToAnswer(list: readonly Pick<OrgThread, 'id'>[], i: number, done: (id: string) => boolean): number {
   for (let k = 1; k < list.length; k++) {
     const at = (i + k) % list.length;
-    if (!answered(list[at]!.id)) return at;
+    if (!done(list[at]!.id)) return at;
   }
   return -1;
 }

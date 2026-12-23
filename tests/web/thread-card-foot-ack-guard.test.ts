@@ -46,6 +46,7 @@ const classOf = (src: string, testId: string) => new RegExp(`className="([^"]+)"
 const CARD_PARTS: Record<string, string> = {
   // A card waiting on his decision never draws Acknowledge (2026-11-20): its decision box is answered by its choices and field.
   [`${ORG}/thread-card-decision.tsx`]: 'the decision body of the node\'s card (OrgThreads.tsx): a card waiting on his decision',
+  [`${ORG}/ThreadDecisionOnly.tsx`]: 'that decision by itself, under the chat card that names its thread',
 }
 /** A file that mounts the boxes: ThreadCardBoxes, or CardDecisionBoxes that the node's card draws them through (one tree, 2026-12-17). */
 const BOXES_DOOR = /<(ThreadCardBoxes|CardDecisionBoxes)\b/

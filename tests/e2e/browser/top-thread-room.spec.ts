@@ -284,13 +284,13 @@ test.describe('a phone with its keyboard up', () => {
     const input = card.getByTestId('org-thread-follow-input')
 
     /** The top ends above the chat, and the box is inside the window and the top. */
-    const fits = async () => {
+    const fits = async (chat = 40) => {
       await page.waitForTimeout(400)
       const [t, h, b, i] = [await box(top), await box(history), await box(body), await box(input)]
       expect(t.y + t.height, `top ends ${t.y + t.height}, chat starts ${h.y}`).toBeLessThanOrEqual(h.y + 1)
       expect(i.y).toBeGreaterThanOrEqual(t.y - 1)
       expect(i.y + i.height).toBeLessThanOrEqual(Math.min(t.y + t.height, b.y + b.height) + 1)
-      expect(h.height, 'the chat keeps a line or two').toBeGreaterThan(40)
+      expect(h.height, 'the chat keeps a line or two').toBeGreaterThan(chat)
     }
     // No keyboard: the card keeps its choices, in at most half the body.
     await expect(top).toHaveAttribute('data-room', /full|lean/)
@@ -306,7 +306,8 @@ test.describe('a phone with its keyboard up', () => {
       await expect.poll(async () => (await box(body)).height).toBeLessThan(400)
       await expect(top).toHaveAttribute('data-room', /min|box/)
       await expect(panel.getByTestId('session-action-needed')).toBeHidden()
-      await fits()
+      // The old talk gives way first (2026-12-23, the user): the arrows and what he decides stay, and in the smallest room the chat keeps one line.
+      await fits(inset === 380 ? 18 : 40)
       // Its × stays, a finger's size, clear of the box (the bar's other keys go at this size).
       const x = card.getByTestId('top-thread-hide')
       await expect(x).toBeVisible()
@@ -332,7 +333,7 @@ test.describe('a phone with its keyboard up', () => {
     await input.click()
     await page.keyboard.type('Hold it')
     await expect(input).toHaveValue('Hold it')
-    await fits()
+    await fits(18)
     // The keyboard goes down: everything again.
     await setKeyboardInset(page, 0)
     await expect(top).toHaveAttribute('data-room', /full|lean/)
