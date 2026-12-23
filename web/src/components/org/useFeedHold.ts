@@ -11,9 +11,9 @@
  *    the place leaving the view, lands it there.
  *  - R2, in the view with nothing below it: it lands at once (it pushes nothing).
  *  - R3, above the view, or before every row he sees: it lands at once. With the list at its very top
- *    and no field of it being typed in, it is simply drawn there, in view: the scroll keeper does not
- *    hold the very top and no dot shows (shows-new-at-top.ts, the one rule, shared with every view of
- *    these threads). Once he scrolled down, or while he types in a card's field, the scroll keeper
+ *    and no field of it being typed in, it is simply drawn there, in view: the scroll keeper lets it
+ *    in (only a card entering or placed again above; a change of size is held) and no dot shows
+ *    (shows-new-at-top.ts, the one rule, shared with every view of these threads). Once he scrolled down, or while he types in a card's field, the scroll keeper
  *    holds the screen (useScrollAnchor, at the very top too) and a card for him (serverShows) not
  *    seen since gets ONE dot at the top edge of the list, whose click scrolls to it; once the card
  *    was in view it goes.

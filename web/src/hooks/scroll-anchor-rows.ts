@@ -27,6 +27,35 @@ export interface Anchor extends AnchorMark {
   /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
   atEnd?: boolean;
   at?: number;
+  /** The rows that stood above it when it was picked, in their order (rowsAbove), in a box that may let new rows in at its top (`topFree`). */
+  above?: readonly RowId[];
+}
+
+/** What a row is known by across draws: its key (RowKey), else the element itself. */
+export type RowId = string | Element;
+
+/** The rows of `box` drawn before `el`, in their order, each by what it is known by. */
+export function rowsAbove(box: HTMLElement, rows: string, el: Element, key?: (row: Element) => string | null): RowId[] {
+  const out: RowId[] = [];
+  for (const r of box.querySelectorAll(rows)) {
+    if (r === el) break;
+    out.push(key?.(r) ?? r);
+  }
+  return out;
+}
+
+/**
+ * Whether WHICH rows stand above a held row changed, or their order: a row is above it now that was
+ * not (a card entered, or came from below it), or the rows that stayed stand in another order (a
+ * card placed again). Rows that only changed size, and a row that only left, change nothing here:
+ * those are held as ever. Pure.
+ */
+export function aboveChanged(was: readonly RowId[], now: readonly RowId[]): boolean {
+  const before = new Set(was);
+  if (now.some((r) => !before.has(r))) return true;
+  const after = new Set(now);
+  const stayed = was.filter((r) => after.has(r));
+  return stayed.length !== now.length || stayed.some((r, i) => r !== now[i]);
 }
 
 export const hasBox = (el: Element) => el.getClientRects().length > 0;

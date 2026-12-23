@@ -6,8 +6,10 @@
  * view calls `showsNewAtTop` (through `showsNewAtTopIn` for a list root) and never writes its own.
  *
  *  - the list is at its very top and he is typing in no field of it: the new card is drawn at the
- *    top, in view; the keeper does not hold the very top and no top dot shows (he is where news
- *    comes in, and nothing he was doing is moved from under him);
+ *    top, in view, and no top dot shows (he is where news comes in, and nothing he was doing is
+ *    moved from under him). The keeper lets go only for that: a card that entered, or was placed
+ *    again, above the row it holds (hooks/scroll-anchor-rows.ts aboveChanged); a card above that
+ *    only grows or shrinks is held as everywhere else;
  *  - he scrolled down, or he is typing in a card's field: nothing he sees moves; the card lands
  *    above the view, the keeper holds what he reads, and the top dot goes to the card.
  */

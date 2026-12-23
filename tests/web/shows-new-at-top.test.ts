@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AT_TOP_PX, listTopOf, showsNewAtTop } from '../../web/src/components/org/shows-new-at-top'
+import { aboveChanged } from '../../web/src/hooks/scroll-anchor-rows'
 
 describe('the rule (showsNewAtTop)', () => {
   it('at the very top, typing in no field: the new card is drawn in view', () => {
@@ -57,7 +58,31 @@ describe('both walls of the Threads list read the one rule', () => {
     const hold = read('components/org/useThreadsHold.ts')
     expect(feed).toContain("at === 'above' && (top ??= showsNewAtTopIn(root))")
     expect(hold).toContain('const topFree = () => stable && showsNewAtTopIn(rootRef.current)')
-    expect(hold).toMatch(/useScrollAnchor\([^\n]*topFree\(\) \? null : readCard[^\n]*, topFree\);/)
+    expect(hold).toMatch(/useScrollAnchor\([^\n]*\(\) => readCard\(rootRef\.current, pointer\.current\)[^\n]*, topFree\);/)
     for (const src of [feed, hold]) expect(src).not.toMatch(/scrollTop\s*(<=|===|<)\s*[01]\b/)
+  })
+})
+
+describe('what the keeper lets in at the very top: a change in which rows stand above the held row, or in their order (aboveChanged)', () => {
+  it('a card entered above it, or came from below it: let in', () => {
+    expect(aboveChanged(['a', 'b'], ['n', 'a', 'b'])).toBe(true)
+    expect(aboveChanged([], ['n'])).toBe(true)
+    expect(aboveChanged(['a'], ['a', 'c'])).toBe(true)
+  })
+  it('a card placed again above it (the list taking its true order): let in', () => {
+    expect(aboveChanged(['a', 'b', 'c'], ['c', 'a', 'b'])).toBe(true)
+  })
+  it('the same rows in the same order, whatever their size (a card written live, a fold of its own): held', () => {
+    expect(aboveChanged(['a', 'b'], ['a', 'b'])).toBe(false)
+    expect(aboveChanged([], [])).toBe(false)
+  })
+  it('a row above that only left: held, as a close above always was', () => {
+    expect(aboveChanged(['a', 'b', 'c'], ['a', 'c'])).toBe(false)
+  })
+  it('the keeper asks only while the list may show new things at its top, and reads the pointer\'s row as ever', () => {
+    const keeper = fs.readFileSync(`${process.cwd()}/web/src/hooks/useScrollAnchor.ts`, 'utf8')
+    expect(keeper).toContain('const letIn = !!held && !!place && !!held.above && topFreeRef.current?.() === true && aboveChanged(held.above, rowsAbove(box, rowsRef.current, place.el, rowKeyRef.current));')
+    expect(keeper).toContain('if (held && place && !letIn) {')
+    expect(keeper).toContain('pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current, look())')
   })
 })

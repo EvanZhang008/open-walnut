@@ -16,7 +16,9 @@
  *    web/src/components/org/shows-new-at-top.ts): at the very top, typing in no field, it is drawn
  *    there in view, no dot; scrolled down, nothing he sees moves, the top dot shows, its click
  *    scrolls to the card, it goes; at the very top while he types in a card's field, nothing moves
- *    and the top dot shows;
+ *    and the top dot shows; at the very top with the pointer on the second card, the first card
+ *    growing as it is written moves nothing (only a card entering or placed again above is let in),
+ *    and a new card is then drawn at the top;
  *  - R5: his return to the window lands what waits;
  *  - two cards waiting in two sections (the snoozed list and the in-progress list): two dots;
  *  - a waiting card closed from another screen before it lands: its dot goes, nothing moves;
@@ -28,7 +30,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
-import { STAMP, call, nodeThread, sel, type Node } from './threads-hold-changes'
+import { STAMP, call, longReply, nodeThread, sel, type Node } from './threads-hold-changes'
 import { keepSocket, settled } from './threads-hold-page'
 import { HELD_DOT, TOP_DOT } from './thread-feed-stable-changes'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -473,5 +475,42 @@ test('R3, at the very top while he types in a card\'s field: a new card above mo
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('Net the upper rows first')
   await still(page, box, 'r3-typing-dot-at-top')
+})
+
+test('R3, at the very top with the pointer on the second card: the first card growing as it is written moves nothing; a new card is then drawn at the top', async ({ page, request }) => {
+  for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+  const box = await openOnly(page, request)
+  await expect(page.locator(`${box} [data-testid="org-thread-group"][data-group="needs"]`)).toHaveCount(0)
+  await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+  await settled(page, box)
+  const [first, second] = await inView(page, box) as [string, string]
+  const at = (await page.locator(sel(box, second)).boundingBox())!
+  await page.mouse.move(at.x + 40, at.y + 12, { steps: 4 })
+  await settled(page, box)
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  // The first card is written live, longer each time (a change of size only: the same rows above his).
+  const h0 = (await page.locator(sel(box, first)).boundingBox())!.height
+  const moved = worstMove(page, box, [second], 5_000)
+  for (let k = 1; k <= 5; k++) {
+    await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${first}`, { reply: longReply(90 + k, 4 + 3 * k), state: 'answered' }, lead.sid)
+    await expect.poll(async () => (await page.locator(sel(box, first)).boundingBox())!.height, { timeout: 10_000 }).toBeGreaterThan(h0 + 30 * k)
+  }
+  expect(await moved).toBeLessThanOrEqual(TOLERANCE)
+  await still(page, box, 'r3-growth-above-held')
+  // Held by the scroll: the list is no longer at its very top. Back at it (his wheel), a new card
+  // above what he sees is let in and drawn there, in view, the pointer still on his card.
+  await page.mouse.wheel(0, -5_000)
+  await expect.poll(() => page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  await settled(page, box)
+  const before = (await topsOf(page, box, [second]))[0]!
+  const fresh = await nodeThread(request, lead, 'needs')
+  await expect(page.locator(sel(box, fresh))).toHaveCount(1, { timeout: 15_000 })
+  await expect.poll(() => page.locator(sel(box, fresh)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return r.top >= v.top - 1 && r.top < v.bottom }, box)).toBe(true)
+  await settled(page, box)
+  expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  expect((await topsOf(page, box, [second]))[0]! - before).toBeGreaterThan(40)
+  await expect(page.locator(`${box} ${TOP_DOT}`)).toHaveCount(0)
+  await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
+  await still(page, box, 'r3-new-card-let-in')
   await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: false })
 })

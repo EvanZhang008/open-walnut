@@ -29,7 +29,7 @@ import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
-import { drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pressedParts, readAnchor, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
+import { aboveChanged, drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pressedParts, readAnchor, rowsAbove, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
 import { hisActKeep, watchHisAct, watchRowChanges, watchScrollInput } from './scroll-anchor-changes';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
@@ -67,9 +67,12 @@ interface Attached {
  * `still` (a Threads list with threads_feed_stable on): the top of the view is held at the very top
  * too, so what lands above the first row shows only once scrolled to, and leaving never goes back
  * to the very top; with no row being read, the row held is the first whose top is in view, not one
- * cut by the top edge (firstWhole). `topFree` (read at every pick, with `still`): true while nothing
- * is held at the very top, so what lands above the first row is drawn in view (a Threads list at
- * its top with no field being typed in: components/org/shows-new-at-top.ts). A scroll of his own done for him (SCROLL_JUMP_EVENT) is never
+ * cut by the top edge (firstWhole). `topFree` (read at every pick and keep): true while the box may
+ * show new rows at its top (a Threads list at its very top with no field being typed in:
+ * components/org/shows-new-at-top.ts). Then a keep lets go, once, when WHICH rows stand above the
+ * held row changed or their order did (aboveChanged: a card entered above it, or was placed again
+ * above it), so that card is drawn in view; rows above that only change size are held as ever, at
+ * the very top too, pointer or no pointer. A scroll of his own done for him (SCROLL_JUMP_EVENT) is never
  * undone: see `onJump`. A layout change under the rows with no scroll (SCROLL_RELAID_EVENT) is read
  * again and held from there: see `onRelaid`.
  */
@@ -202,13 +205,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // Whether the box sat at the end of its range as `a` was picked, and when (enginePull).
   const stampEnd = (box: HTMLElement, a: Anchor | null) => {
     if (a && readingRef.current) { a.atEnd = box.scrollTop >= box.scrollHeight - box.clientHeight - ANCHOR_SLOP_PX; a.at = performance.now(); }
+    // Which rows stand above it, while the box may show new rows at its top (keepAt lets one in).
+    if (a) a.above = topFreeRef.current?.() ? rowsAbove(box, rowsRef.current, a.el, rowKeyRef.current) : undefined;
     return a;
   };
   const pick = (box: HTMLElement) => {
     if (standsDown(box)) return null;
     const reading = readNow(box);
     if (readingRef.current) presence(box, reading !== null);
-    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current && topFreeRef.current?.() !== true, look()));
+    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current, look()));
   };
   // The row kept as held, measured again: the row he reads, or a neighbour holding the place of a row
   // that left it (`stand`, the row being read or the top of the view while he is away: `read`).
@@ -264,7 +269,10 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const place = held ? heldPlace([{ el: held.el, top: held.top, ok: drawn(held.el) && stillInOrder(held) }, ...near]) : null;
     // Where this keep means to put the held row (its mark, less his own scroll since): carriedTop below.
     let wanted: number | null = null;
-    if (held && place) {
+    // The box may show new rows at its top, and a row entered or was placed again above the held one:
+    // nothing is put back, so that row is drawn in view; the row is held from where it stands now.
+    const letIn = !!held && !!place && !!held.above && topFreeRef.current?.() === true && aboveChanged(held.above, rowsAbove(box, rowsRef.current, place.el, rowKeyRef.current));
+    if (held && place && !letIn) {
       const top = place.el.getBoundingClientRect().top - box.getBoundingClientRect().top;
       const max = box.scrollHeight - box.clientHeight;
       // The engine's pull is no scroll of the person's: it is taken out of the mark's scroll.
