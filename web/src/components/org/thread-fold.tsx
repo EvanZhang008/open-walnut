@@ -19,7 +19,7 @@ import { useCardNames } from './ConversationStatus';
 import { drawnOnFoldedRow, headTldrOf } from './thread-tldr';
 import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
-import { cardStartsFolded, foldGroupOf, inTurn, keptMarkOf, keptStep, unreadNewsOf, type FoldPlace } from './thread-fold-default';
+import { answersHim, cardStartsFolded, foldGroupOf, inTurn, keptMarkOf, keptStep, unreadNewsOf, type FoldPlace } from './thread-fold-default';
 import { cardStreamIn } from './card-stream-model';
 import { useLiveSwapped } from './card-stream';
 import { useSessionStatusOf } from '@/hooks/useSessionStatus';
@@ -81,11 +81,12 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
  * come by two channels in either order, and a message queued to a stopped session starts later
  * (inTurn with `running` true). His own fold or Show still wins.
  *
- * A card whose words are being written now (`live`) is open, whatever its state (2026-12-22: the session
- * opens the card for his chat itself, Working from the start, and the answer to the question he had just
- * asked was one line reading "Writing"). Folded by its word before, it goes back to its word's rule when
- * the words are done, unless he opened it (his Show) or his words wait unsent in it (typedInCard): then
- * it is held as a card that was open.
+ * A card its word folded opens when the reply to a message of his on it starts being written
+ * (answersHim; 2026-12-22: the session opens the card for his chat itself, Working from the start, and
+ * the answer to the question he had just asked was one line reading "Writing"), and is held from then as
+ * a card that was open. A session's own writing on it, nothing of his waiting, leaves it one line: a list
+ * holds many Working cards, and each opening moves the ones below it. The hold also ends with his press
+ * that reads the card (once its stay lets go), and never folds words of his not sent yet (typedInCard).
  *
  * `room`: with threads_card_stream in force, the head keeps its latest line's room while the session
  * runs the turn (inTurn as the groups read it), and past it when the stored card took the live
@@ -127,25 +128,28 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const bound = id ? turnHolds.get(id) : undefined;
   // How it was drawn before its answer was on its way: read only while it is.
   const [was, setWas] = useState(() => folded && bound === undefined);
-  // It showed its live words in the last render: read as they go, before anything folds.
-  const [wasLive, setWasLive] = useState(live);
-  const typed = !!id && was && wasLive && !live && typedInCard(id);
-  // A held card whose word changes again lets go, never under words of his waiting in it.
+  // The reply to his message starts being written: it opens once, so his own fold in the turn holds.
+  const [seen, setSeen] = useState(false);
+  const opens = answersHim(t, live) && !seen;
   const sticks = !!bound && bound !== sig && typedInCard(id);
-  const held = !!id && byDefault && (live || typed || sticks || (holding ? !was : bound === '' || (bound !== undefined && bound === sig)));
+  const held = !!id && byDefault && (opens || sticks || (holding ? !was : bound === '' || (bound !== undefined && bound === sig)));
   const drawnFolded = folded && !held;
-  useEffect(() => { if (!holding && was !== drawnFolded) setWas(drawnFolded); }, [holding, drawnFolded, was]);
-  // Only his fold or a change of word ends a hold: a place that draws this thread folded, or open by
+  useEffect(() => {
+    if ((opens || !holding) && was !== drawnFolded) setWas(drawnFolded);
+    if (opens) setSeen(true); else if (!holding && seen) setSeen(false);
+  }, [opens, holding, drawnFolded, was, seen]);
+  // His press on it (its stay keeps it open till it ends) has read it.
+  const pressed = !!place?.stay && pressHeld;
+  // Only his fold, his press or a change of word ends a hold: a place that draws this thread folded, or open by
   // its word, never ends another place's (2026-12-12 review: two lists drawing it differently fought).
   useEffect(() => {
     if (!id) return;
-    // Open for its live words alone, it is held for nothing past them (`typed`: his words in it hold it).
-    if (holding && !typed) { if (!was && !drawnFolded && bound !== '') holdFor(id, ''); return; }
-    if (typed) { setWas(false); holdFor(id, holding ? '' : sig); return; }
-    // Past the turn: kept for the word it ended on, until the word changes.
-    if (bound === '' || sticks) holdFor(id, sig); else if (bound !== undefined && bound !== sig) turnHolds.delete(id);
-  }, [id, holding, drawnFolded, bound, sig, was, typed, sticks]);
-  useEffect(() => { if (wasLive !== live) setWasLive(live); }, [live, wasLive]);
+    if (holding) { if (!drawnFolded && bound !== '') holdFor(id, ''); return; }
+    // Past the turn: kept for the word it ended on, until the word changes or he has read it.
+    if (bound === undefined) return;
+    if (!sticks && (pressed || (bound !== '' && bound !== sig))) turnHolds.delete(id);
+    else if (bound !== sig) holdFor(id, sig);
+  }, [id, holding, drawnFolded, bound, sig, sticks, pressed]);
   useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
   const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);

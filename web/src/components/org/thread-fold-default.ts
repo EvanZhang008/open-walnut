@@ -108,6 +108,14 @@ export function inTurn(t: { closed?: unknown; state?: string; messages: Readonly
   return live || (running && t.state === 'working' && t.messages.some((m) => hisWaits(t, m)));
 }
 
+/**
+ * Whether the words written on a card now (`live`) answer a message of his that waits on it, not the
+ * session's own news. Only the words name the card: a running session may owe answers on many. Pure.
+ */
+export function answersHim(t: Parameters<typeof inTurn>[0], live: boolean): boolean {
+  return live && !t.closed && t.messages.some((m) => hisWaits(t, m));
+}
+
 /** The stored thread's fields `nodeChangeOf` reads. */
 export interface NodeChangeOf {
   state?: string; replyAt?: string; latest_at?: string; doneAt?: string;

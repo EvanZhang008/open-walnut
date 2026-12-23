@@ -20,6 +20,8 @@
  *      its head's not at all (the head's room and the card's live height are kept past the turn until
  *      his next input in the list: thread-fold.tsx), for every way the end line leaves it (with a latest line, Working, no
  *      latest line, Waiting: ENDS); the other shapes' swap is logged (why each still moves is said at the check).
+ * And a folded Working card whose session writes on it by itself, no message of his waiting there,
+ * stays its one line and moves nothing below it (2026-12-22).
  * Invented garden data.
  */
 import fs from 'node:fs'
@@ -298,3 +300,40 @@ for (const { shape, layout, end } of CASES) {
     expect(pageErrors).toEqual([])
   })
 }
+
+test('a folded Working card its session writes on by itself stays one line, and the card below it never moves', async ({ page, request }) => {
+  await pinPageFlags(page, [...PAGE_ON, 'threads_card_boxes'], ['threads_box_input'])
+  const { panel, pane, sessionId, taskId } = await helperWithThreads(page, made, `Bean helper ${STAMP} own news`)
+  const opened = async (title: string) => (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads/open`, { title: `${title} ${STAMP}`, text: `${title} goes on.`, from: 'node', state: 'working' }, sessionId)).thread.id
+  const ids = [await opened('Digging the bean bed'), await opened('Mending the pea net')]
+  const working = pane.locator('[data-testid="org-thread-group"][data-group="working"]')
+  await expect(working).toBeVisible({ timeout: 30_000 })
+  if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
+  const drawn = working.locator('[data-testid="org-thread"]:not([data-copy])')
+  await expect(drawn).toHaveCount(2, { timeout: 30_000 })
+  // The upper of the two is the one written on.
+  const [id, below] = await drawn.evaluateAll((cards) => cards.map((c) => c.getAttribute('data-thread-id')!))
+  expect(ids).toContain(id)
+  await expect(working.locator(`[data-thread-id="${id}"]`).first()).toHaveAttribute('data-user-folded', 'true')
+
+  // His message goes to a card of its own; the session then writes on the other by itself.
+  const MARK = `Dug rows ${STAMP}`
+  const file = `${(await discoverBrowserFixture(TEST_PORT)).fixtureRoot}/card-stays-${STAMP}-own.txt`
+  fs.writeFileSync(file, ['<walnut-card open="{thread}"/>', 'The shed is open.', '<walnut-card thread="{thread}" state="answered" latest="Shed open"/>', '', `<walnut-card open="${id}"/>`, ...rowsOf(MARK, 40), `<walnut-card thread="${id}" state="working" latest="Half the bed is dug"/>`].join('\n'))
+  said.push(file)
+  await watch(page, ROOT, id!, MARK)
+  test.info().annotations.push({ type: 'frames', description: 'own-news' })
+  await mainComposer(panel).fill(`chunk-delay:20 stream-partial-sayfile:${file}`)
+  await mainComposer(panel).press('Enter')
+  await expect(pane.getByTestId('org-thread-folded-writing').first(), 'its line says it is being written').toBeVisible({ timeout: 90_000 })
+  await still(pane, 'own-news-1-writing')
+  await expect(working.locator(`[data-thread-id="${id}"]`).first()).toContainText('Half the bed is dug', { timeout: 90_000 })
+  await expect(pane.getByTestId('org-thread-folded-writing')).toHaveCount(0, { timeout: 90_000 })
+  await page.evaluate(() => { (window as unknown as { __stop: boolean }).__stop = true })
+  const frames = (await framesOf(page)).filter((f) => f.present)
+  // From the card's own top: his message's card may come in above both.
+  const gaps = [...new Set(frames.map((f) => f.others[below!]).map((top, i) => (top === undefined ? null : top - frames[i]!.top!)))]
+  console.log(`[stays-open] own news: ${JSON.stringify({ frames: frames.length, open: frames.filter((f) => !f.folded).length, gaps })}`)
+  expect(frames.filter((f) => !f.folded).length, 'never opened by itself').toBe(0)
+  expect(gaps, 'the card below keeps its distance in every frame').toEqual([gaps[0]])
+})

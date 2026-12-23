@@ -471,8 +471,9 @@ describe('every kind of thread card folds through the one fold', () => {
     expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/<li ref=\{copy \? copy\.setNodeRef : fold\.cardRef\}/)
     // One field of the status, so a card never draws again for every status write of a turn.
     for (const f of [`${ORG}/thread-fold.tsx`, `${ORG}/turn-groups.ts`]) expect(read(f), f).not.toMatch(/\buseSessionStatus\(/)
-    // Open while its words are written (`live`), whatever its state; else held only as it was drawn before (2026-12-22).
-    expect(fold).toMatch(/byDefault && \(live \|\| typed \|\| sticks \|\| \(holding \? !was : /)
+    // Opened by the reply to a message of his, never by the session's own writing; else held as it was drawn before (2026-12-22).
+    expect(fold).toMatch(/const opens = answersHim\(t, live\) && !seen;/)
+    expect(fold).toMatch(/byDefault && \(opens \|\| sticks \|\| \(holding \? !was : /)
     // The hold lives in the page's memory, never as his Show (2026-12-12 review: kept over a reload as if he had opened it).
     expect(fold).not.toMatch(/\bkept\) show\(\)/)
     // A card kind that reads its live words (useLiveFor) hands them to its fold.

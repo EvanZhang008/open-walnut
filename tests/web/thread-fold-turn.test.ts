@@ -13,8 +13,10 @@
  * Fails when:
  *  - a card drawn open before the turn is folded by its word's default during the turn, or after it
  *    while its word stays the turn's (kept as his Show is kept, until the card changes its word);
- *  - a card whose words are being written is one line, whatever its state (but by his own fold), stays
- *    open for them past their end, or folds then while he opened it or his words wait in its field;
+ *  - a card its word folded stays one line while the reply to a message of his is written on it, or
+ *    folds under him at its end rather than at his press on it or its word's next change;
+ *  - a folded card opens for its session's own writing, no message of his waiting on it;
+ *  - his own fold in the turn or before it does not hold, or words of his waiting in a held card fold with it;
  *  - with no turn, a word change no longer brings the default back (today's rule);
  *  - a card in a turn leaves the group it was drawn in (his filed follow-up made it Working, a
  *    folded group: it left his sight for the whole write), or one not in a turn is held (keepTurnGroups);
@@ -38,6 +40,7 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { ThreadBadge } from '../../web/src/components/org/thread-badge'
+import { NO_STAYS, type AckStays } from '../../web/src/components/org/ack-stay'
 import { inTurn, keptMarkOf, keptStep } from '../../web/src/components/org/thread-fold-default'
 
 const store = new Map<string, string>()
@@ -58,6 +61,7 @@ vi.mock('../../web/src/hooks/useSessionStatus', () => ({
 }))
 
 const { useThreadFold, forgetTurnHolds } = await import('../../web/src/components/org/thread-fold')
+const { AckStaysStoreContext } = await import('../../web/src/components/org/ack-stay-store')
 const { OPENED } = await import('../../web/src/components/actions/AskFold')
 const { viewKey } = await import('../../web/src/utils/view-memory')
 const { drawnAt, keepTurnGroups, useTurnGroups } = await import('../../web/src/components/org/turn-groups')
@@ -78,6 +82,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   inList = true
+  stay = NO_STAYS
   store.clear()
   forgetTurnHolds()
   page.flags = {}
@@ -122,8 +127,10 @@ let got: TF
 /** `latest`: the stored card's head draws a latest line of its own (OrgThreads hands it on); the room's cases model one that does. */
 /** Whether the probe's card is drawn in a Threads list (OrgThreads passes `inList` there): every case but G1's. */
 let inList = true
-const Probe = ({ b, turn, th, latest }: { b: ThreadBadge; turn: boolean; th: Thread; latest: boolean }) => { got = useThreadFold(th, b, true, { live: turn, sid: 's1', latest, inList }); return null }
-const at = async (b: ThreadBadge, turn: boolean, th: Thread = card, latest = true): Promise<TF> => { await act(async () => { root!.render(h(CardStreamContext.Provider, { value: fctx }, h(Probe, { b, turn, th, latest }))) }); return got }
+/** The cards his press holds in their list's stay. */
+let stay: AckStays = NO_STAYS
+const Probe = ({ b, turn, th, latest }: { b: ThreadBadge; turn: boolean; th: Thread; latest: boolean }) => { got = useThreadFold(th, b, true, { live: turn, sid: 's1', latest, inList, place: { stay: true } }); return null }
+const at = async (b: ThreadBadge, turn: boolean, th: Thread = card, latest = true): Promise<TF> => { await act(async () => { root!.render(h(AckStaysStoreContext.Provider, { value: { get: () => stay, subscribe: () => () => {} } }, h(CardStreamContext.Provider, { value: fctx }, h(Probe, { b, turn, th, latest })))) }); return got }
 const run = async (f: () => void) => { await act(async () => { f() }) }
 /** A reload: the page's memory goes, what is stored stays. */
 const reload = async () => {
@@ -151,28 +158,45 @@ describe('useThreadFold while the card\'s answer is on its way', () => {
 
   // 2026-12-22: the session opens the card for his chat itself, Working from the start, so the answer to
   // the question he just asked was one line reading "Writing" until it ended.
-  it('folded before its words come, or first drawn with them: open while they are written, then its word\'s rule again', async () => {
-    expect(await at(WORKING, false, asked)).toMatchObject({ folded: true, byDefault: true })
-    expect((await at(WORKING, true, asked)).folded).toBe(false)
-    expect(openedKept(), 'never stored as a Show of his').toBeUndefined()
-    expect((await at(WORKING, false, asked)).folded).toBe(true)
-    await reload()
-    expect((await at(WORKING, true, asked)).folded, 'its first draw is with its words').toBe(false)
-    expect((await at(ENDS.waiting, false, answered)).folded).toBe(true)
+  it('folded by its word, or first drawn then: the reply to his message opens it, and its end never folds it', async () => {
+    for (const first of [false, true]) {
+      if (!first) expect(await at(WORKING, false, asked)).toMatchObject({ folded: true, byDefault: true })
+      expect((await at(WORKING, true, asked)).folded, `first drawn with its words: ${first}`).toBe(false)
+      expect(openedKept(), 'never stored as a Show of his').toBeUndefined()
+      // The turn's lines first, its answer on a later read.
+      for (const [b, th] of [[badge('waiting'), linesFirst], [ENDS.waiting, answered], [ENDS.waiting, answered]] as const) expect((await at(b, false, th)).folded).toBe(false)
+      expect((await at(ENDS.done, false, answered)).folded, 'its word changed again').toBe(true)
+      await reload()
+    }
   })
 
-  it('opened for its words, it does not fold at their end while he opened it, or his words wait in its field', async () => {
-    for (const [key, th] of [['draft:thread-follow:t1', answered], ['draft:thread-follow:t1:decision', asked]] as const) {
+  it('a session\'s own writing on a folded card, nothing of his waiting, leaves it one line', async () => {
+    for (const th of [card, { ...answered, state: 'working' } as Thread, { ...asked, messages: [{ ...asked.messages[0], via: 'letter' }] } as unknown as Thread]) {
+      expect((await at(WORKING, false, th)).folded).toBe(true)
+      for (const live of [true, true, false, true, false]) expect((await at(WORKING, live, th)).folded).toBe(true)
+      await reload()
+    }
+  })
+
+  it('opened by the reply, it folds once his press has read it and its stay ends', async () => {
+    stay = NO_STAYS
+    expect((await at(WORKING, true, asked)).folded).toBe(false)
+    expect((await at(ENDS.waiting, false, answered)).folded).toBe(false)
+    stay = { ...NO_STAYS, stays: new Map([['t1', {}]]) } as unknown as AckStays
+    expect((await at(badge('waiting'), false, answered)).folded, 'never under his press').toBe(false)
+    stay = NO_STAYS
+    expect((await at(badge('waiting'), false, answered)).folded).toBe(true)
+  })
+
+  it('words of his waiting in its field keep it open when its word changes again', async () => {
+    for (const key of ['draft:thread-follow:t1', 'draft:thread-follow:t1:decision']) {
       expect((await at(WORKING, true, asked)).folded).toBe(false)
+      expect((await at(ENDS.waiting, false, answered)).folded).toBe(false)
       store.set(key, 'And the peas?')
-      for (const b of [ENDS.waiting, ENDS.waiting, ENDS.done]) expect((await at(b, false, th)).folded, key).toBe(false)
+      for (const b of [ENDS.done, ENDS.done]) expect((await at(b, false, answered)).folded, key).toBe(false)
       store.delete(key)
       await reload()
     }
-    expect((await at(WORKING, false, asked)).folded).toBe(true)
-    await run(got.show)
-    expect((await at(WORKING, true, asked)).folded).toBe(false)
-    expect((await at(WORKING, false, asked)).folded).toBe(false)
   })
 
   it('his own fold in the turn holds', async () => {
@@ -554,7 +578,7 @@ describe('two places drawing one thread: only his fold ends the hold (finding 4)
     await both(WORKING, false, asked, true)
     expect(a!.folded).toBe(true)
     expect(b!.folded).toBe(false)
-    // Its words being written open it there too, for as long as they are.
+    // The reply to his message opens it there too.
     await both(WORKING, true, asked, true)
     expect([a!.folded, b!.folded]).toEqual([false, false])
     await both(ENDS.waiting, false, answered, true)
