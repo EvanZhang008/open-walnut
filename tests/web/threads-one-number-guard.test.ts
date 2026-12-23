@@ -1,0 +1,182 @@
+/**
+ * Guard: "still needs him" is ONE number on the Threads page (2026-12-23, a first-use walk: the tab
+ * read "Threads 20", the filter "All 21" and the bar "15 to acknowledge" on one screen; after ten
+ * cards were read, 10, 20 and 5). The number is made in one place, the sweep's count
+ * (src/core/org/thread-sweep.ts sweepCount, `needs`), a greyed card is never in it, and the tab, the
+ * filter's chips, the heads of the two groups for him and the bar all read it
+ * (web/src/components/org/thread-needs-him.ts).
+ *
+ *  1. The rule, over every kind of card at once (each state, with and without a served status, the
+ *     node's own and a task's below, read and unread, greyed whole or in part): the chips' All is the
+ *     number, the other chips add up to it, the two heads for him and the cards outside them add up
+ *     to it, every card of the bar's three lists is one of its cards, and a card greyed whole is out
+ *     of all of them unless it still waits on his decision.
+ *  2. The class: every file of the Threads page that reads the number is listed here with what it
+ *     shows, and each place named above reads it through thread-needs-him.ts. A new reader, or a
+ *     place that goes back to counting its own cards, fails until it is listed.
+ * Invented garden data.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, sharedAnswers, type ViewMessage } from '../../src/core/org/thread-view'
+import { setReplyIsCard } from '../../src/core/org/reply-is-card-switch'
+import { setReplyTag } from '../../src/core/org/reply-card-switch'
+import { FOR_HIM_GROUPS, THREAD_GROUPS, drawnGroups, groupThreads } from '../../src/core/org/thread-groups'
+import type { OrgThread } from '../../web/src/api/org-threads'
+
+vi.mock('../../web/src/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: () => true, experimentalOn: () => true, experimentOnAt: () => undefined }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+
+const { needsAmong, needsHim, needsHimOfRows } = await import('../../web/src/components/org/thread-needs-him')
+const { heldBy, pageSweep } = await import('../../web/src/components/org/thread-sweep-page-model')
+const { ORIGIN_ALL, originChoices } = await import('../../web/src/components/org/thread-origin')
+const { serverShows } = await import('../../web/src/components/org/thread-group-folds')
+const { threadLists } = await import('../../web/src/components/org/useThreadLists')
+
+const ROOT = join(__dirname, '..', '..')
+const ORG = join(ROOT, 'web', 'src', 'components', 'org')
+const NOW = Date.parse('2026-12-14T12:00:00.000Z')
+const Q = '2026-12-14T09:00:00.000Z'
+const A = '2026-12-14T09:05:00.000Z'
+
+beforeAll(() => { setReplyIsCard(true); setReplyTag(true); setReadsNothingRead(() => true); setChoiceReadsRead(() => true); setHoldingAckRead(() => '2026-11-01T00:00:00.000Z') })
+afterAll(() => { setReplyIsCard(false); setReplyTag(false); setReadsNothingRead(() => false); setChoiceReadsRead(() => false); setHoldingAckRead(() => undefined) })
+
+type Msg = ViewMessage
+const ask = (id: string, text: string, answer?: string, more: Partial<Msg> = {}): Msg => ({ id, at: Q, text, via: 'chat', readsNothing: true, ...(answer ? { answer: { text: answer, at: A, part: true } } : {}), ...more })
+const OWNERS = [undefined, { task_id: 'task-trays', title: 'Order the seed trays' }, { task_id: 'task-nets', title: 'Mend the bird nets' }]
+const SERVED = [undefined, 'decide', 'read', 'wip', 'wait', 'done']
+/** What a card holds: an answer he has not read, one he has, a decision alone, a decision beside an unread answer. */
+const BODIES: Record<string, (id: string) => Partial<OrgThread>> = {
+  unread: (id) => ({ messages: [ask(`tm-${id}`, 'Did the seeds arrive?', 'Yes, three packets of beans.')] }),
+  read: (id) => ({ messages: [ask(`tm-${id}`, 'Is the heater on?', 'It is on, set to 12 degrees.', { readAt: A })] }),
+  decision: (id) => ({ messages: [ask(`tm-${id}`, 'Plan the heater for winter')], reply: 'Gas or electric for the heater?', replyAt: A, replyIs: 'reply', needsAt: A } as Partial<OrgThread>),
+  'decision, unread': (id) => ({ messages: [ask(`tm-${id}`, 'Plan the heater for winter'), ask(`tm-${id}-b`, 'Can the trailer reach the gate?', 'Yes, the lane is wide enough.')], reply: 'Gas or electric for the heater?', replyAt: A, replyIs: 'reply', needsAt: A } as Partial<OrgThread>),
+}
+
+/** Every kind of card on one node. */
+function everyCard(): OrgThread[] {
+  const out: OrgThread[] = []
+  let n = 0
+  for (const state of ['new', 'working', 'needs', 'answered', 'pending']) for (const [, body] of Object.entries(BODIES)) for (const owner of OWNERS) for (const served of SERVED) {
+    const id = `th-${String(++n).padStart(12, '0')}`
+    out.push({ id, title: `Bed ${n}`, state, createdAt: Q, updatedAt: A, by: 'task:node', ...body(id), ...(owner ? { owner } : {}), ...(served ? { status5: { thread: served, messages: {} } } : {}) } as unknown as OrgThread)
+  }
+  return out
+}
+
+/** What the list hands the count for `rows`, with `stays` the cards his presses hold. */
+function drawnOf(rows: readonly OrgThread[], stays: ReadonlyMap<string, { whole?: boolean }> = new Map()) {
+  const { listedIds, triageIds } = threadLists(rows, NOW, false, new Set())
+  const groups = drawnGroups(groupThreads(rows.filter((t) => !triageIds.has(t.id)), NOW))
+  return { groups, rows, held: heldBy(stays), shown: (t: OrgThread) => serverShows(t, listedIds.has(t.id)), shared: sharedAnswers(rows), triage: triageIds }
+}
+
+describe('one number of the cards that still need him', () => {
+  it('every place reads the same cards: the tab, the chips, the two heads for him and the bar', () => {
+    const rows = everyCard()
+    const d = drawnOf(rows)
+    const needs = needsHim(d, NOW)
+    expect(needs.length).toBeGreaterThan(10)
+    expect(new Set(needs).size, 'each card once').toBe(needs.length)
+    // The tab with no list drawn reads the same cards from the rows alone.
+    expect(needsHimOfRows(rows, NOW)).toEqual(needs)
+    // The chips: All is the number, the chips after it are its parts.
+    const chips = originChoices(rows, new Set(needs))!
+    expect(chips.find((c) => c.id === ORIGIN_ALL)!.count).toBe(needs.length)
+    expect(chips.filter((c) => c.id !== ORIGIN_ALL).reduce((n, c) => n + c.count, 0)).toBe(needs.length)
+    expect(chips.filter((c) => c.id !== ORIGIN_ALL).every((c) => c.count > 0), 'the made-up cards put some under every chip').toBe(true)
+    // The heads: each group counts its cards of the number, and every card of the number is in one group.
+    const set = new Set(needs)
+    expect(THREAD_GROUPS.reduce((n, g) => n + needsAmong(d.groups[g], set), 0)).toBe(needs.length)
+    expect(FOR_HIM_GROUPS.reduce((n, g) => n + needsAmong(d.groups[g], set), 0)).toBeGreaterThan(0)
+    // The bar: every card of its three lists is one of these (a decision with an unread answer is in two of them, and one card);
+    // a card of the number the bar names in none of them is one the server serves as his to read.
+    const { count } = pageSweep(d, '2026-12-14T08:00:00.000Z', NOW)
+    const bar = new Set([...count.decisions, ...count.recent, ...count.older])
+    for (const id of bar) expect(set.has(id), id).toBe(true)
+    for (const id of needs) if (!bar.has(id)) expect(rows.find((t) => t.id === id)!.status5?.thread, id).toBe('read')
+    expect(count.needs).toEqual(needs)
+    expect(count.decisions.length + count.recent.length + count.older.length).toBeGreaterThan(needs.length)
+  })
+
+  it('a card greyed whole after his press is out of the number in every place, unless it still waits on his decision; one greyed in part stays', () => {
+    const rows = everyCard()
+    const before = needsHim(drawnOf(rows), NOW)
+    const decisions = new Set(pageSweep(drawnOf(rows), undefined, NOW).count.decisions)
+    const toRead = before.filter((id) => !decisions.has(id))
+    const whole = toRead.slice(0, 10), part = toRead.slice(10, 13), decided = [...decisions].slice(0, 2)
+    expect(whole.length).toBe(10)
+    const stays = new Map<string, { whole?: boolean }>([...whole, ...decided].map((id) => [id, { whole: true }] as const))
+    for (const id of part) stays.set(id, {})
+    const d = drawnOf(rows, stays)
+    const after = needsHim(d, NOW)
+    for (const id of whole) expect(after).not.toContain(id)
+    for (const id of decided) expect(after).toContain(id)
+    // Ten cards read: every place falls by ten or more (a card held in part counts only while words on it are unseen), never by one.
+    expect(after.length).toBeLessThanOrEqual(before.length - 10)
+    expect(originChoices(rows, new Set(after))!.find((c) => c.id === ORIGIN_ALL)!.count).toBe(after.length)
+    const { count } = pageSweep(d, undefined, NOW)
+    for (const id of [...count.decisions, ...count.recent, ...count.older]) expect(after, id).toContain(id)
+  })
+
+  it('a thread moved to a task below is one card: the closed pointer it left here, under the same id, adds nothing to a chip', () => {
+    const below = { id: 'th-00000000beef', title: 'Bean poles', state: 'needs', createdAt: Q, updatedAt: A, owner: OWNERS[1], ...BODIES.decision!('th-00000000beef') } as unknown as OrgThread
+    const pointer = { id: below.id, title: below.title, state: 'answered', createdAt: Q, updatedAt: A, closed: { by: 'node', at: A }, messages: [] } as unknown as OrgThread
+    const chips = originChoices([pointer, below], new Set([below.id]))!
+    expect(chips.map((c) => [c.id, c.count])).toEqual([[ORIGIN_ALL, 1], ['own', 0], [OWNERS[1]!.task_id, 1]])
+  })
+})
+
+describe('source guard: every place that shows the number reads the one count', () => {
+  const src = (file: string) => readFileSync(join(ORG, file), 'utf8')
+  /** Each file of the Threads page that reads the number, and what it shows of it. */
+  const READERS: Record<string, string> = {
+    'thread-needs-him.ts': 'reads the sweep\'s count for every place below (needsHim), says the drawn list\'s number for the tab',
+    'thread-sweep-page-model.ts': 'the count of one drawn list (pageSweep): leaves a greyed card out',
+    'OrgThreads.tsx': 'the list: hands the cards of the number to the filter\'s chips and the group heads',
+    'OrgThreadsByState.tsx': 'the heads of Needs you and For your information: their cards of the number',
+    'ThreadGroupHead.tsx': 'draws a head\'s number',
+    'OrgNodeDetail.tsx': 'the Threads tab\'s number, and the header\'s "N threads" beside it',
+  }
+  const READS = /\bneedsHim(?:OfRows)?\(|\buseNeedsHim(?:Count)?\(|\bneedsAmong\(|\b(?:count|all)\.needs\b|\bneeds=\{needs\}/
+
+  it('every reader of the number is listed with what it shows', () => {
+    const found = readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && READS.test(src(f))).sort()
+    expect(found).toEqual(Object.keys(READERS).sort())
+  })
+
+  it('the number is made once: only sweepCount fills it, only pageSweep takes greyed cards out', () => {
+    const core = readFileSync(join(ROOT, 'src', 'core', 'org', 'thread-sweep.ts'), 'utf8')
+    expect(core.match(/\.needs\.push\(/g)).toHaveLength(1)
+    expect(core).toMatch(/if \(decides \|\| counted \|\| \(served !== undefined && SWEEP_FOR_HIM\.has\(served\)\)\) out\.needs\.push\(c\.t\.id\)/)
+    const makers = readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bneeds: (?!\[\])[^,;]*\.filter\(/.test(src(f)))
+    expect(makers).toEqual(['thread-sweep-page-model.ts'])
+    // The one reader of the count's field: every other file asks thread-needs-him.ts.
+    expect(readdirSync(ORG).filter((f) => /\.tsx?$/.test(f) && /\bcount\.needs\b/.test(src(f)))).toEqual(['thread-needs-him.ts'])
+  })
+
+  it('the tab, the header pill, the chips and the two heads read it; the bar\'s words are made of the same count', () => {
+    const node = src('OrgNodeDetail.tsx')
+    expect(node).toMatch(/const needsCount = useNeedsHimCount\(threadsId, threads\.threads\)/)
+    expect(node).toMatch(/const threadsCount = needsCount \?\? threadsCounted\?\.shown \?\? 0/)
+    expect(node).toMatch(/threadsCount=\{threadsCount\}/)
+    expect(node).toMatch(/threads=\{threadsTab \? threadsPill : undefined\}/)
+    // The tab draws the number it is given, nothing of its own.
+    expect(src('OrgTaskRail.tsx')).toMatch(/<span className="org-top-count"[^>]*>\{threadsCount\}<\/span>/)
+    const list = src('OrgThreads.tsx')
+    expect(list).toMatch(/const needs = useNeedsHim\(\{ node: owner\?\.id, rows: given\.threads, groups: allGroups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock \}\)/)
+    expect(list).toMatch(/useThreadOrigin\(foldNode, all, needs \?\? forHimIds\)/)
+    expect(list).toMatch(/<OrgThreadsByState [^\n]*\bneeds=\{needs\}/)
+    // The bar reads the same rows, stays and groups through the same count (the filter's pick applied to the groups).
+    expect(list).toMatch(/useThreadSweep\(\{ node: owner\?\.id, root: rootRef, rows: given\.threads, groups: hold\.groups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock,/)
+    expect(src('useThreadSweep.ts')).toMatch(/pageSweep\(\{ groups, rows, held: heldBy\(stays\), shown: \(t\) => serverShows\(t, listed\.has\(t\.id\)\), shared, triage \}, since, now\)/)
+    expect(src('thread-needs-him.ts')).toMatch(/needsHim\(\{ groups, rows, held: heldBy\(stays\), shown: \(t\) => serverShows\(t, listed\.has\(t\.id\)\), shared, triage \}, now\)/)
+    const heads = src('OrgThreadsByState.tsx')
+    expect(heads).toMatch(/needs && FOR_HIM_GROUPS\.includes\(g\) \? \{ needs: needsAmong\(list, needs\) \} : \{\}/)
+    expect(heads.match(/count=\{list\.length\} cards=\{list\} \{\.\.\.counted\}/g)).toHaveLength(2)
+    expect(src('ThreadGroupHead.tsx')).toMatch(/data-testid="org-thread-group-count">\{needs \?\? count - greyed\}</)
+  })
+})

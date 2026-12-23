@@ -25,7 +25,7 @@ export const ORIGIN_ALL = 'all';
 export const ORIGIN_OWN = 'own';
 export const ORIGIN_GONE = 'gone';
 
-/** One pick of the filter: its words, how many of its threads the view lists for him, its hover. */
+/** One pick of the filter: its words, how many of its threads still need him (`listed`, originChoices), its hover. */
 export interface OriginChoice { id: string; label: string; count: number; hover: string }
 
 export type ThreadOrigin =
@@ -87,15 +87,18 @@ export function pickBrings(threads: readonly Pick<OrgThread, 'id' | 'owner'>[], 
 
 /**
  * The filter over a node's Threads: All, This task, then each task below that has a thread in the
- * list, in the list's order (newest change first). Each counts its threads the view lists for him
- * (`listed`, the Threads tab's own count), so All reads the tab's number. Null when every thread is
- * the node's own: there is nothing to filter by.
+ * list, in the list's order (newest change first). Each counts its threads among `listed`: the
+ * cards that still need him (thread-needs-him.ts, the Threads tab's own number, a greyed card left
+ * out), so All reads the tab's number and the chips after it are its parts; with the sweep off, the
+ * cards the view draws for him, as before. A closed row is never counted. Null when every thread is the node's own: there is
+ * nothing to filter by.
  */
-export function originChoices(threads: readonly Pick<OrgThread, 'id' | 'owner' | 'opener'>[], listed: ReadonlySet<string>): OriginChoice[] | null {
+export function originChoices(threads: readonly Pick<OrgThread, 'id' | 'owner' | 'opener' | 'closed'>[], listed: ReadonlySet<string>): OriginChoice[] | null {
   const below = new Map<string, OriginChoice>();
   let own = 0;
   for (const t of threads) {
-    const n = listed.has(t.id) ? 1 : 0;
+    // A closed row needs nothing of him: the pointer a moved thread left here shares its id with the record below.
+    const n = listed.has(t.id) && !t.closed ? 1 : 0;
     const o = threadOrigin(t, '');
     if (o.from === 'own') { own += n; continue; }
     // Every task below it cannot read is one choice: their names are unknown, and two chips alike would say nothing.

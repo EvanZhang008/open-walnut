@@ -164,6 +164,7 @@ import { ThreadListBar } from './ThreadListBar';
 import { useCardsTree } from './thread-cards-tree';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { useThreadSweep } from './useThreadSweep';
+import { useNeedsHim } from './thread-needs-him';
 import { ThreadsFound } from './threads-found';
 import { sameItemProps } from './thread-item-same';
 import { useCardsState } from './cards-state';
@@ -769,10 +770,18 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     const id = window.setTimeout(() => setTick((n) => n + 1), Math.max(0, triageNext - Date.now()) + 50);
     return () => window.clearTimeout(id);
   }, [triageNext]);
+  // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
+  // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
+  const drawnPlaces = useRef<DrawnPlaces | null>(null);
+  const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, greyed.stays, writing]), all, placed);
+  useLayoutEffect(() => { drawnPlaces.current = allGroups ? placesIn(allGroups) : null; }, [allGroups]);
+  // The cards that still need him: the one number the filter's chips, the group heads and the tab read.
+  const needs = useNeedsHim({ node: owner?.id, rows: given.threads, groups: allGroups, stays: greyed.stays, listed: listedIds, triage: triageIds, shared, now: clock });
   // The filter by where they came from (ThreadOriginFilter.tsx), once a task below has a thread here:
   // every list shows the pick's threads, read after the lists are made, so no card changes its group.
-  // Its chips count the cards drawn for him (forHimInList), as the list above them shows.
-  const origin = useThreadOrigin(foldNode, all, forHimIds);
+  // Its chips count the cards that still need him (thread-needs-him.ts: the tab's number, the bar's cards), a greyed one left out;
+  // with the sweep off, the cards drawn for him (forHimInList), as before.
+  const origin = useThreadOrigin(foldNode, all, needs ?? forHimIds);
   const { open, hidden, snoozed, closed, triage } = useMemo(() => ({
     open: origin.only(openAll), hidden: origin.only(hiddenAll), snoozed: origin.only(snoozedAll), closed: origin.only(closedAll), triage: origin.only(triageAll),
   }), [origin, openAll, hiddenAll, snoozedAll, closedAll, triageAll]);
@@ -789,11 +798,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const cardsTree = useCardsTree(foldNode, owner?.id, all, !!state.error, rootRef);
   // A thread link to a card of this list goes to that card (experiment threads_ref_cards).
   useThreadLinkInList(rootRef, owner?.id, all);
-  // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
-  // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
-  const drawnPlaces = useRef<DrawnPlaces | null>(null);
-  const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, greyed.stays, writing]), all, placed);
-  useLayoutEffect(() => { drawnPlaces.current = allGroups ? placesIn(allGroups) : null; }, [allGroups]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // On the Tree no card is drawn open for him.
   useEffect(() => { drawnOpen.current = cardsTree.tree ? new Set() : new Set((groups ? THREAD_GROUPS.filter((g) => shown.has(g)).flatMap((g) => groups[g]) : [...open, ...(folds.hidden.open ? hidden : [])]).map((t) => t.id)); });
@@ -910,7 +914,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], origin.pick, p)); origin.setPick(p); }} />}
       {lifted.length > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
-      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
+      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} watching={watchingList} groups={hold.groups} needs={needs} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
         <OrgThreadsFlat folds={folds} name={name} card={card} feed={hold.feed} watching={watchingList} triage={triageGroup} open={hold.open} hidden={hold.rest?.hidden ?? hidden} snoozed={hold.rest?.snoozed ?? snoozed} closed={hold.rest?.closed ?? closed}
           empty={!open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />

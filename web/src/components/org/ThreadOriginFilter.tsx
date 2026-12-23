@@ -2,7 +2,8 @@
  * A node's Threads filtered by where each came from (thread-origin.ts; 2026-11-23, the user: a VP
  * or a leader "able to see different threads. So doing the list, there can be a filter by ... By
  * default, at least all"). One row of chips, the standard filter over a list (standard.md, "Choice
- * controls"): All, This task, then each task below with a thread here, each with its count. It is
+ * controls"): All, This task, then each task below with a thread here, each with how many of its
+ * threads still need him (the Threads tab's number under All). It is
  * there only while a task below has a thread in the list; a node with its own threads alone shows no
  * row. The row is one line that scrolls sideways (ChipGroup `strip`): a chip per task, each with a
  * long name, stood one chip to a line (the list is 388 px wide in a wide window too) and pushed the
@@ -30,7 +31,7 @@ export interface ThreadOriginPick {
   onlyGroups: <T extends OrgThread>(groups: Record<ThreadGroup, T[]>) => Record<ThreadGroup, T[]>;
 }
 
-/** The filter of `node`'s Threads over `threads`, counting the ones the view lists for him (`listed`). */
+/** The filter of `node`'s Threads over `threads`, counting the ones that still need him (`listed`: thread-needs-him.ts; the sweep off, the ones the view draws for him). */
 export function useThreadOrigin(node: string, threads: readonly OrgThread[] | null, listed: ReadonlySet<string>): ThreadOriginPick {
   const [kept, setPick] = usePageViewOf('org', 'threads.origin', node, ORIGIN_ALL, isPick);
   const choices = useMemo(() => originChoices(threads ?? [], listed), [threads, listed]);

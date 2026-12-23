@@ -44,6 +44,7 @@ import { LiveActivityLine } from '@/components/board/LiveActivityLine';
 import { useFirstLiveTask } from '@/stores/live-activity-store';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useOrgThreads, useThreadsSource } from './useOrgThreads';
+import { useNeedsHimCount } from './thread-needs-him';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { timeAgo } from '@/utils/time';
 import { ORG_TASK_MODES, OrgTaskRail, TAB_DOT, type OrgAnswers, type OrgTaskMode } from './OrgTaskRail';
@@ -368,7 +369,10 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   const threadsNew = !threadsShown && !!threadsId && threadsUnread(threadsId, threadsNews);
   // The live list when it is read here, else the node's own status (the count every surface shows).
   const threadsCounted = useMemo<ThreadCounts | undefined>(() => (threads.threads ? threadCounts(threads.threads) : row.threads), [threads.threads, row.threads]);
-  const threadsCount = threadsCounted?.shown ?? 0;
+  // With the sweep on, the cards that still need him: the number the list's bar, chips and group heads say (thread-needs-him.ts).
+  const needsCount = useNeedsHimCount(threadsId, threads.threads);
+  const threadsCount = needsCount ?? threadsCounted?.shown ?? 0;
+  const threadsPill = useMemo<ThreadCounts | undefined>(() => (threadsCounted && needsCount !== null ? { ...threadsCounted, shown: needsCount } : threadsCounted), [threadsCounted, needsCount]);
   // Kept: a new one each draw would draw the node's Threads list (memo) again every time.
   const followUp = useMemo(() => (sessionId ? threadFollowUp(send, sessionId) : null), [send, sessionId]);
   /** The chat's thread lines (reply-thread-line.tsx) open this node's own Threads in the side bar. */
@@ -543,7 +547,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
         <div className="org-detail-who">
           <NodeTitle title={title} leads={leads} lastAt={row.lastAt} />
           <div className="org-detail-sub">
-            <CountPills tabs={tabs} onOpen={openTab} approvals={approvals.length} keepsThreads={threadsTab} threads={threadsTab ? threadsCounted : undefined} onThreads={() => { setRailHidden(false); pickTop('threads'); }} />
+            <CountPills tabs={tabs} onOpen={openTab} approvals={approvals.length} keepsThreads={threadsTab} threads={threadsTab ? threadsPill : undefined} onThreads={() => { setRailHidden(false); pickTop('threads'); }} />
             {isRouter && <span className="org-muted" data-testid="org-detail-router-role">Router</span>}
           </div>
         </div>

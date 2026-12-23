@@ -1,0 +1,107 @@
+/**
+ * The ONE number of a node's Threads that still need him, for every place of the Threads page that
+ * shows it (2026-12-23, a first-use walk: the tab read "Threads 20", the filter "All 21" and the bar
+ * "15 to acknowledge" on one screen; after ten cards were read, 10, 20 and 5).
+ *
+ * The number is made in one place: the sweep's count (src/core/org/thread-sweep.ts sweepCount, its
+ * `needs`: each card that waits on his decision or holds words he has not acknowledged, once, by
+ * the status the server serves on each thread where it serves one). A
+ * card greyed after his press is not among them (thread-sweep-page-model.ts pageSweep). Its readers:
+ *
+ *   the bar          its own words are the parts of the number, each named (ThreadSweepBar.tsx)
+ *   the filter chips each chip counts the cards of the number that came from it; All is the number
+ *   the group heads  Needs you and For your information count their cards of the number
+ *   the Threads tab  the number, and so the node header's "N threads" beside it
+ *
+ * The list says its number for the tab while it is drawn (`useNeedsHim`: it knows the cards his
+ * presses hold); where no list of the node is drawn the tab reads the same count from the node's
+ * rows (`needsHimOfRows`). With the sweep off (experiment threads_sweep) nothing here answers, and
+ * each place reads what it read before.
+ */
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { drawnGroups, groupThreads, type ThreadGroup } from '@open-walnut/thread-groups';
+import { sharedAnswers } from '@open-walnut/thread-view';
+import type { OrgThread } from '@/api/org-threads';
+import { useExperimental } from '@/hooks/useExperimental';
+import { SWEEP_ID } from '../../../../src/core/org/thread-sweep';
+import type { AckStays } from './ack-stay';
+import { serverShows } from './thread-group-folds';
+import { heldBy, pageSweep, type SweepDrawn } from './thread-sweep-page-model';
+import { threadLists } from './useThreadLists';
+
+/** The cards of `d` that still need him, in drawn order (the sweep's count, its `needs`). Pure. */
+export function needsHim(d: SweepDrawn, now: number): string[] {
+  // The moment the switch came on only splits the unseen into recent and older: both still need him.
+  return pageSweep(d, undefined, now).count.needs;
+}
+
+const NO_WRITING: ReadonlySet<string> = new Set();
+const NOT_HELD = () => null;
+
+/**
+ * The same number from a node's rows alone, for a place with no list drawn (the Threads tab while
+ * Tasks or the Brief is shown): the rows in the groups the list would draw them in, none held by a
+ * press. Pure but for what the lists read (Pending triage's merged records).
+ */
+export function needsHimOfRows(rows: readonly OrgThread[], now: number): string[] {
+  const { listedIds, triageIds } = threadLists(rows, now, false, NO_WRITING);
+  const groups = drawnGroups(groupThreads(rows.filter((t) => !triageIds.has(t.id)), now));
+  return needsHim({ groups, rows, held: NOT_HELD, shown: (t) => serverShows(t, listedIds.has(t.id)), shared: sharedAnswers(rows), triage: triageIds }, now);
+}
+
+/** How many of `cards` are among the ones that still need him. Pure. */
+export const needsAmong = (cards: readonly { id: string }[], needs: ReadonlySet<string>): number => cards.reduce((n, t) => n + (needs.has(t.id) ? 1 : 0), 0);
+
+// What each drawn list said last, by node: the tab reads it (one list of a node says it at a time; two say the same rows).
+const said = new Map<string, ReadonlySet<string>>();
+const readers = new Set<() => void>();
+const subscribe = (fn: () => void) => { readers.add(fn); return () => { readers.delete(fn); }; };
+function say(node: string, ids: ReadonlySet<string> | null): void {
+  if (ids) said.set(node, ids); else said.delete(node);
+  for (const fn of readers) fn();
+}
+
+/** What a drawn list hands the count: what the sweep reads (useThreadSweep.ts ThreadSweepList), its groups before the filter. */
+export interface NeedsHimList {
+  node: string | undefined;
+  rows: readonly OrgThread[] | null;
+  /** Every group as drawn, whatever the filter's pick shows; null where the list is not drawn in groups. */
+  groups: Record<ThreadGroup, readonly OrgThread[]> | null;
+  stays: AckStays['stays'];
+  listed: ReadonlySet<string>;
+  triage: ReadonlySet<string>;
+  shared: ReadonlySet<string>;
+  now: number;
+}
+
+/**
+ * The cards of this list that still need him, or null with the sweep off or no grouped list (each
+ * place then reads what it read before). Said for the node's tab while the list is drawn.
+ */
+export function useNeedsHim(list: NeedsHimList): ReadonlySet<string> | null {
+  const { node, rows, groups, stays, listed, triage, shared, now } = list;
+  const on = useExperimental(SWEEP_ID) && !!node && !!rows && !!groups;
+  const ids = useMemo(
+    () => (on && rows && groups ? new Set(needsHim({ groups, rows, held: heldBy(stays), shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, now)) : null),
+    [on, rows, groups, stays, listed, triage, shared, now],
+  );
+  useEffect(() => {
+    if (!node || !ids) return undefined;
+    say(node, ids);
+    return () => { if (said.get(node) === ids) say(node, null); };
+  }, [node, ids]);
+  return ids;
+}
+
+/**
+ * The number for the node's Threads tab: what its drawn list says, else the count of its rows; null
+ * with the sweep off or the rows not read (the tab then reads the node's own count, as before).
+ */
+export function useNeedsHimCount(node: string | undefined, rows: readonly OrgThread[] | null | undefined): number | null {
+  const on = useExperimental(SWEEP_ID);
+  // A number, never the set: the same count said again (the list's minute) draws the node again for nothing.
+  const drawn = useSyncExternalStore(subscribe, () => (node ? said.get(node)?.size : undefined));
+  const own = useMemo(() => (on && drawn === undefined && rows ? needsHimOfRows(rows, Date.now()).length : null), [on, drawn, rows]);
+  if (!on) return null;
+  return drawn ?? own;
+}

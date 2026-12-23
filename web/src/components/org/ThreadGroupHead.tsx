@@ -9,7 +9,9 @@
  * group stand greyed after his Acknowledge (experiment threads_ack_stays, ack-stay.ts) it leaves them
  * out at once and adds how many, by what greyed them, and one small ring with the time left before they
  * leave together: "For your information 5, 2 acknowledged, 1 handled" and the ring (groupStayed). With
- * none greyed (the switch off too) it is the count alone.
+ * none greyed (the switch off too) it is the count alone. A group for him (Needs you, For your
+ * information) counts its cards that still need him while the list says which those are (`needs`,
+ * thread-needs-him.ts): the two heads are the parts of the Threads tab's number.
  */
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
@@ -25,9 +27,11 @@ export const GROUP_NEWS_LABEL = 'Something here is new for you';
 interface Counted {
   count: number;
   cards?: readonly { id: string }[];
+  /** How many of `cards` still need him (thread-needs-him.ts): the number a group for him shows, in place of its cards not greyed. */
+  needs?: number;
 }
 
-export function ThreadGroupHead({ open, count, cards, news = false, onClick, children }: Counted & {
+export function ThreadGroupHead({ open, count, cards, needs, news = false, onClick, children }: Counted & {
   open: boolean;
   /** Folded with something for him in it: the unread dot after the count. */
   news?: boolean;
@@ -35,7 +39,7 @@ export function ThreadGroupHead({ open, count, cards, news = false, onClick, chi
   children: ReactNode;
 }) {
   const trailing = (<>
-    <GroupCount count={count} cards={cards} />
+    <GroupCount count={count} cards={cards} needs={needs} />
     {news && !open && <i className="task-unread-dot org-thread-group-unread" role="img" aria-label={GROUP_NEWS_LABEL} title={GROUP_NEWS_LABEL} data-testid="org-thread-group-unread" />}
   </>);
   return (
@@ -46,10 +50,10 @@ export function ThreadGroupHead({ open, count, cards, news = false, onClick, chi
 }
 
 /** The one count of a group's head (a folding one above, or a plain heading). */
-export function GroupCount({ count, cards = [] }: Counted) {
+export function GroupCount({ count, cards = [], needs }: Counted) {
   const m = useContext(AckStayContext);
   const greyed = stayedIn(cards, m);
-  const shown = <span className="org-thread-group-count" data-testid="org-thread-group-count">{count - greyed}</span>;
+  const shown = <span className="org-thread-group-count" data-testid="org-thread-group-count">{needs ?? count - greyed}</span>;
   if (!greyed) return shown;
   const { acked, closed, other } = groupStayed(cards, m, greyed);
   const pressed = [...m.stays.values()].filter((s) => !s.closer);

@@ -35,6 +35,7 @@ import { cardsOf, MOVE_NOTE_MS, useThreadMoves, type ThreadMove } from './thread
 import { AckStayContext } from './useAckStay';
 import { stayHold } from './ack-stay-draw';
 import { GroupCount, ThreadGroupHead } from './ThreadGroupHead';
+import { needsAmong } from './thread-needs-him';
 import { FOLD_ORDER } from './thread-group-folds';
 import { feedItems } from './FeedDots';
 import type { FeedHold } from './useFeedHold';
@@ -134,8 +135,10 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay, movesSaid }: {
+export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay, movesSaid }: {
   groups: Record<ThreadGroup, OrgThread[]>;
+  /** The cards that still need him (thread-needs-him.ts): the heads of the two groups for him count theirs. None given: every head counts its cards. */
+  needs?: ReadonlySet<string> | null;
   /** The groups whose cards are drawn: Needs you and Done always, a folded one he opened (useThreadListFolds.ts). */
   shown: ReadonlySet<ThreadGroup>;
   /** Every group folds, Pending triage last (threads_fold_by_state). */
@@ -207,13 +210,15 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
     const items: ReactNode[] = open ? feedItems(list, feed, (t) => card(t)) : [];
     for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} said={m.ids ? null : movesSaid?.(m) ?? null} />);
     const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
+    // Needs you and For your information say how many of their cards still need him: the tab's number in two parts.
+    const counted = needs && FOR_HIM_GROUPS.includes(g) ? { needs: needsAmong(list, needs) } : {};
     return (
       <section
         key={g} className="org-thread-group" data-testid="org-thread-group" data-group={g} data-open={open ? 'true' : 'false'}
       >
         {folds
           ? (
-            <ThreadGroupHead open={open} count={list.length} cards={list} news={foldsOn && !!newsOf?.(g, list)} onClick={(e) => {
+            <ThreadGroupHead open={open} count={list.length} cards={list} {...counted} news={foldsOn && !!newsOf?.(g, list)} onClick={(e) => {
               onOpen(g, !open);
               // Opened below the fold of the pane, its cards would start off screen and the click look
               // like nothing (2026-11-21 review): the head goes to the top, its cards under it.
@@ -223,7 +228,7 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
               {label}
             </ThreadGroupHead>
           )
-          : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}<GroupCount count={list.length} cards={list} /></h3>}
+          : <h3 className="org-thread-group-head" data-testid="org-thread-group-head" tabIndex={-1}>{label}<GroupCount count={list.length} cards={list} {...counted} /></h3>}
         {open && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list" data-show={g}>{items}</ul>}
       </section>
     );
