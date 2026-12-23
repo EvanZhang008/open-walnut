@@ -2131,8 +2131,9 @@ card, beside its Undo (`stay-label.tsx`, `useAckStay.tsx`, `threads_ack_clear`).
 card that stays live offers it too, in its own label beside its Undo (`useBoxStay`): with the row's key
 gone, a list whose only greyed thing was one box had no Clear all anywhere. One rule for every stay of
 his own press: its label carries Undo and Clear all. In a box's foot the label is in the foot's flow,
-so it never covers the box's time; in a foot under 380 px its word gives way to its check mark, and
-no key is ever cut or put on a second line. The time and sender line is laid out as on the live box:
+so it never covers the box's time; in a foot under 380 px its word gives way to its check mark, in a
+foot under 280 px that also holds the box's Reply key the check mark gives way too (the word is still
+said to a screen reader), and no key is ever cut or put on a second line. The time and sender line is laid out as on the live box:
 a card's words are never cut, so a very long one wraps (`thread-ack-stay.css`, "A box's foot";
 `tests/e2e/browser/thread-box-clear.spec.ts` at every width). A card greyed whole by its only
 box's Acknowledge has both keys in that box's foot, and its tools row holds no key of the stay. The

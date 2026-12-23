@@ -314,3 +314,21 @@
     white-space: nowrap;
   }
 }
+/* A foot that also holds the box's Reply key (thread-box-reply.tsx; the row says so: [data-replies]) has
+   53 px less. Under 280 px the check mark gives way as its word did, still said to a screen reader: the
+   grey and the Undo say what the box is. 280 px: Reply, Clear all, Undo and the check mark (222 px)
+   beside a time of 54 px. Kept, the label took the whole of a 219 px foot (a side rail at its narrowest)
+   and the time was drawn with no width, over the Reply key; now it has the room it has on the live box.
+   The row is named so this outweighs the rules that seat the label in the flow (thread-card-boxes.css). */
+@container stay-foot (max-width: 279.98px) {
+  .org-thread .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-slot.is-end > .thread-ack-stay-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    margin: -1px;
+    padding: 0;
+    overflow: clip;
+    clip: rect(0, 0, 0, 0);
+  }
+}
