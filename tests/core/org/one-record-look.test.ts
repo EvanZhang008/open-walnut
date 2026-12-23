@@ -18,6 +18,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { sharedAnswers } from '../../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 
 const NODE = 'node-look'
 const NOW = Date.now()
@@ -40,9 +41,9 @@ const by = <T extends { thread: string }>(rows: readonly T[], id: string) => row
 const looked = (t: OrgThread, convert?: typeof converting): LookRow => lookAtThread(t, { node: NODE, marks: { req: 1, tno: 1 } as never, at: ago(0), shared: sharedAnswers([t]) }, convert)
 
 describe('what it counts', () => {
-  it('a post and a decision of one write are drawn twice now, once after; the post\'s words are kept', () => {
+  it('a post and a decision of one write are one message, the decision; the post\'s words are kept', () => {
     const r = looked(threads()[0]!)
-    expect(r).toMatchObject({ messages: [2, 1], decisions: [1, 1], twice: [1, 0], joined: 1, joinedUnread: 1, unread: [1, 0], lost: 0, extra: 0 })
+    expect(r).toMatchObject({ messages: [2, 1], decisions: [1, 1], twice: [0, 0], joined: 1, joinedUnread: 1, unread: [1, 0], lost: 0, extra: 0 })
     expect(notable(r)).toBe(false)
   })
   it('an answer only the summary holds is one message, unread before and after', () => {
@@ -74,14 +75,87 @@ describe('what it counts', () => {
       return { ...c, thread: { ...c.thread, messages } as OrgThread }
     }
     const r = looked(threads()[2]!, broken)
-    expect(r).toMatchObject({ messages: [2, 2], lost: 1, extra: 1, lostIn: { answer: 1 } })
+    expect(r).toMatchObject({ messages: [2, 2], lost: 1, extra: 1 })
     expect(notable(r)).toBe(true)
   })
-  it('the same words said twice are two, and one of them gone is one lost', () => {
-    const said = [{ field: 'reply', text: 'Done.' }, { field: 'reply', text: 'Done.' }, { field: 'answer', text: 'Done.' }]
-    expect(wordsLostAndExtra(said, { messages: ['Done.', 'Done.'], beside: [] })).toMatchObject({ lost: 0, extra: 0 })
-    expect(wordsLostAndExtra(said, { messages: ['Done.'], beside: [] })).toMatchObject({ lost: 1, extra: 0 })
-    expect(wordsLostAndExtra(said, { messages: ['Done.', 'Done.', 'Done.'], beside: [] })).toMatchObject({ lost: 0, extra: 1 })
+  it('words are kept inside longer ones, by a message or beside them; new words nobody said are told', () => {
+    const said = [{ text: 'The gate shuts.' }, { text: 'The hinge is new.' }]
+    expect(wordsLostAndExtra(said, { messages: [{ text: 'The gate shuts. The latch too.' }], beside: ['The hinge is new.'] })).toEqual({ lost: [], extra: [{ text: 'The gate shuts. The latch too.' }] })
+    expect(wordsLostAndExtra(said, { messages: [{ text: 'The gate shuts.' }], beside: [] })).toEqual({ lost: [said[1]], extra: [] })
+  })
+})
+
+/** The node's messages of the list after: kind, source, words, unread. */
+const listAfter = (t: OrgThread) => {
+  const o = { node: NODE, marks: { req: 1, tno: 1 }, at: ago(0), shared: sharedAnswers([t]) }
+  const made = converting(t, o as never).thread
+  const all = [...((made.opener as { replies?: ThreadReply[] } | undefined)?.replies ?? []), ...made.messages.flatMap((m) => (m as { replies?: ThreadReply[] }).replies ?? [])]
+  return { made, list: all.map((x) => [x.kind, x.from, x.text, x.acted ? 'acknowledged' : 'read']) }
+}
+const base = { state: 'working', by: 'agent', createdAt: ago(90), updatedAt: ago(10) }
+const his = (n: string, min: number, text: string, more: object = {}) => ({ id: `tm-0000000000${n}`, at: ago(min), text, ...more })
+const rp = (name: string, min: number, text: string, more: object = {}) => ({ name, id: `rp-0000000000${name.toLowerCase()}`, at: ago(min), filedAt: ago(min), kind: 'answer', from: 'answer', text, ...more })
+const HINGE = 'The hinge is new and the gate shuts without a push from the inside.'
+const FENCE = 'The fence posts are in, and the wire goes up when the weather is dry.'
+const LATCH = 'The latch sticks in the rain, so it gets a drop of oil in the spring.'
+
+/** What older releases stored: each is a real shape of the store the counts found, in made-up words. */
+const SHAPES: Array<{ name: string; t: object; want: Partial<LookRow>; list: unknown[]; description?: string }> = [
+  {
+    name: 'one answer under two of his lines is one message',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: HINGE, at: ago(50) }, answerFiled: 'x', replies: [rp('A1', 50, HINGE)] }), his('02', 59, 'And the hinge?', { req: 1, answer: { text: HINGE, at: ago(50) } })] },
+    want: { added: 0, joined: 0 }, list: [['answer', 'answer', HINGE, 'read']],
+  },
+  {
+    name: 'a first post whose copy the reply of the same write took the place of: its words go to the Description',
+    t: { ...base, opener: { text: FENCE, at: ago(90), from: 'node', by: 'agent', req: 1, round: 'A', replies: [rp('A1', 90, HINGE, { from: 'summary', kind: 'update' })] }, reply: HINGE, replyAt: ago(90), messages: [] },
+    want: { added: 0, joined: 0 }, list: [['update', 'summary', HINGE, 'read']], description: FENCE,
+  },
+  {
+    name: 'a first post beside the reply of the same write is that reply',
+    t: { ...base, opener: { text: FENCE, at: ago(90), from: 'node', by: 'agent', req: 1, round: 'A', replies: [rp('A1', 90, FENCE, { from: 'opener', kind: 'update' }), rp('A2', 90, HINGE, { from: 'summary', kind: 'update' })] }, reply: HINGE, replyAt: ago(90), messages: [] },
+    want: { added: 0, joined: 1 }, list: [['update', 'summary', HINGE, 'read']], description: FENCE,
+  },
+  {
+    name: 'an answer whose reply a later write of the turn took the place of is a message again',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: HINGE, at: ago(50) }, answerFiled: `${ago(50)}#x`, replies: [rp('A1', 50, FENCE)] })], reply: FENCE, replyAt: ago(49) },
+    want: { added: 1, joined: 0 }, list: [['answer', 'answer', FENCE, 'read'], ['answer', 'answer', HINGE, 'read']],
+  },
+  {
+    name: 'an answer and the summary of the same turn, filed under two of his messages, are one message in the fuller words',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', answer: { text: HINGE, at: ago(50) }, replies: [rp('A1', 50, HINGE, { sid: 'sid-a' })] }), his('02', 55, 'Can you look at the latch too?', { req: 2, round: 'B', replies: [rp('B1', 49, `${HINGE} ${LATCH}`, { from: 'summary', kind: 'update', sid: 'sid-a' })] })], reply: `${HINGE} ${LATCH}`, replyAt: ago(49) },
+    want: { twice: [1, 0], joined: 1, added: 0 }, list: [['answer', 'answer', `${HINGE} ${LATCH}`, 'read']],
+  },
+  {
+    name: 'the same words said again another day under another question are two messages, told apart',
+    t: { ...base, messages: [his('01', 6000, 'Is the gate mended?', { req: 1, round: 'A', readAt: ago(5900), answer: { text: HINGE, at: ago(5950) }, replies: [rp('A1', 5950, HINGE)] }), his('02', 55, 'And now?', { req: 2, round: 'B', answer: { text: HINGE, at: ago(50) }, replies: [rp('B1', 50, HINGE)] })] },
+    want: { twice: [0, 0], again: 1, joined: 0, added: 0 }, list: [['answer', 'answer', HINGE, 'read'], ['answer', 'answer', HINGE, 'read']],
+  },
+  {
+    name: 'an older note at a summary\'s end is a message of its own, read, and never filed again with the summary',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A' })], reply: `${HINGE}\n\n**Earlier on this card:** ${FENCE}`, replyAt: ago(40) },
+    want: { extra: 0 }, list: [['update', 'summary', FENCE, 'acknowledged'], ['update', 'summary', HINGE, 'read']],
+  },
+  {
+    name: 'words he has not read whose only record is a question that ended are words to read',
+    t: { ...base, messages: [his('01', 60, 'Is the gate mended?', { req: 1, round: 'A', replies: [rp('A1', 50, HINGE, { kind: 'ask', from: 'ask', ask: 'Oil it now?' })] })], reply: HINGE, replyAt: ago(50) },
+    want: { decisions: [0, 0], added: 0 }, list: [['update', 'ask', HINGE, 'read']],
+  },
+]
+
+describe('what older releases stored', () => {
+  it.each(SHAPES)('$name', ({ t: made, want, list, description }) => {
+    const t = { id: 'th-00000000000d', title: 'Marigold bed', ...made } as unknown as OrgThread
+    const r = looked(t)
+    expect(r).toMatchObject({ gone: 0, back: 0, lost: 0, extra: 0, ...want })
+    expect(notable(r), JSON.stringify(r)).toBe(false)
+    const after = listAfter(t)
+    expect(after.list).toEqual(list)
+    expect(after.made.description).toBe(description)
+    // Done once: nothing is left to do, and no reason tells a word.
+    const again = looked(after.made)
+    expect(again).toMatchObject({ gone: 0, back: 0, lost: 0, extra: 0, added: 0, joined: 0 })
+    for (const w of WORDS) expect(JSON.stringify(r).toLowerCase()).not.toContain(w.toLowerCase())
   })
 })
 
@@ -104,7 +178,7 @@ describe('the run', () => {
     expect(await store.readThreads(NODE)).toEqual(before)
     expect(report!.rows).toHaveLength(2)
     expect(report!.failed).toEqual([{ thread: 'th-00000000000c', node: NODE, error: 'TypeError' }])
-    expect(by(report!.rows, 'th-00000000000a').twice).toEqual([1, 0])
+    expect(by(report!.rows, 'th-00000000000a').joined).toBe(1)
 
     const kept = await fsp.readFile(path.join(WALNUT_HOME, 'org', 'one-record-look.json'), 'utf8')
     expect(lines.length).toBeGreaterThan(0)
@@ -115,7 +189,7 @@ describe('the run', () => {
   it('answers its sums, and only the threads worth a look unless all are asked', async () => {
     const report = (await runLook())!
     const a = lookAnswer(report, notable) as { totals: Record<string, unknown>; rows: LookRow[]; threads: number; notable: number }
-    expect(a).toMatchObject({ threads: 3, notable: 0, rows: [], totals: { messages: [5, 5], unread: [2, 1], gone: 0, back: 0, decisions: [1, 1], threadsTwice: [1, 0], joined: 1, joinedUnread: 1, added: 1, lost: 0, extra: 0 } })
+    expect(a).toMatchObject({ threads: 3, notable: 0, rows: [], totals: { messages: [5, 5], unread: [2, 1], gone: 0, back: 0, decisions: [1, 1], threadsTwice: [0, 0], joined: 1, joinedUnread: 1, added: 1, lost: 0, extra: 0 } })
     expect((lookAnswer(report, notable, true) as typeof a).rows).toHaveLength(3)
   })
 

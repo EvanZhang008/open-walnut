@@ -20,7 +20,7 @@ import { listThreadNodes, readThreads } from './threads-store.js';
 import { sharedAnswers } from './thread-view.js';
 
 /** Raised when the rule changes, so the counts are made again. */
-export const LOOK_RULES = 1;
+export const LOOK_RULES = 2;
 const FIRST_MS = 3 * 60_000;
 /** The longest it holds the loop between two threads; it then rests as long. */
 const SLICE_MS = 8;
@@ -91,13 +91,13 @@ export function startLook(opts: { ephemeral?: boolean; afterMs?: number; read?: 
 /** The report as it is read: its sums, and the threads worth a look (`all`: every one). Pure. */
 export function lookAnswer(r: LookReport, notable: (x: LookRow) => boolean, all = false): Record<string, unknown> {
   const pair = (k: 'messages' | 'unread' | 'decisions' | 'twice'): [number, number] => [0, 1].map((i) => r.rows.reduce((n, x) => n + x[k][i]!, 0)) as [number, number];
-  const sum = (k: 'joined' | 'joinedUnread' | 'added' | 'gone' | 'back' | 'lost' | 'extra'): number => r.rows.reduce((n, x) => n + x[k], 0);
-  const lostIn: Record<string, number> = {};
-  for (const x of r.rows) for (const [f, n] of Object.entries(x.lostIn ?? {})) lostIn[f] = (lostIn[f] ?? 0) + n;
+  const sum = (k: 'joined' | 'joinedUnread' | 'added' | 'gone' | 'back' | 'again' | 'lost' | 'extra'): number => r.rows.reduce((n, x) => n + x[k], 0);
+  const why: Record<string, number> = {};
+  for (const x of r.rows) for (const [k, n] of Object.entries(x.why ?? {})) why[k] = (why[k] ?? 0) + n;
   const { rows, ...head } = r;
   return {
     ...head, threads: rows.length,
-    totals: { messages: pair('messages'), unread: pair('unread'), gone: sum('gone'), back: sum('back'), decisions: pair('decisions'), twice: pair('twice'), threadsTwice: [rows.filter((x) => x.twice[0]).length, rows.filter((x) => x.twice[1]).length], joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), lost: sum('lost'), lostIn, extra: sum('extra') },
+    totals: { messages: pair('messages'), unread: pair('unread'), gone: sum('gone'), back: sum('back'), decisions: pair('decisions'), twice: pair('twice'), threadsTwice: [rows.filter((x) => x.twice[0]).length, rows.filter((x) => x.twice[1]).length], joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), lost: sum('lost'), again: sum('again'), why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])), extra: sum('extra') },
     notable: rows.filter(notable).length,
     rows: all ? rows : rows.filter(notable),
   };
