@@ -122,11 +122,12 @@ dq_in_use() {
 DQ_QUIET="${WALNUT_DEPLOY_QUIET_SECS:-15}"; [[ "$DQ_QUIET" =~ ^[0-9]+$ ]] || DQ_QUIET=15; DQ_QUIET=$(( 10#$DQ_QUIET ))
 DQ_QUIET_MAX="${WALNUT_DEPLOY_QUIET_MAX_SECS:-180}"; [[ "$DQ_QUIET_MAX" =~ ^[0-9]+$ ]] || DQ_QUIET_MAX=180; DQ_QUIET_MAX=$(( 10#$DQ_QUIET_MAX ))
 DQ_QUIET_SETTLE="${WALNUT_DEPLOY_QUIET_SETTLE_SECS:-35}"; [[ "$DQ_QUIET_SETTLE" =~ ^[0-9]+$ ]] || DQ_QUIET_SETTLE=35; DQ_QUIET_SETTLE=$(( 10#$DQ_QUIET_SETTLE ))
-# While he is at it, a restart waits for his pause until 30 minutes after the last one, the three minutes
+# While he is at it, a restart waits for his pause until 15 minutes after the last one, the three minutes
 # above or not (2026-12-23, Walnut VP: with restarts 10 minutes apart, his day would have had five an hour,
-# each about 7.5 s in which his pages hear nothing). Nobody at it: nothing waits, 10 minutes apart as
-# before. WALNUT_DEPLOY_QUIET_GAP_SECS (1800; 0: the three minutes alone).
-DQ_QUIET_GAP="${WALNUT_DEPLOY_QUIET_GAP_SECS:-1800}"; [[ "$DQ_QUIET_GAP" =~ ^[0-9]+$ ]] || DQ_QUIET_GAP=1800; DQ_QUIET_GAP=$(( 10#$DQ_QUIET_GAP ))
+# each about 7.5 s in which his pages hear nothing). 30 minutes until that evening: it was 20 of the 44
+# minutes a land took to be live. An open page does not reload at a restart. Nobody at it: nothing waits, 10 minutes apart as
+# before. WALNUT_DEPLOY_QUIET_GAP_SECS (900; 0: the three minutes alone).
+DQ_QUIET_GAP="${WALNUT_DEPLOY_QUIET_GAP_SECS:-900}"; [[ "$DQ_QUIET_GAP" =~ ^[0-9]+$ ]] || DQ_QUIET_GAP=900; DQ_QUIET_GAP=$(( 10#$DQ_QUIET_GAP ))
 # The newest restart at or before $1, whoever made it: a deploy, an app update's planned stop, a crash.
 dq_last_restart() {
   local at last=0

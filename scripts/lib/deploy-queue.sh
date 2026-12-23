@@ -74,17 +74,18 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
 # and five compiled files, took this Mac's load to 200 to 400 with an iOS build and a test run, and
 # messages to sessions waited on the server's queue lock): once a build may begin (DQ_PREBUILD before
 # the gap's end, 180 s after the restart), it waits while the Mac's 1-minute load stays over
-# WALNUT_DEPLOY_BUSY_LOAD per CPU (4), until WALNUT_DEPLOY_BUSY_GAP_SECS (360) after the last restart, or
-# 180 s after the oldest commit waiting, whichever is later; then it goes whatever the load, so the
+# WALNUT_DEPLOY_BUSY_LOAD per CPU (4), until WALNUT_DEPLOY_BUSY_GAP_SECS (300) after the last restart, or
+# 120 s after the oldest commit waiting, whichever is later; then it goes whatever the load, so the
 # commits waiting go out together in one build. It counts from the restart, so it must stay past
 # DQ_GAP - DQ_PREBUILD or it holds nothing (2026-11-26 to 11-30 the gap had outgrown it, unseen:
 # tests/scripts/deploy-queue-gaps.test.ts).
 # 720 until 2026-12-23: the build waited 9 minutes beside a gap it could have used, 16 times on 12-22 and
 # 12-23 (166 minutes), most of them to the end with the load no lower. The build runs under the server's
 # priority (build-priority.sh) and takes its web app and type check from another machine, and the
-# restart itself still keeps the whole gap.
-DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-360}"
-[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=360
+# restart itself still keeps the whole gap. 360 until that evening: a build takes about 5 minutes, so one
+# begun at 6 was not ready when the gap ended.
+DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-300}"
+[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=300
 # Tight memory (critical pressure, dq_busy_mem) waits up to WALNUT_DEPLOY_MEM_GAP_SECS (720) after the
 # restart, two minutes past the gap, or two minutes past a later commit: a build then costs the user's
 # own apps. Why warn and a full swap hold nothing: dq_busy_mem.
@@ -973,22 +974,20 @@ dq_runner() {
       elif [[ -z "$urgent" ]]; then dq_log "nobody has used Walnut for $(( DQ_USE_IDLE / 60 )) min: the deploy goes"; fi
       use_go=
     fi
-    # A move production runs now: the build waits for it, at most DQ_MOVE_HOLD from now; for a dictation
-    # no longer than the stop would (DQ_STOP_MAX). The stop looks again (dq_hold_moves).
-    mhold=$DQ_MOVE_HOLD
+    # A move production runs now: the build waits for it, at most DQ_MOVE_HOLD from now. A dictation holds
+    # only the stop (dq_hold_moves), which cuts it, never the build before it (2026-12-23: two minutes a deploy).
     if [[ "$nogap" != "1" ]]; then
       moving="$(dq_moving)"
-      if [[ -n "$moving" ]]; then
-        if dq_is_take "$moving" && (( DQ_STOP_MAX < mhold )); then mhold=$DQ_STOP_MAX; fi
+      if [[ -n "$moving" ]] && ! dq_is_take "$moving"; then
         [[ -n "${hold_since:-}" ]] || hold_since="$now"
-        if (( now < hold_since + mhold )); then
-          [[ "${hold_said:-}" == "$mhold" ]] || { hold_said=$mhold; dq_log "production runs a move ($moving): the deploy waits for it to end, until $(dq_clock "$(( hold_since + mhold ))") at the latest"; }
-          dq_put "$q/next-at" "$(( hold_since + mhold ))"; dq_put "$q/moving" "$moving"
+        if (( now < hold_since + DQ_MOVE_HOLD )); then
+          [[ -n "${hold_said:-}" ]] || { hold_said=1; dq_log "production runs a move ($moving): the deploy waits for it to end, until $(dq_clock "$(( hold_since + DQ_MOVE_HOLD ))") at the latest"; }
+          dq_put "$q/next-at" "$(( hold_since + DQ_MOVE_HOLD ))"; dq_put "$q/moving" "$moving"
           held_at=$(( now + 5 ))
           sleep 5
           continue
         fi
-        dq_log "the move ($moving) still runs at the end of its ${mhold}s hold: the deploy goes, and the move runs again after the restart"
+        dq_log "the move ($moving) still runs at the end of its ${DQ_MOVE_HOLD}s hold: the deploy goes, and the move runs again after the restart"
       elif [[ -n "${hold_since:-}" ]]; then
         dq_log "the move ended (or its marker is past ${DQ_MOVE_HOLD} s): the deploy goes"
       fi

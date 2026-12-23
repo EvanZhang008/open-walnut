@@ -27,10 +27,10 @@ describe('deploy queue gaps', () => {
     const busy = defaultOf('DQ_BUSY_GAP', 'WALNUT_DEPLOY_BUSY_GAP_SECS')
     const mem = defaultOf('DQ_MEM_GAP', 'WALNUT_DEPLOY_MEM_GAP_SECS')
     // A build may begin DQ_PREBUILD before the gap's end. At or under that, a busy Mac would hold nothing;
-    // over three minutes past it, the build misses the gap it could have used (2026-12-23: 166 minutes in two days).
+    // over two minutes past it, the build misses the gap it could have used (2026-12-23: 166 minutes in two days).
     const first = gap - defaultOf('DQ_PREBUILD', 'WALNUT_DEPLOY_PREBUILD_SECS')
     expect(busy).toBeGreaterThan(first)
-    expect(busy - first).toBeLessThanOrEqual(180)
+    expect(busy - first).toBeLessThanOrEqual(120)
     expect(mem).toBeGreaterThan(gap)
   })
 

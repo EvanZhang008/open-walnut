@@ -1766,7 +1766,7 @@ wait_for_full_wake
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_in_use >/dev/null; then dq_hold_in_use; fi
 unset WALNUT_DEPLOY_IN_USE_UNTIL
 # Then the stop waits for a pause: nobody typing, clicking or dictating in Walnut for about a minute, three minutes
-# at most, or until 30 minutes after the last restart when that is later
+# at most, or until 15 minutes after the last restart when that is later
 # (dq_wait_quiet; a Deploy-Urgent commit and a forced deploy go at once).
 # A wait that held (minutes) reads the holds before it again: a move or a freeze may have begun, or
 # the Mac slept and woke in a dark wake, meanwhile.

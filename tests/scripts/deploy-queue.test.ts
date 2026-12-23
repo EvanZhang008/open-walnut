@@ -737,13 +737,15 @@ esac
     expect(fs.readFileSync(path.join(g.queue, 'runner.log'), 'utf8')).toMatch(/still runs at the end of its 6s hold: the deploy goes/)
     await runnerGone(g)
 
-    // The cap before the stop (2 s here) bounds the build's wait for a dictation, never for a move.
-    for (const [task, bound] of [['mvtask-5', 6], ['stt-take-5', 2]] as const) {
+    // The cap before the stop (2 s here) never bounds the build's wait for a move, and a dictation holds the stop alone.
+    for (const task of ['mvtask-5', 'stt-take-5']) {
       const c = fixture()
       marker(c, task, process.pid, Math.floor(Date.now() / 1000) + 3_600)
       const r = await call(c, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_STOP_MAX_SECS: '2', WALNUT_DEPLOY_MOVE_HOLD_SECS: '6' }).done
       expect(r.code, r.stderr).toBe(0)
-      expect(fs.readFileSync(path.join(c.queue, 'runner.log'), 'utf8')).toContain(`still runs at the end of its ${bound}s hold: the deploy goes`)
+      const said = fs.readFileSync(path.join(c.queue, 'runner.log'), 'utf8')
+      if (task === 'stt-take-5') expect(said).not.toMatch(/production runs a move/)
+      else expect(said).toContain('still runs at the end of its 6s hold: the deploy goes')
       await runnerGone(c)
     }
 
