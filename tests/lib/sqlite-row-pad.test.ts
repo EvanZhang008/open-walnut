@@ -78,6 +78,21 @@ describe('a write of a long row', () => {
     expect(put('k', { a: 'name', note: grown })).toBeNull()
   })
 
+  it('two processes that open the file for the first time at once both get the column', () => {
+    const other = new Database(path.join(dir, 't.sqlite'))
+    try {
+      // The other one's ALTER lands between this one's look and its own.
+      const raced = { prepare: (sql: string) => db.prepare(sql), exec: (sql: string) => { addRowPadColumn(other, 't'); return db.exec(sql) } } as unknown as Db
+      expect(() => addRowPadColumn(raced, 't')).not.toThrow()
+      db.prepare('INSERT INTO t (id) VALUES (?)').run('k')
+      expect(stored('k')).toHaveProperty(ROW_PAD, null)
+    } finally { other.close() }
+    // Any other failure still says so.
+    const broken = { prepare: (sql: string) => db.prepare(sql), exec: () => { throw new Error('disk I/O error') } } as unknown as Db
+    db.exec('CREATE TABLE u (id TEXT)')
+    expect(() => addRowPadColumn(broken, 'u')).toThrow('disk I/O error')
+  })
+
   it('a table without the column is written as before, and an older build\'s write leaves the zeros', () => {
     db.prepare('INSERT INTO t (id, note) VALUES (?, ?)').run('k', 'n'.repeat(9_000))
     expect(put('k', { tail: 'x' })).toEqual({ tail: 'x' })

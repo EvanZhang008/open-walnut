@@ -42,9 +42,11 @@ import {
   listTasks,
   reorderTasks,
   updateTask,
+  _readStoreForTesting,
   _resetForTesting,
   _setSourceForTesting,
   _storeStatsForTesting,
+  _writeStoreForTesting,
 } from '../../src/core/task-manager.js';
 import { TASK_DB_PATH } from '../../src/core/task-db.js';
 
@@ -57,6 +59,13 @@ function tableOrder(project: string): string[] {
   } finally {
     db.close();
   }
+}
+
+/** As a plugin's own index: one outside id, one row. */
+function uniqueOutsideId(): void {
+  const db = new Database(TASK_DB_PATH);
+  db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS test_ext_acme_id ON tasks(json_extract(ext, '$.acme.id')) WHERE source = 'acme'").run();
+  db.close();
 }
 
 describe('a foreign commit between a cached read and the write', () => {
@@ -99,10 +108,36 @@ describe('a foreign commit between a cached read and the write', () => {
     expect(tableOrder(proj)).toEqual([c.id, a.id, b.id]);
   });
 
-  it('a row written in place that clashes on another unique key is resolved as REPLACE was', async () => {
+  it('one write that hands a unique key from a later row to an earlier one keeps both rows', async () => {
+    uniqueOutsideId();
+    const earlier = (await addTask({ title: 'takes the id', project: 'RaceHandOver', source: 'local' })).task;
+    const later = (await addTask({ title: 'gives the id', project: 'RaceHandOver', source: 'local' })).task;
+    await _setSourceForTesting(earlier.id, 'acme' as never, { acme: { id: 'H-1' } });
+    await _setSourceForTesting(later.id, 'acme' as never, { acme: { id: 'H-2' } });
+
+    const store = await _readStoreForTesting();
+    const row = (id: string) => store.tasks.find((t) => t.id === id)!;
+    row(earlier.id).ext = { acme: { id: 'H-2' } };
+    row(later.id).ext = { acme: { id: 'H-3' } };
+    // The rows are read before the write then: the clash takes `later` out of the table after that read.
+    race.sql = "INSERT OR IGNORE INTO task_projects (name, source) VALUES ('RaceForeign3', 'local')";
+    const before = stats();
+    await _writeStoreForTesting(store);
+    expect(race.sql).toBeNull();
+    // In place: a rewrite of every row in order would put `later` back by itself.
+    expect(stats().rowsWritten - before.rowsWritten).toBe(2);
+
     const db = new Database(TASK_DB_PATH);
-    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS test_ext_acme_id ON tasks(json_extract(ext, '$.acme.id')) WHERE source = 'acme'").run();
-    db.close();
+    try {
+      const outside = (id: string) => (db.prepare("SELECT json_extract(ext, '$.acme.id') x FROM tasks WHERE id = ?").get(id) as { x: string } | undefined)?.x;
+      expect([outside(earlier.id), outside(later.id)]).toEqual(['H-2', 'H-3']);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('a row written in place that clashes on another unique key is resolved as REPLACE was', async () => {
+    uniqueOutsideId();
     const one = (await addTask({ title: 'acme one', project: 'RaceClash', source: 'local' })).task;
     const two = (await addTask({ title: 'acme two', project: 'RaceClash', source: 'local' })).task;
     await _setSourceForTesting(one.id, 'acme' as never, { acme: { id: 'X-1' } });

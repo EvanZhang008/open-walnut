@@ -2510,9 +2510,11 @@ async function writeStore(store: TaskStore): Promise<void> {
     const oneRow = handle.prepare('SELECT * FROM tasks WHERE id = ?');
     const statement = statementsOn(handle);
     const readRows = new Map<string, Record<string, any> | undefined>();
+    /** A REPLACE took another row out of the table: `storedRows`, read before it, may still hold that row. */
+    let replaced = false;
     /** The row as this write found it (each task is written once). */
     const storedRow = (id: string): Record<string, any> | undefined => {
-      if (!readRows.has(id)) readRows.set(id, storedRows ? storedRows.get(id) : oneRow.get(id) as Record<string, any> | undefined);
+      if (!readRows.has(id)) readRows.set(id, storedRows && !replaced ? storedRows.get(id) : oneRow.get(id) as Record<string, any> | undefined);
       return readRows.get(id);
     };
     const decodedRows = new Map<string, Task | undefined>();
@@ -2570,7 +2572,9 @@ async function writeStore(store: TaskStore): Promise<void> {
           if (!stored) upsertStmt.run(bound);
           else {
             const changes = rowChanges(stored, bound);
-            if (changes) statement(`UPDATE tasks SET ${setClauseOf(changes)} WHERE id = @id`).run({ ...changes, id: task.id });
+            const wrote = !changes || statement(`UPDATE tasks SET ${setClauseOf(changes)} WHERE id = @id`).run({ ...changes, id: task.id }).changes > 0;
+            // No such row any more: written whole, never taken for saved.
+            if (!wrote) upsertStmt.run(bound);
             readRows.set(task.id, { ...stored, ...changes });
           }
         } catch (err) {
@@ -2580,6 +2584,7 @@ async function writeStore(store: TaskStore): Promise<void> {
             taskId: task.id, error: err instanceof Error ? err.message : String(err),
           });
           insertStmt.run(bound);
+          replaced = true;
         }
       } else {
         insertStmt.run(bound);

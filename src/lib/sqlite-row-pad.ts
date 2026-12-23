@@ -78,10 +78,20 @@ export function rowPadFor(stored: readonly number[], next: readonly number[]): n
   return headroom
 }
 
-/** The pad column on a table made before it: a new column with no value takes no rewrite. */
+/**
+ * The pad column on a table made before it: a new column with no value takes no rewrite. Two processes
+ * may open the file for the first time at once (the server and a command): the one whose ALTER comes
+ * second finds the column there, which is what it wanted.
+ */
 export function addRowPadColumn(db: Database, table: string): void {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
-  if (columns.length > 0 && !columns.some((c) => c.name === ROW_PAD)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ROW_PAD} BLOB`)
+  const columns = (): string[] => (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name)
+  const has = columns()
+  if (has.length === 0 || has.includes(ROW_PAD)) return
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${ROW_PAD} BLOB`)
+  } catch (err) {
+    if (!columns().includes(ROW_PAD)) throw err
+  }
 }
 
 type SqlValue = string | number | bigint | boolean | Uint8Array | null
