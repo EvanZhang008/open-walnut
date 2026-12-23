@@ -66,13 +66,16 @@ export interface CompiledTriggers {
 /** trigger_unreadable_reports: the server reads an unreadable report, so each def says so (TriggerDef.takesUnreadable). */
 export const unreadableReports = experimentCache('trigger_unreadable_reports');
 
-/** One stored job → one wire def. Returns null when the job is not a trigger for this host. */
-export function triggerDefOf(job: CronJob, host: string): TriggerDef | null {
+/**
+ * One stored job → one wire def. Returns null when the job is not a trigger for this host.
+ * `aliases`: every name of the machine the def goes to (checkDefOf).
+ */
+export function triggerDefOf(job: CronJob, host: string, aliases: readonly string[] = []): TriggerDef | null {
   if (!job.check || !job.enabled) return null;
   if ((job.check.host || '__local__') !== host) return null;
   if (job.schedule.kind !== 'every') return null;
   if (cloudModeSkipsJob(job)) return null;
-  return checkDefOf(job as CheckJob);
+  return checkDefOf(job as CheckJob, aliases);
 }
 
 /** A routine with a check on an interval: what a wire def is made of. */
@@ -80,9 +83,11 @@ export type CheckJob = CronJob & { check: NonNullable<CronJob['check']>; schedul
 
 /**
  * A check routine's wire def, whoever asks: the push above, and a host's follower arming a
- * trigger it changed while the Mac is away (replica/away-trigger-update.ts).
+ * trigger it changed while the Mac is away (replica/away-trigger-update.ts). `aliases`: the other names
+ * of the machine it runs on. A sign-in is the machine's, so one named under any of them counts
+ * (2026-12-23: checks saved under a host's old name got none, and one read "no change" signed out).
  */
-export function checkDefOf(job: CheckJob): TriggerDef {
+export function checkDefOf(job: CheckJob, aliases: readonly string[] = []): TriggerDef {
   // An older daemon drops the field (validateTriggerDef keeps known keys only).
   const deliver = deliverSpecOf(job);
   const def: TriggerDef = {
@@ -103,7 +108,7 @@ export function checkDefOf(job: CheckJob): TriggerDef {
   };
   // The sign-ins its host's checks read through (trigger-sign-ins.ts), read before the compile; only
   // with takesUnreadable, as the run they turn is an unreadable one. An older daemon drops the field.
-  const signIns = def.takesUnreadable ? signInsForHost(job.check.host || '__local__', job.id) : undefined;
+  const signIns = def.takesUnreadable ? signInsForHost([job.check.host || '__local__', ...aliases], job.id) : undefined;
   if (signIns) def.signIns = signIns;
   return def;
 }
@@ -130,7 +135,7 @@ export function compileTriggerDefs(
   const aliases = typeof hosts === 'string' ? [hosts] : hosts;
   const seen = new Set<string>();
   const triggers = aliases
-    .flatMap((host) => jobs.map((job) => triggerDefOf(job, host)))
+    .flatMap((host) => jobs.map((job) => triggerDefOf(job, host, aliases)))
     .filter((def): def is TriggerDef => def !== null)
     .map((def) => (def.deliver && keptOff(def.deliver.taskId) ? withoutDeliver(def) : def))
     .concat(clockDefs)
@@ -170,9 +175,9 @@ export async function compileTriggersForHost(
   await readTriggerSignIns();
   const aliases = aliasesOf(host, opts.sameDaemon);
   // The checks of this machine's own host row run on this machine's own daemon, and the row never connects, so no push of its
-  // own would ever arm them: they ride the push for `__local__`. Only the checks: a clock is placed by `aliases`, which never
+  // own would ever arm them: they ride the push that names `__local__`, whichever alias it goes under. Only the checks: a clock is placed by `aliases`, which never
   // names the row (a clock held under it would be taken back every round, clock-placement.ts takeBackStrandedClocks).
-  const checkHosts = host === '__local__' ? [...aliases, ...await (await import('../hosts/this-machine-row.js')).ownRowsNow()] : aliases;
+  const checkHosts = aliases.includes('__local__') ? [...aliases, ...await (await import('../hosts/this-machine-row.js')).ownRowsNow()] : aliases;
   // As stored: a recompute here would move a slot that is due right now past the
   // timer about to run it (or past the daemon about to be handed it).
   const jobs = await service.list({ includeDisabled: true, recompute: false });

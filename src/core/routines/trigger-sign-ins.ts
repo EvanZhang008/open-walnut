@@ -25,12 +25,13 @@ export async function readTriggerSignIns(): Promise<TriggerSignInConfig[]> {
 }
 
 /**
- * The sign-ins a def of this host carries (malformed entries dropped), or undefined. Only a sign-in
- * that names the host in `hosts`: a probe run where that sign-in never lives would say "signed out"
+ * The sign-ins a def of this host carries (malformed entries dropped), or undefined. `host`: its name,
+ * or every name of that one machine. Only a sign-in that names it in `hosts`: a probe run where that sign-in never lives would say "signed out"
  * forever. `except`: the triggers that name its words without reading through it (its own watcher).
  */
-export function signInsForHost(host: string, triggerId?: string, list: readonly TriggerSignInConfig[] = kept): TriggerSignIn[] | undefined {
-  const mine = list.filter((s) => Array.isArray(s.hosts) && s.hosts.includes(host)
+export function signInsForHost(host: string | readonly string[], triggerId?: string, list: readonly TriggerSignInConfig[] = kept): TriggerSignIn[] | undefined {
+  const names = typeof host === 'string' ? [host] : host;
+  const mine = list.filter((s) => Array.isArray(s.hosts) && s.hosts.some((h) => names.includes(h))
     && !(triggerId && Array.isArray(s.except) && s.except.includes(triggerId)));
   return validateSignIns(mine.map((s) => ({ name: s.name, check: s.check, uses: s.uses })));
 }

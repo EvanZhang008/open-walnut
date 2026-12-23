@@ -13,7 +13,7 @@ import {
   SIGN_IN_FRESH_MS, SCRIPT_FILES_MAX, type SignInWatchIo,
 } from '../../src/providers/trigger-sign-in-core.js'
 import { triggersSetHash, validateTriggerDef, type TriggerDef } from '../../src/providers/trigger-check-core.js'
-import { checkDefOf, unreadableReports, type CheckJob } from '../../src/core/routines/trigger-push.js'
+import { checkDefOf, compileTriggerDefs, unreadableReports, type CheckJob } from '../../src/core/routines/trigger-push.js'
 import { setTriggerSignIns, signInsForHost } from '../../src/core/routines/trigger-sign-ins.js'
 
 const SIGN_IN = { name: 'The work sign-in', check: 'probe-work', uses: ['planted-tool', '.planted/cookie'] }
@@ -185,5 +185,22 @@ describe('the wire', () => {
     expect(signInsForHost('__local__')?.map((s) => s.name)).toEqual(['This machine and devhost', 'Its own watcher'])
     setTriggerSignIns([])
     expect(checkDefOf(job).signIns).toBeUndefined()
+  })
+
+  it('a check saved under another name of the same machine gets that machine\'s sign-ins', () => {
+    const job = (id: string, host: string) => ({
+      id, name: id, enabled: true, schedule: { kind: 'every', everyMs: 600_000 },
+      executor: { type: 'session', config: { target: 't-1', prompt: 'p' } }, check: { run: 'bash check.sh', host }, state: {},
+    }) as unknown as CheckJob
+    setTriggerSignIns([{ ...SIGN_IN, hosts: ['devhost'] }])
+    unreadableReports.set(true)
+    // One set per machine, pushed for every alias that reaches it: no def of it may miss the sign-in.
+    for (const aliases of [['devhost', 'old-devhost'], ['old-devhost', 'devhost']]) {
+      const { triggers } = compileTriggerDefs([job('a', 'devhost'), job('b', 'old-devhost'), job('c', 'elsewhere')], aliases).payload
+      expect(triggers.map((t) => [t.id, t.signIns?.map((s) => s.name)])).toEqual([['a', [SIGN_IN.name]], ['b', [SIGN_IN.name]]])
+    }
+    // Another machine's checks still get none.
+    expect(compileTriggerDefs([job('c', 'elsewhere')], 'elsewhere').payload.triggers[0]!.signIns).toBeUndefined()
+    setTriggerSignIns([])
   })
 })
