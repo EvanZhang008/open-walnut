@@ -1044,4 +1044,47 @@ echo "$bundle" > "$here/.walnut-web-swap-bundle"
     expect(deploys(f).filter((d) => d.kind === 'start')).toHaveLength(1)
     await runnerGone(f)
   }, 60_000)
+
+  // 2026-12-23: every waiting deploy ran the whole look (ps, git, cat, date) each 3 s, for up to an hour.
+  it('a waiting call starts no process but its sleep until something changes, then looks at once', () => {
+    const q = fs.mkdtempSync(path.join(os.tmpdir(), 'deploy-wait-'))
+    try {
+      fs.mkdirSync(path.join(q, 'requests')); fs.mkdirSync(path.join(q, 'results')); fs.mkdirSync(path.join(q, 'runner.lock'))
+      fs.writeFileSync(path.join(q, 'requests', 'r1'), 'sha\n')
+      fs.writeFileSync(path.join(q, 'next-at'), '1\n')
+      const runner = path.join(q, 'runner.lock', 'pid')
+      fs.writeFileSync(runner, `${process.pid}\n`)
+      // No program can run: PATH is empty, and `sleep` is a function that counts its calls and moves the
+      // shell's clock. $1 is what happens during the 4th sleep.
+      const wait = (during: string, most = 60) => spawnSync('/bin/bash', ['-c', `source "$LIB"
+PATH=/nonexistent
+n=0
+sleep() { n=$((n + 1)); SECONDS=$((SECONDS + $1)); if (( n == 4 )); then ${during}; fi; }
+dq_state "$Q"
+dq_wait_change "$Q" r1 ${most}
+echo "looks $n"`], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir(), LIB: path.join(SCRIPTS, 'lib', 'deploy-queue.sh'), Q: q } })
+      const nothing = wait(':')
+      expect(nothing.stderr).toBe('')
+      expect(nothing.stdout).toBe('looks 10\n') // 30 s, then the full look
+      expect(wait(':', 6).stdout).toBe('looks 2\n') // the call's own deadline comes first
+      expect(wait('echo 2 > "$Q/next-at"').stdout).toBe('looks 4\n')
+      expect(wait('echo "sha 1 log" > "$Q/current"').stdout).toBe('looks 4\n')
+      expect(wait('echo "ok sha - 0" > "$Q/results/r1"').stdout).toBe('looks 4\n')
+      // No runner alive: the full look comes at once and starts one.
+      const dead = spawnSync('true')
+      fs.writeFileSync(runner, `${dead.pid}\n`)
+      expect(wait(':').stdout).toBe('looks 1\n')
+      fs.rmSync(runner)
+      expect(wait(':').stdout).toBe('looks 1\n')
+      // The wait of dq_request is this one: a bare sleep there would bring the full look back.
+      const lib = fs.readFileSync(path.join(SCRIPTS, 'lib', 'deploy-queue.sh'), 'utf8')
+      const request = lib.slice(lib.indexOf('\ndq_request() {'))
+      expect(request).toContain('dq_wait_change "$q" "$id"')
+      expect(request).not.toMatch(/^\s*sleep /m)
+      // What the empty PATH cannot catch (a subshell, a pipe, a full path, a program whose error is hidden).
+      const looks = lib.slice(lib.indexOf('\ndq_state() {'), lib.indexOf('\n# Files SHA, makes sure')).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
+      expect(looks).toContain('dq_wait_change() {')
+      expect(looks).not.toMatch(/\$\((?!\()|`|\s\|\s|<<<|\/bin\/|\b(ps|cat|date|git|stat|sed|awk|grep|cut|tr|head|tail|jq|pgrep|dq_(?!state|wait_change)\w+)\b/)
+    } finally { fs.rmSync(q, { recursive: true, force: true }) }
+  })
 })

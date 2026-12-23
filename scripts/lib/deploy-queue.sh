@@ -1064,6 +1064,38 @@ dq_answer() {
   esac
 }
 
+# What the queue's state files say now, into DQ_STATE. Shell builtins only: it starts no process.
+dq_state() {
+  local f l
+  DQ_STATE=""
+  for f in current next-at frozen moving in-use busy disk holding runner.lock/pid; do
+    l=""
+    [[ ! -f "$1/$f" ]] || { read -r l < "$1/$f"; } 2>/dev/null || true
+    DQ_STATE="$DQ_STATE|$l"
+  done
+}
+# Between two full looks of a waiting call. Looks every 3 s whether request `$2` was answered or the
+# queue's state changed since the caller's dq_state, or no runner lives (the full look starts one),
+# and returns then; else after `$3` s, at most WALNUT_DEPLOY_LOOK_SECS (30: the full look also finds
+# a runner whose pid another program took). A look here starts one
+# process, its sleep; the full look starts ten or more and ran every 3 s before (2026-12-23: seven
+# waiting deploys were among the busiest starters on a Mac that started 220 processes a second).
+dq_wait_change() {
+  local q="$1" id="$2" most="$3" was pid start=$SECONDS look="${WALNUT_DEPLOY_LOOK_SECS:-30}"
+  [[ "$look" =~ ^[0-9]+$ ]] && (( 10#$look > 0 )) && look=$(( 10#$look )) || look=30
+  (( most < look )) && look=$most
+  was="$DQ_STATE"
+  while :; do
+    sleep 3
+    [[ -f "$q/requests/$id" && ! -f "$q/results/$id" ]] || return 0
+    dq_state "$q"
+    [[ "$DQ_STATE" == "$was" ]] || return 0
+    pid="${DQ_STATE##*|}" # runner.lock/pid, the last file dq_state reads
+    [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || return 0
+    (( SECONDS - start < look )) || return 0
+  done
+}
+
 # Files SHA, makes sure a runner runs, and waits for the answer. Exit code: 0 live,
 # 1 its deploy failed or was refused, 3 still waiting at the cap (the runner goes on), 4 held
 # past the deploy ceiling (walnut.deployCeiling).
@@ -1088,6 +1120,8 @@ dq_request() {
   wfor=${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + DQ_BUSY_GAP + DQ_MOVE_HOLD + ${DQ_QUIET_MAX:-0} + DQ_STOP_BUSY + DQ_MOVE_HOLD ))}
   now="$(date +%s)"; deadline=$(( now + wfor ))
   while :; do
+    # Read before the look below, so a change during it ends the wait at once.
+    dq_state "$q"
     rc=0; dq_answer "$q" "$id" "$sha" || rc=$?
     (( rc == 2 )) || return "$rc"
     if [[ ! -f "$q/requests/$id" ]]; then
@@ -1137,6 +1171,6 @@ dq_request() {
       echo "Still waiting after ${wfor}s${hold:+: the deploy $hold}; the queue goes on without this call (state $q). Run the deploy again to wait for it." >&2
       return 3
     fi
-    sleep 3
+    dq_wait_change "$q" "$id" "$(( deadline - now ))"
   done
 }
