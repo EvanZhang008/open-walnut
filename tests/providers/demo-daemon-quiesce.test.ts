@@ -284,6 +284,7 @@ setTimeout(() => process.exit(0), 60000)
       const groupAnswers = (pgid: number) => { try { process.kill(-pgid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH' } }
       const leftoverGroup = createDaemonLeftoverGroup({
         isProcessGroupAlive: groupAnswers, killProcessGroup: off.env.killProcessGroup as (pid: number, signal: NodeJS.Signals) => unknown,
+        lookAtGroup: async () => null,
         groupMembers: (pgid, ms) => psGroupMembers(pgid, execFile, process.env, ms), bootTimeSec: () => hostBootTimeSec(),
         readPgidFile: (file) => readPgidFile(String(file)), setTimeout, logMsg: () => {},
         readStartTimeAsync: off.env.readStartTimeAsync as (pid: number) => Promise<string | null>,
@@ -296,6 +297,8 @@ setTimeout(() => process.exit(0), 60000)
         cronRuntime: null, daemonBootId: undefined, SERVICE_MODE: false, logMsg: () => {},
         reapSession: () => {}, persistRegistry: () => {}, persistRegistryDurable: async () => {}, recordMissingStartTime: () => {},
         leftoverGroup, exitSeenOf, LEFTOVER_STOP_BUDGET_MS,
+        // What isProcessGroupAlive asks with (daemon-process-groups.ts): nothing of the person's is in this group.
+        send: (target: number, signal: NodeJS.Signals | 0) => process.kill(target, signal), onlyKeptLeft: () => false,
         // A stop that goes ahead (killing the group, its retry state, its start time) is not this run's.
         ...off.env,
       }

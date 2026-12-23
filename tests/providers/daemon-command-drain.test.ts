@@ -268,7 +268,7 @@ describe('daemon command drain', () => {
 
   it.each(['ESRCH', 'EPERM', 'EIO'])('only ESRCH proves that a process group has exited (%s)', (code) => {
     const kill = vi.fn(() => { throw Object.assign(new Error(code), { code }) })
-    const alive = compile<(pid: number) => boolean>(`${extract(source, 'isProcessGroupAlive')}\nreturn isProcessGroupAlive;`, { process: { kill } })
+    const alive = compile<(pid: number) => boolean>(`${extract(source, 'isProcessGroupAlive')}\nreturn isProcessGroupAlive;`, { send: kill, onlyKeptLeft: () => false })
     expect(alive(4242)).toBe(code !== 'ESRCH')
     expect(kill).toHaveBeenCalledExactlyOnceWith(-4242, 0)
     kill.mockClear()

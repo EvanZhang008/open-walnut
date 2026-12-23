@@ -26,7 +26,7 @@ function owner(o: { servedBy?: string; journalWalnut?: string }) {
     daemonEnv: {} as never, HOME_DIR: dir, DAEMON_DIR: dir, SERVICE_MODE: false, DAEMON_STATE_DIR: '', IS_PROD_DAEMON_DIR: false,
     STREAMS_DIR: path.join(dir, 'streams'), SPAWN_JOURNAL: path.join(dir, 'spawn-journal.jsonl'), DAEMON_INSTANCE_ID: 'fixture',
     execFile: ((_f: string, _a: string[], _o: unknown, cb: (e: Error | null, out?: string) => void) => cb(new Error('no ps here'))) as never,
-    killProcessGroup: () => {}, sessions: new Map(),
+    killProcessGroup: () => {}, isProcessGroupAlive: () => false, sessions: new Map(),
     // The journal's first line of SID: started from the data dir, for the Walnut it named then.
     journaledIds: () => new Set([SID]), forgetJournaledSids: () => {}, journaledHome: () => DATA,
     journaledHomes: new Map([[SID, DATA]]), journaledWalnuts: new Map(o.journalWalnut ? [[SID, o.journalWalnut]] : []),

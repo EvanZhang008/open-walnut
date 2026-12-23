@@ -142,21 +142,24 @@ describe('endLeftoverGroup', () => {
   const ticksOf = (ms: number) => String((ms - BOOT * 1000) / 10)
   function world(o: {
     members?: GroupMember[] | null; pgid?: number | null; diesOn?: 'SIGTERM' | 'SIGKILL' | 'never'
-    starts?: Record<number, number | null>; gone?: number[]; diesOnTerm?: number[]
+    starts?: Record<number, number | null>; gone?: number[]; diesOnTerm?: number[]; kept?: number[]
   } = {}) {
     let alive = true
+    let looked = false
     const signals: string[] = []
     const logs: string[] = []
     const starts: Record<number, number | null> = { ...o.starts }
     const gone = new Set(o.gone ?? [])
     const leftover = createDaemonLeftoverGroup({
-      isProcessGroupAlive: () => alive,
+      // As the real one: a group with only kept members left reads as gone once looked at.
+      isProcessGroupAlive: () => alive && !(looked && o.members !== null && (o.members ?? [member(501)]).every((m) => o.kept?.includes(m.pid))),
       killProcessGroup: (_pid, signal) => {
         signals.push(signal)
         if (o.diesOn === signal || (!o.diesOn && signal === 'SIGTERM')) alive = false
         // A member that dies on the SIGTERM but the next listing still names it (ps raced its exit).
         if (signal === 'SIGTERM') for (const pid of o.diesOnTerm ?? []) { starts[pid] = null; gone.add(pid) }
       },
+      lookAtGroup: async () => { looked = true; return { kept: o.kept ?? [] } },
       groupMembers: async () => (o.members === undefined ? [member(501)] : o.members),
       readStartTimeAsync: async (pid) => {
         const ms = pid in starts ? starts[pid]! : at('2026-12-14T18:28:13Z')
@@ -178,6 +181,14 @@ describe('endLeftoverGroup', () => {
     const w = world()
     expect(await w.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501] })
     expect(w.signals).toEqual(['SIGTERM'])
+  })
+
+  it('a group with only the person\'s own service left counts as exited; one beside the session\'s is not named ended', async () => {
+    const only = world({ kept: [501] })
+    expect(await only.run()).toEqual({ noop: true, reason: 'already_exited' })
+    expect(only.signals).toEqual([])
+    const beside = world({ members: [member(501), member(502)], kept: [502] })
+    expect(await beside.run()).toEqual({ reason: 'leftover_group_ended', endedPids: [501] })
   })
 
   it('a proven group that outlives SIGTERM gets SIGKILL after the proof is read again', async () => {

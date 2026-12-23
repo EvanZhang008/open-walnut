@@ -110,7 +110,7 @@ export function createDaemonUsageBudget<W extends object>(deps: DaemonUsageBudge
     const confirmed = current.some(member => proof.members?.some(old => old.pid === member.pid && old.startTime === member.startTime))
     if (!confirmed) throw new Error('budget pause: no surviving owned process group member is confirmed')
     // The original leader may have exited on interrupt. A same-group birth proof still owns the remaining group.
-    killProcessGroup(proof.pid, 'SIGTERM')
+    await killProcessGroup(proof.pid, 'SIGTERM')
     const deadline = Date.now() + 2500
     while (isProcessGroupAlive(proof.pid) && Date.now() < deadline) await new Promise<void>(resolve => setTimeout(resolve, 200))
     if (isProcessGroupAlive(proof.pid)) throw new Error('budget pause: process group did not exit after SIGTERM')

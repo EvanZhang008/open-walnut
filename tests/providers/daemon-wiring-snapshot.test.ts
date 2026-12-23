@@ -458,7 +458,7 @@ describe('one CLI per session id (cli-owner-v1)', () => {
 
   it('daemon: wait out the whole stopped group and refuse a strict start of another Walnut', () => {
     const wait = standaloneSrc.slice(standaloneSrc.indexOf('async function waitForStoppedProcess('), standaloneSrc.indexOf('async function waitForStoppedProcess(') + 900)
-    expect(wait).toMatch(/pid > 1 && \(signalable\(-pid\) \|\| signalable\(pid\)\)/)
+    expect(wait).toMatch(/pid > 1 && \(isProcessGroupAlive\(pid\) \|\| signalable\(pid\)\)/)
     expect(wait).toMatch(/killProcessGroup\(pid, 'SIGKILL'\)/)
     expect(standaloneSrc).toMatch(/if \(cmd\.strict !== true\) return null/)
     // The asking Walnut by its first home here, as the journal's owner is: walnutOfHome is

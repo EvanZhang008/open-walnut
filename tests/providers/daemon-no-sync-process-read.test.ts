@@ -26,7 +26,7 @@ const ALLOWED: Record<string, { count: number; why: string }> = {
   'src/lib/account.ts': { count: 1, why: 'the account entry (`id -P`): ONE cached child per process, first asked at boot' },
   'src/providers/daemon-child-spawn.ts': { count: 2, why: 'the wrapper that gives the runtime\'s children its env and umask; it forwards calls and makes none' },
   'src/providers/daemon-core.ts': { count: 1, why: 'defaultReadStartTime, the service programs\' reader; no runtime module names it (hold 2)' },
-  'src/providers/daemon-process-groups.ts': { count: 1, why: 'runningGroupIdsSync: the exit ladder\'s ps, called only by reapAllSessionGroupsSync, which runs at process exit with no loop to keep' },
+  'src/providers/daemon-process-groups.ts': { count: 1, why: 'readProcessTableNow: the exit ladder\'s ps, called only by reapAllSessionGroupsSync, which runs at process exit with no loop to keep' },
   'src/providers/host-runtime-core.ts': { count: 2, why: 'the login shell\'s PATH, read ONCE while the runtime is built, before it serves anything' },
   'src/providers/vscode-server-core.ts': { count: 1, why: 'procIdentitySync: only stopCodeServer\'s isolated-dir exit (the process is leaving); the idle scan uses the async procIdentity' },
   'src/providers/pw-noactivate-core.ts': { count: 1, why: 'text of a script a build step runs in its own process, never called here' },

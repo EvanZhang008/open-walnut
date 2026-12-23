@@ -222,7 +222,7 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
         // Ensure any MCP children are also dead
         if (!SERVICE_MODE && isProcessGroupAlive(pid)) {
           logMsg('info', 'idle scan: cleaning dead session process group', { sid, pid })
-          killProcessGroup(pid, 'SIGKILL')
+          void killProcessGroup(pid, 'SIGKILL')
         }
         continue
       }

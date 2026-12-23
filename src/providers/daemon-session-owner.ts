@@ -36,6 +36,7 @@ export interface DaemonSessionOwnerDeps<W extends object> {
   /** The runtime's execFile (its children get the runtime's env and umask). */
   execFile: ChildProcessFns['execFile']
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
+  isProcessGroupAlive: (pgid: number) => boolean
   sessions: Map<string, SessionData<W>>
   /** The spawn journal's ids, read once and again after forgetJournaledSids. */
   journaledIds: () => Set<string>
@@ -56,7 +57,7 @@ export interface DaemonSessionOwnerDeps<W extends object> {
 }
 
 export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOwnerDeps<W>) {
-  const { daemonEnv, HOME_DIR, DAEMON_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, STREAMS_DIR, SPAWN_JOURNAL, DAEMON_INSTANCE_ID, execFile, killProcessGroup, sessions, journaledIds, forgetJournaledSids, journaledHome, journaledHomes, journaledWalnuts, walnutOfHome, servedWalnutOf, walnutScope, offlineHost, setTimeout, logMsg } = deps
+  const { daemonEnv, HOME_DIR, DAEMON_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, STREAMS_DIR, SPAWN_JOURNAL, DAEMON_INSTANCE_ID, execFile, killProcessGroup, isProcessGroupAlive, sessions, journaledIds, forgetJournaledSids, journaledHome, journaledHomes, journaledWalnuts, walnutOfHome, servedWalnutOf, walnutScope, offlineHost, setTimeout, logMsg } = deps
 
   // ── Resume records (host-resume-core.ts) ──
   // The last spawn command of each session, kept so this host can start a stopped
@@ -147,13 +148,13 @@ export function createDaemonSessionOwner<W extends object>(deps: DaemonSessionOw
    */
   async function waitForStoppedProcess(pid: number): Promise<boolean> {
     const signalable = (target: number) => { try { process.kill(target, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' } }
-    const alive = () => Number.isSafeInteger(pid) && pid > 1 && (signalable(-pid) || signalable(pid))
+    const alive = () => Number.isSafeInteger(pid) && pid > 1 && (isProcessGroupAlive(pid) || signalable(pid))
     const startedAt = Date.now()
     let killed = false
     while (alive()) {
       const waited = Date.now() - startedAt
       if (waited >= 8000) return false
-      if (!killed && waited >= 3000) { killed = true; killProcessGroup(pid, 'SIGKILL') }
+      if (!killed && waited >= 3000) { killed = true; await killProcessGroup(pid, 'SIGKILL') }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     return true

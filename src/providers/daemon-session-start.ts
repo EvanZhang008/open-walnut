@@ -372,7 +372,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
           logMsg('warn', 'cmdStart: killing old-session process group before respawn', {
             sid, oldPid: existing.pid,
           })
-          killProcessGroup(existing.pid, 'SIGTERM')
+          await killProcessGroup(existing.pid, 'SIGTERM')
         }
       }
       // Mark dead so any late callbacks (subscribers, watchers) don't act on it.

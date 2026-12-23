@@ -204,7 +204,7 @@ export interface DaemonCoreDeps<S extends CoreSessionData = CoreSessionData> {
   /** How often a live orphan's start time is re-read. Default 30s. */
   orphanStartTimeCheckMs?: number
   /** Send signal to an entire process group (pgid===pid for detached spawns). */
-  killProcessGroupFn: (pid: number, signal: string) => boolean
+  killProcessGroupFn: (pid: number, signal: string) => boolean | Promise<boolean>
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
   setTimeoutFn?: typeof setTimeout
@@ -1115,12 +1115,12 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       }
       return true
     }
-    void maySignalGroup().then((ok) => {
+    void maySignalGroup().then(async (ok) => {
       if (!ok) return
-      try { killProcessGroupFn(groupPid, 'SIGTERM') } catch {}
+      try { await killProcessGroupFn(groupPid, 'SIGTERM') } catch {}
       setTimeoutFn(() => {
-        void maySignalGroup().then((again) => {
-          if (again) { try { killProcessGroupFn(groupPid, 'SIGKILL') } catch {} }
+        void maySignalGroup().then(async (again) => {
+          if (again) { try { await killProcessGroupFn(groupPid, 'SIGKILL') } catch {} }
         }, () => {})
       }, 2000)
     }, (err) => logger('warn', 'reap: group identity read failed; no group signal', { sid, error: (err as Error).message }))

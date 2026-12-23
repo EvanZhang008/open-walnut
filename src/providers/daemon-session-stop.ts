@@ -518,15 +518,14 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     cancelTurnRetry(sid, 'session-stopped')
     if (session.turnRetry) clearTurnRetryStreak(session.turnRetry)
 
+    try { await killProcessGroup(pid, 'SIGINT') } catch (error) {
+      return sendError(ws, id, `stop: ${(error as Error).message}`, extra)
+    }
     return new Promise<void>((resolve) => {
       const reply = (error?: string) => {
         if (error) sendError(ws, id, error, extra)
         else sendOk(ws, id, { ...extra, stopped: true })
         resolve()
-      }
-      try { killProcessGroup(pid, 'SIGINT') } catch (error) {
-        reply(`stop: ${(error as Error).message}`)
-        return
       }
       let checks = 0
       // The check awaits a start time: a throw there still answers the stop, never hangs it.
@@ -552,7 +551,7 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         if (!ours) return reply('stop: process identity changed; no further signals sent')
         checks++
         if (checks === 25) {
-          try { killProcessGroup(pid, 'SIGTERM') } catch (error) { return reply(`stop: ${String(error)}`) }
+          try { await killProcessGroup(pid, 'SIGTERM') } catch (error) { return reply(`stop: ${String(error)}`) }
         }
         if (checks >= 35) return reply('stop: process did not exit after SIGTERM; automatic recovery remains disabled')
         setTimeout(() => { checkExit().catch(failCheck) }, 200)

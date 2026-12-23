@@ -141,6 +141,8 @@ export function exitSeenOf(session: { state: string; exitWatchedAt?: number }): 
 export interface LeftoverGroupDeps {
   isProcessGroupAlive: (pgid: number) => boolean
   killProcessGroup: (pid: number, signal: NodeJS.Signals) => unknown
+  /** The members that are the person's own and get no signal (daemon-process-groups.ts keptMembers); null when unread. */
+  lookAtGroup: (pgid: number) => Promise<{ kept: number[] } | null>
   groupMembers: (pgid: number, timeoutMs: number) => Promise<GroupMember[] | null>
   bootTimeSec: () => Promise<number | null>
   /** The daemon's async start-time reader (daemon-core createAsyncStartTimeReader). */
@@ -174,7 +176,7 @@ export interface LeftoverSession {
 export const LEFTOVER_STOP_BUDGET_MS = 8_000
 
 export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
-  const { isProcessGroupAlive, killProcessGroup, groupMembers, bootTimeSec, readPgidFile, readStartTimeAsync, setTimeout, logMsg } = deps
+  const { isProcessGroupAlive, killProcessGroup, lookAtGroup, groupMembers, bootTimeSec, readPgidFile, readStartTimeAsync, setTimeout, logMsg } = deps
   const pidGone = deps.pidGone ?? ((pid: number) => { try { process.kill(pid, 0); return false } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH' } })
   const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
 
@@ -201,9 +203,11 @@ export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
     const prove = async (): Promise<'gone' | 'ours' | string> => {
       if (!isProcessGroupAlive(s.pid)) return 'gone'
       // The members first, so an answer that leaves them names them.
-      const members = await groupMembers(s.pid, Math.max(500, Math.min(3_000, left())))
+      const listed = await groupMembers(s.pid, Math.max(500, Math.min(3_000, left())))
+      const kept = (await lookAtGroup(s.pid))?.kept ?? []
       if (!isProcessGroupAlive(s.pid)) return 'gone'
-      if (members === null) return 'members_unread'
+      if (listed === null) return 'members_unread'
+      const members = listed.filter((m) => !kept.includes(m.pid))
       lastPids = members.map((m) => m.pid)
       // A process under the CLI's own pid leads a group of that id again: not the CLI's leftover.
       if (members.some((m) => m.pid === s.pid)) return 'leader_pid_reused'
@@ -231,13 +235,13 @@ export function createDaemonLeftoverGroup(deps: LeftoverGroupDeps) {
     // The window from the read above to this signal is the time of one sync step: for another group
     // to hold this id here, every member read a moment ago must have exited and the pid space wrapped
     // round to this id since, which no host does in that time.
-    killProcessGroup(s.pid, 'SIGTERM')
+    await killProcessGroup(s.pid, 'SIGTERM')
     if (await waitGone(Math.min(3_000, left() - 2_000))) return { reason: 'leftover_group_ended', endedPids: ended }
     // Read again before the SIGKILL: only a group still proven the session's own is signalled.
     const again = left() > 1_000 ? await prove() : 'out_of_time'
     if (again === 'gone') return { reason: 'leftover_group_ended', endedPids: ended }
     if (again !== 'ours') return notProven('leftover_group_survived', `after SIGTERM: ${again}`)
-    killProcessGroup(s.pid, 'SIGKILL')
+    await killProcessGroup(s.pid, 'SIGKILL')
     if (await waitGone(1_500)) return { reason: 'leftover_group_ended', endedPids: ended }
     return notProven('leftover_group_survived', 'after SIGKILL')
   }

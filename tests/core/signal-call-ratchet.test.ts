@@ -88,8 +88,8 @@ const RAW_SIGNAL_BUDGET: Record<string, number> = {
   'src/integrations/git-sync.ts': 2,               // its own git children's groups
   'src/integrations/git-children.ts': 1,           // a leader switch's stop ends this server's own git children's groups (quietGitWriters)
   'src/providers/port-scan-core.ts': 1,            // the dev server a person's Stop named, re-proved by a fresh scan (its session's env, its group holding nothing guarded, its start time) right before the signal
-  'src/providers/acp-daemon.ts': 9,                // ACP workers the daemon spawned (a straggler only while ps proves it is one; a surviving worker whose pipe failed right after its own spawn)
-  'src/providers/daemon-process-groups.ts': 4,     // the daemon's session CLI groups (it spawned them detached): its signal, liveness probe and kill ladder; every pid comes from callers in daemon-standalone.ts that prove it first
+  'src/providers/acp-daemon.ts': 7,                // ACP workers the daemon spawned (a straggler only while ps proves it is one; a surviving worker whose pipe failed right after its own spawn)
+  'src/providers/daemon-process-groups.ts': 2,     // the daemon's session CLI groups (it spawned them detached): the one signal call, and the kill ladder's use of it; every pid comes from callers in daemon-standalone.ts that prove it first, and a terminal service of the person's in the group is left alone
   'src/providers/daemon-changes.ts': 1,            // the session commit's own git child group (git-commit-core.ts killGroup), at its deadline
   'src/providers/daemon-host-services.ts': 1,      // a task workspace's own setup child group (workspace-core.ts killGroup), moved out of the runtime's body
   'src/providers/daemon-session-owner.ts': 1,      // waitForStoppedProcess: SIGKILL of the group of a CLI this daemon just stopped, still alive after 3 s

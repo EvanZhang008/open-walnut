@@ -286,6 +286,16 @@ host's reap never ends such a group (it cannot read the gone leader's start time
 the session was refused too. Tests: `tests/providers/daemon-leftover-group.test.ts`,
 `tests/providers/daemon-stop-leftover-group-twins-e2e.test.ts`.
 
+A CLI's group can also hold a process that is the person's: a terminal service (`shpool daemon`) their
+shell start-up file starts when it finds none, from a shell the CLI ran. Every signal to a session's group
+goes through `killProcessGroup` (`daemon-process-groups.ts`), which reads the process table first and leaves
+alone a known terminal service that runs on its own or has a terminal open (`keptMembers`); the others get
+the signal one by one, and a group with only such members left reads as gone, so it holds off no restart.
+It goes by the program's name: a job the session left in the background with a terminal of its own looks the
+same otherwise, and ends with the session. Until 2026-12-23 the first SIGINT of any stop, idle reap or
+clean-up ended the service with every terminal in it. The look is asynchronous: await the signal before you
+wait for the exit. How many raw signals a file may send: `tests/core/signal-call-ratchet.test.ts`.
+
 A host's own server starts its sessions naming its data dir as their home, while its follower link,
 the leader's link and the slices name that Walnut by its leader's home. Every owner lookup and compare
 in the daemon goes through `walnutOfHome`: a data dir of a server the daemon runs for a

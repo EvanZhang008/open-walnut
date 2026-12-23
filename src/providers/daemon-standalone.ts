@@ -1152,7 +1152,7 @@ function logStateTransition(
 }
 
 // ── Process group helpers (daemon-process-groups.ts): a CLI's pid is its group's id ──
-const { killProcessGroup, isProcessGroupAlive, killSessionProcessGroup, sleepSync, runningGroupsSync, runningGroupIdsSync } = createDaemonProcessGroups({ logMsg, setTimeout, execFileSync })
+const { killProcessGroup, killProcessGroupNow, lookAtGroup, isProcessGroupAlive, killSessionProcessGroup, sleepSync, runningGroupsSync, runningGroupIdsSync } = createDaemonProcessGroups({ logMsg, setTimeout, execFileSync, execFile: childUse.execFile })
 
 /**
  * Is this an isolated-dir daemon (sandbox / test / ephemeral demo) whose CLI
@@ -1188,7 +1188,7 @@ function reapAllSessionGroupsSync() {
     if (session.state !== 'running' || session.exitCode !== null) continue
     if (!session.pid || !isProcessGroupAlive(session.pid)) continue
     logMsg('info', 'isolated-dir exit: SIGINT session group', { sid, pid: session.pid })
-    killProcessGroup(session.pid, 'SIGINT')
+    killProcessGroupNow(session.pid, 'SIGINT')
     pids.push(session.pid)
   }
   if (pids.length === 0) return
@@ -1203,7 +1203,7 @@ function reapAllSessionGroupsSync() {
   if (stillAlive.length === 0) return
   for (const pid of stillAlive) {
     logMsg('info', 'isolated-dir exit: SIGTERM session group', { pid })
-    killProcessGroup(pid, 'SIGTERM')
+    killProcessGroupNow(pid, 'SIGTERM')
   }
   const termDeadline = Date.now() + 2000
   while (Date.now() < termDeadline && runningGroupsSync(stillAlive).length > 0) sleepSync(200)
@@ -1212,7 +1212,7 @@ function reapAllSessionGroupsSync() {
   // stdin ignore SIGTERM entirely; observed 2026-07-25).
   for (const pid of runningGroupsSync(stillAlive)) {
     logMsg('warn', 'isolated-dir exit: SIGKILL session group', { pid })
-    killProcessGroup(pid, 'SIGKILL')
+    killProcessGroupNow(pid, 'SIGKILL')
   }
 }
 
@@ -1229,7 +1229,7 @@ async function reapAllSessionGroups(): Promise<void> {
     if (session.state !== 'running' || session.exitCode !== null) continue
     if (!session.pid || !isProcessGroupAlive(session.pid)) continue
     logMsg('info', 'isolated-dir stop: SIGINT session group', { sid, pid: session.pid })
-    killProcessGroup(session.pid, 'SIGINT')
+    await killProcessGroup(session.pid, 'SIGINT')
     pids.push(session.pid)
   }
   if (pids.length === 0) return
@@ -1260,13 +1260,13 @@ async function reapAllSessionGroups(): Promise<void> {
   if (stillAlive.length === 0) return
   for (const pid of stillAlive) {
     logMsg('info', 'isolated-dir stop: SIGTERM session group', { pid })
-    killProcessGroup(pid, 'SIGTERM')
+    await killProcessGroup(pid, 'SIGTERM')
   }
   const termDeadline = Date.now() + 2000
   while (Date.now() < termDeadline && (await runningGroups(stillAlive)).length > 0) await wait(200)
   for (const pid of await runningGroups(stillAlive)) {
     logMsg('warn', 'isolated-dir stop: SIGKILL session group', { pid })
-    killProcessGroup(pid, 'SIGKILL')
+    await killProcessGroup(pid, 'SIGKILL')
   }
 }
 
@@ -1848,6 +1848,7 @@ const acp = createAcpDaemon<ServerWebSocket<WsData>>({
   setIntervalFn: setInterval,
   maySpawn: () => !demoQuiesce.fenced,
   strictStop: () => demoQuiesce.isDemo,
+  groups: { kill: killProcessGroup, alive: isProcessGroupAlive },
   streamsDir: STREAMS_DIR,
   daemonDir: DAEMON_DIR,
   ...(ACP_ARTIFACT_DIR ? { artifactDir: ACP_ARTIFACT_DIR, artifactNames: ACP_HOST_FILES } : {}),
@@ -2541,7 +2542,7 @@ async function waitForHandoverReceipt(ws: ServerWebSocket<WsData>): Promise<void
 
 // ── Resume records, argv files, one CLI per session id, a session's Walnut (daemon-session-owner.ts) ──
 const sessionOwner = createDaemonSessionOwner({ daemonEnv, HOME_DIR, DAEMON_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, STREAMS_DIR, SPAWN_JOURNAL,
-  DAEMON_INSTANCE_ID, execFile, killProcessGroup, sessions, journaledIds, forgetJournaledSids,
+  DAEMON_INSTANCE_ID, execFile, killProcessGroup, isProcessGroupAlive, sessions, journaledIds, forgetJournaledSids,
   journaledHome, journaledHomes, journaledWalnuts, walnutOfHome, servedWalnutOf, walnutScope,
   // Made further down (the offline host), so asked on use.
   offlineHost: { ownerOf: (sid) => offlineHost.ownerOf(sid) }, setTimeout, logMsg })
@@ -4390,7 +4391,7 @@ const DIE_AFTER_ROUTINE_SPAWN = !KEEPS_SESSIONS && daemonEnv.WALNUT_TEST_DIE_AFT
 const hostStartSessions = {
   ran: (sid: string) => sessions.has(sid) || livedHere(sid),
   spawn: (home: string, taskId: string, p: HostStartPlan) => sessionStartGate.run(p.sid, () => startSessionProcess({ cmd: 'start', sid: p.sid, args: p.args, cwd: p.cwd, message: p.message, resume: false, mode: p.mode, origin: { home, task: taskId } })),
-  stop: (sid: string) => { const s = sessions.get(sid); if (s?.pid) killProcessGroup(s.pid, 'SIGTERM') },
+  stop: (sid: string) => { const s = sessions.get(sid); if (s?.pid) void killProcessGroup(s.pid, 'SIGTERM') },
 }
 
 /**
@@ -6818,7 +6819,7 @@ const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING
   sessions, cliArgvFiles, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds,
   walnutOfHome, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTimeAsync, commandLineOf, reapSession, persistRegistry, persistRegistryDurable,
   // A CLI's group left without its leader: proven the session's own and ended, or left unsignalled (daemon-leftover-group.ts).
-  leftoverGroup: createDaemonLeftoverGroup({ isProcessGroupAlive, killProcessGroup, setTimeout, logMsg, bootTimeSec: () => hostBootTimeSec(),
+  leftoverGroup: createDaemonLeftoverGroup({ isProcessGroupAlive, killProcessGroup, lookAtGroup, setTimeout, logMsg, bootTimeSec: () => hostBootTimeSec(),
     readStartTimeAsync, groupMembers: (pgid, timeoutMs) => psGroupMembers(pgid, childUse.execFile, daemonEnv, timeoutMs),
     readPgidFile }),
   acpRuntimeOwner, acp: { heldBy: (sid) => acp.heldBy(sid), acpStop: (sid, opts) => acp.acpStop(sid, opts) },

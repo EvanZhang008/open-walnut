@@ -184,6 +184,11 @@ export interface AcpDaemonDeps<W> {
    */
   childProcess?: ChildProcessUse<'spawn' | 'execFile'>
   /**
+   * The daemon's own group signal and liveness (daemon-process-groups.ts), which leave alone a member
+   * that is the person's (a terminal service). Default: the plain group signal.
+   */
+  groups?: { kill: (pgid: number, signal: NodeJS.Signals) => Promise<boolean>; alive: (pgid: number) => boolean }
+  /**
    * Given: the busy file is written off the event loop through it (a runtime inside its server,
    * daemon-standalone.ts). Absent: written at once, synchronously.
    */
@@ -492,6 +497,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
 
   // ── lifecycle ──
 
+  /** Sessions whose reaped worker's SIGKILL is still on its way out. */
+  const ending = new Map<string, Promise<boolean>>()
+
   function reapWorker(sid: string, reason: string): void {
     const entry = workers.get(sid)
     if (!entry || entry.state === 'dead') return
@@ -512,7 +520,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     }
     // A strict stop (a leader switch's) never force kills: it reaps only once the group is gone.
     if (entry.pid && !entry.exited() && !entry.strictStop) {
-      signalProcessGroup(entry.pid, 'SIGKILL')
+      // The group is looked at first: a start of this session waits until the signal went out.
+      const sent = signalProcessGroup(entry.pid, 'SIGKILL').finally(() => { if (ending.get(sid) === sent) ending.delete(sid) })
+      ending.set(sid, sent)
     }
     const kept = entry.pid ? { pid: entry.pid, cmd: entry.cmd, adapter: entry.adapter, ...(entry.start ? { start: entry.start } : {}), seenAt: Date.now(), journal: entry.journalPath } : null
     if (kept && !entry.stopping && entry.exited() && groupAlive(kept.pid)) leftGroups.set(sid, kept)
@@ -664,6 +674,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       return { ok: false, error, errorKind, refusal }
     }
     if (!(await adopted(sid))) return adoptingRefusal(sid)
+    await ending.get(sid)
     const existing = workers.get(sid)
     if (existing && existing.state === 'running') {
       existing.subscribers.add(ws)
@@ -1039,8 +1050,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
         if (workers.get(sid) !== entry || entry.state !== 'running') return
         // A strict stop that came meanwhile owns the end: no force kill.
         if (entry.strictStop) return
-        if (entry.pid && !entry.exited()) signalProcessGroup(entry.pid, 'SIGKILL')
-        reapWorker(sid, 'stopped')
+        reapWorker(sid, 'stopped') // sends the SIGKILL
       }, 6000)
       return
     }
@@ -1180,7 +1190,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
 
   /** One SIGTERM to a group whose identity was just proved, and the wait for it to be gone (never SIGKILL). */
   async function termProvedGroup(pgid: number, deadline: number): Promise<void> {
-    signalGroupOnly(pgid, 'SIGTERM')
+    await signalGroupOnly(pgid, 'SIGTERM')
     if (!await waitFor(() => !groupAlive(pgid), within(deadline, 6000))) {
       throw new Error('ACP worker shutdown is still pending; its process group has not exited after SIGTERM')
     }
@@ -1517,9 +1527,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   async function sweepStraggler(sid: string, row: PidRow): Promise<'settled' | 'unknown'> {
     const { verdict, pid } = await judgeStraggler(sid, row)
     if (verdict === 'kill-leader') {
-      if (signalProcessGroup(pid, 'SIGKILL')) log('info', 'acp: straggler process group killed', { sid, pid })
+      if (await signalProcessGroup(pid, 'SIGKILL')) log('info', 'acp: straggler process group killed', { sid, pid })
     } else if (verdict === 'kill-group') {
-      if (signalGroupOnly(pid, 'SIGKILL')) log('info', 'acp: straggler process group killed', { sid, pid, leaderGone: true })
+      if (await signalGroupOnly(pid, 'SIGKILL')) log('info', 'acp: straggler process group killed', { sid, pid, leaderGone: true })
     }
     return verdict === 'unknown' ? 'unknown' : 'settled'
   }
@@ -1574,6 +1584,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   /** The group answers signal 0; only ESRCH proves it is gone (EPERM is some live group). */
   function groupAlive(pgid: number): boolean {
     if (!Number.isInteger(pgid) || pgid <= 1) return false
+    if (deps.groups) return deps.groups.alive(pgid)
     try { process.kill(-pgid, 0); return true } catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH' }
   }
 
@@ -1581,39 +1592,31 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
    * A signal to a process group only (no single-pid fallback, unlike signalProcessGroup): a strict stop's SIGTERM
    * and the sweep's SIGKILL of a group whose leader is gone, where the bare pid may already be another process's.
    */
-  function signalGroupOnly(pgid: number, signal: NodeJS.Signals): boolean {
+  async function signalGroupOnly(pgid: number, signal: NodeJS.Signals): Promise<boolean> {
     if (!Number.isInteger(pgid) || pgid <= 1) return false
+    if (deps.groups) return deps.groups.kill(pgid, signal)
     try { process.kill(-pgid, signal); return true } catch { return false }
   }
 
-  function signalProcessGroup(pid: number, signal: NodeJS.Signals): boolean {
+  async function signalProcessGroup(pid: number, signal: NodeJS.Signals): Promise<boolean> {
     // pid ≤ 1 = corrupted pid file. kill(-1, sig) does NOT throw — POSIX
     // broadcasts to every process the user can signal (2026-08-09 incident).
     if (!Number.isInteger(pid) || pid <= 1) return false
+    if (await signalGroupOnly(pid, signal)) return true
+    // Backward-compatible cleanup for a pid file written before workers were
+    // detached process-group leaders.
     try {
-      process.kill(-pid, signal)
+      process.kill(pid, signal)
       return true
     } catch {
-      // Backward-compatible cleanup for a pid file written before workers were
-      // detached process-group leaders.
-      try {
-        process.kill(pid, signal)
-        return true
-      } catch {
-        return false
-      }
+      return false
     }
   }
 
   /** Gone only when both the group and the pid answer ESRCH; any other answer (EPERM) is not proof of exit. */
   function isProcessGroupAlive(pid: number): boolean {
     if (!Number.isInteger(pid) || pid <= 1) return false
-    try {
-      process.kill(-pid, 0)
-      return true
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return true
-    }
+    if (groupAlive(pid)) return true
     try {
       process.kill(pid, 0)
       return true
@@ -1623,9 +1626,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
   }
 
   async function terminateProcessGroup(pid: number): Promise<boolean> {
-    signalProcessGroup(pid, 'SIGTERM')
+    await signalProcessGroup(pid, 'SIGTERM')
     if (await waitFor(() => !isProcessGroupAlive(pid), killGraceMs)) return true
-    signalProcessGroup(pid, 'SIGKILL')
+    await signalProcessGroup(pid, 'SIGKILL')
     return waitFor(() => !isProcessGroupAlive(pid), killGraceMs)
   }
 
