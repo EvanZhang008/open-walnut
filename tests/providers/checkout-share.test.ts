@@ -10,6 +10,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECKOUT_SHARE_KEYWORD, CHECKOUT_SHARE_RECORD, checkoutShareGitShim, checkoutShareHookLine, dropCheckoutShareEnv } from '../../src/providers/checkout-share.js'
 import { patchIndex, shareCheckout, shareSources } from '../../src/providers/checkout-share-run.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 let root = ''
 let src = ''
@@ -507,7 +508,7 @@ describe('the hook', () => {
 
     it('names the hook only for a command that can make a new checkout; everything else goes on as it is', () => {
       const { at, bins, real } = setUp()
-      const env = { ...base, PATH: [...bins, '', real, '/usr/bin:/bin'].join(':'), KEEP: 'a b', IFS: ',' }
+      const env = { ...base, PATH: [...bins, '', guardedPath([real], '/usr/bin:/bin')].join(':'), KEEP: 'a b', IFS: ',' }
       const got = (args: string[], more: NodeJS.ProcessEnv = {}) => {
         const r = run(args, { ...env, ...more })
         expect([r.status, r.stderr], args.join(' ')).toEqual([7, ''])
@@ -551,7 +552,7 @@ describe('the hook', () => {
         wrapper(body)
         for (const start of [own, path.join(wrap, 'git')]) {
           fs.rmSync(path.join(at, 'args'), { force: true })
-          const r = spawnSync(start, ['status', 'a b'], { env: { ...base, PATH: [...dirs, '/usr/bin:/bin'].join(':') }, encoding: 'utf8', input: '', timeout: 20_000 })
+          const r = spawnSync(start, ['status', 'a b'], { env: { ...base, PATH: guardedPath(dirs, '/usr/bin:/bin') }, encoding: 'utf8', input: '', timeout: 20_000 })
           expect([r.status, r.stderr], `${what}, from ${path.basename(path.dirname(start))}`).toEqual([7, ''])
           expect(fs.readFileSync(path.join(at, 'args'), 'utf8'), what).toBe('status\na b\n')
         }
@@ -587,7 +588,7 @@ describe('the hook', () => {
 
     it('the machine\'s git takes it: a clone works, reads the hook, and one that knows such hooks runs it', () => {
       const { bins } = setUp()
-      const env = { ...base, PATH: `${bins[0]}:${base.PATH}` }
+      const env = { ...base, PATH: guardedPath([bins[0]!]) }
       git(root, ['clone', '-q', '--shared', src, dst], env)
       expect(git(dst, ['status', '--porcelain'], env)).toBe('')
       // No setting stays behind in the clone.
