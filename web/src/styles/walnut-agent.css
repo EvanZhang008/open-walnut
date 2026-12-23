@@ -321,7 +321,7 @@
   cursor: pointer;
   color: var(--fg);
 }
-.ask-walnut-agent-item:hover { background: var(--hover-bg); }
+.ask-walnut-agent-item:hover { background: var(--hover-bg, var(--bg-hover)); }
 .ask-walnut-agent-item.is-selected {
   background: color-mix(in srgb, var(--walnut-accent) 10%, transparent);
 }
@@ -364,7 +364,7 @@
   text-align: left;
   cursor: pointer;
 }
-.ask-walnut-drawer-item:hover { background: var(--hover-bg); }
+.ask-walnut-drawer-item:hover { background: var(--hover-bg, var(--bg-hover)); }
 .ask-walnut-drawer-item.is-selected {
   background: color-mix(in srgb, var(--walnut-accent) 10%, transparent);
   color: var(--walnut-accent);
@@ -434,7 +434,7 @@
   color: var(--fg-muted);
   cursor: pointer;
 }
-.ask-walnut-drawer-link:hover { color: var(--fg); background: var(--hover-bg); }
+.ask-walnut-drawer-link:hover { color: var(--fg); background: var(--hover-bg, var(--bg-hover)); }
 .ask-walnut-drawer-link-ic { display: inline-flex; }
 .ask-walnut-drawer-link-ic svg { width: 12px; height: 12px; }
 .ask-walnut-drawer-link.is-active { color: var(--walnut-accent); }

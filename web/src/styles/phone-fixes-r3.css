@@ -38,7 +38,7 @@
     -webkit-tap-highlight-color: transparent;
   }
   .app-shell-navigation .phone-needs-you-row:active {
-    background: var(--hover-bg, rgb(0 0 0 / 6%));
+    background: var(--hover-bg, var(--bg-hover));
   }
   /* A title with a long path or hash breaks inside it: at its unbroken width the row grew past
      the screen and Home scrolled sideways (2026-11-20). It shows in full (`.wn-title`), never

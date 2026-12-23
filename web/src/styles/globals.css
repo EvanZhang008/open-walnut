@@ -9014,7 +9014,7 @@ body.walnut-dragging {
 }
 
 .todo-pinned-card:hover {
-  background: var(--hover-bg, rgba(0,0,0,0.04));
+  background: var(--hover-bg, var(--bg-hover));
 }
 
 /* Focused tier card: NO background repaint (2026-08-31, user call). Clicking a
@@ -9373,7 +9373,7 @@ body.walnut-dragging {
 }
 
 .todo-focus-card:hover {
-  background: var(--hover-bg, rgba(0,0,0,0.04));
+  background: var(--hover-bg, var(--bg-hover));
 }
 
 .todo-focus-card.todo-pinned-card-needs-action {
@@ -10683,7 +10683,7 @@ body.walnut-dragging {
 }
 
 .global-notes-header:hover {
-  background: var(--hover-bg, rgba(0,0,0,0.04));
+  background: var(--hover-bg, var(--bg-hover));
 }
 
 .global-notes-label {
@@ -11473,7 +11473,7 @@ body.walnut-dragging {
   transition: background 0.15s;
 }
 .detail-setting-value:hover {
-  background: var(--hover-bg, rgba(0,0,0,0.04));
+  background: var(--hover-bg, var(--bg-hover));
 }
 .detail-setting-input {
   flex: 1;
@@ -17071,7 +17071,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .provider-card-header:hover {
-  background: var(--hover-bg, rgba(0,0,0,0.04));
+  background: var(--hover-bg, var(--bg-hover));
 }
 
 .provider-card-left {
@@ -26333,7 +26333,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   color: var(--fg);
   transition: background 0.12s;
 }
-.agent-search-row:hover { background: var(--hover-bg, rgba(0,0,0,0.04)); }
+.agent-search-row:hover { background: var(--hover-bg, var(--bg-hover)); }
 .agent-search-row.is-needs-action { background: rgba(255, 59, 48, 0.08); }
 .agent-search-row.is-needs-action:hover { background: rgba(255, 59, 48, 0.14); }
 /* The circle is a span inside the row button (a button can't nest a button);

@@ -14,11 +14,19 @@
  * name a property something defines: a stylesheet declaration (`--x: ...`), or a script that names
  * it (`'--x'` in a style object or a `setProperty`, or `` `--x-${side}` `` for a family).
  * No baseline: there are none today.
+ *
+ * Defined is not enough when only one part of the app defines it. 2026-12-23, the UI audit: the
+ * browser extension's side panel has a palette of its own (`.ext-ask, .ext-tasks { ... }` in
+ * popout/ext-panel.css), and `--hover-bg` exists only there. Ten rules outside the panel read it:
+ * three with no fallback, so a row of Home's Ask drawer did not answer the pointer at all, and
+ * seven with a black 4 % behind it, which does not show on the dark theme. A property only the
+ * panel's sheet defines is read outside `popout/` with a page token behind it:
+ * `var(--hover-bg, var(--bg-hover))`.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { walk } from './css-scan';
+import { scanCss, walk } from './css-scan';
 
 const WEB_SRC = path.join(__dirname, '../../web/src');
 
@@ -71,6 +79,49 @@ function scan() {
   return { defs, texts };
 }
 
+/** The browser extension's side panel: its sheet holds a palette for its own views only. */
+const PANEL_SHEET = 'popout/ext-panel.css';
+const PANEL_DIR = 'popout/';
+
+/** A selector that reaches the whole page: `:root`, `html` or `body`, with a theme attribute or none. */
+const PAGE_SELECTOR = /^(:root|html|body)(\[[^\]]*\]|:not\(\[[^\]]*\]\))*$/;
+
+/**
+ * The properties only the panel's sheet defines (no other sheet, no script), the ones every page has
+ * (defined under a page selector alone), and every read of a panel-only one outside the panel.
+ */
+export function panelOnlyReads(): { panelOnly: string[]; reads: Array<{ where: string; name: string; behind: string | null }> } {
+  const byFile = new Map<string, Set<string>>();
+  const page = new Set<string>();
+  const sheets: Array<{ rel: string; text: string }> = [];
+  const scripts: Definitions = { names: new Set(), prefixes: [] };
+  for (const file of walk(WEB_SRC, ['.css', '.ts', '.tsx']).sort()) {
+    const rel = path.relative(WEB_SRC, file).split(path.sep).join('/');
+    const raw = fs.readFileSync(file, 'utf8');
+    if (!file.endsWith('.css')) { definitionsIn(stripComments(raw, false), false, scripts); continue; }
+    sheets.push({ rel, text: raw });
+    for (const d of scanCss(rel, raw)) {
+      if (!d.prop.startsWith('--')) continue;
+      byFile.set(d.prop, (byFile.get(d.prop) ?? new Set()).add(rel));
+      if (d.selectors.every((s) => PAGE_SELECTOR.test(s.trim()))) page.add(d.prop);
+    }
+  }
+  const panelOnly = [...byFile].filter(([name, files]) => files.size === 1 && files.has(PANEL_SHEET) && !page.has(name) && !isDefined(scripts, name)).map(([name]) => name).sort();
+  const reads: Array<{ where: string; name: string; behind: string | null }> = [];
+  for (const { rel, text } of sheets) {
+    if (rel.startsWith(PANEL_DIR)) continue;
+    for (const d of scanCss(rel, text)) {
+      for (const m of d.value.matchAll(/var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*var\(\s*(--[A-Za-z0-9_-]+)\s*\)\s*)?(\)|,)/g)) {
+        if (!panelOnly.includes(m[1])) continue;
+        // Behind it stands one page token and nothing else: `var(--x, var(--page-token))`.
+        const behind = m[2] && m[3] === ')' && page.has(m[2]) ? m[2] : null;
+        reads.push({ where: `web/src/${rel}:${d.line}`, name: m[1], behind });
+      }
+    }
+  }
+  return { panelOnly, reads };
+}
+
 describe('CSS reads only custom properties the app defines', () => {
   it('every var(--x), with a fallback or without, names a defined property', () => {
     const { defs, texts } = scan();
@@ -97,5 +148,13 @@ describe('CSS reads only custom properties the app defines', () => {
     const real = scan().defs;
     expect(isDefined(real, '--fg-muted')).toBe(true);
     expect(isDefined(real, '--text-muted')).toBe(false);
+  });
+  it('a property only the extension panel defines is read elsewhere with a page token behind it', () => {
+    const { panelOnly, reads } = panelOnlyReads();
+    // The scan sees the panel's palette: its hover fill is the one such property today.
+    expect(panelOnly).toContain('--hover-bg');
+    expect(reads.length).toBeGreaterThan(0);
+    const bare = reads.filter((r) => !r.behind).map((r) => `${r.where} reads ${r.name} with no page token behind it`);
+    expect(bare, 'Outside popout/ the property is not set: write var(--hover-bg, var(--bg-hover)), or read the page token alone').toEqual([]);
   });
 });
