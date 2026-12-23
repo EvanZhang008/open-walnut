@@ -12,7 +12,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  NEEDS_QUIET_MS, OVERDUE_SHOW_MS, REPLY_DUE_MS, SUMMARY_COVERS_MS, cardView, overdueLine, shownToHim, summaryAt, threadOverdue,
+  NEEDS_QUIET_MS, OVERDUE_SHOW_MS, REPLY_DUE_MS, SUMMARY_COVERS_MS, cardView, overdueLine, shownToHim, summaryAt, threadOverdue, toldOverdue,
   threadDeadline, type ViewMessage, type ViewThread,
 } from '../../../src/core/org/thread-view.js'
 import { THREAD_STATES, emptyThreads, fileMessage, normalizeThreads, openThread, setAnswers, stampLegacyReplyAt, updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
@@ -245,6 +245,17 @@ describe('3. a thread that waits too long with nothing from the node', () => {
     const body = threadRecheckBody(due, T0 + NEEDS_QUIET_MS)
     expect(body).toContain('If nothing changed, leave the thread unchanged')
     expect(body).not.toContain('update its summary with where it stands now')
+  })
+
+  it('a card that holds an open letter: the node is asked once a day to check it, his card shows no clock', () => {
+    const holds = { id: 'th-aaaaaaaaaaaa', title: 'Rent the van?', createdAt: iso(0), ...thread({ state: 'needs', by: 'task:vp', updatedAt: iso(0), letter: { id: 'lt-1' } as T['letter'], opener: { text: 'Rent the van?', at: iso(0), from: 'node' } }) } as OrgThread
+    const now = T0 + NEEDS_QUIET_MS
+    expect(threadsDueRecheck([holds], now - MIN)).toEqual([])
+    const due = threadsDueRecheck([holds], now)
+    expect(due).toHaveLength(1)
+    expect(threadRecheckBody(due, now)).toContain('lt-1')
+    expect(toldOverdue(holds, now)).toBeNull()
+    expect(overdueLine(holds, 'VP', now + OVERDUE_SHOW_MS)).toBeNull()
   })
 
   it('a wake is due once per stretch, and the note names each thread with what to do', () => {

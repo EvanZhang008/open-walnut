@@ -1067,8 +1067,9 @@ function overdueBy(t: ViewThread & { state: string }, now: number, deadline: str
   const heldWaits = t.state !== 'needs' && t.messages.some(held);
   // threads_box_input: a question he typed in one box waits on the node while the card stays answered for another box (reads-nothing.ts boxAskWaits).
   const why = t.state === 'new' || t.state === 'working' || joinedWaits || heldWaits || boxAskWaits(t) ? 'reply' : t.state === 'needs' ? 'needs' : null;
-  // A thread waiting on him for a decision letter: the letter is the ask, and no clock runs on the card.
-  if (!why || (why === 'needs' && t.letter && !t.letter.done && !t.letter.off)) return null;
+  // A thread waiting on him for a decision letter: his card shows no clock, the node is still asked to check it (the
+  // letter is left out of the task's own status while the card holds it, so no other check reads it: user-status-sync.ts readLetters).
+  if (!why || (told && why === 'needs' && t.letter && !t.letter.done && !t.letter.off)) return null;
   // A question handed on waits on the task while it works: no clock (handedClock null), so a thread whose every waiting question does is not due.
   const clockOf = (m: ViewMessage) => handedClock(m, work);
   const waiting = t.messages.filter((m) => waits(m) && !(isInterim(m) && answeredSince(t, m)));

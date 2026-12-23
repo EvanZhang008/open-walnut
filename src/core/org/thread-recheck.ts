@@ -289,7 +289,7 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number, extr
     const ago = agoWords(nowMs - Date.parse(o.since));
     const hisAgo = agoWords(nowMs - Date.parse(o.hisAt ?? o.since));
     if (o.why === 'needs') {
-      return `- ${t.id} ${q(t.title)}: waits on him with nothing new since ${ago}${o.deadline ? `; a linked task is due ${o.deadline}` : ''}. Check it still stands without asking him again. If nothing changed, leave the thread unchanged; do not rewrite its summary just to change a checked time. Only update it for real news, or close it when evidence shows it no longer needs him.`;
+      return `- ${t.id} ${q(t.title)}: waits on him with nothing new since ${ago}${o.deadline ? `; a linked task is due ${o.deadline}` : ''}. Check it still stands without asking him again. If nothing changed, leave the thread unchanged; do not rewrite its summary just to change a checked time. Only update it for real news, or ${t.letter && !t.letter.done ? `settle its letter ${t.letter.id} (human_inbox_mark settled)` : 'close it'} when evidence shows it no longer needs him.`;
     }
     // Walnut keeps the threads from the status answer (threads-kept.ts): the line is the write.
     // threads_reply_is_card: his question holds only the node's holding words ("on it"): it still waits for its answer.
