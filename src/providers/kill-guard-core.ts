@@ -72,6 +72,8 @@ export interface KillGuardOptions {
   ownerOf?: string
   /** A shell command that prints `pid args` for the pids in "$@". */
   argsOf?: string
+  /** A shell command that prints which of the pids after it still run. */
+  liveOf?: string
   /** What sends the signal; tests give an `echo`, so nothing is ever signalled. */
   send?: string
   /** A shell command that prints the first process above "$1" that is not this task's by its environment, where that can be read. */
@@ -177,6 +179,7 @@ const DEFAULTS: Required<KillGuardOptions> = {
   ownerOf: 'wk_owner_of',
   ceilOf: 'wk_ceil_of',
   argsOf: 'wk_args_of',
+  liveOf: 'wk_live_of',
   send: 'wk_real_kill',
   quick: true,
   graceSeconds: 5,
@@ -264,6 +267,7 @@ wk_ceil_of() {
   done
 }
 wk_args_of() { [ $# -gt 0 ] || return 0; ps -ww -o pid= -o args= -p "$(IFS=,; echo "$*")" 2>/dev/null; }
+wk_live_of() { ps -o pid= -p "$(IFS=,; echo "$*")" 2>/dev/null; }
 wk_log() {
   # Verdict, counts and, of a refusal, the programs' names and their tasks, to tell a wrong refusal
   # from a right one: never a command's text.
@@ -346,6 +350,26 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
           END { for (q in y) if (!(q in no)) printf "%s ", q }') "
         wk_split
       fi
+    fi
+    # A group is signalled whole, with what joined it since the table was read: there, one that ended
+    # counts as gone only beside a member known as this task's, and only for one group on its own.
+    wk_sure=1
+    case " $wk_targets " in *" -"*|*" 0 "*)
+      wk_sure=
+      case "\${wk_targets# }" in *" "*) ;; *) if printf '%s\\n' "$wk_out" | grep -q '^M ' || [ -n "$(printf %s "$wk_mine" | tr -dc 0-9)" ]; then wk_sure=1; fi ;; esac ;;
+    esac
+    if [ -n "$wk_foreign" ] && [ -n "$wk_sure" ]; then
+      # One that ended since the table was read (a loop's short sleep) is not there to refuse. This
+      # script's own pid in the answer shows that it could be read at all.
+      wk_live=" $(${o.liveOf} $wk_foreign $$ | tr -s ' \\n' '  ') "
+      case "$wk_live" in *" $$ "*)
+        wk_gone=" "
+        for wk_p in $wk_foreign; do case "$wk_live" in *" $wk_p "*) ;; *) wk_gone="$wk_gone$wk_p " ;; esac; done
+        wk_mine="$wk_mine$wk_gone"; wk_split
+        wk_left=
+        for wk_p in $wk_list; do case "$wk_gone" in *" $wk_p "*) ;; *) wk_left="$wk_left$wk_p " ;; esac; done
+        wk_list=$wk_left ;;
+      esac
     fi
     wk_args=$(${o.argsOf} $wk_u)
     wk_bad=$(printf '%s\\n' "$wk_args" | wk_never_of)

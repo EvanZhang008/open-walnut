@@ -30,7 +30,7 @@ const has = (cmd: string) => spawnSync('sh', ['-c', `command -v ${cmd}`]).status
  * task's (30); my shell 21 runs the command, my test 22 has a child 23 and a grandchild 24; my
  * earlier server 40 was handed to init and only its env names this task; a proxy 50 is nobody's.
  */
-const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 'mine' | 'other']> = [
+const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 'mine' | 'other' | 'gone']> = [
   [P(10), 1, P(10), '/opt/open-walnut/daemon --service'],
   [P(20), P(10), P(20), 'claude -p --output-format stream-json', 'mine'],
   [P(21), P(20), P(21), '/bin/bash -c x', 'mine'],
@@ -73,6 +73,13 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(203), 1, P(203), 'claude --resume abc --append-system-prompt use the -p flag', 'mine'],
   [P(204), 1, P(204), 'codex -c model=x --json exec look', 'mine'],
   [P(205), 1, P(205), 'claude --model opus --verbose --print look', 'mine'],
+  // In the table, ended before anything else about it was read: a loop's short sleep.
+  [P(98), 1, P(98), 'sleep 0.2', 'gone'],
+  [P(100), 1, P(100), 'claude -p --output-format json', 'mine'],
+  // A loop of mine whose first process ended, so its group has no leader left, with its sleep.
+  [P(103), 1, P(105), 'claude -p --output-format json', 'mine'],
+  [P(104), P(103), P(105), 'sleep 0.2', 'gone'],
+  [P(101), P(100), P(102), 'sleep 0.2', 'gone'],
   // The same script where it is no orphan: in the person's terminal, in tmux, below another task's script.
   [P(80), 1, P(80), '/Applications/Terminal.app/Contents/MacOS/Terminal'],
   [P(81), P(80), P(81), 'login -pf me'],
@@ -99,14 +106,14 @@ beforeAll(() => {
   bin = path.join(root, 'bin')
   fs.mkdirSync(bin)
   const table = path.join(root, 'table'), env = path.join(root, 'env'), args = path.join(root, 'args'), owner = path.join(root, 'owner')
-  fs.writeFileSync(owner, ROWS.filter((r) => r[4]).map((r) => `${r[0]} task-${r[4]}`).join('\n') + '\n')
+  fs.writeFileSync(owner, ROWS.filter((r) => r[4] && r[4] !== 'gone').map((r) => `${r[0]} task-${r[4]}`).join('\n') + '\n')
   fs.writeFileSync(table, `    1     0     1 init\n${ROWS.map(([p, pp, pg, a]) => `${p} ${pp} ${pg} ${a.split(' ')[0]}`).join('\n')}\n`)
   fs.writeFileSync(env, ROWS.filter((r) => r[4] === 'mine').map((r) => r[0]).join('\n') + '\n')
-  fs.writeFileSync(args, ROWS.map(([p, , , a]) => `${p} ${a}`).join('\n') + '\n')
+  fs.writeFileSync(args, ROWS.filter((r) => r[4] !== 'gone').map(([p, , , a]) => `${p} ${a}`).join('\n') + '\n')
   const pick = (file: string) => `wk_pick '${file}'`
   guard = path.join(root, KILL_GUARD_SCRIPT)
-  fs.writeFileSync(guard, killGuardScript({ table: `cat '${table}'`, envOf: pick(env), argsOf: pick(args), ownerOf: pick(owner), ceilOf: 'true', send: 'echo SENT', quick: false, graceSeconds: 0 })
-    .replace('export wk_key wk_id\n', `export wk_key wk_id\nwk_pick() { wk_from=$1; shift; for wk_x; do grep "^$wk_x\\( \\|$\\)" "$wk_from"; done; }\n`))
+  fs.writeFileSync(guard, killGuardScript({ table: `cat '${table}'`, envOf: pick(env), argsOf: pick(args), ownerOf: pick(owner), liveOf: 'wk_tlive', ceilOf: 'true', send: 'echo SENT', quick: false, graceSeconds: 0 })
+    .replace('export wk_key wk_id\n', `export wk_key wk_id\nwk_pick() { wk_from=$1; shift; for wk_x; do grep "^$wk_x\\( \\|$\\)" "$wk_from"; done; }\nwk_tlive() { [ -n "$WK_NO_PS" ] && return; wk_pick '${args}' "$@" | cut -d' ' -f1; echo "$$$$"; }\n`))
   shellFile = path.join(root, 'shell.sh')
   fs.writeFileSync(shellFile, killGuardShellFile(root, { send: 'echo SENT' }))
   // The incident's own ps (two columns in one -o) reads the made-up table too; any other program named kill prints.
@@ -272,6 +279,24 @@ describe('what a kill may reach', () => {
     const ask = (n: number) => spawnSync('/bin/sh', [guard, 'check', String(P(21)), '-TERM', '--', String(P(n))], { env: taskEnv(), encoding: 'utf8' }).status
     expect(ask(96)).toBe(0)
     expect(ask(97)).toBe(KILL_REFUSED_EXIT)
+  })
+  it('one that ended while the check ran is not refused, but only when the table can still be read', () => {
+    const ask = (env: Record<string, string>, ...a: number[]) => spawnSync('/bin/sh', [guard, 'check', String(P(21)), '-TERM', '--', ...a.map(String)], { env: taskEnv(env), encoding: 'utf8' }).status
+    expect(ask({}, P(98))).toBe(0)
+    expect(ask({}, P(98), P(22))).toBe(0)
+    for (const other of [P(50), P(32), P(30)]) expect(ask({}, P(98), other)).toBe(KILL_REFUSED_EXIT)
+    expect(ask({ WK_NO_PS: '1' }, P(98))).toBe(KILL_REFUSED_EXIT)
+    // A group: what ended may have left a live one there that the table does not show.
+    expect(ask({}, -P(98))).toBe(KILL_REFUSED_EXIT)
+    expect(ask({}, -P(98), P(22))).toBe(KILL_REFUSED_EXIT)
+    expect(ask({}, -P(98), -P(105))).toBe(KILL_REFUSED_EXIT)
+    expect(ask({}, -P(105))).toBe(0)
+    const mac = path.join(root, 'mac-gone.sh')
+    fs.writeFileSync(mac, fs.readFileSync(guard, 'utf8').replace('then wk_near=; else', 'then wk_near=1; else'))
+    const askMac = (t: number) => spawnSync('/bin/sh', [mac, 'check', String(P(21)), '-TERM', '--', String(t)], { env: taskEnv({ WALNUT_TASK_DIR: '/h/open-walnut/tasks/task-mine' }), encoding: 'utf8' }).status
+    expect([askMac(-P(98)), askMac(-P(105)), askMac(P(98))]).toEqual([KILL_REFUSED_EXIT, 0, 0])
+    const tree = spawnSync('/bin/sh', [guard, STOP_TREE, String(P(100))], { env: taskEnv(), encoding: 'utf8' })
+    expect(tree.stdout.split('\n').filter((l) => l.startsWith('SENT -TERM')), tree.stderr).toEqual([`SENT -TERM -- ${P(100)}`])
   })
   it('an engine: this task\'s own headless run may be stopped, a session never', () => {
     const ask = (...a: string[]) => spawnSync('/bin/sh', [guard, 'check', String(P(21)), '-KILL', '--', ...a], { env: taskEnv(), encoding: 'utf8' })
