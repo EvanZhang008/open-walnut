@@ -182,10 +182,28 @@ final class ThreadsFeedStableUITests: XCTestCase {
         return rest
     }
 
-    /// The list off its very top by a finger's width (slowly, so it does not glide on).
-    private func nudgeDown(_ app: XCUIApplication) {
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -36)), withVelocity: .slow, thenHoldForDuration: 0.3)
+    /// The list off its very top by a finger's width: 8 to 26 pt, its first head still in sight.
+    private func nudgeDown(_ app: XCUIApplication) throws {
+        app.swipeDown()
+        let top = try XCTUnwrap(settledTop(Self.first), "the list never came to rest at its top")
+        // The touch slop takes some of the first drag.
+        var moved = drag(app, by: -28, from: top)
+        if moved < 8 { moved = drag(app, by: -10, from: top) }
+        XCTAssertGreaterThanOrEqual(moved, 8, "the list did not move off its top")
+        XCTAssertLessThan(moved, 27, "the list glided on")
+    }
+
+    /// One slow drag; how far the list stands from `top` then.
+    private func drag(_ app: XCUIApplication, by dy: CGFloat, from top: CGFloat) -> CGFloat {
+        let at = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        at.press(forDuration: 0.05, thenDragTo: at.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        return top - (settledTop(Self.first) ?? top)
+    }
+
+    /// Card `id`'s top is where he sees it.
+    private func inSight(_ app: XCUIApplication, _ id: String) -> Bool {
+        guard let y = try? moment().top(id) else { return false }
+        return y > app.navigationBars.firstMatch.frame.maxY - 4 && y < listBand(app).upperBound
     }
 
     /// `upper` is drawn above `lower`.
@@ -207,7 +225,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         XCTAssertFalse(try moment().has("org.threads.feedDot"), "a dot at the very top")
         shot(app, "7-new-card-at-top")
 
-        nudgeDown(app)
+        try nudgeDown(app)
         state.add(Self.later)
         let dot = app.descendants(matching: .any)["org.threads.feedDot"].firstMatch
         XCTAssertTrue(tellUntil { dot.exists }, "scrolled down, the next card does not wait behind a dot")
@@ -216,6 +234,12 @@ final class ThreadsFeedStableUITests: XCTestCase {
         XCTAssertTrue(poll { self.above(Self.later, Self.entering) }, "back at the very top the waiting card did not show")
         XCTAssertFalse(try moment().has("org.threads.feedDot"), "the dot stayed at the very top")
         shot(app, "9-back-at-top")
+
+        // Needs you comes up above them all: at the very top it is in his sight, never above it.
+        state.add(Self.needsHim)
+        XCTAssertTrue(tellUntil { self.above(Self.needsHim, Self.later) && self.inSight(app, Self.needsHim) }, "the card for him is not in sight at the very top")
+        XCTAssertFalse(try moment().has("org.threads.feedTopDot"), "a dot at the very top")
+        shot(app, "10-needs-you-at-top")
     }
 
     func testAGroupIsNewestFirstAndANewCardWaitsBehindADotUntilHeTapsIt() throws {
@@ -231,7 +255,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         // The group's head in view, its first card under it: where a new card's place is.
         let head = app.descendants(matching: .any)["org.threads.group.read"].firstMatch
         XCTAssertTrue(scrollList(app, head, band: { listBand(app) }) { distanceIntoBand($0, listBand(app)) }, "the group's head is not in sight")
-        nudgeDown(app)
+        try nudgeDown(app)
         let before = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
         shot(app, "1-newest-first")
 
@@ -251,6 +275,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
             guard let a = m.top(Self.first), let c = m.top(Self.entering) else { return false }
             return c < a
         } == true }, "his tap did not land the card at the top of its group")
+        XCTAssertTrue(inSight(app, Self.entering), "the card he asked for landed out of his sight")
         XCTAssertFalse(try moment().has("org.threads.feedDot"), "the dot stayed after it landed")
         shot(app, "3-landed")
 
@@ -272,7 +297,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         self.app = app
         XCTAssertTrue(app.descendants(matching: .any)["org.thread.\(Self.first)"].waitForExistence(timeout: 45), "no card for the gate hinge")
         XCTAssertNotNil(settledTop(Self.first), "the gate hinge never came to rest")
-        nudgeDown(app)
+        try nudgeDown(app)
         // Where the gate hinge rests once the opening scroll has settled (two reads alike).
         let held = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
         shot(app, "4-before-needs")

@@ -62,6 +62,13 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(OrgKeysBelow.Status.allCases.filter(\.asksHim), [.decide, .read])
     }
 
+    func testAConversationWithNothingForHimIsOneLineAndADecisionNever() {
+        for s in OrgKeysBelow.Status.allCases {
+            XCTAssertEqual(OrgKeysBelow.quiet(box("tm-aaaa01"), status: s), s != .read && s != .decide, "\(s)")
+            XCTAssertFalse(OrgKeysBelow.quiet(box("decision", .decision), status: s), "\(s)")
+        }
+    }
+
     func testTheCardsStatusAgreesWithItsConversations() {
         func head(_ served: String?, _ b: OrgThreadBoxes.Boxes?, closed: Bool = false, snoozed: Bool = false, key: Bool = false) -> OrgKeysBelow.Status? {
             OrgKeysBelow.headStatus(served: served, boxes: b, closed: closed, snoozed: snoozed, cardKey: key)

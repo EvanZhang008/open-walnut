@@ -343,6 +343,10 @@ struct OrgThreadBoxRow: View {
     @State private var replyHolds = false
     @State private var shownAt: Date?
     @State private var visible = false
+    /// He opened its one line; the one he just acknowledged is its line already (`OrgThreadFeedHold.fold`).
+    @State private var opened = false
+    @State private var foldedAtAck = false
+    @Environment(\.orgFeedHold) private var feedHold
 
     private var label: String? {
         switch box.kind {
@@ -370,6 +374,23 @@ struct OrgThreadBoxRow: View {
         onEdit(edit)
     }
 
+    /// It is drawn as one line: nothing in it waits for him, and he neither opened it nor left words in its Reply.
+    private var line: Bool {
+        guard let below, live == nil, !opened, !replyOpen, !replyHolds else { return false }
+        return foldedAtAck || couldBeLine(below)
+    }
+    /// One he just acknowledged is `foldedAtAck`'s to say.
+    private func couldBeLine(_ k: OrgBoxBelow) -> Bool { !boxStayed && OrgKeysBelow.quiet(box, status: status(k)) }
+
+    /// Folds the conversation he acknowledged, when its line can take its place now.
+    private func foldAcknowledged() {
+        guard below != nil, boxStayed, !foldedAtAck, box.kind != .decision, live == nil, !replyOpen, !replyHolds else { return }
+        guard feedHold?.fold(frameKey) ?? true else { return }
+        foldedAtAck = true
+        opened = false
+    }
+    private var frameKey: String { "\(thread.id)\n\(box.key)" }
+
     /// The box's last line: none on a decision, and none under live words no longer being written
     /// (they wait a moment for the stored answer, which brings its own).
     private var showsFoot: Bool { box.kind != .decision && (live?.writing ?? true) }
@@ -385,41 +406,56 @@ struct OrgThreadBoxRow: View {
     var body: some View {
         let _ = OrgThreadsPerf.count(.boxRow)
         VStack(alignment: .leading, spacing: below == nil ? 6 : 8) {
-            if let below { belowBody(below) } else { plainBody }
+            if let below { if line { lineBody(below) } else { belowBody(below) } } else { plainBody }
         }
-        .padding(below == nil ? 10 : 12)
+        .padding(.horizontal, below == nil ? 10 : 12)
+        .padding(.vertical, below == nil ? 10 : line ? 0 : 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Greyed card (`OrgAckStay`): the box transparent, only its faint line left; with its keys at
         // the bottom it keeps its ground, greyed, so it still stands off the card.
         .background {
             let shape = RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
-            if below != nil {
+            if line {
+                Color.clear
+            } else if below != nil {
                 shape.fill(OrgKeysBelowLook.box)
                 if stayed { shape.fill(Color.primary.opacity(OrgAckStayLook.ground(colorScheme))) }
             } else {
                 shape.fill(stayed ? Color.clear : Color(uiColor: .secondarySystemGroupedBackground))
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Color.primary.opacity(line ? 0 : 0.08), lineWidth: 1))
+        .background {
+            if let below, below.canReply { replyWatch(below) }
+        }
+        .modifier(OrgFoldFrame(hold: below == nil ? nil : feedHold, key: frameKey))
+        // Acknowledged alone: its line at once where the list has the room to give, else once he has scrolled on.
+        .onChange(of: boxStayed) { _, _ in foldAcknowledged() }
+        .onScrollVisibilityChange(threshold: 0.01) { if !$0 { foldAcknowledged() } }
+        // Its card greyed whole keeps it the line it was; live again, it is whole.
+        .onChange(of: stayed) { _, on in if !on { foldedAtAck = false } }
         // Holding words for him: seen once on his screen (half of it in the scroll view's sight, not
         // merely laid out) for as long as reading them takes, written when it leaves his sight.
         .onScrollVisibilityChange(threshold: 0.5) { on in
             visible = on
-            if on { if !earlier, live == nil, box.seen != nil { shownAt = Date() } } else { markSeen() }
+            if on { if !earlier, wordsShown, box.seen != nil { shownAt = Date() } } else { markSeen() }
         }
         .onChange(of: box.seen) { _, seen in
             // Holding words that came while the box was in sight count from now.
-            if visible, !earlier, live == nil, seen != nil, shownAt == nil { shownAt = Date() }
+            if visible, !earlier, wordsShown, seen != nil, shownAt == nil { shownAt = Date() }
         }
-        .onChange(of: live == nil) { _, none in
-            // Live words cover the holding words: their reading time stops, nothing written. When
-            // the words go and the holding words show again in sight, it counts from now.
-            if !none { shownAt = nil } else if visible, !earlier, box.seen != nil { shownAt = Date() }
+        .onChange(of: wordsShown) { _, shown in
+            // Live words cover the holding words: their reading time stops, nothing written (folded, he
+            // had them till now). When they show again in sight, it counts from now.
+            if !shown { if live == nil { markSeen() }; shownAt = nil } else if visible, !earlier, box.seen != nil { shownAt = Date() }
         }
         .onDisappear { markSeen() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(box.history ? "org.thread.box.history" : "org.thread.box.\(box.kind.rawValue)")
     }
+
+    /// Its own words are on screen when it is: not covered by live ones, nor folded to a line.
+    private var wordsShown: Bool { live == nil && !line }
 
     @ViewBuilder
     private var headLine: some View {
@@ -468,9 +504,40 @@ struct OrgThreadBoxRow: View {
     /// The answer his eyes read here, for "Acknowledge n replies": its own words, whole.
     private var marked: OrgThreadAckSeen? { live == nil && !box.cut && !earlier ? readable : nil }
 
+    /// Its first words and its status on one line, with its Undo while he can take his Acknowledge back.
+    private func lineBody(_ k: OrgBoxBelow) -> some View {
+        let words = String(MarkdownParser.inline(OrgKeysBelow.firstWords(box.messages.first?.text ?? box.text ?? "", 40)).characters)
+        return OrgFoldedConversation(words: words.isEmpty ? label ?? "A picture" : words) {
+            withAnimation(.snappy) { opened = true }
+        } status: {
+            belowStatus(k, timed: false)
+            if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) { OrgAckUndoKey { undo(id) } }
+        }
+    }
+
+    /// Follows the words he left in its Reply.
+    private func replyWatch(_ k: OrgBoxBelow) -> some View {
+        OrgDraftWatch(key: k.draftKey(box)) { holds in
+            replyHolds = holds
+            // Words kept from before (or handed back unsent) show their field again; a sent one closes.
+            let open = holds || (replyOpen && !replyTaken)
+            replyOpen = open
+            if !holds { replyTaken = false; k.holds(box, false) }
+            // Open and empty, it is held for what is asked now: words he speaks count from the press.
+            if open { k.holds(box, true) }
+        }
+    }
+
     /// Who spoke and when, his words, the answer, the choices, then its last row; a Reply under it.
     @ViewBuilder
     private func belowBody(_ k: OrgBoxBelow) -> some View {
+        if opened, foldedAtAck || couldBeLine(k) {
+            Button { withAnimation(.snappy) { opened = false } } label: {
+                Label("Show less", systemImage: "chevron.down").font(.footnote).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("org.thread.box.less")
+        }
         VStack(alignment: .leading, spacing: 8) {
             if !box.messages.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
@@ -515,19 +582,6 @@ struct OrgThreadBoxRow: View {
                     .modifier(OrgAckFocus(focus: focus, key: box.key))
             }
         }
-        .background {
-            if k.canReply {
-                OrgDraftWatch(key: k.draftKey(box)) { holds in
-                    replyHolds = holds
-                    // Words kept from before (or handed back unsent) show their field again; a sent one closes.
-                    let open = holds || (replyOpen && !replyTaken)
-                    replyOpen = open
-                    if !holds { replyTaken = false; k.holds(box, false) }
-                    // Open and empty, it is held for what is asked now: words he speaks count from the press.
-                    if open { k.holds(box, true) }
-                }
-            }
-        }
         if k.canReply, replyOpen {
             k.field(box, readable == nil, replyFocus) { phase in
                 if case .taken = phase { replyTaken = true }
@@ -539,10 +593,14 @@ struct OrgThreadBoxRow: View {
     /// When he asked, for the line of his words.
     private var asked: String { orgBoxClock(box.asked ?? box.at, now: now) }
 
+    private func status(_ k: OrgBoxBelow) -> OrgKeysBelow.Status {
+        carried != nil ? .read : OrgKeysBelow.status(box, earlier: earlier, closed: k.closed, writing: live?.writing == true, served: thread.status5?.boxes)
+    }
+
     @ViewBuilder
-    private func belowStatus(_ k: OrgBoxBelow) -> some View {
+    private func belowStatus(_ k: OrgBoxBelow, timed: Bool = true) -> some View {
         // His own words carry the time above them; the node's own words have it here.
-        let time = box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
+        let time = timed && box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
         if boxStayed || stayed {
             // A decision he answered: his choice is marked among its choices; words he typed say "Replied".
             if box.kind == .decision {
@@ -554,8 +612,7 @@ struct OrgThreadBoxRow: View {
                     .accessibilityIdentifier("org.thread.acked")
             }
         } else {
-            let status = carried != nil ? .read : OrgKeysBelow.status(box, earlier: earlier, closed: k.closed, writing: live?.writing == true, served: thread.status5?.boxes)
-            OrgConversationStatus(status: status, time: live?.writing == true ? "Writing\u{2026}" : time)
+            OrgConversationStatus(status: status(k), time: live?.writing == true ? "Writing\u{2026}" : time)
                 .accessibilityIdentifier(live?.writing == true ? "org.thread.box.writing" : "org.thread.box.status")
         }
     }

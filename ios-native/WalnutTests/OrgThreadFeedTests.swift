@@ -64,7 +64,9 @@ final class OrgThreadFeedTests: XCTestCase {
         // Its place is at the top, in view: it waits behind the dot, as a new card does, and so does the new one with it.
         XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc1"])
         XCTAssertEqual(hold.waiting.map(\.id), ["th-ccccc2", "th-ccccc3"])
-        XCTAssertTrue(hold.cameBack(), "he came back to the app: draw again")
+        XCTAssertFalse(hold.returned(), "he never left")
+        hold.left()
+        XCTAssertTrue(hold.returned(), "back in the app: draw again")
         XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc2", "th-ccccc3", "th-ccccc1"])
         XCTAssertTrue(hold.waiting.isEmpty)
     }
@@ -171,8 +173,10 @@ final class OrgThreadFeedTests: XCTestCase {
         hold.field = field
         XCTAssertEqual(arrange(hold, next, open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"])
         XCTAssertEqual(hold.waiting.map(\.id), ["th-ccccc3"])
-        XCTAssertFalse(hold.cameBack(), "typing: back in the app changes nothing")
+        hold.left()
+        XCTAssertFalse(hold.returned(), "typing: back in the app changes nothing")
         XCTAssertFalse(hold.scrolled(offset: 0, view: 0...600))
+        XCTAssertFalse(hold.isDue)
         // Done typing: the true order, the new card in it, and no dot.
         hold.field = nil
         XCTAssertTrue(hold.scrolled(offset: 0, view: 0...600), "at the very top with a card waiting: draw again")
@@ -180,6 +184,43 @@ final class OrgThreadFeedTests: XCTestCase {
         XCTAssertTrue(hold.waiting.isEmpty)
         XCTAssertNil(hold.topDot)
         XCTAssertFalse(hold.scrolled(offset: 0, view: 0...600), "in its true order: no draw again")
+    }
+
+    func testAConversationFoldsAtOnceOnlyWhereTheListHasItsRoomToGive() {
+        let hold = OrgThreadFeedHold()
+        XCTAssertTrue(hold.fold("th-ccccc1\ntm-1"), "not laid out: nothing to keep in place")
+        let part = { (key: String, y: CGFloat, height: CGFloat) in
+            hold.laidOut(key, by: self.by(key), frame: CGRect(x: 0, y: y, width: 360, height: height), part: true)
+        }
+        part("th-ccccc1\ntm-1", 400, 200)
+        part("th-ccccc1\ntm-2", 610, 200)
+        part("th-ccccc1\ntm-3", 850, 200)
+        _ = hold.scrolled(offset: 100, view: 100...900)
+        XCTAssertFalse(hold.fold("th-ccccc1\ntm-1"), "100 above cannot give 200: it stays whole")
+        XCTAssertTrue(hold.fold("th-ccccc1\ntm-3"), "nothing under it is in sight")
+        _ = hold.scrolled(offset: 300, view: 300...840)
+        XCTAssertTrue(hold.fold("th-ccccc1\ntm-1"))
+        XCTAssertFalse(hold.fold("th-ccccc1\ntm-2"), "the first took the room")
+        part("th-ccccc1\ntm-1", 400, 40)
+        XCTAssertTrue(hold.fold("th-ccccc1\ntm-2"), "the first is its line now: judged anew")
+        // Its start above what he sees and its end below: his place would be lost without the room.
+        let tall = OrgThreadFeedHold()
+        tall.laidOut("th-ccccc1\ntm-9", by: by("tall"), frame: CGRect(x: 0, y: 40, width: 360, height: 1500), part: true)
+        _ = tall.scrolled(offset: 900, view: 900...1500)
+        XCTAssertFalse(tall.fold("th-ccccc1\ntm-9"))
+    }
+
+    func testTheFirstNewsAfterHisReturnIsDrawnInItsTrueOrderAndTheNextWaits() throws {
+        let c = try three()
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [c.a, c.b])], open: ["read"])
+        laidOut(hold)
+        hold.left()
+        XCTAssertFalse(hold.returned(), "nothing to draw yet: the read is on its way")
+        XCTAssertEqual(arrange(hold, [("read", [c.a, c.b])], open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"])
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.a])], open: ["read"])["read"], ["th-ccccc2", "th-ccccc1"], "what changed while he was away")
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc2", "th-ccccc1"], "he reads again: the next waits")
+        XCTAssertEqual(hold.waiting.map(\.id), ["th-ccccc3"])
     }
 
     func testBackAtTheVeryTopACardThatKeptItsPlaceTakesItsTrueOne() throws {

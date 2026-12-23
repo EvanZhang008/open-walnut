@@ -491,6 +491,7 @@ struct OrgThreadsView: View {
             }
             .environment(\.orgAckFocusCard, ackFocusCard)
             .environment(\.orgAckRestoreFocus, ackRestoreFocus)
+            .environment(\.orgFeedHold, feedOn ? feed : nil)
             // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
             // draws it as the list holds it (`OrgAckStay.Stays.settle`).
             .onChange(of: ackStaysOn ? store.threads ?? [] : []) { _, threads in
@@ -512,7 +513,12 @@ struct OrgThreadsView: View {
             }
             // R5: back in the app, the list is in its true order again (he was away).
             .onChange(of: scenePhase) { _, phase in
-                if feedOn, phase == .active, feed.cameBack() { feedTick += 1 }
+                if phase == .background { feed.left() }
+                if feedOn, phase == .active, feed.returned() { feedTick += 1 }
+            }
+            // Done typing at the list's very top: what waited shows.
+            .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidEndEditingNotification)) { _ in
+                Task { @MainActor in if feedOn, feed.isDue { feedTick += 1 } }
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active, ackFading.isEmpty, ackFadingBoxes.isEmpty, let end = ackStays.end, Date() >= end else { return }

@@ -177,6 +177,59 @@ struct OrgConversationFoot<Status: View, Keys: View>: View {
     }
 }
 
+/// A conversation with nothing for him as one line (`OrgKeysBelow.quiet`): its first words, then its
+/// status and what is left to press. A tap anywhere else on it opens it whole.
+struct OrgFoldedConversation<Status: View>: View {
+    let words: String
+    let onOpen: () -> Void
+    @ViewBuilder let status: Status
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let stacks = OrgThreadCardLayout.actionsStack(typeSize)
+        let layout = stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            Button(action: onOpen) {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).accessibilityHidden(true)
+                    Text(words).font(.footnote).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .foregroundStyle(Theme.secondaryOnCard)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows the whole message")
+            .accessibilityIdentifier("org.thread.box.line")
+            layout { status }.fixedSize(horizontal: !stacks, vertical: true)
+        }
+        .frame(minHeight: 40)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onOpen)
+    }
+}
+
+/// Where a conversation is laid out, for the list to keep what is under it in place as it folds.
+struct OrgFoldFrame: ViewModifier {
+    let hold: OrgThreadFeedHold?
+    let key: String
+    @State private var by = UUID()
+
+    func body(content: Content) -> some View {
+        if let hold {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OrgThreadFeedHold.space)) } action: { hold.laidOut(key, by: by, frame: $0, part: true) }
+                .onDisappear { hold.gone(key, by: by) }
+        } else {
+            content
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The list's scroll keeper, for a conversation that folds (threads_feed_stable). Nil: none.
+    @Entry var orgFeedHold: OrgThreadFeedHold? = nil
+}
+
 /// His words head their conversation as its title, never a bubble inside a card.
 struct OrgHisWords: View {
     let message: OrgThreadMessage

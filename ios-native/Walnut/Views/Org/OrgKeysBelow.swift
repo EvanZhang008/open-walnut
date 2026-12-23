@@ -67,6 +67,11 @@ enum OrgKeysBelow {
         return closed ? .done : .wip
     }
 
+    /// A conversation with nothing in it for him (acknowledged, WIP, put aside) is one line till he
+    /// opens it, never a decision (2026-12-23, the user: "if already acked, why still show? why not
+    /// collapsed?") (web quietOf). Pure.
+    static func quiet(_ b: OrgThreadBoxes.Box, status: Status) -> Bool { b.kind != .decision && !status.asksHim }
+
     // MARK: - Acknowledge n replies
 
     /// The card has the key only from this many conversations with an Acknowledge of their own (web ACK_ALL_MIN).

@@ -167,6 +167,15 @@ final class ThreadKeysBelowUITests: XCTestCase {
         element(app, "org.thread.\(thread)").buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "org.thread.box.reply", question)).firstMatch
     }
 
+    /// Opens the conversation drawn as one line whose words hold `question`, when it is one now.
+    private func openLine(_ app: XCUIApplication, _ thread: String, _ question: String) throws {
+        let line = element(app, "org.thread.\(thread)").buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "org.thread.box.line", question)).firstMatch
+        guard line.exists else { return }
+        XCTAssertTrue(bringIntoSight(app, line), "the line of \(question) is not in sight")
+        line.tap()
+        XCTAssertTrue(poll { !line.exists }, "the line of \(question) did not open")
+    }
+
     /// Types `words` in the field `id` and sends them; the send as the server got it.
     private func send(_ app: XCUIApplication, _ words: String, in id: String, shot name: String) throws -> [String: Any] {
         let input = element(app, "\(id).input"), before = state.allSends.count
@@ -199,7 +208,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Need you to read", "Need you to read", "WIP"] },
                       "the conversations say \(labels(app, Self.hose, "org.thread.box.status"))")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.status"), ["Need you to read"], "the card's own status")
-        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.reply").count, 3, "every conversation takes a Reply, the one at work too")
+        // The one at work asks nothing of him: one line, whole with its Reply once he opens it.
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), ["Is it rated for hot water?"])
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.reply").count, 2)
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.ack").count, 2)
         shot(app, "1-three-conversations")
 
@@ -217,6 +228,13 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.acked") == ["Acknowledged", "Acknowledged"] },
                       "the two are not greyed in place: \(labels(app, Self.hose, "org.thread.acked"))")
         shot(app, "3-both-acknowledged")
+        try openLine(app, Self.hose, "Is it rated")
+        XCTAssertTrue(poll { self.reply(app, Self.hose, to: "Is it rated").exists }, "opened, the one at work has no Reply")
+        shot(app, "4-the-line-opened")
+        let less = element(app, "org.thread.box.less")
+        XCTAssertTrue(bringIntoSight(app, less), "Show less is not in sight")
+        less.tap()
+        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.line").contains("Is it rated for hot water?") }, "Show less did not fold it")
     }
 
     func testAReplyNamesTheConversationItIsUnderAndAGreyedOneStillTakesIt() throws {
@@ -227,6 +245,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let ack = element(app, "org.thread.\(Self.hose)").buttons.matching(identifier: "org.thread.box.ack").firstMatch
         ack.tap()
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.acked") == ["Acknowledged"] }, "the first did not grey in place")
+        try openLine(app, Self.hose, "How long a hose")
         XCTAssertTrue(bringIntoSight(app, first), "a greyed conversation has no Reply")
         shot(app, "1-greyed-with-reply")
         first.tap()
@@ -240,6 +259,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
     func testTheNewestsReplyUsesTheCardsFieldAndALineSaysWhereTheWordsGo() throws {
         let app = try launch(at: Self.hose)
+        try openLine(app, Self.hose, "Is it rated")
         let newest = reply(app, Self.hose, to: "Is it rated")
         XCTAssertTrue(bringIntoSight(app, newest), "the newest conversation's Reply is not in sight")
         newest.tap()
@@ -293,6 +313,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertFalse(labels(app, Self.fence, "org.thread.box.status").contains("Need you to decide"), "answered, and it still asks him to decide")
         XCTAssertFalse(labels(app, Self.fence, "org.thread.status").contains("Need you to decide"), "the head still asks him to decide")
         app.swipeDown()
+        XCTAssertEqual(labels(app, Self.fence, "org.thread.acked"), ["Chose Slate grey"], "the decision he answered folded away")
         shot(app, "2-sent-as-one-answer")
     }
 
@@ -301,7 +322,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let app = try launch(at: Self.shed)
         XCTAssertTrue(poll { self.labels(app, Self.shed, "org.thread.box.status") == ["Acknowledged"] },
                       "the card shows \(labels(app, Self.shed, "org.thread.box.status"))")
-        XCTAssertEqual(labels(app, Self.shed, "org.thread.box.reply").count, 1, "its conversation takes a Reply")
+        XCTAssertEqual(labels(app, Self.shed, "org.thread.box.line"), ["Is the felt for the roof in?"], "read already: one line")
+        try openLine(app, Self.shed, "Is the felt")
+        XCTAssertTrue(poll { self.labels(app, Self.shed, "org.thread.box.reply").count == 1 }, "its conversation takes a Reply")
         XCTAssertEqual(labels(app, Self.shed, "org.thread.boxes.earlier"), [], "nothing older is left to fold")
         shot(app, "1-newest-of-a-read-card")
     }
