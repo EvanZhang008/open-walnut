@@ -115,7 +115,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   const partsRef = useRef(parts);
   partsRef.current = parts;
   const pressed = useRef<Element[]>([]);
-  const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current } : undefined);
+  // `pressed` was named by a writer (holdInBox), not by his press: his next one ends it.
+  const asked = useRef(false);
+  const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current, asked: asked.current } : undefined);
   // Away (Home held behind another route): nothing scrolls there, and the page's layout is skipped
   // (content-visibility, off WebKit), so every read laid the whole of Home out again (2026-12-10: about 490 ms
   // of one Org node pick on the user's page weight). Nothing is read or held while away; once the
@@ -294,6 +296,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // the row he reads, cut there, when news changed its height, holds the part of it he looks at, else its bottom (cutReadTop).
       const now = place.el.getBoundingClientRect().height;
       const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
+        : held.asked && place.el === held.el ? place.top - (partSeen(held)?.moved ?? 0)
         : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisStill(held), partSeen(held)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
       wanted = mark.top - (box.scrollTop - mark.scrollTop);
@@ -479,12 +482,16 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const row = what.el.closest(rowsRef.current);
       if (!row || !box.contains(row)) return;
       if (partsRef.current) pressed.current = pressedParts(what.el, partsRef.current);
+      asked.current = pressed.current.length > 0;
       atRest(glides.current, () => { anchor.current = stampEnd(box, readAnchor(box, rowsRef.current, row, look())); });
       if (anchor.current) e.preventDefault();
     };
     const onInput = (e: Event) => {
       jumped.current = stepJump(jumped.current, jumpInput(e));
-      if ((e.type === 'pointerdown' || e.type === 'keydown') && partsRef.current) pressed.current = pressedParts(e.target instanceof Element ? e.target : null, partsRef.current);
+      if ((e.type === 'pointerdown' || e.type === 'keydown') && partsRef.current) {
+        pressed.current = pressedParts(e.target instanceof Element ? e.target : null, partsRef.current);
+        asked.current = false;
+      }
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
     };

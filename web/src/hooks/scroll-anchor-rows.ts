@@ -24,6 +24,8 @@ export interface Anchor extends AnchorMark {
   /** Cut by the top edge, with its parts known: what of the part he looks at holds, the first still drawn (lookedPart, partSeen), and whether that part was in the row's last part (cutReadTop). */
   holds?: PartHold[];
   foot?: boolean;
+  /** Held by that part wherever the row's top is (PartLook). */
+  asked?: boolean;
   /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
   atEnd?: boolean;
   at?: number;
@@ -150,8 +152,8 @@ export function readAnchor(box: HTMLElement, rows: string, el: Element, look?: P
   const prev = i > 0 ? list[i - 1] : null;
   const next = i >= 0 ? list[i + 1] ?? null : null;
   const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
-  const seen = look && r.top - edge < -ANCHOR_SLOP_PX ? lookedPart(el, look, edge, box.clientHeight) : null;
-  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next), ...(seen ? { holds: seen.holds, foot: seen.foot } : {}) };
+  const seen = look && (look.asked || r.top - edge < -ANCHOR_SLOP_PX) ? lookedPart(el, look, edge, box.clientHeight) : null;
+  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next), ...(seen ? { holds: seen.holds, foot: seen.foot, asked: look!.asked } : {}) };
 }
 
 /**
@@ -159,7 +161,12 @@ export function readAnchor(box: HTMLElement, rows: string, el: Element, look?: P
  * (`pressed`, the innermost first: pressedParts): lookedPart. Kept as elements, so a part drawn again
  * where he pressed (his field turned into his words) leaves the part around it his.
  */
-export interface PartLook { parts: string; pressed: readonly Element[] }
+export interface PartLook {
+  parts: string;
+  pressed: readonly Element[];
+  /** That part is to hold though the row's top is in view (scroll-jump.ts holdInBox): what stands above it in the row changes next. */
+  asked?: boolean;
+}
 
 /** The parts (`parts`) `target` is in, the innermost first: what his press was on (PartLook). */
 export function pressedParts(target: Element | null, parts: string): Element[] {
