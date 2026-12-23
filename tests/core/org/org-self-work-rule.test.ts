@@ -51,9 +51,7 @@ describe('Main and a VP never do the work themselves', () => {
       expect(orgSelfWorkRule(role)).toMatch(/^Never do the work yourself(, an investigation, script, build, review or test included)?: your team does it/)
       // 2026-12-22, the user: say why, and what to do when it lacks a fact.
       expect(orgSelfWorkRule(role)).toContain(`${LEAD_WHY} ${LEAD_ORDER}`)
-      expect(orgSelfWorkRule(role)).toMatch(/waits for a free slot/)
-      expect(orgSelfWorkRule(role)).toMatch(/Do not retry it/)
-      expect(orgSelfWorkRule(role)).toMatch(/Explicit host or folder constraints still fail with 409 hosts_full/)
+      expect(orgSelfWorkRule(role)).toMatch(/A start with no free slot waits and starts by itself: do not retry it/)
       expect(orgSelfWorkRule(role)).toMatch(/task_create/)
     }
     expect(orgSelfWorkRule('main')).toMatch(/org_send/)

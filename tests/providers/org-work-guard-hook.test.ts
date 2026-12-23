@@ -285,6 +285,8 @@ describe('nothing refuses Main\'s or a VP\'s own command', () => {
       .flatMap((g) => g.hooks.map((x) => x.command))
     const workerCmds = new Set(commandsOf(sessionSettingsHooks({})))
     const orgOnly = commandsOf(sessionSettingsHooks({}, role === 'leader' ? { pureLeader: true } : { orgRole: role })).filter((c) => !workerCmds.has(c))
+      // The readback check is every session's; a lead's copy differs in its words alone (readback-lead.test.ts).
+      .filter((c) => !c.includes('walnut-readback-'))
     expect(orgOnly.length).toBeGreaterThan(0)
     for (const command of orgOnly) {
       expect(command).not.toContain('permissionDecision')
