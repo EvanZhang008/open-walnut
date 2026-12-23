@@ -2514,7 +2514,9 @@ if (outputFormat === 'stream-json') {
       const mode = effectiveMessage.slice('stream-partial-'.length) || 'test';
       const msgId = 'msg_mock_stream_' + outputSessionId.slice(0, 6);
 
-      function emitStream(line) { process.stdout.write(JSON.stringify(line) + '\n'); }
+      // Each message its own time, as the real transcript has: with none, every read of the history dates the row
+      // "now", so two turns' rows stand at one time and an answer is never found at its row's.
+      function emitStream(line) { process.stdout.write(JSON.stringify(line.type === 'assistant' && !line.timestamp ? { ...line, timestamp: new Date().toISOString() } : line) + '\n'); }
       function wrap(ev) { return { type: 'stream_event', event: ev, session_id: outputSessionId, parent_tool_use_id: null }; }
 
       // CLI 2.1.25x brackets every turn: `started` lands before the turn's own
