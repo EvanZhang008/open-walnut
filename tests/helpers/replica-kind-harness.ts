@@ -9,7 +9,7 @@
  * order places the rows it names first).
  */
 import type { CloudReplicaReply } from '../../src/core/cloud-ingest.js'
-import { createRowSetFollower, followerStep, serialChain, type RowSetFollower, type RowSetState } from '../../src/core/replication/kind-follower.js'
+import { createRowSetFollower, followerStep, serialChain, type RowSetFollower, type RowSetSpec, type RowSetState } from '../../src/core/replication/kind-follower.js'
 import { sha12 } from '../../src/core/replication/kind.js'
 import type { LeaderKind } from '../../src/core/replication/kind-leader.js'
 import type { ReplicaTarget } from '../../src/core/replication/replica-targets.js'
@@ -36,7 +36,7 @@ export interface MemFollower {
   restart(): void
 }
 
-export function memFollower(opts: { kind?: string; schemaVersion?: number; floor?: number; digest?: boolean; keptBy?: (id: string) => boolean } = {}): MemFollower {
+export function memFollower(opts: { kind?: string; schemaVersion?: number; floor?: number; digest?: boolean; keptBy?: (id: string) => boolean; pruned?: RowSetSpec<Row>['pruned'] } = {}): MemFollower {
   let saved: RowSetState = { asOf: 0, at: 0, order: [], hashes: {} }
   const f: MemFollower = {
     handler: null as unknown as RowSetFollower,
@@ -53,6 +53,7 @@ export function memFollower(opts: { kind?: string; schemaVersion?: number; floor
     ordered: true,
     ...(opts.digest ? { digest: true } : {}),
     ...(opts.keptBy ? { keptBy: (id: string) => opts.keptBy!(id) } : {}),
+    ...(opts.pruned ? { pruned: opts.pruned } : {}),
     serial: serialChain(),
     load: async () => f.state,
     save: async () => { saved = structuredClone(f.state); f.saves++ },
