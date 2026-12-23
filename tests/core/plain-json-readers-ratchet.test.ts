@@ -87,6 +87,8 @@ const PLAIN_READS: Record<string, number> = {
   'core/task-db-migration.ts': 1,
   'core/topics/topics-store.ts': 3,
   'core/triage/state.ts': 1,
+  // A few KB, read to be changed, every five minutes.
+  'core/watch-guard/told.ts': 1,
   'integrations/jira/sync.ts': 1,
   'integrations/mail/intake-pending.ts': 1,
   'integrations/microsoft-todo.ts': 8,

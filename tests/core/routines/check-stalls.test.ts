@@ -91,7 +91,7 @@ describe('checkStallNotice', () => {
     expect(text).toContain('30-minute periods')
     expect(text).toContain('devbox')
     expect(text).toContain(new Date(LAST).toISOString())
-    expect(text).toContain(`trigger_test '{"id":"trg-stall-1"}'`)
+    expect(text).toContain(`trigger_list '{"name":"trg-stall-1","full":true}'`)
   })
 })
 

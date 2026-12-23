@@ -62,7 +62,7 @@ export function world(start: number, over: Partial<Pick<World, 'jobs' | 'tasks' 
         async deliver(to, _host, text) { w.sent.push({ at: new Date(w.now).toISOString(), to, text }); return true; },
       };
       return watchPass({
-        on: async () => true, reads, tell: () => tell,
+        on: async () => true, reads, tellDeps: () => tell,
         readLedger: async () => JSON.parse(JSON.stringify(w.ledger)) as FaultLedger | null,
         writeLedger: async (l) => { w.ledger = JSON.parse(JSON.stringify(l)) as FaultLedger; },
         bell: async (f) => { w.bells.push(f.key); }, now: () => w.now,

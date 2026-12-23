@@ -17,6 +17,10 @@ const SAME_EXPIRY_MS = 5 * 60_000;
 /** What a letter asks the user to renew. */
 export interface AskedSignIn { credentialAsk?: CredentialAsk }
 
+/** The machines the letters ask about. */
+export const askedHosts = (letters: readonly AskedSignIn[]): string[] =>
+  letters.flatMap((l) => (l.credentialAsk ? credentialScopes(l.credentialAsk).map((s) => s.host) : []));
+
 /** Whether a letter asks for this machine's sign-in up to this expiry. One whose expiry is unknown or older is about another sign-in. */
 export function signInAsked(due: NonNullable<CheckDue['signIn']>, letters: readonly AskedSignIn[], sameHost: (a: string, b: string) => boolean): boolean {
   return letters.some((l) => l.credentialAsk && credentialScopes(l.credentialAsk).some((s) => sameHost(s.host, due.host)

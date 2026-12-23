@@ -20,7 +20,7 @@ import { SIGNED_OUT_WORDS } from '../../providers/trigger-sign-in-core.js';
 import { checkStallOf } from '../routines/check-stalls.js';
 import { hostAwayOf, type HostAwayClock } from '../routines/host-away.js';
 import { watchDueAt } from '../sessions/task-watch.js';
-import { missedDue, type AskedSignIn } from './due.js';
+import { askedHosts, missedDue, type AskedSignIn } from './due.js';
 import type { LoopFault } from './loops.js';
 import type { WatchFault, WatchKind, WatchSource } from './types.js';
 
@@ -65,7 +65,7 @@ export interface WatchReads {
   slept(from: number, to: number): number;
   letters(): Promise<AskedSignIn[]>;
   /** Whether two names are one machine: a check and a letter may name it by different aliases. */
-  sameHost(): Promise<(a: string, b: string) => boolean>;
+  sameHost(hosts: readonly string[]): Promise<(a: string, b: string) => boolean>;
   /** The tasks whose wait clock ran out and that nothing woke. */
   lateWaits(now: number): Promise<Array<{ task: Pick<Task, 'id' | 'title'>; atMs: number }>>;
   /** The Board reminders whose time passed and that reached nobody. */
@@ -81,6 +81,7 @@ const ago = (now: number, ms: number): string => {
   return m < 120 ? `${m} minutes` : `${Math.round(m / 60)} hours`;
 };
 const lastError = (job: CronJob): string => (job.state.lastCheck?.error ?? job.state.lastError ?? 'unknown error').replace(/\s+/g, ' ').slice(0, 300);
+const sentence = (t: string): string => (/[.!?]$/.test(t) ? t : `${t}.`);
 const nameOf = (job: CronJob): string => `"${job.name}" (${job.id})`;
 const show = (job: CronJob): string => `walnut tools call trigger_list '${JSON.stringify({ name: job.id, full: true })}'`;
 
@@ -108,8 +109,8 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           if (taskId && closed.has(taskId)) continue;
           const since = job.state.lastCheck?.atMs ?? job.updatedAtMs;
           out.push(await fault(job, 'trigger-stopped', since,
-            `The trigger ${nameOf(job)} was stopped ${ago(now, since)} ago (${iso(since)}) after ${MAX_CONSECUTIVE_CHECK_ERRORS} failed checks and checks nothing. Its last error: ${lastError(job)}`,
-            `fix its script, try it with trigger_test '{"id":"${job.id}"}', then trigger_resume '{"id":"${job.id}"}'; or trigger_delete it when nobody needs it.`));
+            `The trigger ${nameOf(job)} was stopped ${ago(now, since)} ago (${iso(since)}) after ${MAX_CONSECUTIVE_CHECK_ERRORS} failed checks and checks nothing. Its last error: ${sentence(lastError(job))}`,
+            `fix its script (${show(job)}), try it with trigger_test and its run line, then walnut tools call trigger_resume '{"id":"${job.id}"}'; or trigger_delete it when nobody needs it.`));
         }
         return out;
       },
@@ -126,7 +127,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           // A sign-in that is out blinds dozens at once and has a letter of its own (config trigger_sign_ins).
           if (lastError(job).includes(SIGNED_OUT_WORDS)) continue;
           out.push(await fault(job, 'trigger-unreadable', since,
-            `The trigger ${nameOf(job)} runs but has not been able to read what it watches for ${ago(now, since)}: ${lastError(job)}`,
+            `The trigger ${nameOf(job)} runs but has not been able to read what it watches for ${ago(now, since)}: ${sentence(lastError(job))}`,
             `bring back what it reads, or fix the script: ${show(job)}`));
         }
         return out;
@@ -160,7 +161,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           if (!stall) continue;
           out.push(await fault(job, 'trigger-stalled', stall.lastMs,
             `The trigger ${nameOf(job)} has reported no check since ${iso(stall.lastMs)}, more than two of its periods, while its host ${stall.host} stayed linked.`,
-            `run it now with trigger_test '{"id":"${job.id}"}' and read its host's trigger log.`));
+            `run its line now with trigger_test (${show(job)}) and read its host's trigger log.`));
         }
         return out;
       },
@@ -213,7 +214,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           const errors = job.state.consecutiveErrors ?? 0;
           if (job.check || !job.enabled || job.schedule.kind === 'at' || judgesSlots(job, now) || errors < MAX_CONSECUTIVE_CHECK_ERRORS) continue;
           out.push(await fault(job, 'routine-failing', job.state.lastRunAtMs ?? now,
-            `The routine ${nameOf(job)} failed its last ${errors} runs: ${lastError(job)}`,
+            `The routine ${nameOf(job)} failed its last ${errors} runs: ${sentence(lastError(job))}`,
             `read its run history (walnut tools call api '{"method":"GET","path":"/api/routines/${job.id}"}'), fix it, or pause it.`));
         }
         return out;
@@ -240,7 +241,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           const ran = job.state.lastRunAtMs;
           if (job.check || job.enabled || job.schedule.kind !== 'at' || job.state.lastStatus !== 'error' || job.state.pausedAtMs !== undefined || ran === undefined || now - ran > 24 * HOUR) continue;
           const f = await fault(job, 'clock-late', ran,
-            `The one-time routine ${nameOf(job)} ran at ${iso(ran)} and failed: ${lastError(job)}`,
+            `The one-time routine ${nameOf(job)} ran at ${iso(ran)} and failed: ${sentence(lastError(job))}`,
             `do its work now, or run it again: walnut tools call api '{"method":"POST","path":"/api/routines/${job.id}/run","body":{}}'.`);
           out.push({ ...f, key: `clock-late:failed:${job.id}` });
         }
@@ -275,14 +276,17 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
         // Its host may still hold a fire this machine slept through.
         if (!r.settled(now)) return null;
         if (!owing.length) return [];
-        const [letters, sameHost] = await Promise.all([r.letters(), r.sameHost()]);
+        const letters = await r.letters();
+        const sameHost = await r.sameHost([...new Set([...owing.flatMap((j) => (j.state.due ?? []).flatMap((d) => (d.signIn ? [d.signIn.host] : []))), ...askedHosts(letters)])]);
         const out: WatchFault[] = [];
         for (const job of owing) {
           for (const d of missedDue(job, letters, now, sameHost, r.slept)) {
             const f = await fault(job, 'due-missed', d.atMs,
               `The trigger ${nameOf(job)} was to tell by ${iso(d.atMs)}: ${d.what}. Nothing went out`
                 + (d.signIn ? `: no letter to the user asks for ${d.signIn.host}'s sign-in that runs out at ${iso(d.signIn.expiresMs)}.` : ': it fired nothing for it.'),
-              'say it now if it still holds, then find why the check stayed quiet.');
+              d.signIn
+                ? 'ask the user for that sign-in now (a letter that names the host and the expiry), then find why the check stayed quiet.'
+                : `if it still holds, tell whoever needs it now; then have the check fire an item with the id "${d.id}", or drop it from "due", so it reads as told.`);
             out.push({ ...f, key: `${f.key}:${d.id}:${d.atMs}` });
           }
         }

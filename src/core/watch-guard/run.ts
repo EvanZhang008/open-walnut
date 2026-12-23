@@ -13,7 +13,7 @@ import type { WatchFault, WatchKind } from './types.js';
 export interface WatchPassDeps {
   on(): Promise<boolean>;
   reads: WatchReads;
-  tell(): TellDeps;
+  tellDeps(): TellDeps;
   /** Null: no record yet. */
   readLedger(): Promise<FaultLedger | null>;
   writeLedger(ledger: FaultLedger): Promise<void>;
@@ -50,7 +50,7 @@ export function watchPass(deps: WatchPassDeps): Promise<number> {
     // Written before and after anyone is told: a fault seen is dated even when the telling is cut short.
     if (JSON.stringify(ledger) !== before) await deps.writeLedger(ledger);
     if (!steps.length) return 0;
-    for (const { step, told } of await tellSteps(steps, deps.tell(), now)) {
+    for (const { step, told } of await tellSteps(steps, deps.tellDeps(), now)) {
       const { fault, to } = step;
       if (told) {
         noteTold(ledger, { to, key: fault.key, kind: fault.kind, sinceMs: fault.sinceMs }, told, now);
@@ -78,7 +78,7 @@ export async function runWatchPassNow(): Promise<number> {
   return watchPass({
     on: () => guardOn.on(),
     reads: liveWatchReads(),
-    tell: liveTellDeps,
+    tellDeps: liveTellDeps,
     readLedger: readFaultLedger,
     writeLedger: writeFaultLedger,
     async bell(fault) {

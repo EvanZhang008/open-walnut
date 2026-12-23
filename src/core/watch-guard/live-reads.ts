@@ -30,10 +30,10 @@ export function liveWatchReads(): WatchReads {
       const { readLetterIndexForReplica } = await import('../human-inbox/store.js');
       return readLetterIndexForReplica({ readErrors: 'throw' });
     },
-    sameHost: async () => {
+    sameHost: async (hosts) => {
       const [{ getConfig }, { credentialHost }] = await Promise.all([import('../config-manager.js'), import('../hosts/credential-host.js')]);
       const config = await getConfig();
-      const known = new Map(await Promise.all(Object.keys(config.hosts ?? {}).map(async (h) => [h, (await credentialHost(h, config)).host] as const)));
+      const known = new Map(await Promise.all(hosts.map(async (h) => [h, (await credentialHost(h, config)).host] as const)));
       return (a, b) => (known.get(a) ?? a) === (known.get(b) ?? b);
     },
     lateWaits: async (now) => (await import('../task-wait-until.js')).unwokenWaits(await listed(), now),

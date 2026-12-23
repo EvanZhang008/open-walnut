@@ -68,6 +68,7 @@ const STORE_WRITERS: Record<string, { calls: number; what: string }> = {
   'core/routines/executors/watcher.ts': { calls: 1, what: 'a watcher the person wrote (user, kind cron, feed only)' },
   'core/routines/run-start-deps.ts': { calls: 1, what: 'a routine that could not start (user, kind cron, feed only)' },
   'core/routines/missed-runs.ts': { calls: 1, what: 'routine runs missed while the Mac slept (user, kind cron, feed only)' },
+  'core/watch-guard/run.ts': { calls: 1, what: 'a watch that broke, on a Walnut with no task and no Main to tell (user, kind cron, feed only)' },
   'core/task-wait-until.ts': { calls: 2, what: 'a parked task woke up (user, kind cron, feed only)' },
   'core/notifications/log-error-bridge.ts': { calls: 1, what: 'every log.error line (health: a log line never names a reason)' },
   'core/notifications/client-incidents.ts': { calls: 1, what: 'a phone\'s freeze or crash report (health)' },

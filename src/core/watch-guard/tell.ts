@@ -66,8 +66,8 @@ export function watchFaultMessage(role: 'owner' | 'lead', steps: readonly FaultS
       lines.join('\n'),
       ...(more > 0 ? [`And ${more} more, by id: ${steps.slice(TELL_LIST_MAX).map((s) => s.fault.key).join(', ')}`] : []),
       role === 'owner'
-        ? 'Repair it, or, when nobody needs it any more, pause or delete it: a watch that is paused on purpose is never reported. Left broken, the task above you hears of it once.'
-        : 'Have its task repair it, or, when nobody needs it any more, pause or delete it. You hear of each once.',
+        ? 'Do its Next, or, when nobody needs it any more, pause or delete it: a watch that is paused on purpose is never reported. Left as it is, the task above you hears of it once.'
+        : 'Have its task do its Next, or, when nobody needs it any more, pause or delete it. You hear of each once.',
     ].join('\n\n'),
   });
 }
@@ -135,11 +135,11 @@ export function liveTellDeps(): TellDeps {
 
 /** A session stopped by an error its next turn meets again reads nothing (sessions/stopped-target.ts). */
 async function hearsNow(task: Task, awayHost?: string, host?: string): Promise<'live' | 'wakes' | 'no'> {
-  const [{ getSessionsForTask }, { isLiveSessionStatus, pickDeliverySession }, { livePlanDeps, stopLasts, stoppedSession }] = await Promise.all([
-    import('../session-tracker.js'), import('../routines/session-target.js'), import('../sessions/stopped-target.js'),
+  const [{ getSessionsForTask }, { cliHostOf }, { isLiveSessionStatus, pickDeliverySession }, { livePlanDeps, stopLasts, stoppedSession }] = await Promise.all([
+    import('../session-tracker.js'), import('../sessions/session-row-owner.js'), import('../routines/session-target.js'), import('../sessions/stopped-target.js'),
   ]);
-  const rec = pickDeliverySession(await getSessionsForTask(task.id).catch(() => []), host ? { reachableHost: host } : {});
-  if (!rec || (awayHost && (rec.host || '__local__') === awayHost)) return 'no';
+  const rec = pickDeliverySession((await getSessionsForTask(task.id).catch(() => [])).filter((s) => !awayHost || cliHostOf(s) !== awayHost), host ? { reachableHost: host } : {});
+  if (!rec) return 'no';
   const deps = livePlanDeps(async () => true);
   const [run, fault] = await Promise.all([deps.turnOf(rec).catch(() => ({ waits: [], stops: [] })), deps.faultOf(rec).catch(() => null)]);
   if (fault) return 'no';
