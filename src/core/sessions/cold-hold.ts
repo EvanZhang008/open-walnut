@@ -35,7 +35,9 @@ import { COLD_HOLD_REASON } from '../relay-fates.js';
 import { leaveParked } from '../queue-held-spans.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage } from '../session-queue-store.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
-import { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS } from './hold-limits.js';
+import { isAcpEngine } from '../agents/engine-registry.js';
+import type { SessionRecord } from '../types.js';
+import { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS, HOLD_CAPPED_LAP_MS, HOLD_EARLY_MS, HOLD_FIRST_LAP_MS, HOLD_LAP_MS } from './hold-limits.js';
 
 export { COLD_HOLD_REASON };
 
@@ -46,7 +48,7 @@ export { COLD_HOLD_REASON };
  */
 export { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS };
 /** The sweep's lap while any session holds a row. */
-const SWEEP_MS = 60_000;
+const SWEEP_MS = HOLD_LAP_MS;
 
 export function isColdHold(row: Pick<QueuedMessage, 'status' | 'parkedReason'>): boolean {
   return row.status === 'parked' && row.parkedReason === COLD_HOLD_REASON;
@@ -103,6 +105,25 @@ export async function turnRunning(sessionId: string, processStatus: string | und
   // while the background work drains, though the CLI's turn is over.
   if (sessionRunner.onlyBackgroundRuns(sessionId)) return false;
   return processStatus === 'running' || sessionRunner.isTurnRunning(sessionId);
+}
+
+/**
+ * May a message join the turn this session runs, starting no turn of its own ('now': it is inside a
+ * tool, so the CLI reads the line at that tool's end; 'at-next-tool': once it is in one, tool-running.ts;
+ * 'no': not this turn)? Not while a prompt is open (only a person's words go
+ * past it), in a quiet turn (a normal line would end the quiet), for another engine or a lane (it takes
+ * no line mid-turn), nor for a task held for the user: should the turn end first, the message would
+ * start one that moves the task on his board (held-for-user.ts).
+ */
+export async function joinsTurn(rec: SessionRecord): Promise<'now' | 'at-next-tool' | 'no'> {
+  const sid = rec.claudeSessionId;
+  if (rec.lane || rec.provider === 'embedded' || isAcpEngine(rec.engine) || rec.pendingPermission) return 'no';
+  if (!(await turnRunning(sid, rec.process_status))) return 'no';
+  const [{ sessionRunner }, { quietTurnKind }, { heldForUserNow }, { toolRuns }] = await Promise.all([
+    import('../../providers/claude-code-session.js'), import('./quiet-turn.js'), import('./held-for-user.js'), import('./tool-running.js'),
+  ]);
+  if (sessionRunner.hasPendingPermission(sid) || quietTurnKind(sid) || await heldForUserNow(sid)) return 'no';
+  return toolRuns(sid) ? 'now' : 'at-next-tool';
 }
 
 /**
@@ -177,6 +198,8 @@ export async function releaseAndSend(sessionId: string, why: string): Promise<nu
 }
 
 let sweep: ReturnType<typeof setInterval> | null = null;
+/** One lap ahead of the interval's: the first after the sweep is armed, or the next of a capped one. */
+let soonLap: ReturnType<typeof setTimeout> | null = null;
 let beat: WatchLoop | null = null;
 let lap: Promise<void> | null = null;
 /** The queue file may hold a cold-held row: the next lap reads it (a lap that finds none stops reading). */
@@ -201,8 +224,44 @@ export function noteQuietHold(): void {
 function armSweep(): void {
   if (sweep) return;
   beat = watchLoop('cold-hold', SWEEP_MS);
-  sweep = setInterval(() => { if (homeWritesStopped()) return; beat?.tick(() => sweepColdHolds()); }, SWEEP_MS);
+  sweep = setInterval(() => timedLap(), SWEEP_MS);
   sweep.unref?.();
+  lapSoon(HOLD_FIRST_LAP_MS, true);
+}
+
+function timedLap(first = false): void {
+  if (homeWritesStopped()) return;
+  beat?.tick(async () => {
+    if (first) await sessionsBack();
+    if (sweep) await lapAhead();
+  });
+}
+
+/** After a boot, a live session reads stopped until the runner has it back: the first lap waits for that, at most a lap. */
+async function sessionsBack(): Promise<void> {
+  const { sessionRunner } = await import('../../providers/claude-code-session.js');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([sessionRunner.startupRecoveryDone, new Promise<void>((r) => { timer = setTimeout(r, HOLD_LAP_MS); timer.unref?.(); })]);
+  clearTimeout(timer);
+}
+
+/** What the timers run: a lap that also sends what would pass its limit before the lap after next. */
+export function lapAhead(now = Date.now()): Promise<void> {
+  return sweepColdHolds(now, HOLD_EARLY_MS);
+}
+
+function lapSoon(ms: number, first = false): void {
+  if (soonLap || !sweep) return;
+  soonLap = setTimeout(() => { soonLap = null; if (sweep) timedLap(first); }, ms);
+  soonLap.unref?.();
+}
+
+function disarmSweep(): void {
+  if (sweep) clearInterval(sweep);
+  sweep = null;
+  if (soonLap) clearTimeout(soonLap);
+  soonLap = null;
+  beat?.stop();
 }
 
 /**
@@ -210,15 +269,16 @@ function armSweep(): void {
  * engine switch or a move carried to a new session id is seen there): those whose oldest row
  * reached its max hold or that hold COLD_HOLD_MAX_COUNT rows, those holding a row the classifier no longer holds, and those no longer
  * cold (a turn runs, or one ran and the cache is warm), send them now. One lap at a time; the sweep stops when no row is held.
+ * `early`: what falls due this soon after `now` goes too (lapAhead, HOLD_EARLY_MS).
  */
-export async function sweepColdHolds(now = Date.now()): Promise<void> {
+export async function sweepColdHolds(now = Date.now(), early = 0): Promise<void> {
   if (lap) await lap.catch(() => {});
   lap = (async () => {
     let holding = 0;
     // Quiet notes held past the same rule go out the same way (held-notices-sweep.ts).
     try {
       const { deliverDueQuietNotes } = await import('./held-notices-sweep.js');
-      holding += await deliverDueQuietNotes(now);
+      holding += await deliverDueQuietNotes(now, early, () => lapSoon(HOLD_CAPPED_LAP_MS));
     } catch (err) {
       log.session.warn('cold hold: held quiet notes could not be looked at', { error: err instanceof Error ? err.message : String(err) });
       holding++;
@@ -237,7 +297,7 @@ export async function sweepColdHolds(now = Date.now()): Promise<void> {
       // one's hold sends it (handed-holds.ts, handed-holds-back.ts), never a second send from here.
       if (!judgedHere(sid)) continue;
       try {
-        const due = held.some((r) => coldHoldReleaseAt(r) <= now);
+        const due = held.some((r) => coldHoldReleaseAt(r) <= now + early);
         if (due) await releaseAndSend(sid, 'the oldest held message reached its max hold');
         else if (held.length >= COLD_HOLD_MAX_COUNT) await releaseAndSend(sid, `${COLD_HOLD_MAX_COUNT} messages are held`);
         // Held under an older rule that no longer holds it (a restart onto a build where a clock's
@@ -248,7 +308,7 @@ export async function sweepColdHolds(now = Date.now()): Promise<void> {
         log.session.warn('cold hold: sweep failed for a session', { sessionId: sid, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    if (holding === 0 && sweep) { clearInterval(sweep); sweep = null; beat?.stop(); }
+    if (holding === 0) disarmSweep();
   })().finally(() => { lap = null; });
   return lap;
 }
@@ -268,8 +328,6 @@ export async function startColdHold(): Promise<void> {
 
 /** Test seam. */
 export function stopColdHold(): void {
-  if (sweep) clearInterval(sweep);
-  sweep = null;
-  beat?.stop();
+  disarmSweep();
   queueMayHold = true;
 }

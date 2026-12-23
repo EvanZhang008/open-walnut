@@ -23,7 +23,7 @@
  * notes (`by: 'walnut'`, a title change) go by the same rule since 2026-12-13 (the VP, from the daily
  * audit: three waited 173 to 257 minutes). A task that waits on the user or is snoozed takes them by the same
  * rule but only in a quiet turn (a normal one would move it on his board), its stopped session
- * resumed for it. One that cannot go when due (a turn runs, such a task no quiet turn can reach) tells its
+ * resumed for it. One that cannot go when due (a turn it cannot join, such a task no quiet turn can reach) tells its
  * sender it is not delivered yet; when its target's task is complete, it is recorded not delivered
  * and its sender told (2026-11-23, the Reflection audit: a note to a task that completed without
  * ever reading it) (held-notices-sweep.ts deliverDueQuietNotes).
@@ -164,6 +164,12 @@ export function holdQuietNote(sessionId: string, sender: { key: string; label: s
       (parts, dropped) => renderQuietNotes(sender.label, parts, dropped), { now: part.at });
     // The cold hold's lap sends it once its rule falls due (15 minutes or 10 notes; on the server, which keeps the file).
     if (storeOpened()) void import('./cold-hold.js').then((m) => m.noteQuietHold()).catch(() => {});
+    // A script's note is about what runs now (the load watchdog's "paused your job"): into the target's
+    // turn at once when one runs, which starts none (2026-12-23: such notes came 15 minutes later, often
+    // after the job ran again). Between turns it waits by the rule: "nothing to do" is not worth a turn.
+    if (part.by === 'script' && storeOpened()) {
+      void held.then(async () => (await import('./held-notices-sweep.js')).joinRunningTurn(sessionId)).catch(() => {});
+    }
     return held.then(() => ({ duplicate: false }));
   };
   // Right after boot, a replay is told apart from a new note only once the file is read.

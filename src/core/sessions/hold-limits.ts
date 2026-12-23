@@ -20,6 +20,19 @@
  */
 export const COLD_HOLD_MAX_MS = 15 * 60_000;
 
+/**
+ * The holds' lap (cold-hold.ts), and how far ahead of a hold's end it sends. 15 minutes is the most a
+ * message waits, so a lap sends what would reach it before the lap after next: a lap that only took
+ * what was already due delivered every note at 15 to 16 minutes, and one lost to a server restart (the
+ * Mac's restarts every 12 to 30 minutes) at 17 (2026-12-23, the audit: 83 of 222 past 15.5 minutes).
+ */
+export const HOLD_LAP_MS = 60_000;
+export const HOLD_EARLY_MS = 2 * HOLD_LAP_MS;
+/** The first lap this long after it is armed (a restart kept what waits, and its clock ran on meanwhile). */
+export const HOLD_FIRST_LAP_MS = 30_000;
+/** A lap that left something due behind (its cap of session starts) is followed by the next this soon. */
+export const HOLD_CAPPED_LAP_MS = 15_000;
+
 /** A cold session's held rows all go once this many are held (2026-12-11, the user: or 10 messages). */
 export const COLD_HOLD_MAX_COUNT = 10;
 

@@ -22,7 +22,7 @@ const SRC = fs.readFileSync(path.resolve(__dirname, '../../../src/core/sessions/
 
 /** Each reason: its sender is told after this many max holds, or it clears by itself (and why). */
 const CLASS: Record<string, { tellsAfter: number } | { clears: string } | { noOneToTell: string }> = {
-  // A turn ends on its own (its next message, or the first lap after it, carries them); one of hours,
+  // A turn the notes cannot join ends on its own (its next message, or the first lap after it, carries them); one of hours,
   // or a status left reading running, is told after three max holds.
   running: { tellsAfter: 3 },
   // Idle, its notes not due yet (under 15 minutes and under 10): they go by their rule; a sender is told past a max hold.

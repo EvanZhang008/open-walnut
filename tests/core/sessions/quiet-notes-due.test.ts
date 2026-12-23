@@ -17,7 +17,8 @@
  *    notice alone, not due notes; a snoozed one holds everything; the org off holds it for CEO or a
  *    VP; at most QUIET_DELIVERIES_PER_LAP sends a lap;
  *  - Walnut's own wake=false notices are not watched; an idle record whose process is gone is stopped;
- *  - a target running a turn is not woken (a batch goes once the turn ended);
+ *  - a target running a turn gets what is due in that turn (no turn of its own starts), and one whose
+ *    turn cannot take it once the turn ended;
  *  - a target whose task is complete is not woken: its notes read not delivered and the sender is told;
  *  - a stopped target is started by one normal message once its notes are due, not before;
  *  - a note that waits past the max hold (a snooze) tells its sender once (across laps and a
@@ -329,8 +330,28 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(sends).toHaveLength(1);
   });
 
-  it('a target running a turn is not woken; a batch due goes on the first lap after the turn ended', async () => {
+  it('a target running a turn gets what is due in that turn, in ONE normal message, not before', async () => {
+    // 2026-12-23 audit: such notes waited for the turn's end, 17 to 33 minutes.
     await target('idle');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-rt', t0, 'FYI: into the turn.');
+    running.add(TARGET);
+    bus.emit(EventNames.SESSION_TOOL_USE, { sessionId: TARGET, toolUseId: 'tu-1', toolName: 'Bash', lineAt: Date.now() - 5_000 }, ['main-ai'], { source: 'session-runner' });
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS - 1);
+    expect(sends).toEqual([]);
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    expect(sends).toEqual([{ sessionId: TARGET, source: HELD_NOTES_SOURCE }]);
+    const rows = await getQueue(TARGET);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].message).toContain('FYI: into the turn.');
+    expect(isQuietRowId(rows[0].id)).toBe(false);
+    expect(isQuietTurn(TARGET)).toBe(false);
+  });
+
+  it('a target running a turn it cannot join is not woken; a batch due goes on the first lap after the turn ended', async () => {
+    await target('idle');
+    // Its task waits on the user: a message that missed the turn would start one that moves his board.
+    phases.set('t-target', 'NEED_ACTION');
     const t0 = Date.now() - 2 * MIN;
     await taskNote('qm-r', t0, 'FYI.');
     await batchNote('tm-r', t0);
@@ -355,7 +376,8 @@ describe('held notes that asked for no reply, past the max hold', () => {
     await updateSessionRecord(TARGET, { process_status: 'running' });
     const t0 = Date.now() - 2 * MIN;
     await taskNote('qm-bg', t0, 'FYI: behind a background command.');
-    // A real turn holds them.
+    // A real turn holds them (its task waits on the user, so they cannot join it).
+    phases.set('t-target', 'NEED_ACTION');
     await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
     expect(sends).toEqual([]);
     expect(await heldNoteState('qm-bg')).toMatchObject({ state: 'waiting', why: expect.stringContaining('running a turn') });
@@ -1099,17 +1121,21 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(await heldNoteState('qm-g')).toMatchObject({ state: 'delivered', row: row.id });
   });
 
-  it(`at most ${QUIET_DELIVERIES_PER_LAP} targets get a batch in one lap; the rest go the next`, async () => {
+  it(`at most ${QUIET_DELIVERIES_PER_LAP} stopped sessions are started in one lap, the rest the next; a live target never waits for them`, async () => {
     const t0 = Date.now() - 2 * MIN;
     const sids = [0, 1, 2, 3].map((i) => `ffffffff-1111-4222-8333-55555555555${i}`);
     for (const [i, sid] of sids.entries()) {
-      await target('idle', sid, `t-${i}`);
+      await target('stopped', sid, `t-${i}`);
       await taskNote(`qm-cap-${i}`, t0, `FYI ${i}.`, sid);
       await batchNote(`tm-cap-${i}`, t0, sid);
     }
-    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
-    expect(sends).toHaveLength(QUIET_DELIVERIES_PER_LAP);
+    // Held last, so looked at last.
+    await target('idle');
+    await taskNote('qm-cap-live', t0 + 1, 'FYI live.');
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + 1);
+    expect(sends.filter((x) => x.sessionId !== TARGET)).toHaveLength(QUIET_DELIVERIES_PER_LAP);
+    expect(sends.filter((x) => x.sessionId === TARGET)).toHaveLength(1);
     await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + MIN);
-    expect(new Set(sends.map((x) => x.sessionId))).toEqual(new Set(sids));
+    expect(new Set(sends.map((x) => x.sessionId))).toEqual(new Set([...sids, TARGET]));
   });
 });
