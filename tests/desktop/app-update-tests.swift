@@ -177,6 +177,24 @@ struct AppUpdateTests {
         i = ok; i.bundlePath = "/Users/someone/Applications/Walnut.app"
         precondition(AppUpdatePolicy.disabledReason(i) == nil)
 
+        // An app that needs a newer macOS than this Mac's would not open: it is never put in place.
+        let ventura = OperatingSystemVersion(majorVersion: 13, minorVersion: 2, patchVersion: 0)
+        precondition(AppUpdatePolicy.runs(on: ventura, needs: "13.0"))
+        precondition(AppUpdatePolicy.runs(on: ventura, needs: "12.0"))
+        precondition(AppUpdatePolicy.runs(on: ventura, needs: ""))
+        precondition(!AppUpdatePolicy.runs(on: ventura, needs: "13.3"))
+        precondition(!AppUpdatePolicy.runs(on: ventura, needs: "14"))
+
+        // A version that did not start is not offered again; the next one is.
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent("walnut-starts-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let starts = AppUpdateStarts(cacheRoot: cache)
+        precondition(!starts.failed("1.1.0"))
+        starts.started("1.0.0")
+        precondition(FileManager.default.fileExists(atPath: starts.mark.path))
+        try! "1.1.0\n".write(to: starts.failedMark, atomically: true, encoding: .utf8)
+        precondition(starts.failed("1.1.0") && !starts.failed("1.2.0"))
+
         // A relaunched app installs what it carries only when that is newer.
         precondition(RuntimeUpgrade.shouldInstallCarried(carried: "0.6.9", installed: "0.6.8"))
         precondition(!RuntimeUpgrade.shouldInstallCarried(carried: "0.6.9", installed: "0.6.9"))

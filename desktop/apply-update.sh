@@ -19,7 +19,10 @@
 # again under the new app.
 #
 # Any failure puts the old app back and opens it, so the user is never left
-# without a Walnut. Exit codes: 0 updated, 1 the old app kept, 2 bad arguments.
+# without a Walnut. With WALNUT_APPLY_UPDATE_STARTED=<file> the new app says that
+# it started by writing that file (AppUpdateStarts); one that ends without it is a
+# failure too, and <file>.failed then holds $WALNUT_APPLY_UPDATE_VERSION, so it is
+# not offered again. Exit codes: 0 updated, 1 the old app kept, 2 bad arguments.
 
 pid="$1"; target="$2"; staged="$3"; log="${4:-/dev/null}"
 # Tests swap the opener for a stub (tests/scripts/apply-update.test.ts).
@@ -109,10 +112,12 @@ if ! mv "$staged" "$target"; then
   exit 1
 fi
 
-# The new app is in place, so whatever starts a host again (the server for its
-# daemon, launchd for a deploy's server) starts it from the new app. SIGTERM:
-# the host passes it on, the daemon keeps its sessions for the next one.
-if [ -n "$old_hosts" ]; then
+# The app of these hosts is no longer in place, so whatever starts a host again (the
+# server for its daemon, launchd for a deploy's server) starts it from the one that is.
+# SIGTERM: the host passes it on, the daemon keeps its sessions for the next one.
+end_hosts() {
+  old_hosts="$1"
+  [ -n "$old_hosts" ] || return 0
   write_planned_restart
   say "ending the session hosts of the old app: $(echo $old_hosts)"
   for h in $old_hosts; do
@@ -132,6 +137,43 @@ if [ -n "$old_hosts" ]; then
     fi
     sleep 0.1
   done
+}
+end_hosts "$old_hosts"
+
+# Whether the new app said it started. No: it ended without a word (60 looks in a row, one
+# a second: macOS may check a new app for a while before it runs), and the old one goes back. One that still runs at the end is left alone.
+started="${WALNUT_APPLY_UPDATE_STARTED:-}"
+runs() { ps -A -o command= 2>/dev/null | awk -v exe="$exe" '$0 == exe { found = 1 } END { exit !found }'; }
+did_start() {
+  i=0; missing=0
+  while [ "$i" -lt "${WALNUT_APPLY_UPDATE_START_LOOKS:-300}" ]; do
+    i=$((i + 1))
+    [ -e "$started" ] && return 0
+    if runs; then missing=0; else missing=$((missing + 1)); fi
+    [ "$missing" -ge "${WALNUT_APPLY_UPDATE_MISSING_LOOKS:-60}" ] && return 1
+    sleep 1
+  done
+  say "the new app runs but has not said it started; kept"
+  return 0
+}
+if [ -n "$started" ] && [ "$pid" != 0 ]; then
+  rm -f "$started" "$started.failed"
+  "$open_app" "$target"
+  if ! did_start; then
+    say "the new app did not start; putting the old app back"
+    new_hosts="$(app_processes | awk '$2 == "host" { print $1 }')"
+    failed="${target%.app}.previous-$$-failed.app"
+    if mv "$target" "$failed" && mv "$backup" "$target"; then
+      printf '%s\n' "${WALNUT_APPLY_UPDATE_VERSION:-}" > "$started.failed"
+      end_hosts "$new_hosts"
+      rm -rf "$failed"
+      "$open_app" "$target"
+      exit 1
+    fi
+    say "could not put the old app back; the new one stays"
+    [ -d "$target" ] || mv "$failed" "$target"
+  fi
+  opened=1
 fi
 
 rm -rf "$backup"
@@ -146,5 +188,5 @@ say "updated $target"
 # A build put in place by hand (pid 0) with no host ended: the app was quit first, and with it
 # the server it started; the new app starts it again on its build. The next boot finds it.
 [ "$pid" = 0 ] && [ -z "$old_hosts" ] && write_planned_restart
-"$open_app" $open_flags "$target"
+[ -n "${opened:-}" ] || "$open_app" $open_flags "$target"
 exit 0

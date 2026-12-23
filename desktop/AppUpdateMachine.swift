@@ -304,6 +304,13 @@ enum AppUpdatePolicy {
         var bundlePath: String
     }
 
+    /// Whether a Mac on `os` can open an app that asks for macOS `needs` ("13.0"). Unreadable: yes.
+    static func runs(on os: OperatingSystemVersion, needs: String) -> Bool {
+        let want = needs.split(separator: ".").map { Int($0) ?? 0 } + [0, 0, 0]
+        for (have, wanted) in zip([os.majorVersion, os.minorVersion, os.patchVersion], want) where have != wanted { return have > wanted }
+        return true
+    }
+
     static func disabledReason(_ i: Inputs) -> String? {
         if !i.hasFeed { return "Automatic updates are not available because no update feed is configured." }
         if !i.hasStableSignature { return "Automatic updates are only available in signed release builds." }
@@ -312,6 +319,27 @@ enum AppUpdatePolicy {
             return "Move Walnut to the Applications folder to get updates."
         }
         return nil
+    }
+}
+
+// MARK: - Whether an installed version starts
+
+/// apply-update.sh waits for `mark` after it opened the new app. When that app ends without having
+/// written it, the script puts the old app back and names the version in `failedMark`.
+struct AppUpdateStarts {
+    let mark: URL
+    var failedMark: URL { mark.appendingPathExtension("failed") }
+
+    init(cacheRoot: URL) { mark = cacheRoot.appendingPathComponent("started") }
+
+    func started(_ version: String) {
+        try? FileManager.default.createDirectory(at: mark.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data(version.utf8).write(to: mark, options: .atomic)
+    }
+
+    func failed(_ version: String) -> Bool {
+        let name = try? String(contentsOf: failedMark, encoding: .utf8)
+        return name?.trimmingCharacters(in: .whitespacesAndNewlines) == version
     }
 }
 

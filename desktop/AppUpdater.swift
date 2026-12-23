@@ -24,6 +24,11 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
     var stopServerAndQuit: ((_ timeout: TimeInterval) -> Void)?
     /// The data home this app's server uses: apply-update.sh leaves its planned-restart marker there.
     var dataHome: (() -> String?)?
+    /// The app that quits: this process, unless the updater runs beside it (the Electron app's
+    /// launcher, desktop/electron/native/launcher/AppCore.swift).
+    var appPid = ProcessInfo.processInfo.processIdentifier
+    /// Set by an app that says it started: apply-update.sh then keeps the old app until the new one did.
+    var starts: AppUpdateStarts?
 
     private(set) var state: AppUpdateState
     private var active: Action?
@@ -32,7 +37,7 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
     private let feedBase: String?
     private let startupDelay: TimeInterval
     private let pollInterval: TimeInterval
-    private let cacheRoot: URL
+    let cacheRoot: URL
     private var pollTimer: Timer?
     private var startupTimer: Timer?
     private var downloadTask: URLSessionDownloadTask?
@@ -146,6 +151,8 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
             }
             guard let version = AppUpdateFeed.version(fromRedirect: loc) else { done(.none); return }
             guard AppUpdateVersion.isNewer(version, than: self.state.currentVersion) else { done(.none); return }
+            // One that was put back because it did not start is not offered again, a newer one is.
+            guard self.starts?.failed(version) != true else { done(.none); return }
             // The release exists before its DMGs are attached (mac-app.yml runs after the
             // archives): until this Mac's is up, there is nothing to offer.
             guard let dmg = AppUpdateFeed.dmgURL(base: base, version: version, arch: self.state.hostArch) else { done(.none); return }
@@ -301,6 +308,9 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
         if let id = bundleId, (info["CFBundleIdentifier"] as? String) != id { return "The new app is not Walnut (\(info["CFBundleIdentifier"] ?? "no id"))." }
         let got = (info["CFBundleShortVersionString"] as? String) ?? ""
         guard got == version else { return "The download is Walnut \(got), not \(version)." }
+        if let needs = info["LSMinimumSystemVersion"] as? String, !AppUpdatePolicy.runs(on: ProcessInfo.processInfo.operatingSystemVersion, needs: needs) {
+            return "Walnut \(version) needs macOS \(needs) or later."
+        }
         guard let requirement = requirement else { return "This copy of Walnut cannot check signatures." }
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code = code else {
@@ -419,15 +429,15 @@ final class AppUpdater: NSObject, URLSessionDownloadDelegate, URLSessionTaskDele
         guard (try? FileManager.default.copyItem(atPath: script, toPath: copy.path)) != nil else { return false }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/sh")
-        proc.arguments = [copy.path, String(ProcessInfo.processInfo.processIdentifier), target.path, placed.path,
+        proc.arguments = [copy.path, String(appPid), target.path, placed.path,
                           cacheRoot.appendingPathComponent("apply-update.log").path]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
-        if let home = dataHome?(), !home.isEmpty {
-            var env = ProcessInfo.processInfo.environment
-            env["OPEN_WALNUT_HOME"] = home
-            proc.environment = env
-        }
+        var env = ProcessInfo.processInfo.environment
+        if let home = dataHome?(), !home.isEmpty { env["OPEN_WALNUT_HOME"] = home }
+        env["WALNUT_APPLY_UPDATE_STARTED"] = starts?.mark.path
+        env["WALNUT_APPLY_UPDATE_VERSION"] = state.downloadedVersion
+        proc.environment = env
         do { try proc.run() } catch {
             log.log("app_update_install_failed", fields: ["message": error.localizedDescription])
             return false

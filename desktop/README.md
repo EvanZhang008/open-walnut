@@ -212,7 +212,9 @@ rules in `AppUpdateMachine.swift`):
    renames (the old one comes back if anything fails), ends the session hosts
    that ran from the old app so they start again under the new one, deletes the
    old app and opens the new one. Sessions run in the session daemon, which keeps
-   them for its successor, so they keep going across the restart.
+   them for its successor, so they keep going across the restart. The app on
+   Electron (`electron/`) also says that it started: only then does the script delete
+   the one before it; a new app that ends without a word is taken out again.
 4. **The Walnut inside.** The new app carries the new release's Walnut. On its
    first launch it installs that copy over the older one before the server
    starts (offline, a few seconds), and never over a newer one (a runtime that
