@@ -674,6 +674,29 @@ dq_put() {
 
 dq_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || printf '0'; }
 
+# The newest commit after the one production serves (arg 2), up to `head` (arg 1), that another machine has
+# already type-checked (tsc-done.sh) and built the web app of (web-prebuilt.sh), when it holds `oldest` (arg 3),
+# the commit that waited longest; else nothing. 2026-12-23: a commit reached main every two minutes and that
+# work takes a few, so the newest one never had it: its deploy type-checked web/ here for 4.5 minutes and built
+# the web app too, about 7 of its 13 minutes. What came later goes with the next deploy, but for a revert:
+# with one among it nothing is named, and the newest commit goes. dq_runner asks only while the last deploy
+# worked: after a failed one the fix may be the newest commit.
+# WALNUT_DEPLOY_READY=0 turns it off.
+dq_ready() {
+  local head="$1" served="$2" oldest="$3" c t cache="${XDG_CACHE_HOME:-$HOME/.cache}/open-walnut" tsc web
+  tsc="${WALNUT_TSC_DONE_DIR:-$cache/tsc-done}"; web="${WALNUT_WEB_PREBUILT_DIR:-$cache/web-bundles}"
+  [[ "${WALNUT_DEPLOY_READY:-1}" == "1" && -n "$served" && -n "$oldest" && -d "$tsc" && -d "$web" ]] || return 0
+  while read -r c t; do
+    if [[ ! -f "$tsc/$c" || ! -f "$web/$t.tgz" ]]; then
+      git -C "$SERVE_ROOT" log -1 --format=%B "$c" 2>/dev/null | grep -c '^This reverts commit ' > /dev/null && return 0
+      continue
+    fi
+    # An older one holds no more of what waits than this one.
+    if git -C "$SERVE_ROOT" merge-base --is-ancestor "$oldest" "$c" 2>/dev/null; then printf '%s\n' "$c"; fi
+    return 0
+  done < <(git -C "$SERVE_ROOT" log --first-parent --max-count=100 --format='%H %T' "$served..$head" 2>/dev/null)
+}
+
 # Whether `target` (arg 1) carries commit `sha` (arg 2): it contains it, or every
 # change of it under another id (a rebase moved it, git cherry).
 dq_covers() {
@@ -755,7 +778,7 @@ dq_runner() {
   rm -f "$q/disk" "$q/holding" "$q/frozen" "$q/in-use" "$q/stop-in-use"
   trap 'dq_unlock "'"$q"'"' EXIT
   dq_log "runner $$ started (gap ${DQ_GAP}s, ${DQ_USE_GAP}s while Walnut is in use)"
-  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" hold_said="" disk_since="" nogap web web_refused="" frozen frozen_said="" inuse=0 urgent="" use="" use_said="" urgent_said="" stop use_until use_end use_seen=0 use_where="" req_at urgent_now held_at=0 use_go="" wmem bfrom mfrom early
+  local served served_sha built id sha pending last now at wait head target log code before refused ceiling carried moving lim low poll hold_since="" hold_said="" disk_since="" nogap web web_refused="" frozen frozen_said="" inuse=0 urgent="" use="" use_said="" urgent_said="" stop use_until use_end use_seen=0 use_where="" req_at urgent_now held_at=0 use_go="" wmem bfrom mfrom early ready failed=0
   while :; do
     served="$(dq_served)"; served_sha="${served%% *}"; built="${served##* }"
     # Requests production already carries are answered.
@@ -986,6 +1009,14 @@ dq_runner() {
     if (( web == 1 )) && [[ "$target" != "$head" ]]; then
       web_refused="$served_sha"; continue
     fi
+    if (( web == 0 )) && [[ "$target" == "$head" && -z "$ceiling" && -z "$urgent" && "$failed" == 0 ]]; then
+      sha="${pending# }"; sha="$(cat "$q/requests/${sha%% *}" 2>/dev/null || true)"
+      ready="$(dq_ready "$head" "$served_sha" "$sha")"
+      if [[ -n "$ready" && "$ready" != "$head" ]]; then
+        dq_log "the newest commit ${head:0:12} has no type check and web app from another machine yet; ${ready:0:12}, $(git -C "$SERVE_ROOT" rev-list --count "$ready..$head") behind it, has both and goes now"
+        target="$ready"
+      fi
+    fi
     # A target whose dev-prod.sh does not hold its stop for the gap (a commit from before
     # dq_hold_gap) builds only once the gap is over, as before.
     now="$(date +%s)"
@@ -1059,6 +1090,7 @@ dq_runner() {
       echo "The deploy exited 0, but production serves ${served_sha:0:12}, which does not include ${target:0:12}." >> "$log"
       code=70
     fi
+    failed=$code
     if (( code == 0 )); then
       # A restart is a new build (its built-at); a skip that changed nothing production runs is none.
       [[ "$built" != "$before" ]] && { dq_put "$q/last-restart" "$(date +%s)"; rm -f "$q/start-hold-since"; }

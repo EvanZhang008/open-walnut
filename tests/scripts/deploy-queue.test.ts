@@ -519,6 +519,42 @@ describe.concurrent('the deploy queue', () => {
     await runnerGone(f)
   }, 120_000)
 
+  it('takes the newest commit another machine has prepared, and the ones after it with the next deploy (2026-12-23)', async () => {
+    const f = fixture()
+    const tsc = path.join(f.root, 'tsc-done')
+    const web = path.join(f.root, 'web-bundles')
+    for (const d of [tsc, web]) fs.mkdirSync(d)
+    const prepare = (sha: string) => {
+      fs.writeFileSync(path.join(tsc, sha), '')
+      fs.writeFileSync(path.join(web, `${git(f.repo, 'rev-parse', `${sha}^{tree}`)}.tgz`), '')
+    }
+    const env = { WALNUT_DEPLOY_MIN_GAP_SECS: '6', WALNUT_DEPLOY_ATTEMPT_GAP_SECS: '1', WALNUT_TSC_DONE_DIR: tsc, WALNUT_WEB_PREBUILT_DIR: web }
+    const base = await call(f, env).done
+    expect(base.code, base.stderr).toBe(0)
+    const a = commit(f, 'a')
+    const first = call(f, env)
+    for (const end = Date.now() + 5_000; Date.now() < end && fs.readdirSync(path.join(f.queue, 'requests')).length === 0;) await new Promise((r) => setTimeout(r, 50))
+    const b = commit(f, 'b')
+    prepare(b)
+    const c = commit(f, 'c')
+    const last = call(f, env)
+    for (const r of await Promise.all([first.done, last.done])) expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start').map((d) => d.sha).slice(1)).toEqual([b, c])
+    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(new RegExp(`${b.slice(0, 12)}, 1 behind it, has both and goes now`))
+    await runnerGone(f)
+    // One older than the commit that waited longest is no answer, nor is one with half of it.
+    const ready = (head: string, served: string, oldest: string) => spawnSync('bash', ['-c', `source "${path.join(SCRIPTS, 'lib', 'deploy-queue.sh')}"; dq_ready ${head} ${served} ${oldest}`],
+      { encoding: 'utf8', cwd: f.repo, env: { ...gitChildEnv(), SERVE_ROOT: f.repo, WALNUT_TSC_DONE_DIR: tsc, WALNUT_WEB_PREBUILT_DIR: web } }).stdout.trim()
+    expect(ready(c, `${a}~1`, a)).toBe(b)
+    expect(ready(c, a, c)).toBe('')
+    // A revert among what would wait goes now, so the newest commit does.
+    git(f.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'revert', '--no-edit', a)
+    expect(ready(git(f.repo, 'rev-parse', 'HEAD'), `${a}~1`, a)).toBe('')
+    git(f.repo, 'reset', '-q', '--hard', c)
+    fs.rmSync(path.join(tsc, b))
+    expect(ready(c, `${a}~1`, a)).toBe('')
+  }, 60_000)
+
   it('a busy Mac holds the build of a commit that came long after the restart too, from the moment it came', async () => {
     // Builds may begin 12 s before a 20 s gap's end, so the stretch of 14 s holds one 6 s past its commit.
     const f = fixture()
