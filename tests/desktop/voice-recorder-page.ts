@@ -12,7 +12,8 @@ const QUIET = 0.0005
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export interface Clip { audio: string; format: string; ms: number }
-export interface RecordedTake { ahead: (Clip | null)[]; kept: Clip | null; error?: string }
+/** `again`: each clip asked for a second time, 200 ms later: says whether what a clip lacks only comes late. */
+export interface RecordedTake { ahead: (Clip | null)[]; again: (Clip | null)[]; kept: Clip | null; error?: string }
 
 async function clipOf(take: Take | null): Promise<Clip | null> {
   if (!take) return null
@@ -35,9 +36,11 @@ async function record(takes: number): Promise<RecordedTake[]> {
   const level = (value: number) => gain.gain.setValueAtTime(value, context.currentTime)
   const word = async (ms: number) => { level(LOUD); await wait(ms); level(QUIET) }
   const recorder = new TakeRecorder(out.stream, () => false)
+  // Never longer than the pause: a recorder that hands nothing over is no clip.
+  const asked = async () => clipOf(await Promise.race([recorder.soFar(), wait(800).then(() => null)]))
   const all: RecordedTake[] = []
   for (let n = 0; n < takes; n++) {
-    const take: RecordedTake = { ahead: [], kept: null }
+    const take: RecordedTake = { ahead: [], again: [], kept: null }
     all.push(take)
     try {
       recorder.start()
@@ -47,10 +50,14 @@ async function record(takes: number): Promise<RecordedTake[]> {
         await wait(150)
         await word(300 + 170 * (n % 4))
         await wait(400)
-        // Never longer than the pause: a recorder that hands nothing over is no clip.
-        take.ahead.push(await clipOf(await Promise.race([recorder.soFar(), wait(800).then(() => null)])))
+        take.ahead.push(await asked())
+        await wait(200)
+        take.again.push(await asked())
+        // Still quiet for a while: a recording that began late runs behind the clock, and the judge
+        // compares up to the clip's length by the clock, so the next word must not be in that yet.
+        await wait(400)
       }
-      await wait(800)
+      await wait(400)
       take.kept = await clipOf(await recorder.finish())
     } catch (err) {
       take.error = String(err)

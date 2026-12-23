@@ -879,7 +879,17 @@ export function registerVoiceConversationScenarios(): void {
 
   test('a recorder that will not hand over the take so far: the whole take is heard at its end, as before', async ({ page }) => {
     await setup(page, { serverVoice: true })
-    await page.addInitScript(() => { MediaRecorder.prototype.requestData = () => { throw new DOMException('not now', 'InvalidStateError') } })
+    await page.addInitScript(() => {
+      MediaRecorder.prototype.requestData = () => { throw new DOMException('not now', 'InvalidStateError') }
+      // The take's size is read here: Playwright does not see a Blob body in WebKit.
+      const w = window as unknown as { __takeSizes: number[] }
+      w.__takeSizes = []
+      const send = window.fetch
+      window.fetch = (input, init) => {
+        if (String(input).includes('/api/stt/transcribe') && init?.body instanceof Blob) w.__takeSizes.push(init.body.size)
+        return send(input, init)
+      }
+    })
     const said = { text: 'Heard whole at the end', asked: [] as number[] }
     await takesTranscribeTo(page, said)
     const finals: unknown[] = []
@@ -890,7 +900,9 @@ export function registerVoiceConversationScenarios(): void {
     expect(JSON.stringify(await sends(page))).toContain('Heard whole at the end')
     expect(finals).toEqual([])
     expect(said.asked).toHaveLength(1)
-    expect(said.asked[0]!).toBeGreaterThan(1000)
+    const sizes = await page.evaluate(() => (window as unknown as { __takeSizes: number[] }).__takeSizes)
+    expect(sizes).toHaveLength(1)
+    expect(sizes[0]!).toBeGreaterThan(1000)
   })
 
   test('a recorder that hands over less than was said: the whole take is heard at its end, as before', async ({ page }) => {
