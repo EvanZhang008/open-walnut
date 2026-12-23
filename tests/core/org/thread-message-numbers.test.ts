@@ -160,15 +160,15 @@ describe('what a write files says who wrote it, and its line', () => {
 })
 
 describe('review round 1 (stage 1)', () => {
-  it('holding words turned into the result in place keep their id and number, drop their snooze, and take the new line and writer', () => {
+  it('holding words that grew into the result keep their id and number, drop their snooze, and take the new line and writer', () => {
     let f = write(file([]), (x) => put(x, thread(A, 1, [msg('tm-a00031', 1, 'Are the bulbs in?')], { by: 'human' })), 1)
-    f = write(f, (x) => put(x, { ...get(x, A), messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'On it.', at: at(2), interim: true } })) }), 2)
+    f = write(f, (x) => put(x, { ...get(x, A), messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'On it.', at: at(2), interim: true, sid: 'garden-1' } })) }), 2)
     const held = replies(get(f, A))[0]!
     expect(held.kind).toBe('working')
     f = write(f, (x) => x, 3, { items: { thread: A, by: 'human', replies: [{ id: held.id!, tldr: 'On it', snooze: { until: at(30) } }] } })
     expect(replies(get(f, A))[0]).toMatchObject({ tldr: 'On it', snoozed: { until: at(30) } })
-    // The result lands in the same answer slot: the same reply, its words the result's.
-    f = write(f, (x) => put(x, { ...get(x, A), state: 'answered', latest: 'Bulbs: all in', messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'All forty bulbs are in, 15 cm deep.', at: at(2) } })) } as OrgThread), 4)
+    // The result lands in the same answer slot: the same words with more after them, the same reply.
+    f = write(f, (x) => put(x, { ...get(x, A), state: 'answered', latest: 'Bulbs: all in', messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'On it. All forty bulbs are in, 15 cm deep.', at: at(2), sid: 'garden-1' } })) } as OrgThread), 4)
     const r = replies(get(f, A))
     expect(r).toHaveLength(1)
     expect(r[0]).toMatchObject({ id: held.id, n: held.n, kind: 'answer', tldr: 'Bulbs: all in', by: `task:${NODE}` })
@@ -218,7 +218,7 @@ describe('review round 1 (stage 1)', () => {
 })
 
 describe('review round 2 (stage 1)', () => {
-  it('words changed in place with no change of kind (a second update of one session) take the new line and writer, and drop the old words\' snooze', () => {
+  it('words changed in place with no change of kind (an update that grew) take the new line and writer, and drop the old words\' snooze', () => {
     const S = '11111111-2222-4333-8444-555555555555'
     let f = write(file([]), (x) => put(x, thread(A, 1, [msg('tm-a00061', 1, 'Is the soil dry enough to dig?')], { by: 'human' })), 1)
     f = write(f, (x) => put(x, { ...get(x, A), latest: 'Checking soil', messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'Checking the soil now.', at: at(2), interim: true, sid: S } })) } as OrgThread), 2)
@@ -226,11 +226,11 @@ describe('review round 2 (stage 1)', () => {
     expect(held).toMatchObject({ tldr: 'Checking soil' })
     f = write(f, (x) => x, 2.5, { items: { thread: A, by: 'human', replies: [{ id: held.id!, snooze: { until: at(30) } }] } })
     expect(replies(get(f, A))[0]!.snoozed).toMatchObject({ until: at(30) })
-    // A minute later the same session says more: the same reply (thread-requests-replies.ts SAME_REPLY_MS), its words the new ones.
-    f = write(f, (x) => put(x, { ...get(x, A), latest: 'Soil: dry, digging', messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'The soil is dry: digging the second bed now.', at: at(3), interim: true, sid: S } })) } as OrgThread), 3)
+    // A minute later the same session says more after the same words: the same reply (thread-requests-replies.ts grew), its words the longer ones.
+    f = write(f, (x) => put(x, { ...get(x, A), latest: 'Soil: dry, digging', messages: get(x, A).messages.map((m) => ({ ...m, answer: { text: 'Checking the soil now. It is dry: digging the second bed.', at: at(3), interim: true, sid: S } })) } as OrgThread), 3)
     const r = replies(get(f, A))
     expect(r).toHaveLength(1)
-    expect(r[0]).toMatchObject({ id: held.id, n: held.n, kind: held.kind, text: 'The soil is dry: digging the second bed now.', tldr: 'Soil: dry, digging', by: `task:${NODE}` })
+    expect(r[0]).toMatchObject({ id: held.id, n: held.n, kind: held.kind, text: 'Checking the soil now. It is dry: digging the second bed.', tldr: 'Soil: dry, digging', by: `task:${NODE}` })
     expect(r[0]!.snoozed).toBeUndefined()
   })
 

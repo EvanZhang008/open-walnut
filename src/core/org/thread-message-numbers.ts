@@ -292,8 +292,8 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
 }
 
 /**
- * The replies whose words this write changed in place (thread-requests-replies.ts fileOne: holding
- * words merged into the result, a second update of a session within SAME_REPLY_MS, a decision asked
+ * The replies whose words this write changed in place (thread-requests-replies.ts fileOne: a text that
+ * grew, holding words into the result too, a second door of the same write, a decision asked
  * again): the same message, id and number kept, but its snooze, TL;DR and writer were the old words',
  * so they go; the new words' come with this write.
  */

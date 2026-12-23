@@ -49,7 +49,7 @@ describe('the requests layer sits in the one threads write', () => {
     // The layer's own reading of a live record and of where each message was, never a copy of them.
     expect(fn).toMatch(/numberItems\(edits, cur, \{ node: o\.node, at: o\.at, acting, live: liveRecord, curThreadOf, curMsgs, stamps: o\.items \?\? null \}\)/)
     // The store hands the door's fields to the layer, so the switch that runs the layer is their only brake.
-    expect(read('src/core/org/threads-store.ts')).toMatch(/withRequests\(read, made, \{[^}]*items: opts\.items \?\? null \}\)/)
+    expect(read('src/core/org/threads-store.ts')).toMatch(/withRequests\(read, made, \{[^}]*items: opts\.items \?\? null, turn \}\)/)
   })
 })
 

@@ -350,7 +350,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   const stepRequests = (read: ThreadsFile): ThreadsFile => {
     const made = stepCore(read);
     if (!requests) return made;
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, items: opts.items ?? null });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, items: opts.items ?? null, turn });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs

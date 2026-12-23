@@ -445,12 +445,12 @@ describe('review round 3: the last fixes', () => {
   const T2 = 'th-mmmmmm000002'
   const start = () => write(file([]), (x) => put(x, thread(T, 1, [msg('tm-m00001', 1, 'How are the tomato beds?')]))).file
 
-  it('a part replaced by its result at the same time becomes that reply\'s words (R3-1)', () => {
+  it('holding words replaced by their result at the same time stay, as the working reply before it (R3-1)', () => {
     let f = write(start(), (x) => put(x, withAnswer(get(x, T), ['tm-m00001'], 'On it.', 3, { interim: true } as never)), M, 3).file
     expect(requestsOf(get(f, T))[0]!.replies.map((r) => [r.name, r.kind])).toEqual([['A1', 'working']])
     f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-m00001'], 'The tomato beds are fine; two plants have blight and I pulled them.', 3)), M, 4).file
     const q = requestsOf(get(f, T))[0]!
-    expect(q.replies.map((r) => [r.name, r.kind, r.text])).toEqual([['A1', 'answer', 'The tomato beds are fine; two plants have blight and I pulled them.']])
+    expect(q.replies.map((r) => [r.name, r.kind, r.text])).toEqual([['A1', 'working', 'On it.'], ['A2', 'answer', 'The tomato beds are fine; two plants have blight and I pulled them.']])
     expect(q.status).toBe('fyi')
   })
 

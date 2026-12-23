@@ -83,6 +83,12 @@ export interface ThreadReply extends ReplyItemFields {
    * words and news (thread-requests-replies.ts mergedKind).
    */
   said?: true;
+  /**
+   * The write its words came in: the chat message whose card line it was, else the op call. A second
+   * door of that write adds to this reply, any other text is a reply of its own (thread-requests-replies.ts
+   * sameWrite). Absent when no turn was known. An older build keeps the field unread.
+   */
+  write?: string;
 }
 
 /** Added to ThreadMessage and ThreadOpener (a message's number and the rest: thread-message-numbers.ts). */
@@ -213,6 +219,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
+  if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }
   if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }
   return out;
 }

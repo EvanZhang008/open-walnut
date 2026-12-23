@@ -260,8 +260,11 @@ yet. "Every experiment on" turns it on.
   `tests/core/org/thread-requests-funnel-guard.test.ts`). It reads what the write changed: a message
   or first post with no number joins the request before it (his lines in a row before any reply) or
   starts one; an answer filed on a message, the node's summary and a decision put to him become one
-  reply under one request (the words of one turn written by several writes are one reply, the same
-  words twice are one, a decision asked again while unanswered is that same reply); one answer filed on
+  reply under one request. A different text is a reply of its own, so no words are overwritten (a
+  two-minute window joined them until 2026-12-23 and the first text was lost). One reply stays one: the
+  same words, a text holding the other whole, and two doors of one write (`sameWrite`: the same chat
+  message or op call, kept as `write` on the reply), then the longer text followed by the other's own
+  paragraphs. A decision asked again while unanswered is that same reply. One answer filed on
   several requests is one reply under the newest, `for: [older numbers]`. His acts mark replies
   `acted`: a box reply (`re`), a choice, a reaction, and the Acknowledge or close the store's
   `patchThread` names (only where the write changed what a press changes). Only a choice or a close

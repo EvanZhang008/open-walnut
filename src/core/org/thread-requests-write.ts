@@ -32,6 +32,7 @@ import { optionNamedBy } from '../ask-options.js';
 import { answerMark, answerReply, actSettlesDecision, askStands, isPointerThread, normalizeRequestFields, openerReply, requestKey, roundLetter, standingAsk, validTno, type ReplyAct, type RequestFields, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
+import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
 import { requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { numberItems } from './thread-message-numbers.js';
@@ -73,6 +74,8 @@ export interface WithRequestsOpts {
   said?: readonly SaidLine[] | null;
   /** What a door sets by id on one thread (thread-message-numbers.ts ItemStamps: a reply's TL;DR, reply-to or snooze, the artifacts). */
   items?: ItemStamps | null;
+  /** The session turn this write is for (turn-wrote.ts turnWritingNow), when known: its two doors are one reply. */
+  turn?: TurnWrite | null;
 }
 
 /** `next` with its numbers, replies and acts (see the header), the marks it leaves, and the places of the lines' words it refused. Pure. */
@@ -167,7 +170,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const line = saidFor(o.said, e.t.id);
       const checked = line ? validateSaid(e, line, before, homesNow) : null;
       if (checked) refused.push(...checked.refused);
-      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null);
+      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null);
     }
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs);
     if (o.acts) {
