@@ -66,6 +66,8 @@ describe('the greyed stay is only a look over what he pressed', () => {
       for (const [k, v] of r.props) {
         // Kept out of the way as it stands: relative only places what is drawn over it.
         if (k === 'position' && v === 'relative') continue
+        // No fade of its own: the new look is there at once, and nothing moves.
+        if (k === 'transition' && v === 'none') continue
         if (!LOOK.test(k)) bad.push(`${r.file}: ${r.selector} { ${k}: ${v} }`)
       }
     }
