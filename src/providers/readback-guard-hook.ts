@@ -60,7 +60,7 @@
  * WALNUT_READBACK_GUARD=0 on the server.
  */
 import { createHash } from 'node:crypto'
-import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
+import { slimAwk, tightAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import { READBACK_REPORT_OPS, TASK_MESSAGE_OPS, OWN_READ_MESSAGE, OWN_READ_BLOCK, OWN_OUTPUT_FAILED, QUOTE_LEAD, QUOTE_LEAD_OWN, OWN_FINDING,
   USER_SPEAKER, USER_SPEAKER_AFTER, RELAY_OF, NOT_HIM, UNCHECKED_HEADING, CHECK_HANDOFF, READ_IDS_KEPT_BYTES, READ_FLAGS_KEPT_BYTES, PEER_NAMED_KEPT_BYTES, PEER_NAMED_IDS_MAX,
@@ -1467,7 +1467,8 @@ ${OLD_REPORT_VARS}
 }
 `
 
-const PROGRAM_TEXT = slimAwk(VARS + JESC_AWK + PROGRAM)
+/** (Without its comments, indentation and the spaces between tokens: every hook script fits one argv string of 100 KB.) */
+const PROGRAM_TEXT = tightAwk(slimAwk(VARS + JESC_AWK + PROGRAM))
 /** The program's file, named by its content: a session of another Walnut version, or of another role, reads its own. */
 const programFile = (text: string): string => `rb-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.awk`
 /**
@@ -1477,7 +1478,7 @@ const programFile = (text: string): string => `rb-${createHash('sha256').update(
  */
 const place = (text: string): string => `d="\${TMPDIR:-/tmp}/walnut-readback-$(id -u)"; p="$d/${programFile(text)}"`
 const OWN = '[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 0'
-const AWK = 'umask 077; [ -O "$p" ] && WRB_DIR="$d" WRB_NAME="$WRB_NAME" LC_ALL=C awk -f "$p" 2>/dev/null'
+const AWK = 'umask 077; [ -O "$p" ] && WRB_DIR="$d" LC_ALL=C awk -f "$p" 2>/dev/null'
 /**
  * A turn's end, or the call after it, moves each rewritten state file over its old one (a rename is
  * whole), with what other calls appended after the turn end read it (its `.done` holds the bytes it read).
@@ -1494,7 +1495,7 @@ const RUN = [AWK, SWAP, 'exit 0'].join('\n')
  */
 const MKDIR = '[ -d "$d" ] || (umask 077; mkdir -p "$d" && chmod 700 "$d") 2>/dev/null'
 /** Prompts that came before this version's program was on this host (READBACK_PROMPT_COMMAND), read now, at their own time, before this call. */
-const PENDING = 'for q in "$d"/q-*.ups; do [ -f "$q" ] || continue; t=${q##*/q-}; mv -f "$q" "$q.$$" 2>/dev/null || continue; [ -O "$p" ] && WRB_LATE=1 WRB_NOW=${t%%-*} WRB_DIR="$d" WRB_NAME="$WRB_NAME" LC_ALL=C awk -f "$p" <"$q.$$" 2>/dev/null; rm -f "$q.$$"; done'
+const PENDING = 'for q in "$d"/q-*.ups; do [ -f "$q" ] || continue; t=${q##*/q-}; mv -f "$q" "$q.$$" 2>/dev/null || continue; [ -O "$p" ] && WRB_LATE=1 WRB_NOW=${t%%-*} WRB_DIR="$d" LC_ALL=C awk -f "$p" <"$q.$$" 2>/dev/null; rm -f "$q.$$"; done'
 const guardCommand = (text: string): string => [
   place(text),
   MKDIR,
@@ -1552,7 +1553,8 @@ export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env, userNam
   if (env.WALNUT_READBACK_GUARD === '0') return null
   const words = userNameWords(userName)
   const run = leads ? LEAD : WORKER
-  const named = (command: string): string => words.length ? `WRB_NAME=${shQuote(words.join('|'))}\n${command}` : command
+  // (Exported once, on a line of its own: each run of the program reads it, and the commands in the settings stay short.)
+  const named = (command: string): string => words.length ? `WRB_NAME=${shQuote(words.join('|'))}\nexport WRB_NAME\n${command}` : command
   const check = { type: 'command', command: named(run.check), timeout: HOOK_TIMEOUT_SECS }
   return {
     PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: named(run.pre) }] }],

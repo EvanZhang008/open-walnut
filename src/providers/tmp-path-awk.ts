@@ -93,3 +93,75 @@ export function shQuoteAwk(program: string): string {
 export function slimAwk(program: string): string {
   return program.split('\n').filter((l) => !/^[ \t]*#/.test(l)).map((l) => l.replace(/^[ \t]+/, '')).filter((l) => l !== '').join('\n')
 }
+
+const AWK_WORD = /[A-Za-z0-9_.$]/
+/** After these a `/` opens a regex; after a name, a number, `)` or `]` it divides. */
+const REGEX_AFTER = '(,~=&|{;:?!'
+const REGEX_AFTER_WORDS = ['return', 'print', 'printf', 'in', 'else', 'do']
+const lastWord = (code: string): string => /[A-Za-z_][A-Za-z0-9_]*$/.exec(code)?.[0] ?? ''
+
+/**
+ * An awk program without the spaces between its tokens that no awk needs, and without a comment at a line's end:
+ * about a ninth of the readback check's program (2026-12-23: it had grown to 106 KB against the 100 KB an argv
+ * string may hold, and main went red). awk reads `a = b ", " c` and `a=b", "c` as the same tokens. A space stays
+ * where it separates two words (`else if`, `k in A`, `x y`), before `(` after a name, `)`, `]` or a string (`x (y)`
+ * joins x to y, `x(y)` calls x), between two signs (`a - -b`), and before a `/` after a name. Strings and regex
+ * literals are copied as they are. A `/` where neither a regex nor a division is known to stand throws, so an
+ * edit this cannot read fails the build of the program instead of changing what it does.
+ */
+export function tightAwk(program: string): string {
+  return program.split('\n').map(tightAwkLine).filter((l) => l !== '').join('\n')
+}
+
+function tightAwkLine(line: string): string {
+  let out = ''
+  const n = line.length
+  for (let i = 0; i < n;) {
+    const c = line[i]
+    if (c === '"') {
+      let j = i + 1
+      while (j < n && line[j] !== '"') j += line[j] === '\\' ? 2 : 1
+      if (j >= n) throw new Error(`tightAwk: a string with no end: ${line.slice(0, 80)}`)
+      out += line.slice(i, j + 1); i = j + 1
+    } else if (c === '#') {
+      break
+    } else if (c === '/') {
+      const code = out.trimEnd()
+      const prev = code.slice(-1)
+      const regex = prev === '' || REGEX_AFTER.includes(prev) || (AWK_WORD.test(prev) && REGEX_AFTER_WORDS.includes(lastWord(code)))
+      if (!regex) {
+        if (!AWK_WORD.test(prev) && prev !== ')' && prev !== ']') throw new Error(`tightAwk: a "/" it cannot read: ${line.slice(Math.max(0, i - 40), i + 40)}`)
+        out += c; i++
+        continue
+      }
+      let j = i + 1
+      let bracket = false
+      for (; j < n; j++) {
+        const d = line[j]
+        if (d === '\\') j++
+        else if (bracket) bracket = d !== ']'
+        else if (d === '[') { bracket = true; if (line[j + 1] === '^') j++; if (line[j + 1] === ']') j++ }
+        else if (d === '/') break
+      }
+      if (j >= n) throw new Error(`tightAwk: a regex with no end: ${line.slice(0, 80)}`)
+      out += line.slice(i, j + 1); i = j + 1
+    } else if (c === ' ' || c === '\t') {
+      let j = i
+      while (j < n && (line[j] === ' ' || line[j] === '\t')) j++
+      const prev = out.slice(-1)
+      const next = line[j] ?? ''
+      const word = AWK_WORD.test(prev)
+      let keep = false
+      if (prev === '' || next === '' || next === '#') keep = false
+      else if (word && AWK_WORD.test(next)) keep = true
+      else if (next === '(') keep = prev === ')' || prev === ']' || prev === '"' || (word && !['if', 'while', 'for'].includes(lastWord(out)))
+      else if ('+-'.includes(prev) && '+-'.includes(next)) keep = true
+      else if (word && next === '/') keep = true
+      if (keep) out += ' '
+      i = j
+    } else {
+      out += c; i++
+    }
+  }
+  return out.trimEnd()
+}
