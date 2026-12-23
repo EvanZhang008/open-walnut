@@ -180,6 +180,16 @@ describe('the task above always hears of what stays broken', () => {
     expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
   });
 
+  // 2026-12-23: production restarted every 12 minutes for hours; a kind that waits longer than that is never judged.
+  it.each((Object.keys(BROKEN) as WatchKind[]).filter((k) => k !== 'host-away'))('%s is found while the server restarts every ten minutes', async (kind) => {
+    const w = world(T0);
+    BROKEN[kind](w);
+    const from = w.now;
+    w.reads = { ...w.reads, settled: (now, forMs = 10 * MIN) => (now - from) % (10 * MIN) >= forMs };
+    await w.runTo(from + 15 * HOUR);
+    expect(w.sent.length).toBeGreaterThan(0);
+  });
+
   it('the first record waits until hosts settled', async () => {
     const w = world(T0);
     w.ledger = null;

@@ -19,6 +19,7 @@ import { MAX_CONSECUTIVE_CHECK_ERRORS } from '../../providers/trigger-check-core
 import { SIGNED_OUT_WORDS } from '../../providers/trigger-sign-in-core.js';
 import { CHECK_STALL_GRACE_MS, checkStallOf } from '../routines/check-stalls.js';
 import { hostAwayOf, type HostAwayClock } from '../routines/host-away.js';
+import { HOST_REPORTS_SETTLE_MS } from '../routines/missed-runs.js';
 import { watchDueAt } from '../sessions/task-watch.js';
 import { askedHosts, missedDue, type AskedSignIn } from './due.js';
 import type { LoopFault } from './loops.js';
@@ -60,8 +61,8 @@ export interface WatchReads {
   mainTaskId(): Promise<string | undefined>;
   linkUp(host: string, from: number, to: number): boolean;
   awayClock: HostAwayClock;
-  /** False right after this machine woke or the server started: hosts and clocks are still catching up. */
-  settled(now: number): boolean;
+  /** False for `forMs` (default: until a silent host counts as away) after this machine woke or the server started. */
+  settled(now: number, forMs?: number): boolean;
   slept(from: number, to: number): number;
   letters(): Promise<AskedSignIn[]>;
   /** Whether two names are one machine: a check and a letter may name it by different aliases. */
@@ -230,7 +231,8 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
       upAfterMs: 2 * HOUR,
       async faults(now) {
         const out: WatchFault[] = [];
-        if (!r.settled(now)) return null;
+        // Clocks and unsent runs catch up in seconds; a longer wait never ends on a day of a deploy every 12 minutes (2026-12-23).
+        if (!r.settled(now, HOST_REPORTS_SETTLE_MS)) return null;
         const late = (atMs: number): boolean => awake(atMs, now) > CLOCK_LATE_MS;
         for (const job of await r.jobs()) {
           if (job.check || !job.enabled || job.schedule.kind !== 'at') continue;
@@ -279,7 +281,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
       async faults(now) {
         const owing = (await triggers(true)).filter((j) => j.state.due?.some((d) => d.atMs <= now));
         // Its host may still hold a fire this machine slept through.
-        if (!r.settled(now)) return null;
+        if (!r.settled(now, HOST_REPORTS_SETTLE_MS)) return null;
         if (!owing.length) return [];
         const letters = await r.letters();
         const sameHost = await r.sameHost([...new Set([...owing.flatMap((j) => (j.state.due ?? []).flatMap((d) => (d.signIn ? [d.signIn.host] : []))), ...askedHosts(letters)])]);

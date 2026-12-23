@@ -174,11 +174,11 @@ export const hostAwayClock: HostAwayClock = {
 };
 
 /** False right after this machine woke or the server started: links are still coming back. */
-export function hostsSettled(now: number): boolean {
-  if (ownWakeExplains(now) || now - lastHostSignalAt() < HOST_AWAY_SETTLE_MS) return false;
+export function hostsSettled(now: number, forMs = HOST_AWAY_SETTLE_MS): boolean {
+  if (ownWakeExplains(now) || now - lastHostSignalAt() < forMs) return false;
   const woke = lastWokeAt();
-  if (woke !== undefined && now - woke < HOST_AWAY_SETTLE_MS) return false;
-  return process.uptime() * 1000 >= HOST_AWAY_SETTLE_MS;
+  if (woke !== undefined && now - woke < forMs) return false;
+  return process.uptime() * 1000 >= forMs;
 }
 
 function defaultDeps(): HostAwayDeps {
