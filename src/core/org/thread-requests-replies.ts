@@ -15,6 +15,9 @@
  * - A decision put to him (entered, changed, or kept by no reply yet) as an ask reply; asked again
  *   while he has not answered it, that same reply; a new decision after he answered one is a new reply,
  *   whatever its words (finding 1).
+ * - The first post's own words given again with it (thread-one-body.ts) are the first post: a decision
+ *   takes the place of the post's copy, one reply; a result gives that copy its kind. Other words
+ *   later never overwrite them: they are a reply of their own, and the old question is history (read).
  * - The words of one turn in several writes are one reply: same time, one holding the other, or the
  *   same session within SAME_REPLY_MS; never an ask absorbing a result (finding 9).
  * - The kind: the agent's own word when the write carries its line's (threads_reply_said, reply-said.ts
@@ -36,6 +39,8 @@ import type { SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
 import { numbersKept } from './thread-readable.js';
 import { exchangesOf, type ViewThread } from './thread-view.js';
+import { oneMessage } from './thread-one-body.js';
+import { isOpenerCopy } from './thread-message-fields.js';
 
 /** Words written by one session for one request within this time are one reply. */
 export const SAME_REPLY_MS = 2 * 60_000;
@@ -175,12 +180,14 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
     const asks = t.state === 'needs' && !t.closed && (!!t.ask || !!t.options?.length);
     // Asked now, or asked while nothing kept it (a thread numbered now, a decision put while the switch was off).
     if (asks && (base.state !== 'needs' || base.askId !== t.askId || base.ask !== t.ask || optionsSig(base) !== optionsSig(t) || !holdsAsk(e))) {
-      push(latest, { at: t.needsAt ?? at, text: descriptionOf(t) ?? t.ask ?? '', kind: 'ask', from: 'ask', ...askOf(t, 'ask') });
+      // A letter's or a Board choice's thread keeps no `needsAt`: asked when its first post was.
+      push(latest, { at: t.needsAt ?? (before ? undefined : e.opener?.at) ?? at, text: descriptionOf(t) ?? t.ask ?? '', kind: 'ask', from: 'ask', ...askOf(t, 'ask') });
     }
   }
   for (const [key, evs] of events) {
     const head = e.head(key);
-    if (head) fileOne(head, e.round(key, FIRST_ROUND), coalesce(evs), at, saidOn);
+    const post = e.opener?.req !== undefined && requestKey(e.opener.req, e.opener.reqNode) === key ? e.opener : undefined;
+    if (head) fileOne(head, e.round(key, FIRST_ROUND), coalesce(evs), at, saidOn, post);
   }
 }
 
@@ -262,9 +269,10 @@ function findLast<T>(xs: readonly T[], f: (x: T) => boolean): number { for (let 
 
 /**
  * `saidOn`: threads_reply_said is on (the caller reads the switch). A stored reply's `said` mark acts
- * only then; with it off the mark is kept and ignored, so every kind follows today's rule.
+ * only then; with it off the mark is kept and ignored, so every kind follows today's rule. `post`: the
+ * thread's first post, when this is its request.
  */
-function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string, saidOn: boolean): void {
+function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string, saidOn: boolean, post?: { text: string; at: string }): void {
   const mergedKind = (r: { kind: ReplyKind; said?: true }, ev: { kind: ReplyKind; said?: true }): ReplyKind => mergedKindOf(saidOn ? r : { kind: r.kind }, ev);
   // Capped like an answer slot (the chat keeps the whole reply).
   const ev = whole.text.length > THREAD_ANSWER_MAX ? { ...whole, text: whole.text.slice(0, THREAD_ANSWER_MAX) } : whole;
@@ -281,10 +289,17 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string, sa
     const place = replies.reduce((n, r) => Math.max(n, replyPlace(r.name)), 0) + 1;
     replies.push({ name: `${round}${place}`, filedAt: at, ...withoutUndef(ev) } as ThreadReply);
   };
+  const rewordsPost = (r: ThreadReply): boolean => !!post && oneMessage(post, r) && !holds(r.text, ev.text);
   if (ev.kind === 'ask') {
     // Asked again while he has not answered it: the decision is stored once. Any other: a reply of its own.
     const open = findLast(replies, (r) => r.kind === 'ask' && !actSettlesDecision(r.acted?.how) && (!r.askId || !ev.askId || r.askId === ev.askId));
-    if (open >= 0) merge(open);
+    const first = open < 0 && post && oneMessage(post, ev) ? replies.findIndex((r) => isOpenerCopy(r) && !r.acted) : -1;
+    if (first >= 0) merge(first);
+    else if (open >= 0 && rewordsPost(replies[open]!)) {
+      const { ask: _q, options: _o, askId: _i, ...old } = replies[open]!;
+      replies[open] = { ...old, kind: 'update', acted: { at, how: 'legacy' } };
+      append();
+    } else if (open >= 0) merge(open);
     else append();
   } else {
     const same = replies.findIndex((r) => norm(r.text) === norm(ev.text));
@@ -294,7 +309,8 @@ function fileOne(head: HeadRef, round: string, whole: ReplyEvent, at: string, sa
       const r = replies[same]!;
       if (r.acted || r.kind === 'ask' || (mergedKind(r, ev) === r.kind && ((saidOn && r.said) || !ev.said))) return;
       merge(same, true);
-    } else if (lr && !lr.acted && lr.kind !== 'ask' && (lr.at === ev.at || holds(lr.text, ev.text) || (sameSession(lr, ev) && Date.parse(at) - Date.parse(lr.filedAt) <= SAME_REPLY_MS))) {
+      if (isOpenerCopy(r) && post && oneMessage(post, ev)) replies[same] = { ...replies[same]!, from: r.from };
+    } else if (lr && !lr.acted && lr.kind !== 'ask' && (lr.at === ev.at || holds(lr.text, ev.text) || (!rewordsPost(lr) && sameSession(lr, ev) && Date.parse(at) - Date.parse(lr.filedAt) <= SAME_REPLY_MS))) {
       merge(replies.length - 1);
     } else append();
   }

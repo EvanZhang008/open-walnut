@@ -89,7 +89,8 @@ export function aboutObjects(w: ObjectWords): Set<string> {
   return out;
 }
 
-const threadWords = (t: OrgThread): ObjectWords => ({ ref: t.opener?.ref, title: t.title, text: t.opener?.text });
+/** What the first post said beside its summary is in the Description (thread-one-body.ts), so both are its words. */
+const threadWords = (t: OrgThread): ObjectWords => ({ ref: t.opener?.ref, title: t.title, text: t.opener && [t.opener.text, t.description].filter(Boolean).join('\n\n') });
 
 /**
  * The open thread of `threads` that names an object `input` is about (the one written on last when

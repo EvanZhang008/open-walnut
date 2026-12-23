@@ -49,7 +49,7 @@ export function namedRepliesRead(t: OrgThread, named: readonly NamedReply[], sha
       if (x.acted) return { n, box, reply: x, code: 'already_read' };
       // Its words as the thread's summary: the old entry that holds them is read with it, when unread now.
       const got = x.from === 'summary' ? nodeEntriesOn(t, [{ id: 'description', at: x.at }], shared) : null;
-      return { n, box, reply: x, ask: true, ...(got?.read.description !== undefined ? { seen: { id: 'description', at: x.at } } : {}) };
+      return { n, box, reply: x, ask: true, ...((got?.read.description ?? got?.read.opener) !== undefined ? { seen: { id: 'description', at: x.at } } : {}) };
     }
     if (x.from === 'opener' || x.from === 'summary') {
       const id = x.from === 'opener' ? 'opener' : 'description';

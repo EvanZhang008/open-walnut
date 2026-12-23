@@ -13,6 +13,7 @@ import { markThreadsReadOnly, setKeptFreeze } from './thread-kept.js';
 import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';
 import { readBefore } from './reply-turn-read.js';
 import { releaseHeldAsks } from './thread-held-ask-release.js';
+import { withOneBody } from './thread-one-body.js';
 import { askWaitsOn } from './thread-held-ask.js';
 import { stampEntered, type EntryInputs } from './thread-entered.js';
 import { entryInputsFor } from './thread-group-fields.js';
@@ -299,6 +300,11 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // whatever door filed it (thread-held-ask-release.ts).
   const asked = mutate;
   mutate = (cur) => { const r = asked(cur); const file = releaseHeldAsks(r.file, new Date().toISOString()); return file === r.file ? r : { ...r, file, out: freshOut(r.out, file) as typeof r.out }; };
+  // What an opening write says to him is stored once, whichever way opened it (thread-one-body.ts).
+  if (!opts.move) {
+    const opens = mutate;
+    mutate = (cur) => { const r = opens(cur); const file = withOneBody(cur, r.file, reqAt); return file === r.file ? r : { ...r, file, out: freshOut(r.out, file) as typeof r.out }; };
+  }
   // threads_chat_first: a chat-only thread this write changed is a card from now on, unless the write is
   // his message's filing or Walnut's bookkeeping (thread-chat-only-write.ts), so no turn end removes it.
   if (!opts.keepsChatOnly) {

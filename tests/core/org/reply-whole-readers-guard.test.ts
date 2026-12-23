@@ -26,6 +26,7 @@ function walk(dir: string, out: string[] = []): string[] {
 
 /** Each code line that names the field, by file, with what it does. */
 const NAMED: Record<string, string> = {
+  'src/core/org/thread-one-body.ts': 'writes it, with its digest, for a question opened with one text longer than a reply holds; reads it only through descriptionOf',
   'src/core/org/thread-reply-view.ts': 'descriptionOf, the one reader, which reads it only beside its reply (replyKey); asideStale, which says the next write drops it',
   'src/core/org/thread-view.ts': 'the view thread type (ViewThread), read only through descriptionOf',
   'src/core/org/thread-reply-fields.ts': 'the stored thread\'s type (OrgThread extends it), no reader',
@@ -84,7 +85,8 @@ describe('a reply whole is read only through descriptionOf', () => {
  * small model, an agent's answer or a push would grow it eight times.
  */
 const CALLERS: Record<string, [number, string]> = {
-  'src/core/org/one-record-look.ts descriptionOf': [3, 'the look at one record per message: whether each word a thread says today is kept after, counted on the server and never handed on'],
+  'src/core/org/thread-one-body.ts descriptionOf': [3, 'the opening write\'s one message, and whether a later write asks it in other words: compared on the server and never handed on'],
+  'src/core/org/one-record-look.ts descriptionOf': [2, 'the look at one record per message: whether each word a thread says today is kept after, counted on the server and never handed on'],
   'src/core/org/answered-since.ts descriptionOf': [1, 'whether the summary\'s own words only hold the work (onlyHoldsWork): read whole, never handed on'],
   'src/core/org/thread-answered-readable.ts descriptionOf': [1, 'whether a card holds something to read: never answered with nothing to read (its description whole, or an answer)'],
   'src/core/org/thread-requests.ts descriptionOf': [1, 'threads_requests: a decision from before numbers read as its ask reply, the words the card shows for it'],

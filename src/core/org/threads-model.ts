@@ -2450,7 +2450,7 @@ export interface OpenThreadInput {
   same_ask_reason?: string;
   /** With state needs: the choices he picks from (thread-options.ts). */
   options?: unknown;
-  /** The card's summary (as thread_update's reply); with none, a needs thread opened by an agent shows its opener as the summary. */
+  /** The card's summary (as thread_update's reply); with none, a needs thread opened by an agent shows its opener as the summary. The store keeps the two as one message: thread-one-body.ts. */
   reply?: string;
   /** threads_explicit_open: what he asked and why (OrgThread.description; thread-label-check.ts). */
   description?: string;

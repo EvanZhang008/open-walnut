@@ -30,6 +30,13 @@ Two rules the user set and every part below serves:
   who never saw the chat (2026-11-23: "the thread should be readable self contained"), and never
   say his own message back to him ("my words are sometimes messy; summarize it, or just say the matter").
 
+- **What the opening write says to him is one message** (2026-12-23: "why this one is 2 message bit
+  confused"). An opener may hand a first post and a summary; `src/core/org/thread-one-body.ts`, on
+  the one path every write takes, stores the summary (with none, the first post) as the first post's
+  words and the summary's, and puts what else the first post said under the Description. The
+  decision's reply takes the place of the first post's copy among the replies. Asked again in other
+  words, the old ones are read and go behind Earlier. Threads opened before stay as they are.
+
 ## The default instructions (what agents are told) and where each lives
 
 | Text | File | Reaches |

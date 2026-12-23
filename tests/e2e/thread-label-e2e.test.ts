@@ -50,7 +50,8 @@ async function op(name: string, args: Record<string, unknown>): Promise<Record<s
 }
 const held = async () => threadsHeldText((await threadsHeldFor(await getTask(flow.taskId)))!) ?? ''
 /** A node's own open, each with words of its own (an open about what another names would join it: thread-one-object-join.ts). */
-const nodeOpen = (title: string) => ({ from: 'node', title, text: `${title}: a note for the runner beans.`, state: 'answered', reply: `${title}: settled this week.` })
+// One text: a summary beside it would put the text in the description (thread-one-body.ts).
+const nodeOpen = (title: string) => ({ from: 'node', title, text: `${title}: settled this week, a note for the runner beans.`, state: 'answered' })
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Stake the beans', project: 'Garden' })
@@ -115,7 +116,7 @@ describe('every open thread has a description, asked for and never refused', () 
     expect(joined.json.to_fix).toBeUndefined()
     // Neither gives one: the joined answer says what is missing.
     const gate = await create({ ...nodeOpen('Gate hinge SHED-1300') })
-    const oil = await create({ from: 'node', title: 'SHED-1300 oil', text: 'Oil for SHED-1300.', state: 'answered', reply: 'Oiled it.' })
+    const oil = await create({ from: 'node', title: 'SHED-1300 oil', text: 'Oil for SHED-1300: oiled it.', state: 'answered' })
     expect(oil.json.joined?.into).toBe(gate.json.thread.id)
     expect(oil.json.to_fix).toBe(`${gate.json.thread.id}: no description yet: ${describeCall(gate.json.thread.id)}.`)
   }, 60_000)

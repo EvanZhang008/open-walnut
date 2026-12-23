@@ -426,7 +426,7 @@ defineOp({
 /** Thread_create's arguments, named here so a refusal can list them. */
 const CREATE_INPUT = {
   title: THREAD_TITLE.describe('A few words, in the language you write to the user'),
-  text: z.string().min(1).max(16000).optional().describe('The first post (not with chat): what reached you and what he needs to know or decide, Markdown'),
+  text: z.string().min(1).max(16000).optional().describe('The first post (not with chat): what reached you and what he needs to know or decide, Markdown. With reply, the reply is what he reads and the rest of this goes to the description'),
   reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Give it with answered too; a needs card without it shows the post\'s first line (a long post is refused)'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node', 'chat']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding), chat (his chat, where your rules say so)'),
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`With chat: the thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),

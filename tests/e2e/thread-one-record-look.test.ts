@@ -34,11 +34,14 @@ it('is null, then counts the store once made, and changes no thread', async () =
   expect(JSON.parse((await call('GET', '/api/v1/org/threads-one-record')).text)).toEqual({ report: null })
   const opened = await call('POST', `/api/v1/tasks/${task}/threads/open`, { title: 'Pruning the pears', text: 'The pears are bare now and can be pruned.', from: 'node', state: 'answered' })
   expect(opened.status, opened.text).toBeLessThan(300)
+  // A text and a summary of one opening write: one message, so the coming conversion joins nothing (thread-one-body.ts).
+  const both = await call('POST', `/api/v1/tasks/${task}/threads/open`, { title: 'The plum tree', text: 'You asked how the plums do.', reply: 'The plums set well after the pear blossom.', from: 'node', state: 'answered' })
+  expect(both.status, both.text).toBeLessThan(300)
   const list = async () => JSON.stringify((JSON.parse((await call('GET', `/api/v1/tasks/${task}/threads`)).text) as { threads: Array<{ messages: unknown; opener?: unknown; state: string }> }).threads.map((t) => [t.state, t.messages, t.opener]))
   const before = await list()
   await runLook()
   const { report } = JSON.parse((await call('GET', '/api/v1/org/threads-one-record?all=1')).text) as { report: { threads: number; rows: Array<{ thread: string; node: string }>; totals: Record<string, unknown> } }
-  expect(report).toMatchObject({ threads: 1, totals: { lost: 0, extra: 0, messages: [1, 1] } })
+  expect(report).toMatchObject({ threads: 2, totals: { lost: 0, extra: 0, back: 0, joined: 0, messages: [2, 2] } })
   expect(report.rows[0]!.node).toBe(task)
   expect(JSON.stringify(report)).not.toMatch(/pear/i)
   expect(await list()).toBe(before)

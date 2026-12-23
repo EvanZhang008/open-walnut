@@ -31,6 +31,7 @@
 import { newReplyId, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { FIRST_ROUND, type ThreadReply } from './thread-requests.js';
 import { fileCarried } from './thread-requests-replies.js';
+import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Edit, Msg } from './thread-requests-edit.js';
 import { cleanedItem, isOpenerCopy, REPLY_ID_RE, validItemRef, validN, validTldr, validWriter, artifactsOf, type ItemRec, type ItemStamps, type ItemWas, type ItemRef, type ReplyItemFields } from './thread-message-fields.js';
@@ -203,7 +204,7 @@ function carryFirstPosts(edits: readonly Edit[], curThreads: ReadonlyMap<string,
     const head = kept && key ? kept.head(key) : null;
     if (!kept || !key || !head) { for (const id of gone) repoint.set(id, null); continue; }
     const id = first.id && REPLY_ID_RE.test(first.id) ? first.id : newId(`${o.node}|${kept.t.id}|${o.at}|carried|${e.t.id}`);
-    const read = (first.replies ?? []).find(isOpenerCopy)?.acted;
+    const read = (first.replies ?? []).find((r) => isOpenerCopy(r) || oneMessage(first, r))?.acted;
     fileCarried(head, kept.round(key, FIRST_ROUND), {
       at: first.at, filedAt: o.at, kind: 'update', from: 'summary', text: first.text.slice(0, THREAD_ANSWER_MAX), id,
       ...(validN(first.n) ? { was: { thread: e.t.id, n: first.n } } : {}),

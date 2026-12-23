@@ -131,7 +131,7 @@ export function threadToDocs(t: OrgThread, node: ThreadNode): Doc[] {
     const words = v.messageIds.map((id) => byId.get(id)?.text ?? '').filter(Boolean);
     const replies = v.replies.map((r) => r.text);
     // A first post with no reply for it yet (an older shape): its words are the request's.
-    if (head === 'opener' && t.opener && !v.replies.some((r) => r.from === 'opener')) words.push(t.opener.text);
+    if (head === 'opener' && t.opener && !v.replies.some((r) => r.from === 'opener' || r.text.trim() === t.opener!.text.trim())) words.push(t.opener.text);
     if (v === summaryOwner) replies.push(summary!);
     const at = [v.at, ...v.replies.map((r) => r.at), v === summaryOwner ? t.replyAt : undefined]
       .reduce<string>((a, b) => (b && ms(b) > ms(a) ? b : a), v.at);

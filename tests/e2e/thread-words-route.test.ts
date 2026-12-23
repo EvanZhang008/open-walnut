@@ -50,12 +50,14 @@ describe('his words on a thread', () => {
 
   it('are refused once it is merged into another, which keeps its own', async () => {
     const [from, into] = [await open('Potting soil'), await open('Watering cans')]
+    const own = (await stored(into.id))!.description
+    expect(own).toMatch(/^Why Watering cans\./)
     expect((await patch(from.id, { merge_into: into.id })).status).toBe(200)
     for (const body of [{ title: 'Potting soil, two bags' }, { description: 'For the beans.' }]) {
       const res = await patch(from.id, body)
       expect(res.status).toBe(409)
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe('thread_merged')
     }
-    expect(await stored(into.id)).toMatchObject({ title: 'Watering cans', description: 'Why Watering cans.' })
+    expect(await stored(into.id)).toMatchObject({ title: 'Watering cans', description: own })
   })
 })
