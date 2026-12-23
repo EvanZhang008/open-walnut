@@ -2,8 +2,8 @@ name: Release
 
 # Two channels, one workflow (docs/reference/releasing.md):
 #
-#   stable   automatic, once a day (jobs `promote-*`, checked when CI finishes on
-#            main and hourly): the newest nightly that has been out 24 hours,
+#   stable   automatic, about twice a day (jobs `promote-*`, checked when CI finishes on
+#            main and hourly): the newest nightly that has been out 12 hours,
 #            when it carries something new and installs and starts on fresh
 #            Linux and macOS runners, becomes the next patch (pre-1.0; a
 #            breaking change makes the next minor). Published as dist-tag `latest`,
@@ -14,7 +14,7 @@ name: Release
 #            Either way its GitHub Release holds the compiled files and install.sh,
 #            and then gets the Homebrew formula, the Mac app and (for two more
 #            releases) the old Node archives (release-archives.yml).
-#   nightly  about every six hours (checked when CI finishes on main and on the
+#   nightly  at once (checked when CI finishes on main and on the
 #            schedule; and by hand): the newest commit on main that CI passed,
 #            when it is not the last nightly (jobs `nightly-*`). Published as
 #            `X.Y.(Z+1)-nightly.YYYYMMDD.N` under dist-tag `nightly`. Nothing is
@@ -102,7 +102,7 @@ on:
         type: boolean
         default: false
       dry_run:
-        description: 'stable: plan, build and smoke-test the newest nightly now (no 24h soak) and run its files on every system, publish nothing'
+        description: 'stable: plan, build and smoke-test the newest nightly now (no soak) and run its files on every system, publish nothing'
         type: boolean
         default: false
       check:
@@ -553,7 +553,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
-      - name: The nightly that has been out 24 hours, if it carries something new
+      - name: The nightly that has been out long enough, if it carries something new
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}

@@ -35,7 +35,9 @@ env:
 jobs:
   # Playwright specs with their own config and fixture server, and specs whose gate
   # opens only with an environment the shared fixture cannot hold for every spec.
-  # One step each, on its own port; a failed step leaves the next ones running.
+  # One step each, on its own port; a failed step leaves the next ones running. Each has its own
+  # --output: Playwright empties its output directory first, so one shared by all kept only the last
+  # step's traces (2026-12-22: replica-away-notes failed and its trace was gone).
   browser-own-fixtures:
     name: Browser specs with their own fixture
     if: github.event.schedule != '17 8 * * 0'
@@ -74,60 +76,60 @@ jobs:
       - name: Cloud host (a real replica beside the Mac)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { PW_WORKERS: '1' }
-        run: bun x playwright test -c tests/e2e/browser/cloud-host.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/cloud-host.config.ts --project=chromium --output=test-results/cloud-host
       - name: Cloud host, as the second Mac
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { PW_WORKERS: '1' }
-        run: bun x playwright test -c tests/e2e/browser/cloud-host-other-mac.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/cloud-host-other-mac.config.ts --project=chromium --output=test-results/cloud-host-other-mac
       - name: Cloud host, the link going silent
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { PW_WORKERS: '1' }
-        run: bun x playwright test -c tests/e2e/browser/cloud-host-silent-link.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/cloud-host-silent-link.config.ts --project=chromium --output=test-results/cloud-host-silent-link
       - name: Cloud host, the link cut and flapping
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { PW_WORKERS: '1' }
-        run: bun x playwright test -c tests/e2e/browser/cloud-host-link-down.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/cloud-host-link-down.config.ts --project=chromium --output=test-results/cloud-host-link-down
       - name: Host server alone
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { PW_WORKERS: '1' }
-        run: bun x playwright test -c tests/e2e/browser/host-alone.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/host-alone.config.ts --project=chromium --output=test-results/host-alone
       - name: Host replica while the Mac sleeps
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { REPLICA_APP: built }
-        run: bun x playwright test -c tests/e2e/browser/replica.config.ts --project=chromium-desktop
+        run: bun x playwright test -c tests/e2e/browser/replica.config.ts --project=chromium-desktop --output=test-results/replica
       - name: Session commit (a real daemon and git repo)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: bun x playwright test -c tests/e2e/browser/session-commit.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/session-commit.config.ts --project=chromium --output=test-results/session-commit
       - name: Upload through a daemon swap (a real daemon replaced mid-upload)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: bun x playwright test -c tests/e2e/browser/daemon-swap-upload.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/daemon-swap-upload.config.ts --project=chromium --output=test-results/daemon-swap-upload
       - name: Warm session (the built server and SPA)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        run: bun x playwright test -c tests/e2e/browser/warm-session.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/warm-session.config.ts --project=chromium --output=test-results/warm-session
       - name: References in agent text (the built SPA and its own triage record)
         if: ${{ !cancelled() }}
         env: { PW_WORKERS: '1' }
-        run: bun x playwright test -c tests/e2e/browser/agent-text.config.ts --project=chromium
+        run: bun x playwright test -c tests/e2e/browser/agent-text.config.ts --project=chromium --output=test-results/agent-text
       - name: Changed tab compare (PW_COMPARE_FIXTURE)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { PW_COMPARE_FIXTURE: '1', PW_TEST_PORT: '3531' }
-        run: bun x playwright test tests/e2e/browser/diff-compare.spec.ts --project=chromium
+        run: bun x playwright test tests/e2e/browser/diff-compare.spec.ts --project=chromium --output=test-results/diff-compare
       - name: Task workspaces (PW_WORKSPACE_FIXTURE)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { PW_WORKSPACE_FIXTURE: '1', PW_TEST_PORT: '3515' }
-        run: bun x playwright test tests/e2e/browser/task-workspaces.spec.ts --project=chromium
+        run: bun x playwright test tests/e2e/browser/task-workspaces.spec.ts --project=chromium --output=test-results/task-workspaces
       - name: Update notice on the built SPA (PW_BUILT_SPA)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { PW_BUILT_SPA: '1', PW_TEST_PORT: '3532' }
-        run: WALNUT_WEB_STATIC_DIR="$PWD/dist/web/static" bun x playwright test tests/e2e/browser/unified-update-notice.spec.ts --project=chromium
+        run: WALNUT_WEB_STATIC_DIR="$PWD/dist/web/static" bun x playwright test tests/e2e/browser/unified-update-notice.spec.ts --project=chromium --output=test-results/unified-update-notice
       - name: Walnut's own /compact notice (MOCK_CONTEXT_FULL_AT)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { MOCK_CONTEXT_FULL_AT: '177000', MOCK_CONTEXT_WINDOW: '200000', PW_TEST_PORT: '3533' }
-        run: bun x playwright test tests/e2e/browser/walnut-command-notice.spec.ts --project=chromium
+        run: bun x playwright test tests/e2e/browser/walnut-command-notice.spec.ts --project=chromium --output=test-results/walnut-command-notice
       - name: Idle compaction row (WALNUT_IDLE_COMPACT_LEAD_MS)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         env: { WALNUT_IDLE_COMPACT_LEAD_MS: '3580000', MOCK_CONTEXT_WINDOW: '450000', PW_TEST_PORT: '3534' }
-        run: bun x playwright test tests/e2e/browser/compact-context.spec.ts --project=chromium
+        run: bun x playwright test tests/e2e/browser/compact-context.spec.ts --project=chromium --output=test-results/compact-context
       - name: Upload the traces
         if: failure()
         uses: actions/upload-artifact@v4

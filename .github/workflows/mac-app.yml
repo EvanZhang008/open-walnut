@@ -11,9 +11,8 @@ name: Mac app
 # (desktop/BundledRuntime.swift); an app from before the compiled file carried
 # that release's Node archive. release-archives.yml calls this once the files
 # are attached, and each app must start and serve the console
-# (scripts/desktop-smoke.mjs) before it is attached: the Apple silicon one from
-# what it carries, the Intel one (on this Apple silicon runner) by downloading
-# the arm64 build, as it does on such a Mac.
+# (scripts/desktop-smoke.mjs) before it is attached, each on a Mac of its own
+# architecture, from what it carries.
 #
 # The signing material lives only in the `release` environment, which only main
 # may use (Settings, Environments):
@@ -58,6 +57,10 @@ on:
         description: 'Build the app from this commit instead of the release tag (a trial: never attached)'
         type: string
         default: ''
+      rebuild:
+        description: 'Build an app again even when the release has its DMG'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,9 +70,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # An app whose DMG the release already has is finished: a re-run goes on to the
+  # cask without it (scripts/mac-app-legs.mjs).
+  legs:
+    name: The apps v${{ inputs.version }} still needs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      legs: ${{ steps.legs.outputs.legs }}
+    env:
+      VERSION: ${{ inputs.version }}
+      ALL: ${{ !inputs.attach || inputs.app_ref != '' || inputs.rebuild }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - id: legs
+        run: |
+          all=(); [ "$ALL" = true ] && all=(--all)
+          legs="$(bun scripts/mac-app-legs.mjs --version "$VERSION" "${all[@]}")"
+          echo "Building: $legs"
+          echo "legs=$legs" >> "$GITHUB_OUTPUT"
+
   app:
     name: Walnut.app ${{ inputs.version }} (${{ matrix.arch }})
-    runs-on: macos-26
+    needs: legs
+    if: needs.legs.outputs.legs != '[]'
+    # Each app on its own kind of Mac.
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     environment: release
     permissions:
@@ -77,7 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [arm64, x64]
+        include: ${{ fromJSON(needs.legs.outputs.legs) }}
     outputs:
       app: ${{ steps.shape.outputs.app }}
       signed: ${{ steps.signing.outputs.signed }}
@@ -204,8 +237,8 @@ jobs:
       # try breaks off), checks it is signed by the same developer, restarts into it,
       # and the new app installs the Walnut it carries (scripts/desktop-update-e2e.mjs).
       # A failure fails this job: its DMG is not attached, and the cask, which needs
-      # both, is not written. Apple silicon only: on this Apple silicon runner an Intel
-      # app updates to the Apple silicon build, which the arm64 job already runs.
+      # both, is not written. Apple silicon only: the update's own logic is the same on
+      # both, and one run of it per release is enough.
       - name: The previous release's app updates itself to this one
         if: steps.signing.outputs.signed == 'true' && matrix.arch == 'arm64'
         run: |
@@ -247,9 +280,13 @@ jobs:
   # Casks/: brew install --cask evanzhang008/tap/walnut.
   cask:
     name: Homebrew cask for v${{ inputs.version }}
-    needs: app
-    if: needs.app.outputs.app == 'true' && needs.app.outputs.signed == 'true' && inputs.attach && inputs.app_ref == ''
-    runs-on: macos-26
+    needs: [legs, app]
+    # `app` is skipped only when the release already has both DMGs.
+    if: >-
+      ${{ !cancelled() && needs.legs.result == 'success' && inputs.attach && inputs.app_ref == ''
+      && (needs.app.result == 'skipped'
+      || (needs.app.result == 'success' && needs.app.outputs.app == 'true' && needs.app.outputs.signed == 'true')) }}
+    runs-on: macos-26-intel
     timeout-minutes: 30
     permissions:
       contents: write
@@ -287,9 +324,13 @@ jobs:
           # Homebrew quarantines what it installs, as a browser does: Gatekeeper must take it.
           spctl -a -vv "$RUNNER_TEMP/brew-apps/Walnut.app" 2>&1 | tee "$RUNNER_TEMP/cask-assess.txt"
           grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/cask-assess.txt" || { echo "::error::the cask's Walnut.app is not a notarized Developer ID app"; exit 1; }
-          # This runner is Apple silicon: brew took the arm64 DMG, which carries the arm64 build.
-          ls "$RUNNER_TEMP/brew-apps/Walnut.app/Contents/Resources/release/v$VERSION/walnut-$VERSION-darwin-arm64" \
-            || ls "$RUNNER_TEMP/brew-apps/Walnut.app/Contents/Resources/release/v$VERSION/open-walnut-$VERSION-darwin-arm64.tar.gz"
+          # brew took this Mac's DMG, which carries this Mac's build.
+          mine=x64; [ "$(uname -m)" = arm64 ] && mine=arm64
+          ls "$RUNNER_TEMP/brew-apps/Walnut.app/Contents/Resources/release/v$VERSION/walnut-$VERSION-darwin-$mine" \
+            || ls "$RUNNER_TEMP/brew-apps/Walnut.app/Contents/Resources/release/v$VERSION/open-walnut-$VERSION-darwin-$mine.tar.gz"
+          # And the other one's DMG, by its own url and sha256.
+          other=arm; [ "$mine" = arm64 ] && other=intel
+          brew fetch --cask --arch="$other" --force walnut-release/cask/walnut
           brew uninstall --cask walnut-release/cask/walnut
           sh harness/scripts/release-leak-gate.sh "$RUNNER_TEMP/walnut.rb"
           gh release upload "v$VERSION" "$RUNNER_TEMP/walnut.rb" --clobber
