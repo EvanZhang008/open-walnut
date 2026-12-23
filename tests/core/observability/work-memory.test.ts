@@ -9,7 +9,8 @@ import {
   BURST_WORK_ROWS, READ_EVERY_MS, WORK_ROW_MAX_CHARS, WORK_WINDOW_MS, meteredStep, meteredWork, openWork, recentWork, startWorkMeter,
 } from '../../../src/core/observability/work-memory.js';
 import { _resetMemoryLedgerForTesting, sampleMemory, watchMemoryBurst } from '../../../src/core/observability/memory-ledger.js';
-import { meterRemoteWait, outsideRemoteWait, ownPartOfRemoteCall } from '../../../src/core/remote-wait.js';
+import { meterRemoteWait, outsideRemoteWait, ownApiWait, ownPartOfRemoteCall } from '../../../src/core/remote-wait.js';
+import { relayLabel } from '../../../src/providers/daemon-connection.js';
 import { runPeriodic } from '../../../src/core/periodic-task.js';
 import { log } from '../../../src/logging/index.js';
 
@@ -135,6 +136,40 @@ describe('who takes growth', () => {
     burn(30);
     expect(rowsBy()).toMatchObject({ 'copies round': [0, 15], 'on task:updated x': [0, 15] });
     link.done(); rest.done(); await round;
+  });
+
+  it('an agent call that waits on this server\'s own route leaves the growth to that route', async () => {
+    start();
+    const route = deferred();
+    const routeRuns = deferred();
+    const call = meteredWork('agent call task_get', async () => {
+      const text = await ownApiWait(async () => { burn(3); await route.p; return 'answer'; });
+      burn(2);
+      return text;
+    });
+    const served = meteredWork('GET /api/v1/tasks/:id', async () => { await routeRuns.p; });
+    burn(400, 100);
+    routeRuns.done(); await served;
+    route.done();
+    expect(await call).toBe('answer');
+    const rows = rowsBy();
+    expect(rows['GET /api/v1/tasks/:id']).toEqual([0, 400]);
+    expect(rows['agent call task_get']![0]! + rows['agent call task_get']![1]!).toBe(5);
+  });
+
+  it('every op\'s call to this server is such a wait, and every relayed request takes its label from relayLabel', () => {
+    const executor = fs.readFileSync(path.join(SRC, 'ops/executor.ts'), 'utf8');
+    expect(executor.match(/\bfetch\(url\b/g)).toHaveLength(1);
+    expect(executor).toMatch(/const send = \(\) => fetch\(url,/);
+    expect(executor).toMatch(/await \(selfRoot \? ownApiWait\(send\) : send\(\)\)/);
+    expect(fs.readFileSync(path.join(SRC, 'providers/daemon-connection.ts'), 'utf8')).toMatch(/meteredWork\(relayLabel\(event\), handle\)/);
+  });
+
+  it('names an agent\'s relayed call by its op, and nothing a host made up', () => {
+    expect(relayLabel({ ev: 'gateway-request', payload: { name: 'task_get' } })).toBe('agent call task_get');
+    for (const name of ['', 'Task Get', '../x', 'a'.repeat(61), 7, null]) expect(relayLabel({ ev: 'gateway-request', payload: { name } })).toBe('relay gateway-request');
+    expect(relayLabel({ ev: 'gateway-request' })).toBe('relay gateway-request');
+    expect(relayLabel({ ev: 'stt-request', payload: { name: 'task_get' } })).toBe('relay stt-request');
   });
 
   it('a throw ends the work and reaches its caller; a rejection too', async () => {

@@ -13,7 +13,8 @@
  *    handler, its answer's JSON, a host's frame). Nothing else ran on the loop in it.
  *  - `mixed` (written `~`): between those stretches, shared evenly by every work open and not
  *    waiting. Other work runs across an await, so read a `~` figure as "was busy then", as a bus
- *    handler's row is read. Work waiting on another machine (remote-wait.ts), a round whose own
+ *    handler's row is read. Work waiting on another machine or
+ *    on this server's own API (remote-wait.ts), a round whose own
  *    kind runs (meteredStep), and a feed or long poll held open take no share. What allocates after
  *    an await is hidden among many open at once: equal `~` shares say so, `cut` says how many labels
  *    are past the eight, and the burst's CPU profile names the function.

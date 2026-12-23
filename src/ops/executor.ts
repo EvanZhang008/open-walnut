@@ -56,6 +56,7 @@ export function _inCallerScopeForTesting<T>(scope: { sid?: string; kind: 'person
 interface KeepMark { notKept?: string; parent?: KeepMark }
 const keepScope = new AsyncLocalStorage<KeepMark>()
 import { getOp, getOpOwner, type AnswerReader, type HttpBinding, type ResultErrorKind, type WalnutOp } from './registry.js'
+import { ownApiWait } from '../core/remote-wait.js'
 import { DEFAULT_WALNUT_API_ROOT, defaultAddressNote, demoApiHeaders, getSelfApiRoot, getSelfCallToken, walnutApiTarget } from '../lib/self-api-root.js'
 import { fetchErrorCode } from '../lib/fetch-error.js'
 import {
@@ -311,7 +312,7 @@ async function rawRequest(
   const signal = awakeTimeoutSignal(timeoutMs, { graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS })
   const sentAt = Date.now()
   try {
-    res = await fetch(url, {
+    const send = () => fetch(url, {
       method,
       headers: {
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -359,6 +360,8 @@ async function rawRequest(
       // Its grace after a wake is more than the host dial's, command's and read's its routes make.
       signal,
     })
+    // The route this server runs for it is measured under its own name, not again under this call's.
+    res = await (selfRoot ? ownApiWait(send) : send())
   } catch (err) {
     const code = fetchErrorCode(err)
     // Refused or not found: the request never reached a server, so it ran nothing; a copy of

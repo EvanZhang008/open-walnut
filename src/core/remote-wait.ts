@@ -268,7 +268,7 @@ export function openRemoteWaitLane(): RemoteWaitLane | null {
   return cur ? new RemoteWaitLane(cur.meter, cur.lane) : null
 }
 
-/** Told when a call to another machine made under it starts and settles, beside whatever meter runs (observability/work-memory.ts). */
+/** Told when a call to another machine (or to this server's own API, ownApiWait) made under it starts and settles, beside whatever meter runs (observability/work-memory.ts). */
 export interface RemoteWaitWatcher { run<T>(fn: () => T): T; waitBegan(): void; waitEnded(): void }
 const watchers = new AsyncLocalStorage<RemoteWaitWatcher>()
 
@@ -278,10 +278,22 @@ export function currentRemoteWaitWatcher(): RemoteWaitWatcher | undefined { retu
 
 /** Run one command to `host`, counted in the current meter (as this machine's or another's). */
 export async function meterRemoteWait<T>(host: string, run: () => Promise<T>): Promise<T> {
-  const watcher = host === LOCAL_HOST_KEY ? undefined : watchers.getStore()
-  if (!watcher) return countRemoteWait(host, run)
-  // Up to its first await the call is the work's own code (a frame put together), not a wait.
-  const answer = watcher.run(() => countRemoteWait(host, run))
+  const counted = () => countRemoteWait(host, run)
+  return host === LOCAL_HOST_KEY ? counted() : watchedWait(counted)
+}
+
+/**
+ * Run one call to this server's own API (an op an agent called, ops/executor.ts): the route it runs is
+ * work of its own with its own label, so the asker takes no share of what grows meanwhile. Counted in
+ * no meter: a slow answer of this server stays the asker's own time.
+ */
+export function ownApiWait<T>(run: () => Promise<T>): Promise<T> { return watchedWait(run) }
+
+/** `run`, its first stretch as the watched work's own code (a frame or a body put together), the rest as its wait. */
+async function watchedWait<T>(run: () => Promise<T>): Promise<T> {
+  const watcher = watchers.getStore()
+  if (!watcher) return run()
+  const answer = watcher.run(run)
   watcher.waitBegan()
   try { return await answer } finally { watcher.waitEnded() }
 }

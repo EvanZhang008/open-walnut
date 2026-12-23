@@ -866,6 +866,12 @@ export function mainUploadSummary(sent: ReadonlyMap<string, number>, upAt: numbe
   return { upForMs: upAt > 0 ? Math.max(0, now - upAt) : null, sentKB: Math.round(total / 1024), topSent: top.join(' ') }
 }
 
+/** What a relayed request is for the memory meter: an agent's call by its op (a name from the host, so only one shaped like an op's). */
+export function relayLabel(event: { ev?: unknown; payload?: unknown }): string {
+  const name = event.ev === 'gateway-request' ? (event.payload as { name?: unknown } | null | undefined)?.name : undefined
+  return typeof name === 'string' && /^[a-z][a-z0-9_]{0,59}$/.test(name) ? `agent call ${name}` : `relay ${String(event.ev)}`
+}
+
 /**
  * Hosts whose bulk channel had a connection of its own in this process: one that will not open
  * now is a login refused for a while, not a host that allows one connection (noteBulkOwnRefused).
@@ -10161,7 +10167,7 @@ export class DaemonConnection {
       case 'gateway-request': handle = () => this.handleGatewayRequest(event); break
     }
     if (!handle) return false
-    void meteredWork(`relay ${event.ev}`, handle)
+    void meteredWork(relayLabel(event), handle)
     return true
   }
 
