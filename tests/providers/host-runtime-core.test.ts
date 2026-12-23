@@ -6,6 +6,7 @@
  * the real classification, search order, caching and message text all run.
  * The spawn shell's second opinion lives in host-runtime-preflight-shell.test.ts.
  */
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -129,7 +130,8 @@ describe('buildDaemonPath', () => {
   })
 
   it('drops what no dir can be named: text a start file printed, a name past 255 bytes', () => {
-    const warning = "\x1b[31mWARNING!\x1b[39m Your terminal\'s LANG is set to C\n\tPlease set it\n/u/first"
+    // 2026-12-22: a zsh theme's warning about LANG=C sat in a host's PATH, and execvp stopped there.
+    const warning = "\x1b[31mWARNING!\x1b[39m Your terminal's LANG is set to C\n\tPlease set it\n/u/first"
     const parts = buildDaemonPath(`${warning}:/u/bin:relative/bin`, [`/x/${'n'.repeat(256)}`, `/x/${'n'.repeat(255)}`], `/usr/bin:${'w'.repeat(360)}`)
     expect(parts).toBe(`/u/bin:relative/bin:/x/${'n'.repeat(255)}:/usr/bin`)
   })
@@ -162,6 +164,15 @@ describe('computeDaemonPath: login-shell capture', () => {
     expect(parts.indexOf('/opt/homebrew/opt/node@18/bin')).toBe(parts.length - 1)
   })
 
+  it.each([
+    ['unset', undefined, 'en_US.UTF-8'], ['C (cron)', 'C', 'en_US.UTF-8'], ['POSIX', 'POSIX', 'en_US.UTF-8'], ['one of its own', 'de_DE.UTF-8', 'de_DE.UTF-8'],
+  ])('LANG %s: every shell asked for its PATH gets a UTF-8 one', (_name, lang, want) => {
+    const { rt, syncCalls } = withSyncExec({ HOME, SHELL: '/bin/zsh', PATH: '/usr/bin', ...(lang ? { LANG: lang } : {}) }, () => 'no mark\n')
+    rt.computeDaemonPath()
+    expect(syncCalls.map((c) => c.args[0])).toEqual(expect.arrayContaining(['-lc', '-c']))
+    for (const c of syncCalls) expect((c.opts.env as Record<string, string>).LANG, c.args.join(' ')).toBe(want)
+  })
+
   it('falls back to rc sourcing (inherited env) when $SHELL is missing', () => {
     const { rt, syncCalls } = withSyncExec(usrBinEnv(), () => 'WARNING! set your LANG\n/not/a/path:/x\n\n__WALNUT_LOGIN_PATH__=/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n')
     const out = rt.computeDaemonPath()
@@ -177,14 +188,15 @@ describe('computeDaemonPath: login-shell capture', () => {
     try {
       const rc = path.join(dir, '.bashrc')
       fs.writeFileSync(rc, 'echo "WARNING! set your LANG"; printf "\\tno newline"\nexport PATH="/from/rc/bin:/usr/bin:/bin"\n')
-      for (const failLogin of [true]) {
+      // Both asks: the login shell, then (when it fails) the rc file sourced.
+      for (const failLogin of [false, true]) {
         const { deps } = fakeHost({ '/bin/bash': { content: ELF, exec: true }, [rc]: { content: '' } }, () => ({ code: 0 }), { HOME: dir, SHELL: '/bin/bash', PATH: '/usr/bin:/bin' })
         deps.execFileSync = (file, args, opts) => {
           if (failLogin && args[0] === '-lc') throw new Error('timed out')
           return execFileSync(file, args, opts as Parameters<typeof execFileSync>[2]) as unknown as string
         }
         const out = createHostRuntime(deps).computeDaemonPath()
-        expect(out.source).toBe('rc')
+        expect(out.source).toBe(failLogin ? 'rc' : 'login-shell')
         expect(out.path.split(':')[0]).toBe('/from/rc/bin')
         expect(out.path).not.toMatch(/WARNING|no newline|[\n\t]/)
       }

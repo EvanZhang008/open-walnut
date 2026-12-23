@@ -138,7 +138,7 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
   }
 
   const login = () => 'motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin\n'
-  const RC_PATH = '/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n'
+  const RC_PATH = '\n__WALNUT_LOGIN_PATH__=/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n'
   const cases: Array<[string, Record<string, string | undefined>, (file: string, args: string[]) => string | Error]> = [
     ['the login shell answers', { HOME, USER: 'dev', SHELL: '/bin/zsh', PATH: '/opt/node18/bin:/usr/bin', NODE_OPTIONS: '--inspect' }, login],
     ['no $SHELL: the rc file is sourced', { HOME, PATH: '/usr/bin' }, () => RC_PATH],
@@ -321,7 +321,7 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     await vi.advanceTimersByTimeAsync(5_100)
     expect(h.children.map((c) => `${c.file} ${c.args[0]}`)).toEqual(['/bin/zsh -lc', '/bin/zsh -c', '/bin/bash -c'])
     h.children[2]!.emit('spawn')
-    h.children[2]!.stdout.emit('data', Buffer.from('/second/rc/bin:/usr/local/bin:/usr/bin:/bin\n'))
+    h.children[2]!.stdout.emit('data', Buffer.from('\n__WALNUT_LOGIN_PATH__=/second/rc/bin:/usr/local/bin:/usr/bin:/bin\n'))
     h.children[2]!.emit('close', 0, null)
     await vi.advanceTimersByTimeAsync(0)
     expect(h.answer()).toMatchObject({ source: 'rc' })

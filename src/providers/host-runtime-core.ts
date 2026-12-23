@@ -35,6 +35,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
       + ' Install the native build, which needs no Node.',
   }
   var LOGIN_MARK = '__WALNUT_LOGIN_PATH__='
+  /** A shell's PATH on a line of its own: start files print to stdout too, so an unmarked answer is never read. */
   var PRINT_MARKED_PATH = 'printf "\\n' + LOGIN_MARK + '%s\\n" "$PATH"'
   var nodeCache: { key: string; path: string; dir: string | null; version: string } | null = null
 
@@ -134,6 +135,12 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     return out.join(':')
   }
 
+  /**
+   * Whether `entry` can name a dir. Text a shell's start files print can end up between two colons
+   * of a PATH (2026-12-22: a zsh theme's 360-character warning about LANG=C). A name over 255 bytes
+   * makes the kernel answer ENAMETOOLONG, and execvp stops there instead of trying the next dir:
+   * `env bash`, tar's gzip and nohup all failed on that host.
+   */
   function isPathDir(entry: string): boolean {
     // eslint-disable-next-line no-control-regex
     if (/[\u0000-\u001f\u007f]/.test(entry)) return false
@@ -206,11 +213,23 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
   /** The env the login shell is asked in: a CLEAN one, so the daemon's own PATH cannot leak into its answer. */
   function loginShellEnv(): Record<string, string> {
     var clean: Record<string, string> = { PATH: '/usr/bin:/bin', TERM: 'dumb' }
-    var keep = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'TMPDIR']
+    var keep = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR']
     for (var i = 0; i < keep.length; i++) { var v = deps.env[keep[i]]; if (v) clean[keep[i]] = v }
-    if (!clean.LANG || clean.LANG === 'C' || clean.LANG === 'POSIX') clean.LANG = 'en_US.UTF-8'
+    clean.LANG = askLang()
     return clean
   }
+
+  /**
+   * LANG for a shell asked for its PATH. Under cron it is C (or unset), where a zsh theme can hang
+   * or print a warning at each start. Only the ask gets this: the server and what it starts keep theirs.
+   */
+  function askLang(): string {
+    var lang = deps.env.LANG
+    return !lang || lang === 'C' || lang === 'POSIX' ? 'en_US.UTF-8' : lang
+  }
+
+  /** The env an rc file is sourced in: the server's own, with that LANG. */
+  function rcEnv(): Record<string, string | undefined> { return Object.assign({}, deps.env, { LANG: askLang() }) }
 
   /** The login shell to ask and its script, or null: none set, not one this asks, or not runnable. */
   function loginShellCommand(): { shell: string; script: string } | null {
@@ -249,7 +268,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     return out
   }
 
-  /** What an rc-sourcing shell printed, when it is a PATH. */
+  /** The PATH an rc-sourcing shell printed on its marked line, when it is one: never what the rc file prints. */
   function rcPathOf(stdout: string): string | null {
     var res = parseLoginShellPath(stdout)
     return res && res.indexOf('/') >= 0 && res.length > 20 ? res : null
@@ -261,7 +280,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     var cmds = rcSourceCommands(homeDir)
     for (var i = 0; i < cmds.length; i++) {
       try {
-        var res = rcPathOf(String(deps.execFileSync(cmds[i].shell, ['-c', cmds[i].script], { env: deps.env, encoding: 'utf-8', timeout: 5000 })))
+        var res = rcPathOf(String(deps.execFileSync(cmds[i].shell, ['-c', cmds[i].script], { env: rcEnv(), encoding: 'utf-8', timeout: 5000 })))
         if (res) return res
       } catch { continue }
     }
@@ -367,7 +386,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
   async function rcSourcedPath(homeDir: string): Promise<{ path: string | null; unstarted: boolean }> {
     var cmds = rcSourceCommands(homeDir)
     for (var i = 0; i < cmds.length; i++) {
-      var r = await shellOutput(cmds[i].shell, ['-c', cmds[i].script], deps.env, 5000, false)
+      var r = await shellOutput(cmds[i].shell, ['-c', cmds[i].script], rcEnv(), 5000, false)
       if (r.unstarted) return { path: null, unstarted: true }
       var res = r.failed ? null : rcPathOf(r.out)
       if (res) return { path: res, unstarted: false }
