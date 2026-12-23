@@ -9,7 +9,7 @@
  *
  * The static twin is tests/web/portal-root-phone-layer.test.ts.
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { PHONE, findSmallTargets, menuButton, openDrawer } from './phone-helpers'
 
@@ -341,6 +341,72 @@ test('a touch screen shows nothing that names a key: the mention palette, the fi
   await picker.locator('input').first().fill('')
 })
 
+// 2026-12-23, measured at 393 px on a touch screen: the mention palette closed by Esc and went up
+// a folder by the left arrow. A finger had neither, and a folder row's Select showed on hover alone.
+test('a finger closes the mention palette, goes up a folder and sees each folder row\'s Select', async ({ page }) => {
+  /** A key's own box, and whether a point 20 px off its centre each way is still the key. */
+  const fingerTakes = (key: Locator) => key.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2]
+    return [[-20, 0], [20, 0], [0, -20], [0, 20]].map(([dx, dy]) => el.contains(document.elementFromPoint(cx + dx, cy + dy)))
+  })
+  const draft = await openDraft(page)
+  // Typed, tapped and cleared: nothing is sent, nothing is started, no row's Select is pressed.
+  const input = draft.locator('.chat-input-textarea').first()
+  await input.click()
+  await input.pressSequentially('@')
+  const palette = page.locator('.mention-palette')
+  await expect(palette).toBeVisible()
+  const close = palette.locator('.mention-close')
+  await expect(close).toBeVisible()
+  // The close key keeps the head's right end and takes a finger: 20 px off its centre is still it.
+  const [closeBox, headBox] = [(await close.boundingBox())!, (await palette.locator('.mention-head').boundingBox())!]
+  expect(headBox.x + headBox.width - (closeBox.x + closeBox.width), 'the close key at the right end').toBeLessThanOrEqual(12)
+  expect(headBox.height, 'the head is a finger tall').toBeGreaterThanOrEqual(44)
+  expect(await fingerTakes(close), 'a 44 px target around the close key').toEqual([true, true, true, true])
+  // The line under the head runs under the key too: the head draws it, the tab strip does not.
+  expect(await palette.locator('.mention-head').evaluate((el) => [getComputedStyle(el).boxShadow !== 'none', getComputedStyle(el.querySelector('.mention-tabs')!).boxShadow])).toEqual([true, 'none'])
+  await close.tap()
+  await expect(palette).toBeHidden()
+  // The composer keeps its words and its caret: the key closed the palette, nothing else.
+  await expect(input).toHaveValue('@')
+  await expect(input).toBeFocused()
+
+  await input.fill('')
+  await input.pressSequentially('@')
+  await expect(palette).toBeVisible()
+  // Every folder row shows its Select without a hover; at the start there is no key up.
+  const dirs = palette.locator('.mention-row', { has: page.locator('.mention-into') })
+  await expect(dirs.first()).toBeVisible({ timeout: 30_000 })
+  await expect(palette.locator('.mention-up')).toHaveCount(0)
+  const n = await dirs.count()
+  expect(n, 'the fixture has folders').toBeGreaterThan(1)
+  for (let i = 0; i < n; i++) await expect(dirs.nth(i).locator('.mention-pick-btn')).toBeVisible()
+  // Into a folder by its row (the list was scrolled to reach it), then up by the key a finger has
+  // for the left arrow: it stands in the head, in sight wherever the list is.
+  await dirs.first().scrollIntoViewIfNeeded()
+  await dirs.first().locator('.mention-title').tap()
+  await expect(input).toHaveValue(/^@.+\/$/)
+  const up = palette.locator('.mention-up')
+  await expect(up).toBeVisible()
+  const [upBox, closeNow, headNow] = [(await up.boundingBox())!, (await close.boundingBox())!, (await palette.locator('.mention-head').boundingBox())!]
+  expect(upBox.y >= headNow.y && upBox.y + upBox.height <= headNow.y + headNow.height, 'the key up stands in the head').toBe(true)
+  expect(closeNow.x + closeNow.width / 2 - (upBox.x + upBox.width / 2), 'the two keys\' targets meet and do not overlap').toBeGreaterThanOrEqual(44)
+  expect(await fingerTakes(up), 'a 44 px target around the key up').toEqual([true, true, true, true])
+  await up.tap()
+  // Back at the start, however the text spells it (a draft with no folder starts at "~", and the
+  // host spells that folder out): the key is gone, so a second tap has nothing to press.
+  await expect(up).toHaveCount(0)
+  await expect(palette.locator('.mention-group-verb').filter({ hasText: /\u00b7 in / })).toHaveCount(0)
+  await expect(palette).toBeVisible()
+  // A filter typed inside a folder keeps the key: the text still names the folder.
+  await dirs.first().scrollIntoViewIfNeeded()
+  await dirs.first().locator('.mention-title').tap()
+  await input.pressSequentially('zz')
+  await expect(up).toBeVisible()
+  await input.fill('')
+})
+
 test.describe('a narrow window with a keyboard', () => {
   test.use({ hasTouch: false, isMobile: false })
 
@@ -355,6 +421,10 @@ test.describe('a narrow window with a keyboard', () => {
     await expect(palette).toBeVisible()
     await expect(palette.locator('.wn-menu-foot .wn-key-hint').first()).toBeVisible()
     await expect(palette.locator('.mention-group-verb kbd').first()).toBeVisible()
+    // The twins a finger gets (a close key, a row up a folder) are not drawn beside the keys.
+    await expect(palette.locator('.mention-close')).toHaveCount(1)
+    await expect(palette.locator('.mention-close')).toBeHidden()
+    await expect(palette.locator('.mention-head')).toBeVisible()
     // The key before a group's words is words: the line's own type, no cap.
     const type = await palette.locator('.mention-group-verb').first().evaluate((el) => {
       const key = getComputedStyle(el.querySelector('kbd')!)
@@ -362,6 +432,12 @@ test.describe('a narrow window with a keyboard', () => {
       return { key: [key.fontFamily, key.fontSize, key.fontWeight], line: [line.fontFamily, line.fontSize, line.fontWeight] }
     })
     expect(type.key).toEqual(type.line)
+    const dir = palette.locator('.mention-row', { has: page.locator('.mention-into') }).first()
+    await expect(dir).toBeVisible({ timeout: 30_000 })
+    await dir.locator('.mention-title').click()
+    await expect(input).toHaveValue(/^@.+\/$/)
+    await expect(palette.locator('.mention-up')).toHaveCount(1)
+    await expect(palette.locator('.mention-up')).toBeHidden()
     await input.fill('')
     await draft.locator('.draft-composer-bar .session-action-chip').first().click()
     const picker = page.locator('.session-path-selector')

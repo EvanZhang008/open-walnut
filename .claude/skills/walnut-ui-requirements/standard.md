@@ -124,7 +124,10 @@ room above the composer. What names a key (a key hint, a foot of hints, a cap be
 words such as "Shift+Tab") is `wn-key-hint` or `wn-keyboard-only`: on a touch screen
 (`pointer: coarse`) it takes no room. The words that say what a tap does stay, and so does a hint
 for words to type ("@?": KeyHints' `'typed'`), which a touch keyboard has
-(`tests/web/keyboard-only-touch.test.ts`). Other keys: a chip's, pill's or row's remove draws
+(`tests/web/keyboard-only-touch.test.ts`). What only a key could do there gets a twin to tap,
+marked `wn-touch-only` and drawn on a touch screen alone: a menu whose foot says a key closes it or
+goes up a folder has a close key and a way up a finger can press, and a key that shows on hover
+shows on every row (`tests/web/touch-only-twin.test.ts`). Other keys: a chip's, pill's or row's remove draws
 `ICON_CROSS` at the size of its text, a tab's close (a taskbar chip's too) belongs to the tab, and a
 close on a stage that is dark in every theme (the image viewer, the camera, the terminal) keeps that
 stage's look. No key draws a cross of a third kind. `tests/web/panel-close-key-guard.test.ts` holds it

@@ -63,7 +63,7 @@ export function handMadeCapsules(sheets: [string, string][], keys: Set<string>):
  */
 const STILL_HAND_MADE: string[] = [
   'dp-trigger',
-  'fb-chip', 'fmp-pick', 'fv-ask-block', 'home-board-drag',
+  'fb-chip', 'fv-ask-block', 'home-board-drag',
   'kanban-card-project', 'kanban-lane-strip-more',
   'pw-ext-addr',
   'qb-to', 'session-taskbar-more', 'thread-card-quote', 'thread-half-swap',

@@ -490,7 +490,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                       <span className="fmp-recent-path">{r.path}</span>
                     </span>
                     <button
-                      className="fmp-pick"
+                      className="btn btn-sm btn-dense fmp-pick"
                       {...pressActs((e) => { e.stopPropagation(); onSelect(r.path); })}
                       title="Select this folder (⌘⏎)"
                     >
@@ -530,7 +530,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                       )}
                       {/* Select-this affordance: works for both files and dirs */}
                       <button
-                        className="fmp-pick"
+                        className="btn btn-sm btn-dense fmp-pick"
                         {...pressActs((e) => { e.stopPropagation(); selectEntry(entry); })}
                         title="Select this (⌘⏎)"
                       >

@@ -64,7 +64,7 @@ describe('what names a key shows only where keys are', () => {
 
   it('the family rule takes a key hint and the mark off a touch screen', () => {
     const decls = scanCss('styles/overlay-family.css', fs.readFileSync(path.join(WEB, 'styles/overlay-family.css'), 'utf-8'))
-    const gone = decls.filter((d) => d.prop === 'display' && /^none\s*!important$/.test(d.value) && d.atRules.some((a) => /\(pointer:\s*coarse\)/.test(a)))
+    const gone = decls.filter((d) => d.prop === 'display' && /^none\s*!important$/.test(d.value) && d.atRules.some((a) => /^@media \(pointer:\s*coarse\)$/.test(a)))
     expect(gone.flatMap((d) => d.selectors).sort()).toEqual(['html .wn-key-hint', 'html .wn-keyboard-only'])
   })
 

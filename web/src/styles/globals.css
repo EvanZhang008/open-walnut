@@ -6331,8 +6331,18 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   flex-direction: column;
   max-height: var(--composer-popover-room, none);
 }
-.mention-palette > .mention-tabs,
+.mention-palette > .mention-head,
 .mention-palette > .mention-hintbar { flex-shrink: 0; }
+/* The head: the tabs take the room; on a touch screen its right end holds the key up a folder and
+   the close key, each 10 px clear on both sides, so their targets on a phone meet and never
+   overlap, nor reach the last tab or the edge. The line under the head is the head's own: it
+   runs under the keys too. */
+.mention-head { display: flex; align-items: center; justify-content: flex-end; box-shadow: inset 0 -1px 0 var(--border); }
+.mention-head > .mention-tabs { flex: 1 1 auto; min-width: 0; box-shadow: none; }
+.mention-up, .mention-close { flex: none; margin: 0 10px; }
+@media (pointer: coarse) {
+  .mention-head { min-height: 44px; }
+}
 .mention-list {
   /* Tall enough for the shared row budget (groupRowBudget: Tasks and Files,
      5 rows each, plus their heads) with NO scrolling — both groups must be
@@ -6414,6 +6424,10 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   display: none;
 }
 .mention-row:hover .mention-pick-btn, .mention-row[data-active='true'] .mention-pick-btn { display: inline-flex; }
+/* A finger does not hover: every folder row shows its Select there. */
+@media (pointer: coarse) {
+  .mention-row .mention-pick-btn { display: inline-flex; }
+}
 .mention-skeleton { display: flex; align-items: center; gap: 9px; padding: 8px 10px; }
 .mention-skeleton .sk-icon, .mention-skeleton .sk-line {
   border-radius: var(--radius-xs);
@@ -14118,21 +14132,19 @@ html .task-kebab-section-label.wn-menu-heading {
   overflow-wrap: anywhere;
 }
 
+/* The family's small key, the one the mention palette's folder rows draw. It keeps its room
+   while unseen, and reaches 2 px into the row's padding so a one-line row keeps its height. */
 .fmp-pick {
   flex-shrink: 0;
-  background: transparent;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  color: var(--fg-muted);
-  cursor: pointer;
-  font-size: var(--font-size-xs);
-  line-height: 1;
-  padding: 2px 6px;
+  margin-block: -2px;
   opacity: 0;
 }
 .file-mention-item[data-active='true'] .fmp-pick,
 .file-mention-item:hover .fmp-pick { opacity: 1; }
-.fmp-pick:hover { background: var(--bg-hover); color: var(--fg); border-color: var(--border-strong); }
+/* Centred in its row there, so its finger target stays inside the row it belongs to. */
+@media (pointer: coarse) {
+  .file-mention-item .fmp-pick { opacity: 1; align-self: center; }
+}
 
 .file-mention-preview {
   flex: 1;

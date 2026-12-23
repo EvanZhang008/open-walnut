@@ -323,6 +323,14 @@ html .wn-key {
   html .wn-keyboard-only { display: none !important; }
 }
 
+/* The other way round: what only a key could do gets a twin to tap, marked wn-touch-only, drawn on
+   a touch screen alone (2026-12-23, at 393 px: the mention palette closed by Esc and went up a
+   folder by the left arrow, and a finger had neither). A fine pointer keeps the keys it had and
+   sees no twin. tests/web/touch-only-twin.test.ts. */
+@media not all and (pointer: coarse) {
+  html .wn-touch-only { display: none !important; }
+}
+
 /* A tooltip the hover tip hid (components/common/hover-tip.ts) takes no room and draws nothing. */
 html .wn-tip[hidden] { display: none; }
 

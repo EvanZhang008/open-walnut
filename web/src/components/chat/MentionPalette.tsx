@@ -47,7 +47,7 @@ import {
   forwardRef,
 } from 'react';
 import { Tab, TabList } from '@/components/controls';
-import { ICON_DOT, ICON_FILE, ICON_FOLDER, ICON_MAIL, ICON_NOTE, ICON_PERSON, ICON_ARROW_RIGHT } from '@/components/common/Icons';
+import { ICON_DOT, ICON_FILE, ICON_FOLDER, ICON_MAIL, ICON_NOTE, ICON_PERSON, ICON_ARROW_RIGHT, ICON_ARROW_UP, ICON_CLOSE } from '@/components/common/Icons';
 import { fetchDirList, type DirEntry } from '@/api/files';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { useSessionStatusEpoch } from '@/hooks/useSessionStatus';
@@ -403,6 +403,16 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
       else onPickFile(abs);
     }, [browseDir, onPickRef, onPickFile, onNavigate]);
 
+    /** Up one folder (the left arrow, and the key a finger taps in the head). */
+    const goUp = useCallback(() => {
+      if (!filesEnabled) return;
+      // From the folder the query names, not the one on screen: right after a
+      // descend its listing may not have landed yet, and ← must still go up one.
+      const from = targetDir.replace(/\/+$/, '') || '/';
+      const parent = parentPath(from);
+      if (parent !== from) onNavigate(parent);
+    }, [filesEnabled, targetDir, onNavigate]);
+
     useImperativeHandle(ref, (): MentionPaletteHandle => ({
       move: (delta) => {
         if (rows.length === 0) return;
@@ -427,15 +437,8 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
       },
       primary: () => { const r = rows[selectedIndex]; if (r) pick(r); },
       selectCurrent: () => { const r = rows[selectedIndex]; if (r) pick(r, { forceSelect: true }); },
-      up: () => {
-        if (!filesEnabled) return;
-        // From the folder the query names, not the one on screen: right after a
-        // descend its listing may not have landed yet, and ← must still go up one.
-        const from = targetDir.replace(/\/+$/, '') || '/';
-        const parent = parentPath(from);
-        if (parent !== from) onNavigate(parent);
-      },
-    }), [rows, selectedIndex, pick, filesEnabled, targetDir, onNavigate, tabs, tab, scope, onSetQuery]);
+      up: goUp,
+    }), [rows, selectedIndex, pick, goUp, tabs, tab, scope, onSetQuery]);
 
     // ---- Render ----------------------------------------------------------
     const renderEntityRow = (row: Extract<Row, { kind: 'entity' }>) => {
@@ -604,6 +607,13 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
     ) : null;
 
     const atRoot = browseDir.replace(/\/+$/, '') === rootPath.replace(/\/+$/, '');
+    // Whether the text names a folder other than the start (the one the left arrow leaves). By the
+    // text, not by the listing on screen: a folder that cannot be listed still has its way back.
+    // The start is the cwd as it was given ("~" for a draft with no folder) and as the host spells
+    // it (rootPath): back at either, there is nothing to go up from.
+    const pathOf = (p: string) => p.replace(/\/+$/, '') || '/';
+    const named = pathOf(targetDir);
+    const inFolder = onAll && filesEnabled && !!cwd && named !== pathOf(cwd) && named !== pathOf(rootPath) && named !== '/';
     const filesGroup = filesEnabled ? (
       <div key="g-files" data-group="files">
         <div className="mention-group-head">
@@ -626,6 +636,10 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
 
     return (
       <div className="mention-palette wn-overlay" role="listbox" aria-label="Mention picker">
+        {/* The head: the source tabs, and on a touch screen the keys a finger has for the left
+            arrow (up a folder, while the text names one) and for Esc (close). With no tabs the
+            head holds those keys alone, so it shows on touch only. */}
+        <div className={`mention-head${tabs.length > 1 ? '' : ' wn-touch-only'}`}>
         {tabs.length > 1 && (
           <TabList className="mention-tabs" aria-label="Sources">
             {tabs.map((id) => {
@@ -649,6 +663,9 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
             })}
           </TabList>
         )}
+          {inFolder && <button type="button" className="btn btn-icon btn-sm mention-up wn-touch-only" title="Go to parent directory" aria-label="Go to parent directory" {...pressActs(() => { goUp(); })}>{ICON_ARROW_UP}</button>}
+          <button type="button" className="btn btn-icon btn-sm mention-close wn-touch-only" title="Close" aria-label="Close" {...pressActs(() => { onClose(); })}>{ICON_CLOSE}</button>
+        </div>
         <div className="mention-list" ref={listRef} data-more={more ? 'true' : undefined}>
           {onTasks
             ? entityGroups
