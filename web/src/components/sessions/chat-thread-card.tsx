@@ -74,6 +74,7 @@ import { boxStatusOf } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
+import { offersDecision } from '@/components/org/thread-cards-tree-model';
 import { ThreadParentLine } from '@/components/org/ThreadParentLine';
 import { StayLabel } from '@/components/org/stay-label';
 import { ackAnswersPatch } from '@/components/org/thread-card-ack';
@@ -278,6 +279,13 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const writing = useWordsWritten(t?.id);
   const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing);
   const asks = cardAsksOf(folded);
+  // The thread waits on his decision: its newest card here asks it, with the thread card's own question,
+  // choices and field (org/ThreadRefCard.tsx), and nothing else (2026-12-23, his walk: "for you to decide"
+  // over an Acknowledge, and no choices). Drawn on after his choice, while that says what he chose.
+  const Decision = host?.refCard;
+  const decides = !!t && !!Decision && !light && !folded && !rowStreaming && !cardsDrawn.newer.length && offersDecision(t);
+  const [decided, setDecided] = useState(false);
+  if (decides && !decided) setDecided(true);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
   // Its head's line (CardHeadName below, the same call), and its words as drawn under it: never opening with that line again (thread-tldr.ts bodyWithoutHead).
@@ -286,10 +294,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });
   const headLine = useHeadLine(headOf, { drawn: headDrawn, desc: headDesc });
   const drawnWords = useMemo(() => bodyWithoutHead(shown, headLine), [shown, headLine]);
-  const replyKey = asks.reply ? reply.key : null;
+  const replyKey = asks.reply && !decides ? reply.key : null;
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
   // the store records (his press here or in the Threads list, or read another way), after a reload too.
-  const kind = light ? 'light' : t ? standing?.foot ?? null : null;
+  const kind = decides ? null : light ? 'light' : t ? standing?.foot ?? null : null;
   const grey = cardGreyOf(kind, { replied: reply.replied, pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null });
   const greyed = !!grey;
   // The white card's Acknowledge: its box's (`ack`), else its seen mark's, on its quiet line (chat-thread-card-grey.ts SEEN_BY).
@@ -304,12 +312,12 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const away = !t && threads ? awayFootOf({ at: rowAt, streaming: rowStreaming }, { closed: piece.closed }, at) : null;
   // A box press that did not go leaves a line's card its line (review r2 M2: never a white card with
   // only Reply): the failure words stand in the line's own failure slot.
-  const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && grey?.seat !== 'foot' ? look : null;
+  const line = decides ? null : away ? AWAY_FOOTS[away] : look?.kind === 'line' && grey?.seat !== 'foot' ? look : null;
   // A folded row always links to the newest card of its thread; a light row when newer words exist.
   const latest = folded || (light && look?.kind === 'line' && look.link === 'latest') ? { threadId: at.id, onOpen: () => open(at) } : null;
   // The white card's Acknowledge, its box's: only on a card that asks. Its one answer is AI words he has not
   // read, never hidden for what it repeats (thread-message-rows.ts, review r2 M1).
-  const boxAck = asks.ack ? ack : null;
+  const boxAck = asks.ack && !decides ? ack : null;
   const rowLook = light || folded;
   const rename = useWordsEdit<HTMLButtonElement>();
   // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
@@ -348,6 +356,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           {drawnWords && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
         {reply.sent}
+        {decided && t && Decision && host?.chat && !folded && !cardsDrawn.newer.length && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly />}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {(boxAck || grey?.seat === 'foot' || ((failed || markFailed) && !line) || (!line && replyKey)) && (
           <div className="org-thread-entry-meta chat-thread-card-foot">

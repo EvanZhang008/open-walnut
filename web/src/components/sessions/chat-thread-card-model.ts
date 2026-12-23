@@ -59,7 +59,7 @@ export interface PartRow { at: string; streaming: boolean; turnAt?: string | und
 export const PART_BOX_KINDS: Record<BoxKind, true | string> = {
   answer: true, holding: true, update: true, opener: true,
   waiting: 'his messages with no answer yet: no words of the node on it, so never a reply\'s part',
-  decision: 'the decision\'s question drawn with its choices: a chat card draws no decision (left for later), so it never stands for one',
+  decision: 'the decision\'s question drawn with its choices: a chat card draws it under its words (chat-thread-card.tsx `decides`), so no words of a part stand for one',
 };
 
 /** A box of the card, whether it is open, and its words as the card draws a part's (`drawn`), flattened once per run. */

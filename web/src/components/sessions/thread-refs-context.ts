@@ -17,6 +17,11 @@ export interface ThreadRefCardProps {
   below: boolean;
   /** Draw the newest entry alone; called when he asks for the whole card. */
   compact?: (() => void) | undefined;
+  /**
+   * Its decision alone: the question, its choices and its field, as its card draws them, for a card in the
+   * chat that shows the thread's words already (sessions/chat-thread-card.tsx). Nothing once it asks none.
+   */
+  decisionOnly?: boolean;
   /** The place's own key, at the end of the line that names the task. */
   end?: ReactNode;
 }
