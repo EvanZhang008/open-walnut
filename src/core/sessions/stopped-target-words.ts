@@ -114,12 +114,12 @@ export function stoppedTargetAnswerLine(st: (StoppedWords & {
     case 'hand_up':
       return `${head} So your message went instead to "${st.handedTo?.title}" (${st.handedTo?.taskId}), the nearest working task above it, and ${who} never gets it.${st.asked ? ' The answer comes to you.' : ''}`;
     case 'all_stopped':
-      return `${head} No task above it can take it now (each is stopped too, or on a machine that cannot run its model now), so your message stays in ${who}'s queue. `
+      return `${head} No task above it can take it now (each is stopped too, or on a machine that cannot run its model now), so your message went to ${who} all the same: it reads it once its turns work again. `
         + (st.userTold === true ? 'Walnut told the user that this machine is stopped.'
           : st.userTold === false ? 'The user got no letter about it: the stop has just cleared, or the letter could not go out.'
             : 'Walnut is telling the user that this machine is stopped.');
     case 'sender_is_next':
-      return `${head} You are the nearest working task above it: your message stays in its queue for when it runs. If it cannot wait: do it yourself, or if you lead, pass it to a running or a new task.`;
+      return `${head} You are the nearest working task above it: your message went to it all the same, and it reads it once its turns work again. If it cannot wait: do it yourself, or if you lead, pass it to a running or a new task.`;
     default:
       return `${head}`;
   }

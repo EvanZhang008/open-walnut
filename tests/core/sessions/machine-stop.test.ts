@@ -398,6 +398,10 @@ describe('what counts', () => {
     expect(sessionErrorStop(base)).toMatchObject({ host: '__local__', cause: 'cli_outdated', since: '2026-12-22T07:49:38Z' })
     expect(sessionErrorStop({ ...base, process_status: 'stopped' })).toBeNull()
     expect(sessionErrorStop({ ...base, archived: true })).toBeNull()
+    // The error text cleared as a message is written to it, the row still in error (2026-12-23).
+    const moved = { timestamp: '2026-12-22T07:49:38Z', process_status: 'error' as const, reason: 'api_error' as const, changed_by: 'session-runner' as const, message: base.errorMessage }
+    expect(sessionErrorStop({ ...base, errorMessage: undefined, status_history: [moved] })).toMatchObject({ cause: 'cli_outdated', reason: base.errorMessage })
+    expect(sessionErrorStop({ ...base, errorMessage: undefined, status_history: [{ ...moved, process_status: 'running' as const }, moved] })).toMatchObject({ cause: 'error', reason: '' })
     expect(sessionErrorStop({ ...base, endpointWait: { state: 'waiting', since: '2026-12-22T07:00:00Z', host: '__local__', where: 'this Mac', resumes: 0 } })!.since).toBe('2026-12-22T07:00:00Z')
   })
 

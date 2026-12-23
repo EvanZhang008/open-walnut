@@ -24,7 +24,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'stopped_target_goes_up',
     category: 'teams',
     name: 'A message to a stopped session goes to the task above',
-    description: 'When a task writes to another task whose session is stopped by an error Walnut cannot wait out (its model endpoint is down, or its Claude Code is too old for its model), the message goes to the nearest working task above it (its lead, its VP, then Main), and the stopped task never gets it. "Every experiment on" does not turn this on: it changes where agents\' messages go, so it keeps its own switch. Off: the message waits in the stopped task\'s queue, as before; the sender is told either way.',
+    description: 'When a task writes to another task whose session is stopped by an error Walnut cannot wait out (its model endpoint is down, or its Claude Code is too old for its model), the message goes to the nearest working task above it (its lead, its VP, then Main), and the stopped task never gets it. "Every experiment on" does not turn this on: it changes where agents\' messages go, so it keeps its own switch. Off: the message goes to the stopped task, as before, and is read once its turns work again; the sender is told either way.',
     summary: 'A message to a task stopped by an error goes to the nearest working task above it.',
     default: false,
     ownSwitchOnly: true,

@@ -27,11 +27,14 @@ export interface SessionErrorStop {
 
 /** This session stands on an error: from when, on what, and why. Null for every other state, a person's Stop included. */
 export function sessionErrorStop(
-  rec: Pick<SessionRecord, 'process_status' | 'archived' | 'host' | 'errorMessage' | 'endpointWait' | 'statusUpdatedAt' | 'last_status_change' | 'usageLimit'> | null | undefined,
+  rec: Pick<SessionRecord, 'process_status' | 'archived' | 'host' | 'errorMessage' | 'endpointWait' | 'statusUpdatedAt' | 'last_status_change' | 'usageLimit' | 'status_history'> | null | undefined,
 ): SessionErrorStop | null {
   if (!rec || rec.archived || rec.process_status !== 'error') return null
   const w = rec.endpointWait
-  const reason = rec.errorMessage || w?.error || ''
+  // A message written to a stopped session clears its error text a moment before the row leaves 'error':
+  // the move into that error still has the words, and without them a machine's fault reads as a plain error.
+  const last = rec.status_history?.[0]
+  const reason = rec.errorMessage || w?.error || (last?.process_status === 'error' ? last.message : '') || ''
   return {
     host: rec.host || '__local__',
     since: w?.since ?? (rec.statusUpdatedAt || rec.last_status_change || new Date(0).toISOString()),
