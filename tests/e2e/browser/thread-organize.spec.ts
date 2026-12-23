@@ -32,7 +32,8 @@
  *   5. Merge: proposals listed and nothing merged; a pair whose target now waits on his decision is
  *      refused in the server's words (its title, never an id), stays, and is left out of "Apply
  *      all"; Skip takes a pair off; Apply merges one (the source reads as merged); after the page is
- *      opened anew the menu's "Merges" row lists it as Merged, and Split back gives two threads again;
+ *      opened anew the menu's "Merges" row lists it as Merged, and Split back gives the merged thread
+ *      back as ONE card under its own id, with its summary line, and no "Merged into" row in Closed;
  *   6. a send that was not delivered to an agent (the step's two answers are made up at the page's
  *      network, nothing reaches the server): the agent is named with a Retry, which asks again
  *      under the SAME run id;
@@ -704,10 +705,13 @@ test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and S
   // Skip takes the pair off the list, and the server remembers it.
   await heater.getByTestId('thread-organize-skip').click()
   await expect(heater).toHaveCount(0, { timeout: 30_000 })
-  // Apply on the other: the source reads as merged, and Split back gives two threads again.
+  // Apply on the other: the source reads as merged, and Split back gives the merged thread back.
   const sourceId = (await compost.getAttribute('data-from'))!
   const keptId = (await compost.getAttribute('data-into'))!
   const keptBefore = (await stored(request, keptId)).messages.length
+  // The card that moves has a one-line summary under its title: Split back must give it back.
+  const SOURCE_LINE = 'Turned every second Monday by the crew'
+  await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${sourceId}`, { latest: SOURCE_LINE })
   await compost.getByTestId('thread-organize-apply').click()
   const mergedRow = merges.locator(`[data-testid="thread-organize-pair"][data-status="merged"][data-from="${sourceId}"][data-into="${keptId}"]`)
   await expect(mergedRow.getByTestId('thread-organize-pair-merged')).toHaveText('Merged', { timeout: 30_000 })
@@ -748,11 +752,25 @@ test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and S
   await again.getByTestId('thread-organize-split-back').click()
   await expect(again).toHaveCount(0, { timeout: 30_000 })
   await expect.poll(async () => (await stored(request, keptId)).messages.length, { timeout: 30_000 }).toBe(keptBefore)
-  // The words that came back are a thread of their own again, under the title the merged one had.
-  expect((await threads(request)).some((t) => !t.closed && t.id !== keptId && t.title === TITLE[sourceId])).toBe(true)
+  // The thread that came back is the merged one itself, under its own id: no second thread of its
+  // title, and no record saying it was merged (2026-12-23 QA: a new id with no summary line, and the
+  // "Merged into" record left in Closed, two cards of one title).
+  const titled = (await threads(request)).filter((t) => t.title === TITLE[sourceId])
+  expect(titled.map((t) => [t.id, !!t.closed, !!t.mergedInto])).toEqual([[sourceId, false, false]])
+  expect((await threads(request)).some((t) => t.mergedInto?.id === keptId)).toBe(false)
   await panel(page).getByTestId('thread-organize-panel-close').click()
   await expect(panel(page)).toHaveCount(0)
   await expect(key(page)).toBeFocused()
+  // In the list, every group open (Closed too): ONE card of that title, with its summary line, and no "Merged into" row.
+  await openGroups(page)
+  const cards = page.locator('[data-testid="org-thread"]:not([data-copy])').filter({ has: page.getByTestId('org-thread-title').filter({ hasText: TITLE[sourceId]! }) })
+  await expect(cards).toHaveCount(1, { timeout: 30_000 })
+  await expect(cards).toHaveAttribute('data-thread-id', sourceId)
+  // Its line under the title (a folded row draws it beside the title).
+  await expect(cards).toContainText(SOURCE_LINE)
+  await expect(page.getByTestId('org-thread-merged-into')).toHaveCount(0)
+  await cards.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await still(page, cards, 'split-back-card-1280-light')
 })
 
 test('a request not delivered to an agent: the agent is named with a Retry, which asks again under the same run id', async ({ page, request }) => {
