@@ -45,7 +45,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view'
-import { LATEST_WORDS, MISSING_WORDS, MOVED_WORDS, OPEN_WORDS, READ_WORD, UPDATED_WORDS } from '../../../web/src/components/sessions/chat-thread-card-model'
+import { GONE_TITLE, HELD_WORDS, LATEST_WORDS, MISSING_WORDS, MOVED_WORDS, OPEN_WORDS, READ_WORD, UPDATED_WORDS } from '../../../web/src/components/sessions/chat-thread-card-model'
 import { REPLY_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
 import { NOTHING_WORD } from '../../../web/src/components/sessions/chat-thread-card-grey'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
@@ -58,7 +58,7 @@ const SHOTS = process.env.CHAT_CARD_FOOT_SHOTS ?? 'test-results/chat-card-foot-s
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const T = { herb: 'th-00000000cf01', seed: 'th-00000000cf02', rain: 'th-00000000cf03', mulch: 'th-00000000cf04', pond: 'th-00000000cf05', compost: 'th-00000000cf06', bean: 'th-00000000cf07', fig: 'th-00000000cf08', bed: 'th-00000000cf09', hedge: 'th-00000000cf0a', leaf: 'th-00000000cf0b', shed: 'th-00000000cf0c', vine: 'th-00000000cf0d' }
+const T = { herb: 'th-00000000cf01', seed: 'th-00000000cf02', rain: 'th-00000000cf03', mulch: 'th-00000000cf04', pond: 'th-00000000cf05', compost: 'th-00000000cf06', bean: 'th-00000000cf07', fig: 'th-00000000cf08', bed: 'th-00000000cf09', hedge: 'th-00000000cf0a', leaf: 'th-00000000cf0b', shed: 'th-00000000cf0c', vine: 'th-00000000cf0d', quince: 'th-00000000cff1', moss: 'th-00000000cff2' }
 const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
 
 const now = Date.now()
@@ -85,7 +85,11 @@ const LATER_PARTS: Array<[string, string]> = [[T.rain, RAIN_NEWER]]
 // that names a task, as a merge across the tree leaves), one moved to another task with its work.
 const BEAN = 'CF_BEAN The bean poles lean; I tied them to the fence.'
 const FIG = 'CF_FIG The fig is wrapped in fleece for the frost.'
-const AWAY_PARTS: Array<[string, string]> = [[T.bean, BEAN], [T.fig, FIG]]
+// A thread the other task opened as its own, never this chat's, and an id no task holds.
+const QUINCE_TITLE = 'Quince grafts'
+const QUINCE = 'CF_QUINCE The quince is pruned; two grafts took.'
+const MOSS = 'CF_MOSS The moss on the path is brushed off.'
+const AWAY_PARTS: Array<[string, string]> = [[T.bean, BEAN], [T.fig, FIG], [T.quince, QUINCE], [T.moss, MOSS]]
 const AWAY_AT = new Date(Date.parse(NEWER_AT) + 20_000).toISOString()
 // The raised bed's thread is at work: its part (longer than bare holding words, so a full card) under a
 // working line, its words replaced by a newer summary since.
@@ -157,6 +161,8 @@ test.beforeAll(async ({ request }) => {
     { ...base(T.shed, 'Potting shed'), state: 'working', messages: [...old('tm-00000000cfc1'), his('tm-00000000cfc2', 'CF_HIS keep the clay pots')], reply: SHED, replyAt: HEDGE_FILED },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  await send(request, 'patch', `/api/tasks/${made[0]}`, { threads_on: true })
+  writeLeadThreads(walnutHome, made[0], [{ ...base(T.quince, QUINCE_TITLE), messages: old('tm-00000000cff1') }])
   writeLeadThreads(walnutHome, lead.task, threads)
 })
 
@@ -271,8 +277,9 @@ async function footsFit(hist: Locator): Promise<string[]> {
   }))
 }
 
-test.beforeEach(async ({ page }) => {
-  await pinPageFlags(page, FLAGS, ['top_thread'])
+const HELD_TEST = 'a card of another task\'s own thread says its name and state, and its title opens it here; only an id no task holds is an earlier thread'
+test.beforeEach(async ({ page }, info) => {
+  await pinPageFlags(page, info.title === HELD_TEST ? [...FLAGS, 'thread_id_links', 'threads_ref_cards'] : FLAGS, ['top_thread'])
 })
 
 test('every card says where it stands; a press on the summary\'s card holds through a reload and reads its box in the Threads list', async ({ page, request }) => {
@@ -356,6 +363,35 @@ test('a card of a thread merged into one this chat reads stands on that thread; 
   await expect(fig).toHaveAttribute('data-foot', 'moved')
   await expect(lineOf(fig)).toHaveText(`${MOVED_WORDS} · ${OPEN_WORDS}`)
   await expect(fig.getByTestId('chat-thread-card-reply')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test(HELD_TEST, async ({ page }) => {
+  const { hist, errors } = await openChat(page)
+  const quince = cardOf(hist, T.quince), moss = cardOf(hist, T.moss)
+  await expect(quince).toHaveAttribute('data-foot', 'held', { timeout: 30_000 })
+  await expect(quince.getByTestId('chat-thread-card-title')).toHaveText(`${QUINCE_TITLE} ${STAMP}`)
+  await expect(quince.getByTestId('org-thread-state')).toHaveText(/\S/)
+  await expect(lineOf(quince)).toHaveText(`${HELD_WORDS} \u00b7 ${OPEN_WORDS}`)
+  await expect(quince.getByTestId('chat-thread-card-words')).toContainText('CF_QUINCE')
+  // Its keys stay on its own card, which the title opens.
+  await expect(quince.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+  await expect(moss).toHaveAttribute('data-foot', 'gone')
+  await expect(moss.getByTestId('chat-thread-card-title')).toHaveText(GONE_TITLE)
+  await expect(moss.getByTestId('chat-thread-card-title')).toBeDisabled()
+  await expect(moss.getByTestId('chat-thread-card-words')).toContainText('CF_MOSS')
+  await expect(hist).not.toContainText(/no longer kept/i)
+  await hist.hover()
+  await page.mouse.wheel(0, -200)
+  await quince.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: `${SHOTS}/held-and-gone.png` })
+  const url = page.url()
+  await quince.getByTestId('chat-thread-card-title').click()
+  const here = hist.locator(`[data-testid="chat-thread-ref"][data-thread-ref="${T.quince}"]`)
+  await expect(here.getByTestId('thread-ref-card')).toContainText(QUINCE_TITLE, { timeout: 20_000 })
+  expect(page.url()).toBe(url)
+  await page.screenshot({ path: `${SHOTS}/held-opened.png` })
   expect(errors).toEqual([])
 })
 
@@ -448,8 +484,8 @@ async function emptyFoots(hist: Locator): Promise<string[]> {
     const parts = foot.flatMap((f) => Array.from(f.querySelectorAll('[data-testid="chat-thread-card-ack"], [data-testid="thread-ack-stay-label"], [data-testid="chat-thread-card-line"], [data-testid="chat-thread-card-line-link"], [data-testid="chat-thread-card-reply"]')))
     const ack = foot.flatMap((f) => Array.from(f.querySelectorAll('[data-testid="chat-thread-card-ack"], [data-testid="thread-ack-stay-label"]'))).filter(shown)
     if (!parts.some(shown)) out.push(`${id}: empty foot`)
-    // White with no Acknowledge, or grey with no word of how it was seen (a thread not read here, moved or gone, has neither: its way there).
-    const away = ['moved', 'gone'].includes((card as HTMLElement).dataset.foot ?? '')
+    // White with no Acknowledge, or grey with no word of how it was seen (a thread not read here, moved, another task's or gone, has neither: its way there).
+    const away = ['moved', 'held', 'away', 'gone'].includes((card as HTMLElement).dataset.foot ?? '')
     if (!away && !ack.length) out.push(`${id}: no Acknowledge and no greyed label`)
     return out
   }), { nothing: NOTHING_WORD, replied: REPLIED_WORD, updated: UPDATED_WORDS })

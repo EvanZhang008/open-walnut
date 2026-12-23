@@ -12,6 +12,8 @@ import { log } from '@/utils/log';
 export const LOOK_AGAIN_MS = 30_000;
 /** The waits between tries of a failed lookup; the last one repeats. */
 export const RETRY_MS = [3_000, 10_000, 30_000, 120_000] as const;
+/** An id no task held is asked again this often while a row draws it, then left: it may be filed a moment later. */
+export const MISS_AGAIN_MS = [LOOK_AGAIN_MS, 120_000] as const;
 const keyOf = (chat: string, id: string) => `${chat}\n${id}`;
 let stamps = 0;
 const kept = new Map<string, { row: ThreadRefRow; at: number; stamp: number }>();
@@ -78,9 +80,20 @@ async function flush(chat: string): Promise<void> {
       if (row) keep(chat, id, row);
       waiting.delete(keyOf(chat, id));
       q.get(id)!(row);
+      if (row && !row.task_id && !row.gone) askMissAgain(chat, id);
     }
     if (got) { tries = 0; tell(); } else retryLater();
   }
+}
+
+const missed = new Map<string, number>();
+
+function askMissAgain(chat: string, id: string): void {
+  const key = keyOf(chat, id);
+  const wait = MISS_AGAIN_MS[missed.get(key) ?? 0];
+  if (wait === undefined || !wanted.has(key)) return;
+  missed.set(key, (missed.get(key) ?? 0) + 1);
+  setTimeout(() => { if (wanted.has(key)) void resolveThreadRef(chat, id, true); }, wait);
 }
 
 let tries = 0;

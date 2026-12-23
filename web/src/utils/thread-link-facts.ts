@@ -26,6 +26,8 @@ export interface ThreadFound { node: string; title?: string; closed?: boolean }
 
 /** What a link to a thread whose task was deleted says: its hover, and the note of the click. */
 export const THREAD_TASK_GONE = "This thread's task no longer exists";
+/** What a link to a thread no task holds says at the pointer. */
+export const THREAD_GONE_HINT = 'No task holds this thread any more';
 
 export const MISSING_MS = 30_000;
 /** The switch as a render reads it: no id is shaped like this. */

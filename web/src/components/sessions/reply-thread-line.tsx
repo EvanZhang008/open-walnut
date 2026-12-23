@@ -19,6 +19,7 @@ import { useTaskTitle } from '@/components/transfer/TransferLinks';
 import { askThreadFocus, topShows } from '@/components/org/thread-focus';
 import { useOpenThread } from '@/components/org/open-thread';
 import { log } from '@/utils/log';
+import { openThreadLink } from '@/utils/thread-link-open';
 import { sameJson } from '@/utils/same-json';
 import type { LiveThread } from './hidden-card-lines-model';
 import type { ChatCardReplyFieldProps } from './chat-card-reply-model';
@@ -119,11 +120,14 @@ export function useOpenReplyThread(): (t: ReplyThread) => void {
   const openThread = useOpenThread();
   const inPlace = useContext(ThreadInPlaceContext);
   return useLeanCallback((t: ReplyThread) => {
-    if (!host || t.gone) return;
+    if (!host) return;
+    // The list it was looked for in does not hold it, which is no word on any other task's: the click asks.
+    const asks = t.away || t.gone;
+    if (asks && !inPlace) { openThreadLink(t.id); return; }
     const node = t.node ?? host.chat;
     log.info('reply-thread', 'thread line opened', { taskId: host.chat, node, threadId: t.id });
     // The thread on show above this chat (TopThread) steps to it there; any other opens its Threads.
-    if (node === host.chat) { askThreadFocus(node, t.id); if (!topShows(node, t.id)) host.showOwn(); return; }
+    if (node === host.chat && !asks) { askThreadFocus(node, t.id); if (!topShows(node, t.id)) host.showOwn(); return; }
     // threads_ref_cards: a thread of another task opens under this message, never leaving for that task.
     if (inPlace) { inPlace(t.id); return; }
     openThread(node, t.id);
@@ -198,7 +202,8 @@ export function ReplyThreadLine({ thread, side, tasks }: {
 /**
  * The arrow and a thread's title, which opens that thread (useOpenReplyThread): the one link to a
  * thread from a chat, under a message (ReplyThreadLine) and on the filed line under his message
- * (hidden-card-lines.tsx). A thread no longer kept reads disabled, never a dead click; in a view
+ * (hidden-card-lines.tsx). One its list no longer names is looked for on every task by the click,
+ * which opens it or says no task holds it; in a view
  * with no host (no Threads to open) the title is plain text. `bare` is the same link inside running
  * text: no arrow, the words are the thread's id as a card line of a reply's hidden text wrote it
  * (the fold keeps that text as written; `thread` is where the id leads now).
@@ -213,14 +218,12 @@ export function ThreadOpenLink({ thread, title, testId = 'msg-reply-thread-open'
   const arc = bare ? null : <ReplyArc />;
   const dataBare = bare ? { 'data-bare': 'true', 'data-thread-id': title, 'data-attr': attr } : {};
   if (!host) return <span className="msg-reply-thread-link" data-testid={testId} data-plain="true" {...dataBare}>{arc}<span className="msg-reply-thread-title">{title}</span></span>;
-  const opens = !thread.gone;
   return (
     <button
       type="button"
       className="msg-reply-thread-link"
       data-testid={testId}
-      disabled={!opens}
-      title={opens ? (bare ? 'Open this thread' : `Open the thread \u201c${title}\u201d`) : 'This thread is no longer kept'}
+      title={bare ? 'Open this thread' : `Open the thread \u201c${title}\u201d`}
       onClick={(e) => { e.stopPropagation(); open(thread); }}
       {...dataBare}
       {...STAY_LIVE}

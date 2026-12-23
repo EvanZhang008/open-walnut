@@ -223,36 +223,41 @@ export function lightBadgeOf(tag: Pick<CardTag, 'state'> | undefined): ThreadBad
   return state === 'working' || state === 'waiting' ? groupBadge(state) : null;
 }
 
-/** The word for a thread the chat cannot read here, in the card's head and its foot: moved to another task, or no longer kept. */
+/** The foot's words for a thread the chat does not read here: moved to another task, another task's own, or held by none any more. */
 export const MOVED_WORDS = 'Moved';
-export const GONE_WORDS = 'No longer kept';
+export const HELD_WORDS = 'In another task';
+/** Not in this chat's list, and the server has not said yet where it is. */
+export const AWAY_WORDS = 'Finding this thread';
+export const GONE_WORDS = 'Only this answer is left';
+/** The head of a thread nothing names any more: what the card is, never that it was not kept. */
+export const GONE_TITLE = 'Earlier thread';
 
-/** The head's word for a thread the chat cannot read here: moved to another task, or no longer kept. Pure. */
-export function elsewhereWord(at: { node?: string | undefined; gone?: boolean | undefined }): string | null {
-  if (at.gone) return GONE_WORDS;
-  if (at.node) return MOVED_WORDS;
-  return null;
+/** The head's word while a thread that moved has no state read of it. A thread no task holds has none. Pure. */
+export function elsewhereWord(at: { node?: string | undefined; held?: boolean | undefined; gone?: boolean | undefined }): string | null {
+  return !at.gone && at.node && !at.held ? MOVED_WORDS : null;
 }
 
 /**
  * A finished card of a thread the chat does not read here still draws a foot (2026-12-13: three cards
- * of a thread merged away drew none): where it went, with the title's own action, or that it is no
- * longer kept (nothing opens it). Guard: tests/web/chat-thread-card-model.test.ts.
+ * of a thread merged away drew none): where it went or whose it is, with the title's own action, or
+ * that only these words are left (nothing opens it). Guard: tests/web/chat-thread-card-model.test.ts.
  */
-export type AwayFoot = 'moved' | 'gone';
+export type AwayFoot = 'moved' | 'held' | 'away' | 'gone';
 export const AWAY_FOOTS: Record<AwayFoot, Extract<FootLook, { kind: 'line' }>> = {
   moved: { kind: 'line', words: MOVED_WORDS, link: 'open' },
+  held: { kind: 'line', words: HELD_WORDS, link: 'open' },
+  away: { kind: 'line', words: AWAY_WORDS, link: 'open' },
   gone: { kind: 'line', words: GONE_WORDS, link: null },
 };
 
 /**
  * Which away foot the card of `row` draws for the thread `at` (as threadNow found it) that is not read
  * here; null while the row streams, before the part's end line, or on a row with no time (as a
- * standing's foot), and for a thread neither moved nor gone. Pure.
+ * standing's foot), and for a thread this chat holds. Pure.
  */
-export function awayFootOf(row: PartRow, part: { closed: boolean }, at: { node?: string | undefined; gone?: boolean | undefined }): AwayFoot | null {
+export function awayFootOf(row: PartRow, part: { closed: boolean }, at: { node?: string | undefined; held?: boolean | undefined; away?: boolean | undefined; gone?: boolean | undefined }): AwayFoot | null {
   if (row.streaming || !part.closed || !row.at) return null;
-  return at.gone ? 'gone' : at.node ? 'moved' : null;
+  return at.gone ? 'gone' : at.node ? (at.held ? 'held' : 'moved') : at.away ? 'away' : null;
 }
 
 /** The stay's label on a box read another way than by his Acknowledge. */

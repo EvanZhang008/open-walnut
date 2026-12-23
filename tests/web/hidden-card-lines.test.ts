@@ -94,18 +94,18 @@ describe('which ids of the hidden text are links', () => {
 })
 
 describe('the thread an id opens', () => {
-  it('its own; a merged id the thread that holds it now; a moved one where it went; else gone', () => {
+  it('its own; a merged id the thread that holds it now; a moved one where it went; else away, never gone', () => {
     expect(threadNow(A, LIVE)).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
     expect(threadNow(B, LIVE)).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
     expect(threadNow(C, LIVE)).toEqual({ thread: { id: C, node: 'task-moved-1' }, title: 'Shelf paint' })
-    expect(threadNow('th-ffffffffffff', LIVE)).toEqual({ thread: { id: 'th-ffffffffffff', gone: true } })
+    expect(threadNow('th-ffffffffffff', LIVE)).toEqual({ thread: { id: 'th-ffffffffffff', away: true } })
     // No list read (a chat whose host has none yet): taken as it is, never called gone.
     expect(threadNow('th-ffffffffffff', null)).toEqual({ thread: { id: 'th-ffffffffffff' } })
   })
 
-  it('a merged id links its holder, and an id no longer kept reads gone', () => {
+  it('a merged id links its holder, and an id this chat does not list is away: its list cannot say it is gone', () => {
     expect(threadNow(B, LIVE).thread).toEqual({ id: A })
-    expect(threadNow('th-ffffffffffff', LIVE).thread).toEqual({ id: 'th-ffffffffffff', gone: true })
+    expect(threadNow('th-ffffffffffff', LIVE).thread).toEqual({ id: 'th-ffffffffffff', away: true })
   })
 })
 
@@ -126,8 +126,8 @@ describe('where Walnut filed a message he only typed', () => {
     expect(FILED_WORDS.under).toBe('Filed under')
   })
 
-  it('a thread no longer kept reads gone; a new one not read yet shows its id alone', () => {
-    expect(filedRow(hint('filed under thread th-ffffffffffff "Fence repair".'), LIVE)).toMatchObject({ thread: { id: 'th-ffffffffffff', gone: true }, title: 'Fence repair' })
+  it('a thread this chat does not list is away; a new one not read yet shows its id alone', () => {
+    expect(filedRow(hint('filed under thread th-ffffffffffff "Fence repair".'), LIVE)).toMatchObject({ thread: { id: 'th-ffffffffffff', away: true }, title: 'Fence repair' })
     expect(filedRow(hint('filed as new thread th-eeeeeeeeeeee.'), null)).toEqual({ how: 'new', thread: { id: 'th-eeeeeeeeeeee' }, title: 'th-eeeeeeeeeeee', titled: false })
   })
 
@@ -166,8 +166,8 @@ describe('where Walnut filed a message he only typed', () => {
     // The list caught up with its mark on: still nothing; placed: its line.
     expect(filedRow(filedNew, [...LIVE, { id: P, title: 'Why above the bud', forNow: SENT }], SENT, NOW)).toBeNull()
     expect(filedRow(filedNew, [...LIVE, { id: P, title: 'Why above the bud' }], SENT, NOW)).toMatchObject({ how: 'new', thread: { id: P } })
-    // A message long sent whose thread is gone from the list: gone, as before.
-    expect(filedRow(filedNew, LIVE, SENT, NOW + FOR_NOW_MAX_MS)).toMatchObject({ how: 'new', thread: { id: P, gone: true } })
+    // A message long sent whose thread is not in the list: its line, and a click asks where it is.
+    expect(filedRow(filedNew, LIVE, SENT, NOW + FOR_NOW_MAX_MS)).toMatchObject({ how: 'new', thread: { id: P, away: true } })
   })
 
   it('nothing for a message sent on a thread, or with no threads hint', () => {

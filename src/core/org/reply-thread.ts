@@ -27,8 +27,10 @@ export interface ReplyThread {
   node?: string;
   /** Closed (acknowledged, dropped or moved on): it still opens. */
   closed?: true;
-  /** No longer kept (swept a week after it closed): shown, opens nothing. */
+  /** Not in the threads of the task it was filed on (swept a week after it closed, or moved on longer ago than its record is kept): a click asks every task (web useOpenReplyThread). */
   gone?: true;
+  /** The page's own, never served: not in this chat's list, so where it lives is still to be asked (web thread-elsewhere.ts). It opens as any thread does. */
+  away?: true;
   /**
    * An answer row's entry (`thread` or one of `wrote`) only, and only when it differs from the row's
    * own time: when its turn's write on this thread was filed (the turn mark placed on this row,

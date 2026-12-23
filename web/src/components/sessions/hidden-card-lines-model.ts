@@ -85,8 +85,10 @@ export function hiddenPieces(text: string): HiddenPiece[] {
 
 /**
  * The thread an id names in this chat now, as a thread link opens it (ReplyThread): its own record,
- * else the thread it was merged into (`was`), else gone (no longer kept: the link is disabled). With
- * no list read yet the id is taken as it is. A thread that moved on opens where it went. `row`: the
+ * else the thread it was merged into (`was`), else `away`: this chat's list does not hold it, which
+ * says nothing of whether it is kept (2026-12-22: a lead's answer on a subtask's live thread read
+ * "No longer kept"). Where it lives is asked by whoever draws more than its id (thread-elsewhere.ts),
+ * and by the click. With no list read yet the id is taken as it is. A thread that moved on opens where it went. `row`: the
  * ids of the reply row's own thread entries as served; a line kept apart with no title follows its
  * card's record only to one of them (review r27 M3), never without them. Pure.
  */
@@ -112,7 +114,7 @@ function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: n
   if (own) return { thread: { id }, title: own.title || undefined };
   const holder = threads.find((t) => !t.movedTo && !t.mergedInto && t.was?.includes(id)) ?? threads.find((t) => t.was?.includes(id));
   if (holder && depth < 8) return threadNowIn(holder.id, threads, depth + 1);
-  return { thread: { id, gone: true } };
+  return { thread: { id, away: true } };
 }
 
 /** A hint as a row carries it (hints/hint-format.ts CarriedHint). */

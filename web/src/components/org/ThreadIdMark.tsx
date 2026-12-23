@@ -13,6 +13,7 @@
  * (sessions/hidden-card-lines.tsx, `always`: that line shows only with the switch on).
  * tests/web/hidden-card-lines-guard.test.ts fails on a thread card kind without it.
  */
+import { THREAD_GONE_HINT } from '@/utils/thread-link-facts';
 import { useContext, type KeyboardEvent, type MouseEvent } from 'react';
 import { CopyableId } from '@/components/common/CopyableId';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
@@ -47,7 +48,7 @@ export function ThreadIdMark({ id, node, open, gone = false, lead = false, alway
       {lead && ' \u00b7 '}
       <span className="org-thread-id" data-testid="org-thread-id" {...STAY_LIVE} onClick={keep} onKeyDown={keep}>
         <CopyableId id={id} label="" onOpen={jump} openOff={gone}
-          title={jump ? (gone ? 'This thread is no longer kept' : 'Open this thread') : 'Copy this thread\'s id'} />
+          title={jump ? (gone ? THREAD_GONE_HINT : 'Open this thread') : 'Copy this thread\'s id'} />
       </span>
     </>
   );

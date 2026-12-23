@@ -559,10 +559,14 @@ describe('every white card can be marked seen (class guard, 2026-12-14)', () => 
 describe('a finished card of a thread the chat does not read here draws a foot too (2026-12-13)', () => {
   const ROW_AT = at(20)
   const SUMMARY = 'The beans climb the netting, and the compost bin was turned this morning.'
-  it('moved: where it went, with the title\'s own action; no longer kept: said, nothing opens it', () => {
+  it('moved: where it went, with the title\'s own action; another task\'s own, or still looked for: opens too; held by none: nothing opens it', () => {
     expect(awayFootOf(saved(ROW_AT), closedPart(SUMMARY), { node: 'task-other-1' })).toBe('moved')
     expect(awayFootOf(saved(ROW_AT), closedPart(SUMMARY), { gone: true })).toBe('gone')
     expect(AWAY_FOOTS.moved).toEqual({ kind: 'line', words: MOVED_WORDS, link: 'open' })
+    expect(awayFootOf(saved(ROW_AT), closedPart(SUMMARY), { node: 'task-other-1', held: true })).toBe('held')
+    expect(awayFootOf(saved(ROW_AT), closedPart(SUMMARY), { away: true })).toBe('away')
+    expect(AWAY_FOOTS.held).toMatchObject({ link: 'open' })
+    expect(AWAY_FOOTS.away).toMatchObject({ link: 'open' })
     expect(AWAY_FOOTS.gone).toEqual({ kind: 'line', words: GONE_WORDS, link: null })
   })
 
@@ -721,7 +725,9 @@ describe('lightPartOf: a finished part that only says the work goes on is one co
   })
 
   it('the head\'s word for a thread not read here', () => {
-    expect(elsewhereWord({ gone: true })).toBe(GONE_WORDS)
+    // Its foot says what is left; its head claims nothing of it.
+    expect(elsewhereWord({ gone: true })).toBeNull()
+    expect(elsewhereWord({ node: 'task-1', held: true })).toBeNull()
     expect(elsewhereWord({ node: 'task-1' })).toBe(MOVED_WORDS)
     expect(elsewhereWord({})).toBeNull()
   })

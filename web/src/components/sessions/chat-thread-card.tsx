@@ -62,6 +62,7 @@ import { useMinuteNow } from '@/utils/minute-clock';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
 import { log } from '@/utils/log';
+import { THREAD_GONE_HINT } from '@/utils/thread-link-facts';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
@@ -79,8 +80,9 @@ import { ackAnswersPatch } from '@/components/org/thread-card-ack';
 import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
+import { useThreadElsewhere } from './thread-elsewhere';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone, type WriteFailure } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressUndoOf } from './chat-thread-card-model';
+import { AWAY_FOOTS, GONE_TITLE, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, pressUndoOf } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
@@ -129,9 +131,13 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // A line kept apart with no title follows its card's record only to a card of this row (review r27 M3).
   const rowKey = rowThreads?.map((e) => e.id).join(' ') ?? '';
   const where = useMemo(() => threadNow(piece.thread, threads, piece.tag, rowKey ? rowKey.split(' ') : undefined), [piece.thread, piece.tag, threads, rowKey]);
-  const at = where.thread;
-  const t: OrgThread | undefined = !at.node && !at.gone ? threads?.find((x) => x.id === at.id) : undefined;
+  // Another task's thread: named and its state said from that task's list; its keys stay on its own card, which the title opens.
+  const { at, there, all: thereAll, backing: thereBacking } = useThreadElsewhere(host?.chat, where.thread);
+  const t: OrgThread | undefined = !at.node && !at.gone && !at.away ? threads?.find((x) => x.id === at.id) : undefined;
+  // The thread its head names: read here, or in the list of the task that holds it.
+  const headOf = t ?? there;
   const shared = useMemo(() => sharedAnswers(threads ?? []), [threads]);
+  const thereShared = useMemo(() => sharedAnswers(thereAll ?? []), [thereAll]);
   // The description its thread's card draws, its time: the head's line reads its `latest` by it, as the Threads list does (freshLatest).
   const names = useCardNames(), replyCard = replyIsCardIn(useExperimentalFlags());
   const headDesc = useMemo(() => { if (!names || !replyCard || !t) return null; const s = cardView(t, shared, { reply: true }).summary; return s.whole ? s : null; }, [names, replyCard, t, shared]);
@@ -161,17 +167,17 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
   const light = !!t && lightPartOf(piece, words);
   const ack = answer?.ack ?? null;
-  const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
+  const title = t?.title || there?.title || where.title || piece.tag?.title || (at.gone ? GONE_TITLE : UNKNOWN_TITLE);
   // Its words as drawn under the title, never saying the title again (thread-tldr.ts bodyWithoutTitle).
   const shown = bodyWithoutTitle(words, title);
   const merged = at.id !== piece.thread && !at.gone;
   // A light card says its own part's state (lightBadgeOf); a full card the thread's.
-  const fullBadge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
+  const fullBadge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : there ? threadBadge(there, true, now, working, thereBacking, thereShared) : null;
   // threads_conversation_status: a full card's head says the thread's status, and the message this part
   // answers (its box; a decision or words on no box: the filed reply with these words) its own above the
   // words, as in the list; a light card keeps its part's word.
   const conv = useConversations(light ? undefined : t);
-  const badge = useHeadBadge(fullBadge, useNamedStatus(light ? undefined : t, shared, now));
+  const badge = useHeadBadge(fullBadge, useNamedStatus(light ? undefined : headOf, t ? shared : thereShared, now));
   const said = conv && (answer || conv.of) ? boxStatusOf(conv, answer ? { key: answer.box, text: words, ack: answer.ack } : { key: '', text: words }) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two
@@ -278,7 +284,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // Its words count only while drawn: a fold shut draws none, so its head keeps its line (review r1 of 2026-12-19, P2).
   const wordsDrawn = folded && !opened ? null : shown;
   const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });
-  const headLine = useHeadLine(t, { drawn: headDrawn, desc: headDesc });
+  const headLine = useHeadLine(headOf, { drawn: headDrawn, desc: headDesc });
   const drawnWords = useMemo(() => bodyWithoutHead(shown, headLine), [shown, headLine]);
   const replyKey = asks.reply ? reply.key : null;
   // Greyed in place (chat-thread-card-grey.ts): his Reply on any kind of card, his press here, or a read
@@ -294,7 +300,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   const stay = <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(grey?.word ? { word: grey.word } : {})} {...(undo ? { undo: () => void undo() } : {})} />;
   // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless the grey's label stands in the foot.
   const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
-  // A thread the chat does not read here (moved, no longer kept): where it went, as a quiet line too.
+  // A thread the chat does not read here (moved, another task's, held by none): whose it is, as a quiet line too.
   const away = !t && threads ? awayFootOf({ at: rowAt, streaming: rowStreaming }, { closed: piece.closed }, at) : null;
   // A box press that did not go leaves a line's card its line (review r2 M2: never a white card with
   // only Reply): the failure words stand in the line's own failure slot.
@@ -313,10 +319,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
       data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
       {/* A folded card's row opens and closes its old words at a click anywhere on it; its title and Latest reply only go somewhere. */}
       <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>
-        {asks.head && (badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
+        {asks.head && (badge ? <ThreadState badge={badge} threadId={at.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
         <span className="chat-thread-card-title">
           {rename.editing && t ? <WordsField t={t} state={state} what="title" onDone={rename.done}>{title}</WordsField> : <button type="button" className={`btn btn-link btn-link-inline${rowLook ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
-            title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>}
+            title={at.gone ? THREAD_GONE_HINT : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>}
         </span>
         {/* Its title opens the thread, so a full card renames it by the pencil in its corner (thread-words-edit.tsx). */}
         {t && host && !rowLook && <WordsPencil what="title" edit={rename} />}
@@ -324,8 +330,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
           ? <LightRowTail words={UPDATED_WORDS} latest={latest} replyKey={null} fold={{ open: opened, onToggle: toggle }} />
           : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
       </div>
-      {/* Its thread's TLDR under the head, on every card the chat reads here (threads_conversation_status, amendment 1). */}
-      {t && <CardIdWordsOf id={t.id}><CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} /></CardIdWordsOf>}
+      {/* Its thread's TLDR under the head, on every card whose thread is read, here or in the task that holds it (threads_conversation_status, amendment 1). */}
+      {headOf && <CardIdWordsOf id={headOf.id}><CardHeadName t={headOf} drawn={headDrawn} desc={headDesc} line={headLine} /></CardIdWordsOf>}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
       {t && !folded && !light && <ChatCardDescription t={t} state={state} row={seenCard.row} description={description} />}
       {folded ? opened && <>

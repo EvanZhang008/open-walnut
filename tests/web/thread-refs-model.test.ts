@@ -149,6 +149,23 @@ describe('the lookups', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('an id no task held is asked again while a row draws it, a few times only', async () => {
+    vi.useFakeTimers()
+    try {
+      const LOST = 'th-00000000ffff'
+      const drop = store.wantThreadRefs('task-lead', [LOST])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(store.threadRefOf('task-lead', LOST)).toEqual({ id: LOST })
+      const asked = () => probe.calls.filter((c) => c.ids.includes(LOST)).length
+      expect(asked()).toBe(1)
+      await vi.advanceTimersByTimeAsync(store.MISS_AGAIN_MS[0])
+      expect(asked()).toBe(2)
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      expect(asked()).toBe(1 + store.MISS_AGAIN_MS.length)
+      drop()
+    } finally { vi.useRealTimers() }
+  })
+
   it('a row hears of its own ids alone, and a thread its task no longer lists is looked up once more only', async () => {
     await store.resolveThreadRef('task-lead', A)
     const mine = store.refsStamp('task-lead', [A])
