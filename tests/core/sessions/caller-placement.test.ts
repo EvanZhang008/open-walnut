@@ -119,69 +119,71 @@ describe('decidePlacement (the rule table)', () => {
 })
 
 // 2026-10-14 and 2026-10-15: a leader guessed a project from its repo's name and
-// filed its subtask outside the team. A worker names another project only with the
-// user's own words for it; a reason the agent wrote is no longer enough (2026-10-29).
-describe('projectElsewhereRefusal (another project needs the user\'s words)', () => {
+// filed its subtask outside the team. A worker files in a project that sends tasks to an outside
+// service only with the user's own words for it; any other project is its call (2026-12-23).
+describe('projectElsewhereRefusal (a project that syncs outside needs the user\'s words)', () => {
+  const elsewhere = (req: Parameters<typeof projectElsewhereRefusal>[0], caller: CallerPlacement) => projectElsewhereRefusal(req, caller, () => true)
+  it('lets a project that stays on this computer through with no words', async () => {
+    expect(await projectElsewhereRefusal({ project: 'acme' }, inFolder, () => false)).toBeNull()
+    expect(await elsewhere({ project: '' }, inFolder)).toBeNull()
+  })
   const inFolder: CallerPlacement = {
     kind: 'worker',
     task: { id: 't-caller', title: 'Refactor the fixture', project: 'marina', group_id: 'g_x', group_label: 'Rail Top' },
     session: SESSION,
   }
-  it('lets an omitted project and the caller\'s own project (any case) through', () => {
-    expect(projectElsewhereRefusal({}, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: 'marina' }, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: ' MARINA ' }, inFolder)).toBeNull()
+  it('lets an omitted project and the caller\'s own project (any case) through', async () => {
+    expect(await elsewhere({}, inFolder)).toBeNull()
+    expect(await elsewhere({ project: 'marina' }, inFolder)).toBeNull()
+    expect(await elsewhere({ project: ' MARINA ' }, inFolder)).toBeNull()
   })
-  it('refuses another project, the Inbox included, with no words, words that do not name it, or an agent\'s reason', () => {
+  it('refuses another project with no words, words that do not name it, or an agent\'s reason', async () => {
     for (const req of [
-      { project: 'acme' }, { project: '' }, { project: 'acme', user_words: 'ok' },
+      { project: 'acme' }, { project: 'acme', user_words: 'ok' },
       { project: 'acme', user_words: 42 }, { project: 'acme', user_words: '   \n\t  ' },
       { project: 'acme', user_words: 'please write the release notes' },
       { project: 'acme', project_reason: 'the release notes live in the acme repository' },
     ]) {
-      const msg = projectElsewhereRefusal(req, inFolder)
-      expect(msg).toContain('"Refactor the fixture" (t-caller) is in project "marina", folder "Rail Top"')
+      const msg = await elsewhere(req, inFolder)
+      expect(msg).toContain('"Refactor the fixture" (t-caller) is in project "marina"')
       expect(msg).toContain('Omit project')
       expect(msg).toContain('user_words')
     }
-    expect(projectElsewhereRefusal({ project: '' }, inFolder)).toContain('File it in the Inbox only when the user asked')
-    expect(projectElsewhereRefusal({ project: 'acme' }, inFolder)).toContain('File it in project "acme" only when the user asked')
-    expect(projectElsewhereRefusal({ project: 'acme', user_words: 'write the release notes' }, inFolder))
+    expect(await elsewhere({ project: 'acme' }, inFolder)).toContain('file it there only when the user asked')
+    expect(await elsewhere({ project: 'acme', user_words: 'write the release notes' }, inFolder))
       .toContain('("write the release notes") do not name project "acme"')
   })
-  it('a caller in the Inbox with no folder is named so', () => {
-    expect(projectElsewhereRefusal({ project: 'acme' }, worker(undefined, ''))).toContain('is in the Inbox. Omit')
+  it('a caller in the Inbox with no folder is named so', async () => {
+    expect(await elsewhere({ project: 'acme' }, worker(undefined, ''))).toContain('is in the Inbox, and')
   })
-  it('the user\'s words naming the project let it through: the whole name, every word of it, any case or script', () => {
-    expect(projectElsewhereRefusal({ project: 'acme', user_words: 'put this one in ACME please' }, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: 'Lantern Ops', user_words: 'file it under lantern-ops' }, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: 'RailTopContext', user_words: 'the context of rail top, put it there' }, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: '', user_words: 'just leave it in my inbox' }, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: '', user_words: '\u653e\u5230\u6536\u4ef6\u7bb1' }, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: '\u5bb6\u5ead', user_words: '\u653e\u5230\u5bb6\u5ead\u90a3\u91cc' }, inFolder)).toBeNull()
+  it('the user\'s words naming the project let it through: the whole name, every word of it, any case or script', async () => {
+    expect(await elsewhere({ project: 'acme', user_words: 'put this one in ACME please' }, inFolder)).toBeNull()
+    expect(await elsewhere({ project: 'Lantern Ops', user_words: 'file it under lantern-ops' }, inFolder)).toBeNull()
+    expect(await elsewhere({ project: 'RailTopContext', user_words: 'the context of rail top, put it there' }, inFolder)).toBeNull()
+    expect(await elsewhere({ project: '\u5bb6\u5ead', user_words: '\u653e\u5230\u5bb6\u5ead\u90a3\u91cc' }, inFolder)).toBeNull()
   })
-  it('a short name must stand as its own word, and part of a long name is not the name', () => {
-    expect(projectElsewhereRefusal({ project: 'AI', user_words: 'as I said before, do it' }, inFolder)).not.toBeNull()
-    expect(projectElsewhereRefusal({ project: 'AI', user_words: 'move it to the AI project' }, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: 'RailTopContext', user_words: 'it is about context' }, inFolder)).not.toBeNull()
+  it('a short name must stand as its own word, and part of a long name is not the name', async () => {
+    expect(await elsewhere({ project: 'AI', user_words: 'as I said before, do it' }, inFolder)).not.toBeNull()
+    expect(await elsewhere({ project: 'AI', user_words: 'move it to the AI project' }, inFolder)).toBeNull()
+    expect(await elsewhere({ project: 'RailTopContext', user_words: 'it is about context' }, inFolder)).not.toBeNull()
     // Part of a word is not the word: "gen" in "agent", "ai" in "details", "personal" in "personally".
-    expect(projectElsewhereRefusal({ project: 'AcmeGenAIDocs', user_words: 'ask the agent to add acme docs details' }, inFolder)).not.toBeNull()
-    expect(projectElsewhereRefusal({ project: 'Personal', user_words: 'I would personally do it' }, inFolder)).not.toBeNull()
-    expect(projectElsewhereRefusal({ project: 'Lantern AI', user_words: 'the lantern said no' }, inFolder)).not.toBeNull()
-    expect(projectElsewhereRefusal({ project: 'AcmeGenAIDocs', user_words: 'do it in AcmeGenAIDocs please' }, inFolder)).toBeNull()
-    expect(projectElsewhereRefusal({ project: 'Tide Pool', user_words: 'put it in tidepool' }, inFolder)).toBeNull()
+    expect(await elsewhere({ project: 'AcmeGenAIDocs', user_words: 'ask the agent to add acme docs details' }, inFolder)).not.toBeNull()
+    expect(await elsewhere({ project: 'Personal', user_words: 'I would personally do it' }, inFolder)).not.toBeNull()
+    expect(await elsewhere({ project: 'Lantern AI', user_words: 'the lantern said no' }, inFolder)).not.toBeNull()
+    expect(await elsewhere({ project: 'AcmeGenAIDocs', user_words: 'do it in AcmeGenAIDocs please' }, inFolder)).toBeNull()
+    expect(await elsewhere({ project: 'Tide Pool', user_words: 'put it in tidepool' }, inFolder)).toBeNull()
   })
-  it('a lead files in every project it leads without words', () => {
+  it('a lead files in every project it leads without words', async () => {
     const lead: CallerPlacement = { ...inFolder, task: { ...inFolder.task, orgLead: true, orgLeads: ['marina', 'acme'] } } as CallerPlacement
-    expect(projectElsewhereRefusal({ project: 'Acme' }, lead)).toBeNull()
-    expect(projectElsewhereRefusal({ project: 'elsewhere' }, lead)).not.toBeNull()
+    expect(await elsewhere({ project: 'Acme' }, lead)).toBeNull()
+    expect(await elsewhere({ project: 'elsewhere' }, lead)).not.toBeNull()
   })
-  it('never asks a caller that is not a worker', () => {
+  it('never asks a caller that is not a worker', async () => {
     const others: CallerPlacement[] = [
       { kind: 'human' }, { kind: 'external' }, { kind: 'unknown' }, { kind: 'untracked', session: SESSION },
       { kind: 'ask', task: { id: 't-ask', title: 'Ask', project: 'Ask Walnut' }, session: SESSION },
     ]
-    for (const c of others) expect(projectElsewhereRefusal({ project: 'acme' }, c)).toBeNull()
+    for (const c of others) expect(await elsewhere({ project: 'acme' }, c)).toBeNull()
   })
 })
 

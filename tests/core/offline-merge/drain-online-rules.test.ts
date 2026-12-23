@@ -45,6 +45,8 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/core/task-manager.js')>()
   return {
     ...real,
+    // 'Shared' sends its tasks to an outside service; every other project stays on this computer.
+    projectSyncTargetOf: async (p: string | undefined) => (p === 'Shared' ? 'tracker' as never : null),
     updateTaskRaw: async (...a: Parameters<typeof real.updateTaskRaw>) => {
       const run = beforeRawWrite.run
       if (run && a[0] === beforeRawWrite.taskId && a[2]?.source === 'offline-handover') { beforeRawWrite.run = null; await run() }
@@ -351,10 +353,10 @@ describe('an away create follows the online create rules (create-rules.ts)', () 
     await vi.waitFor(() => { expect(told.some((x) => x.sid === SID)).toBe(true) }, { timeout: 10_000, interval: 10 })
   })
 
-  it('a worker\'s create naming another project (it cannot carry the user\'s words away) is refused, listed and told; a device create there is made', async () => {
+  it('a worker\'s create naming a project on an outside service (it cannot carry the user\'s words away) is refused, listed and told; a device create there is made', async () => {
     const lead = await newTask('Lead elsewhere')
     callers.set(SID, worker({ id: lead, title: 'Lead elsewhere', project: 'Acme' }))
-    await drain([sessionCreate('mintrules0000000000f1', { title: 'Filed in the wrong place' }, { project: 'Other' })])
+    await drain([sessionCreate('mintrules0000000000f1', { title: 'Filed in the wrong place' }, { project: 'Shared' })])
     expect(await getTask('mintrules0000000000f1').catch(() => null)).toBeNull()
     expect(allEntries().filter((e) => e.taskId === 'mintrules0000000000f1').map((e) => String(e.reason ?? ''))).toEqual([expect.stringMatching(/user_words/)])
     await vi.waitFor(() => {
@@ -364,20 +366,22 @@ describe('an away create follows the online create rules (create-rules.ts)', () 
     await drain([sessionCreate('mintrules0000000000f2', { title: 'Filed at home' }, { project: 'acme' })])
     expect((await getTask('mintrules0000000000f2')).parent_task_id).toBe(lead)
     // A device (not a session) names any project, as online.
-    await drain([createRec('mintrules0000000000f3', { title: 'Phone create elsewhere' }, { project: 'Other' })])
-    expect((await getTask('mintrules0000000000f3')).project).toBe('Other')
+    await drain([createRec('mintrules0000000000f3', { title: 'Phone create elsewhere' }, { project: 'Shared' })])
+    expect((await getTask('mintrules0000000000f3')).project).toBe('Shared')
   })
 
-  // 2026-10-29: a worker stays in its lead's project; a queued move cannot carry the user's words.
-  it('a session\'s queued move of a worker out of its lead\'s project is refused and listed; a device\'s moves it', async () => {
+  // A queued move cannot carry the user's words, which a project on an outside service needs.
+  it('a session\'s queued move of a worker to an outside service is refused and listed; a device\'s moves it, and a local one is made', async () => {
     const lead = await newTask('Move lead')
     const w = await newTask('Its worker', { parent_task_id: lead })
     callers.set(SID, worker({ id: lead, title: 'Move lead', project: 'Acme' }))
-    await drain([fieldsRec(w, { project: { base: 'Acme', value: 'Other' } })])
+    await drain([fieldsRec(w, { project: { base: 'Acme', value: 'Shared' } })])
     expect((await getTask(w)).project).toBe('Acme')
     expect(allEntries().some((e) => e.taskId === w && /is a worker of "Move lead"/.test(String(e.reason ?? '')))).toBe(true)
-    await drain([fieldsRec(w, { project: { base: 'Acme', value: 'Other' } }, { actor: NOT_SESSION })])
+    await drain([fieldsRec(w, { project: { base: 'Acme', value: 'Other' } })])
     expect((await getTask(w)).project).toBe('Other')
+    await drain([fieldsRec(w, { project: { base: 'Other', value: 'Shared' } }, { actor: NOT_SESSION })])
+    expect((await getTask(w)).project).toBe('Shared')
   })
 
   it('a worker\'s task is born in the caller\'s tier and filed beside the caller in a folder', async () => {

@@ -968,15 +968,15 @@ tasksRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
     body.pure_leader = typeof req.body.pure_leader === 'boolean' ? req.body.pure_leader : undefined
     // This is the web console's create, which sends no caller. A session that reaches
     // it anyway (the `api` op, a raw request) is told the related open tasks as by
-    // POST /api/v1/tasks (related-open-tasks.ts), and a worker files in another
-    // project only with the user's words naming it (caller-placement.ts).
+    // POST /api/v1/tasks (related-open-tasks.ts), and a worker files in a project
+    // that syncs outside only with the user's words naming it (caller-placement.ts).
     const rawSid = req.headers['x-walnut-caller-sid']
     const sid = Array.isArray(rawSid) ? rawSid[0] : rawSid
     let related: import('../../core/sessions/related-open-tasks.js').RelatedCandidate[] = []
     if (sid?.trim()) {
       const { resolveCallerPlacement, decidePlacement, projectElsewhereRefusal } = await import('../../core/sessions/caller-placement.js')
       const caller = await resolveCallerPlacement(sid).catch(() => ({ kind: 'unknown' as const }))
-      const elsewhere = projectElsewhereRefusal(
+      const elsewhere = await projectElsewhereRefusal(
         { ...(typeof req.body.project === 'string' ? { project: req.body.project } : {}), user_words: userWords }, caller)
       if (elsewhere) { res.status(409).json({ error: { code: 'project_elsewhere', message: elsewhere } }); return }
       const { relatedOpenTasks } = await import('../../core/sessions/related-open-tasks.js')
@@ -1409,8 +1409,8 @@ tasksRouter.post('/groups/:groupId/add', async (req: Request, res: Response, nex
       res.status(400).json({ error: 'move must be a boolean' })
       return
     }
-    // A move into the folder's project is a project move: a lead's worker leaves its lead's
-    // project only with the user's words (caller-placement.ts workerMoveRefusal).
+    // A move into the folder's project is a project move: a lead's worker goes to a
+    // project that syncs outside only with the user's words (caller-placement.ts workerMoveRefusal).
     const rawSid = req.headers['x-walnut-caller-sid']
     const callerSid = (Array.isArray(rawSid) ? rawSid[0] : rawSid)?.trim()
     if (move === true && callerSid) {
@@ -1734,8 +1734,8 @@ tasksRouter.patch('/:id', async (req: Request, res: Response, next: NextFunction
     // time: a NEED_ACTION it puts back is the person's own ask only if it was one then.
     const { pinned: _pinned, focus_tier: _focusTier, user_words: userWords, undo_phase_changed_at: undoChangedAt, ...fields } = (req.body ?? {}) as Record<string, unknown>
     const pinPatch = pinParse.patch
-    // A session moving a worker out of its lead's project needs the user's words naming
-    // the new one (caller-placement.ts workerMoveRefusal); the web console sends no caller.
+    // A session moving a worker to a project that syncs outside needs the user's words naming
+    // it (caller-placement.ts workerMoveRefusal); the web console sends no caller.
     const rawSid = req.headers['x-walnut-caller-sid']
     const callerSid = (Array.isArray(rawSid) ? rawSid[0] : rawSid)?.trim()
     if (callerSid && typeof fields.project === 'string') {

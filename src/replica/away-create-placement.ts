@@ -9,7 +9,7 @@
  *   place    caller-placement.ts decidePlacement and create-rules.ts applyCreateRules, as the
  *            leader's create route (api-v1.ts POST /tasks) and its drain (apply-v2.ts createTask):
  *            a session's create with no project lands in its caller's project as its subtask, in its
- *            board tier; another project the user did not name is refused (project_elsewhere), and
+ *            board tier; another project is refused (project_elsewhere: this copy cannot say if it syncs outside), and
  *            so is a subtask past the depth cap
  *
  * The record keeps only keys every leader's drain already reads (placement.project, parentTaskId,
@@ -65,7 +65,7 @@ export async function placeAwayCreate(all: Record<string, unknown>, caller: Call
     const rules = await applyCreateRules({
       title: typeof all.title === 'string' ? all.title : '', pinned: all.pinned, focus_tier: all.focus_tier,
       ...(typeof all.project === 'string' ? { project: all.project } : {}),
-    }, caller, { ...decision })
+    }, caller, { ...decision }, () => true)
     if (rules.tierInherited) tier = rules.tier
   } catch (err) {
     if (err instanceof ProjectElsewhereError) return { refused: { code: err.code, message: err.message } }

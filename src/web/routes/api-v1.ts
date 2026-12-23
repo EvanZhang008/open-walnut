@@ -3035,7 +3035,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     }
     const decision = decidePlacement(placementReq, caller)
     // The create rules by caller, shared with the offline drain (create-rules.ts): a
-    // worker naming a project other than its own quotes the user's words for it, a session's depth cap, an ask's project, the board tier (a worker's own, else pinned
+    // worker naming a project that syncs outside quotes the user's words for it, a session's depth cap, an ask's project, the board tier (a worker's own, else pinned
     // by default), and a session's long title cut to its head (the long form becomes the
     // description when there was none) and refined in the background.
     const { applyCreateRules, placeBesideCaller, ProjectElsewhereError } = await import('../../core/sessions/create-rules.js')
@@ -3562,8 +3562,8 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
         return
       }
     }
-    // A session moving a worker out of its lead's project needs the user's words naming
-    // the new one, as a create does (caller-placement.ts workerMoveRefusal).
+    // A session moving a worker to a project that syncs outside needs the user's words naming
+    // it, as a create does (caller-placement.ts workerMoveRefusal).
     if (typeof project === 'string') {
       const rawSid = req.headers['x-walnut-caller-sid']
       const callerSid = (Array.isArray(rawSid) ? rawSid[0] : rawSid)?.trim()

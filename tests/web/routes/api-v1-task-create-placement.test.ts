@@ -23,6 +23,11 @@ import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-taskcreate-placement'))
+// These projects send their tasks to an outside service; every other one stays on this computer.
+vi.mock('../../../src/core/task-manager.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/core/task-manager.js')>()),
+  projectSyncSourceOf: async (p: string | undefined) => (['acme', 'marina-repo', 'tide-pool'].includes((p ?? '').toLowerCase()) ? 'tracker' : null),
+}))
 vi.mock('../../../src/core/fork-title.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/fork-title.js')>()),
   summarizeGroupLabel: vi.fn(async () => 'Refined Folder'),
@@ -214,9 +219,9 @@ describe('a worker caller', () => {
   })
 
   // 2026-10-14 and 2026-10-15: a leader guessed a project from its repo's name and
-  // filed its subtask outside the team's project. Another project needs the user's
-  // own words naming it; a reason the agent wrote no longer files it there (2026-10-29).
-  it('naming another project without the user\'s words is refused and makes nothing, whatever reason the agent gives', async () => {
+  // filed its subtask outside the team's project. A project that sends tasks to an outside
+  // service needs the user's own words naming it; any other is the agent's call (2026-12-23).
+  it('naming a project that syncs outside without the user\'s words is refused and makes nothing', async () => {
     const folder = await createFolder('Team', 'marina')
     const { sid } = await seedCaller('marina', { folder: folder.group_id })
     const before = (await fetch(api('/api/v1/tasks')).then((r) => r.json())) as { tasks?: unknown[] }
@@ -224,18 +229,26 @@ describe('a worker caller', () => {
       { title: 'Guessed project', project: 'marina-repo' },
       { title: 'Agent reason', project: 'acme', project_reason: 'the release notes live in the acme repository' },
       { title: 'Words not naming it', project: 'acme', user_words: 'write the release notes today' },
-      { title: 'To the Inbox', project: '' },
     ]) {
       const r = await post(body, sid)
       expect(r.status).toBe(409)
       expect(r.json.error.code).toBe('project_elsewhere')
-      expect(r.json.error.message).toContain('project "marina", folder "Team"')
+      expect(r.json.error.message).toContain('project "marina"')
       expect(r.json.error.message).toContain('user_words')
     }
     const after = (await fetch(api('/api/v1/tasks')).then((r) => r.json())) as { tasks?: unknown[] }
     expect(after.tasks?.length).toBe(before.tasks?.length)
     // A human (no caller header) names any project with no reason, as before.
     expect((await post({ title: 'Human files it anywhere', project: 'acme' })).status).toBe(201)
+  })
+
+  it('naming another project that stays on this computer needs no words', async () => {
+    const { task: caller, sid } = await seedCaller('marina')
+    for (const project of ['garden', '']) {
+      const r = await post({ title: `Filed in ${project || 'the Inbox'}`, project }, sid)
+      expect(r.status).toBe(201)
+      expect((await getTask(r.json.task.id)).parent_task_id).toBe(caller.id)
+    }
   })
 
   it('naming another project: that project, the folder does not follow, the parent link does', async () => {
@@ -462,7 +475,7 @@ describe('the board tier: a worker\'s new task is born where the caller sits', (
     const moved = await fetch(api(`/api/v1/tasks/${result.json.task.id}`), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', 'x-walnut-caller-sid': sid },
-      body: JSON.stringify({ project: 'Elsewhere' }),
+      body: JSON.stringify({ project: 'acme' }),
     })
     expect(moved.status).toBe(409)
     expect((await getTask(result.json.task.id)).project).toBe('Personal')

@@ -4,8 +4,8 @@
  * the offline drain's away create (src/core/offline-merge/apply-v2.ts), so a create
  * replayed from a host's journal lands the way the same call online does.
  *
- *   - a worker that names a project other than its own task's quotes the user's words
- *     naming it (`user_words`, caller-placement.ts projectElsewhereRefusal):
+ *   - a worker that names another project, one that sends tasks to an outside service, quotes
+ *     the user's words naming it (`user_words`, caller-placement.ts projectElsewhereRefusal):
  *     ProjectElsewhereError (409);
  *   - a session's subtask chain has a depth cap (subtask-limits.ts): SubtaskLimitError;
  *   - an ask's create that names no project goes to `defaults.project`, never the ask's
@@ -43,7 +43,7 @@ export interface CreateRuleOutput {
   tierInherited: boolean;
 }
 
-/** A worker named a project other than its own task's without the user's words for it: nothing is created. */
+/** A worker named a project that sends tasks outside without the user's words for it: nothing is created. */
 export class ProjectElsewhereError extends Error {
   readonly statusCode = 409;
   readonly code = 'project_elsewhere';
@@ -55,15 +55,16 @@ export class ProjectElsewhereError extends Error {
 
 /**
  * Apply the create rules for `caller`. Mutates `decision.project` for the ask rule.
- * Throws ProjectElsewhereError for a worker's other project the user did not name, and
+ * Throws ProjectElsewhereError for a worker's synced project the user did not name (`syncsOutside`), and
  * SubtaskLimitError when the parent sits too deep.
  */
 export async function applyCreateRules(
   input: CreateRuleInput, caller: CallerPlacement, decision: PlacementDecision,
+  syncsOutside?: (project: string) => boolean,
 ): Promise<CreateRuleOutput> {
   const { projectElsewhereRefusal } = await import('./caller-placement.js');
-  const elsewhere = projectElsewhereRefusal(
-    { ...(typeof input.project === 'string' ? { project: input.project } : {}), user_words: input.user_words }, caller);
+  const elsewhere = await projectElsewhereRefusal(
+    { ...(typeof input.project === 'string' ? { project: input.project } : {}), user_words: input.user_words }, caller, syncsOutside);
   if (elsewhere) {
     throw new ProjectElsewhereError(elsewhere, 'task' in caller
       ? { callerProject: caller.task.project, ...(typeof input.project === 'string' ? { requestedProject: input.project } : {}) }

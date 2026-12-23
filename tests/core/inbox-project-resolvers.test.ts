@@ -12,7 +12,7 @@ import { projectDirOf, vaultRules } from '../../src/core/artifacts/unify/layout.
 import { projectNotesFolderFor, trackingNotePathFor } from '../../src/core/tracking-note.js';
 import { INBOX_FOLDER, taskFolderFor } from '../../src/core/drawings/paths.js';
 import { requestProjectValue } from '../../src/core/sessions/request-tag.js';
-import { projectNamedIn, projectPlaceName, sameProject } from '../../src/core/sessions/caller-placement.js';
+import { projectPlaceName, sameProject } from '../../src/core/sessions/caller-placement.js';
 import { placeChanges, placeFromPrompt } from '../../src/core/sessions/place-notice.js';
 import { isJunkProject } from '../../src/core/task-junk.js';
 import { keptFromProviders } from '../../src/core/private-tasks/visibility.js';
@@ -64,12 +64,6 @@ describe('a session hears the Inbox as one place, however its prompt or task spe
     expect(sameProject('', 'Inbox')).toBe(true);
     expect(sameProject(undefined, 'inbox')).toBe(true);
     expect(sameProject('Inbox', 'Marina')).toBe(false);
-  });
-
-  it('finds the Inbox in the words that name it, for either spelling', () => {
-    expect(projectNamedIn('put it in my inbox please', '')).toBe(true);
-    expect(projectNamedIn('put it in my inbox please', 'Inbox')).toBe(true);
-    expect(projectNamedIn('put it under marina', 'Inbox')).toBe(false);
   });
 
   it('reads back the old and the new prompt wording, and a task now saying Inbox is no move', () => {

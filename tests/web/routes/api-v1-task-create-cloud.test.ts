@@ -185,7 +185,7 @@ describe('a worker\'s create on the companion', () => {
       const r = await postAs(body)
       expect(r.status).toBe(409)
       expect(r.json.error.code).toBe('project_elsewhere')
-      expect(r.json.error.message).toContain('"Platform lead" (mleadcloud-0001) is in project "Lantern Ops", folder "Rearchitecture"')
+      expect(r.json.error.message).toContain('"Platform lead" (mleadcloud-0001) is in project "Lantern Ops"')
     }
   })
 

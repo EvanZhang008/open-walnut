@@ -59,7 +59,7 @@
 import { isInboxProject, sameProject } from '../inbox-project.js';
 import { CLOUD_MODE } from '../../constants.js';
 import { bus, EventNames } from '../event-bus.js';
-import { isCompanion } from '../server-role.js';
+import { isCompanion, isFollower } from '../server-role.js';
 import { log } from '../../logging/index.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 import type { Task } from '../types.js';
@@ -289,19 +289,14 @@ function wordsOf(text: string): string[] {
     .filter(Boolean);
 }
 
-/** "inbox" as a word, and the Chinese word for it. */
-const INBOX_WORDS = /(^|[^a-z])inbox($|[^a-z])|\u6536\u4ef6\u7bb1/i;
-
 /**
  * Do the user's words name this project? The whole name, starting and ending on word
  * edges ("Lantern Ops" in "put it under lantern-ops", "tidepool" for "Context
  * Hub"), or every word of it as a word ("the context of rail top" for "RailTopContext").
  * Part of a word never counts: "Personal" is not in "personally", "AI" not in "said". A
- * name in a script written without spaces (Chinese) is found anywhere in the words. The
- * Inbox ('' or `Inbox`) is named by "inbox" or its Chinese word.
+ * name in a script written without spaces (Chinese) is found anywhere in the words.
  */
 export function projectNamedIn(words: string, project: string): boolean {
-  if (isInboxProject(project)) return INBOX_WORDS.test(words);
   const name = project.trim();
   const whole = squash(name);
   if (!whole) return false;
@@ -319,33 +314,41 @@ export function projectNamedIn(words: string, project: string): boolean {
   return parts.length > 1 && parts.every((p) => said.includes(p));
 }
 
+/** Does a task in `project` go to an outside service? A copy (a follower, the companion) holds no project registry, so there: maybe. */
+export async function projectSyncsOutside(project: string): Promise<boolean> {
+  if (isInboxProject(project)) return false;
+  if (isFollower()) return true;
+  const { projectSyncSourceOf } = await import('../task-manager.js');
+  return (await projectSyncSourceOf(project).catch(() => 'unknown')) !== null;
+}
+
 /**
- * A worker files work only in its own project, unless the USER asked for another one.
- * 2026-10-14 and again 2026-10-15: a leader named a project it guessed from its
- * repository's name, and its worker landed outside the team. An agent-written
- * `project_reason` used to be enough; it is not any more (2026-10-29, the user: "it should
- * create the worker under itself, unless it was explicitly mentioned"). The create must
- * quote the user's own words naming that project (`user_words`, as answering a letter for
- * the user does), or it is refused with where it would have landed. A lead files in every
- * project it leads (the org chart put them under it). Null = go ahead. Asks, humans and
- * other callers are never asked.
+ * A worker's create in a project other than its own that sends tasks to an outside service: only
+ * with the user's own words naming that project (`user_words`), for what goes there leaves this
+ * computer. Any other project it names is its call (2026-12-23; until then every one needed the
+ * words). A lead files in every project it leads. Null = go ahead. Asks, humans and other callers
+ * are never asked.
  */
-export function projectElsewhereRefusal(
+export async function projectElsewhereRefusal(
   req: { project?: string; user_words?: unknown },
   caller: CallerPlacement,
-): string | null {
-  if (caller.kind !== 'worker' || req.project === undefined) return null;
+  syncsOutside: (project: string) => boolean | Promise<boolean> = projectSyncsOutside,
+): Promise<string | null> {
+  if (caller.kind !== 'worker' || req.project === undefined || isInboxProject(req.project)) return null;
   if (sameProject(req.project, caller.task.project)) return null;
   if (caller.task.orgLeads?.some((p) => sameProject(req.project!, p))) return null;
   const words = typeof req.user_words === 'string' ? req.user_words.replace(/\s+/g, ' ').trim() : '';
   if (words.length >= PROJECT_WORDS_MIN && projectNamedIn(words, req.project)) return null;
-  const folder = caller.task.group_label ? `, folder "${caller.task.group_label}"` : '';
-  const quoted = words ? ` The words you passed ("${words.length > 120 ? `${words.slice(0, 120)}\u2026` : words}") do not name ${projectPlaceName(req.project)}.` : '';
-  return `Your task "${caller.task.title}" (${caller.task.id}) is in ${projectPlaceName(caller.task.project)}${folder}. `
-    + 'Omit project and the new task lands beside yours, as your subtask. '
-    + `File it in ${projectPlaceName(req.project)} only when the user asked for that: pass user_words with exactly what they `
-    + 'said (quoted, in their language), naming that project. A project you picked yourself (from a repository, '
-    + `a directory or a reason you wrote) is not the user's, and project_reason alone no longer files it there.${quoted}`;
+  if (!await syncsOutside(req.project)) return null;
+  return `Your task "${caller.task.title}" (${caller.task.id}) is in ${projectPlaceName(caller.task.project)}, and a task in `
+    + `${projectPlaceName(req.project)} may go to an outside service. Omit project and the new task lands beside yours; `
+    + `${wordsNeeded('file', req.project, words)}`;
+}
+
+/** What a refusal of a synced project asks for, and what the words passed lacked. */
+function wordsNeeded(verb: 'file' | 'move', project: string, words: string): string {
+  return `${verb} it there only when the user asked for that: pass user_words with exactly what they said (quoted, in their language), naming that project.`
+    + (words ? ` The words you passed ("${words.length > 120 ? `${words.slice(0, 120)}\u2026` : words}") do not name ${projectPlaceName(project)}.` : '');
 }
 
 /**
@@ -366,9 +369,8 @@ async function taskPlace(id: string): Promise<{
 
 /**
  * A lead moving its own worker (a task with a parent) into a project other than the lead's,
- * or the worker moving itself there, which is how a stray is made after the create. The same
- * rule as a create: only with the user's words naming that project (or into a project the
- * lead leads). Only that session is asked: humans, plugins, other sessions and unknown
+ * or the worker moving itself there. The same rule as a create: into a project that sends tasks
+ * to an outside service only with the user's words naming it (or one the lead leads). Only that session is asked: humans, plugins, other sessions and unknown
  * callers never are. Null = go ahead.
  */
 export async function workerMoveRefusal(input: {
@@ -403,11 +405,9 @@ export async function workerMoveRefusal(input: {
     });
     return null;
   }
-  return `"${input.task.title}" (${input.task.id}) is a worker of "${parent.title}" (${parent.id}), and a worker stays `
-    + `in its lead's project, ${projectPlaceName(parent.project)}. Move it to ${projectPlaceName(input.project)} only when the user asked `
-    + 'for that: pass user_words with exactly what they said (quoted, in their language), naming that project. '
-    + 'A project you picked yourself is not the user\'s.'
-    + (words ? ` The words you passed ("${words.length > 120 ? `${words.slice(0, 120)}\u2026` : words}") do not name ${projectPlaceName(input.project)}.` : '');
+  if (!await projectSyncsOutside(input.project)) return null;
+  return `"${input.task.title}" (${input.task.id}) is a worker of "${parent.title}" (${parent.id}) in ${projectPlaceName(parent.project)}, and a task in `
+    + `${projectPlaceName(input.project)} may go to an outside service: ${wordsNeeded('move', input.project, words)}`;
 }
 
 /**
