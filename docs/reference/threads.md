@@ -2458,7 +2458,8 @@ made within minutes too, which he may not have seen on his list: `mergedFast` sa
 or the op `thread_benchmark` (`run: true` with `task` counts one node now; its sentence names the merges by writer, the
 opens from chat and the chat joins). Tests: `tests/core/org/thread-benchmark-rules.test.ts`,
 `tests/core/org/thread-benchmark-writers.test.ts` (the writers, the opens from chat, the joins with no
-record, and rows written before them).
+record, and rows written before them), `tests/core/org/thread-benchmark-pass.test.ts` (one look of the
+clock counts every node that is due, however many hold no thread).
 
 ## What the user's data showed (2026-11-23)
 

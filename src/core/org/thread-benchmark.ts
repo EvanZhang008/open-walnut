@@ -27,11 +27,10 @@ import { DAY_MS, dayCounts, dayVerdict, dayWindow, openNow, type BenchCounts } f
 import { dayOf, readBench, writeRows, type BenchFile, type BenchRow } from './thread-benchmark-store.js';
 
 const HOUR = 3_600_000;
-/** How often one node is counted, how often the clock looks, and how many nodes one look counts. */
+/** How often one node is counted, and how often the clock looks. */
 export const BENCH_EVERY_MS = 6 * HOUR;
 const TICK_MS = 30 * 60_000;
 const FIRST_TICK_MS = 7 * 60_000;
-const NODES_PER_TICK = 12;
 /** A day is final this long after it ended: its late threads had time to be merged or kept. */
 export const SETTLE_MS = 6 * HOUR;
 /**
@@ -204,17 +203,17 @@ export function benchNodes(all: readonly Task[], now: number, keeps: (t: Task) =
   return all.filter((t) => keeps(t) && !t.plugin_only && (t.phase !== 'COMPLETE' || now - Date.parse(t.updated_at ?? '') < COMPLETE_KEPT_MS)).map((t) => t.id);
 }
 
-/** The nodes due a count now, the longest uncounted first: neither counted (a row of the last two days) nor tried within BENCH_EVERY_MS. Pure. */
-export function dueNodes(ids: readonly string[], countedAt: ReadonlyMap<string, number>, tried: ReadonlyMap<string, number>, now: number): string[] {
-  const seen = (id: string) => Math.max(countedAt.get(id) ?? 0, tried.get(id) ?? 0);
-  return ids.filter((id) => now - seen(id) >= BENCH_EVERY_MS).sort((a, b) => seen(a) - seen(b));
-}
-
 let running = false;
-/** When the clock last tried each node, in this process: a node with nothing to count waits its six hours too. */
+/** When the clock last tried each node, in this process: one with nothing of the last two days (no row says so) waits its six hours too. A restart forgets it, which costs one more read of each. */
 const triedAt = new Map<string, number>();
 
-/** One look of the clock: each node due a count (oldest first, at most NODES_PER_TICK), one at a time, their rows in one write. Returns the nodes counted. */
+/**
+ * One look of the clock: every node neither counted (a row of the last two days) nor tried within
+ * BENCH_EVERY_MS, one at a time, their rows in one write. All of them, never the first few: a node
+ * with nothing to count must not hold back one that has threads (2026-12-23: at twelve a look, the
+ * empty ones came first again after every restart and nodes with many threads had no row for weeks).
+ * Returns the nodes counted.
+ */
 export async function runBenchmarkPass(now = Date.now()): Promise<string[]> {
   const done: string[] = [];
   if (running) return done;
@@ -228,7 +227,7 @@ export async function runBenchmarkPass(now = Date.now()): Promise<string[]> {
     const dates = benchDates(now, 2);
     const countedAt = new Map<string, number>();
     for (const date of dates) for (const [id, row] of Object.entries(file.days[date] ?? {})) countedAt.set(id, Math.max(countedAt.get(id) ?? 0, Date.parse(row.at) || 0));
-    const due = dueNodes(benchNodes(all, now, keepsThreads), countedAt, triedAt, now).slice(0, NODES_PER_TICK);
+    const due = benchNodes(all, now, keepsThreads).filter((id) => now - Math.max(countedAt.get(id) ?? 0, triedAt.get(id) ?? 0) >= BENCH_EVERY_MS);
     if (!due.length) return done;
     const complaints = await complaintsByDay(all, benchDates(now, 2 + BACKFILL_DAYS));
     const rows: Array<{ date: string; taskId: string; row: BenchRow }> = [];
@@ -237,6 +236,8 @@ export async function runBenchmarkPass(now = Date.now()): Promise<string[]> {
       if (homeWritesStopped() || !(await threadBenchmarkOn())) break;
       const r = await benchNode(id, { now, tasks: all, complaints, write: false });
       triedAt.set(id, now);
+      // The server's requests and timers run between two nodes.
+      await new Promise<void>((resolve) => setImmediate(resolve));
       if (!r.ran) continue;
       done.push(id);
       for (const row of r.rows) rows.push({ ...row, taskId: id });
@@ -278,6 +279,6 @@ export function startThreadBenchmark(opts: { ephemeral?: boolean } = {}): { stop
   return { stop: () => { if (clock === mine) stopClock(); } };
 }
 
-/** Tests: whether a clock runs; and forget when each node was tried. */
+/** Tests: whether a clock runs; and forget when each node was tried, as a restart does. */
 export function threadBenchmarkClockRuns(): boolean { return clock !== null; }
 export function resetThreadBenchmarkForTests(): void { triedAt.clear(); counting.clear(); running = false; }
