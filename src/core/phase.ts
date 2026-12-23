@@ -103,6 +103,7 @@ import { isQuietTurn } from './sessions/quiet-turn.js'
 import { taskSideOnLeader } from './sessions/judge-of.js'
 import { queueSentBy } from './sessions/send-sent-by.js'
 import { isMainAgentTask } from './org/main-stays-active.js'
+import { reportAfterReopen } from './org/ask-taken-report.js'
 import {
   consumeInterruptedWait, dropInterruptedWait, hasInterruptedWait, interruptedWaitLeftAt, markInterruptedByMessage,
   dropFireTurn, leftRecently, noteInterruptedWait, noteLeftPhase, noteRestoredPark, noteTurnSend, resumableWait, takeFireTurn, triggersStanding, waitExitCause,
@@ -269,6 +270,9 @@ export function phaseDerivedFields(
   // Reopened: the first completion is kept before completed_at goes (a task completed before
   // first_completed_at existed has only completed_at; without this a reopen would lose it).
   if (task.completed_at && !task.first_completed_at) set.first_completed_at = task.completed_at;
+  // Reopened after a close that stood: what its report asked before the close is over (reportAfterReopen).
+  const report = reportAfterReopen(task.status_report, task.completed_at, nowIso);
+  if (report) set.status_report = report;
   // Reopened: Done is no longer true; readers fall back to the phase until the sync derives it.
   return { set, clear: task.user_status?.state === 'done' ? ['completed_at', 'completed_by_person', 'user_status'] : ['completed_at', 'completed_by_person'] };
 }

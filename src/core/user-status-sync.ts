@@ -1687,7 +1687,8 @@ async function derivePass(
     ownerThreadsChanged(task.id, follow);
     // Its ask, newly shown, goes on its thread when no thread holds it yet (org/thread-report-ask.ts).
     // ask_threads: one that stopped asking too, so the thread opened for it closes (org/ask-threads.ts).
-    if (next.state === 'needs' || next.actions?.length || (askThreadsNow() && prior?.state === 'needs' && !task.org_role)) {
+    // A reopened task's first status too: what its report asked before the close is gone (ask-taken-report.ts reportAfterReopen), so its places go.
+    if (next.state === 'needs' || next.actions?.length || (askThreadsNow() && (prior?.state === 'needs' || (!prior && !!task.reopens)) && !task.org_role)) {
       void import('./org/thread-report-ask.js').then((m) => m.keepAskOnThread({ ...task, user_status: next })).catch(() => {});
     }
     // Its leader carries its questions (rollUpAsks): re-derived in the next pass, one level each.

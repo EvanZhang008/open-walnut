@@ -12,7 +12,7 @@
  */
 import type { StatusReport } from '../user-status.js';
 import { OWN_ASK_FIELDS } from '../sessions/own-ask-write.js';
-import { sameTaskDecision, type DecisionWords } from '../ask-decision.js';
+import { memoryOf, sameTaskDecision, type DecisionWords } from '../ask-decision.js';
 import type { OrgThread } from './threads-model.js';
 import { holdsDecisionId, shownAskId } from './ask-id-words.js';
 
@@ -32,6 +32,40 @@ const CHAIN_DEPTH = 16;
 export function withoutOwnAsk(report: StatusReport): StatusReport {
   const next: StatusReport = { ...report };
   for (const f of ASK_FIELDS) delete next[f];
+  return next;
+}
+
+/** Completed for longer than this and then reopened: what its report asked before the close is over (reportAfterReopen). */
+export const REOPEN_ASK_GRACE_MS = 60 * 60_000;
+
+/**
+ * The report a task keeps when it leaves COMPLETE, or undefined to keep it as stored. A report from
+ * before the close that still asks him, waits on him, or holds an ask a card took off it, on a task
+ * that stayed closed longer than REOPEN_ASK_GRACE_MS, loses all of that: the close settled it, and
+ * whatever wakes the task later (a late mail, a peer's note) must not put a question of weeks ago
+ * back in Needs you or on a new thread (2026-12-23: a task closed on 11-24 was woken by an old mail
+ * and its November question came back as a new thread). Its words (now, next) and its times stay,
+ * and so does the memory of the decision it asked (`last_ask`): the same decision asked again
+ * under its id is still the one an answer was recorded for while the task was closed.
+ * A close undone within the grace was a slip, and the ask stands. A close time that holds only a
+ * day (a sync service's) counts as that day's end. Pure.
+ */
+export function reportAfterReopen(report: StatusReport | null | undefined, completedAt: string | null | undefined, nowIso: string): StatusReport | undefined {
+  if (!report || !completedAt) return undefined;
+  // Only a day: the report of that same day is from before the close.
+  const closed = /^\d{4}-\d{2}-\d{2}(T00:00:00(\.000)?Z)?$/.test(completedAt) ? Date.parse(completedAt.slice(0, 10)) + 24 * 60 * 60_000 - 1 : Date.parse(completedAt);
+  if (!Number.isFinite(closed) || !(Date.parse(report.at) <= closed) || Date.parse(nowIso) - closed <= REOPEN_ASK_GRACE_MS) return undefined;
+  const asks = report.state === 'needs' || report.state === 'waiting' || !!(report as TakenReport).ask_taken;
+  if (!asks) return undefined;
+  const next: TakenReport = withoutOwnAsk(report);
+  delete next.ask_taken;
+  delete next.needs_since;
+  delete next.waiting_on;
+  delete next.waiting_kind;
+  delete next.handed_ask;
+  delete next.state;
+  const memory = memoryOf(report);
+  if (memory) next.last_ask = memory;
   return next;
 }
 

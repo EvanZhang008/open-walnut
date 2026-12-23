@@ -28,6 +28,7 @@ import { appendNoteEntry, appendToSections, datedEntry, linesLeftOut, replaceKee
 import { VALID_PRIORITIES as VALID_PRIORITIES_ARRAY, READ_MARKER_KEYS, PIN_TIER_POLICY, RETIRED_PIN_TIERS, migrateFocusTier, defaultWaitUntil, keepPluginRunMarker, withPluginRunMarker, PLUGIN_RUN_TAG, type Task, type TaskStore, type TaskStatus, type TaskPhase, type TaskPriority, type TaskSource, type DashboardData, type ProjectRecord, type TaskGroupRecord, type CustomTierRecord, type SyncHold, type TaskRawPatch, TASK_TEXT_FIELDS } from './types.js';
 import { applyPhase, deriveStatusFromPhase, phaseFromStatus, VALID_PHASES, TERMINAL_PHASES, HELD_PHASES, withCompletion, phaseWriteFields } from './phase.js';
 import { isMainAgentTask } from './org/main-stays-active.js';
+import { reportAfterReopen } from './org/ask-taken-report.js';
 import { parkOnUserAsk, writerOf } from './user-ask-park.js';
 import { applyDirector, directorRefusal, type DirectorInput } from './task-director.js';
 import { returningWaitUntil } from './task-wait-resume.js';
@@ -10862,6 +10863,11 @@ function prepareRawUpdate(
       }
       // Who closed it goes with the close (phaseDerivedFields' twin).
       if (task.completed_by_person) (safeUpdates as Record<string, unknown>).completed_by_person = null;
+      // What its report asked before a close that stood is over (phaseDerivedFields' twin).
+      if (safeUpdates.status_report === undefined) {
+        const report = reportAfterReopen(task.status_report, task.completed_at, new Date().toISOString());
+        if (report) safeUpdates.status_report = report;
+      }
     } else {
       log.task.warn('terminal phase guard (raw): blocked sync phase change', {
         taskId: task.id, currentPhase: task.phase, requestedPhase: incomingPhase,
