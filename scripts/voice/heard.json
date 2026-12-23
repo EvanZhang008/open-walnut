@@ -64,9 +64,12 @@
       "MU_START": "ef142c172d6d",
       "MU": "12d136412b72",
       "STEADY_POWER": "222366a50659",
+      "STEADY_SHARE": "78bb79ee4e1b",
+      "STEADY_SECONDS": "b164322af42e",
       "SETTLE_SAMPLES": "3abdc30405d1",
+      "PRE_EMPHASIS": "12393add7dfd",
       "SILENT_POWER": "784aee3a07d7",
-      "EchoSubtractor": "c038da20287e"
+      "EchoSubtractor": "ef3754511707"
     },
     "stop-word": {
       "BLOCK": "ef31eccbdf6a",
@@ -131,12 +134,12 @@
       ],
       "said": true,
       "takes": 6,
-      "heard": 5,
+      "heard": 6,
       "date": "2026-12-23",
-      "commit": "105ebad8a3"
+      "commit": "3a08f1655d"
     },
     {
-      "what": "the answer with nobody talking (124 clips read in all)",
+      "what": "the answer with nobody talking (57 clips read in all)",
       "how": "simulated-room",
       "covers": [
         "echo-subtract",
@@ -146,7 +149,59 @@
       "takes": 6,
       "heard": 0,
       "date": "2026-12-23",
-      "commit": "105ebad8a3"
+      "commit": "3a08f1655d"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 11,
+      "date": "2026-12-23",
+      "commit": "3a08f1655d"
+    },
+    {
+      "what": "the answer with nobody talking (89 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "3a08f1655d"
+    },
+    {
+      "what": "a lone \"Stop.\" 0.33 times as loud as the answer, already as a room gives it, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 16,
+      "heard": 14,
+      "date": "2026-12-23",
+      "commit": "3a08f1655d"
+    },
+    {
+      "what": "the answer with nobody talking (87 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 16,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "3a08f1655d"
     },
     {
       "what": "a sentence said near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
@@ -276,12 +331,13 @@
   ],
   "notTested": [
     "a real room and a real speaker (the rooms here are made of numbers)",
-    "a \"Stop.\" quieter than the answer is at the microphone",
     "the talk-over rules (voice-activity.ts, answer-duck.ts): they hear the browser's echo-cancelled microphone, which this simulation does not make",
+    "a \"Stop.\" under 0.33 times as loud as the answer at the microphone",
     "a real room, a real speaker and a real voice (the loop device joins the page's speaker to its microphone with no room between)",
-    "a voice further than about a metre with the speaker on",
     "the first answer after a browser starts: in 4 of 6 such takes on 2026-12-23 (commits 0bcd41960 to d1eb2189c) the browser stopped cancelling the answer 3 to 8 s into it, and the answer paused twice with nobody talking and read on to its end, with the stop word on or off; in 10 such takes before and in every later answer it did not; the cause is not known",
-    "a lone \"Stop.\" from further away, as a made-up room gives it over the speaker: from a metre heard in 3 of 6 takes, from three metres in 0 of 3, on 2026-12-23 at commit 4c1115eab (the tool has no form for these in the record)",
-    "a microphone that gives exact zeros while nobody talks (a noise gate): the stop word's listener waits for sound from it and may miss a first lone \"Stop.\" with headphones; seen on the silent loop device, which is why the headphones takes have the room's noise under them"
+    "a microphone that gives exact zeros while nobody talks (a noise gate): the stop word's listener waits for sound from it and may miss a first lone \"Stop.\" with headphones; seen on the silent loop device, which is why the headphones takes have the room's noise under them",
+    "the real page with the subtraction as it is now: the real-page runs of the stop word here were made on 2026-12-23 at commit 4c1115eab, before the subtraction learned from the pre-emphasised sound; the simulated-room runs are on the new one",
+    "a lone \"Stop.\" from a metre off on the real page with the new subtraction (with the old one, as a made-up room gives it over the speaker: heard in 3 of 6 takes)",
+    "a lone \"Stop.\" an eighth as loud as the answer at the microphone (three metres off, the speaker beside the microphone): read in 0 of 16 takes in simulated rooms and 0 of 3 on the real page; what is left of the answer after the subtraction is about as loud as the word"
   ]
 }
