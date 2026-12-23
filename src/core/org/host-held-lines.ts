@@ -65,7 +65,7 @@ import { getDb, sessionTaskAndEngineInStore, transactionWhenFree } from '../sess
 import { isAcpEngine } from '../agents/engine-registry.js';
 import type { SessionRecord } from '../types.js';
 import { parseHinted } from '../hints/hint-format.js';
-import { threadOfHintText } from './reply-thread.js';
+import { HELD_CHAT, queueKeyOf } from './reply-thread.js';
 import type { QueuedMessage } from '../session-queue-store.js';
 import type { QueuedLine } from './reply-queued.js';
 import { hostServiceKeyOf, judgingHostOf } from '../sessions/judge-of.js';
@@ -174,17 +174,16 @@ function writeNow(fn: (handle: DatabaseType) => void): void {
 
 /**
  * The leader hands `rows` to the host that runs `sid`: kept before they are sent (awaited), so a
- * restart never forgets a row the host may hold. Rows with no thread of his are not kept.
+ * restart never forgets a row the host may hold. Rows that are not his are not kept.
  */
 export async function noteHeldOnHost(sid: string, rows: readonly Pick<QueuedMessage, 'id' | 'message' | 'enqueuedAt'>[]): Promise<void> {
   load();
   const now = Date.now();
   const kept: HeldRow[] = [];
   for (const r of rows) {
-    const hint = parseHinted(r.message).hints.find((h) => h.kind === 'threads');
-    const thread = hint ? threadOfHintText(hint.text)?.id : undefined;
+    const thread = queueKeyOf(parseHinted(r.message).hints);
     // A row its host already said it started or let go: the host will never queue it again (F1).
-    if (thread && !goneNow(r.id, now)) kept.push({ id: r.id, sid, thread, at: r.enqueuedAt, kept: now });
+    if (thread !== undefined && !goneNow(r.id, now)) kept.push({ id: r.id, sid, thread, at: r.enqueuedAt, kept: now });
   }
   if (!kept.length) return;
   const sweep = now - sweptAt >= SWEEP_EVERY_MS;
@@ -326,10 +325,12 @@ export function onHostFact(event: BusEvent): void {
 /**
  * Lines in reply-queued.ts's shape, by thread. A line no message can be (the sentinel: no id, no
  * words) fences its thread whole: on each thread with a row for 'threads', on every thread for 'every'.
+ * His held chat (HELD_CHAT) is on no thread to fence, so only a host that says which rows it holds names it.
  */
 function asLines(sid: string, rows: readonly HeldRow[], known: Known): Map<string, QueuedLine[]> {
   const out = new Map<string, QueuedLine[]>();
   for (const r of rows) {
+    if (r.thread === HELD_CHAT && known !== 'rows') continue;
     const lines = out.get(r.thread) ?? [];
     lines.push({ id: r.id, sid, text: '', at: r.at });
     out.set(r.thread, lines);

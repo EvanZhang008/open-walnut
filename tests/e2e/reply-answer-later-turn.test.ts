@@ -26,7 +26,7 @@ import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
 import { waitsForAnswer } from '../../src/core/org/thread-answer-facts.js'
 import { answerInReply } from '../../src/core/sessions/status-thread-line.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cardOf, cardsOf, cliTakes, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cardOf, cardsOf, cliTakes, flow, mergesThread, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000fa7e1'
 const FLAGS = { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true, threads_layers: true, threads_card_stream: true }
@@ -46,11 +46,16 @@ async function matter(ask: string, answer: string): Promise<string> {
   return id
 }
 
-/** He types three messages in one minute: the first starts a turn, the other two reach the CLI while it runs. Each opens a card of its own. */
-async function threeInAMinute(asks: readonly string[]): Promise<{ rows: Awaited<ReturnType<typeof cliTakes>>[]; cards: string[] }> {
+/** He types three messages in one minute: the first starts a turn, the other two reach the CLI while it runs. */
+async function threeInAMinute(asks: readonly string[]): Promise<Awaited<ReturnType<typeof cliTakes>>[]> {
   const rows: Awaited<ReturnType<typeof cliTakes>>[] = []
   for (const q of asks) { await say(q); rows.push(await cliTakes()) }
-  return { rows, cards: await cardsOf(rows.map((r) => r[0])) }
+  return rows
+}
+
+/** The session opens a card for each of `rows` it read and joins it into `into`, by its calls (a card line's merge= merges nothing). */
+async function joinsInto(rows: Awaited<ReturnType<typeof cliTakes>>, into: string): Promise<void> {
+  for (const x of await cardsOf(rows)) await mergesThread(x, into)
 }
 
 /** A later turn a subtask's report started answers the three item by item, its line naming the first. */
@@ -87,11 +92,13 @@ describe('his messages answered in a later turn get that answer', () => {
     const id = await matter('Which kale suits the west bed?', 'Curly kale suits the west bed: it takes the wind.')
     const other = await matter('Separately, which mulch for the dahlias?', 'Straw mulch suits the dahlias.')
     const asks = ['Stop the frame rebuild for now, it is too big.', 'By frames I mean one per bed, added as needed.', 'Waiting is fine as long as the kale crops in the end.']
-    const { rows, cards } = await threeInAMinute(asks)
+    const rows = await threeInAMinute(asks)
+    const cards = await cardsOf(rows.flat())
     // The turn that took them speaks for the dahlias only.
     await questionAfter(await turnEnds(rows.flat(), `The dahlia straw goes 5 cm deep.\n\n${card(`thread="${other}" state="answered"`)}`))
     // A subtask's report starts the next turn: it merges the three into his matter and holds the work.
-    await questionAfter(await noticeTurnEnds(NOTICE, `${NEWS}\n\n${cards.map((x) => card(`thread="${x}" merge="${id}"`)).join('\n')}\n${card(`thread="${id}" state="working"`)}`))
+    for (const x of cards) await mergesThread(x, id)
+    await questionAfter(await noticeTurnEnds(NOTICE, `${NEWS}\n\n${card(`thread="${id}" state="working"`)}`))
     const held = await home(id)
     expect(held.state).toBe('working')
     expect(held.replyIs, 'the working line\'s words are the card\'s description').toBe('reply')
@@ -103,13 +110,39 @@ describe('his messages answered in a later turn get that answer', () => {
   it('the first one held by holding words, named by continues: its holding words are filled with the others\' answer', async () => {
     const id = await matter('Which peas suit the east bed?', 'Sugar snaps suit the east bed.')
     const asks = ['Stop the net rebuild for now, it is too big.', 'By nets I mean one per row.', 'Fine as long as the peas climb in the end.']
-    const { rows, cards } = await threeInAMinute(asks)
-    // The turn of the first merges all three while the other two are still in line, and holds the work.
-    await questionAfter(await turnEnds(rows[0], `${NEWS}\n\n${cards.map((x) => card(`thread="${x}" merge="${id}"`)).join('\n')}\n${card(`thread="${id}" state="working"`)}`))
+    const rows = await threeInAMinute(asks)
+    // The turn of the first merges it while the other two are still in line, and holds the work.
+    await joinsInto(rows[0], id)
+    await questionAfter(await turnEnds(rows[0], `${NEWS}\n\n${card(`thread="${id}" state="working"`)}`))
     expect((await home(id)).messages.find((m) => m.text === asks[0])?.answer?.interim).toBe(true)
-    // The next turn takes the two others and holds again.
+    // The next turn takes the two others, merges them and holds again.
+    await joinsInto([...rows[1], ...rows[2]], id)
     await questionAfter(await turnEnds([...rows[1], ...rows[2]], `Still measuring the rows before I answer the last two.\n\n${card(`thread="${id}" state="working"`)}`))
     await answeredByReport(id, asks, ['Stopped; it stays on a local branch.', 'One net per row, pegged at both ends.', 'The peas climb by June.'])
     await allAnswered(id, asks, 'One net per row')
   }, 180_000)
+
+  // 2026-12-22, the defect: a queue row whose note names no thread was read as taken, so the turn's end put his two
+  // waiting messages on the thread its line wrote, or, with no line, removed them, before the session had read them.
+  for (const [how, line] of [['a line on one thread', true], ['no line', false]] as const) {
+    it(`a turn that ends with ${how} while two of his messages wait in line: both stay his chat, and thread_create takes each later`, async () => {
+      const crop = line ? 'beans' : 'squash'
+      const asks = [`Which stakes suit the ${crop}?`, `How far apart do the ${crop} go?`, `When do the ${crop} come out?`]
+      const rows = await threeInAMinute(asks)
+      const first = line ? await cardOf(rows[0]![0]!) : undefined
+      await questionAfter(await turnEnds(rows[0]!, `Hazel stakes suit the ${crop}.${first ? `\n\n${card(`thread="${first}" state="answered"`)}` : ''}`))
+      const { threads } = await readThreads(flow.taskId)
+      const on = (q: string) => threads.filter((t) => t.messages.some((m) => m.text === q)).map((t) => ({ chat: !!t.chatOnly, texts: t.messages.map((m) => m.text) }))
+      // The end has placed what it read: the first is on its card, or left as chat with no thread.
+      expect(on(asks[0]!)).toEqual(first ? [{ chat: false, texts: [asks[0]] }] : [])
+      for (const q of asks.slice(1)) expect(on(q), `${q}: still held as his chat, alone`).toEqual([{ chat: true, texts: [q] }])
+      for (const [i, id] of (await cardsOf([...rows[1]!, ...rows[2]!])).entries()) {
+        const t = await home(id)
+        expect(t.chatOnly, 'a card now').toBeUndefined()
+        expect(t.messages.map((m) => m.text)).toEqual([asks[i + 1]])
+      }
+      // Their own turn answers them, so nothing of this case waits in the next.
+      await questionAfter(await turnEnds([...rows[1]!, ...rows[2]!], `A hand apart for the ${crop}, and they come out in September.`))
+    }, 180_000)
+  }
 })

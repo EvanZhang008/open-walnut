@@ -79,6 +79,15 @@ export function threadOfHints(hints: readonly HintLike[] | undefined): ReplyThre
   return hint && sentOnThread(hint.text) ? threadOfHintText(hint.text) : null;
 }
 
+/** The key of his queued messages no thread took yet (his message is chat until a thread takes it: thread-capture.ts threadHintText). */
+export const HELD_CHAT = '';
+
+/** The thread a queue row's `threads` hint names, HELD_CHAT when it names none; undefined for a row with no such hint (not his). */
+export function queueKeyOf(hints: readonly HintLike[]): string | undefined {
+  const hint = hints.find((h) => h.kind === 'threads');
+  return hint && (threadOfHintText(hint.text)?.id ?? HELD_CHAT);
+}
+
 /** The shape the carry reads (a history row). */
 export interface CarryRow {
   role: 'user' | 'assistant' | 'system' | string;

@@ -49,7 +49,7 @@ import { judgingHostOf } from '../sessions/judge-of.js';
  * (surelyQueued).
  */
 export interface QueuedLine { id: string; sid: string; text: string; at: string; taken?: true; sentBy?: 'person' | 'agent'; unsure?: true }
-/** His queued lines by the thread their `threads` hint names, oldest first. */
+/** His queued lines by the thread their `threads` hint names, oldest first; those no thread took yet under HELD_CHAT (reply-thread.ts), placed by their row id alone. */
 export type QueuedLines = ReadonlyMap<string, readonly QueuedLine[]>;
 
 /**
@@ -73,16 +73,15 @@ export async function queuedLines(sessionId: string, opts: { trace?: string } = 
   const host = judgingHostOf(sessionId);
   if (host) for (const [thread, lines] of heldOnHost(sessionId, host, opts.trace)) out.set(thread, [...lines]);
   try {
-    const [{ getQueue }, { parseHinted }, { threadOfHintText }, { awaitedRowIds, vouchedTakenRowIds }] = await Promise.all([
+    const [{ getQueue }, { parseHinted }, { queueKeyOf }, { awaitedRowIds, vouchedTakenRowIds }] = await Promise.all([
       import('../session-message-queue.js'), import('../hints/hint-format.js'), import('./reply-thread.js'), import('../../providers/line-consumption.js'),
     ]);
     const written = awaitedRowIds(sessionId);
     const vouched = vouchedTakenRowIds(sessionId);
     for (const row of await getQueue(sessionId)) {
       const parsed = parseHinted(row.message);
-      const hint = parsed.hints.find((h) => h.kind === 'threads');
-      const id = hint ? threadOfHintText(hint.text)?.id : undefined;
-      if (!id) continue;
+      const id = queueKeyOf(parsed.hints);
+      if (id === undefined) continue;
       const lines = out.get(id) ?? [];
       const taken = row.status === 'processing' && (row.lineTracked ? vouched.has(row.id) : !written.has(row.id));
       const unsure = !taken && (row.status === 'processing' ? !!row.lineTracked && !written.has(row.id) : !!row.lineInDoubt);
@@ -95,13 +94,12 @@ export async function queuedLines(sessionId: string, opts: { trace?: string } = 
 
 /**
  * The ids of `sessionId`'s queue rows still waiting (not taken by its CLI, or unsure: unsure is
- * unseen), by the one rule queuedLines reads (a row's hint not consulted: a chat-only note names no
- * thread), or 'all' when the leader cannot tell (a host holds rows of a session it runs and judges).
+ * unseen), by the one rule queuedLines reads (a row with no hint of his counts too), or 'all' when the leader cannot tell (a host holds rows of a session it runs and judges).
  * A message whose `key` is one of them was not read by the session yet (thread-explicit-open.ts).
  * Never throws ('all' when the queue cannot be read).
  */
 export async function waitingRowIds(sessionId: string): Promise<ReadonlySet<string> | 'all'> {
-  // A host's held rows (and any row whose hint names a thread) as queuedLines reads them, the one reader of held lines.
+  // A host's held rows as queuedLines reads them, the one reader of held lines.
   const lines = await queuedLines(sessionId);
   if (lines.has(ALL_THREADS)) return 'all';
   const held = [...lines.values()].flat().filter((l) => !l.taken).map((l) => l.id);

@@ -211,7 +211,7 @@ describe('every pairing of a turn\'s words with his messages reads the queue per
   })
 
   it('only reply-queued.ts reads the threads hint off queue rows, and nobody fences a whole thread', () => {
-    const hintReaders = SOURCES().filter((f) => { const c = code(f); return /\bgetQueue\(/.test(c) && /kind === 'threads'/.test(c) })
+    const hintReaders = SOURCES().filter((f) => { const c = code(f); return /\bgetQueue\(/.test(c) && /kind === 'threads'|\bqueueKeyOf\(/.test(c) })
     expect(hintReaders).toEqual(['src/core/org/reply-queued.ts'])
     // The thread-wide fence it replaced: a set of thread ids with a queued line, asked by thread id.
     const wide = SOURCES().filter((f) => /^src\/core\/(org|sessions)\//.test(f) && /\bqueued\w*\.has\((?:t|thread|x)\.id\)/i.test(code(f)))

@@ -23,7 +23,7 @@ import { awaitAnswer, awaitLine, forgetReleasing, noteReleasing, resetLineConsum
 import { parkMessages } from '../../../src/core/session-queue-park.js'
 import { composeHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { emptyThreads, fileMessage, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { queueFateOf, queuedLines, queuedUnread } from '../../../src/core/org/reply-queued.js'
+import { fenceTurn, queueFateOf, queuedLines, queuedUnread } from '../../../src/core/org/reply-queued.js'
 import { seenUpTo } from '../../../src/core/org/reply-card.js'
 
 const SID = 'a11ce000-0000-4000-8000-00000000f00d'
@@ -80,6 +80,21 @@ describe('whether the CLI took his message\'s row: one rule, read by the fence a
     await removeProcessed(SID)
     expect(await read(t)).toEqual({ unread: false, fate: 'unsure', taken: undefined, lineSaw: true })
   })
+})
+
+// 2026-12-22: his message held as chat names no thread in its note, so its queue row was skipped: a turn that
+// ended with it still in line took it for read and filed it under that turn's thread, unread by the session.
+it('his message held as chat, still in line: unread by its row id, and read once the CLI took it', async () => {
+  const id = `qm-${Date.now()}-tulips`
+  const t = fileMessage(emptyThreads('garden-node'), { text: WORDS, via: 'chat', sid: SID, at: new Date().toISOString(), key: id }).file.threads[0]!
+  await enqueueMessage(SID, composeHinted(WORDS, { before: [renderHintBlock('threads', 'his message (#4) is chat until a thread takes it.')], after: [] }), { sentBy: 'person', id })
+  const rows = await markProcessing(SID)
+  awaitLine(SID, 'line-1', rows)
+  expect(queuedUnread(t, await queuedLines(SID), t.messages[0]!)).toBe(true)
+  const turn = { sid: SID, upTo: new Date(Date.now() + 1000).toISOString() }
+  expect(fenceTurn(turn, { threads: [t] }, await queuedLines(SID)).queued).toEqual([t.messages[0]!.id])
+  takeLine(SID, 'line-1')
+  expect(queuedUnread(t, await queuedLines(SID), t.messages[0]!)).toBe(false)
 })
 
 // Review 2026-12-05 round 3, R3-1: a tracked row the runner cannot vouch for waits, whatever its status says.

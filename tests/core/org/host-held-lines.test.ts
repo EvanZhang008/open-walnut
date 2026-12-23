@@ -83,6 +83,20 @@ describe('a host that says each line\'s rows: the turn end fences only the rows 
     expect(heldOnHost(SID, HOST).has(RYE)).toBe(false)
   })
 
+  it('his message held as chat is named by its row id; a host that does not say its rows names none', async () => {
+    const chat = { ...row(OVEN, 'x'), message: composeHinted('How long should the dough rest?', { before: [renderHintBlock('threads', 'his message (#4) is chat until a thread takes it.')], after: [] }) }
+    await noteHeldOnHost(SID, [chat])
+    expect([...heldOnHost(SID, HOST).values()].flat().map((l) => l.id)).toEqual([chat.id])
+    const t1 = turnEnd()
+    expect([...heldOnHost(SID, HOST, t1).values()].flat().map((l) => l.id)).toEqual([chat.id])
+    fact(EventNames.SESSION_USER_LINE, { uuid: 'u1', rowIds: [chat.id] })
+    expect(heldOnHost(SID, HOST).size).toBe(0)
+    noteHostReportsLines(HOST, false)
+    const other = { ...chat, id: 'qm-1796400000000-dough2' }
+    await noteHeldOnHost(SID, [other])
+    expect(heldOnHost(SID, HOST).size).toBe(0)
+  })
+
   it('a row with no thread of his is not kept', async () => {
     await noteHeldOnHost(SID, [{ id: 'qm-1796400000000-plain1', message: 'a peer note', enqueuedAt: new Date().toISOString() }])
     expect(heldOnHost(SID, HOST).size).toBe(0)
