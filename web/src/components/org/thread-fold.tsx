@@ -11,6 +11,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
@@ -155,7 +156,9 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   }, [id, holding, drawnFolded, bound, sig, sticks, pressed]);
   useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
-  const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
+  const head = useHeadKept(t.id, drawnFolded);
+  const foldIt = useLeanCallback(() => { head.hold(); if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
+  const showIt = useLeanCallback(() => { head.hold(); show(); }, [show]);
   // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
   const running = useSessionRunning(sid);
   const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, running);
@@ -166,7 +169,36 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const nameHeld = inList && kept && !drawnFolded;
   const latestHeld = nameHeld && !had;
   const cardRef = useKeptHeight(roomNow, kept && !roomNow);
-  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef };
+  return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef };
+}
+
+/** The part of thread `id` drawn at the top of its card now: its head, pinned or not, or its one line. In the list his press is in (two panes may show the thread). */
+function headIn(id: string, within: ParentNode): Element | null {
+  const card = within.querySelector(`[data-testid="org-thread"][data-thread-id="${CSS.escape(id)}"]`);
+  return card?.querySelector(':scope > .org-thread-head, :scope > .ask-card > .ask-card-question') ?? card;
+}
+
+/**
+ * His fold, or his Show, of a card he is part way through: what he pressed stays where it was, its line in
+ * the place of the head and the head in the place of the line (2026-12-23: folded from the middle, the line
+ * went above the window and another card came under his pointer).
+ */
+function useHeadKept(id: string, folded: boolean): { hold: () => void } {
+  const kept = useRef<{ list: Element; top: number; folded: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const k = kept.current;
+    if (!k || k.folded === folded) return;
+    kept.current = null;
+    const el = headIn(id, k.list);
+    if (el) keepAt(el, k.top);
+  }, [id, folded]);
+  return { hold: () => {
+    const from = typeof window === 'undefined' ? null : (window.event?.target as Partial<Element> | null | undefined);
+    const card = from?.closest?.(`[data-thread-id="${CSS.escape(id)}"]`);
+    const list = card && scrollerOf(card);
+    const el = list && headIn(id, list);
+    kept.current = el ? { list: list!, top: el.getBoundingClientRect().top, folded } : null;
+  } };
 }
 
 /**

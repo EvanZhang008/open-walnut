@@ -8,7 +8,8 @@
  *   "Acknowledge n replies", at the bottom.
  * - useKeysFoot: the card's own last rows as tall as they are now (a line under the field, a second line
  *   typed), which a message's pinned row stands on: --keys-foot; its keys alone, which the field stands on
- *   where they are under it: --keys-row; and their width, which it leaves them beside it: --keys-width.
+ *   where they are under it: --keys-row; and their width, which it leaves them beside it: --keys-width;
+ *   and what of the card is over them before they are pinned: --pin-room.
  */
 import { useEffect, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -21,6 +22,10 @@ export const KEYS_BELOW_CARD = 'is-keys-below';
 
 /** The card's own last rows, pinned at the list's bottom: the field, "Acknowledge n replies", the tools. */
 const FOOT = [':scope > .org-thread-follow.is-card-field', ':scope > .ask-card-answer', ':scope > .org-thread-actions', ':scope > .ask-card.org-thread-ask', ':scope.is-popped > .ask-card > .ask-card-answer'].join(', ');
+const GROUND = ':scope > .org-thread-boxes-ground, :scope.is-popped > .ask-card > .ask-card-detail';
+const HEAD = ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question';
+/** The card's own words in sight, at least, over its pinned row (px). */
+const WORDS_OVER = 140;
 const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
 const watched = new WeakMap<Element, HTMLElement>();
 const changed = new Set<HTMLElement>();
@@ -38,7 +43,10 @@ const keepRoom = frameLater(() => {
     const on = parts.find((el) => el.classList.contains('is-card-field'));
     const stacked = !!on && Number.parseFloat(getComputedStyle(on).bottom) > 0;
     const wide = Math.max(0, ...parts.filter((el) => el !== on).map((el) => el.offsetWidth));
-    return { card, room: { '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
+    // What of the card stays over its pinned row: its head and a few lines of its words, or all of them.
+    const over = card.querySelector<HTMLElement>(GROUND)?.offsetHeight ?? 0;
+    const head = card.querySelector<HTMLElement>(HEAD)?.offsetHeight ?? 0;
+    return { card, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
   });
   for (const { card, room } of read) for (const [name, px] of Object.entries(room)) if (px && card.style.getPropertyValue(name) !== `${px}px`) card.style.setProperty(name, `${px}px`);
 });
@@ -55,6 +63,6 @@ export function useKeysFoot(at: RefObject<Element | null>, on: boolean): void {
     const card = on && typeof ResizeObserver !== 'undefined' ? at.current?.closest<HTMLElement>(`.${KEYS_BELOW_CARD}`) : null;
     if (!card) return;
     sizes ??= new ResizeObserver(onSizes);
-    for (const el of footOf(card)) if (!watched.has(el)) { watched.set(el, card); sizes.observe(el); }
+    for (const el of [...footOf(card), ...card.querySelectorAll<HTMLElement>(GROUND)]) if (!watched.has(el)) { watched.set(el, card); sizes.observe(el); }
   });
 }

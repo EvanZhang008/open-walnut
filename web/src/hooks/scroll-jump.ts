@@ -9,6 +9,7 @@
  * thread-focus.ts): the input that ends one ends the other (2026-12-09 review: a focus aligning again
  * after he moved onto another card put the hold back on the card he left).
  */
+import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_RELAID_EVENT, stepJump, type JumpHold } from './scroll-anchor';
 
 /**
@@ -117,4 +118,14 @@ export function untilHisInput(end: () => void): { restart: () => void; stop: () 
   };
   for (const t of SCROLL_INPUT_EVENTS) window.addEventListener(t, on, { capture: true, passive: true });
   return { restart: () => { if (j) j = { el: null, x: null, y: null }; }, stop };
+}
+
+/** Scroll the list `el` is in so `el` stands at `top` again (its place before what is above it changed its height by his press). */
+export function keepAt(el: Element, top: number): void {
+  const box = scrollerOf(el);
+  const drift = box ? el.getBoundingClientRect().top - top : 0;
+  if (!box || Math.abs(drift) < 0.5) return;
+  tellKeepers(box);
+  markProgrammaticScroll(box);
+  box.scrollTop += drift;
 }

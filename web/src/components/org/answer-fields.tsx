@@ -15,6 +15,7 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { ImageAttachment } from '@/api/chat';
+import { jumpTo } from '@/hooks/scroll-jump';
 
 /** Sends words from a field: true once taken, false keeps them (and their pictures) in it. */
 export type WordsSend = (text: string, images?: ImageAttachment[]) => Promise<boolean>;
@@ -72,7 +73,12 @@ export function useAnswerField(box: RefObject<HTMLElement | null>, sendTestId: s
       // Its send key is on whenever there is something to send (words, a picture, a dictation still coming in).
       holds: () => !!asks.current?.() && (!!textarea()?.value.trim() || key()?.disabled === false),
       // Something in it cannot go (an upload that failed, said on it): nothing goes, and he is taken to it.
-      press: () => { const k = key(); if (!k || k.disabled) { textarea()?.focus(); return false; } k.click(); return true; },
+      press: () => {
+        const k = key(), to = textarea();
+        if (k && !k.disabled) { k.click(); return true; }
+        if (to) { to.focus({ preventScroll: true }); jumpTo(to, { block: 'nearest' }); }
+        return false;
+      },
       typedAt: () => last.current,
     };
     at.fields.add(field);

@@ -96,8 +96,7 @@ import { cardBoxStatus, quietBox } from './conversation-status';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
-import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
-import { scrollerOf, tellKeepers } from '@/hooks/scroll-jump';
+import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/thread-keys-below.css';
 
@@ -232,6 +231,12 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   );
 }
 
+/** A time line that hides every message shows the newest of them. Pure. */
+function withNewest<L extends { hidden: B[]; shown: Array<{ b: B; earlier: boolean }> }, B>(line: L): L {
+  const last = line.hidden[line.hidden.length - 1];
+  return line.shown.length || last === undefined ? line : { ...line, hidden: line.hidden.slice(0, -1), shown: [{ b: last, earlier: true }] };
+}
+
 /** Whether an element's top is inside its scroller's view (the window's when nothing scrolls it). */
 function inView(el: HTMLElement): boolean {
   const top = el.getBoundingClientRect().top;
@@ -341,12 +346,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   useLayoutEffect(() => {
     const k = keep.current;
     keep.current = null;
-    if (!k) return;
-    if (k.el?.isConnected) {
-      const drift = k.el.getBoundingClientRect().top - k.top;
-      const box = scrollerOf(k.el);
-      if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }
-    }
+    if (k?.el?.isConnected) keepAt(k.el, k.top);
   }, [earlierOpen]);
   // A box he acknowledged, filed anew since, stays greyed as he saw it beside its new words (thread-box-pictures.ts).
   const stay = useAckStaysFor(t.id).stays.get(t.id);
@@ -386,7 +386,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
+    <BoxLine key={b.key} b={b} t={t} now={now} starts={b === newestRead} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];
@@ -408,7 +408,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
   // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.
   // The thread's own first post heads it either way, read or not (`head`, timeLineOf / foldLineOf); compact keeps its one box.
-  const { head, hidden, shown } = formal ? timeLineOf(drawn, boxes.earlier) : compact ? { head: null, hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) } : foldLineOf(drawn, boxes.earlier);
+  const timeLine = formal ? timeLineOf(drawn, boxes.earlier) : compact ? { head: null, hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) } : foldLineOf(drawn, boxes.earlier);
+  // threads_keys_below: a card opened with everything read still shows its newest message, whole; Load earlier has only what came before it.
+  const { head, hidden, shown } = below && !compact ? withNewest(timeLine) : timeLine;
+  const newestRead = shown.length === 1 && shown[0]!.earlier ? shown[0]!.b : null;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew({ earlier: hidden });
   // A formal thread's Load earlier sits above the box he pressed: while his stay holds the card it is
@@ -419,7 +422,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const earlierRow = hidden.length > 0 && !compact && (!formal || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh) : null;
-  const descriptionRow = description || (formal && !ownDescriptionOf(t)) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
+  const descriptionRow = description || ((formal || below) && !compact && !ownDescriptionOf(t)) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !boxes.earlier.length) return descriptionRow;
   return (<>
     {descriptionRow}

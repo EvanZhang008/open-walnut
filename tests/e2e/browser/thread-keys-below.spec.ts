@@ -343,6 +343,22 @@ test('the switch off: today\'s card, its status at the top and its count of ever
   }
 })
 
+test('folded from the middle, the line stands where the head was; shown again, the head where the line was', async ({ page }) => {
+  for (const width of WIDTHS) {
+    const id = threadId(width, WALK)
+    const card = await openCard(page, width, id)
+    const top = async () => (await page.locator(`[data-testid="org-thread"][data-thread-id="${id}"] [data-testid="org-thread-title"]`).first().boundingBox())!.y
+    await bring(boxOf(card, msg(width, WALK, 'long')))
+    const at = await top()
+    await card.getByTestId('org-thread-close').click()
+    await expect(page.locator(`[data-thread-id="${id}"][data-user-folded]`)).toBeVisible()
+    expect(Math.abs(await top() - at), `${width}: folded`).toBeLessThan(12)
+    await page.locator(`[data-thread-id="${id}"] [data-testid="org-thread-show"]`).click()
+    await expect(boxOf(card, msg(width, WALK, 'short'))).toBeVisible()
+    expect(Math.abs(await top() - at), `${width}: shown`).toBeLessThan(12)
+  }
+})
+
 // A side panel on a wide screen: the card lays out by its list's width, never the window's (the name of a card of a task below was one letter per line).
 for (const kind of [WALK, BELOW]) {
   test(`a list 330px wide in a 1440px window (${kind === WALK ? 'own card' : 'card of a task below'}): the name has room beside its status and stays pinned, and the reply field has its own line`, async ({ page }) => {
@@ -560,8 +576,9 @@ for (const width of WIDTHS) {
       const from = card.locator('.ask-card-title > .org-thread-from')
       await expect(from).toContainText('Prune the pears')
       const [line, state] = [(await from.boundingBox())!, (await card.locator('.ask-card-title > .org-thread-state').boundingBox())!]
-      expect(line.width, 'room for where it is from, beside its status').toBeGreaterThan(150)
-      expect(Math.abs(line.y + line.height / 2 - state.y - state.height / 2), 'on one line').toBeLessThan(6)
+      expect(line.width, 'room for where it is from').toBeGreaterThan(150)
+      expect(line.y, 'under its status, so the name has the row').toBeGreaterThanOrEqual(state.y + state.height - 1)
+      expect(Math.abs(line.x + line.width - state.x - state.width), 'both end on one line').toBeLessThan(2)
     }
     await expect(card).toHaveClass(/is-keys-below/)
     await showEarlier(card)

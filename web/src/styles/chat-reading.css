@@ -46,3 +46,8 @@
 :root .app-shell-navigation .session-panel.is-phone-layer .session-panel-body .session-history {
   scroll-padding-top: 8px;
 }
+
+/* A quote, in the chat and on a card alike: words that are not the writer's own (a letter to send, what someone said). Zero weight, so a surface with its own quote keeps it. */
+:where(.markdown-body) blockquote { margin: 0.6em 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--border-strong, var(--border)); color: var(--fg-secondary); }
+:where(.markdown-body) blockquote p { margin: 0 0 0.4em; }
+:where(.markdown-body) blockquote p:last-child { margin-bottom: 0; }

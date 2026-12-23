@@ -11,8 +11,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
-import { scrollerOf, tellKeepers } from '@/hooks/scroll-jump';
-import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { shownDraft } from '@/utils/drafts';
 import { firstWords } from './card-field-target';
@@ -54,16 +53,15 @@ function useFoldedAtAck(on: boolean, mark: { current: HTMLElement | null }): boo
   useLayoutEffect(() => {
     const k = keep.current;
     keep.current = null;
-    const box = k?.el.isConnected ? scrollerOf(k.el) : null;
-    if (!k || !box) return;
-    const drift = k.el.getBoundingClientRect().top - k.top;
-    if (Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }
+    if (k?.el.isConnected) keepAt(k.el, k.top);
   }, [folded]);
   return folded;
 }
 
-export function BoxLine({ b, t, now, quiet: isQuiet, status, children }: {
+export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, children }: {
   b: CardBox<OrgThreadMessage>; t: OrgThread; now: number; quiet: boolean; status: ReactNode;
+  /** Open till he folds it: the card has no other message to show. */
+  starts?: boolean;
   /** The message whole; `fold`: its way back to the line, none on one that is never folded. */
   children: (fold: ReactNode) => ReactNode;
 }) {
@@ -71,7 +69,7 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, children }: {
   const stay = useBoxStay(t.id, b.ack?.id, b.ack?.at);
   const acked = useFoldedAtAck(stay.on, mark);
   const quiet = useStayHeld(t.id, isQuiet) || acked;
-  const [open, setOpen] = useRowDisclosure(`thread-box\n${t.id}\n${b.key}`, false);
+  const [open, setOpen] = useRowDisclosure(`thread-box\n${t.id}\n${b.key}${starts ? '\nnewest' : ''}`, starts);
   if (!quiet) return children(<i ref={mark} hidden />);
   if (open || shownDraft(boxReplyDraftKey(t.id, b.key)).trim()) {
     return children(<><i ref={mark} hidden /><DisclosureButton expanded className="org-thread-toggle org-thread-box-less" data-testid="org-thread-box-less" {...STAY_LIVE} onClick={() => setOpen(false)}>Show less</DisclosureButton></>);
