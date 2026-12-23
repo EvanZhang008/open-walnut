@@ -330,5 +330,13 @@ the way a new Mac would; CI's macOS release rehearsal runs it on every push.
   demo copy cut the Mac off from every LAN host for half an hour). A variant must be
   linked on its own (`-Xlinker -random_uuid`, or a build of its own target), and never
   answer a Local Network prompt with Don't Allow for a Walnut process.
+- Start a test build on a Mac someone uses without registering it. macOS adds an app to its list of
+  apps on every start of its program, changed or not, and then writes the whole list to a new file;
+  Safari and others keep the space of the old file until they quit (2026-12-23: 70 files, 7.7 GB,
+  from a few nights of test builds). Building and signing register nothing. This start does not either:
+  `sandbox-exec -p '(version 1)(allow default)(deny mach-lookup (global-name "com.apple.lsd.modifydb"))' "<X.app>/Contents/MacOS/<program>"`,
+  for an app that stays out of the Dock (`LSUIElement`), with `--no-sandbox` for an Electron one.
+  A link, a Shortcuts action, a Safari extension or `open` needs the app registered: test those once,
+  on the finished build, and run `lsregister -u <X.app>` before you delete it.
 - This wrapper is macOS-only. Other platforms run Walnut via the CLI
   (`open-walnut web`) and a browser.
