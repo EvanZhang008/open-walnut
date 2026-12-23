@@ -78,6 +78,8 @@ type Kind = 'ThreadCard' | 'PoppedThreadCard'
 const BOXES_IN: Record<string, Kind> = {
   'web/src/components/org/thread-card-decision.tsx': 'ThreadCard',
   'web/src/components/org/PoppedThreadCard.tsx': 'PoppedThreadCard',
+  // One box of the node's own card, by itself (the Time view by conversation): the same row and menu, its id given by the item (ThreadCardId).
+  'web/src/components/org/ThreadTimeList.tsx': 'ThreadCard',
 }
 
 // ── Drawing a card as a list draws it ──

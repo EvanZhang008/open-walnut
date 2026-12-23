@@ -17,21 +17,24 @@
 .thread-time-item.is-read { color: var(--fg-muted); }
 /* Greyed at his press: the whole item, never a grey block inside a white one. */
 /* Its time is in its head: beside the label's keys it was cut to a digit, and at 320 px they ran out of the list. */
-.thread-time-item.is-greyed .org-thread-entry-by { display: none; }
+.thread-time-item.is-greyed:not(.is-kept) .org-thread-entry-by { display: none; }
+/* Past the stay it keeps the stay's look (thread-ack-stay.css), so nothing on it changes but its keys. */
+.thread-time-item.is-kept .org-thread-words { color: var(--ack-stay-words); }
+.thread-time-item.is-kept .org-thread-bubble { background-color: var(--ack-stay-line); }
 .thread-time-item.is-greyed { background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
 /* The mark a jump leaves a moment, as a card has it (org-threads.css .org-thread.is-focused): grey is what he read. */
 .thread-time-item.is-focused { box-shadow: 0 0 0 2px var(--accent); }
 
-.thread-time-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
-.thread-time-head > .task-unread-dot { flex: none; align-self: center; margin-right: -4px; }
+/* Its parts stand on the name's first line, however many it has (header-fit.css `data-fit-top`): one line height for all. */
+.thread-time-head { --fit-key: 22px; gap: 12px; margin-bottom: 6px; line-height: 22px; }
+.thread-time-head > .task-unread-dot { flex: none; margin: 8px -4px 0 0; }
 .thread-time-name { flex: 1 1 0; min-width: 0; font-size: var(--font-size-lg); font-weight: 600; }
-.thread-time-fold { flex: none; align-self: center; margin: 0 -10px 0 -8px; }
+.thread-time-fold { flex: none; margin: 0 -10px 0 -8px; }
 .thread-time-item:not(.is-read, .is-greyed) .thread-time-name { color: var(--fg); }
 .thread-time-when { flex: none; color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
 
 .thread-time-item .org-thread-boxes-ground, .thread-time-item .org-thread-boxes { margin: 0; padding: 0; border: 0; background: none; }
 .thread-time-item .org-thread-box { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-.thread-time-item .org-thread-entry-by { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .thread-time-item .org-thread-box-less { display: none; }
 .thread-time-item .thread-decision-only { padding: 0; border: 0; background: none; }
 
@@ -43,7 +46,7 @@
 .thread-time-line-said { flex: 1 1 0; }
 .thread-time-line-name, .thread-time-line-asked, .thread-time-line-said { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-.thread-time-end { margin: 12px 0; text-align: center; color: var(--fg-muted); font-size: var(--font-size-sm); }
+.thread-time-end { margin: 4px 0; }
 
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .thread-time-line { min-height: 44px; }

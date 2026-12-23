@@ -46,6 +46,11 @@ export function useAckStaysOf<T extends string | number | boolean | Stay | null 
   return useSyncExternalStore(store.subscribe, read, read);
 }
 
+/** The list's greyed set as it is when called, for an effect of what draws the list itself (ThreadTimeList.tsx): a card reads its own part (above, below), and this draws nothing when it changes. */
+export function useAckStaysNow(): () => AckStays {
+  return useContext(AckStaysStoreContext).get;
+}
+
 /** A press's key in `presses` is the card's id, or its id and the boxes it read (ack-stay.ts pressKey). */
 const ownPress = (key: string, id: string): boolean => key === id || key.startsWith(`${id}\n`);
 

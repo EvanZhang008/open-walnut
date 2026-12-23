@@ -833,7 +833,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Its key is what the root shows, the node and the view: the Tree in place of the cards is another
   // thing shown, so the run ends with every node it kept (a card that stays as its line, the group
   // around one) and the Tree is drawn alone; the List he comes back to is the one React draws then.
-  useLeaveMotion(rootRef, `${foldNode} ${cardsTree.tree ? 'tree' : time ?? 'list'}`, 'early', went);
+  useLeaveMotion(rootRef, `${foldNode} ${cardsTree.tree ? 'tree' : 'list'} ${time ?? ''}`, 'early', went);
   // While he reads, the cards hold their order and the one he reads its place; with threads_feed_stable every card in view (useThreadsHold.ts).
   // In the Tree no card waits behind the feed's dot: its hold is off there (`rows`), and `hold.feed` is null.
   const plain = time === 'conversation' ? NO_THREADS : byTime ?? open;

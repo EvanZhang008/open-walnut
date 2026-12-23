@@ -18,11 +18,14 @@ const FLAGS = [...LOOK_FLAGS, 'threads_keys_below', 'threads_ack_every_card', 't
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 /** The one decision of the lead's own, with choices. */
 const PATH_THREAD = 'th-0ff500000000'
+/** Two he acknowledged and closed, one per size. */
+const CLOSED = ['th-0ff600000000', 'th-0ff700000000']
 let look: Look | undefined
 test.setTimeout(240_000)
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
-  look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] }])
+  look = await seedLook(request, 'Time view', STAMP, ({ q, thread }) => [{ ...thread(PATH_THREAD, 'Greenhouse path', [q(150, 'Gravel path or brick path?', 'Both fit. My pick is brick.')], 60), state: 'needs', needsAt: new Date(Date.now() - 60 * 60_000).toISOString(), ask: 'Gravel path or brick path?', options: [{ id: 'o1', label: 'Brick path', recommended: true }, { id: 'o2', label: 'Gravel path' }] },
+    ...CLOSED.map((id, i) => ({ ...thread(id, `Compost bin ${i + 1}`, [q(240 - i, `Is bin ${i + 1} turned?`, `Bin ${i + 1} is turned.`, true)], 120), closed: { how: 'acked', at: new Date(Date.now() - 100 * 60_000).toISOString(), by: 'user' } }))])
   // The server keeps what an Acknowledge changed, so his Undo can name it.
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true })
 })
@@ -92,6 +95,7 @@ test('what he acknowledged keeps its place and its height past the stay, both wa
     if (way === 'conversation') {
       expect(await Promise.all(rows.slice(0, 2).map((r) => r.evaluate((el) => el.classList.contains('is-line'))))).toEqual([false, false])
       for (const [a, b] of [[was, pressed], [was, past]] as const) a.forEach((v, i) => { expect(Math.abs(v[0]! - b[i]![0]!), `row ${i} stands still: ${JSON.stringify({ was, pressed, past })}`).toBeLessThan(2) })
+      await expect(rows[1]!.getByRole('button', { name: 'Reply', exact: true }), 'read, and he can still reply').toBeVisible()
       await at(page, 'org-threads-view-list').click()
       await at(page, 'org-threads-view-time').click()
       await expect(rows[0]!).toHaveClass(/is-line/)
@@ -122,10 +126,13 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     await framesDrawn(page, 6)
     const stands = (await card.boundingBox())!.y
     const { thread: gate } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${look!.lead}/threads`, { text: `Is the shed locked, ${tag}?` })
-    await page.waitForTimeout(3_000)
+    const gateCard = at(page, 'org-thread').and(page.locator(`[data-thread-id="${gate.id}"]`)).first()
+    await expect(gateCard).toBeAttached({ timeout: 30_000 })
+    await framesDrawn(page, 10)
     expect(Math.abs((await card.boundingBox())!.y - stands), 'by thread, a new card came in: his card stands still').toBeLessThan(2)
     await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${gate.id}`, { reply: 'The shed is locked.', state: 'answered' })
-    await page.waitForTimeout(3_000)
+    await expect(gateCard).toContainText('The shed is locked.', { timeout: 30_000 })
+    await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-by-thread-new`)
     expect(Math.abs((await card.boundingBox())!.y - stands), 'by thread, its reply came: his card stands still').toBeLessThan(2)
 
@@ -170,8 +177,8 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
       expect(await scroller(page).evaluate((el) => el.scrollTop), 'the dot goes to the very top').toBeLessThanOrEqual(1)
       await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
     }
-    for (let i = 0; i < 12 && await at(page, 'thread-time-list').locator('xpath=following-sibling::p').count(); i++) { await setScroll(page, 1e6); await framesDrawn(page, 4) }
-    await expect(at(page, 'thread-time-list').locator('xpath=following-sibling::p')).toHaveCount(0)
+    for (let i = 0; i < 12 && await at(page, 'thread-time-list').locator('xpath=following-sibling::*[@data-testid="thread-time-end"]').count(); i++) { await setScroll(page, 1e6); await framesDrawn(page, 4) }
+    await expect(at(page, 'thread-time-list').locator('xpath=following-sibling::*[@data-testid="thread-time-end"]')).toHaveCount(0)
     await expect(items(page).and(page.locator(`[data-thread-id="${T.frame}"]`))).toHaveCount(2)
     const read = items(page).and(page.locator(`[data-thread-id="${T.hedge}"]`))
     await expect(read).toHaveClass(/is-line/)
@@ -193,9 +200,22 @@ for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900,
     expect(await inView(page, `Check it again ${tag}`), 'his words are in sight').toBe(true)
     // The server's copy and the reply come: they stay where he sent them.
     await expect(items(page).and(page.locator(`[data-thread-id="${T.pond}"]`))).toHaveCount(2)
-    await page.waitForTimeout(6_000)
+    await expect.poll(() => items(page).filter({ hasText: `Check it again ${tag}` }).first().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
+    await framesDrawn(page, 10)
     await shot(page, at(page, 'org-threads').first(), `${tag}-sent-later`)
     expect(await inView(page, `Check it again ${tag}`), 'his words are still in sight').toBe(true)
+
+    // A closed thread's conversation is a line; opened, he can reply there too, and his words show at once, in sight.
+    const shut = items(page).and(page.locator(`[data-thread-id="${CLOSED[phone ? 1 : 0]!}"]`))
+    await shut.first().scrollIntoViewIfNeeded()
+    await shut.first().getByTestId('thread-time-line').click()
+    await shut.first().getByRole('button', { name: 'Reply', exact: true }).click()
+    await page.keyboard.type(`Turn it once more ${tag}`)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => items(page).filter({ hasText: `Turn it once more ${tag}` }).first().getAttribute('data-group'), { timeout: 30_000 }).toMatch(/\/tm-/)
+    await framesDrawn(page, 10)
+    await shot(page, at(page, 'org-threads').first(), `${tag}-closed-replied`)
+    expect(await inView(page, `Turn it once more ${tag}`), 'his words on the closed thread are in sight').toBe(true)
 
     // Acknowledge greys it where it stands.
     const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[phone ? 6 : 5]!}"]`))

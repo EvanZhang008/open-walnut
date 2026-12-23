@@ -54,6 +54,7 @@ describe('truncated rows rely on the in-place peek, not a native title', () => {
  * Keyed by file and class, so a moved line does not fail; a stale entry does.
  */
 const NOT_A_ROW: Record<string, string> = {
+  'components/org/ThreadTimeList.tsx thread-time-line-name': 'a read conversation of the Threads list\'s Time view drawn as one line, not a task row: it has no task id and no peek zone around it; a press opens it whole in place',
   // Task titles that wrap (`.wn-title`, 2026-11-21) cut nothing and need no entry: the list row's
   // drag copy, the pinned card's drag copy, a Board card's title, the Adopt and Release headings,
   // the Leader flyout's heading.

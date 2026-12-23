@@ -47,7 +47,7 @@ export const threadsByTime = (threads: readonly OrgThread[], now: number): OrgTh
 export interface CardFacts { decision: (t: OrgThread) => { stored: OrgThread; decides: boolean | 'after' }; everyAck: boolean }
 
 /** A thread's conversations, in no order. */
-export function conversationsOf(t: OrgThread, shared: ReadonlySet<string>, now: number, facts: CardFacts): Conversation[] {
+export function itemsOfThread(t: OrgThread, shared: ReadonlySet<string>, now: number, facts: CardFacts): Conversation[] {
   const key = `${t.owner?.task_id ?? ''}/${t.id}`;
   // A thread of a task below is here for what it asks him: its card is one thing, as in the List.
   if (t.owner) return [{ id: `${key}/card`, t, b: null, at: latest(t.replyAt, t.messages[t.messages.length - 1]?.at, t.opener?.at) || t.updatedAt, read: false, his: false }];
@@ -72,7 +72,7 @@ export function byConversation(threads: readonly OrgThread[], shared: ReadonlySe
   return inTime(threads, now).flatMap((t) => {
     const had = made?.get(t);
     if (had) return had;
-    const list = conversationsOf(t, shared, now, facts);
+    const list = itemsOfThread(t, shared, now, facts);
     made?.set(t, list);
     return list;
   }).sort(byNewest);

@@ -13,11 +13,12 @@
  * something new he has not had in view. What he sends himself shows at once under the conversation he
  * wrote it from.
  */
-import { memo, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { memo, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
-import { EmptyState } from '@/components/common/EmptyState';
+import { EmptyState, LoadingState } from '@/components/common/EmptyState';
+import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useExperimental } from '@/hooks/useExperimental';
 import { resolveTaskSessionId } from '@/utils/session-status';
@@ -31,8 +32,8 @@ import { listTopOf } from './shows-new-at-top';
 import { ThreadCardBoxes } from './thread-card-boxes';
 import { Bubble } from './thread-bubble';
 import { ThreadDecisionOnly, decidesAs, decisionOf } from './ThreadDecisionOnly';
-import { boxGreyed, cardGreyed } from './ack-stay';
-import { useAckStaysOf } from './ack-stay-store';
+import { boxGreyed, cardGreyed, type AckStays } from './ack-stay';
+import { useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { BoxAloneContext } from './stay-label';
 import { releasedAt, releasedBoxAt } from './ack-stay-release';
 import { AckStayDrawnContext } from './useAckStay';
@@ -40,8 +41,7 @@ import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { firstWords } from './card-field-target';
 import { TopDot } from './FeedDots';
 import { viewOf } from './useFeedHold';
-import { useLeaveCard } from './useLeaveCard';
-import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
+import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import { byConversation, placed, type CardFacts, type Conversation, type Placed, type Sent } from './thread-time-model';
 import type { OrgThreadsState } from './useOrgThreads';
 import type { OnFollowUp } from './thread-follow-up-send';
@@ -65,7 +65,7 @@ const hadIn = (r: DOMRect, view: { top: number; bottom: number }): boolean =>
   || Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top) >= Math.min(r.height, view.bottom - view.top) / 2;
 
 interface ItemProps {
-  /** `kept`: read since it was drawn whole, so it stays whole, greyed (useKept). */
+  /** `kept`: it was drawn whole before he was done with it, so it stays whole, greyed (useKept). */
   c: Conversation; open: boolean; kept: boolean; onOpen: (id: string, open: boolean) => void;
   owner: Task | undefined; shared: ReadonlySet<string>; state: OrgThreadsState; onFollowUp: OnFollowUp | undefined;
   tasks: readonly Task[]; now: number; toCard: (t: OrgThread) => void;
@@ -91,17 +91,18 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
   const b = c.b!;
   const leave = useLeaveCard(state, t.id);
   const onFollowUp: OnFollowUp | undefined = send && ((id, text, ...rest) => onWrote(c, text, send(id, text, ...rest)));
-  const inputOn = useExperimental('threads_box_input') && !!onFollowUp && takesBoxInput(t);
+  const inputOn = useExperimental('threads_box_input') && !!onFollowUp;
+  // On a closed thread too: his words there open it again (thread-box-reply.tsx boxReplyRef names no box then).
   const reply: BoxReplyTo | null = inputOn ? { owner, send: (box, text, images) => replyFromBox(leave, t, box, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
   // A read one waits for nothing: its time alone at its foot.
   const boxes = useMemo(() => ({ decision: null, open: [c.read ? { ...b, waits: false as const } : b], earlier: [] }), [b, c.read]);
   const decision = b.kind === 'decision';
   return (<>
-    <div className="thread-time-head">
+    <div className="thread-time-head" data-fit-header="" data-fit-top="">
       {!c.read && !c.his && !greyed && <i className="task-unread-dot" aria-hidden="true" title="Not read yet" data-testid="thread-time-unread" />}
-      {c.read && !kept && <DisclosureButton expanded className="thread-time-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={() => onOpen(c.id, false)} />}
-      <span className="thread-time-name"><button type="button" className="btn btn-link btn-link-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={() => toCard(t)}>{t.title}</button></span>
-      <span className="thread-time-when" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>
+      {(c.read || greyed) && !kept && <DisclosureButton expanded className="thread-time-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={() => onOpen(c.id, false)} />}
+      <span className="thread-time-name wn-title" data-fit-title=""><button type="button" className="btn btn-link btn-link-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={() => toCard(t)}>{t.title}</button></span>
+      <span className="thread-time-when" data-fit-sub="" title={fullTime(c.at)}>{timeAgo(c.at, { now })}</span>
     </div>
     {decision
       ? (<>
@@ -112,16 +113,21 @@ function OpenItem({ c, onOpen, owner, shared, state, onFollowUp: send, tasks, no
   </>);
 }
 
+/** Greyed at his press, its Undo on it: read already, though drawn as it stood. */
+const greyedIn = (m: AckStays, c: Conversation): boolean => !!c.b && (cardGreyed(m, c.t.id) || boxGreyed(m, c.t.id, c.b.ack?.id, c.b.ack?.at));
+
 const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactNode }) {
   const { c, open } = p;
-  // Greyed at his press, its Undo on it: read already, though drawn as it stood.
-  const greyed = useAckStaysOf((m) => !!c.b && (cardGreyed(m, c.t.id) || boxGreyed(m, c.t.id, c.b.ack?.id, c.b.ack?.at)));
+  // What its menu says of a call is kept by this item (useThreadCompact.ts), as by a card.
+  const cardId = useId();
+  const greyed = useAckStaysOf((m) => greyedIn(m, c));
   // A thread of a task below is its one card, as in the List.
   if (!c.b) return <>{p.whole(c.t)}</>;
-  const line = c.read && !open && !p.kept;
+  // Done with: one line, but while it is what he had in front of him.
+  const line = (c.read || greyed) && !open && !p.kept;
   return (
-    <li className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed || p.kept ? ' is-greyed' : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind}>
-      {line ? <ReadLine c={c} onOpen={p.onOpen} now={p.now} /> : <BoxAloneContext.Provider value={true}><AckStayDrawnContext.Provider value={null}><OpenItem {...p} greyed={greyed} /></AckStayDrawnContext.Provider></BoxAloneContext.Provider>}
+    <li className={`thread-time-item${c.read ? ' is-read' : ''}${line ? ' is-line' : greyed ? ' is-greyed' : c.read && p.kept ? ' is-greyed is-kept' : ''}`} data-testid="thread-time-item" data-thread-id={c.t.id} data-group={c.id} data-kind={c.b.kind}>
+      {line ? <ReadLine c={c} onOpen={p.onOpen} now={p.now} /> : <BoxAloneContext.Provider value={true}><AckStayDrawnContext.Provider value={null}><ThreadCardId.Provider value={cardId}><OpenItem {...p} greyed={greyed} /></ThreadCardId.Provider></AckStayDrawnContext.Provider></BoxAloneContext.Provider>}
     </li>
   );
 });
@@ -129,17 +135,18 @@ const Item = memo(function Item(p: ItemProps & { whole: (t: OrgThread) => ReactN
 /**
  * What was drawn whole (`whole`) stays whole while he is here, whoever read it and however long ago (a
  * card's own rule: drawn-open.ts): folded under his eyes it moved what he reads. It is a line at his
- * Clear all, or the next time he comes. Says whether `c` is one such, read since.
+ * Clear all, or the next time he comes. Says whether `c` is one such.
  */
 function useKept(whole: RefObject<Set<string>>): (c: Conversation) => boolean {
-  // The end of the stay as last set: a release before it is his Clear all, never the timer's.
+  // Where the grey has an end of its own (no Clear all: ack-stay.ts), a release at that end is the clock's, never his.
   const ends = useAckStaysOf((m) => m.deadline);
-  const until = useRef(0);
+  const until = useRef<number | null>(null);
   if (ends !== null) until.current = ends;
   return (c) => {
-    if (!c.read || !whole.current.has(c.id)) return false;
-    const letGo = releasedAt([c.t.id]) !== null || (!!c.b?.ack && releasedBoxAt(c.t.id, c.b.ack.id) !== null);
-    if (letGo && Date.now() < until.current - 1_000) whole.current.delete(c.id);
+    if (c.read && whole.current.has(c.id)) {
+      const letGo = releasedAt([c.t.id]) !== null || (!!c.b?.ack && releasedBoxAt(c.t.id, c.b.ack.id) !== null);
+      if (letGo && (until.current === null || Date.now() < until.current - 1_000)) whole.current.delete(c.id);
+    }
     return whole.current.has(c.id);
   };
 }
@@ -156,7 +163,7 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
   const listRef = useRef<HTMLUListElement>(null);
   // The read ones he opened, this visit only.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [count, setCount] = useState(STEP);
+  const [count, countNow, setCount] = useHeldState(STEP);
   const [, setTurn] = useState(0);
   // Each thread's conversations, made again only for a thread that changed (new facts start them afresh).
   const oneCard = useExperimental('threads_one_card');
@@ -180,23 +187,25 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
   const more = place.order.length > drawn.length;
   // What is new to him since the order was made (a conversation that came in, a reply to words of his), until he has had it in view.
   const seen = useRef<ReadonlyMap<string, boolean> | null>(null);
-  const [unseen, setUnseen] = useState<ReadonlySet<string>>(new Set());
+  const [unseen, unseenNow, setUnseen] = useHeldState<ReadonlySet<string>>(new Set(), (held, next) => (held.size === next.size && [...next].every((id) => held.has(id)) ? held : next));
   useLayoutEffect(() => {
     const before = seen.current;
     seen.current = new Map(list.map((c) => [c.id, c.his]));
     const news = before ? list.filter((c) => !c.read && !c.his && before.get(c.id) !== false).map((c) => c.id) : [];
-    if (news.length) setUnseen((s) => new Set([...s, ...news]));
+    setUnseen(new Set([...unseenNow.current, ...news]));
   }, [list]);
   const whole = useRef(new Set<string>());
   const kept = useKept(whole);
+  const staysNow = useAckStaysNow();
   const itemOf = (id: string) => listRef.current?.querySelector<HTMLElement>(`${ITEM}[data-group="${CSS.escape(id)}"]`) ?? null;
 
   useLayoutEffect(() => {
     was.current = place;
-    for (const c of drawn) if (!c.read) whole.current.add(c.id);
+    for (const c of drawn) if (!c.read && !greyedIn(staysNow(), c)) whole.current.add(c.id);
     if (!sent.current.length) return;
-    // His own words, just sent: in sight (the list's keeper holds what is above them). Words a card's stay kept back come later: he reads on.
-    const fresh = place.shown.find((id, i) => id && !sent.current[i]!.id && Date.now() - sent.current[i]!.at < JUST_SENT);
+    // His own words, just sent: in sight as they show, and again as the server's copy takes that place (the list's keeper
+    // holds what is above them). Words a card's stay kept back come later: he reads on.
+    const fresh = place.shown.find((id, i) => id && sent.current[i]!.id !== id && Date.now() - sent.current[i]!.at < JUST_SENT);
     const el = fresh && itemOf(fresh);
     if (el) jumpTo(el, { block: 'nearest' });
     sent.current = sent.current.map((s, i) => ({ ...s, ...(place.shown[i] ? { id: place.shown[i] } : {}) }));
@@ -218,11 +227,8 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
     const read = () => {
       if (!box.clientHeight || !root.current) return;
       const view = viewOf(root.current);
-      setUnseen((s) => {
-        const left = [...s].filter((id) => { const r = itemOf(id)?.getBoundingClientRect(); return byId.has(id) && !(r && hadIn(r, view)); });
-        return left.length === s.size ? s : new Set(left);
-      });
-      if (box.scrollHeight - box.clientHeight - box.scrollTop < NEAR) setCount((n) => (n < total ? n + STEP : n));
+      setUnseen(new Set([...unseenNow.current].filter((id) => { const r = itemOf(id)?.getBoundingClientRect(); return byId.has(id) && !(r && hadIn(r, view)); })));
+      if (box.scrollHeight - box.clientHeight - box.scrollTop < NEAR && countNow.current < total) setCount(count + STEP);
     };
     read();
     box.addEventListener('scroll', read, { passive: true });
@@ -253,7 +259,7 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
       const c = mine.find((x) => x.b?.kind === 'decision') ?? mine.find((x) => !x.read && !x.his) ?? mine[0];
       if (!c) return false;
       const at = place.order.indexOf(c.id);
-      setCount((n) => Math.max(n, at + STEP));
+      setCount(Math.max(countNow.current, at + STEP));
       if (c.read) onOpen(c.id, true);
       setGoal(c.id);
       return true;
@@ -274,6 +280,6 @@ export function ConversationList({ threads, root, handle, ...item }: Omit<ItemPr
     <ul ref={listRef} className="org-thread-list thread-time-list" data-testid="thread-time-list">
       {drawn.map((c) => <Item key={c.id} c={c} open={opened.has(c.id)} kept={!opened.has(c.id) && kept(c)} onOpen={onOpen} onWrote={onWrote} {...item} />)}
     </ul>
-    {more && <p className="thread-time-end" aria-hidden="true">Loading earlier</p>}
+    {more && <LoadingState size="section" title="Loading earlier" className="thread-time-end" testId="thread-time-end" />}
   </>);
 }

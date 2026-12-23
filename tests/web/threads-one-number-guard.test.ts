@@ -171,7 +171,9 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(list).toMatch(/useThreadOrigin\(foldNode, all, needs \?\? forHimIds\)/)
     expect(list).toMatch(/<OrgThreadsByState [^\n]*\bneeds=\{needs\}/)
     // The bar reads the same rows, stays and groups through the same count (the filter's pick applied to the groups).
-    expect(list).toMatch(/useThreadSweep\(\{ node: owner\?\.id, root: rootRef, rows: given\.threads, groups: hold\.groups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock,/)
+    expect(list).toMatch(/useThreadSweep\(\{ node: owner\?\.id, root: rootRef, rows: given\.threads, groups: time \? inGroups : hold\.groups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock,/)
+    // The Time view draws no groups; its count is still made of them (the filter's pick of the same allGroups).
+    expect(list).toMatch(/const inGroups = useMemo\(\(\) => \(allGroups \? origin\.onlyGroups\(allGroups\) : null\)/)
     expect(src('useThreadSweep.ts')).toMatch(/pageSweep\(\{ groups, rows, held: heldBy\(stays\), shown: \(t\) => serverShows\(t, listed\.has\(t\.id\)\), shared, triage \}, since, now\)/)
     expect(src('thread-needs-him.ts')).toMatch(/needsHim\(\{ groups, rows, held: heldBy\(stays\), shown: \(t\) => serverShows\(t, listed\.has\(t\.id\)\), shared, triage \}, now\)/)
     const heads = src('OrgThreadsByState.tsx')
