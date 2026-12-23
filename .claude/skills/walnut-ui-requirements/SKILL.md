@@ -17,8 +17,8 @@ detail lives elsewhere and is linked, never copied: [web/src/AGENTS.md](../../..
   status labels, tokens). Reuse it; never bring a second style. `tests/web/ui-standard-ratchet.test.ts`
   fails on a new one. Its "Text that does not fit" section is rule 11 below in detail: titles and
   names wrap, only metadata cuts; its "Panes" section says how empty panes and widths behave.
-- [review-prompt.md](./review-prompt.md): before any design or UI result reaches the user, one
-  independent Sol subagent reviews it with this prompt and scores function, ux and ui out of 10.
+- [review-prompt.md](./review-prompt.md): before a new design reaches the user (never for
+  a simple change), one independent Sol subagent reviews it with this prompt and scores function, ux and ui out of 10.
 
 ## Keep what works
 
@@ -86,6 +86,9 @@ the Mac app, the phone). When in doubt, take the simpler, rounder, quieter one.
     Example (2026-11-20): after long reports the user asked for an image or a GIF in place of a long block of text, with the answer to his question at the top.
 
 ## Before you land, and after
+
+A simple change (a small one he asked for, copy, CSS, a revert): see it work once in the running page
+and land; no tests, agent, review or video. Any other change:
 
 Before: every item of rule 1 the change touches checked, and rules 14 to 20 held on the screens you
 touched (nothing restyled that the user did not ask about, rule 4), in the one real use of the

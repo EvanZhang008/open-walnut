@@ -7,7 +7,10 @@ description: "How one agent really uses a changed Walnut feature in the web UI (
 
 **Before you plan, build, test or ship anything the user can see, read the `walnut-ui-requirements` skill** ([.claude/skills/walnut-ui-requirements/SKILL.md](../walnut-ui-requirements/SKILL.md)): the rules every UI change must meet, each with its real incident.
 
-The flow is the root [AGENTS.md](../../../AGENTS.md)'s "Ship fast": the tests the change touches, one
+A simple change (a small UI change, copy, CSS, docs, a revert) does not need this skill: look at it once in
+the running page and land.
+
+For any other change, the flow is the root [AGENTS.md](../../../AGENTS.md)'s "Ship fast": the tests the change touches, one
 real use, one review, land at once. This skill is the real use. One agent does it; it can take as
 long as it needs, nobody waits on it but the ship.
 

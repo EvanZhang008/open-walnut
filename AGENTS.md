@@ -140,13 +140,14 @@ noise; rerun the file alone and attribute before acting. **Never raise the local
 
 ## E2E-First Development
 
-- **At the start of development, actually invoke `/plan-develop-test-verify-review-commit`**; if it is not available, say so and meet this section instead. A docs-only or config-only change is verified by its real effect, with no browser.
-- **Ship fast; nothing artificial waits** (2026-12-23): write it, run only the tests it touches, a few minutes at most, have an agent really use the feature once in an isolated Walnut to see that it works, one review by one reviewer, then land at once. The big tests, the full walk on a copy of real data and the video come after it is live and never hold it; a red one is fixed forward or reverted.
-- A revert or a change of copy, CSS or docs: its owner reads the diff and lands, no agent. A change that stops processes or touches user data (a migration included) or permissions lands only after the tests it touches passed, and may take more reviewers. A look or feature the user has not seen is shown to them first, while the rest goes on.
+- **At the start of development, actually invoke `/plan-develop-test-verify-review-commit`**; if it is not available, say so and meet this section instead. A simple change (next line) skips it.
+- **A simple change takes minutes** (2026-12-23, for every request): a small UI change, copy, CSS, docs, config or a revert. See it work once (the page, or its real effect), then land: no tests, no agent, no review, no video.
+- **Ship fast; no test or step the change does not need.** Any other change: write it, run only the tests it touches, a few minutes at most, have an agent really use the feature once in an isolated Walnut to see that it works, one review by one reviewer, then land at once. The big tests, the full walk on a copy of real data and the video come after it is live and never hold it; a red one is fixed forward or reverted.
+- A change that stops processes or touches user data (a migration included) or permissions is never simple: it lands only after the tests it touches passed, and may take more reviewers. A look or feature the user has not seen is shown to them first, while the rest goes on.
 - The main agent reads the evidence of that real use, not only a summary, and looks at live prod itself before it says done.
 - **A bug fix covers the whole class, with a guard test** that fails when a new member of the class appears; it is fixed only when it works on the data that showed it, in the user's own engine when the bug depends on the engine.
 - **Browser checks run in Chromium; WebKit only for an engine-dependent bug** (scrolling, painting, layout, focus, input, media), on a Linux dev host (`PW_WEBKIT=1 bun x playwright test <spec> --project webkit`), never as a test run on the Mac. The Mac gets a short read-only look at live prod after the land. Only MediaRecorder specs (`stt-*`, `voice-*`) and macOS-font layouts run on the Mac, in its :3457 queue.
-- **NEVER** commit a UI change without Playwright verification; **NEVER** use `page.goto()`: real UI clicks. Sessions render in two surfaces on Home: scope locators to `.main-page-session-column`.
+- See every UI change in the running page before it lands; in Playwright **NEVER** use `page.goto()`: real UI clicks. Sessions render in two surfaces on Home: scope locators to `.main-page-session-column`.
 - Playwright runs are serialized machine-wide (a lease on :3457; a second run queues, it is not a hang); on timeouts check the load first with `scripts/pw-cleanup.sh status`.
 - A feature gets one real E2E test, which runs with the big tests after the ship, through `startServer({ port: 0, dev: true })`; only the Claude CLI is mocked. (`tests/AGENTS.md`)
 

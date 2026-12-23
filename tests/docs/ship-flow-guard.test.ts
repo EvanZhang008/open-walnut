@@ -31,6 +31,8 @@ const OPPOSITE: Array<{ why: string; re: RegExp; was: string[] }> = [
     was: ['While anything fails or still runs, report progress, never done.'] },
   { why: 'long tests as a step before the ship', re: /\blong tests?\b[^.]{0,60}\bonce, on the final version/i,
     was: ['Long tests run once, on the final version.'] },
+  { why: 'a test or a review demanded of every change', re: /\bnever\W+commit (?:a )?UI changes? without\b|\bevery (?:code )?change (?:is|gets|must be) (?:reviewed|tested)\b/i,
+    was: ['**NEVER** commit a UI change without Playwright verification', 'Every code change is reviewed by an agent.'] },
   { why: 'testing by size tiers', re: /\btesting and review scale with the change\b/i,
     was: ['Testing and review scale with the change.'] },
   { why: 'several agents or reviewers by default', re: /\b(?:[2-9]|two|three|four|five|six|eight)[- ](?:review )?(?:agents?|reviewers?)\b(?: pipeline| review| per change)/i,
@@ -73,12 +75,15 @@ describe('the ship flow, one everywhere', () => {
       expect(contradictions(text)).toEqual([])
       expect(text).toMatch(/run only the tests it touches, a few minutes at most/)
       expect(text).toMatch(/come after it is live and never hold it/)
+      expect(text).toMatch(/A simple change \([^)]*\) takes minutes: see it work once, then ship; no tests, agent, review or video/)
+      expect(text).toMatch(/Stopping processes or touching user data or permissions is never simple/)
     }
   })
 
   it('AGENTS.md, the long rules and the messaging skill say the flow', () => {
     for (const f of ['AGENTS.md', 'docs/reference/repo-rules.md', 'src/data/skills/walnut-session-messaging/SKILL.md']) {
       expect(fs.readFileSync(path.join(ROOT, f), 'utf-8').replace(/\s+/g, ' '), f).toMatch(/only the tests (?:it|the change) touches, a few minutes at most/)
+      expect(fs.readFileSync(path.join(ROOT, f), 'utf-8'), `${f}: the simple change`).toMatch(/simple change/i)
     }
   })
 })

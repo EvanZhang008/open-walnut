@@ -328,7 +328,11 @@ fine"): Playwright in Chromium for everything, WebKit only for a bug that depend
 
 **WebKit acceptance runs on a Linux dev host, never as a test run on the Mac** (2026-11-12: at load 358, five UI tasks sat in the Mac's :3457 queue waiting for WebKit). Browser checks run in Chromium; a bug in the Mac app's web pages that depends on the engine (scrolling, painting, layout, focus, input, media) is accepted with Playwright's WebKit (its Linux build of the same engine, headless: `PW_WEBKIT=1 bun x playwright test <spec> --project webkit`) on a Linux dev host, never the Mac a person uses. After the land, the Mac gets only a short read-only look at live prod in the Mac app: no fixture server, no test run. Only what Linux WebKit cannot show runs on the Mac, one at a time in its :3457 queue: the MediaRecorder specs (`stt-*`, `voice-*`, Linux WebKit has no MediaRecorder) and a layout that differs only in macOS fonts. A task's placement never keeps it on the Mac for WebKit.
 
-**Ship fast; nothing artificial waits** (2026-12-23, the user on tests: "it shoudln't blck the goping online", and all waiting down to "almost zero"; it replaces the three sizes of 2026-11-02). One flow for every change:
+**Ship fast; nothing artificial waits** (2026-12-23, the user on tests: "it shoudln't blck the goping online", and all waiting down to "almost zero"; it replaces the three sizes of 2026-11-02).
+
+**A simple change takes minutes** (2026-12-23, the user on three small UI changes: "let avoid testing, just do quick implmentaion verificaiton that is it", then "same arocss all request, avoid unnecessary test and process"): a small UI change, copy, CSS, docs, config or a revert. See it work once, in the page or by its real effect, then land. No tests, no agent, no review, no video, and no skill to invoke first. When a simple UI change breaks a test that pinned the old look, update that test after the ship.
+
+Every other change:
 
 1. Write it.
 2. Run only the tests it touches, a few minutes at most, in Chromium (WebKit only for an engine bug, on a Linux dev host). A real failure is fixed; a run stuck in a queue or timed out is not waited for.
@@ -337,13 +341,13 @@ fine"): Playwright in Chromium for everything, WebKit only for a bug that depend
 5. Land at once.
 6. After it is live: the main agent looks at prod itself, then the big tests, the full walk on a copy of real data and the video. A red one is fixed forward or reverted.
 
-Exceptions: a revert or a change of copy, CSS or docs needs no agent, its owner reads the diff; a change that stops processes or touches user data (a migration included) or permissions lands only after the tests it touches ran and passed; a look or feature the user has not seen is shown to them first, while the rest goes on. A bug fix still adds its guard test. When a tool cannot show a screenshot, say so; never call a DOM check a visual review.
+Exceptions: a change that stops processes or touches user data (a migration included) or permissions is never simple and lands only after the tests it touches ran and passed; a look or feature the user has not seen is shown to them first, while the rest goes on. A bug fix still adds its guard test. When a tool cannot show a screenshot, say so; never call a DOM check a visual review.
 Guard: `tests/docs/ship-flow-guard.test.ts` fails when a rule file asks for the opposite again.
 
 - **A bug fix covers the whole class, with a guard test** (2026-10-29: three bugs reported fixed came back the same day; each first fix covered only the known case, a fixed list of note types, one of 29 components with the same render mistake). Name the class the bug belongs to, fix every member, and add a test that fails when a NEW member of the class appears (enumerate the members from the source, as the ratchets here do), not only one for the case that was reported.
 - **A bug is fixed when it works on the data that showed it.** Against the real data of the report; a green test on a fixture is not that proof. A bug that depends on the engine (scrolling, painting, layout, focus, input, media) is checked in the user's own engine too: the Mac app's WKWebView (WebKit acceptance on a Linux dev host, then the read-only look at live prod in the app) or the phone build.
-- Test UI changes as a real user with Playwright; for load bugs, test `/` and the reported URL 5× and report worst full-load time/errors.
-- **NEVER** commit UI changes without Playwright verification
+- Use a changed UI as a real user would, by real clicks; for load bugs, test `/` and the reported URL 5× and report worst full-load time/errors.
+- See every UI change in the running page before it lands (a simple one: one look)
 - **NEVER** use `page.goto()`: use real UI clicks (SPA navigation)
 
 ### Playwright runs are machine-wide serialized (don't fight the gate)
