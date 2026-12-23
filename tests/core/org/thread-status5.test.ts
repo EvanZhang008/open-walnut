@@ -222,6 +222,13 @@ describe('beyond the table', () => {
     expect(status5Of(read, NOW).messages['rp-opener000001']).toBe('acknowledged')
   })
 
+  it('a first post he wrote himself is his own words: its numbered copy with no act on it is not for him to read', () => {
+    const copy = reply('update', { from: 'opener', id: undefined })
+    const t = (by: 'human' | 'agent') => thread([], { state: 'answered', opener: { text: copy.text, at: at(5), from: 'node', by, replies: [copy] } } as unknown as Partial<OrgThread>)
+    expect(threadStatus(t('human'), NOW)).not.toBe('read')
+    expect(threadStatus(t('agent'), NOW)).toBe('read')
+  })
+
   it('a snoozed thread is Wait until its time, whatever waits in it; Done stays Done; news since ends it', () => {
     const snoozed = { until: at(70), at: at(10), by: 'human' as const }
     const deciding = thread([his([reply('ask')])], { state: 'needs', snoozed })

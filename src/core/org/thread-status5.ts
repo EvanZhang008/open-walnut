@@ -137,7 +137,9 @@ export function statusItemsOf(t: Status5Thread): Served5[] {
         out.push({ key, item: { author: 'node', kind: r.kind, decision: decidesNow(r, t, stands), acted: !stands || !!r.acted, ...(snoozed ? { snoozed } : {}) }, boxes: stands ? [DECISION_KEY] : boxes });
         continue;
       }
-      out.push({ key, item: { author: 'node', kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) }, ...(r.kind === 'working' ? {} : { boxes }) });
+      // A first post he wrote himself is his own words: nothing to read, and its card draws no key for it.
+      const author = copy && opener?.by === 'human' ? 'him' : 'node';
+      out.push({ key, item: { author, kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) }, ...(r.kind === 'working' ? {} : { boxes }) });
     }
   }
   // A decision held on the thread with no reply of its own (a task's held ask read onto it, an older
