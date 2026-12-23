@@ -185,14 +185,14 @@ final class SilentRoom: DuplexStandIn {
 
     // MARK: - A UI test's room
 
-    /// `-walnut.debug.silentRoom <sound file>`: the person says it when first listened to, and
-    /// again `-walnut.debug.silentRoomTalksOver <seconds>` into the first thing the voice says.
+    /// `-walnut.debug.silentRoom <sound file>`: the person says it
+    /// `-walnut.debug.silentRoomTalksOver <seconds>` into the first thing the voice says. The words
+    /// that launch the session come before this engine is on: `talkReplayFile` says those.
     static func asked() -> SilentRoom? {
         let defaults = UserDefaults.standard
         guard AudioSilence.isOn, let path = defaults.string(forKey: "walnut.debug.silentRoom"),
               let sound = sound(of: URL(fileURLWithPath: path)) else { return nil }
         let room = SilentRoom()
-        room.turns = [sound]
         let after = defaults.double(forKey: "walnut.debug.silentRoomTalksOver")
         if after > 0 { room.talksOver = (after, sound) }
         return room

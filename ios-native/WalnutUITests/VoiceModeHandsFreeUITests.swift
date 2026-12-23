@@ -154,6 +154,7 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
             UITestLaunch.serverURLArgument, Self.demoURL,
             "-walnut.deviceToken", Self.demoToken,
             "-walnut.debug.demoExperiments", "voice_conversation,voice_talk_over,chat_glass_edges",
+            "-walnut.debug.talkReplayFile", audio,
             "-walnut.debug.silentRoom", audio,
             "-walnut.debug.silentRoomTalksOver", "2",
             "-walnut.demoTurnScale", "20",

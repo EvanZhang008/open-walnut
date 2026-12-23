@@ -46,11 +46,14 @@ final class VoiceTalkOverWalkTests: XCTestCase {
             recorder = VoiceRecorder(store: store)
             let ack = VoiceQuickAck(
                 isHeld: { true },
-                ask: { [unowned self] _ in
+                // Weak: a walk that ended may have a sentence still on its way.
+                ask: { [weak self] _ in
+                    guard let self else { throw CancellationError() }
                     try await Task.sleep(for: self.writes)
                     return .init(kind: "work", say: .init(text: self.sentence, language: "en-US"), reachedMsAgo: 0)
                 },
-                send: { [unowned self] words, id in
+                send: { [weak self] words, id in
+                    guard let self else { return false }
                     self.acked.append((words, id))
                     return true
                 }
