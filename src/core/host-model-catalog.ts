@@ -25,6 +25,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { HOST_MODEL_CATALOG_FILE } from '../constants.js';
 import { log } from '../logging/index.js';
+import { thisHostKey } from './sessions/session-row-owner.js';
 import type { SessionModelCatalogEntry } from './types.js';
 
 export const LOCAL_HOST_KEY = '__local__';
@@ -47,9 +48,12 @@ export interface HostModelCatalog {
 
 type StoreShape = Record<string, HostModelCatalog>;
 
-/** Normalize a session record's host field to a store key. */
+/** Normalize a session record's host field to a store key. A session a host runs itself carries that host's
+ *  own name, while its menu is filed there as this machine's: asked by the name, the store had no menu, so
+ *  on every host a session kept a retired model for good (2026-12-23). */
 export function hostCatalogKey(host?: string | null): string {
-  return host && host.trim() ? host : LOCAL_HOST_KEY;
+  const name = host?.trim();
+  return name && name !== thisHostKey() ? name : LOCAL_HOST_KEY;
 }
 
 // In-memory mirror; loaded lazily, written through on every update.

@@ -3,7 +3,7 @@
  * normalization), write-through + atomic file shape, survives a reload
  * (fresh in-memory cache reads the same file), and empty-model guard.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import fsp from 'node:fs/promises';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
@@ -19,6 +19,8 @@ import {
   LOCAL_HOST_KEY,
 } from '../../src/core/host-model-catalog.js';
 import { HOST_MODEL_CATALOG_FILE } from '../../src/constants.js';
+import { _resetServerRoleForTesting } from '../../src/core/server-role.js';
+import { successorForRetiredModel } from '../../src/core/sessions/retired-model.js';
 
 const MODELS = [
   { value: 'default', displayName: 'Default' },
@@ -47,6 +49,33 @@ describe('hostCatalogKey', () => {
     expect(hostCatalogKey(undefined)).toBe(LOCAL_HOST_KEY);
     expect(hostCatalogKey('')).toBe(LOCAL_HOST_KEY);
     expect(hostCatalogKey('  ')).toBe(LOCAL_HOST_KEY);
+    expect(hostCatalogKey('devbox')).toBe('devbox');
+  });
+});
+
+describe('on a host that runs its own sessions', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    _resetServerRoleForTesting();
+  });
+
+  // Such a session's record names the host by its own name; its menu is filed there as this machine's.
+  it('the host\'s own name reads its own menu, so a session on a retired model finds the successor', async () => {
+    vi.stubEnv('WALNUT_ROLE', 'replica');
+    vi.stubEnv('WALNUT_PLACEMENT', 'host');
+    vi.stubEnv('WALNUT_HOST_SERVER', '1');
+    vi.stubEnv('WALNUT_HOST_KEY', 'devbox');
+    _resetServerRoleForTesting();
+    await saveHostModelCatalog(null, [{ value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus' }]);
+    const record = { host: 'devbox', cliModel: 'global.anthropic.claude-opus-5-5[1m]' };
+    const menu = await getHostModelCatalog(record.host);
+    expect(successorForRetiredModel(menu?.models ?? [], record.cliModel)).toBe('opus');
+    expect(hostCatalogKey('other-box')).toBe('other-box');
+  });
+
+  it('on the leader that name is still the other machine', () => {
+    vi.stubEnv('WALNUT_HOST_KEY', 'devbox');
+    _resetServerRoleForTesting();
     expect(hostCatalogKey('devbox')).toBe('devbox');
   });
 });
