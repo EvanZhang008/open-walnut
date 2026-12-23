@@ -12908,19 +12908,8 @@ html .task-kebab-section-label.wn-menu-heading {
   color: var(--fg);
 }
 
-.context-skill-type {
-  font-size: var(--font-size-xs);
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-secondary);
-  color: var(--fg-muted);
-  border: 1px solid var(--border);
-}
-
-.context-skill-type-action {
-  color: var(--accent);
-  border-color: var(--accent);
-}
+/* A skill's kind is the console's one label (`badge()`): an action in the accent tone, the rest neutral. */
+.context-skill-type { flex: none; }
 
 .context-skill-desc {
   font-size: var(--font-size-sm);

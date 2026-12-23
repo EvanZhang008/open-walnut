@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { AgentText } from '@/components/common/AgentText';
+import { badge } from '@/components/common/badge';
 import type { ContextInspectorResponse } from '@/api/context';
 import { ContextSection } from './ContextSection';
 import { parseSkillsIndex } from './skills-index-parse';
@@ -44,7 +45,7 @@ function SkillsIndexView({ content }: { content: string }) {
             <div key={s.location || s.name} className="context-skill-row">
               <div className="context-skill-head">
                 <span className="context-skill-name">{s.name}</span>
-                {s.type && <span className={`context-skill-type context-skill-type-${s.type}`}>{s.type}</span>}
+                {s.type && <span className={`${badge(s.type === 'action' ? 'accent' : 'neutral')} context-skill-type`}><span>{s.type}</span></span>}
               </div>
               <div className="context-skill-desc">{s.description}</div>
               <div className="context-skill-location">{s.location}</div>
