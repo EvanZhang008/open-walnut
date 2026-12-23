@@ -117,6 +117,19 @@ export function topForm(cardsOn: boolean, hidden: boolean): TopForm {
 }
 
 /**
+ * Where the top goes once he answered the thread at `i` (its card held greyed whole, saying what he
+ * chose): the next one after it he has not answered, then round from the first; -1 when each one is
+ * answered, and the top stays. Pure.
+ */
+export function nextToAnswer(list: readonly Pick<OrgThread, 'id'>[], i: number, answered: (id: string) => boolean): number {
+  for (let k = 1; k < list.length; k++) {
+    const at = (i + k) % list.length;
+    if (!answered(list[at]!.id)) return at;
+  }
+  return -1;
+}
+
+/**
  * Where the top stands: the thread it showed, while it is still listed; else the same place in the
  * list (the next one moved up into it), the last one when the list got shorter. Pure.
  */

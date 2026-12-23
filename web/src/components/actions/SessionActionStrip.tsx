@@ -394,7 +394,7 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
   // His Acknowledge of the card above the chat greys it in place for the stay, as in a Threads list
   // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
-  const { state: threads, provide } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id });
+  const { state: threads, provide, greyed } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list } = useTopThreads(threads);
   const cursor = useTopCursor(list);
@@ -419,7 +419,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
-      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
+      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} greyed={greyed} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
     </div>
     </ChatBeside.Provider>
   );

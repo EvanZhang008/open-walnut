@@ -32,7 +32,8 @@ import { useLeaveMotion } from './useLeaveMotion';
 import { askThreadFocus, setTopThreads, useFocusedThread } from './thread-focus';
 import { ReplyThreadContext } from '@/components/sessions/reply-thread-line';
 import type { OrgThreadsState } from './useOrgThreads';
-import { TOP_HIDDEN_VIEW, decisionsElsewhere, hiddenAsk, hiddenParts, topForm, topIndex, topThreads } from './top-thread-model';
+import { TOP_HIDDEN_VIEW, decisionsElsewhere, hiddenAsk, hiddenParts, nextToAnswer, topForm, topIndex, topThreads } from './top-thread-model';
+import type { AckStays } from './ack-stay';
 import { useChatCardsOn } from '@/components/sessions/chat-cards-mode';
 import { TopThreadRow } from './TopThreadRow';
 import { useOpenThread } from './open-thread';
@@ -128,6 +129,8 @@ interface TopThreadProps {
   list: readonly OrgThread[]; at: number;
   /** useTopCursor over `list`. */
   cursor: TopCursor;
+  /** The cards his own press holds greyed (useAckStay). */
+  greyed: AckStays;
   /** The task's Action needed items the strip leaves to the threads: the bar points to one held elsewhere. */
   decisions?: readonly ActionItem[];
 }
@@ -141,7 +144,7 @@ export function TopThread(props: TopThreadProps) {
   return <SessionCardStream sessionId={props.sessionId}><TopThreadCard {...props} /></SessionCardStream>;
 }
 
-function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions = [] }: TopThreadProps) {
+function TopThreadCard({ task, sessionId, threads, list, at, cursor, greyed, decisions = [] }: TopThreadProps) {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const [folded, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   // The chat's cards mode draws the top as one row (topForm), never folded: the row is one line already.
@@ -152,7 +155,8 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   const [popoverOpen, setPopoverOpen] = useState(false);
   const all = threads.threads;
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
-  const { i, t, step } = cursor;
+  const { i, t } = cursor;
+  const { answered, step } = useOnwardOnceAnswered(list, cursor, greyed);
   // No row, or no thread to name: nothing floats, and nothing opens again by itself later.
   useEffect(() => { if (!row || !t) setPopoverOpen(false); }, [row, t]);
   // A thread line in this chat about one of these steps the top to it and marks it (thread-focus.ts);
@@ -235,6 +239,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
       <div className="top-thread-bar">
         {pager()}
         {counts}
+        {answered && <button type="button" className="btn btn-link btn-link-inline top-thread-answered" data-testid="top-thread-answered" title="Go back to it" onClick={() => step(answered.at)}>{answered.word}</button>}
         {elsewhereKey(false)}
         {whole && (
           <button type="button" className="top-thread-whole" data-testid="top-thread-whole" onClick={whole} {...(cut ? {} : { 'data-folded-only': 'true' })} {...(choices > 1 ? { 'data-choices': choices } : {})}
@@ -249,6 +254,40 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
       </CardTextFolds.Provider>
     </div>
   );
+}
+
+/**
+ * One card at a time: his answer to its decision brings the next thread that waits, at once (2026-12-23,
+ * the user's own walk: the answered card stood greyed at "1 / 21" and he pressed on by hand, every
+ * time). The bar says what he chose and goes back to it, until he pages. A card with something left
+ * for him to read stays; an answer the server refused brings its card back. In a list, where the other
+ * cards are in sight, the answered one stays where it is (useAckStay).
+ */
+function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCursor, greyed: AckStays): { answered: { word: string; at: number } | null; step: (to: number) => void } {
+  const [from, setFrom] = useState<{ id: string; word: string; updatedAt: string } | null>(null);
+  const went = useRef(new Set<string>());
+  const wordOf = (id: string | undefined) => { const s = id ? greyed.stays.get(id) : undefined; return s?.whole && s.said ? s.word ?? 'Answered' : null; };
+  const { i, t } = cursor;
+  const word = wordOf(t?.id);
+  // Refused, never news on it since: its record is the one he answered on.
+  const back = !!from && wordOf(from.id) === null && list.some((x) => x.id === from.id && x.updatedAt === from.updatedAt);
+  useEffect(() => {
+    if (!t || word === null || went.current.has(t.id)) return;
+    went.current.add(t.id);
+    const to = nextToAnswer(list, i, (id) => wordOf(id) !== null);
+    if (to < 0) return;
+    setFrom({ id: t.id, word, updatedAt: t.updatedAt });
+    cursor.step(to);
+  }, [t?.id, word]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each answer, on the list as it stood then
+  useEffect(() => {
+    if (!from || !back) return;
+    // It asks him again, and its card says why.
+    went.current.delete(from.id);
+    setFrom(null);
+    cursor.show(from.id);
+  }, [back]); // eslint-disable-line react-hooks/exhaustive-deps -- when the answer is taken back only
+  const at = from ? list.findIndex((x) => x.id === from.id) : -1;
+  return { answered: from && at >= 0 && at !== i ? { word: from.word, at } : null, step: (to) => { setFrom(null); cursor.step(to); } };
 }
 
 /**

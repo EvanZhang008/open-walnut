@@ -19,7 +19,7 @@ import { listedForHim, orderedForHim } from '../../src/core/org/thread-view.js'
 import { threadCounts } from '../../src/core/org/thread-groups.js'
 import type { ActionItem } from '../../src/core/action-needed.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { HELD_BY_THREAD, TOP_HIDDEN_VIEW, actionsNotThreads, awakeAt, decisionsElsewhere, hiddenAsk, hiddenLine, hiddenParts, holdingThreads, stripItems, topIndex, topThreads } from '../../web/src/components/org/top-thread-model'
+import { HELD_BY_THREAD, TOP_HIDDEN_VIEW, actionsNotThreads, awakeAt, decisionsElsewhere, hiddenAsk, hiddenLine, hiddenParts, holdingThreads, nextToAnswer, stripItems, topIndex, topThreads } from '../../web/src/components/org/top-thread-model'
 import { ACTION_KINDS } from '../../src/core/action-needed.js'
 import { isBoolean, shownText, storedView, viewKey, writeView } from '../../web/src/utils/view-memory'
 
@@ -116,6 +116,15 @@ describe('the top steps through the Threads view\'s own list', () => {
     // The last one left: the new last one.
     expect(topIndex(after.slice(0, 2), list[3]!.id, 3)).toBe(1)
     expect(topIndex([], null, 2)).toBe(-1)
+  })
+  it('once he answered, the next thread he has not answered comes up, round from the first; none left: it stays', () => {
+    const list = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
+    const next = (i: number, ...answered: string[]) => nextToAnswer(list, i, (id) => answered.includes(id))
+    expect(next(0, 'a')).toBe(1)
+    expect(next(1, 'b', 'c')).toBe(3)
+    expect(next(3, 'd', 'a')).toBe(1)
+    expect(next(2, 'a', 'b', 'c', 'd')).toBe(-1)
+    expect(nextToAnswer([{ id: 'a' }], 0, () => true)).toBe(-1)
   })
 
   // 2026-11-21, a review on his data: pinning a Waiting card put it on the top's first page while it
