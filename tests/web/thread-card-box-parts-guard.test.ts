@@ -130,15 +130,21 @@ describe('a box draws his messages, one answer, its keys and its time line', () 
     expect(MODEL).toMatch(/return b\.earlier\.filter\(\(x\) => x\.unread\)\.length;/)
     // One row per pair of numbers (the count and its dot), so the close motion keeps the old row whole while his box holds;
     // the row's dot only while the fold is closed (open, the entry's dot says it: one signal per thing).
-    expect(VIEW).toMatch(/<span key=\{`\$\{hidden\.length\}-\$\{fresh\}`\}><span data-testid="org-thread-count">\{hidden\.length\}<\/span>\{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" \/>\}<\/span>/)
+    expect(VIEW).toMatch(/<span key=\{`\$\{hidden\.length\}-\$\{fresh\}`\}><span data-testid="org-thread-count">\{hidden\.length\}<\/span>\{fresh > 0 && !earlierOpen && <EarlierNew n=\{fresh\} \/>\}<\/span>/)
     expect(VIEW).toMatch(/aria-label=\{earlierName\(hidden\.length, fresh\)\}/)
     expect(VIEW).toMatch(/\{b\.unread && <i className="task-unread-dot org-thread-box-unread" role="img" aria-label="Not read yet"/)
     // The compact card has no Earlier row: its one line that opens the card whole carries the same dot (review of 2026-12-06, M1).
     expect(VIEW).toMatch(/const line = compact \? compactLineOf\(counts\.others, counts\.earlier, fresh\) : null;/)
     // Counted as before the read holding boxes went behind Earlier (review of 2026-12-08, P3b).
     expect(VIEW).toMatch(/const counts = compactCountsOf\(\{ open: boxed, earlier: boxes\.earlier \}, open\.length\);/)
-    expect(VIEW).toMatch(/\{line\.text\}\{line\.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" \/>\}/)
+    expect(VIEW).toMatch(/\{line\.text\}\{line\.dot && <EarlierNew n=\{fresh\} \/>\}/)
     expect(VIEW).toMatch(/aria-label=\{line\.label\} onClick=\{compact!\.onShowAll\}/)
+    // ONE piece draws the dot wherever it is (Load earlier, Earlier, the compact line): its markup is written once.
+    // What it means is its hover title, the number in it; hidden from a screen reader, whose row name says it.
+    expect(VIEW.match(/className="task-unread-dot org-thread-earlier-unread"/g)).toHaveLength(1)
+    expect(VIEW.match(/<EarlierNew n=\{fresh\} \/>/g)).toHaveLength(3)
+    expect(VIEW).toMatch(/return <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" title=\{earlierNewTitle\(n\)\} data-testid="org-thread-earlier-unread" \/>;/)
+    expect(MODEL).toMatch(/export const earlierNewTitle = \(n: number\): string => `\$\{n\} earlier \$\{n === 1 \? 'update' : 'updates'\} you have not read`;/)
     // No word for it: the dot is the signal (walnut-ui-requirements rule 17).
     for (const src of [VIEW, MODEL]) expect(src).not.toMatch(/ new`|· new|\d+ new/)
   })

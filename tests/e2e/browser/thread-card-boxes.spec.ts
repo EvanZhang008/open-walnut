@@ -240,7 +240,14 @@ async function expectEarlier(card: Locator, n: number, unread: number): Promise<
   await expect(toggle).toHaveAttribute('aria-label', `Earlier, ${n} ${n === 1 ? 'entry' : 'entries'}${unread ? `, ${unread} unread` : ''}`)
   await expect(toggle.getByTestId('org-thread-earlier-unread')).toHaveCount(unread ? 1 : 0)
   if (!unread) return
+  await expectDotTitle(toggle, unread)
   await expectDotOnLine(toggle, toggle.getByTestId('org-thread-count'))
+}
+/** The unread dot in `line` says what it means on hover, with its number, and adds no visible word (a signal is one plain dot). */
+async function expectDotTitle(line: Locator, unread: number): Promise<void> {
+  const dot = line.getByTestId('org-thread-earlier-unread')
+  await expect(dot).toHaveAttribute('title', `${unread} earlier ${unread === 1 ? 'update' : 'updates'} you have not read`)
+  await expect(dot).toHaveText('')
 }
 /** The unread dot in `line` is drawn whole, on the line of `words`: centred on them. */
 async function expectDotOnLine(line: Locator, words: Locator): Promise<void> {
@@ -592,6 +599,7 @@ test('the compact card above the chat draws the newest box alone; the count is o
   await expect(line).toHaveCount(1)
   await expect(line).toHaveText('1 earlier answer')
   await expect(line.getByTestId('org-thread-earlier-unread')).toBeVisible()
+  await expectDotTitle(line, 1)
   await expect(line).toHaveAttribute('aria-label', '1 earlier answer; Earlier, 1 entry, 1 unread')
   await expectDotOnLine(line, line)
   await expect(card).not.toContainText(SEED.note)
@@ -611,6 +619,7 @@ test('the compact card above the chat draws the newest box alone; the count is o
   const only = bean.getByTestId('org-thread-earlier-answers')
   await expect(only).toHaveText('Earlier · 1')
   await expect(only.getByTestId('org-thread-earlier-unread')).toBeVisible()
+  await expectDotTitle(only, 1)
   await expect(only).toHaveAttribute('aria-label', 'Earlier, 1 entry, 1 unread')
   await expectDotOnLine(only, only)
   expect((await only.boundingBox())!.y, 'the line is above the box, in sight').toBeLessThan((await boxesOf(bean).first().boundingBox())!.y)

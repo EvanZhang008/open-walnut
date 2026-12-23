@@ -211,6 +211,14 @@ export function earlierNew(b: Pick<CardBoxes, 'earlier'>): number {
 }
 
 /**
+ * What the unread dot of a folded Earlier means, said where it adds no visible word (its hover title; a
+ * signal is one plain dot, walnut-ui-requirements rule 17): how many earlier updates of the node behind
+ * the fold he has not read. Only those are ever marked unread there (core/org/thread-card-boxes.ts
+ * historyOf: the earlier note a newer summary carries), never a reply. Pure.
+ */
+export const earlierNewTitle = (n: number): string => `${n} earlier ${n === 1 ? 'update' : 'updates'} you have not read`;
+
+/**
  * What the compact card's line counts (compactLineOf), `drawn` of the open boxes drawn: the read holding
  * boxes moved behind Earlier (heldRead, threads_holding_ack) are counted as the open boxes they were
  * before that rule, so the line is what it was for the same card (review of 2026-12-08, P3b). Pure.

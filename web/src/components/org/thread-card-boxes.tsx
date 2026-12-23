@@ -82,7 +82,7 @@ import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { CardFieldSlotContext } from './card-field-slot';
-import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, readsWithOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
+import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
@@ -157,6 +157,16 @@ function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps,
   return <DecisionBox reply={useBoxReply(t, b, reply)} parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} place={useKeysBelow() ? 'end' : 'start'} /> }} />;
 }
 
+
+/**
+ * The unread dot of what a folded Earlier holds that he has not read: the ONE piece every row that
+ * draws it uses (Load earlier, Earlier, the compact card's line). No word beside it (a signal is one
+ * plain dot); what it means is its hover title (earlierNewTitle), as the folded card's dot says it
+ * (thread-fold.tsx). The row's own name says the number to a screen reader, so the dot is hidden from it.
+ */
+function EarlierNew({ n }: { n: number }) {
+  return <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" title={earlierNewTitle(n)} data-testid="org-thread-earlier-unread" />;
+}
 function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask, reply: to, readsWith, fold }: BoxProps & { /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
   const ref = useRef<HTMLLIElement>(null);
   const reply = useBoxReply(t, b, to);
@@ -439,7 +449,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       {formal && earlierRow && (
         <div className="org-thread-boxes-earlier-row is-top">
           <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={loadEarlierName(earlierOpen, hidden.length, fresh)} title={dotSays} onClick={foldEarlier}>
-            {earlierOpen ? 'Hide earlier' : 'Load earlier'} {'\u00b7'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
+            {earlierOpen ? 'Hide earlier' : 'Load earlier'} {'\u00b7'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <EarlierNew n={fresh} />}</span>
           </DisclosureButton>
         </div>
       )}
@@ -447,7 +457,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
       {formal && earlierRow && earlierOpen && <ol id={earlierId} className="org-thread-boxes is-earlier" data-testid="org-thread-earlier-boxes">{hidden.map((b) => row(b, true))}</ol>}
       {line && (
         <DisclosureButton expanded={false} className="org-thread-toggle" data-testid="org-thread-earlier-answers" title="Open the card whole, every answer in asking order" aria-label={line.label} onClick={compact!.onShowAll}>
-          {line.text}{line.dot && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}
+          {line.text}{line.dot && <EarlierNew n={fresh} />}
         </DisclosureButton>
       )}
       <ol className="org-thread-boxes">
@@ -460,7 +470,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
           <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(hidden.length, fresh)} title={dotSays} onClick={() => setEarlierOpen(!earlierOpen)}>
             {/* The count and its unread dot are one row per pair of numbers: his Acknowledge takes the old one away whole.
                 Open, the dot is the entry's alone (one signal per thing); the name says it either way. */}
-            Earlier {'·'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
+            Earlier {'·'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <EarlierNew n={fresh} />}</span>
           </DisclosureButton>
         </div>
       )}
