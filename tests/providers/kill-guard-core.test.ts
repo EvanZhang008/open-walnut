@@ -393,6 +393,18 @@ describe('process.kill and os.kill', () => {
     const r = spawnSync('python3', ['-c', code], { env: { ...taskEnv(), PYTHONPATH: `${dir}:${own}` }, encoding: 'utf8' })
     expect(r.stdout.trim().split('\n'), r.stderr).toEqual(['own ran', `EPERM ${P(32)}`, 'EPERM -1', `EPERM ${P(31)}`, `SENT ${P(32)} 0`, `SENT ${P(22)} 15`])
   })
+  it.skipIf(!has('python3'))('Python: what the interpreter\'s own sitecustomize adds to the path stays, as a packaged tool needs', () => {
+    const dir = path.join(root, 'py-guard'), own = path.join(root, 'py-packaged'), lib = path.join(root, 'py-lib')
+    for (const d of [dir, own, lib]) fs.mkdirSync(d, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'sitecustomize.py'), killGuardPython(root))
+    fs.writeFileSync(path.join(own, 'sitecustomize.py'), `import site, sys\nsite.addsitedir(${JSON.stringify(lib)})\nsys.path.insert(0, '/packaged/first')\n`)
+    fs.writeFileSync(path.join(lib, 'packaged_tool.py'), 'version = 7\n')
+    const code = 'import sys, packaged_tool, sitecustomize\nprint(packaged_tool.version, sys.path.index("/packaged/first") < 2, sitecustomize.__file__)'
+    const run = (pythonPath: string) => spawnSync('python3', ['-c', code], { env: { ...taskEnv(), PYTHONPATH: pythonPath }, encoding: 'utf8' })
+    const plain = run(own), guarded = run(`${dir}:${own}`)
+    expect(plain.stdout, plain.stderr).toContain('7 True')
+    expect(guarded.stdout, guarded.stderr).toBe(plain.stdout)
+  })
 })
 
 describe('the ways around it that a line shows', () => {

@@ -620,16 +620,15 @@ def _walnut_next_sitecustomize():
     import os
     import sys
     here = os.path.dirname(os.path.abspath(__file__))
-    path = sys.path[:]
     me = sys.modules.pop('sitecustomize', None)
-    sys.path[:] = [p for p in path if os.path.abspath(p or '.') != here]
+    # Off the path for good (a child gets it from PYTHONPATH). Nothing is put back after the next one
+    # ran: a packaged Python adds its own packages there, and putting the old path back lost them.
+    sys.path[:] = [p for p in sys.path if os.path.abspath(p or '.') != here]
     try:
         import sitecustomize  # noqa: F401
     except ImportError:
         if me is not None:
             sys.modules['sitecustomize'] = me
-    finally:
-        sys.path[:] = path
 
 
 try:
