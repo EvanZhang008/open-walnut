@@ -271,6 +271,13 @@
 //                               (0 while the turn runs, every block once it ended);
 //                               `completedLen=consumed` counts the 3 blocks written
 //                               by `consume` as completed instead. Reset turns it off.
+//                               A turn that goes on past an answer (the user saw it, so it stays):
+//                                 said&kind=cut|held  the ask, and an answer streams: half of one
+//                                          (cut) or a whole one (held)
+//                                 goeson   what the real stream then sends (web/session-event-sse.ts):
+//                                          the whole answer as its own paragraph, or a tool and the
+//                                          line added after it
+//                                 settled  the transcript of it, whose next row carries `opensTurn`
 //   GET  /__stub/midturn        → {on, step, posts, transcript, attaches,
 //                               openStreams, completedRule, snapshot}.
 //   POST /__stub/saved?on=1|0   → Save for later (SavedMessagesUITests): the saved store of
@@ -1276,6 +1283,10 @@ const MT_C1 = 'Commentary one: opening the notes file now.'
 const MT_C2 = ' Commentary two: the notes list three things.'
 const MT_AFTER = 'Answer after your note: here is the summary you asked for.'
 const MT_TOOL_ID = 'mt-read-1'
+const MT_HALF = 'The build stopped early: the conf'
+const MT_WHOLE = 'The build failed because the config file is missing. Add it back and run the build again.'
+const MT_KEPT = 'The page is built. The menu opens on a tap and closes on a second one.'
+const MT_ADDED = 'I also read the log: every check passed.'
 const MT_TOOL_INPUT = 'file_path: notes.md'
 const MT_TOOL_RESULT = 'three notes'
 
@@ -1319,7 +1330,7 @@ function midTurnRow(row) {
  *  written to the transcript count as completed instead, 3 after `consume`. */
 function midTurnSnapshot() {
   const m = midTurn
-  const running = m.step === 'start' || m.step === 'consume'
+  const running = ['start', 'consume', 'said', 'goeson'].includes(m.step)
   const liveCompleted = m.completedRule === 'consumed' && m.consumed ? 3 : 0
   const completedLen = running ? liveCompleted : m.blocks.length
   return {
@@ -1385,10 +1396,10 @@ function answerMidTurnControl(req, res, url) {
   if (rule !== null && !['real', 'consumed'].includes(rule)) {
     return json(res, 400, { ok: false, message: 'completedLen must be real or consumed' })
   }
-  if (step === 'start') {
+  if (step === 'start' || step === 'said') {
     resetMidTurn()
     midTurn = {
-      generation, step: 'start', posts: [], attaches: [], consumed: false,
+      generation, step, kind: url.searchParams.get('kind') || 'held', posts: [], attaches: [], consumed: false,
       completedRule: rule || 'real',
       // A fixed clock for this turn's rows: one second apart, in the recent past.
       clockStart: Date.now() - 120_000, clockTick: 0,
@@ -1407,6 +1418,12 @@ function answerMidTurnControl(req, res, url) {
     workProcessStatus = 'running'
     midTurnEmit('turn-start', {})
     midTurnEmit('status', { processStatus: 'running' })
+    if (step === 'said') {
+      const words = m.kind === 'cut' ? MT_HALF : MT_KEPT
+      midTurnEmit('text-delta', { delta: words })
+      m.blocks.push({ type: 'text', content: words, msgId: 'mt-said', stays: true })
+      return json(res, 200, { ok: true, ...midTurnState() })
+    }
     midTurnEmit('text-delta', { delta: MT_C1 })
     m.blocks.push({ type: 'text', content: MT_C1 })
     midTurnEmit('tool', { name: 'Read', detail: 'notes.md', toolUseId: MT_TOOL_ID, inputPreview: MT_TOOL_INPUT })
@@ -1421,6 +1438,35 @@ function answerMidTurnControl(req, res, url) {
   if (!midTurnOn()) return json(res, 409, { ok: false, message: 'midturn mode is off (step=start first)' })
   const m = midTurn
   if (rule !== null) m.completedRule = rule
+  if (step === 'goeson') {
+    m.step = 'goeson'
+    if (m.kind === 'cut') {
+      midTurnEmit('text-delta', { delta: `\n\n${MT_WHOLE}` })
+      m.blocks.push({ type: 'text', content: MT_WHOLE, msgId: 'mt-next' })
+    } else {
+      midTurnEmit('tool', { name: 'Read', detail: 'notes.md', toolUseId: MT_TOOL_ID, inputPreview: MT_TOOL_INPUT })
+      midTurnEmit('tool-result', { toolUseId: MT_TOOL_ID, resultPreview: MT_TOOL_RESULT })
+      midTurnEmit('text-delta', { delta: MT_ADDED })
+      m.blocks.push({ type: 'tool_call', name: 'Read', status: 'done' }, { type: 'text', content: MT_ADDED, msgId: 'mt-next' })
+    }
+    return json(res, 200, { ok: true, ...midTurnState() })
+  }
+  if (step === 'settled') {
+    m.transcript.push(midTurnRow({ role: 'assistant', text: m.kind === 'cut' ? MT_HALF : MT_KEPT }))
+    if (m.kind === 'cut') m.transcript.push(midTurnRow({ role: 'assistant', text: MT_WHOLE, opensTurn: true }))
+    else {
+      m.transcript.push(midTurnRow({
+        role: 'assistant', kind: 'tool', text: 'Read', detail: 'notes.md', toolUseId: MT_TOOL_ID, opensTurn: true,
+        inputPreview: MT_TOOL_INPUT, resultPreview: MT_TOOL_RESULT,
+      }))
+      m.transcript.push(midTurnRow({ role: 'assistant', text: MT_ADDED }))
+    }
+    m.step = 'settled'
+    workProcessStatus = 'idle'
+    midTurnEmit('turn-end', {})
+    midTurnEmit('status', { processStatus: 'idle' })
+    return json(res, 200, { ok: true, ...midTurnState() })
+  }
   if (step === 'consume') {
     // The CLI takes the queued messages: what it said so far is written first,
     // then the user rows, in the order they were posted.
@@ -1453,7 +1499,7 @@ function answerMidTurnControl(req, res, url) {
     console.log(`[stub] midturn dropped ${dropped} work-session stream(s)`)
     return json(res, 200, { ok: true, dropped })
   }
-  return json(res, 400, { ok: false, message: 'step must be start, consume, end or drop' })
+  return json(res, 400, { ok: false, message: 'step must be start, consume, end, drop, said, goeson or settled' })
 }
 
 // ── Human inbox (seeded from the parity fixture) ────────────────────────────

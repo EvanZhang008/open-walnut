@@ -373,32 +373,6 @@ final class PeerMessageUITests: XCTestCase {
         checkPrivateTextIsAbsent(app)
     }
 
-    /// An answer he could read stays when the session goes on past it: the work and the words that
-    /// follow come below it, and nothing folds it away. 2026-12-23, the user: "it quickly show the
-    /// conversation ... and then gone".
-    @MainActor func testAnAnswerTheSessionWentOnPastStaysAboveWhatFollows() throws {
-        try answerStays("held", "Build 412 is live since nine this morning.", above: "Added: the companion runs 412 too.")
-    }
-
-    /// The same for an answer cut off half way and written again whole.
-    @MainActor func testAnAnswerCutOffStaysAboveTheWholeOne() throws {
-        try answerStays("cutoff", "for an hour, and the second", above: "The second keeps them for a day.")
-    }
-
-    @MainActor private func answerStays(_ scenario: String, _ first: String, above next: String) throws {
-        let app = try open(scenario)
-        let words = { (text: String) in
-            app.textViews.matching(NSPredicate(format: "value CONTAINS %@", text)).firstMatch
-        }
-        XCTAssertTrue(words(first).waitForExistence(timeout: 20))
-        XCTAssertTrue(words(next).waitForExistence(timeout: 10))
-        XCTAssertLessThan(words(first).frame.maxY, words(next).frame.minY + 0.5)
-        try capture(app, "answer-stays-" + scenario)
-        try pullToRefresh(app)
-        XCTAssertTrue(words(first).waitForExistence(timeout: 10))
-        XCTAssertTrue(words(next).exists)
-    }
-
     /// The message that started the session shows its words at the top, cut to a dozen lines, and
     /// "Show more" opens the rest; one received later still folds with its work.
     /// 2026-12-22, the user: "why the initial message is not here?"

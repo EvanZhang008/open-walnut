@@ -199,6 +199,51 @@ final class SessionMidTurnOrderUITests: XCTestCase {
         waitUntil(timeout: timeout) { !self.matches(app, needle).isEmpty }
     }
 
+    /// An answer he could read stays when the turn goes on past it: what follows comes below it, live
+    /// and once saved. 2026-12-23, the user: "it quickly show the conversation ... and then gone".
+    @MainActor
+    func testAnAnswerTheTurnWentOnPastStays() async throws {
+        try await answerStays("held", said: "The page is built.", then: "I also read the log")
+    }
+
+    /// The same for an answer cut off half way and written again whole below it.
+    @MainActor
+    func testAnAnswerCutOffStaysAboveTheWholeOne() async throws {
+        let app = try await answerStays("cut", said: "The build stopped early", then: "Add it back and run the build again.")
+        XCTAssertTrue(matches(app, "the confThe build").isEmpty, "the two answers run into each other")
+    }
+
+    @MainActor @discardableResult
+    private func answerStays(_ kind: String, said: String, then next: String) async throws -> XCUIApplication {
+        let stub = try await stubUnderTest()
+        try await stub.reset()
+        try await stub.call("POST", "__stub/work-session?on=1")
+        let app = try launchPaired()
+        try openSessionPage(app)
+        try await stub.call("POST", "__stub/midturn?step=said&kind=\(kind)")
+        XCTAssertTrue(waitForMatch(app, said, timeout: 20), "the answer never streamed in")
+        try await stub.screenshot(app, "answer-\(kind)-1-said")
+
+        try await stub.call("POST", "__stub/midturn?step=goeson")
+        XCTAssertTrue(waitForMatch(app, next, timeout: 15), "what follows never streamed in")
+        XCTAssertFalse(matches(app, said).isEmpty, "the answer left the screen while the turn went on")
+        XCTAssertTrue(matches(app, "the confThe build").isEmpty, "the two answers run into each other")
+        try await stub.screenshot(app, "answer-\(kind)-2-goes-on")
+
+        try await stub.call("POST", "__stub/midturn?step=settled")
+        // The saved rows take the place of the live ones a moment later: never a screen without the answer.
+        let until = Date().addingTimeInterval(6)
+        while Date() < until {
+            XCTAssertFalse(matches(app, said).isEmpty, "the answer left the screen when the turn was saved")
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let below = try frame(app, next)
+        let above = try XCTUnwrap(matches(app, said).first)
+        XCTAssertLessThan(above.minY, below.minY, "what follows is drawn above the answer")
+        try await stub.screenshot(app, "answer-\(kind)-3-saved")
+        return app
+    }
+
     /// The answered turn's fold row: its phrase counts the read before the answer.
     private static let foldPhrase = "Ran 1 tool"
 
