@@ -5,6 +5,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('credential-ask-stor
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
 import { sendLetterOnce, listLetters, getLetter, setArchived } from '../../src/core/human-inbox/store.js'
+import { updateLetterNotification } from '../../src/core/notifications/store.js'
 import type { NewLetter } from '../../src/core/human-inbox/types.js'
 
 function input(host = '__local__', kind: 'ssh-certificate' | 'login-cookie' = 'ssh-certificate', expiresAt = 1000, sender = 'external'): NewLetter {
@@ -12,11 +13,14 @@ function input(host = '__local__', kind: 'ssh-certificate' | 'login-cookie' = 's
     credentialAsk: { host, kind, expiresAt }, sender: { sessionId: sender, host: 'local' } }
 }
 beforeEach(async () => {
-  // A write the last test's events started finishes before the wipe, or it puts that test's letters back.
+  // A write the last test's events started finishes before the wipe, or it puts that test's files
+  // back: the letters' own, then the notification each letter event writes (its lock is a queue).
   await listLetters().catch(() => {})
+  await updateLetterNotification('lt-none', {})
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   await saveConfig({ ssh_login_hint: 'run acmelogin on the Mac', hosts: { cloudbox: { hostname: 'box.example.test', label: 'Cloud workstation', user: 'dev' } } } as never)
+  expect((await listLetters()).letters, 'letters of the last test, back after the wipe').toEqual([])
 })
 
 describe('credential asks share the inbox write lock across every sender', () => {
