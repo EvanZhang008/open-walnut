@@ -29,19 +29,18 @@ export interface Change {
   /** Where the view stands for it (default: the usual top and middle). */
   at?: 'boundary' | 'top'
   /**
-   * Its card enters above every row he sees. At the very top, typing in no field, that card is drawn
-   * there, in view, and what he sees goes down by it (web/src/components/org/shows-new-at-top.ts):
-   * that cell checks the card is in view at the top, and its move is the rule's (not judged). Typing,
-   * the cell is judged as every other: nothing moves.
+   * Its card enters above every row he sees. At the very top, typing in no field or typing, nothing
+   * he sees moves (the cell is judged as every other) and the card is not drawn among the cards he
+   * sees: above the view, or behind a dot (web/src/components/org/shows-new-at-top.ts is off since
+   * 2026-12-23), which that cell checks too.
    */
   entersAbove?: true
   /**
-   * It brings a card into the list (wherever its place is). At the very top, typing in no field, EVERY
-   * entering card is drawn at once and nothing waits behind a dot (useFeedHold.ts waitingIn, the same
-   * rule): that cell checks the card is drawn and no dot holds it, and what it pushed is the rule's
-   * (not judged). Scrolled down, or typing, the cell is judged as every other. Only for a change whose
-   * card is always drawn as a card (one filed or split out of his own words is acknowledged as it
-   * is made and draws none: those cells stay judged).
+   * It brings a card into the list (wherever its place is). At the very top, typing in no field, as
+   * everywhere, it lands by where its place is (useFeedHold.ts waitingIn R1 to R4): the cell is judged
+   * as every other (no card he sees moves) and checks the card is drawn or waits behind its dot. Only
+   * for a change whose card is always drawn as a card (one filed or split out of his own words is
+   * acknowledged as it is made and draws none).
    */
   enters?: true
   prepare?: (c: FeedCtx) => Promise<void>
@@ -305,8 +304,8 @@ export const CHANGES: Change[] = [
   },
   {
     // The place is above every row he sees: the group that is drawn first is new. At the very top,
-    // typing in no field, the card is drawn there in view (entersAbove); typing, the keeper holds the
-    // very top too (useScrollAnchor `still`) and nothing moves.
+    // typing in no field or typing, the keeper holds the very top too (useScrollAnchor `still`):
+    // nothing moves and the card is not drawn among the cards he sees (entersAbove).
     name: 'the first Needs you card arrives at the very top (the group was empty)', drives: ['opened', 'updated'], on: ['only', 'org'], who: 'any', at: 'top', entersAbove: true,
     prepare: async (c) => {
       lastNeeds = await needsOf(c)

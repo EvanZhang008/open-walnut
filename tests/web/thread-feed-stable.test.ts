@@ -10,11 +10,11 @@
  *  - the cards drawn with their dots (FeedDots.tsx feedItems): the waiting ones left out, one dot at
  *    the place of each run of them beside a drawn card, none for a section with nothing drawn (its
  *    dot is in the root's layer);
- *  - the second wall (kept-order.ts keptOrder, orderNow): while he is scrolled down or typing, a
- *    card that stays in its section keeps the place it was drawn at, whatever order a later read
- *    serves and whatever new content it got; only a card entering it is placed by the order, after
- *    the nearest kept card the order puts before it. At the very top and not typing (the shared
- *    rule, shows-new-at-top.ts), or once he is back, the list is in its true order.
+ *  - the second wall (kept-order.ts keptOrder): wherever he is (at the very top too, typing or
+ *    not, back at the window or not), a card that stays in its section keeps the place this visit
+ *    drew it at, whatever order a later read serves and whatever new content it got; only a card
+ *    entering it is placed by the order, after the nearest kept card the order puts before it. The
+ *    true order is what a new visit draws (the list mounted anew: nothing drawn yet).
  * The browser side (nothing he sees moves, the dots, his click and Enter, his return) is
  * tests/e2e/browser/thread-feed-stable.spec.ts and thread-feed-stable-rules.spec.ts. Invented garden data.
  */
@@ -107,7 +107,7 @@ describe('a card that stays in its section keeps its drawn place within a visit 
   })
 })
 
-describe('one rule for a new card and a card with new content: the true order only where he is at the very top and not typing (orderNow)', () => {
+describe('one rule for a new card and a card with new content, wherever he is: a drawn card keeps its place for the whole visit, the true order is a new visit\'s (keptOrder, orderNow)', () => {
   const c = (id: string, at: string) => ({ id, at })
   const ids = (l: readonly { id: string }[]) => l.map((t) => t.id)
   const drawn = ['a', 'b', 'c']
@@ -117,20 +117,25 @@ describe('one rule for a new card and a card with new content: the true order on
     expect(ids(orderNow(list, drawn, false))).toEqual(['n', 'a', 'b', 'c'])
     expect(ids(orderNow([c('c', '4'), c('a', '3'), c('b', '2')], drawn, false))).toEqual(['a', 'b', 'c'])
   })
-  it('at the very top and not typing, or back at the list: the true order, the card with new content at the top of its section', () => {
-    expect(orderNow(list, drawn, true)).toBe(list)
-    expect(ids(orderNow([c('c', '4'), c('a', '3'), c('b', '2')], drawn, true))).toEqual(['c', 'a', 'b'])
+  it('a new visit (the list mounted anew, nothing drawn yet): the true order, the card with new content at the top of its section', () => {
+    expect(keptOrder(list, undefined)).toBe(list)
+    expect(ids(keptOrder([c('c', '4'), c('a', '3'), c('b', '2')], undefined))).toEqual(['c', 'a', 'b'])
+    // Within the visit the same read moves nothing, at the very top and not typing too.
+    expect(ids(keptOrder([c('c', '4'), c('a', '3'), c('b', '2')], drawn))).toEqual(['a', 'b', 'c'])
   })
-  it('the order is free exactly where the shared rule says a new card shows at the top', () => {
+  it('wherever he is the shared rule gives the kept order: at the very top and not typing too, the card with new content stays', () => {
     const at = [{ atTop: true, typing: false }, { atTop: true, typing: true }, { atTop: false, typing: false }, { atTop: false, typing: true }]
     expect(at.map((a) => ids(orderNow(list, drawn, showsNewAtTop(a)))[0])).toEqual(['n', 'n', 'n', 'n'])
-    expect(at.map((a) => ids(orderNow(list, drawn, showsNewAtTop(a)))[1])).toEqual(['c', 'a', 'a', 'a'])
+    expect(at.map((a) => ids(orderNow(list, drawn, showsNewAtTop(a)))[1])).toEqual(['a', 'a', 'a', 'a'])
+    expect(at.map((a) => ids(orderNow(list, drawn, showsNewAtTop(a))))).toEqual(at.map(() => ['n', 'a', 'b', 'c']))
   })
-  it('the list reads that rule, and keeps no content key of its own', () => {
+  it('the list keeps the order of the visit whoever asks, and keeps no content key of its own', () => {
     const order = fs.readFileSync(`${process.cwd()}/web/src/components/org/kept-order.ts`, 'utf8')
     const hold = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(order).toContain('const free = back.current || top.free();')
-    expect(hold).toContain('useKeptOrder(stable, lists, rootRef, top)')
+    expect(order).toContain('out[key] = keptOrder(list, drawn.current.get(key));')
+    // The hook itself never draws the true order within a visit: no ask of his, no return, no rule.
+    expect(order.slice(order.indexOf('export function useKeptOrder'))).not.toMatch(/orderNow|top\.free|back\.current|addEventListener/)
+    expect(hold).toContain('const kept = useKeptOrder(stable, lists);')
     expect(hold).not.toContain('changedForHimAt')
     expect(order).not.toContain('keyOf')
   })

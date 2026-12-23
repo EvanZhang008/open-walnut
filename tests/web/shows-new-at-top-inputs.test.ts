@@ -1,10 +1,11 @@
 /**
  * The rule of the very top on his real inputs (web/src/components/org/shows-new-at-top.ts
- * useShowsNewAtTop, on let-go-input.ts): "he was typing" is carried across the ONE input that left
- * the field and no further. Before (2026-12-23 review) it ended only at an input inside a Threads
- * list and outside the card he wrote in, so after his Send in that card, a click in the chat, or a
- * dictation stopped with no field focused, the list was never free again and every new card
- * waited behind a dot. Real React on a DOM; the focus and the dictation are set by hand, no sound
+ * useShowsNewAtTop, on let-go-input.ts). The rule is OFF since 2026-12-23 (the user: "the thread
+ * in my page, you may not move its place ... show a dot and let the user click it"): `free()`
+ * answers no at every moment of every input below, at the very top too, so no view draws a new
+ * card in his view or places a drawn card again, before, while and after he writes. What the hook
+ * still keeps is when his writing is over (`turn`): "he was typing" is carried across the ONE input
+ * that left the field and no further. Real React on a DOM; the focus and the dictation are set by hand, no sound
  * and no microphone. Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -97,15 +98,15 @@ async function arm() {
 function typeIn(field: Element) { focus(field); input('keyup', field) }
 
 describe('his writing is over when ANY input of his ends and he writes in no field', () => {
-  it('at the very top with no field focused the list is free; while he types it is not', async () => {
+  it('at the very top with no field focused the list is not free (a new card waits behind its dot); while he types it is not either', async () => {
     const { pears } = page()
     await arm()
-    expect(rule.free()).toBe(true)
+    expect(rule.free(), 'at the very top, typing in no field: nothing is drawn in view by itself').toBe(false)
     typeIn(pears.field)
     expect(rule.free()).toBe(false)
   })
 
-  it('his Send in the card he wrote in: nothing moves while the press is down; at its click the list is free', async () => {
+  it('his Send in the card he wrote in: nothing moves while the press is down, nor after its click (the list is not free then either)', async () => {
     const { pears } = page()
     await arm()
     typeIn(pears.field)
@@ -116,34 +117,39 @@ describe('his writing is over when ANY input of his ends and he writes in no fie
     input('pointerup', pears.send)
     expect(rule.free(), 'the press is up, its click not delivered yet').toBe(false)
     expect(rule.turn).toBe(turn)
-    // The click's target is set: what his Send draws (the card moved, a line left in its place) finds the list free.
+    // The click's target is set: his writing is over (the turn), and the list is still not free.
     input('click', pears.send)
-    expect(rule.free(), 'the next new card is drawn at once').toBe(true)
-    expect(rule.turn, 'the views are asked to draw again').toBe(turn + 1)
+    expect(rule.free(), 'the next new card waits behind its dot: the end of his typing draws nothing').toBe(false)
+    expect(rule.turn, 'his writing ended once').toBe(turn + 1)
     frame()
     expect(rule.turn, 'the frame after the press finds nothing left to end').toBe(turn + 1)
   })
 
-  it('a press that makes no click (he drags off and lets go): over the frame after it ends', async () => {
+  it('a press that makes no click (he drags off and lets go): his writing is over the frame after it ends, and the list is not free then', async () => {
     const { pears, chat } = page()
     await arm()
     typeIn(pears.field)
+    const turn = rule.turn
     input('pointerdown', pears.send)
     focus(null)
     input('pointerup', chat)
     expect(rule.free()).toBe(false)
+    expect(rule.turn).toBe(turn)
     frame()
-    expect(rule.free()).toBe(true)
+    expect(rule.turn, 'his writing ended').toBe(turn + 1)
+    expect(rule.free(), 'nothing is drawn in view at the end of his writing').toBe(false)
   })
 
-  it('a press in another card, in the chat beside the list, and a key let up outside the list end it alike', async () => {
+  it('a press in another card, in the chat beside the list, and a key let up outside the list end it alike, and none of them frees the list', async () => {
     const { pears, plums, chat } = page()
     await arm()
     for (const leave of [() => press(plums.send), () => press(chat), () => { focus(null); input('keyup', chat) }]) {
       typeIn(pears.field)
       expect(rule.free()).toBe(false)
+      const turn = rule.turn
       leave()
-      expect(rule.free()).toBe(true)
+      expect(rule.turn, 'his writing ended').toBe(turn + 1)
+      expect(rule.free(), 'the list he left typing in keeps what he sees').toBe(false)
     }
   })
 
@@ -163,15 +169,19 @@ describe('his writing is over when ANY input of his ends and he writes in no fie
     const { pears, plums } = page()
     await arm()
     typeIn(pears.field)
+    expect(rule.free()).toBe(false)
+    const turn = rule.turn
     input('pointerdown', plums.send, { pointerType: 'touch' })
     input('pointerup', plums.send, { pointerType: 'touch' })
     frame()
     expect(rule.free(), 'the frame after the pointerup: the caret is still in his field').toBe(false)
+    expect(rule.turn, 'he still writes').toBe(turn)
     // The mouse press the engine makes of the tap takes the focus, then the click comes.
     focus(null)
     input('click', plums.send)
     frame()
-    expect(rule.free(), 'the first tap ended his writing: the next tap finds nothing left to place again').toBe(true)
+    expect(rule.turn, 'the first tap ended his writing').toBe(turn + 1)
+    expect(rule.free(), 'and the list is not free after it: the next tap finds every card where it was').toBe(false)
   })
 
   it('a field the page itself takes the focus from (his Send puts the caret back, then the field goes): nothing is left to end', async () => {
@@ -183,7 +193,7 @@ describe('his writing is over when ANY input of his ends and he writes in no fie
     focus(pears.field)
     expect(rule.free()).toBe(false)
     focus(null)
-    expect(rule.free(), 'no memory of his typing outlasts the field').toBe(true)
+    expect(rule.free(), 'the field is gone and the list is still not free: nothing is drawn in view by itself').toBe(false)
   })
 
   it('a dictation that ends with no field focused ends it at once; one that ends during a press waits for the press', async () => {
@@ -195,21 +205,23 @@ describe('his writing is over when ANY input of his ends and he writes in no fie
     expect(rule.free(), 'dictating is typing').toBe(false)
     const turn = rule.turn
     act(() => { end() })
-    expect(rule.free(), 'dictation stopped, no field focused: the true order shows').toBe(true)
-    expect(rule.turn).toBe(turn + 1)
+    expect(rule.free(), 'dictation stopped, no field focused: every card keeps its place, a new one waits behind its dot').toBe(false)
+    expect(rule.turn, 'his writing ended').toBe(turn + 1)
     // Again, ended while a press is down (the mic key under his pointer): only the press's end frees the list.
     act(() => { end = holdDictationAt(() => pears.mic) })
     input('pointerdown', chat)
     act(() => { end() })
     expect(rule.free()).toBe(false)
+    expect(rule.turn, 'the press is still down').toBe(turn + 1)
     input('pointerup', chat)
     frame()
-    expect(rule.free()).toBe(true)
+    expect(rule.turn, 'the press ended: his writing is over').toBe(turn + 2)
+    expect(rule.free()).toBe(false)
   })
 })
 
-describe('while a press of his is down the list is not free, and nothing lets go', () => {
-  it('a press with no writing at all: not free while down; a view refused then is asked again once it ended', async () => {
+describe('while a press of his is down the list is not free (nor after it), and nothing lets go', () => {
+  it('a press with no writing at all: not free while down, nor once it ended', async () => {
     const { plums } = page()
     await arm()
     const turn = rule.turn
@@ -220,8 +232,8 @@ describe('while a press of his is down the list is not free, and nothing lets go
     expect(pressPending(), 'up, its click still to come').toBe(true)
     input('click', plums.send)
     expect(pressPending()).toBe(false)
-    expect(rule.free()).toBe(true)
-    expect(rule.turn, 'what was refused for the press is drawn at its end').toBe(turn + 1)
+    expect(rule.free(), 'the press ended at the very top, typing in no field: still nothing is drawn in view').toBe(false)
+    expect(rule.turn, 'the press that refused a view has ended').toBe(turn + 1)
     frame()
     // A press during which no view asked owes nothing: no draw.
     press(plums.send)

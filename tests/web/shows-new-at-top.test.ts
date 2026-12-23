@@ -1,9 +1,12 @@
 /**
  * A card that enters a list of threads above what he sees (web/src/components/org/
- * shows-new-at-top.ts, the one rule every view of these threads calls): at the very top with no
- * field being typed in it is drawn in view; once he scrolled, or while he types, nothing moves.
- * The browser side is tests/e2e/browser/thread-feed-stable-rules.spec.ts (R3, three cases); the
- * rule's hook on real inputs is tests/web/shows-new-at-top-inputs.test.ts.
+ * shows-new-at-top.ts, the one rule every view of these threads calls). The rule is OFF since
+ * 2026-12-23 (the user, after a new card at the very top pushed away the card he was talking to:
+ * "the thread in my page, you may not move its place ... show a dot and let the user click it; if
+ * it is not in my view, fine"): wherever he is, at the very top too, typing or not, no card is
+ * drawn in his view by itself, and a card drawn in this visit keeps its place (kept-order.ts).
+ * The browser side is tests/e2e/browser/thread-feed-stable-rules.spec.ts (R3); the rule's hook on
+ * real inputs is tests/web/shows-new-at-top-inputs.test.ts.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,8 +17,8 @@ import { aboveChanged } from '../../web/src/hooks/scroll-anchor-rows'
 import { holdDictationAt, onDictationChange } from '../../web/src/utils/dictation-live'
 
 describe('the rule (showsNewAtTop)', () => {
-  it('at the very top, typing in no field: the new card is drawn in view', () => {
-    expect(showsNewAtTop({ atTop: true, typing: false })).toBe(true)
+  it('at the very top, typing in no field: no new card is drawn in view by itself (it waits behind its dot)', () => {
+    expect(showsNewAtTop({ atTop: true, typing: false })).toBe(false)
   })
   it('scrolled down, or typing in a field: nothing moves (the top dot goes to it)', () => {
     expect(showsNewAtTop({ atTop: false, typing: false })).toBe(false)
@@ -62,7 +65,9 @@ describe('where he is in a list (listTopOf)', () => {
     expect(listTopOf(list(0), doc(null)).typing).toBe(false)
     end()
     expect(listTopOf(here, doc(null)).typing).toBe(false)
-    expect(showsNewAtTop(listTopOf(here, doc(null)))).toBe(true)
+    // The dictation ended at the very top: still nothing is drawn in view by itself.
+    expect(listTopOf(here, doc(null)).atTop).toBe(true)
+    expect(showsNewAtTop(listTopOf(here, doc(null)))).toBe(false)
     // A mic key that left the page while its dictation ran names no field.
     const gone = holdDictationAt(() => null)
     expect(listTopOf(here, doc(null)).typing).toBe(false)
@@ -96,8 +101,8 @@ describe('his writing lasts until the input that left the field has ended, and n
     expect(writingOver({ typing: false, pressed: true })).toBe(false)
     expect(writingOver({ typing: true, pressed: true })).toBe(false)
   })
-  it('the list is free at the very top only while he writes in no field and no press of his is still to end', () => {
-    expect(freeAtTop({ atTop: true, typing: false, pressed: false })).toBe(true)
+  it('the list is never free, at the very top neither: writing in no field, no press of his still to end', () => {
+    expect(freeAtTop({ atTop: true, typing: false, pressed: false })).toBe(false)
     // A card drawn at the top while a press is down moves what he presses on before his click.
     expect(freeAtTop({ atTop: true, typing: false, pressed: true })).toBe(false)
     expect(freeAtTop({ atTop: true, typing: true, pressed: false })).toBe(false)
@@ -105,13 +110,16 @@ describe('his writing lasts until the input that left the field has ended, and n
     // Nothing else is asked: no memory of where he wrote can keep the list from being free.
     expect(freeAtTop.length).toBe(1)
   })
-  it('the list takes its order at the end of his input, never at a field\'s blur, and nothing lands on his return while he writes', () => {
+  it('the list takes no new order within a visit: not at the end of his input, not at a field\'s blur, not at his scroll, not on his return; nothing lands on his return while he writes', () => {
     const read = (f: string) => fs.readFileSync(`${process.cwd()}/web/src/components/org/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
     const order = read('kept-order.ts')
     // A blur is the START of a press: a list sorted again then moves under the pointer before the click.
     expect(order).not.toMatch(/focusout|blur|onDictationChange/)
-    expect(order).toContain('const free = back.current || top.free();')
-    expect(order).toMatch(/if \(document\.visibilityState !== 'visible' \|\| !stale\.current \|\| listTopOf\(root\)\.typing\) return;/)
+    // Every section is drawn in the order this visit drew it, whatever the rule would say and whoever asks.
+    expect(order).toContain('out[key] = keptOrder(list, drawn.current.get(key));')
+    expect(order).not.toMatch(/top\.free|back\.current|stale\.current|listTopOf|shows-new-at-top/)
+    // No input of his and no return of his asks for the order: the hook listens to nothing and reads no page.
+    expect(order).not.toMatch(/addEventListener|visibilitychange|requestAnimationFrame|scrollBoxOf|scrollTop|\bdocument\b|\bwindow\b|useEffect\(|useState/)
     // The feed's R5 asks the same: his return lands nothing while he writes.
     expect(read('useFeedHold.ts')).toContain("if (document.visibilityState === 'visible' && !listTopOf(rootRef.current).typing) land(")
     const rule = read('shows-new-at-top.ts')
@@ -123,6 +131,10 @@ describe('his writing lasts until the input that left the field has ended, and n
     // Read from what is true now: the focus, the dictation, the press, the scroll. Nothing remembered can stick.
     expect(rule).toContain('const at = { ...listTopOf(rootRef.current), pressed: pressPending() };')
     expect(rule).toContain('return freeAtTop(at);')
+    // And the answer is no everywhere: the one switch is off, and the rule cannot hold without it.
+    expect(rule).toContain('const DRAWN_IN_VIEW = false as boolean;')
+    expect(rule).toContain('return DRAWN_IN_VIEW && at.atTop && !at.typing;')
+    expect(rule).toContain('return !at.pressed && showsNewAtTop(at);')
     expect(rule).not.toMatch(/addEventListener\('(pointerdown|pointerup|mousedown|mouseup|click|keydown|keyup|focusout|blur)'/)
   })
 })
@@ -132,11 +144,12 @@ describe('both walls of the Threads list read the one rule', () => {
   it('the feed (where a card lands) and the scroll keeper (what holds) call it, and none reads the box\'s top itself', () => {
     const feed = read('components/org/useFeedHold.ts')
     const hold = read('components/org/useThreadsHold.ts')
-    // Every entering card, whatever landingOf would say of it: at the very top nothing waits behind a dot.
+    // Every entering card asks the one rule (which answers no: it lands by where its place is, R1 to R4).
     expect(feed).toContain("const how = free.has(t.id) || (top ??= atTop()) ? 'now' : landingAt(root, placeY(root, place, sections), view);")
     expect(feed).toContain('atTop: () => boolean = () => showsNewAtTopIn(root)')
     expect(hold).toContain('const top = useShowsNewAtTop(stable, rootRef);')
-    expect(hold).toContain('useKeptOrder(stable, lists, rootRef, top)')
+    // The order asks nothing of where he is: what this visit drew is kept (kept-order.ts).
+    expect(hold).toContain('const kept = useKeptOrder(stable, lists);')
     // `feedOn`: the feed's hold runs on the List's cards only (feedHoldOn), and still reads the one rule.
     expect(hold).toMatch(/useFeedHold\(feedOn, rootRef, sections, [^\n]*, top\.free\);/)
     expect(hold).toContain('const topFree = feedOf?.never ? undefined : top.free;')
@@ -144,17 +157,19 @@ describe('both walls of the Threads list read the one rule', () => {
     for (const src of [feed, hold]) expect(src).not.toMatch(/scrollTop\s*(<=|===|<)\s*[01]\b/)
   })
   // Structural: a second view of these threads cannot use the parts that draw or hold an entering
-  // card (the feed, the kept order, the scroll keeper) without taking the rule from its one file.
+  // card (the feed, the scroll keeper, the list's hold that gives them the kept order) without taking
+  // the rule from its one file. The kept order itself (kept-order.ts) decides nothing by where he is
+  // and reads no rule: the case above holds it to that.
   // It does not see a view outside components/org, nor one that draws entering cards with code of
   // its own that uses none of these parts.
   it('every file under components/org that decides to draw or hold an entering card imports the rule', () => {
     const ORG = `${process.cwd()}/web/src/components/org`
-    const DECIDES = /\b(useScrollAnchor|useFeedHold|useKeptOrder|waitingIn|landingOf|keptOrder|orderNow)\(/
+    const DECIDES = /\b(useScrollAnchor|useFeedHold|useKeptOrder|waitingIn|landingOf)\(/
     const RULE = /import \{[^}]*\b(showsNewAtTop|showsNewAtTopIn|useShowsNewAtTop|listTopOf)\b[^}]*\} from '\.\/shows-new-at-top'/
     const files: string[] = []
     const walk = (dir: string) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const f = path.join(dir, e.name); if (e.isDirectory()) walk(f); else if (/\.tsx?$/.test(e.name)) files.push(f) } }
     walk(ORG)
-    const without = files.filter((f) => {
+    const without = files.filter((f) => path.basename(f) !== 'kept-order.ts').filter((f) => {
       const code = fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
       return DECIDES.test(code) && !RULE.test(code)
     }).map((f) => path.relative(ORG, f))

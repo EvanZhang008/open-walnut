@@ -100,10 +100,13 @@ describe('on a page: his own move lands at once, someone else\'s waits (waitingI
 
   // He scrolled down, or he types: the feed's rules R1 to R4 decide (the rule of the very top is off).
   const scrolled = () => false
-  it('at the very top, typing in no field: the same card is drawn at once, in whatever group, no dot and no mark', () => {
-    const d = waitingIn(root(), after, drawn, orHisOwn(new Set()), () => true)
-    expect([...d.waiting.keys()]).toEqual([])
-    expect(d.landed.get(N)).toBe('now')
+  it('at the very top, typing in no field: the list\'s own rule answers no, so the same card waits at its place behind its dot', () => {
+    // The page above is a list in no scrolling box: at its very top, no field focused. No rule is
+    // handed in: waitingIn asks the one rule itself (shows-new-at-top.ts), which is off.
+    const d = waitingIn(root(), after, drawn, orHisOwn(new Set()))
+    expect([...d.waiting.keys()]).toEqual([N])
+    expect(d.waiting.get(N)).toEqual({ section: 'working', after: null, before: A })
+    expect(d.landed.size).toBe(0)
     // The rule is asked once a commit, and only when a card enters.
     let asked = 0
     waitingIn(root(), after, drawn, orHisOwn(new Set()), () => { asked++; return true })
