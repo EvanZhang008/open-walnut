@@ -39,6 +39,13 @@ export const scenarios = {
   turn: [row('user', 'Can you check the build?'), row('assistant', 'Asked the build checks.'), row('user', envelope('reply', 'Checks passed; release pending')),
     row('assistant', 'Bash', 'tool', { detail: 'release status', inputPreview: '{"command":"release status"}', resultPreview: 'Fixture tool output' }),
     row('assistant', 'The release is ready.')],
+  // An answer the session went on past stays, and what it writes next opens a turn below it (2026-12-23).
+  // The rows are what the transcript route answers for each: the server's `opensTurn`.
+  held: [row('user', 'Which build is live?'), row('assistant', 'Build 412 is live since nine this morning.'),
+    row('assistant', 'Bash', 'tool', { opensTurn: true, detail: 'live build', inputPreview: '{"command":"live build"}', resultPreview: 'Fixture tool output' }),
+    row('assistant', 'Added: the companion runs 412 too.')],
+  cutoff: [row('user', 'Compare the two caches'), row('assistant', 'The first cache keeps its entries for an hour, and the second'),
+    row('assistant', 'The first cache keeps its entries for an hour. The second keeps them for a day.', undefined, { opensTurn: true })],
   // The message that started the session, no person's: its words show, a dozen lines of them, and it never folds.
   opening: [row('user', '<walnut-message kind="peer-note" from="Docs lead [1a2b3c4d]" title="Tidy the release notes" request="rq-fixture">\n'
       + 'The user said: "why are the notes so long?"\n\nPlease shorten the release notes and keep every link.\n\n'

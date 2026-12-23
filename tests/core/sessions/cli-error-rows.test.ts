@@ -73,7 +73,7 @@ describe('every reader of the turn keeps it', () => {
     const SID = 'cli-error-row-buffer';
     sessionStreamBuffer.clear(SID);
     sessionStreamBuffer.markStreaming(SID);
-    sessionStreamBuffer.appendSystem(SID, 'error', `${CLI_ERROR_PREFIX}Prompt is too long`, undefined, undefined, 'u-ptl', undefined, true);
+    sessionStreamBuffer.appendSystem(SID, 'error', `${CLI_ERROR_PREFIX}Prompt is too long`, undefined, undefined, 'u-ptl', true);
     expect(sessionStreamBuffer.getSnapshot(SID).blocks.filter((b) => b.type === 'system'))
       .toEqual([expect.objectContaining({ variant: 'error', cliError: true, uuid: 'u-ptl' })]);
     sessionStreamBuffer.clear(SID);
