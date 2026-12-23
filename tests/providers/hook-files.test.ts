@@ -105,12 +105,11 @@ describe('hook files: the daemon half', () => {
     expect(out).toEqual(['claude', '-p', '--settings', expect.stringMatching(/\.json$/), '--input-format', 'stream-json'])
     expect(files(dir).toFiles(compactHookArgs(ARGS) as string[])).toEqual(out)
     const written = fs.readFileSync(valueOf(out, '--settings'), 'utf8')
-    // A file the CLI reads by its path, so no argv bound applies (the argv-borne settings keep the 8 KB
-    // bound above); it names each hook file by its absolute path, longer than the token it replaces.
-    // 9 KB since 2026-12-05 (the readback check's UserPromptSubmit hook); 10 KB since 2026-12-18 (its
-    // PostToolUseFailure hook: a failed outside read is a try, src/lib/readback-cant-read.ts); 11 KB since
-    // 2026-12-23 (three compaction hooks that bring the user's own words back, compact-open-items-hook.ts).
-    expect(written.length).toBeLessThan(11 * 1024)
+    // The settings that ride the argv (under 8 KB, above) with each token replaced by its file's path, and nothing more:
+    // no fixed size here, which every new hook would have to raise (9, 10, 11 KB in December 2026).
+    const noCommands = (settings: string) => JSON.stringify(JSON.parse(settings), (k, v) => (k === 'command' ? '' : v))
+    expect(noCommands(written)).toBe(noCommands(valueOf(compactHookArgs(ARGS) as string[], '--settings')))
+    for (const c of commands(written)) expect(c.command.length, 'a long hook stayed inline').toBeLessThan(HOOK_FILE_MIN_CHARS)
     expect(written).not.toContain(HOOK_FILE_TOKEN)
     const long = texts(compactHookArgs(ARGS) as string[])
     expect(fs.readdirSync(path.join(dir, 'hooks')).sort()).toEqual(long.map((t) => path.basename(hookFile(dir, t))).sort())
