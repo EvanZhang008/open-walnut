@@ -21,6 +21,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BUILTIN_ALARMS, logLineOwners } from '../../../src/core/health-monitor/alarms.js'
 import { healthSeriesNamesOf, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
+import { LINKS_CUT_METRIC } from '../../../src/core/hosts/links-cut-count.js'
 import { LINK_LOST_METRIC } from '../../../src/providers/link-lost-metric.js'
 import { HOST_BUSY_METRIC } from '../../../src/core/hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../../../src/core/hosts/shell-broken-count.js'
@@ -45,6 +46,8 @@ const INDEPENDENT_LINES: Record<string, string> = {
     + 'the status.mismatch alarm counts only the ones that came back, so a flood of new ones is the log alarms\' to see',
   'task: status check: could not hand back a park of a task asking the user':
     'one failed write of the status check\'s own repair (user-ask-park.ts), not a mismatch the status.mismatch alarm counts',
+  'session: links cut count failed':
+    'a failed look at the power settings while counting (hosts/links-cut-count.ts), not a cut link',
   'obs: invariant violation':
     'a turn record that breaks an invariant (a bug in the recorder or its caller), not a slow delivery the send alarms judge',
   'session: stuck messages: could not be counted':
@@ -56,6 +59,7 @@ const CONSTANTS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(stallCause).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
   RESUME_MACHINE_METRIC,
   LINK_LOST_METRIC,
+  LINKS_CUT_METRIC,
   HOST_BUSY_METRIC,
   HOST_SHELL_BROKEN_METRIC,
   DELIVERY_STUCK_METRIC,

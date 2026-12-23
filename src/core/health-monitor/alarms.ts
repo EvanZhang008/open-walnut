@@ -21,6 +21,7 @@ import { DISK_WRITTEN_DAY_METRIC } from './collect.js'
 import { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE } from '../sessions/delivery-stuck-names.js'
 import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../hosts/shell-broken-count.js'
+import { LINKS_CUT_METRIC } from '../hosts/links-cut-count.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -85,6 +86,26 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     metric: 'host.link.lost{host=*}', kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>', threshold: 6,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
     unit: 'per hour', action: { autoFix: 'host-reconnect', then: 'fix-task', graceMin: 60 },
+  },
+  {
+    // The losses host.link leaves out ('after-signal'): 2026-12-23, nine sleeps in 90 minutes, no alarm.
+    // In the 7 days of power log before it, every hour with more than 3 sleeps was on battery. A Mac
+    // whose own setting lets it sleep on power is never counted, nor is another system's sleep.
+    // A fix task and not a card: an agent can read why it slept, and Walnut's own hold may be at fault.
+    id: 'host.asleep',
+    title: 'This computer keeps falling asleep while plugged in',
+    description: 'The machine the Walnut server runs on slept again and again within an hour, though it is on power and set to never sleep there, and each sleep cut the links to every host and stopped the timers. The links are not broken. On a Mac, read `pmset -g log`: the line "Entering Sleep state due to" names the kind of sleep, and the lines just before it the charger and what still held sleep off.',
+    metric: `${LINKS_CUT_METRIC}{cause=sleep}`, kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>', threshold: 3,
+    evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
+    unit: 'per hour', action: { then: 'fix-task' },
+  },
+  {
+    id: 'host.network_flaps',
+    title: 'This computer\'s network keeps changing',
+    description: 'The network of the machine the Walnut server runs on changed again and again within an hour, and each change cut the links to its hosts. Look at that machine\'s Wi-Fi, VPN or cable, not at the hosts.',
+    metric: `${LINKS_CUT_METRIC}{cause=network}`, kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>', threshold: 6,
+    evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
+    unit: 'per hour', action: { then: 'fix-task' },
   },
   {
     // Counted once per refused call and per cap (core/hosts/busy-count.ts), never from the request log's level:

@@ -34,6 +34,7 @@ import { accountInfo, knownAccount } from '../lib/account.js';
 import { log } from '../logging/index.js';
 import { clause } from '../utils/format.js';
 import { readBattery as readSharedBattery } from './battery.js';
+import { ChargerBlinkHold, type ChargerBlinkDeps } from './charger-blink-hold.js';
 import type { KeepAwakeConfig } from './keep-awake-types.js';
 export type { KeepAwakeConfig } from './keep-awake-types.js';
 
@@ -458,14 +459,29 @@ export interface KeepAwakeHandle {
  * platform/cloud/ephemeral). The caller supplies the notification sink so this
  * module never imports the web layer.
  */
-export function startKeepAwakeMonitor(opts: { notify?: KeepAwakeNotify; intervalMs?: number } = {}): KeepAwakeHandle {
+export function startKeepAwakeMonitor(opts: { notify?: KeepAwakeNotify; intervalMs?: number; blink?: Partial<ChargerBlinkDeps> } = {}): KeepAwakeHandle {
   const intervalMs = opts.intervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   monitorNotify = opts.notify;
 
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lidTimer: ReturnType<typeof setInterval> | null = null;
+  // Its own concern, on this monitor's clock: a charger blink puts no Mac set to never sleep on power to sleep.
+  const blink = new ChargerBlinkHold({
+    exec: (cmd, args) => execImpl(cmd, args),
+    enabled: async () => {
+      const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('./config-manager.js'), import('./experimental.js')]);
+      return experimentalEnabled((await getConfig()).experimental, 'mac_charger_blink');
+    },
+    ...opts.blink,
+  });
   const tick = async (): Promise<void> => {
+    try {
+      await blink.poll();
+      if (stopped) blink.release();
+    } catch (err) {
+      log.web.warn('charger blink hold failed', { error: err instanceof Error ? err.message : String(err) });
+    }
     try {
       await pollKeepAwakeOnce(opts.notify);
     } catch (err) {
@@ -497,6 +513,7 @@ export function startKeepAwakeMonitor(opts: { notify?: KeepAwakeNotify; interval
   return {
     stop() {
       stopped = true;
+      blink.release();
       if (timer) clearTimeout(timer);
       if (lidTimer) clearInterval(lidTimer);
     },

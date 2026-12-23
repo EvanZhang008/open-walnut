@@ -10,7 +10,8 @@
  *     per host from deploys alone; with a flaky home link on top, home-pc read as broken.
  *   - 'after-signal': the link had not answered since this Mac woke or its network changed (the
  *     recheck after a signal found it gone). 2026-12-02: 9 of clouddev's 27, the Mac's sleeps and
- *     network losses.
+ *     network losses. Counted once for the machine instead, under `host.links_cut`
+ *     (core/hosts/links-cut-count.ts): 2026-12-23, nine sleeps in 90 minutes rang nothing.
  *   - the daemon was replaced: 2026-12-02, 7 of clouddev's 27 were swaps of its daemon, most
  *     started by newdev, its SSH name. A loss while any name of the daemon holds an update claim
  *     (daemon-update-claim.ts) is held, not counted ('held-for-update'), and judged when the link is
@@ -20,6 +21,9 @@
  */
 import { count } from '../core/observability/metrics.js'
 import { isServerStopping } from '../core/server-stopping.js'
+import { ONE_CUT_MS, noteLinksCut } from '../core/hosts/links-cut-count.js'
+import { log } from '../logging/index.js'
+import { hostWokeWithin } from './daemon-reconnect-cause.js'
 
 export const LINK_LOST_METRIC = 'host.link.lost'
 
@@ -44,7 +48,11 @@ export interface HeldLinkLoss {
 /** Why a loss is not counted now, or null when it was counted. 'held-for-update': judgeHeldLoss decides later. */
 export function countLinkLost(host: string, facts: LinkLossFacts = {}): LinkLossNotCounted | null {
   if (isServerStopping()) return 'server-stopping'
-  if (facts.afterSignal) return 'after-signal'
+  if (facts.afterSignal) {
+    // Not this host's fault, and still told when it goes on and on (alarms host.asleep, host.network_flaps).
+    void noteLinksCut(hostWokeWithin(ONE_CUT_MS)).catch((err) => log.session.warn('links cut count failed', { error: err instanceof Error ? err.message : String(err) }))
+    return 'after-signal'
+  }
   if (facts.updatedBy) return 'held-for-update'
   count(LINK_LOST_METRIC, 1, { host })
   return null

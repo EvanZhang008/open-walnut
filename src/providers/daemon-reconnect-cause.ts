@@ -164,6 +164,13 @@ export function lastHostWakeAt(): number {
   return store().lastWakeAt
 }
 
+/** Whether this machine woke within `ms`, a wake its 5 s tick has not noted yet included. */
+export function hostWokeWithin(ms: number, now: number = Date.now()): boolean {
+  const s = store()
+  if (s.lastWakeAt > 0 && now - s.lastWakeAt < ms) return true
+  try { return s.thawed?.() ?? false } catch { return false }
+}
+
 /**
  * The epoch ms of the wake that came after `cause`'s attempt began, or null when none did.
  * A dial that began before a sleep (or in a dark wake: a few seconds of CPU with the lid shut)

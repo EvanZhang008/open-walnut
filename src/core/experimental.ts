@@ -1308,6 +1308,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'mac_charger_blink',
+    category: 'hosts',
+    name: 'Keep my plugged-in Mac awake when its charger blinks',
+    summary: 'A charger that cuts out for a moment no longer puts a Mac to sleep that is set to never sleep on power.',
+    description: 'macOS has one sleep setting for power and one for battery. When the charger cuts out for a second, the battery setting applies at once, and a Mac nobody is using can go to sleep and stay asleep after the power is back. With this on, while the Mac is on power and its own setting there is "never sleep", Walnut holds off that idle sleep, and for 5 minutes after the power goes. It changes no setting; the display still turns off, and closing the lid or choosing Sleep still works.',
+    default: false,
+  },
+  {
     id: 'trigger_ack_streak_note',
     category: 'agents',
     name: 'A trigger that keeps waking an agent for nothing says so',
