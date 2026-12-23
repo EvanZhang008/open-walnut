@@ -63,7 +63,7 @@ import { createHash } from 'node:crypto'
 import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import { READBACK_REPORT_OPS, TASK_MESSAGE_OPS, OWN_READ_MESSAGE, OWN_READ_BLOCK, OWN_OUTPUT_FAILED, QUOTE_LEAD, QUOTE_LEAD_OWN, OWN_FINDING,
-  USER_SPEAKER, CHECK_HANDOFF, READ_IDS_KEPT_BYTES, READ_FLAGS_KEPT_BYTES, PEER_NAMED_KEPT_BYTES, PEER_NAMED_IDS_MAX,
+  USER_SPEAKER, USER_SPEAKER_AFTER, RELAY_OF, NOT_HIM, UNCHECKED_HEADING, CHECK_HANDOFF, READ_IDS_KEPT_BYTES, READ_FLAGS_KEPT_BYTES, PEER_NAMED_KEPT_BYTES, PEER_NAMED_IDS_MAX,
 } from '../lib/readback-report-ops.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_READBACK } from '../lib/hidden-from-chat.js'
 import {
@@ -292,6 +292,12 @@ function hzero(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); HC[
 function hsave(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); EHC[x] = HC[x]; ERH[x] = RH[x]; EHS[x] = HS[x]; EHW[x] = HW[x] } }
 function hback(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (EHC[x] > HC[x]) { HC[x] = EHC[x]; RH[x] = ERH[x]; HS[x] = EHS[x]; HW[x] = EHW[x] } } }
 function hread(   i, x) { for (i = 1; i <= 2; i++) { x = substr("sp", i, 1); if (HC[x]) RH[x] = 1; if (EHC[x]) ERH[x] = 1 } }
+# The report ops a shell command calls: how many (NOPS), and whether each is a message to a task (PEERALL). One the user
+# reads, chained after a task_send, is judged as what he reads: the command's words are judged together.
+function peerops(t,   o) {
+  NOPS = 0; PEERALL = 1
+  while (match(t, REPORTCLI)) { o = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH); sub(/ $/, "", o); sub(/^.* /, "", o); NOPS++; if (o !~ PEEROPRE) PEERALL = 0 }
+}
 # The things in t one read checks, lowercased, space-separated: commits (7 to 40 hex digits, no part
 # of a longer id; not 8, the length of a task id's short form), approvals (apr-...), and with fl a flag's
 # snake_case id (a name with no word for a flag next to it is code: WALNUT_TASK_DIR is a folder's name, 2026-12-22).
@@ -421,9 +427,12 @@ function heard(id, f, at) { id = hid(id); if (id != "") print "s\t" NOW "\t" id 
 # A message to a task (ti: the call's arguments, as written) may name what that task's own message named: told to
 # the task it came from, a commit is no report its reader takes as checked (2026-12-22: a reply to a worker about
 # the commit that worker had just reported was held as a commit nothing read). By the task or session the message
-# goes to ("to") or the request it answers ("in_reply_to"); a name or a short prefix matches nothing.
+# goes to ("to"; "id" of task_start, task_move, task_switch_engine and task_transfer; "task" of org_send) or the
+# request it answers ("in_reply_to"); a name or a short prefix matches nothing. Not for a decision made in his place
+# (DQ): another task's words show nothing it can rest on. Nor in a shell command with more than one report op: the ids
+# would be known to each of them.
 function peerknown(ti,   x, y, p, ks, i, f, n, kl, j) {
-  ks = " "; x = hid(dec(rawval(ti, "to"))); if (x != "") ks = ks x " "
+  ks = " "; n = split("to id task task_id", kl, " "); for (i = 1; i <= n; i++) { x = hid(dec(rawval(ti, kl[i]))); if (x != "") ks = ks x " " }
   p = index(ti, "\"in_reply_to\""); y = p ? substr(ti, p + 13, 600) : ""
   if (match(y, /^[ \t]*:[ \t]*\[[^]]*\]/) || match(y, /^[ \t]*:[ \t]*"[^"]*"/)) y = substr(y, 1, RLENGTH); else y = ""
   while (match(y, /rq-[0-9a-f]+/)) { ks = ks substr(y, RSTART, RLENGTH) " "; y = substr(y, RSTART + RLENGTH) }
@@ -815,19 +824,48 @@ function told(ln,   p, n, i, j, k, x, y, a, b, c, gs, out, S, E, D, H, X) {
   }
   return out
 }
-# Between tasks (lib/readback-report-ops.ts TASK_MESSAGE_OPS) a sentence that says it was not checked gives no cause
-# as checked, nor does the one before a sentence that says nothing else ("It broke because of the hook. Not
-# checked."): p without them. A cause told as a fact stays, and so does every cause the user reads. (A sentence
-# ends as a cause's does, at a line's end too: CAUSE_SENTENCE_END.)
-function uncut(p,   n, i, j, x, out, S, E, U) {
+# Between tasks (lib/readback-report-ops.ts TASK_MESSAGE_OPS) a cause told as not checked is handed on as such: p
+# without it. The mark counts for the whole sentence only when its own clause says nothing else ("..., not checked",
+# "..., but I did not check the cause"), and for the sentence before it when its sentence says nothing else ("It broke
+# because of the hook. Not checked."). One that says what else was not checked ("and I have not checked the door")
+# takes only a cause in its own clause. A heading over a list ("Not checked:", "## Not checked") is about the list.
+# (A sentence ends as a cause's does, at a line's end too: CAUSE_SENTENCE_END.)
+function uncut(p,   n, i, j, k, x, y, z, r, c, m, off, out, S, E, U) {
   n = 0
   while (p != "") { n++; if (n < HEARDMAX && match(p, CENDRE)) { S[n] = substr(p, 1, RSTART - 1); E[n] = substr(p, RSTART, RLENGTH); p = substr(p, RSTART + RLENGTH) } else { S[n] = p; E[n] = ""; p = "" } }
   for (i = 1; i <= n; i++) if (S[i] ~ UNCHECKRE) {
-    U[i] = 1; x = S[i]; gsub(UNCHECKRE, " ", x); gsub(/(^|[^a-z])by (me|us)([^a-z]|$)/, " ", x)
-    if (barem(x)) { j = i - 1; while (j >= 1 && S[j] !~ /[^ \t\r\n]/) j--; if (j >= 1) U[j] = 1 }
+    x = S[i]; gsub(UNCHECKRE, " ", x)
+    if (bareown(x)) {
+      for (k = i + 1; k <= n && S[k] !~ /[^ \t\r\n]/; k++);
+      if (x ~ UNHEADRE || (k <= n && S[k] ~ /^[ \t]*([-*]|[0-9]+[.)]) /)) continue
+      U[i] = 1; for (j = i - 1; j >= 1 && S[j] !~ /[^ \t\r\n]/; j--); if (j >= 1) U[j] = 1
+      continue
+    }
+    r = S[i]; off = 0; z = S[i]
+    while (match(r, UNCHECKRE)) {
+      m = off + RSTART; k = RLENGTH; off = m + k - 1; r = substr(S[i], off + 1)
+      c = substr(S[i], 1, m - 1); while (match(c, NACLRE)) c = substr(c, RSTART + RLENGTH)
+      y = r; if (match(y, NACOMMARE)) y = substr(y, 1, RSTART - 1)
+      if (bareown(c) && bareown(y)) { U[i] = 1; break }
+      if (y ~ CAUSERE) z = substr(z, 1, length(z) - length(r)) " " substr(r, length(y) + 1)
+    }
+    S[i] = z
   }
   out = ""; for (i = 1; i <= n; i++) out = out (U[i] ? " " : S[i]) E[i]
   return out
+}
+# A clause that says nothing beside its mark: whose check it was, or that it is the root cause that was not checked.
+function bareown(c) { gsub(/(^|[^a-z])(by (me|us)|root|real|exact)([^a-z]|$)/, " ", c); return barem(c) }
+# The relay in a marked sentence (t: its words before the mark) is the user's own: each word of saying in it has him
+# right before it ("the user said"), or right after it ("according to the user").
+function hisown(t,   a, b, r, pre, n) {
+  gsub(NOTHIMRE, " ", t); n = 0; pre = ""; r = t
+  while (match(r, RELAYRE)) {
+    a = pre substr(r, 1, RSTART - 1); b = substr(r, RSTART, RLENGTH); r = substr(r, RSTART + RLENGTH); n++
+    if (!(tail(a, 48) ~ USERSAIDRE || (b ~ RELAYOFRE && r ~ USERAFTERRE))) { if (!(n > 1 && blank(a))) return 0 }
+    pre = ""
+  }
+  return n > 0
 }
 # The things low names that one read checks and no read of the last day named, together; KNC: how many it names.
 function unread(low,   r, x, m, kl, i, h) {
@@ -919,7 +957,7 @@ function cantread(t,   o, a, b, m, x, q, y, nx, z, li) {
 function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c, nx, t, j, sl, slc, sln, cr, ln) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); ln = low; gsub(NEGRE, " ", low)
-  PEER = site == "p" && op ~ PEEROPRE; if (!USDONE) { USDONE = 1; if (HRNAME != "") gsub(/${RULE_NAME}/, "(" HRNAME ")", USERSAIDRE) }
+  PEER = site == "p" && PEERALL; if (!USDONE) { USDONE = 1; if (HRNAME != "") { gsub(/${RULE_NAME}/, "(" HRNAME ")", USERSAIDRE); gsub(/${RULE_NAME}/, "(" HRNAME ")", USERAFTERRE) } }
   w = ""; un = low ~ ${re(UNREAD_MARK)}; sl = srcline(low); slc = index(sl, "c") > 0; sln = index(sl, "n") > 0
   if (match(low, ${re(DONE_EN)})) { w = substr(low, RSTART, RLENGTH); gsub(/[^a-z ]/, "", w); sub(/^ +/, "", w); sub(/ +$/, "", w) }
   else if (match(low, ${re(DONE_ZH)})) w = substr(low, RSTART, RLENGTH)
@@ -982,11 +1020,12 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     t = w; j = 0; while (match(t, RELAYRE)) { t = substr(t, RSTART + RLENGTH); j = 1 }
     if (j) t = match(t, BREAKRE) ? substr(t, RSTART + RLENGTH) : ""
     c = (y ~ CANTRE && y !~ SPENTRE) || (y !~ WHATRE && failed(y)) || (t ~ FIRSTRE && failed(t)) || (nx !~ RELAYRE && failed(nx))
-    i = (x ~ RELAYRE || (w ~ BACKRE && q ~ RELAYRE)) && !c }
-  # (Not with a source line: the task it names read it, and the line says so once. Nor between tasks, when the words
-  # passed on are the user's own or the message asks the task it goes to to check them: lib/readback-report-ops.ts
-  # USER_SPEAKER.)
-  if (i && sl == "" && !(n && h == "") && !(PEER && ((q " " w) ~ USERSAIDRE || low ~ HANDOFFRE))) {
+    i = (x ~ RELAYRE || (w ~ BACKRE && q ~ RELAYRE)) && !c
+    # (Between tasks, not the user's own words, nor what the message asks its reader to check, in this sentence or one
+    # next to it: lib/readback-report-ops.ts USER_SPEAKER. The next mark is judged on its own.)
+    if (i && PEER && (hisown(x ~ RELAYRE ? x : q) || (q " " w " " y " " nx) ~ HANDOFFRE)) i = 0 }
+  # (Not with a source line: the task it names read it, and the line says so once.)
+  if (i && sl == "" && !(n && h == "")) {
     print "c\tk" site >> F; CT["k" site] = 1
     return "Walnut readback: " who " says it did not check what it passes on. Most of that is one read from its source (a log, git, the service, a letter or card): read it now and " again ", or say why it cannot be checked now, in that sentence or the next, naming what you tried to read (I opened the shop's site: it answered 429). Look commands this turn used up are no reason: read it next turn. Or, " SRCLINEASK ". Asked once."
   }
@@ -1120,11 +1159,12 @@ function compact(   i, N, k, x) {
   ka = 0; kb = 0; fa = 1; fb = 1
   for (i = NR; i >= 1; i--) {
     RK[i] = ""; nk = split(RL[i], hk, "\t")
-    if (hk[4] == "f") { if (fb && (kb += length(RL[i])) < FLAGKEEP) RK[i] = RL[i]; else fb = 0; continue }
-    if (!fa) continue
+    if (hk[4] == "f" ? !fb : !fa) continue
     x = ""; nk = split(hk[3], hp, " "); for (ik = 1; ik <= nk; ik++) if (!(hp[ik] in RSEEN)) { RSEEN[hp[ik]] = 1; x = x " " hp[ik] }
     if (x == "") continue
-    x = "r\t" hk[2] "\t" substr(x, 2); if ((ka += length(x)) < IDKEEP) RK[i] = x; else fa = 0
+    x = "r\t" hk[2] "\t" substr(x, 2)
+    if (hk[4] == "f") { x = x "\tf"; if ((kb += length(x)) < FLAGKEEP) RK[i] = x; else fb = 0 }
+    else if ((ka += length(x)) < IDKEEP) RK[i] = x; else fa = 0
   }
   for (i = 1; i <= NR; i++) if (RK[i] != "") print RK[i] > N
   k = 0; for (i = NKL; i >= 1 && (k += length(KL[i])) < PEERKEEP; i--); for (i++; i <= NKL; i++) print KL[i] > N
@@ -1242,8 +1282,8 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     if (LE) goon()
     tn = dec(rawval(s, "tool_name")); ti = toolinput(s)
     # (A thread write's call, to the next walnut call, is left out: chained with a report op, it goes as sent.)
-    if (tn == "Bash") { r = dec(clinl(rawval(ti, "command"))); ti = ""; while (match(r, THREADCLI)) { ti = ti substr(r, 1, RSTART - 1); r = substr(r, RSTART + RLENGTH); r = match(r, ANYCLI) ? substr(r, RSTART) : "" }; ti = ti r; if (!match(ti, REPORTCLI)) exit 0; gsub(/\004/, "\n", ti); op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); if (op ~ PEEROPRE) peerknown(ti); DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti) }
-    else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; if (op ~ PEEROPRE) peerknown(ti); DQ = decop(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti); ti = dec(cut(ti, Q, Q, 1)) }
+    if (tn == "Bash") { r = dec(clinl(rawval(ti, "command"))); ti = ""; while (match(r, THREADCLI)) { ti = ti substr(r, 1, RSTART - 1); r = substr(r, RSTART + RLENGTH); r = match(r, ANYCLI) ? substr(r, RSTART) : "" }; ti = ti r; if (!match(ti, REPORTCLI)) exit 0; gsub(/\004/, "\n", ti); op = substr(ti, RSTART, RLENGTH); sub(/ $/, "", op); sub(/^.* /, "", op); peerops(ti); DQ = decop(ti); if (PEERALL && NOPS == 1 && !DQ) peerknown(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti) }
+    else if (tn ~ /^mcp__walnut__/) { op = substr(tn, 14); if (op !~ REPORTOP) exit 0; PEERALL = op ~ PEEROPRE; DQ = decop(ti); if (PEERALL && !DQ) peerknown(ti); gsub(HISWORDS, " ", ti); HRTEXT = hrtext(ti); ti = dec(cut(ti, Q, Q, 1)) }
     else exit 0
     r = claim("p", ti, "Your " op " message", "then call " op " again with what you read")
     if (r != "") printf "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"%s\"}}\n", jesc(r)
@@ -1418,6 +1458,10 @@ ${OLD_REPORT_VARS}
   OWNFOUNDRE = ${str(OWN_FINDING)}
   HEARDMAX = 400
   USERSAIDRE = ${str(USER_SPEAKER)}
+  USERAFTERRE = ${str(USER_SPEAKER_AFTER)}
+  RELAYOFRE = ${str(RELAY_OF)}
+  NOTHIMRE = ${str(NOT_HIM)}
+  UNHEADRE = ${str(UNCHECKED_HEADING)}
   HANDOFFRE = ${str(CHECK_HANDOFF)}
   IDKEEP = ${READ_IDS_KEPT_BYTES}
   FLAGKEEP = ${READ_FLAGS_KEPT_BYTES}

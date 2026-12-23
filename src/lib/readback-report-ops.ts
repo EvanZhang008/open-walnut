@@ -76,14 +76,25 @@ export const OWN_FINDING = '(^|[^a-z])(i|we)(.ve| have)?( also| now| then| just)
 /**
  * Between tasks (TASK_MESSAGE_OPS), words passed on with "not checked" go as sent in two shapes (the lead's ruling of
  * 2026-12-23; of 13 such holds of one day all were false): the user's own words handed to the task that owns the
- * matter (the sentence names him: the user, his name, he, his; yong hu, ta, yuan hua), and a message that asks the
- * task it goes to to check it (please check, can you verify, your job to find out; qing (ni) cha, ma fan he shi, ni
- * lai pai cha). A report of another task passed on as news is still one read from its source, and what the user
- * reads keeps the hold.
+ * matter (each word of saying before the mark has him as its speaker: the user, his name, he, his; yong hu, ta,
+ * yuan hua), and words the message asks the task it goes to to check, in that sentence or one next to it (please
+ * check, can you verify, your job to find out; qing (ni) cha, ma fan he shi, ni lai pai cha; "please confirm
+ * receipt" asks nothing). A report of another task passed on as news is still one read from its source, also when
+ * it only names the user, and what the user reads keeps the hold.
  */
-export const USER_SPEAKER = `(^|[^a-z])(the user|${RULE_NAME})(.s|\u2019s)?([^a-z]|$)|(^|[^a-z])(he|his)([^a-z]|$)|\u7528\u6237|\u4ed6|\u539f\u8bdd`
-export const CHECK_HANDOFF = '(^|[^a-z])(please|pls|can you|could you|would you|you should|need you to|want you to|ask you to|asking you to|for you to|your job (is )?to|yours to)( please| now| first| also)? (check|verify|confirm|investigate|look into|find out|trace|reproduce|research)([^a-z]|$)'
-  + '|(\u8bf7|\u9ebb\u70e6|\u5e2e\u5fd9|\u5e2e\u6211|\u4f60\u6765|\u7531\u4f60|\u4ea4\u7ed9\u4f60|\u9700\u8981\u4f60|\u8981\u4f60)(\u4f60|\u60a8)?(\u53bb|\u6765|\u5148)?(\u67e5|\u6838\u5b9e|\u6838\u5bf9|\u9a8c\u8bc1|\u786e\u8ba4|\u6392\u67e5|\u8c03\u67e5|\u770b\u4e00\u4e0b|\u770b\u770b)'
+const HIM = `(the user|${RULE_NAME}|he)`
+/** The user right before the word of saying: "the user said", "he also reports"; yong hu, ta, yuan hua. */
+export const USER_SPEAKER = `(^|[^a-z])(${HIM}( has| had| also| just| now| then| again| today| yesterday| earlier)*|(the user.s|the user\u2019s|his)( own)?( words| message| note| report| request)?( is| are)?)[ :,]*$`
+  + '|(\u7528\u6237|\u4ed6|\u539f\u8bdd)[^a-z,.;:]*$'
+/** A word of saying that names its speaker after it, and the user as the one it names: "according to the user". */
+export const RELAY_OF = 'according to|per its|\u8f6c\u8ff0|found by|measured by'
+export const USER_SPEAKER_AFTER = `^[ :,]*(${HIM}|him|his (words|message|note|report|request))([^a-z]|$)|^(\u4e00\u4e0b|\u4e86)?(\uff0c|\uff1a|,|:| )*(\u7528\u6237|\u4ed6|\u539f\u8bdd)`
+/** Not the user, though it holds the word for him: other, they, someone else (qi ta, ta men, ta ren). */
+export const NOT_HIM = '\u5176\u4ed6|\u4ed6\u4eec|\u4ed6\u4eba'
+/** "Not checked:" and "## Not checked" open a list; so does a table's cell. */
+export const UNCHECKED_HEADING = '(:|\uff1a)[ \\t*_]*$|^[ \\t]*[#|]'
+export const CHECK_HANDOFF = '(^|[^a-z])(please|pls|can you|could you|would you|you should|need you to|want you to|ask you to|asking you to|for you to|your job (is )?to|yours to)( please| now| first| also)? (check|verify|investigate|look into|find out|trace|reproduce|research|confirm (it|this|that|whether|if|the))([^a-z]|$)'
+  + '|(\u8bf7|\u9ebb\u70e6|\u5e2e\u5fd9|\u5e2e\u6211|\u4f60\u6765|\u7531\u4f60|\u4ea4\u7ed9\u4f60|\u9700\u8981\u4f60|\u8981\u4f60)(\u4f60|\u60a8)?(\u53bb|\u6765|\u5148)?(\u67e5|\u6838\u5b9e|\u6838\u5bf9|\u9a8c\u8bc1|\u786e\u8ba4(\u4e00\u4e0b|\u662f\u5426|\u8fd9|\u90a3|\u5b83|\u539f\u56e0)|\u6392\u67e5|\u8c03\u67e5|\u770b\u4e00\u4e0b|\u770b\u770b)'
 
 /**
  * What a session keeps of the checkable things its reads named, in bytes, past a turn's end: ids (commits,
@@ -92,7 +103,7 @@ export const CHECK_HANDOFF = '(^|[^a-z])(please|pls|can you|could you|would you|
  * session's own land, read by git at 01:08, was held at 02:12 as a commit nothing had read in the last day).
  */
 export const READ_IDS_KEPT_BYTES = 12000
-export const READ_FLAGS_KEPT_BYTES = 3000
+export const READ_FLAGS_KEPT_BYTES = 6000
 /** The ids a task's own message named, kept for a message to that task (PEER_NAMED_IDS_MAX a message). */
 export const PEER_NAMED_KEPT_BYTES = 3000
 export const PEER_NAMED_IDS_MAX = 40

@@ -496,6 +496,60 @@ describe('readback check: between tasks, what is passed on as not checked (class
     s.ask(Q)
     expect(denied(s.pre('mcp__walnut__task_send', { to: 'x', text }))).toMatch(/gives a cause/)
   })
+
+  // The review of this pass (2026-12-23): it looked for a word near the mark, not at whose words they were or what
+  // was not checked. Each list below is one way it let an unchecked claim go between tasks.
+  const zh = (who: string) => `${who}\u8bf4\u7684\u662f\u6cf5\u5df2\u7ecf\u4fee\u597d\u4e86\uff0c\u6ca1\u6838\u5b9e\u3002`
+  // More ways to say whose words they are; the last two: "the user said: the pump page is slow, not verified", "he said: ...".
+  it.each(['According to him the pump page is slow, not verified.', 'He just reported the pump page is slow, unverified.', 'The user also said this morning that the pump page is slow; I have not checked it.',
+    '\u7528\u6237\u8bf4\u7684\u662f\u6cf5\u7684\u9875\u9762\u5f88\u6162\uff0c\u6ca1\u6838\u5b9e\u3002', '\u4ed6\u8bf4\u7684\u662f\u6cf5\u5f88\u6162\uff0c\u6ca1\u6838\u5b9e\u3002'])('the user as the speaker, said another way, goes between tasks: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(s.pre('mcp__walnut__task_send', { to: 'x', text })).toBeUndefined()
+  })
+
+  // "other tasks said" and "they said" hold the Chinese word for "he"; the user only named, or named by the task
+  // whose report it is; a relay of the user's words before it; a request to confirm receipt, in English and Chinese.
+  it.each([zh('\u5176\u4ed6\u4efb\u52a1'), zh('\u4ed6\u4eec'), zh('\u90a3\u4e2a\u4efb\u52a1'), `The user is waiting. Task ${ID} said the pump is fixed, not checked.`,
+    `Task ${ID} said the user account page is fixed, not checked.`, 'Task x said the user said the pump page is slow, not checked.',
+    `The user said the pump page is slow, not checked. Task ${ID} said the pump is fixed, not checked.`, `Task ${ID} said the pump is fixed, not checked. Please confirm receipt.`,
+    `Task ${ID} said the pump is fixed, not checked. \u8bf7\u786e\u8ba4\u6536\u5230\u3002`])('a task\'s report is not the user\'s words for naming him, and no request to check it: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(denied(s.pre('mcp__walnut__task_send', { to: 'x', text }))).toMatch(RELAY)
+  })
+
+  // A heading over a list of what was not checked is about the list (the fourth: the Chinese heading), and so is a
+  // table's cell; a mark that names something else is about that thing (the last: "..., the door is not verified").
+  it.each([`${CAUSE}\n\nNot checked:\n- the door`, `${CAUSE}\n\n## Not checked\n- the door`, `${CAUSE}\n**Not checked:**\n1. the door`,
+    '\u6cf5\u505c\u4e86\uff0c\u662f\u56e0\u4e3a\u4fdd\u9669\u4e1d\u70e7\u4e86\u3002\n\n\u6ca1\u6838\u5b9e\uff1a\n- \u95e8', `${CAUSE}\n\nNot verified:\n- the door on the phone`, `| cause | fuse |\n${CAUSE}\n| Not checked |`,
+    'The pump stopped because the fuse blew, and I have not checked the door.', 'The pump stopped because the fuse blew, but I did not check the lamp.', 'The pump stopped because the fuse blew; the door is not checked.',
+    '\u6cf5\u505c\u4e86\u662f\u56e0\u4e3a\u4fdd\u9669\u4e1d\u70e7\u4e86\uff0c\u95e8\u6ca1\u6709\u6838\u5b9e\u3002'])('a mark that is a heading, or about something else, leaves the cause a fact: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(denied(s.pre('mcp__walnut__task_send', { to: 'x', text }))).toMatch(/gives a cause/)
+  })
+
+  it.each(['The pump stopped because the fuse blew, but I did not check it.', 'The pump stopped because the fuse blew; root cause not verified.', 'I did not check that the pump stopped because the fuse blew.',
+    `${CAUSE}\n\nNot checked.`])('a mark about the cause itself hands it on: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(s.pre('mcp__walnut__task_send', { to: 'x', text })).toBeUndefined()
+  })
+
+  it('a shell command that also writes what the user reads is judged as what he reads', () => {
+    const call = (op: string, a: object) => `walnut tools call ${op} '${JSON.stringify(a)}'`
+    const hello = call('task_send', { to: 'x', text: 'hello' })
+    const a = session()
+    a.ask(Q)
+    expect(denied(a.pre('Bash', { command: `${hello} && ${call('human_inbox_send', { title: 'Pump', markdown: MARKED[0] })}` }))).toMatch(/gives a cause/)
+    const b = session()
+    b.ask(Q)
+    expect(denied(b.pre('Bash', { command: `${hello} && ${call('task_report_set', { id: 'x', text: USERS[0] })}` }))).toMatch(RELAY)
+    const c = session()
+    c.ask(Q)
+    expect(c.pre('Bash', { command: `${hello} && ${call('task_send', { to: 'y', text: MARKED[0] })}` })).toBeUndefined()
+  })
 })
 
 /**
@@ -551,6 +605,18 @@ describe('readback check: the ids a session read outlast its reads of code', () 
     t.ask('is the flag on')
     expect(denied(t.pre('mcp__walnut__task_send', { to: 'x', text }))).toMatch(/passes on or reports pump_glass_edges as done/)
   })
+
+  it('one read that names a hundred long words leaves the flag read before it known', () => {
+    const words = Array.from({ length: 100 }, (_, j) => `pump_${'abcdefghij'[j % 10]!.repeat(20)}_${String(j).padStart(6, '0')}`).join(' ')
+    expect(words.length).toBeGreaterThan(3000)
+    const s = session()
+    s.ask('is the flag on')
+    s.post('Bash', { command: 'grep pump_glass_edges settings.txt', description: 'd' }, { stdout: 'the flag pump_glass_edges: true' })
+    s.post('Read', { file_path: '/x/flags.ts' }, `the flag ${words}`)
+    expect(s.stop('Noted.')).toBeNull()
+    s.ask('and now')
+    expect(s.pre('mcp__walnut__task_send', { to: 'x', text: 'The worker says the experimental flag pump_glass_edges is on now.' })).toBeUndefined()
+  })
 })
 
 /**
@@ -562,13 +628,41 @@ describe('readback check: what a task\'s own message named, told back to that ta
   const text = `Commit ${COMMIT} is merged, go on with the next part.`
   const HELD = /passes on or reports 3f9c2ab71d as done/
 
-  it.each(TASK_MESSAGE_OPS)('%s to the task that named the commit goes, by its id and by the request it sent', (op) => {
+  // The argument each op names its task in; one that takes two ways is tried with each.
+  const TARGET: Record<(typeof TASK_MESSAGE_OPS)[number], readonly string[]> = {
+    org_send: ['to', 'task'], task_create: ['to'], task_move: ['id'], task_send: ['to', 'task_id'], task_start: ['id'], task_switch_engine: ['id'], task_transfer: ['id'],
+  }
+  it.each(TASK_MESSAGE_OPS)('%s to the task that named the commit goes, by the argument that op names its task in and by the request it sent', (op) => {
     const s = session()
     s.ask(FROM)
-    expect(s.pre(`mcp__walnut__${op}`, { to: ID, text })).toBeUndefined()
-    expect(s.pre('Bash', { command: `walnut tools call ${op} '${JSON.stringify({ to: ID, text })}'` })).toBeUndefined()
+    for (const key of TARGET[op]) {
+      expect(s.pre(`mcp__walnut__${op}`, { [key]: ID, text }), key).toBeUndefined()
+      expect(s.pre('Bash', { command: `walnut tools call ${op} '${JSON.stringify({ [key]: ID, text })}'` }), key).toBeUndefined()
+    }
     expect(s.pre(`mcp__walnut__${op}`, { in_reply_to: 'rq-0a1b2c3d4e5f', text })).toBeUndefined()
     expect(s.pre(`mcp__walnut__${op}`, { in_reply_to: ['rq-ffffffffffff', 'rq-0a1b2c3d4e5f'], text })).toBeUndefined()
+  })
+
+  // 2026-12-16 again: a worker asks whether its own land may go to production. Its words show nothing the answer
+  // made in the user's place can rest on, with a "Checked:" line or without one.
+  it.each([`Yes, go to prod.\nChecked: commit ${COMMIT}.`, `Yes, put ${COMMIT} on prod.`])('a decision made in the user\'s place does not rest on what the asking task named: %s', (answer) => {
+    const ASKS = `<walnut-message kind="reply" from="Pump worker [0a1b2c3d]" from-task="${ID}" request="rq-0a1b2c3d4e5f">I landed ${COMMIT}. May I put it on prod?</walnut-message>`
+    for (const to of [ID, 'zz9y8x7w-0001']) {
+      const s = session()
+      s.ask(ASKS)
+      expect(denied(s.pre('mcp__walnut__task_send', { to, answers_ask: true, text: answer })), to).toMatch(/decides a question|puts a decision/)
+    }
+  })
+
+  it('in a shell command that also tells another task or the user, the commit is held', () => {
+    const call = (op: string, a: object) => `walnut tools call ${op} '${JSON.stringify(a)}'`
+    const live = `Commit ${COMMIT} is merged and live.`
+    const a = session()
+    a.ask(FROM)
+    expect(denied(a.pre('Bash', { command: `${call('task_send', { to: ID, text: 'ok' })} && ${call('task_send', { to: 'zz9y8x7w-0001', text: live })}` }))).toMatch(HELD)
+    const b = session()
+    b.ask(FROM)
+    expect(denied(b.pre('Bash', { command: `${call('task_send', { to: ID, text: 'ok' })} && ${call('task_report_set', { id: 'x', text: live })}` }))).toMatch(HELD)
   })
 
   it('to another task, to nobody named, and in what the user reads, the same commit is held', () => {
