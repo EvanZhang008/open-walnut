@@ -186,6 +186,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-undecided': card('a folded line\'s "Not decided yet" (threads_answer_before_ask): drawn by his question, never by his acknowledge'),
     'org-thread-folded-unread': card('a folded line\'s unread dot'),
     'org-thread-folded-writing': card('a folded line\'s "Writing" mark while the session writes its words (threads_card_stream): the stream draws it, never his acknowledge'),
+    'org-thread-tree-name': view('the Tree alone (thread-tree-row.ts): a named parent\'s name over its sub-threads; no card is acknowledged in the Tree'),
+    'org-thread-from': view('the Tree alone: the task a row names, as its card does in the List; no card is acknowledged in the Tree'),
   },
   'web/src/components/org/thread-reply-body.tsx': {
     'org-thread-summary-stale': card('the description is older than his message'),

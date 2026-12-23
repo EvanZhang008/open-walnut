@@ -106,8 +106,8 @@ for (const theme of ['light', 'dark'] as const) {
     expect.soft(under, 'keys the Tab key landed on under the bar row').toEqual([])
 
     // Each view keeps its own place, however deep: the List he left is there again, and the Tree where he leaves it now.
-    // The keyboard's focus is on a key of the bar row here (the Tab walk ended there): the wheel still takes the Tree deep.
-    const focusOn = await page.evaluate(() => ({ bar: !!document.activeElement?.closest('[data-thread-list-bar]'), keyboard: !!document.activeElement?.matches(':focus-visible') }))
+    // The keyboard's focus is on a key above the Tree here (the Tab walk ended there: the task filter, or the bar row): the wheel still takes the Tree deep.
+    const focusOn = await page.evaluate(() => ({ bar: !!document.activeElement && !document.activeElement.closest('[data-testid="org-threads-tree"]') && !!document.activeElement.closest('[data-testid="org-threads"]'), keyboard: !!document.activeElement?.matches(':focus-visible') }))
     await setScroll(page, DEEP)
     const treeEnd = await top(page)
     expect.soft(treeEnd, 'the Tree is deeper than two views').toBeGreaterThan(await twoViews(page))
@@ -119,7 +119,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(tree(page)).toBeVisible()
     await expect.poll(() => top(page), { timeout: 5_000, message: 'the Tree is where he left it' }).toBeGreaterThan(treeEnd - 1.5)
     note(`B1 a round trip by the switch (${theme})`, { listLeft, listBack, treeEnd, treeBack: await top(page), focusOn })
-    expect.soft(focusOn, 'the keyboard\'s focus was on a key of the bar row while he scrolled').toEqual({ bar: true, keyboard: true })
+    expect.soft(focusOn, 'the keyboard\'s focus was on a key above the Tree while he scrolled').toEqual({ bar: true, keyboard: true })
     expect.soft(Math.abs(listBack - listLeft), 'the List stands where he left it (px off)').toBeLessThanOrEqual(1)
     expect.soft(Math.abs((await top(page)) - treeEnd), 'the Tree stands where he left it (px off)').toBeLessThanOrEqual(1)
 

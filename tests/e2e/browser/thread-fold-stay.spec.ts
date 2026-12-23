@@ -22,7 +22,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, cardSel, copyOf } from './thread-leave-stay-helpers'
 import { send } from './thread-reply-card-helpers'
-import { T, cleanLook, note, openLook, rowOf, seedLook, tree, treeKey, type Look } from './thread-look-helpers'
+import { T, cleanLook, note, openLook, openTreeGroups, rowOf, seedLook, tree, treeKey, type Look } from './thread-look-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -122,6 +122,8 @@ test('a card he acknowledged greys in place, a fold of its group takes it, and t
   // The List draws it once he opens it from its row of the Tree (as thread-cards-tree-stay.spec.ts does).
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
+  // The Tree folds what the List folds: every group open, so the thread has its row.
+  await openTreeGroups(page)
   await rowOf(page, T.hedge).getByTestId('org-thread-show').first().scrollIntoViewIfNeeded()
   await framesDrawn(page, 8)
   await rowOf(page, T.hedge).getByTestId('org-thread-show').first().click()

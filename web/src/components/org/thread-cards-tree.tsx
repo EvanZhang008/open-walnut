@@ -175,6 +175,15 @@ export function TreeFrame({ treeRef, nav, name, families, hint, children }: {
   );
 }
 
+/**
+ * The list's lists as the view draws them: inside the Tree's frame, or as they are (the List). One
+ * call for both, so the list draws each of its lists once, whichever view shows (a frame around them
+ * is another parent: the lists are made new when the view changes, never moved from one to the other).
+ */
+export function inTree(frame: Omit<Parameters<typeof TreeFrame>[0], 'children'> | null, lists: ReactNode): ReactNode {
+  return frame ? <TreeFrame {...frame}>{lists}</TreeFrame> : lists;
+}
+
 export interface CardsTree {
   /** The List / Tree switch for the bar's keys; null with the switch off. */
   key: ReactNode;

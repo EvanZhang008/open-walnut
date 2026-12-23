@@ -194,12 +194,13 @@ describe('the Tree has no row, group or order of its own', () => {
       expect(model.includes(own), `${own} in thread-cards-tree-model.ts`).toBe(false)
     }
   })
-  it('the list draws the Tree with its own list components and its own card', () => {
+  it('the list draws each of its lists once, for both views, with its own card', () => {
     const list = codeOf('OrgThreads.tsx')
-    const frame = list.slice(list.indexOf('<TreeFrame'), list.indexOf('</TreeFrame>'))
-    expect(frame).toMatch(/<OrgThreadsByState key="tree"/)
-    expect(frame).toMatch(/<OrgThreadsFlat /)
-    expect(frame).toMatch(/card=\{\(t\) => card\(t\)\}/)
+    // One draw of each list component: the Tree is a frame around them (inTree), never a second draw.
+    for (const part of ['<OrgThreadsByState', '<OrgThreadsFlat']) expect(list.split(part).length - 1, part).toBe(1)
+    expect(list).toMatch(/inTree\(cardsTree\.tree \? \{/)
+    expect(list).toMatch(/groups=\{treeLists\?\.groups \?\? hold\.groups\}/)
+    expect(view).toMatch(/return frame \? <TreeFrame \{\.\.\.frame\}>\{lists\}<\/TreeFrame> : lists;/)
     // The row is the folded card's own line, told it is in the Tree by the one context.
     const fold = codeOf('thread-fold.tsx')
     expect(fold).toMatch(/folded: drawnFolded \|\| !!treeRow/)

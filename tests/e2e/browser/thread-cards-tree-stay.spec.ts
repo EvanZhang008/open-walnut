@@ -21,7 +21,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, cardSel, copyOf } from './thread-leave-stay-helpers'
 import { send } from './thread-reply-card-helpers'
-import { T, cleanLook, listKey, note, openLook, rowOf, seedLook, tree, treeKey, type Look } from './thread-look-helpers'
+import { T, cleanLook, listKey, note, openLook, openTreeGroups, rowOf, seedLook, tree, treeKey, type Look } from './thread-look-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -68,13 +68,20 @@ const drawn = (page: Page): Promise<Drawn> => page.evaluate((rail) => {
 async function treeAlone(page: Page, rest: Drawn, what: string): Promise<void> {
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible()
-  const want = { treeUnderBar: rest.treeUnderBar, scrolled: rest.scrolled, copies: 0, ofList: 0, twice: [] }
+  // Alone: no copy of a card that left, nothing of the List beside it, no thread twice. Where it stands
+  // is the row he went from (thread-cards-tree-model.ts restoredTop): a card that left for another group
+  // took its row there, so the place is read by `rest` only as the place kept, never as a fixed scroll.
+  const alone = (d: Drawn) => ({ tree: d.treeUnderBar !== null, copies: d.copies, ofList: d.ofList, twice: d.twice })
+  const want = { tree: true, copies: 0, ofList: 0, twice: [] }
   let last: Drawn | null = null
-  await expect.poll(async () => (last = await drawn(page)), { timeout: 2_000, message: `the Tree alone, where it stands with no stay (${what})` }).toEqual(want).catch((e: unknown) => { note(`the Tree after ${what}`, { ...last }); throw e })
-  // It stays so: nothing is put back a moment later.
+  await expect.poll(async () => alone((last = await drawn(page))), { timeout: 2_000, message: `the Tree alone (${what})` }).toEqual(want).catch((e: unknown) => { note(`the Tree after ${what}`, { ...last }); throw e })
+  // It stays so: nothing is put back a moment later, and it does not move by itself.
+  const stood = (await drawn(page)).scrolled
   await framesDrawn(page, 20)
-  expect(await drawn(page), `the Tree alone a moment later (${what})`).toEqual(want)
-  note(`the Tree after ${what}`, { ...last })
+  const later = await drawn(page)
+  expect(alone(later), `the Tree alone a moment later (${what})`).toEqual(want)
+  expect(Math.abs(later.scrolled - stood), `the Tree stands still (${what})`).toBeLessThanOrEqual(1)
+  note(`the Tree after ${what}`, { ...last, leftAt: rest.scrolled })
 }
 
 /** A thread of the node's own whose row stands whole in the Tree's view, so his press scrolls nothing: its id. */
@@ -98,7 +105,8 @@ async function restThenCard(page: Page, want?: string): Promise<{ rest: Drawn; i
   await expect(tree(page)).toBeVisible()
   await expect(tree(page).getByTestId('org-thread-show').first()).toBeVisible({ timeout: 20_000 })
   await framesDrawn(page, 8)
-  if (want) { await rowOf(page, want).getByTestId('org-thread-show').first().scrollIntoViewIfNeeded(); await framesDrawn(page, 8) }
+  // The Tree folds what the List folds: every group open, so the thread asked for has its row.
+  if (want) { await openTreeGroups(page); await rowOf(page, want).getByTestId('org-thread-show').first().scrollIntoViewIfNeeded(); await framesDrawn(page, 8) }
   const id = want ?? await rowInView(page, T.beds)
   expect(id, 'a row of the node\'s own threads is whole in the view').not.toBe('')
   const rest = await drawn(page)
