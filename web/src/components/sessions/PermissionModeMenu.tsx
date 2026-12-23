@@ -20,7 +20,7 @@ export function PermissionModeMenu({ mode, onPick, title, heading = 'Permission 
   title: string;
   /** The menu's first line. */
   heading?: string;
-  /** A line under the heading: why a mode does not run here. */
+  /** The menu's own line under the heading: why a mode does not run here. It goes when the menu closes, so it has no × of its own. */
   note?: string;
   /** Extra classes on the pill (the draft's `draft-mode-pill`). */
   className?: string;
