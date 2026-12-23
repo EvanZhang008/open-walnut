@@ -8,11 +8,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator } from '@playwright/test'
 import { createEnvelopeKit } from '../../../src/core/peers/envelope-kit'
-import { injectEvent, mockSession, open, streamTools, waitForStream, waitForWs, MOCK_SESSION_ID } from './mock-session-harness'
+import { injectEvent, mockSession, open, streamTools, takeLine, waitForStream, waitForWs, MOCK_SESSION_ID } from './mock-session-harness'
+import { beforeAnySend } from './sent-row-time'
 
 const SHOTS = path.join(process.env.WALNUT_TASK_DIR || '/tmp', 'opening-message')
 test.beforeAll(() => { fs.mkdirSync(SHOTS, { recursive: true }) })
-if (process.env.OPENING_VIDEO) test.use({ video: { mode: 'on', size: { width: 1280, height: 900 } }, viewport: { width: 1280, height: 900 } })
 
 const kit = createEnvelopeKit()
 const at = (s: number) => new Date(Date.UTC(2026, 11, 22, 6, 0, s)).toISOString()
@@ -28,7 +28,7 @@ const START = note('OM_TITLE The export button does nothing', LONG)
 const LATER = note('OM_LATER_TITLE One more page', 'OM_LATER_BODY The report page has the same button.')
 const call = (id: string, s: number) => ({ role: 'assistant', text: '', msgId: id, timestamp: at(s), tools: [{ name: 'Bash', toolUseId: `t-${id}`, input: { command: `sample-check ${id}` }, result: 'ok' }] })
 const say = (id: string, text: string, s: number) => ({ role: 'assistant', text, msgId: id, timestamp: at(s) })
-const sent = (id: string, text: string, s: number) => ({ role: 'user', text, msgId: id, timestamp: at(s) })
+const sent = (id: string, text: string, s: number) => ({ role: 'user', text, msgId: id, timestamp: beforeAnySend(at(s)) })
 const DONE = [
   sent('om-u1', START, 0), call('om-a1', 10), say('om-a2', 'OM_ANSWER The button waits for a file the server never writes.', 36),
   sent('om-u2', LATER, 60), call('om-a3', 70), say('om-a4', 'OM_ANSWER_TWO The report page is fixed too.', 90),
@@ -68,13 +68,11 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(h.getByTestId('turn-fold').first()).not.toContainText('Received')
     await expect(h.getByTestId('turn-fold').last()).toContainText('Received 1 message')
     await expect(h.locator('.provenance-card')).toHaveCount(1)
-    await page.waitForTimeout(700)
     await page.screenshot({ path: `${SHOTS}/${theme}-closed.png` })
 
     // Show more: every word, and back.
     await h.getByTestId('opening-message-words-more').click()
     await expect(words(h).getByText('OM_LAST_LINE')).toBeVisible()
-    await page.waitForTimeout(700)
     await h.getByTestId('opening-message-words-more').click()
     await expect.poll(async () => Math.round((await words(h).boundingBox())!.height)).toBe(Math.round(box.height))
     // The card's own details (its ids, the raw message) are where they were.
@@ -127,6 +125,13 @@ test('running: the message stays at the top from before it is saved to the turn\
   // A second message while it works joins the fold.
   await injectEvent(page, 'session:message-queued', { sessionId: MOCK_SESSION_ID, messageId: 'qm-om-2', message: LATER, source: 'walnut-notify', sentBy: 'agent', enqueuedAt: new Date().toISOString() })
   await expect(fold).toContainText('Received 1 message')
+  // Taken by the turn, it is still in the fold, and the first message still stands.
+  await takeLine(page, 'qm-om-2')
+  await streamTools(page, [['om-l3', 'sample-check after']])
+  await expect(fold).toHaveCount(1)
+  await expect(fold).toContainText('Ran 3 tools')
+  await expect(fold).toContainText('Received 1 message')
+  await expectOpening(h, 'OM_QUOTE')
   await expect(h.locator('.provenance-card')).toHaveCount(1)
   await page.screenshot({ path: `${SHOTS}/running.png` })
 })
@@ -139,6 +144,12 @@ test('just started: the message shows in its own words before the transcript has
   await injectEvent(page, 'session:message-queued', { sessionId: MOCK_SESSION_ID, messageId: 'qm-om-1', message: START, source: 'walnut-notify', sentBy: 'agent', enqueuedAt: new Date().toISOString() })
   await expectOpening(h, 'OM_QUOTE')
   await expect(h.getByTestId('received-fold')).toHaveCount(0)
+  await takeLine(page, 'qm-om-1')
+  await streamTools(page, [['om-l1', 'sample-check live']])
+  // The turn's first step is on screen as its own row, under the message.
+  await expect(h.getByText('Ran a command')).toBeVisible()
+  await expectOpening(h, 'OM_QUOTE')
+  await expect(h).not.toContainText('Received 1 message')
 })
 
 test('a long session: the pinned first message is its card, and Load earlier turns ends on the same one', async ({ page }) => {
@@ -160,7 +171,6 @@ test('a long session: the pinned first message is its card, and Load earlier tur
   await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2)
   for (let i = 0; i < 40 && (await pinned.boundingBox())!.y < pane.y; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(60) }
   await expect(pinned.getByText('OM_QUOTE')).toBeInViewport()
-  await page.waitForTimeout(500)
   await page.screenshot({ path: `${SHOTS}/long-session.png` })
   const earlier = h.getByRole('button', { name: 'Load earlier turns' })
   for (let i = 0; i < 12 && await earlier.count() > 0; i++) { await top(h); await earlier.click(); await page.waitForTimeout(250) }
