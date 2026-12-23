@@ -13,7 +13,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import {
   KILL_FOREIGN_MAX, KILL_GUARD_SCRIPT, KILL_MAX, KILL_REFUSED, KILL_REFUSED_EXIT, KILL_SHIM_COMMANDS, STOP_TREE,
-  dropKillGuard, killGuardEnv, killGuardNodeEnv, removeKillGuard, withoutGuardVars, WITHOUT_KILL_GUARD_SH, killGuardFiles, killGuardNodePreload, killGuardPython, killGuardScript, killGuardShellFile, writeKillGuard,
+  dropGuardVars, dropKillGuard, killGuardEnv, killGuardNodeEnv, removeKillGuard, withoutGuardVars, WITHOUT_KILL_GUARD_SH, killGuardFiles, killGuardNodePreload, killGuardPython, killGuardScript, killGuardShellFile, writeKillGuard,
 } from '../../src/providers/kill-guard-core.js'
 import { killBypassRefusal } from '../../src/core/hosts/host-exec-kill.js'
 import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-guard-hook.js'
@@ -365,6 +365,12 @@ describe('its files and variables', () => {
     expect(writeKillGuard(fs, shim, dir)).toBe(true)
     for (const f of files) expect(fs.statSync(f.path).mtimeMs).toBe(1000)
     for (const c of KILL_SHIM_COMMANDS) expect(fs.statSync(path.join(shim, c)).mode & 0o111).toBeTruthy()
+    for (const f of files.filter((x) => x.readOnly)) expect(fs.statSync(f.path).mode & 0o777, f.path).toBe(0o444)
+    // Read only never keeps this from writing it again.
+    const rc = path.join(dir, 'zsh', '.zshrc')
+    fs.chmodSync(rc, 0o644); fs.appendFileSync(rc, 'x'); fs.chmodSync(rc, 0o444)
+    expect(writeKillGuard(fs, shim, dir)).toBe(true)
+    expect(fs.readFileSync(rc, 'utf8')).not.toMatch(/x$/)
   })
   it('has no case inside $( ), which macOS\'s bash 3.2 cannot read', () => {
     // A guard that does not parse answers no kill at all (found on a Mac, 2026-12-22).
@@ -382,6 +388,63 @@ describe('its files and variables', () => {
     expect(withoutSessionIdentity({ WALNUT_KILL_OWN_CHECK: 'x', WALNUT_KILL_REASON: 'y', PATH: '/bin' })).toEqual({ PATH: '/bin' })
     const starts = ['scripts/dev-prod.sh', 'scripts/lib/devprod-launcher.sh'].map((f) => fs.readFileSync(path.resolve(__dirname, '../..', f), 'utf8')).join('\n')
     expect(starts.match(/-u WALNUT_KILL_OWN_CHECK/g)).toHaveLength(3)
+  })
+  it('a Walnut server that starts inside a session gives the person\'s own values back to all it starts', () => {
+    const env: Record<string, string | undefined> = { HOME: '/me', BASH_ENV: '/g/kill-guard/shell.sh', ZDOTDIR: '/g/kill-guard/zsh', WALNUT_USER_ZDOTDIR: '/me/dots', PYTHONPATH: '/g/kill-guard/python:/me/py', NODE_OPTIONS: '--require /g/kill-guard/node.cjs --inspect' }
+    dropGuardVars(env)
+    expect(env).toEqual({ HOME: '/me', ZDOTDIR: '/me/dots', PYTHONPATH: '/me/py', NODE_OPTIONS: '--inspect' })
+    const plain = { HOME: '/me', ZDOTDIR: '/me/dots', NODE_OPTIONS: '--inspect' }
+    dropGuardVars(plain)
+    expect(plain).toEqual({ HOME: '/me', ZDOTDIR: '/me/dots', NODE_OPTIONS: '--inspect' })
+    for (const f of ['src/commands/web.ts', 'src/providers/daemon-standalone.ts']) expect(fs.readFileSync(path.resolve(__dirname, '../..', f), 'utf8'), f).toMatch(/^ *dropGuardVars\(/m)
+  })
+  it('a shell an engine starts with a socket for stdin still loads it', () => {
+    // bash takes a socket on stdin at its first level for a remote login: .bashrc is read, BASH_ENV is not.
+    const acp = { claude: false, zdotdir: true }
+    expect(killGuardEnv({}, '/g/kill-guard', true, acp).SHLVL).toBe('1')
+    expect(killGuardEnv({ SHLVL: '0' }, '/g/kill-guard', true, acp).SHLVL).toBe('1')
+    expect(killGuardEnv({ SHLVL: '3' }, '/g/kill-guard', true, acp).SHLVL).toBeUndefined()
+  })
+  it('keeps ZDOTDIR on the guard through every zsh start file', () => {
+    // A Linux container may have no zsh, so the text is read too: each file ends pointing the next zsh here.
+    const files = killGuardFiles('/s', '/g').filter((f) => f.path.startsWith('/g/zsh/'))
+    expect(files.map((f) => path.basename(f.path))).toEqual(['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.zlogout'])
+    for (const f of files) {
+      const lines = f.text.trimEnd().split('\n')
+      expect(lines.slice(-2), f.path).toEqual(["[ -r '/g/shell.sh' ] && . '/g/shell.sh'", "export ZDOTDIR='/g/zsh'"])
+      // An installer that appends to $ZDOTDIR/.zshrc fails, rather than lose its line at the next write here.
+      expect(f.readOnly, f.path).toBe(true)
+      expect(f.text).toContain(`. "\${ZDOTDIR:-$HOME}/${path.basename(f.path)}"`)
+      expect(spawnSync('sh', ['-n'], { input: f.text, encoding: 'utf8' }).stderr, f.path).toBe('')
+    }
+  })
+  it.runIf(has('zsh'))('a zsh that a zsh starts by its path has the check, and the person\'s own files are read as ever', () => {
+    // 2026-12-23, live: Codex runs `zsh -c '<snapshot>; exec /bin/zsh -c <command>'`, and the inner one had the builtin.
+    const dir = path.join(root, 'nest', 'kill-guard'), home = path.join(root, 'nest', 'home'), dots = path.join(root, 'nest', 'dots')
+    writeKillGuard(fs, path.join(root, 'nest', 'launch-bin'), dir)
+    for (const d of [home, dots]) {
+      fs.mkdirSync(d, { recursive: true })
+      for (const f of ['.zshenv', '.zprofile', '.zshrc', '.zlogin']) fs.writeFileSync(path.join(d, f), `echo "${path.basename(d)}${f} \${ZDOTDIR:-none}"\n`)
+    }
+    const zsh = spawnSync('sh', ['-c', 'command -v zsh'], { encoding: 'utf8' }).stdout.trim()
+    const run = (env: Record<string, string>, ...a: string[]) => spawnSync(zsh, a, { env: { ...taskEnv(), HOME: home, ZDOTDIR: `${dir}/zsh`, ...env }, encoding: 'utf8' }).stdout.trim().split('\n')
+    const nested = `exec ${zsh} -c 'whence -w kill'`
+    expect(run({}, '-c', nested)).toEqual(['home.zshenv none', 'home.zshenv none', 'kill: function'])
+    expect(run({ WALNUT_USER_ZDOTDIR: dots }, '-lc', nested)).toEqual([`dots.zshenv ${dots}`, `dots.zprofile ${dots}`, `dots.zlogin ${dots}`, `dots.zshenv ${dots}`, 'kill: function'])
+    expect(run({}, '-c', `zsh -c 'zsh -c "whence -w kill"'`).slice(-1)).toEqual(['kill: function'])
+    // Another Walnut's guard, or this one spelled another way, is never taken for the person's own dir.
+    expect(run({ WALNUT_USER_ZDOTDIR: '/other/kill-guard/zsh' }, '-c', nested)).toEqual(['home.zshenv none', 'home.zshenv none', 'kill: function'])
+    expect(run({ ZDOTDIR: `${dir}/./zsh`, WALNUT_USER_ZDOTDIR: dots }, '-c', `zsh -c 'whence -w kill; echo $WALNUT_USER_ZDOTDIR'`).slice(-2)).toEqual(['kill: function', dots])
+  })
+  it.each(['bash', 'zsh'].filter(has))('%s: a profile that put /usr/bin first gets the shims back just ahead of it, and nothing else moves', (shell) => {
+    const file = path.join(root, 'path.sh')
+    fs.writeFileSync(file, killGuardShellFile(root, { send: 'echo SENT', shimDir: '/s b/launch-bin' }))
+    const after = (p: string) => spawnSync(shell, ['-c', `PATH=$1; . '${file}'; echo "$PATH"`, 'x', p], { env: taskEnv(), encoding: 'utf8' }).stdout.trim()
+    const S = '/s b/launch-bin'
+    expect(after(`/me/bin:/usr/bin:/bin:${S}:/x`)).toBe(`/me/bin:${S}:/usr/bin:/bin:${S}:/x`)
+    expect(after(`/bin:/me:/usr/bin:${S}`)).toBe(`${S}:/bin:/me:/usr/bin:${S}`)
+    for (const same of [`${S}:/usr/bin:/bin`, `/fake:${S}:/usr/bin`, '/usr/bin:/bin', `/me/bin:${S}`, `/fake:/usr/bin2:${S}:/bin`]) expect(after(same)).toBe(same)
+    expect(after(after(`/usr/bin:${S}`))).toBe(`${S}:/usr/bin:${S}`)
   })
   it('off takes its files away, so what already names them loads nothing', () => {
     const shim = path.join(root, 'off', 'launch-bin'), dir = path.join(root, 'off', 'kill-guard')
@@ -401,8 +464,9 @@ describe('its files and variables', () => {
     }
   })
   it('an app opened from a session or a host_exec run gets the person\'s own values back', () => {
-    const mine = { BASH_ENV: '/me/rc', PYTHONPATH: '/me/py', NODE_OPTIONS: '--max-old-space-size=9', PATH: '/usr/bin:/bin' }
-    for (const own of [mine, { PATH: '/usr/bin:/bin' }] as Array<Record<string, string>>) {
+    // SHLVL is the level a shell has anyway: an app keeps it.
+    const mine = { SHLVL: '1', BASH_ENV: '/me/rc', PYTHONPATH: '/me/py', NODE_OPTIONS: '--max-old-space-size=9', PATH: '/usr/bin:/bin' }
+    for (const own of [mine, { SHLVL: '1', PATH: '/usr/bin:/bin' }] as Array<Record<string, string>>) {
       const run = { ...own, ...killGuardEnv(own, '/g/kill-guard', true, { claude: true, zdotdir: true }), ...killGuardNodeEnv(own, '/g/kill-guard', true) }
       expect(withoutGuardVars(run)).toEqual(own)
       const names = ['BASH_ENV', 'CLAUDE_ENV_FILE', 'ZDOTDIR', 'PYTHONPATH', 'NODE_OPTIONS', 'BUN_OPTIONS']

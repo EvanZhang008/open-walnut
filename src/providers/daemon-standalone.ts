@@ -169,7 +169,7 @@ import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createStateFileWriter, sweepStaleTemps } from './state-file-writer-core.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
-import { KILL_GUARD_DIRNAME, dropKillGuard, killGuardEnv, killGuardNodeEnv, killGuardThere, removeKillGuard, writeKillGuard } from './kill-guard-core.js'
+import { KILL_GUARD_DIRNAME, dropGuardVars, dropKillGuard, killGuardEnv, killGuardNodeEnv, killGuardThere, removeKillGuard, writeKillGuard } from './kill-guard-core.js'
 import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
 import { createHostMcp } from './host-mcp-core.js'
 import { createHostHttp } from './host-http-core.js'
@@ -408,6 +408,7 @@ const KILL_GUARD_DIR = path.join(path.dirname(TASK_DIR_ROOT), KILL_GUARD_DIRNAME
 const killGuardOn = daemonEnv.WALNUT_KILL_GUARD !== '0'
 // This process owns what it signals; started from inside a session, it is not that session's.
 dropKillGuard()
+dropGuardVars(daemonEnv)
 /** Its files are there, written again when something took them: Node starts with no file it was told to load. */
 function killGuardReady(): boolean {
   if (!killGuardOn) return false

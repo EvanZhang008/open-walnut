@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { dropKillGuard } from '../providers/kill-guard-core.js'
+import { dropGuardVars, dropKillGuard } from '../providers/kill-guard-core.js'
 import { takeExitOnOrphanRequest, watchForOrphan } from '../lib/exit-on-orphan.js'
 import { SESSION_IDENTITY_KEYS } from '../providers/session-env.js'
 import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
@@ -36,6 +36,7 @@ export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.
   // CLAUDE_CODE_CHILD_SESSION on every process it starts): session-env.ts names them all.
   for (const k of SESSION_IDENTITY_KEYS) delete env[k]
   // And the check of an agent's kills, which asks whose a process is by that identity (kill-guard-core.ts).
+  dropGuardVars(env)
   if (env === process.env) dropKillGuard()
 }
 

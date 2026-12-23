@@ -23,6 +23,7 @@ import { countSyncChildProcessCalls } from '../helpers/sync-child-process-calls.
 
 /** Per file of the runtime's import graph: the synchronous child-process call sites it may keep. */
 const ALLOWED: Record<string, { count: number; why: string }> = {
+  'src/providers/kill-guard-core.ts': { count: 1, why: 'a line of the preload text written for an agent\'s own Node and Bun programs (their process.kill is synchronous); the runtime never runs it' },
   'src/lib/account.ts': { count: 1, why: 'the account entry (`id -P`): ONE cached child per process, first asked at boot' },
   'src/providers/daemon-child-spawn.ts': { count: 2, why: 'the wrapper that gives the runtime\'s children its env and umask; it forwards calls and makes none' },
   'src/providers/daemon-core.ts': { count: 1, why: 'defaultReadStartTime, the service programs\' reader; no runtime module names it (hold 2)' },

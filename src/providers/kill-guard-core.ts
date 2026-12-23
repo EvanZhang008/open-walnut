@@ -61,6 +61,7 @@ export const STOP_TREE = 'walnut-stop-tree'
 export const KILL_SHIM_COMMANDS = ['kill', 'pkill', 'killall', STOP_TREE] as const
 /** Everything else, beside the page silencer in the host's state dir (pw-silence-core.ts): a NODE_OPTIONS file that a /tmp sweep took would stop every Node program. */
 export const KILL_GUARD_DIRNAME = 'kill-guard'
+const OWN = `/${KILL_GUARD_DIRNAME}/`
 
 export interface KillGuardOptions {
   /** Prints `pid ppid pgid comm` per process (tests give a made-up table). */
@@ -86,8 +87,10 @@ const shq = (s: string) => `'${s.split("'").join(`'\\''`)}'`
 /** An engine's CLI by command line: another session's is never an agent's to signal, even one of the same task. */
 const ENGINE_NAMES = 'claude|codex|codex-app-server|gemini|kiro-cli[^ /]*|opencode|goose|antigravity|agy'
 const ENGINE_ARGS = `(^|/)(${ENGINE_NAMES})( |$)|acp-worker`
+/** What a host's own server program is called in a process table. */
+const PROGRAM = 'daemon'
 /** Engines and Walnut servers: never signalled when this task did not start them, with or without a reason. */
-const PROTECTED_ARGS = ENGINE_ARGS + '|(^|/)walnut[^ /]*( [^ ]*)? (web|daemon|serve|--session-host)|(^|/)daemon --|open-walnut[^ ]*/daemon|open-walnut[^ ]*/dist-bin/|/Walnut[.]app/Contents/MacOS/|(^|/)(systemd|launchd|sshd|dockerd|containerd)( |$)'
+const PROTECTED_ARGS = `${ENGINE_ARGS}|(^|/)walnut[^ /]*( [^ ]*)? (web|${PROGRAM}|serve|--session-host)|(^|/)${PROGRAM} --|open-walnut[^ ]*/${PROGRAM}|open-walnut[^ ]*/dist-bin/|/Walnut[.]app/Contents/MacOS/|(^|/)(systemd|launchd|sshd|dockerd|containerd)( |$)`
 /** The same by bare name, for a walk up from the caller. */
 const STOP_NAMES = `^(${ENGINE_NAMES}|daemon|walnut.*|Walnut|systemd|launchd|sshd|init)$`
 
@@ -402,12 +405,25 @@ export function killShimScript(command: string, guardDir: string): string {
  * of ten real kills are `kill -0`). A missing guard (its dir swept) refuses only a list or a group.
  * `sh` run by name goes through a bash that exports the function, which bash running as sh takes in
  * (macOS, Amazon Linux); /bin/sh by its path, since a person's PATH may hold a `sh` that is zsh.
- * `zsh` run by name gets its own start file.
+ * `zsh` run by name gets its own start file. A profile that put /usr/bin back in front of `shimDir`
+ * (then `xargs kill` runs the system's) gets it moved just ahead of that, behind whatever stands before;
+ * a PATH that no longer names it at all is left as it is.
  */
-export function killGuardShellFile(guardDir: string, options: { send?: string } = {}): string {
+export function killGuardShellFile(guardDir: string, options: { send?: string; shimDir?: string } = {}): string {
   const guard = shq(`${guardDir}/${KILL_GUARD_SCRIPT}`)
   const own = shq(`${guardDir}/shell.sh`)
   const send = options.send ?? 'builtin kill'
+  const path = !options.shimDir ? '' : `__walnut_s=${shq(options.shimDir)}; __walnut_p=":\${PATH-}:"
+case "$__walnut_p" in *":$__walnut_s:"*)
+  __walnut_a="\${__walnut_p%%":$__walnut_s:"*}:"
+  __walnut_u="\${__walnut_a%%:/usr/bin:*}"; __walnut_b="\${__walnut_a%%:/bin:*}"
+  if [ "\${#__walnut_b}" -lt "\${#__walnut_u}" ]; then __walnut_u=$__walnut_b; fi
+  if [ "$__walnut_u" != "$__walnut_a" ]; then
+    __walnut_p="$__walnut_u:$__walnut_s\${__walnut_p#"$__walnut_u"}"; __walnut_p=\${__walnut_p#:}; export PATH="\${__walnut_p%:}"
+  fi ;;
+esac
+unset __walnut_s __walnut_p __walnut_a __walnut_u __walnut_b
+`
   return `# Written by Walnut's host server (src/providers/kill-guard-core.ts): kill checks its targets first.
 unalias kill sh zsh 2>/dev/null || : # above the block: an alias is read into a function's name as it is parsed
 if [ -n "\${BASH_VERSION-}\${ZSH_VERSION-}" ]; then
@@ -427,13 +443,13 @@ kill() {
 sh() {
   if [ -r ${own} ] && command -v bash >/dev/null 2>&1; then command bash -c '. "$1"; shift; exec /bin/sh "$@"' sh ${own} "$@"; else command sh "$@"; fi
 }
-zsh() { WALNUT_USER_ZDOTDIR=\${ZDOTDIR-} ZDOTDIR=${shq(`${guardDir}/zsh`)} command zsh "$@"; }
+zsh() { case "\${ZDOTDIR-}" in *${OWN}*) ZDOTDIR=${shq(`${guardDir}/zsh`)} command zsh "$@" ;; *) WALNUT_USER_ZDOTDIR=\${ZDOTDIR-} ZDOTDIR=${shq(`${guardDir}/zsh`)} command zsh "$@" ;; esac; }
 if [ -n "\${BASH_VERSION-}" ]; then
   export -f kill
   if [ -z "\${__walnut_user_env-}" ] && [ -n "\${WALNUT_USER_BASH_ENV-}" ] && [ "$WALNUT_USER_BASH_ENV" != ${own} ] && [ -r "$WALNUT_USER_BASH_ENV" ]; then __walnut_user_env=1; . "$WALNUT_USER_BASH_ENV"; fi
 fi
 export BASH_ENV=${own}
-fi
+${path}fi
 :
 `
 }
@@ -445,13 +461,26 @@ if [ -n "\${WALNUT_USER_CLAUDE_ENV_FILE-}" ] && [ -r "$WALNUT_USER_CLAUDE_ENV_FI
 `
 }
 
-/** A zsh started with ZDOTDIR here: back to the person's own dotfiles at once, then the shell file. */
-export function killGuardZshenv(guardDir: string): string {
-  return `if [ -n "\${WALNUT_USER_ZDOTDIR-}" ]; then export ZDOTDIR="$WALNUT_USER_ZDOTDIR"; else unset ZDOTDIR; fi
-unset WALNUT_USER_ZDOTDIR
-[ -r "\${ZDOTDIR:-$HOME}/.zshenv" ] && . "\${ZDOTDIR:-$HOME}/.zshenv"
-[ -r ${shq(`${guardDir}/shell.sh`)} ] && . ${shq(`${guardDir}/shell.sh`)}
-:
+/** The files zsh reads from ZDOTDIR, in the order it reads them. */
+const ZSH_FILES = ['.zshenv', '.zprofile', '.zshrc', '.zlogin', '.zlogout'] as const
+
+/**
+ * One start file of a zsh whose ZDOTDIR is the guard's: the person's own file of that name, with their
+ * ZDOTDIR while it runs, then the shell file (a profile may have put another PATH in front). ZDOTDIR
+ * stays the guard's, so a zsh that this one starts by its path loads it too: Codex runs a command as
+ * `zsh -c '<its snapshot>; exec /bin/zsh -c <command>'` (2026-12-23: only the outer one had the check).
+ * Read only: an installer that adds a line to `$ZDOTDIR/.zshrc` fails, rather than lose the line at the
+ * next write here. A ZDOTDIR the person's .zshenv sets without export is exported from then on.
+ */
+export function killGuardZshFile(guardDir: string, name: string): string {
+  const zsh = shq(`${guardDir}/zsh`)
+  const shell = shq(`${guardDir}/shell.sh`)
+  return `# Written by Walnut's host server (src/providers/kill-guard-core.ts): your own ${name}, then the kill check.
+case "\${WALNUT_USER_ZDOTDIR-}" in ''|*${OWN}*) unset ZDOTDIR ;; *) export ZDOTDIR="$WALNUT_USER_ZDOTDIR" ;; esac
+${name === '.zshrc' ? `case "\${HISTFILE-}" in ${zsh}/*) HISTFILE="\${ZDOTDIR:-$HOME}/.zsh_history" ;; esac # macOS's /etc/zshrc named it by ZDOTDIR\n` : ''}[ -r "\${ZDOTDIR:-$HOME}/${name}" ] && . "\${ZDOTDIR:-$HOME}/${name}"
+if [ -n "\${ZDOTDIR-}" ]; then export WALNUT_USER_ZDOTDIR="$ZDOTDIR"; else unset WALNUT_USER_ZDOTDIR; fi
+[ -r ${shell} ] && . ${shell}
+export ZDOTDIR=${zsh}
 `
 }
 
@@ -566,13 +595,13 @@ _walnut_next_sitecustomize()
 }
 
 /** Every file of the guard, by path: `exec` ones are run, the rest only read. */
-export function killGuardFiles(shimDir: string, guardDir: string): Array<{ path: string; text: string; exec: boolean }> {
+export function killGuardFiles(shimDir: string, guardDir: string): Array<{ path: string; text: string; exec: boolean; readOnly?: boolean }> {
   return [
     { path: `${guardDir}/${KILL_GUARD_SCRIPT}`, text: killGuardScript(), exec: true },
     ...KILL_SHIM_COMMANDS.map((c) => ({ path: `${shimDir}/${c}`, text: killShimScript(c, guardDir), exec: true })),
-    { path: `${guardDir}/shell.sh`, text: killGuardShellFile(guardDir), exec: false },
+    { path: `${guardDir}/shell.sh`, text: killGuardShellFile(guardDir, { shimDir }), exec: false },
     { path: `${guardDir}/claude-env.sh`, text: killGuardClaudeEnvFile(guardDir), exec: false },
-    { path: `${guardDir}/zsh/.zshenv`, text: killGuardZshenv(guardDir), exec: false },
+    ...ZSH_FILES.map((f) => ({ path: `${guardDir}/zsh/${f}`, text: killGuardZshFile(guardDir, f), exec: false, readOnly: true })),
     { path: `${guardDir}/node.cjs`, text: killGuardNodePreload(guardDir), exec: false },
     { path: `${guardDir}/python/sitecustomize.py`, text: killGuardPython(guardDir), exec: false },
   ]
@@ -588,7 +617,7 @@ export function writeKillGuard(fs: GuardFs, shimDir: string, guardDir: string, n
   try {
     for (const d of [shimDir, guardDir, `${guardDir}/zsh`, `${guardDir}/python`]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
     for (const f of killGuardFiles(shimDir, guardDir)) {
-      const mode = f.exec ? 0o755 : 0o644
+      const mode = f.exec ? 0o755 : f.readOnly ? 0o444 : 0o644
       let have: string | null = null
       try { have = fs.readFileSync(f.path, 'utf8') } catch { /* none yet */ }
       if (have === f.text) continue
@@ -604,7 +633,7 @@ export function writeKillGuard(fs: GuardFs, shimDir: string, guardDir: string, n
 
 /** Whether what a process is told to load is there: Node and Bun do not start without a file they were given. */
 export function killGuardThere(fs: Pick<typeof import('node:fs'), 'existsSync'>, guardDir: string): boolean {
-  return [KILL_GUARD_SCRIPT, 'shell.sh', 'claude-env.sh', 'node.cjs', 'zsh/.zshenv'].every((f) => fs.existsSync(`${guardDir}/${f}`))
+  return [KILL_GUARD_SCRIPT, 'shell.sh', 'claude-env.sh', 'node.cjs', ...ZSH_FILES.map((f) => `zsh/${f}`)].every((f) => fs.existsSync(`${guardDir}/${f}`))
 }
 
 /**
@@ -644,6 +673,9 @@ export function killGuardEnv(base: Env, guardDir: string, on: boolean, use: { cl
     out.ZDOTDIR = `${guardDir}/zsh`
     const own = kept('ZDOTDIR', out.ZDOTDIR)
     if (own) out.WALNUT_USER_ZDOTDIR = own
+    // An engine starts its shells with a socket for stdin; bash takes one at the first level for a remote
+    // login and reads .bashrc instead of BASH_ENV, unless its parent was a shell already.
+    if (!(Number(base.SHLVL) >= 1)) out.SHLVL = '1'
   }
   return out
 }
@@ -658,8 +690,6 @@ export function killGuardNodeEnv(base: Env, guardDir: string, on: boolean): Reco
 
 /** The keys killGuardEnv and killGuardNodeEnv may set. */
 export const KILL_GUARD_KEYS = ['BASH_ENV', 'CLAUDE_ENV_FILE', 'ZDOTDIR', 'PYTHONPATH', 'NODE_OPTIONS', 'BUN_OPTIONS'] as const
-const OWN = `/${KILL_GUARD_DIRNAME}/`
-
 /** An env without the guard, the person's own values back: for an app an agent opens, which is then the person's. */
 export function withoutGuardVars(env: Env): Record<string, string> {
   const out: Record<string, string> = {}
@@ -676,6 +706,15 @@ export function withoutGuardVars(env: Env): Record<string, string> {
   if (out.NODE_OPTIONS?.includes(OWN)) rest('NODE_OPTIONS', out.NODE_OPTIONS.replace(/--require \S*\/kill-guard\/node\.cjs ?/g, '').trim())
   if (out.BUN_OPTIONS?.includes(OWN)) rest('BUN_OPTIONS', out.BUN_OPTIONS.replace(/--preload=\S*\/kill-guard\/node\.cjs ?/g, '').trim())
   return out
+}
+
+/** The same on `env` itself, for a Walnut server that starts inside a session: what it starts next is not that session's. */
+export function dropGuardVars(env: Env): void {
+  const own = withoutGuardVars(env)
+  for (const k of [...KILL_GUARD_KEYS, 'WALNUT_USER_BASH_ENV', 'WALNUT_USER_CLAUDE_ENV_FILE', 'WALNUT_USER_ZDOTDIR']) {
+    if (own[k] === undefined) delete env[k]
+    else env[k] = own[k]
+  }
 }
 
 /** withoutGuardVars in POSIX sh, for the launch shims (session-env.ts launchShimScript). */
