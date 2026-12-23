@@ -62,7 +62,6 @@ import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { useLabelReader } from '@/hooks/useEntityLabels';
 import { AgentText } from '@/components/common/AgentText';
-import { AgentText, AgentTextWords } from '@/components/common/AgentText';
 import { useEntityClickHandler } from '@/hooks/useEntityClickHandler';
 import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import { THREAD_LIST_SOURCE, threadAnswerSource, threadOpenerSource, threadStandInSource, threadSummarySource } from './thread-text-source';
