@@ -83,20 +83,14 @@ jobs:
   join:
     name: ${{ matrix.mac }} Mac${{ matrix.copy > 1 && format(' {0}', matrix.copy) || '' }}
     needs: connector
-    runs-on: ${{ matrix.runner }}
+    # Not macos-26-intel: its Terminal step ended red after 10 minutes there (2026-12-23, run 51429211919).
+    runs-on: macos-26
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
         mac: ${{ fromJSON(inputs.macs || '["fresh","existing","existing-swept"]') }}
         copy: ${{ fromJSON(inputs.copies || '[1]') }}
-        # GitHub often has no Apple silicon Mac to give (a job that gets none in 15 minutes is cancelled:
-        # existing-swept 5 times on 2026-12-23), and always had an Intel one. What macOS sweeps from
-        # /tmp does not depend on the chip, so that case runs on Intel; the other two stay on Apple silicon.
-        include:
-          - runner: macos-26
-          - mac: existing-swept
-            runner: macos-26-intel
     env:
       WALNUT_FROM: ${{ inputs.walnut || 'this-commit' }}
       # An older Walnut close to what long-running Macs have (October 6).
@@ -129,15 +123,14 @@ jobs:
           V=$(bun -e "const p=require('./package.json').version.split('-')[0].split('.').map(Number);p[2]++;console.log(p.join('.')+'-nightly.'+new Date().toISOString().slice(0,10).replace(/-/g,'')+'.'+(9000000+Number(process.env.GITHUB_RUN_NUMBER)))")
           echo "VERSION=$V" >> "$GITHUB_ENV"
           bun scripts/release-files.mjs stamp "$V"
-          T="darwin-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)"
-          WALNUT_VERSION_STAMPED=1 bun scripts/build-binary.mjs --target "$T"
+          WALNUT_VERSION_STAMPED=1 bun scripts/build-binary.mjs --target darwin-arm64
           git checkout -- package.json
           REL="$RUNNER_TEMP/release/v$V"
           mkdir -p "$REL"
-          gzip -9c dist-bin/walnut-$T > "$REL/walnut-$V-$T.gz"
+          gzip -9c dist-bin/walnut-darwin-arm64 > "$REL/walnut-$V-darwin-arm64.gz"
           {
-            printf '%s  %s\n' "$(shasum -a 256 "$REL/walnut-$V-$T.gz" | cut -d' ' -f1)" "walnut-$V-$T.gz"
-            printf '%s  %s\n' "$(shasum -a 256 dist-bin/walnut-$T | cut -d' ' -f1)" "walnut-$V-$T"
+            printf '%s  %s\n' "$(shasum -a 256 "$REL/walnut-$V-darwin-arm64.gz" | cut -d' ' -f1)" "walnut-$V-darwin-arm64.gz"
+            printf '%s  %s\n' "$(shasum -a 256 dist-bin/walnut-darwin-arm64 | cut -d' ' -f1)" "walnut-$V-darwin-arm64"
           } > "$REL/SHA256SUMS"
           cat "$REL/SHA256SUMS"
 

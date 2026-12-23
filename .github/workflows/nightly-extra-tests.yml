@@ -146,8 +146,9 @@ jobs:
   desktop-windows:
     name: Mac app windows (update, pop-out)
     if: github.event.schedule != '17 8 * * 0'
-    # Intel: GitHub often has no Apple silicon Mac to give, and the job is then cancelled with nothing run.
-    runs-on: macos-26-intel
+    # Not macos-26-intel, though GitHub often has no Apple silicon Mac to give: on 2026-12-23 the first
+    # alert sheet there took 9 minutes to show (the window tests wait 10 s) and ffmpeg had no bottle.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
