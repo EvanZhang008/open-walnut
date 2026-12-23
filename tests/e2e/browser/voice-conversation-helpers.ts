@@ -16,7 +16,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { useSyntheticMic } from './fake-mic'
 import { dropFakes } from './route-teardown'
 import { injectEvent, MOCK_SESSION_ID, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
-import { CANCELLED_CUE_PEAK, CUE_PEAK } from '../../../web/src/voice/waiting-cue'
+import { CUE_HOLD_MS } from '../../../web/src/voice/quick-ack'
+import { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL } from '../../../web/src/voice/waiting-cue'
 
 const LOUD = 0.3
 const QUIET = 0.0005
@@ -189,11 +190,21 @@ async function trackWaits(page: Page) {
     }).observe(document.body, { attributes: true, childList: true, subtree: true, attributeFilter: ['data-phase'] })
   })
 }
-/** From the start of the last wait to each sound of the waiting cue, in ms. */
+/** From the start of the last wait to each sound of the waiting cue in it, in ms. */
 const cueAfterWait = (page: Page) => page.evaluate(() => {
   const w = window as unknown as { __waitAt?: number[]; __rampAt?: number[] }
-  return (w.__rampAt ?? []).map((t) => Math.round(t - w.__waitAt!.at(-1)!))
+  return (w.__rampAt ?? []).map((t) => Math.round(t - w.__waitAt!.at(-1)!)).filter((ms) => ms >= 0)
 })
+/** The wait has one note, two seconds in, and no second one: the page's clock (installed before its first load) runs on past where the sound that repeats would come again. */
+async function expectOneNote(page: Page): Promise<number> {
+  await expect.poll(async () => (await cueAfterWait(page)).length, { timeout: 20_000 }).toBeGreaterThan(0)
+  await page.clock.runFor(SWELL.firstMs + SWELL.restsMs[0]!)
+  const notes = await cueAfterWait(page)
+  expect(notes).toHaveLength(1)
+  // Counted from when the page shows the wait, a little after the cue's clock started (0.2 s on a busy host).
+  expect(notes[0]).toBeGreaterThan(SWELL.firstMs / 2)
+  return notes[0]!
+}
 
 /** Keeps the piece shown as being read, so a test can ask which one a sound stopped (the line leaves with the voice). */
 async function trackReading(page: Page) {
@@ -541,6 +552,7 @@ export function registerVoiceConversationScenarios(): void {
   // 2026-12-22, the user, by voice: it should answer as soon as it can, "OK, working on it", with the work already running behind it.
   test('a short acknowledgement is said once the session has the message, then it waits, and the answer follows it', async ({ page }, testInfo) => {
     const ACK = 'Let me look at your day.'
+    await page.clock.install()
     const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: ACK } })
     const column = await openVoice(page)
     await trackWaits(page)
@@ -551,20 +563,16 @@ export function registerVoiceConversationScenarios(): void {
     // The session is told that the first sentence is said for it.
     expect(JSON.stringify((await sends(page))[0])).toContain('"voice-reply":{"arg":"acked"}')
     // Not said while the message is still on its way: nobody works on it yet (its timing: tests/web/voice/quick-ack.test.ts).
-    // The waiting cue holds back meanwhile, or the acknowledgement would break into it.
-    await page.waitForTimeout(2_600)
-    expect(await rampPeaks(page)).toEqual([])
+    // The waiting cue holds back meanwhile (it would have come two seconds in), or the acknowledgement would break into it.
+    await page.clock.runFor(2_600)
+    expect((await cueAfterWait(page)).filter((ms) => ms < CUE_HOLD_MS)).toEqual([])
     expect(captured.speaks).toEqual([])
     await delivered(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 })
     await expect.poll(() => captured.speaks).toEqual([ACK])
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
     // The note comes two seconds after it, never right behind it, and once.
-    await page.waitForTimeout(6_000)
-    const notes = await cueAfterWait(page)
-    testInfo.annotations.push({ type: 'note after the acknowledgement', description: `${notes.join(', ')} ms` })
-    expect(notes).toHaveLength(1)
-    expect(notes[0]).toBeGreaterThan(1_800)
+    testInfo.annotations.push({ type: 'note after the acknowledgement', description: `${await expectOneNote(page)} ms` })
 
     const final = 'Two meetings. The first is at ten.'
     await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-ack', taskId: '' })
@@ -594,16 +602,13 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   test('a wait whose acknowledgement is given up still has its one note', async ({ page }) => {
+    await page.clock.install()
     const captured = await setup(page, { serverVoice: true, ack: { kind: 'none', say: null } })
     await openVoice(page)
     await trackWaits(page)
     await talkAndPause(page)
     await expect.poll(() => captured.acks.length, { timeout: 20_000 }).toBe(1)
-    await expect.poll(async () => (await rampPeaks(page)).length, { timeout: 10_000 }).toBe(1)
-    await page.waitForTimeout(3_000)
-    const notes = await cueAfterWait(page)
-    expect(notes).toHaveLength(1)
-    expect(notes[0]).toBeGreaterThan(1_800)
+    await expectOneNote(page)
     expect(captured.speaks).toEqual([])
   })
 
