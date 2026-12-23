@@ -144,6 +144,8 @@ struct OrgThreadsView: View {
     /// the screen held still (`OrgThreadFeed`, `OrgThreadFeedHold`).
     private var feedOn: Bool { ServerClientSettings.shared.isOn(OrgThreadFeed.flagID) }
     @State private var feed = OrgThreadFeedHold()
+    /// The cards built now: those near his screen (`OrgCardWindow`).
+    @State private var cardWindow = OrgCardWindow()
     /// Bumped when the cards waiting or the top dot change: the list draws again.
     @State private var feedTick = 0
     /// The list's first draw, a few cards a frame until it is whole (`OrgThreadsFirstDraw`).
@@ -294,6 +296,12 @@ struct OrgThreadsView: View {
             tasks.taskRows.row(id)?.parentTaskId
         }
         // The first draw lays out a few cards a frame (`OrgThreadsFirstDraw`); drawn whole, every card.
+        let _ = {
+            guard feedOn else { return }
+            if !firstDraw.whole { cardWindow.opens = true }
+            cardWindow.isPaging = { [weak feed] in feed?.isPaging == true }
+            cardWindow.grewAbove = { [weak feed] in feed?.grewAbove(in: $0, by: $1) }
+        }()
         let first = firstDraw.draw(firstDraw.whole ? [] : firstDrawOrder(sections, now: now), focus: cameBack || owesFocus ? focusThreadId : store.leftAt ?? focusThreadId)
         let fillKey = store.threads != nil && first.fills ? first : nil
         // Worked out once for every card of this draw: each card's own approvals (a card compares
@@ -365,6 +373,7 @@ struct OrgThreadsView: View {
                 // the scroll view the keeper moves (threads_feed_stable).
                 .coordinateSpace(.named(OrgThreadFeedHold.space))
                 .background { if feedOn { OrgThreadFeedScrollProbe(hold: feed).frame(width: 0, height: 0) } }
+                .background { OrgCardWindowProbe(window: cardWindow).frame(width: 0, height: 0) }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if feedOn { feed.laidOut(contentEnd: $0 - 12) } }
                 .overlay(alignment: .top) {
                     // A section none of whose rows is drawn yet: its dot where it will start.
@@ -388,6 +397,7 @@ struct OrgThreadsView: View {
                 OrgThreadFeedView(offset: g.contentOffset.y, top: g.contentOffset.y + g.contentInsets.top,
                                   bottom: g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom)
             } action: { _, v in
+                cardWindow.scrolled()
                 if OrgPins.on { feed.pins.read(feed.scroll) }
                 // Kept also before the switch is read: the first draw with it on knows where he is.
                 // Drawn again after this layout pass, never inside it (ScrollBottomTracking.swift).
@@ -526,6 +536,7 @@ struct OrgThreadsView: View {
         .environment(\.orgAckRestoreFocus, ackRestoreFocus)
         .environment(\.orgFeedHold, feedOn ? feed : nil)
         .environment(\.orgDrawnOpen, drawnOpen)
+        .environment(\.orgCardWindow, cardWindow)
         .environment(\.orgPinBand, feedOn && OrgPins.on ? feed.pins : nil)
         // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
         // draws it as the list holds it (`OrgAckStay.Stays.settle`).
@@ -592,7 +603,7 @@ struct OrgThreadsView: View {
             let p = k.split(separator: "\n", maxSplits: 1).map(String.init)
             return p.count == 2 && p[0] == t.id ? p[1] : nil
         }) }
-        return OrgThreadCard(
+        let drawnCard = OrgThreadCard(
             thread: t, all: store.threads ?? [], shared: shared, name: name, now: now, snoozed: snoozed,
             busy: store.busyThreadId == t.id, canFollowUp: sessionId != nil,
             opensAt: t.id == focusThreadId && activeFocus?.at != store.spentFocus ? activeFocus?.at : nil, compact: compact, followUpSentAt: store.followUpSentAt[t.id],
@@ -674,8 +685,13 @@ struct OrgThreadsView: View {
             moveTargets: layersOn && t.owner == nil && t.closed == nil ? OrgThreadLayers.moveTargets(store.threads ?? [], threadId: t.id) : nil,
             onMove: { target in move(t, under: target) }
         )
-        // Drawn again only when what it shows changed (`OrgThreadCardEquality.swift`).
-        .equatable()
+        // Its views only while it is near his screen (`OrgCardWindow`).
+        let brought = focused || highlight?.threadId == t.id
+        return OrgWindowed(window: cardWindow, key: feedKey ?? t.id, thread: t.id, shows: t, held: brought || leaving, identifier: "org.thread.\(t.id)") {
+            // Drawn again only when what it shows changed (`OrgThreadCardEquality.swift`).
+            drawnCard.equatable()
+        }
+        .onChange(of: brought, initial: true) { _, on in if on { cardWindow.keep(t.id) } }
         // Fading as the timer ends (greyed, its controls take no touch: `OrgAckStayHidden`).
         // A copy in Watching stays there when the timer ends: only its grey goes.
         .opacity(ackFading.contains(t.id) && !compact ? 0 : 1)
@@ -718,7 +734,11 @@ struct OrgThreadsView: View {
         guard !Task.isCancelled else { return }
         firstDraw.grow(after: d)
         // Whole now: the next draw has no fill frame, so the probe notes it here.
-        if firstDraw.whole, let step = firstDraw.noteStep(d) { OrgThreadsPerf.step(step) }
+        if firstDraw.whole {
+            if let step = firstDraw.noteStep(d) { OrgThreadsPerf.step(step) }
+            // Every card has its place: one that comes from now on is laid out as it comes.
+            Task { try? await Task.sleep(for: .milliseconds(500)); cardWindow.opens = false }
+        }
     }
 
     /// Where the node's chat runs, for the cards' `/` lists (read once a draw: `drawn`).

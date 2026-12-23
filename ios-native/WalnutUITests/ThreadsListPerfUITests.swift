@@ -177,19 +177,19 @@ final class ThreadsListPerfUITests: XCTestCase {
         fixture = server
     }
 
-    private func launch(_ extra: [String] = []) throws -> XCUIApplication {
+    private func launch(_ extra: [String] = [], on opened: String = firstDecision) throws -> XCUIApplication {
         let server = try XCTUnwrap(fixture).url
         let token = "chat-place-fixture"
         let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
                                        "-walnut.debugThreadsPerf", "YES",
-                                       "-walnut.debugThreadPush", "\(Self.taskID) \(Self.firstDecision)"] + extra)
+                                       "-walnut.debugThreadPush", "\(Self.taskID) \(opened)"] + extra)
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
             tokenField.tap()
             tokenField.typeText(token)
             app.buttons["setup.connect"].tap()
         }
-        XCTAssertTrue(element(app, "org.thread.\(Self.firstDecision)").waitForExistence(timeout: 60), "the heavy list did not show")
+        XCTAssertTrue(element(app, "org.thread.\(opened)").waitForExistence(timeout: 60), "the heavy list did not show")
         XCTAssertTrue(element(app, "debug.threadsPerf").waitForExistence(timeout: 10), "no perf probe (a DEBUG build?)")
         // The reveal's checks end, the reads land.
         Thread.sleep(forTimeInterval: 4)
@@ -275,7 +275,6 @@ final class ThreadsListPerfUITests: XCTestCase {
         shot(app, "heavy-scrolled")
     }
 
-    /// Taps `head` and waits until `card` is there (`shows`) or gone; prints the time and the counts.
     /// The list scrolls itself (a DEBUG driver, one step a frame at a fling's speed) with no test
     /// query meanwhile: an XCTest drag snapshots the whole accessibility tree around each gesture,
     /// which on this page holds the main thread longer than the scroll does, and his phone takes no
@@ -327,6 +326,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
     }
 
+    /// Taps `head` and waits until `card` is there (`shows`) or gone; prints the time and the counts.
     private func tapHead(_ app: XCUIApplication, _ head: XCUIElement, _ card: XCUIElement, shows: Bool, _ phase: String) {
         // From the list's top: an opened group brings its head to the top, under the page's floating
         // header, where a tap reaches the header (the head still reads as hittable there).
@@ -381,5 +381,83 @@ final class ThreadsListPerfUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         q = perf(app); report("type 23 characters", p, q)
         shot(app, "heavy-typing")
+    }
+
+    /// The card in the middle of the screen and its top, by one snapshot.
+    private func inTheMiddle(_ app: XCUIApplication) throws -> (id: String, top: CGFloat) {
+        let root = try app.snapshot()
+        let middle = root.frame.midY
+        let card = try XCTUnwrap(root.allNodes.first {
+            $0.identifier.hasPrefix("org.thread.th-") && $0.frame.minY <= middle && $0.frame.maxY >= middle
+        }, "no card in the middle of the screen")
+        // A space that stands for a far card has its name too, and no words.
+        XCTAssertTrue(root.allNodes.contains { $0.elementType == .staticText && !$0.label.isEmpty && abs($0.frame.midY - middle) < 200 },
+                      "\(card.identifier) is an empty space where he looks")
+        return (card.identifier, card.frame.minY)
+    }
+
+    /// One slow drag of the list, held at its end, from the page's edge (nothing there takes it).
+    private func dragDown(_ app: XCUIApplication, by dy: CGFloat) {
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: 260))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: .slow, thenHoldForDuration: 0.4)
+    }
+
+    /// The page opens in the middle of the list on cards above that were never laid out, each a space
+    /// of a guessed height (`OrgCardWindow`). As a finger brings them they take their own heights, and
+    /// what he sees moves by his finger alone: by the drag, and not at all once it rests.
+    func testDraggingUpIntoCardsNeverLaidOutMovesTheListByTheFingerAlone() throws {
+        try startFixture()
+        let app = try launch(on: Self.id(20))
+        let drag: CGFloat = 300
+        for n in 0..<12 {
+            let before = try inTheMiddle(app)
+            dragDown(app, by: drag)
+            let after = try XCTUnwrap(app.snapshot().first(id: before.id)?.frame.minY, "drag \(n): \(before.id) is gone")
+            // The first points of a drag tell it is one and move nothing.
+            XCTAssertEqual(after - before.top, drag, accuracy: 24, "drag \(n): the list moved by more than the finger")
+            Thread.sleep(forTimeInterval: 1)
+            let rested = try XCTUnwrap(app.snapshot().first(id: before.id)?.frame.minY)
+            XCTAssertEqual(rested, after, accuracy: 1, "drag \(n): the list moved with no finger on it")
+        }
+        shot(app, "dragged-up")
+    }
+
+    /// He looks at another tab, and goes home, and comes back: what he left is drawn.
+    func testTheCardsAreThereAfterAnotherTabAndTheHomeScreen() throws {
+        try startFixture()
+        let app = try launch(on: Self.id(20))
+        for _ in 0..<2 { fling(app, up: true) }
+        _ = try inTheMiddle(app)
+        app.tab(.inbox).tap()
+        Thread.sleep(forTimeInterval: 2)
+        app.tab(.chat).tap()
+        Thread.sleep(forTimeInterval: 2)
+        _ = try inTheMiddle(app)
+        shot(app, "back-from-inbox")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+        Thread.sleep(forTimeInterval: 2)
+        _ = try inTheMiddle(app)
+        for _ in 0..<3 { fling(app, up: true); _ = try inTheMiddle(app) }
+        shot(app, "back-from-home")
+    }
+
+    /// A card he wrote in keeps its words, however far he scrolls from it.
+    func testWordsInAFieldAreThereAfterScrollingFarAway() throws {
+        try startFixture()
+        let app = try launch()
+        let field = try XCTUnwrap(bringIntoSight(app, .textView) { id in
+            id.hasSuffix(".input") && (id.hasPrefix("org.thread.boxFollowUp.") || id.hasPrefix("org.thread.followUp."))
+        }, "no Follow up field in sight")
+        tap(app, at: field.frame)
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "no keyboard")
+        app.typeText("Thanks, go ahead")
+        for _ in 0..<8 { fling(app, up: true) }
+        shot(app, "far-away")
+        let el = element(app, field.id)
+        for _ in 0..<12 where !(el.exists && el.frame.minY > 100) { fling(app, up: false) }
+        XCTAssertEqual(element(app, field.id).value as? String, "Thanks, go ahead")
+        shot(app, "back-again")
     }
 }

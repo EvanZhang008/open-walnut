@@ -55,7 +55,7 @@ FAIL=0
 
 # ---------- L1: XCTest (WalnutTests) ----------
 if [ "$RUN_L1" = 1 ]; then
-  xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+  walnut_sim_boot "$UDID" || true
 
   echo "[L1] xcodegen generate + xcodebuild test (WalnutTests) on sim $UDID"
   (cd "$REPO/ios-native" && xcodegen generate >/dev/null \
@@ -85,7 +85,7 @@ if [ "$RUN_L2" = 1 ]; then
       || { echo "[L2] BUILD FAILED — see $WORK/l2-build.log"; tail -20 "$WORK/l2-build.log"; exit 1; }
   fi
 
-  xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
+  walnut_sim_boot "$UDID" || true
 
   echo "[L2] starting mock v1 server on :$MOCK_PORT (built-in 1000-msg mixed transcript + aggressive live stream)"
   # A mock server an earlier run left: stopped by the pid that run recorded, never by

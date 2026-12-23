@@ -3,7 +3,7 @@ import Darwin
 
 extension VoiceRecordingStore {
     /// Metadata evolves without making an older recording unreadable.
-    struct Sidecar: Codable {
+    struct Sidecar: Codable, Equatable {
         var v: Int = 3
         var createdAt: Date
         var reason: String
@@ -177,6 +177,8 @@ extension VoiceRecordingStore {
             try change(&side)
             side.v = 3
             side.audioFormat = audioURLUnlocked(id: id)?.pathExtension.lowercased() ?? side.audioFormat ?? "caf"
+            // What the file says already is not written again: a write syncs the disk twice.
+            guard side != existing else { return }
             try writeUnlocked(side, id: id)
         }
     }

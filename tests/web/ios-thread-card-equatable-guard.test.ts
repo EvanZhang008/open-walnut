@@ -85,10 +85,12 @@ describe('a thread card is compared by everything it shows', () => {
   })
 
   it('the list draws each card through the equatable gate', () => {
-    const at = card.indexOf('return OrgThreadCard(')
+    const at = card.indexOf('let drawnCard = OrgThreadCard(')
     expect(at).toBeGreaterThan(-1)
     const after = card.slice(at, card.indexOf('\n    }\n', at))
-    expect(after).toMatch(/\n\s*\)\n(?:\s*\/\/.*\n)*\s*\.equatable\(\)/)
+    // Drawn in one place, through the gate (`OrgWindowed` builds it only near his screen).
+    expect(after.match(/\bdrawnCard\b/g)).toHaveLength(2)
+    expect(after).toMatch(/\n\s*drawnCard\.equatable\(\)\n/)
   })
 })
 

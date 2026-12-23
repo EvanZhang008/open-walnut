@@ -49,6 +49,10 @@ struct OrgThreadBoxStack: View {
     var below: OrgBoxBelow? = nil
 
     @Environment(\.orgDrawnOpen) private var drawnOpen
+    @Environment(\.orgCardWindow) private var cardWindow
+    @Environment(\.orgCardWindowKey) private var windowKey
+    /// What a conversation's height comes from: its words, and whether it is drawn as read or as a line.
+    private struct Drawn: Equatable { let row: OrgThreadBoxes.Box; let read: Bool; let line: Bool }
     @State private var earlierOpen = false
     @State private var book = OrgLeaveBook<OrgThreadBoxes.Box>()
     /// The box Acknowledge the reader's focus is on, by box key: after he greys one box alone it goes
@@ -213,18 +217,22 @@ struct OrgThreadBoxStack: View {
                 let key = d.row.key
                 // One leaving as its grey box keeps the size it had: it is behind Earlier once it has gone.
                 let read = d.leave == nil && behind.contains(key)
-                OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: read,
-                                taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
-                                live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus,
-                                field: fieldOf(d.row, leaving: d.leave != nil),
-                                below: below, choices: below == nil ? nil : choicesOf(d.row, leaving: d.leave != nil),
-                                choseWord: choseWord, carried: read ? carriedAck(d.row) : nil, asLine: lines?.contains(key) ?? true,
-                                onReplySend: { phase in if case .started = phase { followed.insert(key) } else if case .notRead = phase { followed.remove(key) } })
-                    // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
-                    .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(OrgAckStay.stayKey(d.row)),
-                                                fading: fadingBoxes.contains(OrgAckStay.stayKey(d.row)),
-                                                followed: followedBoxes.contains(OrgAckStay.stayKey(d.row))))
-                    .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
+                // Its views only while it is near his screen (`OrgCardWindow`).
+                OrgWindowed(window: cardWindow, key: "\(windowKey)\n\(key)", thread: thread.id, shows: Drawn(row: d.row, read: read, line: lines?.contains(key) ?? true),
+                            held: d.leave != nil || liveIn(d.row, slot) != nil, identifier: "org.thread.box.\(d.row.kind.rawValue)", card: windowKey) {
+                    OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: read,
+                                    taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
+                                    live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus,
+                                    field: fieldOf(d.row, leaving: d.leave != nil),
+                                    below: below, choices: below == nil ? nil : choicesOf(d.row, leaving: d.leave != nil),
+                                    choseWord: choseWord, carried: read ? carriedAck(d.row) : nil, asLine: lines?.contains(key) ?? true,
+                                    onReplySend: { phase in if case .started = phase { followed.insert(key) } else if case .notRead = phase { followed.remove(key) } })
+                        // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
+                        .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(OrgAckStay.stayKey(d.row)),
+                                                    fading: fadingBoxes.contains(OrgAckStay.stayKey(d.row)),
+                                                    followed: followedBoxes.contains(OrgAckStay.stayKey(d.row))))
+                        .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
+                }
                 if below == nil, let c = choicesOf(d.row, leaving: d.leave != nil) { c }
             }
             // A box standing as its grey box above is not counted or drawn here until its box has gone:

@@ -103,6 +103,10 @@ struct LetterReplyField: UIViewRepresentable {
         let minHeight = max(font.lineHeight.rounded(.up) + inset, MessageBox.lineHeight)
         let linesHeight = (font.lineHeight * CGFloat(maxLines)).rounded(.up) + inset
         let cap = maxHeight.map { max(minHeight, min(linesHeight, $0.rounded(.down))) } ?? linesHeight
+        // An empty field is its least height: text layout is asked only for words. A page of threads holds
+        // dozens of empty fields, each measured several times a layout (2026-12-23, his own list:
+        // a sixth of the main thread's time while it scrolled).
+        guard uiView.hasText else { return CGSize(width: width, height: min(minHeight, cap)) }
         let fitting = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         return CGSize(width: width, height: min(max(fitting, minHeight), cap))
     }

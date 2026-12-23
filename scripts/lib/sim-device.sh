@@ -44,6 +44,7 @@
 #
 # After a successful walnut_sim_resolve:
 #   WALNUT_SIM_DEVICE   the UDID to drive, upper case
+#   walnut_sim_boot <udid>   boots it, and walnut_sim_release shuts it down again if it was down
 #   WALNUT_SIM_FROM     where it came from: argument | WALNUT_SIM_UDID | queue
 
 WALNUT_SIM_DEVICE=""
@@ -65,7 +66,28 @@ walnut_sim_queue_name() {
   printf '%s' "${WALNUT_SIM_QUEUE_NAME:-$(basename "${BASH_SOURCE[${#BASH_SOURCE[@]}-1]:-$0}" .sh)}"
 }
 
+# Boots the simulator $1 unless it is up, and remembers that this script did: walnut_sim_release
+# then shuts it down however the script ends. One that was up before stays up. A booted simulator
+# nobody uses held most of a Mac's runnable threads (2026-12-23).
+walnut_sim_boot() {
+  local udid="$1"
+  local state
+  state="$(xcrun simctl list devices | grep -F "($udid)")"
+  # Only one that was down is ours to shut down (another run may be booting it), and the queue powers
+  # the simulators it lends.
+  if [ -z "$WALNUT_SIM_LEASED" ] && [[ "$state" == *"(Shutdown)"* ]]; then
+    WALNUT_SIM_BOOTED="$udid"
+    trap walnut_sim_release EXIT
+    trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+  fi
+  xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1
+}
+
 walnut_sim_release() {
+  if [ -n "${WALNUT_SIM_BOOTED:-}" ]; then
+    xcrun simctl shutdown "$WALNUT_SIM_BOOTED" >/dev/null 2>&1 || true
+    WALNUT_SIM_BOOTED=""
+  fi
   [ -n "$WALNUT_SIM_LEASED" ] || return 0
   WALNUT_SIM_LEASED=""
   SIM_LANE="$WALNUT_SIM_LANE" bash "$WALNUT_SIM_QUEUE_SCRIPT" release --pid "$$" >/dev/null 2>&1 || true

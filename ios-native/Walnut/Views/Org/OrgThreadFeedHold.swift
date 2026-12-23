@@ -334,6 +334,16 @@ final class OrgThreadFeedHold {
     /// correction meanwhile glides too.
     func gliding(_ seconds: TimeInterval) { glide = (Date().addingTimeInterval(seconds), seconds) }
 
+    /// A conversation of card `key`, all of it above what he sees, grew by `dy`. The card stands where
+    /// it was, so when the screen is held by it alone its own report says nothing of it.
+    func grewAbove(in key: String, by dy: CGFloat) {
+        guard anchor?.key == key, abs(dy) > 0.5 else { return }
+        shift(by: dy)
+    }
+
+    /// The page scrolls itself now (`pageScrolls`): nothing holds the screen.
+    var isPaging: Bool { Date() < quietUntil }
+
     /// The page scrolls itself for a moment (a reveal, a dot's jump): no correction meanwhile.
     func pageScrolls(_ seconds: TimeInterval = 0.6) { quietUntil = max(quietUntil, Date().addingTimeInterval(seconds)) }
 
@@ -503,12 +513,18 @@ private struct OrgThreadFeedRowMark: ViewModifier {
     let hold: OrgThreadFeedHold
     let key: String
     @State private var by = UUID()
+    @State private var last = Last()
+    /// Where it was laid out last: a page behind another tab disappears and comes back laid out as it
+    /// was, which is no change of its place and reports none.
+    private final class Last { var frame: CGRect? }
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OrgThreadFeedHold.space)) } action: { hold.laidOut(key, by: by, frame: $0) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OrgThreadFeedHold.space)) } action: { last.frame = $0; hold.laidOut(key, by: by, frame: $0) }
             .onChange(of: key) { old, _ in hold.gone(old, by: by) }
-            .onDisappear { hold.gone(key, by: by) }
+            .onAppear { if let f = last.frame { hold.laidOut(key, by: by, frame: f) } }
+            // The app going to the background says so too, and never that it is back.
+            .onDisappear { if UIApplication.shared.applicationState != .background { hold.gone(key, by: by) } }
     }
 }
 

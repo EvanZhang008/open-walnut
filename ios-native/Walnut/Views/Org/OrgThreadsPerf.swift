@@ -12,6 +12,9 @@ enum OrgThreadsPerf {
         /// row's, a letter or card body's Markdown asked for, a Markdown parse (any caller), a reply
         /// box's body, a sections pass, a boxes pass.
         case list, card, boxStack, boxRow, markdown, parse, replyBox, sections, boxes
+        /// `OrgCardWindow`: a card and a conversation built again, one taken away, one built only to be
+        /// measured, everything laid out again (another width or text size).
+        case builtCard, builtBox, dropped, changed, remeasured
     }
 
     #if DEBUG
@@ -33,7 +36,7 @@ enum OrgThreadsPerf {
         guard on else { return }
         let ms = Int(Date().timeIntervalSince(LaunchTrace.processStart) * 1000)
         lock.lock(); defer { lock.unlock() }
-        if steps.count < 40 { steps.append("\(name)@\(ms)") }
+        if steps.count < 400 { steps.append("\(name)@\(ms)") }
         #endif
     }
 
@@ -132,6 +135,15 @@ enum OrgThreadsPerf {
     /// Seconds from that first read to the scroll (`-walnut.debugThreadsAutoScrollDelay`, at least 8):
     /// any snapshot reads the probe, the launch's too, so a test that first walks to its page asks for more.
     static let autoScrollDelay = max(UserDefaults.standard.double(forKey: "walnut.debugThreadsAutoScrollDelay"), 8)
+    /// `-walnut.debugScrollReport YES`: the scroll starts by itself (no test reads the probe) and its
+    /// numbers go to `tmp/scroll-report.txt` in the app's container, for a run with no XCTest in it
+    /// (`scripts/ios-perf/real-scroll.sh`, on a real server's own tasks).
+    static let reports = UserDefaults.standard.bool(forKey: "walnut.debugScrollReport")
+    static func writeReport(_ line: String) {
+        guard reports else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("scroll-report.txt")
+        try? Data((line + "\n").utf8).write(to: url)
+    }
 
     /// Scrolls the tallest scroll view in the window down and up at a fling's speed, one step a frame.
     @MainActor final class Driver: NSObject {
@@ -144,6 +156,9 @@ enum OrgThreadsPerf {
         private var down = true
         /// Points a second (a quick fling's glide).
         private let speed: CGFloat = 2400
+        /// `-walnut.debugThreadsFlings YES`: a fling that slows down over a second, then a second's rest,
+        /// over and over, as a person reads; only the frames of the flings are counted.
+        private let flings = UserDefaults.standard.bool(forKey: "walnut.debugThreadsFlings")
 
         /// Its own frames while it scrolls: "frames/hitches/hitchMs/over50/over100/over250/worstMs/points".
         private(set) var stats = "none"
@@ -156,9 +171,15 @@ enum OrgThreadsPerf {
             armed = true
             Task { @MainActor [weak self, weak window] in
                 try? await Task.sleep(for: .seconds(OrgThreadsPerf.autoScrollDelay))
+                // `-walnut.debugScrollChat YES`: the chat under the Threads sheet the push opened.
+                if UserDefaults.standard.bool(forKey: "walnut.debugScrollChat") {
+                    window?.rootViewController?.dismiss(animated: false)
+                    try? await Task.sleep(for: .seconds(3))
+                }
                 guard let self, let window, let s = Self.tallest(in: window) else { return }
                 self.scroll = s
                 self.startAt = CACurrentMediaTime()
+                OrgThreadsPerf.writeReport("scrolling content=\(Int(s.contentSize.height)) \(OrgThreadsPerf.summary)")
                 let l = CADisplayLink(target: self, selector: #selector(self.tick(_:)))
                 l.add(to: .main, forMode: .common)
                 self.link = l
@@ -175,13 +196,39 @@ enum OrgThreadsPerf {
             return best
         }
 
+        /// `-walnut.debugScrollStops <n>`: then it stands at n places from the list's top to its end, three
+        /// seconds each, for a picture of every one: two builds' pictures show what one draws and the other not.
+        private func standAtStops(_ s: UIScrollView) {
+            let stops = UserDefaults.standard.integer(forKey: "walnut.debugScrollStops")
+            guard stops > 1 else { return }
+            Task { @MainActor in
+                for n in 0..<stops {
+                    let top = -s.adjustedContentInset.top
+                    let bottom = max(top, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
+                    s.setContentOffset(CGPoint(x: 0, y: (top + (bottom - top) * CGFloat(n) / CGFloat(stops - 1)).rounded()), animated: false)
+                    try? await Task.sleep(for: .seconds(1.5))
+                    OrgThreadsPerf.writeReport("stop=\(n) content=\(Int(s.contentSize.height))")
+                    try? await Task.sleep(for: .seconds(1.5))
+                }
+            }
+        }
+
         @objc private func tick(_ l: CADisplayLink) {
             guard let s = scroll else { l.invalidate(); return }
             let now = CACurrentMediaTime()
             defer { last = now }
             guard last > 0 else { return }
-            if now - startAt > OrgThreadsPerf.autoScrollSeconds { l.invalidate(); link = nil; return }
+            if now - startAt > OrgThreadsPerf.autoScrollSeconds {
+                l.invalidate()
+                link = nil
+                OrgThreadsPerf.writeReport("done content=\(Int(s.contentSize.height)) \(OrgThreadsPerf.summary)")
+                standAtStops(s)
+                return
+            }
             let gap = now - last
+            let phase = (now - startAt).truncatingRemainder(dividingBy: 2)
+            // A frame that began in the fling is the fling's, however long it took.
+            if flings, (last - startAt).truncatingRemainder(dividingBy: 2) >= 1 { return }
             let expected = max(l.targetTimestamp - l.timestamp, 1.0 / 120)
             frames += 1
             if gap > expected * 1.5 {
@@ -197,7 +244,8 @@ enum OrgThreadsPerf {
             let top = -s.adjustedContentInset.top
             let bottom = max(top, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
             // At most two frames' worth a step, so a long frame never jumps the page by a screen.
-            let step = speed * CGFloat(min(now - last, 1.0 / 30))
+            let now60 = flings ? (phase < 1 ? 5200 * CGFloat(exp(-3 * phase)) : 0) : speed
+            let step = now60 * CGFloat(min(now - last, 1.0 / 30))
             var y = s.contentOffset.y + (down ? step : -step)
             if y >= bottom { y = bottom; down = false }
             if y <= top { y = top; down = true }
@@ -298,6 +346,10 @@ enum OrgThreadsPerf {
                     return OrgThreadsPerf.summary
                 }
                 set {}
+            }
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                if reports, autoScrollSeconds > 0, let w = window { Driver.shared.arm(in: w) }
             }
         }
         func makeUIView(context: Context) -> Element {

@@ -41,64 +41,90 @@ final class VoiceHistorySync {
                 if requestedAgain { requestedAgain = false; kick() }
             }
             let store = VoiceRecordingStore.shared
-            if !recovered {
-                let launchedAt = launchedAt
-                await Task.detached(priority: .utility) {
-                    for recording in store.history() where recording.reason == "recording" && recording.createdAt < launchedAt {
-                        store.preserve(id: recording.id, reason: "interrupted")
-                    }
-                }.value
-                recovered = true
-            }
-            let recordings = await Task.detached(priority: .utility) { store.history() }.value
+            let launchedAt = recovered ? nil : launchedAt
+            recovered = true
             lastError = nil
             if api == nil { api = WalnutAPI() }
             guard let api else { return }
-            for recording in recordings where recording.reason != "recording" {
-                do {
-                    let cloud = AppConfig.routes.first(where: { $0.kind == .cloud })?.origin
-                    if let cloud, recording.archiveState == "saved",
-                       !ServerRoute.sameOrigin(recording.archiveOrigin, cloud), recording.audioAvailable {
-                        var cloudCopy = recording
-                        cloudCopy.archiveOrigin = cloud
-                        let remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: cloudCopy)
-                        try store.markBackup(id: recording.id, serverID: remote.id, primarySaved: remote.primarySaved, origin: remote.archiveOrigin, storage: remote.storage)
-                        if recording.transcript == nil, let text = remote.text, !text.isEmpty {
-                            try store.saveRecoveredTranscription(id: recording.id, text: text)
-                        }
-                        continue
-                    }
-                    if recording.archiveState == "saved", let id = recording.serverID {
-                        var remote: VoiceArchiveRecord
-                        do {
-                            remote = try await api.voiceRecording(id: id, origin: recording.archiveOrigin)
-                        } catch let APIError.server(status, _, _, _, _) where status == 404 {
-                            remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: recording)
-                        } catch let error as APIError where VoiceRetryPlan.classify(error) == .transport && recording.audioAvailable {
-                            remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: recording)
-                        }
-                        if let text = recording.transcript, remote.text == nil {
-                            remote = try await api.saveVoiceTranscript(id: id, text: text, origin: remote.archiveOrigin)
-                        }
-                        try store.markBackup(id: recording.id, serverID: remote.id, primarySaved: remote.primarySaved, origin: remote.archiveOrigin, storage: remote.storage)
-                        if recording.transcript == nil, let text = remote.text, !text.isEmpty {
-                            try store.saveRecoveredTranscription(id: recording.id, text: text)
-                        }
-                        continue
-                    }
-                    guard FileManager.default.fileExists(atPath: recording.audioURL.path) else { continue }
-                    let remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: recording)
+            // Off the main thread from here to its end: every recording is a file read, an answer
+            // to decode and maybe a synced write, hundreds in a row, while he scrolls
+            // (2026-12-23: 503 recordings, one write to the disk each, on the main thread).
+            await Task.detached(priority: .utility) { [weak self] in
+                var recordings = store.history()
+                if let launchedAt {
+                    // The takes a crash left open, closed once a launch.
+                    let open = recordings.filter { $0.reason == "recording" && $0.createdAt < launchedAt }
+                    for recording in open { store.preserve(id: recording.id, reason: "interrupted") }
+                    if !open.isEmpty { recordings = store.history() }
+                }
+                await Self.pass(recordings, store: store, api: api) { failed in
+                    await self?.passed(failed: failed)
+                }
+            }.value
+        }
+    }
+
+    private func passed(failed: Bool) {
+        if failed {
+            lastError = "Backup hasn't finished. Recordings and text are kept on this iPhone."
+        } else {
+            revision += 1
+        }
+    }
+
+    /// One pass over `recordings`, the history.
+    nonisolated private static func pass(
+        _ recordings: [VoiceRecordingStore.Recording], store: VoiceRecordingStore, api: WalnutAPI, _ report: @Sendable (_ failed: Bool) async -> Void
+    ) async {
+        let startedAt = Date()
+        let cloud = AppConfig.routes.first(where: { $0.kind == .cloud })?.origin
+        let checks = VoiceArchiveChecks(server: cloud ?? AppConfig.serverURL?.absoluteString)
+        let due = checks.due(recordings, cloud: cloud, now: startedAt)
+        for recording in due.recordings {
+            do {
+                if let cloud, recording.archiveState == "saved",
+                   !ServerRoute.sameOrigin(recording.archiveOrigin, cloud), recording.audioAvailable {
+                    var cloudCopy = recording
+                    cloudCopy.archiveOrigin = cloud
+                    let remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: cloudCopy)
                     try store.markBackup(id: recording.id, serverID: remote.id, primarySaved: remote.primarySaved, origin: remote.archiveOrigin, storage: remote.storage)
                     if recording.transcript == nil, let text = remote.text, !text.isEmpty {
                         try store.saveRecoveredTranscription(id: recording.id, text: text)
                     }
-                    revision += 1
-                } catch {
-                    try? store.noteBackupFailure(id: recording.id, message: error.localizedDescription)
-                    lastError = "Backup hasn't finished. Recordings and text are kept on this iPhone."
-                    AppLog.warn("voice", "archive backup pending", ["id": recording.id, "error": error.localizedDescription])
+                    continue
                 }
+                if recording.archiveState == "saved", let id = recording.serverID {
+                    var remote: VoiceArchiveRecord
+                    do {
+                        remote = try await api.voiceRecording(id: id, origin: recording.archiveOrigin)
+                    } catch let APIError.server(status, _, _, _, _) where status == 404 {
+                        remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: recording)
+                    } catch let error as APIError where VoiceRetryPlan.classify(error) == .transport && recording.audioAvailable {
+                        remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: recording)
+                    }
+                    if let text = recording.transcript, remote.text == nil {
+                        remote = try await api.saveVoiceTranscript(id: id, text: text, origin: remote.archiveOrigin)
+                    }
+                    try store.markBackup(id: recording.id, serverID: remote.id, primarySaved: remote.primarySaved, origin: remote.archiveOrigin, storage: remote.storage)
+                    if recording.transcript == nil, let text = remote.text, !text.isEmpty {
+                        try store.saveRecoveredTranscription(id: recording.id, text: text)
+                    }
+                    if remote.text != nil { checks.confirmed(recording.id) }
+                    continue
+                }
+                guard FileManager.default.fileExists(atPath: recording.audioURL.path) else { continue }
+                let remote = try await api.archiveVoice(audioURL: recording.audioURL, recording: recording)
+                try store.markBackup(id: recording.id, serverID: remote.id, primarySaved: remote.primarySaved, origin: remote.archiveOrigin, storage: remote.storage)
+                if recording.transcript == nil, let text = remote.text, !text.isEmpty {
+                    try store.saveRecoveredTranscription(id: recording.id, text: text)
+                }
+                await report(false)
+            } catch {
+                try? store.noteBackupFailure(id: recording.id, message: error.localizedDescription)
+                await report(true)
+                AppLog.warn("voice", "archive backup pending", ["id": recording.id, "error": error.localizedDescription])
             }
         }
+        if due.whole { checks.passed(at: startedAt) }
     }
 }
