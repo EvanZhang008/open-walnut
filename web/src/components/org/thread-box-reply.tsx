@@ -23,7 +23,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { clearDraft, draftKey, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
+import { clearDraft, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { typingOutside } from '@/utils/focus-unless-typing';
 import { insideAwayHome } from '@/utils/home-away';
@@ -32,7 +32,7 @@ import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-f
 import type { WordsSend } from './answer-fields';
 import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
-import { cardDraftKey, cardTargetKey } from './thread-box-draft';
+import { boxReplyDraftKey, cardDraftKey, cardTargetKey } from './thread-box-draft';
 import { DECISION_FIELD } from './thread-decision-words';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
@@ -48,9 +48,6 @@ export interface BoxReplyTo {
   /** The open decision's own send, where it is not registered with the card's slot (a task below's own ask). */
   answer?: WordsSend;
 }
-
-/** Where a box's own reply waits until sent: never the key of an older version's box field, which the card's field gathers (thread-box-draft.ts). */
-export const boxReplyDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'reply', key);
 
 /**
  * What a reply from box `b` names: the box, and the time its Acknowledge drew when it has one. A box with

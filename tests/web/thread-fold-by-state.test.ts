@@ -495,6 +495,6 @@ describe('every kind of thread card folds through the one fold', () => {
   it('the list tells each card where it is drawn (Pending triage, an approval waiting on it, a stay of his press holding it)', () => {
     expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/foldPlace=\{\{ triage: triageIds\.has\(t\.id\), approval: waiting\.has\(t\.id\), stay: true \}\}/)
     // Whether his press holds the card the card reads itself, from the store its data-ack-stay reads (tests/web/ack-stay-one-source.test.ts).
-    expect(read(`${ORG}/thread-fold.tsx`)).toMatch(/useAckStaysOf\(\(m\) => m\.stays\.has\(t\.id\)\)[\s\S]*cardStartsFolded\(badge, place, pressHeld\)/)
+    expect(read(`${ORG}/thread-fold.tsx`)).toMatch(/useAckStaysOf\(\(m\) => m\.stays\.has\(t\.id\)\)[\s\S]*cardStartsFolded\(badge, place, pressHeld, below \?/)
   })
 })

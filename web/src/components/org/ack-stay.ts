@@ -54,7 +54,7 @@ import { FOLLOWED_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
-export { approvalNews, approvalRow, foldHeld, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, snoozeHeld, snoozeUndoOf, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
+export { approvalNews, approvalRow, foldHeld, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, readHeld, snoozeHeld, snoozeUndoOf, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;

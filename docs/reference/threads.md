@@ -2130,7 +2130,7 @@ Organize key (`threads_organize`, `ThreadOrganize.tsx`).
 list's own Clear all, with a kept room before it came and a focus rule after a press on it. With it
 the keys did not fit beside the count in a side pane, so every narrow pane had a row of two lines for
 good; the owner took the key out of the row. Clear all stays where it always was: on every greyed
-card, beside its Undo (`stay-label.tsx`, `useAckStay.tsx`, `threads_ack_clear`). A greyed box of a
+card, beside its Undo (`stay-label.tsx`, `useAckStay.tsx`, `threads_ack_clear`). (With `threads_keys_below` a card he acknowledged whole is one line at once, `thread-fold.tsx`: the line has both keys, and on a line under 600 px Undo alone.) A greyed box of a
 card that stays live offers it too, in its own label beside its Undo (`useBoxStay`): with the row's key
 gone, a list whose only greyed thing was one box had no Clear all anywhere. One rule for every stay of
 his own press: its label carries Undo and Clear all. In a box's foot the label is in the foot's flow,

@@ -78,7 +78,7 @@ export function keepAskFolds(place: string, max: number): void {
  * off, another tab on an older state) the fold holds by its signature and the kept value is left as it
  * is. His Show is unaffected.
  */
-export function useAskFold(place: string, id: string, signature: string, same: (kept: string, now: string) => boolean = SAME, startsFolded?: boolean, news?: string): { folded: boolean; byDefault: boolean; fold: () => void; show: () => void } {
+export function useAskFold(place: string, id: string, signature: string, same: (kept: string, now: string) => boolean = SAME, startsFolded?: boolean, news?: string): { folded: boolean; byDefault: boolean; fold: () => void; show: () => void; unshow: () => void } {
   const [at, setAt, clearAt] = usePageViewOf('ask-fold', place, id, '', isText);
   const byRule = startsFolded !== undefined;
   const [opened, setOpened, clearOpened] = usePageViewOf('ask-fold', `${place}${OPENED}`, byRule ? id : '', '', isText);
@@ -109,7 +109,9 @@ export function useAskFold(place: string, id: string, signature: string, same: (
     if (at !== '') clearAt();
     if (startsFolded && signature) setOpened(signature);
   }, [id, at, startsFolded, signature, clearAt, setOpened]);
-  return { folded: foldedByHim || byDefault, byDefault, fold, show };
+  // His Show goes, his fold stays as it is: the card starts by its rule again.
+  const unshow = useLeanCallback(() => { if (byRule && opened !== '') clearOpened(); }, [byRule, opened, clearOpened]);
+  return { folded: foldedByHim || byDefault, byDefault, fold, show, unshow };
 }
 
 /** `same` for a card of several asks whose signature is their ids, one per line (foldIds). */
@@ -128,7 +130,9 @@ export const FOLD_WORDS = 'top-thread-line-title';
  * drawn beside the Show button, never inside a button (their links open on their own); a click
  * elsewhere on the line shows the card too.
  */
-export function AskFoldLine({ testId, showTestId, words, mark, lead, extra, title = 'Show it again', onShow, className = '' }: {
+export function AskFoldLine({ testId, showTestId, words, mark, lead, extra, title = 'Show it again', onShow, live, className = '' }: {
+  /** Marks Show as a key that works on a greyed row (utils/stay-live.ts STAY_LIVE). */
+  live?: object;
   testId: string;
   showTestId: string;
   /** What it asks, in a span or AgentText with the FOLD_WORDS class. */
@@ -148,7 +152,7 @@ export function AskFoldLine({ testId, showTestId, words, mark, lead, extra, titl
       {lead && <><span className="ask-fold-lead">{lead}</span><span aria-hidden="true">{' · '}</span></>}
       {words}
       {extra}
-      <button type="button" className="btn btn-link btn-sm ask-fold-show" data-testid={showTestId} aria-expanded={false}
+      <button type="button" className="btn btn-link btn-sm ask-fold-show" data-testid={showTestId} aria-expanded={false} {...live}
         onClick={(e) => { e.stopPropagation(); onShow(); }} title={title}>Show</button>
     </div>
   );

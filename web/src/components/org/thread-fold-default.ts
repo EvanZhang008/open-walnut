@@ -64,9 +64,15 @@ export interface FoldPlace { triage?: boolean; approval?: boolean; stay?: boolea
  */
 export const OPEN_GROUPS: readonly ThreadGroup[] = ['read', 'needs'];
 
-/** Whether a card with this word starts folded where it is drawn (`held`: his press holds it in its list's stay). Pure but for the switch. */
-export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false): boolean {
-  if (place.triage || place.approval || (place.stay && held)) return false;
+/**
+ * Whether a card with this word starts folded where it is drawn (`held`: his press holds it in its list's
+ * stay; `status`: the thread's own status, given with threads_keys_below on: neither to read nor to decide,
+ * it has nothing for him and is one line, whatever group it is in). Pure but for the switch.
+ */
+export function cardStartsFolded(b: ThreadBadge, place: FoldPlace = {}, held = false, status?: string | null): boolean {
+  if (place.approval || (place.stay && held)) return false;
+  if (status && status !== 'read' && status !== 'decide') return true;
+  if (place.triage) return false;
   if ((holdingAckRead() || ackEveryCard()) && OPEN_GROUPS.includes(b.group)) return false;
   return CARD_STARTS[cardWord(b)] === 'folded';
 }

@@ -240,8 +240,8 @@ function LetterAnswer({ alert, failure, onSend, onWords }: FormProps & { onWords
     }, (err: unknown) => {
       const status = (err as { status?: number }).status;
       log.warn('org-page', 'org alert answer failed', { taskId: alert.taskId, shape: 'letter', letterId: letter.id, error: String(err) });
-      // Answered somewhere else: nothing is left to answer here.
-      if (status === 409) settle();
+      // Answered somewhere else: nothing is left to answer here, but what he wrote with it went nowhere.
+      if (status === 409) settle(words.trim() || images?.length ? { message: 'Already answered elsewhere. Your words are still here.' } : undefined);
       else settle({ message: 'Not sent. Try again.' });
     }); }, onSend(letter.actions?.find((a) => a.id === actionId)?.label));
   return (

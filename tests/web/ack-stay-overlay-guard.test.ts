@@ -12,6 +12,9 @@
  *    foot of a list's card the label takes the place of the Acknowledge and menu in the foot's flow
  *    (thread-ack-stay.css, "A box's foot"), so it can never cover the box's time; the foot's height is
  *    held there by the browser (tests/e2e/browser/thread-box-clear.spec.ts, at every width).
+ *  - with threads_keys_below a card's rows close up over the part that is gone (2026-12-23, the user of an
+ *    empty 110 px and 175 px beside his field: no holes): `display: none` on a part of a row that keeps its
+ *    height by the parts left in it (IN_ROW), no other property.
  * A new rule on a greyed card that sets another property fails here.
  */
 import { describe, expect, it } from 'vitest'
@@ -28,6 +31,9 @@ const STAY = /\[data-ack-stay(?:-box)?\]/
 const OWN_PARTS = /\.thread-ack-stay-label|\.thread-ack-stay-head|\.thread-ack-stay-ring/
 /** What a greyed card or box may set: how it looks, never where or how big it is. */
 const LOOK = /^(--[\w-]+|color|background(-color)?|border-color|box-shadow|opacity|visibility|pointer-events|cursor|filter)$/
+/** Parts of a row of a card with its keys at the bottom that may go: its status, its read keys, the card's black key and what stood for it. */
+const IN_ROW = /^\.org-thread\.is-keys-below\[data-ack-stay\] .*> (\.org-conversation-status|:is\(\.org-thread-entry-ack, \.org-thread-box-menu\)|\.org-thread-ack-all)$/
+const inRow = (r: Rule): boolean => r.props.every(([k, v]) => k === 'display' && v === 'none') && r.selector.split(/,\s*(?=\.org-thread)(?![^(]*\))/).every((s) => IN_ROW.test(s.trim()))
 
 type Rule = { file: string; selector: string; props: Array<[string, string]> }
 function rules(): Rule[] {
@@ -56,7 +62,7 @@ describe('the greyed stay is only a look over what he pressed', () => {
     const bad: string[] = []
     for (const r of stay) {
       // The label and what is inside it are drawn out of the flow (the last test holds that).
-      if (OWN_PARTS.test(r.selector)) continue
+      if (OWN_PARTS.test(r.selector) || inRow(r)) continue
       for (const [k, v] of r.props) {
         // Kept out of the way as it stands: relative only places what is drawn over it.
         if (k === 'position' && v === 'relative') continue
@@ -67,7 +73,7 @@ describe('the greyed stay is only a look over what he pressed', () => {
   })
 
   it('its controls are hidden with their room kept, never taken out of the flow', () => {
-    const hidden = stay.filter((r) => !OWN_PARTS.test(r.selector)).flatMap((r) => r.props.filter(([k]) => k === 'visibility' || k === 'display').map(([k, v]) => `${k}: ${v}`))
+    const hidden = stay.filter((r) => !OWN_PARTS.test(r.selector) && !inRow(r)).flatMap((r) => r.props.filter(([k]) => k === 'visibility' || k === 'display').map(([k, v]) => `${k}: ${v}`))
     expect(hidden).toContain('visibility: hidden')
     expect(hidden.filter((d) => d.startsWith('display'))).toEqual([])
   })

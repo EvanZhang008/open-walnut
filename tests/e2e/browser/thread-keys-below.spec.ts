@@ -15,7 +15,9 @@
  *  3. Reply on every status opens one field there; his words outlive an Acknowledge of another message;
  *     sent, they are filed under that message and stand on the card, the decision still open.
  *  4. The card of a task below: the same rows, field and Reply.
- *  5. The switch off: today's card.
+ *  5. A card he acknowledged whole (one message or two) is one line at once with its Undo, and
+ *     after a reload; what is under it stays where it was; Show opens it and Reply works.
+ *  6. The switch off: today's card.
  *
  * Stills of each step: test-results/keys-below/<step>-<width>.png.
  */
@@ -96,6 +98,12 @@ const pairCard = (card: (typeof PAIR)[number]) => ({
   ...base(threadId(1280, card), `Bulb order ${card}`), state: 'answered',
   messages: ([1, 2, 3] as const).map((n) => message(pairMsg(card, n), n, 60 - n * 10, `How many bulbs for bed ${n}?`, `Forty for bed ${n}, ten kept back.`)),
 })
+/** Cards with nothing left for him once he presses: one message, and two. */
+const ONE = 7, TWO = 8
+const readCard = (w: Width, card: number, title: string, n: 1 | 2 = 1) => ({
+  ...base(threadId(w, card), `${title} ${w}`), state: 'answered',
+  messages: [message(msg(w, card, 'short'), 1, 30, 'Is the pond net in place?', 'It is, pegged at the four corners.'), ...(n === 2 ? [message(msg(w, card, 'long'), 2, 20, 'And the pump?', 'Lifted out and dried.')] : [])],
+})
 const belowCard = (w: Width) => ({
   ...base(threadId(w, BELOW), `Pear trees ${w}`), ...decision(`ask-0000000d${TAG[w]}${BELOW}`, 'Which day do we prune the pears?'), by: `task:${lead.below}`,
   messages: [
@@ -119,7 +127,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w)]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2)]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -133,7 +141,7 @@ test.afterAll(async ({ request }) => {
   for (const id of [...made].reverse()) await removeTask(request, id)
 })
 
-type Stored = { id: string; state: string; options?: unknown[]; messages: Array<{ id: string; text: string; re?: string; readAt?: string; answers?: unknown }> }
+type Stored = { id: string; state: string; options?: unknown[]; messages: Array<{ id: string; text: string; re?: string; readAt?: string; answers?: unknown; replies?: Array<{ acted?: unknown }> }> }
 async function stored(request: APIRequestContext, task: string, id: string): Promise<Stored> {
   return (((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Stored[] }).threads).find((x) => x.id === id)!
 }
@@ -605,5 +613,58 @@ for (const width of WIDTHS) {
     await still(page, card, '10-below-replied', width)
     // Under the decision itself his words are its answer.
     await answersThere(page, request, card, lead.below, id, width === 1280 ? 'option' : 'send')
+  })
+}
+
+for (const width of WIDTHS) {
+  test(`${width}: a card with nothing left for him is one line at his Acknowledge and after a reload, and opens to a Reply`, async ({ page, request }) => {
+    for (const n of [ONE, TWO]) {
+      const id = threadId(width, n)
+      const card = await openCard(page, width, id)
+      const line = card.getByTestId('org-thread-folded'), acks = card.getByTestId('org-thread-entry-ack')
+      const press = async () => { await acks.first().click(); if (n === TWO) { await expect(line, 'one is still to read').toHaveCount(0); await acks.first().click() } }
+      await press()
+      await expect(line, `card ${n}: one line at once`).toBeVisible()
+      await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
+      expect((await card.boundingBox())!.height).toBeLessThan(60)
+      await page.screenshot({ path: `${STILLS}/read-line-${n}-${width}.png` })
+      await card.getByTestId('org-thread-show').click()
+      await expect(card.getByTestId('org-thread-boxes'), `card ${n}: Show opens it in the stay`).toBeVisible()
+      await card.getByTestId('org-thread-close').click()
+      await expect(line, `card ${n}: its x folds it again`).toBeVisible()
+      await card.getByTestId('thread-ack-stay-undo').click()
+      await expect(card.getByTestId('org-thread-boxes'), `card ${n}: his Undo opens it`).toBeVisible()
+      // His last press alone comes back: of two messages the first stays read.
+      await expect(acks).toHaveCount(1)
+      if (n === ONE) {
+        const box = boxOf(card, msg(width, n, 'short'))
+        await replyKey(box).click()
+        await replyField(box).fill('Not sent yet')
+        await acks.click()
+        await expect(card.getByTestId('thread-ack-stay-label').first()).toBeVisible()
+        await expect(replyField(box), 'words not sent keep the card open').toHaveValue('Not sent yet')
+        await expect(line).toHaveCount(0)
+        await card.getByTestId('thread-ack-stay-undo').first().click()
+        await replyField(box).fill('')
+        await page.keyboard.press('Escape')
+      }
+      await acks.click()
+      await expect(line).toBeVisible()
+      await expect.poll(async () => (await stored(request, lead.task, id)).messages.every((m) => !!m.readAt || !!m.replies?.every((x) => x.acted)), { timeout: 30_000 }).toBe(true)
+      await page.reload()
+      await expect(page.locator('.main-page-session-column [data-testid="org-thread"]').first()).toBeVisible({ timeout: 30_000 })
+      const shut = page.locator('.main-page-session-column [data-testid="org-thread-group-head"][aria-expanded="false"]')
+      while (!(await card.count()) && (await shut.count())) await shut.first().click()
+      await expect(line, `card ${n}: one line after a reload`).toBeVisible()
+      await page.screenshot({ path: `${STILLS}/read-reload-${n}-${width}.png` })
+      await card.getByTestId('org-thread-show').click()
+      await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
+      await openLines(card)
+      const box = boxOf(card, msg(width, n, n === TWO ? 'long' : 'short'))
+      await replyKey(box).click()
+      await replyField(box).pressSequentially('Take it off in March.')
+      await page.keyboard.press('Enter')
+      await expect.poll(async () => (await stored(request, lead.task, id)).messages.some((m) => m.text === 'Take it off in March.'), { timeout: 30_000 }).toBe(true)
+    }
   })
 }

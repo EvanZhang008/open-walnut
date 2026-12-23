@@ -3,19 +3,17 @@
  * words, its status and its time (threads_keys_below; 2026-12-23, the user: "if already acked, why still
  * show? why not collapsed?"). A press opens it whole, with its Reply; "Show less" at its top is the way back.
  * One he has to read or decide is never folded, nor one with words of his waiting in its Reply. The one he
- * just acknowledged folds at once, its Undo on the line, and what is under it stays where he sees it: the list
- * scrolls by the room it gave up. At the list's start there is nothing to scroll by, so it waits greyed until
- * he has scrolled on (or its stay ends).
+ * just acknowledged folds at once, its Undo on the line (folded-at-ack.ts).
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
-import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { shownDraft } from '@/utils/drafts';
 import { firstWords } from './card-field-target';
-import { boxReplyDraftKey } from './thread-box-reply';
+import { boxReplyDraftKey } from './thread-box-draft';
+import { useFoldedAtAck } from './folded-at-ack';
 import { AtPressRoot, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import type { CardBox } from './thread-card-boxes-model';
@@ -24,39 +22,6 @@ import { useStayHeld } from './ConversationStatus';
 
 /** More words than any line holds: the line cuts them itself. */
 const WORDS = 40;
-
-/** A line's height (thread-keys-below.css .thread-folded-key). */
-const LINE = 32;
-/** How long the list has to rest before a message above what he reads is folded. */
-const RESTED_MS = 200;
-
-/**
- * Whether the message he acknowledged is drawn as its line: from his press on, or from when the list can
- * scroll by the room it gives up. `mark` is in the message, or on its line.
- */
-function useFoldedAtAck(on: boolean, mark: { current: HTMLElement | null }): boolean {
-  const [folded, setFolded] = useState(false);
-  const keep = useRef<{ el: Element; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const li = mark.current?.closest('li');
-    const under = li?.nextElementSibling ?? li?.closest('[data-testid="org-thread"]')?.nextElementSibling ?? null;
-    const box = li ? scrollerOf(li) : null;
-    if (!li || on === folded) return undefined;
-    const go = () => { keep.current = under ? { el: under, top: under.getBoundingClientRect().top } : null; setFolded(on); };
-    const fits = () => !on || !under || !box || box.scrollTop >= li.offsetHeight - LINE || under.getBoundingClientRect().top >= box.getBoundingClientRect().bottom;
-    if (fits() || !box) { go(); return undefined; }
-    let rest: ReturnType<typeof setTimeout> | undefined;
-    const onScroll = () => { clearTimeout(rest); rest = setTimeout(() => { if (fits()) go(); }, RESTED_MS); };
-    box.addEventListener('scroll', onScroll, { passive: true });
-    return () => { clearTimeout(rest); box.removeEventListener('scroll', onScroll); };
-  }, [on, folded, mark]);
-  useLayoutEffect(() => {
-    const k = keep.current;
-    keep.current = null;
-    if (k?.el.isConnected) keepAt(k.el, k.top);
-  }, [folded]);
-  return folded;
-}
 
 export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, children }: {
   b: CardBox<OrgThreadMessage>; t: OrgThread; now: number; quiet: boolean; status: ReactNode;
@@ -71,15 +36,17 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, chi
   const quiet = useStayHeld(t.id, isQuiet) || acked;
   const [open, setOpen] = useRowDisclosure(`thread-box\n${t.id}\n${b.key}${starts ? '\nnewest' : ''}`, starts);
   if (!quiet) return children(<i ref={mark} hidden />);
-  if (open || shownDraft(boxReplyDraftKey(t.id, b.key)).trim()) {
-    return children(<><i ref={mark} hidden /><DisclosureButton expanded className="org-thread-toggle org-thread-box-less" data-testid="org-thread-box-less" {...STAY_LIVE} onClick={() => setOpen(false)}>Show less</DisclosureButton></>);
+  const whole = open || !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
+  const turn = () => setOpen(!whole);
+  if (whole) {
+    return children(<><i ref={mark} hidden /><DisclosureButton expanded={whole} className="org-thread-toggle org-thread-box-less" data-testid="org-thread-box-less" {...STAY_LIVE} onClick={turn}>Show less</DisclosureButton></>);
   }
   const at = b.asked ?? b.at;
   return (
     <li className="thread-folded" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-folded="" {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       <i ref={mark} hidden />
-      <DisclosureButton expanded={false} block className="thread-folded-key" data-testid="org-thread-box-line" {...STAY_LIVE} onClick={() => setOpen(true)}
+      <DisclosureButton expanded={whole} block className="thread-folded-key" data-testid="org-thread-box-line" {...STAY_LIVE} onClick={turn}
         trailing={<span className="thread-folded-end">{!stay.on && status}{at && <span className="thread-folded-when">{clock(at, now)}</span>}</span>}>
         {firstWords(b.messages[0]?.text ?? b.text ?? '', WORDS)}
       </DisclosureButton>

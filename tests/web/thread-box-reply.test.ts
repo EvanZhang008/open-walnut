@@ -81,7 +81,7 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { BOX_KINDS } = await import('../../web/src/components/org/thread-card-boxes-model')
 const { MESSAGE_STATUSES5, status5Of } = await import('../../src/core/org/thread-status5')
 const { REPLY_IS_CARD_NEEDS } = await import('../../src/core/org/thread-reply-view')
-const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-reply')
+const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { readDraft, writeDraft } = await import('../../web/src/utils/drafts')
 const { _forgetServerSends } = await import('../../web/src/utils/server-sends')
 

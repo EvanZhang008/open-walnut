@@ -54,9 +54,9 @@ const keepRoom = frameLater(() => {
     // What of the card stays over its pinned row: its head and a few lines of its words, or all of them.
     const over = card.querySelector<HTMLElement>(GROUND)?.offsetHeight ?? 0;
     const head = card.querySelector<HTMLElement>(HEAD)?.offsetHeight ?? 0;
-    return { card, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
+    return { card, drawn: card.offsetWidth > 0, room: { '--pin-room': Math.min(over, head + WORDS_OVER), '--keys-foot': stacked ? field + keys : Math.max(field, keys), '--keys-row': keys, '--keys-width': wide } };
   });
-  for (const { card, room } of read) for (const [name, px] of Object.entries(room)) if (px && card.style.getPropertyValue(name) !== `${px}px`) card.style.setProperty(name, `${px}px`);
+  for (const { card, drawn, room } of read) for (const [name, px] of Object.entries(room)) if ((px || (drawn && name === '--keys-width')) && card.style.getPropertyValue(name) !== `${px}px`) card.style.setProperty(name, `${px}px`);
 });
 
 function onSizes(hits: ResizeObserverEntry[]): void {

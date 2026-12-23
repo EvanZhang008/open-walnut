@@ -73,6 +73,8 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   // The card field's lock beside its draft (card-field-target.ts FieldLock): a JSON record, never his words, read
   // at one place (`stored`); and the mark of the decision whose Inbox words moved in once (thread-box-draft.ts cardMovedKey).
   'components/org/thread-card-field.tsx': { toKey: { calls: 1, why: 'form' }, 'cardMovedKey(t.id)': { calls: 1, why: 'record' } },
+  // What a box's Reply was begun for, and the card's lock its words take with them when they move: JSON records, never his words.
+  'components/org/thread-box-reply.tsx': { 'begunKey(draft)': { calls: 1, why: 'form' }, 'begunKey(from)': { calls: 1, why: 'form' }, 'cardTargetKey(t.id)': { calls: 1, why: 'form' } },
   'components/tasks/QuickTaskComposer.tsx': { QUICK_TASK_DRAFT: { calls: 1, why: 'form' } },
   'components/board/BoardReplyDock.tsx': { draftKey: { calls: 2, why: 'seed' }, baseKey: { calls: 1, why: 'seed' } },
   'pages/MainPage.tsx': { 'draftComposerKey(leftmostDraft.id)': { calls: 1, why: 'check' } },

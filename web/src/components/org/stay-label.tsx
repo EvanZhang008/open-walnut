@@ -51,6 +51,14 @@ function BoxStayLabel(props: { scope: string; word?: string; final?: boolean; un
   return <StayLabel on place="end" clear={useStayClear()} {...props} />;
 }
 
+/** A card his Acknowledge folded to its line (thread-fold.tsx): the card's "Acknowledged" and Undo, in that line. */
+export function FoldedStayLabel({ threadId }: { threadId: string }) {
+  const m = useAckStaysFor(threadId);
+  const undo = useContext(AckUndoContext);
+  const can = !!undo && !!undoOf(m, threadId);
+  return <BoxStayLabel scope={CARD_ROWS} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+}
+
 /** What he could act on in a card: what he could DO on it is gone while the card is greyed. */
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [contenteditable], [tabindex]';
 /**

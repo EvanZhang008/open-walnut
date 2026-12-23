@@ -9,6 +9,7 @@
  */
 import { clearDraft, draftKey, readDraft, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { lockOf, type OpenDecision } from './card-field-target';
+import type { CardBoxes } from './thread-card-boxes-model';
 
 /** The card's one reply field (thread-card-field.tsx CardField, thread-card-answer.tsx FollowUp). */
 export const cardDraftKey = (threadId: string): string => draftKey('thread-follow', threadId);
@@ -22,8 +23,12 @@ export const cardTargetKey = (threadId: string): string => draftKey('thread-foll
  */
 export const cardMovedKey = (threadId: string): string => draftKey('thread-follow', threadId, 'moved');
 
-/** Whether his words, not sent yet, wait in the card's reply field (or its decision's own). */
-export const typedInCard = (threadId: string): boolean => !!shownDraft(cardDraftKey(threadId)) || !!shownDraft(decisionDraftKey(threadId));
+/** Where a box's own reply waits until sent: never the key of an older version's box field, which the card's field gathers. */
+export const boxReplyDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'reply', key);
+
+/** Whether his words, not sent yet, wait in the card: in its reply field (or its decision's own), or in the Reply of one of its boxes (`boxKeys`). */
+export const typedInCard = (threadId: string, boxKeys: readonly string[] = []): boolean =>
+  !!shownDraft(cardDraftKey(threadId)) || !!shownDraft(decisionDraftKey(threadId)) || boxKeys.some((k) => !!shownDraft(boxReplyDraftKey(threadId, k)).trim());
 
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
@@ -58,3 +63,7 @@ export function gatherCardDraft(threadId: string, boxKeys: readonly string[], de
     return;
   }
 }
+
+/** The keys of every box a card holds, its decision's among them: where a Reply of it may keep his words (typedInCard). Pure. */
+export const boxKeysOf = (boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null): readonly string[] =>
+  (boxes ? [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].map((b) => b.key) : []);

@@ -46,9 +46,11 @@ describe('"Undone" where the card\'s label stood, once his Undo made it live', (
   it('HeldField keeps its field drawn beside it', () => {
     expect(drawn('HeldField', out)).toContain('data-testid="garden-field"')
   })
+  // Not one: a card folded to its line opens at his Undo, and the card's own label says it there.
+  const FOLDED = 'FoldedStayLabel'
   it('every exported label component of the stay is a site here', () => {
     const exported = (file: string) => [...readFileSync(new URL(`../../web/src/components/org/${file}`, import.meta.url), 'utf8').matchAll(/^export function ((?:\w+StayLabel)|HeldField)\(/gm)].map((x) => x[1])
-    const all = [...exported('stay-label.tsx'), ...exported('stay-said.tsx')].sort()
+    const all = [...exported('stay-label.tsx'), ...exported('stay-said.tsx')].filter((n) => n !== FOLDED).sort()
     expect(all).toEqual(Object.keys(SITES).sort())
   })
 })

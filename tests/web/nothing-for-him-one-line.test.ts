@@ -1,0 +1,32 @@
+/**
+ * One rule for every thread card with threads_keys_below (2026-12-23, the user, of a card he had
+ * acknowledged: "if already acked, why still show?"): a card with nothing for him to read or decide is
+ * one line, whatever it holds and wherever the list draws it. Walks every status the server can serve, so
+ * a new one has to say here whether it asks something of him.
+ */
+import { describe, expect, it } from 'vitest'
+import { THREAD_STATUSES5 } from '../../src/core/org/thread-status5'
+import { NO_STAYS, readHeld, stayAcked, stayChose } from '../../web/src/components/org/ack-stay'
+import type { OrgThread } from '../../web/src/api/org-threads'
+import { cardStartsFolded } from '../../web/src/components/org/thread-fold-default'
+
+const FOR_HIM: Record<string, boolean> = { decide: true, read: true, wip: false, wait: false, done: false }
+const read = { group: 'read', label: 'Done' } as never
+
+describe('a card with nothing for him is one line', () => {
+  it('names every status', () => { expect(Object.keys(FOR_HIM).sort()).toEqual([...THREAD_STATUSES5].sort()) })
+  for (const s of THREAD_STATUSES5) {
+    it(`${s}: ${FOR_HIM[s] ? 'keeps its word\'s start' : 'folded'}, in Pending triage too`, () => {
+      for (const place of [{}, { triage: true }]) expect(cardStartsFolded(read, place, false, s)).toBe(!FOR_HIM[s])
+      expect(cardStartsFolded(read, { approval: true }, false, s), 'an approval waits on it').toBe(false)
+      expect(cardStartsFolded(read, { stay: true }, true, s), 'his press holds it').toBe(false)
+    })
+  }
+  it('his Acknowledge folds it in its stay; a decision he answered stays with his choice', () => {
+    const t = { id: 'th-pond0000001', title: 'Pond net', state: 'answered', createdAt: '2026-12-23T08:00:00.000Z', updatedAt: '2026-12-23T08:30:00.000Z', messages: [] } as unknown as OrgThread
+    const now = Date.parse('2026-12-23T09:00:00.000Z')
+    expect(readHeld(NO_STAYS, t.id)).toBe(false)
+    expect(readHeld(stayAcked(NO_STAYS, t, now), t.id)).toBe(true)
+    expect(readHeld(stayChose(NO_STAYS, t, now, 'Chose Sunday', false), t.id)).toBe(false)
+  })
+})

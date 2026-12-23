@@ -36,7 +36,7 @@ export function OneCardFrame({ testId, children, onClose, closeLabel, closeTestI
 
 const CLOSE_LABEL = 'Hide this card: it stays the task\'s question';
 
-export function AskCardFrame({ title, question, detail, status, answer, tools, className = '', testId, data, onClose, closeLabel, closeTestId, closeStay }: {
+export function AskCardFrame({ title, question, detail, status, answer, tools, className = '', testId, data, onClose, closeLabel, closeTestId, closeLive, closeStay }: {
   /** The task it is from, where the list holds several tasks' asks (a link to open it). */
   title?: ReactNode;
   /** What it asks; absent when its own card below says it (a live prompt). */
@@ -59,6 +59,8 @@ export function AskCardFrame({ title, question, detail, status, answer, tools, c
   closeTestId?: string;
   /** What stands where the × was while the card is greyed by it (a Threads list's stay: stay-label.tsx FoldStayHead), drawn last so the × keeps its neighbour. */
   closeStay?: ReactNode;
+  /** Its × works in the card's stay (NoticeClose `live`). */
+  closeLive?: boolean;
 }) {
   // Its question and why are cut to a few lines; when they are, Show more under them shows them
   // whole in the card (2026-11-21, UI audit: a Yes / No card's why ended in an ellipsis with no way
@@ -70,7 +72,7 @@ export function AskCardFrame({ title, question, detail, status, answer, tools, c
     // its cut text shows as a tooltip and Show more shows it whole (2026-11-24, the user: only a
     // task's title in the task panel widens; truncation-peek-find.ts peekAllowed).
     <div className={`ask-card${text.whole ? ' is-whole' : ''}${onClose ? ' has-close' : ''} ${className}`.trim()} ref={text.ref} data-testid={testId} data-peek-row="" data-peek-grow="down" {...data}>
-      {onClose && <NoticeClose onClose={onClose} label={closeLabel ?? CLOSE_LABEL} testId={closeTestId} className="ask-card-close" />}
+      {onClose && <NoticeClose onClose={onClose} label={closeLabel ?? CLOSE_LABEL} testId={closeTestId} className="ask-card-close" live={closeLive} />}
       {title ? <div className="ask-card-title">{title}</div> : null}
       {question ? <div className="ask-card-question">{question}</div> : null}
       {detail ? <div className="ask-card-detail">{detail}</div> : null}
