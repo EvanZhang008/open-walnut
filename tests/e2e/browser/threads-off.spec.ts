@@ -83,7 +83,7 @@ test.beforeAll(async ({ request }) => {
   }
   leadId = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(leadId)
-  await send(request, 'post', `/api/v1/tasks/${leadId}/threads/open`, { title: THREAD_TITLE, text: 'The plum tree is pruned.', reply: 'The plum tree is pruned.', from: 'node', state: 'answered' })
+  await send(request, 'post', `/api/v1/tasks/${leadId}/threads/open`, { title: THREAD_TITLE, text: 'Prune the plum tree before the frost.', reply: 'The plum tree is pruned.', from: 'node', state: 'answered' })
 })
 
 test.afterAll(async ({ request }) => {
