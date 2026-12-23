@@ -31,6 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database, { type Database as DatabaseType } from '../sqlite.js';
 import { ensureLateIndexes, hasIndex, type LateIndex, type LateIndexReport } from '../sqlite-late-index.js';
+import { setFtsMerge, type FtsMerge } from '../sqlite-fts-merge.js';
 import { PASSAGE_POLICY_VERSION } from './chunk.js';
 
 export type SearchDb = DatabaseType;
@@ -53,8 +54,7 @@ export const FTS_VERSION = 2;
 
 const FTS_TOKENIZE = `unicode61 remove_diacritics 2 tokenchars '-_.'`;
 
-/** Shared with writer.ts's rebuildAll (drop + recreate beats a bulk DELETE).
- *  tsub/ssub/nsub/msub hold the sub-token stream of the matching orig field;
+/** tsub/ssub/nsub/msub hold the sub-token stream of the matching orig field;
  *  per-field columns also make cross-field phrase chaining impossible. */
 export const FTS_DDL = `
 CREATE VIRTUAL TABLE IF NOT EXISTS doc_fts USING fts5(
@@ -62,6 +62,28 @@ CREATE VIRTUAL TABLE IF NOT EXISTS doc_fts USING fts5(
   content='', contentless_delete=1,
   tokenize="${FTS_TOKENIZE}"
 );`;
+
+/**
+ * How often the full-text segments merge (sqlite-fts-merge.ts).
+ *
+ * Why (2026-12-22, a made-up index of 700 MB with the changes of about two working days, 8,000 docs of
+ * 66 KB each): a changed doc is its row deleted from the segment that holds it and written again as a
+ * new one, and the same working tasks and sessions change all day, so a segment had a tenth of its rows
+ * deleted soon after it was merged. That tenth is where FTS5 merges a segment alone: a changed doc cost
+ * the disk 977 KB, 60% of it segments written again and again for a few deleted rows. At three quarters
+ * a small segment of old versions still goes at once and a large one waits for its level's merge: 653
+ * KB, and a search takes as long. `automerge` stays FTS5's own 4: at 8 a doc cost 575 KB but a search
+ * read half as many segments again and took 5 to 8% longer. FTS5's answers and scores do not depend on
+ * how its rows lie in segments. A deleted row's words stay in the file until its segment merges, as
+ * before; a locked note's are merged away at once (core/notes/locked-note-residue.ts).
+ */
+export const FTS_MERGE: FtsMerge = { deletemerge: 75 };
+
+/** An empty doc_fts with its merge settings, after a drop (which beats a bulk DELETE). */
+export function createFtsTable(db: SearchDb): void {
+  db.exec(FTS_DDL);
+  setFtsMerge(db, 'doc_fts', FTS_MERGE);
+}
 
 /** The covering index of a doc's short columns by id (DOC_LATE_INDEXES): a read by id names it
  *  in `INDEXED BY` (docHeadHint), since the planner takes the table's rowid for `id IN (...)`
@@ -286,7 +308,8 @@ function wipeIndex(db: SearchDb): void {
     DELETE FROM spelling_fix;
     DELETE FROM doc;
   `);
-  db.exec(DDL); // recreate doc_fts
+  db.exec(DDL);
+  createFtsTable(db);
 }
 
 /** Vectors went away (model swap, passage-policy bump): a replica's stamps
@@ -360,6 +383,7 @@ function openedSearchDb(db: SearchDb, options: OpenOptions): OpenResult {
   db.pragma('secure_delete = FAST');
   db.exec(DDL);
   addPassageKeyColumn(db);
+  setFtsMerge(db, 'doc_fts', FTS_MERGE);
   ensureLateIndexes(db, DOC_LATE_INDEXES, { report: options.lateIndexReport });
 
   let needsRebuild = false;
@@ -391,7 +415,7 @@ function openedSearchDb(db: SearchDb, options: OpenOptions): OpenResult {
     // connection's lock, the open throws at once, before the re-tokenize's batches (writer.ts) wait.
     deleteMeta(db, 'fts_version');
     db.exec(`DROP TABLE IF EXISTS doc_fts;`);
-    db.exec(FTS_DDL);
+    createFtsTable(db);
     needsReindex = true;
   }
   setMeta(db, 'schema_version', wantSchema);

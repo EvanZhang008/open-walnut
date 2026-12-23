@@ -22,6 +22,8 @@
  * (each SHA on its own leaf of the ident key, each vector on its own overflow
  * page), up to 735 ms on the event loop after a wake. The rows left are the
  * rows the delete-all protocol left (tests/lib/hybrid-search-diff-writes.test.ts).
+ * Step 1 leaves the old version in its segment until enough of it is deleted
+ * (db.ts FTS_MERGE).
  *
  * A content hash (fields + identifiers, NOT updatedAt) skips unchanged docs;
  * a pure timestamp change costs one UPDATE and no FTS work.
@@ -37,7 +39,7 @@
 
 import { createHash } from 'node:crypto';
 import { tokenize } from './tokenizer.js';
-import { FTS_DDL, NAME_FIELD, REBUILD_PENDING_META, deleteMeta, type SearchDb } from './db.js';
+import { createFtsTable, NAME_FIELD, REBUILD_PENDING_META, deleteMeta, type SearchDb } from './db.js';
 import { isSqliteBusy, type Statement } from '../sqlite.js';
 import { createSpareStore, createVectorReuse, type PassagesOf } from './vector-reuse.js';
 import { coveredPositions, planResumedRows, readHeldRows, readVecRows, writeVecRows } from './vector-slots.js';
@@ -422,7 +424,7 @@ export function createWriter(db: SearchDb, options: WriterOptions = {}): Writer 
         DELETE FROM doc;
         DROP TABLE IF EXISTS doc_fts;
       `);
-      db.exec(FTS_DDL);
+      createFtsTable(db);
     });
     await whenFree(() => { wipe(); });
     changed(null);
