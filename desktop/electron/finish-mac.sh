@@ -11,7 +11,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$1"
 [ -d "$APP/Contents/Frameworks/Electron Framework.framework" ] || { echo "Not the app: $APP" >&2; exit 1; }
 
-bash "$HERE/native/build-native.sh" "$APP" "$(lipo -archs "$APP/Contents/Frameworks/Electron Framework.framework/Electron Framework" | awk '{print $1}')"
+ARCH="$(lipo -archs "$APP/Contents/Frameworks/Electron Framework.framework/Electron Framework" | awk '{print $1}')"
+bash "$HERE/native/build-native.sh" "$APP" "$ARCH"
+# Reads the unsent drafts of the installed app out of its store (src/move/move-in.ts).
+bash "$HERE/native/build-old-app-store.sh" "$APP/Contents/Resources/old-app-store" "$ARCH"
 
 INSTALLED="$(codesign -dvvv /Applications/Walnut.app 2>&1 | grep -E '^Authority=(Developer ID Application|Apple Development):' | head -1 | sed 's/^Authority=//' || true)"
 # Only when this Mac holds its key: a downloaded Walnut.app names a certificate that is not here.
@@ -29,7 +32,7 @@ if [ "$(plutil -extract replacesInstalledApp raw -o - "$HERE/flavor.json")" = tr
 fi
 
 # Inside out: each program and library before what holds it.
-while IFS= read -r file; do codesign "${OPTIONS[@]}" "$file"; done < <(find "$APP/Contents/Frameworks" "$APP/Contents/Resources" -type f \( -name '*.dylib' -o -name '*.node' -o -name chrome_crashpad_handler -o -name ShipIt \))
+while IFS= read -r file; do codesign "${OPTIONS[@]}" "$file"; done < <(find "$APP/Contents/Frameworks" "$APP/Contents/Resources" -type f \( -name '*.dylib' -o -name '*.node' -o -name chrome_crashpad_handler -o -name ShipIt -o -name old-app-store \))
 for f in "$APP/Contents/Frameworks"/*.framework; do codesign "${OPTIONS[@]}" "$f"; done
 for f in "$APP/Contents/Frameworks"/*.app; do codesign "${OPTIONS[@]}" --entitlements "$HERE/entitlements.plist" "$f"; done
 codesign "${OPTIONS[@]}" --entitlements "$HERE/native/helper/entitlements.plist" "$APP/Contents/Helpers/Walnut Dictation.app"

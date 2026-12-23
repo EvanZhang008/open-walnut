@@ -5,3 +5,5 @@ const common = { bundle: true, platform: 'node', target: 'node22', format: 'cjs'
 await build({ ...common, entryPoints: ['src/main.ts'], outfile: 'out/main.js' })
 await build({ ...common, entryPoints: ['src/preload.ts'], outfile: 'out/preload.js' })
 await build({ ...common, entryPoints: ['src/quickbar-preload.ts'], outfile: 'out/quickbar-preload.js' })
+// Runs in a page, here and in the old app's WebKit (src/move/page.ts).
+await build({ ...common, platform: 'browser', target: ['chrome140', 'safari16'], format: 'iife', charset: 'ascii', entryPoints: ['src/move/page.ts'], outfile: 'out/move-page.js' })

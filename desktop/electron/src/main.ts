@@ -13,6 +13,7 @@ import { BUNDLE_ID, REPLACES_INSTALLED_APP } from './flavor'
 import { dressPage, setGlass } from './glass'
 import { dictationMenu, setDictationPort, startDictation } from './dictation'
 import { watchInstalledApp } from './installed-app'
+import { moveDraftsIn, stopMove, tell } from './move/move-in'
 import { installMenuBar, showContextMenu } from './menus'
 import { answerNotice } from './notices'
 import { careForPage, reloadsItself } from './page-care'
@@ -38,6 +39,8 @@ let waiting = false
 /** The page to open once a server answers, when one was asked for meanwhile (Settings). */
 let wanted: string | undefined
 let quitting = false
+/** False while the old app's drafts are moved in: the console's code must not run beside that. */
+let ready = false
 /** The Mac is logging out or shutting down: no question holds it back. */
 let shutdown = false
 /** Windows asked about and on their way out. */
@@ -270,6 +273,7 @@ function createMain(): void {
 }
 
 function showMain(): void {
+  if (!ready) return
   if (main) bringForward(main)
   else createMain()
 }
@@ -389,6 +393,8 @@ else {
   app.on('activate', () => { if (!main || !BrowserWindow.getAllWindows().some((w) => !quickBar.owns(w) && w.isVisible())) showMain() })
   app.on('before-quit', (e) => {
     if (quitting || shutdown) return
+    // No console yet, so nothing to ask about: only the move is stopped.
+    if (!ready) { quitting = true; stopMove(); return }
     e.preventDefault()
     void (async () => {
       const stuck: BrowserWindow[] = []
@@ -402,17 +408,22 @@ else {
       app.quit()
     })()
   })
-  app.on('window-all-closed', () => app.quit())
+  app.on('window-all-closed', () => { if (ready) app.quit() })
   app.on('quit', () => log('app_quit'))
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     log('app_launched', { version: app.getVersion(), chrome: process.versions.chrome, pid: process.pid })
     if (BACKGROUND && process.platform === 'darwin') app.setActivationPolicy('accessory')
     if (REPLACES_INSTALLED_APP && app.isPackaged && !BACKGROUND) app.setAsDefaultProtocolClient(LINK_SCHEME)
     permissions()
+    menu()
+    const moved = await moveDraftsIn(REPLACES_INSTALLED_APP)
+    if (quitting) return
+    ready = true
+    // After the move: what reads the old store runs under the installed app's bundle id.
     watchInstalledApp()
     startDictation({ fromConsole, menuChanged: menu })
-    menu()
     createMain()
+    tell(moved, main)
     // Another app can still call a logout off: then the questions come back.
     powerMonitor.on('shutdown', () => { shutdown = true; setTimeout(() => { shutdown = false }, 60_000) })
     setInterval(logMemory, 600_000)

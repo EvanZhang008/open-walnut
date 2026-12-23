@@ -34,6 +34,8 @@ const [out] = await packager({
   prune: false,
   // Only the build that takes the installed app's place opens its links (src/flavor.ts).
   ...(replacesInstalledApp ? { protocols: [{ name: 'Walnut link', schemes: ['open-walnut'] }] } : {}),
+  // On disk beside old-app-store, which hands it to WebKit.
+  extraResource: [path.join(here, 'out', 'move-page.js')],
   // The app is its bundle and one page; nothing of node_modules or the sources goes in.
   ignore: (file) => file !== '' && !/^\/(out|ui|package\.json)(\/|$)/.test(file),
   extendInfo: {

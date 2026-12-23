@@ -1,0 +1,18 @@
+<!doctype html><title>filling</title>
+<script type="module">
+import { LOCAL, DATABASES } from './made-up.js'
+const done = (r) => new Promise((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = () => no(r.error) })
+try {
+  const one = location.search === '?one'
+  if (location.search === '?later') localStorage.setItem('draft:session:later-4444', 'typed after the export')
+  for (const [key, value] of location.search === '?later' ? [] : one ? LOCAL.slice(0, 1) : LOCAL) localStorage.setItem(key, value)
+  for (const d of location.search ? [] : DATABASES) {
+    const open = indexedDB.open(d.name, d.version)
+    open.onupgradeneeded = () => { const s = open.result.createObjectStore(d.store, d.options); if (d.index) s.createIndex(...d.index) }
+    const db = await done(open)
+    for (const [key, value] of d.records) await done(d.options?.keyPath ? db.transaction(d.store, 'readwrite').objectStore(d.store).put(value) : db.transaction(d.store, 'readwrite').objectStore(d.store).put(value, key))
+    db.close()
+  }
+  document.title = 'filled'
+} catch (err) { document.title = 'failed: ' + err }
+</script>

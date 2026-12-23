@@ -29,6 +29,8 @@ that app's own update is not shown here.
 | `src/native.ts` | the Swift helper as a process: questions with deadlines, its death, its end |
 | `src/dictation.ts`, `src/dictation-state.ts` | the page's dictation and sign-in requests, the Dictation menu, whose keys they are |
 | `src/installed-app.ts` | whether the installed Walnut.app runs (macOS says so; nothing polls); a system-wide key is on only while it does not |
+| `src/move/` | the unsent drafts of the installed app, moved in before the console first opens (below) |
+| `native/old-app-store.swift` | reads them out of that app's own store |
 | `native/titlebar.mm` | what Electron has no option for: the title bar in the page's colour, no alert sound for an unused key, the panel's corners |
 | `native/workspace.mm` | which apps with a bundle id run now |
 | `native/launcher/` | the app's own program: the modes a server runs it with, else Electron |
@@ -60,7 +62,6 @@ the lines the two exchange.
 | The app's own update, installing Walnut on a new Mac, starting the server | after the preview |
 | A server using this app for its session hosts and calendar | the server looks for `Walnut.app` only (`src/providers/session-host-core.ts`), so once this app has that name |
 | The console from its cache while a slow server starts | not found in Electron yet |
-| Unsent drafts kept by the installed app | moved over before it is ever replaced |
 
 ## The two extensions
 
@@ -74,6 +75,62 @@ set of both.
   there, and opens a task with the app's own `open-walnut://` link.
 - **Safari** (`Contents/PlugIns/Walnut Safari Extension.appex`), by `desktop/build-safari-extension.sh`
   as today's app has it; `package-mac.mjs` makes its pages.
+
+## Unsent drafts of the installed app
+
+They live in that app's WebKit store on this Mac (`~/Library/WebKit/com.local.walnut-desktop`). The
+app that replaces it moves them in at its first start; Walnut Preview, beside it, never does.
+
+| Where | What | Lost if left behind | Also on the server |
+|---|---|---|---|
+| localStorage `draft:*`, `side-thread-draft:*` | the words of every box not sent, with their times in `walnut-drafts-meta` | yes | yes, but not over 64 KB, with a credential in them, or typed while it was away |
+| `walnut.attachments:*`, `walnut-failed-drafts` | files added to a draft; sends that were refused | yes | the files, not that the draft has them |
+| `walnut-drawing:*`, `open-walnut-diff-review:*`, `walnut:thread-question-unsaved.v1:*`, `walnut.backup.typed` | a drawing's last strokes, review comments, a question not saved yet, a form | yes | no |
+| `walnut-file-draft-stash:*` and IndexedDB `walnut-file-drafts` | text typed into a file and not saved | yes | no |
+| every other localStorage key | layout, filters, this device's sign-in | a setting | most layout keys |
+| IndexedDB `walnut-history-cache`, `walnut-filecontent-cache`, `walnut-dirlist-cache` | copies of what the server or a disk has | no, **not moved** | yes |
+| sessionStorage | one window's place, undo, a half-typed SSH host | gone at every quit of the installed app too, so there is nothing to move | no |
+
+All of localStorage and every database but the three caches move, so a new key needs no change here.
+A new key that holds words is added to `WORDS` in `src/move/plan.ts`, or two versions of it keep only
+this app's, with no file of the other.
+
+1. `old-app-store` runs under the old app's bundle id, which is how WebKit finds a store, and reads it
+   through an empty hidden page. It writes no row there, so the old app still finds everything. It
+   refuses to run while that app is open. The app that replaces it keeps its bundle id, so it passes its
+   own pid (`--parent`): that process and what it started are not the old app, and neither is a program
+   of the old app without a window (`Walnut --session-host`).
+2. The export is `moved-in/export.jsonl` in this app's data folder, mode 0600, with a checksum. Every
+   start compares the names, sizes and times of the old store's database files with those the last
+   export left, and exports again when they differ: words typed after going back to the old app come
+   too. (WebKit folds its log into the database as an export reads it, and leaves the files alone after
+   that.) A damaged export is set aside and made again. A file put there by hand is moved in the same
+   way, in the preview too.
+3. An empty page at the console's address writes what is missing, before any of the console's code
+   runs. Of two versions of the same words the one with the later stamp is in place, and the other goes
+   whole to a text file in `moved-in/other-versions/`, which the person is told; with no stamp on
+   either, this app's stays. Texts are never joined. Lists (files of a draft, review comments) get what
+   only the other has. The `:base` of a note goes where its note goes. Words sent or cleared here later
+   than the old app wrote them stay gone.
+4. `moved-in/moved.log` is the one record of what was moved: a hash for each version of each entry,
+   added right after the write. What is in it is never moved again, whatever export or app switch
+   comes after, so words sent or cleared since do not come back.
+5. A second page reads every entry back. The next start looks for the mark each batch left behind its
+   words: without it they never reached the disk, and they are moved again.
+6. What cannot be read or written is tried at three starts, then said once, by kind and place
+   (`moved-in/not-moved.txt`), and the move is finished.
+
+The export is kept 30 days after that, then removed; it stays when something was left behind, and
+`other-versions/` always stays. `desktop.log` has counts only. The switch is `REPLACES_INSTALLED_APP`
+in `src/flavor.ts`. To look at a store without writing anything (counts and sizes, no words), with the
+app closed:
+
+```bash
+cd "Walnut Preview.app/Contents/Resources" && ./old-app-store --page move-page.js --dry-run
+```
+
+`tests/desktop/old-app-store-check.sh` proves the export, and whom it refuses, on a Mac with a made-up
+app and store; its output is the fixture of `electron-move.test.ts` and `electron-move.spec.ts`.
 
 ## Build
 
