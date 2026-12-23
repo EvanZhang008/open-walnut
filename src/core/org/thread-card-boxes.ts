@@ -365,10 +365,11 @@ export function repeatsTitle(text: string | undefined, said: { title?: string; q
  * The boxes a decision is drawn among, given its parts: a box of the node's words alone (an opener,
  * an update) that only repeats the title or the question is not drawn, nor are the decision box's
  * own words that do (P8); with no question, no description and no words or messages of its box, it
- * takes the summary (C4). Pure.
+ * takes the summary (C4). A row with its Acknowledge (words he has not read) is never dropped: a card
+ * that waits on his decision draws no Acknowledge of its own to read it, and the sweep counts it. Pure.
  */
 export function boxesWithDecision<M extends ViewMessage>(b: CardBoxes<M>, parts: { question?: unknown; description?: string }, said: { title?: string; question?: string } = {}): CardBoxes<M> {
-  const repeat = (x: CardBox<M>) => !x.messages.length && (x.kind === 'opener' || x.kind === 'update') && repeatsTitle(x.text, said);
+  const repeat = (x: CardBox<M>) => !x.ack && !x.messages.length && (x.kind === 'opener' || x.kind === 'update') && repeatsTitle(x.text, said);
   const decision = b.decision && !b.decision.messages.length && repeatsTitle(b.decision.text, said) ? (({ text: _said, ...rest }) => rest)(b.decision) : b.decision;
   const same = decision === b.decision && !b.open.some(repeat) && !b.earlier.some(repeat);
   const kept: CardBoxes<M> = same ? b : { decision, open: b.open.filter((x) => !repeat(x)), earlier: b.earlier.filter((x) => !repeat(x)) };

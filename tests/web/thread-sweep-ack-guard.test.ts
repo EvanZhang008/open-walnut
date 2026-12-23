@@ -35,7 +35,7 @@ import { ackAnswersOn, owesHim } from '../../src/core/org/thread-answer-ack'
 import { olderAcks, sweepCount, sweepUnseen, type SweepThread } from '../../src/core/org/thread-sweep'
 import { readOlder } from '../../src/core/org/thread-sweep-batch'
 import type { OrgThread } from '../../src/core/org/threads-model'
-import { boxesOfCard, readByCard, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
+import { boxesOfCard, boxesWithDecision, readByCard, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { ackOffer, cardAckDrawn, cardAckPatch, poppedCardAck } from '../../web/src/components/org/thread-card-ack'
 import { messageRowsOf, saysToHim } from '../../web/src/components/org/thread-message-rows'
 import { hisOpener } from '../../src/core/org/thread-view'
@@ -233,8 +233,13 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     return out
   }
 
-  /** The card as the page draws its rows: `formal`, its Description is drawn in its head, so a row never says it again. */
-  function drawnRows(t: T, formal: boolean): { counted: boolean; unseen: string[]; keyed: string[]; cardKey: boolean; cardReads: readonly { id: string; at?: string }[] | 'close' | null } {
+  /**
+   * The card as the page draws its rows: `formal`, its Description is drawn in its head, so a row never
+   * says it again. A card that waits on his decision is drawn through the decision's own step after
+   * its rows (thread-card-decision.tsx draw: boxesWithDecision, which drops a row that only repeats
+   * the title); `asked`: the decision has a question of its own, else it may take the summary's box.
+   */
+  function drawnRows(t: T, formal: boolean, asked = true): { counted: boolean; unseen: string[]; keyed: string[]; cardKey: boolean; cardReads: readonly { id: string; at?: string }[] | 'close' | null } {
     const c = own(t)
     const card = cardView(t, NO_SHARED, { reply: true })
     const gates = { ...GATES, needs: c.group === 'needs' }
@@ -242,7 +247,8 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     const patch = cardAckPatch(card, gates)
     // The card's own Acknowledge, were no row to keep a key (OrgThreads.tsx ownKey).
     const ownKey = cardAckDrawn(t, gates, patch) && saysToHim(c.boxes, words)
-    const rows = messageRowsOf(c.boxes, words, ownKey)
+    const page = messageRowsOf(c.boxes, words, ownKey)
+    const rows = c.group === 'needs' ? boxesWithDecision(page, asked ? { question: 'Which one?' } : {}, { title: t.title }) : page
     const keyed = acksOf(rows)
     return {
       counted: sweepCount([{ t: sweepT(t), group: c.group, shown: c.shown }], undefined, NOW).recent.length > 0,
@@ -256,8 +262,11 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     let withUnseen = 0
     let counted = 0
     const walked = [...all, ...openers()]
-    for (const { name, t } of walked) {
-      const d = drawnRows(t, formal)
+    for (const { name: shape, t } of walked) for (const asked of [true, false]) {
+      // The decision's step only draws a card that waits on his decision: every other card is walked once.
+      if (!asked && t.state !== 'needs') continue
+      const name = asked ? shape : `${shape} (the decision has no question of its own)`
+      const d = drawnRows(t, formal, asked)
       if (d.unseen.length) withUnseen++
       if (d.counted) counted++
       const said = `unseen ${d.unseen.join(',') || 'none'}; keys ${d.keyed.join(',') || 'none'}; the card's own key: ${d.cardKey}`
