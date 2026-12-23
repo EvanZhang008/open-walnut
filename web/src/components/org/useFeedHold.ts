@@ -10,9 +10,13 @@
  *    dot sits at that place (FeedDots.tsx: a button, out of the layout); his click or Enter on it, or
  *    the place leaving the view, lands it there.
  *  - R2, in the view with nothing below it: it lands at once (it pushes nothing).
- *  - R3, above the view, or before every row he sees: it lands at once and the scroll keeper holds the
- *    screen (useScrollAnchor, at the very top too); a card for him (serverShows) not seen since gets
- *    ONE dot at the top edge of the list, whose click scrolls to it; once the card was in view it goes.
+ *  - R3, above the view, or before every row he sees: it lands at once. With the list at its very top
+ *    and no field of it being typed in, it is simply drawn there, in view: the scroll keeper does not
+ *    hold the very top and no dot shows (shows-new-at-top.ts, the one rule, shared with every view of
+ *    these threads). Once he scrolled down, or while he types in a card's field, the scroll keeper
+ *    holds the screen (useScrollAnchor, at the very top too) and a card for him (serverShows) not
+ *    seen since gets ONE dot at the top edge of the list, whose click scrolls to it; once the card
+ *    was in view it goes.
  *  - R4, below the view: it lands at once, no mark.
  *  - R5, the page shown again or the window focused again: every waiting card lands (he was away).
  * Nothing waits on the first draw, in a section he just opened, or in a folded one.
@@ -34,6 +38,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { coveredTop, scrollBoxOf } from '@/utils/open-at-newest';
 import { listBarOf } from './thread-focus';
 import { onOwnWrite, ownMove } from '@/api/own-thread-writes';
+import { showsNewAtTopIn } from './shows-new-at-top';
 
 /** The view's top and bottom on the page: the scroll box clipped to the window. */
 export interface ViewSpan { top: number; bottom: number }
@@ -154,6 +159,7 @@ export function waitingIn(root: HTMLElement | null, sections: FeedSections, draw
   const out: Decided = { waiting: new Map(), landed: new Map() };
   if (!root || !drawn) return out;
   const view = viewOf(root);
+  let top: boolean | undefined;
   for (const [key, list] of Object.entries(sections.lists)) {
     const before = drawn.get(key);
     if (!before || !sections.open.has(key)) continue;
@@ -162,7 +168,9 @@ export function waitingIn(root: HTMLElement | null, sections: FeedSections, draw
     for (const t of list) {
       if (before.has(t.id)) continue;
       const place = placeIn(list, kept, key, t.id);
-      const how = free.has(t.id) ? 'now' : landingAt(root, placeY(root, place, sections), view);
+      const at = free.has(t.id) ? 'now' : landingAt(root, placeY(root, place, sections), view);
+      // R3 at the very top, not typing: drawn in view, no mark (shows-new-at-top.ts).
+      const how = at === 'above' && (top ??= showsNewAtTopIn(root)) ? 'now' : at;
       if (how === 'wait') out.waiting.set(t.id, place); else out.landed.set(t.id, how);
     }
   }

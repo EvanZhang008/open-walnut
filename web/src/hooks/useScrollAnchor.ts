@@ -67,7 +67,9 @@ interface Attached {
  * `still` (a Threads list with threads_feed_stable on): the top of the view is held at the very top
  * too, so what lands above the first row shows only once scrolled to, and leaving never goes back
  * to the very top; with no row being read, the row held is the first whose top is in view, not one
- * cut by the top edge (firstWhole). A scroll of his own done for him (SCROLL_JUMP_EVENT) is never
+ * cut by the top edge (firstWhole). `topFree` (read at every pick, with `still`): true while nothing
+ * is held at the very top, so what lands above the first row is drawn in view (a Threads list at
+ * its top with no field being typed in: components/org/shows-new-at-top.ts). A scroll of his own done for him (SCROLL_JUMP_EVENT) is never
  * undone: see `onJump`. A layout change under the rows with no scroll (SCROLL_RELAID_EVENT) is read
  * again and held from there: see `onRelaid`.
  */
@@ -83,7 +85,7 @@ function framesDrawn(ask: boolean): number {
   return frames;
 }
 
-export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string): void {
+export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string, topFree?: () => boolean): void {
   const anchor = useRef<Anchor | null>(null);
   const attached = useRef<Attached | null>(null);
   const rowsRef = useRef(rows);
@@ -100,6 +102,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   onRowRef.current = onRow;
   const stillRef = useRef(still);
   stillRef.current = still;
+  const topFreeRef = useRef(topFree);
+  topFreeRef.current = topFree;
   // `parts` (a selector inside a row, with `reading`): the row being read cut by the top edge holds the
   // part of it he looks at (lookedPart, cutReadTop), the part his last press was on (`pressed`, read as
   // he presses: what he pressed may be drawn again in its part) while it is in view.
@@ -202,7 +206,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     if (standsDown(box)) return null;
     const reading = readNow(box);
     if (readingRef.current) presence(box, reading !== null);
-    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current, look()));
+    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current && topFreeRef.current?.() !== true, look()));
   };
   // The row kept as held, measured again: the row he reads, or a neighbour holding the place of a row
   // that left it (`stand`, the row being read or the top of the view while he is away: `read`).

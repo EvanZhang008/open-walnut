@@ -23,8 +23,9 @@
  * and the plain list: the order is the data's (each list newest change first: core/org/
  * thread-view.ts orderedForHim), and within one visit a card that stays in its list with no new
  * content keeps the place it was drawn at (kept-order.ts); the scroll keeper holds the card he reads, else
- * the card at the top of the view, at the very top too and wherever the pointer is (useScrollAnchor
- * `still`); and a card that would land among the cards in view waits at its place behind a dot
+ * the card at the top of the view, wherever the pointer is (useScrollAnchor `still`), at the very
+ * top only while he types in a card's field (shows-new-at-top.ts: else a card landing above is drawn
+ * in view); and a card that would land among the cards in view waits at its place behind a dot
  * (useFeedHold.ts, FeedDots.tsx).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent, type PointerEvent, type RefObject } from 'react';
@@ -38,6 +39,7 @@ import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { LIST_BAR } from './thread-focus';
+import { showsNewAtTopIn } from './shows-new-at-top';
 import { changedForHimAt } from '@open-walnut/thread-view';
 
 /** What a card keeps its drawn place by: new content (never his Acknowledge) places it again, newest first. */
@@ -263,7 +265,10 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   }, []);
   // A card folded by its × (or opened by Show) is drawn again in its own group: still his row.
   // A card he reads, cut by the list's top edge, holds the part of it he looks at (2026-12-13): THREAD_CARD_PARTS.
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS);
+  // With `stable`, at the very top with no field being typed in, nothing is held: a card that lands
+  // above is drawn in view (shows-new-at-top.ts, the rule the feed reads too).
+  const topFree = () => stable && showsNewAtTopIn(rootRef.current);
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => (topFree() ? null : readCard(rootRef.current, pointer.current)), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree);
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {
     const active = document.activeElement;
