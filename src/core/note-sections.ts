@@ -1,6 +1,6 @@
 /**
  * The task NOTE's canonical sections and their parser: pure, so a reader (task_get's deliverable
- * line, the progress view, the stale-note check) needs no part of the session hooks.
+ * line, the progress view) needs no part of the session hooks.
  *
  * A note has two parts. The six sections are the turn-end summary's: it rewrites them every turn and
  * must shorten them past the budget (note-budget.ts). Everything from the "## Kept Entries" header to

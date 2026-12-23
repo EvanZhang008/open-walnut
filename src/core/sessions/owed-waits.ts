@@ -25,7 +25,7 @@
  */
 import { tasksByIdOf } from '../task-tree-index.js';
 import type { Task } from '../types.js';
-import { asksToDecide } from './stale-note.js';
+import { asksToDecide } from './decision-question.js';
 import { namesUser } from './owed-to-user.js';
 import type { OrgThread } from '../org/threads-model.js';
 
@@ -120,8 +120,7 @@ function cut(t: string, max = ITEM_MAX): string {
  * The task's own conclusion that says the user still has something (pure): its not_done items first
  * (each kept as written, so a hold lists it once), else its result's sentences that put a decision on
  * the user (waitsOnUser strict: a result describes work). Not its Executive
- * Summary: that is its history ("holds each push until Evan approves it" describes a hook), and a
- * summary that reads unfinished is stale-note.ts's to ask about.
+ * Summary: that is its history ("holds each push until Evan approves it" describes a hook).
  */
 export function decisionItems(
   conclusion: { notDone?: readonly string[]; result?: string | null },

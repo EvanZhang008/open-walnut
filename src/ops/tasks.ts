@@ -1555,10 +1555,7 @@ defineOp({
     'task stays open as Partial and Needs you, with those items named, and the user\'s answer wakes it to carry on. Once named ' +
     'and answered, close it again with force:true, a reason, and user_words quoting the user\'s own message that answered ' +
     'them or dropped them; the task\'s lead settles its team\'s items with a reason alone. ' +
-    'A session completing its OWN task whose note still reads as unfinished (a [TODO]/[WIP]/[WAIT]/[BLOCKED] Progress line, ' +
-    '"waiting for", "pending", "is running", "you decide" in its Executive Summary) gets 409 stale_note once, naming the lines: ' +
-    'update the note (task_note_write) and pass what is really open as not_done, then complete again; the same lines a second ' +
-    'time go through. ' +
+    'When your task\'s note still shows unfinished work, update it first (task_note_write). ' +
     'Closing your OWN task while a request to it is unanswered (read or still queued) gets 409 unanswered_request naming it: ' +
     'answer it (task_send in_reply_to), then complete again. ' +
     'A person\'s close is never held. On a close that goes through, its unanswered decision letters to the user are settled ' +

@@ -273,7 +273,6 @@ describe('a task\'s own close asks what requests it still holds, by the one rule
     expect(held, 'admitSessionClose no longer asks admitHeldRequests (requests-held.ts)').toBeGreaterThan(0)
     // Only the person, a COMPLETE task, Main and a lead pass before it; every later return is after it.
     expect(body.indexOf('owedToUser(task'), 'the held-request check moved after the owed items').toBeGreaterThan(held)
-    expect(body.indexOf('admitOwnNote('), 'the held-request check moved after the note check').toBeGreaterThan(held)
   })
 
   // Every place that asks whether a task still owes an answer reads requests-held.ts; none filters

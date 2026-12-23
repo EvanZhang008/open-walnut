@@ -255,13 +255,13 @@ async function openAskBelow(callerSid: string | undefined, targetTaskId: string 
 }
 /**
  * A line of a task's message that asks someone to decide ("you decide", "your call", "do you want me
- * to", stale-note.ts userQuestionIn), when it goes to a task not below the sender (a reply to its
+ * to", decision-question.ts userQuestionIn), when it goes to a task not below the sender (a reply to its
  * lead, a note to a peer). 2026-11-11: a worker wrote the user's "you decide" into a reply to another
  * task, so neither its lead nor the user saw it. The send is never refused: the sender is told in one
  * line to make it its own ask if it is the user's. A question down to the sender's own team is theirs.
  */
 async function decisionAskedIn(input: SessionSendInput, targetTaskId: string | undefined): Promise<string | undefined> {
-  const { userQuestionIn } = await import('./stale-note.js');
+  const { userQuestionIn } = await import('./decision-question.js');
   const asText = (v: unknown): string | string[] | undefined =>
     typeof v === 'string' ? v : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
   const line = userQuestionIn(input.text, asText(input.reply?.result), asText(input.reply?.not_done));

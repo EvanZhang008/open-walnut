@@ -560,7 +560,7 @@ describe('one step stops a whole team', () => {
 
 describe('a message that asks for a decision', () => {
   // 2026-11-11: a worker wrote the user's "you decide" into a reply to another task, where neither its
-  // lead nor the user saw it (src/core/sessions/stale-note.ts userQuestionIn). Never refused: named back.
+  // lead nor the user saw it (src/core/sessions/decision-question.ts userQuestionIn). Never refused: named back.
   it('a reply asking to decide is named back to its sender; a plain one is not', async () => {
     const rq = await ask(asker, lead, 'should the standby runner keep the groups?')
     const r = await req('POST', '/api/v1/messages', {

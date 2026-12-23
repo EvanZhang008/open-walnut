@@ -652,8 +652,8 @@ the drain's tries the close is not run, the task stays open, and only its
 session is told to complete it again now that the Mac answers: one warn, an entry in the drain's log
 marked `held-close-unchecked`, which no letter lists (`letter-rules.ts heldCloseUnchecked`).
 Then the real op runs as that session under the call's id with no `replayed` mark,
-so `admitSessionClose` checks requests, the real-use watch, own work still running, what the user is owed
-and the note as online. A refusal is the session's, told to it (it wakes); a success ends the task's
+so `admitSessionClose` checks requests, the real-use watch, own work still running and what the user is owed
+as online. A refusal is the session's, told to it (it wakes); a success ends the task's
 sessions as online; a close given up because an earlier record of its task was given up is told to its
 session too. Not held, as before: a person's close, a lead's close of another task, a trigger's or a
 job's, a call whose arguments ride in a file (refused while away), every close where the Mac's drains

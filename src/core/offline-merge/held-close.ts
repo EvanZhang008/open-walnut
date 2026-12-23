@@ -22,7 +22,7 @@
  *   run       the real op, as that session, under the call's own id, with no `replayed` mark:
  *             every check of the online close gate (sessions/owed-to-user.ts admitSessionClose:
  *             unanswered requests, the real-use watch, own work still running, what the user is
- *             owed, the note). A refusal is the caller's, told to that session (it wakes); a
+ *             owed). A refusal is the caller's, told to that session (it wakes); a
  *             success ends the task's sessions as an online close does
  * The task a held close names is read by the one rule the host and the companion read it by
  * (ops/close-call.ts).

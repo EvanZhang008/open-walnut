@@ -241,7 +241,7 @@ defineOp({
 
 /**
  * The one line a sender reads back when its message asks someone to decide (session-send-core.ts
- * decisionAskedIn, read by stale-note.ts userQuestionIn).
+ * decisionAskedIn, read by decision-question.ts userQuestionIn).
  */
 export function asksDecisionLine(line: string): string {
   const shown = Array.from(line.replace(/\s+/g, ' ').trim());
