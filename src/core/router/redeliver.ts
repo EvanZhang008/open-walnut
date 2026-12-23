@@ -18,7 +18,8 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
-import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
+import { writeJsonFile } from '../../utils/fs.js';
+import { readJsonFileKept } from '../../utils/json-kept.js';
 import type { Task } from '../types.js';
 import { readRouterAreas, routerAreasPath } from './areas.js';
 import { routerLeads } from './leads.js';
@@ -178,7 +179,7 @@ export async function noteUndecided(areaId: string, pending: readonly RouterSour
   const home = deps.home ?? WALNUT_HOME;
   const now = (deps.now ?? Date.now)();
   const file = undecidedPath(home, areaId);
-  const before = await readJsonFile<UndecidedFile | null>(file, null).catch(() => null);
+  const before = await readJsonFileKept<UndecidedFile | null>(file, null).catch(() => null);
   if (!pending.length && !Object.keys(before?.items ?? {}).length) return 0;
   const step = before ? Math.max(0, Math.min(now - before.at, CHECK_GAP_MS)) : 0;
   const items: UndecidedFile['items'] = {};
