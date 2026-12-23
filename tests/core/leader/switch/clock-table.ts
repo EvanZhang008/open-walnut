@@ -19,6 +19,7 @@ export type ClockKind = 'gated' | 'stopped' | 'none' | 'not-server'
 /** [kind, what it writes and why that kind, its stop call in stopServer (stopped only)], or 'same'. */
 export type Clock = [ClockKind, string, string?] | 'same'
 export const CLOCKS: Record<string, Clock[]> = {
+  'src/integrations/git-sync.ts': [['none', 'reads the free disk space while one long git child runs (execGitGroup stopWhen) and ends with that child: writes nothing, it can only stop the child']],
   'src/replica/slice-source.ts': [['not-server', 'the slice refresh of a host\'s Walnut service that keeps no copy (WALNUT_COPIES=none): reads the leader over the follower link, never a leader\'s server']],
   'src/replica/plugin-backends.ts': [['not-server', 'a host replica re-reads its machine\'s handed-over home for the plugin backends its leader placed there (capability plugin-backends): a host replica\'s server, never a leader\'s']],
   'src/binary/service-lead-ready.ts': [['none', 'Poll (52) only reads the launcher\'s ready file.']],

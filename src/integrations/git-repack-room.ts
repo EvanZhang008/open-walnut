@@ -124,7 +124,7 @@ export async function reachableBytes(repoDir: string, gitDir: string, droppedBra
     const tips = await youngReflogTips(gitDir, droppedBranches);
     const out = await execGitArgsGroup(
       ['rev-list', '--objects', '--disk-usage', '--ignore-missing', '--indexed-objects', ...droppedBranches.map((b) => `--exclude=refs/heads/${b}`), '--all', '--stdin'],
-      { cwd: repoDir, timeout: 15 * 60_000, input: tips.map((t) => `${t}\n`).join(''), holdsNoLock: true },
+      { cwd: repoDir, timeout: 15 * 60_000, input: tips.map((t) => `${t}\n`).join(''), holdsNoLock: true, nice: true },
     );
     const bytes = Number(out);
     return out !== '' && Number.isFinite(bytes) ? bytes : null;

@@ -411,7 +411,7 @@ export class GitStopped extends Error {}
 
 export async function execGitArgsGroup(
   args: string[],
-  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv; /** Written to git's stdin, which is closed otherwise. */ input?: string; holdsNoLock?: boolean },
+  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv; /** Written to git's stdin, which is closed otherwise. */ input?: string; holdsNoLock?: boolean; nice?: boolean },
 ): Promise<string> {
   const { code, stdout, stderr } = await execGitArgsStatus(args, opts);
   if (code === 0) return stdout.trim();
@@ -429,6 +429,8 @@ export async function execGitArgsStatus(
     cwd: string; timeout: number; env?: NodeJS.ProcessEnv; input?: string;
     /** A command that takes no lock in .git (hash-object, ls-files): it does not stop clearStaleLock. */
     holdsNoLock?: boolean;
+    /** Long background work: `nice -n 10`, as git-maintenance.ts runs its own. */
+    nice?: boolean;
   },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const { code, stdout, stderr } = await execGitArgsRaw(args, opts);
@@ -442,12 +444,13 @@ export async function execGitArgsStatus(
  */
 export async function execGitArgsRaw(
   args: string[],
-  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv; input?: string; stdoutFd?: number; holdsNoLock?: boolean },
+  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv; input?: string; stdoutFd?: number; holdsNoLock?: boolean; nice?: boolean },
 ): Promise<{ code: number; stdout: Buffer; stderr: string }> {
   return new Promise((resolve, reject) => {
     refuseGitInQuiet(opts.cwd, args);
     const childEnv = gitChildEnv(opts.env, process.env, opts.cwd);
-    const [cmd, cmdArgs] = withUtilityQosClamp('git', args, { searchPath: childEnv.PATH ?? '' });
+    const clamped = withUtilityQosClamp('git', args, { searchPath: childEnv.PATH ?? '' });
+    const [cmd, cmdArgs] = opts.nice ? ['nice', ['-n', '10', clamped[0], ...clamped[1]]] as const : clamped;
     const child = spawn(cmd, cmdArgs, {
       cwd: opts.cwd,
       env: childEnv,

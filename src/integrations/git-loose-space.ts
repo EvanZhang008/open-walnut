@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { log } from '../logging/index.js';
-import { execGitArgsGroup, execGitGroup } from './git-sync.js';
+import { GitStopped, execGitArgsGroup, execGitGroup } from './git-sync.js';
 import { BRAKE_POLL_MS, GC_TIMEOUT_MS, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
 
 /** The fan-out dirs estimateLooseBytes reads: 16 of the 256, spread across the hash space. */
@@ -70,11 +70,15 @@ export async function freeLooseSpace(repoDir: string, gitDir: string, packFrom: 
     try {
       const ask = repackBrake(gitDir, await (read ?? readDisk)(gitDir), read);
       await execGitGroup('nice -n 10 git -c pack.threads=1 -c pack.windowMemory=256m repack -d -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS, stopWhen: { ask, everyMs: BRAKE_POLL_MS } });
+      await prune();
+      return;
+    } catch (err) {
+      // Someone else filled the disk meanwhile: on as if there had been no room, it is needed more now.
+      if (!(err instanceof GitStopped)) throw err;
+      log.git.warn('git-maintenance: packing the loose objects in pieces instead', { repo: repoDir, why: err.message });
     } finally {
       await room.reservation.release();
     }
-    await prune();
-    return;
   }
   await prune();
   await packLooseInPieces(repoDir, gitDir, read ?? readDisk);
@@ -98,7 +102,7 @@ async function packLooseInPieces(repoDir: string, gitDir: string, read: ReadDisk
     if (ids.length > 0) {
       await execGitArgsGroup(
         ['-c', 'pack.threads=1', '-c', 'pack.windowMemory=256m', 'pack-objects', '-q', '--incremental', '--non-empty', path.join(gitDir, 'objects', 'pack', 'pack')],
-        { cwd: repoDir, timeout: GC_TIMEOUT_MS, input: ids.join('\n') + '\n' },
+        { cwd: repoDir, timeout: GC_TIMEOUT_MS, input: ids.join('\n') + '\n', nice: true },
       );
       await execGitGroup('nice -n 10 git prune-packed -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS });
     }

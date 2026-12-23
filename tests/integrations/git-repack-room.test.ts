@@ -14,6 +14,12 @@ import { execSync } from 'node:child_process'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-gitroom-test'))
+/** The listener the scheduler hands git-sync, for a test to say "a rewrite was adopted". */
+const hooks = vi.hoisted(() => ({ adopted: null as (() => void) | null }))
+vi.mock('../../src/integrations/git-sync.js', async (original) => ({
+  ...await original<typeof import('../../src/integrations/git-sync.js')>(),
+  setRewriteAdoptedListener: (fn: (() => void) | null) => { hooks.adopted = fn },
+}))
 
 import {
   DEBRIS_MAX_AGE_MS, WAIT_PATIENCE_MS, maintainRepo, maintenanceDue, noteGcWaiting, packDirBytes,
@@ -270,6 +276,28 @@ describe('a due gc on a disk without room', () => {
     expect(readLastRun(gitDir).waiting?.measuredAt).toBeUndefined()
   })
 
+  it('a gc that keeps failing after an adopted rewrite is not tried again at every hourly look', async () => {
+    run('git init -q -b main && git config user.email t@t && git config user.name t && git config gc.auto 0', WALNUT_HOME)
+    await fsp.writeFile(path.join(WALNUT_HOME, 'x.bin'), crypto.randomBytes(MB))
+    run('git add x.bin && git commit -q -m x && git repack -a -d -q', WALNUT_HOME)
+    // A ref to a commit that is not there: every gc fails on it.
+    fs.writeFileSync(path.join(WALNUT_HOME, '.git', 'refs', 'heads', 'broken'), `${'a'.repeat(40)}\n`)
+    let asked = 0
+    const handle = startGitMaintenance({ startDelayMs: 600, rewriteDelayMs: 1, recheckMs: 20, readDisk: async () => { asked++; return { freeBytes: 900 * MB, totalBytes: 1000 * MB } } })
+    try {
+      hooks.adopted!()
+      await vi.waitFor(() => expect(readLastRun(path.join(WALNUT_HOME, '.git')).failedAt).toBeGreaterThan(0), { timeout: 20_000 })
+      // The adoption's own pass and the day's: two tries, however many looks there were.
+      await new Promise((r) => setTimeout(r, 2_500))
+      const settled = asked
+      await new Promise((r) => setTimeout(r, 500))
+      expect(asked).toBe(settled)
+    } finally {
+      handle.stop()
+      await handle.runOnce()
+    }
+  })
+
   it('a marker that cannot be written keeps what it said', async () => {
     await maintainRepo(repo, { readDisk: FULL })
     const before = readLastRun(gitDir)
@@ -423,7 +451,7 @@ describe('guard: every git command that packs a repo asks for room', () => {
     // The loose repack, and its pieces (each sized by the free space read before it).
     'src/integrations/git-loose-space.ts': { calls: 2, asks: /reserveForRepack\(/ },
     'src/integrations/git-compaction.ts': { calls: 1, asks: /reserveForRepack\(/ },
-    'src/integrations/git-hub-gc.ts': { calls: 1, asks: /await ensureHubGcHook\(hubRepo\);\s+const gc = spawn/ },
+    'src/integrations/git-hub-gc.ts': { calls: 1, asks: /await ensureHubGcHook\(hubRepo\)[\s\S]{0,300}const gc = spawn/ },
   }
   /** `git ... gc ...` in a command string, or a quoted argv word. */
   const VERB = '(?:gc|repack|pack-objects|multi-pack-index repack|maintenance run)'

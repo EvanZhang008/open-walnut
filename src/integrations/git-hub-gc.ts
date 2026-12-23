@@ -66,10 +66,15 @@ export async function ensureHubGcHook(hubRepo: string): Promise<'ready' | 'custo
   return 'ready';
 }
 
+let customSaid = false;
+
 /** Starts the hub's `gc --auto`, its hook in place first. Never throws. */
 export async function autoGcHub(hubRepo: string): Promise<void> {
   try {
-    await ensureHubGcHook(hubRepo);
+    if (await ensureHubGcHook(hubRepo) === 'custom' && !customSaid) {
+      customSaid = true;
+      log.web.warn('hub gc --auto: the hub has a pre-auto-gc hook of its own, so free disk space is not checked', { hubRepo });
+    }
     const gc = spawn('git', [
       '-C', hubRepo,
       '-c', 'gc.auto=6700', '-c', 'gc.autoPackLimit=8', '-c', 'repack.writeBitmaps=true',

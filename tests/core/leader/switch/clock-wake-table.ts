@@ -28,6 +28,7 @@ export const UNREAD: Wake = ['later', 'not read in the 2026-12-12 pass, which re
 export const WAKE_CLOCKS: Record<string, Wake[]> = {
   'src/core/disk-watermark.ts': [['light', 'a clock read every 2 s; at a wake it runs the one disk look early (a statfs and a stat), before macOS trims its hibernation image']],
   'src/core/backup/restore-drill.ts': [['light', 'one statfs every 5 s while a restore drill restores, against the disk floor; it ends with the restore']],
+  'src/integrations/git-sync.ts': [['light', 'one statfs every 3 s while a gc or a repack writes, against the disk\'s write block; it ends with the git child']],
   'src/binary/service-lead-ready.ts': [UNREAD],
   'src/core/approvals/held-asks.ts': [UNREAD],
   'src/core/audio-capture.ts': [UNREAD, UNREAD],

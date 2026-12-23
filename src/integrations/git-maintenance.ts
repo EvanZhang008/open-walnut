@@ -221,6 +221,9 @@ export function sweepGitDebris(gitDir: string, now = Date.now(), opts: { scanLoo
   // the hub's post-push gc a no-op while the disk filled.
   const gcLog = path.join(gitDir, 'gc.log');
   if (isStale(gcLog, now)) rm(gcLog);
+  // Left by a gc stopped in its first moments; with it there every later gc refuses to start.
+  const gcLock = path.join(gitDir, 'gc.pid.lock');
+  if (isStale(gcLock, now)) rm(gcLock);
 
   return swept;
 }
@@ -531,7 +534,8 @@ async function reserveForGc(
 ): Promise<{ ok: true; reservation: DiskReservation } | { ok: false; why: string; waiting: WaitingGc }> {
   const now = Date.now();
   const last = readLastRun(gitDir);
-  const waiting: WaitingGc = last.waiting ?? { since: now, reason };
+  // A forced one that waits is not forced any more when it is looked at again.
+  const waiting: WaitingGc = last.waiting ?? { since: now, reason: reason === 'forced' ? 'interval' : reason };
   if (last.waiting && reason !== 'forced' && last.failedAt !== undefined && now - last.failedAt < FAILED_GC_BACKOFF_MS) {
     return { ok: false, why: 'the last try was stopped or failed less than a day ago', waiting };
   }
@@ -682,7 +686,7 @@ async function maintainWithRoom(
     let waiting = last.waiting;
     if (gcStarts && err instanceof GitStopped) {
       // The next cleaning in two hours: by then `git prune` takes the tmp pack it left on a hub too.
-      waiting = { ...(waiting ?? { since: Date.now(), reason: due as GcReason }), freedAt: Date.now() - WAITING_WORK_MS + 2 * PRUNE_AGE_MS };
+      waiting = { ...(waiting ?? { since: Date.now(), reason: due === 'forced' ? 'interval' : due as GcReason }), freedAt: Date.now() - WAITING_WORK_MS + 2 * PRUNE_AGE_MS };
       result.waiting = result.error;
     }
     writeLastRun(gitDir, { ...last, waiting, ...(gcStarts || !last.waiting ? { failedAt: Date.now() } : {}) });
@@ -876,9 +880,14 @@ export function startGitMaintenance(
 
   // A wait can begin outside this tick (a compaction's gc, an adoption, the size sentinel), so every
   // hour the markers are looked at, and a pass runs when one waits or the day is over.
-  const gcWaits = (): boolean => rewritePending
-    || (bootPolicy('git-auto-commit') && readLastRun(resolveGitDir(WALNUT_HOME)).waiting !== undefined)
-    || [hubRepoDir()].some((hub) => hub !== null && readLastRun(hub).waiting !== undefined);
+  const gcWaits = (): boolean => {
+    const hub = hubRepoDir();
+    if (hub && readLastRun(hub).waiting) return true;
+    if (!bootPolicy('git-auto-commit')) return false;
+    const { waiting, failedAt } = readLastRun(resolveGitDir(WALNUT_HOME));
+    // An adopted rewrite whose gc failed is the daily look's: tried every hour it would only fail again.
+    return waiting !== undefined || (rewritePending && !(failedAt !== undefined && Date.now() - failedAt < FAILED_GC_BACKOFF_MS));
+  };
   let lastDaily = 0;
   const tick = async (): Promise<void> => {
     try {
