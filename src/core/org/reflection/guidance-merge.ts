@@ -388,15 +388,20 @@ export async function hisRecordedWords(nodeId: string, nowMs: number): Promise<s
 
 export async function droppedLessons(nodeId: string, nowMs: number): Promise<DroppedLesson[]> {
   const out: DroppedLesson[] = [];
+  const at = new Map<string, DroppedLesson>();
   const push = (text: string, date: string, own: boolean, said?: DroppedLesson['said'], md = false, learnedAt?: string) => {
     const t = text.trim();
-    const at = out.findIndex((x) => normalizeForQuote(x.text) === normalizeForQuote(t));
     if (!t) return;
-    if (at < 0) out.push({ text: t, date, own, ...(learnedAt ? { at: learnedAt } : {}), ...(said ? { said } : {}), ...(md ? { md } : {}) });
-    else {
-      if (own) { out[at].own = true; out[at].said ??= said; }
-      if (learnedAt) out[at].at = learnedAt;
+    const key = normalizeForQuote(t);
+    const had = at.get(key);
+    if (!had) {
+      const one: DroppedLesson = { text: t, date, own, ...(learnedAt ? { at: learnedAt } : {}), ...(said ? { said } : {}), ...(md ? { md } : {}) };
+      at.set(key, one);
+      out.push(one);
+      return;
     }
+    if (own) { had.own = true; had.said ??= said; }
+    if (learnedAt) had.at = learnedAt;
   };
   for (let i = BACKFILL_OWN_WORDS_DAYS - 1; i >= 0; i--) {
     const date = localDate(nowMs - i * 24 * 3600_000);

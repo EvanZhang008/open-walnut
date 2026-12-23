@@ -17,7 +17,7 @@ import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
 import { quotesSomeone, reflectionsOwn } from './guidance-merge.js';
 import { waitingLessons } from './guidance-waiting.js';
-import { GUIDANCE_LINES_MAX, GUIDANCE_QUOTED_ROOM } from './guidance-budget.js';
+import { GUIDANCE_LINES_MAX, GUIDANCE_QUOTED_ROOM, QUOTE_SPAN_RE } from './guidance-budget.js';
 import { checkCached, checkStepOf, stepWords, verdictOf, type StepCheck } from './step-gate.js';
 import { sessionNowOf } from './candidates.js';
 import { guidanceFileOf, nearlySame, readGuidance } from './records.js';
@@ -242,7 +242,6 @@ export const LOGIN_TEXT_RE = /\b(?:log ?ins?|logging in|sign[- ]?ins?|signing in
  * deletes it. Each line is asked about once (checkCached). True when the node was told.
  */
 /** A quoted span: someone's own words. */
-const QUOTE_SPAN_RE = /"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u300c[^\u300d\n]*\u300d|\u300e[^\u300f\n]*\u300f/g;
 
 export async function tellHeldLines(node: Task, nodeName: string, deps: TidyDeps, nowMs: number): Promise<boolean> {
   // Once a day: a line the reflection writes passed the check already, and the file changes rarely.

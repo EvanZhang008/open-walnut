@@ -101,7 +101,8 @@ export const hisWords = (c: Pick<Candidate, 'signal'>): boolean => c.signal !== 
  * His messages that wait together and came minutes apart in one task or thread, to one session, as one candidate: one
  * mistake he said in several messages costs one judge call, not one each (2026-12-22: five angry messages in nine
  * minutes waited for five). Only messages that share a signal: another complaint keeps a call of its own (one call gives
- * one finding). A message on its own, a card answer, a long talk and an ask stay as they are. Pure.
+ * one finding): anger alone goes with any of them, but two messages that each name a fault share one only when the fault
+ * is the same (review of the 2026-12-23 change). A message on its own, a card answer, a long talk and an ask stay as they are. Pure.
  */
 export function foldBursts(candidates: readonly Candidate[]): Candidate[] {
   const alone = (c: Candidate) => !/^t?msg:/.test(c.key) || c.messages.length !== 1 || !!parseCardAnswer(c.messages[0]!.text);
@@ -129,7 +130,9 @@ export function foldBursts(candidates: readonly Candidate[]): Candidate[] {
     if (alone(c)) { out.push(c); continue; }
     const key = place(c);
     const run = open.get(key);
-    const shares = !run || run.some((r) => signalsOf(r).some((s) => signalsOf(c).includes(s)));
+    const faults = [...new Set((run ?? []).flatMap(signalsOf))].filter((s) => s !== 'frustration');
+    const its = signalsOf(c).filter((s) => s !== 'frustration');
+    const shares = !run || (run.some((r) => signalsOf(r).some((s) => signalsOf(c).includes(s))) && (!faults.length || !its.length || its.some((s) => faults.includes(s))));
     if (run && (!shares || run.length >= BURST_MAX || Date.parse(c.to) - Date.parse(run[run.length - 1]!.to) > BURST_GAP_MS)) close(key);
     open.set(key, [...(open.get(key) ?? []), c]);
   }
@@ -415,17 +418,17 @@ async function needsAskCandidate(task: Task, node: Task, all: readonly Task[], p
 }
 
 /**
- * Every candidate of one node's team since `since` (and at most MOMENT_MAX_AGE_MS old), less the
- * keys `seen`. `quiet` are keys a second look dropped, for the caller to mark seen. Reads only.
+ * Every candidate of one node's team since `since` (and at most MOMENT_MAX_AGE_MS older than the last pass that read
+ * them, `readTo`: a server that stood still for days misses none written just before), less the keys `seen`. `quiet` are keys a second look dropped, for the caller to mark seen. Reads only.
  */
 export async function collectCandidates(
-  node: Task, all: readonly Task[], since: string, seen: ReadonlySet<string>, deps: CandidateDeps, waiting: ReadonlySet<string> = new Set(),
+  node: Task, all: readonly Task[], since: string, seen: ReadonlySet<string>, deps: CandidateDeps, waiting: ReadonlySet<string> = new Set(), readTo?: string,
 ): Promise<{ candidates: Candidate[]; quiet: string[] }> {
   const now = deps.nowMs();
   const threadsCache = new Map<string, Promise<ReflectionThread[]>>();
   const p: Pass = {
     now, seen, since, waiting, deps, out: [], quiet: [],
-    floor: new Date(Math.max(Date.parse(since), now - MOMENT_MAX_AGE_MS)).toISOString(),
+    floor: new Date(Math.max(Date.parse(since), Math.min(now, readTo ? Date.parse(readTo) : now) - MOMENT_MAX_AGE_MS)).toISOString(),
     lang: wantsChinese(await deps.replyLanguage().catch(() => null)),
     threadsOf: (id) => {
       if (!threadsCache.has(id)) threadsCache.set(id, deps.readThreads(id).catch(() => []));

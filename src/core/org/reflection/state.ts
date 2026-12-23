@@ -99,6 +99,10 @@ export interface ReflectionState {
   heldNoted?: string[];
   /** Judge calls that got no verdict (failed, or cut by a restart), by key: judged again until JUDGE_TRIES_MAX. */
   judgeTries?: Record<string, number>;
+  /** When a pass last read the team's messages through (kept to the hour): the next one reads back from there, however long nothing ran. */
+  readTo?: string;
+  /** The model's last answers on what a rewrite dropped (guidance-lost.ts askedOnce), by question: the same one is not asked every pass. */
+  lostAsks?: Record<string, { key: string; at: string; value: unknown }>;
   /** When a judge call last failed: the node judges nothing for JUDGE_PAUSE_MS after it. */
   judgeFailedAt?: string;
   /** The guidance as the reflection last saw it, its own writes applied (guidance-lost.ts): what else leaves it is named to the node. */
@@ -259,6 +263,12 @@ export const JUDGE_TRIES_MAX = 5;
 /** Calls his own words get when the judge's answer is refused (unreadable, or quoting what no record holds). */
 export const REFUSED_TRIES_MAX = 2;
 /**
+ * How long a moment waits for its session to be read (its host is offline, its history is not there yet): it costs no
+ * try and no call, and past this it is named in the day's record as not judged (review of the 2026-12-23 change: one
+ * failed read marked the moment done, without a word).
+ */
+export const UNREAD_WAIT_MAX_MS = 72 * 3600_000;
+/**
  * After a judge call failed, the node judges nothing this long: a model that is down costs a try and a call each
  * JUDGE_PAUSE_MS, never one a pass (review of the 12-14 diff: two hours down spent a day's calls and five moments).
  */
@@ -270,16 +280,24 @@ export const JUDGED = 'judged';
 
 /**
  * Give a moment whose judge call got no verdict back to later passes, or, past JUDGE_TRIES_MAX,
- * keep it judged as unverified. Answers whether it goes back.
+ * keep it judged as unverified. Answers whether it goes back. `failed`: the model gave no answer. `unread`: its session
+ * could not be read, so no call was made: the call is given back and no try counted, for UNREAD_WAIT_MAX_MS.
  */
-export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), failed = false, modelDown = false, max = JUDGE_TRIES_MAX): Promise<boolean> {
+export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), opts: { failed?: boolean; modelDown?: boolean; unread?: boolean; max?: number } = {}): Promise<boolean> {
   return updateReflectionState(nodeId, (s) => {
     // A call that failed pauses the node's judging (JUDGE_PAUSE_MS); a claim a restart cut does not.
-    if (failed) s.judgeFailedAt = new Date(nowMs).toISOString();
+    if (opts.failed) s.judgeFailedAt = new Date(nowMs).toISOString();
+    if (opts.unread) {
+      s.day.calls = Math.max(0, s.day.calls - 1);
+      if (nowMs - Date.parse(s.leftAt?.[key] ?? '') > UNREAD_WAIT_MAX_MS) return false;
+      delete s.seen[key];
+      (s.leftAt ??= {})[key] ??= new Date(nowMs).toISOString();
+      return true;
+    }
     // While every model call fails (model-health.ts), the moment is not what fails: its try is not counted, so a long
     // outage drops no moment unjudged (2026-12-22 audit: nine hours of failed calls left 27 moments on their tries).
-    const tries = (s.judgeTries?.[key] ?? 0) + (modelDown ? 0 : 1);
-    if (tries >= max) { if (s.judgeTries) delete s.judgeTries[key]; return false; }
+    const tries = (s.judgeTries?.[key] ?? 0) + (opts.modelDown ? 0 : 1);
+    if (tries >= (opts.max ?? JUDGE_TRIES_MAX)) { if (s.judgeTries) delete s.judgeTries[key]; return false; }
     (s.judgeTries ??= {})[key] = tries;
     // The call stays spent: a call a restart cut may have been billed (review of the 12-14 diff).
     delete s.seen[key];
@@ -368,6 +386,9 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(r.judgeTries && typeof r.judgeTries === 'object' ? { judgeTries: Object.fromEntries(Object.entries(r.judgeTries as Record<string, unknown>)
       .filter((e): e is [string, number] => Number.isInteger(e[1])).slice(-BUDGET_LEFT_KEPT)) } : {}),
     ...(typeof r.judgeFailedAt === 'string' ? { judgeFailedAt: r.judgeFailedAt } : {}),
+    ...(typeof r.readTo === 'string' && Number.isFinite(Date.parse(r.readTo)) ? { readTo: r.readTo } : {}),
+    ...(r.lostAsks && typeof r.lostAsks === 'object' ? { lostAsks: Object.fromEntries(Object.entries(r.lostAsks as Record<string, unknown>)
+      .filter(([, v]) => !!v && typeof (v as { key?: unknown }).key === 'string' && typeof (v as { at?: unknown }).at === 'string' && Array.isArray((v as { value?: unknown }).value))) as ReflectionState['lostAsks'] } : {}),
     ...(Array.isArray(r.heldNoted) ? { heldNoted: r.heldNoted.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(Array.isArray(r.covered) ? { covered: r.covered.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(r.coveredBy && typeof r.coveredBy === 'object' ? { coveredBy: Object.fromEntries(Object.entries(r.coveredBy as Record<string, unknown>)

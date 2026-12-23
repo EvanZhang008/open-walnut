@@ -10,6 +10,7 @@
  * and those he wrote, go back into the file, once. Lines the reflection asked the node to change (the step check, the
  * alignment with his rules) are never asked back.
  */
+import { createHash } from 'node:crypto';
 import type { Task } from '../../types.js';
 import { answerObject } from './answer-json.js';
 import { log } from '../../../logging/index.js';
@@ -18,6 +19,7 @@ import { sessionNowOf } from './candidates.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
 import { checkCached, checkStepOf, gatedByWords, verdictOf } from './step-gate.js';
 import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
+import { QUOTE_SPAN_RE } from './guidance-budget.js';
 import { appendDayNote, guidanceFileOf, readGuidanceStrict, restoreGuidanceLines, waitingFileOf, type GuidanceLine } from './records.js';
 import { keepsLimit, limitCoresOf } from './guidance-limits.js';
 import { limitsKeptElsewhere } from './guidance-check.js';
@@ -133,7 +135,6 @@ export async function lostInMeaning(left: readonly string[], file: readonly stri
 }
 
 /** Someone's quoted words in a line, blanked: what the line says besides them. */
-const QUOTE_SPAN_RE = /"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u300c[^\u300d\n]*\u300d|\u300e[^\u300f\n]*\u300f/g;
 export const outsideQuotes = (t: string): string => t.replace(QUOTE_SPAN_RE, '""');
 /** A line's quoted spans of 12 characters or more, normalized. */
 export const quotedSpansOf = (t: string): string[] =>
@@ -146,6 +147,23 @@ export function quotesAreHis(t: string, rules: string, words: readonly string[])
   const spans = quotedSpansOf(t);
   const src = [normalizeForQuote(rules), ...words.map((w) => normalizeForQuote(w))];
   return spans.length > 0 && spans.every((q) => src.some((x) => x.includes(q)));
+}
+
+/** How long one answer about a rewrite stands before the same question is asked again. */
+const LOST_ASK_KEEP_MS = 6 * 3600_000;
+
+/**
+ * One question about a rewrite, asked once: the same lines against the same file keep the answer they had
+ * (review of the 2026-12-23 change: a node with no session to tell, or whose note failed, asked the model at every pass
+ * and wrote the same day note each time). `fresh`: asked now.
+ */
+async function askedOnce<T>(nodeId: string, kind: string, input: readonly unknown[], nowMs: number, ask: () => Promise<T[]>): Promise<{ value: T[]; fresh: boolean }> {
+  const key = createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 16);
+  const had = (await readReflectionState(nodeId, nowMs)).lostAsks?.[kind];
+  if (had?.key === key && nowMs - Date.parse(had.at) < LOST_ASK_KEEP_MS) return { value: had.value as T[], fresh: false };
+  const value = await ask();
+  await updateReflectionState(nodeId, (s) => { (s.lostAsks ??= {})[kind] = { key, at: new Date(nowMs).toISOString(), value }; }, nowMs);
+  return { value, fresh: true };
 }
 
 /**
@@ -191,6 +209,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const seen = state.guidanceSeen;
   const read = await readGuidanceStrict(node.id);
   if (!read) return false;
+  const name = await userName();
   const texts = read.map((l) => l.text);
   if (!seen) { await markGuidanceSeen(node.id, nowMs, read); return false; }
   // A line that came in since the mark came by someone else's hand (the reflection's own writes move the mark as
@@ -240,10 +259,16 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   // The words check cannot read a limit said in other words or another language: the model names a line that still
   // forbids it, and only a line with a limit of its own keeps it (limitsKeptElsewhere); the rest go back. Each kept so
   // is said in the day's record with its line. A failed or missing call puts each back.
-  const keptBy = limitsLeft.length ? await limitsKeptElsewhere(limitsLeft, keptTexts, deps.callModel, node.id) : new Map<string, string>();
+  const asked = limitsLeft.length && deps.callModel
+    ? await askedOnce(node.id, 'limits', [limitsLeft, keptTexts], nowMs, async () => [...await limitsKeptElsewhere(limitsLeft, keptTexts, deps.callModel, node.id)])
+    : { value: [] as Array<[string, string]>, fresh: false };
+  const keptBy = new Map(asked.value);
+  // Only its limit is kept there: what such a line says besides is weighed like any clause that left (review of the
+  // 2026-12-23 change: "never X; do Y" with X kept elsewhere lost Y without a word).
+  const besideLimit = [...keptBy.keys()].flatMap((t) => clausesLeft([t], keptTexts).filter((x) => !limitCoresOf(x).length));
   const lostLimits = limitsLeft.filter((t) => !keptBy.has(t) && hisLine.has(normalizeForQuote(t)));
   const limitsAside = limitsLeft.filter((t) => !keptBy.has(t) && !hisLine.has(normalizeForQuote(t)));
-  if (keptBy.size) await appendDayNote(node.id, nodeName, localDate(nowMs), `Limits said in other words: ${keptBy.size} guidance line${keptBy.size === 1 ? '' : 's'} that set a limit left the file and ${keptBy.size === 1 ? 'is' : 'are'} kept by another line, not put back: ${[...keptBy].map(([t, by]) => `"${t.slice(0, 100)}" by "${by.slice(0, 100)}"`).join('; ')}.`, nowMs).catch(() => {});
+  if (keptBy.size && asked.fresh) await appendDayNote(node.id, nodeName, localDate(nowMs), `Limits said in other words: ${keptBy.size} guidance line${keptBy.size === 1 ? '' : 's'} that set a limit left the file and ${keptBy.size === 1 ? 'is' : 'are'} kept by another line, not put back: ${[...keptBy].map(([t, by]) => `"${t.slice(0, 400)}" by "${by.slice(0, 200)}"`).join('; ')}.`, nowMs).catch(() => {});
   // Read as kept from here on: those gone go back below, once the send is known to go (review of the 12-15 diff: with
   // the node's switch off the file was changed and the node never told); the rest are said in other words.
   keptTexts.push(...limitsLeft);
@@ -268,7 +293,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   // A clause a kept line lost is weighed too, by the same call (said in other words there is no loss); with no
   // meaning check, a clause said shorter would read as lost, so only whole sentences are named.
   const whole = new Set(out.dropped.map((x) => normalizeForQuote(x)));
-  const dropped = [...out.dropped,
+  const dropped = [...out.dropped, ...besideLimit,
     ...(!deps.callModel ? [] : clausesLeft([...before.filter((t) => !isHeld(t) && !whole.has(normalizeForQuote(t)) && !HIS_WORDS_RE.test(t)), ...aroundQuotes], keptTexts).filter((x) => ![...whole].some((w) => w.includes(normalizeForQuote(x)))))];
   const named = before.filter((t) => isHeld(t) && !kept.has(normalizeForQuote(t))).map((t) => t.slice(0, 240));
   // Sentences told a day ago and still gone are named once more (2026-12-02 audit: two lost lessons were never put
@@ -294,13 +319,19 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const sessionId = await sessionNowOf(node, deps);
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
   // Said shorter or folded into a broader line is no loss: only what is gone in meaning counts (one call for both).
-  const gone = new Set(await lostInMeaning([...dropped, ...stillGone], keptTexts, deps.callModel, node.id));
+  const weigh = [...dropped, ...stillGone];
+  const gone = new Set(weigh.length && deps.callModel
+    ? (await askedOnce(node.id, 'gone', [weigh, keptTexts], nowMs, () => lostInMeaning(weigh, keptTexts, deps.callModel, node.id))).value : weigh);
   // A line he wrote goes back whole when a rule of it is gone, whatever it says (review of the 2026-12-23 change: only
   // his lines with a limit or a quote did); one put back before and dropped again is kept beside the file.
-  const hisPlain = before.filter((t) => !isHeld(t) && !his(t) && !kept.has(normalizeForQuote(t)) && hisLine.has(normalizeForQuote(t))
+  // Quote marks in it change nothing: a label he quoted is no one else's words (review of that change's fix).
+  const mine = (t: string) => { const h = hisLine.get(normalizeForQuote(t)); return !!h && isHisLine({ text: '', from: h.from }, name); };
+  const quotedMine = quotedGone.filter(mine);
+  const hisPlain = before.filter((t) => !isHeld(t) && (!kept.has(normalizeForQuote(t)) || keptBy.has(t)) && mine(t) && !hisLeft.includes(t)
     && dropped.some((x) => gone.has(x) && normalizeForQuote(t).includes(normalizeForQuote(x))));
-  const droppedAgain = hisPlain.filter((t) => putOnce.has(normalizeForQuote(t)));
-  const own = [...new Set([...lostLimits, ...putBack, ...hisPlain.filter((t) => !droppedAgain.includes(t))])];
+  const ownLines = [...hisPlain, ...quotedMine];
+  const droppedAgain = ownLines.filter((t) => putOnce.has(normalizeForQuote(t)));
+  const own = [...new Set([...lostLimits, ...putBack, ...ownLines.filter((t) => !droppedAgain.includes(t))])];
   const back: GuidanceLine[] = own.map((text) => { const h = hisLine.get(normalizeForQuote(text)); return { text, ...(h?.from && h.date ? { from: h.from, date: h.date } : h ? {} : { from: 'the user', date: localDate(nowMs) }) }; });
   const restored = back.length ? await restoreGuidanceLines(node.id, nodeName, back, nowMs).catch(() => [] as string[]) : [];
   if (restored.length) {
@@ -315,7 +346,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const inHis = normalizeForQuote([...own, ...droppedAgain].join('\n'));
   const keptDropped = dropped.filter((x) => gone.has(x) && !inHis.includes(normalizeForQuote(x)));
   // A quoting line is named whole and never weighed by the model.
-  const lost = [...notBack, ...droppedAgain, ...limitsAside, ...quotedGone, ...guarded, ...keptDropped];
+  const lost = [...notBack, ...droppedAgain, ...limitsAside, ...quotedGone.filter((t) => !quotedMine.includes(t)), ...guarded, ...keptDropped];
   const left = lost;
   // The rewrite stands, and nothing it dropped is gone: kept word for word beside the file, told or not.
   // A line the step check holds is kept there too, whole: it stays out of the list as written, and a rule it holds

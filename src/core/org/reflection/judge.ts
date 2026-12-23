@@ -48,7 +48,8 @@ export type Verdict =
   | { verdict: 'no_issue'; why: string }
   /** callFailed: no verdict, the call itself failed (a restart cut it): judged again on a later pass (pipeline.ts). */
   /** `refused`: the call answered, and its answer could not be read or its quotes are in no record. */
-  | { verdict: 'unverified'; why: string; callFailed?: true; refused?: true };
+  /** `unread`: its session could not be read, so the judge was not asked: judged on a later pass. */
+  | { verdict: 'unverified'; why: string; callFailed?: true; refused?: true; unread?: true };
 
 export interface JudgeInput {
   signal: ReflectionSignal;

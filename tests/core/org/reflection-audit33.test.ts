@@ -22,12 +22,12 @@ import { normalizeForQuote, verifyFinding } from '../../../src/core/org/reflecti
 import { quotesSomeone, GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, GUIDANCE_WAITING_ROOM, lineMaxFor } from '../../../src/core/org/reflection/guidance-budget.js'
 import { LIMIT_KEPT_SYSTEM } from '../../../src/core/org/reflection/guidance-check.js'
 import { markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
-import { MERGE_SYSTEM, mergeGuidance } from '../../../src/core/org/reflection/guidance-merge.js'
+import { droppedLessons, MERGE_SYSTEM, mergeGuidance } from '../../../src/core/org/reflection/guidance-merge.js'
 import { writeWaitingFile } from '../../../src/core/org/reflection/guidance-waiting.js'
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { appendDayEntry, guidanceFileOf, parseGuidance, readDayEntries, readGuidance, readWaitingKept, reflectionDayFileOf, renderGuidance, waitingFileOf } from '../../../src/core/org/reflection/records.js'
 import { messageSignals, REFLECTION_SIGNALS } from '../../../src/core/org/reflection/signals.js'
-import { DAILY_CALLS_EASE_DAYS, DAILY_CALLS_MAX, DAILY_CALLS_RESERVED, localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
+import { DAILY_CALLS_EASE_DAYS, DAILY_CALLS_MAX, DAILY_CALLS_RESERVED, JUDGE_TRIES_MAX, localDate, PENDING_STALE_MS, readReflectionState, REFUSED_TRIES_MAX, UNREAD_WAIT_MAX_MS, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { teamGuidanceIdentity, teamGuidanceText, waitingShown } from '../../../src/core/org/reflection/team-guidance-hint.js'
 
 const NOW = Date.parse('2026-12-22T22:00:00Z')
@@ -453,5 +453,167 @@ describe('a guidance its lead tidied', () => {
     await writeWaitingFile(node, node.title, {}, NOW + 60_000)
     const more = parseGuidance(await fs.readFile(waitingFileOf(node.id), 'utf-8')).map((l) => l.text)
     for (const l of lines) expect(more).toContain(l)
+  })
+})
+
+/** Every sentence asked about is gone; a limit is said by line 1 when `keptWords` are in it. */
+const rewriteModel = (log: string[] = [], keptWords = '') => async (system: string, user: string) => {
+  log.push(system === LIMIT_KEPT_SYSTEM ? 'limits' : 'meaning')
+  if (system === LIMIT_KEPT_SYSTEM) return keptWords ? JSON.stringify({ kept: [{ line: 1, words: keptWords }] }) : '{"kept":[0]}'
+  return JSON.stringify({ lost: user.split('NEW FILE')[0]!.split('\n').filter((l) => /^\d+\. /.test(l)).map((_, i) => i + 1) })
+}
+
+describe('a rewrite never takes a line without a trace', () => {
+  const KEPT = { text: 'A card reads alone, the recommendation first.', from: 'x', date: '2026-12-22' }
+  const node = NODES[1]!
+  const rewrite = async (before: Array<{ text: string; from?: string; date?: string }>, after = [KEPT], over: Record<string, unknown> = {}) => {
+    await updateReflectionState(node.id, () => {}, NOW)
+    await writeLines(node, before)
+    await markGuidanceSeen(node.id, NOW)
+    await writeLines(node, after)
+    await tellLostGuidance(node, { send: async () => true, callModel: rewriteModel(), ...over }, NOW + 60_000)
+    await writeWaitingFile(node, node.title, {}, NOW + 60_000)
+    return { lines: (await readGuidance(node.id)).map((l) => l.text), more: await fs.readFile(waitingFileOf(node.id), 'utf-8').catch(() => '') }
+  }
+
+  it.each([
+    ['plain', 'Write every page title in plain English words.'],
+    ['with a label in quotes', 'Call the first page "the dock overview page" in every title.'],
+    ['a limit with a label in quotes', 'Never call the first page "the dock overview page" in a title.'],
+    ['with a short label', 'Call the page "Dock" in every title.'],
+  ])('a line he wrote himself goes back once, %s; the same line of a session is kept beside', async (_n, line) => {
+    expect((await rewrite([{ text: line }, KEPT])).lines).toContain(line)
+    await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+    const other = await rewrite([{ text: line, from: 'some task', date: '2026-12-01' }, KEPT])
+    expect(other.lines).toEqual([KEPT.text])
+    expect(other.more).toContain(line.replace(/\.$/, ''))
+  })
+
+  it.each([[undefined], ['some task']])('what a line says beside a limit kept elsewhere is weighed too (source: %s)', async (from) => {
+    const line = 'Never deploy on weekends; write every page title in plain English words.'
+    const other = 'Friday releases are forbidden, do not start them.'
+    const r = await rewrite([{ text: line, ...(from ? { from, date: '2026-12-01' } : {}) }], [{ ...KEPT, text: other }], { callModel: rewriteModel([], 'do not start them') })
+    if (from) expect(r.more).toContain('write every page title in plain English words')
+    else expect(r.lines).toContain(line)
+  })
+
+  it('what is kept beside the guidance survives an older build and a new loss before the first pass back', async () => {
+    const a = 'Paint the pier green before the harvest review.'
+    const b = 'Count the kettles twice before the orchard supper.'
+    expect((await rewrite([{ text: a, from: 'x', date: '2026-12-01' }, KEPT])).more).toContain(a)
+    // The older build drops the state fields it does not know; its last pass saw line b.
+    await updateReflectionState(node.id, (s) => { delete s.setAside; delete s.lostAsks }, NOW + 2 * 60_000)
+    const { more } = await rewrite([{ text: b, from: 'x', date: '2026-12-01' }, KEPT])
+    expect(more).toContain(a)
+    expect(more).toContain(b)
+  })
+
+  it.each([
+    ['no session to tell', { confirmSend: async () => 'no_session' as const }],
+    ['a note that fails', { send: async () => false }],
+  ])('asks the model about one rewrite once, not at every pass: %s', async (_n, over) => {
+    const log: string[] = []
+    await rewrite([{ text: 'Never deploy on weekends.', from: 'x', date: '2026-12-01' }, { text: 'Fold the sails before supper.', from: 'x', date: '2026-12-01' }], [{ ...KEPT, text: 'Friday releases are forbidden, do not start them.' }], { callModel: rewriteModel(log, 'do not start them'), ...over })
+    const first = log.length
+    for (let i = 2; i <= 10; i++) await tellLostGuidance(node, { send: async () => true, callModel: rewriteModel(log, 'do not start them'), ...over }, NOW + i * 5 * 60_000)
+    expect(log.length).toBe(first)
+    expect((await dayText(node)).match(/Limits said in other words/g)).toHaveLength(1)
+  })
+
+  it('an inch mark opens no quote', () => {
+    expect(quotesSomeone('On a 13" page: "only ever use the blue one".')).toBe(true)
+  })
+})
+
+describe('a moment that could not be judged is judged later or named', () => {
+  const node = NODES[1]!
+  const all = [node, workerOf(node)]
+  const angry: Msg[] = [{ id: 'm1', at: iso(30), text: 'this is stupid' }]
+  const unpause = () => updateReflectionState(node.id, (s) => { delete s.judgeFailedAt }, NOW)
+
+  it('one whose call fails each time is named after the last try, never called judged', async () => {
+    await settle(node, 0)
+    const { d } = deps(node, angry, { callModel: async () => { throw new Error('prompt too long') } })
+    for (let i = 0; i < JUDGE_TRIES_MAX; i++) { await unpause(); await reflectForNode(node, node.title, all, d) }
+    const text = await dayText(node)
+    expect(text).toMatch(/Not judged: the judge failed \d+ times on the user's words .* "this is stupid"/)
+    expect(text).toContain('or named under "Not judged" here')
+  })
+
+  it.each([
+    ['throws', async () => { throw new Error('host offline') }],
+    ['answers nothing', async () => [] as never],
+  ])('one whose session %s waits at no cost and is judged once it can be read', async (_n, readTranscript) => {
+    await settle(node, 5)
+    const off = deps(node, angry, { readTranscript })
+    for (let i = 0; i < JUDGE_TRIES_MAX + 2; i++) await reflectForNode(node, node.title, all, off.d)
+    expect(off.judged()).toHaveLength(0)
+    const s = await readReflectionState(node.id, NOW)
+    expect(s.day.calls).toBe(5)
+    expect(Object.keys(s.leftAt ?? {})).toEqual(['msg:w-1:m1'])
+    expect(await dayText(node)).toContain('the session of 1 could not be read')
+    const on = deps(node, angry)
+    expect((await reflectForNode(node, node.title, all, on.d)).findings[0]?.verdict.verdict).toBe('bad_decision')
+  })
+
+  it('one whose session stays unreadable is named in the end', async () => {
+    await settle(node, 0)
+    const readTranscript = async () => { throw new Error('host offline') }
+    await reflectForNode(node, node.title, all, deps(node, angry, { readTranscript }).d)
+    const later = NOW + UNREAD_WAIT_MAX_MS + HOUR
+    await reflectForNode(node, node.title, all, deps(node, angry, { readTranscript, nowMs: () => later }).d)
+    expect(await dayText(node, later)).toContain('Not judged: the session could not be read for')
+    expect((await readReflectionState(node.id, later)).leftAt ?? {}).toEqual({})
+  })
+
+  it('an ask whose judgment is refused is judged once more, then named', async () => {
+    await settle(node, 0)
+    const asking = { ...workerOf(node), user_status: { state: 'needs', source: 'session', ask: 'Pick the dock colour?', at: iso(20), checkedAt: iso(20), askSessionId: 'sess-1' } } as unknown as Task
+    const { d, calls } = deps(node, [], { callModel: async (system, user) => { calls.push({ system, user }); return 'no answer I can give' } })
+    for (let i = 0; i < REFUSED_TRIES_MAX + 1; i++) await reflectForNode(node, node.title, [node, asking], d)
+    // One judgment asks twice when no JSON comes back (judge.ts).
+    expect(calls.filter((c) => /THE MOMENT:/.test(c.user))).toHaveLength(2 * REFUSED_TRIES_MAX)
+    expect(await dayText(node)).toMatch(/Not judged: the judge answered .* on the ask of .*Pick the dock colour/)
+  })
+
+  it('one written just before the server stood still for days is still read', async () => {
+    await settle(node, 0, NOW, 10)
+    const late: Msg[] = [{ id: 'm1', at: iso(1), text: 'this is stupid' }]
+    // Too fresh: its session may still be answering.
+    expect((await reflectForNode(node, node.title, all, deps(node, late).d)).judged).toBe(0)
+    const later = NOW + MOMENT_MAX_AGE_MS + 24 * HOUR
+    expect((await reflectForNode(node, node.title, all, deps(node, late, { nowMs: () => later }).d)).judged).toBe(1)
+  })
+
+  it('a lesson whose record cannot be written is kept until it can be', async () => {
+    await settle(node, 0)
+    const dir = path.dirname(reflectionDayFileOf(node.id, localDate(NOW)))
+    await fs.mkdir(path.dirname(dir), { recursive: true })
+    // No room for a line: the lesson lives in the day's record alone.
+    await writeLines(node, fullFile())
+    await fs.writeFile(dir, 'not a directory')
+    const { d, sent, judged } = deps(node, angry)
+    await reflectForNode(node, node.title, all, d)
+    const passes = [NOW + PENDING_STALE_MS + 60_000, NOW + PENDING_STALE_MS + 6 * 60_000, NOW + PENDING_STALE_MS + 11 * 60_000]
+    await reflectForNode(node, node.title, all, { ...d, nowMs: () => passes[0]! })
+    expect(Object.keys((await readReflectionState(node.id, NOW)).judgedFindings ?? {})).toEqual(['msg:w-1:m1'])
+    await fs.rm(dir)
+    await reflectForNode(node, node.title, all, { ...d, nowMs: () => passes[1]! })
+    await reflectForNode(node, node.title, all, { ...d, nowMs: () => passes[2]! })
+    expect((await droppedLessons(node.id, NOW)).map((l) => l.text)).toContain(LESSON)
+    expect(await readDayEntries(node.id, localDate(NOW))).toHaveLength(1)
+    expect((await readReflectionState(node.id, NOW)).judgedFindings ?? {}).toEqual({})
+    // Judged and sent once.
+    expect(judged()).toHaveLength(1)
+    expect(sent.filter((t) => t.includes('Tell his plan back'))).toHaveLength(1)
+  })
+})
+
+describe('what stays apart and what stays quick', () => {
+  it('two faults he names minutes apart keep a call each; anger beside one shares it', () => {
+    const c = (i: number, signal: Candidate['signal'], also: Candidate['also'] = []): Candidate => ({ key: `msg:w-1:m${i}`, signal, ...(also.length ? { also } : {}), task: { id: 'w-1' } as Task, sessionId: 's1', messages: [{ id: `m${i}`, at: iso(10 - i), text: 'why' }], from: iso(10 - i), to: iso(10 - i), why: '' })
+    expect(foldBursts([c(1, 'regression', ['frustration']), c(2, 'not_for_user', ['frustration'])])).toHaveLength(2)
+    expect(foldBursts([c(1, 'regression', ['frustration']), c(2, 'frustration'), c(3, 'not_for_user', ['frustration'])])).toHaveLength(2)
+    expect(foldBursts([c(1, 'regression', ['frustration']), c(2, 'frustration')])).toHaveLength(1)
   })
 })

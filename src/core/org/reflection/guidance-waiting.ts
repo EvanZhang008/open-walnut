@@ -21,7 +21,7 @@ import { readOrgRules } from '../org-rules-store.js';
 import { droppedLessons, type DroppedLesson } from './guidance-merge.js';
 import { normalizeForQuote } from './judge.js';
 import { ASIDE_HEAD, charPairs, nearlySamePairs, parseAside, parseWaitingLines, readGuidance, WAITING_HEAD, waitingFileOf } from './records.js';
-import { readReflectionState, updateReflectionState } from './state.js';
+import { readReflectionState, SET_ASIDE_MAX, updateReflectionState } from './state.js';
 import { checkCached, checkStepOf, verdictOf, type StepCheck } from './step-gate.js';
 
 /** Waiting lessons checked for a step and listed, the newest (guidance-tidy.ts asks the same ones what says them already). */
@@ -112,10 +112,16 @@ export async function writeWaitingFile(node: Task, nodeName: string, deps: { che
   // The step check gave no answer: the lessons listed stay as they are, so no session is told the list changed.
   const waiting = now.complete ? now.lessons : parseWaitingLines(had ?? '');
   let aside = (await readReflectionState(node.id, nowMs)).setAside ?? [];
-  // An older build that ran in between dropped the state's list; the file still holds the lines.
-  if (!aside.length && had) {
-    aside = parseAside(had);
-    if (aside.length) await updateReflectionState(node.id, (s) => { s.setAside = aside; }, nowMs);
+  // An older build that ran in between dropped the state's list; the file still holds the lines. Taken together at every
+  // pass, not only when the list is empty: what a rewrite dropped since has filled it again (review of the 2026-12-23
+  // change). A line that left for good is in guidance.md, the ORG rules or userRemoved, and goes again just below.
+  const keys = new Set(aside.map((x) => normalizeForQuote(x.text)));
+  const onFile = had ? parseAside(had).filter((x) => !keys.has(normalizeForQuote(x.text))) : [];
+  if (onFile.length) {
+    aside = await updateReflectionState(node.id, (s) => {
+      const now = new Set((s.setAside ?? []).map((x) => normalizeForQuote(x.text)));
+      return s.setAside = [...onFile.filter((x) => !now.has(normalizeForQuote(x.text))), ...(s.setAside ?? [])].slice(-SET_ASIDE_MAX);
+    }, nowMs);
   }
   if (aside.length) {
     const org = await readOrgRules(node.id).then((d) => [...d.rules, ...d.memory].map((r) => r.text)).catch(() => [] as string[]);
