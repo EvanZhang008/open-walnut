@@ -79,8 +79,11 @@
  * and never raised. What is left, each a single queue of one mounted part: the mic button 6
  * (web/src/components/common/MicButton.tsx), Org's settings menu 6, its threads 5, its page 3, its
  * channel list 3 and its thread list bar 2 (web/src/components/org/, web/src/pages/OrgPage.tsx);
- * in WebKit also the title row's two states in each of Home's three chats
- * (web/src/hooks/useTitleRowTight.ts) and one queue of a part the bundle leaves no name for.
+ * in WebKit also one queue of a part the bundle leaves no name for. The title row's two states in
+ * each of Home's three chats are gone since 2026-12-23
+ * (web/src/components/sessions/useTitleRowTight.ts), and WebKit's ceiling stands all the same: in
+ * eight switches read that day it held 27 queues and 29 calls at most in seven, and 33 and 35 in
+ * the last, with five queues of a composer's row and one of a chat's history.
  *
  * How often it is red on the front end as it was. Chromium: in all three runs made, three switches
  * in four clicked this way being rendered again (twelve all drawn once: about 1 in 17 million). The

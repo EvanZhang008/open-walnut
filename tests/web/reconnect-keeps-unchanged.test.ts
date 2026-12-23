@@ -73,7 +73,7 @@ describe('the task context value', () => {
     const hook = fs.readFileSync(path.join(WEB, 'hooks/useTasks.ts'), 'utf8')
     // A state of the hook, or a value it works out from its states (`const shownRows = useMemo(`).
     const states = new Set([
-      ...[...hook.matchAll(/const \[(\w+), set\w+\] = useState\b/g)].map((m) => m[1]!),
+      ...[...hook.matchAll(/const\s*\[\s*(\w+)\s*,\s*(?:\w*\s*,\s*)?set\w+\s*\]\s*=\s*(?:useState|useSetOnChange|useHeldState)\b/g)].map((m) => m[1]!),
       ...[...hook.matchAll(/\n  const (\w+) = useMemo\(/g)].map((m) => m[1]!),
     ])
     // The hook's own answer (the last return of the file that hands out the list).
@@ -85,7 +85,7 @@ describe('the task context value', () => {
       return { name: name!, state: value ?? name! }
     })
     const data = returned.filter((r) => states.has(r.state)).map((r) => r.name)
-    expect(data, 'the scan found the list itself').toContain('tasks')
+    expect(data, 'the scan found the list itself, and the states kept through useHeldState').toEqual(expect.arrayContaining(['tasks', 'taskGroups', 'hiddenGroups', 'folderMeta']))
     const ctx = fs.readFileSync(path.join(WEB, 'contexts/TasksContext.tsx'), 'utf8')
     const deps = /useMemo<TasksContextValue>\(\(\) => t,[\s\S]*?\[([^\]]+)\]\);/.exec(ctx)
     expect(deps, 'the context value memo').toBeTruthy()

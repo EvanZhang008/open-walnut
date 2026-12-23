@@ -653,8 +653,6 @@ export function allowancesKept(): string[] {
  * lowers its number, in the same commit. What is left, read on this rig on 2026-12-22:
  */
 export const HELD_AT_REST: Readonly<Record<string, number>> = {
-  // The folder registry's three states, set with a function that hands back the record it was given (web/src/hooks/useTasks.ts).
-  TasksProvider: 3,
   // While a confirm dialog is up (web/src/components/common/ConfirmDialog.tsx).
   ConfirmDialog: 1,
   // A composer's controls row measured at its mount to what it holds (web/src/components/chat/ComposerControlsBar.tsx).
