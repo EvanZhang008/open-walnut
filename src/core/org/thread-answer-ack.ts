@@ -16,7 +16,7 @@
  * unseen (review round 2, S1). ackAnswersOn reads several at once ("Acknowledge all", one entry that
  * answers several messages): exactly the ones named, each as he saw it. Pure.
  */
-import { answerForHim, cardView, exchangesOf, heldForHisAct, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
+import { answerForHim, cardView, exchangesOf, heldForHisAct, hisOpener, holdingAckRead, isInterim, seenFrom, summaryAt, unreadReplyOf, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 
 export type AnswerAck<M extends ViewMessage> =
   | { ok: true; messages: M[]; answer: { text: string; at: string }; last: boolean }
@@ -242,6 +242,12 @@ function nothingLeft(left: readonly unknown[], owes: boolean, refused: ReadonlyA
   return !left.length && !owes && refused.length > 0 && refused.every((r) => r.code === 'already_read');
 }
 
+/** A refused read of a node entry that is his press on his own first post, as that post stands now (its time, or none named). Pure. */
+function ownPostPress(t: ViewThread, r: { id: string; code: AckRefusal }, seen: readonly AckSeen[]): boolean {
+  if (r.id !== 'opener' || r.code !== 'already_read' || !t.opener || !hisOpener(t.opener)) return false;
+  return seen.some((s) => s.id === 'opener' && (s.at === undefined || s.at === t.opener!.at));
+}
+
 /** ackAnswersOn of node entries alone: each read on its own; refused only when none could be read. Pure. */
 function nodeEntriesAck<M extends ViewMessage>(t: ViewThread<M> & { id?: string }, seen: readonly AckSeen[], shared: ReadonlySet<string>): AnswersAck<M> {
   const { read, refused } = nodeEntriesOn(t, seen, shared);
@@ -250,6 +256,10 @@ function nodeEntriesAck<M extends ViewMessage>(t: ViewThread<M> & { id?: string 
     const now = cardView(t, shared, { reply: true });
     if (t.state === 'answered' && !t.closed && nothingLeft(now.entries ?? [], owesHim(now), refused)) return { ok: true, messages: t.messages, answers: [], last: true, skipped: refused.map(({ id, code }) => ({ id, code })) };
   }
+  // His own first post is read from the start (thread-view.ts hisOpener). An app that predates that rule
+  // (the phone, an older page) still draws its Acknowledge: his press there is taken as done, nothing
+  // written (`none`), never refused as read already. It used to be recorded on a card at work or waiting.
+  if (!Object.keys(read).length && refused.length > 0 && refused.every((r) => ownPostPress(t, r, seen))) return { ok: true, messages: t.messages, answers: [], last: false, skipped: [], none: true };
   if (!Object.keys(read).length) return first ? { ok: false, code: first.code, status: 409, message: first.message } : { ok: false, code: 'no_message', status: 404, message: 'ack_answers names no entry he can read now.' };
   const entriesRead = { ...t.entriesRead, ...read };
   const after = cardView({ ...t, entriesRead }, shared, { reply: true });
