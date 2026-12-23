@@ -174,6 +174,7 @@ const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> 
   'src/core/org/thread-popup.ts': { role: 'list', why: 'which threads of a task below are sent up to its leaders, and to which (aboveOn, the rule listedAbove reads)' },
   // thread-subject-pairs.ts asks it through the view's clock (view-clock.ts), which answers it.
   'src/core/org/view-clock.ts': { role: 'list', why: 'the Threads view\'s one reader of the time: which result of a task below is listed on the node whose own thread it answers (shownToHim, thread-subject-pairs.ts)' },
+  'src/core/org/one-record-look.ts': { role: 'list', why: 'the look at older threads: the group each is in now, beside the one it would be in; counted for the look alone' },
   'src/core/org/thread-ended.ts': { role: 'list', why: 'a pending thread whose tasks ended stays open while a linked task still shows him a thread of its own (shownToHim); counts nothing' },
   'src/core/org/thread-audit-merge.ts': { role: 'list', why: 'Walnut\'s own merge never moves a card he sees under one out of his sight (shownToHim on the two cards of a pair); counts nothing' },
   'src/core/org/thread-decision-fold.ts': { role: 'list', why: 'only a card in his sight folds under a new decision (shownToHim on the card it takes out of sight); counts nothing' },

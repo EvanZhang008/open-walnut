@@ -1,5 +1,5 @@
 /**
- * Runs the look at the coming conversion (one-record-look.ts) over the leader's store, once: some
+ * Runs the look at what one record per message does (one-record-look.ts) over the leader's store, once: some
  * minutes after a server serves, a few milliseconds at a time with the loop free between them, so no
  * request waits on it. It writes nothing of a thread. The counts are kept in
  * `WALNUT_HOME/org/one-record-look.json`; a later start finds them there and does nothing, until RULES
@@ -14,21 +14,20 @@ import { log } from '../../logging/index.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { isFollower } from '../server-role.js';
-import { lookAtThread, looksAt, type LookRow } from './one-record-look.js';
+import { bad, lookAtNode, lookTotals, notable, type LookRow } from './one-record-look.js';
 import { loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { listThreadNodes, readThreads } from './threads-store.js';
-import { sharedAnswers } from './thread-view.js';
 
 /** Raised when the rule changes, so the counts are made again. */
-export const LOOK_RULES = 3;
+export const LOOK_RULES = 4;
 const FIRST_MS = 3 * 60_000;
-/** The longest it holds the loop between two threads; it then rests as long. */
+/** The longest it holds the loop between two steps; it then rests as long. */
 const SLICE_MS = 8;
 
 export interface LookReport {
   rules: number;
   at: string;
-  /** From start to end, the time it worked in that, and the longest single thread. */
+  /** From start to end, the time it worked in that, and the longest single step. */
   seconds: number; workSeconds: number; longestMs: number;
   nodes: number;
   rows: LookRow[];
@@ -40,8 +39,8 @@ const reportPath = (): string => path.join(WALNUT_HOME, 'org', 'one-record-look.
 /** The counts kept, or null. */
 export const readLook = (): Promise<LookReport | null> => readJsonFile<LookReport | null>(reportPath(), null);
 
-/** Looks at every thread now and keeps the counts; null when the server is stopping. `look`: tests. */
-export async function runLook(look: typeof lookAtThread = lookAtThread): Promise<LookReport | null> {
+/** Looks at every thread an older release stored now and keeps the counts; null when the server is stopping. `look`: tests. */
+export async function runLook(look: typeof lookAtNode = lookAtNode): Promise<LookReport | null> {
   const from = performance.now();
   const at = new Date().toISOString();
   const report: LookReport = { rules: LOOK_RULES, at, seconds: 0, workSeconds: 0, longestMs: 0, nodes: 0, rows: [], failed: [] };
@@ -52,11 +51,12 @@ export async function runLook(look: typeof lookAtThread = lookAtThread): Promise
     await loadNumberMarks(node);
     const file = await readThreads(node);
     report.nodes++;
-    const shared = sharedAnswers(file.threads);
-    for (const t of file.threads.filter(looksAt)) {
+    const steps = look(file, numberMarksNow(node), at);
+    for (let done = false, i = 0; !done;) {
       const began = performance.now();
-      try { report.rows.push(look(t, { node, marks: numberMarksNow(node), at, shared })); }
-      catch (err) { report.failed.push({ thread: t.id, node, error: err instanceof Error ? err.name : 'unknown' }); }
+      try { const x = steps.next(); done = !!x.done; if (x.value !== undefined) i++; if (x.value) report.rows.push(x.value); }
+      // The threads after it were not looked at: the node goes no further.
+      catch (err) { report.failed.push({ thread: file.threads[i]?.id ?? '', node, error: err instanceof Error ? err.name : 'unknown' }); done = true; }
       const took = performance.now() - began;
       work += took;
       slice += took;
@@ -89,17 +89,7 @@ export function startLook(opts: { ephemeral?: boolean; afterMs?: number; read?: 
 }
 
 /** The report as it is read: its sums, and the threads worth a look (`all`: every one). Pure. */
-export function lookAnswer(r: LookReport, notable: (x: LookRow) => boolean, all = false): Record<string, unknown> {
-  const pair = (k: 'messages' | 'unread' | 'decisions' | 'twice' | 'drawn'): [number, number] => [0, 1].map((i) => r.rows.reduce((n, x) => n + x[k][i]!, 0)) as [number, number];
-  const sum = (k: 'joined' | 'joinedUnread' | 'added' | 'gone' | 'holding' | 'back' | 'again' | 'lost' | 'extra'): number => r.rows.reduce((n, x) => n + x[k], 0);
-  const why: Record<string, number> = {};
-  for (const x of r.rows) for (const [k, n] of Object.entries(x.why ?? {})) why[k] = (why[k] ?? 0) + n;
+export function lookAnswer(r: LookReport, all = false): Record<string, unknown> {
   const { rows, ...head } = r;
-  return {
-    ...head, threads: rows.length,
-    totals: { messages: pair('messages'), unread: pair('unread'), gone: sum('gone'), holding: sum('holding'), back: sum('back'), decisions: pair('decisions'), twice: pair('twice'), drawn: pair('drawn'), threadsDrawn: [rows.filter((x) => x.drawn[0]).length, rows.filter((x) => x.drawn[1]).length], threadsTwice: [rows.filter((x) => x.twice[0]).length, rows.filter((x) => x.twice[1]).length], joined: sum('joined'), joinedUnread: sum('joinedUnread'), added: sum('added'), lost: sum('lost'), again: sum('again'), why: Object.fromEntries(Object.entries(why).sort((a, b) => b[1] - a[1])), extra: sum('extra') },
-    notable: rows.filter(notable).length,
-    stillDrawnTwice: rows.filter((x) => x.drawn[1]).map((x) => x.thread),
-    rows: all ? rows : rows.filter(notable),
-  };
+  return { ...head, threads: rows.length, ready: !rows.some(bad) && !r.failed.length, totals: lookTotals(rows), notable: rows.filter(notable).length, rows: all ? rows : rows.filter(notable) };
 }

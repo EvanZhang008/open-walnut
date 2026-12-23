@@ -62,7 +62,7 @@ export function madeUpThread(random: () => number, i: number): OrgThread {
     ...(often(0.7) ? { reply: `${say()}${often(0.15) ? `\n\n**Earlier on this card:** ${words()}` : ''}`, replyAt: often(0.3) ? last?.answer?.at ?? updatedAt : often(0.2) ? createdAt : updatedAt, reply_by: 'agent' } : {}),
     ...(often(0.2) ? { replyEarlier: say() } : {}), ...(often(0.1) ? { description: say() } : {}),
     ...(state === 'needs' && often(0.9) ? { needsAt: updatedAt, ask: pick(['Thick or thin?', say()]), ...(often(0.6) ? { options: [{ id: 'a', label: 'Thick' }, { id: 'b', label: 'Thin' }] } : {}) } : {}),
-    ...(often(0.15) ? { reactedAt: at(pick([2, 50, 100, 180])) } : {}), ...(often(0.08) ? { closed: { at: at(1), how: 'done', by: 'node' } } : {}),
+    ...(often(0.15) ? { reactedAt: at(pick([2, 50, 100, 180])) } : {}), ...(often(0.08) ? { closed: { at: at(1), ...pick([{ how: 'done', by: 'node' }, { how: 'acked', by: 'human' }]) } } : {}),
     ...(last && often(0.1) ? { known: { through: last.id, at: at(30) } } : {}),
   } as unknown as OrgThread
   if (often(0.5)) return t
@@ -73,11 +73,11 @@ export function madeUpThread(random: () => number, i: number): OrgThread {
   for (const head of [numbered.opener, ...numbered.messages] as unknown as Array<Loose | undefined>) {
     for (const r of head?.replies ?? []) {
       if (r.kind === 'ask') continue
-      if (often(0.2)) r.acted = { at: at(pick([1, 40, 150, 300])), how: pick(['ack', 'reply', 'legacy']) }
+      if (often(0.2)) r.acted = { at: [at(pick([1, 40, 150, 300])), r.at].sort().pop(), how: pick(['ack', 'reply', 'legacy']) }
       else if (often(0.2)) delete r.acted
-      if (often(0.1)) r.text = say()
+      if (often(0.1) && r.from !== 'opener') r.text = say()
       if (often(0.1)) r.kind = pick(['working', 'update', 'answer'])
-      if (often(0.05)) r.snoozed = { until: at(-60), at: at(5) }
+      if (often(0.05)) r.snoozed = { until: at(-60), at: at(5), by: 'human' }
     }
   }
   return often(0.2) ? { ...numbered, reply: say(), replyAt: at(1) } : numbered

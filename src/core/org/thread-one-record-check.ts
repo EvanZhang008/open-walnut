@@ -1,0 +1,211 @@
+/**
+ * The check of what older threads are read as (thread-one-record.ts), by a reader of its own: it takes a
+ * thread as it was stored and as it is read, as plain records, and shares NO code with that reading,
+ * so a wrong rule there is not repeated here (tests/core/org/thread-one-record-check.test.ts breaks the
+ * outcome in every way we know, and each must be told). Two things:
+ *
+ * - `faults`: what must not be. A field the reading has no business with that changed; a message of
+ *   his, a question, a choice, a mark of his or an id that is gone; a decision that no longer waits;
+ *   and a paragraph that was left out though it stands nowhere word for word, white space alone aside;
+ * - `left`: each text that is no message of its own after, by what became of it. No program may leave
+ *   out words unless the very same words stay on the same thread.
+ *
+ * Fixed words and numbers alone, NEVER a word of a thread. Pure.
+ */
+import type { ThreadsFile } from './threads-model.js';
+
+type Raw = Record<string, unknown>;
+interface Reply extends Raw { name?: string; id?: string; at: string; filedAt?: string; kind?: string; text: string; from?: string; ask?: string; options?: unknown[]; choices?: Array<{ label?: string; detail?: string }>; askId?: string; handedTo?: string[]; acted?: { at: string; how: string } }
+export interface Checked { faults: Record<string, number>; left: Record<string, number> }
+
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+const sorted = (x: unknown): unknown => (Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)])) : x);
+/** What `f` makes of a text, kept while one thread is checked (a long one is compared pair by pair). */
+const kept: Array<Map<string, unknown>> = [];
+const once = <T>(f: (s: string) => T): ((s: string) => T) => { const had = new Map<string, unknown>(); kept.push(had); return (s) => { const x = had.get(s) as T | undefined; if (x !== undefined) return x; const y = f(s); had.set(s, y); return y; }; };
+const line = once((s) => s.split(/\s+/).filter(Boolean).join(' '));
+const paragraphs = once((s) => s.split(/\n\s*\n/).map((p) => line(p)).filter(Boolean));
+const apart = once((s) => new Set(paragraphs(s)));
+const LABEL = /\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\*/g;
+const CUT = '\u2026';
+
+/** `text` holds every paragraph of `part`, each whole: never a part of a sentence. */
+const stands = (text: string, part: string): boolean => { const held = apart(text); return line(text) === line(part) || paragraphs(part).every((p) => held.has(p)); };
+/** `part` is `text` cut short: it ends with the store's cut mark, and `text` starts with it and goes on. */
+const cutOf = (text: string, part: string): boolean => {
+  const p = line(part), t = line(text);
+  const head = p.endsWith(CUT) ? p.slice(0, -1).trimEnd() : '';
+  return head.length >= 40 && t.length > p.length - 1 && t.startsWith(head);
+};
+
+const heads = (t: Raw): Raw[] => [(t.opener ?? {}) as Raw, ...((t.messages ?? []) as Raw[])];
+const repliesOf = (h: Raw): Reply[] => (Array.isArray(h.replies) ? (h.replies as Reply[]).filter((r) => r && typeof r === 'object' && typeof r.text === 'string') : []);
+const choicesOf = (r: Pick<Reply, 'choices' | 'options'>): string[] => [...(r.choices ?? []).flatMap((c) => [c.label ?? '', c.detail ?? '']), ...(r.options ?? []).flatMap((o) => (typeof o === 'string' ? [o] : []))].map(line).filter(Boolean);
+/** His act on a question that ends it. */
+const ended = (r: Reply): boolean => ['choice', 'close', 'legacy', 'settled'].includes(r.acted?.how ?? '');
+const HIS = (r: Reply): boolean => !!r.acted && r.acted.how !== 'legacy' && r.acted.how !== 'settled' && r.acted.at >= r.at;
+
+/** What the reading may put on a record that had none; what it may write anew. Every other field stays as it was. */
+const NUMBERS = ['req', 'reqNode', 'round', 'n', 'id', 'answerFiled'];
+const MAY: Record<'thread' | 'message' | 'opener', { add: readonly string[]; write: readonly string[] }> = {
+  thread: { add: ['tno', 'opener', 'listed'], write: ['messages', 'opener', 'description', 'entriesRead', 'nextN', 'listed'] },
+  message: { add: NUMBERS, write: ['replies', 'n', 'answerFiled'] },
+  opener: { add: NUMBERS, write: ['replies', 'n'] },
+};
+function changed(kind: keyof typeof MAY, a: Raw, b: Raw): string[] {
+  const { add, write } = MAY[kind];
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !write.includes(k) && !(a[k] === undefined && add.includes(k)) && !same(a[k], b[k]));
+}
+
+/** One text the thread held, where, and when it was written. */
+interface Text { from: 'first post' | 'answer' | 'message' | 'summary' | 'earlier note'; text: string; at: string }
+function textsOf(t: Raw): Text[] {
+  const out: Text[] = [];
+  const say = (from: Text['from'], text: unknown, at: unknown) => {
+    if (typeof text !== 'string' || !text.trim()) return;
+    const [head, ...notes] = text.split(LABEL);
+    if (head!.trim()) out.push({ from, text: head!, at: String(at ?? '') });
+    for (const n of notes) for (const p of n.split(/\n\s*\n/)) if (p.trim()) out.push({ from: 'earlier note', text: p, at: String(at ?? '') });
+  };
+  say('first post', (t.opener as Raw | undefined)?.text, (t.opener as Raw | undefined)?.at);
+  for (const m of (t.messages ?? []) as Raw[]) say('answer', (m.answer as Raw | undefined)?.text, (m.answer as Raw | undefined)?.at);
+  for (const h of heads(t)) for (const r of repliesOf(h)) say('message', r.text, r.at);
+  const [reply, whole] = [t.reply, t.replyWhole].map((x) => (typeof x === 'string' ? x : ''));
+  // A whole kept beside a summary the thread no longer has is no word of its card.
+  say('summary', whole && (line(whole!) === line(reply!) || cutOf(whole!, reply!)) ? whole : reply, t.replyAt ?? t.updatedAt);
+  return out;
+}
+
+/** Whether a decision waits on him. `strict`: a question with words is asked by a message. */
+const standing = (t: Raw, all: readonly Reply[], strict = false): boolean => {
+  if (t.closed || t.state !== 'needs') return false;
+  const asks = all.filter((r) => r.kind === 'ask' && (!t.askId || !r.askId || r.askId === t.askId));
+  const said = [t.ask, t.reply].some((w) => typeof w === 'string' && !!w.trim()) && heads(t).some((h) => h.id || h.req !== undefined);
+  return asks.length ? asks.some((r) => !ended(r)) : !(strict && said) && !!((t.options as unknown[] | undefined)?.length || t.letter || t.choice || t.heldAsk || t.ask);
+};
+
+/** What is wrong with thread `a` read as `b`, and what became of each of its texts. Pure. */
+export function checkThread(a: Raw, b: Raw): Checked {
+  for (const x of kept) x.clear();
+  const faults: Record<string, number> = {}, left: Record<string, number> = {};
+  const fault = (k: string, n = 1) => { if (n > 0) faults[k] = (faults[k] ?? 0) + n; };
+  const gone = (k: string) => { const key = `${k}, ${a.closed ? 'closed' : 'open'}`; left[key] = (left[key] ?? 0) + 1; };
+  if (a.mergedInto || a.movedTo) { if (!same(a, b)) fault('a merged or moved thread changed'); return { faults, left }; }
+
+  for (const k of changed('thread', a, b)) fault(`thread field changed: ${k}`);
+  const [mine, now] = [(a.messages ?? []) as Raw[], (b.messages ?? []) as Raw[]];
+  if (mine.length !== now.length) fault('his messages: not as many', Math.abs(mine.length - now.length));
+  mine.forEach((m, i) => { for (const k of changed('message', m, now[i] ?? {})) fault(`his message changed: ${k}`); });
+  if (a.opener) for (const k of changed('opener', a.opener as Raw, (b.opener ?? {}) as Raw)) fault(`first post changed: ${k}`);
+  for (const [k, v] of Object.entries((a.entriesRead ?? {}) as Raw)) if (!((b.entriesRead ?? {}) as Raw)[k] || (k !== 'opener' && !same(v, ((b.entriesRead ?? {}) as Raw)[k]))) fault('a read mark of his is gone');
+
+  // The node's messages, before and after.
+  // The first post's copy among them goes by the first post's id.
+  const [had, has] = [heads(a), heads(b)].map((hs) => hs.flatMap((h, on) => repliesOf(h).map((r) => ({ on, r: !on && !r.id && r.from === 'opener' && typeof h.id === 'string' ? { ...r, id: h.id } : r, w: r.text })))) as [Array<{ on: number; r: Reply; w: string }>, Array<{ on: number; r: Reply; w: string }>];
+  const all = has.map((x) => x.r);
+  const ids = new Map(has.flatMap((x) => (x.r.id ? [[x.r.id, x] as const] : [])));
+  if (ids.size !== has.length) fault('messages with no id, or one id twice', has.length - ids.size);
+  for (const on of new Set(has.map((x) => x.on))) { const names = has.filter((x) => x.on === on).map((x) => x.r.name); fault('two messages with one name', names.length - new Set(names).size); }
+  const says = (x: { w: string }, w: string) => stands(x.w, w) || cutOf(x.w, w);
+  const times = new Set(JSON.stringify(a).match(/\d{4}-\d\d-\d\dT[\d:.]+Z/g) ?? []);
+  const description = typeof b.description === 'string' ? b.description : '';
+  const texts = textsOf(a);
+  // An older note is one message, its paragraphs together.
+  const notes = [a.reply, a.replyEarlier, a.replyWhole, ...had.map((x) => x.w), ...mine.map((m) => (m.answer as Raw | undefined)?.text)].flatMap((w) => (typeof w === 'string' ? w.split(LABEL) : []));
+  const wrote = new Set([...texts.map((y) => y.text), String(a.ask ?? ''), ...notes].map((w) => w.trim()));
+  for (const x of has) {
+    if (!times.has(x.r.at)) fault('a message with a time nobody wrote');
+    // Of a summary, what no other message says already: paragraphs of one text, each whole.
+    if (x.w && !wrote.has(x.w.trim()) && ![...wrote].some((w) => paragraphs(x.w).every((p) => apart(w).has(p)))) fault('a message with words nobody wrote');
+  }
+  const here = (y: { on: number; r: Reply }) => (y.r.id ? ids.get(y.r.id) : undefined) ?? has.find((x) => x.on === y.on && x.r.name === y.r.name);
+  for (const { on, r, w } of had) {
+    const head = r.text.split(LABEL)[0]!;
+    const hosts = has.filter((x) => says(x, head));
+    const it = here({ on, r });
+    if (r.id && !ids.has(r.id) && (b.opener as Raw | undefined)?.id !== r.id && (has.some((x) => x.on === on && x.r.name === r.name) || !(hosts.some((x) => x.r.id) || stands(description, w)))) fault('the id of a message is gone');
+    if (!it && !hosts.length && !(r.from === 'opener' && paragraphs(w).every((p) => [description, String(a.title ?? ''), String(a.ask ?? ''), ...has.map((x) => x.w)].some((x) => stands(x, p))))) fault('a message is gone');
+    if (r.ask && r.kind === 'ask' && !all.some((x) => x.ask && line(x.ask) === line(r.ask!))) fault('a question is gone');
+    // The message it is now: itself, or the one that says its words since the two are one; and what else is that one now.
+    const near = it ? [it] : hosts;
+    const others = had.filter((y) => y.r !== r && !here(y) && near.some((x) => says(x, y.w)) || (!it && y.r !== r && near.some((x) => x.r.id && x.r.id === y.r.id)));
+    for (const k of ['choices', 'options'] as const) if (r[k]?.length && !near.some((x) => same(x.r[k], r[k]))) fault('a choice is gone or changed');
+    // Only under the message whose stored answer it is: the same moment, the same whole text, one number.
+    const names = (i: number) => { const ans = mine[i - 1]?.answer as Raw | undefined; return !!ans && ans.at === r.at && line(String(ans.text).split(LABEL)[0]!) === line(head); };
+    const number = (i: number) => JSON.stringify([now[i - 1]?.req, now[i - 1]?.reqNode]);
+    if (it && it.on !== on && !(on > 0 && it.on > 0 && names(it.on) && !names(on) && number(on) === number(it.on))) fault('a message stands under another of his');
+    if (!(r.handedTo ?? []).every((id) => near.some((x) => x.r.handedTo?.includes(id)))) fault('a task a message was handed to is gone');
+    if (!near.length && r.snoozed && !all.some((x) => same(x.snoozed, r.snoozed))) fault('a field of a message changed: snoozed');
+    for (const k of Object.keys(r)) if (near.length && !OWN.has(k) && !near.some((x) => same(x.r[k], r[k]))) {
+      // Put aside, and one with the decision that waits: that is never put aside by it.
+      if (k === 'snoozed' && near.some((x) => x.r.kind === 'ask' && !x.r.acted)) continue;
+      // The one it was made one with said another thing of it.
+      if (!others.some((y) => y.r[k] !== undefined && near.some((x) => same(x.r[k], y.r[k])))) fault(`a field of a message changed: ${k}`);
+    }
+    // A press of his stands, unless its message is unread now because fuller words stand in its place, those words or a part of them were said again after it, or the message is the decision that waits. (A first post that went to the Description with its write's reply is read there.)
+    const stood = !HIS(r) || near.some((x) => same(x.r.acted, r.acted) || (HIS(x.r) && x.r.acted!.at >= r.acted!.at) || (x.r.kind === 'ask' && !x.r.acted));
+    if (near.length && !stood && !(near.some((x) => !x.r.acted) && texts.some((x) => (stands(x.text, head) && (x.at > r.acted!.at || line(x.text) !== line(head))) || (x.at > r.acted!.at && stands(head, x.text))))) fault('a press of his is gone');
+  }
+
+  // His marks in the old fields: the answer he read under his message, the first post.
+  const read = (ans: Raw): boolean => { const hosts = has.filter((x) => x.r.at === ans.at && says(x, String(ans.text).split(LABEL)[0]!)); return !hosts.length || hosts.some((x) => !!x.r.acted || line(x.w) !== line(String(ans.text)) || x.r.kind === 'ask' || x.r.kind === 'working'); };
+  const readOf = (m: Raw): Raw | null => { const ans = m.answer as Raw | undefined; return ans?.text && typeof m.readAt === 'string' && m.readAt >= String(ans.filedAt ?? ans.at) ? ans : null; };
+  // The very same words under another line of his, not read there, are one message he has still to read.
+  const again = (m: Raw, ans: Raw) => mine.some((o) => o !== m && !readOf(o) && line(String((o.answer as Raw | undefined)?.text ?? '')) === line(String(ans.text)));
+  for (const m of mine) { const ans = readOf(m); if (ans && !again(m, ans) && !read(ans)) fault('an answer he read is unread'); }
+
+  // What waits on him.
+  const was = standing(a, had.map((x) => x.r)), is = standing(b, all, true);
+  if (was && !is) fault('a decision no longer waits');
+  if (!was && is) fault('a decision waits that did not');
+  if (was && is) {
+    // It is asked by a message, whole; or the thread asks with no words of the node (a letter, a Board choice).
+    const asks = all.filter((r) => r.kind === 'ask' && !ended(r));
+    const [question, offers] = [line(String(a.ask ?? '')), (a.options ?? []) as unknown[]];
+    if (asks.length && question && !asks.some((r) => [r.ask, r.text].some((w) => line(w ?? '') === question))) fault('the decision that waits asks something else');
+    if (asks.length && offers.length && !asks.some((r) => same(r.choices, offers))) fault('the decision that waits offers something else');
+  }
+
+  // Every paragraph: a message, or what became of it.
+  const title = String(a.title ?? ''), described = String(a.description ?? '');
+  const question = is ? [String(a.ask ?? ''), ...all.flatMap((r) => (r.kind === 'ask' && !ended(r) ? [r.ask ?? ''] : []))] : [];
+  const count = new Map<string, number>();
+  for (const x of has) count.set(line(x.w), (count.get(line(x.w)) ?? 0) + 1);
+  // As many messages with one text at most as were written: an old field and the message filed from it are one writing.
+  const written = (w: string) => new Set([...texts.flatMap((y) => (line(y.text) === w ? [y.from === 'first post' || y.from === 'earlier note' ? `${y.from} ${y.at}` : y.at] : [])), ...(a.state === 'needs' && (line(String(a.ask ?? '')) === w || texts.some((y) => y.from === 'summary' && line(y.text) === w)) ? ['ask'] : [])]).size;
+  has.forEach((x, i) => { if (!had.some((y) => (y.r.id ? y.r.id === x.r.id : y.on === x.on && y.r.name === x.r.name)) && has.some((y, k) => k !== i && y.on === x.on && y.r.at === x.r.at && y.r.from === x.r.from && line(y.w) === line(x.w))) fault('one message twice'); });
+  for (const [w, n] of count) fault('one message twice', n - Math.max(1, written(w), had.filter((y) => line(y.w) === w).length));
+  // The node saying what he said first says it itself.
+  const hisPost = (a.opener as Raw | undefined)?.by === 'human';
+  for (const x of texts) {
+    const w = line(x.text);
+    const theirs = has.filter((y) => !(hisPost && y.r.from === 'opener') || x.from === 'first post' || x.from === 'message' || x.at === y.r.at);
+    const as = theirs.filter((y) => line(y.w) === w);
+    // A message of its own; or an old field of one.
+    if (as.length && (count.get(w) ?? 0) > 0) { if (x.from === 'message') count.set(w, count.get(w)! - 1); continue; }
+    if (as.length) { gone(`${x.from}: the same words are another message`); continue; }
+    if (theirs.some((y) => stands(y.w, x.text))) { gone(`${x.from}: whole inside a longer message`); continue; }
+    if (theirs.some((y) => cutOf(y.w, x.text))) { gone(`${x.from}: cut short, its whole is a message`); continue; }
+    const beside = (p: string) => (described && stands(described, p) ? 'said by the Description' : stands(description, p) ? 'moved to the Description' : stands(title, p) ? 'said by the title' : question.some((q) => stands(q, p)) ? 'said by the question' : null);
+    const whole = beside(x.text);
+    if (whole) { gone(`${x.from}: ${whole}`); continue; }
+    for (const p of paragraphs(x.text)) {
+      const where = theirs.some((y) => stands(y.w, p)) ? 'said by a message' : beside(p);
+      if (where) gone(`${x.from}: a paragraph ${where}`); else fault('words left out, not found word for word');
+    }
+  }
+  if (described && !stands(description, described)) fault('words of the Description are gone');
+  return { faults, left };
+}
+/** The fields of a message of the node read by a rule of their own above, or that the reading may give anew. */
+const OWN = new Set(['name', 'id', 'at', 'filedAt', 'kind', 'text', 'from', 'ask', 'options', 'choices', 'handedTo', 'acted', 'for', 'replaces', 'n']);
+
+/** What is wrong with a node read as `after`, its threads aside (checkThread). Pure. */
+export function checkNode(before: ThreadsFile, after: ThreadsFile | null): Record<string, number> {
+  const out: Record<string, number> = {};
+  const { threads: a, ...rest } = before as ThreadsFile & Raw;
+  const { threads: b, ...now } = (after ?? { threads: [] }) as ThreadsFile & Raw;
+  if (!same(rest, now)) out['the node changed'] = 1;
+  if (!same(a.map((t) => t.id), b.map((t) => t.id))) out['threads gone, new or in another order'] = 1;
+  return out;
+}
