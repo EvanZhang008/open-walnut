@@ -115,7 +115,33 @@ describe('sweepCount', () => {
     expect(out).toEqual({ recent: [inResults.id], older: [waiting.id], decisions: [] })
   })
 
-  it('a card in Needs you he has seen is a decision, never counted; with unseen words beside it, it counts', () => {
+  it('a decision is counted on its own by the served status, whatever is unseen on the card: a card may be in both numbers', () => {
+    const decide = (t: SweepThread): SweepThread => ({ ...t, status5: { thread: 'decide' } })
+    const d3 = decision()
+    const seen = decide(decision())
+    const unseen = decide({ ...d3, messages: [...d3.messages, ask('tm-00000000a023', NEW_Q, 'How much gas is left?', part('Half a bottle.', NEW_A))] } as SweepThread)
+    const old = decide({ ...decision(), messages: [ask('tm-00000000a024', OLD_Q, 'Is the flue swept?', part('Yes, last week.', OLD_A))] } as SweepThread)
+    const toRead = { ...newAnswer(), status5: { thread: 'read' } } as SweepThread
+    const hidden = decide(decision()), closed = { ...decide(decision()), closed: { at: NEW_A } } as SweepThread
+    const out = sweepCount([card(unseen, 'needs'), card(toRead, 'needs'), card(seen, 'needs'), card(old, 'needs'), card(hidden, 'needs', false), card(closed, 'done')], SINCE, NOW)
+    // Every open decision is named from the start, in drawn order; the ones with unseen words are counted there too.
+    expect(out).toEqual({ recent: [unseen.id, toRead.id], older: [old.id], decisions: [unseen.id, seen.id, old.id] })
+  })
+
+  it('the class: for every group and every unseen state, the decisions are exactly the shown, open cards served as to decide', () => {
+    const groups: Array<SweepCard['group']> = ['needs', 'read', 'working', 'waiting', 'known', 'done']
+    const bodies = [decision, newAnswer, oldAnswer, readAnswer]
+    const cards: SweepCard[] = []
+    for (const g of groups) for (const body of bodies) for (const s of ['decide', 'read', 'wip', 'wait', 'done']) for (const shown of [true, false]) {
+      cards.push(card({ ...body(), status5: { thread: s } } as SweepThread, g, shown))
+    }
+    const out = sweepCount(cards, SINCE, NOW)
+    expect(out.decisions).toEqual(cards.filter((c) => c.shown && c.t.status5?.thread === 'decide').map((c) => c.t.id))
+    // Some of them are among the unseen too: the two numbers do not exclude each other.
+    expect(out.decisions.some((id) => out.recent.includes(id) || out.older.includes(id))).toBe(true)
+  })
+
+  it('no served status (an older server): a card in Needs you he has seen is a decision, never counted; with unseen words beside it, it counts', () => {
     const d1 = decision(), d2 = decision()
     const d3 = decision()
     const unseen = { ...d3, messages: [...d3.messages, ask('tm-00000000a022', NEW_Q, 'How much gas is left?', part('Half a bottle.', NEW_A))] } as SweepThread
@@ -145,7 +171,7 @@ describe('sweepWords', () => {
     expect(words(0, 18, 0, 0)).toEqual({ key: null, said: 'All recent seen · 18 older', open: null })
     expect(words(0, 1, 0, 0)).toEqual({ key: null, said: 'All recent seen · 1 older', open: null })
   })
-  it('open decisions are words of their own, a key beside the count key or after what stands in its place', () => {
+  it('open decisions are words of their own, a key before the count key or before what stands in its place', () => {
     expect(words(0, 0, 1, 0)).toEqual({ key: null, said: 'All seen', open: '1 decision open' })
     expect(words(0, 18, 2, 0)).toEqual({ key: null, said: 'All recent seen · 18 older', open: '2 decisions open' })
     expect(words(3, 0, 1, 0)).toEqual({ key: '3 to acknowledge', said: null, open: '1 decision open' })

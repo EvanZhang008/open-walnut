@@ -1,6 +1,6 @@
 /**
  * The sweep of a Threads list (experiment threads_sweep): the count at its top, the jump to the next
- * card he has not seen (the count key) or to the next card that waits on his decision with nothing
+ * card he has not seen (the count key) or to the next card that waits on his decision, whatever is
  * unseen on it (the decisions key: two runs, thread-sweep-page-model.ts SweepRun), and the keys on
  * the card that has the sweep's focus. One hook for the list
  * (OrgThreads.tsx), so its three hosts read the same; the bar that shows it is ThreadSweepBar.tsx,

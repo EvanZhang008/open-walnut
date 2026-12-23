@@ -72,7 +72,7 @@ export const rail = (p: Page) => p.getByTestId('org-rail')
 export const bar = (p: Page) => rail(p).getByTestId('thread-list-bar')
 export const key = (p: Page) => rail(p).getByTestId('thread-sweep-key')
 export const said = (p: Page) => rail(p).getByTestId('thread-sweep-said')
-/** The bar's count line as he reads it: the count key or the words in its place, then the decisions key. */
+/** The bar's count line as he reads it: the decisions key first, then the count key or the words in its place. */
 export const countLine = (p: Page) => rail(p).getByTestId('thread-sweep').locator('.thread-sweep-top')
 /** The key of the decisions that are open ("1 decision open"), wherever the bar draws it. */
 export const decisionsKey = (p: Page) => rail(p).getByTestId('thread-sweep-decisions')

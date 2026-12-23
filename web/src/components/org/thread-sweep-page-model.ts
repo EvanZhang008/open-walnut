@@ -2,7 +2,7 @@
  * The page's side of the Threads sweep (experiment threads_sweep): the cards in the order the list
  * draws them, the count read from them, which of them are new in this visit, and the card each of
  * the bar's two keys goes to next (the count key: the cards he has not seen; the decisions key: the
- * cards that wait on his decision with nothing unseen on them). The rule of what is unseen and the words of the head are the shared ones
+ * cards that wait on his decision, counted on their own). The rule of what is unseen and the words of the head are the shared ones
  * (src/core/org/thread-sweep.ts: sweepCount, sweepWords); nothing here derives them again.
  *
  * A card his press holds in place (threads_ack_stays, ack-stay.ts) is drawn as it stood at the
@@ -118,8 +118,8 @@ export const freshCount = (s: SweepFresh, keys: readonly string[]): number => ke
 
 /**
  * The two runs of the sweep, each with a key of its own in the bar: `count`, the cards he has not
- * seen (the count key), and `decisions`, the cards that wait on his decision with nothing unseen on
- * them (the decisions key). A card is in one of them or in neither, never in both.
+ * seen (the count key), and `decisions`, the cards that wait on his decision (the decisions key).
+ * A card may be in both: a decision that came with an answer he has not read.
  */
 export type SweepRun = 'count' | 'decisions';
 

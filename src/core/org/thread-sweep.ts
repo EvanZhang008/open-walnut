@@ -27,9 +27,10 @@ export const SWEEP_ID = 'threads_sweep';
 
 /**
  * A thread as the sweep reads it: what the stored thread (threads-model.ts OrgThread) and the web's
- * copy (web/src/api/org-threads.ts OrgThread) both are.
+ * copy (web/src/api/org-threads.ts OrgThread) both are. `status5`: the status the server put on the
+ * thread it served (thread-status5-served.ts), read as served, never worked out here.
  */
-export type SweepThread = ViewThread & Described & DecisionShape & { id: string; state: string };
+export type SweepThread = ViewThread & Described & DecisionShape & { id: string; state: string; status5?: { thread: string } };
 
 /** Words on a card he has not seen: what its Acknowledge names (`id`, `at`), and when he could first see them (`seen`; '' when no time is on record). */
 export interface SweepUnseen { id: string; at: string; seen: string }
@@ -123,12 +124,16 @@ export function unseenAt(t: SweepThread, now: number, shared: ReadonlySet<string
   return newestAt(sweepUnseen(t, now, shared));
 }
 
+/** The served status of a thread that waits on his decision (thread-status5.ts THREAD_STATUSES5: Need you to decide). */
+export const SWEEP_DECIDE = 'decide';
+
 /** One card as the list draws it: the thread, the group it is drawn in, whether the server shows it to him; `shared` as sweepUnseen. */
 export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean; shared?: ReadonlySet<string> }
 
 /**
  * Each a list of ids in the given order. recent: unseen since the switch came on; older: unseen from
- * before it; decisions: cards in Needs you that are not unseen (seen, still his to decide).
+ * before it; decisions: the cards that wait on his decision, counted on their own: a decision that
+ * came with an answer he has not read is in `decisions` and in `recent` (or `older`) too.
  */
 export interface SweepCount { recent: string[]; older: string[]; decisions: string[] }
 
@@ -143,6 +148,10 @@ export interface SweepCount { recent: string[]; older: string[]; decisions: stri
  * put the card in the results group and carry no Acknowledge). The card of a task below keeps its own
  * Acknowledge there (the result it carries), so it stays counted. A thread given twice (its Watching
  * copy) counts once.
+ *
+ * A decision is counted by itself, whatever is unseen on the card: a shown, open card whose served
+ * status is to decide (`status5.thread`, SWEEP_DECIDE). A row with no served status (an older server)
+ * counts as before it was served: a card in Needs you that is not among the unseen.
  */
 export function sweepCount(cards: readonly SweepCard[], since: string | undefined, now: number): SweepCount {
   return inOneRead(() => {
@@ -153,10 +162,10 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
       met.add(c.t.id);
       const card = sweepRead(c.t, now, c.shared ?? NONE);
       const at = newestAt(card.unseen);
-      if (at === null && (c.group !== 'read' || (card.holding && !c.t.owner))) {
-        if (c.group === 'needs') out.decisions.push(c.t.id);
-        continue;
-      }
+      const counted = at !== null || (c.group === 'read' && !(card.holding && !c.t.owner));
+      const served = c.t.status5?.thread;
+      if (served === undefined ? !counted && c.group === 'needs' : served === SWEEP_DECIDE) out.decisions.push(c.t.id);
+      if (!counted) continue;
       if (at !== null && since !== undefined && isBefore(at, since)) out.older.push(c.t.id);
       else out.recent.push(c.t.id);
     }
@@ -180,8 +189,8 @@ export const SWEEP_WORDS_GAP = ' \u00b7 ';
  *   recent === 0 and older === 0              -> said "All seen"
  *   recent === 0 and older > 0                -> said "All recent seen · 18 older"
  *   decisions > 0                             -> open "1 decision open" / "2 decisions open"
- * `open` is a key of its own, to the next of those decisions: beside the count key, or after `said`
- * behind SWEEP_WORDS_GAP ("All recent seen · 18 older · 1 decision open").
+ * `open` is a key of its own, to the next of those decisions, and the first thing the head says:
+ * before the count key, or before `said` ("1 decision open", then "All recent seen · 18 older").
  */
 export function sweepWords(c: { recent: number; older: number; decisions: number; fresh: number }): SweepWords {
   const open = c.decisions > 0 ? plural(c.decisions, 'decision open', 'decisions open') : null;

@@ -226,7 +226,7 @@ async function walk(page: Page, project: string): Promise<void> {
   // The decisions key on the count's line ("1 decision open": the fixture has a thread waiting on him, so
   // it is always drawn here) never stands over the keys: it is clear of their box. Where it stands is the
   // row's width alone (thread-list-bar.css): under the keys' threshold with the count, above the keys' own
-  // line; from it up to the one-line width, a line of its own under the count key.
+  // line; from it up to the one-line width, a line of its own above the count key.
   const decisions = page.getByTestId('thread-sweep-open')
   await expect(decisions).toBeVisible()
   const d = (await decisions.boundingBox())!
@@ -234,7 +234,7 @@ async function walk(page: Page, project: string): Promise<void> {
   const clear = d.x + d.width <= keys.x + 1 || d.y >= keys.y + keys.height - 1 || d.y + d.height <= keys.y + 1
   expect.soft(clear, 'the decisions key is clear of the keys').toBe(true)
   if (inner < KEYS_BESIDE) expect.soft(d.y + d.height <= keysTop + 1, `a row ${inner} px wide: the decisions key stands on the count's line, above the keys`).toBe(true)
-  if (count && inner >= KEYS_BESIDE && inner < ONE_LINE) expect.soft(d.y >= count.y + count.height - 1, `a row ${inner} px wide: the decisions key is a line of its own under the count key`).toBe(true)
+  if (count && inner >= KEYS_BESIDE && inner < ONE_LINE) expect.soft(count.y >= d.y + d.height - 1, `a row ${inner} px wide: the decisions key is a line of its own above the count key`).toBe(true)
   // A tap 20 px above or below the middle of Tree still lands on it (44 px each way on a phone).
   if (phone) {
     for (const dy of [-20, 20]) {

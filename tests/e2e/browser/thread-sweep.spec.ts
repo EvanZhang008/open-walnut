@@ -10,7 +10,7 @@
  *     card and moves on; the card with two unread boxes takes one press for both; a card taller than
  *     the view first asks to be read to its end;
  *  4. on the card that waits on his decision the options carry their numbers, Enter only acknowledges
- *     (the decision stays open, "All recent seen · 2 older · 1 decision open"), and 2 picks the second option;
+ *     (the decision stays open, "1 decision open", then "All recent seen · 2 older"), and 2 picks the second option;
  *  5. news written while the page is open reads "1 new" and the key goes to it;
  *  6. the cards unread from before the switch came on: the choice of which cards, one act ("All
  *     seen"), one Undo, nothing closed; news beside them counts alone; then every Threads view's;
@@ -294,7 +294,7 @@ test('on the decision card Enter only acknowledges, the decision stays open, and
   await settle(page)
   await page.keyboard.press('Enter')
   // Nothing recent is left: no key, the words say so, and the decision is still his.
-  await expect(countLine(page)).toHaveText('All recent seen · 2 older · 1 decision open', { timeout: 30_000 })
+  await expect(countLine(page)).toHaveText('1 decision openAll recent seen · 2 older', { timeout: 30_000 })
   await expect(said(page)).toHaveText('All recent seen · 2 older')
   await expect(key(page)).toHaveCount(0)
   expect(await swept(page), 'with none left the focus stays on this frame').toBe(T.decide)

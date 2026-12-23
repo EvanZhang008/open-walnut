@@ -18,6 +18,9 @@
  *     on to the next open decision; with the last one answered there is no such key;
  *  3. the decisions key and a decision under the sweep's focus, at 1280 light and 390 dark, for the
  *     look review (SWEEP_OUT);
+ *  5. decisions that came with an answer he has not read (the server serves each thread's status):
+ *     the bar says how many are open as soon as the list opens, first, before the count they are
+ *     also in; at 1440, 390 and 359;
  *  4. the focus after the bar's own line leaves: after Undo of "Acknowledged n older cards" it is on
  *     the older line's "Acknowledge all before" key; after an Undo that brought nothing back, and
  *     after the Dismiss of the line that says so, it is on the count key.
@@ -70,9 +73,15 @@ const STAKES = [
   { id: 'o-none', label: 'No stake this year', detail: 'The tree is short enough' },
 ]
 
+/** The third lead (5): two decisions, each with an answer he has not read, and one result. */
+const PROJECT4 = `Garden vines ${STAMP}`
+const C = { keep: `th-${hx(0xc9c1)}`, need: [1, 2].map((n) => `th-${hx(0xc9d0 + n)}`) }
+const VINES = ['Grape vine', 'Hop vine']
+
 const made: string[] = []
 const lead = { task: '' }
 const lead2 = { task: '' }
+const lead3 = { task: '' }
 const host = { task: '', sid: '' }
 let home = ''
 let releaseServer: RestoreServerFlags | undefined
@@ -90,6 +99,10 @@ const plain = (id: string, title: string, minAgo: number) => ({ ...base(id, titl
 /** A card that waits on his decision with nothing on it he has not seen: counted only as a decision open. */
 const decision = (id: string, title: string, minAgo: number, ask: string, options: typeof SALAD) => ({ ...base(id, title, 'needs', minAgo), reply: `${title}: ${ask}`, replyAt: new Date(Date.now() - (minAgo + 2) * 60_000).toISOString(), options, messages: [
   asked(`tm-${id.slice(3)}`, minAgo + 6, `Plan the ${title.toLowerCase()}.`),
+] })
+/** A decision that came with an answer he has not read: his to decide, and counted among the unseen too. */
+const decisionUnread = (id: string, title: string, minAgo: number, ask: string, options: typeof SALAD) => ({ ...decision(id, title, minAgo, ask, options), messages: [
+  asked(`tm-${id.slice(3)}`, minAgo + 6, `Plan the ${title.toLowerCase()}.`, { text: `The ${title.toLowerCase()} can go on either wall; the choice is yours.`, minAgo: minAgo + 3 }),
 ] })
 const fileOf = (task: string) => `${home}/org/threads/${task}.json`
 
@@ -117,6 +130,12 @@ test.beforeAll(async ({ request }) => {
     ...B.need.map((id, i) => decision(id, TREES[i]!, 30 - i, 'how is it staked?', STAKES)),
     plain(B.keep, 'Tool shed inventory', 25),
   ] }))
+  await task({ title: `Vine work ${STAMP}`, project: PROJECT4 })
+  lead3.task = await leadOf(PROJECT4)
+  fs.writeFileSync(fileOf(lead3.task), JSON.stringify({ version: 1, taskId: lead3.task, threads: [
+    ...C.need.map((id, i) => decisionUnread(id, VINES[i]!, 30 - i, 'which wall?', STAKES)),
+    plain(C.keep, 'Trellis wire', 25),
+  ] }))
   // The task with a chat: its Threads kept, a session for its panel.
   host.task = await task({ title: `Sow the rows ${STAMP}`, project: PROJECT3 })
   await send(request, 'patch', `/api/tasks/${host.task}`, { threads_on: true })
@@ -128,6 +147,7 @@ test.beforeAll(async ({ request }) => {
   await expect.poll(async () => (await threadsOf(request, lead.task)).some((t) => t.id === A.keep), { timeout: 30_000 }).toBe(true)
   await expect.poll(async () => (await threadsOf(request, lead2.task)).some((t) => t.id === B.keep), { timeout: 30_000 }).toBe(true)
   await expect.poll(async () => (await threadsOf(request, host.task)).some((t) => t.id === H.long), { timeout: 30_000 }).toBe(true)
+  await expect.poll(async () => (await threadsOf(request, lead3.task)).some((t) => t.id === C.keep), { timeout: 30_000 }).toBe(true)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: host.task })
   await expect.poll(async () => (host.sid = ((await (await request.get(`/api/tasks/${host.task}`)).json()) as { task?: { session_id?: string } }).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
   fs.mkdirSync(OUT, { recursive: true })
@@ -277,13 +297,13 @@ test('the decisions that are open have a key: it lands on each in turn, a number
   await p.keyboard.press('Escape')
   await expect(open3).toBeFocused()
   expect(await swept(p)).toBeNull()
-  // The one result acknowledged: the words stand in the count key's place, the decisions' key after them.
+  // The one result acknowledged: the words stand in the count key's place, the decisions' key before them.
   await key(p).click()
   await expect.poll(() => swept(p), { timeout: 30_000 }).toBe(B.keep)
   await settle(p)
   await p.keyboard.press('Enter')
   await greyed(card(p, B.keep))
-  await expect(countLine(p)).toHaveText(`All seen${DOT}1 decision open`, { timeout: 30_000 })
+  await expect(countLine(p)).toHaveText('1 decision openAll seen', { timeout: 30_000 })
   await expect(said(p)).toHaveText('All seen')
   await expect(key(p)).toHaveCount(0)
   await expect(decisionsKey(p)).toHaveText('1 decision open')
@@ -310,16 +330,16 @@ test('at 1280 light and 390 dark: the decisions key and a decision under the swe
     await expect(open1).toHaveText('1 decision open')
     const fits = async (l: Locator, what: string) => { const b = (await l.boundingBox())!; expect(b.x, `${what}: left edge`).toBeGreaterThanOrEqual(0); expect(b.x + b.width, `${what}: right edge`).toBeLessThanOrEqual(v.width) }
     await fits(open1, 'the decisions key')
-    // Beside the count key, on its line; in a row of the middle widths (a phone at 390: the keys stand
-    // beside the count there, thread-list-bar.css) on a line of its own under the count key.
+    // Before the count key, on its line; in a row of the middle widths (a phone at 390: the keys stand
+    // beside the count there, thread-list-bar.css) on a line of its own above the count key.
     const k = (await key(p).boundingBox())!
     const o = (await open1.boundingBox())!
     const inner = await open1.evaluate((el) => { const row = el.closest('[data-testid="thread-list-bar"]')!; const cs = getComputedStyle(row); return row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
     if (inner >= KEYS_BESIDE && inner < ONE_LINE) {
-      expect(o.y, `a row ${inner} px wide: the decisions key is a line of its own under the count key`).toBeGreaterThanOrEqual(k.y + k.height)
+      expect(k.y, `a row ${inner} px wide: the decisions key is a line of its own above the count key`).toBeGreaterThanOrEqual(o.y + o.height)
       expect(o.x, 'at the line\'s left').toBeLessThan(k.x + k.width)
     } else {
-      expect(o.x, 'the decisions key stands after the count key').toBeGreaterThanOrEqual(k.x + k.width)
+      expect(k.x, 'the decisions key stands before the count key').toBeGreaterThanOrEqual(o.x + o.width)
       expect(Math.abs((o.y + o.height / 2) - (k.y + k.height / 2)), 'on the count key\'s line').toBeLessThan(6)
     }
     await railShot(p, OUT, `${v.theme}-${v.width}-decisions-key`)
@@ -347,6 +367,52 @@ test('at 1280 light and 390 dark: the decisions key and a decision under the swe
     expect(await footInView(), 'the foot\'s line is in view below the bar').toBe(true)
     expect(await swept(p), 'the sweep stays on the card while he scrolls').toBe(A.need)
     await railShot(p, OUT, `${v.theme}-${v.width}-decision-focused-foot`)
+  }
+})
+
+test('decisions that came with an unread answer are counted from the start, and their key leads the bar', async ({ page: p, request }) => {
+  // The server serves each thread's status (threads_conversation_status): the count of decisions reads it.
+  const release = await holdServerFlags(request, home, { threads_conversation_status: true })
+  try {
+    const served = async () => ((await (await request.get(`/api/v1/tasks/${lead3.task}/threads`)).json()) as { threads?: Array<{ id: string; status5?: { thread: string } }> }).threads ?? []
+    await expect.poll(async () => (await served()).filter((t) => C.need.includes(t.id)).map((t) => t.status5?.thread), { timeout: 30_000 }).toEqual(['decide', 'decide'])
+    const heights: Record<string, number> = {}
+    for (const v of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 359, height: 640 }] as const) {
+      await preparePage(p, { ...V, theme: 'light' }, ON)
+      await openLead(p, PROJECT4, C.keep)
+      await p.setViewportSize(v)
+      await framesDrawn(p, 10)
+      // The list at its top, as a phone that opened it has it: taking the window from wide to a phone
+      // takes the search field's row away above the list, and the list moves by that row's height.
+      const view = (await rail(p).boundingBox())!
+      await p.mouse.move(view.x + 4, view.y + view.height / 2)
+      await p.mouse.wheel(0, -400)
+      await expect.poll(() => bar(p).evaluate((row) => (row.closest('.org-rail-body') as HTMLElement).scrollTop), { timeout: 10_000 }).toBe(0)
+      await framesDrawn(p, 6)
+      // Both numbers, each whole, with nothing acknowledged yet: a decision with an unread answer is in both.
+      await expect(decisionsKey(p)).toHaveText('2 decisions open', { timeout: 30_000 })
+      await expect(key(p)).toHaveText('3 to acknowledge')
+      // The decisions key is the first thing the bar says: first in the row, and before the count key as he reads.
+      expect(await bar(p).evaluate((row) => row.querySelector('button')?.getAttribute('data-testid')), 'the first key of the row').toBe('thread-sweep-decisions')
+      const o = (await decisionsKey(p).boundingBox())!
+      const k = (await key(p).boundingBox())!
+      expect(o.y + o.height <= k.y + 1 || (o.x + o.width <= k.x + 1 && Math.abs((o.y + o.height / 2) - (k.y + k.height / 2)) < 6), `at ${v.width}: the decisions key is above or left of the count key`).toBe(true)
+      // On screen for real: a press at its middle meets the key itself, nothing drawn over it.
+      expect(await decisionsKey(p).evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }), `at ${v.width}: the decisions key can be pressed`).toBe(true)
+      expect(o.x, 'inside the window').toBeGreaterThanOrEqual(0)
+      expect(o.x + o.width, 'inside the window').toBeLessThanOrEqual(v.width)
+      heights[`${v.width}`] = Math.round((await bar(p).boundingBox())!.height)
+      await railShot(p, OUT, `unread-decisions-${v.width}`)
+      const b = (await bar(p).boundingBox())!
+      await p.screenshot({ path: `${OUT}/unread-decisions-${v.width}-bar.png`, clip: { x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: Math.min(b.width + 16, v.width), height: b.height + 16 } })
+    }
+    fs.writeFileSync(`${OUT}/unread-decisions-bar-heights.json`, JSON.stringify(heights))
+    // His press on the decisions key lands on a decision that still has an unread answer on it.
+    await decisionsKey(p).click()
+    await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull()
+    expect(C.need).toContain((await swept(p))!)
+  } finally {
+    await release(request)
   }
 })
 

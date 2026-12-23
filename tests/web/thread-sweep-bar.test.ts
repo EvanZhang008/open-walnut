@@ -130,8 +130,8 @@ describe('the head of the sweep, row by row of its words', () => {
     expect(open.tagName).toBe('BUTTON')
     expect(open.getAttribute('type')).toBe('button')
     expect(open.className).toBe('btn btn-link btn-link-inline')
-    // Beside the count key, never inside it; each names its run.
-    expect(open.parentElement!.previousElementSibling).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
+    // Before the count key, never inside it; each names its run.
+    expect(open.parentElement!.nextElementSibling).toBe(list.querySelector('[data-testid="thread-sweep-key"]'))
     expect(open.getAttribute(SWEEP_RUN_KEY)).toBe('decisions')
     expect(list.querySelector('[data-testid="thread-sweep-key"]')!.getAttribute(SWEEP_RUN_KEY)).toBe('count')
     expect(sweepRunKeyOf(list, 'decisions')).toBe(open)
@@ -151,8 +151,10 @@ describe('the head of the sweep, row by row of its words', () => {
   it('nothing unseen, a decision open: the words carry it, as the same key', async () => {
     const list = await draw({ needs: [decision('n1')] })
     expect(text(list, 'thread-sweep-said')).toBe('All seen')
-    expect(list.querySelector('.thread-sweep-top')!.textContent).toBe('All seen · 1 decision open')
-    const open = list.querySelector('[data-testid="thread-sweep-said"] + [data-testid="thread-sweep-open"] > [data-testid="thread-sweep-decisions"]')!
+    // The decisions key is the first thing the line says, before the words.
+    expect(list.querySelector('.thread-sweep-top')!.textContent).toBe('1 decision openAll seen')
+    expect(list.querySelector('.thread-sweep-top > [data-testid="thread-sweep-open"]:first-child + [data-testid="thread-sweep-said"]')).not.toBeNull()
+    const open = list.querySelector('.thread-sweep-top > [data-testid="thread-sweep-open"]:first-child > [data-testid="thread-sweep-decisions"]')!
     expect(open.tagName).toBe('BUTTON')
     expect(open.textContent).toBe('1 decision open')
     expect(open.className).toBe('btn btn-link btn-link-inline')
@@ -186,7 +188,7 @@ describe('the head of the sweep, row by row of its words', () => {
 
   it('only cards from before the switch are left: the words say so, and the line under them offers to read them all', async () => {
     const list = await draw({ needs: [decision('n1')], working: [old('w1'), old('w2')] })
-    expect(list.querySelector('.thread-sweep-top')!.textContent).toBe('All recent seen · 2 older · 1 decision open')
+    expect(list.querySelector('.thread-sweep-top')!.textContent).toBe('1 decision openAll recent seen · 2 older')
     expect(text(list, 'thread-sweep-older-words')).toBe('2 older cards not marked')
     const ack = list.querySelector('[data-testid="thread-sweep-older-ack"]')!
     expect(ack.tagName).toBe('BUTTON')

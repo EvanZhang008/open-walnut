@@ -49,9 +49,11 @@ describe('the bar row of a Threads list: its height depends on its width and its
     const keys = blocks.find((b) => b.body.includes('.thread-list-bar-keys'))!
     const one = blocks.find((b) => b.body.includes('align-self: stretch'))!
     expect(keys.at).toBeLessThan(one.at)
-    // The keys' block lays the count's box out as a grid and names the decisions key's line.
+    // The keys' block lays the count's box out as a grid; the decisions key, the box's first child,
+    // takes the whole first line (no line is named: what follows it falls on the line under it).
     expect(keys.body).toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*display:\s*grid/)
-    expect(keys.body).toMatch(/\.thread-sweep-top > \.thread-sweep-open \{[^}]*grid-row:\s*2;[^}]*grid-column:\s*1 \/ -1/)
+    expect(keys.body).toMatch(/\.thread-sweep-top > \.thread-sweep-open \{[^}]*grid-column:\s*1 \/ -1/)
+    expect(keys.body).not.toMatch(/grid-row:\s*2/)
     // The one line's block takes it back: one flex line, as under the keys' threshold.
     expect(one.body).toMatch(/\.thread-sweep > \.thread-sweep-top \{[^}]*display:\s*flex/)
     // A phone 390 px wide (358 inside the row) is past the keys' threshold; the side pane (434 inside) past the one line's.

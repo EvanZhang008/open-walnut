@@ -34,7 +34,7 @@ const thresholdOf = (part: string): number => {
   return found.length === 1 ? Number(found[0]![1]) : NaN
 }
 export const KEYS_BESIDE = thresholdOf('.thread-list-bar-keys')
-/** From this width the decisions key stands in the count's line too (the row is one line); between KEYS_BESIDE and it, the decisions key is a line of its own under the count key. */
+/** From this width the decisions key stands in the count's line too (the row is one line); between KEYS_BESIDE and it, the decisions key is a line of its own above the count key. */
 export const ONE_LINE = thresholdOf('align-self: stretch')
 export const OLDER_BESIDE = thresholdOf('.thread-sweep-older-ask')
 /** From this width the Organize key beside a count says its word; under it the key is its icon (thread-organize.css: the one block that names no lower width). */

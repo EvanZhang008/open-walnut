@@ -1,9 +1,9 @@
 /**
  * What the bar row of a Threads list says at its left while the sweep is on (experiment threads_sweep;
  * the row itself, its place at the top of the list's own scroller and the keys at its right are
- * ThreadListBar.tsx): the count of the cards he has not seen as a key that goes to the next of them,
- * or, with none left, the words that say so; the decisions that are open as a key of their own, to
- * the next card that waits on his decision; under it, while cards from before the switch are still
+ * ThreadListBar.tsx): first the decisions that are open, as a key of their own to the next card that
+ * waits on his decision; then the count of the cards he has not seen as a key that goes to the next
+ * of them, or, with none left, the words that say so; under it, while cards from before the switch are still
  * unread, one quiet line that reads them all in one act, with one Undo. Every word of the count comes
  * from the shared rule (src/core/org/thread-sweep.ts sweepWords, olderWords, ackBeforeLabel); the
  * sweep itself is useThreadSweep.ts. Off, nothing is drawn.
@@ -28,7 +28,7 @@ import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
-import { SWEEP_WORDS_GAP, ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
+import { ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
 import { SWEEP_OLDER_KEY, SWEEP_RUN_KEY } from './thread-sweep-frame';
 import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, countKeyName, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
@@ -98,14 +98,14 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   return (
     <div ref={barRef} className="thread-sweep" data-testid="thread-sweep">
       <div className="thread-sweep-top">
+        {/* The decisions that are open: a key of their own and the first thing the row says, before
+            the count key or the words that stand in its place. Always this one place in the row, so
+            the key stays the same element (and keeps his focus) when the count key gives way to the
+            words or comes back. */}
+        {words.open && <span className="thread-sweep-open" data-testid="thread-sweep-open"><DecisionsKey sweep={sweep} /></span>}
         {words.key
           ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: 'count' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}<span className="thread-sweep-go">{ICON_ARROW_DOWN}</span></button>
           : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
-        {/* The decisions that are open: a key of their own, beside the count key or after the words that
-            stand in its place. Always this one place in the row, so the key stays the same element (and
-            keeps his focus) when the count key gives way to the words or comes back. The dot before
-            it is a span: on a line of its own (a row of the middle widths, thread-list-bar.css) the key leads the line. */}
-        {words.open && <span className="thread-sweep-open" data-testid="thread-sweep-open">{!words.key && <span className="thread-sweep-open-gap">{SWEEP_WORDS_GAP}</span>}<DecisionsKey sweep={sweep} /></span>}
         <span className="thread-sweep-note" role="status" data-testid="thread-sweep-note">{sweep.note && <>{sweep.note}{sweep.note !== NOTHING_TO_ACK && <>{' · '}<kbd className="wn-key">Space</kbd> scrolls</>}</>}</span>
       </div>
       {sweep.refused && (
@@ -135,7 +135,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
   );
 }
 
-/** "1 decision open" (its words a span: the key gives way with an ellipsis in a line too narrow, thread-sweep.css): to the next card that waits on his decision and has nothing unseen on it (useThreadSweep.ts nextDecision). */
+/** "1 decision open" (its words a span: the key gives way with an ellipsis in a line too narrow, thread-sweep.css): to the next card that waits on his decision, whatever is unseen on it (useThreadSweep.ts nextDecision). */
 function DecisionsKey({ sweep }: { sweep: ThreadSweep }) {
   return <button type="button" className="btn btn-link btn-link-inline" data-testid="thread-sweep-decisions" {...{ [SWEEP_RUN_KEY]: 'decisions' }} onClick={sweep.nextDecision}><span className="thread-sweep-open-words">{sweep.words.open}</span></button>;
 }

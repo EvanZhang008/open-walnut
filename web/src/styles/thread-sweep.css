@@ -16,7 +16,7 @@
    decisions of two beside the keys, or the narrowest side pane) the decisions key gives way next, cut
    with an ellipsis, and with it the words that stand in the count key's place. Never the count key. */
 .thread-sweep-top { display: flex; align-items: center; flex-wrap: nowrap; column-gap: 8px; min-width: 0; min-height: 28px; }
-/* In a row of the middle widths the line is a grid of two lines, the decisions key the second
+/* In a row of the middle widths the line is a grid of two lines, the decisions key the first
    (thread-list-bar.css, by the row's width): its columns and lines are written here, with the line. */
 .thread-sweep-top { grid-template-columns: minmax(0, auto) minmax(0, 1fr); grid-auto-rows: minmax(28px, auto); row-gap: 4px; }
 .thread-sweep-top > .btn { flex: none; white-space: nowrap; }
@@ -28,13 +28,12 @@
    with the check in its line: the words of a flex box would be cut mid letter). */
 .thread-sweep-said { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
 .thread-sweep-said svg { margin-right: 6px; vertical-align: middle; }
-/* The decisions key's place in the row, after the count key or the words; the dot before it reads as
-   the words do. It gives way before anything else he presses: its words are a span of their own, cut with an ellipsis. */
+/* The decisions key's place in the row, at its head, before the count key or the words. It gives
+   way before anything else he presses: its words are a span of their own, cut with an ellipsis. */
 .thread-sweep-open { display: inline-flex; align-items: center; gap: 6px; flex: 0 8 auto; min-width: 0; white-space: nowrap; color: var(--fg-secondary); }
 .thread-sweep-top .thread-sweep-open > .btn { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
 /* The span underlines itself as the key does: a box that cuts its words does not take the key's line. */
 .thread-sweep-top .thread-sweep-open > .btn > .thread-sweep-open-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: inherit; pointer-events: none; }
-.thread-sweep-said + .thread-sweep-open { margin-left: -4px; }
 /* What the bar says about the card that has the focus ("Read to the end first"): a live region always
    in the count's line, one line, what is left of it. */
 .thread-sweep-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); }
