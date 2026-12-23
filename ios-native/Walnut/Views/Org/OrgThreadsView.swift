@@ -301,7 +301,8 @@ struct OrgThreadsView: View {
             place: nodeSessionPlace)
         ScrollViewReader { proxy in
             let _ = conversationOpener.use { id in keepAtNewest(id, proxy: proxy) }
-            ScrollView {
+            // In three parts: as one expression it is more than Xcode 26 can type-check.
+            let list = ScrollView {
                 // A plain stack: only the open cards render (the rest sit behind folds), and a
                 // lazy stack re-measuring folded Markdown as cards came into view never settled.
                 VStack(alignment: .leading, spacing: Self.cardSpacing) {
@@ -450,102 +451,8 @@ struct OrgThreadsView: View {
                 guard !Task.isCancelled, !cameBack else { return }
                 feed.pageScrolls(); proxy.scrollTo(id, anchor: .top)
             }
-            // Each request once: when it comes, and again as reads land until one has it.
-            .onChange(of: key, initial: true) { _, key in
-                reveal(key, sections: sections, now: now, proxy: proxy)
-            }
-            .onChange(of: topAt) { _, at in
-                guard at != nil else { return }
-                guard foldsOn else {
-                    feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
-                    return
-                }
-                // His send shows at once (2026-12-01, the user: "it shoud immediately show up"): its
-                // card is in Pending triage, opened for this visit and brought into view.
-                revealFold(OrgThreadGroupFolds.triage)
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(150))
-                    feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(OrgThreadGroupFolds.triage)", anchor: .top) }
-                }
-            }
-            // What it drew in Pending triage: a merged record keeps that place only for one that was there.
-            .onChange(of: sections.triage.filter { $0.closed == nil }.map(\.id), initial: true) { _, ids in
-                OrgThreadTriage.seen.note(ids)
-            }
-            .task(id: OrgThreadTriage.nextEnd(all, now: now)) {
-                guard let end = OrgThreadTriage.nextEnd(all, now: now) else { return }
-                try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow) + 0.05))
-                if !Task.isCancelled { triageNow = Date() }
-            }
-            .onChange(of: hides, initial: true) { _, hidden in
-                if !hidden { cardsShown = true }
-                if hidden { leaves.clear(); ackStays.clear(); ackFading = []; ackFadingBoxes = []; ackQuietBoxes = [] }
-            }
-            // A card gone from an open group stands as a grey box for a moment (OrgLeaveGhost.swift).
-            .onChange(of: leaveMotion ? leaveLists(sections, now: now) : [:], initial: true) { _, new in
-                let before = Set(leaves.leaves.keys)
-                leaves.note(new, on: leavesOn && !hides, label: leaveLabel)
-                // A card leaving a folded group has no grey box to stand as: its leave ends now.
-                for (id, l) in leaves.leaves where !foldBinding(l.list).wrappedValue { leaves.done(id) }
-                // His act named the leave it made: it names no later one.
-                for id in Set(leaves.leaves.keys).subtracting(before) { lastActs[id] = nil }
-            }
-            .environment(\.orgAckFocusCard, ackFocusCard)
-            .environment(\.orgAckRestoreFocus, ackRestoreFocus)
-            .environment(\.orgFeedHold, feedOn ? feed : nil)
-            .environment(\.orgPinBand, feedOn && OrgPins.on ? feed.pins : nil)
-            // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
-            // draws it as the list holds it (`OrgAckStay.Stays.settle`).
-            .onChange(of: ackStaysOn ? store.threads ?? [] : []) { _, threads in
-                guard !ackStays.isEmpty else { return }
-                // Listed for him as the list reads it (inView), not only the server's own word.
-                let shared = OrgThreadModel.sharedAnswers(threads)
-                let kinds = doneKinds
-                ackStays.settle(threads, place: placeOf(threads, shared: shared)) { OrgThreadModel.inView($0, shared: shared, now: Date(), doneKinds: kinds) }
-            }
-            // The list's one timer: when it runs out every greyed card leaves together, in one motion.
-            // A press while they fade restarts it (this task is cancelled) and they stay.
-            .task(id: ackStays.end) {
-                guard let end = ackStays.end else { return }
-                try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
-                guard !Task.isCancelled else { return }
-                // Seen late (back from the background or a sleep): simply gone, never a motion half run.
-                let late = Date().timeIntervalSince(end) > 1
-                await releaseAckStays(animated: !late && !reduceMotion)
-            }
-            // R5: back in the app, the list is in its true order again (he was away).
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { feed.left() }
-                if feedOn, phase == .active, feed.returned() { feedTick += 1 }
-            }
-            // Done typing or speaking at the list's very top: what waited shows.
-            .onReceive(feed.freed) { _ in
-                Task { @MainActor in if feedOn, feed.isDue { feedTick += 1 } }
-            }
-            .onChange(of: scenePhase) { _, phase in
-                guard phase == .active, ackFading.isEmpty, ackFadingBoxes.isEmpty, let end = ackStays.end, Date() >= end else { return }
-                Task { await releaseAckStays(animated: false) }
-            }
-            // A thread whose work waits on his approval: its fold opens, once per approval.
-            .onChange(of: folded, initial: true) { _, folded in
-                for (id, f) in folded where !approvalsShown.contains("\(store.taskId)/\(id)") {
-                    approvalsShown.insert("\(store.taskId)/\(id)")
-                    revealFold(f)
-                }
-            }
-            // The same for a card in a group he folded (Needs you, To review, Pending triage).
-            .onChange(of: approvalGroups, initial: true) { _, groups in
-                for (id, g) in groups where !approvalsShown.contains("\(store.taskId)/\(id)") {
-                    approvalsShown.insert("\(store.taskId)/\(id)")
-                    revealFold(g)
-                }
-            }
-            .task {
-                try? await Task.sleep(for: .seconds(OrgThreadRevealModel.holdSeconds))
-                holdExpired = true
-            }
-            // Each frame of the first draw adds the next few cards, until the list is whole.
-            .task(id: fillKey) { if let fillKey { await fillFirstDraw(fillKey) } }
+            let brought = followsReveals(list, key: key, hides: hides, sections: sections, all: all, now: now, proxy: proxy)
+            followsPresses(brought, folded: folded, approvalGroups: approvalGroups, fillKey: fillKey)
         }
         #if DEBUG
         // The last reveal, kept until the next one (`DebugRevealRecord`).
@@ -555,6 +462,113 @@ struct OrgThreadsView: View {
         // A container, so the list's identifier does not replace those inside it (the cards' and folds').
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.threads")
+    }
+
+    /// The list with what brings a card into view, and what its groups gave up.
+    private func followsReveals(_ list: some View, key: RevealKey, hides: Bool, sections: OrgThreadModel.Sections, all: [OrgThread],
+                                now: Date, proxy: ScrollViewProxy) -> some View {
+        list
+        // Each request once: when it comes, and again as reads land until one has it.
+        .onChange(of: key, initial: true) { _, key in
+            reveal(key, sections: sections, now: now, proxy: proxy)
+        }
+        .onChange(of: topAt) { _, at in
+            guard at != nil else { return }
+            guard foldsOn else {
+                feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.topAnchor, anchor: .top) }
+                return
+            }
+            // His send shows at once (2026-12-01, the user: "it shoud immediately show up"): its
+            // card is in Pending triage, opened for this visit and brought into view.
+            revealFold(OrgThreadGroupFolds.triage)
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                feed.pageScrolls(); withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo("fold.\(OrgThreadGroupFolds.triage)", anchor: .top) }
+            }
+        }
+        // What it drew in Pending triage: a merged record keeps that place only for one that was there.
+        .onChange(of: sections.triage.filter { $0.closed == nil }.map(\.id), initial: true) { _, ids in
+            OrgThreadTriage.seen.note(ids)
+        }
+        .task(id: OrgThreadTriage.nextEnd(all, now: now)) {
+            guard let end = OrgThreadTriage.nextEnd(all, now: now) else { return }
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow) + 0.05))
+            if !Task.isCancelled { triageNow = Date() }
+        }
+        .onChange(of: hides, initial: true) { _, hidden in
+            if !hidden { cardsShown = true }
+            if hidden { leaves.clear(); ackStays.clear(); ackFading = []; ackFadingBoxes = []; ackQuietBoxes = [] }
+        }
+        // A card gone from an open group stands as a grey box for a moment (OrgLeaveGhost.swift).
+        .onChange(of: leaveMotion ? leaveLists(sections, now: now) : [:], initial: true) { _, new in
+            let before = Set(leaves.leaves.keys)
+            leaves.note(new, on: leavesOn && !hides, label: leaveLabel)
+            // A card leaving a folded group has no grey box to stand as: its leave ends now.
+            for (id, l) in leaves.leaves where !foldBinding(l.list).wrappedValue { leaves.done(id) }
+            // His act named the leave it made: it names no later one.
+            for id in Set(leaves.leaves.keys).subtracting(before) { lastActs[id] = nil }
+        }
+    }
+
+    /// The list with what follows his presses, his coming and going, and the approvals waiting on its cards.
+    private func followsPresses(_ list: some View, folded: [String: Fold], approvalGroups: [String: String], fillKey: OrgThreadsFirstDraw.Draw?) -> some View {
+        list
+        .environment(\.orgAckFocusCard, ackFocusCard)
+        .environment(\.orgAckRestoreFocus, ackRestoreFocus)
+        .environment(\.orgFeedHold, feedOn ? feed : nil)
+        .environment(\.orgPinBand, feedOn && OrgPins.on ? feed.pins : nil)
+        // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
+        // draws it as the list holds it (`OrgAckStay.Stays.settle`).
+        .onChange(of: ackStaysOn ? store.threads ?? [] : []) { _, threads in
+            guard !ackStays.isEmpty else { return }
+            // Listed for him as the list reads it (inView), not only the server's own word.
+            let shared = OrgThreadModel.sharedAnswers(threads)
+            let kinds = doneKinds
+            ackStays.settle(threads, place: placeOf(threads, shared: shared)) { OrgThreadModel.inView($0, shared: shared, now: Date(), doneKinds: kinds) }
+        }
+        // The list's one timer: when it runs out every greyed card leaves together, in one motion.
+        // A press while they fade restarts it (this task is cancelled) and they stay.
+        .task(id: ackStays.end) {
+            guard let end = ackStays.end else { return }
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+            guard !Task.isCancelled else { return }
+            // Seen late (back from the background or a sleep): simply gone, never a motion half run.
+            let late = Date().timeIntervalSince(end) > 1
+            await releaseAckStays(animated: !late && !reduceMotion)
+        }
+        // R5: back in the app, the list is in its true order again (he was away).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { feed.left() }
+            if feedOn, phase == .active, feed.returned() { feedTick += 1 }
+        }
+        // Done typing or speaking at the list's very top: what waited shows.
+        .onReceive(feed.freed) { _ in
+            Task { @MainActor in if feedOn, feed.isDue { feedTick += 1 } }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active, ackFading.isEmpty, ackFadingBoxes.isEmpty, let end = ackStays.end, Date() >= end else { return }
+            Task { await releaseAckStays(animated: false) }
+        }
+        // A thread whose work waits on his approval: its fold opens, once per approval.
+        .onChange(of: folded, initial: true) { _, folded in
+            for (id, f) in folded where !approvalsShown.contains("\(store.taskId)/\(id)") {
+                approvalsShown.insert("\(store.taskId)/\(id)")
+                revealFold(f)
+            }
+        }
+        // The same for a card in a group he folded (Needs you, To review, Pending triage).
+        .onChange(of: approvalGroups, initial: true) { _, groups in
+            for (id, g) in groups where !approvalsShown.contains("\(store.taskId)/\(id)") {
+                approvalsShown.insert("\(store.taskId)/\(id)")
+                revealFold(g)
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(OrgThreadRevealModel.holdSeconds))
+            holdExpired = true
+        }
+        // Each frame of the first draw adds the next few cards, until the list is whole.
+        .task(id: fillKey) { if let fillKey { await fillFirstDraw(fillKey) } }
     }
 
     private func card(_ t: OrgThread, shared: Set<String>, now: Date, snoozed: Bool, compact: Bool = false,
