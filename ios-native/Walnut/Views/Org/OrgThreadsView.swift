@@ -129,6 +129,8 @@ struct OrgThreadsView: View {
     /// The timer ran out: these greyed cards, and boxes (`"<thread id>\n<ack id>"`), fade together before they go.
     @State private var ackFading: Set<String> = []
     @State private var ackFadingBoxes: Set<String> = []
+    /// What this page drew whole stays so (threads_keys_below).
+    @State private var drawnOpen = OrgDrawnOpen()
     /// Boxes the timer took: they go with no grey box (they stood already), for as long as the glide lasts.
     @State private var ackQuietBoxes: Set<String> = []
     /// Where the reader's focus goes after a press greys a card whole (`orgAckFocusCard`).
@@ -504,7 +506,7 @@ struct OrgThreadsView: View {
         }
         .onChange(of: hides, initial: true) { _, hidden in
             if !hidden { cardsShown = true }
-            if hidden { leaves.clear(); ackStays.clear(); ackFading = []; ackFadingBoxes = []; ackQuietBoxes = [] }
+            if hidden { leaves.clear(); ackStays.clear(); drawnOpen.clear(); ackFading = []; ackFadingBoxes = []; ackQuietBoxes = [] }
         }
         // A card gone from an open group stands as a grey box for a moment (OrgLeaveGhost.swift).
         .onChange(of: leaveMotion ? leaveLists(sections, now: now) : [:], initial: true) { _, new in
@@ -523,6 +525,7 @@ struct OrgThreadsView: View {
         .environment(\.orgAckFocusCard, ackFocusCard)
         .environment(\.orgAckRestoreFocus, ackRestoreFocus)
         .environment(\.orgFeedHold, feedOn ? feed : nil)
+        .environment(\.orgDrawnOpen, drawnOpen)
         .environment(\.orgPinBand, feedOn && OrgPins.on ? feed.pins : nil)
         // His presses meet the list's reads: a press it shows greys its card; news on a greyed card
         // draws it as the list holds it (`OrgAckStay.Stays.settle`).
@@ -616,7 +619,7 @@ struct OrgThreadsView: View {
             onAckUndo: { undoPress(t, box: $0) },
             onDescribe: { await store.edit(t.id, .describe($0)) },
             onClearAll: ackStaysOn && stayed && ServerClientSettings.shared.isOn(OrgAckClearKey.experimentID)
-                ? { Task { await releaseAckStays(animated: !reduceMotion, but: ackStays.unanswered.union(store.writing)) } } : nil,
+                ? { Task { await releaseAckStays(animated: !reduceMotion, but: ackStays.unanswered.union(store.writing), clears: true) } } : nil,
             onEdit: { sendEdit(t, $0, card: false, leaving: leaving, stayed: stayed) },
             onCardAck: { sendEdit(t, $0, card: true, leaving: leaving, stayed: stayed) },
             onOpenTask: { cover.wrappedValue = .task($0) },
@@ -1151,10 +1154,6 @@ struct OrgThreadsView: View {
         let pressed = ackStays.acknowledge(t, ids: ids, card: card, takesAway: takes, place: placeOf(threads)(t.id), at: now)
         if pressed.whole {
             if t.id == focusThreadId { store.spentFocus = activeFocus?.at }
-            // It becomes one line, in Watching too: what is under it stays where he sees it.
-            if ServerClientSettings.shared.isOn(OrgKeysBelow.experimentID) {
-                for key in [t.id, "watching|\(t.id)"] { feed.fold(key, always: true) }
-            }
             focusAfter(t, in: threads)
         }
         return (pressed.whole, ids, pressed.key)
@@ -1220,17 +1219,21 @@ struct OrgThreadsView: View {
     /// the cards below glide once, with no grey box (they stood already); `animated` false (seen late,
     /// Reduce Motion): they go at once. A press meanwhile cancels the task: they stay, faded back in.
     /// `but`: the cards that stay (his Clear all lets go of none whose write is still on its way).
-    private func releaseAckStays(animated: Bool, but kept: Set<String> = []) async {
+    /// `clears`: his Clear all, which folds what he read too (`OrgDrawnOpen`).
+    private func releaseAckStays(animated: Bool, but kept: Set<String> = [], clears: Bool = false) async {
         let ids = Set(ackStays.stays.keys).subtracting(kept)
         // Greyed whole: these fade. One kept in its place by his words holds his new question and
         // maybe his focus: it goes from its place with them, unfaded.
         let whole = ackStays.greyedIDs.intersection(ids)
         let released = ackStays.releasedIDs.intersection(ids)
         let boxes = ackStays.greyedBoxKeys.filter { ids.contains(String($0.prefix { $0 != "\n" })) }
+        // A conversation he read stays where it stands: only its grey goes.
+        let stands = ServerClientSettings.shared.isOn(OrgKeysBelow.experimentID) && !clears
         let go = {
             leaves.forget(released)
             ackQuietBoxes = boxes
             ackStays.release(ids)
+            if clears { drawnOpen.clear(ids) }
             ackFading = []
             ackFadingBoxes = []
         }
@@ -1241,7 +1244,7 @@ struct OrgThreadsView: View {
             }
         }
         guard animated, !ids.isEmpty else { go(); _ = quietEnd(); return }
-        withAnimation(.easeOut(duration: OrgLeaveMotion.fadeSeconds)) { ackFading = whole; ackFadingBoxes = boxes }
+        withAnimation(.easeOut(duration: OrgLeaveMotion.fadeSeconds)) { ackFading = whole; ackFadingBoxes = stands ? [] : boxes }
         try? await Task.sleep(for: .seconds(OrgLeaveMotion.fadeSeconds))
         guard !Task.isCancelled else {
             withAnimation(.easeOut(duration: OrgLeaveMotion.fadeSeconds)) { ackFading = []; ackFadingBoxes = [] }
@@ -1568,6 +1571,7 @@ struct OrgThreadCard: View {
     @Environment(\.orgThreadConversationOpened) private var conversationOpened
     /// The session's live cards, where the surface holds its chat (threads_card_stream, OrgCardStreamLive.swift).
     @Environment(\.orgCardStream) private var cardStream
+    @Environment(\.orgDrawnOpen) private var drawnOpen
     /// A card that folds (`folds`): opened by him, folded by him, or as it comes (nil).
     @State private var opened: Bool?
     @State private var holdsWords = false
@@ -1652,7 +1656,7 @@ struct OrgThreadCard: View {
         let _ = ServerClientSettings.shared.heldReadFrom
         let status = keysBelow ? cardStatus : nil
         Group {
-            if !folds(status) || opened ?? opensItself {
+            if !isLine(status) {
                 card
             } else if keysBelow {
                 OrgFoldedThread(title: t.title, latest: latestLine, status: status, note: lineNote(status), greyed: ackStayed, lit: highlighted,
@@ -1673,14 +1677,22 @@ struct OrgThreadCard: View {
                 }
             }
         }
-        // His Acknowledge of the last of it: its line, whoever opened it (the list holds what is under it, `pressStay`).
-        .onChange(of: ackStayed) { _, on in if on, keysBelow, !choiceHeld { opened = holdsWords } }
         .onChange(of: opensAt) { _, at in if at != nil { opened = nil } }
         // The card before it greyed whole after his Acknowledge: the reader's focus comes here.
         .onChange(of: focusCard) { _, key in if let key, key.hasPrefix("\(thread.id)#") { titleFocus = true } }
     }
 
-    /// It asks nothing of him: one line, unless it is open (`opened`, `opensItself`).
+    private var startsOpen: Bool { opensAt != nil }
+
+    /// It is one line: it folds, he did not open it, no push or link asked for it, and it was not drawn
+    /// whole here before (his press only greys it).
+    private func isLine(_ status: OrgKeysBelow.Status?) -> Bool {
+        let own = opened ?? (startsOpen ? true : nil)
+        guard keysBelow, !compact else { return folds(status) && !(own ?? false) }
+        return drawnOpen.isLine(t.id, folds: folds(status), own: own)
+    }
+
+    /// It asks nothing of him.
     private func folds(_ status: OrgKeysBelow.Status?) -> Bool {
         guard keysBelow else { return compact }
         if holdsWords || refused { return false }
@@ -1688,10 +1700,6 @@ struct OrgThreadCard: View {
         if !approvals.isEmpty { return false }
         return ackStayed ? !choiceHeld : OrgKeysBelow.lineCard(status, answered: choiceHeld, writing: live != nil)
     }
-
-    private var startsOpen: Bool { opensAt != nil }
-    /// Asked for by a push or a link, it is open until he folds it or acknowledges the last of it.
-    private var opensItself: Bool { startsOpen && !(keysBelow && ackStayed) }
 
     private func show() {
         OrgThreadsPerf.tapped()

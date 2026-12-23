@@ -78,9 +78,41 @@ final class OrgKeysBelowTests: XCTestCase {
 
     func testAConversationWithNothingForHimIsOneLineAndADecisionNever() {
         for s in OrgKeysBelow.Status.allCases {
-            XCTAssertEqual(OrgKeysBelow.quiet(box("tm-aaaa01"), status: s), s != .read && s != .decide, "\(s)")
+            XCTAssertEqual(OrgKeysBelow.quiet(box("tm-aaaa01"), status: s), s != .read && s != .decide && s != .wip, "\(s)")
             XCTAssertFalse(OrgKeysBelow.quiet(box("decision", .decision), status: s), "\(s)")
         }
+    }
+
+    /// What was drawn whole stays whole where it stands, whatever he reads; one read before the page drew the card is a line.
+    func testWhatHeReadsStaysWhereItWasDrawn() {
+        let d = OrgDrawnOpen()
+        XCTAssertFalse(d.isLine("th-1", folds: false, own: nil))
+        XCTAssertFalse(d.isLine("th-1", folds: true, own: nil), "his press folds nothing")
+        XCTAssertTrue(d.isLine("th-1", folds: true, own: false), "his own fold does")
+        XCTAssertTrue(d.isLine("th-1", folds: true, own: nil), "and is kept when the card is made again")
+        XCTAssertTrue(d.isLine("th-2", folds: true, own: nil), "read before the page drew it")
+
+        var b = d.draw("th-1", open: ["a", "b"], earlier: ["old"], newest: nil, quiet: ["b"])
+        XCTAssertEqual(b, .init(lines: ["b"], shown: ["a", "b"]))
+        b = d.draw("th-1", open: ["b"], earlier: ["old", "a"], newest: nil, quiet: ["b"])
+        XCTAssertEqual(b.shown, ["a", "b"], "the one he read keeps its place, off Earlier")
+        b = d.draw("th-1", open: ["b", "c"], earlier: ["old", "a"], newest: nil, quiet: ["c"])
+        XCTAssertEqual(b.lines, [], "one with something for him again is whole, and one that joins is whole")
+        XCTAssertEqual(d.draw("th-3", open: [], earlier: ["x", "y"], newest: "y", quiet: []).shown, ["y"], "nothing open: its newest")
+
+        d.clear(["th-1"])
+        XCTAssertTrue(d.isLine("th-1", folds: true, own: nil), "his Clear all folds it")
+        XCTAssertEqual(d.draw("th-1", open: ["c"], earlier: ["a", "b"], newest: nil, quiet: []).shown, ["c"])
+        XCTAssertEqual(d.draw("th-3", open: ["z"], earlier: ["x", "y"], newest: nil, quiet: []).shown, ["y", "z"], "no other card's")
+    }
+
+    func testAReadConversationStandsWhereItsTimePutsIt() {
+        let at = { (k: String, t: String) in OrgThreadBoxes.Box(key: k, kind: .answer, messages: [], text: "words", at: t) }
+        let open = [at("b", "2026-12-23T02:00:00Z"), at("d", "2026-12-23T04:00:00Z")]
+        let earlier = [at("a", "2026-12-23T01:00:00Z"), at("c", "2026-12-23T03:00:00Z"), at("e", "2026-12-23T05:00:00Z")]
+        XCTAssertEqual(OrgDrawnOpen.inPlace(open, earlier: earlier, shown: ["a", "c", "e"]).map(\.key), ["a", "b", "c", "d", "e"])
+        XCTAssertEqual(OrgDrawnOpen.inPlace(open, earlier: earlier, shown: ["c"]).map(\.key), ["b", "c", "d"])
+        XCTAssertEqual(OrgDrawnOpen.inPlace([], earlier: earlier, shown: ["a", "e"]).map(\.key), ["a", "e"])
     }
 
     func testACardThatAsksNothingOfHimIsOneLine() {

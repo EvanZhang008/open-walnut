@@ -71,10 +71,10 @@ enum OrgKeysBelow {
         return closed ? .done : .wip
     }
 
-    /// A conversation with nothing in it for him (acknowledged, WIP, put aside) is one line till he
-    /// opens it, never a decision (2026-12-23, the user: "if already acked, why still show? why not
-    /// collapsed?") (web quietOf). Pure.
-    static func quiet(_ b: OrgThreadBoxes.Box, status: Status) -> Bool { b.kind != .decision && !status.asksHim }
+    /// A conversation he is done with (acknowledged, put aside) is one line till he opens it, never a
+    /// decision (2026-12-23, the user: "if already acked, why still show? why not collapsed?"), nor a
+    /// question of his still at work: he looks for its answer there (web quietBox). Pure.
+    static func quiet(_ b: OrgThreadBoxes.Box, status: Status) -> Bool { b.kind != .decision && !status.asksHim && status != .wip }
 
     /// A card that asks nothing of him is one line, whatever it holds and in every group (2026-12-23, web
     /// thread-fold). `status`: the card's own. Never one he just answered (`answered`: its choice is

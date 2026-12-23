@@ -48,6 +48,7 @@ struct OrgThreadBoxStack: View {
     /// The keys of each conversation at its bottom (threads_keys_below, `OrgKeysBelow`). Nil: as before.
     var below: OrgBoxBelow? = nil
 
+    @Environment(\.orgDrawnOpen) private var drawnOpen
     @State private var earlierOpen = false
     @State private var book = OrgLeaveBook<OrgThreadBoxes.Box>()
     /// The box Acknowledge the reader's focus is on, by box key: after he greys one box alone it goes
@@ -74,7 +75,19 @@ struct OrgThreadBoxStack: View {
         return OrgLeaveMotion.word(after: nil)
     }
 
-    private var openList: [OrgThreadBoxes.Box] { [boxes.decision].compactMap { $0 } + boxes.open }
+    /// The conversations drawn in place. With its keys at the bottom, what he had in front of him stays
+    /// there once read (`OrgDrawnOpen`), and a card with nothing open draws its newest one.
+    private var openList: [OrgThreadBoxes.Box] {
+        [boxes.decision].compactMap { $0 } + (inPlace.map { OrgDrawnOpen.inPlace(boxes.open, earlier: boxes.earlier, shown: $0.shown) } ?? boxes.open)
+    }
+    private var inPlace: OrgDrawnOpen.Boxes? {
+        guard let below else { return nil }
+        let quiet = boxes.open.filter { b in
+            !stayed && !stayedBoxes.contains(OrgAckStay.stayKey(b))
+                && OrgKeysBelow.quiet(b, status: OrgKeysBelow.status(b, earlier: false, closed: below.closed, served: thread.status5?.boxes))
+        }
+        return drawnOpen.draw(thread.id, open: boxes.open.map(\.key), earlier: boxes.earlier.map(\.key), newest: boxes.newestRead?.key, quiet: Set(quiet.map(\.key)))
+    }
 
     /// He pressed a box's Acknowledge: it turns grey, holds and leaves.
     private func pressed(_ b: OrgThreadBoxes.Box) {
@@ -91,16 +104,13 @@ struct OrgThreadBoxStack: View {
     private var leaving: Set<String> { OrgLeaveBook<OrgThreadBoxes.Box>.leaving([thread.id: drawn]) }
     /// Words the list read cut are drawn (open, or behind an opened Earlier), or one sits beside an update.
     private var wantsWhole: Bool {
-        boxes.open.contains(where: \.cut) || boxes.clippedBesideUpdate || (earlierOpen && boxes.earlier.contains(where: \.cut)) || newestRead?.cut == true
+        openList.contains(where: \.cut) || boxes.clippedBesideUpdate || (earlierOpen && boxes.earlier.contains(where: \.cut))
     }
-
-    /// With its keys at the bottom: the conversation a card with nothing open still draws (never one leaving as its grey box).
-    private var newestRead: OrgThreadBoxes.Box? { below == nil ? nil : boxes.newestRead.flatMap { leaving.contains($0.id) ? nil : $0 } }
 
     /// Where the live words go: every box on screen is `shown` (the decision, the open ones, Earlier when open).
     private var liveSlot: OrgCardStream.Slot? {
         guard let live else { return nil }
-        return OrgCardStream.liveSlot(open: boxes.open, shown: openList + (earlierOpen ? boxes.earlier : [newestRead].compactMap { $0 }), his: live.his)
+        return OrgCardStream.liveSlot(open: boxes.open, shown: openList + (earlierOpen ? boxes.earlier : []), his: live.his)
     }
 
     /// The live words when `row` is the box they answer, or their own box.
@@ -163,10 +173,10 @@ struct OrgThreadBoxStack: View {
             .overlay(alignment: .topLeading) { if let choseWord { OrgAckStayPill(word: choseWord) } })
     }
 
-    /// A conversation he has read: behind Earlier, or the newest of a card with nothing open.
-    private func readRow(_ b: OrgThreadBoxes.Box, slot: OrgCardStream.Slot?, starts: Bool = false) -> some View {
+    /// A conversation he has read, behind Earlier.
+    private func readRow(_ b: OrgThreadBoxes.Box) -> some View {
         OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit,
-                        live: liveIn(b, slot), below: below, carried: carriedAck(b), starts: starts)
+                        below: below, carried: carriedAck(b))
     }
 
     /// The Acknowledge that reads the carried earlier note: the newest summary's, which reads both (web readsWithOf).
@@ -197,15 +207,16 @@ struct OrgThreadBoxStack: View {
     var body: some View {
         let _ = OrgThreadsPerf.count(.boxStack)
         let slot = liveSlot
+        let lines = inPlace?.lines, behind = Set(boxes.earlier.map(\.key))
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows(slot)) { d in
                 let key = d.row.key
-                OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: false,
+                OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: behind.contains(key),
                                 taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
                                 live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus,
                                 field: fieldOf(d.row, leaving: d.leave != nil),
                                 below: below, choices: below == nil ? nil : choicesOf(d.row, leaving: d.leave != nil),
-                                choseWord: choseWord,
+                                choseWord: choseWord, carried: behind.contains(key) ? carriedAck(d.row) : nil, asLine: lines?.contains(key) ?? true,
                                 onReplySend: { phase in if case .started = phase { followed.insert(key) } else if case .notRead = phase { followed.remove(key) } })
                     // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
                     .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(OrgAckStay.stayKey(d.row)),
@@ -216,9 +227,8 @@ struct OrgThreadBoxStack: View {
             }
             // A box standing as its grey box above is not counted or drawn here until its box has gone:
             // the Earlier row never comes up under a grey box and moves what is below.
-            let newest = newestRead
-            let earlierShown = boxes.earlier.filter { !leaving.contains($0.id) && $0.id != newest?.id }
-            if let newest { readRow(newest, slot: slot, starts: true).id(newest.key) }
+            let standing = Set(openList.map(\.key))
+            let earlierShown = boxes.earlier.filter { !leaving.contains($0.id) && !standing.contains($0.key) }
             // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
             let fresh = boxes.earlierNew
             if !earlierShown.isEmpty {
@@ -248,7 +258,7 @@ struct OrgThreadBoxStack: View {
                 }
                 .modifier(OrgAckStayHidden())
                 if earlierOpen {
-                    ForEach(earlierShown) { readRow($0, slot: nil) }
+                    ForEach(earlierShown) { readRow($0) }
                 }
             }
         }
@@ -334,9 +344,9 @@ struct OrgThreadBoxRow: View {
     var choseWord: String? = nil
     /// Behind Earlier: the Acknowledge of another box that reads this one too.
     var carried: OrgThreadAckSeen? = nil
+    /// With nothing for him it is one line till he opens it. False: it was drawn whole, and stays so (`OrgDrawnOpen`).
+    var asLine = true
     var onReplySend: (OrgThreadBoxSend) -> Void = { _ in }
-    /// Whole till he folds it: the card has no other conversation to show.
-    var starts = false
 
     /// The field under it is open; its focus requests; a send of it was taken (it closes once its words are gone).
     @State private var replyOpen = false
@@ -345,12 +355,8 @@ struct OrgThreadBoxRow: View {
     @State private var replyHolds = false
     @State private var shownAt: Date?
     @State private var visible = false
-    /// He opened its one line, or folded it (nil: as it `starts`); the one he just acknowledged is its
-    /// line already (`OrgThreadFeedHold.fold`).
-    @State private var wantsOpen: Bool?
-    private var opened: Bool { wantsOpen ?? starts }
-    @State private var foldedAtAck = false
-    @Environment(\.orgFeedHold) private var feedHold
+    /// He opened its one line.
+    @State private var opened = false
 
     private var label: String? {
         switch box.kind {
@@ -382,19 +388,10 @@ struct OrgThreadBoxRow: View {
     /// It is drawn as one line: nothing in it waits for him, and he neither opened it nor left words in its Reply.
     private var line: Bool {
         guard let below, live == nil, !opened, !replyOpen, !replyHolds else { return false }
-        return foldedAtAck || couldBeLine(below)
+        return couldBeLine(below)
     }
-    /// One he just acknowledged is `foldedAtAck`'s to say.
-    private func couldBeLine(_ k: OrgBoxBelow) -> Bool { !boxStayed && OrgKeysBelow.quiet(box, status: status(k)) }
-
-    /// Folds the conversation he acknowledged, when its line can take its place now.
-    private func foldAcknowledged() {
-        guard below != nil, boxStayed, !foldedAtAck, box.kind != .decision, live == nil, !replyOpen, !replyHolds else { return }
-        guard feedHold?.fold(frameKey) ?? true else { return }
-        foldedAtAck = true
-        wantsOpen = false
-    }
-    private var frameKey: String { "\(thread.id)\n\(box.key)" }
+    /// Never the one he just acknowledged: it greys where it stands.
+    private func couldBeLine(_ k: OrgBoxBelow) -> Bool { asLine && !boxStayed && OrgKeysBelow.quiet(box, status: status(k)) }
 
     /// The box's last line: none on a decision, and none under live words no longer being written
     /// (they wait a moment for the stored answer, which brings its own).
@@ -434,12 +431,6 @@ struct OrgThreadBoxRow: View {
         .background {
             if let below, below.canReply { replyWatch(below) }
         }
-        .modifier(OrgFoldFrame(hold: below == nil ? nil : feedHold, key: frameKey))
-        // Acknowledged alone: its line at once where the list has the room to give, else once he has scrolled on.
-        .onChange(of: boxStayed) { _, _ in foldAcknowledged() }
-        .onScrollVisibilityChange(threshold: 0.01) { if !$0 { foldAcknowledged() } }
-        // Its card greyed whole keeps it the line it was; live again, it is whole.
-        .onChange(of: stayed) { _, on in if !on { foldedAtAck = false } }
         // Holding words for him: seen once on his screen (half of it in the scroll view's sight, not
         // merely laid out) for as long as reading them takes, written when it leaves his sight.
         .onScrollVisibilityChange(threshold: 0.5) { on in
@@ -507,14 +498,13 @@ struct OrgThreadBoxRow: View {
     /// What its Acknowledge reads now: its own, or the one that reads it too. None once greyed.
     private var readable: OrgThreadAckSeen? { stayed || boxStayed ? nil : earlier ? carried : box.ack }
 
-    /// Its first words and its status on one line, with its Undo while he can take his Acknowledge back.
+    /// Its first words and its status on one line.
     private func lineBody(_ k: OrgBoxBelow) -> some View {
         let words = String(MarkdownParser.inline(OrgKeysBelow.firstWords(box.messages.first?.text ?? box.text ?? "", 40)).characters)
         return OrgFoldedConversation(words: words.isEmpty ? label ?? "A picture" : words) {
-            withAnimation(.snappy) { wantsOpen = true }
+            withAnimation(.snappy) { opened = true }
         } status: {
             belowStatus(k, timed: false)
-            if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) { OrgAckUndoKey { undo(id) } }
         }
     }
 
@@ -534,8 +524,8 @@ struct OrgThreadBoxRow: View {
     /// Who spoke and when, his words, the answer, the choices, then its last row; a Reply under it.
     @ViewBuilder
     private func belowBody(_ k: OrgBoxBelow) -> some View {
-        if opened, foldedAtAck || couldBeLine(k) {
-            Button { withAnimation(.snappy) { wantsOpen = false } } label: {
+        if opened, couldBeLine(k) {
+            Button { withAnimation(.snappy) { opened = false } } label: {
                 Label("Show less", systemImage: "chevron.down").font(.footnote).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
             }
             .buttonStyle(.plain)

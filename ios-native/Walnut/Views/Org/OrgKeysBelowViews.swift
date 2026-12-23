@@ -192,25 +192,8 @@ struct OrgFoldedConversation<Status: View>: View {
     }
 }
 
-/// Where a conversation is laid out, for the list to keep what is under it in place as it folds.
-struct OrgFoldFrame: ViewModifier {
-    let hold: OrgThreadFeedHold?
-    let key: String
-    @State private var by = UUID()
-
-    func body(content: Content) -> some View {
-        if let hold {
-            content
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(OrgThreadFeedHold.space)) } action: { hold.laidOut(key, by: by, frame: $0, part: true) }
-                .onDisappear { hold.gone(key, by: by) }
-        } else {
-            content
-        }
-    }
-}
-
 extension EnvironmentValues {
-    /// The list's scroll keeper, for a conversation that folds (threads_feed_stable). Nil: none.
+    /// The list's scroll keeper (threads_feed_stable). Nil: none.
     @Entry var orgFeedHold: OrgThreadFeedHold? = nil
 }
 

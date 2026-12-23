@@ -46,9 +46,6 @@ final class OrgThreadFeedHold {
     /// Every row he reads by: each card under its id (a copy, under its own key), each group head
     /// under `headKey`.
     private var rows: [String: Row] = [:]
-    /// The conversations inside the cards, each under its own key: never a row the screen is held by,
-    /// but for one that folds (`fold`).
-    private var parts: [String: Row] = [:]
     /// Where the list's rows end (its stack, less its padding).
     private var contentEnd: CGFloat?
     /// The part of the content he sees (above the bars drawn over it); nil before the first reading.
@@ -83,10 +80,6 @@ final class OrgThreadFeedHold {
 
     /// The row the screen is held by, the view that reported it and where its top was laid out.
     private var anchor: (key: String, by: UUID, y: CGFloat)?
-    /// The end of the lowest conversation folding now, and the height those folding give up: it holds
-    /// the screen in place of `anchor` for a moment, while it is laid out as its line.
-    private var folding: (key: String, by: UUID, end: CGFloat, room: CGFloat, until: Date)?
-    private var isFolding: Bool { folding.map { $0.until > Date() } ?? false }
     /// The offset his last scroll report read (apart from `offset`, which a draw's reading moves too).
     private var scrolledAt: CGFloat?
     /// A scroll the page runs (a reveal, a fold's, a dot's jump) or a pull to refresh: never corrected
@@ -288,17 +281,8 @@ final class OrgThreadFeedHold {
     /// screen is held by and it moved, the content above it changed, so the scroll moves with it and
     /// every row he sees keeps its place on screen (web useScrollAnchor `still`); at the very top, where
     /// new cards show, the list stays at its top.
-    func laidOut(_ key: String, by: UUID, frame: CGRect, part: Bool = false) {
-        if part {
-            parts[key] = Row(by: by, frame: frame)
-            _ = follows(key, by: by, frame: frame)
-            return
-        }
+    func laidOut(_ key: String, by: UUID, frame: CGRect) {
         rows[key] = Row(by: by, frame: frame)
-        if follows(key, by: by, frame: frame) {
-            if anchor?.key == key { anchor = (key, by, frame.minY) }
-            return
-        }
         guard let a = anchor else { if view != nil { pickAnchor() }; return }
         guard a.key == key else { return }
         // Another view reports the held row's key (the card drawn again in another group): that is
@@ -306,19 +290,7 @@ final class OrgThreadFeedHold {
         guard a.by == by else { pickAnchor(); return }
         guard abs(frame.minY - a.y) > 0.5 else { return }
         anchor = (key, by, frame.minY)
-        if !isFolding { shift(by: frame.minY - a.y) }
-    }
-
-    /// While `key` folds, the screen is held by its end alone: the scroll moves with that, whatever
-    /// order the rows report in (the row under it only takes its new place, `laidOut`).
-    private func follows(_ key: String, by: UUID, frame: CGRect) -> Bool {
-        guard isFolding, let f = folding, f.key == key, f.by == by else { return false }
-        let dy = frame.maxY - f.end
-        guard abs(dy) > 0.5 else { return true }
-        folding?.end = frame.maxY
-        folding?.room = max(0, f.room + dy)
-        shift(by: dy)
-        return true
+        shift(by: frame.minY - a.y)
     }
 
     /// The content above what holds the screen changed by `dy`: the scroll moves with it.
@@ -344,10 +316,8 @@ final class OrgThreadFeedHold {
 
     /// The view that reported row `key` is gone; a frame a newer view reported stays.
     func gone(_ key: String, by: UUID) {
-        if parts[key]?.by == by { parts[key] = nil; if folding?.key == key { folding = nil } }
         guard rows[key]?.by == by else { return }
         rows[key] = nil
-        if folding?.key == key { folding = nil }
         if anchor?.key == key { anchor = nil; pickAnchor() }
     }
 
@@ -358,22 +328,6 @@ final class OrgThreadFeedHold {
     /// opens under it and nothing he tapped moves (web: a fold keeps its clicked row in place).
     func hold(head key: String) {
         if let r = rows[Self.headKey(key)] { anchor = (Self.headKey(key), r.by, r.frame.minY) }
-    }
-
-    /// He acknowledged conversation `key` and it becomes one line: whether it folds now. What is under it
-    /// stays where he sees it, so the list scrolls by the height it gives up; with less than that above
-    /// (the list's start) it stays whole for now (web useFoldedAtAck). `always`: a whole card, which folds
-    /// anyway: what is under it then moves up by what is missing.
-    @discardableResult
-    func fold(_ key: String, always: Bool = false) -> Bool {
-        guard let r = parts[key] ?? rows[key], let view else { return true }
-        // Its start in his sight and nothing under it: nothing he sees moves.
-        if r.frame.minY >= view.lowerBound - 1, r.frame.maxY >= view.upperBound { return true }
-        let now = isFolding ? folding : nil
-        let room = (now?.room ?? 0) + r.frame.height
-        guard always || view.lowerBound >= room else { return false }
-        if let now, now.end > r.frame.maxY { folding?.room = room } else { folding = (key, r.by, r.frame.maxY, room, Date().addingTimeInterval(0.5)) }
-        return true
     }
 
     /// The list glides for `seconds` (greyed cards leaving together, a grey box closing): the first

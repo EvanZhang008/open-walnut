@@ -2,8 +2,8 @@ import SwiftUI
 
 /// A thread card with nothing for him (`OrgKeysBelow.lineCard`) as one line, whatever it holds and
 /// wherever it stands (2026-12-23, web thread-fold.tsx): its name and its latest words, which give way
-/// first, then its status and Show. The one he just acknowledged is this line at once, greyed, a check for
-/// its status, with its Undo.
+/// first, then its status and Show. One he acknowledged and folded himself is greyed, a check for its
+/// status, with its Undo.
 struct OrgFoldedThread: View {
     let title: String
     let latest: String?

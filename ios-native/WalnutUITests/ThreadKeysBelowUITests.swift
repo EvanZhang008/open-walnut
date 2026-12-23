@@ -200,15 +200,6 @@ final class ThreadKeysBelowUITests: XCTestCase {
         element(app, "org.thread.\(thread)").buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "org.thread.box.reply", question)).firstMatch
     }
 
-    /// Opens the conversation drawn as one line whose words hold `question`, when it is one now.
-    private func openLine(_ app: XCUIApplication, _ thread: String, _ question: String) throws {
-        let line = element(app, "org.thread.\(thread)").buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "org.thread.box.line", question)).firstMatch
-        guard line.exists else { return }
-        XCTAssertTrue(bringIntoSight(app, line), "the line of \(question) is not in sight")
-        line.tap()
-        XCTAssertTrue(poll { !line.exists }, "the line of \(question) did not open")
-    }
-
     /// Types `words` in the field `id` and sends them; the send as the server got it.
     private func send(_ app: XCUIApplication, _ words: String, in id: String, shot name: String) throws -> [String: Any] {
         let input = element(app, "\(id).input"), before = state.allSends.count
@@ -241,9 +232,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.status") == ["Need you to read", "Need you to read", "WIP"] },
                       "the conversations say \(labels(app, Self.hose, "org.thread.box.status"))")
         XCTAssertEqual(labels(app, Self.hose, "org.thread.status"), ["Need you to read"], "the card's own status")
-        // The one at work asks nothing of him: one line, whole with its Reply once he opens it.
-        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), ["Is it rated for hot water?"])
-        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.reply").count, 2)
+        // The one at work is whole too: he looks for its answer there.
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [])
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.reply").count, 3)
         XCTAssertEqual(labels(app, Self.hose, "org.thread.box.ack").count, 2)
         shot(app, "1-three-conversations")
 
@@ -261,13 +252,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.acked") == ["Acknowledged", "Acknowledged"] },
                       "the two are not greyed in place: \(labels(app, Self.hose, "org.thread.acked"))")
         shot(app, "3-both-acknowledged")
-        try openLine(app, Self.hose, "Is it rated")
-        XCTAssertTrue(poll { self.reply(app, Self.hose, to: "Is it rated").exists }, "opened, the one at work has no Reply")
-        shot(app, "4-the-line-opened")
-        let less = element(app, "org.thread.box.less")
-        XCTAssertTrue(bringIntoSight(app, less), "Show less is not in sight")
-        less.tap()
-        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.line").contains("Is it rated for hot water?") }, "Show less did not fold it")
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.box.line"), [], "his press folded one")
+        XCTAssertEqual(labels(app, Self.hose, "org.thread.boxes.earlier"), [], "his press put one away")
     }
 
     func testAReplyNamesTheConversationItIsUnderAndAGreyedOneStillTakesIt() throws {
@@ -278,7 +264,6 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let ack = element(app, "org.thread.\(Self.hose)").buttons.matching(identifier: "org.thread.box.ack").firstMatch
         ack.tap()
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.acked") == ["Acknowledged"] }, "the first did not grey in place")
-        try openLine(app, Self.hose, "How long a hose")
         XCTAssertTrue(bringIntoSight(app, first), "a greyed conversation has no Reply")
         shot(app, "1-greyed-with-reply")
         first.tap()
@@ -292,7 +277,6 @@ final class ThreadKeysBelowUITests: XCTestCase {
 
     func testTheNewestsReplyUsesTheCardsFieldAndALineSaysWhereTheWordsGo() throws {
         let app = try launch(at: Self.hose)
-        try openLine(app, Self.hose, "Is it rated")
         let newest = reply(app, Self.hose, to: "Is it rated")
         XCTAssertTrue(bringIntoSight(app, newest), "the newest conversation's Reply is not in sight")
         newest.tap()
@@ -399,30 +383,33 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "5-acknowledged-from-the-pinned-row")
     }
 
-    /// His Acknowledge of the last answer on a card makes the card one line at once, with its Undo; Show
-    /// opens it whole, and its Reply still works.
-    func testTheLastAcknowledgeMakesTheCardOneLine() throws {
+    /// His Acknowledge of the last answer on a card only greys it: whole where it stands, with its Undo. His
+    /// own fold makes it one line, and Show opens it again.
+    func testTheLastAcknowledgeGreysTheCardWhereItStands() throws {
         long = true
         let app = try launch(at: Self.garden)
         let card = element(app, "org.thread.\(Self.garden)")
         let ack = card.buttons["org.thread.box.ack"].firstMatch
         XCTAssertTrue(bringIntoSight(app, ack), "Acknowledge is not in sight")
+        let was = card.frame
         ack.tap()
+        XCTAssertTrue(poll { !self.labels(app, Self.garden, "org.thread.acked").isEmpty }, "it does not say he acknowledged it")
         let line = card.buttons["org.thread.row"].firstMatch
-        XCTAssertTrue(line.waitForExistence(timeout: 8), "the card did not fold to its line")
-        XCTAssertLessThan(card.frame.height, 70, "it is not one line")
-        XCTAssertTrue(poll { self.labels(app, Self.garden, "org.thread.acked") == ["Acknowledged"] }, "its line does not say he acknowledged it")
-        XCTAssertTrue(card.buttons["org.thread.ackUndo"].firstMatch.waitForExistence(timeout: 8), "no Undo on its line")
-        XCTAssertTrue(bringIntoSight(app, line), "its line went out of his sight")
-        shot(app, "1-one-line")
-        line.tap()
-        XCTAssertTrue(poll { self.labels(app, Self.garden, "org.thread.box.reply").count == 1 }, "Show did not open it whole")
-        shot(app, "2-shown")
+        XCTAssertFalse(line.waitForExistence(timeout: 3), "his press folded the card")
+        XCTAssertEqual(card.frame.minY, was.minY, accuracy: 2, "his press moved the card")
+        XCTAssertEqual(card.frame.height, was.height, accuracy: 24, "his press changed the card's height")
+        shot(app, "1-greyed-where-it-stands")
+        let undo = card.buttons["org.thread.ackUndo"].firstMatch
+        XCTAssertTrue(bringIntoSight(app, undo), "no Undo in sight")
         let fold = card.buttons["org.thread.fold"].firstMatch
-        XCTAssertTrue(bringIntoSight(app, fold), "no way back to its line")
+        XCTAssertTrue(bringIntoSight(app, fold), "no way to fold it himself")
         fold.tap()
-        XCTAssertTrue(line.waitForExistence(timeout: 8), "it did not fold again")
-        card.buttons["org.thread.ackUndo"].firstMatch.tap()
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "his own fold did not fold it")
+        shot(app, "2-folded-by-him")
+        line.tap()
+        XCTAssertTrue(poll { !line.exists }, "Show did not open it")
+        XCTAssertTrue(bringIntoSight(app, undo), "no Undo in sight")
+        undo.tap()
         XCTAssertTrue(poll { ack.exists }, "Undo did not bring the card back")
         shot(app, "3-undone")
     }
