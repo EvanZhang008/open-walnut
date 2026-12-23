@@ -217,13 +217,14 @@
 @container thread-cards (max-width: 640px) {
   .org-thread.is-keys-below { padding-inline: 8px; }
   /* The words need the height: only the name and the message's own last row stay over them, and the card's field and count
-     stand at its end (2026-12-23: at 359 and 390 px the pinned rows took over half the list). keys-below.ts writes both sizes on the card. */
-  .org-thread.is-keys-below { --keys-foot: 0px !important; --pin-room: 0px !important; }
-  .org-thread.is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer, .ask-card.org-thread-ask),
-  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer,
-  .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { position: static; }
-  .org-thread.is-keys-below.is-keys-below.is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer, .ask-card.org-thread-ask)::before,
-  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer.ask-card-answer::before { content: none; }
+     stand at its end (2026-12-23: at 359 and 390 px the pinned rows took over half the list). keys-below.ts writes both sizes on the card.
+     Not the one card floated over the chat (ThreadFloat.tsx): it lies over the composer, so its own field stays in sight (below). */
+  .org-thread:not(.top-row-float *).is-keys-below { --keys-foot: 0px !important; --pin-room: 0px !important; }
+  .org-thread:not(.top-row-float *).is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer, .ask-card.org-thread-ask),
+  .org-thread:not(.top-row-float *).is-keys-below.is-popped > .ask-card > .ask-card-answer,
+  .org-thread:not(.top-row-float *).is-keys-below.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { position: static; }
+  .org-thread:not(.top-row-float *).is-keys-below.is-keys-below.is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer, .ask-card.org-thread-ask)::before,
+  .org-thread:not(.top-row-float *).is-keys-below.is-popped > .ask-card > .ask-card-answer.ask-card-answer::before { content: none; }
   .org-thread.is-keys-below > .org-thread-head { margin-inline: -8px; width: calc(100% + 16px); padding-inline: 14px 36px; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-meta { display: none; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-column: 1 / -1; }
@@ -238,6 +239,9 @@
   .thread-folded-when { display: none; }
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta { margin-inline: -14px; padding-inline: 14px 8px; gap: 6px; flex-wrap: wrap; }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field { padding-bottom: 4px; padding-inline-end: 0; }
+  /* The floated card's field stands on the keys under it. */
+  .top-row-float .org-thread.is-keys-below { --keys-foot: 98px; }
+  .top-row-float .org-thread.is-keys-below > .org-thread-follow.is-card-field { bottom: calc(var(--keys-row, 52px) - var(--list-foot, 0px)); margin-bottom: calc(0px - var(--pin-room, 0px)); }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 61; justify-self: stretch; min-height: 44px; padding: 0 0 8px; }
   .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { padding: 0 0 8px; }
   /* The field says whom it goes to: no line under it. */

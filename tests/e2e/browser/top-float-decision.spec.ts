@@ -126,6 +126,8 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     const composer = (await panel.locator('.session-panel-input .chat-input-row').boundingBox())!
     if (width === 1440) { expect(composer.y - end).toBeLessThanOrEqual(12); expect(composer.y - end).toBeGreaterThanOrEqual(0) }
     if (width === 390) expect(end).toBeGreaterThan(height - 16)
+    // Over the composer on a phone, so the card's own field is in sight without a scroll.
+    await onTop(float.locator('textarea').last())
     // There is old talk over it: without the landing this says nothing.
     expect(await float.evaluate((el) => el.scrollTop)).toBeGreaterThan(200)
     await onTop(choice)
