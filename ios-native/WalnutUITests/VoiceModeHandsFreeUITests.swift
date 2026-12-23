@@ -172,12 +172,18 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         XCTAssertTrue(reading.waitForExistence(timeout: 60), "nothing was said while the session worked")
         XCTAssertEqual(reading.label, "Saying it heard you", "something else was said first")
         attach(app, "talk-over-acknowledged")
+        let bubbles = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "counter quotes"))
+        let before = bubbles.count
         XCTAssertNotNil(waitForLabel(status, containing: ["Listening"], timeout: 15),
                         "his voice did not stop the acknowledgement: \(status.label)")
         XCTAssertFalse(reading.exists, "it was said on over him")
         attach(app, "talk-over-listening")
         XCTAssertNotNil(waitForLabel(status, containing: ["Sending", "Working"], timeout: 40),
-                        "the words he said over it were not sent: \(status.label)")
+                        "the pause did not end what he said over it: \(status.label)")
+        // "Sending" is only the take on its way: his words are sent once they are on the page.
+        let sent = Date().addingTimeInterval(60)
+        while bubbles.count <= before, Date() < sent { usleep(300_000) }
+        XCTAssertGreaterThan(bubbles.count, before, "the words he said over it never reached the page: \(status.label)")
         XCTAssertFalse(element(app, "voiceMode.sendAgain").exists, "his take was kept unsent")
         XCTAssertFalse(text(app, containing: "You stopped me after").exists, "a cut acknowledgement was told as a cut answer")
         attach(app, "talk-over-sent")
