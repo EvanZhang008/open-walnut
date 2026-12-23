@@ -13,8 +13,8 @@
  * checks it each time it runs, which counts as the last check (user-status.ts stampChecked), so a
  * watch that keeps running keeps the re-check away and one that stopped running brings it back.
  * MAX_RECHECKS in a row every NEEDS_RECHECK_MS while it keeps asking the user (reworded or not),
- * then once a day (RECHECK_AFTER_CAP_MS), never stopping (2026-11-04, Main's reflection: asks sat
- * NOT VERIFIED for 18 to 21 hours, one for five days, until Main chased each one). Primary only; an
+ * then no more: each note is a whole turn of its session, and the ask stays on the user's list as
+ * not verified (the owner, 2026-12-23; a note a day with no end before). Primary only; an
  * ephemeral server never wakes a task for a status it copied from the real Walnut. The task's open
  * decision letters to the user ride the same clock (letter-recheck.ts), and so does a Board choice
  * that asks the user about it: its Board owner is asked to confirm or remove it (choiceRecheckBody).
@@ -36,9 +36,8 @@ export type { NeedsRecheck } from './task-record-types.js';
 /** A "needs you" checked longer ago than this is checked again (user-status.ts reads it as not
  *  verified a little later, once the re-check had its turn). */
 export { NEEDS_RECHECK_MS };
+/** Notes in a row about one decision; after the last, none. */
 export const MAX_RECHECKS = 6;
-/** After MAX_RECHECKS in a row, the re-check comes once a day: no ask reads NOT VERIFIED longer. */
-export const RECHECK_AFTER_CAP_MS = 24 * 60 * 60_000;
 const SCAN_MS = Math.min(10 * 60_000, NEEDS_RECHECK_MS / 4);
 /** After boot, once the hosts had a moment to connect (the host checks read where tasks run). */
 const BOOT_SWEEP_DELAY_MS = 30_000;
@@ -114,8 +113,8 @@ export function recheckDue(task: Pick<Task, 'phase' | 'status' | 'user_status' |
   const last = task.needs_recheck;
   if (last) {
     // Another decision has its own count; the same in other words carries on (ask-decision.ts).
-    const gap = nextRecheckCount(last, statusDecision(s)?.id) > MAX_RECHECKS ? RECHECK_AFTER_CAP_MS : NEEDS_RECHECK_MS;
-    if (opts.nowMs - Date.parse(last.at) < gap) return false;
+    if (nextRecheckCount(last, statusDecision(s)?.id) > MAX_RECHECKS) return false;
+    if (opts.nowMs - Date.parse(last.at) < NEEDS_RECHECK_MS) return false;
   }
   return true;
 }
