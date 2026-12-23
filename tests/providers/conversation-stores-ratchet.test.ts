@@ -50,7 +50,8 @@ const PARENTS_OF_STORES: Record<string, { stores: string[]; own: string[] }> = {
 const NO_CONVERSATIONS: Record<string, string> = {
   'sessions-json': 'session metadata (ids, titles, folders)',
   'session-queue': 'messages waiting to be sent, gone once sent', 'session-queue-spool': 'the same queue, spilled',
-  'session-saved': 'drafts saved in a composer', 'session-requests': 'reply deadlines', 'hint-registry-since': 'a date',
+  'session-saved': 'drafts saved in a composer', 'session-requests': 'reply deadlines', 'local.session-requests-settled': 'the same requests, once long answered',
+  'hint-registry-since': 'a date',
   'session-audit': 'an audit of session actions', 'kept-asks': 'sign-in and upload asks', 'org': 'the org root; its thread stores are listed',
   'claude-md': 'instructions', 'ask-walnut-launch': 'a model pick', 'cron-audit': 'trigger checks',
   'config-history': 'config copies', 'host-history-readers': 'host names', 'frequent-dirs': 'folders', 'session-channel': 'session facts, no text',
