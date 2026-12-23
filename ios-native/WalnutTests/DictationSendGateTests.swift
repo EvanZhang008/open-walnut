@@ -226,6 +226,22 @@ final class DictationSendGateTests: XCTestCase {
         XCTAssertEqual(r.box.text, "Draft kept words", "the words still land in the box")
     }
 
+    /// An option pressed while his words are still coming in takes the waiting send's place, pressed
+    /// again or another one after it: the last one goes, once, with the words.
+    func testAnOptionPressedWhileWaitingReplacesWhatWaits() async throws {
+        let r = rig()
+        beginTake(r.voice)
+        var sent: [String] = []
+        let task = try XCTUnwrap(r.gate.send { _ in sent.append("plain: \(r.box.text)") })
+        await waitUntil("upload") { r.transcriber.isWaiting }
+        r.gate.sendInstead { _ in sent.append("first: \(r.box.text)") }
+        r.gate.sendInstead { _ in sent.append("second: \(r.box.text)") }
+        XCTAssertTrue(r.gate.isWaiting, "a second option is no cancel")
+        r.transcriber.answer("only the front")
+        _ = await task.value
+        XCTAssertEqual(sent, ["second: only the front"])
+    }
+
     func testCancelWaitFromOutsideKeepsWordsUnsent() async throws {
         let r = rig()
         beginTake(r.voice)

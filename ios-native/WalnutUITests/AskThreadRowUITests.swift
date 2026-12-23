@@ -144,6 +144,28 @@ final class AskThreadRowUITests: XCTestCase {
         assertCardGone(app, step: "5-words-after-fold")
     }
 
+    /// Words typed, then an option pressed: one answer with both.
+    func testAnOptionTakesTheWordsTypedInTheBox() throws {
+        let app = launchOnBoard()
+        let card = askCard(app)
+        let field = element(app, "action.reply.\(Self.itemID).input")
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the ask's words box is not on its row")
+        if !field.isHittable { revealInList(app, card) }
+        focus(field, app)
+        clear(field)
+        field.typeText("only by the north wall")
+        XCTAssertTrue(waitForValue(field, "only by the north wall"), "the box does not hold the words typed")
+        let option = card.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Metal")).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 10), "the ask's options are not on its row")
+        if !option.isHittable { revealInList(app, option) }
+        shot(app, "6-words-then-option")
+        option.tap()
+
+        let sent = try waitForPost()
+        XCTAssertEqual(sent["text"] as? String, #"Answer to "Bamboo or metal for the bean trellis?": Metal. only by the north wall"#)
+        assertCardGone(app, step: "7-words-then-option-after-fold")
+    }
+
     // MARK: - Shared steps
 
     /// Paired to the fixture, on the Tasks board with every task shown.

@@ -116,6 +116,10 @@ final class OrgThreadsStore {
     /// nil: the app's feed (`FeedSignals.shared`).
     @ObservationIgnored private let signals: FeedSignals?
 
+    /// The card at the top of the list when he last let go of it (nil: the list's top), kept while the
+    /// app runs: Tasks or the chat and back opens the list there again, never at its top.
+    @ObservationIgnored var leftAt: String?
+
     // MARK: - One store per node
 
     private static var nodes: [String: OrgThreadsStore] = [:]

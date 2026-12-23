@@ -213,7 +213,10 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var askedIn: OrgThreadPresence? = nil
     /// The thread's status as the server judges it (additive, experiment threads_conversation_status;
     /// server thread-status5.ts): decide, read, wip, wait or done. Absent with the switch off.
-    struct Status5: Codable, Equatable { var thread: String? = nil }
+    /// `boxes`: each conversation's, by its box on the card (his message's `tm-` id, `opener`,
+    /// `decision`): decide, read, wip, wait or acknowledged. Served, it is the phone's only rule for
+    /// where a card is grouped and what each conversation says; a server before it sends none.
+    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil }
     var status5: Status5? = nil
     /// The thread it branched from (additive, experiment threads_layers; server thread-layers.ts):
     /// `id` a thread of this node (`th-`) or a named parent (`tp-`); `name` that parent's name, or the

@@ -91,13 +91,16 @@ struct OrgThreadBoxStack: View {
     private var leaving: Set<String> { OrgLeaveBook<OrgThreadBoxes.Box>.leaving([thread.id: drawn]) }
     /// Words the list read cut are drawn (open, or behind an opened Earlier), or one sits beside an update.
     private var wantsWhole: Bool {
-        boxes.open.contains(where: \.cut) || boxes.clippedBesideUpdate || (earlierOpen && boxes.earlier.contains(where: \.cut))
+        boxes.open.contains(where: \.cut) || boxes.clippedBesideUpdate || (earlierOpen && boxes.earlier.contains(where: \.cut)) || newestRead?.cut == true
     }
+
+    /// With its keys at the bottom: the conversation a card with nothing open still draws (never one leaving as its grey box).
+    private var newestRead: OrgThreadBoxes.Box? { below == nil ? nil : boxes.newestRead.flatMap { leaving.contains($0.id) ? nil : $0 } }
 
     /// Where the live words go: every box on screen is `shown` (the decision, the open ones, Earlier when open).
     private var liveSlot: OrgCardStream.Slot? {
         guard let live else { return nil }
-        return OrgCardStream.liveSlot(open: boxes.open, shown: openList + (earlierOpen ? boxes.earlier : []), his: live.his)
+        return OrgCardStream.liveSlot(open: boxes.open, shown: openList + (earlierOpen ? boxes.earlier : [newestRead].compactMap { $0 }), his: live.his)
     }
 
     /// The live words when `row` is the box they answer, or their own box.
@@ -152,10 +155,18 @@ struct OrgThreadBoxStack: View {
     /// The choices of the decision box: under it, or with its keys at the bottom inside it, above its last row.
     private func choicesOf(_ b: OrgThreadBoxes.Box, leaving: Bool) -> AnyView? {
         guard b.kind == .decision, !leaving, let choices else { return nil }
+        // Answered, with its keys at its bottom: they stay, the one he took marked (OrgChoiceAnswered).
+        if below != nil, choseWord != nil { return choices }
         // A decision box greyed alone: its choices take no touch either.
         return AnyView(choices.modifier(OrgAckStayHidden())
             .environment(\.orgAckStayed, stayed || stayedBoxes.contains(OrgAckStay.stayKey(b)))
             .overlay(alignment: .topLeading) { if let choseWord { OrgAckStayPill(word: choseWord) } })
+    }
+
+    /// A conversation he has read: behind Earlier, or the newest of a card with nothing open.
+    private func readRow(_ b: OrgThreadBoxes.Box, slot: OrgCardStream.Slot?) -> some View {
+        OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit,
+                        live: liveIn(b, slot), below: below, carried: carriedAck(b))
     }
 
     /// The Acknowledge that reads the carried earlier note: the newest summary's, which reads both (web readsWithOf).
@@ -194,6 +205,7 @@ struct OrgThreadBoxStack: View {
                                 live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus,
                                 field: fieldOf(d.row, leaving: d.leave != nil),
                                 below: below, choices: below == nil ? nil : choicesOf(d.row, leaving: d.leave != nil),
+                                choseWord: choseWord,
                                 onReplySend: { phase in if case .started = phase { followed.insert(key) } else if case .notRead = phase { followed.remove(key) } })
                     // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
                     .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(OrgAckStay.stayKey(d.row)),
@@ -204,7 +216,9 @@ struct OrgThreadBoxStack: View {
             }
             // A box standing as its grey box above is not counted or drawn here until its box has gone:
             // the Earlier row never comes up under a grey box and moves what is below.
-            let earlierShown = boxes.earlier.filter { !leaving.contains($0.id) }
+            let newest = newestRead
+            let earlierShown = boxes.earlier.filter { !leaving.contains($0.id) && $0.id != newest?.id }
+            if let newest { readRow(newest, slot: slot).id(newest.key) }
             // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
             let fresh = boxes.earlierNew
             if !earlierShown.isEmpty {
@@ -234,10 +248,7 @@ struct OrgThreadBoxStack: View {
                 }
                 .modifier(OrgAckStayHidden())
                 if earlierOpen {
-                    ForEach(earlierShown) { b in
-                        OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit,
-                                        below: below, carried: carriedAck(b))
-                    }
+                    ForEach(earlierShown) { readRow($0, slot: nil) }
                 }
             }
         }
@@ -319,6 +330,8 @@ struct OrgThreadBoxRow: View {
     /// Its keys at its bottom (threads_keys_below); its choices then sit above them.
     var below: OrgBoxBelow? = nil
     var choices: AnyView? = nil
+    /// What he answered its decision with, while that stands.
+    var choseWord: String? = nil
     /// Behind Earlier: the Acknowledge of another box that reads this one too.
     var carried: OrgThreadAckSeen? = nil
     var onReplySend: (OrgThreadBoxSend) -> Void = { _ in }
@@ -506,10 +519,12 @@ struct OrgThreadBoxRow: View {
             if k.canReply {
                 OrgDraftWatch(key: k.draftKey(box)) { holds in
                     replyHolds = holds
-                    k.holds(box, holds)
                     // Words kept from before (or handed back unsent) show their field again; a sent one closes.
-                    if holds { replyOpen = true } else if replyTaken { replyOpen = false }
-                    if !holds { replyTaken = false }
+                    let open = holds || (replyOpen && !replyTaken)
+                    replyOpen = open
+                    if !holds { replyTaken = false; k.holds(box, false) }
+                    // Open and empty, it is held for what is asked now: words he speaks count from the press.
+                    if open { k.holds(box, true) }
                 }
             }
         }
@@ -529,13 +544,17 @@ struct OrgThreadBoxRow: View {
         // His own words carry the time above them; the node's own words have it here.
         let time = box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
         if boxStayed || stayed {
-            // A decision he answered says what he chose where its choices were.
-            if box.kind != .decision {
+            // A decision he answered: his choice is marked among its choices; words he typed say "Replied".
+            if box.kind == .decision {
+                let replied = choseWord == OrgAckStay.repliedWord
+                OrgConversationStatus(status: .acknowledged, word: replied ? choseWord : nil, time: time)
+                    .accessibilityIdentifier(replied ? "org.thread.acked" : "org.thread.box.status")
+            } else {
                 OrgConversationStatus(status: .acknowledged, word: boxFollowed ? OrgLeaveMotion.followedWord : nil, time: time)
                     .accessibilityIdentifier("org.thread.acked")
             }
         } else {
-            let status = carried != nil ? .read : OrgKeysBelow.status(box, earlier: earlier, closed: k.closed, writing: live?.writing == true)
+            let status = carried != nil ? .read : OrgKeysBelow.status(box, earlier: earlier, closed: k.closed, writing: live?.writing == true, served: thread.status5?.boxes)
             OrgConversationStatus(status: status, time: live?.writing == true ? "Writing\u{2026}" : time)
                 .accessibilityIdentifier(live?.writing == true ? "org.thread.box.writing" : "org.thread.box.status")
         }
@@ -544,8 +563,9 @@ struct OrgThreadBoxRow: View {
     private func pressReply(_ k: OrgBoxBelow) {
         if !replyOpen, k.cardTakes(box) { return }
         // A second press closes an empty field; one with words gets the focus.
-        if replyOpen, !replyHolds { replyOpen = false; return }
+        if replyOpen, !replyHolds { replyOpen = false; k.holds(box, false); return }
         replyOpen = true
+        k.holds(box, true)
         // Asked for once the field is drawn.
         Task { @MainActor in replyFocus += 1 }
     }

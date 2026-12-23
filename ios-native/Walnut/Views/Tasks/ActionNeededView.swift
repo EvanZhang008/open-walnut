@@ -243,6 +243,7 @@ struct ActionNeededView: View {
     @State private var at: (id: String, index: Int)?
     @State private var snoozed: [String: Date?] = [:]
     @State private var error: String?
+    @State private var answerFields = AnswerFields()
     /// A line under an item its words reached without answering it (an approval's note).
     @State private var notes: [String: String] = [:]
     /// The asks whose why is opened whole (Expand).
@@ -523,22 +524,28 @@ struct ActionNeededView: View {
             Button("Review") { Task { await ApprovalCenter.shared.open(id: item.id) } }
                 .buttonStyle(.walnut(.primary, size: .small))
         case .letterOptions:
-            optionRows(item.options ?? []) { o in await answerLetter(item, o) }
+            optionRows(item, item.options ?? []) { await answerLetter(item, $0, $1, $2) }
         case .promptOptions:
-            optionRows(item.options ?? []) { o in await answerQuestion(item, o) }
+            optionRows(item, item.options ?? []) { await answerQuestion(item, $0, $1, $2) }
         case .askOptions:
-            optionRows(ActionNeededModel.askOptions(item)) { o in await answerAsk(item, o) }
+            optionRows(item, ActionNeededModel.askOptions(item)) { await answerAsk(item, $0, $1, $2) }
         case .openSession:
             Button("Open") { onOpenSession() }
                 .buttonStyle(.walnut(.secondary, size: .small))
         }
     }
 
-    /// Each option a row of its own, full width; the recommended one filled in the accent.
-    private func optionRows(_ options: [WalnutAskOption], pick: @escaping @MainActor (WalnutAskOption) async -> Void) -> some View {
+    /// Each option a row of its own, full width; the recommended one filled in the accent. The words
+    /// in the box under them go with the one he presses (`AnswerFields`).
+    private func optionRows(_ item: WalnutActionItem, _ options: [WalnutAskOption],
+                            pick: @escaping @MainActor (WalnutAskOption, String, [ImagePayload]) async -> Bool) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
             ForEach(options) { o in
-                Button { Task { await pick(o) } } label: {
+                Button {
+                    answerFields.press([wordsKey(item)]) { words, images, _ in
+                        await pick(o, words, images.isEmpty ? [] : await SelectedImage.buildPayloads(images.map(\.jpegData)))
+                    }
+                } label: {
                     WalnutOptionLabel(label: o.label, detail: o.detail, recommended: o.recommended == true)
                 }
                 .buttonStyle(.walnut(.option(recommended: o.recommended == true)))
@@ -552,6 +559,8 @@ struct ActionNeededView: View {
         return store?.sessions.filter { $0.taskId == task.id }.max { $0.lastActiveAt < $1.lastActiveAt }?.id
     }
 
+    private func wordsKey(_ item: WalnutActionItem) -> String { "ask-reply:\(task.id):\(item.id)" }
+
     /// The words box, always shown (the web's ask card): `@` names a task or session, `/` lists
     /// the asking session's commands, pictures go with the words where the answer takes them.
     @ViewBuilder
@@ -562,7 +571,7 @@ struct ActionNeededView: View {
             let session = sid.flatMap { id in store?.sessions.first { $0.id == id } }
             ReplyBox(
                 placeholder: ActionNeededModel.placeholder(words),
-                draftKey: "ask-reply:\(task.id):\(item.id)",
+                draftKey: wordsKey(item),
                 idPrefix: "action.reply.\(item.id)",
                 scope: .init(selfTaskId: task.id, commands: sid != nil && ActionNeededModel.takesCommands(words),
                              commandsCwd: session?.cwd, commandsHost: session?.host),
@@ -572,7 +581,8 @@ struct ActionNeededView: View {
                 // A failed send says so in its own box, which keeps the words and pictures.
                 failureNote: "Not sent. Your words are still here. Try again.",
                 // A board row is a `List` cell: the list opens in the row, under the field.
-                listOpensBelow: true
+                listOpensBelow: true,
+                answers: answerFields
             ) { text, images in
                 await sendWords(item, words: words, sessionID: sid, text: text, images: images)
             }
@@ -639,42 +649,48 @@ struct ActionNeededView: View {
         }
     }
 
-    private func answerLetter(_ item: WalnutActionItem, _ o: WalnutAskOption) async {
+    private func answerLetter(_ item: WalnutActionItem, _ o: WalnutAskOption, _ words: String, _ images: [ImagePayload]) async -> Bool {
         markAnswered(item, said: o.label)
         do {
-            let result = try await WalnutAPI().answerLetter(id: item.id, actionId: o.id, freeText: nil)
+            let result = try await WalnutAPI().answerLetter(id: item.id, actionId: o.id, freeText: words, images: images)
             markHeld(item, result.delivery?.isHeldForMac == true)
             AppLog.info("action-needed", "letter answered", ["taskId": task.id, "letterId": item.id, "actionId": o.id])
+            return true
         } catch {
             reopen(item)
             self.error = "Not sent. Try again."
+            return false
         }
     }
 
-    /// An ask's key: its session hears `Answer to "<summary>": <label>`, as from the web.
-    private func answerAsk(_ item: WalnutActionItem, _ o: WalnutAskOption) async {
-        guard let sid = sessionID(item) else { onOpenSession(); return }
+    /// An ask's key: its session hears `Answer to "<summary>": <label>. <his words>`, as from the web.
+    private func answerAsk(_ item: WalnutActionItem, _ o: WalnutAskOption, _ words: String, _ images: [ImagePayload]) async -> Bool {
+        guard let sid = sessionID(item) else { onOpenSession(); return false }
         markAnswered(item, said: o.label)
         do {
-            let receipt = try await sendToSession(sid, item, ActionNeededModel.answerMessage(summary: item.summary, words: o.label), images: [])
+            let receipt = try await sendToSession(sid, item, ActionNeededModel.answerMessage(summary: item.summary, words: AnswerFields.optionWithWords(o.label, words, joined: ". ")), images: images)
             markHeld(item, receipt.queued)
             AppLog.info("action-needed", "ask answered", ["taskId": task.id, "itemId": item.id, "option": o.id])
+            return true
         } catch {
             reopen(item)
             self.error = "Not sent. Try again."
+            return false
         }
     }
 
-    private func answerQuestion(_ item: WalnutActionItem, _ o: WalnutAskOption) async {
-        guard let sid = item.sessionId, let question = item.question else { onOpenSession(); return }
+    private func answerQuestion(_ item: WalnutActionItem, _ o: WalnutAskOption, _ words: String, _ images: [ImagePayload]) async -> Bool {
+        guard let sid = item.sessionId, let question = item.question else { onOpenSession(); return false }
         markAnswered(item, said: o.label)
         do {
             // The question's own words are its answer's key, as the session card sends them.
-            _ = try await WalnutAPI().respondSessionPermission(id: sid, requestId: item.id, allow: true, answers: [question: o.label])
+            _ = try await WalnutAPI().respondSessionPermission(id: sid, requestId: item.id, allow: true, answers: [question: AnswerFields.optionWithWords(o.label, words, joined: ". ")], images: images)
             AppLog.info("action-needed", "question answered", ["taskId": task.id, "requestId": item.id])
+            return true
         } catch {
             reopen(item)
             self.error = "Not sent. Try again."
+            return false
         }
     }
 

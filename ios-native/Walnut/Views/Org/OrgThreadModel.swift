@@ -305,7 +305,10 @@ enum OrgThreadModel {
         var s = Sections()
         // On his cards unless the server drew it in Working or Waiting (a thread of a task below
         // whose reply is on its way is sent shown, yet waits): those fold with the rest.
-        let shown = threads.filter { inView($0, shared: shared, now: now, doneKinds: doneKinds) && !servedAway($0, now: now) }
+        let shown = threads.filter { t in
+            if let g = statusGroup(t, now: now, doneKinds: doneKinds) { return !snoozedNow(t, now: now) && (g == .needs || g == .read || g == .finished) }
+            return inView(t, shared: shared, now: now, doneKinds: doneKinds) && !servedAway(t, now: now)
+        }
         s.watching = watching(threads)
         s.open = shown
         if doneKinds.groupShown {
@@ -315,7 +318,7 @@ enum OrgThreadModel {
         let shownIds = Set(shown.map(\.id))
         s.triage = threads.filter { !shownIds.contains($0.id) && !snoozedNow($0, now: now) && OrgThreadTriage.inPending($0, list: threads, now: now) }
         let triageIds = Set(s.triage.map(\.id))
-        s.snoozed = threads.filter { !inView($0, shared: shared, now: now, doneKinds: doneKinds) && snoozedNow($0, now: now) }
+        s.snoozed = threads.filter { !shownIds.contains($0.id) && snoozedNow($0, now: now) }
             .sorted { ($0.snoozed?.until ?? "") < ($1.snoozed?.until ?? "") }
         let rest = threads.filter { $0.closed == nil && !snoozedNow($0, now: now) && !shownIds.contains($0.id) && !triageIds.contains($0.id) }
         s.working = rest.filter { group($0, inView: false, now: now) == .working }
@@ -374,8 +377,25 @@ enum OrgThreadModel {
         return now.timeIntervalSince(at) >= archiveAfter
     }
 
+    /// The group of an open thread's status as the server judges it (`status5`, one rule for the web and
+    /// the phone). Nil: closed, or a server that sends no status for each conversation yet. Pure.
+    static func statusGroup(_ t: OrgThread, now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> Group? {
+        guard t.closed == nil, t.status5?.boxes != nil else { return nil }
+        // A snooze that ran out since the read: the server judged it while it was put aside.
+        if t.status5?.thread == "wait", let sn = t.snoozed, let until = WalnutTask.parseISO(sn.until), until <= now { return nil }
+        switch t.status5?.thread {
+        case "decide": return .needs
+        case "read": return .read
+        case "wip": return .working
+        case "wait": return .waiting
+        case "done": return doneKinds.groupShown ? .finished : .read
+        default: return nil
+        }
+    }
+
     /// The group of one thread (server thread-groups.ts threadGroupOf); `inView`: his view lists it.
     static func group(_ t: OrgThread, inView: Bool, now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> Group {
+        if let g = statusGroup(t, now: now, doneKinds: doneKinds) { return g }
         let own = ownGroup(t, inView: inView, now: now, doneKinds: doneKinds)
         // Working or Waiting turns on whether its task is at work now, which only the server sees
         // (threads_working_by_task, 2026-12-03, the user: "thread also has satsu fo working or
@@ -488,7 +508,8 @@ enum OrgThreadModel {
     /// He acknowledged it while its work ran and it still waits: pending, open, no word of his since
     /// (the server's thread-known.ts isKnown).
     static func isKnown(_ t: OrgThread) -> Bool {
-        guard t.closed == nil, t.state == "pending" else { return false }
+        // The server says where every card stands: there is no "he acknowledged it, the AI decides" of its own.
+        guard t.closed == nil, t.state == "pending", t.status5?.boxes == nil else { return false }
         return quietSinceAck(t)
     }
 

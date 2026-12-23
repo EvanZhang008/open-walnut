@@ -15,6 +15,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
     private static let sessionID = ChatPlaceFixtureServer.askSessionID
     private static let hose = "th-7e0000f1"
     private static let fence = "th-7e0000f2"
+    private static let shed = "th-7e0000f3"
     private static let options: [[String: Any]] = [["id": "o1", "label": "Sage green", "recommended": true], ["id": "o2", "label": "Slate grey"]]
 
     private static func iso(_ minutesAgo: Double) -> String {
@@ -57,12 +58,17 @@ final class ThreadKeysBelowUITests: XCTestCase {
             Self.message("tm-f20101", "q1", "Paint the fence?", answer: ("a1", ask)),
             Self.message("tm-f20202", "q2", "When does the paint shop open?", answer: ("a2", "The paint shop opens at nine on Saturday.")),
         ]
+        var shed = [Self.message("tm-f30101", "q1", "Is the felt for the roof in?", answer: ("a1", "Ordered; the shop has it on Friday."))]
+        shed[0]["readAt"] = Self.times["a2"]!
         return [
             ["id": Self.fence, "title": "Fence", "state": "needs", "one_card": true, "options": Self.options, "reply": ask,
              "replyAt": Self.times["a1"]!, "messages": fence, "status5": ["thread": "decide"],
              "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a2"]!, "shown": true, "counted": true],
             ["id": Self.hose, "title": "Garden hose", "state": "answered", "messages": hose, "status5": ["thread": "read"],
              "createdAt": Self.times["q1"]!, "updatedAt": Self.times["q3"]!, "shown": true, "counted": true],
+            // Everything on it read, and it waits on the shop.
+            ["id": Self.shed, "title": "Shed roof", "state": "pending", "messages": shed, "status5": ["thread": "wait"],
+             "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a1"]!, "shown": false, "counted": false],
         ]
     }
 
@@ -99,7 +105,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
                     "threads_modes": true, "threads_close_settled": true, "threads_done_group": true,
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
                     "threads_card_boxes": true, "threads_close_motion": true, "threads_ack_stays": true,
-                    "threads_box_input": true, "threads_keys_below": true,
+                    "threads_box_input": true, "threads_keys_below": true, "threads_feed_stable": true,
                 ]], "sendCapabilities": ["thread-box-v1"]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow()], "syncedAt": Self.iso(0)])
@@ -259,5 +265,64 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertEqual(sent["threadReAt"] as? String, Self.times["a2"])
         XCTAssertTrue(element(app, "org.thread.option.o1").exists, "the decision is still his to make")
         shot(app, "3-decision-still-open")
+    }
+
+    /// He types a condition, then presses an option: both go as one answer, and the field empties.
+    func testAnOptionTakesTheWordsHeTypedWithIt() throws {
+        let app = try launch(at: Self.fence)
+        let id = "org.thread.followUp.\(Self.fence)", input = element(app, "\(id).input")
+        XCTAssertTrue(input.waitForExistence(timeout: 8), "the decision card has no field")
+        XCTAssertTrue(bringIntoSight(app, input), "the card's field is not in sight")
+        input.tap()
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 8), "the field got no keyboard")
+        input.typeText("but only the front side")
+        XCTAssertTrue(waitForValue(input, "but only the front side"), "his words are not in the field")
+        shot(app, "1-words-typed")
+        let option = element(app, "org.thread.option.o2")
+        XCTAssertTrue(bringIntoSight(app, option, avoiding: input), "the option is not in sight above the keyboard")
+        option.tap()
+        XCTAssertTrue(poll { self.state.allSends.count == 1 }, "the answer was not sent once")
+        let sent = try XCTUnwrap(state.allSends.last)
+        XCTAssertEqual(sent["text"] as? String, "Slate grey\n\nbut only the front side")
+        XCTAssertEqual(sent["threadId"] as? String, Self.fence)
+        XCTAssertTrue(poll { !((readOnce(input)?.value as? String) ?? "").contains("front side") }, "the words stay in the field after they were sent")
+        // The options stay where they were, the one he took marked, and nothing asks him to decide any more.
+        XCTAssertTrue(poll { self.labels(app, Self.fence, "org.thread.acked") == ["Chose Slate grey"] },
+                      "the card says \(labels(app, Self.fence, "org.thread.acked"))")
+        XCTAssertEqual(labels(app, Self.fence, "org.thread.option.left").count, 1, "the other option left its place")
+        XCTAssertFalse(labels(app, Self.fence, "org.thread.box.status").contains("Need you to decide"), "answered, and it still asks him to decide")
+        XCTAssertFalse(labels(app, Self.fence, "org.thread.status").contains("Need you to decide"), "the head still asks him to decide")
+        app.swipeDown()
+        shot(app, "2-sent-as-one-answer")
+    }
+
+    /// An opened card with everything read shows its newest conversation, never an Earlier row alone.
+    func testACardWithEverythingReadShowsItsNewestConversation() throws {
+        let app = try launch(at: Self.shed)
+        XCTAssertTrue(poll { self.labels(app, Self.shed, "org.thread.box.status") == ["Acknowledged"] },
+                      "the card shows \(labels(app, Self.shed, "org.thread.box.status"))")
+        XCTAssertEqual(labels(app, Self.shed, "org.thread.box.reply").count, 1, "its conversation takes a Reply")
+        XCTAssertEqual(labels(app, Self.shed, "org.thread.boxes.earlier"), [], "nothing older is left to fold")
+        shot(app, "1-newest-of-a-read-card")
+    }
+
+    /// He looks at the chat and comes back: the list is where he left it.
+    func testTheListComesBackToTheCardHeLeft() throws {
+        let app = try launch(at: Self.fence)
+        let status = element(app, "org.thread.\(Self.hose)").descendants(matching: .any)["org.thread.title"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        let top = listBand(app).lowerBound
+        XCTAssertTrue(pollUntil(timeout: 30) { if status.frame.minY < top + 60 { return true }; app.swipeUp(velocity: .slow); return false }, "the hose never came to the top")
+        shot(app, "1-where-he-was")
+        element(app, "session.menu").tap()
+        let chat = app.buttons["session.onlyChat"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 10), "the menu has no Show Chat")
+        chat.tap()
+        let back = element(app, "threadsOnly.chatBack")
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "Show Chat showed no chat")
+        back.tap()
+        let card = element(app, "org.thread.\(Self.hose)")
+        XCTAssertTrue(poll { card.exists && card.frame.minY < top + 80 && card.frame.maxY > top }, "the list came back at \(card.exists ? card.frame.minY : -1), not at the card he left")
+        shot(app, "2-back-at-the-same-card")
     }
 }

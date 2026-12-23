@@ -124,8 +124,9 @@ describe('every iOS box that writes to an AI takes pictures', () => {
     const box = read('Views/Shared/ReplyBox.swift')
     expect(box).toMatch(/Binding\(get: \{ drafts\.images\(draftKey\) \}/)
     expect(box).toMatch(/ReplyPictureButton\(\s*images: pictures,/)
-    // Its words go with their picked references as tags (`suggest.outgoing`), the pictures beside them.
-    expect(box).toMatch(/let images = acceptsPictures \? drafts\.images\(draftKey\) : \[\][\s\S]{0,200}await onSend\(suggest\.outgoing\(words\), images\)/)
+    // Its words go with their picked references as tags (`suggest.outgoing`), the pictures beside them, also when an
+    // option he pressed sends them (AnswerFields).
+    expect(box).toMatch(/let images = acceptsPictures \? drafts\.images\(draftKey\) : \[\][\s\S]{0,250}await \(option \?\? onSend\)\(suggest\.outgoing\(words\), images\)/)
     expect(read('Views/Org/OrgThreadsStore.swift')).toMatch(/SelectedImage\.buildPayloads\(images\.map/)
     expect(read('API/WalnutAPIThreads.swift')).toMatch(/images: images\.isEmpty \? nil : images, messageId: messageId, threadId: threadId/)
   })

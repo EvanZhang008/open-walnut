@@ -311,6 +311,13 @@ final class OrgThreadFeedHold {
         return before != now || !saw.isEmpty
     }
 
+    /// The card at the top of what he sees, for the list to come back to; nil at the list's very top.
+    var topCard: String? {
+        guard let view, let s = scroll, s.contentOffset.y > -s.adjustedContentInset.top + 1 else { return nil }
+        let cards = rows.filter { !$0.key.contains("|") && $0.value.frame.height > 0 && $0.value.frame.maxY > view.lowerBound + 1 }
+        return cards.min { $0.value.frame.minY < $1.value.frame.minY }?.key
+    }
+
     /// The row the screen is held by: the first he sees whole from its top, else the one the top
     /// edge cuts (web pickAnchor with `still`).
     private func pickAnchor() {

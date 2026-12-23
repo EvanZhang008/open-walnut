@@ -62,6 +62,8 @@ final class DictationSendGate {
     /// Bumped by every wait and every cancel, so a wait that was cancelled (or
     /// replaced) never sends when its words come.
     @ObservationIgnored private var ticket = 0
+    /// What runs once the words are in.
+    @ObservationIgnored private var pending: ((_ waited: Bool) -> Void)?
     @ObservationIgnored private(set) var lastOutcome: Outcome?
     #if DEBUG
     /// Hold the final render turn to test cancellation when a sheet disappears.
@@ -115,6 +117,7 @@ final class DictationSendGate {
         ticket &+= 1
         let mine = ticket
         isWaiting = true
+        pending = action
         AppLog.info("voice", "send waits for dictation", ["boxes": String(busy.count)])
         // Every box is told to finish at once (a take still recording stops now,
         // not after another box's words came back); the words go in box by box.
@@ -150,12 +153,20 @@ final class DictationSendGate {
                 guard mine == self.ticket, self.isWaiting else { return .cancelled }
             }
             self.isWaiting = false
+            let action = self.pending
+            self.pending = nil
             self.lastOutcome = outcome
             AppLog.info("voice", "send wait ended", ["outcome": String(describing: outcome)])
             guard outcome == .sentAfterWords else { return outcome }
-            action(true)
+            action?(true)
             return outcome
         }
+    }
+
+    /// `send` for a key that names its own answer (an option beside the box): pressed while words are
+    /// still coming in, it takes the waiting send's place, where Send pressed again takes it back.
+    func sendInstead(_ action: @escaping (_ waited: Bool) -> Void) {
+        if isWaiting { pending = action } else { send(action) }
     }
 
     /// Stop waiting. The words still land in the box; nothing is sent.
@@ -163,6 +174,7 @@ final class DictationSendGate {
         guard isWaiting else { return }
         ticket &+= 1
         isWaiting = false
+        pending = nil
         lastOutcome = .cancelled
         AppLog.info("voice", "send wait cancelled")
     }

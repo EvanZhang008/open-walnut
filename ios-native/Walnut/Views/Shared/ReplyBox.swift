@@ -57,6 +57,8 @@ struct ReplyBox: View {
     var focusRequest = 0
     /// He left the field (the keyboard went).
     var onLeave: (() -> Void)? = nil
+    /// Beside options (`AnswerFields`): an option pressed takes this box's words with it.
+    var answers: AnswerFields? = nil
     let onSend: (String, [SelectedImage]) async -> Bool
 
     @Environment(TasksStore.self) private var store: TasksStore?
@@ -104,6 +106,14 @@ struct ReplyBox: View {
         guard !blocked else { return false }
         return gate.isDictating || gate.isWaiting
             || sendable(words: drafts.draft(draftKey), pictures: acceptsPictures ? drafts.images(draftKey) : [])
+    }
+
+    /// Its words go with an option pressed beside it, by this box's own send.
+    private func joinAnswers(_ key: String) {
+        answers?.add(key, owner: gate, .init(
+            holds: { gate.isDictating || gate.isWaiting || !drafts.images(key).isEmpty
+                || !drafts.draft(key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty },
+            press: { option in gate.sendInstead { waited in send(waited: waited, option: option) } }))
     }
 
     var body: some View {
@@ -169,9 +179,15 @@ struct ReplyBox: View {
             suggest.store = store
             suggest.scope = scope
             suggest.attach(draftKey: draftKey)
+            joinAnswers(draftKey)
         }
+        .onDisappear { answers?.remove(draftKey, owner: gate) }
         .onChange(of: scope) { _, next in suggest.scope = next }
-        .onChange(of: draftKey) { _, next in suggest.attach(draftKey: next) }
+        .onChange(of: draftKey) { old, next in
+            suggest.attach(draftKey: next)
+            answers?.remove(old, owner: gate)
+            joinAnswers(next)
+        }
         // The `/` list is read once the box is used, never for every card on a board.
         .onChange(of: focused) { _, isFocused in
             if isFocused { OrgThreadsPerf.tapped(); suggest.prefetchCommands() } else { onLeave?() }
@@ -236,8 +252,9 @@ struct ReplyBox: View {
     /// they were taken; words typed while it sent stay too, and only what was sent leaves.
     /// `waited`: it ran after a wait for dictated words, whose field was redrawn meanwhile, so
     /// the stored draft (which the words were just added to) is what goes.
-    private func send(waited: Bool) {
-        guard !sending, !busy else { return }
+    /// `option`: he pressed an option beside it, which sends these words as part of its answer.
+    private func send(waited: Bool, option: AnswerFields.Send? = nil) {
+        guard !sending, option != nil || !busy else { return }
         sending = true
         failed = false
         sentNote = nil
@@ -246,9 +263,9 @@ struct ReplyBox: View {
             let shown = waited ? drafts.draft(draftKey) : await field.commitAndRead(fallback: drafts.draft(draftKey))
             let words = shown.trimmingCharacters(in: .whitespacesAndNewlines)
             let images = acceptsPictures ? drafts.images(draftKey) : []
-            guard sendable(words: words, pictures: images) else { return }
+            guard option != nil || sendable(words: words, pictures: images) else { return }
             suggest.attach(draftKey: draftKey)
-            let taken = await onSend(suggest.outgoing(words), images)
+            let taken = await (option ?? onSend)(suggest.outgoing(words), images)
             AppLog.info("composer", "reply box sent", ["box": idPrefix, "taken": String(taken), "images": String(images.count)])
             guard taken else {
                 failed = true

@@ -144,6 +144,8 @@ struct OrgThreadsView: View {
     @State private var feedTick = 0
     /// The list's first draw, a few cards a frame until it is whole (`OrgThreadsFirstDraw`).
     @State private var firstDraw = OrgThreadsFirstDraw()
+    /// The list went back to the card he left it at (`OrgThreadsStore.leftAt`), once per list made.
+    @State private var cameBack = false
 
     private typealias Fold = OrgThreadRevealModel.Fold
 
@@ -288,7 +290,7 @@ struct OrgThreadsView: View {
             tasks.taskRows.row(id)?.parentTaskId
         }
         // The first draw lays out a few cards a frame (`OrgThreadsFirstDraw`); drawn whole, every card.
-        let first = firstDraw.draw(firstDraw.whole ? [] : firstDrawOrder(sections, now: now), focus: focusThreadId)
+        let first = firstDraw.draw(firstDraw.whole ? [] : firstDrawOrder(sections, now: now), focus: focusThreadId ?? (cameBack ? nil : store.leftAt))
         let fillKey = store.threads != nil && first.fills ? first : nil
         // Worked out once for every card of this draw: each card's own approvals (a card compares
         // only its own, never the whole list) and where the node's chat runs.
@@ -425,7 +427,9 @@ struct OrgThreadsView: View {
             // The approvals its cards show (OrgThreadApprovals) as the server has them now.
             .task { await ApprovalCenter.shared.refresh() }
             .onScrollPhaseChange { _, phase in
+                if phase == .idle, feedOn, cameBack { store.leftAt = feed.topCard }
                 guard phase == .interacting else { return }
+                cameBack = true
                 // He scrolls: a reveal still checking its jump stops putting the thread back, and a
                 // conversation just opened stops keeping its newest in view.
                 // Each cleared only when set: every scroll starts here, and the mark is drawn.
@@ -434,6 +438,16 @@ struct OrgThreadsView: View {
                 #if DEBUG
                 if testMark != nil { testMark = nil }
                 #endif
+            }
+            // Made again (he looked at Tasks or the chat): the card he left it at comes to the top. A
+            // thread asked for wins.
+            .task(id: store.threads != nil) {
+                guard store.threads != nil, !cameBack else { return }
+                defer { cameBack = true }
+                guard feedOn, activeFocus == nil, let id = store.leftAt else { return }
+                try? await Task.sleep(for: OrgThreadsFirstDraw.frameGap)
+                guard !Task.isCancelled, !cameBack else { return }
+                feed.pageScrolls(); proxy.scrollTo(id, anchor: .top)
             }
             // Each request once: when it comes, and again as reads land until one has it.
             .onChange(of: key, initial: true) { _, key in
@@ -608,17 +622,18 @@ struct OrgThreadsView: View {
                 }
                 return outcome
             },
-            onPick: { label, owed in
-                // A choice tapped is his answer in words, filed under the thread like a Follow up. The
-                // card is held greyed where it stands, saying what he chose (`holdChoice`); a refused
-                // write takes the grey back and the card says why.
-                guard !stayed, let sid = sessionId else { return }
+            onPick: { pick in
+                // A choice tapped is his answer in words, with what he typed for it (`AnswerFields`),
+                // filed under the thread like a Follow up. The card is held greyed where it stands,
+                // saying what he chose (`holdChoice`); a refused write takes the grey back, and the card
+                // says why, or the box his words are still in.
+                guard !stayed, let sid = sessionId else { return false }
                 noteAct(t.id, nil)
-                let undo: (() -> Void)? = ackStaysOn ? holdChoice(t, word: OrgAckStay.choseWord(label), owed: owed) : nil
-                Task {
-                    let ok = await store.followUp(t.id, sessionId: sid, text: label, marksCard: true, staysInPlace: undo != nil)
-                    if !ok { undo?() }
-                }
+                let undo: (() -> Void)? = ackStaysOn ? holdChoice(t, word: OrgAckStay.choseWord(pick.label), owed: pick.owed) : nil
+                let ok = await store.followUp(t.id, sessionId: sid, text: AnswerFields.optionWithWords(pick.label, pick.words), images: pick.images,
+                                              marksCard: pick.draftKey == nil || !ackStaysOn, staysInPlace: undo != nil, draftKey: pick.draftKey)
+                if !ok { undo?() }
+                return ok
             },
             onWhole: { await store.loadWhole(t.id) },
             moveTargets: layersOn && t.owner == nil && t.closed == nil ? OrgThreadLayers.moveTargets(store.threads ?? [], threadId: t.id) : nil,
@@ -1142,6 +1157,7 @@ struct OrgThreadsView: View {
         var bare = live
         bare.group = nil
         bare.stands = nil
+        bare.status5?.boxes = nil
         let moved = placeOf(threads.map { $0.id == t.id ? after : $0 })(t.id) != placeOf(threads.map { $0.id == t.id ? bare : $0 })(t.id)
         return (after.closed != nil && live.closed == nil) || moved
     }
@@ -1483,9 +1499,12 @@ struct OrgThreadCard: View {
     /// His Follow up from one box's own field (threads_box_input): the box it names, the box's key,
     /// his words and pictures; how it went.
     var onBoxFollowUp: (OrgThreadBoxes.Ref, String, String, [SelectedImage]) async -> OrgThreadsStore.FollowUpOutcome = { _, _, _, _ in .notSent(nil) }
-    /// A choice of a thread waiting on him was tapped: its label goes as his answer, with whether
-    /// another box drawn on the card still waits for him (`othersWait`).
-    var onPick: (String, Bool?) -> Void = { _, _ in }
+    /// A choice of a thread waiting on him was tapped (`Pick`): true once the server took it.
+    var onPick: (Pick) async -> Bool = { _ in false }
+
+    /// His choice: its label with the words and pictures he typed for it, whether another box drawn on
+    /// the card still waits for him (`othersWait`), and the draft those words are in (nil: he typed none).
+    struct Pick { let label: String; let words: String; let images: [SelectedImage]; let owed: Bool?; let draftKey: String? }
 
     /// His words answer the card's decision: whether another box drawn on it still waits for him
     /// (nil: the card draws no boxes).
@@ -1508,6 +1527,9 @@ struct OrgThreadCard: View {
     /// Its boxes and entries, worked out once per thread as drawn (`OrgThreadCardMemo`).
     @State private var memo = OrgThreadCardMemo()
     @State private var pickedKey: String? = nil
+    /// The option he took last.
+    @State private var pickedId: String? = nil
+    @State private var answerFields = AnswerFields()
     /// Why a box's last send was not sent, in the server's words, by box key.
     @State private var boxRefusals: [String: String] = [:]
     /// The keys at the bottom (`OrgKeysBelow`): the conversation the card's own field files his words
@@ -1563,7 +1585,10 @@ struct OrgThreadCard: View {
     /// Its choices are drawn (a tap on one is his choice).
     private var drawsChoices: Bool { waitsOnHim && canFollowUp && !choices.isEmpty }
     /// What his choice says where the choices were (nil: drawn live, or no choices to stand in for).
-    private var choseWhereChoices: String? { drawsChoices ? ackChoseWord ?? ackChoseBoxWord : nil }
+    /// With the keys at the bottom its conversation says it, choices or none.
+    private var choseWhereChoices: String? { drawsChoices || (keysBelow && boxes?.decision != nil) ? ackChoseWord ?? ackChoseBoxWord : nil }
+    /// His choice stands on the card with the choices still drawn, the one he took marked.
+    private var choicesStay: Bool { keysBelow && choiceHeld }
 
     /// Boxed: the words its session writes for it now, until the stored card holds them (nil with threads_card_stream off).
     private var live: OrgCardStreamLive.BoxLive? { boxed && !closed ? cardStream?.liveFor(t) : nil }
@@ -1730,9 +1755,9 @@ struct OrgThreadCard: View {
             // user's pick of ten whole-card designs: "2 is good"), all in the phone's one button family.
             if boxes?.decision == nil {
                 optionButtons.modifier(OrgAckStayHidden())
-                    .environment(\.orgAckStayed, ackStayed || ackChoseBoxWord != nil)
+                    .environment(\.orgAckStayed, !choicesStay && (ackStayed || ackChoseBoxWord != nil))
                     // His choice held: what he chose where the choices were, their room kept.
-                    .overlay(alignment: .topLeading) { if let w = choseWhereChoices { OrgAckStayPill(word: w) } }
+                    .overlay(alignment: .topLeading) { if !choicesStay, let w = choseWhereChoices { OrgAckStayPill(word: w) } }
             }
             if refused {
                 Label(refusedWords, systemImage: "exclamationmark.circle")
@@ -1857,7 +1882,8 @@ struct OrgThreadCard: View {
     private var headState: some View {
         HStack(spacing: 4) {
             if watched { Image(systemName: "eye.fill").font(.caption2).foregroundStyle(Theme.secondaryOnCard).accessibilityLabel("Watching") }
-            if let s = OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: closed, snoozed: snoozed, cardKey: cardAckDrawn) {
+            if let s = OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: closed, snoozed: snoozed, cardKey: cardAckDrawn,
+                                                      decided: keysBelow && choiceHeld, whole: t.status5?.boxes != nil) {
                 // Greyed whole: "Acknowledged" at its keys says it, in place of the status it had.
                 OrgConversationStatus(status: s).modifier(OrgAckStayHidden()).accessibilityIdentifier("org.thread.status")
             } else {
@@ -2145,18 +2171,50 @@ struct OrgThreadCard: View {
     /// The choices one tap answered: off until they change, so a second tap never answers twice.
     private var choicesKey: String { t.id + "|" + (t.options ?? []).map { "\($0.id)=\($0.label)" }.joined(separator: "|") }
 
+    /// The option goes with the words in whichever box answers this decision, by that box's own send.
+    private func pick(_ o: OrgThread.Option) {
+        let card = followUpKey, owed = othersWait, choices = choicesKey
+        answerFields.press(decisionDrafts) { words, images, draft in
+            // One send at a time for the card, whichever of its boxes it leaves from.
+            guard OrgThreadFollowUpSends.shared.begin(card) else { return false }
+            defer { OrgThreadFollowUpSends.shared.end(card) }
+            pickedKey = choices
+            pickedId = o.id
+            let ok = await onPick(.init(label: o.label, words: words, images: images, owed: owed, draftKey: draft))
+            // Not sent: he can press again.
+            if !ok { pickedKey = nil }
+            return ok
+        }
+    }
+    /// The drafts whose words answer the open decision now: the card's own field, and the decision's Reply.
+    private var decisionDrafts: [String] {
+        var drafts: [String] = []
+        if case .decision = fieldTarget { drafts.append(followUpKey) }
+        if let b = boxes?.decision {
+            let reply = OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: b.key)
+            if OrgKeysBelow.answersDecision(open: decisionLock, lock: OrgThreadFollowUpDraft.lock(card: reply)) { drafts.append(reply) }
+        }
+        return drafts
+    }
+
     @ViewBuilder
     private var optionButtons: some View {
         if waitsOnHim, canFollowUp, !choices.isEmpty {
             // Each a row of its own, full width; the recommended one filled in the accent (the family's option).
+            let answered = choicesStay ? choseWhereChoices : nil
+            let taken = answered.flatMap { w in
+                let named = choices.filter { OrgAckStay.choseWord($0.label) == w }.map(\.id)
+                return named.first { $0 == pickedId } ?? named.first
+            }
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 ForEach(choices) { o in
-                    Button { pickedKey = choicesKey; onPick(o.label, othersWait) } label: {
+                    Button { pick(o) } label: {
                         WalnutOptionLabel(label: o.label, detail: o.detail, recommended: o.recommended == true)
                     }
-                    .buttonStyle(.walnut(.option(recommended: o.recommended == true)))
-                    .disabled(busy || pickedKey == choicesKey)
+                    .buttonStyle(.walnut(.option(recommended: o.recommended == true && answered == nil)))
+                    .disabled(answered == nil && (busy || pickedKey == choicesKey))
                     .accessibilityIdentifier("org.thread.option.\(o.id)")
+                    .modifier(OrgChoiceAnswered(answer: answered, label: o.label, taken: o.id == taken))
                 }
             }
         }
@@ -2419,7 +2477,7 @@ struct OrgThreadCard: View {
                 draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
                 busy: OrgThreadFollowUpSends.shared.inFlight.contains(card),
                 failureNote: "Not sent. Your words and pictures are still here.",
-                requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: focus
+                requiresWords: false, failureWords: boxRefusals[b.key], focusRequest: focus, answers: answerFields
             ) { text, images in
                 guard OrgThreadFollowUpSends.shared.begin(card) else { return false }
                 defer { OrgThreadFollowUpSends.shared.end(card) }
@@ -2468,7 +2526,8 @@ struct OrgThreadCard: View {
             letsGo: ackStayed,
             failureWords: target.flatMap { boxRefusals[$0.key] }, focusRequest: fieldFocus,
             // Pressed Reply and left with no word: nothing is held for that conversation.
-            onLeave: { if OrgThreadFollowUpDraft.lock(card: key) == nil { fieldLock = nil } }
+            onLeave: { if OrgThreadFollowUpDraft.lock(card: key) == nil { fieldLock = nil } },
+            answers: answerFields
         ) { text, images in
             guard OrgThreadFollowUpSends.shared.begin(key) else { return false }
             defer { OrgThreadFollowUpSends.shared.end(key) }

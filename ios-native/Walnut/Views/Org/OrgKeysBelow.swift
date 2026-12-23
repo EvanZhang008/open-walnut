@@ -41,8 +41,10 @@ enum OrgKeysBelow {
     }
 
     /// What a conversation says of itself. It asks to be read exactly when it has the key to read it
-    /// with (web cardBoxStatus). `writing`: its answer is being written now. Pure.
-    static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false) -> Status {
+    /// with (web cardBoxStatus). `writing`: its answer is being written now. `served`: the server's
+    /// word for it (`status5.boxes`), which wins over every rule here. Pure.
+    static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil) -> Status {
+        if !writing, let s = served?[b.key].flatMap(Status.init(rawValue:)) { return s }
         if b.kind == .decision { return closed || earlier ? .acknowledged : .decide }
         if writing { return .wip }
         if !earlier, b.ack != nil { return .read }
@@ -52,11 +54,14 @@ enum OrgKeysBelow {
 
     /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks
     /// him to read exactly when one of them does, or the card draws an Acknowledge of its own
-    /// (`cardKey`). Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
-    static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool) -> Status? {
+    /// (`cardKey`). `decided`: he answered its decision just now, and the row still says as before his
+    /// press. `whole`: the server judged each conversation too (`status5.boxes`), so its word stands. Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
+    static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool, decided: Bool = false, whole: Bool = false) -> Status? {
         guard let said = served.flatMap(Status.init(rawValue:)) else { return nil }
-        if boxes?.decision != nil, !closed { return .decide }
+        if whole, !decided { return said }
+        if boxes?.decision != nil, !closed, !decided { return .decide }
         let asks = !closed && (boxes?.open.contains { $0.ack != nil } ?? false)
+        if decided, said == .decide { return asks ? .read : .wip }
         if asks { return said == .decide || (said == .wait && snoozed) ? said : .read }
         if said != .read || cardKey { return said }
         return closed ? .done : .wip

@@ -40,8 +40,9 @@ AskQuestionCardUITests/testEveryQuestionAndOptionIsOnScreen	18.4	1
 AskQuestionCardUITests/testSubmitGatesUntilAnsweredThenEmitsAnswers	22.3	1
 AskQuestionCardUITests/testTallCardScrollsWithinCapAndKeepsTranscriptVisible	23.5	1
 AskQuestionCardUITests/testTypingAWrappingAnswerKeepsItInViewAndADragPutsTheKeyboardAway	30.2	1
-AskThreadRowUITests	109.7	2
+AskThreadRowUITests	171.4	3
 AskThreadRowUITests/testAnOptionAnswersTheAskAndTheCardGoes	47.9	1
+AskThreadRowUITests/testAnOptionTakesTheWordsTypedInTheBox	61.7	1
 AskThreadRowUITests/testWordsTypedInTheBoxAnswerTheAsk	61.7	1
 BoardOrderParityUITests	0.5	3
 BoardOrderParityUITests/testACurrentReplicaDrawsTheSameOrder	0.2	1
@@ -354,7 +355,7 @@ ThreadIdLinkUITests	60.0	1
 ThreadInstantUITests	102.7	2
 ThreadInstantUITests/testAcknowledgeDropsTheNodesCountEverywhereBeforeTheServerAnswers	65.1	1
 ThreadInstantUITests/testOpeningTheBriefDropsItsDotOnTheBarAtOnce	37.6	1
-ThreadKeysBelowUITests	200.0	4
+ThreadKeysBelowUITests	350.0	7
 ThreadPushCalendarDraftUITests	96.2	1
 ThreadPushCalendarDraftUITests/testThreadPushKeepsAnUnsubmittedCalendarDraft	96.2	1
 ThreadPushColdOfflineReviewUITests	94.3	1

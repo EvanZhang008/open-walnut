@@ -39,6 +39,7 @@ extension OrgThreadModel {
         default:
             t.group = nil
             t.stands = nil
+            t.status5?.boxes = nil
         }
         switch change {
         case .followUp:
@@ -48,10 +49,12 @@ extension OrgThreadModel {
             // the card is the node's turn (his question now waits), never closed by his words.
             let seen = seen.map { [$0] } ?? []
             var next = OrgThreadEntries.readingAcks(thread, seen: seen, now: at).thread
+            for s in seen { next.status5?.boxes?[s.id] = OrgKeysBelow.Status.acknowledged.rawValue }
             // Nothing left for him to read: his question is the node's turn (answered, pending).
             guard next.state == "answered" || next.state == "pending",
                   OrgThreadEntries.leftToRead(next, seen: seen, now: at).entries.isEmpty else { return next }
             next.state = "working"
+            next.status5?.boxes = nil
             next.updatedAt = at
             next.shown = false
             next.counted = false

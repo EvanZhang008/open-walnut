@@ -74,9 +74,42 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(head("read", read, closed: true), .done)
         XCTAssertEqual(head("read", read, key: true), .read, "its own Acknowledge is there to press")
         XCTAssertEqual(head("read", boxes([box("tm-aaaa01")], decision: box("decision", .decision, ack: false))), .decide)
+        let decision = box("decision", .decision, ack: false)
+        func answered(_ b: OrgThreadBoxes.Boxes) -> OrgKeysBelow.Status? {
+            OrgKeysBelow.headStatus(served: "decide", boxes: b, closed: false, snoozed: false, cardKey: false, decided: true)
+        }
+        XCTAssertEqual(answered(boxes([box("tm-aaaa01")], decision: decision)), .read, "answered: only the reply beside it is left")
+        XCTAssertEqual(answered(boxes([], decision: decision)), .wip, "answered: never still asking him to decide")
         XCTAssertEqual(head("wait", unread, snoozed: true), .wait, "he snoozed it himself")
         XCTAssertEqual(head("wait", unread), .read)
         XCTAssertEqual(head("done", read), .done)
+    }
+
+    /// The server judges each conversation (`status5.boxes`): the card is grouped and worded by that alone.
+    func testTheServersStatusGroupsTheCardAndWordsEachConversation() throws {
+        func served(_ status: String, state: String = "pending") throws -> OrgThread {
+            var t = try thread(#","status5":{"thread":"\#(status)","boxes":{"tm-aaaa01":"acknowledged","tm-aaaa02":"\#(status == "done" ? "acknowledged" : status)"}}"#)
+            t.state = state
+            t.ackedAt = "2026-12-04T09:07:00.000Z"
+            return t
+        }
+        let on = OrgThreadDoneKind.Switches { _ in true }, now = Date()
+        func place(_ t: OrgThread) -> String {
+            let s = OrgThreadModel.sections([t], now: now, doneKinds: on)
+            let all = [("open", s.open), ("finished", s.finished), ("working", s.working), ("waiting", s.waiting), ("triage", s.triage), ("known", s.known)]
+            return all.filter { !$0.1.isEmpty }.map(\.0).joined(separator: "+")
+        }
+        XCTAssertEqual(place(try served("done")), "finished", "he read a finished result: Done, never Pending triage")
+        XCTAssertNil(OrgThreadModel.ackCardLine(try served("done")), "no line about the AI deciding")
+        XCTAssertEqual(place(try served("wip", state: "answered")), "working")
+        XCTAssertEqual(place(try served("wait", state: "answered")), "waiting")
+        XCTAssertEqual(place(try served("read", state: "working")), "open")
+        XCTAssertEqual(OrgThreadModel.group(try served("decide"), inView: true, now: now, doneKinds: on), .needs)
+        let words = try served("read").status5?.boxes
+        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01"), earlier: false, closed: false, served: words), .acknowledged)
+        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa02", ack: false), earlier: false, closed: false, served: words), .read)
+        XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa02"), earlier: false, closed: false, writing: true, served: words), .wip)
+        XCTAssertEqual(OrgKeysBelow.headStatus(served: "wait", boxes: boxes([box("tm-aaaa01")]), closed: false, snoozed: false, cardKey: false, whole: true), .wait)
     }
 
     func testAcknowledgeNRepliesReadsOnlyWhatHeReadToItsEnd() {
@@ -105,6 +138,20 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertTrue(r.isRead("th-1", a))
         XCTAssertFalse(r.isRead("th-2", a), "another thread")
         XCTAssertFalse(r.isRead("th-1", OrgThreadAckSeen(id: a.id, at: "2026-12-04T10:00:00.000Z")), "the answer written again")
+    }
+
+    func testACardWithEverythingReadStillShowsItsNewestConversation() {
+        var b = boxes([])
+        b.earlier = [box("tm-aaaa01", ack: false), box("tm-aaaa02", ack: false)]
+        var note = box("h-1", .update, ack: false)
+        note.history = true
+        b.earlier.append(note)
+        XCTAssertEqual(b.newestRead?.key, "tm-aaaa02", "the newest conversation, never an older note")
+        b.open = [box("tm-aaaa03")]
+        XCTAssertNil(b.newestRead, "something is open: the read ones stay behind Earlier")
+        b.open = []
+        b.decision = box("decision", .decision, ack: false)
+        XCTAssertNil(b.newestRead)
     }
 
     func testAReplyNamesItsConversationAndNeverTheDecision() {

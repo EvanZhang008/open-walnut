@@ -35,6 +35,38 @@ struct OrgConversationStatus: View {
     }
 }
 
+/// An option of a decision he answered (`answer`, "Chose <label>" or "Replied"; nil: still his to
+/// make), where it stood and as tall: the one he took ringed with a check, the others faded.
+struct OrgChoiceAnswered: ViewModifier {
+    let answer: String?
+    let label: String
+    let taken: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let answer {
+            content
+                .overlay {
+                    if taken { WalnutButtonStyle.optionShape.strokeBorder(Theme.secondaryOnCard, lineWidth: 1.5) }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if taken {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Color(uiColor: .systemBackground), Theme.secondaryOnCard)
+                            .offset(x: 4, y: -6)
+                    }
+                }
+                .opacity(taken ? 1 : 0.5)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(taken ? answer : "Not chosen: \(label)")
+                .accessibilityIdentifier(taken ? "org.thread.acked" : "org.thread.option.left")
+        } else {
+            content
+        }
+    }
+}
+
 /// A line of an answer (its first, or its end) for `OrgReadToEnd`: noted once it is on screen.
 struct OrgReadMark: View {
     let thread: String

@@ -87,6 +87,12 @@ enum OrgThreadBoxes {
         var isEmpty: Bool { decision == nil && open.isEmpty && earlier.isEmpty }
         /// Some box carries its own Acknowledge (the card then draws no card-wide one).
         var hasAck: Bool { decision?.ack != nil || open.contains { $0.ack != nil } }
+        /// Everything on the card is read: its newest conversation, drawn all the same, so an opened
+        /// card is never only an Earlier row. Nil while something is open on it.
+        var newestRead: Box? {
+            guard decision == nil, open.isEmpty else { return nil }
+            return earlier.last { !$0.history } ?? earlier.last
+        }
         /// How many entries behind Earlier he has not read (the count behind the Earlier row's dot).
         var earlierNew: Int { earlier.filter(\.unread).count }
         /// A box's words came cut by the list read.
