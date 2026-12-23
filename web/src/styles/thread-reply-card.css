@@ -72,4 +72,5 @@
 .org-thread-folded-latest { flex: 1 9999 0; min-width: 0; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-thread-folded-sep { white-space: pre; }
 /* A folded row whose words its session writes now (threads_card_stream): the live entry's quiet mark, the same size. */
-.top-thread-line > .org-thread-folded-writing { flex: none; font-size: var(--font-size-xs); color: var(--fg-muted); }
+/* The label's own room for its band (.session-working-label padding) grows no row: every folded row is one height. */
+.top-thread-line > .org-thread-folded-writing { flex: none; margin-bottom: -3px; font-size: var(--font-size-xs); color: var(--fg-muted); }
