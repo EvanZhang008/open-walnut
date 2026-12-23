@@ -727,6 +727,19 @@ describe('readback check: a cause told with nothing read stays on the turn until
     settles(t, 'The cause is not known yet: I have not checked it. The stability task looks into it.')
   })
 
+  // 2026-12-23, a real run: the reply stays in the chat, so each time this was asked again one more such line stood below it.
+  it('words below the reply that say its cause was not checked settle it, though they name the cause again', () => {
+    for (const below of [
+      'That cause is not checked: I inferred it from your description, and the notes do not mention the south gate. Lift the free end: if it clears the ground, the hinge is the cause; if it still drags, look at the post.',
+      "The cause of the south gate's drag was not checked and is not known yet. The bent right hinge is the likeliest explanation from what you described, not a confirmed one.",
+    ]) {
+      const s = session()
+      s.ask('Why does the south gate drag?')
+      expect(s.stop('The root cause is the bent right hinge, which lets the gate sag onto the ground.')?.decision, below).toBe('block')
+      expect(s.stop(below, { active: true })?.reason, below).toBeUndefined()
+    }
+  })
+
   it('a read after the hold is kept through a thread line: the reply written again from it goes (2026-12-12 review)', () => {
     const s = session()
     s.ask('why can it not connect?')

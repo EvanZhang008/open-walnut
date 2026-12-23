@@ -1053,9 +1053,10 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # one thread line and the cause stayed the person's answer). The reply: until a source was read since and the
   # reply is written again (more than Walnut's tags), or it gives no cause of its own and is a whole reply, takes the
   # cause back in words, or says next to a word for the cause that it is not known: a thread line with a short note
-  # about something else settles nothing. A report op: until a source was read since, and each call that still gives the cause.
+  # about something else settles nothing. The last holds though the words name the cause again to say so: they stand
+  # below the reply, and asking again puts the same line there twice (2026-12-23: three of them). A report op: until a source was read since, and each call that still gives the cause.
   if (a) {
-    if (site == "s") { r = plen(prose); i = r >= AGAINMIN && (RH[site] || (m == "" && (slc || r >= WHOLEMIN || TB || prose ~ TOOKRE || unknownsaid(prose)))) }
+    if (site == "s") { r = plen(prose); i = r >= AGAINMIN && (RH[site] || unknownsaid(prose) || (m == "" && (slc || r >= WHOLEMIN || TB || prose ~ TOOKRE))) }
     else i = RH[site] || m == ""
     if (i || HC[site] >= HOLDMAX) { if (site == "s" || RH[site] || !i) { print "g\t" site >> F; HS[site] = 1 } }
     else {
