@@ -84,8 +84,11 @@ export async function freeLooseSpace(repoDir: string, gitDir: string, packFrom: 
  */
 async function packLooseInPieces(repoDir: string, gitDir: string, read: ReadDisk): Promise<void> {
   const dirs = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+  const deadline = Date.now() + GC_TIMEOUT_MS;
   const perDir = Math.max(1, await estimateLooseBytes(gitDir) / dirs.length);
   for (let at = 0; at < dirs.length;) {
+    // Sync is paused meanwhile: what is left waits for the next pass.
+    if (Date.now() > deadline) return;
     const count = Math.floor(((await read(gitDir))?.freeBytes ?? 0) / 4 / perDir);
     if (count < 1) {
       log.git.warn('git-maintenance: no room to pack even a piece of the loose objects', { repo: repoDir, packedDirs: at });

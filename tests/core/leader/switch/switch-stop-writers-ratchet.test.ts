@@ -560,7 +560,6 @@ describe('git writes into a data home under a leader switch', () => {
     'src/core/host-server/host-file-build.ts': ['never-a-home', 'a host server build in its own folder'],
     'src/core/self-repair/walnut-source.ts': ['never-a-home', 'Walnut\'s own source checkout'],
     'src/web/routes/git-bundle-push.ts': ['never-a-home', 'the companion\'s hub repo'],
-    'src/web/routes/git-http.ts': ['never-a-home', 'the companion\'s hub repo (http-backend)'],
     'src/integrations/git-hub-gc.ts': ['never-a-home', 'the companion\'s hub repo (gc --auto after a push)'],
     'src/web/routes/test-host-fixture.ts': ['never-a-home', 'a test host\'s fixture repository'],
     'src/providers/host-facts-core.ts': ['not-argv', 'a table of tools asked for --version'],

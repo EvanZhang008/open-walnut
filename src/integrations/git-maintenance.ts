@@ -57,6 +57,7 @@ import {
 import { log } from '../logging/index.js';
 import { hasCapability } from '../core/capabilities.js';
 import type { DiskReservation, ReserveResult } from '../core/disk-reserve.js';
+import { ensureHubGcHook } from './git-hub-gc.js';
 import { estimateLooseBytes, freeLooseSpace } from './git-loose-space.js';
 import { GC_TIMEOUT_MS, packBytesToRewrite, reachableBytes, reserveForRepack, type ReadDisk } from './git-repack-room.js';
 
@@ -285,13 +286,21 @@ function readWaiting(raw: unknown): WaitingGc | undefined {
 /** A gc someone else skipped for want of disk space (compaction's): the next pass takes it over. */
 export function noteGcWaiting(gitDir: string, reason: GcReason, now = Date.now()): void {
   const last = readLastRun(gitDir);
-  if (!last.waiting) writeLastRun(gitDir, { ...last, waiting: { since: now, reason } });
+  // What was measured before the rewrite says nothing about the repo after it.
+  const waiting: WaitingGc = { ...(last.waiting ?? { since: now, reason }), measuredAt: undefined, reachableBytes: undefined };
+  writeLastRun(gitDir, { ...last, waiting });
 }
 
 function writeLastRun(gitDir: string, run: LastRun): void {
+  const tmp = path.join(gitDir, `${LAST_RUN_FILE}.${process.pid}.tmp`);
   try {
-    fs.writeFileSync(path.join(gitDir, LAST_RUN_FILE), JSON.stringify(run), 'utf-8');
-  } catch { /* best-effort */ }
+    // Whole or not at all: written in place on a full disk it came out empty, and the wait it holds
+    // (since when, what was done meanwhile) was lost.
+    fs.writeFileSync(tmp, JSON.stringify(run), 'utf-8');
+    fs.renameSync(tmp, path.join(gitDir, LAST_RUN_FILE));
+  } catch {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* best-effort */ }
+  }
 }
 
 /**
@@ -501,21 +510,22 @@ export function sweepKilledGcPacks(gitDir: string, before: Set<string>): number 
  * once a day, without deleting anything for it.
  */
 async function reserveForGc(
-  repoDir: string, gitDir: string, reason: GcReason, read: ReadDisk | undefined,
+  repoDir: string, gitDir: string, reason: GcReason, read: ReadDisk | undefined, afterRewrite: boolean,
 ): Promise<{ ok: true; reservation: DiskReservation } | { ok: false; why: string; waiting: WaitingGc }> {
   const now = Date.now();
   const waiting: WaitingGc = readLastRun(gitDir).waiting ?? { since: now, reason };
   const ask = (needBytes: number): Promise<ReserveResult> => reserveForRepack({
-    gitDir, needBytes, readDisk: read, label: 'the data repo\'s git gc',
+    gitDir, needBytes, readDisk: read, label: 'the weekly repack of the data repo',
     lastResort: reason === 'forced' || now - waiting.since >= WAIT_PATIENCE_MS,
   });
   const most = packBytesToRewrite(gitDir) + await estimateLooseBytes(gitDir);
   let room = await ask(most);
   if (room.ok) return room;
-  if (waiting.measuredAt === undefined || now - waiting.measuredAt >= WAITING_WORK_MS) {
+  // An adopted rewrite put a second copy of the history beside the measured one.
+  if (afterRewrite || waiting.measuredAt === undefined || now - waiting.measuredAt >= WAITING_WORK_MS) {
     const dropped = staleCompactionBackups(gitDir, now);
     if (await agedRewriteBackup(repoDir) !== null) dropped.push(REWRITE_BACKUP);
-    waiting.reachableBytes = await reachableBytes(repoDir, dropped) ?? undefined;
+    waiting.reachableBytes = await reachableBytes(repoDir, gitDir, dropped) ?? undefined;
     waiting.measuredAt = now;
   }
   const measured = waiting.reachableBytes === undefined ? most : Math.ceil(waiting.reachableBytes * MEASURED_MARGIN);
@@ -565,12 +575,11 @@ export async function maintainRepo(
 
   let room: DiskReservation | null = null;
   if (due !== 'loose') {
-    const asked = await reserveForGc(repoDir, gitDir, due, opts.readDisk);
+    const asked = await reserveForGc(repoDir, gitDir, due, opts.readDisk, opts.afterRewrite === true);
     if (asked.ok) room = asked.reservation;
     else {
       result.waiting = asked.why;
       const freeNow = asked.waiting.freedAt === undefined || Date.now() - asked.waiting.freedAt >= WAITING_WORK_MS;
-      if (freeNow) asked.waiting.freedAt = Date.now();
       writeLastRun(gitDir, { ...readLastRun(gitDir), waiting: asked.waiting });
       log.git[last.waiting ? 'info' : 'warn']('git-maintenance gc waits for free disk space', {
         repo: repoDir, reason: due, since: new Date(asked.waiting.since).toISOString(), why: asked.why,
@@ -627,6 +636,9 @@ async function maintainWithRoom(
       result.ran = true;
       writeLastRun(gitDir, { at: Date.now(), packBytesAfter: packDirBytes(gitDir) });
     } else {
+      // Before the work, so one that fails or is cut short is not tried again every hour.
+      const last = readLastRun(gitDir);
+      if (last.waiting) writeLastRun(gitDir, { ...last, waiting: { ...last.waiting, freedAt: Date.now() } });
       // Not a gc: the weekly clock and the size trigger's floor stay as the last gc left them.
       await freeLooseSpace(repoDir, gitDir, looseTrigger, opts.readDisk);
       result.ran = due === 'loose';
@@ -742,7 +754,7 @@ export async function settleRepoSize(verdict: RepoSizeVerdict): Promise<RepoSize
  * mid-test). A rewrite adoption brings a pass forward to a minute after it.
  */
 export function startGitMaintenance(
-  opts: { startDelayMs?: number; rewriteDelayMs?: number; /** Tests: a fake disk. */ readDisk?: ReadDisk } = {},
+  opts: { startDelayMs?: number; rewriteDelayMs?: number; recheckMs?: number; /** Tests: a fake disk. */ readDisk?: ReadDisk } = {},
 ): GitMaintenanceHandle {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -762,7 +774,8 @@ export function startGitMaintenance(
       results.push(worktree);
       // Stood down (compaction or an operator pause), failed, or in backoff: the
       // duplicates are still there, so the next pass must still see the rewrite.
-      if (afterRewrite && !worktree.ran) rewritePending = true;
+      // (One that waits for disk space is remembered in the marker.)
+      if (afterRewrite && !worktree.ran && !worktree.waiting) rewritePending = true;
     } catch (err) {
       if (afterRewrite) rewritePending = true;
       log.git.warn('git-maintenance worktree pass failed', {
@@ -781,6 +794,7 @@ export function startGitMaintenance(
     }
     const hub = hubRepoDir();
     if (hub) {
+      await ensureHubGcHook(hub).catch((err: unknown) => log.git.warn('hub pre-auto-gc hook not written', { error: err instanceof Error ? err.message : String(err) }));
       try {
         results.push(await maintainRepo(hub, { pauseSync: false, force, readDisk: opts.readDisk }));
       } catch (err) {
@@ -823,13 +837,20 @@ export function startGitMaintenance(
   };
   setRewriteAdoptedListener(onRewriteAdopted);
 
+  // A wait can begin outside this tick (a compaction's gc, an adoption, the size sentinel), so every
+  // hour the markers are looked at, and a pass runs when one waits or the day is over.
+  const gcWaits = (): boolean => rewritePending
+    || (bootPolicy('git-auto-commit') && readLastRun(resolveGitDir(WALNUT_HOME)).waiting !== undefined)
+    || [hubRepoDir()].some((hub) => hub !== null && readLastRun(hub).waiting !== undefined);
+  let lastDaily = 0;
   const tick = async (): Promise<void> => {
-    let nextMs = CHECK_INTERVAL_MS;
     try {
-      if ((await runPass()).some((r) => r.waiting)) nextMs = WAITING_RECHECK_MS;
+      const daily = Date.now() - lastDaily >= CHECK_INTERVAL_MS;
+      if (daily) lastDaily = Date.now();
+      if (daily || gcWaits()) await runPass();
     } finally {
       if (!stopped) {
-        timer = setTimeout(() => { void tick(); }, nextMs);
+        timer = setTimeout(() => { void tick(); }, opts.recheckMs ?? WAITING_RECHECK_MS);
         timer.unref?.();
       }
     }

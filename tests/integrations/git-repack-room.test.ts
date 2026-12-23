@@ -16,10 +16,10 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-gitroom-test'))
 
 import {
-  DEBRIS_MAX_AGE_MS, WAITING_RECHECK_MS, WAIT_PATIENCE_MS, maintainRepo, maintenanceDue, noteGcWaiting, packDirBytes,
+  DEBRIS_MAX_AGE_MS, WAIT_PATIENCE_MS, maintainRepo, maintenanceDue, noteGcWaiting, packDirBytes,
   readLastRun, startGitMaintenance,
 } from '../../src/integrations/git-maintenance.js'
-import { autoGcHub } from '../../src/integrations/git-hub-gc.js'
+import { autoGcHub, ensureHubGcHook } from '../../src/integrations/git-hub-gc.js'
 import { packBytesToRewrite, reachableBytes, repackFloor, type DiskReading } from '../../src/integrations/git-repack-room.js'
 import { nextLevel } from '../../src/core/disk-watermark.js'
 import { WALNUT_HOME } from '../../src/constants.js'
@@ -53,6 +53,14 @@ function oldGarbage(text: string): string {
   const at = new Date(Date.now() - 2 * HOUR)
   fs.utimesSync(p, at, at)
   return p
+}
+
+/** Every reflog entry two days older: past what a gc keeps of a chain no ref reaches. */
+function ageReflogs(): void {
+  for (const n of fs.readdirSync(path.join(gitDir, 'logs'), { recursive: true }) as string[]) {
+    const p = path.join(gitDir, 'logs', n)
+    if (fs.statSync(p).isFile()) fs.writeFileSync(p, fs.readFileSync(p, 'utf-8').replace(/> (\d+) /g, (_, t) => `> ${Number(t) - 2 * 86_400} `))
+  }
 }
 
 beforeEach(async () => {
@@ -110,9 +118,12 @@ describe('what a repack writes', () => {
 
   it('reachableBytes leaves out the branches a gc drops first, and is null where git cannot say', async () => {
     run('git branch backup-20200101 && git checkout -q --orphan fresh && git rm -rfq . && git commit -q --allow-empty -m new && git branch -M fresh main', repo)
-    expect(await reachableBytes(repo, [])).toBeGreaterThan(3 * MB)
-    expect(await reachableBytes(repo, ['backup-20200101'])).toBeLessThan(10_000)
-    expect(await reachableBytes(path.join(WALNUT_HOME, 'nowhere'), [])).toBeNull()
+    expect(await reachableBytes(repo, gitDir, [])).toBeGreaterThan(3 * MB)
+    // The chain was left a moment ago, so HEAD's reflog keeps it through a gc whatever the branches say.
+    expect(await reachableBytes(repo, gitDir, ['backup-20200101'])).toBeGreaterThan(3 * MB)
+    ageReflogs()
+    expect(await reachableBytes(repo, gitDir, ['backup-20200101'])).toBeLessThan(10_000)
+    expect(await reachableBytes(path.join(WALNUT_HOME, 'nowhere'), gitDir, [])).toBeNull()
   })
 })
 
@@ -181,33 +192,64 @@ describe('a due gc on a disk without room', () => {
 
   it('a repo that is mostly dead history needs room only for what lives, so it is not stuck behind its own garbage', async () => {
     run('git branch backup-20200101 && git checkout -q --orphan fresh && git rm -rfq . && git commit -q --allow-empty -m new && git branch -M fresh main', repo)
+    ageReflogs()
     // The loop that must not be: 3 MB of packs, 2 MB free, and only this gc can free more.
     const r = await maintainRepo(repo, { readDisk: disk(2 * MB) })
     expect(r).toMatchObject({ ran: true, reason: 'backup' })
     expect(run('git branch --list backup-*', repo)).toBe('')
+    expect(packDirBytes(gitDir)).toBeLessThan(100_000)
   })
 
   it('a free space that cannot be read refuses nothing', async () => {
     expect((await maintainRepo(repo, { readDisk: async () => null })).ran).toBe(true)
   })
 
-  it("compaction's skipped gc is handed over, and an older wait keeps its start", () => {
+  it("compaction's skipped gc is handed over: an older wait keeps its start, what was measured before is not trusted", () => {
     noteGcWaiting(gitDir, 'rewrite', 5)
+    const marker = path.join(gitDir, 'walnut-last-maintenance')
+    const m = JSON.parse(fs.readFileSync(marker, 'utf-8'))
+    fs.writeFileSync(marker, JSON.stringify({ ...m, waiting: { ...m.waiting, measuredAt: 7, reachableBytes: 1 } }))
     noteGcWaiting(gitDir, 'interval', 9)
     expect(readLastRun(gitDir).waiting).toMatchObject({ since: 5, reason: 'rewrite' })
+    expect(readLastRun(gitDir).waiting?.measuredAt).toBeUndefined()
   })
 
-  it('the scheduler looks again in an hour, not in a day', async () => {
+  it('a marker that cannot be written keeps what it said', async () => {
+    await maintainRepo(repo, { readDisk: FULL })
+    const before = readLastRun(gitDir)
+    const write = vi.spyOn(fs, 'writeFileSync').mockImplementation((p) => {
+      fs.closeSync(fs.openSync(p as string, 'w')) // a full disk: the file is made, its bytes are not
+      throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+    })
+    try { noteGcWaiting(gitDir, 'rewrite') } finally { write.mockRestore() }
+    expect(readLastRun(gitDir)).toEqual(before)
+    expect(fs.readdirSync(gitDir).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('the hourly look runs a pass for a wait that began anywhere, and none when nothing waits', async () => {
     run('git init -q -b main && git config user.email t@t && git config user.name t && git config gc.auto 0', WALNUT_HOME)
     await fsp.writeFile(path.join(WALNUT_HOME, 'x.bin'), crypto.randomBytes(MB))
     run('git add x.bin && git commit -q -m x && git repack -a -d -q', WALNUT_HOME)
-    const armed = vi.spyOn(globalThis, 'setTimeout')
-    const handle = startGitMaintenance({ startDelayMs: 1, readDisk: FULL })
+    const home = path.join(WALNUT_HOME, '.git')
+    let asked = 0
+    let free = 900 * MB
+    const handle = startGitMaintenance({ startDelayMs: 1, recheckMs: 20, readDisk: async () => { asked++; return { freeBytes: free, totalBytes: 1000 * MB } } })
     try {
-      await vi.waitFor(() => expect(armed.mock.calls.map((c) => c[1])).toContain(WAITING_RECHECK_MS), { timeout: 20_000 })
+      await vi.waitFor(() => expect(readLastRun(home).at).toBeGreaterThan(0), { timeout: 20_000 })
+      const firstRun = readLastRun(home).at
+      const settled = asked
+      await new Promise((r) => setTimeout(r, 300))
+      expect(asked).toBe(settled)
+      free = MB
+      noteGcWaiting(home, 'rewrite')
+      await vi.waitFor(() => expect(asked).toBeGreaterThan(settled + 4), { timeout: 20_000 })
+      expect(readLastRun(home)).toMatchObject({ at: firstRun, waiting: { reason: 'rewrite' } })
+      free = 900 * MB
+      await vi.waitFor(() => expect(readLastRun(home).at).toBeGreaterThan(firstRun), { timeout: 20_000 })
+      expect(readLastRun(home).waiting).toBeUndefined()
     } finally {
       handle.stop()
-      armed.mockRestore()
+      await handle.runOnce()
     }
   })
 })
@@ -246,21 +288,71 @@ describe('loose objects on a full disk', () => {
 })
 
 describe('the hub after a push', () => {
-  it('consolidates with room, and leaves the packs alone without', async () => {
-    const hub = path.join(WALNUT_HOME, 'hub.git')
+  const hub = path.join(WALNUT_HOME, 'hub.git')
+  const bin = path.join(WALNUT_HOME, 'bin')
+  const PATH = process.env.PATH
+  /** What `df` says in the hook: KiB of the whole disk, and free. */
+  const df = (totalKb: number | string, freeKb: number | string): void => {
+    fs.mkdirSync(bin, { recursive: true })
+    fs.writeFileSync(path.join(bin, 'df'), `#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/x ${totalKb} 1 ${freeKb} 1% /"\n`, { mode: 0o755 })
+  }
+  beforeEach(() => {
     run(`git clone -q --bare --no-local "${repo}" "${hub}"`, WALNUT_HOME)
-    for (let i = 0; i < 9; i++) {
-      run(`head -c 200000 /dev/urandom | git hash-object -w --stdin | git pack-objects -q objects/pack/pack && git prune-packed -q`, hub)
-    }
+    for (let i = 0; i < 9; i++) run('head -c 200000 /dev/urandom | git hash-object -w --stdin | git pack-objects -q objects/pack/pack && git prune-packed -q', hub)
+    process.env.PATH = `${bin}:${PATH}`
+  })
+  afterEach(() => { process.env.PATH = PATH })
+  /** A gc --auto as the box's own timer runs it, kept in the foreground. */
+  const timerGc = (): string => run('git -c gc.autoDetach=false -c gc.auto=6700 -c gc.autoPackLimit=8 gc --auto --quiet', hub)
+
+  it("holds every gc --auto while the disk has no room, the box's own timer's too, and lets it go with room", async () => {
+    await ensureHubGcHook(hub)
     const before = packs(hub)
     expect(before.length).toBeGreaterThan(8)
-    expect(await autoGcHub(hub, disk(2 * MB))).toBe('no-room')
+    df(1_000_000, 60_000) // 4.8 MB to write, 60 MB free of 1 GB: under 12% once written
+    timerGc()
     expect(packs(hub)).toEqual(before)
-    expect(await autoGcHub(hub, ROOMY)).toBe('started')
-    await vi.waitFor(() => expect(packs(hub).length).toBeLessThan(before.length), { timeout: 20_000, interval: 100 })
+    df(1_000_000, 900_000)
+    timerGc()
+    expect(packs(hub).length).toBeLessThan(before.length)
+  })
+
+  it('says the same as repackFloor, on disks of every size', async () => {
+    await ensureHubGcHook(hub)
+    const says = (needKb: number, totalKb: number, freeKb: number): boolean => {
+      df(totalKb, freeKb)
+      fs.writeFileSync(path.join(bin, 'du'), `#!/bin/sh\nprintf '${needKb}\\tobjects\\n'\n`, { mode: 0o755 })
+      try { run('./hooks/pre-auto-gc', hub); return true } catch { return false }
+    }
+    const G = 1024 * 1024
+    let held = 0
+    for (const total of [8, 30, 256, 926]) {
+      for (const free of [0.05, 0.3, 0.6]) {
+        for (const need of [0.05, 2, 10]) {
+          const d = { totalBytes: total * GiB, freeBytes: Math.round(total * G * free) * 1024 }
+          const want = d.freeBytes - need * GiB >= repackFloor(need * GiB, d, true)
+          expect(says(Math.round(need * G), total * G, Math.round(total * G * free)), `${need} GiB on ${total} GiB, ${free} free`).toBe(want)
+          if (!want) held++
+        }
+      }
+    }
+    expect(held).toBeGreaterThan(5)
+    // A size it cannot read refuses nothing.
+    df('-', '-')
+    expect(() => run('./hooks/pre-auto-gc', hub)).not.toThrow()
+  })
+
+  it('a push puts the hook in place first, and leaves a hook someone else wrote', async () => {
+    df(1_000_000, 900_000)
+    const before = packs(hub).length
+    await autoGcHub(hub)
+    expect(await ensureHubGcHook(hub)).toBe('ready')
+    await vi.waitFor(() => expect(packs(hub).length).toBeLessThan(before), { timeout: 20_000, interval: 100 })
     // It detaches: let it end before its folder goes.
     await vi.waitFor(() => expect(fs.existsSync(path.join(hub, 'gc.pid'))).toBe(false), { timeout: 20_000, interval: 100 })
-    expect(packDirBytes(hub)).toBeGreaterThan(0)
+    fs.writeFileSync(path.join(hub, 'hooks', 'pre-auto-gc'), '#!/bin/sh\nexit 0\n')
+    expect(await ensureHubGcHook(hub)).toBe('custom')
+    expect(fs.readFileSync(path.join(hub, 'hooks', 'pre-auto-gc'), 'utf-8')).toBe('#!/bin/sh\nexit 0\n')
   })
 })
 
@@ -271,15 +363,16 @@ describe('guard: every git command that packs a repo asks for room', () => {
     // The loose repack, and its pieces (each sized by the free space read before it).
     'src/integrations/git-loose-space.ts': { calls: 2, asks: /reserveForRepack\(/ },
     'src/integrations/git-compaction.ts': { calls: 1, asks: /reserveForRepack\(/ },
-    'src/integrations/git-hub-gc.ts': { calls: 1, asks: /repackFloor\(/ },
+    'src/integrations/git-hub-gc.ts': { calls: 1, asks: /await ensureHubGcHook\(hubRepo\);\s+const gc = spawn/ },
   }
   /** `git ... gc ...` in a command string, or a quoted argv word. */
-  const COMMAND = /(['"`])(?:gc|repack|pack-objects)\1\s*[,\]]|['"`](?:nice -n \d+ )?(?:git )?(?:-[cC] \S+ )*(?:gc|repack|pack-objects)(?= -|['"`])|\bmulti-pack-index repack\b|\bmaintenance run\b/g
+  const COMMAND = /(?<!entryTypes: \[)(['"`])(?:gc|repack|pack-objects)\1\s*[,\]]|['"`](?:nice -n \d+ )?(?:git )?(?:-[cC] \S+ )*(?:gc|repack|pack-objects) -|\bgit (?:gc|repack)['"`]|\bmulti-pack-index repack\b|\bmaintenance run\b/g
   const count = (text: string): number => [...text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n').matchAll(COMMAND)].length
 
   it('the matcher sees a command string and an argv, not prose', () => {
     expect(count("git('gc --prune=now', opts)")).toBe(1)
     expect(count("'nice -n 10 git -c a=b repack -d -q'")).toBe(1)
+    expect(count("execSync('git gc')")).toBe(1)
     expect(count("spawn('git', ['gc', '--auto'])")).toBe(1)
     expect(count(' * then `git gc --prune` runs')).toBe(0)
     expect(count("log.warn('hub gc --auto waits')")).toBe(0)
@@ -295,15 +388,5 @@ describe('guard: every git command that packs a repo asks for room', () => {
     }
     expect(found).toEqual(Object.fromEntries(Object.entries(PACKERS).map(([f, p]) => [f, p.calls])))
     for (const [f, p] of Object.entries(PACKERS)) expect(fs.readFileSync(path.join(ROOT, f), 'utf-8'), f).toMatch(p.asks)
-  })
-
-  it("the hub's own systemd timer asks too", () => {
-    const unit = /walnut-hub-gc\.service <<UNIT\n([\s\S]*?)\nUNIT/.exec(fs.readFileSync(path.join(ROOT, 'scripts/cloud/setup.sh'), 'utf-8'))![1]!
-    const line = /^ExecCondition=\/bin\/sh -c '(.*)'$/m.exec(unit)![1]!.replace(/\\\$\\\$/g, '$').replaceAll('$HUB_REPO', gitDir)
-    expect(unit.indexOf('ExecCondition=')).toBeLessThan(unit.indexOf('ExecStart='))
-    // The real command on a real folder: this disk holds a 3 MB repo twice.
-    execSync(line, { shell: '/bin/sh' })
-    // And it says no when the objects are larger than what is free.
-    expect(() => execSync(line.replace(/df -Pk "[^"]*"/, 'printf "h\\nd 1 1 1 1 x\\n"'), { shell: '/bin/sh', stdio: 'pipe' })).toThrow()
   })
 })

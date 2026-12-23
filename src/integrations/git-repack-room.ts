@@ -22,7 +22,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { reserveDisk, startFloorBytes, type ReserveResult } from '../core/disk-reserve.js';
 import { CRITICAL_MIN_AVAIL_BYTES, CRITICAL_PCT, HYSTERESIS_AVAIL_BYTES, WARN_PCT } from '../core/disk-watermark.js';
-import { execGitGroup } from './git-sync.js';
+import { execGitArgsGroup } from './git-sync.js';
 
 /** Hard budget for one gc or repack: group-killed past this (see execGitGroup). */
 export const GC_TIMEOUT_MS = 30 * 60_000;
@@ -46,9 +46,10 @@ export const readDisk: ReadDisk = async (dir) => {
 };
 
 /** A write this small a share of the free space needs no floor: a small repo on a full disk is still maintained. */
-const SMALL_SHARE = 0.05;
-/** Points of the disk kept clear of the write block's own percent (used% is rounded, others write too). */
-const CRITICAL_MARGIN_PCT = 2;
+export const SMALL_SHARE = 0.05;
+/** The last resort's floor: this percent of the disk (2 points clear of the write block's own), or these bytes when fewer. */
+export const LAST_RESORT_PCT = 100 - CRITICAL_PCT + 2;
+export const LAST_RESORT_MAX_BYTES = CRITICAL_MIN_AVAIL_BYTES + HYSTERESIS_AVAIL_BYTES;
 
 /**
  * Free bytes that must be left once `needBytes` are written. `lastResort`: only what keeps the disk
@@ -58,7 +59,7 @@ export function repackFloor(needBytes: number, disk: DiskReading, lastResort = f
   if (needBytes <= disk.freeBytes * SMALL_SHARE) return 0;
   const usual = Math.min(startFloorBytes(), disk.totalBytes * (100 - WARN_PCT) / 100);
   if (!lastResort) return usual;
-  return Math.min(usual, CRITICAL_MIN_AVAIL_BYTES + HYSTERESIS_AVAIL_BYTES, disk.totalBytes * (100 - CRITICAL_PCT + CRITICAL_MARGIN_PCT) / 100);
+  return Math.min(usual, LAST_RESORT_MAX_BYTES, disk.totalBytes * LAST_RESORT_PCT / 100);
 }
 
 /** The most a full repack can write: every pack it replaces, with its index. A pack with a `.keep` is left alone. */
@@ -75,25 +76,55 @@ export function packBytesToRewrite(gitDir: string): number {
   return total;
 }
 
+/** How far back a gc keeps reflog entries no ref reaches (git-maintenance.ts runGc, reflogExpireUnreachable). */
+const REFLOG_KEPT_MS = 24 * 60 * 60 * 1000;
+/** Read from the end of each reflog: a day of a commit every 30 s is about 0.5 MB. */
+const REFLOG_TAIL_BYTES = 2 * 1024 * 1024;
+
+/** Commits the reflogs named in the last day: a gc keeps them although no ref does any more (a chain just rewritten away). */
+async function youngReflogTips(gitDir: string, droppedBranches: readonly string[]): Promise<string[]> {
+  const logs = path.join(gitDir, 'logs');
+  const names = await fsp.readdir(logs, { recursive: true }).catch(() => [] as string[]);
+  const since = (Date.now() - REFLOG_KEPT_MS) / 1000;
+  const tips = new Set<string>();
+  for (const name of names) {
+    // A deleted branch's reflog goes with it.
+    if (droppedBranches.some((b) => name === path.join('refs', 'heads', b))) continue;
+    const fh = await fsp.open(path.join(logs, name), 'r').catch(() => null);
+    if (!fh) continue;
+    try {
+      const st = await fh.stat();
+      if (!st.isFile()) continue;
+      const length = Math.min(st.size, REFLOG_TAIL_BYTES);
+      const { buffer, bytesRead } = await fh.read(Buffer.alloc(length), 0, length, st.size - length);
+      for (const line of buffer.toString('utf-8', 0, bytesRead).split('\n')) {
+        const m = /^([0-9a-f]{40,64}) ([0-9a-f]{40,64}) .*> (\d+) [+-]\d{4}(?:\t|$)/.exec(line);
+        if (m && Number(m[3]) >= since) { tips.add(m[1]!); tips.add(m[2]!); }
+      }
+    } catch { /* raced with an expiry */ } finally {
+      await fh.close();
+    }
+  }
+  return [...tips].filter((t) => !/^0+$/.test(t));
+}
+
 /**
- * What a gc would really keep: the bytes of the objects a ref or the index reaches, without the
- * branches that gc drops first (`droppedBranches`). A repo that is mostly dead history needs far
- * less room than its packs take, and is the one whose gc matters most: 9.5 GB of packs held 1.7 GB
- * on the box that filled up on 2026-08-12. Read only. A walk of the whole history (the one gc makes
- * itself), so it is asked only when the packs' own size does not fit. Null: git could not say
- * (older than 2.31, or out of time).
+ * What a gc would really keep: the bytes of the objects a ref, the index or a young reflog entry
+ * reaches, without the branches that gc drops first (`droppedBranches`). A repo that is mostly dead
+ * history needs far less room than its packs take, and is the one whose gc matters most: 9.5 GB of
+ * packs held 1.7 GB on the box that filled up on 2026-08-12. Read only. A walk of the whole history
+ * (the one gc makes itself), so it is asked only when the packs' own size does not fit. Null: git
+ * could not say (older than 2.31, or out of time).
  */
-export async function reachableBytes(repoDir: string, droppedBranches: readonly string[]): Promise<number | null> {
-  const excludes = droppedBranches
-    .filter((b) => /^[\w.-]+$/.test(b))
-    .map((b) => `--exclude=refs/heads/${b} `).join('');
+export async function reachableBytes(repoDir: string, gitDir: string, droppedBranches: readonly string[]): Promise<number | null> {
   try {
-    const out = await execGitGroup(
-      `nice -n 10 git rev-list --objects --disk-usage --indexed-objects ${excludes}--all`,
-      { cwd: repoDir, timeout: 15 * 60_000 },
+    const tips = await youngReflogTips(gitDir, droppedBranches);
+    const out = await execGitArgsGroup(
+      ['rev-list', '--objects', '--disk-usage', '--ignore-missing', '--indexed-objects', ...droppedBranches.map((b) => `--exclude=refs/heads/${b}`), '--all', '--stdin'],
+      { cwd: repoDir, timeout: 15 * 60_000, input: tips.map((t) => `${t}\n`).join(''), holdsNoLock: true },
     );
-    const bytes = Number(out.trim());
-    return out.trim() !== '' && Number.isFinite(bytes) ? bytes : null;
+    const bytes = Number(out);
+    return out !== '' && Number.isFinite(bytes) ? bytes : null;
   } catch {
     return null;
   }

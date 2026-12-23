@@ -458,6 +458,8 @@ as_walnut git -C "$HUB_REPO" config http.receivepack true
 #      pushes arriving through some future non-walnut path.
 # gc.auto=0 on purpose: the timer/hook own gc; git's own heuristics must not
 # compete with them (same policy as the Mac-side data repo).
+# Both ask for disk room first, in the hub's pre-auto-gc hook, which the server
+# writes (src/integrations/git-hub-gc.ts).
 as_walnut git -C "$HUB_REPO" config gc.auto 0
 as_walnut git -C "$HUB_REPO" config maintenance.auto false
 cat > /etc/systemd/system/walnut-hub-gc.service <<UNIT
@@ -466,8 +468,6 @@ Description=GC the walnut data hub bare repo (defense against pack accumulation)
 [Service]
 Type=oneshot
 User=$WALNUT_USER
-# A gc writes the new pack beside the old ones: skipped (not failed) while the disk cannot hold both.
-ExecCondition=/bin/sh -c 'test "\$\$(df -Pk "$HUB_REPO" | tail -n 1 | tr -s " " | cut -d" " -f4)" -gt "\$\$(du -sk "$HUB_REPO/objects" | cut -f1)"'
 ExecStart=$GIT_BIN -C $HUB_REPO -c gc.auto=6700 -c gc.autoPackLimit=8 -c repack.writeBitmaps=true gc --auto --quiet
 Nice=10
 UNIT

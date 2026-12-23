@@ -9,33 +9,67 @@
  * 50 is far too lax for a push-every-30s repo) and write bitmaps so fetch stays O(refs). gc
  * self-daemonizes (setsid): spawn-and-forget, it never blocks a request.
  *
- * It rewrites every pack once it does act, so it is skipped while the disk has no room for that
- * (git-repack-room.ts). The next push asks again, and the daily pass (git-maintenance.ts), which
- * measures what the hub really needs and frees what it can meanwhile, keeps its own wait.
+ * Once it does act it rewrites every pack, which takes the hub's size a second time on the disk
+ * (git-repack-room.ts). The check for that room is the hub's own `pre-auto-gc` hook: git runs it
+ * before every `gc --auto` that would act, whoever asked, so the box's 6-hourly systemd timer
+ * (scripts/cloud/setup.sh), which this server does not start, is held too. A gc it holds back is
+ * asked for again by the next push, and the daily pass (git-maintenance.ts), which measures what the
+ * hub really needs and frees what it can meanwhile, keeps its own wait.
  */
 
+import { randomBytes } from 'node:crypto';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { spawn } from '../lib/spawn-off-thread.js';
+import { noteDiskWrite } from '../core/observability/disk-writes.js';
 import { gitChildEnv } from '../lib/git-env.js';
 import { log } from '../logging/index.js';
-import { estimateLooseBytes } from './git-loose-space.js';
-import { packBytesToRewrite, readDisk, repackFloor, type ReadDisk } from './git-repack-room.js';
+import { LAST_RESORT_MAX_BYTES, LAST_RESORT_PCT, SMALL_SHARE } from './git-repack-room.js';
 
-/** Said once per wait, not once per push (one every 30 s). */
-let waiting = false;
+const HOOK_MARKER = '# Written by the Walnut server (git-hub-gc.ts); rewritten when it changes.';
 
-/** Starts the hub's `gc --auto` when its disk has room for a full repack. Never throws. */
-export async function autoGcHub(hubRepo: string, read: ReadDisk = readDisk): Promise<'started' | 'no-room' | 'failed'> {
+/** repackFloor's last resort in shell, in KiB. A hook runs in the bare repo's own folder. A size it cannot read refuses nothing. */
+export const PRE_AUTO_GC_HOOK = `#!/bin/sh
+${HOOK_MARKER}
+# A gc writes the new pack beside the old ones: no gc while the disk cannot hold both.
+need=$(du -sk objects 2>/dev/null | cut -f1)
+set -- $(df -Pk objects 2>/dev/null | tail -n 1)
+total=$2 avail=$4
+case "$need$total$avail" in ''|*[!0-9]*) exit 0 ;; esac
+[ -n "$need" ] && [ -n "$total" ] && [ -n "$avail" ] || exit 0
+[ $((need * ${Math.round(1 / SMALL_SHARE)})) -le "$avail" ] && exit 0
+floor=$((total * ${LAST_RESORT_PCT} / 100))
+[ "$floor" -gt ${LAST_RESORT_MAX_BYTES / 1024} ] && floor=${LAST_RESORT_MAX_BYTES / 1024}
+[ $((avail - need)) -ge "$floor" ]
+`;
+
+/** Puts the hook in the hub. A `pre-auto-gc` someone else wrote is left as it is. Throws when it cannot be written. */
+export async function ensureHubGcHook(hubRepo: string): Promise<'ready' | 'custom'> {
+  const hook = path.join(hubRepo, 'hooks', 'pre-auto-gc');
+  const now = await fsp.readFile(hook, 'utf-8').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  if (now === PRE_AUTO_GC_HOOK) return 'ready';
+  if (now !== null && !now.includes(HOOK_MARKER)) return 'custom';
+  await fsp.mkdir(path.dirname(hook), { recursive: true });
+  const tmp = `${hook}.${process.pid}-${randomBytes(4).toString('hex')}`;
   try {
-    const disk = await read(hubRepo);
-    if (disk) {
-      const needBytes = packBytesToRewrite(hubRepo) + await estimateLooseBytes(hubRepo);
-      if (disk.freeBytes - needBytes < repackFloor(needBytes, disk, true)) {
-        if (!waiting) log.web.warn('hub gc --auto waits: not enough free disk for a full repack', { needBytes, freeBytes: disk.freeBytes });
-        waiting = true;
-        return 'no-room';
-      }
-    }
-    waiting = false;
+    await fsp.writeFile(tmp, PRE_AUTO_GC_HOOK, 'utf-8');
+    noteDiskWrite(hook, PRE_AUTO_GC_HOOK.length);
+    await fsp.chmod(tmp, 0o755); // explicit: git skips a hook that is not executable
+    await fsp.rename(tmp, hook);
+  } catch (err) {
+    await fsp.rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
+  return 'ready';
+}
+
+/** Starts the hub's `gc --auto`, its hook in place first. Never throws. */
+export async function autoGcHub(hubRepo: string): Promise<void> {
+  try {
+    await ensureHubGcHook(hubRepo);
     const gc = spawn('git', [
       '-C', hubRepo,
       '-c', 'gc.auto=6700', '-c', 'gc.autoPackLimit=8', '-c', 'repack.writeBitmaps=true',
@@ -43,9 +77,7 @@ export async function autoGcHub(hubRepo: string, read: ReadDisk = readDisk): Pro
     ], { stdio: 'ignore', detached: true, env: gitChildEnv() });
     gc.on('error', (err) => log.web.warn('hub gc --auto failed to spawn', { error: err.message }));
     gc.unref();
-    return 'started';
   } catch (err) {
-    log.web.warn('hub gc --auto failed to start', { error: err instanceof Error ? err.message : String(err) });
-    return 'failed';
+    log.web.warn('hub gc --auto not started', { error: err instanceof Error ? err.message : String(err) });
   }
 }
