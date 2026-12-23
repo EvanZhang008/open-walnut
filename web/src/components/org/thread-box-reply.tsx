@@ -94,18 +94,17 @@ export function useDecisionWordsBack(threadId: string, decision: { key: string }
   }, [threadId, open]);
 }
 
-/** The words he left in the card's own field for this decision, into its Reply as it opens; false while that field keeps something of its own. */
-function takeCardWords(t: OrgThread, into: string, card: Element | null | undefined): boolean {
-  if (card?.querySelector('.is-card-field img, .ask-card > .ask-card-answer .org-answer-words img')) return false;
+/** The words he left in the card's own field for this decision, into its Reply as it opens; they stay while that field keeps something of its own (a picture, words for another question). */
+function takeCardWords(t: OrgThread, into: string, card: Element | null | undefined): void {
+  if (card?.querySelector('.is-card-field img, .ask-card > .ask-card-answer .org-answer-words img')) return;
   const from = cardDraftKey(t.id), words = shownDraft(from);
-  if (!words.trim()) return true;
+  if (!words.trim()) return;
   const begun = parsedLock(readDraftJson<unknown>(cardTargetKey(t.id)));
-  if ((begun && !sameLock(begun, lockOf(decisionOf(t)))) || shownDraft(into).trim()) return false;
+  if ((begun && !sameLock(begun, lockOf(decisionOf(t)))) || shownDraft(into).trim()) return;
   writeDraftJson(begunKey(into), lockOf(decisionOf(t)));
   writeDraft(into, words);
   clearDraft(from);
   clearDraft(cardTargetKey(t.id));
-  return true;
 }
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them). */
@@ -120,14 +119,14 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const decides = b.kind === 'decision';
   const begun = () => parsedLock(readDraftJson<unknown>(begunKey(draft)));
   const [gone, setGone] = useState(false);
-  // One place to write under a decision: the card's own field, empty, is not drawn while this one is open (2026-12-23: two fields with the same words, one above the other).
-  const [alone, setAlone] = useState(() => decides && open && !shownDraft(cardDraftKey(t.id)).trim());
-  const only = open && alone;
+  // One place to write: the card's own field gives way while this one is open, and stands again the moment it holds
+  // anything (his words back from a send that failed, a picture, words brought in): card-field-slot.ts watchField.
   useLayoutEffect(() => {
-    if (!slot || !only) return undefined;
-    slot.replying(true);
-    return () => slot.replying(false);
-  }, [slot, only]);
+    if (!slot || !open) return undefined;
+    const card = keyRef.current?.closest('[data-testid="org-thread"]') ?? null;
+    slot.replying(true, card);
+    return () => slot.replying(false, card);
+  }, [slot, open]);
   useEffect(() => { if (presses) goTo(fieldIn(root.current)); }, [presses]);
   if (!to || b.part) return { key: null, field: null };
   // Words or a picture in it: kept, never closed away.
@@ -138,7 +137,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     // The decision's own field drawn in this box already (threads_keys_below off, a card of a task below): that one.
     const own = decides ? fieldIn(keyRef.current?.closest('[data-testid="org-thread-entry"]')) : null;
     if (own && (insideAwayHome(own) || getComputedStyle(own).visibility !== 'hidden')) { goTo(own); return; }
-    setAlone(decides && takeCardWords(t, draft, keyRef.current?.closest('[data-testid="org-thread"]')));
+    if (decides) takeCardWords(t, draft, keyRef.current?.closest('[data-testid="org-thread"]'));
     setOpen(true);
     setPresses((n) => n + 1);
   };

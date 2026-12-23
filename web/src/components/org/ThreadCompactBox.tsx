@@ -34,13 +34,15 @@ import { boxGreyed } from './ack-stay';
 import { useBoxStay } from './stay-label';
 import { ACK_WORD } from './stay-words';
 import { Bubble } from './thread-bubble';
-import { ackAllNow, ackAnswersPatch, ackRepliesLabel } from './thread-card-ack';
+import { ackAllNow, ackAnswersPatch, ackRepliesLabel, boxesAckAll } from './thread-card-ack';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
 import { compactOwnKey, foldView, partAcked, partHead, type CompactFold } from './thread-compact-model';
 import { HandedTo } from './thread-handed-to';
 import { useAckStaysFor } from './ack-stay-store';
 import { useKeysBelow } from './keys-below';
+import { cardKeyBoxes } from './CardAckAll';
+import { useConversations } from './ConversationStatus';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import type { CardLeave } from './useLeaveCard';
 import '@/styles/thread-compact.css';
@@ -52,7 +54,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   status?: ReactNode;
   fold: CompactFold<OrgThreadMessage>; t: OrgThread; now: number; leave: CardLeave; tasks: readonly Task[];
   /** The card it is drawn in: its boxes and whether it draws its own "Acknowledge n replies" (CardAckAll.tsx reads the same). */
-  card: { boxes: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open'>; compact: boolean; decides: boolean };
+  card: { boxes: Pick<CardBoxes<OrgThreadMessage>, 'decision' | 'open'>; compact: boolean; decides: boolean; /** Its last row has only tools (a held ask, a task below's letter): no key of the card's. */ noKey?: boolean };
   /** A box's words (the combined ones too, as its newest reply's), drawn as every box draws its answer: the boxes' own renderer. */
   words: (b: Box, text: string) => ReactNode;
   /** With the chat beside the card: a click on his bubble shows that message there. */
@@ -72,6 +74,9 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   // With its keys at its bottom the card's key waits for answers read to their end, and these are folded: always its own.
   const cardReads = below ? null : ackAllNow(t, card.boxes, { compact: card.compact, decides: card.decides }, greyed)?.patch.ack_answers ?? null;
   const own = compactOwnKey(fold.acks, cardReads, greyed);
+  // One count on a card (2026-12-23, "Acknowledge 16 replies" beside "Acknowledge 17 replies"): where the card's key counts, this one is its message's, as every other's.
+  const conv = useConversations(t);
+  const cardCounts = below && !card.noKey && !!boxesAckAll(t, cardKeyBoxes(conv, card.boxes, greyed), { compact: card.compact });
   // Acknowledged while the card stays for him: greyed in place, with the greyed box's own word and Undo.
   const stay = useBoxStay(t.id, newest.ack?.id, newest.ack?.at);
   const n = fold.parts.length;
@@ -111,7 +116,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
         <span className="org-thread-box-end">
           {reply.key}
           {stay.label}
-          {own && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-compact-ack" data-n={own.n} onClick={() => void leave.patch(ackAnswersPatch(own.acks))}>{ackRepliesLabel(own.n)}</button>}
+          {own && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-compact-ack" data-n={own.n} onClick={() => void leave.patch(ackAnswersPatch(own.acks))}>{cardCounts ? 'Acknowledge' : ackRepliesLabel(own.n)}</button>}
         </span>
       </div>
       {reply.field}

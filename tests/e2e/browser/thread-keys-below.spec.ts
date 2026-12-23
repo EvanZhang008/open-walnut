@@ -301,15 +301,29 @@ const greyedRowFaults = (box: Locator) => box.evaluate((el) => {
 })
 
 /** One status: its Reply opens one focused field under the row, and Escape closes it with the focus back on the key. */
-async function opensThere(page: Page, box: Locator, what: string): Promise<void> {
+async function opensThere(page: Page, card: Locator, box: Locator, what: string, shot?: string): Promise<void> {
   await bring(box, 'end')
   await expect(replyKey(box), what).toBeVisible()
   await replyKey(box).click()
   await expect(replyField(box), what).toBeFocused()
   await expect(box.locator('textarea'), `${what}: one field`).toHaveCount(1)
+  // One place to write on the card, and it is plain which: its own edge a clear grey, no ring (UI rule 19), its key pressed.
+  await expect(cardField(card), `${what}: the card's own field gives way`).toBeHidden()
+  await expect.poll(() => replyField(box).evaluate((el) => {
+    const edge = getComputedStyle(el.closest('.wn-input')!), probe = el.closest('.org-thread')!.appendChild(document.createElement('i'))
+    probe.style.color = 'var(--fg-muted)'
+    const grey = getComputedStyle(probe).color
+    probe.remove()
+    return [edge.borderTopColor === grey, edge.boxShadow]
+  }), `${what}: its edge`).toEqual([true, 'none'])
+  // The keys left alone in the card's last row keep its whole width: no patch of ground over a message.
+  const row = (await card.locator(':scope > .ask-card-answer, :scope > .org-thread-ask, :scope > .ask-card > .ask-card-answer').first().boundingBox())!, whole = (await card.boundingBox())!
+  expect(row.width, `${what}: the last row`).toBeGreaterThan(whole.width - 40)
+  if (shot) await still(page, card, shot, page.viewportSize()!.width as Width)
   await page.keyboard.press('Escape')
   await expect(replyField(box), what).toHaveCount(0)
   await expect(replyKey(box), what).toBeFocused()
+  await expect(cardField(card), `${what}: closed, the card's own field is back`).toBeVisible()
 }
 /** His words in the decision's own Reply answer it: it is stored as answered, never as a reply beside an open question. */
 /** The answer stored on a decided thread: one message, never filed as a reply under another. */
@@ -529,10 +543,23 @@ for (const width of WIDTHS) {
     const id = threadId(width, REPLY)
     const card = await openCard(page, width, id)
     await showEarlier(card)
-    for (const part of PARTS) await opensThere(page, boxOf(card, msg(width, REPLY, part)), part)
-    // The decision's words have the card's one field already: its Reply goes there, and opens no second.
+    for (const part of PARTS) await opensThere(page, card, boxOf(card, msg(width, REPLY, part)), part, part === 'short' ? '6a-reply-message' : undefined)
     await bring(decisionBox(card), 'end')
-    await opensThere(page, decisionBox(card), 'decision')
+    await opensThere(page, card, decisionBox(card), 'decision', '6b-reply-decision')
+
+    // The card's own field gives way only while it holds nothing: words in it stay in sight beside an open Reply.
+    const short0 = boxOf(card, msg(width, REPLY, 'short'))
+    await cardField(card).fill('Kept in the card')
+    await bring(short0, 'end')
+    await replyKey(short0).click()
+    await expect(replyField(short0)).toBeFocused()
+    await expect(cardField(card), 'his words in it stay in sight').toBeVisible()
+    await cardField(card).fill('')
+    await expect(cardField(card), 'nor does it go while he is in it').toBeVisible()
+    await replyField(short0).focus()
+    await expect(cardField(card), 'empty, it gives way').toBeHidden()
+    await page.keyboard.press('Escape')
+    await expect(cardField(card)).toBeVisible()
 
     const snoozed = msg(width, REPLY, 'snoozed'), acknowledged = msg(width, REPLY, 'old')
     const words = 'Bone meal, or the compost we have?'
@@ -602,10 +629,10 @@ for (const width of WIDTHS) {
     await still(page, card, '8-below-decision', width)
     await endsWithFieldThenBatch(card, width)
     await still(page, card, '9-below-end', width)
-    await opensThere(page, decisionBox(card), 'decision')
+    await opensThere(page, card, decisionBox(card), 'decision', '6c-reply-decision-below')
 
     const re = msg(width, BELOW, 'old'), words = 'Then we leave the small one this year.'
-    await opensThere(page, boxOf(card, msg(width, BELOW, 'short')), 'read')
+    await opensThere(page, card, boxOf(card, msg(width, BELOW, 'short')), 'read')
     await bring(boxOf(card, re), 'end')
     await replyKey(boxOf(card, re)).click()
     await replyField(boxOf(card, re)).pressSequentially(words)

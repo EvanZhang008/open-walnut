@@ -5,6 +5,7 @@
  * new-decision rule. Invented garden data (the merge's carry: thread-one-matter-merge.test.ts).
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { marked } from 'marked'
 import { matterCandidates, mergedSubjectOf, resetOneMatterForTests, sameMatter, MATTER_PAIRS, MATTER_READ_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
 import { earlierResultOf, setCardCheck, setOneMatter, takesNewCard, withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
@@ -203,6 +204,16 @@ describe('which cards it reads', () => {
 })
 
 describe('the earlier result under a new decision', () => {
+  it('a table in it stays a table: its lines are kept, whole or cut, in one note, and what comes after it is no row of it', () => {
+    const table = 'Two motors were tried.\n\n| Motor | Hours |\n| --- | --- |\n| Old | 12 |\n| New | 90 |\n\nThe new one runs cooler.'
+    const note = (w: string) => w.split('**Earlier on this card:** ')[1]!
+    expect(note(withEarlier('Pick: A or B.', table, THREAD_REPLY_MAX))).toBe(table.replace(/\n\n/g, '\n \n'))
+    const drawn = marked.parse(note(withEarlier('Pick: A or B.', table, THREAD_REPLY_MAX))) as string
+    expect([drawn.match(/<tr>/g)?.length, /<p>The new one runs cooler\.<\/p>/.test(drawn)]).toEqual([3, true])
+    const long = note(withEarlier('Pick: A or B.', `${table}\n\n${'More on it. '.repeat(60)}`, THREAD_REPLY_MAX))
+    expect(long.startsWith('Two motors were tried.\n \n| Motor | Hours |\n| --- | --- |\n| Old | 12 |')).toBe(true)
+    expect([long.length <= EARLIER_MAX, long.endsWith('\u2026'), long.includes('\n\n')]).toEqual([true, true, false])
+  })
   it('keeps it as one short note, cut first, never twice', () => {
     const s = withEarlier('Pick the vent motor: A or B.', 'The old motor failed twice this week.', THREAD_REPLY_MAX)
     expect(s).toBe('Pick the vent motor: A or B.\n\n**Earlier on this card:** The old motor failed twice this week.')

@@ -27,7 +27,7 @@ import { heldResult } from './thread-words-over.js';
 import { wroteSinceNeeds } from './thread-return.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
 import { cutEnd } from '../text-cut.js';
-import { cardSummaryOf, withoutEarlier } from './reply-earlier-of.js';
+import { cardSummaryOf, earlierLines, withoutEarlier } from './reply-earlier-of.js';
 import { EARLIER_MAX } from './thread-answer-max.js';
 
 // The switch's cache is its own module (one-matter-switch.ts), so another switch can read it with no rule module.
@@ -184,9 +184,7 @@ export function withEarlier(summary: string, earlier: string | undefined, max: n
   const head = headFor(main, before);
   const room = Math.min(EARLIER_MAX, max - main.length - head.length - 3);
   if (room < 40) return main;
-  const points = Array.from(flat(before));
-  const cut = points.length <= room ? points.join('') : `${points.slice(0, room - 1).join('').trimEnd()}\u2026`;
-  return `${main}\n\n${head} ${cut}`;
+  return `${main}\n\n${head} ${earlierLines(before, room)}`;
 }
 
 /**

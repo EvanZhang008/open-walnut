@@ -60,7 +60,7 @@ const CALLS = FILES.filter(({ src }) => /import \{[^}]*\bclipTo\b[^}]*\} from '\
 /** Files under src/core/org that cut with the store's shape themselves, and why that is no store cut the replay misses. */
 const OWN_CUTS: Record<string, string> = {
   'organize/stale.action.ts': 'a task\'s title as a name in the Organize preview\'s answer (whoTitle, WHO_TITLE_MAX): said in a confirm and never written on a thread, so no stored words carry this cut',
-  'reply-earlier-of.ts': 'the earlier note cut at EARLIER_MAX from the flattened words, by code points: replayed by cutFormsOf on the flattened part',
+  'reply-earlier-of.ts': 'the earlier note (oneNote), by code points: cut at EARLIER_MAX it is replayed by cutFormsOf; cut to the room left under a summary (thread-one-matter.ts) it is a length no cap fixes, so never a part\'s whole box',
   'threads-held.ts': 'a title or task name cut for a session hint about held threads: never stored on a card',
   'recent-work.ts': 'a line of recent work cut for the node\'s prompt: never a box\'s words',
   'team-news.ts': 'a title cut for a team news line (shortTitle): never a box\'s words',
@@ -70,7 +70,6 @@ const OWN_CUTS: Record<string, string> = {
   'thread-node-close.ts': 'why the node closed a thread, one line: never a box\'s words',
   'thread-owed.ts': 'his question\'s first words quoted in a close\'s refusal to the node: never a box\'s words',
   'organize/guards.ts': 'a thread\'s title cut for the sentence of a refusal (titleSaid): never stored on a card',
-  'thread-one-matter.ts': 'the earlier note cut to the room left under a summary (at most EARLIER_MAX): a length no cap fixes, so never a part\'s whole box',
 }
 const OWN_CUT = /\.slice\(0, *[\w.]+ *- *1\)(?:\.join\(''\))?\.trimEnd\(\)\}(?:\u2026|\\u2026)/
 

@@ -33,6 +33,11 @@ export function ackEachBox(leave: Pick<CardLeave, 'patch'>, p: OrgThreadPatch): 
   for (const a of p.ack_answers ?? []) void leave.patch(ackAnswersPatch([a]), a.id);
 }
 
+/** The boxes the card's key reads and counts, with its keys at its bottom: only what asks him to read, or he greyed; a message put aside or on its way is a grey line with no key of its own. Pure. */
+export function cardKeyBoxes<B extends Pick<CardBoxes, 'decision' | 'open'>>(conv: ReturnType<typeof useConversations>, card: B, greyed: (a: { id: string; at: string }) => boolean): B {
+  return { ...card, open: card.open.filter((b) => (b.ack && greyed(b.ack)) || !quietBox(conv, card, b)) };
+}
+
 export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   t: OrgThread;
   boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>;
@@ -48,9 +53,8 @@ export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
   const names = useCardNames();
   const earlierOpen = !!useContext(CardEarlierOpen)?.[0];
   const greyed = (a: { id: string; at: string }) => boxGreyed(m, t.id, a.id, a.at);
-  // Only what asks him to read: a message put aside or on its way is a grey line with no key of its own.
   const conv = useConversations(t);
-  const boxes = below ? { ...card, open: card.open.filter((b) => (b.ack && greyed(b.ack)) || !quietBox(conv, card, b)) } : card;
+  const boxes = below ? cardKeyBoxes(conv, card, greyed) : card;
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
   if (!boxesAckAll(t, boxes, opts)) return null;
   // Those he has not greyed: the count follows his presses one by one, down to one.

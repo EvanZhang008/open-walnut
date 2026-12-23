@@ -258,6 +258,14 @@ describe('the combined box on a thread card', () => {
     expect(new Set(keys).size).toBe(keys.length)
   })
 
+  it('with the keys at the bottom one key counts: the card\'s, and the combined box\'s is a message\'s own; alone on the card, it counts', async () => {
+    await draw(heater(4), { ...ON, threads_keys_below: true })
+    expect(all('button').map(words).filter((w) => w.startsWith('Acknowledge'))).toEqual(['Acknowledge', 'Acknowledge', 'Acknowledge 4 replies'])
+    await draw(heater(3), { ...ON, threads_keys_below: true })
+    expect(words(one('[data-testid="org-thread-compact-ack"]'))).toMatch(/^Acknowledge/)
+    expect(all('button').map(words).filter((w) => /^Acknowledge \d/.test(w))).toEqual(['Acknowledge 3 replies'])
+  })
+
   it('greyed after his Acknowledge of its replies: the box greyed, no key on it, the fold still opens', async () => {
     const t = heater(4)
     const parts = [ref(0), ref(1), ref(2)]

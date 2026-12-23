@@ -31,7 +31,7 @@ export function clipTo(s: string, max: number): string {
  * Every cap the store cuts words with (clipTo; threads-model.ts clip, and the held, choice and letter
  * threads): the summary, an answer, a message, an opener, a title, an ask, a label, a quoted answer,
  * a stand-in title, and the earlier note's head (reply-earlier-of.ts cuts it the same way, from the
- * flattened words). Guard: tests/core/org/store-cut-caps.test.ts reads the callers from the source and
+ * words as one note, oneNote; before 2026-12-23 from the flattened words). Guard: tests/core/org/store-cut-caps.test.ts reads the callers from the source and
  * fails on a cap not listed here.
  */
 export const STORE_CUT_CAPS: readonly number[] = [
@@ -48,16 +48,23 @@ export const STORE_CUT_CAPS: readonly number[] = [
 const flat = (s: string) => s.replace(/\s+/gu, ' ').trim();
 
 /**
+ * `s` as one note: its lines as written, each run of empty lines one line that holds a space. Markdown reads
+ * that as an empty line (a sentence after a table is no row of it), and the readers that end a note at an
+ * empty line (one-record-look.ts notesOf) do not. How the earlier note keeps words (reply-earlier-of.ts). Pure.
+ */
+export const oneNote = (s: string): string => s.trim().replace(/\r?\n(?:[ \t]*\r?\n)+/g, '\n \n');
+
+/**
  * The forms the store's cut can give of `whole`, spaces flattened: clipTo at every cap of
- * STORE_CUT_CAPS it is longer than, of the words as written and of them flattened (the earlier note
- * flattens before it cuts); only those keeping at least `min` characters before the mark, so a few
+ * STORE_CUT_CAPS it is longer than, of the words as written, as one note and flattened (the
+ * earlier note's cut, now and before 2026-12-23); only those keeping at least `min` characters before the mark, so a few
  * shared opening words are never the same words. Computed once per part, then looked up per box. Pure.
  */
 export function cutFormsOf(whole: string, min: number): ReadonlySet<string> {
   const out = new Set<string>();
-  const flatWhole = flat(whole);
+  const forms = new Set([whole, oneNote(whole), flat(whole)]);
   for (const cap of STORE_CUT_CAPS) {
-    for (const w of [whole, flatWhole]) {
+    for (const w of forms) {
       if (w.trim().length <= cap) continue;
       const cut = flat(clipTo(w, cap));
       if (cut.length - CUT_MARK.length >= min) out.add(cut);

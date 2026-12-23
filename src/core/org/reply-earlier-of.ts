@@ -8,7 +8,7 @@
 import { descriptionOf, EARLIER_NOTE, flat } from './thread-reply-view.js';
 import { summaryUnread } from './thread-view.js';
 import { heldResult } from './thread-words-over.js';
-import { EARLIER_MAX, THREAD_REPLY_MAX } from './thread-answer-max.js';
+import { EARLIER_MAX, oneNote, THREAD_REPLY_MAX } from './thread-answer-max.js';
 import type { OrgThread } from './thread-types.js';
 import { cutEnd } from '../text-cut.js';
 
@@ -27,6 +27,16 @@ export function cardSummaryOf(t: Pick<OrgThread, 'reply' | 'replyAt' | 'wordsOve
 }
 
 /**
+ * Earlier words as the note keeps them, at most `room` characters with the cut mark: line by line as
+ * written, so a table or a list stays one (2026-12-23: flattened to one line, a table read as bars and
+ * dashes), in one note (thread-answer-max.ts oneNote). Pure.
+ */
+export function earlierLines(words: string, room: number): string {
+  const points = Array.from(oneNote(words));
+  return points.length <= room ? points.join('') : `${points.slice(0, room - 1).join('').trimEnd()}\u2026`;
+}
+
+/**
  * The earlier description to keep under a new part, as its bounded note, or undefined (see
  * reply-earlier.ts). `handing`: the write hands a decision to him with threads_card_check on. Pure.
  */
@@ -39,6 +49,5 @@ export function replyEarlierOf(cur: OrgThread, part: string, handing = false): s
   if ([cur.opener?.text, ...cur.messages.map((m) => m.answer?.text)].some((x) => !!x && flat(x).includes(key))) return undefined;
   // A summary only the card holds stays whole; a part (said in the chat already) keeps its head.
   if (cur.replyIs !== 'reply') return said.slice(0, cutEnd(said, THREAD_REPLY_MAX));
-  const points = Array.from(key);
-  return points.length <= EARLIER_MAX ? key : `${points.slice(0, EARLIER_MAX - 1).join('').trimEnd()}…`;
+  return earlierLines(said, EARLIER_MAX);
 }

@@ -386,7 +386,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} reply={reply} now={now} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
-    <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
+    <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
     <BoxLine key={b.key} b={b} t={t} now={now} starts={b === newestRead} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
   ));
@@ -416,6 +416,8 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   const newestRead = shown.length === 1 && shown[0]!.earlier ? shown[0]!.b : null;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew({ earlier: hidden });
+  // The dot stays one plain dot (UI rule 17); pointed at, its row says what it means (2026-12-23, "what is this red dot").
+  const dotSays = fresh > 0 && !earlierOpen ? `${fresh} here you have not read` : undefined;
   // A formal thread's Load earlier sits above the box he pressed: while his stay holds the card it is
   // drawn only if it was at his press (useStayHeld). What his press read is behind it now (the old words
   // of a box the stay draws greyed as he saw them), and a row coming in would push that box down
@@ -436,7 +438,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
           "Hide earlier", and the dot the entry's alone (one signal per thing). */}
       {formal && earlierRow && (
         <div className="org-thread-boxes-earlier-row is-top">
-          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={loadEarlierName(earlierOpen, hidden.length, fresh)} onClick={foldEarlier}>
+          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={loadEarlierName(earlierOpen, hidden.length, fresh)} title={dotSays} onClick={foldEarlier}>
             {earlierOpen ? 'Hide earlier' : 'Load earlier'} {'\u00b7'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>
           </DisclosureButton>
         </div>
@@ -455,7 +457,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
           drawn and one taken away, which the close motion holds until his copy leaves the flow (leave-own-rows.ts). */}
       {!formal && earlierRow && (
         <div className="org-thread-boxes-earlier-row">
-          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(hidden.length, fresh)} onClick={() => setEarlierOpen(!earlierOpen)}>
+          <DisclosureButton expanded={earlierOpen} className="org-thread-toggle" data-testid="org-thread-history" aria-controls={earlierId} aria-label={earlierName(hidden.length, fresh)} title={dotSays} onClick={() => setEarlierOpen(!earlierOpen)}>
             {/* The count and its unread dot are one row per pair of numbers: his Acknowledge takes the old one away whole.
                 Open, the dot is the entry's alone (one signal per thing); the name says it either way. */}
             Earlier {'·'} <span key={`${hidden.length}-${fresh}`}><span data-testid="org-thread-count">{hidden.length}</span>{fresh > 0 && !earlierOpen && <i className="task-unread-dot org-thread-earlier-unread" aria-hidden="true" data-testid="org-thread-earlier-unread" />}</span>

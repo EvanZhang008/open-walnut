@@ -450,7 +450,7 @@ describe('a card waiting on his decision: some key always reads the combined rep
     // The boxes never work it out themselves.
     const boxes = code('thread-card-boxes.tsx')
     expect(boxes).not.toMatch(/decides:\s*!!boxes\.decision/)
-    expect(boxes).toMatch(/card=\{\{ boxes, compact: !!compact, decides \}\}/)
+    expect(boxes).toMatch(/card=\{\{ boxes, compact: !!compact, decides, noKey: /)
     expect(boxes).toMatch(/^\s*decides: boolean;$/m)
     // The node's own card: one value, to both.
     const org = code('OrgThreads.tsx')
