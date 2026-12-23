@@ -124,7 +124,8 @@ describe('a reply the readback check held stays in the live chat', () => {
       bus.emit(EventNames.SESSION_RESULT, { sessionId: SID, result: ADDED }, ['*'], { source: 'session-runner' })
       await phone.until('turn-end', ends)
       expect(phone.frames.filter((f) => f.event === 'reply-sent-back')).toEqual([])
-      expect(phone.frames.filter((f) => f.event === 'text-delta').map((f) => f.data.delta).join('')).toBe(HELD + ADDED)
+      // The words after a kept answer begin a paragraph of their own (src/web/session-event-sse.ts).
+      expect(phone.frames.filter((f) => f.event === 'text-delta').map((f) => f.data.delta).join('')).toBe(`${HELD}\n\n${ADDED}`)
     } finally { phone.close() }
   })
 })

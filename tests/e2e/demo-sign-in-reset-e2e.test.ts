@@ -488,7 +488,11 @@ describe('Demo sign-in admission source ratchet', () => {
     expect(command.body).toContain('export HOME=\\(quote(home))\\n\\(record)exec /usr/bin/env -i ')
 
     // The demo branch checks admission before writing or opening anything, and passes its record.
-    const handler = swift.slice(swift.indexOf('func userContentController('), swift.indexOf('static func acceptingDirectoryReady('))
+    const handler = swift.slice(swift.indexOf('func openSignIn('), swift.indexOf('static func acceptingDirectoryReady('))
+    // The page's own handler comes to it only past its check of who asks.
+    const page = swift.slice(swift.indexOf('func userContentController('))
+    expect(page.indexOf('message.body as? String == "sign-in" else {')).toBeGreaterThan(0)
+    expect(page.indexOf('openSignIn(replyHandler: replyHandler)')).toBeGreaterThan(page.indexOf('message.body as? String == "sign-in" else {'))
     const ready = handler.indexOf('acceptingDirectoryReady(accepting)')
     expect(ready).toBeGreaterThanOrEqual(0)
     for (const later of ['createDirectory(', 'writeNewScript(', 'NSWorkspace.shared.open(']) {
