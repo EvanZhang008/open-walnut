@@ -3,8 +3,7 @@
    12 to 14px; these rules size them to the text they sit in. Existing tokens only. */
 .vd-cat-icon { display: inline-flex; align-items: center; flex-shrink: 0; }
 .vd-cat-icon svg { width: 11px; height: 11px; }
-.vd-sc-x, .vd-search-clear { display: inline-flex; align-items: center; justify-content: center; }
-.vd-search-clear svg { width: 11px; height: 11px; }
+.vd-sc-x { display: inline-flex; align-items: center; justify-content: center; }
 /* The applied filters under the /tasks toolbar: the filter row's chips (filter-bar-row.css
    .fb-chip, drawn by StaticFilterChip), then Clear. They start on the toolbar's column
    (tasks-page.css .tp-toolbar, 20 px), as the table's head does. */

@@ -8560,11 +8560,6 @@ body.walnut-dragging {
   flex: 1; min-width: 0; background: none; border: none; outline: none;
   font-size: var(--font-size-md); color: var(--fg);
 }
-.vd-search-clear {
-  background: none; border: none; color: var(--fg-muted); cursor: pointer;
-  font-size: 14px; line-height: 1; padding: 2px 6px; border-radius: var(--radius-full);
-}
-.vd-search-clear:hover { color: var(--fg); background: var(--bg-secondary); }
 
 /* Filter sentence: plain words + removable value chips */
 .vd-sentence {

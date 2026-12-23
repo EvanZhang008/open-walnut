@@ -45,7 +45,7 @@ const ALLOWED: Record<string, string> = {
   'web/src/components/sessions/ThreadMapArchive.tsx:thread-map-archive': 'a thread map row\'s archive, inside the row at 10 px, out of the Tab order; it draws the thread icons\' cross',
   // A field's clear is the field's own key (standard "Search field": `wn-field-key`, a 12 px cross), not a remove.
   'web/src/components/common/SearchField.tsx:wn-field-key': 'the search field\'s clear: the field\'s own key (wn-field-key)',
-  'web/src/components/tasks/ViewDropdown.tsx:vd-search-clear': 'owed: the view menu\'s own search box, whose clear goes when the box becomes SearchField',
+  'web/src/components/tasks/ViewDropdown.tsx:wn-field-key': 'the view menu\'s search row (a palette\'s top row, search-field-guard): its clear is the search field\'s own key too',
 }
 
 /** A stylesheet rule that sizes a close key's own class for a reason of its place: `file: selector`, and why. */

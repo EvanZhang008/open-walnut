@@ -314,7 +314,8 @@ export function ViewDropdown({
               aria-label="Search filters"
             />
             {searching && (
-              <button className="vd-search-clear" onClick={() => setSearch('')} aria-label="Clear search">{ICON_CLOSE}</button>
+              // The search field's own clear key (wn-field-key, standard "Search field"); the caret goes back to the box, as there.
+              <button type="button" className="wn-field-key" aria-label="Clear search" title="Clear search" onClick={() => { setSearch(''); searchRef.current?.focus({ preventScroll: true }); }}>{ICON_CLOSE}</button>
             )}
           </div>
 
