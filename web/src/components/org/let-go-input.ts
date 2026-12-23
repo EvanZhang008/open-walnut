@@ -21,30 +21,41 @@ const THREAD_CARD = '[data-testid="org-thread"]';
 const NOWHERE: ReadonlySet<string> = new Set();
 
 /**
- * The presses of his that are down now, page wide (a mouse button, a finger, a pen), kept while any
- * list listens (useLetGoOnInput). A press that can no longer end here is dropped: the window lost the
- * focus, a menu of the system took the press (contextmenu), or the mouse moves with no button down.
+ * The presses of his that have not ended, page wide (a mouse button, a finger, a pen), kept while any
+ * list listens (useLetGoOnInput). A press ends when its click is delivered (its target is set then:
+ * nothing drawn after moves it from under his pointer) or, when it makes none (a drag let go
+ * elsewhere), the frame after it went up. A press that can no longer end here is dropped: the window
+ * lost the focus, a menu of the system took it (contextmenu), or the mouse moves with no button down.
  */
 const down = new Set<number>();
+let settling = 0;
 let watchers = 0;
+const settled = () => { if (settling) { cancelAnimationFrame(settling); settling = 0; } };
 const pressed = (e: Event) => { down.add((e as PointerEvent).pointerId ?? 0); };
-const released = (e: Event) => { down.delete((e as PointerEvent).pointerId ?? 0); };
-const dropped = () => { down.clear(); };
+const released = (e: Event) => {
+  if (!down.delete((e as PointerEvent).pointerId ?? 0) || down.size) return;
+  settled();
+  // A frame that runs at once (a page with no frames of its own) leaves nothing to wait for.
+  let ran = false;
+  const id = requestAnimationFrame(() => { ran = true; settling = 0; });
+  settling = ran ? 0 : id;
+};
+const dropped = () => { down.clear(); settled(); };
 const moved = (e: Event) => { if (down.size && (e as PointerEvent).pointerType === 'mouse' && !(e as PointerEvent).buttons) down.clear(); };
 const PRESS: readonly (readonly [() => EventTarget, string, (e: Event) => void])[] = [
   [() => document, 'pointerdown', pressed], [() => document, 'pointerup', released], [() => document, 'pointercancel', released],
-  [() => document, 'pointermove', moved], [() => document, 'contextmenu', dropped], [() => window, 'blur', dropped],
+  [() => document, 'click', settled], [() => document, 'pointermove', moved], [() => document, 'contextmenu', dropped], [() => window, 'blur', dropped],
 ];
 function watchPresses(): () => void {
   if (!watchers++) for (const [on, type, fn] of PRESS) on().addEventListener(type, fn, { capture: true, passive: true });
   return () => {
     if (--watchers) return;
     for (const [on, type, fn] of PRESS) on().removeEventListener(type, fn, true);
-    down.clear();
+    dropped();
   };
 }
-/** A press of his is down now: what moves now moves under his pointer before his click lands. */
-export const pressPending = (): boolean => down.size > 0;
+/** A press of his has not ended: what moves now moves under his pointer before his click lands. */
+export const pressPending = (): boolean => down.size > 0 || settling !== 0;
 
 /** The threads whose cards hold `target` (a card nested in another counts for both). */
 export function cardsHolding(target: Partial<Element> | null): ReadonlySet<string> {
@@ -100,7 +111,8 @@ function cardsWhereWheelBegan(e: Event, list: Element, seen: Seen): ReadonlySet<
  * press is down nothing lets go: a key released or a wheel turned then (the last key he typed, let
  * up after he pressed a button) goes with that press, the frame after it ends.
  * `anywhere`: his inputs outside every Threads list count too (the chat, the sidebar, another pane),
- * told with no card (an empty `inside`): for what ends at ANY input of his (shows-new-at-top.ts).
+ * told with no card (an empty `inside`), and a click is told as it is delivered, before its own
+ * handlers draw, as well as the frame after: for what ends at ANY input of his (shows-new-at-top.ts).
  */
 export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>) => void, anywhere = false): void {
   const go = useLeanCallback(letGo, []);
@@ -133,6 +145,10 @@ export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>
       // A click the page made itself (el.click()) is no input of his.
       if (e.type === 'click' && e.isTrusted === false) return;
       const inside = listed(e);
+      // Told of his inputs anywhere, a click is told at once: its target is set, so nothing drawn
+      // now moves it from under his pointer, and what his own click draws (his Send moving the
+      // card he wrote in) is drawn by a list that already knows this input has ended.
+      if (anywhere && e.type === 'click' && inside && !pressPending()) go(inside);
       if (inside) end = inside;
       if (!end && !waits.length) return;
       if (frame) cancelAnimationFrame(frame);

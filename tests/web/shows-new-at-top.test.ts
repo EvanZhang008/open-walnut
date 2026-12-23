@@ -96,13 +96,14 @@ describe('his writing lasts until the input that left the field has ended, and n
     expect(writingOver({ typing: false, pressed: true })).toBe(false)
     expect(writingOver({ typing: true, pressed: true })).toBe(false)
   })
-  it('the list is free at the very top only with no writing remembered and no press down', () => {
-    expect(freeAtTop({ atTop: true, typing: false, wrote: false, pressed: false })).toBe(true)
-    expect(freeAtTop({ atTop: true, typing: false, wrote: true, pressed: false })).toBe(false)
+  it('the list is free at the very top only while he writes in no field and no press of his is still to end', () => {
+    expect(freeAtTop({ atTop: true, typing: false, pressed: false })).toBe(true)
     // A card drawn at the top while a press is down moves what he presses on before his click.
-    expect(freeAtTop({ atTop: true, typing: false, wrote: false, pressed: true })).toBe(false)
-    expect(freeAtTop({ atTop: true, typing: true, wrote: false, pressed: false })).toBe(false)
-    expect(freeAtTop({ atTop: false, typing: false, wrote: false, pressed: false })).toBe(false)
+    expect(freeAtTop({ atTop: true, typing: false, pressed: true })).toBe(false)
+    expect(freeAtTop({ atTop: true, typing: true, pressed: false })).toBe(false)
+    expect(freeAtTop({ atTop: false, typing: false, pressed: false })).toBe(false)
+    // Nothing else is asked: no memory of where he wrote can keep the list from being free.
+    expect(freeAtTop.length).toBe(1)
   })
   it('the list takes its order at the end of his input, never at a field\'s blur, and nothing lands on his return while he writes', () => {
     const read = (f: string) => fs.readFileSync(`${process.cwd()}/web/src/components/org/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
@@ -117,8 +118,11 @@ describe('his writing lasts until the input that left the field has ended, and n
     // The repo's one mechanism for "never at a press's start" (let-go-input.ts), no second one; told of
     // his inputs anywhere on the page, and of none of the cards they were in.
     expect(rule).toContain('useLetGoOnInput(on, ended, true);')
-    expect(rule).toContain('onDictationChange(() => { note(); ended(); })')
-    expect(rule).not.toMatch(/cardsHolding|inside/)
+    expect(rule).toContain('return onDictationChange(ended);')
+    expect(rule).not.toMatch(/cardsHolding|inside|focusin/)
+    // Read from what is true now: the focus, the dictation, the press, the scroll. Nothing remembered can stick.
+    expect(rule).toContain('const at = { ...listTopOf(rootRef.current), pressed: pressPending() };')
+    expect(rule).toContain('return freeAtTop(at);')
     expect(rule).not.toMatch(/addEventListener\('(pointerdown|pointerup|mousedown|mouseup|click|keydown|keyup|focusout|blur)'/)
   })
 })

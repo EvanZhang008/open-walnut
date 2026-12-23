@@ -27,7 +27,8 @@ function Rule({ on }: { on: boolean }) {
 }
 
 let focused: Element | null = null
-let frames: (() => void)[] = []
+let frames = new Map<number, () => void>()
+let asked = 0
 const W = () => document.defaultView as unknown as { Event: typeof Event }
 /** An input of his at `target`, told the way the engine tells it. */
 function input(type: string, target: Element | Document, more: Record<string, unknown> = {}) {
@@ -36,7 +37,7 @@ function input(type: string, target: Element | Document, more: Record<string, un
   act(() => { target.dispatchEvent(e) })
 }
 /** The next frame: what a press's end asked for runs. */
-function frame() { const run = frames; frames = []; act(() => { for (const f of run) f() }) }
+function frame() { const run = [...frames.values()]; frames = new Map(); act(() => { for (const f of run) f() }) }
 /** The focus goes to `el` (null: to nothing), told to the list as the engine tells it. */
 function focus(el: Element | null) {
   focused = el
@@ -77,11 +78,11 @@ beforeAll(() => {
   g.Node = dom.window.Node
   g.IS_REACT_ACT_ENVIRONMENT = true
   g.getComputedStyle = () => ({ overflowY: 'visible' })
-  g.requestAnimationFrame = (f: () => void) => { frames.push(f); return frames.length }
-  g.cancelAnimationFrame = (n: number) => { frames[n - 1] = () => {} }
+  g.requestAnimationFrame = (f: () => void) => { frames.set(++asked, f); return asked }
+  g.cancelAnimationFrame = (n: number) => { frames.delete(n) }
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => focused })
 })
-beforeEach(() => { letGo.length = 0; frames = []; focused = null })
+beforeEach(() => { letGo.length = 0; frames = new Map(); focused = null })
 afterEach(async () => {
   if (root) { await act(async () => { root!.unmount() }); root = null }
   document.body.innerHTML = ''
@@ -104,7 +105,7 @@ describe('his writing is over when ANY input of his ends and he writes in no fie
     expect(rule.free()).toBe(false)
   })
 
-  it('his Send in the card he wrote in: nothing moves while the press is down; the frame after it ends the list is free', async () => {
+  it('his Send in the card he wrote in: nothing moves while the press is down; at its click the list is free', async () => {
     const { pears } = page()
     await arm()
     typeIn(pears.field)
@@ -113,12 +114,26 @@ describe('his writing is over when ANY input of his ends and he writes in no fie
     focus(null)
     expect(rule.free(), 'the focus left the field at the press\'s start: not free yet').toBe(false)
     input('pointerup', pears.send)
-    input('click', pears.send)
-    expect(rule.free(), 'before the frame after the press: its click is still being delivered').toBe(false)
+    expect(rule.free(), 'the press is up, its click not delivered yet').toBe(false)
     expect(rule.turn).toBe(turn)
-    frame()
+    // The click's target is set: what his Send draws (the card moved, a line left in its place) finds the list free.
+    input('click', pears.send)
     expect(rule.free(), 'the next new card is drawn at once').toBe(true)
     expect(rule.turn, 'the views are asked to draw again').toBe(turn + 1)
+    frame()
+    expect(rule.turn, 'the frame after the press finds nothing left to end').toBe(turn + 1)
+  })
+
+  it('a press that makes no click (he drags off and lets go): over the frame after it ends', async () => {
+    const { pears, chat } = page()
+    await arm()
+    typeIn(pears.field)
+    input('pointerdown', pears.send)
+    focus(null)
+    input('pointerup', chat)
+    expect(rule.free()).toBe(false)
+    frame()
+    expect(rule.free()).toBe(true)
   })
 
   it('a press in another card, in the chat beside the list, and a key let up outside the list end it alike', async () => {
@@ -159,6 +174,18 @@ describe('his writing is over when ANY input of his ends and he writes in no fie
     expect(rule.free(), 'the first tap ended his writing: the next tap finds nothing left to place again').toBe(true)
   })
 
+  it('a field the page itself takes the focus from (his Send puts the caret back, then the field goes): nothing is left to end', async () => {
+    const { pears } = page()
+    await arm()
+    typeIn(pears.field)
+    press(pears.send)
+    // The composer takes the caret back after the send, then leaves the page with its card: no input of his.
+    focus(pears.field)
+    expect(rule.free()).toBe(false)
+    focus(null)
+    expect(rule.free(), 'no memory of his typing outlasts the field').toBe(true)
+  })
+
   it('a dictation that ends with no field focused ends it at once; one that ends during a press waits for the press', async () => {
     const { pears, chat } = page()
     await arm()
@@ -190,10 +217,12 @@ describe('while a press of his is down the list is not free, and nothing lets go
     expect(pressPending()).toBe(true)
     expect(rule.free(), 'a card drawn at the top now would move the key under his pointer').toBe(false)
     input('pointerup', plums.send)
+    expect(pressPending(), 'up, its click still to come').toBe(true)
+    input('click', plums.send)
     expect(pressPending()).toBe(false)
-    frame()
     expect(rule.free()).toBe(true)
     expect(rule.turn, 'what was refused for the press is drawn at its end').toBe(turn + 1)
+    frame()
     // A press during which no view asked owes nothing: no draw.
     press(plums.send)
     expect(rule.turn).toBe(turn + 1)
@@ -220,6 +249,11 @@ describe('while a press of his is down the list is not free, and nothing lets go
     await arm()
     input('pointerdown', plums.send)
     act(() => { (window as unknown as EventTarget).dispatchEvent(new (W().Event)('blur')) })
+    expect(pressPending()).toBe(false)
+    input('pointerdown', plums.send)
+    input('pointerup', plums.send)
+    expect(pressPending(), 'up with no click: until the next frame').toBe(true)
+    frame()
     expect(pressPending()).toBe(false)
     input('pointerdown', plums.send)
     input('contextmenu', plums.send)

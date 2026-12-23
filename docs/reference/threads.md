@@ -2297,13 +2297,17 @@ order (`kept-order.ts`), its feed (`useFeedHold.ts` `waitingIn`) and its scroll 
   placed again. A card that would land among the cards in view waits behind a red dot at its place;
   one for him that lands above the view puts a dot at the top edge of the list.
 - **Typing lasts until the input that left the field has ended.** Leaving a field is the start of a
-  press, so the list takes its true order (and waiting cards land) only the frame after that press
-  ended, a key was released or the wheel turned (`let-go-input.ts`). Any input of his ends it,
+  press, so the list takes its true order (and waiting cards land) only once that press ended (at
+  its click, or the frame after a press that made none), a key was released or the wheel turned
+  (`let-go-input.ts`). Any input of his ends it,
   wherever on the page it was: the card he wrote in (its Send, its Acknowledge), another card, the
   chat, another pane. Dictation counts from the press on the mic key until its last words arrived
   (`utils/dictation-live.ts`); when it ends with no field focused, the true order shows.
-- **While a press of his is down nothing is drawn at the top or placed again**, typing or not: it
-  would move what he presses on before his click. A key released or a wheel turned during a press
+- **While a press of his is still to end nothing is drawn at the top or placed again**, typing or
+  not: it would move what he presses on before his click. A press ends when its click is delivered,
+  or the frame after it went up when it makes none. That is all the list keeps of his typing: the
+  rule is read from what is true now (the focus, the dictation, the press, the scroll), so nothing
+  remembered can leave the list held. A key released or a wheel turned during a press
   lets go with that press, the frame after it ends.
 - **His return** (the page shown or the window focused again) lands what waits and draws the true
   order again, unless he is typing or dictating in a field of the list.

@@ -12,9 +12,9 @@
  *    only grows or shrinks is held as everywhere else;
  *  - he scrolled down, or he is typing in a card's field: nothing he sees moves; the card lands
  *    above the view, the keeper holds what he reads, and the top dot goes to the card.
- * Typing lasts until the input that left the field has ended, and no longer: ANY input of his that
- * ends, anywhere on the page, with no field of the list being typed in, ends it (useShowsNewAtTop).
- * And while a press of his is down nothing is drawn at the top: it would move what he presses on.
+ * Typing lasts until the input that left the field has ended, and no longer: while a press of his
+ * is still to end nothing is drawn at the top (it would move what he presses on), and that is all
+ * the list keeps of his typing (useShowsNewAtTop).
  * DICTATING into a card's field is typing (the phone app reads it the same way): while a dictation
  * whose mic key is in the list records, or its words still arrive, a card drawn above would push
  * away the field he is speaking into. It is read from the dictation itself (utils/dictation-live.ts),
@@ -71,60 +71,53 @@ export const showsNewAtTopIn = (root: HTMLElement | null): boolean => showsNewAt
 /**
  * Whether his writing is over, asked when an input of his has ended (anywhere on the page) or a
  * dictation has: he writes in no field of the list now (`typing`: no focused field, no live
- * dictation) and no press of his is down (`pressed`: its end asks again). Pure.
+ * dictation) and no press of his is still to end (`pressed`: its end asks again). Pure.
  */
 export function writingOver(at: { typing: boolean; pressed: boolean }): boolean {
   return !at.typing && !at.pressed;
 }
 
-/** THE rule with what the list remembers: free while it holds, he left no field by an input still to end (`wrote`), and no press is down. Pure. */
-export function freeAtTop(at: ListTop & { wrote: boolean; pressed: boolean }): boolean {
-  return !at.wrote && !at.pressed && showsNewAtTop(at);
+/** THE rule while a press of his may still land: free when it holds and no press is still to end. Pure. */
+export function freeAtTop(at: ListTop & { pressed: boolean }): boolean {
+  return !at.pressed && showsNewAtTop(at);
 }
 
 /** The rule of one list as its views read it: `free()` now, and `turn`, which changes when his writing ended (draw again). */
 export interface ListTopRule { free: () => boolean; turn: number }
 
 /**
- * THE rule for the list at `rootRef`, with his writing remembered until the input that left it has
- * ENDED. Leaving a field is the START of a press (the focus goes at pointerdown): a list that took
- * its true order then would move under his pointer before his click landed. `wrote` carries "he was
- * typing" across that ONE input and no further: his writing is over when ANY input of his ends,
- * wherever on the page (the card he wrote in, its Send, another card, the chat, another pane:
- * let-go-input.ts, the frame after a press's end, a key's end, a wheel), and he writes in no field
- * then; and when a dictation ends while no press is down (writingOver).
- * While a press is down the list is not free (freeAtTop): a card drawn at the top then would move
- * what he presses on before his click. What was refused for that press alone is drawn when it ends.
+ * THE rule for the list at `rootRef`, read from what is true NOW and nothing remembered: he is at
+ * the very top, he writes in no field of the list, and no press of his is still to end
+ * (let-go-input.ts pressPending: from its start until its click is delivered, or the frame after a
+ * press that made none). Leaving a field is the START of a press (the focus goes at pointerdown): a
+ * list that took its true order then would move under his pointer before his click landed, and so
+ * would a card drawn at the top during any other press. The press itself carries "he was typing"
+ * across the one input that left the field, so nothing can outlast it (2026-12-23 review: a memory
+ * of the cards he wrote in ended only at an input in another card of the list, so after his Send,
+ * a click in the chat, a dictation stopped with no field focused, or a field the page itself took
+ * the focus from, the list was never free again and every new card waited behind a dot).
+ * `turn` asks the views to draw again once what refused them is over: at the end of ANY input of
+ * his, wherever on the page (a press's click as it is delivered, the frame after a press that made
+ * none, a key's end, a wheel), and at a dictation's end, when he writes in no field then (writingOver).
  */
 export function useShowsNewAtTop(on: boolean, rootRef: RefObject<HTMLElement | null>): ListTopRule {
-  const wrote = useRef(false);
-  // A view asked during a press and was refused for it alone: asked again once the press has ended.
+  // A view asked while he wrote or pressed and was refused: asked again once that is over.
   const owed = useRef(false);
   const [turn, setTurn] = useState(0);
-  // Asked at the end of an input of his and of a dictation: his writing over, or a press's refusal to make good.
   const ended = useLeanCallback(() => {
-    const at = { typing: listTopOf(rootRef.current).typing, pressed: pressPending() };
-    if (at.pressed) return;
-    const over = wrote.current && writingOver(at);
-    if (!over && !owed.current) return;
-    if (over) wrote.current = false;
+    if (!owed.current || !writingOver({ typing: listTopOf(rootRef.current).typing, pressed: pressPending() })) return;
     owed.current = false;
     setTurn((n) => n + 1);
   }, [rootRef]);
   useEffect(() => {
-    const root = rootRef.current;
-    if (!on || !root) { wrote.current = false; owed.current = false; return; }
-    const note = () => { if (listTopOf(root).typing) wrote.current = true; };
-    note();
-    root.addEventListener('focusin', note);
-    const off = onDictationChange(() => { note(); ended(); });
-    return () => { root.removeEventListener('focusin', note); off(); };
-  }, [on, rootRef, ended]);
+    if (!on) { owed.current = false; return; }
+    return onDictationChange(ended);
+  }, [on, ended]);
   useLetGoOnInput(on, ended, true);
   const free = useLeanCallback(() => {
     if (!on) return false;
-    const at = { ...listTopOf(rootRef.current), wrote: wrote.current, pressed: pressPending() };
-    if (at.pressed && freeAtTop({ ...at, pressed: false })) owed.current = true;
+    const at = { ...listTopOf(rootRef.current), pressed: pressPending() };
+    if (at.typing || at.pressed) owed.current = true;
     return freeAtTop(at);
   }, [on, rootRef]);
   return { free, turn };
