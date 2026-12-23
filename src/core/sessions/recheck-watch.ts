@@ -1,6 +1,6 @@
 /**
  * A trigger that watches a task's ask of the user, or one of its letters, stands in for the
- * 4-hour re-check of it (needs-recheck.ts, letter-recheck.ts).
+ * 4-hour re-check of it (needs-recheck.ts).
  *
  * 2026-10-29: a lead armed a 15-minute trigger on its letter and told the user he would not be
  * asked every 4 hours again; the re-check still woke it three more times, and each time it wrote

@@ -324,8 +324,6 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
   'integrations/calendar/service.ts#deleteEvent': /source\.deleteEvent\(/,
   'core/task-wait-until.ts#sweepWaitUntil': /deadlines\.delete\(/,
   'core/task-wait-until.ts#arm': null,
-  'core/sessions/promise-alarm.ts#firePromiseAlarms': /alarms\.delete\(/,
-  'core/sessions/promise-alarm.ts#arm': null,
   'core/boards/board-reminders.ts#sweepBoardReminders': null,
   'core/boards/board-reminders.ts#fire': /patchBoardReminder/,
   'core/boards/board-reminders.ts#arm': null,

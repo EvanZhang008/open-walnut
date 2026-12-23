@@ -113,9 +113,14 @@ describe('the re-check clock', () => {
     expect(recheckDue(needsTask(ago(10 * H)), { nowMs: NOW, notBefore: NOW - H })).toBe(false)
   })
 
-  it('a done task, a letter, a prompt are never re-checked', () => {
+  it('a done task and a prompt are never re-checked; a letter is, by its task\'s last report, unless the task is parked', () => {
     expect(recheckDue({ ...needsTask(ago(10 * H)), phase: 'COMPLETE' } as Task, { nowMs: NOW })).toBe(false)
-    expect(recheckDue({ ...needsTask(ago(10 * H)), user_status: { state: 'needs', source: 'letter', ask: 'x', checkedAt: ago(10 * H) } } as Task, { nowMs: NOW })).toBe(false)
+    const over = (extra: Partial<Task>) => ({ ...needsTask(ago(10 * H)), ...extra }) as Task
+    const letter = { state: 'needs', source: 'letter', ask: 'x', at: ago(10 * H) } as Task['user_status']
+    expect(recheckDue(over({ user_status: { ...letter!, source: 'prompt' } }), { nowMs: NOW })).toBe(false)
+    expect(recheckDue(over({ user_status: letter }), { nowMs: NOW })).toBe(true)
+    expect(recheckDue(over({ user_status: { ...letter!, at: ago(H) } }), { nowMs: NOW })).toBe(false)
+    expect(recheckDue(over({ user_status: letter, phase: 'WAITING' }), { nowMs: NOW })).toBe(false)
   })
 
   it('the note names the ask, how long ago, and asks for a check script', () => {

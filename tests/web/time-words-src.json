@@ -47,10 +47,6 @@
     "n": 1,
     "why": "person, on purpose: a routine on another zone than the server is said in its own zone, named (\"Nov 8, 8:00 AM PST\"); its own zone goes through time-words"
   },
-  "src/core/sessions/promise-alarm.ts": {
-    "n": 1,
-    "why": "agent: the promise alarm note delivered into the session"
-  },
   "src/core/tag-model.ts": {
     "n": 1,
     "why": "machine: a dated tag is checked as a calendar day"

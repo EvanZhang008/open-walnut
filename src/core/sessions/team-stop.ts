@@ -6,7 +6,7 @@
  * `stopTeam(root)` walks the open tasks under `root` (every level, the root itself too unless
  * left out) and for each one turns off everything that would start it again by itself: its
  * enabled routines and triggers (any routine whose session executor targets it), the clocks
- * that would wake it (a WAITING task's `wait_until`, a lead's `promise_alarm`), the asks its
+ * that would wake it (a WAITING task's `wait_until`), the asks its
  * sessions hold of other members (their fallback notice would resume the asker), and the Walnut
  * notices queued for it. That is recorded on the root as `Task.team_stop` BEFORE any session is
  * stopped, so a crash mid-stop still leaves a record to resume from. Then its live sessions stop
@@ -207,10 +207,10 @@ export interface WakeSources {
   members: { id: string; title: string }[];
   /** Every routine and trigger whose session executor targets one of them, paused or not. */
   routines: WakeRoutine[];
-  /** The clocks that would wake one of them: a WAITING task's wait_until, a follow-up alarm, an
+  /** The clocks that would wake one of them: a WAITING task's wait_until, an
    *  endpoint wait that continues its session once the model endpoint answers (`at` = since when;
    *  a team stop holds it: sessions/endpoint-wait.ts reads team_stop before it continues). */
-  clocks: { taskId: string; kind: 'wait_until' | 'promise_alarm' | 'endpoint_wait' | 'usage_limit'; at: string }[];
+  clocks: { taskId: string; kind: 'wait_until' | 'endpoint_wait' | 'usage_limit'; at: string }[];
   /** A team stop not resumed yet on the task. */
   stopped?: { at: string; by: string; keptSessions?: boolean };
 }
@@ -243,7 +243,6 @@ export async function wakeSourcesOf(rootRef: string, opts: { team?: boolean } = 
   const clocks: WakeSources['clocks'] = [];
   for (const t of members) {
     if (t.wait_until && t.phase === 'WAITING') clocks.push({ taskId: t.id, kind: 'wait_until', at: t.wait_until });
-    if (t.promise_alarm?.at) clocks.push({ taskId: t.id, kind: 'promise_alarm', at: t.promise_alarm.at });
   }
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
@@ -304,7 +303,6 @@ export async function stopTeam(rootRef: string, opts: {
     // null, never undefined: a payload field set to undefined is not written (task-db.ts).
     const clocks: Record<string, unknown> = {};
     if (task.wait_until && task.phase === 'WAITING') { member.wait_until = task.wait_until; clocks.wait_until = null; }
-    if (task.promise_alarm) { member.promise_alarm = task.promise_alarm; clocks.promise_alarm = null; }
     if (Object.keys(clocks).length) {
       const res = await updateTaskRaw(task.id, clocks as Partial<Task>, { emitEvent: true, push: false, source: 'team-stop' }).catch(() => null);
       if (res?.changed) result.clocksOff++;
@@ -325,7 +323,7 @@ export async function stopTeam(rootRef: string, opts: {
       }
       if (LIVE.has(s.process_status)) live.push({ task, session: s });
     }
-    if (member.triggers || member.wait_until || member.promise_alarm || member.asks) recorded.push(member);
+    if (member.triggers || member.wait_until || member.asks) recorded.push(member);
   }
 
   // 2. The record, merged with a stop not resumed yet (theirs and ours both come back on resume).
@@ -339,7 +337,6 @@ export async function stopTeam(rootRef: string, opts: {
         triggers: [...new Set([...(was.triggers ?? []), ...(m.triggers ?? [])])],
         asks: [...new Set([...(was.asks ?? []), ...(m.asks ?? [])])],
         wait_until: was.wait_until ?? m.wait_until,
-        promise_alarm: was.promise_alarm ?? m.promise_alarm,
       } : m);
     }
     // A full stop over a pause of the wake sources is a full stop.
@@ -411,7 +408,6 @@ export async function resumeTeam(rootRef: string, opts: { by: string }): Promise
     const clocks: Partial<Task> = {};
     // Only onto a task still waiting with no clock of its own; a clock already past fires at once.
     if (m.wait_until && task.phase === 'WAITING' && !task.wait_until) clocks.wait_until = m.wait_until;
-    if (m.promise_alarm && !task.promise_alarm) clocks.promise_alarm = m.promise_alarm;
     if (Object.keys(clocks).length) {
       const res = await updateTaskRaw(m.id, clocks, { emitEvent: true, push: false, source: 'team-resume' }).catch(() => null);
       if (res?.changed) result.clocksOn++;

@@ -26,13 +26,11 @@ export function assertDemoAdmission(): void {
 // Closes before its first await, so the wake clocks stopped next cannot slip a send in first.
 export async function closeDemoWork(): Promise<void> {
   closeDemoAdmission();
-  const [{ stopWaitUntilWatch }, { stopPromiseAlarms }, { terminalManager }] = await Promise.all([
+  const [{ stopWaitUntilWatch }, { terminalManager }] = await Promise.all([
     import('../task-wait-until.js'),
-    import('./promise-alarm.js'),
     import('../../web/terminal/terminal-manager.js'),
   ]);
   stopWaitUntilWatch();
-  stopPromiseAlarms();
   await terminalManager.waitForOpening();
 }
 

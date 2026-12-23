@@ -21,7 +21,7 @@
  *
  * A DECISION letter (`action_required`) of the completed task is settled instead, whoever
  * completed it, with a one-line reason (decision-settle.ts, settleOnCompletion): a completed task
- * waits on no answer. The re-check clock catches completions this missed (sessions/letter-recheck.ts).
+ * waits on no answer. A clock catches completions this missed (settleMissedCompletions).
  */
 
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
@@ -97,6 +97,24 @@ export async function settleOnCompletion(task: Pick<Task, 'id' | 'title' | 'comp
   const lang = await walnutLetterLanguage();
   const done = await settleLettersWhere((l) => completionSettleReason(l, task, lang));
   if (done.length) log.notif.info('human-inbox: settled decision letters of a completed task', { taskId: task.id, letters: done });
+  return done.map((d) => d.id);
+}
+
+/** The open decision letters of tasks completed while nothing listened (a restart, an older Walnut), settled on a clock (needs-recheck.ts). */
+export async function settleMissedCompletions(): Promise<string[]> {
+  const { listLetters, settleLettersWhere } = await import('./store.js');
+  const { isLeftBehindDecision, completionSettleReason } = await import('./decision-settle.js');
+  const { listTasksByIds } = await import('../task-manager.js');
+  const ids = [...new Set((await listLetters({ archived: false })).letters.filter(isLeftBehindDecision).map((l) => l.sender.taskId!))];
+  const complete = new Map((ids.length ? await listTasksByIds(ids) : []).filter((t) => t.phase === 'COMPLETE').map((t) => [t.id, t]));
+  if (!complete.size) return [];
+  const { walnutLetterLanguage } = await import('./walnut-letters/languages.js');
+  const lang = await walnutLetterLanguage();
+  const done = await settleLettersWhere((l) => {
+    const task = l.sender?.taskId ? complete.get(l.sender.taskId) : undefined;
+    return task ? completionSettleReason(l, task, lang) : null;
+  });
+  if (done.length) log.notif.info('human-inbox: settled decision letters of completed tasks', { letters: done });
   return done.map((d) => d.id);
 }
 

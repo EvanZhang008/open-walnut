@@ -7,7 +7,7 @@
  * Each org node keeps one short list of rules (what every session under it must do) and one of memory
  * (what the org learned, each with where it is shown): the CEO's reach every session, a VP's the
  * sessions of the projects it leads, a Director's the tasks below it. At most ORG_RULES_MAX of each, each
- * one to ORG_RULE_SENTENCES_MAX sentences and ORG_RULE_CHARS_MAX characters, held by the server at
+ * at most ORG_RULE_CHARS_MAX characters, held by the server at
  * every write (org-rules-store.ts); never rewritten, merged or compacted by Walnut. Team guidance
  * (reflection/records.ts) is the other list a session reads: lessons the reflection writes itself.
  *
@@ -18,7 +18,6 @@
  */
 
 export const ORG_RULES_MAX = 20;
-export const ORG_RULE_SENTENCES_MAX = 3;
 export const ORG_RULE_CHARS_MAX = 400;
 export const ORG_RULE_SOURCE_MAX = 300;
 /** Past this many characters the ORG rules hint only names a list of memories; rules are always whole (org-rules-hint.ts). The Org page names it too. */
@@ -105,30 +104,10 @@ export function renderOrgRules(nodeName: string, doc: OrgRulesDoc): string {
   const out = [
     `# ORG rules and memory: ${nodeName}`,
     '',
-    `Every session under ${nodeName} reads these at its start and after a compaction. At most ${ORG_RULES_MAX} of each, each 1 to ${ORG_RULE_SENTENCES_MAX} sentences.`,
+    `Every session under ${nodeName} reads these at its start and after a compaction. At most ${ORG_RULES_MAX} of each, each 1 to 3 sentences.`,
   ];
   for (const kind of ORG_RULE_KINDS) out.push('', `## ${HEADS[kind]}`, ...orgRuleList(doc, kind).map(itemRow));
   return `${out.join('\n')}\n`;
-}
-
-// A period that ends no sentence: "e.g.", "i.e.", "vs.", initials ("U.S.", "a.m."); a number ("1.5") or a
-// path ("x.md") has no space after its dot. A single letter ("plan B.") and "etc." do end one.
-const NOT_AN_END = /(?:\b(?:e\.g|i\.e|vs|cf|approx|incl|mr|ms|mrs|dr)\.|(?:^|[\s(])(?:[A-Za-z]\.){2,})["'”’)\]]*$/i;
-
-/** How many sentences a text holds: an end mark (. ! ? and their CJK forms), closing quotes or brackets after
- *  it, closes one; a tail without one counts too. */
-export function sentenceCount(text: string): number {
-  const pieces = text.trim().split(/(?<=[.!?]["'”’)\]]*)\s+|(?<=[。！？．])/);
-  let n = 0;
-  let open = false;
-  for (const p of pieces) {
-    const piece = p.trim();
-    if (!piece) continue;
-    if (!open) n++;
-    // An abbreviation's period carries the sentence on into the next piece.
-    open = NOT_AN_END.test(piece);
-  }
-  return n;
 }
 
 /** One line, single spaces: an item is one row of the file. */
@@ -136,7 +115,7 @@ export const tidyRuleText = (text: string): string => text.replace(/\s+/g, ' ').
 
 const keyOf = (text: string): string => tidyRuleText(text).toLowerCase().replace(/[.!?。！？]+$/, '');
 
-export type OrgRuleProblemCode = 'empty' | 'too_long' | 'too_many_sentences' | 'source_too_long' | 'bad_source' | 'bad_text' | 'duplicate' | 'full';
+export type OrgRuleProblemCode = 'empty' | 'too_long' | 'source_too_long' | 'bad_source' | 'bad_text' | 'duplicate' | 'full';
 export interface OrgRuleProblem { code: OrgRuleProblemCode; message: string }
 
 const noun = (kind: OrgRuleKind): string => (kind === 'rule' ? 'rule' : 'memory');
@@ -146,8 +125,6 @@ export function orgRuleProblem(doc: OrgRulesDoc, kind: OrgRuleKind, text: string
   const t = tidyRuleText(text);
   if (!t) return { code: 'empty', message: `A ${noun(kind)} needs its words.` };
   if (t.length > ORG_RULE_CHARS_MAX) return { code: 'too_long', message: `A ${noun(kind)} is at most ${ORG_RULE_CHARS_MAX} characters; this one is ${t.length}. Say it shorter.` };
-  const n = sentenceCount(t);
-  if (n > ORG_RULE_SENTENCES_MAX) return { code: 'too_many_sentences', message: `A ${noun(kind)} is 1 to ${ORG_RULE_SENTENCES_MAX} sentences; this one is ${n}. Say it in ${ORG_RULE_SENTENCES_MAX} or fewer.` };
   // A rule says what to do; a memory keeps its proof. A rule's source would only make every session read more.
   if (kind === 'rule' && source !== undefined && tidyRuleText(source)) return { code: 'bad_source', message: 'A rule has no source: give the proof with a memory instead.' };
   if (source !== undefined) {

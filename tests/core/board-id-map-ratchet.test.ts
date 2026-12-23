@@ -43,7 +43,6 @@ const BASELINE: Record<string, number> = {
   'src/core/sessions/brief-rules.ts': 1,
   'src/core/sessions/brief-structure.ts': 1,
   'src/core/sessions/host-admission.ts': 1,
-  'src/core/sessions/letter-recheck.ts': 1,
   'src/core/sessions/matter-news.ts': 1,
   'src/core/sessions/needs-recheck.ts': 1,
   'src/core/sessions/task-watch.ts': 1,

@@ -176,8 +176,6 @@ describe('guards: every way watched items reach a session goes through the frame
       'src/core/sessions/ack-on-person.ts': "the user's own words a turn answered with the agent-ack line alone",
       'src/core/sessions/matter-news.ts': "another of the user's teams reported on the same matter",
       'src/core/sessions/standing-asks.ts': "another of the user's teams asks him the decision this session asks",
-      'src/core/sessions/letter-recheck.ts': 'letters this session sent the user',
-      'src/core/sessions/promise-alarm.ts': 'a follow-up Walnut set from the session\'s own turn',
       'src/core/sessions/nothing-wakes.ts': 'its turn claimed work with nothing armed to wake it (a fixed note)',
       'src/core/sessions/needs-recheck.ts': 'an ask this session made',
       'src/core/sessions/brief-refresh.ts': "the user's own tasks and their changes",

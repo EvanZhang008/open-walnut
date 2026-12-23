@@ -1540,7 +1540,7 @@ export async function setArchived(id: string, archived: boolean): Promise<Letter
 /**
  * A sweep's write, made only when it has a letter to move: withStore stamps the content clock, so one
  * that moves none still wrote the whole index. 2026-12-22, the live server: all six writes of the
- * index (1.7 MB) in an hour were the ten-minute letter re-check (sessions/letter-recheck.ts) moving
+ * index (1.7 MB) in an hour were a ten-minute pass over the letters moving
  * nothing. Looked at under the write lock, so a letter being written is seen.
  */
 function withStoreWhere<R>(chosen: (letter: LetterRecord) => boolean, sweep: (store: LetterStoreFile) => R[]): Promise<R[]> {

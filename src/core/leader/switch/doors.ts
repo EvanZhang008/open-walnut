@@ -114,8 +114,6 @@ export const OUTWARD_DOORS: readonly OutwardDoor[] = [
   { kind: 'calendar-write', file: 'integrations/calendar/service.ts', fn: 'deleteEvent', onRefusal: 'throws to the caller (a route answers 503)' },
   { kind: 'session-wake', file: 'core/task-wait-until.ts', fn: 'sweepWaitUntil', onRefusal: 'drops no deadline and looks again a minute later' },
   { kind: 'session-wake', file: 'core/task-wait-until.ts', fn: 'arm', onRefusal: 'a passed deadline re-arms after a minute, not a second' },
-  { kind: 'session-wake', file: 'core/sessions/promise-alarm.ts', fn: 'firePromiseAlarms', onRefusal: 'clears no alarm and looks again a minute later' },
-  { kind: 'session-wake', file: 'core/sessions/promise-alarm.ts', fn: 'arm', onRefusal: 'a due alarm re-arms after a minute, not a second' },
   { kind: 'session-wake', file: 'core/boards/board-reminders.ts', fn: 'sweepBoardReminders', onRefusal: 'fires nothing and keeps every deadline (one log line per closed period); the sweep runs once the doors open' },
   { kind: 'session-wake', file: 'core/boards/board-reminders.ts', fn: 'fire', onRefusal: 'throws before the reminder is marked fired; the sweep holds it, as above' },
   { kind: 'session-wake', file: 'core/boards/board-reminders.ts', fn: 'arm', onRefusal: 'a due reminder re-arms after a minute, not a second' },

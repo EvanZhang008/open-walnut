@@ -13,8 +13,8 @@
  * before the note, through the status's own filters (user-status-sync.ts nothingWakesNow), the
  * session gets one Walnut note through the normal queue: keep
  * going now, or arm what wakes it. The status is derived on the leader only (boot-policy.ts
- * 'user-status'), so a host-run session is told once, by the leader, never by its host too. Main and
- * the leads have their own follow-up for a promise nothing wakes (promise-alarm.ts), a day out.
+ * 'user-status'), so a host-run session is told once, by the leader, never by its host too. Never
+ * Main or a lead: their teams' news wakes them.
  *
  * A session is told at most once per NOTHING_WAKES_REPEAT_MS (in memory; a restart may tell it once
  * more), and only of a report younger than NOTHING_WAKES_FRESH_MS (a restart does not tell every old

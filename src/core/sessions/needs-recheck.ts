@@ -15,8 +15,8 @@
  * MAX_RECHECKS in a row every NEEDS_RECHECK_MS while it keeps asking the user (reworded or not),
  * then no more: each note is a whole turn of its session, and the ask stays on the user's list as
  * not verified (the owner, 2026-12-23; a note a day with no end before). Primary only; an
- * ephemeral server never wakes a task for a status it copied from the real Walnut. The task's open
- * decision letters to the user ride the same clock (letter-recheck.ts), and so does a Board choice
+ * ephemeral server never wakes a task for a status it copied from the real Walnut. A task that
+ * asks through a decision letter of its own (source `letter`) gets the same note, and so does a Board choice
  * that asks the user about it: its Board owner is asked to confirm or remove it (choiceRecheckBody).
  */
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
@@ -41,6 +41,17 @@ export const MAX_RECHECKS = 6;
 const SCAN_MS = Math.min(10 * 60_000, NEEDS_RECHECK_MS / 4);
 /** After boot, once the hosts had a moment to connect (the host checks read where tasks run). */
 const BOOT_SWEEP_DELAY_MS = 30_000;
+
+/** Where an ask that gets the note is read from: the session's own words, a Board choice, a letter of the task. */
+const RECHECKED: ReadonlySet<string | undefined> = new Set(['session', 'choice', 'letter']);
+const ITEM_OF = { session: 'ask', choice: 'choice', letter: 'letter' } as const;
+
+/** A letter a live trigger of its task was armed to watch (recheck-watch.ts) is that trigger's. */
+async function letterWatched(task: Task, letterId: string | undefined): Promise<boolean> {
+  if (!letterId || !task.recheck_watch?.length) return false;
+  const { liveTriggerIds, watchedBy } = await import('./recheck-watch.js');
+  return !!watchedBy(task, letterId, await liveTriggerIds().catch(() => new Set<string>()));
+}
 
 /** The count of the next note: on from the last while the task asks the same decision, in any words. */
 export function nextRecheckCount(prev: NeedsRecheck | null | undefined, decisionId: string | undefined): number {
@@ -100,12 +111,14 @@ export function recheckDue(task: Pick<Task, 'phase' | 'status' | 'user_status' |
   snoozeEndedMs?: number;
 }): boolean {
   const s = task.user_status;
-  if (!s || s.state !== 'needs' || (s.source !== 'session' && s.source !== 'choice') || !s.ask || s.snoozed) return false;
+  if (!s || s.state !== 'needs' || !RECHECKED.has(s.source) || !s.ask || s.snoozed) return false;
+  // Parked with a letter out: it waits on something, and the note would end that wait.
+  if (s.source === 'letter' && task.phase === 'WAITING') return false;
   if (task.phase === 'COMPLETE' || task.status === 'done') return false;
   // Stamped only on an ask the session wrote itself (user-status.ts stampChecked), or on a Board
   // choice when it was written (stampChoiceChecked; one with no time was never checked). A snooze
   // that ran out since counts as the last look: the user put it away until then (snooze.ts).
-  const stamped = Date.parse(s.checkedAt ?? '')
+  const stamped = Date.parse(s.checkedAt ?? (s.source === 'letter' ? s.at ?? '' : ''))
     || (s.source === 'choice' ? (opts.unknownSince ?? 0) + spreadOf(task.id ?? '') - NEEDS_RECHECK_MS : NaN);
   const checked = Number.isFinite(opts.snoozeEndedMs) && opts.snoozeEndedMs! > stamped ? opts.snoozeEndedMs! : stamped;
   if (!Number.isFinite(checked) || opts.nowMs - checked < NEEDS_RECHECK_MS) return false;
@@ -162,14 +175,15 @@ async function recheckPass(nowMs: number): Promise<string[]> {
         continue;
       }
       const source = task.user_status?.source;
-      if (task.plugin_only || task.user_status?.state !== 'needs' || (source !== 'session' && source !== 'choice')) continue;
+      if (task.plugin_only || task.user_status?.state !== 'needs' || !RECHECKED.has(source)) continue;
       // A trigger of the task does not exempt it (it watches the task, maybe not this ask); one the
       // session armed to watch this ask stamps its check (recheck-watch.ts, stampChecked).
       // The later of the task's own snooze and a snooze of this ask alone on its row (action-needed.ts) is its last look.
-      const askItem = (task.user_status?.actions ?? []).find((i) => i.kind === (source === 'choice' ? 'choice' : 'ask'))?.id;
+      const askItem = (task.user_status?.actions ?? []).find((i) => i.kind === ITEM_OF[source as keyof typeof ITEM_OF])?.id;
       const ended = Math.max(snoozeEndedMs(task, byId, nowMs) || -Infinity, askItem ? itemSnoozeEndedMs(task.action_snoozes, askItem, nowMs) || -Infinity : -Infinity);
       if (!recheckDue(task, { nowMs, snoozeEndedMs: Number.isFinite(ended) ? ended : NaN, unknownSince: startedAt || nowMs, ...(ephemeral ? { notBefore: startedAt } : {}) })) continue;
       if (quieted.has(task.id)) continue;
+      if (source === 'letter' && await letterWatched(task, askItem)) continue;
       // A trigger watching the ask needs no skip here: each run it makes is the ask's last check
       // (checkedAt), so it is due only once that trigger stopped checking (2026-11-04: a skip on
       // any live watch kept asks NOT VERIFIED for days behind triggers that checked nothing new).
@@ -237,9 +251,11 @@ export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
   });
   timer = setInterval(() => beat?.tick(() => Promise.all([
     part('needs re-check', () => runNeedsRecheck()),
-    // The task's decision letters to the user, on the same clock (letter-recheck.ts).
-    part('letter re-check', async () => (await import('./letter-recheck.js')).runLetterRecheck(Date.now(), ephemeral ? { notBefore: startedAt } : {})),
+    // Decision letters of completed tasks the completion itself missed (human-inbox/complete-archive.ts).
+    part('completed tasks\' letters', async () => (await import('../human-inbox/complete-archive.js')).settleMissedCompletions()),
     ...(ephemeral ? [] : [
+      // Walnut's own letters nobody needs any more; never from a copy: a host grant it settles would tell the copied sessions.
+      part('Walnut letters', async () => (await import('../human-inbox/walnut-letters/sweep.js')).settleUnneededWalnutLetters()),
       // Cards that ask him and went to him unread, read again until each has a verdict (org/card-owed.ts); never from a copy.
       part('card owed reads', async () => (await import('../org/card-owed.js')).runOwedReads()),
       // Another team's news on the matter of an open ask (matter-news.ts); never from a copy of Walnut.

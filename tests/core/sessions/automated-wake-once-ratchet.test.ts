@@ -35,7 +35,6 @@ const SENDERS: Record<string, Kind> = {
   'src/core/sessions/usage-limit-wait.ts': { kind: 'wake-row', uses: WAKE_ROW },
   'src/core/sessions/endpoint-wait.ts': { kind: 'wake-row', uses: WAKE_ROW },
   'src/core/sessions/needs-recheck.ts': { kind: 'wake-row', uses: WAKE_ROW },
-  'src/core/sessions/letter-recheck.ts': { kind: 'wake-row', uses: WAKE_ROW },
   'src/core/sessions/brief-refresh.ts': { kind: 'wake-row', uses: WAKE_ROW },
   'src/core/sessions/machine-wake.ts': { kind: 'wake-row', uses: WAKE_ROW },
   'src/core/sessions/nothing-wakes.ts': { kind: 'wake-row', uses: WAKE_ROW },
@@ -47,7 +46,6 @@ const SENDERS: Record<string, Kind> = {
   // Kept once otherwise.
   'src/core/org/thread-recheck.ts': { kind: 'once', why: 'per-thread recheck {since, at, pending} in the threads file; since moves only on a write' },
   'src/core/sessions/user-asks.ts': { kind: 'once', why: 'ask.wokenAt on disk, written before the send and never cleared' },
-  'src/core/sessions/promise-alarm.ts': { kind: 'once', why: 'promise_alarm cleared on disk before the send, compared on at' },
   'src/core/session-auto-continue.ts': { kind: 'once', why: 'needs a fresh error result, which means the earlier continue ran; its timer is dropped by a restart' },
   'src/core/status-consistency.ts': { kind: 'once', why: 'status-check-told.json keyed by task and phase_changed_at, written before the send' },
   'src/core/org/card-owed.ts': { kind: 'once', why: "the card's ask-read mark on disk for that card version" },

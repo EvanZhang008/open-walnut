@@ -126,7 +126,7 @@ describe('every source of a "needs you" is live or re-checked', () => {
   const RULE: Record<string, string> = {
     prompt: 'live: a permission prompt open now',
     error: 'live: the failure is the session record now',
-    letter: 'letter-recheck.ts asks its sender again',
+    letter: 'needs-recheck.ts asks its session again',
     session: 'needs-recheck.ts asks its session again (stampChecked)',
     choice: 'needs-recheck.ts asks its Board owner again (stampChoiceChecked)',
     thread: "live: the node's thread store now (user-status-sync re-reads it on every threads change)",

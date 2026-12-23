@@ -24,7 +24,6 @@ import { defaultInstructions } from '../../../src/core/sessions/session-context.
 import { ANSWERED_THERE_RECHECK } from '../../../src/core/answered-there.js'
 import { KIND_FIXES } from '../../../src/core/org/card-kind-read.js'
 import { recheckBody } from '../../../src/core/sessions/needs-recheck.js'
-import { letterRecheckBody } from '../../../src/core/sessions/letter-recheck.js'
 import { effectiveHints } from '../../../src/core/hints/hint-registry.js'
 import { sessionSettingsHooks } from '../../../src/providers/session-settings-hooks.js'
 import { walnutMcpInstructions } from '../../../src/mcp/instructions.js'
@@ -214,8 +213,7 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
   })
 
   it('the notes that ask it to check something again, and the refusals of a card', () => {
-    const letter = { id: 'lt-1', subject: 'Which host' } as never
-    const texts = [recheckBody('Approve the bill?', undefined, 0), letterRecheckBody([letter], 0, () => 0), ANSWERED_THERE_RECHECK, ...Object.values(KIND_FIXES)]
+    const texts = [recheckBody('Approve the bill?', undefined, 0), ANSWERED_THERE_RECHECK, ...Object.values(KIND_FIXES)]
     expect(texts.flatMap((t) => conflicts(t))).toEqual(NONE)
   })
 

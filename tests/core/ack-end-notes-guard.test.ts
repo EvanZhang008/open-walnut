@@ -27,9 +27,9 @@ const SOURCES: Record<string, Entry> = {
   'organize-stale': { builders: ['src/core/org/organize/stale.action.ts'] },
   'choice-recheck': { builders: ['src/core/sessions/needs-recheck.ts'] },
   'brief-refresh': { builders: ['src/core/sessions/brief-refresh.ts'] },
-  // The needs and letter re-checks send their notes under wait-until; the source is shared with
+  // The needs re-check sends its notes under wait-until; the source is shared with
   // waking sends that ask for words (a trigger, the ack-on-person wake), which are no check.
-  'wait-until': { builders: ['src/core/sessions/needs-recheck.ts', 'src/core/sessions/letter-recheck.ts'] },
+  'wait-until': { builders: ['src/core/sessions/needs-recheck.ts'] },
   'needs-recheck': { why: 'the needs re-check\'s task-store write source; its note goes in under wait-until' },
   'status-report': { why: 'the status side question\'s store write: a side query whose answer is the report itself, never a turn of the session' },
   'idle-compact': { why: 'a compaction Walnut runs: it asks the model nothing' },

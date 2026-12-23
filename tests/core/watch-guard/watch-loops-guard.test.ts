@@ -54,7 +54,7 @@ const NOT_A_WATCH: Record<string, readonly string[]> = {
 /** Files whose one-shot timers tell someone, and what finds one that never rang. */
 const ONE_SHOT: Record<string, readonly string[]> = {
   'the wait is kept on the session or task it is about, read again at every start, and its task shows it': [
-    'src/core/sessions/usage-limit-wait.ts', 'src/core/sessions/endpoint-wait.ts', 'src/core/sessions/context-full-recovery.ts', 'src/core/sessions/promise-alarm.ts', 'src/core/session-auto-continue.ts',
+    'src/core/sessions/usage-limit-wait.ts', 'src/core/sessions/endpoint-wait.ts', 'src/core/sessions/context-full-recovery.ts', 'src/core/session-auto-continue.ts',
     'src/core/session-auto-recover.ts', 'src/core/sessions/auto-recover-env.ts', 'src/core/sessions/safeguard-switch.ts', 'src/core/sessions/idle-compaction.ts',
   ],
   'a wait clock: watch-guard/sources.ts clock-late names one that passed and woke nobody': ['src/core/task-wait-until.ts'],

@@ -127,7 +127,7 @@ describe('an automated wake of one subject (wakeRowId)', () => {
     expect(wakeKey('usage-limit', SID, '2026-12-14T04:00:00.000Z')).not.toBe(WAKE)
     expect(wakeKey('endpoint', SID, '2026-12-14T03:00:00.000Z')).not.toBe(WAKE)
     // The longest kind in use, with a uuid behind it: what messages-v1 and session-controls accept.
-    for (const kind of ['letter-recheck', 'router-wake', 'recover']) expect(eventRowId(wakeKey(kind, SID, 'x'.repeat(500)))).toMatch(/^qm-[A-Za-z0-9-]{1,64}$/)
+    for (const kind of ['needs-recheck', 'router-wake', 'recover']) expect(eventRowId(wakeKey(kind, SID, 'x'.repeat(500)))).toMatch(/^qm-[A-Za-z0-9-]{1,64}$/)
   })
 
   it('a wake sent again while the first is still queued is one row (2026-12-14: 6 copies on a sleeping host)', async () => {
@@ -210,7 +210,6 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/core/sessions/usage-limit-wait.ts': { kind: 'event', why: "Walnut's continue of one usage-limit wait, onto the one still queued, else new" },
   'src/core/sessions/endpoint-wait.ts': { kind: 'event', why: 'a continue of one endpoint wait, onto the one still queued, else new' },
   'src/core/sessions/needs-recheck.ts': { kind: 'event', why: 'a re-check of one ask, onto the one still queued, else new' },
-  'src/core/sessions/letter-recheck.ts': { kind: 'event', why: "a re-check of a task's open letters, onto the one still queued, else new" },
   'src/core/sessions/brief-refresh.ts': { kind: 'event', why: "a refresh of one node's Brief, onto the one still queued, else new" },
   'src/core/sessions/machine-wake.ts': { kind: 'event', why: 'a wake for a report that waits on the machine, onto the one still queued, else new' },
   'src/core/sessions/nothing-wakes.ts': { kind: 'event', why: 'the note about one report, onto the one still queued, else new' },

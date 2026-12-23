@@ -970,7 +970,7 @@ function carrierOf(input: Pick<UserStatusInput, 'triggers' | 'phase' | 'waitUnti
  * work that outlives the turn, no armed watch, no WAITING clock, a live CLI between turns. The status
  * reads it as no Working (ownWork), and Walnut tells the session (sessions/nothing-wakes.ts). Not
  * while a task it asked or its workers are due to write to it, nor while its outliving work is unknown here.
- * Never for Main, a lead (their follow-ups: promise-alarm.ts), a program's run or a snoozed task. One rule for both.
+ * Never for Main, a lead (their teams' news wakes them), a program's run or a snoozed task. One rule for both.
  */
 export function claimsWorkNothingWakes(
   input: Pick<UserStatusInput, 'isMain' | 'isLead' | 'programRun' | 'snoozedUntil' | 'outliving' | 'outlivingUnknown' | 'ownWorkTriggers' | 'triggers' | 'phase' | 'waitUntil' | 'processStatus' | 'waitingOnTasks' | 'openWorkers' | 'workersAtWork' | 'reportPending' | MachineWaitSource>,

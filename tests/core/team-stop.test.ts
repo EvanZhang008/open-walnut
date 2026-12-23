@@ -26,7 +26,7 @@ vi.mock('../../src/core/task-manager.js', () => ({
     const patch = typeof upd === 'function' ? upd(t) : upd;
     if (!patch) return { changed: false };
     // null clears a payload field, as the store does.
-    const next = Object.fromEntries(Object.entries({ ...t, ...patch }).filter(([k, v]) => v !== null || k === 'team_stop' || k === 'promise_alarm')) as Task;
+    const next = Object.fromEntries(Object.entries({ ...t, ...patch }).filter(([k, v]) => v !== null || k === 'team_stop')) as Task;
     tasks.set(id, next);
     return { changed: true, task: next };
   },
@@ -129,7 +129,6 @@ describe('stopTeam / resumeTeam', () => {
   it('stops every live session but the caller\'s, pauses armed triggers, takes clocks off; resume restores exactly those', async () => {
     sessions = [sess('s-lead', 'lead', 'running'), sess('s-a', 'a', 'running'), sess('s-a1', 'a1'), sess('s-b-old', 'b', 'stopped'), sess('s-other', 'other')];
     triggers = [{ id: 'tr-b', target: 'b', state: 'armed' }, { id: 'tr-a1', target: 'a1', state: 'paused' }, { id: 'tr-o', target: 'other', state: 'armed' }];
-    tasks.set('lead', { ...tasks.get('lead')!, promise_alarm: { at: '2026-10-29T00:00:00.000Z', words: 'the review', set_at: '2026-10-28T00:00:00.000Z' } });
     asks = [{ id: 'rq-lead-a', fromSessionId: 's-lead', toTaskId: 'a', status: 'pending' }, { id: 'rq-lead-x', fromSessionId: 's-lead', toTaskId: 'other', status: 'pending' }];
 
     const out = await stopTeam('lead', { by: 'task:lead', callerSid: 's-lead' });
@@ -139,8 +138,7 @@ describe('stopTeam / resumeTeam', () => {
     expect(patched).toEqual([{ id: 'tr-b', enabled: false }]);
     expect(out.pausedTriggers).toBe(1);
     expect(tasks.get('b')!.wait_until).toBeUndefined();
-    expect(tasks.get('lead')!.promise_alarm).toBeNull();
-    expect(out.clocksOff).toBe(2);
+    expect(out.clocksOff).toBe(1);
     expect(tasks.get('lead')!.team_stop?.members.map((m) => m.id).sort()).toEqual(['b', 'lead']);
     // An ask between members is withdrawn (its fallback would resume the stopped asker); one outside stays.
     expect(asks.map((a) => a.status)).toEqual(['withdrawn', 'pending']);
@@ -150,11 +148,10 @@ describe('stopTeam / resumeTeam', () => {
     expect(terminated).not.toContain('s-other');
 
     const back = await resumeTeam('lead', { by: 'human' });
-    expect(back).toMatchObject({ resumedTriggers: 1, clocksOn: 2, skipped: 0 });
+    expect(back).toMatchObject({ resumedTriggers: 1, clocksOn: 1, skipped: 0 });
     expect(patched.at(-1)).toEqual({ id: 'tr-b', enabled: true });
     expect(triggers.find((t) => t.id === 'tr-a1')!.state).toBe('paused'); // it was paused before: left as it was
     expect(tasks.get('b')!.wait_until).toBe('2026-11-01T00:00:00.000Z');
-    expect(tasks.get('lead')!.promise_alarm?.words).toBe('the review');
     expect(tasks.get('lead')!.team_stop).toBeNull();
     expect(asks.map((a) => a.status)).toEqual(['pending', 'pending']);
   });
@@ -297,14 +294,12 @@ describe('a turn-end stop always ends', () => {
 describe('wake sources only (sessions:"keep") and wakeSourcesOf', () => {
   it('lists what would wake the team, paused or not, without changing anything', async () => {
     triggers = [{ id: 'tr-b', target: 'b', state: 'armed' }, { id: 'tr-a1', target: 'a1', state: 'paused' }, { id: 'tr-o', target: 'other', state: 'armed' }];
-    tasks.set('lead', { ...tasks.get('lead')!, promise_alarm: { at: '2026-10-29T00:00:00.000Z', words: 'the review', set_at: '2026-10-28T00:00:00.000Z' } });
     const { wakeSourcesOf } = await import('../../src/core/sessions/team-stop.js');
     const team = await wakeSourcesOf('lead');
     expect(team.members.map((m) => m.id)).toEqual(['lead', 'a', 'a1', 'b']);
     expect(team.routines.map((r) => [r.id, r.target, r.enabled]).sort()).toEqual([['tr-a1', 'a1', false], ['tr-b', 'b', true]]);
     expect(team.clocks).toEqual(expect.arrayContaining([
       { taskId: 'b', kind: 'wait_until', at: '2026-11-01T00:00:00.000Z' },
-      { taskId: 'lead', kind: 'promise_alarm', at: '2026-10-29T00:00:00.000Z' },
     ]));
     // The task alone: only what aims at it.
     const alone = await wakeSourcesOf('b', { team: false });

@@ -5,9 +5,8 @@
  * answered in the same DM at once: its trigger delivered only other people's messages, and the
  * task never read the DM again before rewording its ask.
  *
- * Three readers, one rule: the team charter every task and lead gets (team-charter.ts), the
- * needs re-check and the letter re-check (sessions/needs-recheck.ts, sessions/letter-recheck.ts),
- * and the overdue check of a thread waiting on him (org/thread-recheck.ts). The data half: the
+ * Three readers, one rule: the team charter every task and lead gets (team-charter.ts), the needs
+ * re-check (sessions/needs-recheck.ts), and the overdue check of a thread waiting on him (org/thread-recheck.ts). The data half: the
  * Slack and mail trigger templates hand the user's own replies over, marked `from_user`.
  * tests/core/answered-there-ratchet.test.ts keeps every reader.
  */

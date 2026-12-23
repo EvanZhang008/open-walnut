@@ -32,17 +32,6 @@ export interface ProgramOwner {
   at: string
 }
 
-// promise-alarm.ts
-
-export interface PromiseAlarm {
-  /** When it fires (ISO). */
-  at: string;
-  /** What the session said it waits for or will do. */
-  words: string;
-  /** When it was set (ISO). */
-  set_at: string;
-}
-
 // team-stop.ts
 
 export interface TeamStopMember {
@@ -54,8 +43,6 @@ export interface TeamStopMember {
   asks?: string[];
   /** The wait clock this stop took off. */
   wait_until?: string;
-  /** The follow-up alarm this stop took off. */
-  promise_alarm?: NonNullable<Task['promise_alarm']>;
 }
 
 export interface TeamStopRecord {
@@ -82,17 +69,6 @@ export interface NeedsRecheck {
   ask: string;
   /** Its decision (ask-decision.ts): another decision starts its own count; other words do not. */
   decision?: string;
-}
-
-// letter-recheck.ts
-
-export interface LetterRecheck {
-  /** When the last note went in (ISO). */
-  at: string;
-  /** Notes sent in a row while the task kept decision letters open. */
-  count: number;
-  /** The letters the last note named. */
-  letters: string[];
 }
 
 // matter-news.ts

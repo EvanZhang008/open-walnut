@@ -13,8 +13,8 @@
  *     completion and one someone already moved in or out of the archive stay.
  *     A completer that left one open on purpose puts it back (human_inbox_mark archived:false),
  *     and a letter that was ever un-archived is never settled again.
- *   - An open task's decision letter quiet for NEEDS_RECHECK_MS is part of the 4-hour re-check
- *     (sessions/letter-recheck.ts): its session checks whether the ask still stands and settles
+ *   - An open task that asks through a decision letter is checked again like any other ask
+ *     (sessions/needs-recheck.ts): its session checks whether the ask still stands and settles
  *     the letter itself when it does not (human_inbox_mark settled).
  */
 import type { LetterRecord } from './types.js';
@@ -28,13 +28,6 @@ import { COMPLETION_SETTLE_WORDS } from './walnut-letters/thread-words.js';
 export function isLeftBehindDecision(letter: LetterRecord): boolean {
   return letter.type === 'action_required' && !letter.answered && !letter.archived
     && !letter.sender?.pluginId && !letter.items?.length && !!letter.sender?.taskId;
-}
-
-/** When anyone last wrote in the letter (its send or its newest turn), epoch ms. */
-export function letterActivityAt(letter: LetterRecord): number {
-  let at = letter.createdAt;
-  for (const t of letter.thread ?? []) if (typeof t.at === 'number' && t.at > at) at = t.at;
-  return at;
 }
 
 const clipTitle = (t: string) => (t.length > 60 ? `${t.slice(0, 60)}…` : t);

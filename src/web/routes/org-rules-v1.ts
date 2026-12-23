@@ -11,7 +11,7 @@
  *                                           `rev`: item n's revision as the caller read it (each item's `rev`):
  *                                           409 changed when it is another version now
  *
- * `node` is "global" (the CEO), a VP's name or a task id. Every limit (20 a list, 1 to 3 sentences, 400
+ * `node` is "global" (the CEO), a VP's name or a task id. Every limit (20 a list, 400
  * characters) is the store's, so no writer passes it. Writes run on the primary only.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
@@ -20,7 +20,7 @@ import { nodeCaller, primaryOnly, sendError } from './org-v1.js'
 import { callerSidOrOutside } from './changed-by.js'
 import { matchIdRef } from '../../lib/id-ref.js'
 import {
-  ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_MAX, readableItems, type OrgRuleItem, type OrgRuleKind, type OrgRulesDoc,
+  ORG_RULE_CHARS_MAX, ORG_RULES_MAX, readableItems, type OrgRuleItem, type OrgRuleKind, type OrgRulesDoc,
 } from '../../core/org/org-rules.js'
 import {
   OrgRulesError, orgRuleLayersFor, orgRuleNodeOf, orgRuleRev, orgRulesFileOf, readOrgRules, resolveOrgRuleNode, writeOrgRule,
@@ -29,7 +29,7 @@ import {
 
 export const orgRulesV1Router = Router()
 
-const LIMITS = { items: ORG_RULES_MAX, sentences: ORG_RULE_SENTENCES_MAX, chars: ORG_RULE_CHARS_MAX }
+const LIMITS = { items: ORG_RULES_MAX, chars: ORG_RULE_CHARS_MAX }
 
 async function tasks() {
   const { orgTaskView } = await import('../../core/org/org-store.js')

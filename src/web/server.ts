@@ -3063,9 +3063,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   if (bootPolicy('wait-until')) {
     const { startWaitUntilWatch } = await import('../core/task-wait-until.js')
     startWaitUntilWatch()
-    // Main's and the leads' promised follow-ups (src/core/sessions/promise-alarm.ts), same clock policy.
-    const { startPromiseAlarms } = await import('../core/sessions/promise-alarm.js')
-    startPromiseAlarms({ ephemeral: IS_EPHEMERAL })
     // A "needs you" nobody checks by script is checked again every few hours (src/core/sessions/needs-recheck.ts).
     const { startNeedsRecheck } = await import('../core/sessions/needs-recheck.js')
     startNeedsRecheck({ ephemeral: IS_EPHEMERAL })

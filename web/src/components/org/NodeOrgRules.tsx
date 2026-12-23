@@ -11,7 +11,7 @@
  * refused, never overwritten; the list is read again and the typed words stay, offered as a new item.
  */
 import { useEffect, useId, useRef, useState } from 'react';
-import { ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_HINT_ROOM, ORG_RULES_MAX, sentenceCount, tidyRuleText, type OrgRuleItem, type OrgRuleKind } from '@open-walnut/org-tree';
+import { ORG_RULE_CHARS_MAX, ORG_RULES_HINT_ROOM, ORG_RULES_MAX, tidyRuleText, type OrgRuleItem, type OrgRuleKind } from '@open-walnut/org-tree';
 import { addOrgRule, deleteOrgRule, editOrgRule, fetchOrgRules, type OrgRulesView } from '@/api/org-rules';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -46,8 +46,6 @@ function draftProblem(text: string): string | null {
   const t = tidyRuleText(text);
   if (!t) return null;
   if (t.length > ORG_RULE_CHARS_MAX) return `${t.length} of ${ORG_RULE_CHARS_MAX} characters: say it shorter.`;
-  const n = sentenceCount(t);
-  if (n > ORG_RULE_SENTENCES_MAX) return `${n} sentences: at most ${ORG_RULE_SENTENCES_MAX}.`;
   return null;
 }
 
@@ -65,7 +63,7 @@ function Draft({ kind, initial, seed, onSave, onCancel, busy, label, onDirty }: 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
   const problem = draftProblem(text);
-  const n = text.trim() ? sentenceCount(tidyRuleText(text)) : 0;
+  const n = tidyRuleText(text).length;
   const ready = !!text.trim() && !problem && !busy;
   const area = useRef<HTMLTextAreaElement>(null);
   // An Edit opens with the caret after the words, so typing goes on from their end (autoFocus puts it at the start).
@@ -108,7 +106,7 @@ function Draft({ kind, initial, seed, onSave, onCancel, busy, label, onDirty }: 
       )}
       <div className="or-draft-foot">
         <span id={countId} className={`am-hint${problem ? ' am-error' : ''}`} data-testid={`or-count-${kind}`}>
-          {problem ?? `${n} of ${ORG_RULE_SENTENCES_MAX} sentences`}
+          {problem ?? `${n} of ${ORG_RULE_CHARS_MAX} characters`}
         </span>
         <span className="or-draft-keys">
           <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel} disabled={busy}>Cancel</button>
@@ -280,7 +278,7 @@ export function NodeOrgRules({ nodeId, onDirty, titled }: { nodeId: string; onDi
   return (
     <section className={`or-rules${phone ? ' is-phone-layer' : ''}`} data-testid="org-rules">
       {!titled && <span className="am-label">ORG rules &amp; memory</span>}
-      <span className="am-hint" data-testid="or-who">{whoReads(view.node)} Each rule and each memory is 1 to {ORG_RULE_SENTENCES_MAX} sentences. {ROOM}</span>
+      <span className="am-hint" data-testid="or-who">{whoReads(view.node)} Each rule and each memory is at most {ORG_RULE_CHARS_MAX} characters. {ROOM}</span>
       {view.over > 0 && <p className="am-note am-error">{view.over} items are past the limit ({ORG_RULES_MAX} a list, {ORG_RULE_CHARS_MAX} characters): sessions read them cut or not at all. Shorten or delete them.</p>}
       <List kind="rule" {...lists} />
       <List kind="memory" {...lists} />

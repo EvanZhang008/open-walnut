@@ -153,6 +153,19 @@ describe('a trigger armed to watch the ask (trigger_create watches:"ask")', () =
   })
 })
 
+describe('a decision letter of the task', () => {
+  it('gets the same note, unless a live trigger of the task watches that letter', async () => {
+    const letter = { ...tasks.get('old')!, recheck_watch: [{ trigger: 'tr-1', watches: 'lt-abcd-1234', at: ago(1000) }],
+      user_status: { state: 'needs', source: 'letter', ask: 'Approve the bump', at: ago(5 * 3_600_000), actions: [{ id: 'lt-abcd-1234', kind: 'letter' }] } } as unknown as Task
+    tasks.set('old', letter)
+    routines = [{ id: 'tr-1', enabled: true }]
+    expect(await runNeedsRecheck(NOW)).toEqual([])
+    routines = [{ id: 'tr-1', enabled: false }]
+    expect(await runNeedsRecheck(NOW)).toEqual(['old'])
+    expect(sends[0].text).toContain('"Approve the bump"')
+  })
+})
+
 describe('a team stopped or quieted in one step', () => {
   it('is not woken by the re-check until it is resumed', async () => {
     tasks.set('lead', { id: 'lead', title: 'Lead', phase: 'IN_PROGRESS', status: 'in_progress', team_stop: { at: ago(1000), by: 'human', when: 'now', keptSessions: true, members: [{ id: 'old', title: 'T old' }] } } as Task)

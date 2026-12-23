@@ -115,7 +115,6 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/endpoint-wait.ts': 1,         // its one continue, as auto-continue
   'src/core/sessions/folder-gone.ts': 1,           // a new conversation's first line: a notice, then the rows that waited as stored
   'src/core/sessions/lane-turn.ts': 3,             // frames the first line for its source; a joined message goes as its lane's source
-  'src/core/sessions/letter-recheck.ts': 1,
   'src/core/sessions/machine-wake.ts': 1,
   // A Walnut tool the CLI refused: one Walnut notice (walnut-notify) naming what to use instead.
   'src/core/sessions/missing-walnut-tool.ts': 1,
@@ -127,7 +126,6 @@ const CALL_SITES: Record<string, number> = {
   // Two places asking him one decision: one Walnut note to the one that gives way, and one more when the
   // place it left the decision to stops asking it; source wait-until like matter-news.
   'src/core/sessions/standing-asks.ts': 2,
-  'src/core/sessions/promise-alarm.ts': 1,
   'src/core/sessions/session-request-notify.ts': 4, // and the 10-minute silent-target notice (remindSilent)
   'src/core/sessions/session-send-core.ts': 5,
   'src/core/sessions/status-push.ts': 1,

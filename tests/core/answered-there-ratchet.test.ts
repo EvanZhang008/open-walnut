@@ -11,11 +11,9 @@ import { describe, it, expect } from 'vitest'
 import { ANSWERED_THERE_MARKS, ANSWERED_THERE_RECHECK, ANSWERED_THERE_RULE } from '../../src/core/answered-there.js'
 import { TEAM_CHARTER } from '../../src/core/team-charter.js'
 import { recheckBody } from '../../src/core/sessions/needs-recheck.js'
-import { letterRecheckBody } from '../../src/core/sessions/letter-recheck.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../src/core/org/thread-recheck.js'
 import { NEEDS_QUIET_MS } from '../../src/core/org/thread-view.js'
 import { emptyThreads, openThread } from '../../src/core/org/threads-model.js'
-import type { LetterRecord } from '../../src/core/human-inbox/types.js'
 
 const T0 = Date.parse('2026-11-20T19:00:00Z')
 
@@ -42,11 +40,6 @@ describe('the answered-there rule', () => {
 
   it('rides the needs re-check', () => {
     expect(recheckBody('Pick 4:00 or 4:30 for the meeting move', new Date(T0 - 5 * 3_600_000).toISOString(), T0)).toContain(ANSWERED_THERE_RECHECK)
-  })
-
-  it('rides the letter re-check', () => {
-    const letter = { id: 'lt-1', subject: 'Move the meeting?' } as LetterRecord
-    expect(letterRecheckBody([letter], T0, () => T0 - 5 * 3_600_000)).toContain(ANSWERED_THERE_RECHECK)
   })
 
   it('rides the overdue check of a thread that waits on him, and only that one', () => {

@@ -1275,18 +1275,11 @@ export interface Task {
    *  `score` (peers/structured-reply.ts). Kept apart from result_report, which a later reply or close
    *  replaces: a review's verdict stays. Usage & Costs' engine comparison reads it. Local-only, payload blob. */
   review_score?: TaskReviewScore;
-  /** Main's or a lead's follow-up Walnut set because its turn said it waits on someone or will
-   *  follow up, with nothing set to bring it back (src/core/sessions/promise-alarm.ts). null once
-   *  cleared or fired. Local-only, payload blob. */
-  promise_alarm?: import('./sessions/task-record-types.js').PromiseAlarm | null;
   /** What a team stop turned off under this task (sessions/team-stop.ts); team_resume turns it back on. */
   team_stop?: import('./sessions/task-record-types.js').TeamStopRecord | null;
   /** The last re-check Walnut asked of a "needs you" nobody checks by script
    *  (sessions/needs-recheck.ts); null clears it. */
   needs_recheck?: import('./sessions/task-record-types.js').NeedsRecheck | null;
-  /** The last re-check Walnut asked of this task's open decision letters to the user
-   *  (sessions/letter-recheck.ts); null clears it. */
-  letter_recheck?: import('./sessions/task-record-types.js').LetterRecheck | null;
   /** Other teams' news on the matter of its open asks already brought in (sessions/matter-news.ts),
    *  one entry per ask. */
   matter_news?: import('./sessions/task-record-types.js').MatterNews[] | null;

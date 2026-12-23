@@ -10,7 +10,7 @@
  *
  * While it holds, every path that reminds the user of the task asks here: the derived status
  * (user-status.ts: no Needs you in any count, card, list or Brief ask), the 4-hour re-checks
- * (sessions/needs-recheck.ts, sessions/letter-recheck.ts), the status push to its leader, VP and
+ * (sessions/needs-recheck.ts), the status push to its leader, VP and
  * Main (sessions/status-push.ts), and a new letter about it (human-inbox/letter-ops.ts, which takes
  * one only with a `snooze_reason`). When it runs out, the task reads where its state puts it, and
  * the re-checks count from that moment. tests/core/task-state-ratchet.test.ts fails on a new reminder

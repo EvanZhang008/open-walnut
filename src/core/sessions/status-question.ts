@@ -257,9 +257,6 @@ async function saveStatusAnswer(
   // hand-off no line spoke for is dropped by the follow pass, moving nothing.
   const { applyReportPhase } = await import('./report-phase.js');
   if (!opts.midTurn) await applyReportPhase(taskId, sessionId, report, turnEndedMs);
-  // A lead's or Main's promise with nothing to bring it back gets a follow-up (promise-alarm.ts).
-  const { notePromise } = await import('./promise-alarm.js');
-  await notePromise(taskId, report);
   return true;
 }
 

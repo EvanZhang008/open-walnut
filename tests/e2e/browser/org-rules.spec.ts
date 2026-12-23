@@ -142,7 +142,7 @@ test('off: no ORG rules section in the VP\'s panel, and no row in a Director\'s 
   await page.keyboard.press('Escape')
 })
 
-test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and deleted; a memory keeps its source', async ({ page, request }) => {
+test('on: a VP\'s rules are added, refused past 400 characters, edited, kept, and deleted; a memory keeps its source', async ({ page, request }) => {
   await fs.mkdir(SHOTS, { recursive: true })
   await openOrg(page, true)
   let panel = await openPanel(page)
@@ -153,15 +153,15 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
 
   await rules.getByTestId('or-add-rule').click()
   const box = rules.getByTestId('or-input-rule')
-  await box.fill('Check the run. Then the logs. Then the code. Then report.')
-  await expect(rules.getByTestId('or-count-rule')).toHaveText('4 sentences: at most 3.')
+  await box.fill('x'.repeat(401))
+  await expect(rules.getByTestId('or-count-rule')).toHaveText('401 of 400 characters: say it shorter.')
   await expect(rules.getByTestId('or-save-rule')).toBeDisabled()
   // The rules list alone: the whole of it fits the picture, its Add key and the memory's below it.
   await rules.getByTestId('or-list-rule').screenshot({ path: `${SHOTS}/refused.png` })
 
   const rule = 'Every investigation verifies its cause in the logs and the actual run where it can, not only in the code. Say which record you read.'
   await box.fill(rule)
-  await expect(rules.getByTestId('or-count-rule')).toHaveText('2 of 3 sentences')
+  await expect(rules.getByTestId('or-count-rule')).toHaveText(`${rule.length} of 400 characters`)
   await rules.getByTestId('or-save-rule').click()
   await expect(rules.getByTestId('or-item-rule-1')).toContainText(rule)
   await expect(rules.getByTestId('or-item-rule-1')).toContainText('you')

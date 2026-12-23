@@ -4,27 +4,10 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  ORG_RULE_CHARS_MAX, ORG_RULES_MAX, orgRuleProblem, parseOrgRules, renderOrgRules, sentenceCount, type OrgRulesDoc,
+  ORG_RULE_CHARS_MAX, ORG_RULES_MAX, orgRuleProblem, parseOrgRules, renderOrgRules, type OrgRulesDoc,
 } from '../../../src/core/org/org-rules.js'
 import { ORG_RULES_GONE_TEXT, ORG_RULES_HINT_ROOM, orgRulesIdentity, orgRulesText, type OrgRulesState } from '../../../src/core/org/org-rules-hint.js'
 import { readableItems } from '../../../src/core/org/org-rules.js'
-
-describe('sentenceCount', () => {
-  it('counts end marks, a tail without one, CJK marks, and not abbreviations', () => {
-    expect(sentenceCount('Read the run log.')).toBe(1)
-    expect(sentenceCount('Read the run log')).toBe(1)
-    expect(sentenceCount('Read the run log. Not only the code! Why? Because')).toBe(4)
-    expect(sentenceCount('Check the records, e.g. the history of the pods. Then say it.')).toBe(2)
-    expect(sentenceCount('Use v1.5 of it. Ask the U.S. team.')).toBe(2)
-    // A single letter and "etc." end a sentence; a closing quote or bracket after the mark does too.
-    expect(sentenceCount('Use plan A. Never plan B. Ask. Stop.')).toBe(4)
-    expect(sentenceCount('Read logs, traces, etc. Then decide.')).toBe(2)
-    expect(sentenceCount('Say "stop." Then wait. Then go. Then leave.')).toBe(4)
-    expect(sentenceCount('Read /data/run.log and https://example.com/a.b first.')).toBe(1)
-    // Test data: two sentences ended by an ideographic full stop.
-    expect(sentenceCount('先看日志。再看代码。')).toBe(2)
-  })
-})
 
 describe('the file', () => {
   it('round-trips items, sources and who wrote them', () => {
@@ -57,9 +40,9 @@ describe('the file', () => {
 describe('orgRuleProblem', () => {
   const empty = (): OrgRulesDoc => ({ rules: [], memory: [] })
 
-  it('takes 1 to 3 sentences within the length', () => {
+  it('takes words within the length, in any number of sentences', () => {
     expect(orgRuleProblem(empty(), 'rule', 'One. Two. Three.', undefined)).toBeNull()
-    expect(orgRuleProblem(empty(), 'rule', 'One. Two. Three. Four.', undefined)?.code).toBe('too_many_sentences')
+    expect(orgRuleProblem(empty(), 'rule', 'One. Two. Three. Four.', undefined)).toBeNull()
     expect(orgRuleProblem(empty(), 'rule', '   ', undefined)?.code).toBe('empty')
     expect(orgRuleProblem(empty(), 'memory', 'a'.repeat(ORG_RULE_CHARS_MAX + 1), undefined)?.code).toBe('too_long')
     expect(orgRuleProblem(empty(), 'memory', 'Fine.', 'a (b)')?.code).toBe('bad_source')

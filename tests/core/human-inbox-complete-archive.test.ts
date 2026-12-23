@@ -20,6 +20,7 @@ import { bus } from '../../src/core/event-bus.js'
 import { addTask, completeTask, updateTask } from '../../src/core/task-manager.js'
 import { getLetter, listLetters, sendLetter, setArchived, setPinned, setRead, agentReply } from '../../src/core/human-inbox/store.js'
 import {
+  settleMissedCompletions,
   archivesOnCompletion,
   completeArchiveIdle,
   completedByPerson,
@@ -220,5 +221,19 @@ describe('the boot pass', () => {
     } finally {
       // Not restarted: its own boot pass would race the teardown's removal of WALNUT_HOME.
     }
+  })
+
+  it('settles the open decision of a task completed while nothing listened, and leaves an open task\'s', async () => {
+    stopCompleteArchive()
+    const gone = (await addTask({ title: 'Closed in a restart', project: 'Walnut' })).task
+    const open = (await addTask({ title: 'Still open', project: 'Walnut' })).task
+    const left = await letterFrom(gone.id, 'action_required')
+    const waits = await letterFrom(open.id, 'action_required')
+    await completeTask(gone.id)
+    expect((await getLetter(left))?.archived).toBe(false)
+    expect(await settleMissedCompletions()).toEqual([left])
+    expect((await getLetter(left))?.archivedReason).toBe('settled')
+    expect((await getLetter(waits))?.archived).toBe(false)
+    expect(await settleMissedCompletions()).toEqual([])
   })
 })

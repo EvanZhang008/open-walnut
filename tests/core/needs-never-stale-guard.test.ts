@@ -68,9 +68,10 @@ describe('an ask is checked again, a bounded number of times', () => {
     const skips = [...body.matchAll(/if \(([^\n]+?)\) continue;|\n(\s+)continue;/g)].map((m) => (m[1] ?? 'cleared').replace(/\s+/g, ' ').trim())
     const KNOWN: Record<string, string> = {
       cleared: 'it asks the user nothing now (waiting, read, done): its count is cleared, the next ask starts fresh',
-      "task.plugin_only || task.user_status?.state !== 'needs' || (source !== 'session' && source !== 'choice')": 'not a session\'s own ask or a Board choice: Walnut\'s live records (a prompt, a letter, an error) need no check',
+      "task.plugin_only || task.user_status?.state !== 'needs' || !RECHECKED.has(source)": 'not a session\'s own ask, its letter or a Board choice: Walnut\'s live records (a prompt, a letter, an error) need no check',
       "!recheckDue(task, { nowMs, snoozeEndedMs: Number.isFinite(ended) ? ended : NaN, unknownSince: startedAt || nowMs, ...(ephemeral ? { notBefore: startedAt } : {}) })": 'checked recently (by the session or the trigger watching the ask), snoozed (the task, or this ask alone on its row), or noted within the gap ( pinned above)',
       'quieted.has(task.id)': 'the user stopped or quieted its team: resumed, it is due at once',
+      "source === 'letter' && await letterWatched(task, askItem)": 'a live trigger of the task watches that letter (watches:"lt-...")',
       "source === 'choice' && !choice": 'a choice status with no Board named: nobody to ask',
       "!owner || owner.phase === 'COMPLETE' || owner.status === 'done'": 'the Board owner is finished: its choice goes with it',
       'orgOff && isOrgNode(owner)': 'the org is off: Main and the VPs are woken for nothing',

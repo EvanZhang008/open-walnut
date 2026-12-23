@@ -55,7 +55,7 @@ describe('every reminder path asks the snooze', () => {
   }).map(rel)
 
   it('finds the known reminder paths (the scan still sees them)', () => {
-    for (const f of ['src/core/sessions/needs-recheck.ts', 'src/core/sessions/letter-recheck.ts', 'src/core/task-wait-until.ts', 'src/core/org/lead-waits.ts']) {
+    for (const f of ['src/core/sessions/needs-recheck.ts', 'src/core/task-wait-until.ts', 'src/core/org/lead-waits.ts']) {
       expect(paths, f).toContain(f)
     }
   })
@@ -111,10 +111,10 @@ const PHASE_READERS: Record<string, number> = {
   'src/core/session-hooks/builtins.ts': 3,
   // a precondition beside user_status (which decides) and a write guard that the phase did not move
   'src/core/sessions/last-words.ts': 2,
-  'src/core/sessions/letter-recheck.ts': 1,
   'src/core/sessions/machine-wake.ts': 2,
+  // a task parked with an open letter is left alone until its wait ends
+  'src/core/sessions/needs-recheck.ts': 1,
   'src/core/sessions/outside-wait.ts': 4,
-  'src/core/sessions/promise-alarm.ts': 1,
   // + one: a lead's waiting report parks it only on an armed trigger (no WAITING without one).
   'src/core/sessions/report-phase.ts': 5,
   'src/core/sessions/restart-loss.ts': 2,

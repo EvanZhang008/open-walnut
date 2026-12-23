@@ -990,7 +990,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `GET /tasks/:id/wake-sources?team=0|1` (added 2026-10-29, read only, `team` defaults to 1)
   answers what would wake the task (and every open task under it): `{ root, members: [{ id,
   title }], routines: [{ id, name?, target, enabled, kind: 'trigger' | 'routine' }], clocks:
-  [{ taskId, kind: 'wait_until' | 'promise_alarm', at }], stopped? }`.
+  [{ taskId, kind: 'wait_until', at }], stopped? }`.
   `PUT /tasks/:id/report` (added 2026-10-31) `{ state: 'needs' | 'working' | 'waiting', ask?,
   waiting_on?, waiting_kind?, next?, ask_kind?, ask_options?, ask_more?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about? }` → `{ task, phase }` sets what the task waits on next from
   outside its turn, recorded with who set it (the caller's task, or `human`); the phase moves as the
@@ -2013,7 +2013,7 @@ means a project's own.
   `PUT /api/v1/org/rules/:node/:kind/:n { text?, source?, rev? }` rewords item n (1-based; `source: ""` takes
   it off), `DELETE /api/v1/org/rules/:node/:kind/:n[?rev=]` deletes it; each answers the node's lists;
   with `rev`, `409 changed` when item n is another version now or there is no item n. `400`
-  with `code` `full` (20 of that kind), `too_many_sentences` (more than 3), `too_long` (over 400
+  with `code` `full` (20 of that kind), `too_long` (over 400
   characters), `duplicate`, `bad_text` (`<!--` or `-->` in it), `blocked` (screened text), `bad_index`, `not_a_node` (a task that leads no
   team); `404 unknown_node`; `501` on a replica. The user or any agent may (ops `org_rules`, `org_rule_write`).
 - `PUT /api/v1/org/nodes/:id { name?, instructions?, override_user? }` → `200 { task }`: renames a

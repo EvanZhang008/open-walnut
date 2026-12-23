@@ -71,7 +71,7 @@ describe('every door of a card that asks him can read its stored card again and 
     expect(owed).toMatch(/sendMessageToSession\([\s\S]{0,600}?afterTurn: true/)
     // The needs re-check's clock starts the pass and never waits on it.
     expect(read('core/sessions/needs-recheck.ts')).toMatch(/\(await import\('\.\.\/org\/card-owed\.js'\)\)\.runOwedReads\(\)/)
-    // Neither re-check waits on a model call before its note (2026-12-04 review: one pass could outlast its tick).
-    for (const f of ['core/sessions/needs-recheck.ts', 'core/sessions/letter-recheck.ts']) expect(read(f), f).not.toMatch(/\breadOwed\w*\(/)
+    // The re-check never waits on a model call before its note (2026-12-04 review: one pass could outlast its tick).
+    expect(read('core/sessions/needs-recheck.ts')).not.toMatch(/\breadOwed\w*\(/)
   })
 })

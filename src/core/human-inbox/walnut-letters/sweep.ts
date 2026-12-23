@@ -5,7 +5,7 @@
  * grant). Each kind says how it knows (registry.ts, `stillNeeded`); this runs the checks and settles
  * (archivedReason 'settled', one plain line) every open, unanswered letter whose kind says so.
  *
- * Runs at boot and on the letter re-check's clock (sessions/letter-recheck.ts). Older letters
+ * Runs at boot and on the re-check's clock (sessions/needs-recheck.ts). Older letters
  * without the kind mark are found by their English shape (`matchesUnmarked`), and an open letter of a
  * kind Walnut sends no more (retired.ts) is settled too.
  */

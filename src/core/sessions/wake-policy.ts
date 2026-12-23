@@ -203,7 +203,7 @@ export function holdRidingNotice(sessionId: string, text: string, now = Date.now
  * reached its session at 05:03:08Z; two re-checks of an ask to the user reached theirs 60 min late).
  * Two gates, both by what sent the message, never by its words:
  *  - its send source is in COLD_HOLD_SOURCES: another task's note or Walnut's status notice. Every
- *    clock sends under its own source (wait-until, needs-recheck, promise-alarm, thread-recheck,
+ *    clock sends under its own source (wait-until, needs-recheck, thread-recheck,
  *    routine-*, trigger-*), as do the watches of what a task waits on (pr-watch, change-watch);
  *  - its envelopes are FYIs: a task's note that asks nothing, a notice in NOTICE_WAITS_COLD or one
  *    that rides. A `trigger` envelope never waits: each is a clock (a fire, a wait clock, a re-check,

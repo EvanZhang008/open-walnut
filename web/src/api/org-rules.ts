@@ -12,7 +12,7 @@ export interface OrgRulesView {
   /** Items a hand edit put past the limit: not read by any session. */
   over: number;
   file: string;
-  limits: { items: number; sentences: number; chars: number };
+  limits: { items: number; chars: number };
 }
 
 const at = (node: string) => `/api/v1/org/rules/${encodeURIComponent(node)}`;

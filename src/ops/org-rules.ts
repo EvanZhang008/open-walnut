@@ -5,9 +5,9 @@ import type { OpCall } from './core.js';
 import { withOutcome } from './outcome.js';
 import { objOf, pick, receiptBase } from './org-answer-shapes.js';
 import { OwnRefusalError, badInput } from './own-refusal.js';
-import { ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_MAX } from '../core/org/org-rules.js';
+import { ORG_RULE_CHARS_MAX, ORG_RULES_MAX } from '../core/org/org-rules.js';
 
-const LIMITS_WORDS = `At most ${ORG_RULES_MAX} rules and ${ORG_RULES_MAX} memories a node, each 1 to ${ORG_RULE_SENTENCES_MAX} sentences and at most ${ORG_RULE_CHARS_MAX} characters.`;
+const LIMITS_WORDS = `At most ${ORG_RULES_MAX} rules and ${ORG_RULES_MAX} memories a node, each at most ${ORG_RULE_CHARS_MAX} characters.`;
 
 type LayerBody = Record<string, unknown> & { node?: { id?: string; name?: string; level?: string }; rules?: unknown[]; memory?: unknown[]; over?: number; file?: string };
 

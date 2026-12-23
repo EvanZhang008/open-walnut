@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { checkTaskAnswer, isBareYes, namesOption, stepsIn } from '../../src/core/human-inbox/answer-approval.js'
-import { completionSettleReason, isLeftBehindDecision, letterActivityAt } from '../../src/core/human-inbox/decision-settle.js'
+import { completionSettleReason, isLeftBehindDecision } from '../../src/core/human-inbox/decision-settle.js'
 import type { LetterRecord } from '../../src/core/human-inbox/types.js'
 
 describe('a task answering for the user', () => {
@@ -137,7 +137,6 @@ describe('a completed task\'s decision letters', () => {
 
   it('the 10-29 letter is settled, with the task and when it completed', () => {
     expect(isLeftBehindDecision(letter)).toBe(true)
-    expect(letterActivityAt(letter)).toBe(Date.parse('2026-10-29T06:43:00Z'))
     expect(completionSettleReason(letter, task)).toBe('Its task "TestFlight 140" was completed on 2026-10-29 06:50 UTC with this unanswered, so nothing waits on the answer.')
   })
 

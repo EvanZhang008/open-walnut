@@ -14,7 +14,6 @@ import {
   closeDemoWork, demoAdmissionClosed, DemoAdmissionClosedError, resetDemoAdmissionForTests,
 } from '../../src/core/sessions/demo-admission.js'
 import { waitUntilArmed, WAIT_UNTIL_SEND_SOURCE } from '../../src/core/task-wait-until.js'
-import { trackedPromiseAlarms } from '../../src/core/sessions/promise-alarm.js'
 
 let server: Server
 let root: string
@@ -74,12 +73,11 @@ describe('Demo stop fence inside the process (core/sessions/demo-admission.ts)',
     await expect(failedStop).rejects.toThrow(/did not confirm/)
     expect(demoAdmissionClosed()).toBe(true)
     expect(waitUntilArmed()).toBe(false)
-    expect(trackedPromiseAlarms().size).toBe(0)
 
-    // A wait_until clock already in flight, an alarm, a direct enqueue: all refused.
+    // A wait_until clock already in flight, another source, a direct enqueue: all refused.
     await expect(sendMessageToSession(sid, 'wake from a clock', { source: WAIT_UNTIL_SEND_SOURCE }))
       .rejects.toBeInstanceOf(DemoAdmissionClosedError)
-    await expect(sendMessageToSession('demo-fence-other', 'promise alarm', { source: 'promise-alarm' }))
+    await expect(sendMessageToSession('demo-fence-other', 'a routine', { source: 'routine' }))
       .rejects.toThrow('Demo is stopping; no new work is accepted')
     await expect(enqueueMessage(sid, 'retry')).rejects.toBeInstanceOf(DemoAdmissionClosedError)
 
