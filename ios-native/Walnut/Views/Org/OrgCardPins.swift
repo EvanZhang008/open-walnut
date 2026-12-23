@@ -33,6 +33,8 @@ enum OrgPins {
     /// The words a pinned row always leaves in sight: of the conversation above its last row, of the card
     /// between its name and its own last rows.
     static let words: CGFloat = 140
+    /// How far a pinned row's ground reaches past the row, its fade with it: the row above stands clear of it.
+    static let shade: CGFloat = 14
 
     /// How far row `place` moves from where it is laid out: `frame` on the screen, `within` in its card (its
     /// conversation, for that one's last row), `visible` the part of the screen the list shows. Pure.
@@ -41,7 +43,8 @@ enum OrgPins {
         case .head:
             return max(0, min(visible.lowerBound - frame.minY, sizes.card - within.maxY - sizes.pinnedFoot - words))
         case .conversation:
-            return -max(0, min(frame.maxY - (visible.upperBound - sizes.pinnedFoot), within.minY - words))
+            let foot = sizes.pinnedFoot > 0 ? sizes.pinnedFoot + shade : 0
+            return -max(0, min(frame.maxY - (visible.upperBound - foot), within.minY - words))
         case .foot:
             guard sizes.replying.isEmpty else { return 0 }
             return -max(0, min(frame.maxY - visible.upperBound, within.minY - sizes.head - words))
@@ -126,11 +129,11 @@ private struct OrgPinnedRow<Fill: View>: ViewModifier {
                     fill
                         .padding(.horizontal, -edge)
                         .padding(place == .head ? .top : .bottom, place == .conversation ? -edge : -4)
-                        .padding(place == .head ? .bottom : .top, -6)
+                        .padding(place == .head ? .bottom : .top, 8 - OrgPins.shade)
                         .overlay(alignment: place == .head ? .bottom : .top) {
                             fill.frame(height: 8).mask(LinearGradient(colors: [.clear, .black], startPoint: place == .head ? .bottom : .top, endPoint: place == .head ? .top : .bottom))
                                 .padding(.horizontal, -edge)
-                                .offset(y: place == .head ? 14 : -14)
+                                .offset(y: place == .head ? 8 : -8)
                                 .allowsHitTesting(false)
                         }
                         // Beside the row, not under its offset: both read the place they are laid out at.

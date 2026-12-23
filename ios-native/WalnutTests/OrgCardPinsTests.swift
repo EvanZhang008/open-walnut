@@ -35,7 +35,7 @@ final class OrgCardPinsTests: XCTestCase {
 
     func testAConversationsLastRowStandsOnTheCardsKeysUnderItsFirstWords() {
         XCTAssertEqual(offset(.conversation, top: 200, y: 300, height: 40), 0)
-        XCTAssertEqual(offset(.conversation, top: 200, y: 900, height: 40), -(1140 - 610), "on the card's own keys")
+        XCTAssertEqual(offset(.conversation, top: 200, y: 900, height: 40), -(1140 - (610 - OrgPins.shade)), "on the card's own keys, clear of their ground")
         XCTAssertEqual(offset(.conversation, top: 600, y: 900, height: 40), -(900 - OrgPins.words), "its first words stay above it")
         XCTAssertEqual(offset(.conversation, top: 600, y: 40, height: 40), 0, "a short one is never moved")
     }
