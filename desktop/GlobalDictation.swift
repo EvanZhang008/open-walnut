@@ -125,6 +125,9 @@ final class GlobalDictation: NSObject {
         set { UserDefaults.standard.set(newValue, forKey: "dictationPolish") }
     }
 
+    /// Every choice above and the key below, by the name it is kept under.
+    static let choiceKeys = [doubleTapFnKey, "dictationTypeIntoApp", "dictationCopyClipboard", "dictationPolish", DictationShortcut.defaultsKey]
+
     /// The key that starts and stops a take; Control-Option-Command-D until the person sets another.
     static var shortcut: DictationShortcut {
         get { DictationShortcut.saved(in: .standard) }
@@ -314,6 +317,15 @@ final class GlobalDictation: NSObject {
         keepDisplayAwake(false)
         releaseMedia()
         activeDictation = nil
+    }
+
+    /// Lets the dictation keys go while the program lives on (the Electron app's helper, when the
+    /// installed app starts and takes them). An open take ends as by the pill's close: nothing is
+    /// typed, its audio goes to the voice history. registerHotKey takes the keys again.
+    func releaseKeys() {
+        if isRecording { closeTake() }
+        unregisterHotKey()
+        takesHotKey = false
     }
 
     // MARK: - Double-tap Fn

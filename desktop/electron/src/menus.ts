@@ -12,6 +12,8 @@ export interface MenuActions {
   reducesGlass(): boolean
   reduceGlass(on: boolean): void
   demo(what: 'open' | 'reset'): void
+  /** The Dictation menu, with its separator (dictation.ts). */
+  dictation: MenuItemConstructorOptions[]
 }
 
 export function installMenuBar(name: string, act: MenuActions): void {
@@ -22,6 +24,7 @@ export function installMenuBar(name: string, act: MenuActions): void {
       { label: 'Settings…', accelerator: 'Cmd+,', click: act.settings },
       { label: 'Open Demo', click: () => act.demo('open') },
       { label: 'Reset Demo', click: () => act.demo('reset') }, separator,
+      ...act.dictation,
       { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, separator,
       { role: 'quit' },
     ] },

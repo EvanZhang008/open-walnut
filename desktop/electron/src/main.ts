@@ -11,6 +11,8 @@ import { acceptsLink, LINK_SCHEME, LinkQueue } from './app-link'
 import { sendToDemo } from './demo'
 import { REPLACES_INSTALLED_APP } from './flavor'
 import { dressPage, setGlass } from './glass'
+import { dictationMenu, setDictationPort, startDictation } from './dictation'
+import { watchInstalledApp } from './installed-app'
 import { installMenuBar, showContextMenu } from './menus'
 import { answerNotice } from './notices'
 import { careForPage, reloadsItself } from './page-care'
@@ -230,6 +232,7 @@ async function showConsole(at?: string): Promise<void> {
     let found = await findServer()
     if (found === null) {
       log('server_waited_for', { ports: PORTS })
+      setDictationPort(null)
       await main?.loadFile(LOADING).catch(() => {})
       while (found === null && main) {
         await new Promise((r) => setTimeout(r, 1500))
@@ -238,6 +241,7 @@ async function showConsole(at?: string): Promise<void> {
     }
     if (found === null || !main) return
     port = found
+    setDictationPort(found)
     log('console_opened', { port })
     main.setTitle(`${NAME} \u2014 localhost:${port}`)
   } finally { waiting = false }
@@ -317,6 +321,7 @@ function permissions(): void {
 function menu(): void {
   const page = (then: (wc: WebContents, win: BrowserWindow) => void) => (): void => { const w = front(); if (w) then(w.webContents, w) }
   installMenuBar(NAME, {
+    dictation: dictationMenu(),
     settings: () => {
       showMain()
       if (waiting || !main?.webContents.getURL().startsWith('http')) void showConsole(home() + 'settings')
@@ -400,6 +405,8 @@ else {
     if (BACKGROUND && process.platform === 'darwin') app.setActivationPolicy('accessory')
     if (REPLACES_INSTALLED_APP && app.isPackaged && !BACKGROUND) app.setAsDefaultProtocolClient(LINK_SCHEME)
     permissions()
+    watchInstalledApp()
+    startDictation({ fromConsole, menuChanged: menu })
     menu()
     createMain()
     // Another app can still call a logout off: then the questions come back.

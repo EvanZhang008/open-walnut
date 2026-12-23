@@ -1,9 +1,8 @@
 /**
  * The plain rules of the Mac app on Chromium beside its window's own (electron-policy.test.ts):
- * `open-walnut://` links (the cases of app-link-tests.swift), where the quick bar's panel sits, and
- * when the installed Walnut.app counts as running.
+ * `open-walnut://` links (the cases of app-link-tests.swift) and where the quick bar's panel sits.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
@@ -92,35 +91,5 @@ describe('the quick bar panel', () => {
     expect(target({ to: '/notes?path=a%2Fb%20%26%20c.md', taskId: 'mc-1' })).toBe('/notes?path=a%2Fb%20%26%20c.md')
     expect(target({ to: 'https://example.com', taskId: 'mc-1' })).toBe('/tasks/mc-1')
     expect(target({ to: 'https://example.com' })).toBeNull()
-  })
-})
-
-describe('whether the installed app runs', () => {
-  beforeEach(() => { vi.resetModules() })
-  const load = () => import('../../desktop/electron/src/installed-app.js')
-
-  it('counts as running until something says otherwise', async () => {
-    const { onInstalledApp, setInstalledAppSource } = await load()
-    const heard: boolean[] = []
-    onInstalledApp((r) => heard.push(r))
-    expect(heard).toEqual([true])
-    let report = (_: boolean): void => {}
-    setInstalledAppSource((r) => { report = r })
-    expect(heard).toEqual([true])
-    report(false); report(false); report(true)
-    expect(heard).toEqual([true, false, true])
-  })
-
-  it('tells one that asks later the state now, and hears only the last source', async () => {
-    const { onInstalledApp, setInstalledAppSource } = await load()
-    let old = (_: boolean): void => {}
-    setInstalledAppSource((r) => { old = r })
-    setInstalledAppSource((r) => r(false))
-    old(true)
-    const heard: boolean[] = []
-    const stop = onInstalledApp((r) => heard.push(r))
-    stop()
-    setInstalledAppSource((r) => r(true))
-    expect(heard).toEqual([false])
   })
 })

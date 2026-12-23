@@ -1,7 +1,9 @@
 import Cocoa
+#if !WALNUT_ELECTRON
 import WebKit
+#endif
 
-final class ClaudeSignInBridge: NSObject, WKScriptMessageHandlerWithReply {
+final class ClaudeSignInBridge: NSObject {
     private let consoleURL: URL
     private let home: String
     private let configDir: String?
@@ -52,17 +54,9 @@ final class ClaudeSignInBridge: NSObject, WKScriptMessageHandlerWithReply {
         return "#!/bin/sh\nexport HOME=\(quote(home))\n\(record)exec /usr/bin/env -i HOME=\(quote(home)) PATH=\"/usr/bin:/bin:/usr/sbin:/sbin\" USER=\"$(/usr/bin/id -un)\" SHELL=\(quote(shell))\(config) \(quote(shell)) \(flags) \(quote(run))\n"
     }
 
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
-                               replyHandler: @escaping (Any?, String?) -> Void) {
-        let origin = message.frameInfo.securityOrigin
-        guard message.frameInfo.isMainFrame, let page = message.webView?.url,
-              origin.protocol == "http", origin.host == page.host, origin.port == (page.port ?? 0),
-              origin.host == consoleURL.host, origin.port == (consoleURL.port ?? 0),
-              origin.host == "localhost" || origin.host == "127.0.0.1",
-              message.body as? String == "sign-in" else {
-            replyHandler(nil, "Sign-in opens only from the Walnut console page.")
-            return
-        }
+    /// Writes the sign-in script and opens it in the person's terminal, which stays behind. The
+    /// caller has checked who asks: the page's handler below, or the Electron app (desktop/electron).
+    func openSignIn(replyHandler: @escaping (Any?, String?) -> Void) {
         let directory = URL(fileURLWithPath: home).appendingPathComponent(".local/state/open-walnut/sign-in", isDirectory: true)
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         do {
@@ -109,3 +103,21 @@ final class ClaudeSignInBridge: NSObject, WKScriptMessageHandlerWithReply {
         try handle.close()
     }
 }
+
+#if !WALNUT_ELECTRON
+extension ClaudeSignInBridge: WKScriptMessageHandlerWithReply {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, let page = message.webView?.url,
+              origin.protocol == "http", origin.host == page.host, origin.port == (page.port ?? 0),
+              origin.host == consoleURL.host, origin.port == (consoleURL.port ?? 0),
+              origin.host == "localhost" || origin.host == "127.0.0.1",
+              message.body as? String == "sign-in" else {
+            replyHandler(nil, "Sign-in opens only from the Walnut console page.")
+            return
+        }
+        openSignIn(replyHandler: replyHandler)
+    }
+}
+#endif

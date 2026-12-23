@@ -18,22 +18,46 @@ that app's own update is not shown here.
 |---|---|
 | `src/policy.ts` | plain rules, tested in `tests/desktop/electron-policy.test.ts`: links, colours, zoom, window place |
 | `src/quickbar.ts`, `src/quickbar-rules.ts`, `src/quickbar-preload.ts` | the quick bar's panel over any app, its system-wide key, its screenshots |
-| `src/installed-app.ts` | whether the installed `Walnut.app` runs; a system-wide key is on only while it does not |
 | `src/app-link.ts`, `src/flavor.json` | `open-walnut://` links; the one switch that makes this app macOS's own for them |
 | `src/page-care.ts`, `src/page-rules.ts`, `src/notice-card.ts` | a page that stays open for days: a newer build, too much memory, the card that asks |
 | `src/glass.ts`, `src/demo.ts` | View > Reduce Transparency; Open Demo and Reset Demo |
 | `src/main.ts` | windows, links, permissions, a page process that dies, waiting for the server |
 | `src/menus.ts` | the menu bar and the right-click menu |
 | `src/notices.ts` | macOS notifications for approvals |
+| `src/native.ts` | the Swift helper as a process: questions with deadlines, its death, its end |
+| `src/dictation.ts`, `src/dictation-state.ts` | the page's dictation and sign-in requests, the Dictation menu, whose keys they are |
+| `src/installed-app.ts` | whether the installed Walnut.app runs (macOS says so; nothing polls); a system-wide key is on only while it does not |
 | `native/titlebar.mm` | what Electron has no option for: the title bar in the page's colour, no alert sound for an unused key, the panel's corners |
+| `native/workspace.mm` | which apps with a bundle id run now |
+| `native/launcher/` | the app's own program: the modes a server runs it with, else Electron |
+| `native/helper/` | `Walnut Dictation.app` inside the app: dictation in any app, Fn, the pill, typing, Claude sign-in |
+
+## The Swift parts
+
+They are compiled from the installed app's own files in `desktop/`, never copies of them
+(`native/build-native.sh` names which).
+
+**The launcher** is the program macOS starts. With `--session-host`, `--calendar-bridge`,
+`--reader-bridge` or `--desktop-update-bridge` it answers as the installed app does; otherwise it
+loads Electron's framework and calls `ElectronMain`, which is all Electron's own program does. It
+does not `execv` that program: permissions and the update check follow the running program's
+signature, so the window and the modes must be one file. It ignores `ELECTRON_RUN_AS_NODE`, which
+would let any script run with what the person granted to Walnut.
+
+**The helper** starts when something asks for it and ends five minutes after the last question, or
+when the app ends (its input closes). It has the dictation key and the Fn gesture only while no
+installed Walnut.app runs, and stays up while it has them. Its choices are its own, taken over once
+from the installed app. macOS asks for the microphone, Accessibility and Input Monitoring in the
+name of the app that started it, so there is one Walnut in System Settings. `HelperLine.swift` has
+the lines the two exchange.
 
 ## What it has not yet
 
 | Part | Where it will come from |
 |---|---|
-| Dictation in any app, double-tap Fn, typing into another app | the Swift code of `desktop/`, kept as a helper |
 | The app's own update, installing Walnut on a new Mac, starting the server | after the preview |
-| Calendar and Full Disk Access requests, session hosts, the Safari extension | the Swift helper and the extension of `desktop/` |
+| A server using this app for its session hosts and calendar | the server looks for `Walnut.app` only (`src/providers/session-host-core.ts`), so once this app has that name |
+| The Safari extension | the extension of `desktop/` |
 | Shortcuts and Spotlight actions | to be checked: an App Intents extension inside the app |
 | Unsent drafts kept by the installed app | moved over before it is ever replaced |
 
@@ -44,7 +68,7 @@ cd desktop/electron
 bun install --frozen-lockfile
 bun run package                 # Linux or macOS: dist/Walnut Preview-darwin-arm64/
 # On the Mac, in that folder:
-bash finish/finish-mac.sh "Walnut Preview.app"   # builds the title bar part, signs for this Mac only
+bash finish/finish-mac.sh "Walnut Preview.app"   # builds the native parts, signs for this Mac only
 ```
 
 `tests/e2e/browser/electron-shell.spec.ts` and `electron-parts.spec.ts` drive the real program on Linux, in no visible window
@@ -53,4 +77,7 @@ bash finish/finish-mac.sh "Walnut Preview.app"   # builds the title bar part, si
 Test knobs, as the installed app's: `WALNUT_DESKTOP_PORTS`, `WALNUT_DESKTOP_E2E_BACKGROUND=1` (under
 every other window, never focused, silent, no system-wide key; `WALNUT_DESKTOP_PAGE_RULES` and
 `WALNUT_DESKTOP_QUICKBAR_RELEASE_MS` then shorten the waits of `page-rules.ts` and the quick bar), and `WALNUT_DESKTOP_USER_DATA` (its data folder). Its log
-is `desktop.log` in that folder, with the memory of all its processes every ten minutes.
+is `desktop.log` in that folder, with the memory of all its processes every ten minutes. With the
+background knob the helper takes no key, opens no microphone, asks for nothing and changes no choice.
+`WALNUT_DESKTOP_INSTALLED_ID` watches another app in place of the installed one.
+`WALNUT_APP_BUNDLE_ID` at packaging gives a test copy an id of its own.

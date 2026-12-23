@@ -67,6 +67,12 @@ swiftc \
 "$OUT_DIR/walnut-dictation-shortcut-tests"
 
 swiftc \
+    "$ROOT/desktop/electron/native/helper/HelperLine.swift" \
+    "$ROOT/tests/desktop/electron-helper-tests.swift" \
+    -o "$OUT_DIR/walnut-electron-helper-tests"
+"$OUT_DIR/walnut-electron-helper-tests"
+
+swiftc \
     "$ROOT/desktop/AppUpdateMachine.swift" \
     "$ROOT/tests/desktop/app-update-tests.swift" \
     -o "$OUT_DIR/walnut-app-update-tests"

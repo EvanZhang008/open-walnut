@@ -123,7 +123,7 @@ describe('every planned restart reason is known everywhere', () => {
     const files = execFileSync('git', ['grep', '-l', 'planned-restart.json', '--', 'scripts', 'desktop', 'src'], { cwd: ROOT, encoding: 'utf8' })
       // The module itself and the data-home manifest only name the file.
       .split('\n').filter((f) => f && f !== 'src/core/planned-restart.ts' && !f.startsWith('src/core/home-manifest/'))
-    expect(files.sort()).toEqual(['desktop/AppUpdateBridge.swift', 'desktop/apply-update.sh', 'scripts/dev-prod.sh'])
+    expect(files.sort()).toEqual(['desktop/DesktopUpdateBridge.swift', 'desktop/apply-update.sh', 'scripts/dev-prod.sh'])
     for (const f of files) {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf8')
       const reasons = [...text.matchAll(/\\?"reason\\?":\s*\\?"([a-z-]+)\\?"/g)].map((m) => m[1]!)
