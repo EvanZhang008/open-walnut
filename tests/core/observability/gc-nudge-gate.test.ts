@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sampleMemory, _resetMemoryLedgerForTesting } from '../../../src/core/observability/memory-ledger.js'
 import { nudgeGcOnRise, nudgeGcUnderPressure, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, GC_NUDGE_RSS_MB, GC_NUDGE_CRITICAL_RSS_MB } from '../../../src/core/observability/gc-nudge.js'
 import {
-  GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_EMERGENCY_RISE_GAP_MS, GC_NUDGE_EMERGENCY_RISE_MB, GC_NUDGE_PERSON_TAIL_MS,
+  GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_EMERGENCY_RISE_GAP_MS, GC_NUDGE_EMERGENCY_RISE_MB, GC_NUDGE_HIGH_MB, GC_NUDGE_PERSON_TAIL_MS,
   GC_NUDGE_WAKE_QUIET_MS, GC_PAUSE_MEMORY_MS, GC_PAUSE_REFRESH_AWAY_MS, GC_PAUSE_REFRESH_EVERY_MS, judgeGcAsk, noteEmergencyGcPause, noteGcPause, noteGcReading,
   predictGcPauseMs,
 } from '../../../src/core/observability/gc-nudge-gate.js'
@@ -122,7 +122,7 @@ describe('a person using Walnut', () => {
     expect(gc).not.toHaveBeenCalled()
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).toHaveBeenCalledTimes(1)
-    expect(sampleCounts()).toBe('asked tick=1 rise=0 refresh=0 emergency=0 skipped person=2 wake=0 pause=1')
+    expect(sampleCounts()).toBe('asked tick=1 rise=0 refresh=0 high=0 emergency=0 skipped person=2 wake=0 pause=1')
   })
 
   it('an aborted request (close, no finish) ends it too, and a finish then a close ends it once, at the finish', () => {
@@ -212,7 +212,7 @@ describe('after a wake', () => {
     awake(1)
     nudgeGcUnderPressure(wall, gc, SMALL, HEAP)
     expect(gc).toHaveBeenCalledTimes(1)
-    expect(sampleCounts()).toBe('asked tick=1 rise=0 refresh=0 emergency=0 skipped person=0 wake=2 pause=0')
+    expect(sampleCounts()).toBe('asked tick=1 rise=0 refresh=0 high=0 emergency=0 skipped person=0 wake=2 pause=0')
   })
 })
 
@@ -267,7 +267,7 @@ describe('the predicted pause', () => {
     awake(GC_NUDGE_EVERY_MS)
     tick(SMALL)
     expect(gc).toHaveBeenCalledTimes(3)
-    expect(sampleCounts()).toBe('asked tick=3 rise=0 refresh=0 emergency=0 skipped person=0 wake=0 pause=2')
+    expect(sampleCounts()).toBe('asked tick=3 rise=0 refresh=0 high=0 emergency=0 skipped person=0 wake=0 pause=2')
   })
 
   it('a median: one slow pause among fast ones (a collection that met CPU contention) changes nothing', () => {
@@ -300,7 +300,7 @@ describe('the predicted pause', () => {
       awake(28_000)
     }
     expect(gc).not.toHaveBeenCalled()
-    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 emergency=0 skipped person=0 wake=0 pause=80')
+    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 high=0 emergency=0 skipped person=0 wake=0 pause=80')
   })
 
   it('a refresh only after GC_PAUSE_REFRESH_AWAY_MS with no request from the app, then at most every 15 min', () => {
@@ -329,6 +329,51 @@ describe('the predicted pause', () => {
   })
 })
 
+describe('a high footprint', () => {
+  /** The app asked something and got its answer 2 s ago: nobody waits, and no refresh is due. */
+  function answered(): void {
+    noteAppRequest()()
+    awake(2_000)
+  }
+
+  it('a climb is collected by 5 GB while nobody waits, not at the emergency line (the Mac, 2026-12-22)', () => {
+    const gc = gcTaking(400)
+    awake(60_000)
+    const askedAt = [3300, 3900, 4400, 5000, 5600, 6100].filter((mb) => {
+      answered()
+      return nudgeGcOnRise(wall, gc, mb, HEAP)
+    })
+    expect(askedAt).toEqual([5000])
+    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 high=1 emergency=0 skipped person=0 wake=0 pause=1')
+  })
+
+  it('never while a person waits or just after a wake: only the emergency line passes those', () => {
+    awake(60_000)
+    noteAppRequest()
+    expect(judgeGcAsk(wall, GC_NUDGE_HIGH_MB, 'rise')).toMatchObject({ ask: false, reason: 'person' })
+    expect(judgeGcAsk(wall, GC_NUDGE_EMERGENCY_MB, 'rise')).toMatchObject({ ask: true, emergency: 'footprint' })
+    __resetBackgroundTurnsForTest()
+    sleeps(60 * 60_000)
+    awake(60_000)
+    expect(judgeGcAsk(wall, GC_NUDGE_HIGH_MB, 'rise')).toMatchObject({ ask: false, reason: 'wake' })
+  })
+
+  it('a footprint that stays there with slow pauses asks at most once per GC_NUDGE_HIGH_GAP_MS', () => {
+    awake(60_000)
+    let asks = 0
+    for (let i = 0; i < 150; i++) {
+      answered()
+      const v = judgeGcAsk(wall, GC_NUDGE_HIGH_MB + 100, 'rise')
+      if (!v.ask) continue
+      asks++
+      expect(v).toMatchObject({ high: true, emergency: null })
+      noteGcPause(wall, GC_NUDGE_HIGH_MB + 100, 900)
+    }
+    // 150 looks 2 s apart: five minutes.
+    expect(asks).toBe(10)
+  })
+})
+
 describe('the emergency line', () => {
   it('past GC_NUDGE_EMERGENCY_MB it asks while a person waits, after a wake and over the budget, at most every 30 s', () => {
     const gc = gcTaking(2500)
@@ -349,7 +394,7 @@ describe('the emergency line', () => {
     expect(nudgeLines.at(-1)).toMatchObject({ beforeMb: GC_NUDGE_EMERGENCY_MB, emergency: 'footprint', gcMs: 2500 })
     // Neither 2.5 s pause feeds the prediction of a normal ask.
     expect(predictGcPauseMs(wall, 6000)).toBe(586)
-    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 emergency=2 skipped person=1 wake=0 pause=0')
+    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 high=0 emergency=2 skipped person=1 wake=0 pause=0')
   })
 
   it('the kernel at critical asks under the footprint line too, a request in flight or not; at warn the rules hold', () => {
@@ -374,7 +419,7 @@ describe('the emergency line', () => {
     expect(gc).toHaveBeenCalledTimes(1)
     expect(nudgeGcOnRise(wall + 6_000, gc, SMALL + GC_NUDGE_RISE_MB, HEAP)).toBe(true)
     expect(gc).toHaveBeenCalledTimes(2)
-    expect(sampleCounts()).toBe('asked tick=0 rise=1 refresh=0 emergency=1 skipped person=0 wake=0 pause=0')
+    expect(sampleCounts()).toBe('asked tick=0 rise=1 refresh=0 high=0 emergency=1 skipped person=0 wake=0 pause=0')
   })
 
   it('an emergency\'s pauses never raise the prediction of a normal ask', () => {
@@ -415,7 +460,7 @@ describe('a climb inside the emergency gap (2026-12-16 05:32Z on the Mac, after 
     expect(judgeGcAsk(wall, 9125 + GC_NUDGE_EMERGENCY_RISE_MB, 'rise')).toMatchObject({ ask: false, reason: 'person' })
     awake(1_000)
     expect(judgeGcAsk(wall, 9125 + GC_NUDGE_EMERGENCY_RISE_MB, 'rise')).toMatchObject({ ask: true, emergency: 'footprint' })
-    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 emergency=3 skipped person=1 wake=0 pause=0')
+    expect(sampleCounts()).toBe('asked tick=0 rise=0 refresh=0 high=0 emergency=3 skipped person=1 wake=0 pause=0')
   })
 
   it('the rise gap counts from the end of the last emergency pause: a 2 s pause, then 5 s more', () => {

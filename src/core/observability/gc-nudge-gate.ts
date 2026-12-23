@@ -24,7 +24,8 @@
  *    no request in flight (on the Mac the UI polls, so it would be the one refresh there), which
  *    is what this gate exists to stop. Nothing locks for ever: a measurement speaks for
  *    GC_PAUSE_MEMORY_MS, then the prior decides again; at 3 GB and over that keeps the normal asks
- *    off, and the emergency line below is the backstop.
+ *    off. So from GC_NUDGE_HIGH_MB up this one rule gives way, at most once per GC_NUDGE_HIGH_GAP_MS
+ *    (a `high` ask): the two rules above still hold, and its pause is measured like a normal one.
  *
  * Except near a danger line (emergencyOf): a footprint of GC_NUDGE_EMERGENCY_MB or more, or the
  * kernel's memory pressure level at critical. There one pause is better than paging the
@@ -92,6 +93,15 @@ export const GC_PAUSE_REFRESH_EVERY_MS = 15 * 60_000;
  * climb like 2026-11-23's (3.4 to 12.8 GB) that one pause stops is better than one the kernel pages.
  */
 export const GC_NUDGE_EMERGENCY_MB = 6144;
+/**
+ * From this footprint up an ask goes ahead whatever pause is predicted, while nobody waits. In the
+ * 91 hours to 2026-12-23 03:00Z on the Mac 61 climbs passed 4.5 GB and no ask ran from 4 to 6 GB
+ * (the prior there is over the budget), so 37 of them ran on to the emergency line, whose
+ * collections held the loop a median of 901 ms (p90 2,581) and freed about 2 GB: garbage all along.
+ */
+export const GC_NUDGE_HIGH_MB = 4608;
+/** Asks over the budget for that reason, at most this often. */
+export const GC_NUDGE_HIGH_GAP_MS = 30_000;
 /** Emergency asks at most this often: each one can hold the loop seconds at that size. */
 export const GC_NUDGE_EMERGENCY_GAP_MS = 30_000;
 /**
@@ -117,7 +127,7 @@ export const GC_WANT_EPISODE_GAP_MS = 5_000;
 export type GcSkipReason = 'person' | 'wake' | 'pause';
 export type GcEmergency = 'footprint' | 'critical';
 export type GcVerdict =
-  | { ask: true; predictedMs: number; emergency: GcEmergency | null; refresh: boolean }
+  | { ask: true; predictedMs: number; emergency: GcEmergency | null; refresh: boolean; high: boolean }
   | { ask: false; predictedMs: number; reason: GcSkipReason };
 
 interface MeasuredPause { at: number; footprintMb: number; ms: number }
@@ -129,9 +139,10 @@ let lastEmergencyPauseMs = 0;
 /** The lowest footprint read since the last emergency ask (its after-value once one is read). */
 let sinceEmergencyLowMb = Infinity;
 let lastRefreshAt = -Infinity;
+let lastHighAt = -Infinity;
 let lastWantAt = -Infinity;
 let lastSkipReason: GcSkipReason | null = null;
-const asked = { tick: 0, rise: 0, refresh: 0, emergency: 0 };
+const asked = { tick: 0, rise: 0, refresh: 0, high: 0, emergency: 0 };
 const skipped: Record<GcSkipReason, number> = { person: 0, wake: 0, pause: 0 };
 
 function median(xs: number[]): number {
@@ -184,7 +195,7 @@ export function judgeGcAsk(now: number, footprintMb: number, via: 'tick' | 'rise
     asked[kind]++;
     lastWantAt = now;
     lastSkipReason = null;
-    return { ask: true, predictedMs, emergency, refresh: kind === 'refresh' };
+    return { ask: true, predictedMs, emergency, refresh: kind === 'refresh', high: kind === 'high' };
   };
   noteGcReading(footprintMb);
   const emergency = emergencyOf(footprintMb);
@@ -200,6 +211,10 @@ export function judgeGcAsk(now: number, footprintMb: number, via: 'tick' | 'rise
   const waits = personWaitsOn(now, quietMs);
   if (waits) return skip(waits);
   if (predictedMs <= GC_NUDGE_PAUSE_BUDGET_MS) return ask(via, null);
+  if (footprintMb >= GC_NUDGE_HIGH_MB && now - lastHighAt >= GC_NUDGE_HIGH_GAP_MS) {
+    lastHighAt = now;
+    return ask('high', null);
+  }
   const refreshDue = quietMs >= GC_PAUSE_REFRESH_AWAY_MS && now - lastRefreshAt >= GC_PAUSE_REFRESH_EVERY_MS;
   if (!refreshDue) return skip('pause');
   lastRefreshAt = now;
@@ -245,7 +260,7 @@ export function heapWalkWaitsOn(now: number): 'person' | 'wake' | null {
 
 /** The counts since the last call (the `memory sample` line's `gcNudge`), then zero. */
 export function takeGcNudgeCounts(): string {
-  const text = `asked tick=${asked.tick} rise=${asked.rise} refresh=${asked.refresh} emergency=${asked.emergency}`
+  const text = `asked tick=${asked.tick} rise=${asked.rise} refresh=${asked.refresh} high=${asked.high} emergency=${asked.emergency}`
     + ` skipped person=${skipped.person} wake=${skipped.wake} pause=${skipped.pause}`;
   for (const k of Object.keys(asked) as Array<keyof typeof asked>) asked[k] = 0;
   for (const k of Object.keys(skipped) as GcSkipReason[]) skipped[k] = 0;
@@ -257,13 +272,14 @@ export function _setGcPausePriorForTesting(msPerGb: number | null): void {
   priorMsPerGb = msPerGb ?? GC_PAUSE_PRIOR_MS_PER_GB;
 }
 
-/** Tests only: forget the measured pauses, the last emergency and refresh asks, and the counts. */
+/** Tests only: forget the measured pauses, the last emergency, refresh and high asks, and the counts. */
 export function _resetGcNudgeGateForTesting(): void {
   pauses.length = 0;
   lastEmergencyAt = -Infinity;
   lastEmergencyPauseMs = 0;
   sinceEmergencyLowMb = Infinity;
   lastRefreshAt = -Infinity;
+  lastHighAt = -Infinity;
   lastWantAt = -Infinity;
   lastSkipReason = null;
   takeGcNudgeCounts();

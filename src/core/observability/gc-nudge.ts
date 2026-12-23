@@ -44,11 +44,11 @@ const MB = 1048576;
 // 507 ms). A click or a switch has 300 ms. So once the rules here want an ask, gc-nudge-gate.ts
 // decides: none while a request from the person's app or page is in flight (or in the second
 // after one), none in the 5 min after a wake, none whose predicted pause is over 300 ms (but one
-// refresh after 10 min with no request from the app, so the prediction can learn it was wrong); except past 6 GB or at the
+// refresh after 10 min with no request from the app, so the prediction can learn it was wrong, and one per 30 s from 4.5 GB up); except past 6 GB or at the
 // kernel's critical pressure level, where one pause beats paging, even with a request in flight.
 // Replayed on that log, 136 of 192 asks still run, 4 of them over 300 ms (gc-nudge-gate.ts,
 // GC_PAUSE_MEMORY_MS). The skips are counted on the `memory sample` line (`gcNudge`); the nudge
-// line says the predicted pause, and whether a refresh or an emergency asked.
+// line says the predicted pause, and whether a refresh, a high footprint or an emergency asked.
 //
 // 2.5 GB since 2026-12-22 (1.5 GB before). The Mac's 227 asks of 12-19 08:00Z to 12-22 16:30Z, the
 // emergency ones aside: under 2 GB, 81 asks freed a median of -1 MB (the footprint a start settles at
@@ -192,6 +192,7 @@ function askGc(now: number, gc: GcFn, rssMb: number, heapMb: number, via: 'tick'
   nudgedPredictedMs = verdict.predictedMs;
   nudgedEmergency = verdict.emergency;
   nudgedRefresh = verdict.refresh;
+  nudgedHigh = verdict.high;
   // Timed on the monotonic clock the sleep ledger reads: it stops while the machine sleeps (Bun on
   // macOS and Linux), so a sleep inside the collection is never counted as its pause; where it does
   // not stop, the ledger sees no sleep either (lib/sleep-ledger.ts).
@@ -253,6 +254,7 @@ let nudgedHeapMb = 0;
 let nudgedPredictedMs = 0;
 let nudgedEmergency: GcEmergency | null = null;
 let nudgedRefresh = false;
+let nudgedHigh = false;
 /** Log what the last ask gave back, read at the next reading after it. */
 function settleNudge(rssMb: number): void {
   if (nudgedFromMb === null) return;
@@ -264,6 +266,7 @@ function settleNudge(rssMb: number): void {
     ...(liveAfterFullMb > 0 ? { liveMb: Math.round(liveAfterFullMb) } : {}), ...(lastGcMs !== null ? { gcMs: lastGcMs } : {}),
     heapMb: nudgedHeapMb, predictedMs: nudgedPredictedMs, ...(nudgedEmergency ? { emergency: nudgedEmergency } : {}),
     ...(nudgedRefresh ? { refresh: true } : {}),
+    ...(nudgedHigh ? { high: true } : {}),
   });
   nudgedFromMb = null;
   lastGcMs = null;
@@ -285,5 +288,6 @@ export function _resetGcNudgeForTesting(): void {
   nudgedPredictedMs = 0;
   nudgedEmergency = null;
   nudgedRefresh = false;
+  nudgedHigh = false;
   _resetGcNudgeGateForTesting();
 }
