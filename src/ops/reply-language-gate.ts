@@ -17,14 +17,13 @@ import { GATE_MIN_WORDS, gateRefusal, measureScript, readsOffScript, type Script
 import { USER_TEXT_OPS, opUserText } from '../lib/user-text-ops.js'
 import { listOps } from './registry.js'
 
-/** `name`: the user's first name from his profile, so a note line "<name>: ..." reads as his. */
-export interface GateSetting { rule: string; script: Script; name?: string }
+export interface GateSetting { rule: string; script: Script }
 
 /** What the server says about the gate, from GET /me/reply-language's body; null: no gate. */
 export function gateSettingOf(body: unknown): GateSetting | null {
-  const b = body as { rule?: unknown; script?: unknown; name?: unknown } | null
+  const b = body as { rule?: unknown; script?: unknown } | null
   if (!(b && typeof b.rule === 'string' && b.rule.trim() && typeof b.script === 'string')) return null
-  return { rule: b.rule, script: b.script as Script, ...(typeof b.name === 'string' && b.name.trim() ? { name: b.name.trim() } : {}) }
+  return { rule: b.rule, script: b.script as Script }
 }
 
 /** The code a held send answers with (usage-watch counts it apart from bad arguments). */
@@ -88,17 +87,16 @@ type OpText = NonNullable<ReturnType<typeof opUserText>>
 
 /**
  * The words of `t` that reach the user, when only some lines do (UserTextSpec.userLines): a task
- * note's open Progress lines that name the user, read by the very rule a close lists them with
+ * note's open "You:" Progress lines, read by the very rule a close lists them with
  * (core/sessions/owed-to-user.ts userProgressItems), each line a field of its own.
  */
-async function userLinesOf(t: OpText | null, args: unknown, name: string | undefined): Promise<OpText | null> {
+async function userLinesOf(t: OpText | null, args: unknown): Promise<OpText | null> {
   if (!t?.spec.userLines) return t
   const { userProgressItems } = await import('../core/sessions/owed-to-user.js')
-  const { extractProgressLines } = await import('../core/task-progress.js')
   // An appended entry joins the note's last section (task-manager.ts addNote): its lines before a
   // heading of their own are read as Progress lines, since that section may be Progress.
   const append = (args as { mode?: unknown } | null)?.mode === 'append'
-  const lines = t.byField.flatMap((f) => userProgressItems(append ? `## Progress\n${f.text}` : f.text, name, extractProgressLines))
+  const lines = t.byField.flatMap((f) => userProgressItems(append ? `## Progress\n${f.text}` : f.text))
   return { text: lines.join('\n\n'), byField: lines.map((text) => ({ field: 'Progress line', text })), spec: t.spec }
 }
 
@@ -120,7 +118,7 @@ export async function replyLanguageRefusal(name: string, args: Record<string, un
   if (!all || measureScript(all.text, 'latin').words < GATE_MIN_WORDS) return null
   const setting = await read().catch(() => null)
   if (!setting) return null
-  const t = await userLinesOf(all, opArgs, setting.name)
+  const t = await userLinesOf(all, opArgs)
   if (!t || measureScript(t.text, 'latin').words < GATE_MIN_WORDS) return null
   // Each field with words enough is judged on its own (a Chinese title never carries an English
   // body), then all of them together (many short English labels).

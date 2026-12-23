@@ -93,7 +93,6 @@ const OWED_WRITERS: Record<string, readonly string[] | string> = {
   letter: ['human_inbox_send.subject'],
   choice: ['board_set.html', 'board_edit.edits.new'],
   thread: ['thread_update.ask', 'thread_update.reply', 'thread_create.reply'],
-  decision: ['task_complete.not_done', 'task_complete.result', 'task_send.not_done', 'task_send.result'],
   held: 'what an earlier hold listed: the items of the kinds above, kept',
 }
 

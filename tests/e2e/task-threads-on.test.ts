@@ -146,7 +146,7 @@ describe('Threads on a leader task', () => {
   it('a thread waiting on him holds the worker while on, and a session spawned off hears the rules', async () => {
     await patchThread(leaderId, filed.id, { state: 'needs', reply: 'The greenhouse sits at 85% humidity; a vent fan or misting less often both bring it down.', user_kind: 'user_own', user_kind_why: 'He asked to pick the watering plan himself' }, `task:${leaderId}`)
     const worker = await getTask(workerId)
-    expect((await threadWaitItems(worker, await listTasks(), false)).map((w) => w.id)).toEqual([filed.id])
+    expect((await threadWaitItems(worker, await listTasks())).map((w) => w.id)).toEqual([filed.id])
     const leader = await getTask(leaderId)
     spawnedOn = defaultInstructions(leader)
     spawnedOff = defaultInstructions({ ...leader, threads_on: undefined })
@@ -219,7 +219,7 @@ describe('Threads on a leader task', () => {
     // Its thread is on no screen now: it holds the worker no more, asks him nothing, buzzes nothing.
     expect((await statusNow()).source).not.toBe('thread')
     expect(await userAwayFrom(leader)).toBeNull()
-    expect(await threadWaitItems(await getTask(workerId), await listTasks(), false)).toEqual([])
+    expect(await threadWaitItems(await getTask(workerId), await listTasks())).toEqual([])
     // A session spawned while on hears they are gone.
     const gone = instructionNoticeFor({ appliedAppendSystemPrompt: spawnedOn, engine: 'claude-code' } as never, leader, { ignoreTold: false })
     expect(gone).not.toBeNull()

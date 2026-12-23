@@ -112,8 +112,8 @@ describe('the send gate', () => {
   })
 
   // 2026-11-30: "[WAIT] You: restart the Mac to free about 7 GB of swap" reached his Needs you in
-  // English: a close lists a task's not_done and its note's open Progress lines that name him.
-  it('reads what a close leaves for him: not_done, and a note\'s Progress lines that name him', async () => {
+  // English: a close lists a task's not_done and its note's open "You:" Progress lines.
+  it('reads what a close leaves for him: not_done, and a note\'s "You:" Progress lines', async () => {
     const LEFT = 'Restart the Mac to free about 7 GB of swap, then check the memory graph again.'
     expect(await replyLanguageRefusal('task_complete', { id: 't', result: CN_PLAIN, not_done: [LEFT] }, han)).toMatch(/its not_done/)
     expect(await replyLanguageRefusal('task_send', { in_reply_to: 'rq-abcdef', result: CN_PLAIN, not_done: LEFT }, han)).toMatch(/its not_done/)
@@ -129,7 +129,7 @@ describe('the send gate', () => {
     expect(await replyLanguageRefusal('task_note_write', { id: 't', mode: 'append', content: `- [WAIT] You: ${LEFT}` }, han)).toMatch(/its Progress line/)
     expect(await replyLanguageRefusal('task_note_write', { id: 't', mode: 'append', content: `- [WAIT] You: ${CN_PLAIN}` }, han)).toBeNull()
     expect(await replyLanguageRefusal('task_note_write', { id: 't', mode: 'append', content: EN }, han)).toBeNull()
-    expect(await replyLanguageRefusal('api', { method: 'PUT', path: '/api/tasks/t-1/note', body: { content: note(`- [BLOCKED] waiting on the user: ${LEFT}`) } }, han))
+    expect(await replyLanguageRefusal('api', { method: 'PUT', path: '/api/tasks/t-1/note', body: { content: note(`- [BLOCKED] You: ${LEFT}`) } }, han))
       .toMatch(/task_note_write/)
   })
 

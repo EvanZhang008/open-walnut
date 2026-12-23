@@ -57,9 +57,9 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   task_transfer: { fields: ['message'], what: 'Your message to the moved task (task_transfer)' },
   task_move: { fields: ['text'], what: 'Your message to the moved task (task_move)', others: { user_request: HIS_WORDS, reason: FOR_WALNUT } },
   task_switch_engine: { fields: ['text'], what: 'Your message to the task on its new engine (task_switch_engine)', others: { reason: FOR_WALNUT } },
-  // not_done: a close lists what is left on his Needs you ("Left for you when this task was closed", owed-to-user.ts).
+  // not_done: what is left shows on the task as Partial, on the Board and in the Brief he reads.
   task_complete: { fields: ['result', 'not_done'], what: 'Your result (task_complete)', others: { user_words: HIS_WORDS, reason: FOR_WALNUT } },
-  // The working note is the sessions' own, but its open Progress lines that name the user ("[WAIT] You: ...")
+  // The working note is the sessions' own, but its open "You:" Progress lines ("[WAIT] You: ...")
   // go onto his Needs you when the task closes (owed-to-user.ts userProgressItems): only those are judged.
   // 2026-11-30: "[WAIT] You: restart the Mac to free about 7 GB of swap" reached him in English that way.
   task_note_write: { fields: ['content'], what: 'Your task note, a Progress line for the user (task_note_write)', userLines: 'user-progress' },

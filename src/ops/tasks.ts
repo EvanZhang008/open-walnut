@@ -1548,9 +1548,9 @@ defineOp({
     'or whose work is unfinished (a Partial result nobody settled, a request to it still unanswered, a turn running now), ' +
     'gets 409 task_in_use with the reasons: leave it open, or pass force:true with a reason. Open subtasks never block it. ' +
     'Done means what the user wanted has happened, not that a decision of theirs was handed on. A session closing a task ' +
-    '(its own or another) that still holds something for the user (an open Progress item for them, its Needs you ask, an ' +
-    'unanswered decision letter it sent, an unanswered Board choice about it, a lead\'s thread waiting on the user that names ' +
-    'it, or its own not_done or result saying the user still has to decide or answer) gets 409 owed_to_user: the ' +
+    '(its own or another) that still holds something for the user (an open "You:" Progress item, its Needs you ask, an ' +
+    'unanswered decision letter it sent, an unanswered Board choice about it, or a lead\'s thread waiting on the user that names ' +
+    'it) gets 409 owed_to_user: the ' +
     'task stays open as Partial and Needs you, with those items named, and the user\'s answer wakes it to carry on. Once named ' +
     'and answered, close it again with force:true, a reason, and user_words quoting the user\'s own message that answered ' +
     'them or dropped them; the task\'s lead settles its team\'s items with a reason alone. ' +

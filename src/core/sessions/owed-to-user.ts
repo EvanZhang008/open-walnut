@@ -26,12 +26,10 @@
  * settle (POST /tasks/:id/not-done), a person's close, a forced close and an answer to its ask
  * given in the user's place (answers_ask, ask-answer.ts answeredHold) end it.
  *
- * What counts (OwedSource): an open Progress item that names the user, the ask its status
- * makes of the user (its own report, a letter, a Board choice, a live prompt, a snoozed ask), an
- * unanswered decision letter it sent, an unanswered Board choice about it, an org node's thread
- * waiting on the user that names it, and its own conclusion saying the user still has to decide or
- * answer (its not_done or result: owed-waits.ts, 2026-11-16: a worker handed a
- * payment decision to its lead and closed; the task that was to pay once he answered was gone).
+ * What counts (OwedSource), all read from records, never from sentences: an open Progress item with
+ * the note's fixed "You:" marker, the ask its status makes of the user (its own report, a letter, a
+ * Board choice, a live prompt, a snoozed ask), an unanswered decision letter it sent, an unanswered
+ * Board choice about it, and an org node's thread waiting on the user that names it (owed-waits.ts).
  * A forced close past them by anyone but the task's lead quotes the user's own words (user_words):
  * only he settles what waits on him. A person's own
  * completion is never checked: they decided. Main and a lead are never held: they are never closed
@@ -40,6 +38,7 @@
  */
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
+import { extractProgressLines } from '../task-progress.js';
 import { openOwed, type StructuredReply, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import type { UserStatus } from '../user-status.js';
 import { answeredAbove, answersOf } from '../same-ask.js';
@@ -49,7 +48,7 @@ import { admitHeldRequests, type HeldRequestRefusal } from './requests-held.js';
 import { STATUS_REPORT_CHANNEL } from '../../lib/internal-lines.js';
 
 /** Every kind of thing a close owes the user. tests/e2e/owed-close.test.ts holds a close by each one. */
-export type OwedSource = 'progress' | 'ask' | 'letter' | 'choice' | 'thread' | 'decision' | 'held';
+export type OwedSource = 'progress' | 'ask' | 'letter' | 'choice' | 'thread' | 'held';
 export interface OwedItem { source: OwedSource; text: string }
 
 /**
@@ -71,36 +70,13 @@ const OPEN_PROGRESS = new Set(['TODO', 'WIP', 'WAIT', 'BLOCKED']);
 
 const REASON_MIN = 10;
 const ASK_MAX = 300;
-const ESC = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/**
- * The user's own first name, from the Identity section of their profile (memory/USER.md), so an
- * older Progress line written as "<name>: do X" is read as theirs. Undefined when none is recorded.
- */
-export function userNameOf(profile: string): string | undefined {
-  const m = /^##\s*Identity\s*\n+\s*([^\n]+)/im.exec(profile);
-  // "Robin, software engineer" / "Robin \u2014 designer" / "Robin (they/them)": a name, then a stop.
-  const first = m?.[1]?.trim().match(/^([A-Z][\p{L}'-]{1,30})\s*[,:(\u2014\u2013]/u)?.[1];
-  return first && !['The', 'This', 'My', 'Name', 'User', 'A', 'An'].includes(first) ? first : undefined;
-}
+/** The marker the note's Progress contract gives an item only the user can do (session-hooks/builtins.ts). */
+const USER_ITEM_RE = /^\s*[*_]{0,2}you[*_]{0,2}\s*:/i;
 
-/**
- * A Progress line is the user's to do: it starts with whom it is for ("You: ...", "You, next year:
- * ...", "The user: ...", or their own name then ":" or ","), or it waits on them ("Waits on: the
- * user's decision"). A line that only mentions them ("Tell Robin the result", "your sign-in") is the
- * task's own work.
- */
-export function namesUser(text: string, name?: string): boolean {
-  const who = ['you', 'the user', ...(name ? [ESC(name)] : [])].join('|');
-  if (new RegExp(`^\\s*(?:${who})\\s*[:,]`, 'iu').test(text)) return true;
-  return /\bwait(?:s|ing)? (?:on|for):?\s*(?:the user|you)(?![-\w])/i.test(text)
-    || (!!name && new RegExp(`\\bwait(?:s|ing)? (?:on|for):?\\s*${ESC(name)}(?![\\p{L}])`, 'iu').test(text));
-}
-
-/** The open Progress items of a note that are the user's (pure). */
-export function userProgressItems(note: string | null | undefined, name: string | undefined,
-  extract: (note: string | null | undefined) => Array<{ status: string; text: string }>): string[] {
-  return extract(note).filter((l) => OPEN_PROGRESS.has(l.status) && namesUser(l.text, name)).map((l) => `[${l.status}] ${l.text}`);
+/** The open Progress items of a note that are the user's: an open label, then "You:" (pure). */
+export function userProgressItems(note: string | null | undefined): string[] {
+  return extractProgressLines(note).filter((l) => OPEN_PROGRESS.has(l.status) && USER_ITEM_RE.test(l.text)).map((l) => `[${l.status}] ${l.text}`);
 }
 
 /**
@@ -136,11 +112,8 @@ export function statusAskItem(s: UserStatus | null | undefined): string | undefi
   return OWED_STATUS_SOURCES[s.source ?? 'session']?.owed === false ? undefined : s.ask;
 }
 
-/**
- * Everything the task still holds for the user. Each store that cannot be read adds nothing.
- * `fields`: what the close itself brings (its not_done and result count with the stored ones).
- */
-export async function owedToUser(task: Task, fields?: StructuredReply | null): Promise<OwedItem[]> {
+/** Everything the task still holds for the user. Each store that cannot be read adds nothing. */
+export async function owedToUser(task: Task): Promise<OwedItem[]> {
   const out: OwedItem[] = [];
   const seen = new Set<string>();
   const add = (source: OwedSource, text: string | undefined) => {
@@ -150,13 +123,7 @@ export async function owedToUser(task: Task, fields?: StructuredReply | null): P
     seen.add(key);
     out.push({ source, text: t });
   };
-  let name: string | undefined;
-  try {
-    const { extractProgressLines } = await import('../task-progress.js');
-    const { refreshUserProfile } = await import('./user-profile-context.js');
-    name = userNameOf((await refreshUserProfile().catch(() => null))?.text ?? '');
-    for (const t of userProgressItems(task.note, name, extractProgressLines)) add('progress', t);
-  } catch { /* unread: nothing */ }
+  for (const t of userProgressItems(task.note)) add('progress', t);
   // Not the ask a hold of its own wrote (its status reads it back): the items it names come below.
   const held = openOwed(task.result_report);
   // Nor the ask of a hold already settled (a status not yet rebuilt still shows it), nor an ask a
@@ -176,17 +143,8 @@ export async function owedToUser(task: Task, fields?: StructuredReply | null): P
     const all = await listTasks();
     const facts = await readStatusFacts([task], all.map((t) => t.id));
     for (const c of facts.choices?.get(task.id) ?? []) add('choice', `Answer the Board choice "${c.title}"`);
-    // Its own conclusion: what the close brings (its result and not_done, the new conclusion), else
-    // what its last result left open with what an earlier hold read from it. A close whose own
-    // conclusion no longer says so clears those.
-    const { decisionItems, threadWaitItems } = await import('./owed-waits.js');
-    const was = task.result_report;
-    const open = was && !was.settled ? [...ownNotDone(was), ...(openOwed(was)?.said ?? [])] : [];
-    const said = decisionItems(fields
-      ? { notDone: fields.not_done ?? [], result: fields.result }
-      : { notDone: open, result: was && !was.settled ? was.result : undefined }, name);
-    for (const t of said) add('decision', t);
-    for (const t of await threadWaitItems(task, all, said.length > 0)) add('thread', t.text);
+    const { threadWaitItems } = await import('./owed-waits.js');
+    for (const t of await threadWaitItems(task, all)) add('thread', t.text);
   } catch { /* unread: nothing */ }
   // A hold stays until it is settled (a forced close with a reason, the not-done settle, a person's
   // close): what it named counts even after the line that named it changed, however an older Walnut
@@ -305,13 +263,8 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
   const texts = items.map((i) => i.text);
   // A thread's own words when one asks it, so that thread reads as a pointer to this task's ask
   // (thread-task-ask.ts) and the user sees the decision once, where his answer reaches the work.
-  // Only when the rest restate it (the task's own words of that decision): another item of the user
-  // stays in the ask (2026-11-16 review).
-  const thread = items.find((i) => i.source === 'thread');
-  const restates = !!thread && items.every((i) => i === thread || i.source === 'decision' || (i.source === 'held' && i.text === thread.text));
-  const said = items.filter((i) => i.source === 'decision').map((i) => i.text);
-  const ask = cut(thread && restates ? thread.text
-    : items.length === 1 && items[0].source !== 'progress' && items[0].source !== 'held' && items[0].source !== 'decision'
+  // Only when nothing else is owed: another item of the user stays in the ask (2026-11-16 review).
+  const ask = cut(items.length === 1 && items[0].source !== 'progress' && items[0].source !== 'held'
       ? items[0].text
       : `Left for you when this task was closed: ${itemsText(items)}`);
   const at = new Date().toISOString();
@@ -342,7 +295,7 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
         via: 'complete', at, ...head,
         not_done: [...new Set([...own, ...texts])],
         ...(mixed ? { not_done_by: 'unknown' as const } : {}),
-        owed: ownedBy(withSaid(same ? { ...open!, told, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf }, said),
+        owed: ownedBy(same ? { ...open!, told, ...(renew ? { at } : {}), ...keptHoldKind(open!, k) } : { items: texts, ask, at, by, told, ...kindOf },
           byLead && (!same || open!.toCloser === true), fromNote),
       },
     };
@@ -358,12 +311,6 @@ async function holdOpen(task: Task, items: OwedItem[], closer: Closer, callerSid
     await updateTask(task.id, { phase: 'NEED_ACTION' }, { source: 'api', actorSid: callerSid, ifPhase: phaseRead });
   }
   log.task.info('close held open: the user still has items of it', { taskId: task.id, by, items: items.map((i) => i.source), changed, toCloser: byLead || fromNote, ...(fromNote ? { fromNote } : {}) });
-}
-
-/** The hold with the items it read from the task's conclusion (`said`), set or cleared. */
-function withSaid(owed: TaskOwed, said: readonly string[]): TaskOwed {
-  const { said: _was, ...rest } = owed;
-  return said.length ? { ...rest, said: [...said] } : rest;
 }
 
 /** The hold with `toCloser` and `fromNote` set or cleared (a key never left as undefined in the store). */
@@ -413,7 +360,7 @@ export async function admitSessionClose(
     const open = await admitOwnWorkEnded(task, closer.sessionId ?? callerSid, opts).catch(() => null);
     if (open) return open;
   }
-  const items = await owedToUser(task, opts.fields);
+  const items = await owedToUser(task);
   if (!items.length) return { ok: true };
   const reason = (opts.reason ?? '').replace(/\s+/g, ' ').trim();
   const held = openOwed(task.result_report);
@@ -436,13 +383,6 @@ export async function admitSessionClose(
   if (forcing && hisWords) {
     log.task.info('task closed with items of the user settled by its closer', { taskId, by: closer.taskId, reason, items: items.map((i) => i.source) });
     return { ok: true, settle: { taskId: task.id, items, reason, by: `task:${closer.taskId}`, ...(closer.sessionId ? { sessionId: closer.sessionId } : {}) } };
-  }
-  // Only its own conclusion says so, at its own first close: asked once with nothing written, so a
-  // line misread as the user's never flashes on his Needs you; the same conclusion again is held.
-  if (closer.taskId === task.id && !held && items.every((i) => i.source === 'decision') && !toldConclusion(task.id, items)) {
-    return { ok: false, code: 'owed_to_user', items, message: `Not closed: your conclusion says the user still has to decide or answer: ${itemsText(items)}. `
-      + `A task is done when what the user wanted has happened, not when his decision was handed on. If it waits on him, keep it open (your own Needs you ask, in ${STATUS_REPORT_CHANNEL}) and carry on once he answered. `
-      + 'If that line only describes work, or it is already settled, complete again with a not_done and result that say what is really left. Completing again with the same conclusion holds the task open for him.' };
   }
   // Lines of its own note nobody said are his: never his Needs you, whoever closes (owed-note-lines.ts).
   const { noteLinesOnly, noteHoldLead, tellLeadOfNoteHold } = await import('./owed-note-lines.js');
@@ -481,21 +421,8 @@ export async function admitSessionClose(
     + (fromNote && !byLead ? 'Closing again with the same items writes nothing more.'
       : byLead
       ? `If they are already done or no longer needed, close it again with force:true and a reason (${REASON_MIN}+ characters) saying so; the reason is kept as how they were settled.`
-      : `Once the user answered them (or said they are no longer wanted) and you did what follows, close it again with force:true, a reason (${REASON_MIN}+ characters) and user_words quoting his message; until then end your turn with it open (its own Needs you ask, or WAITING on its lead to relay his answer). An item from your own not_done or result clears when your close no longer says it; others done some other way, ask your lead to settle.`);
+      : `Once the user answered them (or said they are no longer wanted) and you did what follows, close it again with force:true, a reason (${REASON_MIN}+ characters) and user_words quoting his message; until then end your turn with it open (its own Needs you ask, or WAITING on its lead to relay his answer). Done some other way: ask your lead to settle.`);
   return { ok: false, code: 'owed_to_user', message, items };
-}
-
-/** The conclusion lines each task's own first close was told of (decision-only), by task id. Kept in memory. */
-const toldDecision = new Map<string, Set<string>>();
-
-/** Whether this task's own close was already told these conclusion lines; records them when not. */
-function toldConclusion(taskId: string, items: readonly OwedItem[]): boolean {
-  const told = toldDecision.get(taskId);
-  if (told && items.every((i) => told.has(i.text))) return true;
-  toldDecision.delete(taskId);
-  toldDecision.set(taskId, new Set([...(told ?? []), ...items.map((i) => i.text)]));
-  if (toldDecision.size > 500) toldDecision.delete(toldDecision.keys().next().value!);
-  return false;
 }
 
 /**

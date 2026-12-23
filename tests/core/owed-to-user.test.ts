@@ -9,8 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { OWED_STATUS_SOURCES, holdsOwnAsk, namesUser, statusAskItem, userNameOf, userProgressItems } from '../../src/core/sessions/owed-to-user.js'
-import { extractProgressLines } from '../../src/core/task-progress.js'
+import { OWED_STATUS_SOURCES, holdsOwnAsk, statusAskItem, userProgressItems } from '../../src/core/sessions/owed-to-user.js'
 import { deriveUserStatus, type UserStatus } from '../../src/core/user-status.js'
 import { phaseForReport } from '../../src/core/sessions/report-phase.js'
 import { isPartial, partialLine } from '../../src/core/peers/structured-reply.js'
@@ -39,38 +38,10 @@ Release questions answered.
 `
 
 describe('what of the Progress is the user\'s', () => {
-  it('reads the user\'s first name from the Identity section of their profile', () => {
-    expect(userNameOf('# USER.md\n\n## Identity\nRobin, software engineer. Personal project: a garden.\n')).toBe('Robin')
-    expect(userNameOf('## Identity\nRobin \u2014 designer\n')).toBe('Robin')
-    expect(userNameOf('## Identity\nSoftware engineer who likes gardens.\n')).toBeUndefined()
-    expect(userNameOf('## Identity\n\nThe user is a designer.\n')).toBeUndefined()
-    expect(userNameOf('## Language\nEnglish\n')).toBeUndefined()
-  })
-
-  it('an open item for the user or waiting on them is theirs; a done one, or one that only mentions them, is not', () => {
-    expect(userProgressItems(NOTE, 'Robin', extractProgressLines)).toEqual([
-      '[TODO] Robin: Seed shop > Spring order > "Order max" > resubmit by 2026-11-03.',
-      '[TODO] Robin, next year: call the nursery about stock and price.',
-      '[TODO] You: approve the release',
-      '[WAIT] Waits on: the user\'s decision on the host',
-    ])
-    // Without a recorded name only the plain words count.
-    expect(userProgressItems(NOTE, undefined, extractProgressLines)).toHaveLength(2)
-    expect(userProgressItems(null, 'Robin', extractProgressLines)).toEqual([])
-  })
-
-  it('a line that only mentions the user, or contains the name, is not theirs', () => {
-    expect(namesUser('Robinson report import', 'Robin')).toBe(false)
-    expect(namesUser('Ship the user-status fix', 'Robin')).toBe(false)
-    expect(namesUser('Tell Robin the result', 'Robin')).toBe(false)
-    expect(namesUser('Your sign-in on the phone', undefined)).toBe(false)
-    expect(namesUser('Check what you asked for', undefined)).toBe(false)
-    expect(namesUser('You, Robin: resubmit it', 'Robin')).toBe(true)
-    expect(namesUser('The user: pick a name', undefined)).toBe(true)
-    expect(namesUser('Waiting for Robin to sign in', 'Robin')).toBe(true)
-    expect(namesUser('Waits on you', undefined)).toBe(true)
-    expect(namesUser('Waiting on the user-service deploy', undefined)).toBe(false)
-    expect(namesUser('Waits for the user-facing review', undefined)).toBe(false)
+  it('an open item with the "You:" marker is theirs, and nothing else a line says', () => {
+    expect(userProgressItems(NOTE)).toEqual(['[TODO] You: approve the release'])
+    expect(userProgressItems('## Progress\n- [WAIT] **You:** renew the certificate\n- [DONE] You: pick a name\n')).toEqual(['[WAIT] **You:** renew the certificate'])
+    expect(userProgressItems(null)).toEqual([])
   })
 })
 

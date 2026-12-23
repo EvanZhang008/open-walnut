@@ -128,9 +128,8 @@ export interface TaskOwed {
    */
   fromNote?: true;
   /**
-   * The items that came from the task's own conclusion (its not_done or result saying the user still
-   * decides, owed-waits.ts): they hold while a close still says so, and clear once its conclusion
-   * no longer does. Every other item holds until it is settled.
+   * Items an older Walnut read from the task's own conclusion (its not_done or result). Not written
+   * since 2026-12-23: they hold no close. Every other item holds until it is settled.
    */
   said?: string[];
   /**

@@ -225,7 +225,7 @@ describe('F2: a view that cannot be read hides nothing', () => {
     await setThreads(VP, [needs('th-races-owed-vp', at)])
     await setThreads(MAIN, [needs('th-races-owed-main', at)])
     const worker = (await listTasks()).find((t) => t.id === WORKER)!
-    const ids = async () => (await threadWaitItems(worker, await listTasks(), false)).map((w) => w.id).sort()
+    const ids = async () => (await threadWaitItems(worker, await listTasks())).map((w) => w.id).sort()
     const want = ['th-races-owed-main', 'th-races-owed-vp']
     expect(await ids(), 'with every view read').toEqual(want)
     for (const node of [VP, MAIN]) {

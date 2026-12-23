@@ -6,7 +6,7 @@
  *
  * Every source of "the user still has this" (an open Progress item naming them, its status's ask,
  * an unanswered decision letter, an unanswered Board choice, a lead's thread waiting on him that names
- * it, its own conclusion saying he still decides) times every close route: never a clean Done; a
+ * it) times every close route: never a clean Done; a
  * ratchet fails on a source with no case here. A person's close, a close with nothing owed, a lead's
  * forced close with a reason, and another session's forced close quoting his words do close.
  * Only the Claude CLI is absent; session records are written directly.
@@ -25,7 +25,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { sendLetter } from '../../src/core/human-inbox/store.js'
 import { setBoardHtml } from '../../src/core/boards/board-store.js'
 import { syncUserStatuses } from '../../src/core/user-status-sync.js'
-import { isPartial } from '../../src/core/peers/structured-reply.js'
+import { isPartial, openOwed } from '../../src/core/peers/structured-reply.js'
 import { applyReportPhase } from '../../src/core/sessions/report-phase.js'
 import { openNodeThread, patchThread, readThreads, withTaskAsks } from '../../src/core/org/threads-store.js'
 import { prepareUserAskCapture } from '../../src/core/sessions/user-asks.js'
@@ -75,10 +75,6 @@ const SOURCES: Record<string, (t: Task, sid: string) => Promise<void>> = {
   },
   // 2026-11-16: its lead put "pay it?" on the user's Threads naming the task, which then closed.
   thread: async (t) => { await leadThread(t, 'Pay the print shop invoice of $45?') },
-  // Its own last result says the decision is still the user's (a reply's not_done, as the case had).
-  decision: async (t) => {
-    await updateTaskRaw(t.id, { result_report: { via: 'reply', at: new Date().toISOString(), by: `task:${t.id}`, result: 'The new document is an invoice for $45.', not_done: ['Whether to pay the $45 is the user\'s decision'] } } as never, { emitEvent: true })
-  },
 }
 
 /** The user's own words in the task's chat (what user_words must quote). */
@@ -178,7 +174,7 @@ describe('the case that showed it', () => {
     const { task, sid } = await worker('Owed')
     // With a lead, a done report would move it to WAITING for the lead to check, were it not held.
     await updateTask(task.id, { parent_task_id: lead.task.id })
-    await updateTaskRaw(task.id, { note: PROGRESS('You, Robin: Seed shop > Spring order > "Order max" > resubmit by tomorrow') }, { emitEvent: true })
+    await updateTaskRaw(task.id, { note: PROGRESS('You: Seed shop > Spring order > "Order max" > resubmit by tomorrow') }, { emitEvent: true })
     await updateSessionRecord(sid, { process_status: 'running' })
     const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'All questions answered.', evidence: ['notes/order.md'] }, sid)
     expect(res.status).toBe(409)
@@ -585,10 +581,11 @@ describe('what does not hold, and who settles', () => {
     expect((await last.json() as { items: Array<{ source: string }> }).items.map((i) => i.source)).toEqual(['thread'])
   })
 
-  it('a result that only describes work about waiting holds nothing', async () => {
+  it('the words of a close hold nothing: what is not done is on its result, as Partial', async () => {
     const { task, sid } = await worker('Owed')
-    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Landed the gate: a task still waiting on the user cannot be completed.' }, sid)
+    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Whether to pay is the user\'s decision.', not_done: ['The land is still running'] }, sid)
     expect(res.status, await res.clone().text()).toBe(200)
+    expect((await getTask(task.id)).result_report?.not_done).toEqual(['The land is still running'])
   })
 
   it('an item an older Walnut read from the conclusion (owed.said) still holds until it is settled: he has it on Needs you', async () => {
