@@ -16,6 +16,7 @@
  */
 import { createKeyedIdbStore } from './keyed-idb-store';
 import type { CachedHistory } from './session-cache';
+import { tagOfRows } from '@/hooks/history-answer-tag';
 import { log } from '@/utils/log';
 
 const DB_NAME = 'walnut-history-cache';
@@ -29,6 +30,13 @@ const MAX_ENTRIES = 40;
 // cache; cloning that into IndexedDB on every turn is main-thread jank for
 // content the open path would slice away anyway.
 const MAX_PERSISTED_MESSAGES = 400;
+// The rows of one whole answer are stored whole, up to this many: only then can the next page load name
+// that answer and get no rows back (hooks/history-answer-tag.ts). An answer is longer than the tail when
+// its last ten turns are, often by a few rows, and when the page asked for all the rows it held (a chat
+// that grew while open, "Load earlier" read to the end). Half the tail again keeps the first kind. A
+// longer answer is cut to the tail like any other rows: the next page load names nothing, reads and asks
+// for 400 rows and not all of them, and gets its answer whole.
+const MAX_PERSISTED_ANSWER = 600;
 
 type PersistedHistory = CachedHistory & { savedAt: number };
 
@@ -83,7 +91,7 @@ export function flushHistoryWrites(): void {
 
 async function writeNow(sid: string, data: CachedHistory): Promise<void> {
   let entry: PersistedHistory = { ...data, savedAt: Date.now() };
-  if (entry.messages.length > MAX_PERSISTED_MESSAGES) {
+  if (entry.messages.length > (tagOfRows(entry) ? MAX_PERSISTED_ANSWER : MAX_PERSISTED_MESSAGES)) {
     const dropped = entry.messages.length - MAX_PERSISTED_MESSAGES;
     // Slicing the head keeps the cursor space consistent: msgCount is the FULL
     // count, so baseOffset grows by exactly what we dropped and the reopened
@@ -92,6 +100,8 @@ async function writeNow(sid: string, data: CachedHistory): Promise<void> {
     entry = {
       ...entry,
       messages: entry.messages.slice(dropped),
+      // Not the rows their answer brought any more, and those are not stored beside them.
+      answer: undefined,
       baseOffset: (entry.baseOffset ?? 0) + dropped,
       forkBoundaryIndex: fb !== undefined && fb - dropped >= 0 ? fb - dropped : undefined,
     };

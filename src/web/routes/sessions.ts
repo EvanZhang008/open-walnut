@@ -8,6 +8,7 @@ import { log } from '../../logging/index.js'
 import { isFollower, role } from '../../core/server-role.js'
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, isHistoryUserTurn, isQuestionTurnRow, mainLineRows, questionTurnIds, type HistoryQuestionAnchor, type HistoryRowIds, type HistoryTurnRow } from '../../lib/history-turn-window.js'
 import { NATIVE_PEER_TAGS } from '../../lib/history-session-envelope.js'
+import { jsonUnlessHeld } from './history-answer-tag.js'
 import {
   emitSessionStatusChanged,
   getRecentSessions,
@@ -1938,6 +1939,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       return
     }
 
+    // The answer whose rows the page kept (history-answer-tag.ts); a delta and the raw view name none.
+    const have = req.query.since === undefined && req.query.raw !== '1' && typeof req.query.have === 'string' ? req.query.have : undefined
     // Full path: reads from source of truth (SSH for remote sessions)
     let messages: Awaited<ReturnType<typeof readSessionHistory>>
     let historySourceAvailable = false
@@ -2453,7 +2456,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         forkBoundaryIndex: adjustedForkBoundary, initialUserText, finishedAgentIds,
       }, viewRead)
     }
-    res.json({
+    jsonUnlessHeld(res, {
       // Full payloads carry the flag too — a client that first loads mid-flight must
       // know which rows to re-ask for on its next delta.
       messages: markUnsettled(sliced),
@@ -2470,7 +2473,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       ...(forkedFromSessionId ? { forkedFromSessionId } : {}),
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(finishedAgentIds ? { finishedAgentIds } : {}),
-    })
+    }, have)
     // The console's open of a windowed history: its first "Load earlier" page, read ahead (on another host).
     // Its size probe, and the window its first older page ends in, are kept fresh from here for a short
     // while (two rounds): a reader who reads this page for a minute and then clicks "Load earlier" gets

@@ -51,6 +51,7 @@ import { recordFlight, trimStreamEvent } from '@/stream/flight-recorder';
 import { tracePhase } from '@/utils/main-thread-tracer';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { idbSetHistory, idbDeleteHistory } from './history-idb';
+import type { AnsweredRows } from '@/hooks/history-answer-tag';
 import { forgetWrittenRead } from './written-replies-kept';
 import { log } from '@/utils/log';
 import { registerPageVital } from '@/utils/page-vitals';
@@ -81,6 +82,8 @@ export interface CachedHistory {
   initialUserText?: string;
   /** Stretches missing from inside `messages` (history-gap.ts). */
   gaps?: HistoryGap[];
+  /** The answer that brought these rows (hooks/history-answer-tag.ts); only the open's full read keeps one. */
+  answer?: AnsweredRows;
 }
 
 const historyCache = new Map<string, CachedHistory>();

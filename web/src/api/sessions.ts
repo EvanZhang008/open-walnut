@@ -245,6 +245,10 @@ export interface SessionHistoryResult {
    *  goes on there: keep what is shown and ask again at once, which joins it.
    *  `from` is the host's label. Comes with `stale`. */
   loading?: { from: string };
+  /** Names this whole answer (asked with `have`): what a later read sends for its rows (hooks/history-answer-tag.ts). */
+  tag?: string;
+  /** This answer is the one `have` named: everything but its rows, which the caller holds. */
+  unchanged?: boolean;
   /** Set when session exists but history file is unavailable (remote unreachable, file deleted). */
   historyUnavailable?: string;
   /** True when the payload came from a BOUNDED window read (whale transcript /
@@ -341,6 +345,9 @@ export async function fetchSessionHistory(
     /** The caller shows a loading answer's rows (it has less of its own to show): a server holding
      *  a copy answers it within a moment (COPY_HELD_READ_MS) and the fresh rows on the next ask. */
     copyOk?: boolean;
+    /** A full read by a caller that keeps its rows: the tag of the answer they came with ('' for none).
+     *  The same answer comes back `unchanged`, without rows: the caller must put its own there. */
+    have?: string;
   },
 ): Promise<SessionHistoryResult> {
   // A full read still arriving answers `loading` within a few seconds (the server's request
@@ -398,6 +405,7 @@ async function fetchSessionHistoryOnce(
   // `loading` rebuilds in full): the server answers it by its request ceiling instead of holding it.
   if (!opts?.source) params.loadingOk = '1';
   if (opts?.copyOk && !opts.source && opts.since === undefined) params.copyOk = '1';
+  if (opts?.have !== undefined && !opts.source && opts.since === undefined) params.have = opts.have;
 
   const epoch = `${historyEpochAll}.${historyEpochs.get(sessionId) ?? 0}`;
   const key = `${sessionId}#${epoch}?${new URLSearchParams(params).toString()}`;
@@ -440,6 +448,8 @@ async function fetchSessionHistoryRaw(
     stale?: boolean;
     staleReason?: string;
     loading?: { from?: unknown };
+    tag?: string;
+    unchanged?: boolean;
     historyUnavailable?: string;
     firstPaintSource?: 'snapshot' | 'ready' | 'preview';
     snapshot?: string;
@@ -461,6 +471,8 @@ async function fetchSessionHistoryRaw(
       anchor: params.anchorMsgId,
       revise: params.revise ? params.revise.split(',').length : 0,
       delta: res.delta ?? false, got: res.messages.length,
+      // No rows because the caller holds them (`have`), not because there are none.
+      ...(res.unchanged ? { unchanged: true } : {}),
       revised: res.revisedMessages?.length ?? 0, cursor: res.cursor,
     });
   } catch { /* recorder is diagnostics-only — never block the fetch */ }
@@ -481,6 +493,8 @@ async function fetchSessionHistoryRaw(
     stale: res.stale,
     staleReason: res.staleReason,
     ...(typeof res.loading?.from === 'string' ? { loading: { from: res.loading.from } } : {}),
+    ...(res.tag ? { tag: res.tag } : {}),
+    ...(res.unchanged ? { unchanged: true } : {}),
     windowed: res.windowed,
     firstPaintSource: res.firstPaintSource,
     snapshot: res.snapshot,

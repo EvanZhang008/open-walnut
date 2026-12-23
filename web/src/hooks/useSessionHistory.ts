@@ -8,6 +8,7 @@ import { log } from '@/utils/log';
 import { keepEqual } from '@/utils/keep-equal';
 import { useHeldState } from './held-state';
 import { useSetOnChange } from './useSetOnChange';
+import { answeredRows, tagOfRows, withKeptRows } from './history-answer-tag';
 import type { SessionHistoryMessage } from '@/types/session';
 import {
   trackSession,
@@ -648,10 +649,12 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
 
       const endP2 = perf.start(`session:full:${sid}`);
       // The cache stays on screen while the host is still sending (fetchJoiningLoad).
-      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal },
+      // Named by their answer's tag, the kept rows come back as `unchanged` when nothing moved (history-answer-tag.ts).
+      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, have: tagOfRows(cached) },
         (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
-        .then((result) => {
+        .then((answer) => {
           if (cancelled) return;
+          const result = withKeptRows(answer, cached);
           endP2(`${result.messages.length} msgs`);
           if (hasReadableOpenRows(result.messages)) noteSessionOpenSource(sessionId, 'network');
           setLoadingFrom(null);
@@ -679,13 +682,14 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             baseOffset: Math.max(0, folded.cursor - folded.messages.length),
             initialUserText: result.initialUserText ?? initialUserTextRef.current,
             gaps: folded.gaps,
+            answer: answeredRows(result, folded.messages),
           });
           adoptCursor(folded.cursor);
           noteGapFold(folded, heldLen);
           adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
           const before = messagesRef.current;
           setMessages(folded.messages);
-          current(rowsChange(before, folded.messages, 'current'), afterRowsCommit);
+          current({ ...rowsChange(before, folded.messages, 'current'), ...(answer.unchanged ? { unchanged: true as const } : {}) }, afterRowsCommit);
           setForkBoundaryIndex(foldedBoundary(result, folded));
           if (readable) stage('historyAdopted');
           // NOTE: turn-boundary block cleanup is driven by the version-bump delta
@@ -806,7 +810,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           const current = sentFor();
           // copyOk: this open shows a loading answer's rows (below) when they beat Phase 1's, so a copy the
           // server holds comes at once; a Phase 1 that filled the window gains nothing from one.
-          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
+          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, have: '', copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
             if (dropped()) return;
             setLoadingFrom(from);
             if (beatsScreen(partial.messages)) {
@@ -861,6 +865,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                   baseOffset: Math.max(0, folded.cursor - folded.messages.length),
                   initialUserText: result.initialUserText ?? initialUserTextRef.current,
                   gaps: folded.gaps,
+                  answer: answeredRows(result, folded.messages),
                 });
               }
             })
