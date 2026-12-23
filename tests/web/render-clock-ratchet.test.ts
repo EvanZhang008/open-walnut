@@ -30,7 +30,6 @@ const MENU = 'read while a menu is open, built again each time it opens'
 /** The reads left, by file: how many and why each may stay. */
 const PINNED: Record<string, { n: number; why: string }> = {
   'web/src/components/approvals/ApprovalRow.tsx': { n: 1, why: OWN_CLOCK },
-  'web/src/components/org/thread-needs-him.ts': { n: 1, why: 'only the count before the list is drawn; the drawn list says it again every minute' },
   'web/src/components/board/BoardStatusView.tsx': { n: 1, why: 'a done window counted in days, drawn with its task list' },
   'web/src/components/board/TaskBoardPane.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/board/kanban/useKanbanBoard.ts': { n: 1, why: OWN_CLOCK },

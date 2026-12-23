@@ -48,9 +48,11 @@ describe('"Undone" where the card\'s label stood, once his Undo made it live', (
   })
   // Not one: a card folded to its line opens at his Undo, and the card's own label says it there.
   const FOLDED = 'FoldedStayLabel'
+  // Nor this: it is drawn only for a card another's write took, never for a press of his.
+  const GONE = 'GoneStayLabel'
   it('every exported label component of the stay is a site here', () => {
     const exported = (file: string) => [...readFileSync(new URL(`../../web/src/components/org/${file}`, import.meta.url), 'utf8').matchAll(/^export function ((?:\w+StayLabel)|HeldField)\(/gm)].map((x) => x[1])
-    const all = [...exported('stay-label.tsx'), ...exported('stay-said.tsx')].filter((n) => n !== FOLDED).sort()
+    const all = [...exported('stay-label.tsx'), ...exported('stay-said.tsx')].filter((n) => n !== FOLDED && n !== GONE).sort()
     expect(all).toEqual(Object.keys(SITES).sort())
   })
 })
