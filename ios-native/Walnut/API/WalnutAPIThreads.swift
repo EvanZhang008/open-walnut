@@ -211,6 +211,10 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// A thread of a task below, or one whose ask a task already puts to him: that task places it.
     var owner: OrgThreadPresence? = nil
     var askedIn: OrgThreadPresence? = nil
+    /// The thread's status as the server judges it (additive, experiment threads_conversation_status;
+    /// server thread-status5.ts): decide, read, wip, wait or done. Absent with the switch off.
+    struct Status5: Codable, Equatable { var thread: String? = nil }
+    var status5: Status5? = nil
     /// The thread it branched from (additive, experiment threads_layers; server thread-layers.ts):
     /// `id` a thread of this node (`th-`) or a named parent (`tp-`); `name` that parent's name, or the
     /// parent thread's title when it was put under it; `via` said, moved or split.

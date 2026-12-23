@@ -55,6 +55,8 @@ struct ReplyBox: View {
     var failureWords: String? = nil
     /// A new value asks for the focus (after a send, his new question's box): never by itself.
     var focusRequest = 0
+    /// He left the field (the keyboard went).
+    var onLeave: (() -> Void)? = nil
     let onSend: (String, [SelectedImage]) async -> Bool
 
     @Environment(TasksStore.self) private var store: TasksStore?
@@ -171,7 +173,9 @@ struct ReplyBox: View {
         .onChange(of: scope) { _, next in suggest.scope = next }
         .onChange(of: draftKey) { _, next in suggest.attach(draftKey: next) }
         // The `/` list is read once the box is used, never for every card on a board.
-        .onChange(of: focused) { _, isFocused in if isFocused { OrgThreadsPerf.tapped(); suggest.prefetchCommands() } }
+        .onChange(of: focused) { _, isFocused in
+            if isFocused { OrgThreadsPerf.tapped(); suggest.prefetchCommands() } else { onLeave?() }
+        }
         .onChange(of: letsGo) { _, away in if away, focused { focused = false } }
         .onChange(of: focusRequest) { _, _ in if !letsGo, !inert { focused = true } }
         .accessibilityElement(children: .contain)

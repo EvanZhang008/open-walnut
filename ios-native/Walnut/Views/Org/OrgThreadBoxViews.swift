@@ -45,6 +45,9 @@ struct OrgThreadBoxStack: View {
     /// Nil: the card keeps its one field.
     var field: ((OrgThreadBoxes.Box, _ greyed: Bool, _ focus: Int, _ send: @escaping (OrgThreadBoxSend) -> Void) -> AnyView)? = nil
 
+    /// The keys of each conversation at its bottom (threads_keys_below, `OrgKeysBelow`). Nil: as before.
+    var below: OrgBoxBelow? = nil
+
     @State private var earlierOpen = false
     @State private var book = OrgLeaveBook<OrgThreadBoxes.Box>()
     /// The box Acknowledge the reader's focus is on, by box key: after he greys one box alone it goes
@@ -146,6 +149,22 @@ struct OrgThreadBoxStack: View {
         }
     }
 
+    /// The choices of the decision box: under it, or with its keys at the bottom inside it, above its last row.
+    private func choicesOf(_ b: OrgThreadBoxes.Box, leaving: Bool) -> AnyView? {
+        guard b.kind == .decision, !leaving, let choices else { return nil }
+        // A decision box greyed alone: its choices take no touch either.
+        return AnyView(choices.modifier(OrgAckStayHidden())
+            .environment(\.orgAckStayed, stayed || stayedBoxes.contains(OrgAckStay.stayKey(b)))
+            .overlay(alignment: .topLeading) { if let choseWord { OrgAckStayPill(word: choseWord) } })
+    }
+
+    /// The Acknowledge that reads the carried earlier note: the newest summary's, which reads both (web readsWithOf).
+    private func carriedAck(_ b: OrgThreadBoxes.Box) -> OrgThreadAckSeen? {
+        guard below != nil, b.unread, b.key == OrgThreadBoxes.noteKey, let ack = boxes.open.first(where: { $0.key == "description" })?.ack,
+              !stayedBoxes.contains(ack.id) else { return nil }
+        return ack
+    }
+
     /// A send from box `typed`'s field was taken: the focus goes to his new question's box once it
     /// is drawn, else stays in his own box while it still takes words, else nowhere (never a button,
     /// never another box's field). `before`: the boxes of the draw he sent from.
@@ -173,18 +192,15 @@ struct OrgThreadBoxStack: View {
                 OrgThreadBoxRow(thread: thread, box: d.row, name: name, now: now, busy: busy || d.leave != nil, earlier: false,
                                 taskOf: taskOf, onEdit: d.leave == nil ? { edit in pressed(d.row); onEdit(edit) } : { _ in },
                                 live: d.leave == nil ? liveIn(d.row, slot) : nil, focus: $keyFocus,
-                                field: fieldOf(d.row, leaving: d.leave != nil))
+                                field: fieldOf(d.row, leaving: d.leave != nil),
+                                below: below, choices: below == nil ? nil : choicesOf(d.row, leaving: d.leave != nil),
+                                onReplySend: { phase in if case .started = phase { followed.insert(key) } else if case .notRead = phase { followed.remove(key) } })
                     // The decision box greys under its own key (his choice), every other box under its Acknowledge's.
                     .modifier(OrgAckStayBoxLook(on: d.leave == nil && stayedBoxes.contains(OrgAckStay.stayKey(d.row)),
                                                 fading: fadingBoxes.contains(OrgAckStay.stayKey(d.row)),
                                                 followed: followedBoxes.contains(OrgAckStay.stayKey(d.row))))
                     .modifier(OrgLeaving(label: d.leave?.label, cornerRadius: Theme.Radius.md, held: frozen, onDone: { book.done(key) }))
-                if d.row.kind == .decision, d.leave == nil, let choices {
-                    // A decision box greyed alone: its choices take no touch either.
-                    choices.modifier(OrgAckStayHidden())
-                        .environment(\.orgAckStayed, stayed || stayedBoxes.contains(OrgAckStay.stayKey(d.row)))
-                        .overlay(alignment: .topLeading) { if let choseWord { OrgAckStayPill(word: choseWord) } }
-                }
+                if below == nil, let c = choicesOf(d.row, leaving: d.leave != nil) { c }
             }
             // A box standing as its grey box above is not counted or drawn here until its box has gone:
             // the Earlier row never comes up under a grey box and moves what is below.
@@ -210,19 +226,27 @@ struct OrgThreadBoxStack: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.earlierName(earlierShown.count, unread: fresh))
                 .accessibilityIdentifier("org.thread.boxes.earlier")
+                // Words he left under a conversation that is behind Earlier now stay in sight.
+                .background {
+                    if let below, !earlierOpen {
+                        ForEach(earlierShown) { b in OrgDraftWatch(key: below.draftKey(b)) { if $0 { earlierOpen = true } } }
+                    }
+                }
                 .modifier(OrgAckStayHidden())
                 if earlierOpen {
                     ForEach(earlierShown) { b in
-                        OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit)
+                        OrgThreadBoxRow(thread: thread, box: b, name: name, now: now, busy: busy, earlier: true, taskOf: taskOf, onEdit: onEdit,
+                                        below: below, carried: carriedAck(b))
                     }
                 }
             }
         }
-        .padding(8)
+        .padding(below == nil ? 8 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Keys at the bottom: the card itself is the ground (`OrgKeysBelowLook.card`).
         // The light grey ground groups one thread's boxes (the design's one addition); on a card
         // greyed after his Acknowledge (`OrgAckStay`) the card's own ground shows through.
-        .background(stayed ? Color.clear : Color(uiColor: .systemGroupedBackground),
+        .background(stayed || below != nil ? Color.clear : Color(uiColor: .systemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: Theme.Radius.md + 2, style: .continuous))
         // A box inside a card has its title above it already: its grey box says the word alone.
         .onChange(of: inputKeys) { _, _ in placeFieldFocus() }
@@ -274,6 +298,9 @@ struct OrgThreadBoxRow: View {
     @Environment(\.orgAckStayed) private var stayed
     @Environment(\.orgAckStayedBox) private var boxStayed
     @Environment(\.orgAckFollowedBox) private var boxFollowed
+    @Environment(\.orgAckUndoBoxes) private var undoBoxes
+    @Environment(\.orgAckUndo) private var undo
+    @Environment(\.colorScheme) private var colorScheme
     let thread: OrgThread
     let box: OrgThreadBoxes.Box
     let name: String
@@ -289,7 +316,18 @@ struct OrgThreadBoxRow: View {
     var focus: AccessibilityFocusState<String?>.Binding? = nil
     /// Its own Follow up field (threads_box_input), drawn above its foot: given whether it stands greyed.
     var field: ((Bool) -> AnyView)? = nil
+    /// Its keys at its bottom (threads_keys_below); its choices then sit above them.
+    var below: OrgBoxBelow? = nil
+    var choices: AnyView? = nil
+    /// Behind Earlier: the Acknowledge of another box that reads this one too.
+    var carried: OrgThreadAckSeen? = nil
+    var onReplySend: (OrgThreadBoxSend) -> Void = { _ in }
 
+    /// The field under it is open; its focus requests; a send of it was taken (it closes once its words are gone).
+    @State private var replyOpen = false
+    @State private var replyFocus = 0
+    @State private var replyTaken = false
+    @State private var replyHolds = false
     @State private var shownAt: Date?
     @State private var visible = false
 
@@ -333,71 +371,22 @@ struct OrgThreadBoxRow: View {
 
     var body: some View {
         let _ = OrgThreadsPerf.count(.boxRow)
-        VStack(alignment: .leading, spacing: 6) {
-            if let label {
-                HStack(spacing: 6) {
-                    Text(label)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("org.thread.box.head")
-                    // Not read yet (the carried note while its summary is unread): the one unread dot.
-                    if box.unread {
-                        OrgUnreadDot()
-                            .accessibilityLabel("Not read yet")
-                            .accessibilityIdentifier("org.thread.box.unread")
-                    }
-                }
-            }
-            ForEach(box.messages) { m in OrgThreadBubble(message: m) }
-            if let live {
-                OrgCardLiveWords(slot: live.slot, sid: live.sid)
-            } else if let text = box.text, !text.isEmpty {
-                LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden))
-                    .linked(from: source)
-                    .markdownBodyFont(.subheadline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("org.thread.box.text")
-            }
-            if let ids = box.handedTo, !ids.isEmpty {
-                Text(MarkdownParser.inline("Handed to \(ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", "))"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .handlingFilePathLinks()
-                    .accessibilityIdentifier("org.thread.box.handed")
-            }
-            // Its own Follow up field, above its time line: greyed and inert with a greyed box or card.
-            if !earlier, let field { field(stayed) }
-            if showsFoot {
-                HStack(spacing: 8) {
-                    Text(foot + (box.shared ? " \u{00B7} one reply to this and another thread" : ""))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier(live != nil ? "org.thread.box.writing" : noAnswer ? "org.thread.box.noAnswer" : "org.thread.box.time")
-                    Spacer(minLength: 0)
-                    if !earlier, live == nil, boxStayed {
-                        // Greyed after his Acknowledge of this box alone: the word in its key's place,
-                        // in the key's room (the card keeps its height).
-                        (boxFollowed ? OrgAckStayKeyRoom(word: OrgLeaveMotion.followedWord) : OrgAckStayKeyRoom(ackId: box.ack?.id))
-                    } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
-                        OrgAckKeySlot {
-                            Button { OrgThreadsPerf.tapped(); onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
-                                .buttonStyle(.walnut(.secondary, size: .small))
-                                .disabled(busy)
-                                .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
-                                .accessibilityIdentifier("org.thread.box.ack")
-                                .modifier(OrgAckFocus(focus: focus, key: box.key))
-                                .modifier(OrgAckStayHidden())
-                        }
-                    }
-                }
-                .frame(minHeight: 28)
+        VStack(alignment: .leading, spacing: below == nil ? 6 : 8) {
+            if let below { belowBody(below) } else { plainBody }
+        }
+        .padding(below == nil ? 10 : 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Greyed card (`OrgAckStay`): the box transparent, only its faint line left; with its keys at
+        // the bottom it keeps its ground, greyed, so it still stands off the card.
+        .background {
+            let shape = RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+            if below != nil {
+                shape.fill(OrgKeysBelowLook.box)
+                if stayed { shape.fill(Color.primary.opacity(OrgAckStayLook.ground(colorScheme))) }
+            } else {
+                shape.fill(stayed ? Color.clear : Color(uiColor: .secondarySystemGroupedBackground))
             }
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // Greyed card (`OrgAckStay`): the box transparent, only its faint line left.
-        .background(stayed ? Color.clear : Color(uiColor: .secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
         // Holding words for him: seen once on his screen (half of it in the scroll view's sight, not
         // merely laid out) for as long as reading them takes, written when it leaves his sight.
@@ -417,6 +406,184 @@ struct OrgThreadBoxRow: View {
         .onDisappear { markSeen() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(box.history ? "org.thread.box.history" : "org.thread.box.\(box.kind.rawValue)")
+    }
+
+    @ViewBuilder
+    private var headLine: some View {
+        if let label {
+            HStack(spacing: 6) {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("org.thread.box.head")
+                // Not read yet (the carried note while its summary is unread): the one unread dot.
+                if box.unread {
+                    OrgUnreadDot()
+                        .accessibilityLabel("Not read yet")
+                        .accessibilityIdentifier("org.thread.box.unread")
+                }
+            }
+        }
+    }
+
+    /// The answer (or the words being written), and who has his request.
+    @ViewBuilder
+    private var words: some View {
+        if let live {
+            OrgCardLiveWords(slot: live.slot, sid: live.sid)
+        } else if let text = box.text, !text.isEmpty {
+            LetterMarkdownBody(markdown: TimelineTurnMarker.strip(MessageAboutTag.strip(text), listHidden: ServerClientSettings.shared.listHidden))
+                .linked(from: source)
+                .markdownBodyFont(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("org.thread.box.text")
+        }
+        if let ids = box.handedTo, !ids.isEmpty {
+            Text(MarkdownParser.inline("Handed to \(ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", "))"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .handlingFilePathLinks()
+                .accessibilityIdentifier("org.thread.box.handed")
+        }
+    }
+
+    // MARK: - Its keys at its bottom (threads_keys_below)
+
+    /// What its Acknowledge reads now: its own, or the one that reads it too. None once greyed.
+    private var readable: OrgThreadAckSeen? { stayed || boxStayed ? nil : earlier ? carried : box.ack }
+
+    /// The answer his eyes read here, for "Acknowledge n replies": its own words, whole.
+    private var marked: OrgThreadAckSeen? { live == nil && !box.cut && !earlier ? readable : nil }
+
+    /// Who spoke and when, his words, the answer, the choices, then its last row; a Reply under it.
+    @ViewBuilder
+    private func belowBody(_ k: OrgBoxBelow) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !box.messages.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text("You").font(.caption.weight(.semibold))
+                        if !asked.isEmpty { Text("\u{00B7} \(asked)").font(.caption) }
+                    }
+                    .foregroundStyle(Theme.secondaryOnCard)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("org.thread.box.time")
+                    ForEach(box.messages) { m in OrgHisWords(message: m) }
+                }
+            } else {
+                headLine
+            }
+            words
+        }
+        .background(alignment: .top) { if let a = marked { OrgReadMark(thread: thread.id, ack: a, edge: .first) } }
+        .background(alignment: .bottom) { if let a = marked { OrgReadMark(thread: thread.id, ack: a, edge: .last) } }
+        if box.shared {
+            Text("One reply to this and another thread").font(.caption).foregroundStyle(Theme.secondaryOnCard)
+        }
+        if let choices { choices }
+        OrgConversationFoot {
+            belowStatus(k)
+        } keys: {
+            if k.canReply {
+                // Never hidden: he can reply to every conversation, whatever its status, a greyed one too.
+                Button { pressReply(k) } label: { Text("Reply").lineLimit(1) }
+                    .buttonStyle(.walnut(.tool, size: .small))
+                    .accessibilityLabel(OrgThreadBoxes.replyLabel(box))
+                    .accessibilityIdentifier("org.thread.box.reply")
+            }
+            if boxStayed, !boxFollowed, let id = box.ack?.id, let undo, undoBoxes.contains(id) {
+                OrgAckUndoKey { undo(id) }
+            } else if live == nil, let ack = readable {
+                Button { OrgThreadsPerf.tapped(); onEdit(.ackAnswers([ack])) } label: { Text("Acknowledge").lineLimit(1) }
+                    .buttonStyle(.walnut(.secondary, size: .small))
+                    .disabled(busy)
+                    .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
+                    .accessibilityIdentifier("org.thread.box.ack")
+                    .modifier(OrgAckFocus(focus: focus, key: box.key))
+            }
+        }
+        .background {
+            if k.canReply {
+                OrgDraftWatch(key: k.draftKey(box)) { holds in
+                    replyHolds = holds
+                    k.holds(box, holds)
+                    // Words kept from before (or handed back unsent) show their field again; a sent one closes.
+                    if holds { replyOpen = true } else if replyTaken { replyOpen = false }
+                    if !holds { replyTaken = false }
+                }
+            }
+        }
+        if k.canReply, replyOpen {
+            k.field(box, readable == nil, replyFocus) { phase in
+                if case .taken = phase { replyTaken = true }
+                onReplySend(phase)
+            }
+        }
+    }
+
+    /// When he asked, for the line of his words.
+    private var asked: String { orgBoxClock(box.asked ?? box.at, now: now) }
+
+    @ViewBuilder
+    private func belowStatus(_ k: OrgBoxBelow) -> some View {
+        // His own words carry the time above them; the node's own words have it here.
+        let time = box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
+        if boxStayed || stayed {
+            // A decision he answered says what he chose where its choices were.
+            if box.kind != .decision {
+                OrgConversationStatus(status: .acknowledged, word: boxFollowed ? OrgLeaveMotion.followedWord : nil, time: time)
+                    .accessibilityIdentifier("org.thread.acked")
+            }
+        } else {
+            let status = carried != nil ? .read : OrgKeysBelow.status(box, earlier: earlier, closed: k.closed, writing: live?.writing == true)
+            OrgConversationStatus(status: status, time: live?.writing == true ? "Writing\u{2026}" : time)
+                .accessibilityIdentifier(live?.writing == true ? "org.thread.box.writing" : "org.thread.box.status")
+        }
+    }
+
+    private func pressReply(_ k: OrgBoxBelow) {
+        if !replyOpen, k.cardTakes(box) { return }
+        // A second press closes an empty field; one with words gets the focus.
+        if replyOpen, !replyHolds { replyOpen = false; return }
+        replyOpen = true
+        // Asked for once the field is drawn.
+        Task { @MainActor in replyFocus += 1 }
+    }
+
+    // MARK: - As before
+
+    @ViewBuilder
+    private var plainBody: some View {
+        headLine
+        ForEach(box.messages) { m in OrgThreadBubble(message: m) }
+        words
+        // Its own Follow up field, above its time line: greyed and inert with a greyed box or card.
+        if !earlier, let field { field(stayed) }
+        if showsFoot {
+            HStack(spacing: 8) {
+                Text(foot + (box.shared ? " \u{00B7} one reply to this and another thread" : ""))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(live != nil ? "org.thread.box.writing" : noAnswer ? "org.thread.box.noAnswer" : "org.thread.box.time")
+                Spacer(minLength: 0)
+                if !earlier, live == nil, boxStayed {
+                    // Greyed after his Acknowledge of this box alone: the word in its key's place,
+                    // in the key's room (the card keeps its height).
+                    (boxFollowed ? OrgAckStayKeyRoom(word: OrgLeaveMotion.followedWord) : OrgAckStayKeyRoom(ackId: box.ack?.id))
+                } else if !earlier, live == nil, let edit = OrgThreadBoxes.ackEdit(box) {
+                    OrgAckKeySlot {
+                        Button { OrgThreadsPerf.tapped(); onEdit(edit) } label: { Text("Acknowledge").lineLimit(1) }
+                            .buttonStyle(.walnut(.secondary, size: .small))
+                            .disabled(busy)
+                            .accessibilityLabel(box.messages.isEmpty ? "Acknowledge this update" : "Acknowledge this answer")
+                            .accessibilityIdentifier("org.thread.box.ack")
+                            .modifier(OrgAckFocus(focus: focus, key: box.key))
+                            .modifier(OrgAckStayHidden())
+                    }
+                }
+            }
+            .frame(minHeight: 28)
+        }
     }
 }
 

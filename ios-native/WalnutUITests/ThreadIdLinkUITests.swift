@@ -24,7 +24,10 @@ final class ThreadIdLinkUITests: XCTestCase {
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-        let server = try ChatPlaceFixtureServer()
+        var options = ChatPlaceFixtureServer.Options()
+        options.history[ChatPlaceFixtureServer.askSessionID] = [ChatPlaceFixtureServer.historyRow(
+            role: "assistant", text: "The pump is settled in \(Self.known) already.\n\nThe old one was \(Self.unknown) before.", at: Self.at)]
+        let server = try ChatPlaceFixtureServer(options: options)
         server.extraRoutes = { method, target, _ in
             let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
             switch (method, path) {
@@ -37,10 +40,6 @@ final class ThreadIdLinkUITests: XCTestCase {
                 return (200, ["thread_id": Self.known, "task_id": Self.holder, "title": "Which pump to buy", "closed": false])
             case ("GET", "/api/v1/threads/\(Self.unknown)/holder"):
                 return (404, ["error": ["code": "no_thread", "message": "no thread has this id"]])
-            case ("GET", "/api/v1/sessions/\(ChatPlaceFixtureServer.askSessionID)/transcript"):
-                let row = ChatPlaceFixtureServer.historyRow(
-                    role: "assistant", text: "The pump is settled in \(Self.known) already.\n\nThe old one was \(Self.unknown) before.", at: Self.at)
-                return (200, ["sessionId": ChatPlaceFixtureServer.askSessionID, "messages": [row], "truncated": false])
             default: return nil
             }
         }

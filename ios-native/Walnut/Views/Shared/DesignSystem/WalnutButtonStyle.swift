@@ -26,6 +26,8 @@ import SwiftUI
 struct WalnutButtonStyle: ButtonStyle {
     enum Role: Equatable {
         case primary, secondary, tool, destructive
+        /// A card's own main key beside choices filled with the accent: the page's ink, never a second accent.
+        case ink
         /// A question's choice; `recommended` fills it with the accent.
         case option(recommended: Bool)
     }
@@ -88,7 +90,7 @@ struct WalnutButtonStyle: ButtonStyle {
 
     private var isSolid: Bool {
         switch role {
-        case .primary, .option(recommended: true): true
+        case .primary, .ink, .option(recommended: true): true
         default: false
         }
     }
@@ -99,6 +101,7 @@ struct WalnutButtonStyle: ButtonStyle {
         if isSolid && !enabled { return Color(uiColor: .tertiaryLabel) }
         return switch role {
         case .primary, .option(recommended: true): palette.onTint
+        case .ink: Color(uiColor: .systemBackground)
         case .secondary, .option(recommended: false): .primary
         case .tool: Theme.secondaryOnCard
         case .destructive: Theme.dangerText
@@ -109,6 +112,8 @@ struct WalnutButtonStyle: ButtonStyle {
         switch role {
         case .primary, .option(recommended: true):
             return enabled ? palette.keyFill : Theme.controlFill
+        case .ink:
+            return enabled ? Color(uiColor: .label) : Theme.controlFill
         case .secondary, .destructive:
             return pressed ? Theme.controlFillPressed : Theme.controlFill
         case .tool:

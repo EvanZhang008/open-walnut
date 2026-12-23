@@ -1,0 +1,187 @@
+import Foundation
+
+/// A thread card with the keys of each conversation at its very bottom (experiment
+/// `threads_keys_below`, 2026-12-22, the design he picked), the phone's side of the web's
+/// `keys-below.ts`, `conversation-status.ts` and `CardAckAll.tsx`:
+///
+///   name                                    status
+///   its one line
+///   [ who, when / words / answer / choices / status ... keys ]   one per conversation
+///   [ reply field ]
+///   [ Acknowledge n replies ]            [ Snooze, watch ]
+///
+/// Here is what the card's views ask: what each conversation and the card say of themselves, what
+/// "Acknowledge n replies" reads, and what a Reply names. Pure.
+enum OrgKeysBelow {
+    static let experimentID = "threads_keys_below"
+
+    /// In force on a card drawn as boxes (web `useKeysBelow` with `boxed`).
+    static func inForce(_ isOn: (String) -> Bool) -> Bool { isOn(experimentID) && OrgThreadBoxes.inForce(isOn) }
+
+    // MARK: - Status
+
+    /// The words of the server's five statuses (src/core/org/thread-status5.ts STATUS5_WORDS).
+    enum Status: String, CaseIterable {
+        case decide, read, wip, wait, done, acknowledged
+
+        var word: String {
+            switch self {
+            case .decide: return "Need you to decide"
+            case .read: return "Need you to read"
+            case .wip: return "WIP"
+            case .wait: return "Wait"
+            case .done: return "Done"
+            case .acknowledged: return "Acknowledged"
+            }
+        }
+
+        /// It asks something of him. Every other status is grey: the colour says whether he has seen
+        /// it, never what the work is doing (2026-12-14, his words).
+        var asksHim: Bool { self == .decide || self == .read }
+    }
+
+    /// What a conversation says of itself. It asks to be read exactly when it has the key to read it
+    /// with (web cardBoxStatus). `writing`: its answer is being written now. Pure.
+    static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false) -> Status {
+        if b.kind == .decision { return closed || earlier ? .acknowledged : .decide }
+        if writing { return .wip }
+        if !earlier, b.ack != nil { return .read }
+        if !earlier, !closed, b.waits, b.kind == .waiting || b.kind == .holding { return .wip }
+        return .acknowledged
+    }
+
+    /// The card's own status: the server's (`status5`), made to agree with its conversations: it asks
+    /// him to read exactly when one of them does, or the card draws an Acknowledge of its own
+    /// (`cardKey`). Nil: the server serves none, so the card keeps its old word (web cardHeadStatus). Pure.
+    static func headStatus(served: String?, boxes: OrgThreadBoxes.Boxes?, closed: Bool, snoozed: Bool, cardKey: Bool) -> Status? {
+        guard let said = served.flatMap(Status.init(rawValue:)) else { return nil }
+        if boxes?.decision != nil, !closed { return .decide }
+        let asks = !closed && (boxes?.open.contains { $0.ack != nil } ?? false)
+        if asks { return said == .decide || (said == .wait && snoozed) ? said : .read }
+        if said != .read || cardKey { return said }
+        return closed ? .done : .wip
+    }
+
+    // MARK: - Acknowledge n replies
+
+    /// The card has the key only from this many conversations with an Acknowledge of their own (web ACK_ALL_MIN).
+    static let ackAllMin = 2
+
+    enum AckAll: Equatable {
+        /// Reads these, each as its conversation drew it.
+        case reads([OrgThreadAckSeen])
+        /// He greyed every one: the key stays in its place, off.
+        case done
+    }
+
+    /// The card's "Acknowledge n replies": the conversations with their own Acknowledge he has not
+    /// greyed (`greyed`) and has had on screen to their end (`isRead`). Nil: no key (fewer than two,
+    /// a closed card, or none read yet). Pure.
+    static func ackAll(_ boxes: OrgThreadBoxes.Boxes?, closed: Bool, greyed: Set<String>, isRead: (OrgThreadAckSeen) -> Bool) -> AckAll? {
+        guard !closed, let boxes else { return nil }
+        let all = boxes.open.compactMap(\.ack)
+        guard all.count >= ackAllMin else { return nil }
+        let left = all.filter { !greyed.contains($0.id) }
+        if left.isEmpty { return .done }
+        let ready = left.filter(isRead)
+        return ready.isEmpty ? nil : .reads(ready)
+    }
+
+    static func ackAllLabel(_ n: Int) -> String { "Acknowledge \(n) \(n == 1 ? "reply" : "replies")" }
+
+    // MARK: - Reply
+
+    /// What a Reply from conversation `b` names (web boxReplyRef). It reads that conversation only while
+    /// its Acknowledge is there to press (`reads`). One with no id of its own
+    /// on the thread (a decision drawn apart, an earlier update) names the summary and reads nothing, so
+    /// the words are never taken for the decision's answer. Pure.
+    static func replyRef(_ b: OrgThreadBoxes.Box, reads: Bool) -> OrgThreadBoxes.Ref {
+        guard let r = OrgThreadBoxes.ref(b) else { return .init(re: "description", at: nil) }
+        return reads ? r : .init(re: r.re, at: nil)
+    }
+
+    // MARK: - The card's one field
+
+    /// Where the words in the card's field go.
+    enum FieldTarget: Equatable {
+        /// They answer the decision the card asks.
+        case decision
+        /// They file under this conversation; `ref` reads it only when it has the time.
+        case conversation(OrgThreadBoxes.Box, ref: OrgThreadBoxes.Ref)
+        /// The card draws no conversation that can take them: its plain Follow up.
+        case card
+    }
+
+    /// What names the decision a card asks now, for the lock: another question is another decision.
+    static func decisionLock(_ ask: String?) -> String { "decision:\(ask ?? "")" }
+
+    /// Whether words typed under a conversation itself answer the decision `open`: only when he began
+    /// them under that very decision (`lock`). A conversation keeps its key when its answer comes as a
+    /// question, so what the box is at the send says nothing. Pure.
+    static func answersDecision(open: String?, lock: String?) -> Bool { open != nil && lock == open }
+
+    /// Where a send goes. His words are fixed on a target as they begin (`lock`: a `decisionLock` or a
+    /// conversation's key, kept beside their draft), so nothing that comes while he types takes them: a
+    /// question that opens is not answered by them, a newer conversation does not get them. What they
+    /// were begun for gone, they go to the newest and read nothing. `open`: the decision asked now,
+    /// `greyed`: the stay keys of what he acknowledged. The web's card-field-target.ts. Pure.
+    static func fieldTarget(_ boxes: OrgThreadBoxes.Boxes?, open: String?, lock: String?, greyed: Set<String>) -> FieldTarget {
+        if let open, lock == nil || lock == open { return .decision }
+        guard let boxes else { return .card }
+        let live = boxes.open.filter { OrgThreadBoxes.ref($0) != nil }
+        func to(_ b: OrgThreadBoxes.Box, reads: Bool) -> FieldTarget {
+            .conversation(b, ref: replyRef(b, reads: reads && !greyed.contains(OrgAckStay.stayKey(b))))
+        }
+        if let b = live.first(where: { $0.key == lock }) { return to(b, reads: true) }
+        // Behind Earlier now, or its answer came as the decision: still that conversation, nothing read.
+        if let b = (boxes.earlier + [boxes.decision].compactMap { $0 }).first(where: { $0.key == lock && OrgThreadBoxes.ref($0) != nil }) {
+            return to(b, reads: false)
+        }
+        // Beside an open decision words that are no answer to it still name something else than it.
+        guard let b = live.last ?? (open == nil ? nil : boxes.decision) else { return .card }
+        return to(b, reads: lock == nil)
+    }
+
+    /// The quiet line under the field while it is his: where the words go (web targetLineOf). Pure.
+    static func fieldLine(_ target: FieldTarget, lock: String?, newest: String?, question: String) -> String? {
+        guard let lock else { return nil }
+        switch target {
+        case .decision: return "Answers: \(firstWords(question))"
+        case .card: return nil
+        case .conversation(let b, _):
+            if b.key == lock, b.key != newest { return "Reply to: \(firstWords(b.messages.first?.text ?? b.text ?? ""))" }
+            return lock.hasPrefix(decisionLock(nil)) ? "That question is no longer open: this goes as a reply to the newest message" : "Reply to the newest message"
+        }
+    }
+
+    static func firstWords(_ text: String, _ n: Int = 6) -> String {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        return words.prefix(n).joined(separator: " ") + (words.count > n ? "\u{2026}" : "")
+    }
+}
+
+/// Which answers he has had on screen to their end: both the first line and the end of the words,
+/// together or one after the other (web useReadToEnd). Kept for the app's life, by thread and answer.
+@MainActor
+@Observable
+final class OrgReadToEnd {
+    static let shared = OrgReadToEnd()
+    enum Edge { case first, last }
+
+    private(set) var read: Set<String> = []
+    @ObservationIgnored private var seen: [String: Set<Bool>] = [:]
+
+    nonisolated static func key(_ thread: String, _ a: OrgThreadAckSeen) -> String { "\(thread)\n\(a.id)\n\(a.at)" }
+
+    func isRead(_ thread: String, _ a: OrgThreadAckSeen) -> Bool { read.contains(Self.key(thread, a)) }
+
+    func saw(_ thread: String, _ a: OrgThreadAckSeen, _ edge: Edge) {
+        let k = Self.key(thread, a)
+        guard !read.contains(k) else { return }
+        seen[k, default: []].insert(edge == .first)
+        if seen[k]?.count == 2 {
+            seen[k] = nil
+            read.insert(k)
+        }
+    }
+}

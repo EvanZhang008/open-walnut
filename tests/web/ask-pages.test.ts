@@ -244,7 +244,8 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     // Boxed (threads_card_boxes, 2026-12-05): a box with its own Acknowledge takes the card's away.
     // Boxed and listed For your information (group "read", the one rule of 2026-12-08: whatever he
     // must act on has a button): with no box Acknowledge the card keeps its own, whatever its state.
-    expect(card).toMatch(/else if !known && !waitsOnHim && boxes\?\.hasAck != true,\s*(?:\/\/[^\n]*\n\s*)*OrgThreadTriage\.showsAcknowledge\(t\) \|\| \(boxes != nil && t\.group == "read"\),\s*let cardAck = OrgThreadEntries\.cardAck\(entries, owes: owesHim\) \{/);
+    expect(card).toMatch(/else if cardAckDrawn, let cardAck = OrgThreadEntries\.cardAck\(entries, owes: owesHim\) \{/);
+    expect(card).toMatch(/var cardAckDrawn: Bool \{\s*!closed && !known && !waitsOnHim && boxes\?\.hasAck != true\s*&& \(OrgThreadTriage\.showsAcknowledge\(t\) \|\| \(boxes != nil && t\.group == "read"\)\)\s*&& OrgThreadEntries\.cardAck\(entries, owes: owesHim\) != nil\s*\}/);
     expect(card).toMatch(/if waitsOnHim, canFollowUp, !choices\.isEmpty \{/);
     // The tools on the last line are the family's quiet tool.
     // A Menu drawn small grows its own frame to a finger (walnutMenuTouch, WalnutTouchTarget.swift).
@@ -256,12 +257,13 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     const body = /private var card: some View \{[\s\S]*?\n {8}\}\n/.exec(card)?.[0] ?? '';
     const at = (s: string) => body.indexOf(s);
     expect(at('optionButtons')).toBeGreaterThan(-1);
-    // `keys` may wear a modifier on its line (the greyed card hides it: OrgAckStayHidden).
-    const keys = Math.max(body.indexOf('\n            keys\n'), body.indexOf('\n            keys.'));
+    // `keys` may wear a modifier on its line (the greyed card hides it: OrgAckStayHidden). With
+    // threads_keys_below the card's own key goes to the last row, with the tools.
+    const keys = body.search(/\n {12}(?:if !keysBelow \{ )?keys\b/);
     expect(keys).toBeGreaterThan(-1);
     expect(at('optionButtons')).toBeLessThan(keys);
     expect(keys).toBeLessThan(at('followUpBox'));
-    expect(at('followUpBox')).toBeLessThan(at('\n            tools\n'));
+    expect(at('followUpBox')).toBeLessThan(body.search(/\n {12}(?:Group \{ if keysBelow \{ lastRow \} else \{ )?tools\b/));
     // The watch eye is a tool on the last line, never in the header.
     const header = /private var headerButtons: some View \{[\s\S]*?\n {4}\}\n/.exec(card)?.[0] ?? '';
     expect(header).not.toMatch(/org\.thread\.(watch|pin)/);

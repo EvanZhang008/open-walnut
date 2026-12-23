@@ -565,9 +565,10 @@ final class OrgThreadsStore {
     /// A Follow up into the node's chat, filed under the thread. True when the server took it.
     /// `marksCard`: a refusal is said on the card (a choice he tapped); the box says its own ("Not sent").
     /// `staysInPlace`: the list holds the card as at his choice (threads_ack_stays), so no line says it moved.
+    /// `draftKey`: the field they were typed in, when it is not the card's own (they come back there).
     func followUp(_ threadId: String, sessionId: String, text: String, images: [SelectedImage] = [], marksCard: Bool = false,
-                  staysInPlace: Bool = false) async -> Bool {
-        await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, tells: !staysInPlace).went
+                  staysInPlace: Bool = false, draftKey: String? = nil) async -> Bool {
+        await followUpSent(threadId, sessionId: sessionId, text: text, images: images, marksCard: marksCard, tells: !staysInPlace, typedIn: draftKey).went
     }
 
     /// What a box's "Not sent" line says when the server cannot take a box yet (no `thread-box-v1`).
@@ -603,7 +604,7 @@ final class OrgThreadsStore {
     /// The send itself; a refusal carries its own "Not sent: ..." words when it has them.
     private func followUpSent(_ threadId: String, sessionId: String, text: String, images: [SelectedImage],
                               marksCard: Bool = false, box: (ref: OrgThreadBoxes.Ref, key: String)? = nil,
-                              tells: Bool = true, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
+                              tells: Bool = true, typedIn: String? = nil, heard: (@MainActor () -> Void)? = nil) async -> FollowUpOutcome {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty || !images.isEmpty else { return .notSent(nil) }
         busyThreadId = threadId
@@ -614,7 +615,7 @@ final class OrgThreadsStore {
         let change = box == nil ? begin(threadId, .followUp) : nil
         if refusedThreadId == threadId { refusedThreadId = nil; refusedWhy = nil }
         let unpredict = box == nil ? predictNode() : {}
-        let draftKey = box.map { OrgThreadFollowUpDraft.boxKey(nodeId: taskId, threadId: threadId, box: $0.key) }
+        let draftKey = typedIn ?? box.map { OrgThreadFollowUpDraft.boxKey(nodeId: taskId, threadId: threadId, box: $0.key) }
             ?? OrgThreadFollowUpDraft.key(nodeId: taskId, threadId: threadId)
         let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData))
         // The same words and pictures sent again (Send after an answer that never came back) are the

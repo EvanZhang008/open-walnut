@@ -62,6 +62,12 @@ extension OrgThreadBoxes {
         return words.isEmpty ? "Follow up on this question" : "Follow up on \u{201C}\(words)\u{201D}"
     }
 
+    /// What VoiceOver calls a conversation's Reply (threads_keys_below). Pure.
+    static func replyLabel(_ b: Box) -> String {
+        let words = questionName(b)
+        return words.isEmpty ? "Reply to this message" : "Reply to \u{201C}\(words)\u{201D}"
+    }
+
     /// The question a box follows, cut to 40 characters at a word with an ellipsis; "" for a
     /// question of pictures alone. Pure.
     static func questionName(_ b: Box) -> String {
@@ -86,6 +92,20 @@ extension OrgThreadFollowUpDraft {
     /// One box's own field: the card's key and the box's stable key, so words typed in one box
     /// never show in another (web boxDraftKey).
     nonisolated static func boxKey(card: String, box: String) -> String { "\(card):box:\(box)" }
+
+    /// What the words in the card's one field were begun for (`OrgKeysBelow.fieldTarget`), kept with
+    /// that draft so a card drawn again, or the app opened again, sends them where he meant.
+    nonisolated static let lockPrefix = "thread-field-lock:"
+    @MainActor
+    static func lock(card: String, drafts: ComposerDrafts = .shared) -> String? {
+        let v = drafts.draft(lockPrefix + card)
+        return v.isEmpty ? nil : v
+    }
+    @MainActor
+    static func setLock(_ lock: String?, card: String, drafts: ComposerDrafts = .shared) {
+        drafts.setDraft(lock ?? "", key: lockPrefix + card)
+        if lock != nil { drafts.trimDrafts(prefix: lockPrefix, keeping: lockPrefix + card, max: kept) }
+    }
 
     nonisolated static func boxKey(nodeId: String, threadId: String, box: String) -> String {
         boxKey(card: key(nodeId: nodeId, threadId: threadId), box: box)

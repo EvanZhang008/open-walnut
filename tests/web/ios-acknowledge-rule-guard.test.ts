@@ -17,15 +17,19 @@ const swiftUnder = (dir: string): string[] =>
 describe('every Acknowledge key on the phone asks the rule first', () => {
   // The card's own key sends what OrgThreadEntries.cardAck says (the close, or "Acknowledge all · N"): `cardAck.edit`,
   // through `onCardAck` where the list tells the card's own key from a box's (a held choice).
+  // The card's key and its head ask one value, `cardAckDrawn`: it counts where it is made of the rule.
   it('each card Acknowledge key has OrgThreadTriage.showsAcknowledge in the six lines above it', () => {
     let keys = 0
     const bad: string[] = []
     for (const file of swiftUnder(VIEWS)) {
-      const lines = fs.readFileSync(file, 'utf8').split('\n')
+      const source = fs.readFileSync(file, 'utf8')
+      const lines = source.split('\n')
+      const named = /var cardAckDrawn: Bool \{[^}]*OrgThreadTriage\.showsAcknowledge/.test(source)
       lines.forEach((line, i) => {
         if (!/(?:onEdit|\(onCardAck \?\? onEdit\))\((?:\.acknowledge|cardAck\.edit)\)/.test(line)) return
         keys += 1
-        if (!lines.slice(Math.max(0, i - 6), i).join('\n').includes('OrgThreadTriage.showsAcknowledge')) {
+        const above = lines.slice(Math.max(0, i - 6), i).join('\n')
+        if (!above.includes('OrgThreadTriage.showsAcknowledge') && !(named && above.includes('if cardAckDrawn'))) {
           bad.push(`${path.relative(VIEWS, file)}:${i + 1}`)
         }
       })

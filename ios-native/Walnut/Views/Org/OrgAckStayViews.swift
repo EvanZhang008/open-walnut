@@ -98,10 +98,12 @@ enum OrgAckStayLook {
 /// One shape either way, so greying a card keeps its view (its open Conversation, its folds).
 struct OrgAckStayInk: ViewModifier {
     let on: Bool
+    /// The card's own ground is grey already (threads_keys_below): its quiet words take the darker secondary too.
+    var onGrey = false
     func body(content: Content) -> some View {
         content.foregroundStyle(
             on ? AnyShapeStyle(Color.primary.opacity(OrgAckStayLook.ink)) : AnyShapeStyle(.primary),
-            on ? AnyShapeStyle(Theme.secondaryOnCard) : AnyShapeStyle(.secondary),
+            on || onGrey ? AnyShapeStyle(Theme.secondaryOnCard) : AnyShapeStyle(.secondary),
             on ? AnyShapeStyle(Theme.secondaryOnCard) : AnyShapeStyle(.tertiary))
     }
 }
