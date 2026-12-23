@@ -235,6 +235,42 @@ describe('compaction', () => {
     await log.close()
   })
 
+  it('records a compaction merged away before anyone confirmed them do not raise the floor, across a reopen too', async () => {
+    let log = await open()
+    for (let i = 1; i <= 3; i++) log.append('s1', 'session:user-line', { i })
+    await log.flush()
+    await log.ack(3)
+    for (let i = 4; i <= 9; i++) log.append('s1', 'live', { state: { turnGen: i } })
+    await log.flush()
+    await log.compact()
+    // Only the newest live state is left; a reader at 3 misses nothing by reading on.
+    expect((await log.read(3)).map((r) => r.seq)).toEqual([9])
+    expect(log.floor).toBe(4)
+    await log.close()
+    log = await open()
+    expect(log.floor).toBe(4)
+    await log.ack(9)
+    await log.compact()
+    expect(log.floor).toBe(10)
+    await log.close()
+  })
+
+  it('a log whose state file is gone still says what it no longer holds', async () => {
+    let log = await open()
+    for (let i = 1; i <= 6; i++) log.append('s1', 'session:user-line', { i })
+    await log.flush()
+    await log.ack(4)
+    await log.compact()
+    const id = log.logId
+    await log.close()
+    await fsp.rm(path.join(dir, 'facts-w1.state.json'))
+    log = await open()
+    expect(log.logId).not.toBe(id)
+    // A leader that never heard of this host asks from 0: it needs the rows first.
+    expect(log.floor).toBe(5)
+    await log.close()
+  })
+
   it('writes each record it keeps as its line on disk, its JSON not made again', async () => {
     // Making each kept record's JSON again was the most of a compaction's turns on the emitter's
     // start, every own row whole in the log (2026-12-16, restart/c81-live.log).

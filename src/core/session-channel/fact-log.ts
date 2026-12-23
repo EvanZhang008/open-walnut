@@ -221,7 +221,8 @@ export class FactLog {
       await fsp.truncate(file, validBytes)
       o.log?.('warn', 'fact log: cut a torn last line', { walnutId: o.walnutId, cut: totalBytes - validBytes })
     }
-    if (!state) state = { v: 1, logId: crypto.randomBytes(8).toString('hex'), acked: 0, permit: 0, sseq: {}, told: {}, said: {} }
+    // The state is gone, the records are not: what came before the first of them was confirmed and trimmed.
+    if (!state) state = { v: 1, logId: crypto.randomBytes(8).toString('hex'), acked: Math.max(0, (records[0]?.seq ?? 1) - 1), permit: 0, sseq: {}, told: {}, said: {} }
     const told = state.told ??= {}
     const said = state.said ??= {}
     let head = state.acked
@@ -245,8 +246,14 @@ export class FactLog {
   get head(): number { return this.durableHead }
   /** The last seq taken, durable or still buffered (it is durable after the next flush). */
   get keptHead(): number { return this.nextSeq - 1 }
-  /** The lowest seq still in the file (head + 1 when it holds none). */
-  get floor(): number { return this.firstSeq }
+  /**
+   * The lowest seq a reader can go on from: every record at or past it is in the file, or was merged
+   * by a compaction into a later one that is (compactRecords). Only confirmed records leave the file
+   * for good, so it is never past `acked + 1`, whatever the first seq left in the file is: 2026-12-23,
+   * a leader that had slept 15 min resumed after record 9,827,697 while the file began at 9,827,702
+   * (a compaction had merged the four between into later ones), and it was sent all 1,330 rows, 25 s.
+   */
+  get floor(): number { return Math.min(this.firstSeq, this.state.acked + 1) }
   get acked(): number { return this.state.acked }
   /** The epoch of the highest leader standing seen (the one number an older build kept). */
   get permit(): number { return this.state.permit }

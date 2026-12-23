@@ -255,6 +255,30 @@ describe('moving to another leader', () => {
     await log.close()
   })
 
+  // 2026-12-23: every sleep of the Mac over a few minutes ended in all 1,330 rows sent whole again.
+  it('a leader back after the log was compacted without it reads on from its position, with no rows', async () => {
+    const { log, host } = await hostOf({ compactBytes: 1 })
+    const a = new Leader(1)
+    const la = connect(host, a)
+    for (let i = 1; i <= 4; i++) log.append('s1', 'session:user-line', { i })
+    await log.flush()
+    await until(() => a.applied.length === 4)
+    await until(() => log.acked === 4)
+    la.cut()
+    // Away: its first unread records are merged into later ones.
+    for (let i = 5; i <= 8; i++) log.append('s1', 'live', { state: { turnGen: i } })
+    log.append('s1', 'session:user-line', { i: 9 })
+    await log.flush()
+    await log.compact()
+    expect((await log.read(0))[0].seq).toBeGreaterThan(5)
+    const back = connect(host, a)
+    await until(() => a.cursor?.seq === 9)
+    expect(a.snapshots).toBe(0)
+    expect(seqs(a)).toEqual([1, 2, 3, 4, 8, 9])
+    back.cut()
+    await log.close()
+  })
+
   it('a leader below what the log keeps gets the host\'s rows, then the rest, once', async () => {
     const { log, host } = await hostOf({ compactBytes: 1 })
     const a = new Leader(1)
