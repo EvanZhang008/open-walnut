@@ -1,21 +1,31 @@
 /**
- * One card at a time above a chat: his answer to its decision brings the next thread that waits, at once
- * (2026-12-23, the user's own walk: the answered card stood greyed at "1 / 21" and he pressed on by hand,
- * every time). The bar says what he chose, and a press on that goes back, until he pages. A card with
- * something left for him to read stays (useAckStay greys only its decision). In a list, where the other
- * cards are in sight, the answered one stays where it is.
+ * One card at a time above a chat, and whether the top goes on by itself once he answered the one on show
+ * (top-thread-model.ts onwardOnceAnswered, the one rule of it).
  *
- * An answer the server refused brings its card back, whichever of his answers it was, and says so; while
- * he writes on the card on show, that card stays and the bar says it. Held by the top's own component
- * (SessionActionStrip SessionTop), so opening and closing the Threads view forgets none of it.
+ * With his Clear all key (threads_ack_clear) it never does (2026-12-23, the user, later the same day: his
+ * page stays as it is; what he pressed greys where it stands, and nothing he looks at leaves or is replaced
+ * by itself). The answered card stays on show, greyed, with its stay label, as a card of the Threads list
+ * does, and gives its place to the next thread only at his own move: Clear all, or the bar's arrows. The
+ * bar's "1 / N" and "N more" still say what waits.
+ *
+ * Without that key a greyed card could only wait out the list's timer, so the rule of that morning holds:
+ * his answer to its decision brings the next thread that waits, at once (the answered card stood greyed at
+ * "1 / 21" and he pressed on by hand, every time). The bar says what he chose, and a press on that goes
+ * back, until he pages. A card with something left for him to read stays (useAckStay greys only its
+ * decision). An answer the server refused brings its card back, whichever of his answers it was, and says
+ * so; while he writes on the card on show, that card stays and the bar says it.
+ *
+ * Held by the top's own component (SessionActionStrip SessionTop), so opening and closing the Threads view
+ * forgets none of it.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import { useExperimental } from '@/hooks/useExperimental';
 import type { AckStays } from './ack-stay';
 import { cardsWriting } from './stay-writing';
 import { REPLIED_WORD } from './stay-words';
 import type { TopCursor } from './TopThread';
-import { nextToAnswer } from './top-thread-model';
+import { onwardOnceAnswered } from './top-thread-model';
 
 /** What the bar says of an answer of his: the thread it is on, and the words. */
 export interface OnwardNote { id: string; word: string; refused?: true; /** It counts several of his answers: no one card's name says which. */ several?: true }
@@ -24,6 +34,8 @@ export const NOT_SENT_NOTE = 'Your answer was not sent';
 /** `refused`: his answers the server did not take, in order (useAckStay). */
 export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCursor, greyed: AckStays, refused: readonly string[]): { note: OnwardNote | null; clear: () => void } {
   const [note, setNote] = useState<OnwardNote | null>(null);
+  // His Clear all is how a greyed card leaves (the switch useAckStay offers that key by): the answered card stays on show.
+  const tillClear = useExperimental('threads_ack_clear');
   // The decisions the top moved on from, each by the record he answered: going back to one never runs off again; a new decision on the same thread is a new record.
   const went = useRef(new Map<string, string>());
   const heard = useRef(refused.length);
@@ -37,7 +49,7 @@ export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCur
     if (!t || !answered || on === undefined || went.current.get(t.id) === on) return;
     // Answered again: that it was not sent the time before is over.
     setNote((n) => (n?.refused && n.id === t.id ? null : n));
-    const to = nextToAnswer(list, i, (id) => !!greyed.stays.get(id)?.whole);
+    const to = onwardOnceAnswered(list, i, (id) => !!greyed.stays.get(id)?.whole, tillClear);
     if (to < 0) return;
     went.current.set(t.id, on);
     setNote((n) => (unread(n) ? n : { id: t.id, word: answered.word ?? REPLIED_WORD }));

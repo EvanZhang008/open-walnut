@@ -129,6 +129,19 @@ export function nextToAnswer(list: readonly Pick<OrgThread, 'id'>[], i: number, 
 }
 
 /**
+ * Where the top goes by itself once he answered the thread at `i`: the one rule of it (top-onward.tsx).
+ * Nowhere (-1) while a greyed card leaves only at his own Clear all (`tillClear`: threads_ack_clear, the
+ * key every greyed card offers): the card he answered stays on show, greyed, as a card of the Threads list
+ * does (2026-12-23, the user: what he pressed greys where it stands, and nothing he looks at is replaced
+ * by itself). The bar's "1 / N" and "N more" still say what waits, and its arrows are his own move. With
+ * no such key a greyed card could only wait out the list's timer, so the top goes on as before
+ * (nextToAnswer). Pure.
+ */
+export function onwardOnceAnswered(list: readonly Pick<OrgThread, 'id'>[], i: number, done: (id: string) => boolean, tillClear: boolean): number {
+  return tillClear ? -1 : nextToAnswer(list, i, done);
+}
+
+/**
  * Where the top stands: the thread it showed, while it is still listed; else the same place in the
  * list (the next one moved up into it), the last one when the list got shorter. Pure.
  */

@@ -19,7 +19,7 @@ import { listedForHim, orderedForHim } from '../../src/core/org/thread-view.js'
 import { threadCounts } from '../../src/core/org/thread-groups.js'
 import type { ActionItem } from '../../src/core/action-needed.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { HELD_BY_THREAD, TOP_HIDDEN_VIEW, actionsNotThreads, awakeAt, decisionsElsewhere, hiddenAsk, hiddenLine, hiddenParts, holdingThreads, nextToAnswer, stripItems, topIndex, topThreads } from '../../web/src/components/org/top-thread-model'
+import { HELD_BY_THREAD, TOP_HIDDEN_VIEW, actionsNotThreads, awakeAt, decisionsElsewhere, hiddenAsk, hiddenLine, hiddenParts, holdingThreads, nextToAnswer, onwardOnceAnswered, stripItems, topIndex, topThreads } from '../../web/src/components/org/top-thread-model'
 import { ACTION_KINDS } from '../../src/core/action-needed.js'
 import { isBoolean, shownText, storedView, viewKey, writeView } from '../../web/src/utils/view-memory'
 
@@ -125,6 +125,17 @@ describe('the top steps through the Threads view\'s own list', () => {
     expect(next(3, 'd', 'a')).toBe(1)
     expect(next(2, 'a', 'b', 'c', 'd')).toBe(-1)
     expect(nextToAnswer([{ id: 'a' }], 0, () => true)).toBe(-1)
+  })
+  it('with his Clear all key the top never goes on by itself once he answered; without it, to the next he has not answered', () => {
+    const list = ['a', 'b', 'c'].map((id) => ({ id }))
+    const done = (id: string) => id === 'a'
+    // The key is how a greyed card leaves: the answered card stays on show, whatever else waits.
+    expect(onwardOnceAnswered(list, 0, done, true)).toBe(-1)
+    expect(onwardOnceAnswered(list, 2, () => false, true)).toBe(-1)
+    // No key: the rule from before it (nextToAnswer).
+    expect(onwardOnceAnswered(list, 0, done, false)).toBe(1)
+    expect(onwardOnceAnswered(list, 2, done, false)).toBe(1)
+    expect(onwardOnceAnswered([{ id: 'a' }], 0, () => true, false)).toBe(-1)
   })
 
   // 2026-11-21, a review on his data: pinning a Waiting card put it on the top's first page while it

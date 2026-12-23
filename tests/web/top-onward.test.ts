@@ -1,8 +1,15 @@
 /**
- * His answer above a chat (web/src/components/org/top-onward.tsx over the real useAckStay): the next
- * thread that waits comes up at once, whatever else on the answered card he had not read; an answer the
- * server refused brings its card back and says so, also after he acknowledged a box of that card first and
- * after its record changed meanwhile; what is not sent stays said over a later answer until he goes to it.
+ * His answer above a chat (web/src/components/org/top-onward.tsx over the real useAckStay).
+ *
+ * With his Clear all key (threads_ack_clear) the answered card stays on show, greyed, and nothing is
+ * said over another card: only his own move pages on (2026-12-23, the user: what he pressed greys where
+ * it stands, and nothing he looks at is replaced by itself). His Acknowledge of a card whose decision he
+ * answered before keeps it too, and an answer the server refused is said on the card he still looks at.
+ *
+ * Without that key (a greyed card could only wait out the list's timer) the next thread that waits comes
+ * up at once, whatever else on the answered card he had not read; an answer the server refused brings
+ * its card back and says so, also after he acknowledged a box of that card first and after its record
+ * changed meanwhile; what is not sent stays said over a later answer until he goes to it.
  * Invented garden data.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,7 +17,9 @@ import { parseHTML } from 'linkedom'
 import { createElement, act, useState } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
-vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => id === 'threads_ack_stays', experimentalOn: () => true }))
+/** The switches on in a test: cards that stay, and (set per group below) his Clear all key. */
+const flagsOn = new Set<string>(['threads_ack_stays'])
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => flagsOn.has(id), experimentalOn: () => true }))
 const writing = new Set<string>()
 vi.mock('../../web/src/components/org/stay-writing', async (own) => ({ ...(await own<object>()), cardsWriting: (ids: Iterable<string>) => new Set([...ids].filter((id) => writing.has(id))) }))
 
@@ -55,6 +64,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 })
   writing.clear()
+  flagsOn.delete('threads_ack_clear')
   const host = document.createElement('div')
   document.body.appendChild(host)
   root = createRoot(host)
@@ -65,7 +75,54 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('his answer above a chat', () => {
+describe('his answer above a chat, with his Clear all key (threads_ack_clear)', () => {
+  beforeEach(() => { flagsOn.add('threads_ack_clear') })
+
+  it('keeps the answered card on show, greyed, and says nothing over another card; only his own paging moves on', async () => {
+    await draw([row(A), row(B), row(C)])
+    await (await choose(A))(true)
+    expect(now.at).toBe(A)
+    expect((now.stays.get(A) as { whole?: boolean } | undefined)?.whole, 'the answered card is held greyed whole').toBe(true)
+    expect(now.note).toBeNull()
+    await act(async () => { now.go(1) })
+    expect(now.at).toBe(B)
+    await (await choose(B))(true)
+    expect(now.at).toBe(B)
+    expect(now.note).toBeNull()
+  })
+
+  it('his Acknowledge of a card whose decision he answered before keeps it on show too', async () => {
+    await draw([row(A), row(B)])
+    // An answer to the ask the card holds, with another answer on it unread: then the card's own Acknowledge.
+    let settle: ((ok?: boolean) => void) | undefined
+    await act(async () => { settle = now.state.hold!(A, 'answer', 'Yes') })
+    await act(async () => { settle!(true) })
+    await act(async () => { await now.state.update(A, { close: 'acked' }) })
+    expect((now.stays.get(A) as { whole?: boolean } | undefined)?.whole, 'his Acknowledge greys the card whole').toBe(true)
+    expect(now.at).toBe(A)
+    expect(now.note).toBeNull()
+  })
+
+  it('refused: he is still on that card, which says so itself; nothing moves and the bar adds no note', async () => {
+    await draw([row(A), row(B)])
+    const told = await choose(A)
+    expect(now.at).toBe(A)
+    await told(false)
+    expect(now.at).toBe(A)
+    expect(now.note).toBeNull()
+  })
+})
+
+describe('his answer above a chat, with no Clear all key', () => {
+  it('his Acknowledge of a card whose decision he answered before moves on, as his answer does', async () => {
+    await draw([row(A), row(B)])
+    let settle: ((ok?: boolean) => void) | undefined
+    await act(async () => { settle = now.state.hold!(A, 'answer', 'Yes') })
+    await act(async () => { settle!(true) })
+    await act(async () => { await now.state.update(A, { close: 'acked' }) })
+    expect(now.at).toBe(B)
+  })
+
   it('brings the next card at once and says what he chose, with another answer on the card unread', async () => {
     await draw([row(A), row(B), row(C)])
     await (await choose(A))(true)
