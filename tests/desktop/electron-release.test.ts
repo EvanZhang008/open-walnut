@@ -11,6 +11,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { upgradesCarriedRuntime } from '../../scripts/desktop-smoke.mjs'
 import { cask } from '../../scripts/homebrew/cask.mjs'
+import { guardedPath } from '../setup/exec-guard.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const dirs: string[] = []
@@ -42,7 +43,7 @@ function build(script: string, replaces: boolean, env: Record<string, string> = 
   tool('uname', 'echo arm64')
   tool('ditto', 'cp -R "$1" "$2"')
   for (const t of ['swift', 'spctl', 'security']) tool(t, ':')
-  const run = spawnSync('bash', [path.join(dir, 'desktop', script)], { encoding: 'utf8', env: { HOME: dir, PATH: `${dir}/bin:/usr/bin:/bin`, CALLS: calls, ...env }, cwd: dir })
+  const run = spawnSync('bash', [path.join(dir, 'desktop', script)], { encoding: 'utf8', env: { HOME: dir, PATH: guardedPath([path.join(dir, 'bin')], '/usr/bin:/bin'), CALLS: calls, ...env }, cwd: dir })
   const said = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').map((l) => l.replaceAll(`${dir}/desktop/`, '')) : []
   return { status: run.status, err: run.stderr, said }
 }

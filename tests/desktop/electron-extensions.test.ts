@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 
 const DESKTOP = path.resolve(import.meta.dirname, '../../desktop')
 const read = (f: string) => fs.readFileSync(path.join(DESKTOP, f), 'utf8')
@@ -28,7 +29,7 @@ describe('the extensions of the Electron app', () => {
   it('have what they are built from beside finish-mac.sh', () => {
     const listed = /for \(const f of (\[[^\]]*'WalnutIntents\.swift'[^\]]*\])\)/.exec(pack)?.[1]
     expect(listed).toBeTruthy()
-    const files = [...listed!.matchAll(/'([^']+)'/g)].map((m) => m[1])
+    const files = quotedStrings(listed!)
     for (const f of files) expect(fs.existsSync(path.join(DESKTOP, f)), f).toBe(true)
     for (const [, f] of `${finish}\n${build}`.matchAll(/\$(?:HERE\/desktop|DESKTOP)\/([\w.-]+)/g)) {
       if (f !== 'safari-pages') expect(files, f).toContain(f)
