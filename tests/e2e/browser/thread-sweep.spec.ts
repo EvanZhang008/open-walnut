@@ -39,7 +39,7 @@ import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, RAIL, cardSel, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { ACK_WORD } from '../../../web/src/components/org/stay-words'
 import { ackRepliesLabel } from '../../../web/src/components/org/thread-card-ack'
-import { ago as at, asked as m, bar, belowBar, card, cardBase, cardBefore, countLine, countOf, greyed, holdSweepMoment, key, numbered, openSessionPanel, paneSel, panelSel as panelOf, railShot, readToEnd, rail, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf, twice } from './thread-sweep-helpers'
+import { ago as at, asked as m, bar, belowBar, card, cardBase, cardBefore, countLine, countOf, greyed, holdSweepMoment, key, nodeOpens, numbered, openSessionPanel, paneSel, panelSel as panelOf, railShot, readToEnd, rail, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf, twice } from './thread-sweep-helpers'
 import { OLDER_SCOPE_NOTE, READ_FIRST, REFUSED_BACK, refusedWords, undoneWords } from '../../../web/src/components/org/thread-sweep-page-model'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
@@ -316,7 +316,7 @@ test('on the decision card Enter only acknowledges, the decision stays open, and
 
 let news = ''
 test('news written while the page is open reads "1 new", and the key goes to it', async ({ request }) => {
-  const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${lead.task}/threads/open`, { title: `Frost warning ${STAMP}`, text: 'Frost is forecast for Thursday night.', from: 'node', state: 'answered', reply: 'Frost is forecast for Thursday night: I moved the seedlings inside and covered the bean row.' })
+  const opened = await nodeOpens(request, lead.task, { title: `Frost warning ${STAMP}`, text: 'Frost is forecast for Thursday night.', reply: 'Frost is forecast for Thursday night: I moved the seedlings inside and covered the bean row.' })
   news = opened.thread.id
   await expect(key(page)).toHaveText('1 new', { timeout: 30_000 })
   await key(page).click()
@@ -398,7 +398,7 @@ test('the cards unread from before the switch: the choice of which cards, one ac
   await expect(said(page)).toHaveText('All recent seen · 2 older')
   expect((await threadsOf(request, lead.task)).find((t) => t.id === T.old1)!.messages[0]!.readAt ?? null).toBeNull()
   // News from the node while the older ones wait: the key counts only the recent.
-  recent = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${lead.task}/threads/open`, { title: `Rain gauge ${STAMP}`, text: 'The rain gauge read twelve millimetres.', from: 'node', state: 'answered', reply: 'The rain gauge read twelve millimetres this morning; the butts are full.' })).thread.id
+  recent = (await nodeOpens(request, lead.task, { title: `Rain gauge ${STAMP}`, text: 'The rain gauge read twelve millimetres.', reply: 'The rain gauge read twelve millimetres this morning; the butts are full.' })).thread.id
   await expect(key(page)).toHaveText('1 new', { timeout: 30_000 })
   await expect(words).toHaveText('2 older cards not marked')
   // Every Threads view: the card on the other task is read too, the recent one not.
@@ -451,7 +451,7 @@ test('a key pressed in a button or a field inside the card keeps its own meaning
 
 test('at 390 px wide and dark: the bar, the focused card and the choice fit and read', async ({ page: narrow, request }) => {
   // One more unseen card beside the two from before the switch.
-  const fresh = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${lead.task}/threads/open`, { title: `Bean poles ${STAMP}`, text: 'The bean poles are up.', from: 'node', state: 'answered', reply: 'The bean poles are up along the south bed, eight of them, tied at the top.' })).thread.id
+  const fresh = (await nodeOpens(request, lead.task, { title: `Bean poles ${STAMP}`, text: 'The bean poles are up.', reply: 'The bean poles are up along the south bed, eight of them, tied at the top.' })).thread.id
   await preparePage(narrow, { width: 1440, height: 900, theme: 'dark' }, ON)
   await openLead(narrow, PROJECT, fresh)
   // The page opened wide (its sidebar leads to the node), then narrowed.
@@ -1026,7 +1026,7 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
   // place up to the bar.
   const belows: string[] = []
   for (const job of ['Compost turned', 'Leaves raked', 'Hose coiled', 'Seed trays washed', 'Cloches stacked']) {
-    const id = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${lead2.task}/threads/open`, { title: `${job} ${STAMP}`, text: `${job}.`, from: 'node', state: 'answered', reply: `${job}, and put away.` })).thread.id
+    const id = (await nodeOpens(request, lead2.task, { title: `${job} ${STAMP}`, text: `${job}.`, reply: `${job}, and put away.` })).thread.id
     await send(request, 'patch', `/api/v1/tasks/${lead2.task}/threads/${id}`, { close: 'acked' })
     belows.push(id)
   }
@@ -1054,7 +1054,7 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
   await framesDrawn(p, 6)
   // The pointer on the part of the card he sees, just above its end: its top stands under the bar.
   await last.hover({ position: { x: 30, y: Math.round((await last.boundingBox())!.height - 30) } })
-  await send(request, 'post', `/api/v1/tasks/${lead2.task}/threads/open`, { title: `Slug traps ${STAMP}`, text: 'The slug traps are set.', from: 'node', state: 'answered', reply: 'The slug traps are set along the lettuce row, six of them.' })
+  await nodeOpens(request, lead2.task, { title: `Slug traps ${STAMP}`, text: 'The slug traps are set.', reply: 'The slug traps are set along the lettuce row, six of them.' })
   const place = p.locator(`${RAIL} .thread-feed-dot:not(.is-top)`)
   await expect(place.first()).toBeVisible({ timeout: 30_000 })
   // Where each dot stands against the bar: what is drawn at the points they share, and whether it is clear of the bar.

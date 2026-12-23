@@ -166,6 +166,21 @@ export async function readToEnd(p: Page, id: string, root = RAIL): Promise<void>
   if (past) await settle(p)
 }
 
+/**
+ * A thread the node opens on `task`, as its own session does (`x-walnut-caller-sid`): its first post
+ * is the node's, so the card is news for him. The same call with no session is his own request: its
+ * first post is his words, read from the start (thread-view.ts hisOpener), and the card is never new.
+ */
+export async function nodeOpens(request: APIRequestContext, task: string, data: { title: string; text: string; reply?: string; state?: string }): Promise<{ thread: { id: string } }> {
+  let sid = ''
+  await expect.poll(async () => (sid = ((await (await request.get(`/api/tasks/${task}`)).json()) as { task?: { session_id?: string } }).task?.session_id ?? ''), { message: `the node ${task} has a session to write as`, timeout: 90_000 }).not.toBe('')
+  const res = await request.post(`/api/v1/tasks/${task}/threads/open`, { data: { from: 'node', state: 'answered', ...data }, headers: { 'x-walnut-caller-sid': sid } })
+  expect(res.ok(), `the node opens "${data.title}": ${await res.text()}`).toBe(true)
+  const made = (await res.json()) as { thread: { id: string; opener?: { by?: string } } }
+  expect(made.thread.opener?.by, 'the first post is the node\'s, not his').toBe(`task:${task}`)
+  return made
+}
+
 /** The count the key shows. */
 export const countOf = async (p: Page, k = key(p)) => Number(/\d+/.exec((await k.textContent()) ?? '')?.[0] ?? NaN)
 /** Presses of the count key until the sweep is on one of `ids`; which one. Each press goes to the next counted card in drawn order. */
