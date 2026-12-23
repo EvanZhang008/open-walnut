@@ -38,9 +38,11 @@ describe('heardOn', () => {
 
 describe('every card path that sends his words draws it at once', () => {
   const dir = path.join(__dirname, '../../web/src/components/org')
-  const files = fs.readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && f !== 'useOrgThreads.ts')
-  // A send from a card: his reply below (replyOnOrgThread) or the thread's own Follow up / choice (onFollowUp(t.id, ...)).
-  const SEND = /\breplyOnOrgThread\(|\bonFollowUp\(t\.id\b/g
+  /** The one sender of a reply on a card of a task below (replyBelow): it draws nothing, each card that calls it does. */
+  const SENDER = 'thread-follow-up-send.ts'
+  const files = fs.readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && f !== 'useOrgThreads.ts' && f !== SENDER)
+  // A send from a card: his reply below (replyBelow, or replyOnOrgThread itself) or the thread's own Follow up / choice (onFollowUp(t.id, ...)).
+  const SEND = /\breplyOnOrgThread\(|\breplyBelow\(|\bonFollowUp\(t\.id\b/g
   it('found the send paths', () => {
     const total = files.reduce((n, f) => n + (fs.readFileSync(path.join(dir, f), 'utf8').match(SEND)?.length ?? 0), 0)
     expect(total).toBeGreaterThanOrEqual(3)

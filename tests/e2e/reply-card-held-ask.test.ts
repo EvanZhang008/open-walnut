@@ -20,13 +20,14 @@ import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 import { answerBeforeAskNow } from '../../src/core/org/answer-before-ask-switch.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnderNow, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { withAfterPick } from '../helpers/choice-card.js'
+import { cliStarts, cliTakes, flow, of, opensHisChat, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000d1d1'
 const KIND = 'kind="spending" why="the dearer choice costs twice the budget he set"'
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the basil.'
 const POT = 'One big pot or three small ones for the basil?'
-const SUMMARY = 'Both were priced this week: the first costs less, the second lasts twice as long.'
+const SUMMARY = withAfterPick('Both were priced this week: the first costs less, the second lasts twice as long.')
 
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Balcony basil helper', project: 'Garden' })
@@ -72,9 +73,11 @@ describe('a decision he asked about instead of deciding', () => {
     await vi.waitFor(() => { expect(answerBeforeAskNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
     await say('One big pot or three small ones for the basil? Put it to me as a decision.')
     const rows = await cliTakes()
-    basil = await filedUnderNow(rows[0]!)
+    // His message is chat until the session takes it: it opens it as the card the decision goes up on.
+    cliStarts(rows)
+    basil = await opensHisChat('Basil pots')
     flow.statusAnswer = WORKING
-    await questionAfter(await turnEnds(rows, `The big pot dries out more slowly.\n\n${POT_LINE(' title="Basil pots"')}`))
+    await questionAfter(await turnEnds(rows, `The big pot dries out more slowly.\n\n${POT_LINE()}`))
     expect(of(await threads(), basil)).toMatchObject({ state: 'needs', ask: POT })
   }, 60_000)
 

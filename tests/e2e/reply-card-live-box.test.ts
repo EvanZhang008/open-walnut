@@ -76,19 +76,20 @@ afterAll(async () => { bus.unsubscribe('test-live-box'); stopHost(); forgetHostJ
 describe('the leader\'s own CLI: two questions on one thread, the first turn held mid-reply', () => {
   it('the read names the second as waiting, so the live words answer the first; then the second\'s turn answers it', async () => {
     await say('How many loaves for Saturday?')
-    // Written into the CLI, not taken yet: his message is chat Walnut holds (no card before the session
-    // reads it, its hint names no thread), so no card lists it as waiting.
+    // Written into the CLI, not taken yet: his message is chat Walnut holds, and it waits as any message
+    // of his still in line does (reply-thread.ts HELD_CHAT), so no turn's words are taken for its answer.
     const first = await cliTakes()
     const id = await filedUnderNow(first[0]!)
     const q1 = (await listed(id)).messages.find((m) => m.text === 'How many loaves for Saturday?')!
-    expect((await listed(id)).queued).toBeUndefined()
+    expect((await listed(id)).queued).toEqual({ [SID]: [q1.id] })
+    await vi.waitFor(() => { expect(notices.at(-1)).toEqual({ [id]: { [SID]: [q1.id] } }) }, { timeout: 5000, interval: 50 })
 
     // The CLI takes it (the runner says the line started, as claude-code-session.ts does) and writes part of its reply.
-    const heard = notices.length
     bus.emit(EventNames.SESSION_USER_LINE, { sessionId: SID, taskId: flow.taskId, uuid: `line-${first[0]!.id}`, rowIds: first.map((r) => r.id) }, ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
     cliStarts(first)
-    // No card listed it as waiting, so there is no list to take back: the pages are told nothing of his.
-    expect(notices.slice(heard).filter((n) => Object.keys(n).length)).toEqual([])
+    // It waits no longer: the pages are told so.
+    await vi.waitFor(() => { expect(notices.at(-1)).toEqual({}) }, { timeout: 5000, interval: 50 })
+    expect((await listed(id)).queued).toBeUndefined()
     // The session read it: it opens his message as a card, the thread that held it.
     expect(await cardOf(first[0]!)).toBe(id)
     await streamPieces(['Here is the plan.\n\n', `${cardOpenLine(id)}\n`, 'Forty loaves for Saturday, '])
@@ -158,19 +159,18 @@ describe('a session a host runs and judges: the same two questions', () => {
     const first = await cliTakes()
     await handToHost(first)
     noteHostJudged(SID, HOST)
-    // Held on the host, not started: his message is chat Walnut holds (no card before the session reads
-    // it, its hint names no thread), so no card lists it as waiting.
+    // Held on the host, not started: his message is chat Walnut holds, and it waits there.
     const id = await filedUnderNow(first[0]!)
     let t = await listed(id)
-    expect(t.queued).toBeUndefined()
+    const q1 = t.messages.find((m) => m.text === 'How many baps for the cafe?')!
+    expect(t.queued).toEqual({ [SID]: [q1.id] })
 
-    // The host's CLI starts the line (its channel says so): the pages hear nothing of his waiting, and the
-    // session opens his message as a card, the thread that held it.
-    const heard = notices.length
+    // The host's CLI starts the line (its channel says so): it waits no longer, the pages are told so, and
+    // the session opens his message as a card, the thread that held it.
     hostLineStarts(first)
-    expect(notices.slice(heard).filter((n) => Object.keys(n).length)).toEqual([])
+    await vi.waitFor(() => { expect(notices.at(-1)).toEqual({}) }, { timeout: 5000, interval: 50 })
+    expect((await listed(id)).queued).toBeUndefined()
     expect(await cardOf(first[0]!)).toBe(id)
-    const q1 = (await listed(id)).messages.find((m) => m.text === 'How many baps for the cafe?')!
 
     // His second question, typed on the card while that turn runs: held on the host, it alone waits.
     forgetHostJudged(SID)

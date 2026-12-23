@@ -165,8 +165,9 @@ describe('every card kind hands its head the words it draws', () => {
   it('no CardHeadName anywhere without its card\'s drawn words, made by its kind\'s helper', () => {
     const dirs = ['web/src/components/org', 'web/src/components/sessions']
     const uses = dirs.flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.tsx')).flatMap((f) => { const src = read(`${d}/${f}`); return [...src.matchAll(/<CardHeadName\b[^>]*\/>/g)].map((m) => ({ use: `${f}: ${m[0]}`, src })) }))
-    // The node's card, a thread of a task below, the chat card, and a merge's record (its line from the thread it went into, 2026-12-18).
-    expect(uses.length).toBe(4)
+    // The node's card, a thread of a task below, the chat card, a merge's record (its line from the thread
+    // it went into, 2026-12-18), and a row of another task's thread under a reply (threads_ref_cards, folded as that record is).
+    expect(uses.length).toBe(5)
     expect(uses.some((u) => u.use.startsWith('MergedThreadRow.tsx: <CardHeadName t={t} drawn={drawnOnFoldedRow()} />'))).toBe(true)
     for (const { use, src } of uses) expect(handsHelperList(use, src), use).toBe(true)
     // Review r1 (4): a list of the card's own making passed the old check; an empty one says the card draws nothing.

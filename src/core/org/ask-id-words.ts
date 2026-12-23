@@ -147,6 +147,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/card-decision.ts#cardDecision': { how: 'own', why: 'a card asking its own question again keeps its id, with how it was given (askIdHow)' },
   'src/core/org/ask-alike.ts#alikeOpenAsk': { how: 'own', why: 'whether the line\'s own card holds a decision id at all, as cardDecision\'s `again` asks; never matched with another place' },
   'src/core/org/thread-report-ask.ts#markThreadDecision': { how: 'own', why: 'the card holds this id already: nothing to write' },
+  'web/src/components/org/thread-follow-up-send.ts#replyBelow': { how: 'own', why: 'his reply on a card of a task below names the ask that card showed' },
   'web/src/components/org/ThreadRefCard.tsx#RefCard': { how: 'own', why: 'his reply on a reference card names the ask that card shows' },
   'src/core/org/thread-popup.ts#rowOf': { how: 'own', why: 'the pop-up row names the ask its card shows' },
   'src/core/org/threads-model.ts#normalizeThread': { how: 'own', why: 'a mark of an id the card no longer holds is dropped' },

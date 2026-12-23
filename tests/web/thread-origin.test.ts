@@ -144,7 +144,7 @@ describe('where a thread came from', () => {
       .filter(({ src }) => /data-testid="org-thread-head"|testId="org-thread-popped"/.test(src))
     expect(cards.map((c) => c.f).sort()).toEqual(['OrgThreads.tsx', 'PoppedThreadCard.tsx'])
     for (const { f, src } of cards) {
-      expect(src, `${f}: reads its origin through threadOrigin`).toMatch(/threadOrigin\(t, name\)/)
+      expect(src, `${f}: reads its origin through threadOrigin`).toMatch(/threadOrigin\(t, name(?:, elsewhere)?\)/)
       expect(src, `${f}: draws the one origin piece`).toMatch(/data-testid="org-thread-from" data-origin=\{origin\.from\} title=\{origin\.hover\}/)
       expect(src, `${f}: an origin wording of its own`).not.toMatch(/Opened by \{name\}|`Opened by \$\{name\}`/)
     }
