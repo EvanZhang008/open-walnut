@@ -23,11 +23,12 @@ export const withSender = message => message.role !== 'user' || message.kind ? m
 export const scenarios = {
   long: [row('assistant', 'Normal assistant response.'), row('user', envelope('reply', 'Checks passed; release pending'))],
   mixed: [row('user', 'Human summary before\n\n' + envelope('peer-note', 'First update') + "\nReply when done: walnut tools call task_send '{}'\n\nHuman summary after")],
-  kinds: ['peer-note', 'reply', 'notification', 'trigger', 'app-state'].map(kind => row('user', envelope(kind, kind + ' title'))),
+  // Each starts with a reply, so its messages came later: only the message that started a session shows its words (`opening`).
+  kinds: [row('assistant', 'Normal assistant response.'), ...['peer-note', 'reply', 'notification', 'trigger', 'app-state'].map(kind => row('user', envelope(kind, kind + ' title')))],
   updated: [row('assistant', 'Normal assistant response.'), row('user', envelope('reply', 'Updated after refresh'))],
-  longtitle: [row('user', envelope('reply', 'A longer description that wraps across several lines and stays readable at every supported text size without exposing detailed check output or controls'))],
+  longtitle: [row('assistant', 'Normal assistant response.'), row('user', envelope('reply', 'A longer description that wraps across several lines and stays readable at every supported text size without exposing detailed check output or controls'))],
   partial: [row('user', '<walnut-message kind="reply" from="Build checks" title="Still arriving">\nINTERNAL_BODY')],
-  fallback: [row('user', '<walnut-message kind="reply" host="local">\nINTERNAL_BODY\n</walnut-message>')],
+  fallback: [row('assistant', 'Normal assistant response.'), row('user', '<walnut-message kind="reply" host="local">\nINTERNAL_BODY\n</walnut-message>')],
   image: [row('user', envelope('app-state', 'Image context') + '\n\n[Images attached]\n- /tmp/fixture/photo.png\n\nNormal image caption')],
   // A picture on another machine, one path per test: the app keeps a picture it got (PeerMessageUITests' host-away tests).
   awayfeed: [row('assistant', 'The chart is ready.'), row('user', envelope('app-state', 'Chart context') + '\n\n[Images attached]\n- /tmp/fixture/away-feed.png\n\nChart from the other machine')],
@@ -38,6 +39,15 @@ export const scenarios = {
   turn: [row('user', 'Can you check the build?'), row('assistant', 'Asked the build checks.'), row('user', envelope('reply', 'Checks passed; release pending')),
     row('assistant', 'Bash', 'tool', { detail: 'release status', inputPreview: '{"command":"release status"}', resultPreview: 'Fixture tool output' }),
     row('assistant', 'The release is ready.')],
+  // The message that started the session, no person's: its words show, a dozen lines of them, and it never folds.
+  opening: [row('user', '<walnut-message kind="peer-note" from="Docs lead [1a2b3c4d]" title="Tidy the release notes" request="rq-fixture">\n'
+      + 'The user said: "why are the notes so long?"\n\nPlease shorten the release notes and keep every link.\n\n'
+      + Array.from({ length: 30 }, (_, i) => `Step ${i + 1}: read section ${i + 1} and cut it to one line.`).join('\n') + '\n\nThe last line of the hand-over.\n</walnut-message>'),
+    row('assistant', 'Read', 'tool', { detail: 'notes.md', inputPreview: '{"file_path":"notes.md"}', resultPreview: 'Fixture tool output' }),
+    row('assistant', 'The notes are shorter now.'),
+    row('user', envelope('reply', 'Links checked')),
+    row('assistant', 'Bash', 'tool', { detail: 'publish status', inputPreview: '{"command":"publish status"}', resultPreview: 'Fixture tool output' }),
+    row('assistant', 'Every link still works.')],
   // Shapes the timeline draws without a title or a fold of their own, as Walnut writes them.
   shapes: [
     row('user', '<walnut-message kind="notification" from="Walnut" outcome="moved" note="automated Walnut status notice">\nINTERNAL_BODY moved\n</walnut-message>\n\nPlease draft the notes.'),

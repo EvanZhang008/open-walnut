@@ -373,6 +373,37 @@ final class PeerMessageUITests: XCTestCase {
         checkPrivateTextIsAbsent(app)
     }
 
+    /// The message that started the session shows its words at the top, cut to a dozen lines, and
+    /// "Show more" opens the rest; one received later still folds with its work.
+    /// 2026-12-22, the user: "why the initial message is not here?"
+    @MainActor func testTheMessageThatStartedTheSessionShowsItsWords() throws {
+        let app = try open("opening")
+        let timeline = app.collectionViews.firstMatch
+        let quote = app.textViews.matching(NSPredicate(format: "value CONTAINS 'why are the notes so long?'")).firstMatch
+        XCTAssertTrue(quote.waitForExistence(timeout: 20))
+        for _ in 0..<2 { timeline.swipeDown() }
+        XCTAssertEqual(descriptions(app).firstMatch.label, "Docs lead: Tidy the release notes")
+        XCTAssertFalse((quote.value as? String ?? "").contains("The last line of the hand-over."))
+        XCTAssertLessThan(quote.frame.height, app.frame.height * 0.5)
+        let later = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Received 1 message' AND label CONTAINS 'Ran 1 tool'"))
+        XCTAssertTrue(later.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(later.count, 1)
+        checkPrivateTextIsAbsent(app); try capture(app, "opening-closed")
+        let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show more'")).firstMatch
+        let top = quote.frame.minY
+        XCTAssertTrue(more.isHittable); more.tap()
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS 'The last line of the hand-over.'")).firstMatch
+            .waitForExistence(timeout: 10))
+        // The words stay where they were and grow down: the reader goes on from the line they were at.
+        XCTAssertEqual(quote.frame.minY, top, accuracy: 2)
+        try capture(app, "opening-open")
+        let less = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show less'")).firstMatch
+        for _ in 0..<4 where !(less.exists && less.isHittable) { timeline.swipeUp() }
+        less.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        checkPrivateTextIsAbsent(app)
+    }
+
     /// Rows as Walnut really writes them: a note in front of a person's words, a hidden turn that
     /// merges with the next quiet message (a shape this build cannot read), an untitled notice and
     /// routine, and a message merged with a send.

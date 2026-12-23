@@ -59,6 +59,7 @@ final class WalnutAddedTests: XCTestCase {
             case .message(let m): return m.isUser ? "bubble:\(m.text)" : "text"
             case .run(_, let members): return "run:\(members.count)"
             case .inbound: return "inbound"
+            case .opening: return "opening"
             case .ack: return "ack"
             case .fold(let f): return "fold:\(f.phrase)"
             case .added(_, let items): return "added:" + items.map(\.label).joined(separator: ",")

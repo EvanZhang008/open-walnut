@@ -65,6 +65,7 @@ final class TurnFoldTests: XCTestCase {
             case .message(let m): return m.isUser ? "bubble:\(m.text)" : (m.kind == .tool ? "tool:\(m.text)" : "text")
             case .run(_, let members): return "run:\(members.count)"
             case .inbound: return "inbound"
+            case .opening: return "opening"
             case .ack: return "ack"
             case .fold(let f): return "fold:\(f.kind):\(f.phrase)\(outline(f.members))"
             case .added(_, let items): return "added:" + items.map(\.label).joined(separator: ",")
@@ -75,10 +76,11 @@ final class TurnFoldTests: XCTestCase {
 
     private func rows(_ messages: [ChatMessage], expanded: Set<String> = [],
                       streaming: Bool = false, liveText: String = "",
-                      liveTools: [LiveToolCall] = [], actor: TimelineLayoutActor? = nil) async -> [TimelineRow] {
+                      liveTools: [LiveToolCall] = [], fromStart: Bool = true,
+                      actor: TimelineLayoutActor? = nil) async -> [TimelineRow] {
         await (actor ?? TimelineLayoutActor()).buildSnapshot(TimelineInput(
             messages: messages, streaming: streaming, liveText: liveText, liveTextTruncated: false,
-            liveTools: liveTools, activity: nil, showLoadEarlier: false, width: pageWidth,
+            liveTools: liveTools, activity: nil, showLoadEarlier: false, fromStart: fromStart, width: pageWidth,
             expandedRowIDs: expanded, scope: "s", listHidden: false)).rows
     }
 
@@ -107,6 +109,79 @@ final class TurnFoldTests: XCTestCase {
             default: return ""
             }
         }.joined(separator: "\n")
+    }
+
+    // MARK: - The message that started the session
+
+    private func openingPlan(_ rows: [ChatMessage]) -> [String] {
+        outline(TimelineTurnFold.plan(rows, turns: TimelineTurnShape.shape(rows, streaming: false), fromStart: true))
+    }
+
+    /// 2026-12-22, the user: "why the initial message is not here?" Every kind of message a
+    /// session can be started by stands first; the same one later folds.
+    func testTheMessageThatStartedTheSessionNeverFolds() {
+        for kind in ["peer-note", "reply", "trigger", "notification"] {
+            func sent(_ body: String) -> ChatMessage {
+                user("<walnut-message kind=\"\(kind)\" from=\"Docs lead [1a2b3c4d]\" title=\"T\">\n\(body)\n</walnut-message>", "agent")
+            }
+            XCTAssertEqual(openingPlan([sent("Do it."), tool("Read"), said("Done."), sent("More."), tool("Read"), said("Done too.")]), [
+                "opening", "run:1", "text", "fold:turn:Received 1 message \u{00B7} Ran 1 tool[\"inbound\", \"run:1\"]", "text",
+            ], kind)
+            XCTAssertEqual(openingPlan([sent("Do it."), line]).first, "opening", kind)
+        }
+        // A person started it, or the list does not reach its start: no opening row.
+        XCTAssertFalse(openingPlan([person(), said("Yes."), peer(), said("Ok.")]).contains("opening"))
+        XCTAssertFalse(outline(plan([peer(), tool("Read"), said("Done.")])).contains("opening"))
+        XCTAssertNil(TimelineTurnFold.openingRow([said("An answer."), peer()]))
+    }
+
+    func testTheOpeningMessageShowsItsWordsCutToADozenLines() async {
+        let long = "OPEN_QUOTE \"the export button does nothing\"\n" + (1...60).map { "Line \($0) of the hand-over." }.joined(separator: "\n")
+        let messages = [peer(long), tool("Read"), said("Done.")]
+        let closed = await rows(messages)
+        XCTAssertTrue(texts(closed).contains("OPEN_QUOTE"))
+        XCTAssertFalse(texts(closed).contains("Line 30 of"))
+        XCTAssertFalse(texts(closed).contains("walnut-message"))
+        let more = try? XCTUnwrap(runRows(closed).first { $0.phrase == "Show more" })
+        XCTAssertNotNil(more)
+        let open = await rows(messages, expanded: [more?.id ?? ""])
+        XCTAssertTrue(texts(open).contains("Line 60 of"))
+        XCTAssertTrue(phrases(open).contains("Show less"))
+        // Short words show whole, with nothing to open.
+        let short = await rows([peer("Just this."), said("Done.")])
+        XCTAssertTrue(texts(short).contains("Just this."))
+        XCTAssertFalse(phrases(short).contains("Show more"))
+        // Older rows are held back (there may be no way to page to them): not the start.
+        let later = await rows([peer("Just this."), said("Done.")], fromStart: false)
+        XCTAssertFalse(texts(later).contains("Just this."))
+        // A quoted run of commands keeps its lines.
+        let code = await rows([peer("Run:\n```\none\ntwo\n```"), said("Done.")])
+        XCTAssertTrue(texts(code).contains("one\ntwo"))
+    }
+
+    func testTheOpeningWordsAreTheMessagesOwnUnderItsSender() async {
+        let note = "<walnut-message kind=\"notification\" from=\"Walnut\" outcome=\"moved\">\nThis task moved.\n</walnut-message>"
+        let both = user(peer("Start here.").text + "\n\n" + note, "agent")
+        let drawn = await rows([both, said("Done.")])
+        let lines = drawn.map { row -> String in
+            switch row.content {
+            case .text(let s): return s.string
+            case .peerMessage: return "sender"
+            default: return "other"
+            }
+        }
+        XCTAssertEqual(Array(lines.prefix(3)), ["sender", "Start here.", "sender"])
+        // The server cuts a very long hand-over, its close with it; one still arriving shows no words.
+        let open = "<walnut-message kind=\"peer-note\" from=\"A\" title=\"T\">\n"
+        XCTAssertEqual(TimelineInboundMessage.openingWords(open + "A long hand-over…")?.words, "A long hand-over…")
+        XCTAssertNil(TimelineInboundMessage.openingWords(open + "Still arriving"))
+        XCTAssertEqual(TimelineInboundMessage.openingWords("<teammate-message teammate_id=\"a\">\nHello.\n</teammate-message>")?.words, "Hello.")
+    }
+
+    func testTheOpeningMessageStandsAloneWhileItsTurnRuns() async {
+        let live = await rows([peer("Start here.")], streaming: true, liveTools: [LiveToolCall(id: "1", name: "Read", detail: "a.md", finished: false)])
+        XCTAssertTrue(texts(live).contains("Start here."))
+        XCTAssertFalse(phrases(live).contains { $0.contains("Received") })
     }
 
     // MARK: - The plan

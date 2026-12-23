@@ -551,6 +551,9 @@ struct TimelineInput {
     /// What the Load earlier row says while it shows. Defaulted: a surface
     /// that never pages passes nothing.
     var loadEarlierState: TimelineLoadEarlierState = .ready
+    /// `messages` reach back to the conversation's first row, so the message that started it
+    /// can be told. Apart from `showLoadEarlier`: older rows can exist with no way to page to them.
+    var fromStart = true
     /// Content width the rows must be measured at.
     var width: CGFloat
     /// Row ids whose expandable content is currently open (tool chips,

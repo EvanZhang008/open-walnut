@@ -516,6 +516,44 @@ final class TimelineRowBuilder {
                     height: peerMessageHeight(description, width: width))
     }
 
+    /// How many lines of the opening message show before "Show more" (the web's dozen).
+    static let openingLines = 12
+
+    /// The words' own row, above the "Show more" row `id`.
+    static func openingTextID(_ id: String) -> String { "\(id)#text" }
+
+    /// The words of the message that started the session, under its description: at most
+    /// `openingLines` lines, then a "Show more" row that opens the rest in place (its open
+    /// state is the row id's, in `expandedRowIDs`), so a long hand-over never fills the screen.
+    func openingWordsRows(_ words: String, id: String, expanded: Bool, width: CGFloat) -> [TimelineRow] {
+        func styled(_ s: String) -> NSAttributedString {
+            TimelineTextStyler.bubbleText(s, font: TimelineTextStyler.subheadlineFont)
+        }
+        let textWidth = TimelineMetrics.assistantTextWidth(width)
+        func fits(_ s: String) -> Bool { measurer.lineCount(styled(s), width: textWidth) <= Self.openingLines }
+        // No line holds more than this many characters, so what is measured stays small.
+        let head = String(words.prefix(Self.openingLines * 120))
+        let whole = head.count == words.count && fits(words)
+        var shown = words
+        if !whole, !expanded {
+            let points = Array(head)
+            var low = 0, high = points.count
+            while low < high {
+                let mid = (low + high + 1) / 2
+                if fits(String(points[..<mid]) + "…") { low = mid } else { high = mid - 1 }
+            }
+            shown = String(points[..<low]).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+        }
+        var hasher = Hasher()
+        hasher.combine(shown)
+        var rows = [textRow(id: Self.openingTextID(id), revision: hasher.finalize(), attributed: styled(shown), width: width)]
+        if !whole {
+            rows.append(foldRow(id: id, phrase: expanded ? "Show less" : "Show more", failures: .none,
+                                expanded: expanded, width: width))
+        }
+        return rows
+    }
+
     /// A received message is a step row like every other step (the web's design 1):
     /// who sent it and its title on one line, or, at an accessibility size, the title
     /// on a line of its own under the sender (`PeerMessageDescriptionView`).

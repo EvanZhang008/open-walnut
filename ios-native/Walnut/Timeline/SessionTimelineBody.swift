@@ -137,6 +137,7 @@ struct SessionTimelineBody: View {
                 // folds into one line, and the conversation above it is one tap away.
                 showLoadEarlier: store.showsLoadEarlier,
                 loadEarlierState: store.loadEarlierState,
+                fromStart: !store.olderExists,
                 queuedMessageStates: bubbleStates,
                 afterLiveMessageIDs: store.afterLiveMessageIDs,
                 // The server's "always show what Walnut added"; off, each bubble's

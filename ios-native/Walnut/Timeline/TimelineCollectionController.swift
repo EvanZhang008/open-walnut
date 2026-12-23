@@ -358,6 +358,13 @@ final class TimelineCollectionController: UIViewController {
                                                     new: snapshot.rows.map(\.id))
         pendingReveal = opened > 0 ? (pending.rowID, opened) : nil
         guard let cv = collectionView, let minY = layout.rowMinY(old) else { return nil }
+        // The opening message's "Show more" sits UNDER the words it opens: they stay where they
+        // are and grow down, so the reader goes on from the line they were at.
+        let words = TimelineRowBuilder.openingTextID(pending.rowID)
+        if let was = rows.firstIndex(where: { $0.id == words }), let now = snapshot.rows.first(where: { $0.id == words }),
+           now.height > rows[was].height, let top = layout.rowMinY(was) {
+            return ViewportAnchor(candidates: [.init(rowID: words, offsetDelta: cv.contentOffset.y - top)])
+        }
         return ViewportAnchor(candidates: [.init(rowID: pending.rowID, offsetDelta: cv.contentOffset.y - minY)])
     }
 

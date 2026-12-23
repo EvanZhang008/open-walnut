@@ -42,6 +42,41 @@ enum TimelineInboundMessage {
         return (envelopes, String(text[pos...]))
     }
 
+    /// The words of the message that started a session, for its opening row, and which of the
+    /// row's `of` envelopes they are (`at`): the first that is a message, else the first notice
+    /// (one delivery may carry Walnut's notices beside it). nil when it has no words, or this
+    /// build cannot read it.
+    static func openingWords(_ text: String) -> (words: String, at: Int, of: Int)? {
+        var words: String?
+        var at = 0, of = 1
+        if let envelopes = parse(text)?.envelopes {
+            let messages: Set<String> = ["peer-note", "reply", "trigger"]
+            guard let one = envelopes.firstIndex(where: { messages.contains($0.attributes["kind"] ?? "") })
+                ?? envelopes.firstIndex(where: { $0.attributes["kind"] == "notification" }) else { return nil }
+            (words, at, of) = (envelopes[one].body, one, envelopes.count)
+        } else if text.hasPrefix(head) {
+            // A long hand-over the server cut ("…") lost its close: its words are what is left.
+            guard text.hasSuffix("…"), !text.contains(close), let line = text.firstIndex(of: "\n") else { return nil }
+            words = String(text[line...])
+        } else {
+            words = nativeWords(text)
+        }
+        let trimmed = words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : (trimmed, at, of)
+    }
+
+    /// The words inside one of Claude Code's own tags, up to the last close: it does not escape them.
+    private static func nativeWords(_ text: String) -> String? {
+        for tag in ["cross-session-message", "agent-message", "teammate-message"] {
+            guard let head = text.range(of: "<\(tag)"),
+                  let open = text.range(of: ">\n", range: head.upperBound..<text.endIndex) else { continue }
+            let shut = text.range(of: "\n</\(tag)>", options: .backwards)
+            if let shut, open.upperBound <= shut.lowerBound { return String(text[open.upperBound..<shut.lowerBound]) }
+            if shut == nil, text.hasSuffix("…") { return String(text[open.upperBound...]) }
+        }
+        return nil
+    }
+
     /// One complete tag starting at `pos`: its attributes, its body, where it ends.
     private static func envelope(in text: String, at pos: String.Index) -> (envelope: Envelope, end: String.Index)? {
         guard let headEnd = text[pos...].firstIndex(of: "\n") else { return nil }

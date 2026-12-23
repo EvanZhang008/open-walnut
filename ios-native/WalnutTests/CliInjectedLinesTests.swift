@@ -71,6 +71,7 @@ final class CliInjectedLinesTests: XCTestCase {
                 return m.isUser ? "bubble:\(m.text)" : (m.kind == .tool ? "tool:\(m.text)" : "text")
             case .run(_, let members): return "run:\(members.count)"
             case .inbound: return "inbound"
+            case .opening: return "opening"
             case .ack: return "ack"
             case .fold(let f): return "fold:\(f.phrase)\(outline(f.members))"
             case .added(_, let items): return "added:" + items.map(\.label).joined(separator: ",")
@@ -251,6 +252,26 @@ final class CliInjectedLinesTests: XCTestCase {
     func testALineBeforeTheFirstMessageIsItsOwnClosedRow() {
         let parts = plan([carrying(person(), before: [hook]), said("Hi.")])
         XCTAssertEqual(outline(parts), ["injected:\(hook.label)", "bubble:Draft the release notes.", "text"])
+    }
+
+    /// The message that started the session stands with a hook's context before it, while its turn
+    /// runs and once it is answered; after a compaction's summary the first message is not the start.
+    func testTheOpeningMessageStandsBelowALineTheCLIPutBeforeIt() {
+        func note(_ before: [CliInjectedItem]) -> ChatMessage {
+            var m = ChatMessage(id: "p", role: "user",
+                                text: "<walnut-message kind=\"peer-note\" from=\"Docs [1a2b3c4d]\" title=\"Start\">\nOk\n</walnut-message>",
+                                createdAt: at(), kind: nil)
+            m.sentBy = "agent"
+            return carrying(m, before: before)
+        }
+        func opened(_ rows: [ChatMessage]) -> [String] {
+            let expanded = TimelineInjectedLines.expand(rows)
+            return outline(TimelineTurnFold.plan(expanded, turns: TimelineTurnShape.shape(expanded, streaming: false), fromStart: true))
+        }
+        let head = ["injected:\(hook.label)", "opening"]
+        XCTAssertEqual(opened([note([hook]), tool("Bash", "ls"), said("Done.")]), head + ["run:1", "text"])
+        XCTAssertEqual(Array(opened([note([hook]), tool("Bash", "ls")]).prefix(2)), head)
+        XCTAssertFalse(opened([note([summary]), tool("Bash", "ls"), said("Done.")]).contains("opening"))
     }
 
     func testALineAfterTheAnswerJoinsTheQuietStepsThatFollow() {

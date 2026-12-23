@@ -236,6 +236,17 @@ actor TimelineLayoutActor {
                 }
             }
         }
+        /// A received message shows only who sent it and its title: no card to
+        /// open, no body (the stored row and its payload stay as they are).
+        func appendInbound(_ message: ChatMessage) {
+            if PeerMessagePresentation.segments(message.text, received: true) != nil {
+                rows.append(contentsOf: memoizedRows(for: message.receivedFromAgent, queued: nil))
+            } else {
+                rows.append(builder.peerMessageRow(
+                    id: "\(TimelineScope.namespace(input.scope, message.id))#0",
+                    description: PeerMessagePresentation.unreadableReceived, width: input.width))
+            }
+        }
         // A session transcript that says who sent each row is shaped by turn
         // (TimelineTurnShape / TimelineTurnFold): hidden turns, an answered turn's
         // work folded before its answer, received messages never drawn as the
@@ -258,15 +269,24 @@ actor TimelineLayoutActor {
                         appendRun(key: key, members: members)
                     }
                 case .inbound(let message):
-                    // A received message shows only who sent it and its title: no card to
-                    // open, no body (the stored row and its payload stay as they are).
-                    if PeerMessagePresentation.segments(message.text, received: true) != nil {
-                        rows.append(contentsOf: memoizedRows(for: message.receivedFromAgent, queued: nil))
-                    } else {
-                        rows.append(builder.peerMessageRow(
-                            id: "\(TimelineScope.namespace(input.scope, message.id))#0",
-                            description: PeerMessagePresentation.unreadableReceived, width: input.width))
+                    appendInbound(message)
+                case .opening(let message):
+                    let first = rows.count
+                    appendInbound(message)
+                    guard let (words, at, of) = TimelineInboundMessage.openingWords(message.text) else { break }
+                    // Right under their own sender's line, when one delivery carried several.
+                    let under = rows.count - first == of ? first + at + 1 : rows.count
+                    // Remembered with the message rows: its cut is measured, and this runs per tick.
+                    let id = TimelineTurnFold.rowID(scope: input.scope, key: "opening|\(TimelineTurnFold.locationKey(message))")
+                    let expanded = input.expandedRowIDs.contains(id)
+                    let key = "\(id)|\(expanded)"
+                    if let cached = rowCache[key], cached.message == message {
+                        rows.insert(contentsOf: cached.rows, at: under)
+                        break
                     }
+                    let built = builder.openingWordsRows(words, id: id, expanded: expanded, width: input.width)
+                    rowCache[key] = (message, built)
+                    rows.insert(contentsOf: built, at: under)
                 case .ack(let message):
                     rows.append(builder.ackRow(id: "\(TimelineScope.namespace(input.scope, message.id))#ack"))
                 case .fold(let fold):
@@ -370,7 +390,7 @@ actor TimelineLayoutActor {
                 liveCalls.isEmpty ? nil
                 : TimelineTurnFold.planLive(head, turns: input.streaming ? turns : TimelineTurnShape.settle(
                     TimelineTurnShape.shape(head, streaming: false), in: head, streaming: true,
-                    settled: &settledTurnKinds), additions: additions)
+                    settled: &settledTurnKinds), additions: additions, fromStart: input.fromStart)
             if input.streaming || liveCalls.isEmpty { liveTailKey = input.streaming ? planned?.tail?.key : nil }
             if let planned, input.streaming || (planned.tail != nil && planned.tail?.key == liveTailKey) {
                 // The live turn a received message started: that message and the
@@ -391,7 +411,8 @@ actor TimelineLayoutActor {
                                                      additions: additions))
                 }
             } else {
-                appendPlan(TimelineTurnFold.plan(inline, turns: turns, additions: additions))
+                appendPlan(TimelineTurnFold.plan(inline, turns: turns, additions: additions,
+                                                 fromStart: input.fromStart))
             }
         } else {
             for part in TimelineToolRunFold.fold(inline) {

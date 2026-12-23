@@ -49,6 +49,7 @@ struct ChatTimelineBody: View {
                 // between two conversations of the same length.
                 scope: TimelineScope.sanitize(chat.activeID),
                 showLoadEarlier: chat.hasOlder,
+                fromStart: !chat.hasOlder,
                 // Which bubbles are still waiting behind the running turn, and
                 // which are already being delivered. Store state, not a message
                 // field: it changes without the message changing.

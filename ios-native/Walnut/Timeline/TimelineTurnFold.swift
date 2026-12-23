@@ -19,6 +19,9 @@ import Foundation
 ///    server's `ui.show_walnut_additions`); shown, each note reads as its one-line
 ///    description above the bubble and the rest as one "Walnut added: …" row under
 ///    it, which opens to each item's words (`Additions`);
+///  · the message that started the session, when no person wrote it (another task's
+///    hand-over, a trigger), is the first row in its own words (`openingRow`, the web's
+///    `opening-message.ts`); messages received later fold as above;
 ///  · received messages with no step or send beside them are each their one-line
 ///    description, with nothing to open;
 ///  · a line the CLI put in itself (a loaded skill's text, a hook's added context,
@@ -55,6 +58,8 @@ enum TimelineTurnFold {
         case run(key: String, members: [ChatMessage])
         /// A received message, drawn as its one-line description.
         case inbound(ChatMessage)
+        /// The received message that started the session: its description, then its words.
+        case opening(ChatMessage)
         /// An answer that was the ack line alone, inside an opened fold.
         case ack(ChatMessage)
         case fold(Fold)
@@ -121,9 +126,25 @@ enum TimelineTurnFold {
         "\(TimelineScope.namespace(scope, key))#fold"
     }
 
+    /// `fromStart`: the list reaches back to the session's first row, so its opening
+    /// message can be told (`openingRow`).
     static func plan(_ messages: [ChatMessage], turns: [TimelineTurnShape.Turn],
-                     additions: Additions = Additions()) -> [Part] {
-        Planner(messages: messages, additions: additions).run(turns, liveTail: false).parts
+                     additions: Additions = Additions(), fromStart: Bool = false) -> [Part] {
+        Planner(messages: messages, additions: additions, fromStart: fromStart).run(turns, liveTail: false).parts
+    }
+
+    /// The row that started the session, when it is a received message; nil when a person
+    /// started it (their bubble always shows), or when a reply or a compaction before it says
+    /// the list lost its start: a later message is never shown as the first one.
+    /// 2026-12-22, the user, of a chat that opened on "Received 1 message": "why the initial
+    /// message is not here?"
+    static func openingRow(_ messages: [ChatMessage]) -> Int? {
+        for (i, m) in messages.enumerated() {
+            if TimelineTurnShape.isSent(m) { return TimelineTurnShape.isInbound(m) ? i : nil }
+            if m.source == "compaction" || (m.kind == .injected && m.detail == "Continuation summary") { return nil }
+            if !m.isUser, m.kind != .notification, m.kind != .injected { return nil }
+        }
+        return nil
     }
 
     /// The live turn a received message started, while it runs: that message (and
@@ -142,8 +163,8 @@ enum TimelineTurnFold {
     /// back as a `LiveTail` when there is one; the caller asks only while the live
     /// turn is making calls.
     static func planLive(_ messages: [ChatMessage], turns: [TimelineTurnShape.Turn],
-                         additions: Additions = Additions()) -> (parts: [Part], tail: LiveTail?) {
-        Planner(messages: messages, additions: additions).run(turns, liveTail: true)
+                         additions: Additions = Additions(), fromStart: Bool = false) -> (parts: [Part], tail: LiveTail?) {
+        Planner(messages: messages, additions: additions, fromStart: fromStart).run(turns, liveTail: true)
     }
 
     /// A row's place, never its payload: a session row's id hashes its content,
@@ -245,6 +266,8 @@ private final class Planner {
     }
     let messages: [ChatMessage]
     let additions: TimelineTurnFold.Additions
+    /// The row that started the session (`TimelineTurnFold.openingRow`), which never folds.
+    private let opening: Int?
     /// The list's parts with the index of their first row.
     private var parts: [(start: Int, part: TimelineToolRunFold.Part)] = []
     private var keyCounts: [String: Int] = [:]
@@ -258,9 +281,10 @@ private final class Planner {
     /// fold (the web's `carried`).
     private var carried: [ChatMessage] = []
 
-    init(messages: [ChatMessage], additions: TimelineTurnFold.Additions) {
+    init(messages: [ChatMessage], additions: TimelineTurnFold.Additions, fromStart: Bool) {
         self.messages = messages
         self.additions = additions
+        opening = fromStart ? TimelineTurnFold.openingRow(messages) : nil
         var at = 0
         for part in TimelineToolRunFold.fold(messages) {
             parts.append((at, part))
@@ -285,7 +309,7 @@ private final class Planner {
         if liveTail, !answered {
             var s = parts.count
             var inbound = false
-            while s > 0, Self.isQuiet(parts[s - 1].part) {
+            while s > 0, parts[s - 1].start != opening, Self.isQuiet(parts[s - 1].part) {
                 if case .message(let m) = parts[s - 1].part, TimelineTurnShape.isInbound(m) { inbound = true }
                 s -= 1
             }
@@ -356,7 +380,7 @@ private final class Planner {
             return false
         }()
         func place(_ item: Item) {
-            if Self.isQuiet(item.part) {
+            if item.start == nil || item.start != opening, Self.isQuiet(item.part) {
                 if endsOnStop, case .message(let m) = item.part, m.id == messages.last?.id {
                     person(item)
                     return
@@ -376,8 +400,14 @@ private final class Planner {
             guard let answerAt = answer else { mine.forEach { place(Item($0.start, $0.part)) }; continue }
             var ans = answerAt
             // The person's own message always shows.
-            let lead = turn.byPerson && mine[0].start == turn.start ? 1 : 0
+            var lead = turn.byPerson && mine[0].start == turn.start ? 1 : 0
             if lead == 1 { person(Item(mine[0].start, mine[0].part)) }
+            // So does the message that started the session, after what the CLI put in before it
+            // (a hook's context makes the turn start above it).
+            if let at = mine.firstIndex(where: { $0.start == opening }), at < ans {
+                mine[lead...at].forEach { place(Item($0.start, $0.part)) }
+                lead = at + 1
+            }
             // The answer's own reasoning (the same message, split into its own row on
             // the phone) stays with the answer when nothing quiet comes before it;
             // after quiet steps, or the notes after the person's words, it is their last
@@ -490,7 +520,8 @@ private final class Planner {
         for item in items {
             defer { markShown(item) }
             guard case .message(let m) = item.part, TimelineTurnShape.isPerson(m), m.sentBy != nil else {
-                out.append(member(item.part))
+                if let start = item.start, start == opening, case .message(let m) = item.part { out.append(.opening(m)) }
+                else { out.append(member(item.part)) }
                 continue
             }
             let own = TimelineTurnFold.ownText(m)
