@@ -159,8 +159,11 @@ export interface SweepCount { recent: string[]; older: string[]; decisions: stri
  * that draws holding rows is not counted: its own Acknowledge would send nothing, so the card offers
  * none (holding words he can read on a working or answered card, with threads_holding_ack off: they
  * put the card in the results group and carry no Acknowledge), nor one with nothing unseen that owes him
- * an answer (he followed up on a card he had read: the list holds it in the results group where he
- * pressed, its own Acknowledge sends nothing, and the bar would count a card no key clears). The card of a task below keeps its own
+ * an answer (owesHim: a question of his with no answer yet, or on holding words). Such a card reaches
+ * the results group only as the page draws it: the list keeps a card where he pressed while his Follow
+ * up on it is out, though its row is at work by then; its own Acknowledge sends nothing there
+ * (cardAckPatch is null), so it is not counted. Only this case is left out: a card with unseen words
+ * is counted in any group, owed or not, and its boxes carry the keys. The card of a task below keeps its own
  * Acknowledge there (the result it carries), so it stays counted. A thread given twice (its Watching
  * copy) counts once.
  *
