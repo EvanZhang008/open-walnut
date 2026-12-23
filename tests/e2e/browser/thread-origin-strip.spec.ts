@@ -95,8 +95,8 @@ const stripOf = (page: Page) => page.evaluate(({ chips, rail }) => {
     height: r1(box.height), lines: new Set(items.map((c) => Math.round(c.getBoundingClientRect().top))).size, chips: items.length,
     scrollsSideways: strip.scrollWidth - strip.clientWidth, scrollsUpDown: strip.scrollHeight - strip.clientHeight, left: r1(strip.scrollLeft), more,
     fades: (cs.maskImage || cs.webkitMaskImage || 'none') !== 'none', touchAction: cs.touchAction,
-    // The chip in use: whole inside the strip, and not under an edge's 36 px fade.
-    inUse: on ? { inside: on.left >= box.left - 0.5 && on.right <= box.right + 0.5, faded: (more.includes('left') && on.left < box.left + 36) || (more.includes('right') && on.right > box.right - 36) } : null,
+    // The chip in use: whole inside the strip (to a pixel: widths are fractions, a scroll place is not), and not under an edge's 36 px fade.
+    inUse: on ? { inside: on.left >= box.left - 1 && on.right <= box.right + 1, faded: (more.includes('left') && on.left < box.left + 36) || (more.includes('right') && on.right > box.right - 36) } : null,
     firstCard: r1(document.querySelector<HTMLElement>(`${rail} [data-testid="org-thread"]`)!.getBoundingClientRect().top),
   }
 }, { chips: CHIPS, rail: RAIL })
@@ -154,7 +154,7 @@ for (const p of VIEWS) {
         const strip = document.querySelector<HTMLElement>(chips)!
         const el = document.activeElement as HTMLElement | null
         const box = strip.getBoundingClientRect(), r = el?.getBoundingClientRect()
-        return { index: Array.from(strip.querySelectorAll('.wn-chip')).indexOf(el as Element), inside: !!r && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 }
+        return { index: Array.from(strip.querySelectorAll('.wn-chip')).indexOf(el as Element), inside: !!r && r.left >= box.left - 1 && r.right <= box.right + 1 }
       }, CHIPS), { message: `Tab reaches chip ${i + 1} inside the strip` }).toEqual({ index: i, inside: true })
     }
 
