@@ -1047,7 +1047,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // threads_answer_before_ask: a decision his question set aside, asked again: he will not see it now, so what
     // these checks find wrong with it is not sent back; the one set aside stays (threads-model.ts holdAsk).
     const aside = !!cur?.askAfterAnswer && !!askWaitsOn(cur, rest, by, hands, !!door.withAnswer);
-    if (aside) { rest.decision ??= 'same'; delete rest.supersedes; }
+    if (aside) delete rest.supersedes;
     if (cur && hands) { try {
       // Its own refusals first (a missing kind, a summary that sends him elsewhere, a return with no
       // word on his message): a dry run, before any model is asked.
