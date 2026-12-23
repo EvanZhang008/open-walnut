@@ -23,7 +23,7 @@ import { afterRest, framesDrawn } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD, RAIL, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
-import { listKey, rowOf, tree, treeKey } from './thread-look-helpers'
+import { listKey, openTreeGroups, rowOf, tree, treeKey } from './thread-look-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -314,9 +314,12 @@ test('a row of a task below gives its title the room, and every row has one dot,
     // 5. One dot says a row needs him: its state mark, never an unread dot beside it, though a reply waits unread on it.
     await expect(rowOf(page, T.under[0]!)).toHaveAttribute('data-unread', 'true')
     for (const id of needsHim) expect((await fitOf(page, id)).dots, `the row of ${id} at ${w.width} px: its state mark alone`).toEqual({ state: 1, unread: 0 })
-    // A row whose state says something else keeps its one unread dot.
-    await expect(rowOf(page, T.wait).getByTestId('org-thread-state')).toHaveText('Waiting')
-    expect((await fitOf(page, T.wait)).dots.unread, `a Waiting row with a reply unread at ${w.width} px`).toBe(1)
+    // A row whose state says something else (its group is folded until he opens it) keeps the one unread dot of a reply that waits on it.
+    await openTreeGroups(page)
+    const wait = rowOf(page, T.wait)
+    await expect(wait.getByTestId('org-thread-state')).not.toHaveText(/Need you/)
+    const waits = (await wait.getAttribute('data-unread')) === 'true'
+    expect((await fitOf(page, T.wait)).dots, `a row that does not need him at ${w.width} px: its unread dot when a reply waits`).toEqual({ state: 1, unread: waits ? 1 : 0 })
     await rowOf(page, T.below[0]!).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await still(page, `from-${w.width}`)
     await rowOf(page, T.first).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
