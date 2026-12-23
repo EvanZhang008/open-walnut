@@ -740,8 +740,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   countRender('OrgThreads');
   // In their state's groups or one plain list: the place's rule, never its caller's (thread-list-place.ts).
   const byState = useGroupsByState(place, owner);
-  // A card drawn open for him that another's write takes stays greyed in place (gone-stay.ts); one folded, or in a
-  // folded group or a closed list, just moves, with its line.
+  // A card drawn for him to read (open in the List, its row in the Tree) that another's write takes stays greyed in place
+  // (gone-stay.ts); one folded to its line in the List, or in a folded group or a closed list, just moves, with its line.
   // `every`: his Follow up and his Snooze grey the card in place for the stay too, as his Acknowledge
   // does (the user, 2026-12-10: every card he acted on stays where it is, greyed, the list not jumping).
   // His Approve or Deny greys only that approval while anything else on the card is his, else the card whole.
@@ -819,7 +819,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const byTime = useMemo(() => (time ? origin.only(time === 'thread' ? threadsByTime(all ?? [], clock) : inTime(all ?? [], clock)) : null), [time, all, clock, origin]);
   const groups = time ? null : inGroups;
   const timeList = useRef<TimeListHandle>(null);
-  // On the Tree no card is drawn open for him.
+  // On the Tree every card is its row: nothing of it is drawn open.
   // A card the node takes from where he reads it stays, saying where it went (threads_ack_stays with
   // the close motion: leave-motion-stay.ts), in place of the "Moved to" line (thread-moves.ts). With threads_keys_below
   // no copy is drawn (useLeaveMotion.ts), so the line says it.

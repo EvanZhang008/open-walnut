@@ -83,14 +83,14 @@ export const stayUndoable = (m: AckStays, threadId: string): boolean => !!undoOf
  * the Undo are the card's own (stayWordOf, stayUndoable, as AckStayLabel reads them; a card another's
  * write took says who did what, with its one key: GoneLabel), so a row never says less than the card it stands for
  * (2026-12-23 review: a card he snoozed in the List was a plain "Needs you" row in the Tree).
- * `row`: the line is a row of the Tree, whose own Show goes to the card in the List: a card that went elsewhere
- * says so in its words alone there (GoneLabel `wordsOnly`).
+ * The line has a Show of its own (to the card, in the List from a row of the Tree): a card that went elsewhere says
+ * so in its words alone on its line (GoneLabel `wordsOnly`), in both views.
  */
-export function FoldedStayLabel({ threadId, row = false }: { threadId: string; row?: boolean }) {
+export function FoldedStayLabel({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
   const undo = useContext(AckUndoContext);
   const gone = m.stays.get(threadId)?.gone;
-  if (gone) return <GoneLabel threadId={threadId} gone={gone} place="end" wordsOnly={row} />;
+  if (gone) return <GoneLabel threadId={threadId} gone={gone} place="end" wordsOnly />;
   const can = !!undo && stayUndoable(m, threadId);
   return <BoxStayLabel scope={CARD_ROWS} word={stayWordOf(m, threadId)} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
@@ -201,8 +201,8 @@ function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: str
   const writers = title && by ? { ...given, tasks: [...(given.tasks ?? []), { id: by.slice('task:'.length), title }] } : given;
   const takeBack = useContext(AckTakeBackContext);
   const openThread = useOpenThread();
-  // `wordsOnly` (a row of the Tree): no key that goes where the thread went. The row has one key named Show, its own, which
-  // goes to this card in the List, and that card has the key (2026-12-23: a moved or merged row had two keys both named Show).
+  // `wordsOnly` (a card's one line, in the List or as its row in the Tree): no key that goes where the thread went. The line has one key named Show, its own, which
+  // shows this card, and that card has the key (2026-12-23: a moved or merged row had two keys both named Show).
   // A key that takes the write back (Reopen, Unsnooze) is another name and stays.
   const found = goneKey(gone, now);
   const key = wordsOnly && found && 'to' in found ? null : found;
@@ -214,7 +214,7 @@ function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: str
     const here = node === writers.node;
     if (node && (here || !openThreadHere(key.to.id, from))) openThread(node, key.to.id, here ? node : undefined);
   };
-  // A row of the Tree is one line at every width: narrow, it says the one word of what happened, the sentence being its label's hover and name.
+  // A card's one line is one line at every width: narrow, it says the one word of what happened, the sentence being its label's hover and name.
   return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now)} {...(wordsOnly ? { short: goneShort(gone, now) } : {})} went clear={null} {...(key ? { act: { word: key.word, press } } : {})} />;
 }
 

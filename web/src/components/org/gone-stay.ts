@@ -29,7 +29,7 @@ import { CLOSED_WORD, GONE_SHORT, GONE_WORD, MERGED_SHORT, MOVED_SHORT, MOVED_WO
 /**
  * The cards another's write took out of the list between two reads of it (`was`, `now`), each as [the row
  * before, the row now]. The first read of a list (`was` null) brings none: he never saw them open. Only one
- * he could see then: not snoozed, and `seen` by the list (drawn open for him, never in a folded group:
+ * he could see then: not snoozed, and `seen` by the list (drawn for him to read: open in the List or its row in the Tree, never in a folded group:
  * OrgThreads.tsx). A thread of a task below that the list holds no more has no row to say why: the row
  * before stands for it till its own read is in (stay-row-read.ts), which may say it was his own act (ack-stay.ts hisDoing). Pure.
  */

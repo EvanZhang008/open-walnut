@@ -14,8 +14,8 @@
  *     title, and where the row has room for neither it is not drawn;
  *  4. a row has one key named Show, its own: a moved or merged row says where the thread went in words;
  *     a key of another name (Reopen, Unsnooze) stays on the row;
- *  5. a row has one dot: no unread dot beside a state mark that says it needs him already, and a row
- *     whose state says something else (Waiting) keeps its one unread dot.
+ *  5. a row has one dot, its state mark's: red when it asks him to decide or a reply waits unread on it
+ *     (whatever its group's word), its own quiet colour otherwise; no second dot beside it.
  * Stills go to TREE_FIT_SHOTS when set.
  */
 import fs from 'node:fs'
@@ -53,7 +53,7 @@ const WALKS = [{ width: 1280, height: 900, tag: '1' }, { width: 390, height: 844
 type Walk = (typeof WALKS)[number]
 const goneId = (w: Walk, g: Gone | 'into') => tid(`${w.tag}${['move', 'close', 'snooze', 'merge', 'into'].indexOf(g)}`)
 const T = {
-  first: tid('f0'), under: [tid('e0'), tid('e1'), tid('e2'), tid('e3')], wait: tid('c0'),
+  first: tid('f0'), under: [tid('e0'), tid('e1'), tid('e2'), tid('e3')], wait: tid('c0'), waitUnread: tid('c1'), seen: tid('f1'),
   below: [tid('d0'), tid('d1')],
 }
 const TITLES: Record<Gone | 'into', string> = {
@@ -95,6 +95,13 @@ test.beforeAll(async ({ request }) => {
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: BESIDE })).task.id)
   writeLeadThreads(walnutHome, lead.task, [
     readCard(T.first, `Feed the lawn ${STAMP}`, 20),
+    // The same with its answer read: still his to close, nothing unread on it.
+    (() => { const c = readCard(T.seen, `Water the tomatoes ${STAMP}`, 21); return { ...c, messages: c.messages.map((m) => ({ ...m, readAt: at(19) })) } })(),
+    // A question of his that waits, with an answer for him he has not read.
+    {
+      id: T.waitUnread, title: `Book the chipper ${STAMP}`, titled: true, state: 'pending', createdAt: at(125), updatedAt: at(72), latest: 'The hire shop holds one for Saturday', latest_at: at(72),
+      messages: [{ id: `tm-${T.waitUnread.slice(3)}1`, at: at(125), text: 'Can we hire a chipper for Saturday?', via: 'chat', answer: { at: at(72), text: 'The hire shop holds one for Saturday, they confirm the price tomorrow.', part: true } }],
+    },
     ...WALKS.flatMap((w, n) => [...GONE, 'into' as const].map((g, i) => readCard(goneId(w, g), TITLES[g], 30 + n * 6 + i))),
     ...T.under.map((id, i) => readCard(id, `${['Mend the gate', 'Sow the peas', 'Tie up the vines', 'Stack the pots'][i]} ${STAMP}`, 50 + i * 2)),
     // His question answered with words for him under a waiting line: drawn for him, reading Waiting, a reply unread.
@@ -175,7 +182,8 @@ interface Fit {
   label: { text: string; hover: string; drawn: string; width: number } | null
   /** The "From ..." label: its drawn width and hover text; null when not drawn. */
   from: { width: number; hover: string } | null
-  dots: { state: number; unread: number }
+  /** The row's dots: its state mark's (drawn, and red or not), and any other dot drawn in the row. */
+  dots: { state: number; red: boolean; other: number }
 }
 
 /** What the Tree's row of `id` draws, measured as drawn: each part cut to the boxes that clip it. */
@@ -216,6 +224,12 @@ async function fitOf(page: Page, id: string): Promise<Fit> {
     const from = row.querySelector<HTMLElement>('[data-testid="org-thread-from"]')
     const fromBox = from ? drawn(from) : null
     const stateDot = row.querySelector<HTMLElement>('[data-testid="org-thread-state"] > i')
+    // The red of what needs him, as the browser says a colour.
+    const probe = document.createElement('i')
+    probe.style.background = 'var(--error, #FF3B30)'
+    row.append(probe)
+    const red = getComputedStyle(probe).backgroundColor
+    probe.remove()
     return {
       row: { left: r.left, right: r.right, height: r.height },
       title: { width: drawn(title)?.width ?? 0, cut: title.scrollWidth > title.clientWidth + 1 },
@@ -224,7 +238,7 @@ async function fitOf(page: Page, id: string): Promise<Fit> {
       keys: Array.from(row.querySelectorAll('button')).filter((b) => b.getClientRects().length > 0).map((b) => (b.textContent ?? '').trim()),
       label: word && sentence ? { text: (sentence.textContent ?? '').trim(), hover: word.title, drawn: wordDrawn ? (shown!.textContent ?? '').trim() : '', width: wordDrawn ? shownBox!.width : 0 } : null,
       from: from && fromBox ? { width: fromBox.width, hover: from.title } : null,
-      dots: { state: stateDot && stateDot.getClientRects().length > 0 && getComputedStyle(stateDot).opacity !== '0' ? 1 : 0, unread: Array.from(row.querySelectorAll('[data-testid="org-thread-folded-unread"]')).filter((d) => d.getClientRects().length > 0).length },
+      dots: { state: stateDot && stateDot.getClientRects().length > 0 && getComputedStyle(stateDot).opacity !== '0' ? 1 : 0, red: !!stateDot && getComputedStyle(stateDot).backgroundColor === red, other: Array.from(row.querySelectorAll('.task-unread-dot, .top-thread-dot')).filter((d) => d.getClientRects().length > 0).length },
     }
   })
 }
@@ -292,7 +306,7 @@ for (const w of WALKS) {
       if (isPhone(w)) expect(fit.show.zone, `${what}: a finger's zone`).toBeGreaterThanOrEqual(44)
       expect(fit.keys.filter((k) => k === 'Show'), `${what}: one key named Show`).toHaveLength(1)
       expect(fit.keys.filter((k) => k !== 'Show'), `${what}: its other key`).toEqual(key ? [key] : [])
-      expect(fit.dots, `${what}: no dot on a greyed row`).toEqual({ state: 0, unread: 0 })
+      expect(fit.dots, `${what}: no dot on a greyed row`).toMatchObject({ state: 0, other: 0 })
       said[g] = fit.label!.text
     }
     await rowOf(page, goneId(w, 'move')).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
@@ -319,7 +333,6 @@ for (const w of WALKS) {
 
 test('a row of a task below gives its title the room, and every row has one dot, at every width', async ({ page }) => {
   await openTree(page)
-  const needsHim = [T.first, ...T.under, ...T.below]
   for (const w of WIDTHS) {
     await atWidth(page, w)
     // 3. The title before the label.
@@ -336,18 +349,21 @@ test('a row of a task below gives its title the room, and every row has one dot,
       if (!isPhone(w)) expect(fit.from, `${what}: the label is drawn where there is room`).not.toBeNull()
       expect(fit.show, `${what}: Show is on screen and takes the press`).toMatchObject({ inWindow: true, takesPress: true })
     }
-    // 5. One dot says a row needs him: its state mark, never an unread dot beside it, though a reply waits unread on it.
-    await expect(rowOf(page, T.under[0]!)).toHaveAttribute('data-unread', 'true')
-    for (const id of needsHim) expect((await fitOf(page, id)).dots, `the row of ${id} at ${w.width} px: its state mark alone`).toEqual({ state: 1, unread: 0 })
-    // A row whose state says something else (its group is folded until he opens it) keeps the one unread dot of a reply that waits on it.
+    // 5. One dot a row, its state mark's: red when the row asks him to decide or a reply waits unread on it, its own colour otherwise.
     await openTreeGroups(page)
-    const wait = rowOf(page, T.wait)
-    await expect(wait.getByTestId('org-thread-state')).not.toHaveText(/Need you/)
-    const waits = (await wait.getAttribute('data-unread')) === 'true'
-    expect((await fitOf(page, T.wait)).dots, `a row that does not need him at ${w.width} px: its unread dot when a reply waits`).toEqual({ state: 1, unread: waits ? 1 : 0 })
+    const dotsOf = async (id: string) => (await fitOf(page, id)).dots
+    for (const id of T.below) expect(await dotsOf(id), `a row that asks him to decide at ${w.width} px`).toEqual({ state: 1, red: true, other: 0 })
+    for (const id of [T.first, ...T.under, T.waitUnread]) {
+      await expect(rowOf(page, id), 'the fixture row holds a reply he has not read').toHaveAttribute('data-unread', 'true')
+      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, a reply unread: one red dot`).toEqual({ state: 1, red: true, other: 0 })
+      await expect(rowOf(page, id).getByTestId('org-thread-folded-unread'), 'said once for a screen reader').toHaveText('A reply you have not read')
+    }
+    for (const id of [T.seen, T.wait]) {
+      await expect(rowOf(page, id), 'the fixture row holds nothing unread').not.toHaveAttribute('data-unread', 'true')
+      expect(await dotsOf(id), `the row of ${id} at ${w.width} px, nothing unread: one quiet dot`).toEqual({ state: 1, red: false, other: 0 })
+    }
     await rowOf(page, T.below[0]!).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await still(page, `from-${w.width}`)
-    await rowOf(page, T.first).first().evaluate((el) => el.scrollIntoView({ block: 'start' }))
     await still(page, `dots-${w.width}`)
   }
 })

@@ -27,9 +27,10 @@ import { createElement, type ReactNode } from '../../web/node_modules/react/inde
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { MemoryRouter } from '../../web/node_modules/react-router-dom'
 import { TreeFrame } from '../../web/src/components/org/thread-cards-tree'
-import { ThreadFoldedItem, marksForHim } from '../../web/src/components/org/thread-fold'
-import { groupBadge, threadBadge } from '../../web/src/components/org/thread-badge'
-import { FOR_HIM_GROUPS, type ThreadGroup } from '../../src/core/org/thread-groups'
+import { ThreadFoldedItem } from '../../web/src/components/org/thread-fold'
+import { UNREAD_REPLY_WORDS } from '../../web/src/components/org/ThreadState'
+import { GROUP_DOT, groupBadge, threadBadge, type ThreadBadge } from '../../web/src/components/org/thread-badge'
+import type { ThreadGroup } from '../../src/core/org/thread-groups'
 import { AckStaysStoreContext } from '../../web/src/components/org/ack-stay-store'
 import { AckUndoContext } from '../../web/src/components/org/useAckStay'
 import { AckStayLabel } from '../../web/src/components/org/stay-label'
@@ -168,27 +169,56 @@ describe('a row of the Tree has one key named Show, its own', () => {
   })
 })
 
-describe('a folded row has one dot that says it needs him', () => {
-  const unreadDots = (doc: Document) => doc.querySelectorAll('[data-testid="org-thread-folded-unread"]').length
+describe('a folded row has one dot, its state mark, red when a reply waits unread or it needs him', () => {
   const GROUPS: ThreadGroup[] = ['needs', 'read', 'working', 'waiting', 'known', 'finished', 'done', 'archived']
-  it('the state mark says it needs him for the groups drawn for him, read from the badge\'s group, never its word', () => {
-    for (const g of GROUPS) expect(marksForHim(groupBadge(g)), g).toBe(FOR_HIM_GROUPS.includes(g))
-    expect(GROUPS.filter((g) => marksForHim(groupBadge(g))).length, 'some group does').toBeGreaterThan(0)
-    // Drawn for him for an unread reply, reading where the work stands: its mark says Working or Waiting.
-    expect(marksForHim({ ...groupBadge('read'), stands: 'waiting' })).toBe(false)
-    // The word plays no part.
-    for (const g of GROUPS) expect(marksForHim({ ...groupBadge(g), label: 'Need you to read' })).toBe(FOR_HIM_GROUPS.includes(g))
+  const RED = GROUP_DOT.needs
+  /** The row's dots: every state mark's dot with its colour, and any other dot drawn. */
+  const dots = (doc: Document) => ({
+    marks: Array.from(doc.querySelectorAll('[data-testid="org-thread-state"] > i')).map((i) => /background:\s*([^;]+)/.exec(i.getAttribute('style') ?? '')?.[1]?.trim() ?? null),
+    others: doc.querySelectorAll('.task-unread-dot, .top-thread-dot').length,
   })
-  it.each([true, false])('in the Tree (%s) and in the List: no unread dot beside a mark that says it needs him, one beside any other', (tree) => {
-    for (const g of GROUPS) {
-      const doc = within(NO_STAYS, tree, createElement(ThreadFoldedItem, { t: ROW, badge: groupBadge(g), onShow: () => {}, unread: true }))
-      expect(unreadDots(doc), g).toBe(FOR_HIM_GROUPS.includes(g) ? 0 : 1)
-      // The row still carries that a reply waits, for what reads it.
-      expect(doc.querySelector('li')!.getAttribute('data-unread')).toBe('true')
+  const rowOf = (tree: boolean, badge: ThreadBadge, unread: boolean) => within(NO_STAYS, tree, createElement(ThreadFoldedItem, { t: ROW, badge, onShow: () => {}, unread }))
+  it.each([true, false])('in the Tree (%s) and in the List: unread, every group\'s row has one red dot and says so once; not unread, only Needs you is red', (tree) => {
+    for (const badge of [...GROUPS.map(groupBadge), { ...groupBadge('read'), stands: 'waiting' as const }, { ...groupBadge('read'), label: 'Done' }]) {
+      const what = `${badge.group}${badge.stands ? ' standing ' + badge.stands : ''} "${badge.label}"`
+      const unread = rowOf(tree, badge, true)
+      expect(dots(unread), `${what}, unread`).toEqual({ marks: [RED], others: 0 })
+      expect(unread.querySelector('li')!.getAttribute('data-unread')).toBe('true')
+      const mark = unread.querySelector('[data-testid="org-thread-state"]')!
+      expect(mark.getAttribute('data-unread')).toBe('true')
+      expect(mark.getAttribute('title')).toBe(UNREAD_REPLY_WORDS)
+      // Heard once, and its word stays the group's.
+      expect(Array.from(unread.querySelectorAll('[data-testid="org-thread-folded-unread"]')).map((e) => e.textContent)).toEqual([UNREAD_REPLY_WORDS])
+      expect(mark.textContent).toBe(badge.label)
+      const plain = rowOf(tree, badge, false)
+      const d = dots(plain)
+      expect(d.others, `${what}, nothing unread`).toBe(0)
+      expect(d.marks.length).toBe(1)
+      // Its own colour: red only for the group that asks him to decide (a group with a ring for a dot draws no fill).
+      expect(d.marks[0] === RED, `${what}, nothing unread: red`).toBe(badge.group === 'needs')
+      if (badge.group !== 'known') expect(d.marks[0]).toBe(badge.dot)
+      expect(plain.querySelector('[data-testid="org-thread-folded-unread"]')).toBeNull()
+      expect(plain.querySelector('[data-testid="org-thread-state"]')!.hasAttribute('data-unread')).toBe(false)
     }
-    const stands = within(NO_STAYS, tree, createElement(ThreadFoldedItem, { t: ROW, badge: { ...groupBadge('read'), stands: 'waiting' as const }, onShow: () => {}, unread: true }))
-    expect(unreadDots(stands), 'a card that reads Waiting with a reply unread').toBe(1)
-    expect(unreadDots(within(NO_STAYS, tree, createElement(ThreadFoldedItem, { t: ROW, badge: groupBadge('working'), onShow: () => {} }))), 'nothing unread, no dot').toBe(0)
+  })
+  it('the words for a screen reader take no room in the line', () => {
+    const css = readFileSync(join(process.cwd(), 'web/src/styles/thread-reply-card.css'), 'utf8')
+    expect(css).toMatch(/\.org-thread-folded-unread \{ position: absolute; width: 1px; height: 1px;/)
+  })
+})
+
+describe('a card he folded to its line in the List, taken by another\'s write while he read the Tree', () => {
+  it.each(WENT)('%s: back in the List its line is greyed and says what happened, with the one word for a narrow line and no second Show', (_how, gone, rowKey) => {
+    const m = stayGone(NO_STAYS, [[ROW, gone]], Date.now())
+    const line = within(m, false, foldedRow(ROW)).querySelector(`li[data-thread-id="${ROW.id}"]`)!
+    const row = within(m, true, foldedRow(ROW)).querySelector(`li[data-thread-id="${ROW.id}"]`)!
+    expect(line.hasAttribute('data-ack-stay-box'), 'greyed').toBe(true)
+    expect(line.hasAttribute('data-ack-gone')).toBe(true)
+    expect(said(line), 'the same words and keys as its row in the Tree').toEqual(said(row))
+    expect(said(line).word).toBeTruthy()
+    expect(line.querySelector('.thread-ack-stay-short')!.textContent).toBe(row.querySelector('.thread-ack-stay-short')!.textContent)
+    expect(Array.from(line.querySelectorAll('button')).map((b) => (b.textContent ?? '').trim()).sort()).toEqual([...(rowKey ? [rowKey] : []), 'Show'].sort())
+    expect(line.querySelector('[data-testid="org-thread-state"]'), 'no blank state beside it').toBeNull()
   })
 })
 

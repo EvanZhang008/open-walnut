@@ -76,6 +76,8 @@
 .org-thread-folded.is-one-line .org-thread-folded-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-thread-folded.is-one-line .org-thread-folded-latest { flex: 1 9999 0; }
 .org-thread-folded-sep { white-space: pre; }
+/* That a reply waits unread is said by the row's one dot, its state mark, red then (ThreadState `unread`); these words say it once to a screen reader, out of sight and out of the line's flow. */
+.org-thread-folded-unread { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* A folded row whose words its session writes now (threads_card_stream): the live entry's quiet mark, the same size. */
 /* The label's own room for its band (.session-working-label padding) grows no row: every folded row is one height. */
 .top-thread-line > .org-thread-folded-writing { flex: none; margin-bottom: -4px; font-size: var(--font-size-xs); color: var(--fg-muted); }

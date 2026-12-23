@@ -15,7 +15,7 @@
  * after "Waiting") is read whole, never cut (2026-12-12 UI review r2).
  */
 import { useContext } from 'react';
-import type { ThreadBadge } from './thread-badge';
+import { GROUP_DOT, type ThreadBadge } from './thread-badge';
 import { headWordOf } from './ack-stay';
 import { goneState } from './gone-stay';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -28,7 +28,16 @@ import { stateWordOf } from './stay-words';
  * its red dot alone, the word only its accessible name (walnut-ui-requirements rule 17: never a word
  * saying the same beside the dot). Every other state keeps its dot and word; a card keeps both always.
  */
-export function ThreadState({ badge, threadId, signal = false, was }: { badge: ThreadBadge; threadId?: string; signal?: boolean; /** The word it had at his press, on a card outside a list's stay: its room is kept. */ was?: string | undefined }) {
+/** Said once on a folded row that holds a reply he has not read: the hover of its red mark, and what a screen reader hears (thread-fold.tsx). */
+export const UNREAD_REPLY_WORDS = 'A reply you have not read';
+
+/**
+ * `unread` (a folded row, thread-fold.tsx): a reply he has not read waits on it. The row has one dot, this mark's, and it
+ * is the red of what needs him then, whatever group's word stands beside it (rule 17: unread or needs-you is one small red
+ * dot; a second dot beside the mark made a whole column red, and with none an unread "Need you to read" row looked like a
+ * Waiting one). Never on a card's head: no caller there passes it.
+ */
+export function ThreadState({ badge, threadId, signal = false, was, unread = false }: { badge: ThreadBadge; threadId?: string; signal?: boolean; /** The word it had at his press, on a card outside a list's stay: its room is kept. */ was?: string | undefined; unread?: boolean }) {
   const stays = useAckStaysFor(threadId ?? '');
   const drawnOf = useContext(AckStayDrawnOfContext);
   const chose = threadId === undefined || !stays.stays.has(threadId) ? undefined : headWordOf(stays, threadId, drawnOf?.(threadId));
@@ -38,7 +47,8 @@ export function ThreadState({ badge, threadId, signal = false, was }: { badge: T
   const now = useMinuteNow(!!stay?.gone);
   const gone = stay?.gone ? { word: goneState(stay.row, stay.gone, now) } : null;
   const word = gone ? gone.word : chose === undefined ? undefined : stateWordOf(chose);
-  const known = badge.group === 'known';
+  const known = badge.group === 'known' && !unread;
+  const dot = unread ? GROUP_DOT.needs : badge.dot;
   if (signal && badge.group === 'needs' && word === undefined) {
     return (
       <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group} role="img" aria-label={badge.label} title={badge.label}>
@@ -47,8 +57,8 @@ export function ThreadState({ badge, threadId, signal = false, was }: { badge: T
     );
   }
   return (
-    <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group}>
-      <i className={known ? 'is-known' : undefined} style={word === '' ? { opacity: 0 } : known ? undefined : { background: badge.dot }} />
+    <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group} {...(unread ? { 'data-unread': 'true', title: UNREAD_REPLY_WORDS } : {})}>
+      <i className={known ? 'is-known' : undefined} style={word === '' ? { opacity: 0 } : known ? undefined : { background: dot }} />
       {word === undefined ? <WordInRoom was={was} own={was === badge.label}>{badge.label}</WordInRoom> : <WordInRoom was={badge.label} title={gone ? undefined : chose}>{word}</WordInRoom>}
     </span>
   );
