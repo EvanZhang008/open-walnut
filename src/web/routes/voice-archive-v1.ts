@@ -22,7 +22,14 @@ export async function runVoiceArchiveAction(params: Record<string, unknown>): Pr
         // copy running beside the hand-over's last hops can delay the Mac's
         // answers enough to look asleep. A take never transcribed is copied by
         // the next retry pass.
-        const { hasLiveForward } = await import('../../core/stt/live-forward.js')
+        const { hasLiveForward, dropLiveForward } = await import('../../core/stt/live-forward.js')
+        // It came with its words (the phone's voice mode heard it during its closing pause):
+        // nothing will ask for them, so the pieces kept for that go and the copy starts now.
+        if (record.text) {
+          dropLiveForward(record.id)
+          const { dropLive } = await import('../../core/stt/live-transcript.js')
+          dropLive(record.id)
+        }
         if (!hasLiveForward(record.id)) deferVoiceReplication(record.id)
         scheduleVoiceRetention()
         return { status: 200, body: record }

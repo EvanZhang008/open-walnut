@@ -137,7 +137,7 @@ extension VoiceModeController {
         let keep = takePreRoll >= Self.bargeInPreRoll || takeRanAMoment && (takeMayHoldWords || nearSpeech)
         logTakeEnd(keep ? "\(reason), kept" : reason, seconds: takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
         stopMonitor()
-        liveWords.clear()
+        forgetTakeWords()
         if keep {
             recorder.preserveAndStop(reason: "voice-mode: \(reason)")
         } else {
@@ -153,7 +153,7 @@ extension VoiceModeController {
         let nearSpeech = takeCameNearSpeech || takePreRoll >= Self.bargeInPreRoll
         logTakeEnd(nearSpeech ? "quiet minute, kept" : "quiet minute", seconds: seconds)
         stopMonitor()
-        liveWords.clear()
+        forgetTakeWords()
         if nearSpeech {
             recorder.preserveAndStop(reason: "voice-mode: quiet minute")
         } else {
@@ -178,8 +178,14 @@ extension VoiceModeController {
             logTakeEnd(reason, seconds: takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
         }
         stopMonitor()
-        liveWords.clear()
+        forgetTakeWords()
         if recorder.state == .recording { recorder.cancel() }
+    }
+
+    /// The take is not sent: nothing more is heard of it.
+    func forgetTakeWords() {
+        liveWords.clear()
+        hearAhead.drop()
     }
 
     /// `fromTap`: the person asked to talk, so an answer on its way or being read
@@ -317,10 +323,12 @@ extension VoiceModeController {
                 unread = 0
                 let elapsed = Date().timeIntervalSince(since)
                 let decision = self.detector.feed(level: level, at: elapsed)
-                if self.detector.hasSpeech != self.takeHeardSpeech { self.takeHeardSpeech = self.detector.hasSpeech }
-                self.liveWords.tick(
-                    takeURL: self.recorder.liveTakeURL, heardSpeech: self.detector.hasSpeech, elapsed: elapsed
-                )
+                if self.detector.hasSpeech != self.takeHeardSpeech {
+                    self.takeHeardSpeech = self.detector.hasSpeech
+                    // It may have gone back to sleep while nobody talked.
+                    if self.takeHeardSpeech { WalnutAPI.wakeVoiceEngine() }
+                }
+                self.hearTakeSoFar(elapsed: elapsed)
                 switch decision {
                 case .keepListening:
                     continue
@@ -340,6 +348,18 @@ extension VoiceModeController {
         }
     }
 
+    /// The words so far: the whole take once it has gone still (`VoiceHearAhead`), a draft for
+    /// the box while they talk.
+    private func hearTakeSoFar(elapsed: TimeInterval) {
+        let url = recorder.liveTakeURL
+        if hearAhead.tick(takeURL: url, stillFor: detector.hasSpeech ? detector.stillFor : nil, elapsed: elapsed) {
+            liveWords.yieldEngine()
+        }
+        if !hearAhead.isHearing {
+            liveWords.tick(takeURL: url, heardSpeech: detector.hasSpeech, elapsed: elapsed)
+        }
+    }
+
     /// One line per take's end with what the detector read, so a voice it missed can be
     /// told from a quiet room in the phone's log.
     func logTakeEnd(_ how: String, seconds: TimeInterval) {
@@ -356,7 +376,7 @@ extension VoiceModeController {
     private func keepStoppedTake(_ why: String, seconds: TimeInterval) {
         logTakeEnd(why, seconds: seconds)
         stopMonitor()
-        liveWords.clear()
+        forgetTakeWords()
         listensOnItsOwn = false
         recorder.preserveAndStop(reason: "voice-mode: \(why)")
     }

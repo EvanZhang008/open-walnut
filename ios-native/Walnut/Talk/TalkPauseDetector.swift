@@ -53,6 +53,19 @@ struct TalkPauseDetector {
     private(set) var loudestDB: Float = -160
     private var lastTime: TimeInterval?
     private var quietSince: TimeInterval?
+    private var stillSince: TimeInterval?
+
+    /// How long no speech was heard, as of the last reading.
+    var quietFor: TimeInterval { quietSince.flatMap { since in lastTime.map { $0 - since } } ?? 0 }
+
+    /// How long nothing at all was heard, not even a sound softer than speech; nil right after
+    /// one, and after a gap in the readings that could hide one (`VoiceHearAhead`).
+    var stillFor: TimeInterval? { stillSince.flatMap { since in lastTime.map { $0 - since } } }
+
+    /// What is a sound to `stillFor`: a little over this room, so a word too soft to count as
+    /// speech is one too. Never over `VoiceHearAhead.stillDB`: past that a soft word cannot be
+    /// told from the room.
+    var stillLevelDB: Float { min(VoiceHearAhead.stillDB, max(-60, (floorDB ?? -160) + 8)) }
 
     var hasSpeech: Bool { heardSpeech >= minSpeech }
 
@@ -85,6 +98,11 @@ struct TalkPauseDetector {
             quietSince = nil
         } else if quietSince == nil {
             quietSince = time
+        }
+        if reading >= stillLevelDB || step > 0.25 {
+            stillSince = nil
+        } else if stillSince == nil {
+            stillSince = time
         }
         if time >= maxDuration { return .tooLong }
         if sendsOnPause, hasSpeech, let quiet = quietSince, time - quiet >= pauseToSend { return .pauseAfterSpeech }

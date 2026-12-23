@@ -3,6 +3,8 @@
  *
  *   POST /stt/transcribe  { audio: base64, format, language? }
  *     → 200 { text, durationMs, via: 'primary' | 'bridge' | 'local' | 'openai' }
+ *   POST /stt/draft       the take so far, while it is recorded
+ *   POST /stt/warmup      a take began: load the engine now
  *   GET  /stt/vocab             → { words }            (Wave 3, A)
  *   POST /stt/vocab { word }    → { added, word, reason? }
  *
@@ -351,7 +353,7 @@ sttV1Router.post('/stt/transcribe', async (req: Request, res: Response, next: Ne
 const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
 
 /**
- * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage?, noContext? } → { text, durationMs }
+ * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage?, noContext?, final? } → { text, durationMs, final? }
  * The words of a take still being recorded, for the phone's voice mode to show
  * in its box while the person talks (the web's /api/stt/draft). A preview only:
  * nothing is kept, and the take's own /stt/transcribe is what gets sent. The
@@ -366,13 +368,18 @@ const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
  * `noContext` (the web's stop word: a clip of one short word) is honoured by this
  * server's own engine, and rides the relay to the Mac's (a Mac whose Walnut is older
  * hears the clip with the vocabulary, as before).
+ * `final` (the phone's voice mode hears a take while its closing pause is waited out, as the
+ * web's /api/stt/draft): the text may be the message itself, so every check of a finished take
+ * runs, none a preview skips. The answer says `final: true`; one without it is from a server
+ * that predates this, and the phone hears the finished take instead.
  */
 sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFunction) => {
   const gone = new AbortController()
   res.on('close', () => { if (!res.writableFinished) gone.abort() })
   let drafted: (() => void) | undefined
   try {
-    const { audio, format, language, configuredLanguage, noContext } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; configuredLanguage?: unknown; noContext?: unknown }
+    const { audio, format, language, configuredLanguage, noContext, final } = (req.body ?? {}) as { audio?: unknown; format?: unknown; language?: unknown; configuredLanguage?: unknown; noContext?: unknown; final?: unknown }
+    const asFinished = final === true
     if (typeof audio !== 'string' || audio === '') {
       sendError(res, 400, 'bad_request', 'audio (base64 string) is required')
       return
@@ -406,12 +413,12 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
         ...engine,
         run: engine.id === 'bridge'
           // The Mac's engine, told it is a draft, and to hear it without the vocabulary when asked (its daemon carries both).
-          ? (input: SttInput) => relayToMac({ ...input, preview: true, ...(noContext === true ? { noContext: true as const } : {}) }, BRIDGE_DRAFT_TIMEOUT_MS)
-          // This server's own engine: a preview pass, dropped when the phone stops waiting.
+          ? (input: SttInput) => relayToMac({ ...input, ...(asFinished ? {} : { preview: true as const }), ...(noContext === true ? { noContext: true as const } : {}) }, BRIDGE_DRAFT_TIMEOUT_MS)
+          // This server's own engine: a preview pass (or a finished take's), dropped when the phone stops waiting.
           : async (input: SttInput) => {
               const { transcribeAudio } = await import('../../core/stt/index.js')
               // A clip of one short word (the web's stop word) asks to be heard without the vocabulary.
-              return transcribeAudio(config, { ...input, preview: true, signal: gone.signal }, noContext === true ? { noContext: true } : {})
+              return transcribeAudio(config, { ...input, preview: !asFinished, signal: gone.signal }, noContext === true ? { noContext: true } : {})
             },
       }))
     if (!follower) {
@@ -422,7 +429,7 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
     const result = await routeFeature(engines, { audio, format, language: lang })
     if (gone.signal.aborted) return
     if (result.ok) {
-      res.json({ text: result.output.text, durationMs: result.output.durationMs ?? 0 })
+      res.json({ text: result.output.text, durationMs: result.output.durationMs ?? 0, ...(asFinished ? { final: true } : {}) })
       return
     }
     sendError(res, 503, 'stt_unavailable', unavailableNotice(result.attempts))
@@ -431,6 +438,27 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
     next(err)
   } finally {
     drafted?.()
+  }
+})
+
+/**
+ * POST /api/v1/stt/warmup {} → { ok: true }, at once. A take began on the phone: the engine is
+ * loaded in the background while the person talks (a load takes 4 to 19 s, measured 2026-12-23,
+ * and the engine leaves memory when idle), as the web's /api/stt/warmup. The companion carries
+ * it to the Mac; while the Mac is away it warms the engine set up here, if one is.
+ */
+sttV1Router.post('/stt/warmup', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { getConfig } = await import('../../core/config-manager.js')
+    const { isFollower } = await import('../../core/server-role.js')
+    const config = await getConfig()
+    if (!isFollower() || config.stt?.engine) {
+      const { prewarmSttEngines } = await import('../../core/stt/index.js')
+      void prewarmSttEngines(config).catch((err: unknown) => log.stt.warn('voice engine warm-up failed', { error: err instanceof Error ? err.message : String(err) }))
+    }
+    res.json({ ok: true })
+  } catch (err) {
+    next(err)
   }
 })
 

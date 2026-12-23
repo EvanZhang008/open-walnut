@@ -16,6 +16,7 @@ struct VoiceAskPage: View {
 
     /// The words it launched with, when Walnut says their acknowledgement.
     @State private var launchedAcked: String?
+    @State private var launchedSaidAt: Date?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(TasksStore.self) private var tasks: TasksStore?
@@ -27,7 +28,7 @@ struct VoiceAskPage: View {
 
     var body: some View {
         if let launched {
-            SessionConversationView(session: launched, voiceModeOnOpen: .awaitingAnswer(ackFor: launchedAcked))
+            SessionConversationView(session: launched, voiceModeOnOpen: .awaitingAnswer(ackFor: launchedAcked, saidAt: launchedSaidAt))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close") { dismiss() }
@@ -100,6 +101,7 @@ struct VoiceAskPage: View {
                 "sessionId": created.sessionId, "taskId": created.taskId, "agentId": agentID,
             ])
             let now = ISO8601DateFormatter().string(from: Date())
+            launchedSaidAt = voice?.saidAt
             voice?.shutDown()
             launchedAcked = acked ? text : nil
             launched = WalnutSession(

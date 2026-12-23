@@ -8,7 +8,9 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants());
 
 const transcribeAudio = vi.fn();
+const prewarmSttEngines = vi.fn();
 vi.mock('../../../src/core/stt/index.js', () => ({
+  prewarmSttEngines: (...args: unknown[]) => prewarmSttEngines(...args),
   transcribeAudio: (...args: unknown[]) => transcribeAudio(...args),
 }));
 
@@ -54,6 +56,7 @@ describe('POST /api/v1/stt/draft', () => {
     hostedTranscribe.mockReset();
     ingestAudio.mockReset();
     bridgeRequest.mockReset();
+    prewarmSttEngines.mockReset();
     follower = false;
     macCaps = [];
     await updateConfig({ stt: {} });
@@ -110,6 +113,31 @@ describe('POST /api/v1/stt/draft', () => {
     expect(res.status).toBe(503);
     expect(res.body.error.code).toBe('stt_unavailable');
     expect(hostedTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('hears a take whose closing pause is waited out as a finished one, and says so', async () => {
+    transcribeAudio.mockResolvedValue({ text: 'turn on the lights', durationMs: 40 });
+    const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', final: true });
+    expect(res.body).toEqual({ text: 'turn on the lights', durationMs: 40, final: true });
+    expect((transcribeAudio.mock.calls[0] as [unknown, Record<string, unknown>])[1]).toMatchObject({ preview: false });
+
+    follower = true;
+    macCaps = ['stt-preview-v1'];
+    bridgeRequest.mockResolvedValue({ ok: true, text: 'words from the Mac', durationMs: 12 });
+    const relayed = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', final: true });
+    expect(relayed.body).toMatchObject({ text: 'words from the Mac', final: true });
+    expect((bridgeRequest.mock.calls[0] as [string, string, Record<string, unknown>])[2]).not.toHaveProperty('preview');
+  });
+
+  it('a warm-up answers at once while the engine still loads; a companion with no engine loads none', async () => {
+    prewarmSttEngines.mockReturnValue(new Promise(() => {}));
+    expect((await request(makeApp()).post('/api/v1/stt/warmup').send({})).body).toEqual({ ok: true });
+    expect(prewarmSttEngines).toHaveBeenCalledTimes(1);
+    follower = true;
+    // An earlier test's engine stays in the settings (they merge): name none.
+    await updateConfig({ stt: { engine: '' as never } });
+    expect((await request(makeApp()).post('/api/v1/stt/warmup').send({})).body).toEqual({ ok: true });
+    expect(prewarmSttEngines).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a missing take, an unknown format and a draft past its cap before any engine runs', async () => {

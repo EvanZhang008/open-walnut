@@ -896,6 +896,19 @@ describe('follow-up passes after the Mac bridge connects', () => {
 })
 
 describe('live pieces handed to the Mac while it answers', () => {
+  it('a take that arrives with its words is copied at once, and the pieces kept for transcribing it go', async () => {
+    const id = '7d0f6e0a-6c1b-4a52-9d6a-3c1f0b7e9a11'
+    const file = phoneCaf(3, true)
+    expect(await runVoiceArchiveAction({ operation: 'live', id, body: { from: 0, audio: phoneCaf(3, false).toString('base64') } })).toMatchObject({ status: 200, body: { accepted: true } })
+    expect(hasLiveForward(id)).toBe(true)
+    await runVoiceArchiveAction({ operation: 'chunk', id, body: { index: 0, audio: file.toString('base64'), format: 'caf', createdAt: '2026-12-23T05:00:00Z' } })
+    const done = await runVoiceArchiveAction({ operation: 'commit', id, body: { chunkCount: 1, audioSizeBytes: file.length, audioSha256: createHash('sha256').update(file).digest('hex'), text: 'heard in the pause' } })
+    expect(done).toMatchObject({ status: 200, body: { text: 'heard in the pause' } })
+    expect(hasLiveForward(id)).toBe(false)
+    expect(hasLiveTake(id)).toBe(false)
+    await vi.waitFor(async () => expect((await primary.get(id)).text).toBe('heard in the pause'), { timeout: 10_000 })
+    expect(ops()).not.toContain('transcribe')
+  })
   it('drains an unanswered automatic copy before replacing its bridge and storage', async () => {
     const id = randomUUID()
     await recordLive(id, 20)

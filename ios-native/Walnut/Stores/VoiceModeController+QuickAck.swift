@@ -45,6 +45,7 @@ extension VoiceModeController {
         let since = Date()
         // What was read to them last in this voice mode, never a line of Walnut's own.
         let before = speaker.reading.flatMap { $0.id == readingAtStart || Self.isOwnLine($0.id) ? nil : $0.text }
+        let saidAt = self.saidAt
         ackRound = Task { @MainActor [weak self] in
             guard let answer = await quickAck.write(words, before: before, busy: busy, messageID: messageID),
                   let say = answer.say, !Task.isCancelled else { return }
@@ -54,7 +55,7 @@ extension VoiceModeController {
                 if left > 0 { try? await Task.sleep(for: .seconds(left)) }
             }
             guard !Task.isCancelled, let self else { return }
-            if let why = self.ackIsPast(kind: answer.kind, busy: busy, since: since) {
+            if let why = self.ackIsPast(kind: answer.kind, busy: busy, since: since, saidAt: saidAt) {
                 AppLog.info("voice-mode", "no quick acknowledgement", ["why": why])
                 if why == Self.theyTalkOn { self.recordTalkOver(overVoice: false) }
                 return
@@ -74,7 +75,7 @@ extension VoiceModeController {
     private static let theyTalkOn = "the person talks on"
 
     /// Why the acknowledgement has no place any more, or nil.
-    private func ackIsPast(kind: String, busy: Bool, since: Date) -> String? {
+    private func ackIsPast(kind: String, busy: Bool, since: Date, saidAt: Date?) -> String? {
         if Date().timeIntervalSince(since) > VoiceQuickAck.lateSeconds { return "late" }
         if !awaitingAnswer { return "the answer came first" }
         if !isAppActive() { return "Walnut is away" }
@@ -83,6 +84,9 @@ extension VoiceModeController {
         if speaker.isSpeaking || speakingSoon || ackSpeaking != nil { return "something is read" }
         if let turn = streamTurn, turn.read, !turn.over, !turn.stopped { return "the answer came first" }
         if kind == "answer", !busy, !latestLiveText.isEmpty { return "the answer came first" }
+        // The person's wait began at their last word: a slow transcription is part of it. Last,
+        // so someone who talks on is still recorded.
+        if let saidAt, Date().timeIntervalSince(saidAt) > ackLongestSilence { return "late after a slow transcription" }
         return nil
     }
 

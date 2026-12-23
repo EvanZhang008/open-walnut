@@ -100,6 +100,10 @@ final class VoiceModeController {
     let quickAck: VoiceQuickAck?
     /// The words that launched this session, whose acknowledgement is still to come.
     @ObservationIgnored var ackForLaunch: String?
+    /// When the person stopped saying the last words sent; nil for words sent again later.
+    @ObservationIgnored private(set) var saidAt: Date?
+    /// Hears a take while its closing pause is waited out (hands-free only).
+    let hearAhead: VoiceHearAhead
 
     /// The newest answer this controller knows, for Replay.
     private(set) var lastAnswer: ChatMessage?
@@ -179,6 +183,7 @@ final class VoiceModeController {
     @ObservationIgnored var ackCutID: String?
     /// The unit tests shorten it.
     @ObservationIgnored var ackAnswerGrace = VoiceQuickAck.answerGrace
+    @ObservationIgnored var ackLongestSilence = VoiceQuickAck.longestSilence
 
     /// Answer rows present when voice mode was turned on: never read.
     @ObservationIgnored private var baseline: Set<String> = []
@@ -222,12 +227,14 @@ final class VoiceModeController {
         speaker: (any VoiceSpeaker)? = nil,
         handsFree: Bool = false,
         liveWords: VoiceLiveWords? = nil,
+        hearAhead: VoiceHearAhead? = nil,
         isAppActive: (() -> Bool)? = nil,
         notifications: NotificationCenter = .default,
         streamingNow: Bool = false,
         duplex: VoiceDuplex? = nil,
         quickAck: VoiceQuickAck? = nil,
         ackForLaunch: String? = nil,
+        saidAt: Date? = nil,
         reportCut: @escaping (String) async -> Void = { _ in },
         send: @escaping (String) async -> Bool
     ) {
@@ -236,16 +243,19 @@ final class VoiceModeController {
         self.duplex = duplex
         self.handsFree = handsFree
         self.liveWords = liveWords ?? VoiceLiveWords()
+        self.hearAhead = hearAhead ?? VoiceHearAhead()
         self.send = send
         self.reportCut = reportCut
         self.quickAck = quickAck
         self.ackForLaunch = ackForLaunch
+        self.saidAt = saidAt
         self.midTurnAtStart = streamingNow
         self.ownerShowsUnsent = ownerShowsUnsent
         self.isAppActive = isAppActive ?? { UIApplication.shared.applicationState == .active }
         self.notifications = notifications
         self.awaitingAnswer = awaitingAnswer
         self.recorder.surface = "voice:\(sessionID)"
+        self.hearAhead.onWords = { [weak self] in self?.liveWords.show($0) }
         self.readingAtStart = self.speaker.reading?.id
         baseline = Set(rows.filter(Self.isAnswer).map(\.id))
         lastAnswer = rows.last(where: Self.isAnswer)
@@ -325,10 +335,15 @@ final class VoiceModeController {
         // phone or switch apps right after tapping send. The recorder's own
         // assertion ends with the transcription, before the words go out.
         await withBackgroundTime("voice-take") {
+            // A take the detector heard nothing in says nothing of when they stopped.
+            saidAt = Date().addingTimeInterval(detector.hasSpeech ? -detector.quietFor : 0)
+            let stillLevel = detector.stillLevelDB
             stopMonitor()
             // No more drafts: the engine is the take's own now. Its words stay shown.
             liveWords.freeze()
-            guard let text = await recorder.stopAndTranscribe() else {
+            guard let text = await recorder.stopAndTranscribe(ahead: handsFree ? { [hearAhead] url in
+                await hearAhead.claim(takeURL: url, level: stillLevel)
+            } : nil) else {
                 // The recorder kept the audio (or there was nothing to keep) and set
                 // its own sentence; the notice rows show it with Retry.
                 liveWords.clear()
@@ -354,6 +369,7 @@ final class VoiceModeController {
 
     /// A saved take the person retried from the notice rows.
     func deliverRecovered(_ text: String) async {
+        saidAt = nil
         await deliver(text)
     }
 
@@ -400,6 +416,7 @@ final class VoiceModeController {
     /// Send the kept words again (the person tapped Send again).
     func retryUnsent() async {
         guard let text = unsentText else { return }
+        saidAt = nil
         await deliver(text)
     }
 
@@ -508,7 +525,7 @@ final class VoiceModeController {
         stopMonitor()
         speakingFollow?.cancel()
         listensOnItsOwn = false
-        liveWords.clear()
+        forgetTakeWords()
         if let activeObserver {
             notifications.removeObserver(activeObserver)
             self.activeObserver = nil

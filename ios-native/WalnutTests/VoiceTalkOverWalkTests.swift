@@ -40,6 +40,11 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         var transcribes: Duration = .milliseconds(50)
         var writes: Duration = .milliseconds(50)
         var sentence = "The deploy, let me have a look at that for you right now."
+        /// What the server hears in a take while its closing pause is waited out, given how many
+        /// seconds of it came; nil answers a preview only, as an older server.
+        var hears: ((Double) async throws -> String?)?
+        /// The seconds of each take heard so.
+        private(set) var heardAhead: [Double] = []
 
         init(store: VoiceRecordingStore) async {
             duplex = VoiceDuplex(standIn: room)
@@ -60,7 +65,9 @@ final class VoiceTalkOverWalkTests: XCTestCase {
             )
             voice = VoiceModeController(
                 sessionID: "walk", rows: [], recorder: recorder, handsFree: true,
-                liveWords: VoiceLiveWords(draft: { _ in "" }), isAppActive: { true },
+                liveWords: VoiceLiveWords(draft: { _ in "" }),
+                hearAhead: VoiceHearAhead { [weak self] wav in try await self?.hear(wav) },
+                isAppActive: { true },
                 notifications: NotificationCenter(), duplex: duplex, quickAck: ack,
                 reportCut: { [weak self] in self?.cuts.append($0) }
             ) { _ in
@@ -74,6 +81,13 @@ final class VoiceTalkOverWalkTests: XCTestCase {
                 return self.words.isEmpty ? "" : self.words.removeFirst()
             }
             await ack.learn()
+        }
+
+        private func hear(_ wav: Data) async throws -> String? {
+            guard let hears else { return nil }
+            let seconds = Double(wav.count - VoiceLiveWords.wavHeaderBytes) / 32_000
+            heardAhead.append(seconds)
+            return try await hears(seconds)
         }
 
         func end() {
@@ -199,6 +213,150 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         await toTheAcknowledgement(w)
         await waitUntil("his one word sent") { w.acked.count == 2 }
         XCTAssertEqual(w.acked.last?.words, "no, the staging one")
+    }
+
+    // MARK: - Heard while the closing pause is waited out (`VoiceHearAhead`)
+
+    private static func silence(_ seconds: Double) -> [Float] { [Float](repeating: 0, count: Int(seconds * SilentRoom.rate)) }
+
+    /// He says `sound`; answers how long after his last sound his words were sent.
+    @discardableResult
+    private func say(_ sound: [Float], _ w: Walk) async -> TimeInterval {
+        w.room.turns = [sound]
+        w.voice.begin()
+        await waitUntil("his words sent") { w.acked.count == 1 }
+        return Date().timeIntervalSince(w.room.personUntil ?? .distantPast)
+    }
+
+    func testHisWordsAreHeardDuringThePauseAndSentAsItEnds() async {
+        var waits: [Double] = []
+        for _ in 0..<6 {
+            let w = await walk()
+            w.hears = { _ in
+                try await Task.sleep(for: .milliseconds(600))
+                return "look at the deploy"
+            }
+            w.transcribes = .seconds(3)
+            waits.append(await say(SilentRoom.words(seconds: 1.5), w))
+            XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"])
+            XCTAssertTrue(w.takes.isEmpty, "the whole take was heard again")
+            w.end()
+        }
+        waits.sort()
+        print("voice-wait sent with 0.6 s of transcription in the pause n=\(waits.count) median=\(waits[waits.count / 2]) slowest=\(waits.last!)")
+        XCTAssertGreaterThan(waits[0], 1.1, "cut in on him before the pause was over")
+        XCTAssertLessThan(waits[waits.count / 2], 2.5)
+    }
+
+    func testHePausesAndGoesOnNothingIsCutAndNothingIsLost() async {
+        let w = await walk()
+        defer { w.end() }
+        // The words are how many seconds of the take they came from.
+        w.hears = { String(format: "%.2f", $0) }
+        await say(SilentRoom.words(seconds: 1.5) + Self.silence(0.75) + SilentRoom.words(seconds: 1), w)
+        XCTAssertEqual(w.acked.count, 1, "his pause split what he said")
+        XCTAssertGreaterThanOrEqual(w.heardAhead.count, 2, "the short pause was not heard ahead: this proves nothing")
+        XCTAssertGreaterThan(Double(w.acked[0].words) ?? 0, 3.25, "what he said after the pause is not in the words sent")
+    }
+
+    func testASoftWordInThePauseHasTheWholeTakeHeard() async {
+        let w = await walk()
+        defer { w.end() }
+        w.hears = { _ in "without the soft word" }
+        // Too soft to count as speech (-50 and up), so the pause runs on; 10 dB over the room.
+        await say(SilentRoom.words(seconds: 1.5) + Self.silence(0.75) + SilentRoom.words(seconds: 0.2, db: -52), w)
+        XCTAssertFalse(w.heardAhead.isEmpty, "nothing was heard ahead: this proves nothing")
+        XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"], "sent without the soft word")
+        XCTAssertEqual(w.takes.count, 1)
+    }
+
+    /// 40 ms between two readings of the level: only the finished file shows it.
+    func testAShortSoundTheReadingsMissHasTheWholeTakeHeard() async {
+        for _ in 0..<4 {
+            let w = await walk()
+            w.hears = { _ in "without the short sound" }
+            await say(SilentRoom.words(seconds: 1.5) + Self.silence(0.7) + SilentRoom.words(seconds: 0.04, db: -50.5), w)
+            XCTAssertFalse(w.heardAhead.isEmpty, "nothing was heard ahead: this proves nothing")
+            XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"], "sent without the short sound")
+            w.end()
+        }
+    }
+
+    func testTwoCoughsDoNotTurnItOff() async {
+        let w = await walk()
+        defer { w.end() }
+        var answers = ["", "", "heard in the pause"]
+        w.hears = { _ in answers.isEmpty ? "" : answers.removeFirst() }
+        w.words = ["", "", "heard whole"]
+        w.room.turns = (0..<3).map { _ in SilentRoom.words(seconds: 1) }
+        w.voice.begin()
+        await waitUntil("his words sent", seconds: 25) { w.acked.count == 1 }
+        XCTAssertEqual(w.acked.map(\.words), ["heard in the pause"])
+    }
+
+    func testInALoudRoomTheWholeTakeIsHeard() async {
+        let w = await walk()
+        defer { w.end() }
+        w.room.noiseDB = -44
+        w.hears = { _ in "heard ahead" }
+        await say(SilentRoom.words(seconds: 1.5), w)
+        XCTAssertTrue(w.heardAhead.isEmpty)
+        XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"])
+    }
+
+    func testAServerThatGivesPreviewsOnlyIsAskedOnce() async {
+        let w = await walk()
+        defer { w.end() }
+        w.hears = { _ in nil }
+        await toTheAcknowledgement(w)
+        w.room.talk(SilentRoom.words(seconds: 1.5))
+        await waitUntil("his next words sent") { w.acked.count == 2 }
+        XCTAssertEqual(w.heardAhead.count, 1)
+        XCTAssertEqual(w.takes.count, 2, "every take is heard whole")
+    }
+
+    func testAVoiceEngineThatNeverAnswersLeavesTheWholeTake() async {
+        let w = await walk()
+        defer { w.end() }
+        w.voice.hearAhead.claimWait = 0.3
+        w.hears = { _ in
+            try await Task.sleep(for: .seconds(60))
+            return "never"
+        }
+        await say(SilentRoom.words(seconds: 1.5), w)
+        XCTAssertEqual(w.acked.map(\.words), ["look at the deploy"])
+    }
+
+    /// 34 s after he stopped, "let me have a look" is odd: his words go out, nothing is said first.
+    func testAfterASlowTranscriptionNothingIsSaidFirst() async {
+        let w = await walk()
+        defer { w.end() }
+        w.voice.ackLongestSilence = 2
+        w.transcribes = .milliseconds(1_200)
+        await say(SilentRoom.words(seconds: 1.5), w)
+        try? await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(w.room.voices, 0, "said long after he stopped")
+    }
+
+    func testAnySoundAfterThePartHeardIsFound() {
+        func wav(_ sound: [Float]) -> Data {
+            var data = Data(count: VoiceLiveWords.wavHeaderBytes)
+            for sample in sound { withUnsafeBytes(of: Int16(max(-1, min(1, sample)) * 32_767).littleEndian) { data.append(contentsOf: $0) } }
+            return data
+        }
+        let rate = 16_000
+        let room = SilentRoom.amplitude(-62)
+        for _ in 0..<500 {
+            var tail = (0..<Int(Double(rate) * 0.9)).map { _ in room * Float.random(in: -1...1) }
+            XCTAssertTrue(VoiceHearAhead.isStill(wav(tail), from: 0, under: VoiceHearAhead.stillDB))
+            // 40 ms, softer than speech usually is, anywhere in it.
+            let at = Int.random(in: 0..<(tail.count - rate / 25))
+            for i in 0..<(rate / 25) { tail[at + i] += SilentRoom.amplitude(-45) * Float(sin(2 * .pi * 300 * Double(i) / Double(rate))) }
+            XCTAssertFalse(VoiceHearAhead.isStill(wav(tail), from: 0, under: VoiceHearAhead.stillDB), "missed a sound at \(at)")
+            // The part that was transcribed is not judged.
+            XCTAssertTrue(VoiceHearAhead.isStill(wav(tail), from: (at + rate / 25) * 2, under: VoiceHearAhead.stillDB))
+        }
+        XCTAssertFalse(VoiceHearAhead.isStill(Data(), from: 10, under: -48), "a file that cannot be read is not still")
     }
 
     /// The phone's own share of the wait, from his last sound to the voice's first, with a

@@ -82,12 +82,21 @@ final class VoiceLiveWords {
     /// The take ended and is being transcribed: no more drafts (the one still out
     /// would hold the engine the take's own words need), and the words stay shown.
     func freeze() {
-        generation += 1
-        inFlight?.cancel()
-        inFlight = nil
+        yieldEngine()
         takeURL = nil
         since = nil
     }
+
+    /// The take is being heard as if it had ended (`VoiceHearAhead`): the draft still out would
+    /// hold the engine. The words stay shown, and drafts go on if the person does.
+    func yieldEngine() {
+        generation += 1
+        inFlight?.cancel()
+        inFlight = nil
+    }
+
+    /// The words of the take so far, heard by someone else (`VoiceHearAhead`).
+    func show(_ words: String) { text = words }
 
     /// The take's words leave the box: it was sent, dropped, or a new one began.
     func clear() {
@@ -103,6 +112,8 @@ final class VoiceLiveWords {
     // MARK: - The take so far as a WAV (pure, unit-tested)
 
     enum TakeError: Error { case unreadable }
+
+    nonisolated static let wavHeaderBytes = 44
 
     nonisolated static func wav(ofTakeAt url: URL) throws -> Data {
         guard let wav = wav(fromCAF: try Data(contentsOf: url, options: .mappedIfSafe)) else {

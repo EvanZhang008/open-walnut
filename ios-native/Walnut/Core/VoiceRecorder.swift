@@ -328,6 +328,7 @@ final class VoiceRecorder: NSObject {
         state = .recording
         startTicker()
         startLiveUpload(url: url, id: id)
+        WalnutAPI.wakeVoiceEngine()
     }
 
     /// The take a silent run records (`AudioSilence`): the real manifest, store, ticker,
@@ -498,7 +499,9 @@ final class VoiceRecorder: NSObject {
     /// mode listens on instead of pausing on it.
     private(set) var lastTakeHadNoWords = false
 
-    func stopAndTranscribe() async -> String? {
+    /// `ahead`: the take's words when they were heard already (`VoiceHearAhead`), asked once its
+    /// file is complete; nil from it and the take is transcribed whole.
+    func stopAndTranscribe(ahead: ((URL) async -> String?)? = nil) async -> String? {
         guard state == .recording, let url = fileURL, let id = recordingID else { return nil }
         lastTakeHadNoWords = false
         stopCapture()
@@ -512,7 +515,11 @@ final class VoiceRecorder: NSObject {
             VoiceHistorySync.shared.kick()
             settle(words == nil ? .failed : .landed)
         }
-        if case .text(let text) = await transcribeOne(url: url, id: id) {
+        // Saved with the recording first, as `transcribeOne` does; its upload follows by itself.
+        if let ahead, let text = await ahead(url), (try? store.saveTranscription(id: id, text: text)) != nil {
+            AppLog.info("voice", "transcribed during the pause", ["chars": "\(text.count)", "id": id])
+            words = text
+        } else if case .text(let text) = await transcribeOne(url: url, id: id) {
             words = text
         }
         return words

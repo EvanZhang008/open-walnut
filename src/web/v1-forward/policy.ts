@@ -91,7 +91,8 @@ export const COMPANION_ROUTES: readonly CompanionRoute[] = [
   // File and media bytes do not ride the bridge. The speech vocabulary is a word
   // list, not bytes: the Mac answers it and takes its words (the box reads its copy
   // only while away, and a word added there needs the Mac: routes/stt.ts).
-  { re: /^\/(media|stt|file-content|file-raw)(\/|$)/, unless: /^\/stt\/vocab$/, why: 'bytes' },
+  // A warm-up carries no audio: it loads the engine the take will be heard on, the Mac's.
+  { re: /^\/(media|stt|file-content|file-raw)(\/|$)/, unless: /^\/stt\/(vocab|warmup)$/, why: 'bytes' },
   { re: /^\/notes\/attachment(\/|$)/, why: 'bytes' },
   // A letter's document (up to 100 MB) has its own chunked relay.
   { re: /^\/human-inbox\/[^/]+\/body$/, why: 'bytes' },

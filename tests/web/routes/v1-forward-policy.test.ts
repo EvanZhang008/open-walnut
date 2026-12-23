@@ -119,6 +119,7 @@ describe('companionAnswers: the routes the companion keeps', () => {
     // The vocabulary is the Mac's word list (stage 4d): read and added there while it answers.
     ['GET', '/stt/vocab'],
     ['POST', '/stt/vocab'],
+    ['POST', '/stt/warmup'],
     // The Life Tracker's images went with the feature (2026-10-31): no route on either box answers them.
     ['GET', '/timeline/images/2026-10-07/a.jpg'],
     ['GET', '/sessions/abc'],

@@ -36,6 +36,8 @@ final class VoiceQuickAck {
 
     /// Later than this after the words went out, an acknowledgement is no use any more.
     nonisolated static let lateSeconds: TimeInterval = 8
+    /// Nor this long after the person stopped talking: "let me look" after a long silence is odd.
+    nonisolated static let longestSilence: TimeInterval = 10
     /// How long an answer that needs no work gets to come by itself.
     nonisolated static let answerGrace: TimeInterval = 1.5
     static let missesMax = 2
