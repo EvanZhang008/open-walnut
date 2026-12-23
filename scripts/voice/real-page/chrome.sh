@@ -4,7 +4,7 @@
 # usage: chrome.sh <name> <debug port> <work folder> [more Chrome switches]     The profile is <work folder>/profile-<name>.
 # On Linux VOICE_CHROME names the browser (else the installed Chrome or Chromium, else the newest Chromium
 # Playwright fetched), and VOICE_CHROME_SWITCHES holds more switches (--no-sandbox in a container, for one).
-# It never opens a window; end it with `node end.mjs <port>` (Browser.close), never by a kill.
+# It never opens a window; end it with `bun end.mjs <port>` (Browser.close), never by a kill.
 NAME="$1"; PORT="$2"; WORK="$3"
 [ -n "$NAME" ] && [ -n "$PORT" ] && [ -n "$WORK" ] || { echo "usage: chrome.sh <name> <port> <work folder>"; exit 2; }
 mkdir -p "$WORK/profile-$NAME" || exit 2

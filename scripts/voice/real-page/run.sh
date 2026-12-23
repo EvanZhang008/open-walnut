@@ -53,17 +53,16 @@ done
 [ -n "${VOICE_LOOP_DEVICE:-}" ] || refuse "VOICE_LOOP_DEVICE is not set: name the virtual loop device every sound goes to (its label or a part of it)"
 export VOICE_LOOP_DEVICE
 [ -n "$WALNUT" ] || refuse "--walnut <url> is needed: an isolated Walnut (bun run dev:ephemeral prints its port)"
-command -v node > /dev/null || refuse "node is not installed"
-node -e 'process.exit(typeof WebSocket === "function" ? 0 : 1)' || refuse "node 22 or newer is needed (this is $(node --version))"
-WORK="$(node -e 'console.log(require("path").resolve(process.argv[1]))' "$WORK")"
+command -v bun > /dev/null || refuse "bun is not installed"
+WORK="$(bun -e 'console.log(require("path").resolve(process.argv[1]))' "$WORK")"
 case "$WORK/" in "$REPO"/*) refuse "--work $WORK is inside the repo: sound files and profiles stay out of it" ;; esac
 [ -f "$WORK/www/audio/person-rms-p2.wav" ] || refuse "no speech in $WORK: run make-speech.sh --work \"$WORK\" first"
 [ -n "$STT" ] && MORE+=("--stop-word")
 # What the harness would refuse, before anything is started.
-node "$D/harness.mjs" --check --work="$WORK" --walnut="$WALNUT" "${MORE[@]}" || exit 2
+bun "$D/harness.mjs" --check --work="$WORK" --walnut="$WALNUT" "${MORE[@]}" || exit 2
 # A port in use may be somebody else's browser: this run would drive it and then close it.
 for P in $A_PORT $B_PORT $ROOM_PORT $STT_PORT; do
-  if (exec 3<> "/dev/tcp/127.0.0.1/$P") 2> /dev/null; then refuse "port $P is in use: another run, or one that ended badly (its browsers end with: node $D/end.mjs $A_PORT, then $B_PORT)"; fi
+  if (exec 3<> "/dev/tcp/127.0.0.1/$P") 2> /dev/null; then refuse "port $P is in use: another run, or one that ended badly (its browsers end with: bun $D/end.mjs $A_PORT, then $B_PORT)"; fi
 done
 
 R="$WORK/out/$OUT"; mkdir -p "$R" || exit 2
@@ -73,14 +72,14 @@ finish() {
   trap - EXIT
   # The harness first: told to end, it closes its own pages.
   [ -n "$HARNESS_PID" ] && { kill -TERM "$HARNESS_PID" 2> /dev/null; wait "$HARNESS_PID" 2> /dev/null; }
-  [ -n "$BROWSERS" ] && { node "$D/end.mjs" $A_PORT; node "$D/end.mjs" $B_PORT; } > /dev/null 2>&1
+  [ -n "$BROWSERS" ] && { bun "$D/end.mjs" $A_PORT; bun "$D/end.mjs" $B_PORT; } > /dev/null 2>&1
   for P in $ROOM_PID $STT_PID; do kill -TERM "$P" 2> /dev/null; done
 }
 trap finish EXIT
 trap 'exit 130' INT TERM HUP
 harness() { # log file, then the harness's switches
   local log="$1" rc; shift
-  node "$D/harness.mjs" --work="$WORK" "$@" > "$log" 2>&1 & HARNESS_PID=$!
+  bun "$D/harness.mjs" --work="$WORK" "$@" > "$log" 2>&1 & HARNESS_PID=$!
   wait "$HARNESS_PID"; rc=$?; HARNESS_PID=
   return $rc
 }
@@ -88,7 +87,7 @@ harness() { # log file, then the harness's switches
 if [ -n "$STT" ]; then
   python3 -u "$D/stt-stand-in.py" $STT_PORT "$R/clips" "$STT" > "$R/stt.log" 2>&1 & STT_PID=$!
   # One clip before the first take: the engine may have to load, and one that cannot be reached ends the run here.
-  node --input-type=module - "$WORK/www/audio/person-rms-stop.wav" "http://127.0.0.1:$STT_PORT/draft" << 'JS' || { note "the speech engine at $STT read no clip"; exit 5; }
+  bun run - "$WORK/www/audio/person-rms-stop.wav" "http://127.0.0.1:$STT_PORT/draft" << 'JS' || { note "the speech engine at $STT read no clip"; exit 5; }
 import fs from 'node:fs'
 const [file, url] = process.argv.slice(2)
 const body = JSON.stringify({ audio: fs.readFileSync(file).toString('base64'), format: 'wav' })
@@ -99,7 +98,7 @@ console.log(`the speech engine reads the made-up "Stop." as: ${JSON.stringify(go
 process.exit(typeof got?.text === 'string' ? 0 : 1)
 JS
 fi
-node "$D/serve.mjs" $ROOM_PORT "$WORK/www" > "$R/serve.log" 2>&1 & ROOM_PID=$!
+bun "$D/serve.mjs" $ROOM_PORT "$WORK/www" > "$R/serve.log" 2>&1 & ROOM_PID=$!
 echo "results in $R, load $(uptime | sed 's/.*averages*: //')"
 BROWSERS=1
 bash "$D/chrome.sh" a $A_PORT "$WORK" && bash "$D/chrome.sh" b $B_PORT "$WORK" || exit 4
