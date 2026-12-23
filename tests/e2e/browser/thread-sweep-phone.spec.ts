@@ -5,7 +5,8 @@
  * faint), and, at any size, a card he scrolled out of the view still took Enter. Invented garden data.
  *
  *  1. at 390 x 844 dark, from the start: the count key lands on a card, the card says its keys act
- *     within a moment, and Enter acknowledges it;
+ *     within a moment, and Enter acknowledges it (the list is newest first, so it is the long card
+ *     on top: read to its end first, as the sweep asks of a card taller than the view);
  *  2. the card the sweep is on, scrolled out of the view: its keys are off and say so, and come on
  *     again once it is back; Enter pressed the moment it left brings it back and acknowledges nothing;
  *  3. a long card read to its end and scrolled past, its end under the bar (a page of Space can carry
@@ -35,7 +36,7 @@ const ROWS = ['Radish row', 'Chard row', 'Pea row', 'Bean row']
 /** A card too long for the top of the chat: its words are cut there, so it offers Show all (so does the newer one below). */
 const LONG_ID = `th-${hx(0xd7e1)}`
 const LONG = ['**The bed plan for the season.**', '', ...Array.from({ length: 30 }, (_, i) => `Row ${i + 1}: sown in the second week, thinned once, watered every other evening.\n`)].join('\n')
-/** One more long card below it (newer), so the list scrolls on past the end of the one before. */
+/** One more long card, newer: the list is newest first, so it leads the list and is the card the count key lands on first. */
 const LATER_ID = `th-${hx(0xd7e2)}`
 const LATER = ['**The seed order for the spring.**', '', ...Array.from({ length: 30 }, (_, i) => `Packet ${i + 1}: ordered from the catalogue, due in the first week of the month.\n`)].join('\n')
 const CARDS = IDS.length + 2
@@ -129,6 +130,11 @@ test('at 390 x 844 from the start: the card the count key lands on says its keys
   await settle(p).catch(async (err) => { throw new Error(`the card's keys never came on: ${await clipChain(p)}`, { cause: err }) })
   await armedSaid(p)
   await p.screenshot({ path: `${OUT}/dark-390-phone-armed.png` })
+  // Newest first: the card on top is the long one, taller than the view, and Enter waits for its end.
+  expect(on).toBe(LATER_ID)
+  await readToEnd(p, on, pane())
+  await settle(p)
+  await armedSaid(p)
   await p.keyboard.press('Enter')
   await greyed(p.locator(cardSel(on, pane())))
   await expect(countKey).toHaveText(`${CARDS - 1} to acknowledge`, { timeout: 30_000 })
@@ -138,13 +144,13 @@ test('a card scrolled out of the view takes no key: it says so, a press brings i
   await openPhoneThreads(p)
   const countKey = p.locator(`${pane()} [data-testid="thread-sweep-key"]`)
   await expect(countKey).toHaveText(/^\d+ to acknowledge$/, { timeout: 30_000 })
-  await countKey.click()
-  await expect.poll(() => swept(p), { timeout: 30_000 }).not.toBeNull()
-  const on = (await swept(p))!
+  // A short card, wholly in the view: the long one above the rows is the next test's.
+  const on = await sweepTo(p, IDS, countKey)
   const c = p.locator(cardSel(on, pane()))
   await settle(p).catch(async (err) => { throw new Error(`the card's keys never came on: ${await clipChain(p)}`, { cause: err }) })
   await armedSaid(p)
-  const gone = () => c.evaluate((el) => { const r = el.getBoundingClientRect(); return r.bottom <= 0 || r.top >= innerHeight || (() => { for (let b = el.parentElement; b; b = b.parentElement) { if (!/auto|scroll/.test(getComputedStyle(b).overflowY)) continue; const x = b.getBoundingClientRect(); if (r.bottom <= x.top || r.top >= x.bottom) return true } return false })() })
+  // Out of the view as the sweep reads it (thread-sweep-frame.tsx inViewNow): past an edge of a box that scrolls, or under the bar drawn over the list.
+  const gone = () => c.evaluate((el) => { const r = el.getBoundingClientRect(); const floor = el.closest('.session-threads-body')?.parentElement?.querySelector('[data-testid="thread-list-bar"]')?.getBoundingClientRect().bottom ?? 0; return r.bottom <= floor || r.top >= innerHeight || (() => { for (let b = el.parentElement; b; b = b.parentElement) { if (!/auto|scroll/.test(getComputedStyle(b).overflowY)) continue; const x = b.getBoundingClientRect(); if (r.bottom <= x.top || r.top >= x.bottom) return true } return false })() })
   // 1. His wheel, over the list's margin, until the card is wholly out of the view: the card says its keys are off.
   const body = (await p.locator(`${pane()} .session-threads-body`).first().boundingBox())!
   await p.mouse.move(body.x + 4, Math.min(body.y + body.height, PHONE.height) - 20)
