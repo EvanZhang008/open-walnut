@@ -700,6 +700,9 @@ test('Merge: proposals and nothing merged, a refusal in words, Skip, Apply and S
   const mergedRow = merges.locator(`[data-testid="thread-organize-pair"][data-status="merged"][data-from="${sourceId}"][data-into="${keptId}"]`)
   await expect(mergedRow.getByTestId('thread-organize-pair-merged')).toHaveText('Merged', { timeout: 30_000 })
   await expect(mergedRow.getByTestId('thread-organize-split-back')).toBeVisible()
+  // The head and the step's row say what stands now: one of the run's proposals was applied.
+  await expect(step(page, 'merge').getByTestId('thread-organize-step-words')).toHaveText(`${listed} merges proposed · 1 applied`)
+  await expect(result.getByTestId('thread-organize-head')).toContainText(`${listed} merges proposed · 1 applied.`)
   await expect.poll(async () => (await stored(request, sourceId)).mergedInto?.id ?? '', { timeout: 30_000 }).toBe(keptId)
   expect((await stored(request, keptId)).messages.length).toBeGreaterThan(keptBefore)
   // The merged pair stands after the pairs still proposed.

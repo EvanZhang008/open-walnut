@@ -140,7 +140,7 @@ export function ThreadOrganizeRun({ node, handle }: { node: string; handle: Orga
   useEffect(() => { if (reads) load(); }, [reads, id, node]); // eslint-disable-line react-hooks/exhaustive-deps -- once per run that read the merges
   if (!run) return null;
   // What each step did as it stands now (an Undo or a Reopen since changes it): the head, the rows and both check marks read this one reader.
-  const done = doneNow(run, handle.threads);
+  const done = doneNow(run, handle.threads, { rows: m.loaded ? m.rows : null, split: m.split });
   const head = runHead(run, done);
   const next = continueOf(run);
   return (

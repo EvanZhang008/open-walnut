@@ -114,6 +114,9 @@ export function undoLeft(s: OrganizeRun, live?: readonly LiveThread[] | null): {
   };
 }
 
+/** The node's merges as the page holds them: its live list (null: not read yet) and the pairs he split back since the run started, by key ("from>into"). */
+export interface MergesNow { rows: readonly ListedPair[] | null; split: readonly string[] }
+
 /** What is left of a step's change (`left` of `of` still stand): its words as they are now, marked undone in whole or in part. Pure. */
 function leftOf(d: StepDone, of: number, left: number, gone: string, part: string): StepDone {
   if (left >= of) return d;
@@ -126,9 +129,14 @@ function leftOf(d: StepDone, of: number, left: number, gone: string, part: strin
  * all of a step's change stands, the step's own words; once some of it was taken back (Undo, Reopen,
  * Undo all, or a thread he reopened on its card), what still stands and how much went back; once all
  * of it went back, that it was undone. 2026-12-23: after "Undo all" the head still said "Combined 2
- * replies into 1." under its check mark, and only "Nothing is left to undo." said otherwise. Pure.
+ * replies into 1." under its check mark, and only "Nothing is left to undo." said otherwise.
+ *
+ * The merges the run proposed read the same way, from the node's live list (`merges`; none read yet:
+ * what the step answered): proposed while none was applied, how many he applied, and how many of
+ * those he split back since (the same day: the head still said "1 merge proposed." after a Split
+ * back). Pure.
  */
-export function doneNow(s: OrganizeRun, live?: readonly LiveThread[] | null): DoneReader {
+export function doneNow(s: OrganizeRun, live?: readonly LiveThread[] | null, merges?: MergesNow): DoneReader {
   return (step) => {
     const d = doneOf(step);
     if (!d || d.quiet) return d;
@@ -148,6 +156,19 @@ export function doneNow(s: OrganizeRun, live?: readonly LiveThread[] | null): Do
       return leftOf(d, u.closes.length, stand.length,
         `Undone: ${countOf(u.closes.length, 'thread is', 'threads are')} open again`,
         `Closed ${countOf(stand.length, 'thread', 'threads')} · ${back} reopened`);
+    }
+    if (step.id === 'merge' && merges?.rows) {
+      const mine = (step.result as OrganizeResults['merge']).proposals.map((p) => `${p.from.id}>${p.into.id}`);
+      const merged = new Set(merges.rows.filter((x) => x.status === 'merged').map((x) => `${x.pair.from}>${x.pair.into}`));
+      const applied = mine.filter((k) => merged.has(k)).length;
+      // Split back and not applied again: two threads once more, whether or not the pair is proposed anew.
+      const back = mine.filter((k) => !merged.has(k) && merges.split.includes(k)).length;
+      if (!applied && !back) return d;
+      const n = countOf(mine.length, 'merge', 'merges');
+      if (applied === mine.length) return { ...d, words: `${n} applied` };
+      if (back === mine.length) return { ...d, words: `${n} split back`, undone: 'all' };
+      const parts = [...(applied ? [`${applied} applied`] : []), ...(back ? [`${back} split back`] : [])];
+      return { ...d, words: `${d.words} · ${parts.join(' · ')}`, ...(back ? { undone: 'part' as const } : {}) };
     }
     return d;
   };

@@ -23,9 +23,9 @@ export type MergeRow =
   | { status: 'proposed'; pair: Pair; p: MergeProposal; busy?: boolean; why?: string; /** Its last Apply did not go: Apply all leaves it out. */ refused?: boolean }
   | { status: 'merged'; pair: Pair; m: OrganizeMerged; busy?: boolean; why?: string };
 
-export interface MergesState { loading: boolean; /** The server's list was read at least once. */ loaded: boolean; error: string | null; rows: MergeRow[]; all: boolean }
+export interface MergesState { loading: boolean; /** The server's list was read at least once. */ loaded: boolean; error: string | null; rows: MergeRow[]; all: boolean; /** The pairs he split back here since the last run started (their keys): what the run's result says of them, never what is listed. */ split: string[] }
 
-const EMPTY: MergesState = { loading: false, loaded: false, error: null, rows: [], all: false };
+const EMPTY: MergesState = { loading: false, loaded: false, error: null, rows: [], all: false, split: [] };
 const lists = new Map<string, MergesState>();
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
@@ -85,6 +85,11 @@ async function load(node: string): Promise<void> {
   }
 }
 
+/** A new run starts: the pairs split back before it are no part of its result. */
+export function forgetOrganizeSplits(node: string): void {
+  if (lists.get(node)?.split.length) put(node, { split: [] });
+}
+
 /** Read the node's merges again when the page holds them (a list never opened is not read for nothing). */
 export function rereadOrganizeMerges(node: string): void {
   if (lists.get(node)?.loaded) void load(node);
@@ -99,6 +104,8 @@ async function apply(node: string, key: string): Promise<boolean> {
   putRow(node, key, { busy: true, why: undefined, refused: false });
   try {
     await applyOrganizeMerge(node, row.pair.from, row.pair.into);
+    // Merged again: no longer a pair he split back.
+    put(node, { split: stateOf(node).split.filter((k) => k !== key) });
     putRow(node, key, { busy: false });
     // The server lists it among its merges now, with Split back.
     await load(node);
@@ -132,7 +139,7 @@ async function splitBack(node: string, key: string): Promise<void> {
     await splitBackOrganizeMerge(node, row.pair.from, row.pair.into);
     // Two threads again: the server's list says so, and whether it proposes the pair anew.
     const gone = rowOf(node, key, 'merged');
-    put(node, { rows: stateOf(node).rows.filter((r) => r !== gone) });
+    put(node, { rows: stateOf(node).rows.filter((r) => r !== gone), split: [...stateOf(node).split.filter((k) => k !== key), key] });
     await load(node);
   } catch (err) {
     log.warn('org-threads', 'organize merge not split back', { taskId: node, from: row.pair.from, into: row.pair.into, error: err instanceof Error ? err.message : String(err) });

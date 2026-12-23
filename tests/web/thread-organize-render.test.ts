@@ -1232,9 +1232,13 @@ describe('the merges', () => {
     expect(one(tid('thread-organize-apply'), left)).not.toBeNull()
     expect(one(tid('thread-organize-apply-all'))).toBeNull()
     expect(words(one('.org-organize-result-head strong'))).toBe('1 merge to check')
+    // The head and the step's row say what stands now: one of the two was applied.
+    expect(words(one(`${tid('thread-organize-head')} strong`))).toContain('2 merges proposed · 1 applied')
     // Split back: two threads again, and the pair is off the merges.
     await click(split)
     expect(page.splitBack).toHaveBeenCalledWith(NODE, 'th-heater-0a', 'th-heater-0b')
+    // Said as split back, never as only proposed again.
+    expect(words(one(`${tid('thread-organize-head')} strong`))).toContain('2 merges proposed · 1 split back')
     expect(pairs().map((li) => li.getAttribute('data-status'))).toEqual(['proposed'])
   })
 

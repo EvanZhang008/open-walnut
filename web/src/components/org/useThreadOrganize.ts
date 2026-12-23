@@ -31,7 +31,7 @@ import { NOT_SAVED_WORDS, UNREACHED_WORDS } from './thread-write-failure';
 import { previewWords, uncounted, type RequestCount } from './thread-organize-model';
 import { nextStep, reduceRun, runBusy, type OrganizeRun, type RunEvent, type UndoMark } from './thread-organize-run';
 import { COMPACT_AGAIN_WORDS, closeAtOf, closeKey, closeNowOf, compactKey, newlySeen, refusedWords, undoLeft, undoable, type LiveThread } from './thread-organize-undo';
-import { rereadOrganizeMerges } from './useThreadOrganizeMerges';
+import { forgetOrganizeSplits, rereadOrganizeMerges } from './useThreadOrganizeMerges';
 
 const runs = new Map<string, OrganizeRun>();
 const driving = new Set<string>();
@@ -236,6 +236,7 @@ function runHandle(node: string, run: OrganizeRun | null, threads: OrganizeRunHa
     start: (kind, steps, request) => {
       if (runBusy(runs.get(node) ?? null)) return false;
       dispatch(node, { type: 'start', run: newRunId(), kind, steps, ...(request ? { request } : {}) });
+      forgetOrganizeSplits(node);
       void drive(node);
       return true;
     },

@@ -684,9 +684,32 @@ describe('the marks of the result', () => {
       expect(nowLine(ENDED, 'close', live).words).toBe('Closed 12 threads')
     })
 
+    it('the merges it proposed: proposed, applied and split back each have their words', () => {
+      const [a, b] = ['th-heater-0a>th-heater-0b', 'th-heater-1a>th-heater-1b']
+      const row = (key: string, status: ListedPair['status']): ListedPair => { const [from, into] = key.split('>') as [string, string]; return { status, pair: { from, into } } }
+      const words = (rows: ListedPair[] | null, split: string[] = []) => stepLine(ENDED, stepOf(ENDED, 'merge'), doneNow(ENDED, null, { rows, split }))
+      // Not read yet, or both still listed: what the step answered.
+      expect(words(null).words).toBe('2 merges proposed')
+      expect(words([row(a, 'proposed'), row(b, 'proposed')])).toEqual({ mark: 'done', words: '2 merges proposed', details: [] })
+      expect(words([row(a, 'merged'), row(b, 'proposed')]).words).toBe('2 merges proposed · 1 applied')
+      expect(words([row(a, 'merged'), row(b, 'merged')]).words).toBe('2 merges applied')
+      // Split back, proposed anew or not: said as split back, not as proposed.
+      expect(words([row(a, 'proposed'), row(b, 'merged')], [a]).words).toBe('2 merges proposed · 1 applied · 1 split back')
+      expect(words([row(b, 'proposed')], [a]).words).toBe('2 merges proposed · 1 split back')
+      expect(words([row(a, 'proposed')], [a, b])).toEqual({ mark: 'undone', words: '2 merges split back', details: [] })
+      // Applied again after a split back: applied.
+      expect(words([row(a, 'merged'), row(b, 'merged')], [a]).words).toBe('2 merges applied')
+      // A pair of another run is not this run's.
+      expect(words([row('th-x>th-y', 'merged')], ['th-x>th-y']).words).toBe('2 merges proposed')
+      // A run of the merge step alone: the head says it.
+      const one = run([start('organize-press-3', 'one', [STEPS[2]!], null), began('merge'), { type: 'done', id: 'merge', result: { proposals: [proposal(0)], read: 5 } }])
+      expect(runHead(one, doneNow(one, null, { rows: [], split: [a] })).title).toBe('1 merge split back.')
+      expect(runHead(one, doneNow(one, null, { rows: [row(a, 'merged')], split: [] })).title).toBe('1 merge applied.')
+    })
+
     it('the panel reads the head, every row and both check marks through that one reader', () => {
       const panel = readFileSync(join(process.cwd(), 'web/src/components/org/ThreadOrganizeRun.tsx'), 'utf8')
-      expect(panel).toMatch(/const done = doneNow\(run, handle\.threads\);/)
+      expect(panel).toMatch(/const done = doneNow\(run, handle\.threads, \{ rows: m\.loaded \? m\.rows : null, split: m\.split \}\);/)
       // A new reader of a step's result in the panel takes it too: none is called without it.
       const calls = [...panel.matchAll(/\b(runHead|stepLine|endedWhole)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)
       expect(calls).toEqual(['stepLine(run, step, done)', 'runHead(run, done)', 'endedWhole(run, done)'])
