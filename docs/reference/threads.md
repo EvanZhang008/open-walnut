@@ -321,8 +321,8 @@ yet. "Every experiment on" turns it on.
   on), wait (a reply's `snoozed` until its time) or acknowledged (acted on; his own messages and holding
   words start here). A thread is the most urgent of its messages and where the node
   says it stands (nodeStands): Done (closed, or its result is in and he read it: resultOver, whatever still
-  runs beside it), Wait (handed on, or its decision asked in a task), else WIP: decide > read > WIP > wait > Done, so a Done thread with unread words reads
-  read; a snoozed thread (`snoozedNow`) reads no more urgent than Wait. Only acts count: no seen or read
+  runs beside it), Wait (handed on, or its decision asked in a task), else WIP: decide > read > WIP > wait > Done. A closed
+  thread is Done whatever in it he has not read (its messages keep their own status); a snoozed thread (`snoozedNow`) reads no more urgent than Wait. Only acts count: no seen or read
   mark (`readAt`, `known`, `entriesRead`, card seen marks) is read
   (`tests/core/org/thread-status5-seen-guard.test.ts`). Served as an additive `status5: { thread,
   messages }` (messages by id; a decision held on the thread with no reply of its own under `decision`:

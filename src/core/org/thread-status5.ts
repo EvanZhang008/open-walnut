@@ -216,10 +216,11 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
     const says: BoxStatus5 = owed ? waitsOn : m;
     for (const b of drawn ?? []) boxes[b] = boxWith(boxes[b], says);
     const c = COUNTS[m];
-    if (c) s = moreUrgent5(s, c);
+    // A closed thread is Done, whatever in it he has not read: its messages keep their own status.
+    if (c && !t.closed) s = moreUrgent5(s, c);
   }
   for (const c of children) s = moreUrgent5(s, c);
-  if (!pointer && snoozedNow(t, now) && (!t.closed || RANK[s] < RANK.wait)) s = 'wait';
+  if (!pointer && snoozedNow(t, now) && !t.closed) s = 'wait';
   // A message of his that opened no request (an ok, a choice) asks for nothing.
   if (!pointer) for (const m of t.messages) boxes[m.id] ??= 'acknowledged';
   return { thread: s, messages, boxes };

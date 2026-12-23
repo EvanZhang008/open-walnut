@@ -51,7 +51,9 @@ function oracleMessage(kind: ReplyKind, acted: ReplyAct | null, snooze: typeof S
 }
 /** Closed, or its result is in and read: Done. Handed to someone: Wait. Else the node's work. */
 function oracleThread(m: MessageStatus5, state: string, closed: boolean): ThreadStatus5 {
-  const own: ThreadStatus5 = closed || state === 'answered' ? 'done' : state === 'pending' ? 'wait' : 'wip'
+  // Closed is Done, whatever in it he has not read.
+  if (closed) return 'done'
+  const own: ThreadStatus5 = state === 'answered' ? 'done' : state === 'pending' ? 'wait' : 'wip'
   const fromMessage: ThreadStatus5 | null = m === 'acknowledged' ? null : m
   return fromMessage && RANK(fromMessage) < RANK(own) ? fromMessage : own
 }
@@ -173,9 +175,12 @@ describe('beyond the table', () => {
     expect(rule).not.toMatch(/function newestAsk|askStands\(/)
   })
 
-  it('a Done thread with words he has not acted on reads Need you to read: the most urgent wins', () => {
-    const t = thread([his([reply('answer')])], { state: 'answered', closed: { how: 'acked', at: at(8), by: 'agent' } } as Partial<OrgThread>)
-    expect(threadStatus(t, NOW)).toBe('read')
+  it('an open thread with words he has not acted on reads Need you to read; a closed one is Done, its message keeps its own status', () => {
+    const t = (extra: Partial<OrgThread>) => status5Of(thread([his([reply('answer')])], { state: 'answered', ...extra } as Partial<OrgThread>), NOW)
+    expect(t({}).thread).toBe('read')
+    const closed = t({ closed: { how: 'acked', at: at(8), by: 'agent' } } as Partial<OrgThread>)
+    expect(closed.thread).toBe('done')
+    expect(closed.messages['rp-aaaaaaaaaaa1']).toBe('read')
   })
 
   it('a new thread is WIP until the node writes; with all read, the node\'s word says: its result in is Done, handed on is Wait, else WIP; closed is Done', () => {
