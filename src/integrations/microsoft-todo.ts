@@ -1579,7 +1579,7 @@ export async function pushTask(task: Task): Promise<{
   const taskProject = task.project || '';
   if (isInboxProject(taskProject)) {
     throw new Error(
-      `pushTask: refusing to push task "${task.title}" to MS Todo — ` +
+      `pushTask: refusing to push task "${task.title}" to Microsoft To-Do — ` +
       `it has no project (Inbox tasks are local-only)`,
     );
   }
@@ -1587,7 +1587,7 @@ export async function pushTask(task: Task): Promise<{
     const record = await getProjectRecord(taskProject);
     if (record && record.source !== 'ms-todo') {
       throw new Error(
-        `pushTask: refusing to push task "${task.title}" to MS Todo — ` +
+        `pushTask: refusing to push task "${task.title}" to Microsoft To-Do — ` +
         `project "${taskProject}" is registered as ${record.source}`,
       );
     }
@@ -1604,7 +1604,7 @@ export async function pushTask(task: Task): Promise<{
         taskId: task.id, project: taskProject, error: message,
       });
       throw new Error(
-        `pushTask: refusing to push task "${task.title}" to MS Todo — ` +
+        `pushTask: refusing to push task "${task.title}" to Microsoft To-Do — ` +
         `project registry unreadable (${message})`,
       );
     }
@@ -1655,7 +1655,7 @@ export async function pushTask(task: Task): Promise<{
         );
       } catch (err) {
         // Old task may already be gone — log warning and continue with create
-        log.web.warn('MS To-Do: failed to delete task from old list during migration', {
+        log.web.warn('ms-todo: failed to delete task from old list during migration', {
           taskId: task.id, oldListId, msTaskId: existingMsTodoId,
           error: err instanceof Error ? err.message : String(err),
         });
@@ -1923,7 +1923,7 @@ export async function pullTasks(
   } catch (err) {
     // Delta link expired (410 Gone or similar) — fall back to full initial sync
     if (existingDelta && err instanceof Error && err.message.includes(' 410')) {
-      log.web.info('MS To-Do delta link expired, performing full resync', { listId });
+      log.web.info('ms-todo: delta link expired, performing full resync', { listId });
       delete deltaState.deltaLinks[listId];
       await writeJsonFile(DELTA_FILE, deltaState);
       response = await graphRequest<GraphResponse<MSTodoTask>>(

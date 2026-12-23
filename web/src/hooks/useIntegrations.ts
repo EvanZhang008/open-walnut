@@ -33,7 +33,7 @@ export interface IntegrationMeta {
 
 /** Only the in-repo integration; external plugins are server-driven. */
 const FALLBACK: IntegrationMeta[] = [
-  { id: 'ms-todo', name: 'Microsoft To-Do', badge: 'M', badgeColor: '#0078D4', externalLinkLabel: 'Microsoft To-Do', description: 'Your Microsoft To Do lists. Only you can see them.', syncsTasks: true, audience: 'self' },
+  { id: 'ms-todo', name: 'Microsoft To-Do', badge: 'M', badgeColor: '#0078D4', externalLinkLabel: 'Microsoft To-Do', description: 'Your Microsoft To-Do lists. Only you can see them.', syncsTasks: true, audience: 'self' },
 ];
 
 let cachedIntegrations: IntegrationMeta[] | null = null;

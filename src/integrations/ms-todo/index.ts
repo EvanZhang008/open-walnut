@@ -218,7 +218,7 @@ export default function register(api: PluginApi): void {
 
   api.registerAgentContext(
     'Tasks with source "ms-todo" sync bidirectionally with Microsoft To-Do. ' +
-    'Phase maps to 3 MS To-Do statuses: notStarted/inProgress/completed.'
+    'Phase maps to 3 Microsoft To-Do statuses: notStarted/inProgress/completed.'
   );
 
   // Migration: ms_todo_id → ext['ms-todo'], double-nesting repair, list → list_id normalization

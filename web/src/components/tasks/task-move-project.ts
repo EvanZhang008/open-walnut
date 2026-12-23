@@ -22,7 +22,7 @@ export interface MoveMigration {
   held?: boolean;
 }
 
-/** Human name for a provider source id, for dialog copy ("Microsoft To Do", not
+/** Human name for a provider source id, for dialog copy ("Microsoft To-Do", not
  *  "ms-todo"): the plugin's own name when the integrations list is known, else a
  *  built-in one. Unknown ids pass through verbatim — better a raw id than a lie. */
 export function sourceDisplayName(source: string, plugins?: ReadonlyArray<{ id: string; name: string }>): string {
@@ -30,7 +30,7 @@ export function sourceDisplayName(source: string, plugins?: ReadonlyArray<{ id: 
   if (named) return named;
   const KNOWN: Record<string, string> = {
     'local': 'Local',
-    'ms-todo': 'Microsoft To Do',
+    'ms-todo': 'Microsoft To-Do',
     'jira': 'Jira',
   };
   return KNOWN[source] ?? source;
@@ -41,7 +41,7 @@ export function sourceDisplayName(source: string, plugins?: ReadonlyArray<{ id: 
  * (the project's menu and its detail pane): the service by its name, never its id.
  */
 export function claimedProjectDeleteMessage(source: string, plugins?: ReadonlyArray<{ id: string; name: string }>): string {
-  return `This project is synced with ${sourceDisplayName(source, plugins)}. Deleting it ALSO DELETES the remote container (e.g. the MS To-Do list) — this cannot be undone. Local tasks are kept and move to the Inbox.`;
+  return `This project is synced with ${sourceDisplayName(source, plugins)}. Deleting it ALSO DELETES the remote container (e.g. the Microsoft To-Do list) — this cannot be undone. Local tasks are kept and move to the Inbox.`;
 }
 
 /**

@@ -56,7 +56,7 @@ function sessionLinkCount(t: TaskLite): number {
 }
 
 async function main() {
-  console.log(`\n=== MS To-Do duplicate merge ${live ? '(LIVE)' : '(DRY RUN — pass --live to apply)'} ===\n`);
+  console.log(`\n=== Microsoft To-Do duplicate merge ${live ? '(LIVE)' : '(DRY RUN — pass --live to apply)'} ===\n`);
 
   const { listTasks, mergeTaskInto } = await import('../src/core/task-manager.js');
   const tasks = (await listTasks()) as unknown as TaskLite[];

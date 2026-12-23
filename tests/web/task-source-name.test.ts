@@ -13,6 +13,12 @@
  * web/src puts a source's id where words go in one of the ways it was found written.
  *
  * What it cannot see: a new place that prints `task.source` in a way not written here.
+ *
+ * And the service has one name. The To Do plugin calls itself "Microsoft To-Do" (its manifest, the
+ * Apps page, the CLI); the web said "Microsoft To Do" where no plugin list was at hand (the built-in
+ * name, the project badge's tooltip, the plugin's own description) and "MS To-Do" in the delete
+ * confirm, and the sync's refusals said "MS Todo". The last block fails when a string of web/src or
+ * src spells it another way than the plugin's name.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -34,7 +40,7 @@ const SOURCES = ['local', 'ms-todo', 'acme-sync']
 const state: TaskQueryFilterState = { ...DEFAULT_TASK_QUERY_FILTER_STATE, sources: SOURCES }
 const NAMES = ['Local', 'Microsoft To-Do', 'Acme Tracker']
 // With no plugin list: the built-in names; an id nobody knows passes through (better than a guess).
-const BUILT_IN = ['Local', 'Microsoft To Do', 'acme-sync']
+const BUILT_IN = ['Local', 'Microsoft To-Do', 'acme-sync']
 
 describe('a task source is shown by its name on the Tasks page', () => {
   it('the chip under the toolbar', () => {
@@ -65,7 +71,7 @@ describe('a task source is shown by its name on the Tasks page', () => {
   })
 
   it('the confirm before deleting a synced project', () => {
-    expect(claimedProjectDeleteMessage('ms-todo')).toMatch(/^This project is synced with Microsoft To Do\. /)
+    expect(claimedProjectDeleteMessage('ms-todo')).toMatch(/^This project is synced with Microsoft To-Do\. /)
     expect(claimedProjectDeleteMessage('acme-sync', PLUGINS)).toMatch(/^This project is synced with Acme Tracker\. /)
     expect(claimedProjectDeleteMessage('acme-sync', PLUGINS)).not.toContain('acme-sync')
   })
@@ -95,5 +101,42 @@ describe('no line of web/src words a task source by its id', () => {
     expect(text('pages/DashboardPage.tsx')).toMatch(/sourceDisplayName\(id,\s*integrations\)/)
     expect(text('pages/DashboardPage.tsx')).toMatch(/querySourceName=\{sourceName\}/)
     expect(text('pages/DashboardPage.tsx')).toMatch(/<TaskFilterChips[^>]*sourceName=\{sourceName\}/)
+  })
+})
+
+/** Other spellings of the To Do plugin's name ("Microsoft To-Do", src/integrations/ms-todo/manifest.json). */
+const OTHER_SPELLING = /Microsoft To Do|Microsoft Todo|\bMS To[ -]?Do\b|\bMS Todo\b/
+
+/** Source text without its comments: prose may shorten the name, what is shown or sent may not. */
+function code(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
+}
+
+describe('the To Do integration reads by one name', () => {
+  const SRC = path.join(WEB_SRC, '../../src')
+  const files = [...walk(WEB_SRC, ['.tsx', '.ts']), ...walk(SRC, ['.ts', '.json'])]
+    .filter((file) => !/\.test\.tsx?$/.test(file))
+
+  it('scans the plugin and the web (the walk still finds them)', () => {
+    const rels = files.map((file) => path.relative(path.join(WEB_SRC, '../..'), file).split(path.sep).join('/'))
+    expect(rels).toContain('src/integrations/ms-todo/manifest.json')
+    expect(rels).toContain('src/integrations/microsoft-todo.ts')
+    expect(rels).toContain('web/src/components/tasks/task-move-project.ts')
+  })
+
+  it('no string spells it another way than the plugin\'s own name', () => {
+    const hits: string[] = []
+    for (const file of files) {
+      const text = file.endsWith('.json') ? fs.readFileSync(file, 'utf8') : code(fs.readFileSync(file, 'utf8'))
+      text.split('\n').forEach((line, i) => {
+        if (OTHER_SPELLING.test(line)) hits.push(`${path.relative(path.join(WEB_SRC, '../..'), file)}:${i + 1} ${line.trim().slice(0, 120)}`)
+      })
+    }
+    expect(hits, 'write "Microsoft To-Do", or name the source through sourceDisplayName').toEqual([])
+  })
+
+  it('the built-in name and the plugin\'s own name are the same words', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(SRC, 'integrations/ms-todo/manifest.json'), 'utf8')) as { name: string }
+    expect(sourceDisplayName('ms-todo')).toBe(manifest.name)
   })
 })

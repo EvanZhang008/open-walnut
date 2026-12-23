@@ -8,7 +8,7 @@
  */
 
 const KNOWN: Record<string, { ch: string; title: string }> = {
-  'ms-todo': { ch: 'M', title: 'Synced with Microsoft To Do' },
+  'ms-todo': { ch: 'M', title: 'Synced with Microsoft To-Do' },
   'jira': { ch: 'J', title: 'Synced with Jira' },
 };
 
