@@ -9,7 +9,7 @@ let reply: () => Promise<unknown>
 vi.mock('../../../web/src/api/voice', () => ({ voiceAck: (ask: never) => { asked.push(ask); return reply() } }))
 vi.mock('../../../web/src/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { ACK_LATE_MS, ANSWER_BY_MS, ANSWER_GRACE_MS, QuickAck, sameWords, type AckedSend } from '../../../web/src/voice/quick-ack'
+import { ACK_LATE_MS, ANSWER_BY_MS, ANSWER_GRACE_MS, CUE_HOLD_MS, QuickAck, sameWords, type AckedSend } from '../../../web/src/voice/quick-ack'
 
 const SID = 's-1'
 const say = (text: string) => ({ text, language: 'en-US', truncated: false, chunks: [text] })
@@ -19,13 +19,14 @@ const tick = () => vi.advanceTimersByTimeAsync(0)
 
 describe('QuickAck', () => {
   let spoken: string[]
+  let settled: number
   let open: boolean
   let ack: QuickAck
   let sent: AckedSend | null
   const begin = (words: string, before: string | null = null, busy = false) => { sent = ack.begin(words, before, busy) }
-  const make = (able = true) => new QuickAck({ sessionId: () => SID, say: (r) => { if (open) spoken.push(r.text); return open }, mark: () => {} }, able)
+  const make = (able = true) => new QuickAck({ sessionId: () => SID, say: (r) => { if (open) spoken.push(r.text); return open }, mark: () => {}, settled: () => { settled++ } }, able)
 
-  beforeEach(() => { vi.useFakeTimers(); asked.length = 0; spoken = []; open = true; ack = make(); answers('work', 'Looking at the build.') })
+  beforeEach(() => { vi.useFakeTimers(); asked.length = 0; spoken = []; settled = 0; open = true; ack = make(); answers('work', 'Looking at the build.') })
   afterEach(() => { vi.useRealTimers() })
 
   it('waits for the session to have the message, whichever of the two answers comes first', async () => {
@@ -41,6 +42,35 @@ describe('QuickAck', () => {
     expect(spoken).toEqual(['Looking at the build.'])
     ack.onDelivered(delivered('qm-1'))
     expect(spoken).toHaveLength(1)
+  })
+
+  // 2026-12-23: the waiting cue's one note sounded, was broken off by an acknowledgement that came late, and sounded again after it.
+  it('is pending from the send until it is said, given up, or slow, and says so each time', async () => {
+    expect(ack.pending).toBe(false)
+    begin('is the build green')
+    expect(ack.pending).toBe(true)
+    await tick()
+    sent!.accepted('qm-1'); ack.onDelivered(delivered('qm-1'))
+    expect(spoken).toHaveLength(1)
+    expect([ack.pending, settled]).toEqual([false, 1])
+
+    begin('and the tests')
+    await vi.advanceTimersByTimeAsync(CUE_HOLD_MS - 10)
+    expect([ack.pending, settled]).toEqual([true, 1])
+    // Slow: the cue need not wait for it any longer, and it is still said when the session has the message.
+    await vi.advanceTimersByTimeAsync(20)
+    expect([ack.pending, settled]).toEqual([false, 2])
+    sent!.accepted('qm-2'); ack.onDelivered(delivered('qm-2'))
+    expect(spoken).toHaveLength(2)
+    expect([ack.pending, settled]).toEqual([false, 3])
+
+    answers('none', null)
+    begin('thanks')
+    expect(ack.pending).toBe(true)
+    await tick()
+    expect([ack.pending, settled]).toEqual([false, 4])
+    await vi.advanceTimersByTimeAsync(ACK_LATE_MS)
+    expect(settled).toBe(4)
   })
 
   it('a delivery reported before the send was answered counts', async () => {

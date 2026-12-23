@@ -51,6 +51,7 @@ async function setup(page: Page, opts: { serverVoice: boolean; refuseMic?: boole
     const ramp = AudioParam.prototype.linearRampToValueAtTime
     AudioParam.prototype.linearRampToValueAtTime = function (this: AudioParam, value: number, endTime: number) {
       ;((window as unknown as { __rampPeaks?: number[] }).__rampPeaks ??= []).push(value)
+      ;((window as unknown as { __rampAt?: number[] }).__rampAt ??= []).push(performance.now())
       return ramp.call(this, value, endTime)
     }
   })
@@ -174,6 +175,25 @@ async function quietOnceListening(page: Page) {
     seen.observe(document.body, { attributes: true, subtree: true, attributeFilter: ['data-phase'] })
   }, QUIET)
 }
+
+/** Notes when the wait begins each time, on the page's own clock (a poll from here can be a second late). */
+async function trackWaits(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __waitAt?: number[] }
+    const at = (w.__waitAt = [] as number[])
+    let was = ''
+    new MutationObserver(() => {
+      const now = document.querySelector('[data-testid="voice-bar"]')?.getAttribute('data-phase') ?? ''
+      if (now === 'waiting' && was !== 'waiting') at.push(performance.now())
+      was = now
+    }).observe(document.body, { attributes: true, childList: true, subtree: true, attributeFilter: ['data-phase'] })
+  })
+}
+/** From the start of the last wait to each sound of the waiting cue, in ms. */
+const cueAfterWait = (page: Page) => page.evaluate(() => {
+  const w = window as unknown as { __waitAt?: number[]; __rampAt?: number[] }
+  return (w.__rampAt ?? []).map((t) => Math.round(t - w.__waitAt!.at(-1)!))
+})
 
 /** Keeps the piece shown as being read, so a test can ask which one a sound stopped (the line leaves with the voice). */
 async function trackReading(page: Page) {
@@ -494,7 +514,7 @@ export function registerVoiceConversationScenarios(): void {
     await page.waitForTimeout(500)
     expect(await phase(page)).toBe('waiting')
     expect(captured.speaks).toEqual(['Got it, I will check the build now.'])
-    // The cue swells while it waits (the first two seconds in). On a mic the browser cancels the output from (Chromium) it is the softer one: at its
+    // The cue sounds while it waits (one soft note two seconds in). On a mic the browser cancels the output from (Chromium) it is the softer one: at its
     // usual loudness the browser's canceller lost what it had learned, and a voice over the answer after it was heard late.
     const webkit = testInfo.project.name === 'webkit'
     await expect.poll(() => rampPeaks(page), { timeout: 10_000 }).toContain(webkit ? CUE_PEAK : CANCELLED_CUE_PEAK)
@@ -519,10 +539,11 @@ export function registerVoiceConversationScenarios(): void {
   })
 
   // 2026-12-22, the user, by voice: it should answer as soon as it can, "OK, working on it", with the work already running behind it.
-  test('a short acknowledgement is said once the session has the message, then it waits, and the answer follows it', async ({ page }) => {
+  test('a short acknowledgement is said once the session has the message, then it waits, and the answer follows it', async ({ page }, testInfo) => {
     const ACK = 'Let me look at your day.'
     const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: ACK } })
     const column = await openVoice(page)
+    await trackWaits(page)
     await talkAndPause(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
     await expect.poll(() => captured.acks.length, { timeout: 10_000 }).toBe(1)
@@ -530,11 +551,20 @@ export function registerVoiceConversationScenarios(): void {
     // The session is told that the first sentence is said for it.
     expect(JSON.stringify((await sends(page))[0])).toContain('"voice-reply":{"arg":"acked"}')
     // Not said while the message is still on its way: nobody works on it yet (its timing: tests/web/voice/quick-ack.test.ts).
+    // The waiting cue holds back meanwhile, or the acknowledgement would break into it.
+    await page.waitForTimeout(2_600)
+    expect(await rampPeaks(page)).toEqual([])
     expect(captured.speaks).toEqual([])
     await delivered(page)
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 })
     await expect.poll(() => captured.speaks).toEqual([ACK])
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
+    // The note comes two seconds after it, never right behind it, and once.
+    await page.waitForTimeout(6_000)
+    const notes = await cueAfterWait(page)
+    testInfo.annotations.push({ type: 'note after the acknowledgement', description: `${notes.join(', ')} ms` })
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toBeGreaterThan(1_800)
 
     const final = 'Two meetings. The first is at ten.'
     await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: final, msgId: 'msg-voice-ack', taskId: '' })
@@ -561,6 +591,20 @@ export function registerVoiceConversationScenarios(): void {
     await answer(page, later)
     await expect.poll(() => captured.speaks.at(-1), { timeout: 30_000 }).toBe(later)
     expect(captured.cuts).toEqual([])
+  })
+
+  test('a wait whose acknowledgement is given up still has its one note', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true, ack: { kind: 'none', say: null } })
+    await openVoice(page)
+    await trackWaits(page)
+    await talkAndPause(page)
+    await expect.poll(() => captured.acks.length, { timeout: 20_000 }).toBe(1)
+    await expect.poll(async () => (await rampPeaks(page)).length, { timeout: 10_000 }).toBe(1)
+    await page.waitForTimeout(3_000)
+    const notes = await cueAfterWait(page)
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toBeGreaterThan(1_800)
+    expect(captured.speaks).toEqual([])
   })
 
   test('an answer that comes at once has nothing said in front of it', async ({ page }) => {

@@ -5,9 +5,8 @@
  *
  * Mostly quiet, on purpose. A sound that comes often, starts sharply, sits high or
  * climbs reads as an alarm; the first cue did all four (two notes going up, every
- * 1.8 s, at full level in 0.03 s) and made the wait feel anxious (2026-12-22). So a
- * swell is two low notes a fifth apart that rise slowly almost together, the higher one first,
- * and die away, and the rest after each swell is longer than the one before.
+ * 1.8 s, at full level in 0.03 s) and made the wait feel anxious (2026-12-22). So the cue is
+ * low, rises slowly and dies away, and rests between two sounds grow longer.
  *
  * The mic is open meanwhile, and the cue must never read as someone talking: Chromium's echo
  * canceller lets a steady tone through after the first half second (voice-activity.ts
@@ -18,8 +17,11 @@
  * the detector learns the speaker's leak is not in what it learned, so none does.
  * tests/web/voice/waiting-cue.test.ts holds every voicing to both.
  *
- * Two voicings: `SWELL` is the one everybody hears; `ONE_NOTE` (the experiment
- * `voice_wait_one_note`) is one soft note a wait and silence after it.
+ * Two voicings: `ONE_NOTE`, one soft note a wait and silence after it, is the one everybody hears;
+ * `SWELL` (the experiment `voice_wait_repeats`), two notes swelling together up to five times a wait,
+ * is there for whoever wants to keep hearing that work goes on. Measured 2026-12-23 on a silent sound
+ * card (Chromium), a voice 3 s into the answer after a 40 s wait was heard after more than a second, or
+ * never, in 7 of 36 takes with the one note, 20 of 36 with the swells and 7 of 36 with no cue at all.
  *
  * Made with Web Audio (sine notes at a low gain), no audio file. It plays into the node
  * it is given, the speaker's output analyser, so whatever measures the voice's own output
@@ -60,7 +62,7 @@ export interface CueVoicing {
   notes: readonly CueNote[];
 }
 
-/** G4 over C4, with a trace of C5 so small speakers carry the low note. */
+/** G4 over C4, a fifth apart, the higher one first, with a trace of C5 so small speakers carry the low note. */
 export const SWELL: CueVoicing = {
   firstMs: 2_000,
   restsMs: [8_000, 11_000, 15_000, 20_000],
@@ -82,7 +84,7 @@ const RETRY_MS = 2_000;
 const FALL_ENDS = 5;
 
 /** The voicing chosen now; asked at the start of each wait, so the switch needs no reload. */
-const chosen = (): CueVoicing => (experimentalOn('voice_wait_one_note') ? ONE_NOTE : SWELL);
+const chosen = (): CueVoicing => (experimentalOn('voice_wait_repeats') ? SWELL : ONE_NOTE);
 
 export class WaitingCue {
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -122,7 +124,7 @@ export class WaitingCue {
     this.hush(0.01);
   }
 
-  /** The swell sounding fades out now, `fadeS` its time constant; the next one comes when it is due. */
+  /** The swell sounding fades out now, `fadeS` its time constant; the next one, where the voicing has one, comes when it is due. */
   hush(fadeS = 0.03): void {
     const now = this.ctx.currentTime;
     // The swell's own gain fades: cancelling a note's slow rise halfway would drop it to zero at once, a click.

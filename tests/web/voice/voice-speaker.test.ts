@@ -17,9 +17,9 @@ interface Fetch {
 }
 const fetches: Fetch[] = []
 
-/** The experiment `voice_wait_one_note`, as the page would read it. */
-const oneNote = vi.hoisted(() => ({ on: false }))
-vi.mock('@/hooks/useExperimental', () => ({ experimentalOn: (id: string) => id === 'voice_wait_one_note' && oneNote.on }))
+/** The experiment `voice_wait_repeats`, as the page would read it; on here, so the cue's rules are held on the voicing with more than one swell. */
+const repeats = vi.hoisted(() => ({ on: true }))
+vi.mock('@/hooks/useExperimental', () => ({ experimentalOn: (id: string) => id === 'voice_wait_repeats' && repeats.on }))
 
 vi.mock('../../../web/src/api/voice', () => ({
   speakPiece: (piece: { text: string; previousText?: string; nextText?: string }, signal?: AbortSignal) => new Promise<unknown>((resolve, reject) => {
@@ -177,13 +177,13 @@ describe('voice speaker queue', () => {
     expect(ctx.oscillators).toBe(atEnd + swell)
   })
 
-  it('with the experiment on, a wait has one soft note and silence after it; the switch is read at each wait', () => {
+  it('with the experiment off, a wait has one soft note and silence after it; the switch is read at each wait', () => {
     vi.useFakeTimers()
-    oneNote.on = true
+    repeats.on = false
     speaker.waitingCue(true)
     vi.advanceTimersByTime(10 * 60_000)
     expect(ctx.oscillators).toBe(1)
-    oneNote.on = false
+    repeats.on = true
     speaker.waitingCue(false)
     speaker.waitingCue(true)
     vi.advanceTimersByTime(SWELL.firstMs + 100)

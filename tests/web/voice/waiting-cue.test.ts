@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CANCELLED_WAITING_OPTIONS, ECHO_LEARN_MS, VoiceActivity, WAITING_OPTIONS } from '../../../web/src/voice/voice-activity'
 import * as cue from '../../../web/src/voice/waiting-cue'
 
-vi.mock('@/hooks/useExperimental', () => ({ experimentalOn: () => false }))
+vi.mock('@/hooks/useExperimental', () => ({ experimentalOn: (id: string) => id === 'voice_wait_repeats' }))
 
 const { CANCELLED_CUE_PEAK, CUE_PEAK, SWELL, WaitingCue } = cue
 /** Every voicing the module exports, so a new one is held to the same rules. */

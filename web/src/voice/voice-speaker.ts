@@ -385,7 +385,7 @@ export class VoiceSpeaker {
     else this.cue.stop();
   }
 
-  /** The mic hears something over the waiting cue: the swell sounding gives way, and the cue goes on with the next one (waiting-cue.ts). */
+  /** The mic hears something over the waiting cue: the swell sounding gives way, and the next one, where the voicing has one, still comes (waiting-cue.ts). */
   hushCue(): void {
     this.cue.hush();
   }

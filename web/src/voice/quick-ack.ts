@@ -29,6 +29,8 @@ export const ANSWER_GRACE_MS = 1_500;
 export const ANSWER_BY_MS = 2_500;
 /** Later than this after the words went out, an acknowledgement is no use any more. */
 export const ACK_LATE_MS = 8_000;
+/** How long the waiting cue holds back for one: most are said sooner, and a wait with no sign of life for longer is worse than a cue broken into. */
+export const CUE_HOLD_MS = 4_000;
 const MISSES_MAX = 2;
 const KEPT = 5;
 
@@ -48,6 +50,8 @@ export interface QuickAckHost {
   say(reply: SpokenReply): boolean;
   /** A step of the round, for its log line. */
   mark(name: 'ackTextMs' | 'deliveredMs'): void;
+  /** `pending` is false from now on: it was said, given up, or takes too long to hold the cue for. */
+  settled(): void;
 }
 
 /** The send this round's acknowledgement goes with. */
@@ -71,6 +75,8 @@ interface Round {
   text: boolean;
   timer: ReturnType<typeof setTimeout> | null;
   late: ReturnType<typeof setTimeout>;
+  /** Runs while the waiting cue holds back for it. */
+  hold: ReturnType<typeof setTimeout> | null;
 }
 
 export class QuickAck {
@@ -86,6 +92,11 @@ export class QuickAck {
   /** This round has one: the send asks for the hint that tells the session not to write its own. */
   get on(): boolean {
     return this.able && this.misses < MISSES_MAX;
+  }
+
+  /** One is likely said soon: the waiting cue holds back, so the acknowledgement does not break into it. */
+  get pending(): boolean {
+    return !!this.round?.hold;
   }
 
   /** The person stopped talking and these are their words so far as drafted: ask now, for a send that follows. */
@@ -113,6 +124,7 @@ export class QuickAck {
     const round: Round = {
       busy, answer: null, messageId: null, deliveredIds: new Set(), deliveredAt: null, stoppedAt, text: false, timer: null,
       late: setTimeout(() => { if (this.round === round) this.drop('late'); }, ACK_LATE_MS),
+      hold: setTimeout(() => { round.hold = null; if (this.round === round) this.host.settled(); }, CUE_HOLD_MS),
     };
     this.round = round;
     const asked = early && early.busy === busy && sameWords(early.words, words) ? early.asked : this.ask(words, before, busy);
@@ -156,10 +168,9 @@ export class QuickAck {
   drop(why: string): void {
     const round = this.round;
     if (!round) return;
-    this.round = null;
-    clearTimeout(round.late);
-    if (round.timer) clearTimeout(round.timer);
+    this.end(round);
     log.info('voice', 'no quick acknowledgement', { sessionId: this.host.sessionId(), why, delivered: round.deliveredAt !== null });
+    this.host.settled();
   }
 
   private reached(round: Round): void {
@@ -183,7 +194,12 @@ export class QuickAck {
     }
     if (!this.host.say(reply)) { this.drop('the conversation moved on'); return; }
     this.said = [...this.said, reply.text].slice(-KEPT);
-    clearTimeout(round.late);
+    this.end(round);
+    this.host.settled();
+  }
+
+  private end(round: Round): void {
     this.round = null;
+    for (const timer of [round.late, round.timer, round.hold]) if (timer) clearTimeout(timer);
   }
 }

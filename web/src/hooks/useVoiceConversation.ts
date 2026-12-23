@@ -102,8 +102,8 @@ function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Bo
   return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began });
 }
 
-function makeAck(session: Box<string>, able: boolean, mark: (name: string) => void, say: (reply: SpokenReply) => boolean): QuickAck {
-  return new QuickAck({ sessionId: () => session.current, say, mark }, able);
+function makeAck(session: Box<string>, able: boolean, mark: (name: string) => void, say: (reply: SpokenReply) => boolean, settled: () => void): QuickAck {
+  return new QuickAck({ sessionId: () => session.current, say, mark, settled }, able);
 }
 
 export function useVoiceConversation(
@@ -175,6 +175,13 @@ export function useVoiceConversation(
     if (draftRef.current && s?.phase === 'transcribing' && !s.pauseIfEmpty) ackRef.current?.prepare(draftRef.current, answer().last()?.text ?? null, busyRef.current);
   };
 
+  // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
+  // Not while an acknowledgement is likely to come soon (it would break into the cue): the cue's first
+  // wait starts once that is said, given up or slow. Softer on a mic the browser cancels the output from:
+  // at its usual loudness it costs the answer that follows its talk-over. (Read from the refs: an
+  // effect may have dispatched again meanwhile.)
+  const playCue = () => speakerRef.current?.waitingCue(stateRef.current?.phase === 'waiting' && !ackRef.current?.pending, !!micRef.current?.echoCancelled);
+
   // One place every event goes through: reduce, keep, run the effects.
   const dispatch = useLeanCallback((event: VoiceEvent) => {
     const current = stateRef.current;
@@ -215,10 +222,7 @@ export function useVoiceConversation(
     for (const effect of step.effects) runEffect(effect);
     // The acknowledgement is over, sounded or not (a voice that failed): the next sound is the answer's.
     if (current.acking && !stateRef.current?.acking && ackSaidRef.current) ackSaidRef.current.sounded = true;
-    // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
-    // Softer on a mic the browser cancels the output from: at its usual loudness it costs the answer
-    // that follows its talk-over. (Read from the ref: an effect may have dispatched again meanwhile.)
-    speakerRef.current?.waitingCue(stateRef.current?.phase === 'waiting', !!micRef.current?.echoCancelled);
+    playCue();
     // The live words stay while the take is heard and sent; they leave once it is out (or dropped).
     const after = stateRef.current;
     if (!after || (after.phase !== 'listening' && after.phase !== 'transcribing') || after.take !== current.take) live().clear();
@@ -555,7 +559,7 @@ export function useVoiceConversation(
         ackSaidRef.current = { text: reply.text, sounded: false };
         dispatch({ type: 'ack', spoken: reply.text });
         return true;
-      });
+      }, playCue);
       duckRef.current = new AnswerDuck(DUCK_OPTIONS, dips, (depth, holdMs) => speaker.duck(depth, holdMs));
       micRef.current = mic;
       listenForStop(mic, gen);
