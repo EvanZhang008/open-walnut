@@ -73,7 +73,7 @@
 .org-thread.is-keys-below > :is(.org-thread-id, .org-thread-parent-line, .org-thread-follows, .org-thread-snoozed, .topic-thread-badge),
 .org-thread.is-keys-below.is-popped > .ask-card > :is(.org-thread-parent-line, .org-thread-follows, .org-thread-snoozed) { justify-self: start; margin: 0 6px 6px; padding: 0; font-size: var(--font-size-sm); line-height: 18px; }
 .org-thread.is-keys-below > .org-thread-id .copyable-id { padding-inline: 0; }
-.org-thread.is-keys-below :is(.org-thread-description-row, .org-thread-boxes-earlier-row) > .org-thread-toggle { margin-inline-start: -4.5px; padding-inline-start: 0; }
+.org-thread.is-keys-below :is(.org-thread-description-row, .org-thread-boxes-earlier-row) > .org-thread-toggle { margin-inline-start: -4px; padding-inline-start: 0; }
 
 /* --- the Description, then the one line, then the messages */
 .org-thread.is-keys-below .org-thread-description-row { padding: 0 6px 6px; }

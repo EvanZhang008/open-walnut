@@ -5,9 +5,10 @@
 .chat-thread-ref { min-width: 0; }
 .chat-thread-ref > .chat-thread-card { margin: 0; }
 /* The card is read with the chat: its name, keys and field stay in their places in it. In a list they pin
-   to the list's edges; here that would lay a second field on the chat's own. A box that clips is what
-   they pin to, and it never scrolls. The room around it keeps the cards' edge lines whole. */
-.chat-thread-ref > .thread-ref-card > .org-thread-list { overflow: hidden; margin: -4px; padding: 4px; }
+   to the list's edges; here that would lay a second field on the chat's own. A box with a scroll of its
+   own is what they pin to; as tall as its card, it never scrolls and cuts nothing. The room around it
+   keeps the cards' edge lines whole. */
+.chat-thread-ref > .thread-ref-card > .org-thread-list { overflow: auto; margin: -4px; padding: 4px; }
 .chat-thread-ref-row { cursor: pointer; }
 /* The task it is from, at the row's end: the one control that leaves for that task. */
 .chat-thread-card .chat-thread-ref-from { margin-left: auto; min-width: 0; font-size: var(--font-size-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
