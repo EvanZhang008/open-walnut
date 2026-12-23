@@ -282,7 +282,7 @@ export interface SessionResultEvent {
   /** An ACP turn's own stop reason. */
   stopReason?: string;
   /** The queue rows an ACP turn took (a Claude Code one names its lines, session:user-line). */
-  tookRows?: string[];
+  rowIds?: string[];
   /** The model's safeguards refused this turn (sessions/safeguard-stop.ts): the safeguard switch counts it. */
   safeguardStop?: import('./sessions/safeguard-stop.js').SafeguardStopFacts;
   interrupted?: boolean;
@@ -337,7 +337,7 @@ export interface SessionErrorEvent {
   taskId?: string;
   sessionId?: string;
   /** The queue rows the ACP turn that ended on this error took. */
-  tookRows?: string[];
+  rowIds?: string[];
   /** An ACP engine's turn the subscription's usage limit stopped (sessions/usage-limit-wait.ts). */
   usageLimit?: import('./sessions/usage-limit-model.js').UsageLimitFacts;
   /**

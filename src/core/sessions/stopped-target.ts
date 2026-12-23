@@ -24,6 +24,7 @@
 import type { SessionRecord, Task, TurnRetryReason } from '../types.js';
 import { engineKey, failedAtOf, graceOf, modelKey, nextModelOf, ranModelOf, sessionErrorStop, switchedModel, type StopCause } from './machine-stop-model.js';
 import { isContextFullText } from './context-full.js';
+import { cliHostOf } from './session-row-owner.js';
 import { STOP_REASON_WORDS } from './stopped-target-words.js';
 
 export { STOP_CAUSE_WORDS, STOP_REASON_WORDS, TURN_GAVE_UP_WORDS, TURN_WAIT_WORDS, stoppedLine, stoppedTargetAnswerLine } from './stopped-target-words.js';
@@ -175,8 +176,6 @@ export async function stopLasts(stop: Pick<StoppedSession, 'cause' | 'reason' | 
   return !passing && (waits.some((w) => TURN_RETRY_TRAITS[w.reason].requestGoesUp) || (!waits.length && MACHINE_CAUSES.has(stop.cause)));
 }
 
-const hostOf = (rec: SessionRecord): string => rec.host || '__local__';
-
 /** Whether what stopped this session is past, from what its machine ran since (never for a session on no error). */
 async function isOver(rec: SessionRecord, stop: StoppedSession, deps: PlanDeps): Promise<boolean> {
   if (isContextFullText(stop.reason)) return false;
@@ -224,7 +223,7 @@ export async function planStoppedTarget(input: {
     const rec = await deps.sessionOf(task).catch(() => null);
     // A task with no session to reach takes nothing: the next one up does.
     if (!rec || rec.archived) continue;
-    const host = hostOf(rec);
+    const host = cliHostOf(rec);
     // In a turn now, it is answering: its machine serves it (as the target's own reading, expectedStop).
     const answering = rec.process_status === 'running';
     const down = !answering && !!await deps.faultOf(rec).catch(() => null);

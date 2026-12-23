@@ -49,6 +49,7 @@ const STANCES: Record<string, Entry> = {
   // Turn end.
   'src/providers/claude-code-session.ts': { stance: 'turn end', why: 'session-runner: emits the flag (sayExitTurnEnd) and ends the turn; the exit write keeps the person\'s end (personEndOutlives)' },
   'src/core/sessions/machine-stop.ts': { stance: 'turn end', why: 'looks at the rows in error again a moment later: one session alone is never told, only several of one machine on one error' },
+  'src/core/sessions/delivery-ledger.ts': { stance: 'turn end', why: 'how the turn that took a message ended: a flagged one is recorded as their Stop, so its own messages read as read, not as failed' },
   'src/core/sessions/ack-on-person.ts': { stance: 'turn end', why: 'ends the wait for the turn' },
   'src/core/sessions/context-full-recovery.ts': { stance: 'turn end', why: 'a turn that ended: no recovery owed (it acts only on a too-long prompt)' },
   'src/core/sessions/host-history-inflight.ts': { stance: 'turn end', why: 'the turn is no longer in flight (CHANGE_EVENTS)' },

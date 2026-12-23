@@ -12,6 +12,7 @@ import { DEFAULT_ENGINE, resolveEngine } from '../agents/engine-registry.js'
 import type { SessionRecord } from '../types.js'
 import { isContextFullText } from './context-full.js'
 import { endpointWaitCause } from './endpoint-wait-takes.js'
+import { cliHostOf } from './session-row-owner.js'
 import { modelFamilyOf, modelName, pickFallbackModel, type ModelRow } from './safeguard-stop.js'
 
 export type StopCause = 'cli_outdated' | 'endpoint' | 'error'
@@ -30,7 +31,7 @@ export interface SessionErrorStop {
 
 /** This session stands on an error: from when, on what, and why. Null for every other state, a person's Stop included. */
 export function sessionErrorStop(
-  rec: Pick<SessionRecord, 'process_status' | 'archived' | 'host' | 'errorMessage' | 'endpointWait' | 'statusUpdatedAt' | 'last_status_change' | 'usageLimit' | 'status_history'> | null | undefined,
+  rec: Pick<SessionRecord, 'process_status' | 'archived' | 'host' | 'judge' | 'errorMessage' | 'endpointWait' | 'statusUpdatedAt' | 'last_status_change' | 'usageLimit' | 'status_history'> | null | undefined,
 ): SessionErrorStop | null {
   if (!rec || rec.archived || rec.process_status !== 'error') return null
   const w = rec.endpointWait
@@ -40,7 +41,7 @@ export function sessionErrorStop(
   const own = rec.errorMessage || w?.error || ''
   const reason = own || (last?.process_status === 'error' ? last.message : '') || ''
   return {
-    host: rec.host || '__local__',
+    host: cliHostOf(rec),
     since: w?.since ?? (rec.statusUpdatedAt || rec.last_status_change || new Date(0).toISOString()),
     reason,
     cause: causeOf(reason),
@@ -127,9 +128,9 @@ export function modelKey(model: string | null | undefined): string | undefined {
  * session only reads error because nobody wrote to it since. The exact model, never its family: one the
  * machine still runs (Opus 5.5) says nothing of the next (Opus 5.6).
  */
-export function ranSince(clean: readonly CleanRun[], rec: Pick<SessionRecord, 'host' | 'engine'>, model: string | undefined, failedAt: number): boolean {
+export function ranSince(clean: readonly CleanRun[], rec: Pick<SessionRecord, 'host' | 'judge' | 'engine'>, model: string | undefined, failedAt: number): boolean {
   const key = modelKey(model)
-  const host = rec.host || '__local__'
+  const host = cliHostOf(rec)
   const engine = engineKey(rec)
   // Another engine names its model one way in its record and another at a turn's end: any clean turn of it counts.
   return clean.some((c) => c.host === host && c.engine === engine && c.at > failedAt && (engine ? true : !!key && c.model === key))

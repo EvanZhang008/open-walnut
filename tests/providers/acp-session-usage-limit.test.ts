@@ -86,7 +86,7 @@ describe('an ACP turn the usage limit refused', () => {
     const { sessionId, errors } = await run('connection', { text: 'Working on it.', message: words })
     expect(errors[0].usageLimit).toBeUndefined()
     // The delivery ledger reads the messages the failed turn took from it (sessions/delivery-turns.ts).
-    expect(errors[0].tookRows).toEqual(['qm-limit'])
+    expect(errors[0].rowIds).toEqual(['qm-limit'])
     await vi.waitFor(async () => {
       const rec = await getSessionByClaudeId(sessionId)
       expect(rec?.process_status).toBe('error')

@@ -126,7 +126,7 @@ export function stoppedTargetAnswerLine(st: (StoppedWords & {
             : 'Walnut is telling the user that this machine is stopped.');
     case 'sender_is_next':
       if (st.asker) {
-        return `${head} The nearest working task above it is the one that asked for this, "${st.asker.title}" (${st.asker.taskId}): your message went to ${who} all the same, and it reads it once its turns work again. If it cannot wait, do it yourself or tell that task.`;
+        return `${head} The nearest working task above it is the one that asked for this, "${st.asker.title}" (${st.asker.taskId}): your message went to ${who} all the same, and it reads it once its turns work again. If it cannot wait: tell that task, do it yourself, or if you lead, pass it to a running or a new task.`;
       }
       return `${head} You are the nearest working task above it: your message went to it all the same, and it reads it once its turns work again. If it cannot wait: do it yourself, or if you lead, pass it to a running or a new task.`;
     default:

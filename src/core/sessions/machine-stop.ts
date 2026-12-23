@@ -43,6 +43,7 @@ import {
   type CleanRun, type FixPlace, type SessionErrorStop, type StopCause,
 } from './machine-stop-model.js'
 import { isInfraSessionError } from '../session-error-kind.js'
+import { cliHostOf } from './session-row-owner.js'
 import { turnCutShort } from './delivery-turns.js'
 import { modelFamilyOf, type ModelRow } from './safeguard-stop.js'
 import { readCliVersionRefusal } from '../hosts/claude-cli-outdated.js'
@@ -184,7 +185,7 @@ export class MachineStops {
       const engine = rec ? engineKey(rec) : undefined
       // A model of no known family still tells of its own engine.
       if (!rec || !ran || (!family && !engine)) return
-      const host = rec.host || OWN_HOST
+      const host = cliHostOf(rec)
       // When it ran, not when it was heard: a host's turn told late says nothing about the failures since.
       const at = Math.min(ranAt ?? this.deps.now(), this.deps.now())
       const known = this.clean.find((c) => c.host === host && c.model === ran && c.engine === engine)
@@ -211,7 +212,7 @@ export class MachineStops {
    */
   async faultFor(rec: SessionRecord): Promise<MachineStop | null> {
     await this.loaded
-    const host = rec.host || OWN_HOST
+    const host = cliHostOf(rec)
     const open = this.stops.filter((s) => s.host === host && s.sessions >= SESSIONS_FOR_A_MACHINE)
     if (!open.length) return null
     const keyOf = async (r: SessionRecord): Promise<{ key: string; at: number } | null> => {
@@ -229,7 +230,7 @@ export class MachineStops {
       let latest = 0
       let mine = false
       for (const r of await this.deps.errorSessions()) {
-        if ((r.host || OWN_HOST) !== host || engineKey(r) !== engine) continue
+        if (cliHostOf(r) !== host || engineKey(r) !== engine) continue
         const k = await keyOf(r)
         if (k?.key !== s.key) continue
         latest = Math.max(latest, k.at)

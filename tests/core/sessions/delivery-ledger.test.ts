@@ -353,6 +353,10 @@ describe('the turn that took a message failed', () => {
       await end()
       expect(await stateOf(`qm-1${n}`), n).toBe('read')
     }
+    // The same Stop, said as the exit of the process it ended.
+    await user('u-3', 'qm-3')
+    await onDeliveryEvent(ev(EventNames.SESSION_ERROR, { sessionId: 's1', error: 'the process ended', endedByPerson: true }))
+    expect(await stateOf('qm-3')).toBe('read')
   })
 
   it('a quiet turn of held notes is a turn with messages; a quiet compaction is none', async () => {
@@ -372,14 +376,14 @@ describe('the turn that took a message failed', () => {
 
   it('an engine with no lines of its own names the rows its turn took, the written step late or not', async () => {
     const written = (id: string) => onDeliveryEvent(ev(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: 's1', messageIds: [id] }))
-    await onDeliveryEvent(ev(EventNames.SESSION_ERROR, { sessionId: 's1', error: TOO_OLD, tookRows: ['qm-acp'] }))
+    await onDeliveryEvent(ev(EventNames.SESSION_ERROR, { sessionId: 's1', error: TOO_OLD, rowIds: ['qm-acp'] }))
     await written('qm-acp')
     expect(await stateOf('qm-acp')).toBe('turn_failed')
     expect(turnFailureOf('qm-acp')).not.toBeNull()
     _resetDeliveryTurns()
     startDeliveryLedger().stop()
     await written('qm-acp2')
-    await end({ tookRows: ['qm-acp2'], stopReason: 'end_turn' })
+    await end({ rowIds: ['qm-acp2'], stopReason: 'end_turn' })
     expect([await stateOf('qm-acp'), await stateOf('qm-acp2')]).toEqual(['read', 'read'])
   })
 

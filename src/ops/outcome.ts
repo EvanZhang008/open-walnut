@@ -114,8 +114,8 @@ export function heldAwayResult(result: unknown, writes: number): unknown {
 export function turnFailedLine(d: unknown): string {
   const f = (d ?? {}) as { reason?: unknown; failedAt?: unknown };
   const at = typeof f.failedAt === 'string' && f.failedAt ? ` at ${f.failedAt}` : '';
-  const why = typeof f.reason === 'string' && f.reason ? ` (${clause(f.reason)})` : '';
-  return `Your message was delivered, but the turn that took it failed${at}${why}. The session reads it again once its turns work: do not send it again.`;
+  const why = clause(typeof f.reason === 'string' && f.reason ? f.reason : 'no error text was kept');
+  return `Your message was delivered, but the turn that took it failed${at} (${why}). The session reads it again once its turns work: do not send it again.`;
 }
 
 /**

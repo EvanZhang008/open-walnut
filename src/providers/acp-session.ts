@@ -1138,7 +1138,7 @@ export class AcpSession {
     for (const { name, payload } of this.normalizer.normalize(record)) {
       const full: Record<string, unknown> = { ...payload, sessionId: this.trackingId(), taskId: this.taskId }
       if ((name === 'session:result' || name === 'session:error') && v > this._committedV && this._turnRows.length > 0
-        && !(record.kind === 'meta' && record.event.type === 'error' && isOpRefusalRecord(record.event))) full.tookRows = [...this._turnRows]
+        && !(record.kind === 'meta' && record.event.type === 'error' && isOpRefusalRecord(record.event))) full.rowIds = [...this._turnRows]
       if (name === 'session:error' && usageLimit) {
         full.usageLimit = usageLimit
         this._turnLimitText = usageLimit.text ?? null

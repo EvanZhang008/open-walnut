@@ -290,13 +290,15 @@ export function onDeliveryEvent(event: BusEvent): Promise<unknown> | undefined {
       // A turn a person stopped had its messages: only one that failed by itself reads them again.
       const stopped = !!d.interrupted || !!d.compactionStopped || turnCutShort(d);
       const ok = stopped || (!d.isError && !d.processDied);
-      return recordTurnEnd({ at, sessionId: d.sessionId, ok, stopped, ...(d.tookRows ? { rows: d.tookRows } : {}), ...(d.taskId ? { taskId: d.taskId } : {}), ...(ok ? {} : { why: d.result }) });
+      return recordTurnEnd({ at, sessionId: d.sessionId, ok, stopped, ...(d.rowIds ? { rows: d.rowIds } : {}), ...(d.taskId ? { taskId: d.taskId } : {}), ...(ok ? {} : { why: d.result }) });
     }
     case EventNames.SESSION_ERROR: {
       const d = eventData<'session:error'>(event);
       // A batch that did not go in is no turn: its rows say where they are.
       if (!d.sessionId || d.errorKind === 'delivery_failed') return undefined;
-      return recordTurnEnd({ at, sessionId: d.sessionId, ok: false, why: d.error, ...(d.tookRows ? { rows: d.tookRows } : {}), ...(d.taskId ? { taskId: d.taskId } : {}) });
+      // A process a person's Stop ended (session-error-told.ts): their Stop, as in a result.
+      const stopped = d.endedByPerson === true;
+      return recordTurnEnd({ at, sessionId: d.sessionId, ok: stopped, stopped, why: d.error, ...(d.rowIds ? { rows: d.rowIds } : {}), ...(d.taskId ? { taskId: d.taskId } : {}) });
     }
     case EventNames.SESSION_BATCH_FAILED: {
       const d = eventData<'session:batch-failed'>(event);

@@ -57,7 +57,7 @@ export const FACT_KEYS: Readonly<Record<string, readonly [FactKeyClass, string]>
   promptCache: NUM, count: NUM, turnGen: NUM, v: NUM, duration: NUM, totalCost: NUM, costDelta: NUM, inputTokens: NUM,
   contextPercent: NUM, contextWindow: NUM, contextWindowEstimate: NUM, contextWindowSource: NUM, autoCompactAt: NUM,
   stopsAt: NUM, liveReply: NUM, continued: NUM, autoCompleted: NUM, backgroundActive: NUM, foregroundActive: NUM,
-  compactionStopped: NUM, detachedBgActive: NUM, interrupted: NUM, isError: NUM, processDied: NUM, retryExhausted: NUM,
+  compactionStopped: NUM, stopReason: NUM, detachedBgActive: NUM, interrupted: NUM, isError: NUM, processDied: NUM, retryExhausted: NUM,
   safeguardStop: NUM, teamActive: NUM, withheld: NUM, wordsSaid: NUM, wakeupPending: NUM, inFlight: NUM, parked: NUM, waitsFor: NUM, refused: NUM,
   renamed: NUM, replayed: NUM, ledgered: NUM, saidOnMessage: NUM, endedByPerson: NUM, lostProcessSpawnedAt: NUM, startRecovery: NUM, foreign: NUM, subagentType: NUM,
   retryAt: NUM, heldRetryAt: NUM, enqueuedAt: NUM, createdAt: NUM, fetchedAt: NUM, sourceSpawnTs: NUM, warnedAt: NUM, remainingMs: NUM,
