@@ -133,6 +133,21 @@ describe('a hand-off with no outcome', () => {
     expect(r.sent[2]!.text).not.toContain('may have arrived') // its last try was refused outright
   })
 
+  it('whose owner finished meanwhile goes to the lead, and does not wake it', async () => {
+    const r = rig()
+    await handOff(1)
+    r.tasks.set('dock', task('dock', { phase: 'COMPLETE', completed_at: new Date(at + MINUTE).toISOString() }))
+    at += REDELIVER_AFTER_MS[0]! + TICK
+    expect(await r.run()).toMatchObject({ sent: 0, toLead: 1 })
+    expect(r.sent.map((one) => one.to)).toEqual(['marina-lead'])
+    expect(r.sent[0]!.text).toContain('finished before it arrived')
+    // One that was finished when the router chose it on purpose is tried as any owner.
+    r.tasks.set('dock', task('dock', { phase: 'COMPLETE', completed_at: new Date(at - 60 * MINUTE).toISOString() }))
+    await handOff(2)
+    at += REDELIVER_AFTER_MS[0]! + TICK
+    expect(await r.run()).toMatchObject({ sent: 1, toLead: 0 })
+  })
+
   it('whose owner is not in the real task store goes to the lead', async () => {
     const r = rig({ getTask: undefined })
     await handOff(1, 'failed', 'a1b2c3d4-0000-4000-8000-00000000dead')

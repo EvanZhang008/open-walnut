@@ -5,6 +5,7 @@ import { routerLetterContent } from './letter-content.js';
 import { KEEP_IN_MAIL_KINDS, neverForPerson, personLetterVerdict, withheldPrefix, type PersonCard, type PersonOption } from './person-gate.js';
 import { routerStore } from './runtime.js';
 import { handleRouterNoise, hasRouterNoise, readRouterItemForDelivery, resolveRouterItem, type RouterItemContent, type RouterNoiseOutcome } from './source-registry.js';
+import { routerLeads } from './leads.js';
 import { RETRY_FAILED_PREFIX, type RouterItem, type RouterRoute, type RouterSource } from './types.js';
 import { routerKey, RouterStoreError, type RouterStore } from './store.js';
 import type { Task } from '../types.js';
@@ -90,6 +91,8 @@ export interface RouterDeliveryDeps {
   read?: (source: RouterSource) => Promise<RouterItemContent>;
   getTask?: (id: string) => Promise<Task>;
   send?: (route: RouterRoute, text: string) => Promise<unknown>;
+  /** Who is above a finished owner of a late item (leads.ts). */
+  leads?: (task: Task) => Promise<Task[]>;
   /** How long to wait for the area's route lock; default ROUTE_LOCK_WAIT_MS. */
   routeLockWaitMs?: number;
   /** Sends the person's question card for a for_user decision the gate let through; default: one inbox letter per item. */
@@ -116,6 +119,25 @@ async function routerLetter(areaId: string, item: RouterItem, route: RouterRoute
     sender: { sessionId: callerSid?.trim() || 'external', ...(route.byTaskId ? { taskId: route.byTaskId } : {}) },
   }, { opKey: routerLetterOpKey(areaId, route.key) });
   return sent.letter.id;
+}
+
+/** An item found this long after it was sent is late: the matter may have ended meanwhile. */
+export const LATE_ITEM_MS = 6 * 60 * 60_000;
+
+/**
+ * A late item never wakes a finished owner (2026-12-23: five weeks of missed mail went in at once,
+ * and November's alarms reopened tasks that had closed their tickets). It is refused with the two
+ * ways on, and stays undecided until the router, who has read it, takes one: nothing left to do, or
+ * a matter for whoever is above the task, which never got it. Guessing that here from its words
+ * files live mail as old ("by Friday", "any update?"), so Walnut does not.
+ */
+async function refuseLateForFinished(item: RouterItem, target: Task, deps: RouterDeliveryDeps): Promise<void> {
+  if (target.phase !== 'COMPLETE' || item.arrivedAt === undefined || Date.now() - item.arrivedAt < LATE_ITEM_MS) return;
+  const lead = (await (deps.leads ?? routerLeads)(target)).find((one) => one.id !== target.id);
+  const above = lead ? `route it to ${lead.id} ("${lead.title.slice(0, 80)}"), who is above that task` : 'route it to the open task closest to the matter';
+  throw new RouterError('owner_finished', `Not sent: this item was sent ${new Date(item.arrivedAt).toISOString()}, and "${target.title.slice(0, 80)}" (${target.id}) is finished, so an item this late does not wake it. `
+    + `That task never got it. Read the whole item, then decide again. When it names a day still to come, somebody waits for an answer or an action, or you are not sure: ${above}, and say in the brief that ${target.id} finished without it. `
+    + 'Only when nothing in it is left to do: not_routed with keep_in_mail true, and why it is over as the reason.', 409);
 }
 
 /** Whether a task is a router: its own org role, or an assignment in the registry. */
@@ -426,7 +448,10 @@ async function routeItemClaimed(input: RouteItemInput, deps: RouterDeliveryDeps,
   }
   // A retry keeps the ledger's original target.
   const targetId = previous?.taskId ?? input.taskId;
-  if (!input.notRouted) await assertRouteTarget(areas, targetId!, deps);
+  if (!input.notRouted) {
+    const target = await assertRouteTarget(areas, targetId!, deps);
+    if (!input.retry) await refuseLateForFinished(item, target, deps);
+  }
   const claimed = input.retry
     ? await store.retry(key)
     : await storeCall(() => store.claim(item, {

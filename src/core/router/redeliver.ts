@@ -8,7 +8,7 @@
  *   under the same message id. The receiver's queue remembers an id it took for a day, so a copy
  *   that did arrive is recognised, never sent twice; where nothing can tell (the memory is over, or
  *   the owner's session started with it), the lead looks instead.
- * - After the last try the lead of the owner's project (else Main) gets the original and the reason.
+ * - After the last try the lead of the owner's project, and Main without one, gets the original and the reason.
  *   The person is never written to: the lead asks him when only he can settle it.
  * - A router that decides nothing while items wait for two hours of checks: Main is told, once.
  *
@@ -21,6 +21,7 @@ import { log } from '../../logging/index.js';
 import { readJsonFile, writeJsonFile } from '../../utils/fs.js';
 import type { Task } from '../types.js';
 import { readRouterAreas, routerAreasPath } from './areas.js';
+import { routerLeads } from './leads.js';
 import { announce, isRouterTask, routedText, SEND_REFUSED, sendAsRouter, sendRoute } from './service.js';
 import { readRouterItemForDelivery, resolveRouterItem } from './source-registry.js';
 import { routerKey, type OwedDelivery, type RouterStore } from './store.js';
@@ -58,16 +59,6 @@ export interface RedeliverDeps {
 export interface RedeliverResult { arrived: number; sent: number; failed: number; toLead: number; stuck: number }
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 32);
-
-async function defaultLeads(task: Task | undefined): Promise<Task[]> {
-  const [{ isOrgEnabled }, { findMainTask, orgTasks }, { pickLead }] = await Promise.all([
-    import('../org/org-enabled.js'), import('../org/org-store.js'), import('../org/org-tree.js'),
-  ]);
-  if (!await isOrgEnabled()) return [];
-  const lead = task?.project ? pickLead(await orgTasks(), task.project) : undefined;
-  const main = await findMainTask();
-  return [lead, main].filter((one): one is Task => !!one && one.phase !== 'COMPLETE');
-}
 
 const running = new Set<string>();
 const codeOf = (error: unknown): string => (error as { code?: string } | undefined)?.code ?? '';
@@ -117,13 +108,15 @@ async function one(owed: OwedDelivery, store: RouterStore, home: string, now: ()
   const item = await resolveRouterItem(route.source).catch(() => undefined) ?? itemOf(route);
   const content = await readRouterItemForDelivery(route.source).catch(() => undefined);
   const send = deps.send ?? sendRoute;
-  const leads = async () => (await (deps.leads ?? defaultLeads)(target)).filter((lead) => lead.id !== route.taskId);
+  const leads = async () => (await (deps.leads ?? routerLeads)(target)).filter((lead) => lead.id !== route.taskId);
   // It may be there already and nothing can tell: another copy is not the way to find out.
   const began = Date.parse(target?.last_start?.at ?? '');
   const maybeThere = route.status !== 'failed' && (now() - route.at > ARRIVAL_KNOWN_MS || (target?.last_start?.state !== 'failed' && began >= route.createdAt));
   const triesLeft = !maybeThere && (owed.attempts ?? 1) <= REDELIVER_AFTER_MS.length;
+  // Finished since the decision, without this item: a resend would wake it (service.ts refuses the same at the decision).
+  const finished = target?.phase === 'COMPLETE' && Date.parse(target.completed_at ?? '') >= route.createdAt;
   // An owner with nobody above it (Main) keeps being tried, at the last interval: a second copy beats silence.
-  if (reachable && (triesLeft || !(await leads()).length)) {
+  if (reachable && ((triesLeft && !finished) || !(await leads()).length)) {
     // The claim: of two servers on one ledger, or a router's own retry meanwhile, one sends.
     if (!await store.redeliver(route.key, route.at, now())) return;
     try {
@@ -141,6 +134,7 @@ async function one(owed: OwedDelivery, store: RouterStore, home: string, now: ()
     return;
   }
   const why = reachable && maybeThere ? `whether it reached "${target!.title}" (${route.taskId}) was never confirmed (${route.error ?? 'no answer came back'})`
+    : reachable && finished ? `"${target!.title}" (${route.taskId}) finished before it arrived`
     : reachable ? `${owed.attempts} tries did not reach "${target!.title}" (${route.taskId}): ${route.error ?? 'no answer came back'}`
     : target ? `"${target.title}" (${route.taskId}) is a router now` : `its owner task ${route.taskId} is gone`;
   const maybe = route.status === 'failed' ? '' : ' It may have arrived there after all: look before you act on it.';
@@ -202,7 +196,7 @@ export async function noteUndecided(areaId: string, pending: readonly RouterSour
   const atWork = late.length > 0 && now - (await store.lastDecisionAt() ?? 0) < DECIDING_MS
     && !late.some((one) => items[routerKey(one)]!.waitedMs >= PASSED_OVER_MS);
   if (late.length && !stillTold && !atWork) {
-    const [main] = (await (deps.leads ?? defaultLeads)(undefined).catch(() => []));
+    const [main] = (await (deps.leads ?? routerLeads)(undefined).catch(() => []));
     if (main) {
       const keys = late.map(routerKey);
       const shown = late.slice(0, 20).map((one) => `- ${one.kind}: account ${JSON.stringify(one.account)}, message ${JSON.stringify(one.message)}`);

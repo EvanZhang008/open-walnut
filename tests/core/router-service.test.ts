@@ -677,3 +677,43 @@ describe('a retry the router asks for', () => {
     expect(f.send).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('a late item whose owner is finished', () => {
+  const HOUR = 60 * 60_000
+  const late = (f: Fakes, sentAgo: number, doneAgo: number) => {
+    f.tasks.set('task-p-worker', task('task-p-worker', { phase: 'COMPLETE', completed_at: new Date(Date.now() - doneAgo).toISOString() }))
+    f.resolve.mockImplementation(async (source) => ({ source: { ...source }, key: routerKey(source), sender: 'pat@marina-desk.example.invalid', subject: 'Dock schedule', arrivedAt: Date.now() - sentAgo }))
+    return deps(f, { leads: async () => [f.tasks.get('task-p-worker') as Task, f.tasks.get('task-p-main') as Task] })
+  }
+
+  it('is refused with the two ways on, and stays undecided: nobody is woken, nothing is filed', async () => {
+    for (const [sent, done, source] of [[30 * 24, 24, P_ITEM], [24, 30 * 24, P_ITEM_2]] as const) {
+      const f = fakes()
+      const d = late(f, sent * HOUR, done * HOUR)
+      const error = await routeItem(input({ source }), d).then(() => undefined, (one: unknown) => one as RouterError)
+      expect(error).toMatchObject({ code: 'owner_finished', status: 409 })
+      expect(error!.message).toContain('route it to task-p-main')
+      expect(error!.message).toContain('not_routed with keep_in_mail true')
+      expect(f.send).not.toHaveBeenCalled()
+      expect(await d.store!.get(routerKey(source))).toBeUndefined()
+      // Both ways it names are open: the task above, or not routed.
+      const next = sent === 24 ? input({ taskId: 'task-p-main' }) : input({ taskId: undefined, notRouted: true, keepInMail: true })
+      expect((await routeItem({ ...next, source }, d)).route.status).toBe(sent === 24 ? 'routed' : 'not_routed')
+    }
+  })
+
+  it('with nobody above the task it is still refused, never sent there', async () => {
+    const f = fakes()
+    await expect(routeItem(input(), { ...late(f, 30 * 24 * HOUR, HOUR), leads: async () => [] })).rejects.toMatchObject({ code: 'owner_finished' })
+    expect(f.send).not.toHaveBeenCalled()
+  })
+
+  it('is as before when it is fresh, or its owner is still open', async () => {
+    const f = fakes()
+    expect((await routeItem(input(), late(f, HOUR, 24 * HOUR))).route).toMatchObject({ status: 'routed', taskId: 'task-p-worker' })
+    const g = fakes()
+    const d = late(g, 30 * 24 * HOUR, 0)
+    g.tasks.set('task-p-worker', task('task-p-worker'))
+    expect((await routeItem(input({ source: P_ITEM_2 }), d)).route).toMatchObject({ status: 'routed', taskId: 'task-p-worker' })
+  })
+})
