@@ -13,6 +13,7 @@ import type { AddressInfo } from 'node:net'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { refusedNotWritten } from '../helpers/refused-not-written.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-named-line'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -42,8 +43,6 @@ async function turn(words: string, line: string) {
   return applyReplyCards({ task: (await getTask(chat.leadId)) as Task, sessionId: SID, reply, replyIds: [id], endedAt: new Date().toISOString() })
 }
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
-/** What the turn refused, without the label note on a written line (its thread has no description yet: reply-card-told.ts `described`). */
-const refusedNotWritten = <R extends { reason?: string }>(refused: readonly R[]): R[] => refused.filter((r) => !/: your line was written; /.test(r.reason ?? ''))
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'

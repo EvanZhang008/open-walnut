@@ -17,6 +17,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { refusedNotWritten } from '../helpers/refused-not-written.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-return', { IS_EPHEMERAL: true }))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -44,8 +45,6 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 const threads = async (): Promise<OrgThread[]> => (await readThreads(flow.taskId)).threads
-/** What the turn refused, without the label note on a written line (its thread has no description yet: reply-card-told.ts `described`). */
-const refusedNotWritten = <R extends { reason?: string }>(refused: readonly R[]): R[] => refused.filter((r) => !/: your line was written; /.test(r.reason ?? ''))
 /** His Threads as his clients read them: the cards that wait on him now. */
 async function waitingOnHim(): Promise<OrgThread[]> {
   const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)

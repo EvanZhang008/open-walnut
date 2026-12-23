@@ -77,13 +77,13 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
   it('C4: continues="#9" is refused: the line is written, the reply filed by the rule, the session told once', async () => {
     await say('How long until they flower?', id)
     const rows = await cliTakes()
-    const q = await questionAfter(await turnEnds(rows, `${COMPOST}\n\n<walnut-card thread="${id}" state="answered" continues="#9"/>`))
+    await questionAfter(await turnEnds(rows, `${COMPOST}\n\n<walnut-card thread="${id}" state="answered" continues="#9"/>`))
     await vi.waitFor(async () => { expect((await shape(id)).at(-1)!.replies).toEqual(['C1 answer']) }, { timeout: 10_000, interval: 200 })
     expect((await shape(id)).map((r) => r.no)).toEqual([1, 2, 3])
     expect((await bed(id)).state).toBe('answered')
-    // Told: on the row of the status question that lists the thread, and (a side question never enters
-    // the conversation) as one item riding the session's next message.
-    expect(q.prompt).toContain(`continues="#9" was not applied (#9 is no request of ${id}; its requests: #1, #2, #3)`)
+    // Told as one item riding the session's next message. The status question lists no thread the session gave a title
+    // and a TL;DR when it opened it (cardOf), so it has no row to tell it on.
+    expect(pendingRiding(SID)!.text).toContain(`continues="#9" was not applied (#9 is no request of ${id}; its requests: #1, #2, #3)`)
     expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${id}:`))).toEqual([`card-line:${id}:said:continues`])
   }, 90_000)
 
@@ -112,11 +112,11 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
     // Numbers are the node's: #4 went to the tulip mix thread above.
     // Held only: nothing of the line is written before the turn's end.
     expect((await shape(id)).at(-1)).toEqual({ no: 5, status: 'working', replies: [] })
-    const q = await questionAfter(await turnEnds(rows, reply))
+    await questionAfter(await turnEnds(rows, reply))
     await vi.waitFor(async () => { expect((await shape(id)).at(-1)!.replies).toEqual(['D1 answer']) }, { timeout: 10_000, interval: 200 })
     expect((await bed(id)).state).toBe('answered')
     // Told once, at the turn's end, in its own words: filed where Walnut places it by itself.
-    expect(q.prompt).toContain(`continues="#9" was not applied (#9 is no request of ${id}; its requests: #1, #2, #3, #5), so its reply was filed where Walnut places it by itself.`)
+    expect(pendingRiding(SID)!.text).toContain(`continues="#9" was not applied (#9 is no request of ${id}; its requests: #1, #2, #3, #5), so its reply was filed where Walnut places it by itself.`)
     expect(ridingKeys(SID).filter((k) => k.startsWith(`card-line:${id}:`))).toEqual([`card-line:${id}:said:continues`])
   }, 90_000)
 
@@ -125,8 +125,8 @@ describe('a line\'s place for its reply, at the turn\'s end', () => {
     const rows = await cliTakes()
     const reply = `Feed them once with a potash feed after they flower.\n\n<walnut-card thread="${id}" state="answered" continues="#9"/>`
     expect((await stopHook(reply)).reason ?? '').not.toContain('continues="#9"')
-    const q = await questionAfter(await turnEnds(rows, reply))
-    expect(q.prompt).toContain(`continues="#9" was not applied (#9 is no request of ${id}`)
+    await questionAfter(await turnEnds(rows, reply))
+    expect(pendingRiding(SID)!.text).toContain(`continues="#9" was not applied (#9 is no request of ${id}`)
   }, 90_000)
 
   it('B1, a wordless end: a close on his words held for a new wrong value is closed at the turn\'s end and the place told once', async () => {

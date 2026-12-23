@@ -22,6 +22,7 @@ import type { AddressInfo } from 'node:net'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { refusedNotWritten } from '../helpers/refused-not-written.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-turn-threads-merged'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -52,7 +53,7 @@ async function turn(note: string, words: string, thread: string, summary: string
   const reply = `${words}\n${answeredLine(thread, summary)}`
   const id = (await writeChat([{ type: 'user', text: peerNote(note) }, { type: 'assistant', text: reply }])).at(-1)!
   const out = await applyReplyCards({ task: (await getTask(chat.leadId)) as Task, sessionId: SID, reply, replyIds: [id], endedAt: new Date().toISOString() })
-  expect(out.refused.filter((r) => r.thread === thread), JSON.stringify(out)).toEqual([])
+  expect(refusedNotWritten(out.refused).filter((r) => r.thread === thread), JSON.stringify(out)).toEqual([])
   return id
 }
 

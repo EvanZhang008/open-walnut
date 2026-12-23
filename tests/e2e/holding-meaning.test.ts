@@ -54,8 +54,9 @@ const refOf = (prompt: string, title: string) => new RegExp(`\\b(t\\d+) "${title
 const status = (extra = '') => `FOR_USER_STATE: working\nFOR_USER_NOW: Allotment plan.${extra ? `\n${extra}` : ''}`
 
 async function openBySubject(title: string, words: string): Promise<string> {
-  flow.statusAnswer = status(`FOR_USER_THREAD_NEW: working | ${title} | ${words}`)
-  await questionAfter(await noticeTurnEnds(NOTICE, 'Looked over the allotment plan; nothing needs you yet.'))
+  // The session opens it by its call: a status answer opens no thread (status-threads.ts).
+  const opened = await asSession('thread_create', { title, text: words, from: 'task', state: 'working', separate_reason: `${title} is its own subject in this test` })
+  expect(opened.ok, JSON.stringify(opened)).toBe(true)
   const t = await byTitle(title)
   expect(t, 'opened').toBeTruthy()
   expect(t!.state).toBe('working')

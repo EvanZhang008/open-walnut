@@ -42,7 +42,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { WALNUT_HOME } from '../../src/constants.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cardOf, cliAnswers, cliTakes, flow, noticeTurnEnds, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
+import { cardOf, cliAnswers, cliTakes, flow, mergesThread, noticeTurnEnds, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds, turnEndsBeforeRowsLeave } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2502'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000a2503'
@@ -237,6 +237,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     await nodeSends(worker, prov)
     await tick()
     // The turn's only line merges it into the older thread.
+    await mergesThread(prov, older)
     const ended2 = await turnEnds(rows2, `${HANDOFF}\n\n<walnut-card thread="${prov}" merge="${older}"/>`)
     const asked2 = questionAfter(ended2)
     await vi.waitFor(async () => {
@@ -260,11 +261,12 @@ describe('a reply that hands his request on is no answer to it', () => {
 
   // 2026-12-12: whatever line carries a hand-off turn's words to his message, they are the hand-off's holding words
   // (reply-part-answers.ts partHandOff). His older thread lists the task; his newer message opens a thread of its own,
-  // the node hands it on naming that thread, and the reply merges it into the older one. "a merge line alone" is the
+  // the node hands it on naming that thread, and merges it into the older one by its call: the reply's merge line merges nothing more. "a merge line alone" is the
   // incident case above.
   it('carrier: a worded merge line, then a message with no line', async () => {
     const x = await olderAndNewer()
     await handsOn(x.prov)
+    await mergesThread(x.prov, x.older)
     await ends(x.rows2, [`${HANDOFF}\n\n<walnut-card thread="${x.prov}" merge="${x.older}"/>`, 'The beans by the gate are up too.'])
     await heldOn(x.q2, x.older)
   }, 90_000)
@@ -272,6 +274,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('carrier: words with no line, then a wordless merge line', async () => {
     const x = await olderAndNewer()
     await handsOn(x.prov)
+    await mergesThread(x.prov, x.older)
     await ends(x.rows2, [HANDOFF, `<walnut-card thread="${x.prov}" merge="${x.older}"/>`])
     await heldOn(x.q2, x.older)
   }, 90_000)
@@ -290,6 +293,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     await handsOn(x.prov)
     const ASK = 'The fence task has two latches in stock for the gate.'
     // Two messages: the decision line, then the merge line (the merge leaves the decision line behind: carrierOf).
+    await mergesThread(x.prov, x.older)
     await ends(x.rows2, [`${ASK}\n\n<walnut-card thread="${x.prov}" state="needs" ask="Which latch for the gate?" options="Spring latch (recommended); Drop bolt" kind="user_own" why="his own gate and his own choice"/>`, `<walnut-card thread="${x.prov}" merge="${x.older}"/>`])
     await vi.waitFor(async () => {
       const h = await holderOf(x.q2)
@@ -304,6 +308,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('per message: of two messages the merge line\'s words answer, only the one handed on holds them', async () => {
     const x = await olderAndNewer({ alsoOnOlder: true })
     await handsOn(x.prov)
+    await mergesThread(x.prov, x.older)
     await ends(x.rows2, [`Post ${x.post} is fine, the latch was only stiff. ${HANDOFF}\n\n<walnut-card thread="${x.prov}" merge="${x.older}"/>`])
     await heldOn(x.q2, x.older)
     const mine = (await holderOf(x.alsoOnOlder!))!
@@ -318,6 +323,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     await handsOn(x.prov)
     await ends(x.rows2, [`${HANDOFF}\n\n<walnut-card thread="${x.prov}" state="working" title="Hens"/>`])
     await heldOn(x.q2, x.prov)
+    await mergesThread(x.prov, x.older)
     const merged = await noticeTurnEnds('The fence task wrote: still on it.', `I put the hens note with the gate post, where the fence task has it.\n\n<walnut-card thread="${x.prov}" merge="${x.older}"/>`)
     await questionAfter(merged)
     await vi.waitFor(async () => {
@@ -350,6 +356,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('negative: merge words on a thread nobody handed on stay his answer', async () => {
     const x = await olderAndNewer()
     const WORDS = 'The hens got through the gap under post one; I blocked it with a plank.'
+    await mergesThread(x.prov, x.older)
     await ends(x.rows2, [`${WORDS}\n\n<walnut-card thread="${x.prov}" merge="${x.older}"/>`])
     await vi.waitFor(async () => {
       const h = await holderOf(x.q2)
@@ -365,6 +372,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('neighbour: a merge line and a working line on the target', async () => {
     const x = await olderAndNewer()
     await handsOn(x.prov)
+    await mergesThread(x.prov, x.older)
     await ends(x.rows2, [`${HANDOFF}\n\n<walnut-card thread="${x.prov}" merge="${x.older}"/>\n<walnut-card thread="${x.older}" state="working"/>`])
     await heldOn(x.q2, x.older)
   }, 90_000)
@@ -372,6 +380,7 @@ describe('a reply that hands his request on is no answer to it', () => {
   it('neighbour: a working line of the merged thread and its merge (where his message ends up is that reading\'s own rule)', async () => {
     const x = await olderAndNewer()
     await handsOn(x.prov)
+    await mergesThread(x.prov, x.older)
     await ends(x.rows2, [`${HANDOFF}\n\n<walnut-card thread="${x.prov}" state="working"/>\n<walnut-card thread="${x.prov}" merge="${x.older}"/>`])
     await heldOn(x.q2)
   }, 90_000)
@@ -398,7 +407,13 @@ describe('a reply that hands his request on is no answer to it', () => {
     const woke = await noticeTurnEnds('The hen house task wrote: 60% done, the hinge is off.', 'The hen house task is getting on.')
     const wokeAsked = await questionAfter(woke)
     expect(ref(wokeAsked.prompt), wokeAsked.prompt).not.toBe('none')
-    await vi.waitFor(async () => { expect(of(await threads(), hens)!.state).toBe('answered') }, { timeout: 20_000, interval: 300 })
+    // Its words are written nowhere (2026-12-19, status-thread-line.ts stateOnlyLine), so it answers nothing: the card still waits on the task.
+    const wordsNowhere = async (words: string) => {
+      const t = of(await threads(), hens)!
+      expect(t.state).toBe('pending')
+      expect(JSON.stringify(t)).not.toContain(words)
+    }
+    await wordsNowhere(PROGRESS)
     await heldNow()
     // The worker finished; the next status answer gives the result: a status answer still fills nothing.
     await completeTask(hensTask)
@@ -407,7 +422,7 @@ describe('a reply that hands his request on is no answer to it', () => {
     const done = await noticeTurnEnds('The hen house task replied: the door is fixed.', 'The hen house door is done.')
     const asked2 = await questionAfter(done)
     expect(ref(asked2.prompt), asked2.prompt).not.toBe('none')
-    await vi.waitFor(async () => { expect(of(await threads(), hens)!.latest ?? of(await threads(), hens)!.reply ?? '').toContain('new bolt') }, { timeout: 20_000, interval: 300 })
+    await wordsNowhere(BOLT)
     await heldNow()
     // The node's reply gives the result above its line: that part fills it.
     flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the garden.'

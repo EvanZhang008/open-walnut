@@ -21,6 +21,7 @@ import type { AddressInfo } from 'node:net'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { refusedNotWritten } from '../helpers/refused-not-written.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-turn-threads-marks'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -63,7 +64,7 @@ async function turn(note: string, words: string, thread: string, summary: string
 /** The turn's end as the turn-end hook runs it, its times given: its line for the thread is not refused. */
 async function ends(t: { reply: string; id: string }, endedAt: number, prevEndedAt?: number): Promise<void> {
   const out = await applyReplyCards({ task: (await getTask(chat.leadId)) as Task, sessionId: SID, reply: t.reply, replyIds: [t.id], endedAt: iso(endedAt), ...(prevEndedAt !== undefined ? { prevEndedAt: iso(prevEndedAt) } : {}) })
-  expect(out.refused.filter((r) => r.thread === beds), JSON.stringify(out)).toEqual([])
+  expect(refusedNotWritten(out.refused).filter((r) => r.thread === beds), JSON.stringify(out)).toEqual([])
 }
 
 beforeAll(async () => {

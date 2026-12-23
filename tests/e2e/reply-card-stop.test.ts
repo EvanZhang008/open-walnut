@@ -21,6 +21,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { refusedNotWritten } from '../helpers/refused-not-written.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-stop'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -132,8 +133,6 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-/** The refusals of lines not written: a written line's note (a thread with no description yet: thread-label-check.ts) is no refusal. */
-const refusedNotWritten = (refused: ReadonlyArray<{ reason?: string }>) => refused.filter((r) => !/: your line was written; /.test(r.reason ?? ''))
 
 describe('the card lines at a turn\'s end', () => {
   /** The thread his queued message opens, mid-way: owed a line from then on. */

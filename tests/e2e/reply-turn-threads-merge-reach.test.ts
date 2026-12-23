@@ -26,6 +26,7 @@ import type { AddressInfo } from 'node:net'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+import { refusedNotWritten } from '../helpers/refused-not-written.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-turn-threads-merge-reach'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -51,9 +52,6 @@ chat.sid = SID
 const named = (r: Row | undefined) => [...(r?.thread ? [r.thread] : []), ...(r?.wrote ?? [])]
 
 let compost = ''
-
-/** What the turn refused, without the label note on a written line (its thread has no description yet: reply-card-told.ts `described`). */
-const refusedNotWritten = <R extends { reason?: string }>(refused: readonly R[]): R[] => refused.filter((r) => !/: your line was written; /.test(r.reason ?? ''))
 
 /** A peer's note and the turn's reply with a line for `thread`, ended as the turn-end hook ends it: the reply's message id. */
 async function turn(note: string, words: string, thread: string, summary: string): Promise<string> {

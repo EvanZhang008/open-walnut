@@ -22,6 +22,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 import { reportAskOptions } from '../helpers/choice-card.js'
 import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 import { timersRanOut } from '../helpers/wall-clock-cures.js'
+import { refusedNotWritten } from '../helpers/refused-not-written.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-whole-e2e'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -364,7 +365,7 @@ describe('a decision line when the turn ends, with a slow model', () => {
     expect(r.calls).toBe(1)
     const asked = r.threads.filter((t) => t.state === 'needs' && !t.closed)
     expect(asked.map((t) => t.id)).toEqual([r.tid])
-    expect(r.end.refused).toEqual([])
+    expect(refusedNotWritten(r.end.refused)).toEqual([])
     expect(r.end.applied).toContain(r.tid)
     await drop(vp.id, r.tid)
   }, 40_000)

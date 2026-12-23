@@ -55,6 +55,7 @@ import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyReplyCards, resetHeldCards } from '../../src/core/org/reply-card.js'
 import { CARD_STOP_LINES, resetCardNudges } from '../../src/core/org/reply-card-stop.js'
+import { joinWords } from '../../src/core/org/thread-agent-files-switch.js'
 import { resetCarded } from '../../src/core/sessions/status-thread-carded.js'
 import { resetDoneReads, setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
 import { doneLateSettled } from '../../src/core/org/done-read.js'
@@ -161,7 +162,8 @@ describe('a Done card holds something for him', () => {
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
     expect(held.reason).not.toContain(HOSE)
-    expect(held.reason).not.toContain('thread_update')
+    // The one call it names is a merge (a card line's merge= merges nothing); its state goes on a line.
+    expect(held.reason!.replaceAll(joinWords(POTS), '')).not.toContain('thread_update')
     // The session gives no other line: the verdict wins (2026-12-12), so the handed one is not written
     // (it holds the work: nothing_to_read, told), and the result is.
     const before = await threadOf(POTS)
