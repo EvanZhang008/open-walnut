@@ -84,6 +84,21 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
   });
 }
 
+/**
+ * The turn's lines (`cards`) and its messages' own (`reads`), a merge line with no words given the turn's message of words
+ * no other line takes (partsFromTurn). Such a line merges nothing more (it is refused, or the session's call merged its
+ * thread already), but it still says which thread the turn answered: its words land there (reply-card-merged.ts
+ * withDoneMerges, mergesAsked), and the chat's read leaves them to it (thread-answer-rows.ts turnNamesThreads). Every other
+ * line stays as given. Pure but for the switch.
+ */
+export function withMergeWords<R extends { cards: CardTag[] }>(cards: CardTag[], reads: R[], replies: readonly string[], file?: ThreadsFile): { cards: CardTag[]; reads: R[] } {
+  const all = [...cards, ...reads.flatMap((r) => r.cards)];
+  if (!replies.length || !all.some((c) => c.merge && wordless(c))) return { cards, reads };
+  const worded = partsFromTurn(all, replies, file).map((c, i) => (c.merge ? c : all[i]!));
+  let at = cards.length;
+  return { cards: worded.slice(0, at), reads: reads.map((r) => ({ ...r, cards: worded.slice(at, at += r.cards.length) })) };
+}
+
 /** The turn's cards, each with no words of its own given the words the turn's messages gave its thread (see the header). Pure. */
 export function withEarlierParts(cards: CardTag[], replies: readonly string[], file?: ThreadsFile): CardTag[] {
   return cards.some(wordless) && replies.length ? partsFromTurn(cards, replies, file) : cards;

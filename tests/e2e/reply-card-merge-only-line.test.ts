@@ -133,6 +133,15 @@ describe('a merge-only last message never drops the first message\'s answered li
     expect(await heldBy(home, words)).toBeUndefined()
   }, 90_000)
 
+  it('words with no line, then a merge-only message: his request still gets the words, on its own thread', async () => {
+    const { rows, id } = await asksApart('Should the heap sit in sun or in shade?', home)
+    const words = 'Half shade is best: full sun dries the heap out before it breaks down.'
+    await twoMessages(rows, words, `<walnut-card thread="${id}" merge="${home}"/>`)
+    await vi.waitFor(async () => { expect((await heldBy(id, words))?.answer?.part).toBe(true) }, { timeout: 10_000, interval: 200 })
+    expect((await thread(id)).mergedInto).toBeUndefined()
+    expect(await heldBy(home, words)).toBeUndefined()
+  }, 90_000)
+
   it('a close line of the thread beside its merge line, no Stop check: the target is never closed', async () => {
     const { rows, id } = await asksApart('Can the heap rest under snow? If so, close this one.', home)
     await streamMessage(`Yes, let it rest under the snow.\n\n<walnut-card thread="${id}" state="done" words="If so, close this one."/>`, rows)

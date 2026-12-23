@@ -54,8 +54,6 @@ export interface Case {
   name: string; kinds: Kind[]; msgs: (x: string, h: string, w: string, w2: string) => string[]; merges?: true; both?: true; oneLine?: true
   /** Run before the turn ends, after he asked (the session's own thread_update merging his thread mid-turn). */
   pre?: (x: string, h: string) => Promise<void>
-  /** Its one line merges a thread the session's call merged already, so no line is left to write: the chat's read files the whole reply, as with no line at all. */
-  wholeReply?: true
   /** The merge target is a fresh thread of its own (a case that closes or holds it), not the home thread. */
   ownHome?: true
   /** The words may reach no card (a refused merge, two lines of one thread in one message): filed at most once, and when on none, the session's next message says so with this text, once. */
@@ -151,7 +149,7 @@ export const CASES: Case[] = [
     msgs: (x, h, w) => { const head = `${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}`; return split ? [head, line(k, h, h)] : [`${head}\n${line(k, h, h)}`] },
   }))),
   // Reviewer B m4 P2: a merge line alone, then a message of words with no line (reply-card-earlier.ts: the merge line takes them).
-  { name: 'two messages: merge alone, then words with no line', kinds: ['merge', 'none'], merges: true, wholeReply: true, msgs: (x, h, w) => [line('merge', x, h), w] },
+  { name: 'two messages: merge alone, then words with no line', kinds: ['merge', 'none'], merges: true, msgs: (x, h, w) => [line('merge', x, h), w] },
   // Reviewer B M1, the merge done before the turn's end (the session's own thread_update): the line is done already, its words still land.
   { name: 'merged mid-turn, then target opened, words, merge, the target\'s own answered line', kinds: ['open', 'merge', 'answered'], merges: true, pre: mergeNow, msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}\n${tag(`thread="${h}" state="answered"`)}`] },
   { name: 'merged mid-turn, then words and the merge line alone', kinds: ['merge'], merges: true, pre: mergeNow, msgs: (x, h, w) => [`${w}\n\n${line('merge', x, h)}`] },
@@ -247,9 +245,9 @@ async function runCase(c: Case, home: string): Promise<void> {
   expect(t.mergedInto, `${c.name}: never on a thread merged away`).toBeUndefined()
   if (c.merges && !c.oneLine) expect(t.id, `${c.name}: on the merge's target`).toBe(home)
   // With a merge, the turn's end files it (its part), whatever the chat's read after it does.
-  if (c.merges && !c.oneLine && !c.wholeReply) expect(m.answer?.part, `${c.name}: filed by the turn's end`).toBe(true)
+  if (c.merges && !c.oneLine) expect(m.answer?.part, `${c.name}: filed by the turn's end`).toBe(true)
   // No line at all: today's rule, the chat's read files the whole reply (thread-answers.ts), no part.
-  if (c.wholeReply || (c.kinds.length === 1 && c.kinds[0] === 'none')) expect(m.answer?.part, `${c.name}: the whole reply, filed by the chat's read`).toBeFalsy()
+  if (c.kinds.length === 1 && c.kinds[0] === 'none') expect(m.answer?.part, `${c.name}: the whole reply, filed by the chat's read`).toBeFalsy()
   const req = requestsOf(t).find((r) => r.no === (m as { req?: number }).req)
   const shape = JSON.stringify(req?.replies.map((r) => ({ name: r.name, kind: r.kind, from: r.from })))
   expect(req?.replies.length, `${c.name}: one reply on his request, got ${shape}`).toBe(1)
