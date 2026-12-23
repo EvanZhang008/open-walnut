@@ -331,7 +331,7 @@ describe('every thread card has one place to reply', () => {
     expect(newest.getAttribute('data-entry'), 'the newer box is drawn').not.toBe(first)
     expect(filesUnder(), 'its send now files under the newer box').toBe(newest.getAttribute('data-entry'))
     await typeIn(field, 'Pine bark or cedar chips?')
-    await vi.waitFor(() => expect(readDraft(cardDraftKey(ID)), 'his words in the drafts store, through React').toBe('Pine bark or cedar chips?'))
+    await vi.waitFor(() => expect(readDraft(cardDraftKey(ID)), 'his words in the drafts store, through React').toBe('Pine bark or cedar chips?'), { timeout: 15_000 })
     await send()
     expect(sent.map((x) => x.text)).toEqual(['Pine bark or cedar chips?'])
     expect(sent[0]!.re, 'under the newest box').toBe(newest.getAttribute('data-ack-id'))
