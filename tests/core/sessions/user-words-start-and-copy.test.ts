@@ -11,7 +11,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-user-word
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTask, _resetForTesting } from '../../../src/core/task-manager.js'
-import { carryUserWords, dropRewoundWords, fileLaunchWords, keptByRewind, prepareUserAskCapture, readUserAsks, wordsRecordFor } from '../../../src/core/sessions/user-asks.js'
+import { carryUserWords, dropRewoundWords, fileLaunchWords, keptByRewind, rowOfHis, prepareUserAskCapture, readUserAsks, wordsRecordFor } from '../../../src/core/sessions/user-asks.js'
 import { wordsReadbackText } from '../../../src/core/sessions/user-words-readback.js'
 
 let n = 0
@@ -63,17 +63,42 @@ describe('words that pass no chat send', () => {
     expect(await textsOf(b.id)).toEqual(['the first plan', 'use the blue pots'])
   })
 
+  const sayTo = async (task: Awaited<ReturnType<typeof newTask>>, sid: string, message: string, now: number, key?: string) =>
+    (await prepareUserAskCapture({ task, message, inChat: true, sid, now, ...(key ? { key } : {}) }))!.commit()
+
   // The row's words and time decide, never what he sends instead: that may be empty, edited or said before.
   it('a rewind leaves out the message it went back to and all after it, in place or in a copy', async () => {
     const [a, b] = [await newTask(), await newTask()]
     const t0 = Date.now() - 3 * 3_600_000
-    const say3 = ['go on', 'use the blue pots', 'go on', 'paint them green', 'no, stop']
-    for (const [i, text] of say3.entries()) await say(a, text, t0 + i * 600_000)
-    const row = { text: 'go on', timestamp: new Date(t0 + 2 * 600_000 + 5_000).toISOString() }
+    for (const [i, text] of ['go on', 'use the blue pots', 'go on', 'paint them green', 'go on'].entries()) await sayTo(a, 's1', text, t0 + i * 300_000)
+    // To the middle one: the same words were said before it and, within minutes, after it.
+    const row = { text: 'go on', timestamp: new Date(t0 + 2 * 300_000 + 2_000).toISOString() }
     await carryUserWords(a.id, b.id, { rewoundTo: row })
     expect(await textsOf(b.id)).toEqual(['go on', 'use the blue pots'])
-    await dropRewoundWords(a.id, row)
+    await dropRewoundWords(a.id, 's1', row)
     expect(await textsOf(a.id)).toEqual(['go on', 'use the blue pots'])
+  })
+
+  it('a rewind of one session never drops what he wrote to another one of the task', async () => {
+    const a = await newTask()
+    const t0 = Date.now() - 3_600_000
+    await sayTo(a, 's1', 'use the blue pots', t0)
+    await sayTo(a, 's2', 'use plan two', t0 + 600_000)
+    await say(a, 'no session named', t0 + 1_200_000)
+    await dropRewoundWords(a.id, 's1', { text: 'use the blue pots', timestamp: new Date(t0 + 1_000).toISOString() })
+    expect(await textsOf(a.id)).toEqual(['use plan two', 'no session named'])
+  })
+
+  it('messages sent together are one line: going back to it takes them all, by id or by words', () => {
+    const at = (i: number) => new Date(1_000_000 + i * 1_000).toISOString()
+    const mk = (i: number, text: string, extra = {}) => ({ id: `ua-000${i}`, at: at(i), text, via: 'chat' as const, state: 'closed' as const, ...extra })
+    const line = [{ msgId: 'q-1', lineUuid: 'L', text: 'first do this', timestamp: at(9) }, { msgId: 'L', text: 'then that', timestamp: at(9) }]
+    const row = rowOfHis([{ msgId: 'x', text: 'before' }, ...line], line[1])
+    expect(row.ids).toEqual(['q-1', 'L'])
+    expect(keptByRewind([mk(0, 'before'), mk(1, 'first do this'), mk(2, 'then that'), mk(20, 'later')], row).map((x) => x.text)).toEqual(['before'])
+    expect(keptByRewind([mk(0, 'before'), mk(1, 'reworded', { key: 'q-1' }), mk(2, 'then that')], row).map((x) => x.text)).toEqual(['before'])
+    // Pictures only: sent before its row was written.
+    expect(keptByRewind([mk(0, 'before'), mk(1, '', { images: ['/p.png'] })], { text: '', timestamp: at(9) }).map((x) => x.text)).toEqual(['before'])
   })
 
   it('a row whose words match nothing is placed by its time; one with neither drops nothing', () => {

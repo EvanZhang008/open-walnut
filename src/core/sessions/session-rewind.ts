@@ -530,7 +530,8 @@ export async function rewindSessionToMessage(
   }
 
   if ((input.mode ?? 'in-place') === 'in-place') {
-    return rewindInPlace(sessionId, input, record, target, resumeAnchorUuid, droppedMessages, files);
+    const { rowOfHis } = await import('./user-asks.js');
+    return rewindInPlace(sessionId, input, record, target, resumeAnchorUuid, droppedMessages, files, rowOfHis(messages, target));
   }
 
   // ── FORK MODE ──
@@ -611,9 +612,9 @@ export async function rewindSessionToMessage(
   }, ['session-runner'], { source });
   // The copy keeps his words up to the message it went back to, and that one as he sends it now.
   if (rewoundTaskId) {
-    const { carryUserWords, fileLaunchWords } = await import('./user-asks.js');
+    const { carryUserWords, fileLaunchWords, rowOfHis } = await import('./user-asks.js');
     const again = input.message?.trim() ?? '';
-    void keepStoreWork(carryUserWords(record.taskId, rewoundTaskId, { rewoundTo: target, session: { id: sessionId, startedAt: record.startedAt } })
+    void keepStoreWork(carryUserWords(record.taskId, rewoundTaskId, { rewoundTo: rowOfHis(messages, target), session: { id: sessionId, startedAt: record.startedAt } })
       .then(() => fileLaunchWords({ taskId: rewoundTaskId, message: again, source, sid: rewoundId })));
   }
 
@@ -692,6 +693,8 @@ async function rewindInPlace(
   resumeAnchorUuid: string,
   droppedMessages: number,
   files: RewindResult['files'],
+  /** The line it goes back to, with every message of his it holds (user-asks.ts). */
+  hisRow: import('./user-asks.js').RowOfHis,
 ): Promise<RewindResult> {
   // ── 2. Quiet the transcript ── The CLI appends while a turn runs; the
   // commit below should happen on a quiet file. gracefulStop flushes + SIGINTs
@@ -774,7 +777,7 @@ async function rewindInPlace(
       // the ABANDONED branch tip (see the field's doc in types.ts).
       pendingResumeSessionAt: resumeAnchorUuid,
     });
-    await (await import('./user-asks.js')).dropRewoundWords(record.taskId, target);
+    await (await import('./user-asks.js')).dropRewoundWords(record.taskId, sessionId, hisRow);
     await invalidateSessionHistoryCaches(sessionId, record.host ?? undefined);
   } catch (err) {
     // Never leave a stopped session behind an error: respawn best-effort, then

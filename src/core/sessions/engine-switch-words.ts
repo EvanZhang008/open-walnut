@@ -25,7 +25,7 @@ export async function fileSwitchWords(taskId: string, words: string | undefined,
     const task = await getTask(taskId);
     const capture = await prepareThreadCapture({ task, message: words, inChat: true, sid: sessionId });
     await capture?.commit({ told: false });
-    await (await prepareUserAskCapture({ task, message: words, inChat: true }))?.commit();
+    await (await prepareUserAskCapture({ task, message: words, inChat: true, sid: sessionId }))?.commit();
   } catch (err) {
     log.session.warn('org threads: switched request not filed', { taskId, sessionId, error: err instanceof Error ? err.message : String(err) });
   }

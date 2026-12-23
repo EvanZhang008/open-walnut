@@ -751,6 +751,17 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     // direction is the worker's leader's (org/direction-notice.ts). Told once the start is under
     // way, under the id it got (an engine may assign it only then): never for a start that failed.
     let toldTeam = false;
+    // What he typed to start it is his words in the task like every later message (user-asks.ts), once the
+    // session has them: started, its answer late, or its first line sent again by restart recovery.
+    let filedHisStart = false;
+    const fileHisStart = (startedSid: string | null | undefined): void => {
+      if (filedHisStart || area || !params.message?.trim()) return;
+      filedHisStart = true;
+      const message = params.message;
+      void keepStoreWork(import('./user-asks.js').then((m) => m.fileLaunchWords({
+        taskId: task.id, message, source: params.source, callerSid: params.callerSid, key: `start:${runtimeId}`, ...(startedSid ? { sid: startedSid } : {}),
+      })));
+    };
     const tellTeam = (startedSid: string | null | undefined): void => {
       if (toldTeam || !startedSid || area || caller?.kind !== 'session' || !launch.message) return;
       toldTeam = true;
@@ -852,8 +863,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         const starting = spawnStill = sessionRunner.startSession({ ...launch, ...(subagentModel ? { subagentModel } : {}), message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId } : {}) }).then(async (ready) => {
           appState?.markTold(ready.claudeSessionId);
           tellTeam(ready.claudeSessionId);
-          // What he typed to start it is his words in the task like every later message (user-asks.ts).
-          if (params.message?.trim()) void keepStoreWork((await import('./user-asks.js')).fileLaunchWords({ taskId: task.id, message: params.message, source: params.source, callerSid: params.callerSid, sid: ready.claudeSessionId }));
+          fileHisStart(ready.claudeSessionId);
           await settle({ state: 'started', session_id: ready.claudeSessionId });
           return { ...result, sessionId: ready.claudeSessionId, started: true };
         }, async (error) => {
@@ -881,6 +891,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         const recovering = !uncertain && !!sid && await recoveryHolds(sid);
         if (recovering) {
           tellTeam(sid); // under way: recovery sends its first line again
+          fileHisStart(sid);
           log.session.info('task start: its host could not be reached; restart recovery starts it again', { taskId: task.id, sessionId: sid, error: message.slice(0, 200) });
           await settle({ state: 'unconfirmed', error: message });
           // Not left at awaiting_spawn: the session did not start, and its host is the reason.
@@ -894,7 +905,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         }
         if (!uncertain) spawnFailed = true;
         // Its answer timed out: the process may well be running (and is told once if it answers late).
-        else tellTeam(sid);
+        else { tellTeam(sid); fileHisStart(sid); }
         await settle({ state: uncertain ? 'unconfirmed' : 'failed', error: message });
         if (seeded && sid) {
           await updateSessionRecord(sid, {

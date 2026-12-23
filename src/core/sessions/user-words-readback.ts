@@ -73,7 +73,7 @@ const stamp = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 export function wordsBlock(a: UserAsk, max = ONE_MESSAGE_MAX): string {
   const { text, notes } = wordsOf(a);
   const kind = [a.via === 'letter' ? `, answering your letter${a.about ? ` "${a.about}"` : ''}` : '',
-    a.via === 'question' ? ', answering a question you asked in a prompt' : '', a.state === 'open' && a.owedAt ? ', not answered yet' : ''].join('');
+    a.via === 'question' ? ', answering a question you asked in a prompt' : ''].join('');
   const pics = a.images?.length ? `\n[his ${a.images.length === 1 ? 'picture' : 'pictures'}: ${a.images.join(', ')}]` : '';
   return `--- ${a.id}, ${stamp(a.at)}${kind}:${notes}\n${cutWords(text, max, a.id) || '(pictures only)'}${pics}`;
 }

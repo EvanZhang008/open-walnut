@@ -825,11 +825,14 @@ async function userWordsNet(sessionId: string, message: string): Promise<Prepare
   try {
     if ((await import('../server-role.js')).role() !== 'leader') return plain;
     const record = await (await import('../session-tracker.js')).getSessionByClaudeId(sessionId);
-    if (!record?.taskId || !record.lastCompactUuid) return plain;
+    if (!record?.taskId || !record.lastCompactUuid || record.profile?.areaId) return plain;
     const config = await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
     const hints = effectiveHints(config);
     const task = (await (await import('../task-manager.js')).listTasksByIds([record.taskId]))[0];
-    const words = await userWordsDue(task, record, hints);
+    if (!task) return plain;
+    // Whom the hint is for, as every send asks it (Settings may name some sessions only).
+    const target = hintTargetOf(sessionId, task);
+    const words = await userWordsDue(task, record, hints.filter((h) => hintApplies(h, target)));
     if (!words) return plain;
     const enqueueText = composeEscaped(plain.enqueueText, { before: [renderHintBlock(USER_WORDS_HINT, words)], after: [] });
     return { ...plain, enqueueText, changed: true, commit: (into?: string) => noteWordsCarried(into ?? sessionId) };

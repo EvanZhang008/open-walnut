@@ -236,6 +236,11 @@ describe('the user asks a task owes', () => {
   it('a message that runs no hint pipeline (an Ask conversation\'s turn) carries them too, once', async () => {
     const { prepareQueuedHintedSend } = await import('../../src/core/hints/hint-send.js')
     await updateSessionRecord(WORKER_SID, { lastCompactUuid: 'c-lane', lastCompactAt: new Date().toISOString() } as never)
+    // A hint set for another session only says nothing here.
+    const { updateConfig } = await import('../../src/core/config-manager.js')
+    await updateConfig({ session: { hints: { 'user-words': { audience: { sessions: ['another-session'] } } } } } as never)
+    expect((await prepareQueuedHintedSend(WORKER_SID, 'api-v1', 'only the second one')).enqueueText).toBe('only the second one')
+    await updateConfig({ session: { hints: { 'user-words': { audience: { sessions: [] } } } } } as never)
     const next = await prepareQueuedHintedSend(WORKER_SID, 'api-v1', 'only the second one')
     for (const line of KEY_LINES) expect(next.enqueueText).toContain(line)
     expect(next.enqueueText).toContain('only the second one')

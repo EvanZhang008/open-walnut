@@ -967,7 +967,8 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
   }, ['session-runner'], { source });
   // His first message is his words in the task like every later one (user-asks.ts).
   const { fileLaunchWords } = await import('./user-asks.js');
-  void keepStoreWork(fileLaunchWords({ taskId: updatedTask.id, message: `${params.imagePrefix ?? messagePrefix ?? ''}${message}`, source, callerSid: params.callerSid }));
+  void keepStoreWork(fileLaunchWords({ taskId: updatedTask.id, message: `${params.imagePrefix ?? messagePrefix ?? ''}${message}`, source, callerSid: params.callerSid,
+    ...(preassignedSessionId && !isAcpEngine(engine) ? { sid: preassignedSessionId } : {}) }));
 
   // TEXT-FIRST auto-title: the launch message rides SESSION_START, which the
   // hook dispatcher never maps to onMessageSend — without this kick the task
