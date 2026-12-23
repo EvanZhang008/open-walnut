@@ -28,7 +28,8 @@
  *
  * The leader's own exports reach their file at most once every PROJECTION_FILE_GAP_MS
  * (writeProjectionCache `spaced`); its readers get the newest export from memory
- * (readProjectionCache), and the push to the companion is not held back.
+ * (readProjectionCache), and the push to the companion is not held back. The sweep's transcript
+ * tails go to their files the same way (writeTranscriptCache `spaced`, TRANSCRIPT_FILE_GAP_MS).
  */
 
 import fsp from 'node:fs/promises';
@@ -37,6 +38,7 @@ import { PROJECTION_CACHE_DIR, TRANSCRIPT_CACHE_DIR, WALNUT_HOME } from '../cons
 import { writeJsonFile, writeJsonText } from '../utils/fs.js';
 import { createSpacedWrites } from '../utils/spaced-writes.js';
 import { log } from '../logging/index.js';
+import { registerMemoryHolder } from './observability/memory-ledger.js';
 import { isFollower } from './server-role.js';
 import { accountDoorsGuarded, onOutwardDoorsOpened, outwardDoorRefusal } from './leader/switch/doors.js';
 import * as ingest from './cloud-ingest.js';
@@ -160,9 +162,12 @@ async function writeWaitingProjection(which: ProjectionKind): Promise<void> {
   if (waitingFiles.get(which) === waiting) waitingFiles.delete(which);
 }
 
-/** The server stops: every export that waits is written now. Never throws. */
+/** The server stops: every export and every session's tail that waits is written now. Never throws. */
 export async function flushProjectionFiles(): Promise<void> {
-  await fileWrites.flush();
+  const tails = waitingTails.size > 0;
+  await Promise.all([fileWrites.flush(), tailWrites.flush()]);
+  // The saves' memo names the files just written, so the next start reads only what moved since.
+  if (tails) await import('./transcript-export-memo.js').then((m) => m.saveTranscriptExportMemo()).catch(() => { /* every tail is built once then */ });
 }
 
 /** Atomic write of a projection envelope. Throws on I/O failure (callers on
@@ -253,31 +258,132 @@ function withTranscriptWrite<T>(sessionId: string, fn: () => Promise<T>): Promis
   return run;
 }
 
-/** Atomic write of one session's transcript tail. Rejects unsafe ids. */
-export async function writeTranscriptCache(sessionId: string, payload: unknown): Promise<void> {
+/**
+ * The least time between two writes of one session's tail by the sweep of this process (`spaced`).
+ *
+ * Why (2026-12-22): the sweep builds the tail of every session at work once a minute, and each build
+ * differs from the last by a few rows, so each session's whole tail (about 130 KB) was written again
+ * every minute: 1,125 writes and 146 MB an hour for about 20 sessions. Nothing but this process
+ * reads these files while it runs, and every reader goes through readTranscriptCache, which hands
+ * out the tail that waits; the push to the companion takes the tail itself, each minute as before.
+ *
+ * What goes to the file when: the first tail after a quiet stretch at once (unless the file is
+ * younger than the gap: a restart does not start it anew), then the newest once per gap, a session's
+ * last one when it stops (landTranscriptTail: a stopped session's file is its archive), and all that
+ * wait at the server's stop (flushProjectionFiles). What a crash costs: a file is up to this far
+ * behind. The next start's first sweep, seconds after it, builds the tail of every live session anew
+ * (the memo never vouches for a tail that did not reach its file), and the file of one that ended
+ * with the crash says an export time before its end, so it is rebuilt as any such archive
+ * (session-projection.ts archivePredatesEnd).
+ */
+export const TRANSCRIPT_FILE_GAP_MS = 10 * 60_000;
+
+/** A session's newest tail not yet in its file: its JSON, and what names it for transcriptStamp. */
+interface WaitingTail { text: string; token: string }
+const waitingTails = new Map<string, WaitingTail>();
+let tailSeq = 0;
+type TailLanded = (sessionId: string, token: string, stamp: string | null) => void;
+let tailLanded: TailLanded | null = null;
+
+registerMemoryHolder({
+  name: 'projection-cache.waiting-tails',
+  budgetBytes: 32 * 1_048_576,
+  read: () => ({ entries: waitingTails.size, bytes: [...waitingTails.values()].reduce((n, t) => n + t.text.length * 2, 0) }),
+});
+
+const tailWrites = createSpacedWrites<string>({
+  gapMs: TRANSCRIPT_FILE_GAP_MS,
+  write: (sessionId) => writeWaitingTail(sessionId),
+  lastWrittenAt: (sessionId) => fsp.stat(transcriptCachePath(sessionId)).then((st) => st.mtimeMs, () => undefined),
+  onError: (sessionId, err) => log.session.warn('projection-cache: a session tail was not written; its next change writes it', {
+    sessionId, error: err instanceof Error ? err.message : String(err),
+  }),
+});
+
+/** Compact: every reader parses it. */
+const tailText = (payload: unknown): string => `${JSON.stringify(payload)}\n`;
+
+async function fileStamp(sessionId: string): Promise<string | null> {
+  const st = await fsp.stat(transcriptCachePath(sessionId)).catch(() => null);
+  return st ? `${st.ino}:${st.size}:${st.mtimeMs}` : null;
+}
+
+/** The tail that waits goes to its file; it is read from memory until the file holds it. */
+async function writeWaitingTail(sessionId: string): Promise<void> {
+  await withTranscriptWrite(sessionId, async () => {
+    const waiting = waitingTails.get(sessionId);
+    if (!waiting) return;
+    await writeJsonText(transcriptCachePath(sessionId), waiting.text);
+    const stamp = await fileStamp(sessionId);
+    // In one step: whoever asks for the stamp sees the token before it and the file's after it.
+    if (waitingTails.get(sessionId) === waiting) waitingTails.delete(sessionId);
+    tailLanded?.(sessionId, waiting.token, stamp);
+  });
+}
+
+/**
+ * Names the copy readTranscriptCache hands out now: the file's inode, size and mtime, or a name of
+ * its own (isWaitingStamp) while a newer tail waits in memory. Null with neither.
+ */
+export async function transcriptStamp(sessionId: string): Promise<string | null> {
+  const before = waitingTails.get(sessionId);
+  if (before) return before.token;
+  const stamp = await fileStamp(sessionId);
+  // A tail that came to wait meanwhile is the newer copy.
+  return waitingTails.get(sessionId)?.token ?? stamp;
+}
+
+/** The name of a tail only this process's memory holds: it means nothing to the next process. */
+export const isWaitingStamp = (stamp: string): boolean => stamp.startsWith('waiting:');
+
+/** Told when a tail named `token` reached its file, which `stamp` now names (transcript-export-memo.ts). */
+export function onTranscriptLanded(fn: TailLanded): void { tailLanded = fn; }
+
+/** A session stopped: a tail of it that waits goes to its file now. Never throws. */
+export async function landTranscriptTail(sessionId: string): Promise<void> {
+  if (waitingTails.has(sessionId)) await tailWrites.flush(sessionId);
+}
+
+/**
+ * Atomic write of one session's transcript tail. Rejects unsafe ids. `spaced` (the sweep, for a live
+ * session): kept for this process's readers at once and written at most once every
+ * TRANSCRIPT_FILE_GAP_MS; a failed write of it is logged, not thrown.
+ */
+export async function writeTranscriptCache(sessionId: string, payload: unknown, opts: { spaced?: boolean } = {}): Promise<void> {
   if (!SAFE_ID_RE.test(sessionId)) return;
-  await withTranscriptWrite(sessionId, () => writeJsonFile(transcriptCachePath(sessionId), payload));
+  if (opts.spaced) {
+    waitingTails.set(sessionId, { text: tailText(payload), token: `waiting:${++tailSeq}` });
+    await tailWrites.askNow(sessionId);
+    return;
+  }
+  // Written now: a tail that waits is older than this one.
+  waitingTails.delete(sessionId);
+  tailWrites.drop(sessionId);
+  await withTranscriptWrite(sessionId, async () => { await writeJsonText(transcriptCachePath(sessionId), tailText(payload)); });
 }
 
 /**
  * Writes the tail only while the file still holds `expectedRaw`, the text a caller read before it
  * changed its copy: the check and the write are one step among this process's writes, so a tail
  * another writer saved meanwhile (the export sweep) is never written over with an older copy
- * (sessions/archive-sender-repair.ts). False when the file changed, is gone, or the id is unsafe.
+ * (sessions/archive-sender-repair.ts). False when the file changed, is gone, a newer tail waits for
+ * it, or the id is unsafe.
  */
 export async function writeTranscriptCacheIf(sessionId: string, expectedRaw: string, payload: unknown): Promise<boolean> {
   if (!SAFE_ID_RE.test(sessionId)) return false;
   return withTranscriptWrite(sessionId, async () => {
     const file = transcriptCachePath(sessionId);
     const now = await fsp.readFile(file, 'utf-8').catch(() => null);
-    if (now !== expectedRaw) return false;
-    await writeJsonFile(file, payload);
+    if (now !== expectedRaw || waitingTails.has(sessionId)) return false;
+    await writeJsonText(file, tailText(payload));
     return true;
   });
 }
 
 export async function readTranscriptCache(sessionId: string): Promise<unknown | null> {
   if (!SAFE_ID_RE.test(sessionId)) return null;
+  const waiting = waitingTails.get(sessionId);
+  if (waiting) return JSON.parse(waiting.text) as unknown;
   try {
     return JSON.parse(await fsp.readFile(transcriptCachePath(sessionId), 'utf-8')) as unknown;
   } catch {
@@ -359,6 +465,8 @@ export function _resetProjectionCacheForTesting(): void {
   writeChains.clear();
   waitingFiles.clear();
   fileWrites.clear();
+  waitingTails.clear();
+  tailWrites.clear();
   _resetProjectionPushStateForTesting();
 }
 

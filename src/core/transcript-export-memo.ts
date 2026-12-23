@@ -9,7 +9,9 @@
  *   minute, although only `exportedAt` had changed in all 42 rewrites sampled over 30 s.
  *
  * Both are kept by the saved file's stamp (inode, size, mtime): a file anyone else rewrote or
- * removed reads as changed, so nothing here can hide a write it did not make.
+ * removed reads as changed, so nothing here can hide a write it did not make. A tail that still
+ * waits for its file (projection-cache.ts TRANSCRIPT_FILE_GAP_MS) has a name of its own instead,
+ * which becomes the file's stamp once it is there and is never kept across a restart.
  *
  * 2026-11-30, the same data: the pass still READ every alive session's transcript each minute to
  * learn that nothing had changed (96 alive, 70 of them quiet for over an hour). A remote one is a
@@ -24,7 +26,8 @@ import { createHash } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
-import { transcriptCachePath } from './projection-cache.js'
+import { writeTextFile } from '../utils/fs.js'
+import { isWaitingStamp, onTranscriptLanded, transcriptStamp } from './projection-cache.js'
 
 /**
  * An alive session's tail is built again at least this often even when its source did not move
@@ -39,15 +42,6 @@ export const UNCHANGED_TAIL_REWRITE_MS = 10 * 60_000
 
 /** Sessions remembered at most (a few thousand on a busy machine). */
 const MEMO_MAX = 20_000
-
-async function stampOf(sessionId: string): Promise<string | null> {
-  try {
-    const st = await fsp.stat(transcriptCachePath(sessionId))
-    return `${st.ino}:${st.size}:${st.mtimeMs}`
-  } catch {
-    return null
-  }
-}
 
 function bounded<K, V>(map: Map<K, V>, key: K, value: V): void {
   map.delete(key)
@@ -71,7 +65,7 @@ export async function archiveHeadOf(
   read: () => Promise<{ exportedAt: string } | null>,
 ): Promise<ArchiveHead | null> {
   await loadWritten()
-  const stamp = await stampOf(sessionId)
+  const stamp = await transcriptStamp(sessionId)
   if (stamp === null) { if (heads.delete(sessionId)) headsDirty = true; return null }
   const kept = heads.get(sessionId)
   if (kept && kept.stamp === stamp) return kept.head
@@ -85,7 +79,7 @@ export async function archiveHeadOf(
 
 interface WrittenTail {
   digest: string
-  /** The saved file's stamp right after this process saved it. */
+  /** The saved copy's stamp right after this process saved it (projection-cache.ts transcriptStamp). */
   stamp: string
   /** When this tail was saved, or last built and found unchanged (its confirmation). */
   at: number
@@ -93,6 +87,14 @@ interface WrittenTail {
   builtFrom?: string
 }
 const written = new Map<string, WrittenTail>()
+// The tail this memo knows by its waiting name is now the file with this stamp.
+onTranscriptLanded((sessionId, token, stamp) => {
+  const kept = written.get(sessionId)
+  if (kept?.stamp !== token) return
+  if (stamp === null) written.delete(sessionId)
+  else kept.stamp = stamp
+  dirty = true
+})
 /**
  * A source seen by one build and not yet by a second. A build may join a read that began before
  * its source was asked for (session-history.ts shares an in-flight read), so the first build from
@@ -131,7 +133,7 @@ export async function tailUnchanged(sessionId: string, digest: string, now = Dat
   await loadWritten()
   const kept = written.get(sessionId)
   if (!kept || kept.digest !== digest) return false
-  if ((await stampOf(sessionId)) !== kept.stamp) return false
+  if ((await transcriptStamp(sessionId)) !== kept.stamp) return false
   if (now > kept.at) { kept.at = now; dirty = true }
   // The same tail from this source: once confirmed, the next pass may skip the read (sourceUnchanged).
   noteBuiltFrom(sessionId, kept, source)
@@ -147,7 +149,7 @@ export async function confirmedAt(sessionId: string): Promise<number | null> {
   await loadWritten()
   const kept = written.get(sessionId)
   if (!kept) return null
-  return (await stampOf(sessionId)) === kept.stamp ? kept.at : null
+  return (await transcriptStamp(sessionId)) === kept.stamp ? kept.at : null
 }
 
 /**
@@ -169,7 +171,7 @@ export async function withConfirmedAge<T extends { exportedAt: string }>(
 /** After a save of the tail with `digest`, built from `source` (tailSourcesOf) when known. */
 export async function noteTailWritten(sessionId: string, digest: string, now = Date.now(), source?: string): Promise<void> {
   await loadWritten()
-  const stamp = await stampOf(sessionId)
+  const stamp = await transcriptStamp(sessionId)
   dirty = true
   if (stamp === null) { written.delete(sessionId); return }
   const prior = written.get(sessionId)?.builtFrom
@@ -191,7 +193,7 @@ export async function sourceUnchanged(sessionId: string, source: string, now = D
   await loadWritten()
   const kept = written.get(sessionId)
   if (!kept || kept.builtFrom !== source || now - kept.at >= UNCHANGED_TAIL_REWRITE_MS) return false
-  return (await stampOf(sessionId)) === kept.stamp
+  return (await transcriptStamp(sessionId)) === kept.stamp
 }
 
 /** Bump when buildSessionTranscript or tailDigest changes what a tail holds: a restart then rebuilds every tail at once. */
@@ -275,7 +277,8 @@ export async function saveTranscriptExportMemo(now = Date.now()): Promise<void> 
   if (dirty) {
     dirty = false
     const tails: Record<string, WrittenTail> = {}
-    for (const [sid, t] of written) if (now - t.at < UNCHANGED_TAIL_REWRITE_MS) tails[sid] = t
+    // A tail only memory holds is not the file's: after a crash its session is built again.
+    for (const [sid, t] of written) if (now - t.at < UNCHANGED_TAIL_REWRITE_MS && !isWaitingStamp(t.stamp)) tails[sid] = t
     if (!(await writeAtomically(memoFile(), { version: 1, tails }))) dirty = true // the next pass tries again
   }
   if (headsDirty) {
@@ -290,14 +293,10 @@ export async function saveTranscriptExportMemo(now = Date.now()): Promise<void> 
 }
 
 async function writeAtomically(file: string, value: unknown): Promise<boolean> {
-  const tmp = `${file}.${process.pid}.tmp`
   try {
-    await fsp.mkdir(path.dirname(file), { recursive: true })
-    await fsp.writeFile(tmp, JSON.stringify(value), { mode: 0o600 })
-    await fsp.rename(tmp, file)
+    await writeTextFile(file, JSON.stringify(value), { mode: 0o600 })
     return true
   } catch {
-    await fsp.unlink(tmp).catch(() => {})
     return false
   }
 }

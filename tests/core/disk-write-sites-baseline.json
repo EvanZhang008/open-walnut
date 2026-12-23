@@ -235,7 +235,6 @@
   "src/core/time-tracking/timeline/meeting-context.ts": 1,
   "src/core/time-tracking/walnut-hosts.ts": 1,
   "src/core/transcript-archive-sweep.ts": 1,
-  "src/core/transcript-export-memo.ts": 1,
   "src/core/triage/runs.ts": 1,
   "src/core/trial-start/ticket.ts": 1,
   "src/core/usage/price-book.ts": 1,

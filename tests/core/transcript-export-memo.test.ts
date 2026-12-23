@@ -25,7 +25,7 @@ import { CLAUDE_HOME } from '../../src/constants.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { encodeProjectPath } from '../../src/core/session-history.js'
 import { exportSessionProjection, exportSessionTranscripts, readSessionTranscript, _resetTranscriptSweepForTesting } from '../../src/core/session-projection.js'
-import { transcriptCachePath, writeTranscriptCache } from '../../src/core/projection-cache.js'
+import { flushProjectionFiles, transcriptCachePath, writeTranscriptCache } from '../../src/core/projection-cache.js'
 import {
   archiveHeadOf, confirmedAt, noteTailWritten, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, UNCHANGED_TAIL_REWRITE_MS,
   _resetTranscriptExportMemoForTesting, _restartTranscriptExportMemoForTesting, _setTailSourceKeysForTesting,
@@ -61,6 +61,8 @@ describe('alive tails', () => {
 
     await fs.appendFile(jsonlPath(sid), line('assistant', 'Rolled out to the Acme fleet.') + '\n')
     await sweep()
+    // A live tail's file follows within TRANSCRIPT_FILE_GAP_MS, or at the stop (session-transcript-spaced.test.ts).
+    await flushProjectionFiles()
     expect(await ino(sid)).not.toBe(first)
     expect((await readSessionTranscript(sid))!.messages.at(-1)!.text).toBe('Rolled out to the Acme fleet.')
 

@@ -73,6 +73,7 @@ import { bus } from './event-bus.js'
 import { log } from '../logging/index.js'
 import { copyCallerCounter } from './observability/memory-ledger.js'
 import {
+  landTranscriptTail,
   legacyProjectionFilesEnabled,
   pickFresherEnvelope,
   PROJECTION_PUSH_MAX_BYTES,
@@ -1276,6 +1277,8 @@ export async function exportSessionTranscripts(): Promise<number> {
     const archives = new Map<string, ArchiveHead | null>()
     for (const s of projection.sessions) {
       if (s.process_status === 'running' || s.process_status === 'idle' || handedOver.has(s.id)) continue
+      // It stopped: the tail its last live pass built is its archive, in the file before anything reads it as one.
+      await landTranscriptTail(s.id)
       const archived = await archiveHeadOf(s.id, async () => parseTranscript(await readTranscriptCache(s.id)))
       archives.set(s.id, archived)
       if (refrozenFor.get(s.id) === s.last_active_at) continue
@@ -1363,7 +1366,9 @@ export async function exportSessionTranscripts(): Promise<number> {
           if (legacy) await refreshLegacyTranscript(s.id, transcript)
           continue
         }
-        await writeTranscriptCache(s.id, transcript)
+        // A live session's tail differs a little every minute: its file follows at most once per
+        // TRANSCRIPT_FILE_GAP_MS, the readers here and the push below take this one now.
+        await writeTranscriptCache(s.id, transcript, { spaced: alive })
         await noteTailWritten(s.id, digest, Date.now(), source)
         if (legacy) await writeJsonFile(path.join(SESSION_TRANSCRIPTS_DIR, `${s.id}.json`), transcript)
         pushProjectionToCloud('transcript-upsert', { sid: s.id, data: transcript })
