@@ -7,6 +7,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { fileMessage, type OrgThread, type ThreadClosed, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { settleLetterThread } from '../../../src/core/org/letter-thread-model.js'
+import { userWordsOf } from '../../../src/core/org/thread-row-words.js'
 import { planThreadWrites, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
 
 const AT = '2026-12-01T08:00:00.000Z'
@@ -82,18 +84,39 @@ describe('his reply on a closed card opens that card again', () => {
     expect(r.file.threads.find((t) => t.id === 'th-ab05')?.messages).toHaveLength(1)
   })
 
-  // Review 2026-12-20 B5: his letter answer with a note settled and closed the letter's thread; the note,
-  // filed as a letter message naming that thread, opened a new `follows` card beside it.
-  it('his letter answer\'s note lands on the letter\'s own thread: it stays closed, and no new card', () => {
-    const letter = bed('th-ab06', { how: 'acked', at: AT, by: 'human' }, { letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }], done: true } } as Partial<OrgThread>)
-    // The note comes with his answer, a minute after the settle closed it (a later one would find the record swept).
-    const r = fileMessage(file(letter), { text: 'Yes, and water them first.', via: 'letter', threadId: 'th-ab06', at: '2026-12-01T08:01:00.000Z', newThreadId: 'th-0e0002' })
-    expect(r.created).toBe(false)
-    expect(r.thread.id).toBe('th-ab06')
-    expect(r.thread.closed).toEqual(letter.closed)
-    expect(r.thread.follows).toBeUndefined()
-    expect(r.thread.messages.at(-1)?.text).toBe('Yes, and water them first.')
-    expect(r.file.threads.map((t) => t.id)).toEqual(['th-ab06'])
+  // His typed answer to a letter makes two writes with no order between them: the letter settles its thread, and his
+  // words are filed there. On 2026-12-20 (review B5) the words filed second left it closed, so the order decided
+  // whether he saw it closed or working (2026-12-22, main CI). Words he typed are the session's to work on: open and
+  // working in both orders, on the letter's own thread, with no new card beside it.
+  for (const [how, outcome] of [
+    ['his words alone', { kind: 'his', words: 'You wrote back: "Yes, and water them first."' }],
+    ['a button pick with a note', { kind: 'his', words: 'You answered: Yes (Yes, and water them first.)' }],
+  ] as const) {
+    it(`${how}: the letter's thread is open and working, the letter settled first or his words filed first`, () => {
+      const waiting = bed('th-ab06', undefined, { state: 'needs', ask: 'Plant the beds now?', letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }] } } as Partial<OrgThread>)
+      const settle = (f: ThreadsFile) => settleLetterThread(f, 'th-ab06', outcome, '2026-12-01T08:01:00.000Z')
+      const words = (f: ThreadsFile) => fileMessage(f, { text: 'Yes, and water them first.', via: 'letter', threadId: 'th-ab06', at: '2026-12-01T08:01:00.000Z', newThreadId: 'th-0e0002' })
+      const settled = settle(file(waiting))!
+      expect(settled.thread.closed).toMatchObject({ how: 'acked', by: 'human' })
+      const settleFirst = words(settled.file).file
+      const filed = words(file(waiting)).file
+      const wordsFirst = settle(filed)?.file ?? filed
+      for (const end of [settleFirst, wordsFirst]) {
+        expect(end.threads.map((t) => t.id)).toEqual(['th-ab06'])
+        const t = end.threads[0]!
+        expect(t.closed).toBeUndefined()
+        expect(t.state).toBe('working')
+        expect(t.messages.at(-1)?.text).toBe('Yes, and water them first.')
+      }
+    })
+  }
+
+  it('a bare button pick settles the letter\'s thread, and files no words that would open it', () => {
+    const waiting = bed('th-ab06', undefined, { state: 'needs', ask: 'Plant the beds now?', letter: { id: 'lt-garden1', task: 'garden', options: [{ id: 'yes', label: 'Yes' }] } } as Partial<OrgThread>)
+    expect(settleLetterThread(file(waiting), 'th-ab06', { kind: 'his', words: 'You answered: Yes' }, AT)!.thread).toMatchObject({ state: 'answered', closed: { how: 'acked', by: 'human' } })
+    const pick = (note: string) => `[Letter reply] Your user answered a letter you sent them.\n---letter-answer-abc123---\nletter: lt-garden1\nsubject: Beds\nanswer: Yes${note}\n---letter-answer-abc123--- (end of letter answer)`
+    expect(userWordsOf(pick(''), { inChat: false })).toBeNull()
+    expect(userWordsOf(pick('\nnote: Water them first.'), { inChat: false })?.text).toBe('Water them first.')
   })
 
   // Review 2026-12-20 C11: the turn's own done line, read before his reply came, must not close the card

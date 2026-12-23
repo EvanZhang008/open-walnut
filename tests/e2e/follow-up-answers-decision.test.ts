@@ -165,8 +165,12 @@ describe('the companion\'s relay of his Follow up answers the decision its threa
     expect(turns.map((t) => t.text)).toEqual(['Graft them on Saturday'])
     expect(turns[0].delivery).toMatchObject({ status: 'queued', sessionId: lead.sid })
     expect(awaitsUserDecision((await getLetter(letter))!)).toBe(false)
-    // The letter's thread ends as answered: his words settled the decision it asked.
-    await vi.waitFor(async () => expect((await threadOf(letterThreadId(letter)))?.state).toBe('answered'), { timeout: 10_000, interval: 200 })
+    // The letter no longer asks him, and the words he typed are the session's to work on: its thread is open and working,
+    // whichever of the settle and the filing came first (threads-model.ts fileMessage, 2026-12-22).
+    await vi.waitFor(async () => {
+      const t = await threadOf(letterThreadId(letter))
+      expect([t?.state, !!t?.closed]).toEqual(['working', false])
+    }, { timeout: 10_000, interval: 200 })
     // The turn's delivery is recorded only once the letter's delivery queued its row: that row, then the queue.
     await until(() => expect(rowsWith('Graft them on Saturday')).toHaveLength(1))
     const rows = rowsWith('Graft them on Saturday')

@@ -1559,15 +1559,10 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // a closed one once opened a new `follows` thread unless he closed it within 10 minutes or Walnut
   // settled it). A card merged or moved away lives on elsewhere: his words go there (the store follows
   // the id first: threads-store.ts fileThreadMessage; thread-capture.ts sends a moved one on).
-  // His letter answer on the letter's own thread is the word that settled and closed it (held-thread-model.ts
-  // settleHeldThread): filed there as its answer, it opens nothing again.
-  const settledByIt = input.via === 'letter' && !!named?.letter?.done;
-  if (named && settledByIt && named.closed && !named.movedTo && !named.mergedInto) {
-    // Its note lands there, the thread closed as it is: never a new card beside it (review 2026-12-20 B5).
-    const next: OrgThread = { ...named, messages: [...named.messages, message], updatedAt: input.at };
-    return { file: replace(file, next, input.at), thread: next, message, created: false, duplicate: false };
-  }
-  const reopened = !!named && !!named.closed && !named.movedTo && !named.mergedInto && !settledByIt;
+  // His words with a letter answer open the letter's thread too, whether the letter settled it before they came or
+  // after (held-thread-model.ts settleHeldThread leaves a working thread alone): the session still owes him the
+  // work. A bare button pick files no words (thread-row-words.ts letterWords), so it stays settled and closed.
+  const reopened = !!named && !!named.closed && !named.movedTo && !named.mergedInto;
   // Only the agent files his chat message (thread-agent-files.ts): no join for its timing or for a quote.
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
   // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: his act on that
