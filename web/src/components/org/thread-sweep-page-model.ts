@@ -12,7 +12,7 @@
  *
  * Pure: no React, no DOM.
  */
-import { FOLDED_GROUPS, FOR_HIM_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
+import { FOLDED_GROUPS, FOR_HIM_GROUPS, headOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { dayDate } from '@/utils/time';
 import { inOneRead } from '@open-walnut/thread-view';
@@ -25,8 +25,8 @@ export const SWEEP_GROUP_ORDER: readonly ThreadGroup[] = [...FOR_HIM_GROUPS, ...
 export type SweepHeld = 'whole' | 'part';
 
 /**
- * The group a held card counts in once its press took it out of the two groups for him: any group
- * that is neither (the count reads only Needs you and For your information by name).
+ * The group a held card counts in once its press took it out of the group for him: any other one
+ * (the count reads only `needs` and `read` by name).
  */
 const PRESSED_GROUP: ThreadGroup = 'known';
 
@@ -61,8 +61,9 @@ export function drawnSweepCards(d: SweepDrawn): { cards: SweepCard[]; whole: Set
       if (held && !row) continue;
       const t = row ?? drawn;
       if (held === 'whole') whole.add(t.id);
-      // His press took it out of the groups for him unless it still waits on his decision.
-      const group = !held || !(FOR_HIM_GROUPS as readonly ThreadGroup[]).includes(g) ? g : g === 'needs' && t.state === 'needs' ? g : PRESSED_GROUP;
+      // Needs you holds both his decisions and what he has to read (headOf); the count tells them apart by the row's own state.
+      // His press took a card out of the group for him unless it still waits on his decision.
+      const group: ThreadGroup = headOf(g) !== 'needs' ? g : t.state === 'needs' ? 'needs' : held ? PRESSED_GROUP : 'read';
       cards.push({ t, group, shown: d.shown(drawn), ...(t.owner ? {} : { shared: d.shared }) });
     }
   }

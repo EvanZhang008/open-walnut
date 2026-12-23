@@ -396,10 +396,10 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
  * - waits on someone else (`pending`: handed to a team or something outside, a quiet thread, or
  *   placed in Waiting or Working after his Acknowledge): In progress, never Done; the node's first
  *   post or a summary line there is no news for him (the old list's rule), so only unread words under
- *   his own message (a result, or interim words with news) keep it For your information. His Acknowledge itself (Acknowledged, the node deciding, or placed to close) is Done;
+ *   his own message (a result, or interim words with news) keep it his to read (`fyi`). His Acknowledge itself (Acknowledged, the node deciding, or placed to close) is Done;
  * - the node says it works on it (`new`, `working`): In progress;
  * - the node says it waits on him (`needs` with no decision stored: a question in its words): Needs you,
- *   For your information while words there are unread; when an older request holds the decision, that
+ *   his to read (`fyi`) while words there are unread; when an older request holds the decision, that
  *   one is the thread's Needs you and this one keeps its own status;
  * - its decision is asked in a task (`askedIn`, not answered yet): In progress, the task has it;
  * - the result is in (`answered`) and he read it: Done.
@@ -407,13 +407,13 @@ export function requestsOf(t: RequestThread): ThreadRequestView[] {
  */
 export function openThreadStatus(s: RequestStatus, replies: readonly ThreadReply[], t: RequestThread, olderNeeds = false): RequestStatus {
   if (t.closed || s === 'needs') return s;
-  // The node says it waits on him: Needs you, or For your information while his words there are unread
+  // The node says it waits on him: Needs you, or his to read (`fyi`) while his words there are unread
   // (an older request holding the decision is the thread's Needs you: this one keeps its own status).
   if (t.state === 'needs' && olderNeeds) return s;
   // A decision held on it (a task's held ask, or choices) is Needs you, words unread there or not: the held
   // ask is read onto the thread with no reply of its own (thread-report-ask.ts withHeldAsk), so no standing
-  // ask says it (2026-12-18: the task asked again after his answered question, and the card read For your
-  // information). Not `ask`: that is the thread's request line, set on most threads, plain words included.
+  // ask says it (2026-12-18: the task asked again after his answered question, and the card read as his
+  // to read only). Not `ask`: that is the thread's request line, set on most threads, plain words included.
   if (t.state === 'needs' && !(t.askedIn && !t.askedIn.answered)) return s === 'fyi' && !t.heldAsk && !t.options?.length ? s : 'needs';
   if (s === 'working') return s;
   if (t.askedIn && !t.askedIn.answered) return s === 'done' ? 'working' : s;
@@ -423,7 +423,7 @@ export function openThreadStatus(s: RequestStatus, replies: readonly ThreadReply
     const to = placedSinceAck(t)?.to;
     if (s === 'done' && (resultOver(t as Parameters<typeof resultOver>[0]) || (to !== 'waiting' && to !== 'working'))) return s;
   }
-  // Only words under his own message keep it For your information there (the old list's hasUnreadReply:
+  // Only words under his own message keep it his to read there (the old list's hasUnreadReply:
   // each message of his shows its own reply, a result or interim words with news); the node's first
   // post and a summary line are no news on a thread someone else has.
   return s === 'fyi' && replies.some((r) => !r.acted && (r.kind === 'answer' || (r.kind === 'update' && r.from === 'answer'))) ? s : 'working';

@@ -2,15 +2,15 @@
  * A node closes its own finished thread without his click (experiment threads_node_closes_finished,
  * src/core/org/thread-node-close.ts), on a lead's Threads.
  *
- * The lead keeps three cards: one answered (a result in For your information), one waiting on his
+ * The lead keeps three cards: one answered (a result in Needs you), one waiting on his
  * decision (Needs you), and one whose newest question of his has no answer yet.
  *  1. The lead closes the answered one with its reason, through its own session: with no click of
- *     his, the card leaves For your information and shows in Done, its closed line saying why, with
+ *     his, the card leaves Needs you and shows in Done, its closed line saying why, with
  *     no Acknowledge.
  *  2. The lead's close of the decision card and of the card with his open question are refused, and
  *     both stay where they were.
  *  3. With the Done group not drawn (threads_done_group off on the page), a card the lead closes
- *     leaves For your information for Closed with its reason, never back in the list it left.
+ *     leaves Needs you for Closed with its reason, never back in the list it left.
  *  4. With threads_ack_stays on (production's switches), five closes 2 s apart: each card stays greyed
  *     in its place saying who closed it, why and where it went, with Reopen, and no other card moves;
  *     at the stay's end (the list's one timer) they leave one "5 moved to Done" line with its Show.
@@ -22,7 +22,6 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
 import { RING_AFTER_GONE } from '../../../web/src/components/org/stay-words'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
@@ -129,13 +128,13 @@ test.afterAll(async ({ request }) => {
   for (const id of made.reverse()) await removeTask(request, id)
 })
 
-test('the lead closes its finished card: it leaves For your information for Done with its reason, no Acknowledge, no click of his', async ({ page, request }) => {
+test('the lead closes its finished card: it leaves Needs you for Done with its reason, no Acknowledge, no click of his', async ({ page, request }) => {
   await pinPageFlags(page, PAGE)
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  const read = group(page, 'read')
-  await expect(read.getByTestId('org-thread-group-head')).toContainText(FOR_INFO_LABEL, { timeout: 15_000 })
+  const read = group(page, 'needs')
+  await expect(read.getByTestId('org-thread-group-head')).toContainText('Needs you', { timeout: 15_000 })
   await expect(read.locator(`[data-thread-id="${th(1)}"]`)).toHaveCount(1)
   await expect(group(page, 'needs').locator(`[data-thread-id="${th(2)}"]`)).toHaveCount(1)
   await shot(page, '1-before', group(page, 'needs'))
@@ -180,12 +179,12 @@ test('a decision card and a card with his open question are refused and stay', a
   await shot(page, '3-refused-stay', cardOf(page, 2))
 })
 
-test('with the Done group not drawn, the closed card goes to Closed with its reason, never back in For your information', async ({ page, request }) => {
+test('with the Done group not drawn, the closed card goes to Closed with its reason, never back in Needs you', async ({ page, request }) => {
   await pinPageFlags(page, { ...PAGE, threads_done_group: false })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  const read = group(page, 'read')
+  const read = group(page, 'needs')
   await expect(read.locator(`[data-thread-id="${th(4)}"]`)).toHaveCount(1, { timeout: 15_000 })
   const closed = await nodeClose(request, 4, { close: 'acked', close_why: 'The mint bed is mulched and watered in.' })
   expect(closed.status(), await closed.text()).toBe(200)
@@ -201,12 +200,12 @@ test('with the Done group not drawn, the closed card goes to Closed with its rea
   await shot(page, '4-no-done-group-closed', shut)
 })
 
-/** Where each card of For your information stands in the list (its top less the list's), by thread id. */
+/** Where each card of Needs you stands in the list (its top less the list's), by thread id. */
 async function tops(page: Page): Promise<Record<string, { top: number; height: number }>> {
   return page.evaluate(() => {
     const root = document.querySelector('[data-testid="org-thread-groups"]')!.getBoundingClientRect().top
     const out: Record<string, { top: number; height: number }> = {}
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])'))) {
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"]:not([data-copy])'))) {
       const box = el.getBoundingClientRect()
       out[el.dataset.threadId!] = { top: box.top - root, height: box.height }
     }
@@ -235,9 +234,9 @@ async function endStay(page: Page): Promise<void> {
   expect(count).toBeGreaterThan(0)
 }
 
-const greyed = (page: Page, n: number) => group(page, 'read').locator(`[data-testid="org-thread"][data-thread-id="${th(n)}"][data-ack-stay]`)
+const greyed = (page: Page, n: number) => group(page, 'needs').locator(`[data-testid="org-thread"][data-thread-id="${th(n)}"][data-ack-stay]`)
 
-/** The lead closes `n` while the page reads on: the card stays greyed in For your information with its words and Reopen. */
+/** The lead closes `n` while the page reads on: the card stays greyed in Needs you with its words and Reopen. */
 async function closeAndSeeGreyed(page: Page, request: APIRequestContext, n: number, why = `Row ${n} is thinned and weeded.`): Promise<void> {
   const r = await nodeClose(request, n, { close: 'acked', close_why: why })
   expect(r.status(), await r.text()).toBe(200)
@@ -258,7 +257,7 @@ test('with the stays on, five closes 2 s apart stay greyed with their reasons, t
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  const read = group(page, 'read')
+  const read = group(page, 'needs')
   const five = [10, 11, 12, 13, 14]
   for (const n of [...five, 15]) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
   let greyMove = 0
@@ -304,12 +303,12 @@ test('with the stays on, Reopen on a greyed card brings it back open', async ({ 
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  await expect(group(page, 'read').locator(`[data-thread-id="${th(15)}"]`)).toHaveCount(1, { timeout: 15_000 })
+  await expect(group(page, 'needs').locator(`[data-thread-id="${th(15)}"]`)).toHaveCount(1, { timeout: 15_000 })
   // A reason too long for the label's three lines: it is cut there and read whole on hover.
   await closeAndSeeGreyed(page, request, 15, 'Row 15 is thinned to one seedling every ten centimetres, weeded by hand along both edges, watered in from the rain barrel, mulched with straw against slugs, and netted against the pigeons.')
   await shot(page, '8-greyed-reopen', greyed(page, 15))
   await greyed(page, 15).getByTestId('thread-stay-gone-key').click()
-  const card = group(page, 'read').locator(`[data-testid="org-thread"][data-thread-id="${th(15)}"]`)
+  const card = group(page, 'needs').locator(`[data-testid="org-thread"][data-thread-id="${th(15)}"]`)
   await expect(card).toHaveCount(1)
   await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
   await expect(card.getByTestId('thread-ack-stay-label')).toHaveCount(0)
@@ -325,7 +324,7 @@ test('with the stays on, three closes leave three "Moved to Done" lines', async 
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  const read = group(page, 'read')
+  const read = group(page, 'needs')
   for (const n of [16, 17, 18]) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
   for (const n of [16, 17, 18]) await closeAndSeeGreyed(page, request, n)
   const before = await tops(page)
@@ -345,7 +344,7 @@ test('with the stays off, five closes 2 s apart leave their lines at once, folde
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  const read = group(page, 'read')
+  const read = group(page, 'needs')
   const five = BEDS.slice(1, 6).map(([n]) => n)
   for (const n of five) await expect(read.locator(`[data-thread-id="${th(n)}"]`)).toHaveCount(1, { timeout: 15_000 })
   // The page reads on as each close comes, 2 s apart as in the test above, so each comes in a read of

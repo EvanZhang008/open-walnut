@@ -101,8 +101,8 @@ describe('each word a card shows starts open or folded', () => {
     const src = read('web/src/components/org/thread-badge.ts')
     const body = src.slice(src.indexOf('export function threadBadge('))
     const returns = [...body.slice(0, body.indexOf('\n}\n')).matchAll(/return \{([^}]*)\}/g)].map((m) => m[1])
-    expect(returns.map((r) => (/stands/.test(r) ? 'stands' : /TRIAGE_LABEL/.test(r) ? 'triage' : /FOR_INFO_LABEL/.test(r) ? 'for-info' : /groupLabel\(group\)/.test(r) ? 'group' : `unknown: ${r}`)))
-      .toEqual(['stands', 'triage', 'for-info', 'group'])
+    expect(returns.map((r) => (/stands/.test(r) ? 'stands' : /TRIAGE_LABEL/.test(r) ? 'triage' : /STATUS5_WORDS\.read/.test(r) ? 'to-read' : /groupLabel\(group\)/.test(r) ? 'group' : `unknown: ${r}`)))
+      .toEqual(['stands', 'triage', 'to-read', 'group'])
     // No other word: every CARD_STARTS key is a group, a `-unread` of a stands group, or triage.
     expect(Object.keys(CARD_STARTS).sort()).toEqual([...THREAD_GROUPS, ...stands.map((s) => `${s}-unread`), 'triage'].sort())
   })

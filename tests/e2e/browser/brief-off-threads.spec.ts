@@ -115,7 +115,7 @@ test('a lead\'s Org page: no Brief tab, its Threads by state, and the Board\'s c
   await expect(page.getByTestId('org-top-task')).toBeVisible()
   await expect(page.getByTestId('org-top-brief')).toHaveCount(0)
 
-  // 2. In their groups: Needs you with the choice's card, Done, Working folded.
+  // 2. In their groups: Needs you with the choice's card and the result to read, Working folded.
   await expect(page.getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
   const needs = group(page, 'needs')
   await expect(needs.getByTestId('org-thread-group-head')).toContainText('Needs you')
@@ -130,11 +130,10 @@ test('a lead\'s Org page: no Brief tab, its Threads by state, and the Board\'s c
   await expect(answer.locator('[data-testid="org-answer-option"][data-value="later"]')).toHaveClass(/btn-primary/)
   await expect(answer.locator('[data-testid="org-answer-option"][data-value="now"]')).toHaveText('This week')
   await expect(card.getByTestId('org-thread-ack')).toHaveCount(0)
-  // Done: the lead's answered thread, its result waiting on the card.
-  const read = group(page, 'read')
-  await expect(read.getByTestId('org-thread-group-head')).toContainText('Done')
+  // Beside it the lead's answered thread, its result waiting on the card.
+  const read = needs.locator('[data-testid="org-thread"]', { hasText: READ_TITLE })
   await expect(read.getByTestId('org-thread-title')).toHaveText(READ_TITLE)
-  await expect(read.getByTestId('org-thread-state')).toHaveText('Done')
+  await expect(read.getByTestId('org-thread-state')).toHaveText('Need you to read')
   const working = group(page, 'working')
   await expect(working.getByTestId('org-thread-group-count')).toHaveText('1')
   await expect(working).toHaveAttribute('data-open', 'false')

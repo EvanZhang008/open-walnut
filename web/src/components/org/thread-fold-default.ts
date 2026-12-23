@@ -26,7 +26,7 @@ export function cardWord(b: ThreadBadge): CardWord {
 }
 
 /**
- * How each word starts. Open: a decision of his (Needs you), a result for his information (Done / For your information),
+ * How each word starts. Open: a decision of his (Needs you), a result he has to read,
  * and Pending triage, whose cards keep how they showed before this rule. Folded: the agent's move or
  * nothing of his (Working, Waiting, Acknowledged, the finished Done, Closed, Archived), a Waiting or
  * Working card with an unread reply too: its line says the news (thread-fold.tsx).

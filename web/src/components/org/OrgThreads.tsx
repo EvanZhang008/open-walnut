@@ -784,7 +784,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
     const id = window.setTimeout(() => setTick((n) => n + 1), Math.max(0, triageNext - Date.now()) + 50);
     return () => window.clearTimeout(id);
   }, [triageNext]);
-  // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
+  // What he decides and what he reads under one head, Needs you (drawnGroups).
   // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
   const drawnPlaces = useRef<DrawnPlaces | null>(null);
   const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, greyed.stays, writing]), all, placed);

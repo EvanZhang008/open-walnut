@@ -1,6 +1,6 @@
 /**
  * A thread never reaches him answered with nothing to read. 2026-12-11, production: a subject a node
- * opened itself (no message of his, no request) went to For your information with no description and
+ * opened itself (no message of his, no request) went to the results group with no description and
  * no answer: its status line's words went to the latest line only, and nothing asked for a description
  * on a thread with no message of his (the only check, answerInReply, looks at his newest message).
  * Three older cards were opened answered by the open door with no summary at all.

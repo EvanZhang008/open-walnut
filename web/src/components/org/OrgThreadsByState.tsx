@@ -1,6 +1,6 @@
 /**
  * A node's Threads in their groups (core/org/thread-groups.ts), wherever the list is drawn: which
- * places group, and under which switches, is one rule (thread-list-place.ts). Needs you and Done come first and are always open (FOR_HIM_GROUPS); Working,
+ * places group, and under which switches, is one rule (thread-list-place.ts). Needs you comes first and is always open (what he decides and what he reads, one head: thread-groups.ts headOf); Working,
  * Waiting / Snoozed, Acknowledged, Closed and Archived follow, each folded to one line with its
  * count until he opens it (FOLDED_GROUPS). No row of chips by state (2026-11-21, the user: "the default is
  * the view you need: Needs you first, then Done, and the rest auto collapsed"; a filter row whose
@@ -17,7 +17,7 @@
  * A card that leaves a group on screen leaves a line in its place for a few seconds (thread-moves.ts).
  *
  * With every group folding (experiment threads_fold_by_state, `foldsOn`; thread-group-folds.ts):
- * Needs you and For your information first, open at first but folding by their heads too, then Watching and
+ * Needs you first (what he decides and what he reads, one head), open at first but folding by its head too, then Watching and
  * the other groups folded, then Pending triage last. Which groups show their cards is the list's
  * (`shown`, useThreadListFolds.ts), his choice kept; a folded head carries the unread dot when
  * something in it is for him.
@@ -141,7 +141,7 @@ export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsO
   groups: Record<ThreadGroup, OrgThread[]>;
   /** The cards that still need him (thread-needs-him.ts): the heads of the two groups for him count theirs. None given: every head counts its cards. */
   needs?: ReadonlySet<string> | null;
-  /** The groups whose cards are drawn: Needs you and Done always, a folded one he opened (useThreadListFolds.ts). */
+  /** The groups whose cards are drawn: Needs you always, a folded one he opened (useThreadListFolds.ts). */
   shown: ReadonlySet<ThreadGroup>;
   /** Every group folds, Pending triage last (threads_fold_by_state). */
   foldsOn?: boolean;
@@ -215,7 +215,7 @@ export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsO
     const items: ReactNode[] = open ? feedItems(list, feed, (t) => card(t)) : [];
     for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} said={m.ids ? null : movesSaid?.(m) ?? null} />);
     const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
-    // Needs you and For your information say how many of their cards still need him: the tab's number in two parts.
+    // Needs you says how many of its cards still need him: the tab's number.
     const counted = needs && FOR_HIM_GROUPS.includes(g) ? { needs: needsAmong(list, needs) } : {};
     return (
       <section

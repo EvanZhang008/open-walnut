@@ -6,7 +6,7 @@
  * threadGroupWhy, web thread-card-boxes-model.ts, thread-card-ack.ts):
  *
  *  - every box kind (BOX_KINDS), every group (THREAD_GROUPS) and every reason a card is drawn in the
- *    results group (READ_REASONS, and the finished kind drawn inside it) has a row in the tables below,
+ *    results group (READ_REASONS), and the finished kind, has a row in the tables below,
  *    checked against the source's own lists, so a new one fails until it says what offers him a button;
  *  - over generated threads (states, answers of every kind, read or not, his follow-ups, a box's
  *    question, a description, words from before the recorded moment): a card drawn in the results group
@@ -78,14 +78,14 @@ describe('the tables cover the source', () => {
     expect(Object.keys(GROUP_CASES).sort()).toEqual([...THREAD_GROUPS].sort())
     expect(Object.keys(READ_CASES).sort()).toEqual([...Object.keys(READ_REASONS), 'finished_in_done'].sort())
   })
-  it('the results group is entered only through its reasons (`reads`), and the web draws only the finished kind inside it', () => {
+  it('the results group is entered only through its reasons (`reads`), and the web draws all of it under Needs you, never the finished kind', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-groups.ts'), 'utf8')
     expect(src.match(/group: 'read'/g)).toHaveLength(1)
     expect(src).toMatch(/const reads = \(why: ReadReason\): GroupWhy => \(\{ group: 'read', why \}\)/)
     expect(src).not.toMatch(/only\('read'\)/)
     const drawn = /export function drawnGroups[\s\S]*?\n\}/.exec(src)![0]
-    expect(drawn.match(/read: /g)).toHaveLength(1)
-    expect(drawn).toMatch(/\[\.\.\.groups\.read, \.\.\.groups\.finished\]/)
+    expect(drawn).toMatch(/needs: orderedForHim\(\[\.\.\.groups\.needs, \.\.\.groups\.read\]\), read: \[\]/)
+    expect(drawn).not.toMatch(/finished/)
   })
 })
 
@@ -284,14 +284,14 @@ describe('every card and box offers what it must (generated threads)', () => {
     expect(loose).toEqual([])
   })
 
-  it('the finished kind drawn inside the results group keeps an Acknowledge', () => {
+  it('the finished kind, drawn in the folded Done, keeps an Acknowledge', () => {
     setDoneKindRead(() => ({ counts: true, group: false }))
     try {
       const t = { id: 'th-000000a11002', title: 'The shed door', state: 'answered', createdAt: T0, updatedAt: T1, doneAt: T1,
         messages: [{ id: 'tm-q9', at: T0, text: 'paint the shed door', via: 'chat', readsNothing: true, answer: { text: 'Painted green.', at: T1, part: true } }] } as unknown as T
       const groups = groupThreads([t], NOW)
       expect(groups.finished).toHaveLength(1)
-      expect(drawnGroups(groups).read).toHaveLength(1)
+      expect(drawnGroups(groups)).toBe(groups)
       expect(ackOffer(t, cardView(t, new Set(), { reply: true }), boxesOf(t), GATES)).not.toBeNull()
     } finally { setDoneKindRead(() => ({ counts: false, group: false })) }
   })

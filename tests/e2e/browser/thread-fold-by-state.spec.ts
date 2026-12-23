@@ -150,7 +150,7 @@ test('quiet cards start folded, his Show and x win and are kept, a card that nee
   await expect(folded(old)).toBeVisible()
   await expect(old).not.toHaveAttribute('data-fold-default', 'true')
   // The counts do not change: the Waiting cards with a reply still count among the cards for him.
-  const forHim = rail.locator('section[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread-group-count"]')
+  const forHim = rail.locator('section[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread-group-count"]')
   const countBefore = await forHim.count() ? await forHim.textContent() : null
   await shot(rail, 'on-folded-1440')
   // The whole window, and the rail at 800 wide, with the folded Waiting lines in view: each part of

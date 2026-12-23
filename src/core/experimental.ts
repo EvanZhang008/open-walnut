@@ -604,8 +604,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_done_group',
     name: 'Done threads in a folded group',
-    description: 'With "Threads with nothing left for you close" on, a thread its agent marked done (nothing for you to review) leaves the main list for a Done group of its own, folded until you open it, above Closed; a thread whose result you still have to review reads "For your information". Off: a done thread stays in the main list, as before, until it closes.',
-    summary: 'Done threads move to a folded Done group; results to look at read For your information.',
+    description: 'With "Threads with nothing left for you close" on, a thread its agent marked done (nothing for you to review), or whose result you have read, goes to a Done group, folded until you open it, above Closed; a thread whose result you still have to read stays in Needs you. Off: a result you have read reads Acknowledged instead.',
+    summary: 'Done threads move to a folded Done group; results to look at stay in Needs you.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,
@@ -1042,8 +1042,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_fold_by_state',
     name: 'Thread cards and groups fold, quiet ones start folded',
-    summary: 'Needs you and For your information start open; other cards and groups start folded, Pending triage last.',
-    description: 'Every thread card in a Threads list folds to one line with its close key and opens again with Show, whatever its state. A card starts open when it needs you, is yours to review, waits in Pending triage or has an approval waiting on it; a card that reads Working, Waiting, Acknowledged, Done or Closed starts as one line, a Waiting or Working card with a reply you have not read too, its line showing the newest words and an unread dot. Your own Show or fold on a card wins and is kept until the card changes its word or asks something new, which brings back the default. The groups of a Threads list fold the same way: Needs you and For your information come first and start open, Watching and the other groups follow folded, and Pending triage comes last, folded too, a message you send opening it for that visit; every group folds and opens by its head and keeps your choice, and a folded head shows its count and an unread dot when something in it is for you. The top of a chat keeps its own fold. Off: a card is drawn whole until you fold it, and the groups keep their order and folds, as before.',
+    summary: 'Needs you starts open; other cards and groups start folded, Pending triage last.',
+    description: 'Every thread card in a Threads list folds to one line with its close key and opens again with Show, whatever its state. A card starts open when it needs you, is yours to review, waits in Pending triage or has an approval waiting on it; a card that reads Working, Waiting, Acknowledged, Done or Closed starts as one line, a Waiting or Working card with a reply you have not read too, its line showing the newest words and an unread dot. Your own Show or fold on a card wins and is kept until the card changes its word or asks something new, which brings back the default. The groups of a Threads list fold the same way: Needs you comes first and starts open, holding what you decide and what you read, Watching and the other groups follow folded, and Pending triage comes last, folded too, a message you send opening it for that visit; every group folds and opens by its head and keeps your choice, and a folded head shows its count and an unread dot when something in it is for you. The top of a chat keeps its own fold. Off: a card is drawn whole until you fold it, and the groups keep their order and folds, as before.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,
@@ -1113,7 +1113,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'threads_ack_every_card',
     name: 'Every card with words you have not read has an Acknowledge',
     summary: 'On the Threads list, a card with a reply you have not read always has an Acknowledge, whatever its state.',
-    description: 'On the Threads list, every card that shows words for you that you have not read offers an Acknowledge, whatever the thread\'s state: Working, Waiting, acknowledged, answered, waiting on your decision, or closed by its agent. Each reply keeps its own Acknowledge where it has one; a card whose unread words have none gets one Acknowledge of its own that reads exactly those words. It only marks them read: it never closes the thread and never changes its state, and a decision is still answered only by its choices. The card greys in place with Undo, as any Acknowledge does, and leaves For your information once nothing on it is unread. A card in For your information starts open, so its Acknowledge is never behind a folded line. Off: as before, a card still at work or closed can have words for you with no Acknowledge.',
+    description: 'On the Threads list, every card that shows words for you that you have not read offers an Acknowledge, whatever the thread\'s state: Working, Waiting, acknowledged, answered, waiting on your decision, or closed by its agent. Each reply keeps its own Acknowledge where it has one; a card whose unread words have none gets one Acknowledge of its own that reads exactly those words. It only marks them read: it never closes the thread and never changes its state, and a decision is still answered only by its choices. The card greys in place with Undo, as any Acknowledge does, and leaves Needs you once nothing on it is unread. A card you have to read starts open, so its Acknowledge is never behind a folded line. Off: as before, a card still at work or closed can have words for you with no Acknowledge.',
     default: false,
     inThreadsSet: true,
   },
@@ -1128,7 +1128,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_requests',
     name: 'Threads keep numbered requests and replies',
-    description: 'Each thread gets a number (T12), each request in it (your message, or the first post an agent, cron job or trigger opened it with) a number on its agent that never changes (#57), and every reply of the agent is kept under the request it answers with a name that never changes (A1, A2; the next round of the same thread B1, B2). What you act on (an Acknowledge, a reply in a box, a choice, a close) is kept on those replies, and each request has one status (Needs you, For your information, In progress, Done) from one rule. Every message of a thread, yours and the agent\'s, also gets its number in that thread (#1, #2) and each reply an id. Threads written before are numbered at their next change. Nothing on screen changes yet. Off: nothing new is written; what was written is kept and ignored. It is not part of Threads when you turn them on, since it numbers and rewrites the threads on disk: it is set in config.yaml (experimental.threads_requests) or by "Every experiment on".',
+    description: 'Each thread gets a number (T12), each request in it (your message, or the first post an agent, cron job or trigger opened it with) a number on its agent that never changes (#57), and every reply of the agent is kept under the request it answers with a name that never changes (A1, A2; the next round of the same thread B1, B2). What you act on (an Acknowledge, a reply in a box, a choice, a close) is kept on those replies, and each request has one status (Needs you, Need you to read, In progress, Done) from one rule. Every message of a thread, yours and the agent\'s, also gets its number in that thread (#1, #2) and each reply an id. Threads written before are numbered at their next change. Nothing on screen changes yet. Off: nothing new is written; what was written is kept and ignored. It is not part of Threads when you turn them on, since it numbers and rewrites the threads on disk: it is set in config.yaml (experimental.threads_requests) or by "Every experiment on".',
     summary: 'Threads keep numbered requests and named replies underneath; nothing on screen changes yet.',
     default: false,
     inThreadsSet: false,
@@ -1145,7 +1145,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_node_closes_finished',
     name: 'Finished threads close without your click',
-    description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; nothing is marked as read for you. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in For your information. Off: a node closes a thread only after you reacted to it, as before.',
+    description: 'A node (Main, a lead, a task) may close a thread of its own that is finished or no longer valid without waiting for your Acknowledge, saying in one line why it is over. It goes to your Done group with that line, still readable with its result; nothing is marked as read for you. It is refused while the thread waits on your decision or holds a question of yours without its answer, and a node never closes another node\'s thread this way. An answer you asked for and should read stays in Needs you. Off: a node closes a thread only after you reacted to it, as before.',
     summary: 'A node closes its own finished thread with a one-line reason; it goes to Done without your click.',
     default: false,
     inThreadsSet: true,

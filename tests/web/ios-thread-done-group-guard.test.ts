@@ -39,7 +39,8 @@ describe('the phone reads the web\'s Threads groups and words', () => {
     expect(cases, 'OrgThreadModel.Group').not.toBeNull()
     expect(cases![1]!.split(/,\s*/)).toEqual([...THREAD_GROUPS])
     const labels = Object.fromEntries([...MODEL.matchAll(/case \.([a-z]+): return "([^"]+)"/g)].map((m) => [m[1], m[2]]))
-    for (const g of THREAD_GROUPS) expect(labels[g], `the phone's word for ${g}`).toBe(THREAD_GROUP_LABELS[g])
+    // `read` stands under Needs you on both; with the two switches off the phone alone still draws it as a Done of its own.
+    for (const g of THREAD_GROUPS) expect(labels[g], `the phone's word for ${g}`).toBe(g === 'read' ? 'Done' : THREAD_GROUP_LABELS[g])
   })
 
   it('one group for him, Needs you, whose cards say to read or to decide, by the web\'s switches', () => {

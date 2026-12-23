@@ -289,7 +289,7 @@
 .org-threads-closed-toggle { align-self: flex-start; }
 
 /* Threads in their groups (experiment brief_off, components/org/OrgThreadsByState.tsx): a heading
-   per group; Needs you and Done open, the rest a fold (the shared Disclosure, its count trailing)
+   per group; Needs you open, the rest a fold (the shared Disclosure, its count trailing)
    until opened. */
 .org-thread-groups { display: flex; flex-direction: column; gap: 6px; }
 .org-thread-group { display: flex; flex-direction: column; gap: 8px; }

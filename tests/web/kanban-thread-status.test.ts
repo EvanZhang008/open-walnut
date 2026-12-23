@@ -15,9 +15,9 @@ const turnEnded: KanbanStatus = { text: 'Turn ended', tone: 'green', kind: 'turn
 const thread = (state: 'needs' | 'read' | 'working' | 'waiting') => ({ state, id: 'th-1', title: 'Pick the seed tray size' });
 
 describe('the chip from the task\'s threads', () => {
-  it('names the thread state and the thread, in the words his Threads use (a result for him reads Done)', () => {
+  it('names the thread state and the thread, in the words his Threads use (a result for him is Needs you too)', () => {
     expect(threadCardStatus(idle, thread('needs'))).toMatchObject({ text: 'Needs you: Pick the seed tray size', tone: 'red', kind: 'thread' });
-    expect(threadCardStatus(idle, thread('read'))).toMatchObject({ text: 'Done: Pick the seed tray size', tone: 'red', kind: 'to-read' });
+    expect(threadCardStatus(idle, thread('read'))).toMatchObject({ text: 'Needs you: Pick the seed tray size', tone: 'red', kind: 'to-read' });
     expect(threadCardStatus(idle, thread('working'))).toMatchObject({ text: 'Working: Pick the seed tray size', tone: 'green', kind: 'thread' });
     expect(threadCardStatus(idle, thread('waiting'))).toMatchObject({ text: 'Waiting: Pick the seed tray size', tone: 'grey' });
   });

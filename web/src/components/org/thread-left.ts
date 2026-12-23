@@ -15,7 +15,7 @@
  * Pure: the store holds the marks and its own timers.
  */
 import { changedForHimAt, listedForHim, nodeShared, sharedAnswers } from '@open-walnut/thread-view';
-import { doneGroupShown, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
+import { headOf, threadGroupOf, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { ackAnswersOn, ackClosesCard, ackOwedState } from '../../../../src/core/org/thread-answer-ack';
 
@@ -77,17 +77,16 @@ export function answersReadOn(t: OrgThread, seen: readonly AckSeen[], at: string
   return state ? { ...t, messages: acked.messages, ...read, state, updatedAt: at } : { ...t, messages: acked.messages, ...read };
 }
 
-/** The group `t` is drawn in among `rows` (Done holds the finished kind unless its own group is shown: drawnGroups). Pure but for the switches. */
+/** The head `t` is drawn under among `rows` (headOf): from his to decide to his to read is no move. Pure but for the switches. */
 function drawnGroupOf(t: OrgThread, rows: readonly OrgThread[], now: number): ThreadGroup {
   const listed = listedForHim(rows, now).some((x) => x.id === t.id);
-  const g = threadGroupOf(t, listed, now, undefined, undefined, nodeShared(rows));
-  return g === 'finished' && !doneGroupShown() ? 'read' : g;
+  return headOf(threadGroupOf(t, listed, now, undefined, undefined, nodeShared(rows)));
 }
 
 /**
  * Reading `seen` takes the card from where it is drawn, by the card's own facts: it closes (his
  * Acknowledge, the last entry read), or what kept it in its group goes (the one unread answer that
- * kept a card at work in For your information: it moves to Working). His click is then the card's leave, one
+ * kept a card at work in Needs you: it moves to Working). His click is then the card's leave, one
  * close of the whole card from the click, never the answer's first and the card's a moment later
  * when the server's answer moves it (2026-12-05, a live recording: the answer grey, the whole card
  * grey about 340 ms later, gone after about 4.1 s, two report rows). Another unread answer on the

@@ -3,7 +3,7 @@
  * threads_complete_task_closes; 2026-12-10, the user, paraphrased: a card whose matter clearly
  * changed status and is no longer valid may be closed directly; and his older rule: an answer he
  * has not acknowledged must not vanish). A task that completed has its session stopped, so nobody
- * is left to close its finished cards (thread-node-close.ts): they stood in For your information
+ * is left to close its finished cards (thread-node-close.ts): they stood in the results group
  * waiting for his Acknowledge, many for days.
  *
  * Walnut closes thread `t` of task `task` when ALL hold:

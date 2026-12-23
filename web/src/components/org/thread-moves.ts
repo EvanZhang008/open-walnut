@@ -2,7 +2,7 @@
  * A card that leaves a group on screen leaves a line in its place (2026-11-21, a review on his
  * data: his reply, a choice or Reopen moved a card to another group out of view with no word):
  * "Moved to Working “<title>” Show" for a few seconds, Show opening that group's fold and bringing
- * the card into view. On screen: Needs you and Done always, a folded group only while he opened it
+ * the card into view. On screen: Needs you always, a folded group only while he opened it
  * (OrgThreadsByState). One mechanism for
  * every move (his reply, a click, Reopen, Snooze, the node's own change, a snooze's end): the
  * groups are compared from one read to the next (OrgThreadsByState), never told by each action.
@@ -21,7 +21,7 @@
  * ending its grey keeps the card held (only its place), so a move then still leaves its line.
  *
  * Many closes at once fold to one line (2026-12-10, threads_node_closes_finished: a node may close a
- * batch of its finished cards in one go, and twenty lines in For your information then went together
+ * batch of its finished cards in one go, and twenty lines in the group of what he had to read then went together
  * a few seconds later): more than MOVES_FOLD_OVER cards its node closed as finished that left one
  * group for one other are drawn as one "N moved to Done" line with its Show, in the same read
  * (foldMoves) or in lines standing together however they came (foldStanding). Three or fewer keep a
@@ -96,7 +96,7 @@ export function foldMoves(found: readonly ThreadMove[], places: ThreadPlaces): T
 /** How long the line stays (it fades over its last second, org-threads.css). */
 export const MOVE_NOTE_MS = 6_000;
 
-/** The groups whose cards are on screen: Needs you and Done always, a folded one while open. Pure. */
+/** The groups whose cards are on screen: Needs you always, a folded one while open. Pure. */
 export function shownGroups(opened: ReadonlySet<ThreadGroup>): ReadonlySet<ThreadGroup> {
   return new Set([...FOR_HIM_GROUPS, ...FOLDED_GROUPS.filter((g) => opened.has(g))]);
 }

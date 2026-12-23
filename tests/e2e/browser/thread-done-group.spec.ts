@@ -8,7 +8,7 @@
  *  1. Both switches off: the list and its counts as today: the done threads sit in Done with the
  *     answered one, and count.
  *  2. Group switch on: the done threads leave it for their own Done group, folded and counted, above
- *     Closed; the answered one's group and tag read For your information; nothing done counts on the node.
+ *     Closed; the answered one stays in Needs you, its tag Need you to read; nothing done counts on the node.
  *  3. Opened, the group shows both, and it stays open across a reload.
  *  4. Closed rows name why Walnut closed them: answered in the chat, and done a day after.
  *  5. An opened done card asks nothing of him: its Acknowledge is the quiet (secondary) button.
@@ -16,7 +16,6 @@
  * own project and tasks, and puts the switches back.
  */
 import fs from 'node:fs'
-import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
@@ -137,17 +136,16 @@ test.afterAll(async ({ request }) => {
   for (const id of made.reverse()) await removeTask(request, id)
 })
 
-test('both switches off: done threads read Done with the answered one, and count, as today', async ({ page, request }) => {
+test('both switches off: done threads are his to read with the answered one, and count', async ({ page, request }) => {
   await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: false, threads_done_group: false })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  await expect(group(page, 'needs').getByTestId('org-thread')).toHaveCount(1)
-  const read = group(page, 'read')
-  await expect(read.getByTestId('org-thread-group-head')).toContainText('Done')
-  await expect(read.getByTestId('org-thread')).toHaveCount(3)
+  const forHim = group(page, 'needs')
+  await expect(forHim.getByTestId('org-thread-group-head')).toContainText('Needs you')
+  await expect(forHim.getByTestId('org-thread')).toHaveCount(4)
   await expect(group(page, 'finished')).toHaveCount(0)
-  await expect(cardOf(page, 3).getByTestId('org-thread-state')).toHaveText('Done')
+  await expect(cardOf(page, 3).getByTestId('org-thread-state')).toHaveText('Need you to read')
   await expect(group(page, 'working').getByTestId('org-thread-group-count')).toHaveText('1')
   await expect(group(page, 'done').getByTestId('org-thread-group-count')).toHaveText('2')
   // The Needs you card is a decision with its two choices.
@@ -159,15 +157,15 @@ test('both switches off: done threads read Done with the answered one, and count
   await shots(page, '1-today', LIST_WIDE, LIST_NARROW)
 })
 
-test('group switch on: done threads fold into their own group above Closed, For your information keeps the answered one; it stays open across a reload', async ({ page, request }) => {
+test('group switch on: done threads fold into their own group above Closed, Needs you keeps the answered one; it stays open across a reload', async ({ page, request }) => {
   await flags.set(request, { brief_off: true, threads_one_card: true, threads_close_settled: true, threads_done_group: true })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  const read = group(page, 'read')
-  await expect(read.getByTestId('org-thread-group-head')).toContainText(FOR_INFO_LABEL, { timeout: 15_000 })
-  await expect(read.getByTestId('org-thread')).toHaveCount(1)
-  await expect(cardOf(page, 2).getByTestId('org-thread-state')).toHaveText(FOR_INFO_LABEL)
+  const forHim = group(page, 'needs')
+  await expect(forHim.getByTestId('org-thread-group-head')).toContainText('Needs you', { timeout: 15_000 })
+  await expect(forHim.getByTestId('org-thread')).toHaveCount(2)
+  await expect(cardOf(page, 2).getByTestId('org-thread-state')).toHaveText('Need you to read')
   const finished = group(page, 'finished')
   await expect(finished).toHaveAttribute('data-open', 'false')
   await expect(finished.getByTestId('org-thread-group-head')).toContainText('Done')
@@ -176,7 +174,7 @@ test('group switch on: done threads fold into their own group above Closed, For 
   // Above Closed, below the open groups.
   const order = await page.getByTestId('org-thread-groups').evaluate((root) => [...root.querySelectorAll('[data-testid="org-thread-group"]')].map((g) => g.getAttribute('data-group')))
   expect(order.indexOf('finished')).toBeLessThan(order.indexOf('done'))
-  expect(order.indexOf('read')).toBeLessThan(order.indexOf('finished'))
+  expect(order.indexOf('needs')).toBeLessThan(order.indexOf('finished'))
   // The node's count: only the needs card and the one to review wait for him.
   const route = await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json() as { threads: Array<{ id: string; counted?: boolean }> }
   expect(route.threads.filter((t) => t.counted).map((t) => t.id).sort()).toEqual([th(1), th(2)])

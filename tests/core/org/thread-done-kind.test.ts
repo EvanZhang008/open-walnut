@@ -2,13 +2,13 @@
  * Two kinds of finished thread, by the node's own word (src/core/org/thread-done-kind.ts): `done`
  * (nothing for him to review) is its own group, counts for nothing and closes a day after its newest
  * answer; `answered` waits for him as before and never closes by a clock. Its look (a folded group,
- * Done reading "For your information") is the second switch's.
+ * a result he has read in Done) is the second switch's.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { DONE_DAY_MS, DONE_KINDS_CLAUSE, doneDayPassed, doneHoldsResult, doneKind, setDoneKindRead, withDoneKinds } from '../../../src/core/org/thread-done-kind.js'
 import { rememberDoneRead, resetDoneReads } from '../../../src/core/org/done-has-result.js'
-import { FOR_INFO_LABEL, drawnGroups, groupLabel, groupThreads, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
+import { drawnGroups, groupLabel, groupThreads, threadCounts, threadGroupOf, threadsForHim } from '../../../src/core/org/thread-groups.js'
 import { doneDayFile, setSettle } from '../../../src/core/org/thread-settle.js'
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
 
@@ -124,7 +124,7 @@ describe('it counts for nothing, in a group of its own', () => {
     expect(threadsForHim([t], T0)).toEqual([t])
   })
 
-  it('switch on: its own group, out of every count; drawn inside Done unless the group switch is on', () => {
+  it('switch on: its own group, out of every count; drawn in the folded Done, never with what needs him', () => {
     on()
     const { t } = done()
     const answered = { ...done({ doneAt: undefined }).t, id: 'th-cccccc' }
@@ -133,12 +133,11 @@ describe('it counts for nothing, in a group of its own', () => {
     expect(threadCounts([t], T0)).toEqual({ shown: 0, needs: 0 })
     const g = groupThreads([t, answered], T0)
     expect(g.finished).toEqual([t])
-    expect(drawnGroups(g).read.map((x) => x.id).sort()).toEqual([t.id, answered.id].sort())
-    expect(drawnGroups(g).finished).toEqual([])
-    expect(groupLabel('read')).toBe('Done')
-    on(true)
-    expect(drawnGroups(g)).toBe(g)
-    expect(groupLabel('read')).toBe(FOR_INFO_LABEL)
+    for (const group of [false, true]) {
+      on(group)
+      expect(drawnGroups(g).needs).toEqual([answered])
+      expect(drawnGroups(g).finished).toEqual([t])
+    }
     expect(groupLabel('finished')).toBe('Done')
   })
 })

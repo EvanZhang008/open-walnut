@@ -107,7 +107,7 @@ async function places(p: Page) {
     pill: (await p.getByTestId('org-pill-threads').count()) ? Number(await p.getByTestId('org-pill-threads').first().getAttribute('data-threads')) : null,
     all: chips.find((c) => c.id === 'all')?.n ?? null,
     parts: chips.filter((c) => c.id !== 'all').reduce((n, c) => n + c.n, 0),
-    heads: num(await text(p, head(p, 'needs'))) + num(await text(p, head(p, 'read'))),
+    heads: num(await text(p, head(p, 'needs'))),
     // The bar's two parts: no card here is in both (no decision came with an unread answer).
     bar: num(await text(p, decisionsKey(p))) + ((await key(p).count()) ? num(await key(p).textContent()) : 0),
   }

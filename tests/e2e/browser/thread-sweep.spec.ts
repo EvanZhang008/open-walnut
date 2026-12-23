@@ -223,9 +223,14 @@ test('the key counts the unseen cards, and a press puts the focus and the one ri
   await expect.poll(() => ringed(page), { timeout: 5_000 }).toEqual([])
   await shot(page, 'light-1440-before')
   await key(page).click()
-  await expect.poll(() => swept(page), { timeout: 15_000 }).toBe(T.decide)
-  await expect.poll(() => ringed(page), { timeout: 5_000 }).toEqual([T.decide])
+  // The first of Needs you, newest change first: decisions and results stand in one list (thread-groups.ts headOf).
+  await expect.poll(() => swept(page), { timeout: 15_000 }).toBe(T.two)
+  await expect.poll(() => ringed(page), { timeout: 5_000 }).toEqual([T.two])
   await expect(key(page)).not.toBeFocused()
+  await belowBar(page, T.two)
+  // On to the card that waits on his decision, past the results above it.
+  await sweepTo(page, [T.decide])
+  await expect.poll(() => ringed(page), { timeout: 5_000 }).toEqual([T.decide])
   await belowBar(page, T.decide)
   // Its foot says what Enter does, and its options carry the numbers that press them.
   await expect(card(page, T.decide).getByTestId('thread-sweep-keys')).toBeVisible()
@@ -237,19 +242,19 @@ test('the key counts the unseen cards, and a press puts the focus and the one ri
 })
 
 test('the key opens the group he folded; Enter acknowledges the focused card and moves on: one box, two boxes in one press, a long card only once read', async () => {
-  // He folds the results away: their cards are still counted.
-  const group = rail(page).locator('[data-testid="org-thread-group"][data-group="read"]')
+  // He folds Needs you away: its cards are still counted.
+  const group = rail(page).locator('[data-testid="org-thread-group"][data-group="needs"]')
   await group.getByTestId('org-thread-group-head').click()
   await expect(group).toHaveAttribute('data-open', 'false')
   await expect(card(page, T.one)).toHaveCount(0)
   await expect(key(page)).toHaveText('5 to acknowledge')
-  // The decision is kept for last: the key goes on to the next counted card after it, in the folded
+  // The decision is kept for last: the key goes on to the next counted card after it in the folded
   // group, which opens.
   await key(page).click()
   const results = [T.one, T.two, T.long, T.folded]
   await expect.poll(() => swept(page), { timeout: 30_000 }).not.toBeNull()
   await expect(group).toHaveAttribute('data-open', 'true')
-  expect(results, 'the sweep left the decision for the first card of the group it opened').toContain(await swept(page))
+  expect(results, 'the sweep went on from the decision to a result of the group it opened').toContain(await swept(page))
   let left = 5
   for (let i = 0; i < results.length; i++) {
     const id = (await swept(page))!
@@ -515,7 +520,7 @@ function watchAcks(p: Page): string[] {
 
 test('two quick numbers answer only the first decision; after a moment the second press works', async ({ page: p, request }) => {
   await openSecond(p)
-  // Two decisions stand next to each other in Needs you, each with an answer he has not read.
+  // Two decisions stand next to each other in Needs you (nothing changed between their times), each with an answer he has not read.
   const first = await sweepTo(p, [G.d1, G.d2])
   const second = first === G.d1 ? G.d2 : G.d1
   await expect(card(p, first).locator('[data-testid="org-answer-option"]')).toHaveCount(2, { timeout: 90_000 })
@@ -1051,7 +1056,7 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
   await expect(rail(p).locator(`[data-testid="org-thread-group"][data-group="done"] [data-thread-id="${below}"]`).first()).toBeVisible({ timeout: 30_000 })
   const body = p.locator(`${RAIL} .org-rail-body`)
   // He reads at the end of the newest card of the results: the card that comes back goes after it, in view.
-  const last = rail(p).locator(`[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"][data-thread-id="${newer}"]:not([data-copy])`)
+  const last = rail(p).locator(`[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${newer}"]:not([data-copy])`)
   await expect(last).toBeVisible({ timeout: 30_000 })
   // Its end, where the card coming back goes, in the middle of what he sees below the bar (a card is taller
   // than this short view: centring the card would put its end, the place, below the view, R4).
@@ -1069,7 +1074,7 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
   // At its place: in the gap after the newer card, a card of the results below it, and the card itself not drawn.
   const at = await place.first().evaluate((dot, id) => {
     const r = dot.getBoundingClientRect()
-    const cards = [...document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])')]
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"]:not([data-copy])')]
     const k = cards.findIndex((c) => c.dataset.threadId === id)
     return { mid: (r.top + r.bottom) / 2, aboveEnd: cards[k]?.getBoundingClientRect().bottom ?? NaN, belowTop: cards[k + 1]?.getBoundingClientRect().top ?? NaN }
   }, newer)

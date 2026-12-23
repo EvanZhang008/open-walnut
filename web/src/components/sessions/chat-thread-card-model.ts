@@ -215,7 +215,7 @@ export function lightPartOf(part: { closed: boolean; tag?: CardTag | undefined }
 /**
  * A light card's badge: its own part's state by its end line (working or waiting), in the word and dot
  * the thread's badge uses for that state (thread-badge.ts groupBadge), never the thread's state now
- * (2026-12-13: a light card on a thread answered before read "For your information" beside words that
+ * (2026-12-13: a light card on a thread answered before read as his to read beside words that
  * say the work goes on). Null for any other part: a full card keeps the thread's badge. Pure.
  */
 export function lightBadgeOf(tag: Pick<CardTag, 'state'> | undefined): ThreadBadge | null {

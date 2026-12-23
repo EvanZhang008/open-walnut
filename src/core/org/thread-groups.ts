@@ -5,14 +5,13 @@
  * port (ios-native OrgThreadModel). Pure.
  *
  * The counts of a node's Threads come from the same groups (threadsForHim, threadCounts): every
- * number, badge and red line counts only the threads drawn in Needs you or Done (the result waits
- * on the card for him). A thread's task being at work moves it between Working and Waiting only, so
+ * number, badge and red line counts only the threads drawn in Needs you (a decision, or a result
+ * that waits on the card for him to read). A thread's task being at work moves it between Working and Waiting only, so
  * the counts never take the `working` lookup (tests/core/org/thread-groups-working.test.ts).
  */
 import { changedForHimAt, choiceLeftUnread, decidesHere, hasUnreadReply, inOneRead, listedForHim, nodeShared, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck, resultOver } from './thread-known.js';
-import { FOR_INFO_LABEL } from './thread-group-label.js';
 import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
 import { atWork, backingNode, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import type { ThreadEntered } from './thread-entered.js';
@@ -22,7 +21,7 @@ import type { ThreadEntered } from './thread-entered.js';
 export { HELD_BY_THREAD, holderOf, type HoldingThread } from './thread-holds.js';
 export { ackCardLine, backFromKnown, inAcknowledged, isKnown, placedSinceAck, resultOver, type AckPlaced, type AckWaits } from './thread-known.js';
 // The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
-export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, neverReadsDone, setDoneKindRead } from './thread-done-kind.js';
+export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
 // A thread whose task is working is drawn in Working (experiment threads_working_by_task, thread-at-work.ts).
 export { atWork, backingNode, handedWorkOf, nodeWorks, setHandedWorkRead, setWorkingByTaskRead, threadTaskIds, withTasks, workingByTaskOn, workingTaskIds, type HandedWorkOf, type WorkingTasks } from './thread-at-work.js';
 // Threads under a parent (experiment threads_layers): the one rule of the line a card carries and of the menu's places (thread-layers-view.ts).
@@ -35,7 +34,7 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
  * is in exactly one:
  *   needs     Needs you: a question or a decision for him, a thread of a task below included (one
  *             listed above only because his reply is on its way there reads by its state)
- *   read      Done: the agent finished and the result waits on the card for him (listed for him)
+ *   read      drawn under Needs you too (headOf): the agent finished and the result waits on the card for him to read (listed for him)
  *   working   Working: the node's move (new, working), or placed in Working from Acknowledged;
  *             with threads_working_by_task on and the callers' `working` lookup given, also a thread
  *             one of whose tasks is working now (thread-at-work.ts)
@@ -45,8 +44,7 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
  *   known     Acknowledged: a result he has read (resultOver), only while the folded Done group is not
  *             drawn (doneGroupShown); with it drawn, such a thread is in finished at once
  *   finished  Done, folded: a result he has read (resultOver), or the node said done on it, nothing for him to review (thread-done-kind.ts,
- *             only with threads_close_settled on; drawn inside Done unless threads_done_group is on:
- *             drawnGroups); also a thread closed as finished with its reason, by its node or by
+ *             only with threads_close_settled on; never under Needs you); also a thread closed as finished with its reason, by its node or by
  *             Walnut (closedAsFinished: threads_node_closes_finished, threads_complete_task_closes),
  *             only while the Done group is drawn (doneGroupShown), else in Closed; for a day, then
  *             Archived like every close, kept while unread (threads-model.ts closedKept)
@@ -58,15 +56,22 @@ export { branchesDrawn, moveTargets, parentLines, parentTarget, threadParents, t
 export type ThreadGroup = 'needs' | 'read' | 'working' | 'waiting' | 'known' | 'finished' | 'done' | 'archived';
 export const THREAD_GROUPS: readonly ThreadGroup[] = ['needs', 'read', 'working', 'waiting', 'known', 'finished', 'done', 'archived'];
 export const THREAD_GROUP_LABELS: Record<ThreadGroup, string> = {
-  needs: USER_STATE_LABELS.needs, read: 'Done', working: USER_STATE_LABELS.working, waiting: 'Waiting', known: 'Acknowledged', finished: 'Done', done: 'Closed', archived: 'Archived',
+  needs: USER_STATE_LABELS.needs, read: USER_STATE_LABELS.needs, working: USER_STATE_LABELS.working, waiting: 'Waiting', known: 'Acknowledged', finished: 'Done', done: 'Closed', archived: 'Archived',
 };
 
-export { FOR_INFO_LABEL };
-
-/** The word a group's head and its cards' tag read now (THREAD_GROUP_LABELS, Done reading FOR_INFO_LABEL beside its own folded Done). */
+/** The word of the head a group is drawn under (THREAD_GROUP_LABELS). */
 export function groupLabel(g: ThreadGroup): string {
-  return g === 'read' && doneGroupShown() ? FOR_INFO_LABEL : THREAD_GROUP_LABELS[g];
+  return THREAD_GROUP_LABELS[g];
 }
+
+/**
+ * The head a group is drawn under in his Threads. What waits on his decision (`needs`) and what waits
+ * for him to read (`read`) are ONE group on screen, Needs you (2026-12-23, the user: anything that
+ * needs him is Needs you, a thing to look at too, and a card must not jump between two heads as it
+ * goes from one to the other). Every place that draws, folds, orders or compares groups goes by this;
+ * which of the two a card is, its own word says (web thread-badge.ts). The ids stay two on the wire. Pure.
+ */
+export const headOf = (g: ThreadGroup): ThreadGroup => (g === 'read' ? 'needs' : g);
 
 /**
  * A closed thread is Archived a day after it closed (the server deletes it a week after,
@@ -87,7 +92,7 @@ export type GroupedThread = ViewThread & { state: string; closed?: { at?: string
  * A thread closed as finished or no longer valid, with its one line of why and no reaction of his, by
  * its node (thread-node-close.ts, threads_node_closes_finished) or by Walnut as its task completed
  * (thread-complete-close.ts, threads_complete_task_closes): drawn in Done while that group is drawn,
- * else in Closed (never back in For your information). Done for a day, then Archived (archivedNow, the
+ * else in Closed (never back in Needs you). Done for a day, then Archived (archivedNow, the
  * one rule every close follows), kept while unread (threads-model.ts closedKept). Pure.
  */
 export const closedAsFinished = (t: { closed?: { why?: string; by?: string } }): boolean => !!t.closed?.why && t.closed.by !== 'human';
@@ -125,11 +130,10 @@ export const WORK_REASONS = {
 export type WorkReason = keyof typeof WORK_REASONS;
 
 /**
- * Why a thread is in the results group (Done, "For your information"), the same way: every way into it
+ * Why a thread is in the results group (`read`), the same way: every way into it
  * goes through `reads` (tests/web/results-ack-guard.test.ts reads the source for it, and asks each
  * reason's Acknowledge: a box's or the card's; 2026-12-08, the user, paraphrased: a card there always
- * has an Acknowledge). The web also draws the finished kind inside it (drawnGroups), with the card's own
- * quiet Acknowledge.
+ * has an Acknowledge).
  */
 export const READ_REASONS = {
   unread_reply: 'a reply to his own words he has not read: the box of those words has its Acknowledge',
@@ -140,7 +144,7 @@ export type ReadReason = keyof typeof READ_REASONS;
 
 /**
  * A thread's group, and what put it in Waiting or Working (the other groups need no reason). With an
- * unread reply for him (`why: 'unread_reply'`, threads_reply_is_card) it is drawn in Done, for him,
+ * unread reply for him (`why: 'unread_reply'`, threads_reply_is_card) it is drawn in Needs you, for him,
  * and `stands` is the group its state keeps: the word its card reads (Working, Waiting), since the
  * work goes on beside the words for him.
  */
@@ -248,14 +252,12 @@ export function groupThreads<T extends GroupedThread & { id: string; updatedAt: 
 }
 
 /**
- * The groups as his Threads draw them: the finished ones in a group of their own with
- * threads_done_group on, else inside Done in its order (the list looks as it did; they still count
- * for nothing). Pure but for the switch.
+ * The groups as his Threads draw them: what he has to read under Needs you with his decisions
+ * (headOf), newest change first, so `read` is always empty here. Pure.
  */
 export function drawnGroups<T extends GroupedThread & { id: string; updatedAt: string }>(groups: Record<ThreadGroup, T[]>): Record<ThreadGroup, T[]> {
-  if (doneGroupShown() || !groups.finished.length) return groups;
-  const read = [...groups.read, ...groups.finished];
-  return { ...groups, read: orderedForHim(read), finished: [] };
+  if (!groups.read.length) return groups;
+  return { ...groups, needs: orderedForHim([...groups.needs, ...groups.read]), read: [] };
 }
 
 /**
@@ -336,7 +338,7 @@ export function threadStateOf<T extends GroupedThread & { id: string; updatedAt:
   return null;
 }
 
-/** The groups that wait on him: a decision (Needs you) or a result he has not read (`read`, drawn as Done). Always open on his Threads. */
+/** The groups that wait on him: a decision (Needs you) or a result he has not read (`read`), one head on screen (headOf). Always open on his Threads. */
 export const FOR_HIM_GROUPS: readonly ThreadGroup[] = ['needs', 'read'];
 
 /**

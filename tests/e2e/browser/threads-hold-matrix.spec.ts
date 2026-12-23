@@ -278,7 +278,7 @@ test('a new card above does not move the card he reads at the very top, or the b
   const box = await openRail(page)
   const lead = { task: ids.lead, sid: ids.leadSid }
   await page.evaluate((b) => { document.querySelector<HTMLElement>(b)!.scrollTop = 0 }, box)
-  const r = (await pickReading(page, { box, presence: 'pointer', group: 'read', scope: null }))!
+  const r = (await pickReading(page, { box, presence: 'pointer', group: 'needs', scope: null }))!
   const card = page.locator(sel(box, r.id))
   const b = (await card.boundingBox())!
   await page.mouse.move(b.x + 6, b.y + 40, { steps: 8 })
@@ -314,7 +314,7 @@ async function readAtTop(page: Page, box: string) {
   await page.mouse.move(5, 5)
   await page.evaluate((b) => { document.querySelector<HTMLElement>(b)!.scrollTop = 0 }, box)
   await page.waitForTimeout(300)
-  const r = (await pickReading(page, { box, presence: 'pointer', group: 'read', scope: null }))!
+  const r = (await pickReading(page, { box, presence: 'pointer', group: 'needs', scope: null }))!
   const card = page.locator(sel(box, r.id))
   const b = (await card.boundingBox())!
   await page.mouse.move(b.x + 6, b.y + 40, { steps: 8 })
@@ -390,7 +390,7 @@ test('a card changing group, or a new one, moves nothing he sees while the point
   await freshAt(page, box, 'top')
   await page.evaluate((b) => {
     const el = document.querySelector<HTMLElement>(b)!
-    const head = el.querySelector('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread-group-head"]')!
+    const head = el.querySelector('[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread-group-head"]')!
     el.scrollTop += head.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight * 0.4
   }, box)
   await settled(page, box)
@@ -398,7 +398,7 @@ test('a card changing group, or a new one, moves nothing he sees while the point
   expect(a.aboveGroup).toBe('needs')
   await page.mouse.move(a.at!.x, a.at!.y, { steps: 10 })
   // The pointer rests on Done's own head, no card and no other line.
-  expect(await page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group === 'read' && !!document.elementFromPoint(p.x, p.y)?.closest('[data-testid="org-thread-group-head"]'), a.at!)).toBe(true)
+  expect(await page.evaluate((p) => document.elementFromPoint(p.x, p.y)?.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group === 'needs' && !!document.elementFromPoint(p.x, p.y)?.closest('[data-testid="org-thread-group-head"]'), a.at!)).toBe(true)
   await video.caption('The pointer rests on the head of Done, under a Needs you card')
   await video.hold(1500)
   const ya = (await page.locator(sel(box, a.id)).boundingBox())!.y
@@ -459,7 +459,7 @@ test('at the end of the list, his own card leaving or the top card changing grou
   const state = () => page.evaluate((b) => { const el = document.querySelector<HTMLElement>(b)!; return { top: el.scrollTop, end: el.scrollHeight - el.clientHeight, room: el.style.paddingBottom } }, box)
 
   await freshAt(page, box, 'end')
-  const a = (await pickReading(page, { box, presence: 'pointer', group: 'read', scope: null }))!
+  const a = (await pickReading(page, { box, presence: 'pointer', group: 'needs', scope: null }))!
   const ab = (await page.locator(sel(box, a.id)).boundingBox())!
   await page.mouse.move(ab.x + 6, ab.y + Math.min(48, ab.height / 2), { steps: 10 })
   await video.caption('At the end of the list, the pointer on a Done card')

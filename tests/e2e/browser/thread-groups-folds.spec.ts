@@ -5,11 +5,11 @@
  * an opened group folded again next time). The cause was a row of filter chips whose default, All,
  * drew every group's cards (commit 9f73d8e161).
  *
- * A lead with a thread in every group: Needs you (its Board's choice), Done (a result on its card),
+ * A lead with a thread in every group: Needs you (its Board's choice, and a result on its card),
  * Working, Waiting (one pending, one snoozed), a result he acknowledged (experiment ack_means_known:
  * over for him, so in the folded Acknowledged after Waiting while the Done fold, threads_done_group,
  * is off; 2026-12-23, the user: "if already acked, why still show?") and Closed; Archived holds none.
- *  1. By default Needs you and Done show their cards, open, with no toggle; Working, Waiting /
+ *  1. By default Needs you shows its cards (to decide and to read, one head), open, with no toggle; Working, Waiting /
  *     Snoozed, Acknowledged and Closed follow in that order, each one line with its count and no card;
  *     an empty group (Archived) draws nothing; there is no filter row.
  *  2. A click on a fold's head opens it (aria-expanded), its cards each reading the group's word; a
@@ -18,7 +18,7 @@
  *  3. With ack_means_known off and nothing in Acknowledged, there is no Acknowledged group.
  *  4. His answer to the choice moves its card out of Needs you: a line stands in its place
  *     ("Moved to Closed", Show); Show opens Closed and brings the card's top into view, marked. A
- *     card snoozed with the keyboard leaves Done the same way, the line taking the focus; Enter on
+ *     card snoozed with the keyboard leaves Needs you the same way, the line taking the focus; Enter on
  *     Show opens Waiting and hands the focus to its head. Each line fades by itself.
  *  5. A card that moved while the Threads were away leaves no line when they open again.
  *  6. A long group (25 cards) stays one line until opened.
@@ -144,18 +144,17 @@ test.afterAll(async ({ request }) => {
 
 const labels: Record<string, string> = { needs: 'Needs you', read: 'Done', working: 'Working', waiting: 'Waiting', known: 'Acknowledged', done: 'Closed', archived: 'Archived' }
 
-test('by default Needs you and Done show their cards and every other group is one folded line', async ({ page, request }) => {
+test('by default Needs you shows its cards, to decide and to read, and every other group is one folded line', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).length, { timeout: 20_000 }).toBe(6)
+  await expect.poll(async () => (await drawn(page)).length, { timeout: 20_000 }).toBe(5)
 
-  // 1. Needs you and Done open with their cards and no toggle; the rest folded in order, counted, no card.
+  // 1. Needs you open with the decision and the result, no toggle; the rest folded in order, counted, no card.
   expect(await drawn(page)).toEqual([
-    { group: 'needs', open: true, count: '1', cards: [ids.needs], toggle: false },
-    { group: 'read', open: true, count: '1', cards: [ids.read], toggle: false },
+    { group: 'needs', open: true, count: '2', cards: [ids.needs, ids.read], toggle: false },
     { group: 'working', open: false, count: '1', cards: [], toggle: true },
     { group: 'waiting', open: false, count: '2', cards: [], toggle: true },
     { group: 'known', open: false, count: '1', cards: [], toggle: true },
@@ -172,7 +171,6 @@ test('by default Needs you and Done show their cards and every other group is on
     await expect(head(page, g)).toContainText(labels[g])
   }
   await expect(head(page, 'needs')).toContainText('Needs you')
-  await expect(head(page, 'read')).toContainText('Done')
   await expect(page.getByTestId('org-threads-filter')).toHaveCount(0)
   await expect(page.getByTestId('org-threads-chip')).toHaveCount(0)
   await expect(page.getByTestId('org-threads-empty')).toHaveCount(0)
@@ -200,7 +198,7 @@ test('by default Needs you and Done show their cards and every other group is on
   await page.getByTestId('sidebar-core-app-home').click()
   await expect(page.getByTestId('org-page')).toHaveCount(0)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, false, false, false, false])
   expect((await shownIds(page)).sort()).toEqual([ids.needs, ids.read].sort())
   await head(page, 'working').click()
   await expect(group(page, 'working')).toHaveAttribute('data-open', 'true')
@@ -209,12 +207,12 @@ test('by default Needs you and Done show their cards and every other group is on
   await expect(page.getByTestId('org-detail')).not.toHaveAttribute('data-key', rowKey(PROJECT))
   await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
   await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', rowKey(PROJECT))
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, false, false, false, false])
   await head(page, 'working').click()
   await expect(group(page, 'working')).toHaveAttribute('data-open', 'true')
   await loadHome(page)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, true, false, false, false, false])
+  await expect.poll(async () => (await drawn(page)).map((g) => g.open), { timeout: 20_000 }).toEqual([true, false, false, false, false])
 
   // 3. ack_means_known off with nothing left in Acknowledged: no Acknowledged group.
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${ids.known}`, { place: 'waiting', place_why: 'waits on the apples to ripen' }, ids.leadSid)
@@ -222,7 +220,7 @@ test('by default Needs you and Done show their cards and every other group is on
   expect(off.ok(), await off.text()).toBe(true)
   await loadHome(page)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).map((g) => `${g.group} ${g.count}`), { timeout: 20_000 }).toEqual(['needs 1', 'read 1', 'working 1', 'waiting 3', 'done 1'])
+  await expect.poll(async () => (await drawn(page)).map((g) => `${g.group} ${g.count}`), { timeout: 20_000 }).toEqual(['needs 2', 'working 1', 'waiting 3', 'done 1'])
   expect(pageErrors).toEqual([])
 })
 
@@ -244,7 +242,7 @@ const gapUnderTop = (card: ReturnType<Page['locator']>) => card.evaluate((el) =>
   return Math.round(el.getBoundingClientRect().top - (s ? s.getBoundingClientRect().top : 0))
 })
 
-test('a card that leaves Needs you or Done for a fold leaves a line; Show opens that group with the card in view', async ({ page, request }) => {
+test('a card that leaves Needs you for a fold leaves a line; Show opens that group with the card in view', async ({ page, request }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
   // Done long enough that Closed, below it, starts out of view.
@@ -280,7 +278,7 @@ test('a card that leaves Needs you or Done for a fold leaves a line; Show opens 
   await shot(page, '4-shown')
 
   // 4b. The Done card snoozed with the keyboard: Enter on Snooze, then on 2h.
-  const read = cardIn(page, 'read', ids.read)
+  const read = cardIn(page, 'needs', ids.read)
   await read.getByTestId('org-thread-snooze').focus()
   await page.keyboard.press('Enter')
   const menu = page.getByTestId('org-thread-snooze-menu')
@@ -298,12 +296,12 @@ test('a card that leaves Needs you or Done for a fold leaves a line; Show opens 
   await expect(back).toHaveAttribute('data-focused', 'true', { timeout: 10_000 })
   await expect(back.getByTestId('org-thread-snoozed-until')).toHaveText(/^Snoozed until (today|tomorrow) \d{1,2}:\d{2} [AP]M$/)
   await expect.poll(() => focusAt(page)).toEqual({ testId: 'org-thread-group-head', moved: null, group: 'waiting' })
-  // Unsnooze: back to Done, a line in Waiting (open) saying so.
+  // Unsnooze: back to Needs you, a line in Waiting (open) saying so.
   await back.getByTestId('org-thread-snooze').click()
   await menu.getByTestId('org-thread-snooze-clear').click()
   await expect(back).toHaveCount(0)
-  await expect(note(page, ids.read)).toContainText('Moved to Done')
-  await expect(cardIn(page, 'read', ids.read)).toBeVisible()
+  await expect(note(page, ids.read)).toContainText('Moved to Needs you')
+  await expect(cardIn(page, 'needs', ids.read)).toBeVisible()
   // Left alone, the line fades and goes.
   await expect(note(page, ids.read)).toHaveCount(0, { timeout: 12_000 })
   expect(pageErrors).toEqual([])
@@ -372,7 +370,7 @@ test('with many long Done cards, the folded heads come after them and show only 
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
-  await expect.poll(async () => (await drawn(page)).find((g) => g.group === 'read')?.cards.length ?? 0, { timeout: 20_000 }).toBeGreaterThanOrEqual(12)
+  await expect.poll(async () => (await drawn(page)).find((g) => g.group === 'needs')?.cards.length ?? 0, { timeout: 20_000 }).toBeGreaterThanOrEqual(12)
   const folded = (await drawn(page)).filter((g) => !g.open).map((g) => g.group)
   expect(folded.length).toBeGreaterThanOrEqual(2)
   // On arrival the folds are below the Done cards, out of the pane: they are not pinned to its
@@ -406,11 +404,11 @@ test('a long group stays one line until opened', async ({ page, request }) => {
   const working = group(page, 'working')
   await expect.poll(async () => Number(await working.getByTestId('org-thread-group-count').textContent()), { timeout: 20_000 }).toBeGreaterThanOrEqual(25)
   await expect(working.getByTestId('org-thread')).toHaveCount(0)
-  // The open groups (Needs you and Done, whichever holds cards) lead the pane, the folds under them, in order.
-  const order = ['needs', 'read', 'triage', 'working', 'waiting', 'known', 'done', 'archived']
+  // Needs you, open, leads the pane, the folds under them, in order.
+  const order = ['needs', 'triage', 'working', 'waiting', 'known', 'done', 'archived']
   const rows = await drawn(page)
   expect(rows.map((g) => g.group)).toEqual(order.filter((g) => rows.some((x) => x.group === g)))
-  for (const g of rows) expect(g.open, g.group).toBe(g.group === 'needs' || g.group === 'read')
+  for (const g of rows) expect(g.open, g.group).toBe(g.group === 'needs')
   await shot(page, '6-dense-default')
   await head(page, 'working').click()
   await expect.poll(async () => working.getByTestId('org-thread').count()).toBeGreaterThanOrEqual(25)

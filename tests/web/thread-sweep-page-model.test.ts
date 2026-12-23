@@ -92,6 +92,23 @@ describe('the cards in drawn order', () => {
   })
 })
 
+describe('decisions and results under one head (drawnGroups)', () => {
+  it('each card is counted by what it is, in drawn order, and the decisions key goes from one decision to the next past the results', () => {
+    const d = drawn({ needs: [read('r1'), decision('n1'), fresh('r2'), decision('n2'), old('r3')] })
+    const s = pageSweep(d, SINCE, NOW)
+    // r1 is a result with only its card's own Acknowledge: counted; a decision never is one.
+    expect(s.count).toMatchObject({ recent: ['r1', 'r2'], older: ['r3'], decisions: ['n1', 'n2'] })
+    expect(nextSweepCard(s, 'decisions', null)).toBe('n1')
+    expect(nextSweepCard(s, 'decisions', 'n1')).toBe('n2')
+    expect(nextSweepCard(s, 'decisions', 'n2')).toBe('n1')
+  })
+
+  it('a result he pressed there is no result to acknowledge any more; a decision he pressed is still open', () => {
+    const d = drawn({ needs: [fresh('r1'), read('r2'), decision('n1')] }, { rows: [read('r1'), read('r2'), decision('n1')], held: heldAs({ r1: 'part', n1: 'whole' }) })
+    expect(pageSweep(d, SINCE, NOW).count).toMatchObject({ recent: ['r2'], decisions: ['n1'] })
+  })
+})
+
 describe('a card his press holds in place is counted by the node\'s own row', () => {
   it('reads the row as the server has it, not the card drawn as it stood', () => {
     // Drawn as at his press (still unread); the node's row has his Acknowledge on it.
@@ -105,7 +122,7 @@ describe('a card his press holds in place is counted by the node\'s own row', ()
     expect(pageSweep(d, SINCE, NOW).count.recent).toEqual(['w2'])
   })
 
-  it('in For your information with every word read, it is no result to acknowledge any more', () => {
+  it('in the results group with every word read, it is no result to acknowledge any more', () => {
     const d = drawn({ read: [fresh('r1'), read('r2')] }, { rows: [read('r1'), read('r2')], held: heldAs({ r1: 'part' }) })
     // r2 is a result with only its card's own Acknowledge: counted; r1 he pressed: not.
     expect(pageSweep(d, SINCE, NOW).count.recent).toEqual(['r2'])

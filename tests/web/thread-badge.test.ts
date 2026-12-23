@@ -16,7 +16,8 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { THREAD_GROUPS, THREAD_GROUP_LABELS, groupThreads, threadGroupOf } from '../../src/core/org/thread-groups.js'
+import { THREAD_GROUPS, THREAD_GROUP_LABELS, groupThreads, threadGroupOf, type ThreadGroup } from '../../src/core/org/thread-groups.js'
+import { STATUS5_WORDS } from '../../src/core/org/thread-status5.js'
 import { listedForHim } from '../../src/core/org/thread-view.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { GROUP_DOT, threadBadge } from '../../web/src/components/org/thread-badge'
@@ -30,8 +31,11 @@ function everyShape(): Array<{ t: OrgThread; listed: boolean; name: string }> {
   return threadShapes().flatMap((x) => [x, { ...x, t: { ...x.t, owner: { task_id: 'task-below', title: 'Trays' } } as OrgThread, name: `${x.name} owner` }])
 }
 
+/** Needs you holds his decisions and what he has to read (thread-groups.ts headOf): the second says so on the card. */
+const wordOf = (g: ThreadGroup): string => (g === 'read' ? STATUS5_WORDS.read : THREAD_GROUP_LABELS[g])
+
 describe('a card says the group it is drawn in', () => {
-  it('the badge is THREAD_GROUP_LABELS[threadGroupOf(t)] for every thread shape', () => {
+  it('the badge is THREAD_GROUP_LABELS[threadGroupOf(t)] for every thread shape, a card he has to read its own word', () => {
     const all = everyShape()
     expect(all.length).toBeGreaterThan(1000)
     const seen = new Set<string>()
@@ -39,7 +43,7 @@ describe('a card says the group it is drawn in', () => {
       const g = threadGroupOf(t, listed, NOW)
       const badge = threadBadge(t, listed, NOW)
       expect(badge.group, name).toBe(g)
-      expect(badge.label, name).toBe(THREAD_GROUP_LABELS[g])
+      expect(badge.label, name).toBe(wordOf(g))
       expect(badge.dot === GROUP_DOT.needs, name).toBe(g === 'needs')
       seen.add(g)
     }
@@ -52,7 +56,7 @@ describe('a card says the group it is drawn in', () => {
     const ts = everyShape().filter((x) => !x.listed).map((x, i) => ({ ...x.t, id: `th-${i.toString(16).padStart(12, '0')}` }))
     const listed = new Set(listedForHim(ts, NOW))
     const groups = groupThreads(ts, NOW)
-    for (const g of THREAD_GROUPS) for (const t of groups[g]) expect(threadBadge(t, listed.has(t), NOW).label, t.id).toBe(THREAD_GROUP_LABELS[g])
+    for (const g of THREAD_GROUPS) for (const t of groups[g]) expect(threadBadge(t, listed.has(t), NOW).label, t.id).toBe(wordOf(g))
   })
 
   it('every card file reads its state word through threadBadge, with no table of its own', () => {

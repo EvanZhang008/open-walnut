@@ -274,7 +274,7 @@ test('on: each shape with words in the results group with its Acknowledge, never
   for (const look of LOOKS) {
     const page = await context.newPage()
     const rail = await openOrg(page, look)
-    const read = groupIn(rail, 'read')
+    const read = groupIn(rail, 'needs')
     await expect(cardIn(read, T.shared)).toBeVisible({ timeout: 30_000 })
     const tag = `${look.width}-${look.theme}`
     // Two questions, one holding reply: one box, both bubbles, one Acknowledge.
@@ -330,7 +330,7 @@ test('a cold load knows the kept moment: with the config held back two seconds, 
   // keeps nothing in localStorage, so it never has a last visit. This fixture server is no one's own.
   await page.addInitScript(() => { try { sessionStorage.setItem('walnut-test-run', '0') } catch { /* storage blocked */ } })
   const rail = await openOrg(page, LOOKS[0]!)
-  await openByDefault(cardIn(groupIn(rail, 'read'), T.bare))
+  await openByDefault(cardIn(groupIn(rail, 'needs'), T.bare))
   // The visit kept the moment with the switches (web/src/hooks/useExperimental.ts, one entry).
   const entry = await page.evaluate(() => JSON.parse(localStorage.getItem('walnut:experimental-flags') ?? '{}') as { threads_holding_ack?: boolean; experimental_on?: Record<string, string> })
   expect(entry.experimental_on?.threads_holding_ack).toBeTruthy()
@@ -383,33 +383,33 @@ test('a cold load knows the kept moment: with the config held back two seconds, 
   test.info().annotations.push({ type: 'frames', description: `${seen.frames} frames, ${seen.drawn} card draws checked, the list drawn ${answeredAt - shownAt} ms before the config answered` })
   expect(seen.drawn).toBeGreaterThan(0)
   expect([...new Set(seen.bad)]).toEqual([])
-  await still(await openByDefault(cardIn(groupIn(r, 'read'), T.bare)), 'cold-load-held-config-1440-light')
+  await still(await openByDefault(cardIn(groupIn(r, 'needs'), T.bare)), 'cold-load-held-config-1440-light')
   await page.close()
 })
 
 test('his own fold of a card in the results group is kept over a reload; Show opens it again', async ({ context }) => {
   const page = await context.newPage()
   const rail = await openOrg(page, LOOKS[0]!)
-  const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.follow))
+  const card = await openByDefault(cardIn(groupIn(rail, 'needs'), T.follow))
   await card.getByTestId('org-thread-close').click()
-  const folded = cardIn(groupIn(rail, 'read'), T.follow)
+  const folded = cardIn(groupIn(rail, 'needs'), T.follow)
   await expect(folded).toHaveAttribute('data-user-folded', 'true')
   await expect(folded).not.toHaveAttribute('data-fold-default', 'true')
   await page.close()
   // The page loaded again in the same browser: his fold is kept.
   const again = await context.newPage()
   const r = await openOrg(again, LOOKS[0]!)
-  const kept = cardIn(groupIn(r, 'read'), T.follow)
+  const kept = cardIn(groupIn(r, 'needs'), T.follow)
   await expect(kept).toHaveAttribute('data-user-folded', 'true', { timeout: 30_000 })
   await still(kept, 'his-fold-kept-1440-light')
   await kept.getByTestId('org-thread-show').click()
-  await openByDefault(cardIn(groupIn(r, 'read'), T.follow))
+  await openByDefault(cardIn(groupIn(r, 'needs'), T.follow))
   await again.close()
 })
 
 test('his Acknowledge of a short holding line greys it; after the stay the card is in Working, not closed', async ({ page, request }) => {
   const rail = await openOrg(page, LOOKS[0]!)
-  const card = await whole(cardIn(groupIn(rail, 'read'), T.bare))
+  const card = await whole(cardIn(groupIn(rail, 'needs'), T.bare))
   const written = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.bare), { timeout: 30_000 })
   await boxOf(card, M.b1).getByTestId('org-thread-entry-ack').click()
   expect((await written).status()).toBe(200)
@@ -419,7 +419,7 @@ test('his Acknowledge of a short holding line greys it; after the stay the card 
   expect(s.state).toBe('working')
   expect(s.messages[0]!.readAt).toBeTruthy()
   await endStay(page)
-  await expect(cardIn(groupIn(rail, 'read'), T.bare)).toHaveCount(0, { timeout: 15_000 })
+  await expect(cardIn(groupIn(rail, 'needs'), T.bare)).toHaveCount(0, { timeout: 15_000 })
   await openGroup(rail, 'working')
   const working = await whole(cardIn(groupIn(rail, 'working'), T.bare))
   await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
@@ -429,7 +429,7 @@ test('his Acknowledge of a short holding line greys it; after the stay the card 
 
 test('a reply that ended "still working" with real words keeps its Acknowledge past the reading time and his later message; his press greys it and it leaves', async ({ page, request }) => {
   const rail = await openOrg(page, LOOKS[0]!)
-  const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.canes))
+  const card = await openByDefault(cardIn(groupIn(rail, 'needs'), T.canes))
   const box = boxOf(card, M.c1)
   await expect(box).toContainText('autumn kind')
   await expect(box.getByTestId('org-thread-entry-ack')).toBeVisible()
@@ -449,12 +449,12 @@ test('a reply that ended "still working" with real words keeps its Acknowledge p
   expect(s.messages[0]!.readAt).toBe(s.messages[0]!.answer?.at)
   expect(s.closed).toBeFalsy()
   await endStay(page)
-  await expect(cardIn(groupIn(rail, 'read'), T.canes).locator(`[data-entry="${M.c1}"] [data-testid="org-thread-entry-ack"]`)).toHaveCount(0, { timeout: 15_000 })
+  await expect(cardIn(groupIn(rail, 'needs'), T.canes).locator(`[data-entry="${M.c1}"] [data-testid="org-thread-entry-ack"]`)).toHaveCount(0, { timeout: 15_000 })
 })
 
 test('his Acknowledge greys the box, then the card is in Working, not closed; the final answer brings it back with an Acknowledge', async ({ page, context, request }) => {
   const rail = await openOrg(page, LOOKS[0]!)
-  const card = await whole(cardIn(groupIn(rail, 'read'), T.shared))
+  const card = await whole(cardIn(groupIn(rail, 'needs'), T.shared))
   const box = boxesOf(card).first()
   const written = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(T.shared), { timeout: 30_000 })
   await box.getByTestId('org-thread-entry-ack').click()
@@ -468,7 +468,7 @@ test('his Acknowledge greys the box, then the card is in Working, not closed; th
   expect(s.state).toBe('working')
   expect(s.messages.map((m) => !!m.readAt)).toEqual([true, true])
   await endStay(page)
-  await expect(cardIn(groupIn(rail, 'read'), T.shared)).toHaveCount(0, { timeout: 15_000 })
+  await expect(cardIn(groupIn(rail, 'needs'), T.shared)).toHaveCount(0, { timeout: 15_000 })
   await openGroup(rail, 'working')
   const working = await whole(cardIn(groupIn(rail, 'working'), T.shared))
   await expect(working.getByTestId('org-thread-entry-ack')).toHaveCount(0)
@@ -486,7 +486,7 @@ test('his Acknowledge greys the box, then the card is in Working, not closed; th
   await expect.poll(async () => (await stored(request, T.shared)).messages[0]?.answer?.text).toBe(RESULT)
   const fresh = await context.newPage()
   const again = await openOrg(fresh, LOOKS[0]!)
-  const back = await whole(cardIn(groupIn(again, 'read'), T.shared))
+  const back = await whole(cardIn(groupIn(again, 'needs'), T.shared))
   await expect(boxesOf(back).first().getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(footOf(boxesOf(back).first())).not.toContainText(/No answer yet|Still working/)
   await still(back, 'final-answer-1440-light')
@@ -494,7 +494,7 @@ test('his Acknowledge greys the box, then the card is in Working, not closed; th
 
 test('a follow-up filed under the hand-off\'s box reads its words; the box keeps its line with no Acknowledge', async ({ page, context, request }) => {
   const rail = await openOrg(page, LOOKS[0]!)
-  const card = await whole(cardIn(groupIn(rail, 'read'), T.handed))
+  const card = await whole(cardIn(groupIn(rail, 'needs'), T.handed))
   // Typed in the card's one field, which files under the hand-off's box, its newest.
   await expect(cardFieldOf(card)).toHaveAttribute('data-files-under', M.h1)
   await cardFieldOf(card).getByTestId('org-thread-follow-input').click()
@@ -510,7 +510,7 @@ test('a follow-up filed under the hand-off\'s box reads its words; the box keeps
   expect(h.readAt).toBe(h.answer?.at)
   const p = await context.newPage()
   const r = await openOrg(p, LOOKS[0]!)
-  for (const g of ['read', 'working', 'waiting']) if (await groupIn(r, g).count()) await openGroup(r, g)
+  for (const g of ['needs', 'working', 'waiting']) if (await groupIn(r, g).count()) await openGroup(r, g)
   const after = await whole(cardIn(r, T.handed))
   const hb = boxOf(after, M.h1)
   await expect(hb.getByTestId('org-thread-entry-handed')).toBeVisible()
@@ -600,7 +600,7 @@ test('beside the chat: a task\'s own Threads pane, the follow-up\'s card with it
 test('a box he read that still waits is behind "Earlier", every open box has a button; its result brings it back open and unread', async ({ context, request }) => {
   const page = await context.newPage()
   const rail = await openOrg(page, LOOKS[0]!)
-  const card = await openByDefault(cardIn(groupIn(rail, 'read'), T.mixed))
+  const card = await openByDefault(cardIn(groupIn(rail, 'needs'), T.mixed))
   await expect(boxOf(card, 'description').getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(boxOf(card, M.x1)).toHaveCount(0)
   await expect(card.getByTestId('org-thread-history')).toHaveAttribute('aria-label', /^Load earlier, 1 entry/)
@@ -619,13 +619,13 @@ test('a box he read that still waits is behind "Earlier", every open box has a b
 test('his own fold of a results card opens again when a new answer arrives after it, with its Acknowledge; the rows above keep their place', async ({ context, request }) => {
   const page = await context.newPage()
   const rail = await openOrg(page, LOOKS[0]!)
-  const read = groupIn(rail, 'read')
+  const read = groupIn(rail, 'needs')
   const card = await openByDefault(cardIn(read, T.follow))
   await card.getByTestId('org-thread-close').click()
   await expect(cardIn(read, T.follow)).toHaveAttribute('data-user-folded', 'true')
   // The rows above it, and where each is drawn.
   const above = async () => page.evaluate((id) => {
-    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])'))
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"]:not([data-copy])'))
     const i = rows.findIndex((r) => r.dataset.threadId === id)
     return rows.slice(0, Math.max(0, i)).map((r) => `${r.dataset.threadId}@${Math.round(r.getBoundingClientRect().top)}`)
   }, T.follow)
@@ -677,7 +677,7 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
 
   let page = await context.newPage()
   let rail = await openOrg(page, LOOKS[0]!)
-  let card = await openByDefault(cardIn(groupIn(rail, 'read'), T.pair))
+  let card = await openByDefault(cardIn(groupIn(rail, 'needs'), T.pair))
   await expect(boxOf(card, M.y2).getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(boxOf(card, M.y1)).toHaveCount(0)
   // a. His message is drawn once, Earlier folded or open.
@@ -694,7 +694,7 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
   await page.close()
   page = await context.newPage()
   rail = await openOrg(page, LOOKS[0]!)
-  card = await openByDefault(cardIn(groupIn(rail, 'read'), T.pair))
+  card = await openByDefault(cardIn(groupIn(rail, 'needs'), T.pair))
   await expect(boxOf(card, M.y2).getByTestId('org-thread-entry-ack')).toBeVisible()
   await expect(card.getByTestId('org-thread-earlier-boxes')).toHaveCount(0)
   expect(await words(), 'opened again: behind Earlier, not drawn').toBe(0)
@@ -738,7 +738,7 @@ test('a read holding box behind Earlier beside an unread answer: drawn once, the
   expect(got.shift, 'the next row kept its place in every frame').toBeLessThanOrEqual(1)
   // The stay ends: drawn again where it now is, nothing unread on it, the read box is open again.
   await endStay(page)
-  await expect(cardIn(groupIn(rail, 'read'), T.pair)).toHaveCount(0, { timeout: 15_000 })
+  await expect(cardIn(groupIn(rail, 'needs'), T.pair)).toHaveCount(0, { timeout: 15_000 })
   for (const g of ['working', 'waiting', 'known', 'finished', 'done']) if (await groupIn(rail, g).count()) await openGroup(rail, g)
   const after = await whole(cardIn(rail, T.pair))
   await expect(boxOf(after, M.y1)).toHaveCount(1)

@@ -109,23 +109,23 @@ test('a watched thread is in Watching and in its own group; drag orders Watching
   await loadHome(page)
   await openLead(page)
 
-  // 1. The old pin is a watch: Watching comes first, and the thread is in Done too.
+  // 1. The old pin is a watch: Watching comes first, and the thread is in Needs you too.
   const order = () => page.getByTestId('org-thread-groups').evaluate((root) => [...root.querySelectorAll<HTMLElement>('section[data-testid="org-thread-group"]')].map((s) => s.dataset.group))
-  await expect.poll(order).toEqual(['watching', 'read', 'working', 'waiting'])
+  await expect.poll(order).toEqual(['watching', 'needs', 'working', 'waiting'])
   await expect.poll(() => cardsIn(page, 'watching')).toEqual([T.old])
-  await expect.poll(() => cardsIn(page, 'read')).toEqual([T.done, T.old])
-  const doneCount = await group(page, 'read').getByTestId('org-thread-group-count').textContent()
+  await expect.poll(() => cardsIn(page, 'needs')).toEqual([T.done, T.old])
+  const doneCount = await group(page, 'needs').getByTestId('org-thread-group-count').textContent()
   const tabCount = await page.getByTestId('org-top-threads').textContent()
 
   // 2. Watch the Done card: Watching lists it last; Done keeps both, the new one with the eye.
-  const doneCard = group(page, 'read').locator(`[data-thread-id="${T.done}"]`)
+  const doneCard = group(page, 'needs').locator(`[data-thread-id="${T.done}"]`)
   await expect(doneCard.getByTestId('org-thread-watched')).toHaveCount(0)
   await doneCard.getByTestId('org-thread-watch').click()
   await expect.poll(() => cardsIn(page, 'watching')).toEqual([T.old, T.done])
   await expect(doneCard.getByTestId('org-thread-watched')).toHaveText(/^Watching/)
   await expect(doneCard.getByTestId('org-thread-watch')).toHaveAttribute('aria-pressed', 'true')
   await expect(group(page, 'watching').getByTestId('org-thread-group-count')).toHaveText('2')
-  await expect(group(page, 'read').getByTestId('org-thread-group-count')).toHaveText(doneCount ?? '')
+  await expect(group(page, 'needs').getByTestId('org-thread-group-count')).toHaveText(doneCount ?? '')
   await expect(page.getByTestId('org-top-threads')).toHaveText(tabCount ?? '')
   await expect.poll(async () => (await stored(request)).find((t) => t.id === T.done)?.watched?.by, { timeout: 15_000 }).toBe('human')
   const row = group(page, 'watching').locator(`[data-thread-id="${T.done}"]`)
@@ -182,7 +182,7 @@ test('a watched thread is in Watching and in its own group; drag orders Watching
   }
   await off(T.done)
   await expect.poll(() => cardsIn(page, 'watching')).toEqual([T.working, T.old])
-  await expect(group(page, 'read').locator(`[data-thread-id="${T.done}"]`).getByTestId('org-thread-watched')).toHaveCount(0)
+  await expect(group(page, 'needs').locator(`[data-thread-id="${T.done}"]`).getByTestId('org-thread-watched')).toHaveCount(0)
   await off(T.working)
   await off(T.old)
   await expect(group(page, 'watching')).toHaveCount(0)

@@ -7,7 +7,7 @@
  * its replies, or the first post an agent opened the thread with. Its status is the ONE rule there
  * (requestStatus, read through requestsOf as the retired request view reads it: request-view-model.ts
  * entriesOf). A thread is the level above, like a task over its subtasks: its status is the most urgent
- * of its conversations (Needs you > For your information > In progress > Done), never anything else (a
+ * of its conversations (Needs you > Need you to read > In progress > Done), never anything else (a
  * linked task still working changes nothing: the conversations say where it stands).
  *
  * The thread's own word is the server's five-status when it serves one (`status5`, stage 2 of his

@@ -145,12 +145,12 @@ test('Acknowledge: a result he read is Done at once; placed by the AI, the card 
   page.on('pageerror', (err) => pageErrors.push(err.message))
   await openLead(page)
   await expect(page.getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
-  await expect(card(page, 'read', ids.result)).toBeVisible({ timeout: 20_000 })
+  await expect(card(page, 'needs', ids.result)).toBeVisible({ timeout: 20_000 })
 
-  // 1. Done open with its card; Working folded to its count; Acknowledged empty, so not drawn. A
+  // 1. Needs you open with its cards; Working folded to its count; Acknowledged empty, so not drawn. A
   //    click on Working's head opens it.
-  await expect(group(page, 'read')).toHaveAttribute('data-open', 'true')
-  await expect(count(page, 'read')).toHaveText('2')
+  await expect(group(page, 'needs')).toHaveAttribute('data-open', 'true')
+  await expect(count(page, 'needs')).toHaveText('2')
   await expect(group(page, 'known')).toHaveCount(0)
   await expect(group(page, 'working')).toHaveAttribute('data-open', 'false')
   await expect(count(page, 'working')).toHaveText('1')
@@ -163,7 +163,7 @@ test('Acknowledge: a result he read is Done at once; placed by the AI, the card 
   await shot(page, '1-working')
 
   // Acknowledge on a result whose task still works: over for him at once, in the folded Done; no Pending triage.
-  await card(page, 'read', ids.work).getByTestId('org-thread-ack').click()
+  await card(page, 'needs', ids.work).getByTestId('org-thread-ack').click()
   await openFold(page, 'finished')
   const over = card(page, 'finished', ids.work)
   await expect(over).toBeVisible({ timeout: 15_000 })
@@ -197,9 +197,9 @@ test('Acknowledge: a result he read is Done at once; placed by the AI, the card 
 
   // 4. The result card: Acknowledged too; the AI closes it, and the Closed card says why.
   // A To read card is the one card look: its Acknowledge the one blue key, before its box.
-  const look = await expectFamily(card(page, 'read', ids.result), 'To read card')
+  const look = await expectFamily(card(page, 'needs', ids.result), 'To read card')
   expect(look.blue, 'its Acknowledge is blue').toBe(1)
-  await card(page, 'read', ids.result).getByTestId('org-thread-ack').click()
+  await card(page, 'needs', ids.result).getByTestId('org-thread-ack').click()
   await expect(card(page, 'finished', ids.result)).toBeVisible({ timeout: 15_000 })
   await leadPlaces(request, ids.result, 'closed', 'the test results are in and he read them')
   await expect.poll(async () => (await threadOf(request, ids.result))?.closed).toMatchObject({ how: 'acked', by: `task:${ids.lead}` })

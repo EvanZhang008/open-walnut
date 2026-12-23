@@ -1,6 +1,6 @@
 /**
  * The words of a closed record that keeps none of its own, for its card's head line (2026-12-18, QA on
- * his data: 44 cards of the Closed, Archived, Done and For your information groups drew their name and
+ * his data: 44 cards of the Closed, Archived, Done and results groups drew their name and
  * nothing else). Two kinds of record keep no words: a merge's record (thread-merged-record.ts: its
  * messages live in the thread it went into) and the pointer a move leaves (threads-model.ts
  * moveThreadOut with `pointerOnly`, threads_pop_up: the thread lives on the task it went to). The list

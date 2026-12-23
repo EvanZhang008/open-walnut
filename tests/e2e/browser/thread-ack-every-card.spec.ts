@@ -3,7 +3,7 @@
  * threads_ack_every_card: web/src/components/org/ack-every-card.ts, thread-card-ack.ts everyBoxAck and
  * everyCardAckSeen, thread-fold-default.ts), through the built page, on a node's Threads in their
  * groups as production draws them (boxes, every group folding, the stay):
- *  - a Working thread with a reply he has not read is in For your information, open, with an
+ *  - a Working thread with a reply he has not read is in Needs you, open, with an
  *    Acknowledge; his press greys it in place with Undo, its word still Working; when the stay ends it
  *    leaves the group; the server keeps it Working and open, the reply read;
  *  - his Undo brings the reply back unread, with its Acknowledge;
@@ -146,14 +146,14 @@ async function acknowledge(page: Page, card: Locator, id: string): Promise<void>
   expect(res.ok(), `PATCH ${res.status()}: ${await res.text()}`).toBe(true)
 }
 
-test('a Working card with a reply he has not read: open in For your information, Acknowledge greys it with Undo, it stays Working and leaves the group after the stay', async ({ page, request }) => withServerStays(request, async () => {
+test('a Working card with a reply he has not read: open in Needs you, Acknowledge greys it with Undo, it stays Working and leaves the group after the stay', async ({ page, request }) => withServerStays(request, async () => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const c = CASES[0]!
   const n = nodes.get(c.name)!
   const rail = await openLead(page, c)
   const card = await cardOf(page, rail, n.id)
-  await expect(rail.locator(`[data-testid="org-thread-group"][data-group="read"] [data-thread-id="${n.id}"]`)).toHaveCount(1)
+  await expect(rail.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${n.id}"]`)).toHaveCount(1)
   await expect(card.getByTestId('org-thread-state')).toContainText('Working')
   await page.screenshot({ path: test.info().outputPath('working-before.png') })
   await acknowledge(page, card, n.id)
@@ -165,7 +165,7 @@ test('a Working card with a reply he has not read: open in For your information,
   expect(stored.closed).toBeUndefined()
   expect(stored.messages.find((m) => m.id === n.msg)?.readAt).toBeTruthy()
   await endTimer(page)
-  await expect(rail.locator(`[data-testid="org-thread-group"][data-group="read"] [data-thread-id="${n.id}"]`)).toHaveCount(0, { timeout: 30_000 })
+  await expect(rail.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${n.id}"]`)).toHaveCount(0, { timeout: 30_000 })
   expect(errors).toEqual([])
 }))
 
@@ -184,7 +184,7 @@ test('his Undo brings the reply back unread, with its Acknowledge', async ({ pag
   await expect(card.locator(ACK).first()).toBeVisible({ timeout: 15_000 })
   await expect(card.getByTestId('thread-ack-stay-undo')).toHaveCount(0)
   await expect.poll(async () => (await storedThread(page, n.lead, n.id)).messages.find((m) => m.id === n.msg)?.readAt ?? null, { timeout: 15_000 }).toBeNull()
-  await expect(rail.locator(`[data-testid="org-thread-group"][data-group="read"] [data-thread-id="${n.id}"]`)).toHaveCount(1)
+  await expect(rail.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${n.id}"]`)).toHaveCount(1)
 }))
 
 test('a thread its node closed with a reply he has not read: Acknowledge greys the reply with Undo; the thread stays closed', async ({ page, request }) => withServerStays(request, async () => {

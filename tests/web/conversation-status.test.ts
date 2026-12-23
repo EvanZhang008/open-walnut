@@ -43,7 +43,7 @@ describe('the one table', () => {
   });
 
   it('reads the words he knows, red only for Needs you', () => {
-    expect(REQUEST_STATUSES.map((s) => STATUS_LOOK[s].word)).toEqual(['Needs you', 'For your information', 'In progress', 'Done']);
+    expect(REQUEST_STATUSES.map((s) => STATUS_LOOK[s].word)).toEqual(['Needs you', 'Need you to read', 'In progress', 'Done']);
     expect(REQUEST_STATUSES.filter((s) => STATUS_LOOK[s].tone === 'error')).toEqual(['needs']);
   });
 

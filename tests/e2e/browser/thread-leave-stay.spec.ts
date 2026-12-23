@@ -5,7 +5,7 @@
  * card (thread-write-failure.tsx), with every flag production has on, page and server, on invented
  * garden cards of a project's lead on the Org page:
  *
- *  1. the incident: a card in To review with two boxes, the node's update and his question with its
+ *  1. the incident: a card he has to read with two boxes, the node's update and his question with its
  *     answer; the node rewrites the update behind the page (its reads held); his press on the update's
  *     Acknowledge is taken (200), the box greys and stays "Acknowledged", the other box is untouched,
  *     and once the reads go the new words are a live box of their own; no failure line anywhere;
@@ -83,7 +83,7 @@ test.beforeAll(async ({ request }) => {
     reply: desc(n), replyAt: at(minAgo + 4),
     messages: [{ id: tm(n), at: at(minAgo + 3), text: asked(n), via: 'chat', readsNothing: true, answer: { text: answer(n), at: at(minAgo + 2), part: true } }],
   })
-  // The incident's card the oldest of To review, the card above it next: many cards above them, Needs you out of view.
+  // The incident's card the oldest of Needs you, the card above it next: many cards above them, the top of the list out of view.
   const threads = [
     twoBox(C.incident, 2, 300), twoBox(C.above, 1, 290), twoBox(C.follow, 3, 40), twoBox(C.small, 4, 41), twoBox(C.smallFail, 5, 42), twoBox(C.reload, 6, 43), twoBox(C.refused, 7, 44), twoBox(C.moved, 9, 45), twoBox(C.late, 11, 46),
     // One box: his question's answer read (47 min ago), only the node's later update unread (40 min ago; review R1).

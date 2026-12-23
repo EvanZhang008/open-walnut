@@ -195,6 +195,6 @@ export async function openRailOf(page: Page, project: string): Promise<string> {
   await page.locator(`[data-testid="org-channel"][data-key="project:${project.trim().toLowerCase()}"]`).click()
   await expect(page.getByTestId('org-detail').getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
   await expect(page.getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
-  await expect.poll(() => page.locator('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]').count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(LIST_MIN)
+  await expect.poll(() => page.locator('[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"]').count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(LIST_MIN)
   return '[data-testid="org-rail"] .org-rail-body:has(> .org-threads)'
 }

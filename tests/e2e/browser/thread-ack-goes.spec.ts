@@ -64,7 +64,7 @@ const focusAt = (page: Page) => page.evaluate(() => {
   return { testId: el?.dataset.testid ?? el?.tagName ?? null, card: el?.closest<HTMLElement>('[data-testid="org-thread"]')?.dataset.threadId ?? null }
 })
 /** The ids of Done's cards, in order. */
-const doneIds = (page: Page) => group(page, 'read').locator('[data-testid="org-thread"]:not([data-copy])').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.threadId!))
+const doneIds = (page: Page) => group(page, 'needs').locator('[data-testid="org-thread"]:not([data-copy])').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.threadId!))
 
 async function threadOf(request: APIRequestContext, id: string) {
   const file = await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json() as { threads: Array<{ id: string; ackedAt?: string; closed?: { how: string; by: string } }> }
@@ -77,7 +77,7 @@ async function openLead(page: Page): Promise<void> {
   await expect(page.getByTestId('org-page')).toBeVisible()
   await page.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
   await expect(page.getByTestId('org-thread-groups')).toBeVisible({ timeout: 20_000 })
-  await expect(group(page, 'read').locator('[data-testid="org-thread"]')).toHaveCount(done.length, { timeout: 30_000 })
+  await expect(group(page, 'needs').locator('[data-testid="org-thread"]')).toHaveCount(done.length, { timeout: 30_000 })
 }
 
 test.beforeAll(async ({ request }) => {
@@ -108,17 +108,17 @@ test('his Acknowledge takes the card away with no line; the node\'s move still l
   await isolateUiPrefs(page)
   await pinPageFlags(page, FLAGS)
   await openLead(page)
-  await video.caption('A lead\'s Threads: Done holds the results he has not acknowledged')
+  await video.caption('A lead\'s Threads: Needs you holds the results he has not acknowledged')
   await video.hold(1200)
 
   // 1. A click on Acknowledge.
   const order = await doneIds(page)
   const first = order[1]!
-  const ackButton = cardIn(page, 'read', first).getByTestId('org-thread-ack')
+  const ackButton = cardIn(page, 'needs', first).getByTestId('org-thread-ack')
   await ackButton.scrollIntoViewIfNeeded()
   await video.caption('He clicks Acknowledge on a Done card')
   await ackButton.click()
-  await expect(cardIn(page, 'read', first)).toHaveCount(0, { timeout: 5_000 })
+  await expect(cardIn(page, 'needs', first)).toHaveCount(0, { timeout: 5_000 })
   await noLineFor(page, 2_000)
   await expect.poll(async () => acked(await threadOf(request, first))).toBe(true)
   await video.caption('The card just goes: no line is left where it stood')
@@ -128,10 +128,10 @@ test('his Acknowledge takes the card away with no line; the node\'s move still l
   const now = await doneIds(page)
   const second = now[1]!
   const next = now[2]!
-  await cardIn(page, 'read', second).getByTestId('org-thread-ack').focus()
+  await cardIn(page, 'needs', second).getByTestId('org-thread-ack').focus()
   await video.caption('Acknowledge with the keyboard: the focus moves to the next card')
   await page.keyboard.press('Enter')
-  await expect(cardIn(page, 'read', second)).toHaveCount(0, { timeout: 5_000 })
+  await expect(cardIn(page, 'needs', second)).toHaveCount(0, { timeout: 5_000 })
   await expect.poll(() => focusAt(page)).toEqual({ testId: 'org-thread-head', card: next })
   await noLineFor(page, 2_000)
   expect(await focusAt(page)).toEqual({ testId: 'org-thread-head', card: next })
@@ -140,7 +140,7 @@ test('his Acknowledge takes the card away with no line; the node\'s move still l
   // 3. His Acknowledge from another screen (the phone's write): the card goes, no line.
   const third = (await doneIds(page))[0]!
   await call(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${third}`, { close: 'acked' })
-  await expect(cardIn(page, 'read', third)).toHaveCount(0, { timeout: 15_000 })
+  await expect(cardIn(page, 'needs', third)).toHaveCount(0, { timeout: 15_000 })
   await noLineFor(page, 2_000)
   await video.caption('Acknowledged on his phone: the card goes here too, no line')
   await video.hold(1200)

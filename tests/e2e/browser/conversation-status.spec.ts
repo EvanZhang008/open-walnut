@@ -3,11 +3,11 @@
  * threads_conversation_status; web/src/components/org/conversation-status.ts, ConversationStatus.tsx).
  *
  * One lead thread holds three conversations stored with request data (numbers and replies): one Done
- * (its answer acknowledged), one For your information (its answer unread, the chat reply's part) and
+ * (its answer acknowledged), one his to read (its answer unread, the chat reply's part) and
  * one In progress (no answer yet). Invented garden data.
  *
  *  1. The old Threads list at 1440 px: each box says its own conversation's status (the Done one behind
- *     Earlier), the card's head says the thread's, the most urgent: For your information.
+ *     Earlier), the card's head says the thread's, the most urgent: Need you to read.
  *  2. The chat card of that reply: its head says the thread's status, its conversation its own.
  *  3. The switch off: no conversation word, and the head reads today's word again.
  *  Amendment 1: on both, the head shows the thread's title and one TLDR line, its summary's first
@@ -120,7 +120,7 @@ test('the old Threads list: each conversation its own status, the head the threa
   if (!(await card.isVisible()) && (await hidden.getAttribute('aria-expanded')) !== 'true') await hidden.click()
   await expect(card).toBeVisible({ timeout: 30_000 })
   // The head: the thread's status, the most urgent of its conversations.
-  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('For your information')
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).toHaveText('Need you to read')
   // Amendment 1: the head names its thread, its title and one TLDR line under it. The formal card
   // draws no Description row for it: the thread has no description of its own, and a summary is never one
   // (2026-12-19, thread-description.ts). Nothing else of the thread's own is left (no latest, no ask; his
@@ -131,11 +131,11 @@ test('the old Threads list: each conversation its own status, the head the threa
   await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-tldr')).not.toHaveText(OPENED)
   // Each box its own conversation's status. The old view reads an answer as read once a later message of
   // his came after it (thread-view.ts exchangesOf `later`, switch off too): M.fyi's answer is behind Earlier
-  // while its stored reply is still unacted (For your information). Open Earlier first (convstatus/left.md).
+  // while its stored reply is still unacted (Need you to read). Open Earlier first (convstatus/left.md).
   const box = (id: string) => card.locator(`[data-testid="org-thread-entry"][data-entry="${id}"]`)
   await card.getByTestId('org-thread-history').click()
   await expect(word(box(M.fyi))).toHaveAttribute('data-status', 'fyi')
-  await expect(word(box(M.fyi))).toHaveText('For your information')
+  await expect(word(box(M.fyi))).toHaveText('Need you to read')
   await expect(word(box(M.working))).toHaveAttribute('data-status', 'working')
   await expect(word(box(M.working))).toHaveText('In progress')
   // The Done one is behind Earlier too: it says Done.
@@ -155,7 +155,7 @@ test('the old Threads list: each conversation its own status, the head the threa
   await expect(card.getByTestId('org-conversation-status')).toHaveCount(0, { timeout: 15_000 })
   await expect(card.getByTestId('org-thread-tldr')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-title')).toHaveText(`Tulip bed ${STAMP}`)
-  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).not.toHaveText('For your information')
+  await expect(card.getByTestId('org-thread-head').getByTestId('org-thread-state')).not.toHaveText('Need you to read')
   expect(errors).toEqual([])
 })
 
@@ -178,7 +178,7 @@ test('the chat card: its head the thread\'s status, its conversation its own', a
   await pickCards(page, panel)
   const card = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T}"]`)
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.getByTestId('org-thread-state')).toHaveText('For your information')
+  await expect(card.getByTestId('org-thread-state')).toHaveText('Need you to read')
   await expect(card.getByTestId('chat-thread-card-title')).toHaveText(`Tulip bed ${STAMP}`)
   await expect(card.getByTestId('org-thread-tldr')).toHaveText(TLDR)
   await expect(card.getByTestId('chat-thread-card-conversation').getByTestId('org-conversation-status')).toHaveAttribute('data-status', 'fyi')

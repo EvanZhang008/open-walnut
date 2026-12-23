@@ -327,7 +327,7 @@ yet. "Every experiment on" turns it on.
 - **Going back**: rehearsed against the published 0.6.46 on a temp home (this build writes, 0.6.46
   writes over it, this build writes again): 0.6.46 keeps every new field through its rewrites, and
   the next write here numbers what 0.6.46 added, after the marks.
-- **The one status rule**: `requestStatus` (Needs you, For your information, In progress, Done) in
+- **The one status rule**: `requestStatus` (Needs you, Need you to read, In progress, Done) in
   `src/core/org/thread-requests.ts`, browser-safe; a thread's own figure is only `requestCounts`.
 - **The five statuses** (stage 2 of his thread design, `threads_conversation_status`):
   `src/core/org/thread-status5.ts`, browser-safe. A message is decide (the node's decision with
@@ -488,11 +488,11 @@ and replies are `threads_requests`'s.
   still open never puts its request into Done only because it waits on someone else, and nothing
   the old list showed by default is hidden by default. Old group (reason) to new group:
   - Needs you: Needs you (a decision that stands, or the node says it waits on him with no decision
-    stored: Needs you even when he read its words), For your information while a reply is unread,
+    stored: Needs you even when he read its words), Need you to read while a reply is unread,
     unless a decision is held on it (choices, or a task's held ask read onto it; not its request
     line alone): Needs you then.
     When an older request holds the decision, a follow-up after it keeps its own status: one Needs you.
-  - Done / For your information (unread reply, result in): For your information while a reply is
+  - Results (`read`: unread reply, result in): Need you to read while a reply is
     unread; In progress when its only new words are holding words of up to 120 characters (no card
     by the new model) or a summary line the old list read as news; a thread of a task below or one
     an approval waits on: the old cards' section.
@@ -505,8 +505,8 @@ and replies are `threads_requests`'s.
   - Waiting, handed to a team or something outside (`pending`), placed in Waiting after his
     Acknowledge, none of its tasks working: In progress, never Done; the node's first post or a
     summary line is no news there (as the old list read it), so only unread words under his own
-    message (a result, or interim words over 120 characters) read For your information.
-    Before this rule a result he read read Done there, and an unread update For your information.
+    message (a result, or interim words over 120 characters) read Need you to read.
+    Before this rule a result he read read Done there, and an unread update Need you to read.
   - Waiting, its decision asked in a task: In progress (the task has it), Needs you while the
     decision stands here.
   - Waiting, a result he has already read, or placed to close after his Acknowledge: Done (the
@@ -515,7 +515,7 @@ and replies are `threads_requests`'s.
     listed for an unread answer to his reply too, never as his decision): the old cards' section.
   - Acknowledged (the node deciding): Done (his Acknowledge read it; it moves to In progress if the
     node places it in Waiting or Working).
-  - Done (finished kind): Done once read, else For your information. Closed and Archived: Done.
+  - Done (finished kind): Done once read, else Need you to read. Closed and Archived: Done.
 - **A follow-up on a request** is that request's box naming the reply name `A0`, which no reply holds:
   the box is kept whatever `threads_box_input` says (a named box always is, `thread-capture.ts boxFields`) and reads nothing, so his words are a new request that
   says "Follow-up to #n" and no reply or decision of #n is read or answered, on both layers.
@@ -1291,10 +1291,13 @@ switch on, every text that tells a node what its line's states mean says the two
 (`withDoneKinds`: the status question's line rules, the kept and card-line Threads rules); off,
 each is byte for byte as before (`tests/core/org/thread-done-words-guard.test.ts`). All of that is
 this switch. How it looks is a second switch of its own, `threads_done_group`
-(`ownSwitchOnly`): on, the finished threads are drawn in a Done group
-folded by default above Closed (its fold kept with `usePageView`, `org` `threads.showDone`), and
-the group the answered ones keep reads "For your information"; off, the finished threads are drawn inside Done
-with the answered ones, the list as it looks today (`drawnGroups`). On a done card
+(`ownSwitchOnly`): on, a result he has read goes to the same Done group (off: Acknowledged).
+The finished threads are drawn in a Done group folded by default above Closed (its fold kept with
+`usePageView`, `org` `threads.showDone`), never with what needs him. What he decides (`needs`) and what he
+reads (`read`) are one group on the web, Needs you, newest change first (`headOf`, `drawnGroups`): each
+card's own word says which it is, a card that goes from one to the other does not move, and the two ids
+stay on the wire. A fold kept from before the merge folds the group only when both were folded
+(`foldShown`). On a done card
 Acknowledge is the quiet (secondary) button: nothing there is required of him. The phone groups by
 the `/api/v1` state and lists his open cards by the route's `shown`; with the switch on the route
 sends a finished thread `shown: false` (`counted` false too), so the phone's header count and its
@@ -1343,7 +1346,7 @@ its tasks (`owner.task_id`, `tasks`) is in that set:
 | acknowledged, placed in Working / Waiting | Working / Waiting | the same |
 | acknowledged, placed to close and not closed yet | Waiting | Working while its task works, else Waiting |
 | his snooze, a decision asked in a task | Waiting | Waiting, whatever its task does |
-| Needs you, Done / For your information, Closed, Archived | as they are | as they are |
+| Needs you (`needs`, `read`), Done, Closed, Archived | as they are | as they are |
 
 Every way into Waiting names what it waits on (`WAIT_REASONS`, one `waits(reason)` call each) and every
 way into Working names what stands behind it (`WORK_REASONS`, `works(reason)`): a thread never reads

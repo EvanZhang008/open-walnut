@@ -10,7 +10,7 @@
  *
  *   the bar          its own words are the parts of the number, each named (ThreadSweepBar.tsx)
  *   the filter chips each chip counts the cards of the number that came from it; All is the number
- *   the group heads  Needs you and For your information count their cards of the number
+ *   the group head   Needs you counts its cards of the number
  *   the Threads tab  the number, and so the node header's "N threads" beside it
  *
  * The list says its number for the tab while it is drawn (`useNeedsHim`: it knows the cards his

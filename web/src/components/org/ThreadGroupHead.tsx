@@ -8,10 +8,9 @@
  * Its count is GroupCount, the one count every group head draws, folded or not: while cards of the
  * group stand greyed after his Acknowledge (experiment threads_ack_stays, ack-stay.ts) it leaves them
  * out at once and adds how many, by what greyed them, and one small ring with the time left before they
- * leave together: "For your information 5, 2 acknowledged, 1 handled" and the ring (groupStayed). With
- * none greyed (the switch off too) it is the count alone. A group for him (Needs you, For your
- * information) counts its cards that still need him while the list says which those are (`needs`,
- * thread-needs-him.ts): the two heads are the parts of the Threads tab's number.
+ * leave together: "Needs you 5, 2 acknowledged, 1 handled" and the ring (groupStayed). With
+ * none greyed (the switch off too) it is the count alone. Needs you counts its cards that still need
+ * him while the list says which those are (`needs`, thread-needs-him.ts): the Threads tab's number.
  */
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';

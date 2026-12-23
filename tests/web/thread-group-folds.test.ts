@@ -1,14 +1,14 @@
 /**
  * The groups of a Threads list fold as cards do (experiment threads_fold_by_state;
  * web/src/components/org/thread-group-folds.ts, useThreadListFolds.ts, OrgThreadsByState.tsx,
- * ThreadTriageGroup.tsx). Needs you and For your information come first and start open, every other group
+ * ThreadTriageGroup.tsx). Needs you comes first and starts open, every other group
  * follows folded, and Pending triage comes last, folded too. Every group folds by its head, his
  * choice is kept (per node or per task), and a folded head keeps its count and the unread dot.
  *
  * Fails when:
  *  - a group of src/core/org/thread-groups.ts (or Watching, Pending triage) has no place in the
  *    order, is placed twice, or Pending triage is not last;
- *  - a group other than Needs you and For your information starts open, or his fold or opening is not kept
+ *  - a group other than Needs you starts open, or his fold or opening is not kept
  *    over a reload, or the two layers mix (a card brought into view, or a message he sends, writes
  *    his kept choice);
  *  - a folded group no longer says what it holds: its count (his unfiled messages counted in
@@ -21,7 +21,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { parseHTML } from 'linkedom'
 import { createElement as h, act, type ReactNode } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, type ThreadGroup } from '../../src/core/org/thread-groups.js'
+import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, drawnGroups, type ThreadGroup } from '../../src/core/org/thread-groups.js'
 
 const store = new Map<string, string>()
 let foldsOn = false
@@ -31,7 +31,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({
   experimentalOn: () => false,
 }))
 
-const { FOLD_ORDER, foldChoice, foldShown, groupHasNews, serverShows, startsOpen, withName } = await import('../../web/src/components/org/thread-group-folds')
+const { FOLD_ORDER, foldChoice, foldShown, groupHasNews, namesUnder, serverShows, startsOpen, withName, withNames } = await import('../../web/src/components/org/thread-group-folds')
 const { useThreadListFolds } = await import('../../web/src/components/org/useThreadListFolds')
 const { OrgThreadsByState } = await import('../../web/src/components/org/OrgThreadsByState')
 const { ThreadTriageGroup } = await import('../../web/src/components/org/ThreadTriageGroup')
@@ -49,7 +49,19 @@ describe('the order and the defaults', () => {
     expect(FOLD_ORDER.slice(2, -1)).toEqual(['watching', ...FOLDED_GROUPS])
   })
 
-  it('only Needs you and For your information start open', () => {
+  it('Needs you, that took in what he has to read, comes up folded only when he had folded both; from his next fold on it keeps its own', () => {
+    const shut = (...names: string[]) => ({ opened: new Set<string>(), shut: new Set(names) })
+    expect(foldShown(shut('needs'), 'needs'), 'Needs you folded, the other open').toBe(true)
+    expect(foldShown(shut('read'), 'needs'), 'the other folded, Needs you open').toBe(true)
+    expect(foldShown(shut('needs', 'read'), 'needs'), 'both folded').toBe(false)
+    expect(withNames([], namesUnder('needs'), true)).toEqual(['needs', 'read'])
+    expect(withNames(['needs', 'read', 'triage'], namesUnder('needs'), false)).toEqual(['triage'])
+    const same = ['needs', 'read']
+    expect(withNames(same, namesUnder('needs'), true)).toBe(same)
+    for (const n of [...FOLDED_GROUPS, 'watching', 'triage']) expect(namesUnder(n), n).toEqual([n])
+  })
+
+  it('only what is for him starts open', () => {
     for (const n of FOLD_ORDER) expect(startsOpen(n), n).toBe((FOR_HIM_GROUPS as readonly string[]).includes(n))
   })
 
@@ -58,7 +70,7 @@ describe('the order and the defaults', () => {
     expect(foldChoice(none, 'needs')).toBeUndefined()
     expect(foldShown(none, 'needs')).toBe(true)
     expect(foldShown(none, 'working')).toBe(false)
-    expect(foldShown({ opened: new Set<string>(), shut: new Set(['needs']) }, 'needs')).toBe(false)
+    expect(foldShown({ opened: new Set<string>(), shut: new Set(['needs', 'read']) }, 'needs')).toBe(false)
     expect(foldShown({ opened: new Set(['working']), shut: new Set<string>() }, 'working')).toBe(true)
     // A memory an older build kept (opened names only) still reads.
     expect(foldShown({ opened: new Set(['triage']) }, 'triage')).toBe(true)
@@ -121,8 +133,8 @@ afterEach(async () => {
 })
 
 const thread = (id: string, state = 'working') => ({ id, title: `Water the ${id}`, state, updatedAt: '2026-12-01T10:00:00Z', messages: [] }) as never
-/** A thread in every group but Archived. */
-const GROUPS = Object.fromEntries(THREAD_GROUPS.map((g) => [g, g === 'archived' ? [] : [thread(`${g}-1`)]])) as Record<ThreadGroup, never[]>
+/** A thread in every group but Archived, as the list draws them: what he decides and what he reads under Needs you. */
+const GROUPS = drawnGroups(Object.fromEntries(THREAD_GROUPS.map((g) => [g, g === 'archived' ? [] : [thread(`${g}-1`)]])) as Record<ThreadGroup, never[]>)
 
 /** The list as OrgThreads draws it: the groups, a stand-in Watching, Pending triage with `pending` unfiled messages. */
 function List({ pending = 0 }: { pending?: number }) {
@@ -137,13 +149,13 @@ const sections = () => [...document.querySelectorAll<HTMLElement>('section[data-
 const head = (g: string) => document.querySelector<HTMLButtonElement>(`section[data-group="${g}"] button[data-testid="org-thread-group-head"]`)
 
 describe('the switch on: every group folds, Pending triage last', () => {
-  it('draws Needs you and For your information open and every other group folded, in the order', async () => {
+  it('draws Needs you open and every other group folded, in the order', async () => {
     foldsOn = true
     await draw()
-    const want = FOLD_ORDER.filter((n) => n !== 'archived').map((n) => `${n}:${startsOpen(n)}`)
+    const want = FOLD_ORDER.filter((n) => n !== 'archived' && n !== 'read').map((n) => `${n}:${startsOpen(n)}`)
     expect(sections()).toEqual(want)
-    // Every head folds, the two for him too.
-    for (const n of FOLD_ORDER.filter((x) => x !== 'archived' && x !== 'watching')) expect(head(n), n).not.toBeNull()
+    // Every head folds, Needs you too.
+    for (const n of FOLD_ORDER.filter((x) => x !== 'archived' && x !== 'read' && x !== 'watching')) expect(head(n), n).not.toBeNull()
     expect(document.querySelectorAll('section[data-group="working"] [data-testid="org-thread"]').length).toBe(0)
   })
 
@@ -152,17 +164,37 @@ describe('the switch on: every group folds, Pending triage last', () => {
     await draw()
     await act(async () => { head('needs')!.click() })
     await act(async () => { head('working')!.click() })
-    expect(sections().slice(0, 2)).toEqual(['needs:false', 'read:true'])
+    expect(sections().slice(0, 2)).toEqual(['needs:false', 'watching:false'])
     expect(sections()).toContain('working:true')
     await reload()
     await draw()
-    expect(sections().slice(0, 2)).toEqual(['needs:false', 'read:true'])
+    expect(sections().slice(0, 2)).toEqual(['needs:false', 'watching:false'])
     expect(sections()).toContain('working:true')
     // Folded, Needs you says what it holds: its count and the dot.
     const needs = document.querySelector('section[data-group="needs"]')!
-    expect(needs.querySelector('[data-testid="org-thread-group-count"]')!.textContent).toBe('1')
+    expect(needs.querySelector('[data-testid="org-thread-group-count"]')!.textContent).toBe('2')
     expect(needs.querySelector('[data-testid="org-thread-group-unread"]')).not.toBeNull()
-    expect(document.querySelector('section[data-group="read"] [data-testid="org-thread-group-unread"]')).toBeNull()
+  })
+
+  it('a fold he left on Needs you while the other group stood open does not hide what he has to read: it comes up open, and his next fold is kept', async () => {
+    foldsOn = true
+    await draw()
+    await act(async () => { head('needs')!.click() })
+    // As the build with two groups kept it: Needs you folded, the results open.
+    const kept = [...store].filter(([, v]) => v.includes('"needs","read"'))
+    expect(kept).toHaveLength(1)
+    store.set(kept[0]![0], kept[0]![1].replace('"needs","read"', '"needs"'))
+    await reload()
+    await draw()
+    expect(sections()[0]).toBe('needs:true')
+    await act(async () => { head('needs')!.click() })
+    await reload()
+    await draw()
+    expect(sections()[0]).toBe('needs:false')
+    await act(async () => { head('needs')!.click() })
+    await reload()
+    await draw()
+    expect(sections()[0]).toBe('needs:true')
   })
 
   it('a card brought into view opens its group for the visit only, never his kept choice', async () => {
@@ -195,11 +227,10 @@ describe('the switch on: every group folds, Pending triage last', () => {
 })
 
 describe('the switch off: as before', () => {
-  it('Watching, the two for him with no fold, Pending triage, then the folded groups', async () => {
+  it('Watching, Needs you with no fold, Pending triage, then the folded groups', async () => {
     await draw()
-    expect(sections()).toEqual(['watching:true', 'needs:true', 'read:true', 'triage:false', ...FOLDED_GROUPS.filter((g) => g !== 'archived').map((g) => `${g}:false`)])
+    expect(sections()).toEqual(['watching:true', 'needs:true', 'triage:false', ...FOLDED_GROUPS.filter((g) => g !== 'archived').map((g) => `${g}:false`)])
     expect(head('needs')).toBeNull()
-    expect(head('read')).toBeNull()
     expect(document.querySelector('[data-testid="org-thread-group-unread"]')).toBeNull()
     // An opened group is plain state of the visit: a reload folds it again.
     await act(async () => { head('working')!.click() })

@@ -66,7 +66,6 @@ describe('every group has its place on each surface, in his words', () => {
   const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
 
   it('the web draws each group by the shared labels', () => {
-    // groupLabel is THREAD_GROUP_LABELS but Done reading For your information under threads_done_group.
     expect(read('web/src/components/org/OrgThreadsByState.tsx')).toContain('groupLabel(g)')
     expect(read('src/core/org/thread-groups.ts')).toMatch(/export function groupLabel[^\n]*\n[^\n]*THREAD_GROUP_LABELS\[g\]/)
     for (const g of THREAD_GROUPS) expect(THREAD_GROUP_LABELS[g], g).toBeTruthy()
@@ -77,7 +76,8 @@ describe('every group has its place on each surface, in his words', () => {
     // Every group, `finished` too: the phone reads a done thread's kind off the thread
     // (OrgThreadDoneKind.swift) and draws its own Done with the switches on.
     expect(model).toContain(`case ${THREAD_GROUPS.join(', ')}\n`)
-    for (const g of THREAD_GROUPS) expect(model, g).toContain(`case .${g}: return "${THREAD_GROUP_LABELS[g]}"`)
+    // `read` aside: with the finished kind's switches off the phone still draws it as a Done of its own (tests/web/ios-thread-done-group-guard.test.ts).
+    for (const g of THREAD_GROUPS) if (g !== 'read') expect(model, g).toContain(`case .${g}: return "${THREAD_GROUP_LABELS[g]}"`)
     // Its folds' ids, in the server's order: tests/web/thread-folds-guard.test.ts.
   })
 })

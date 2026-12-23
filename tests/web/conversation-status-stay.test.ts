@@ -142,7 +142,7 @@ describe('his press holds every status word of the card for its stay', () => {
     const place = { ...greyed, stays: new Map([[asks.id, placeOf(answered, greyed.stays.get(asks.id)!)]]) }
     await setStays(place)
     await draw(answered)
-    expect(words(), 'live again, its place held').toEqual(['For your information', 'tm-beans00002 working', 'tm-beans00003 fyi'])
+    expect(words(), 'live again, its place held').toEqual(['Need you to read', 'tm-beans00002 working', 'tm-beans00003 fyi'])
     // After his Undo the card stands as it was before his press.
     await setStays(NO_STAYS)
     await draw(asks)
@@ -156,7 +156,7 @@ describe('his press holds every status word of the card for its stay', () => {
     const asks = thread([{ ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.')] }], { tno: 2, state: 'answered' })
     await draw(asks)
     const atPress = words()
-    expect(atPress).toEqual(['For your information', 'tm-beans00001 fyi'])
+    expect(atPress).toEqual(['Need you to read', 'tm-beans00001 fyi'])
     await act(async () => {
       list.set(stayAcked(NO_STAYS, asks, T0))
       root!.render(h(AckStaysStoreContext.Provider, { value: list.store }, h(Card, { t: thread([{ ...before[0], req: 1, round: 'A', replies: [reply('A1', -30, 'answer', 'Two inches.', read(1))] }], { tno: 2, state: 'answered' }) })))

@@ -17,7 +17,7 @@
 import type { Doc } from '../../lib/hybrid-search/index.js';
 import { isPointerThread, requestsOf, type RequestStatus, type ThreadRequestView } from '../org/thread-requests.js';
 import type { OrgThread } from '../org/threads-model.js';
-import { FOR_INFO_LABEL } from '../org/thread-group-label.js';
+import { STATUS5_WORDS } from '../org/thread-status5.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 
 export const THREAD_DOC_KIND = 'thread';
@@ -112,7 +112,7 @@ export function threadScopePrefixes(items: readonly string[]): string[] {
 /** A request's status in words: the task state names where they mean the same (USER_STATE_LABELS);
  *  a request that is done is Done (a task is Completed). */
 const STATUS_WORDS: Record<RequestStatus, string> = {
-  needs: USER_STATE_LABELS.needs, fyi: FOR_INFO_LABEL, working: USER_STATE_LABELS.working, done: 'Done',
+  needs: USER_STATE_LABELS.needs, fyi: STATUS5_WORDS.read, working: USER_STATE_LABELS.working, done: 'Done',
 };
 
 /** A thread's documents, one per request. */

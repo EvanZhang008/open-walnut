@@ -1,7 +1,7 @@
 /**
  * The card's own Acknowledge (OrgThreads.tsx ThreadCard), decided here so the card and the guard of
  * the results group (tests/web/results-ack-guard.test.ts) read one rule: what its press sends, and
- * whether the card draws it. A card in the results group (Done, "For your information") always offers
+ * whether the card draws it. A card in the results group (`read`) always offers
  * an Acknowledge, a box's or this one (2026-12-08, the user, paraphrased): `ackOffer` says which. Pure.
  */
 import { isInterim, unreadReplyOf, type CardEntry, type CardView, type ThreadExchange, type ViewMessage } from '@open-walnut/thread-view';

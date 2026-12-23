@@ -440,6 +440,6 @@ test('after his choice and past the stay, a card whose opening post he could see
   expect(stored?.entriesRead?.opener, 'the opening post read with his choice').toBeDefined()
   expect(await endTimer(page)).toBeGreaterThan(0)
   await expect(card.locator('[data-ack-stay]'), 'the stay ended').toHaveCount(0, { timeout: 15_000 })
-  const results = `${RAIL} [data-testid="org-thread-group"][data-group="read"]`
+  const results = `${RAIL} [data-testid="org-thread-group"][data-group="needs"]`
   await expect(page.locator(`${cardSel(tid(k), results)} [data-testid="org-thread-entry-ack"]:visible`), 'no opening post back with its Acknowledge in the results group').toHaveCount(0, { timeout: 15_000 })
 })

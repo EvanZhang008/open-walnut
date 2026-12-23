@@ -86,9 +86,9 @@ describe('Threads show only his own group words', () => {
     ]) expect(rel).toContain(f);
   });
 
-  it('the groups are exactly Needs you, Done, Working, Waiting, Acknowledged, Done (the finished kind), Closed and Archived', () => {
+  it('the groups are exactly Needs you (to decide, and to read), Working, Waiting, Acknowledged, Done (the finished kind), Closed and Archived', () => {
     // `finished` (thread-done-kind.ts): the node's done, folded under its own Done with threads_done_group on.
-    expect(THREAD_GROUPS.map((g) => THREAD_GROUP_LABELS[g])).toEqual(['Needs you', 'Done', 'Working', 'Waiting', 'Acknowledged', 'Done', 'Closed', 'Archived']);
+    expect(THREAD_GROUPS.map((g) => THREAD_GROUP_LABELS[g])).toEqual(['Needs you', 'Needs you', 'Working', 'Waiting', 'Acknowledged', 'Done', 'Closed', 'Archived']);
   });
 
   it('no file that renders a thread has Answered, To read or Known in a string, nor Acknowledged but its group label', () => {

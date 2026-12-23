@@ -29,7 +29,7 @@
  * threads_decision_one_card.
  * The grouped walk (GROUPED) holds production's grouped Threads list on the server instead (every
  * experiment on, the threads kept in their files): there the answer to his reply took the card from Needs
- * you to the For your information group at the list's end, 7,870 px under him (2026-12-12; useAckStay.tsx
+ * you to the results group at the list's end, 7,870 px under him (2026-12-12; useAckStay.tsx
  * letPlacesGo, turn-groups.ts `placed`). It asserts the card's offset in its scroller and its group.
  * Never production.
  */
