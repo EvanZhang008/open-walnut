@@ -93,8 +93,14 @@ describe('claude-cli adapter process gate', () => {
     const adapter = new ClaudeCliAdapter()
     // Three background turns that hold their process until released: a burst
     // of task creates, each with its ledger description.
-    for (const j of ['job-bga', 'job-bgb', 'job-bgc']) void run(adapter, j, 'background', true)
+    const background = ['job-bga', 'job-bgb', 'job-bgc']
+    for (const j of background) void run(adapter, j, 'background', true)
     await until(() => starts().length >= 2, 'two background turns running')
+    // Which one waits is open: each reads its claude's file first, so three sent at once reach the gate in any order.
+    await until(() => adapter._gateStateForTesting().backgroundWaiting === 1, 'the third background turn queued')
+    const running = starts()
+    const waiting = background.filter((j) => !running.includes(j))
+    expect(waiting).toHaveLength(1)
     const interactive = run(adapter, 'job-ia', 'interactive', false)
     const answered = await Promise.race([
       interactive.then(() => true),
@@ -103,10 +109,9 @@ describe('claude-cli adapter process gate', () => {
     expect(answered).toBe(true)
     // It went through while every background turn was still held, and the
     // third background turn is still waiting for a slot.
-    expect(starts()).toContain('job-ia')
-    expect(starts()).not.toContain('job-bgc')
-    release('job-bga')
-    await until(() => starts().includes('job-bgc'), 'the third background turn once one finished')
+    expect(starts()).toEqual([...running, 'job-ia'])
+    release(running[0]!)
+    await until(() => starts().includes(waiting[0]!), 'the third background turn once one finished')
   })
 
   it('a freed slot goes to the queued interactive turn before the background one queued earlier', async () => {
