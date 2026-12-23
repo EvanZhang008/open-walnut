@@ -62,6 +62,8 @@ const renameProject = vi.fn<(from: string, to: string) => Promise<unknown>>()
 const deleteProject = vi.fn<(name: string, opts?: { remote?: boolean }) => Promise<unknown>>()
 
 vi.mock('@/api/projects', () => ({ fetchProjectDetail, renameProject, deleteProject }))
+// The services' names come over the API too (an effect fetches them once a page): its answer is given.
+vi.mock('@/hooks/useIntegrations', () => ({ useIntegrations: () => [{ id: 'acme-sync', name: 'Acme Tracker' }] }))
 
 /**
  * The two SHARED stores the hook writes through, mocked at the module edge.
@@ -248,12 +250,13 @@ describe('useProjectActions.remove', () => {
   })
 
   it('a PROVIDER-claimed project: the confirm says the remote goes too, and the request cascades', async () => {
-    fetchProjectDetail.mockResolvedValue(detail('ms-todo'))
+    fetchProjectDetail.mockResolvedValue(detail('acme-sync'))
 
     await useProjectActions({}).remove('Marina')
 
     const opts = confirm.mock.calls[0][0] as { message: string; confirmLabel: string; danger?: boolean }
-    expect(opts.message).toContain('ms-todo')
+    expect(opts.message, 'the service by its name, never its id').toContain('synced with Acme Tracker.')
+    expect(opts.message).not.toContain('acme-sync')
     expect(opts.message).toContain('ALSO DELETES the remote container')
     expect(opts.message).toContain('cannot be undone')
     expect(opts.confirmLabel).toBe('Delete here + remote')

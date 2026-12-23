@@ -30,6 +30,8 @@ const SPECS = join(__dirname, '../e2e/browser');
 const NOT_FROM_NOW: Record<string, string> = {
   'cloud-host-flapping.spec.ts :: a link that dropped three times reads unstable on the bell, the picker and the fleet card :: in 30 min':
     'the window the drops are counted in, a fixed span',
+  'electron-server.spec.ts :: our server dies: a new one takes its place under the page, with the words typed there :: in 1 second':
+    'the wait before the next start, a number the app picks (server/keeper.ts recover), read off no clock',
   'extension-popup-look.spec.ts :: a copy says when it is cleared, and is cleared 30 s after the latest copy, not an earlier one :: in 30 s':
     'the fixed wait the toast names, written once at the copy',
   'remote-hosts-leader-away.spec.ts :: a phone reads what the standby watch read, read only, and Check again says what it found :: 1 min ago':

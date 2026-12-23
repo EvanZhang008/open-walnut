@@ -47,5 +47,6 @@ export function HisOwnWords({ children }: { children: ReactNode }) {
 /** What a card draws itself, which its rows never say again (thread-message-rows.ts). */
 export function useRowWords(t: { id: string; title: string; opener?: { by?: string } }, description: string | null | undefined): CardWords {
   const ids = useRichIds(t.id);
-  return useMemo(() => ({ title: t.title, description: description ?? null, hisOpener: hisOpener(t.opener), ...(ids ? { ids } : {}) }), [t.title, description, t.opener?.by, ids]);
+  const his = hisOpener(t.opener);
+  return useMemo(() => ({ title: t.title, description: description ?? null, hisOpener: his, ...(ids ? { ids } : {}) }), [t.title, description, his, ids]);
 }

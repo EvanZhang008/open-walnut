@@ -144,6 +144,8 @@ describe('a phone layer keeps the desktop fullscreen place without drawing over 
     const ownerReads = source.split('\n').map((line) => line.trim()).filter((line) => /\bisFullscreen\b/.test(line));
     expect(ownerReads).toEqual([
       'const { isFullscreen, shownFullscreen, fullscreenInPage, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt, phoneLayer: !!(phoneLayer || phoneHostSlot) });',
+      // Who brought the panel to full screen is remembered as long as the place is owned, a turn to phone width included.
+      'useEffect(() => { if (!isFullscreen) sheetForThreads.current = null; }, [isFullscreen]);',
       'if (isFullscreen || !splitOpen || isPhoneLayout() || fullscreenPlace() === sheetAt) return;',
       '}, [isFullscreen, splitOpen, sheetAt, setActiveView, setFileViewTarget]);',
       'if (!phoneWidth && !isFullscreen) {',
