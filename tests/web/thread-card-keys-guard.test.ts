@@ -89,14 +89,14 @@ describe('every Acknowledge button in the web goes through the rule', () => {
       lines.forEach((line, i) => {
         if (!/<CardBoxFootAck\b/.test(line)) return
         if (/showsAcknowledge\(t\)/.test(line) || /group === 'read'/.test(line)) return
-        if (file.endsWith('PoppedThreadCard.tsx') && /&& carriedAck && saysToHim\(built, rowWords\) && <CardBoxFootAck/.test(line)) return
+        if (file.endsWith('PoppedThreadCard.tsx') && /\{boxed && footKey && <CardBoxFootAck/.test(line) && /const footKey = cardAckKept\(boxed, boxes\) && !!carriedAck && saysToHim\(built, rowWords\);/.test(lines.join('\n'))) return
         loose.push(`${path.relative(process.cwd(), file)}:${i + 1} <CardBoxFootAck>`)
       })
     }
     expect(loose, 'gate the button with showsAcknowledge (thread-card-actions.ts)').toEqual([])
     // The gate those two lines name: the card of a task below, only in the answered-only group.
     const popped = fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/PoppedThreadCard.tsx'), 'utf8')
-    expect(popped).toMatch(/const carriedAck = poppedCardAck\(t, group, badge\.stands\);/)
+    expect(popped).toMatch(/const carriedAck = poppedCardAck\(t, group, listBadge\.stands\);/)
     expect(fs.readFileSync(path.join(process.cwd(), 'web/src/components/org/thread-card-ack.ts'), 'utf8')).toMatch(/return !!t\.carries && group === 'read' && !stands;/)
   })
 
