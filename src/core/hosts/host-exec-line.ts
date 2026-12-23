@@ -28,7 +28,7 @@
  * Only this module takes a new place (a pending run in `running`); host-exec.ts confirms or
  * adopts one (host-exec-slots.ts confirmPlace, adoptRun). Ratchet: tests/core/hosts/host-exec-line-ratchet.test.ts.
  */
-import { besideMarks, capSize, inCapOf, medianHeldMs, onPlaceFreed, placeFor, running, type Cap, type Place } from './host-exec-slots.js'
+import { besideMarks, capSize, inCapOf, isCallerCap, medianHeldMs, onPlaceFreed, placeFor, running, type Cap, type Place } from './host-exec-slots.js'
 
 /** How long a relayed refused call's turn waits for its gateway to ask it again (it asks 1 s later). */
 export const RESEND_GAP_MS = 3_000
@@ -61,7 +61,7 @@ interface Ticket {
 const line: Ticket[] = []
 let seq = 0
 
-const keyOf = (cap: Cap, owner: string, host: string): string => cap === 'task' ? `task\u0000${owner}` : `${cap}\u0000${host}`
+const keyOf = (cap: Cap, owner: string, host: string): string => `${cap}\u0000${isCallerCap(cap) ? owner : host}`
 const live = (t: Ticket): boolean => t.toldUntil === undefined
 
 /** A place freed, or a call left the line: the earliest live ticket at each cap looks again (and any not at one yet). */
@@ -109,11 +109,8 @@ function ahead(t: Ticket, key: string): Ticket[] {
 
 /** The caps a place takes one of its own places in (not the ones it goes beside). */
 function inCapKeys(p: Place, owner: string, host: string, waitOnly: boolean): Array<[Cap, string]> {
-  const out: Array<[Cap, string]> = []
-  if (!p.besideTask) out.push(['task', keyOf('task', owner, host)])
-  if (waitOnly) out.push(['host-waits', keyOf('host-waits', owner, host)])
-  else if (!p.besideHost) out.push(['host', keyOf('host', owner, host)])
-  return out
+  const caps: Cap[] = waitOnly ? ['task-waits', 'host-waits'] : [...(p.besideTask ? [] : ['task' as const]), ...(p.besideHost ? [] : ['host' as const])]
+  return caps.map((cap) => [cap, keyOf(cap, owner, host)])
 }
 
 /** Where `t`'s run goes now, or the cap it waits at: placeFor, and an in-cap place only when no earlier live ticket waits for it. */
@@ -136,9 +133,9 @@ function placeInLine(t: Ticket, short: boolean, quick: boolean): Place | Cap {
  * place on the host after it).
  */
 function aheadFor(t: Ticket, cap: Cap): Ticket[] {
-  const key = keyOf('task', t.owner, t.host)
+  const key = keyOf(cap, t.owner, t.host)
   return line.filter((o) => o !== t && o.seq < t.seq && o.waitsAt !== null
-    && (cap === 'task' ? o.waitsAt === key : o.host === t.host && o.waitOnly === t.waitOnly))
+    && (isCallerCap(cap) ? o.waitsAt === key : o.host === t.host && o.waitOnly === t.waitOnly))
 }
 
 /**

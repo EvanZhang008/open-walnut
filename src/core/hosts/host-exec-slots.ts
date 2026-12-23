@@ -2,8 +2,8 @@
  * host_exec's places: the runs in flight, by job, that the caps count (host-exec.ts takeSlot).
  *
  * A run its caller marked `resumable` (it only waits or reads: a poll for a result elsewhere) takes
- * a place in its task's cap, and on its host one of the waits' own places (MAX_WAITING_PER_HOST),
- * never one of the 8 for work: it uses next to nothing there while it waits. 2026-12-09:
+ * one of its caller's places for waits (MAX_WAITING_PER_TASK) and one of its host's
+ * (MAX_WAITING_PER_HOST), never one for work: it uses next to nothing there while it waits. 2026-12-09:
  * clouddev's 8 places were held for an hour by lands and test runs from the Mac, two of them only
  * waiting for a land's result each, and 47 other calls were refused busy (they went over ssh
  * instead, so the cap shed no load at all) until the log-spike alarm rang.
@@ -17,6 +17,14 @@
  * queue's short polls about 1,100 times in 13 hours (host.busy{cap=task,host=clouddev}).
  */
 export const MAX_RUNNING_PER_TASK = 4
+/**
+ * One caller's waits at once, on all hosts together, apart from its 4 for work: a wait never holds
+ * nor waits for a place of a run that works. 2026-12-22: both shared the 4, and 65 of the 73 calls
+ * refused at a caller's own cap in a day were that alone: the land relay's one-minute polls behind
+ * its own four lands of 20 to 120 minutes, and tasks following four test runs refused a fifth
+ * follower. No caller wanted more than 6 waits at once; 8 still bounds a loop that starts them.
+ */
+export const MAX_WAITING_PER_TASK = 8
 export const MAX_RUNNING_PER_HOST = 8
 /** Runs that only wait, on one host at once: wide, but a server brake all the same (the flag is the caller's word). */
 export const MAX_WAITING_PER_HOST = 32
@@ -196,39 +204,44 @@ export function ownerSaid(caller: { sid: string; taskId: string }): string {
   return owner === caller.taskId ? 'This task' : `This trigger's check (${owner}, acting for task ${caller.taskId})`
 }
 
-/** One caller's places, on every host: a wait counts, so one caller cannot start waits without end. */
-export const ofOwner = (owner: string) => (r: Slot) => r.owner === owner
+/** One caller's places, on every host: for work (waitOnly false) or for waits (true). */
+export const ofOwner = (owner: string, waitOnly = false) => (r: Slot) => r.owner === owner && r.waitOnly === waitOnly
 /** The places that count toward a host's cap for work (waitOnly false) or for waits (true). */
 export const onHost = (host: string, waitOnly = false) => (r: Slot) => r.host === host && r.waitOnly === waitOnly
 
-export type Cap = 'task' | 'host' | 'host-waits'
+export type Cap = 'task' | 'task-waits' | 'host' | 'host-waits'
+/** Whether `cap` is a caller's own (on every host), not a host's. */
+export const isCallerCap = (cap: Cap): boolean => cap === 'task' || cap === 'task-waits'
+/** Whether `cap` counts waits, not work. */
+const isWaitCap = (cap: Cap): boolean => cap === 'task-waits' || cap === 'host-waits'
 
 /** Whether a run is beside its caller's (or its host's) cap now: a quick run's place beside ends at besideUntil. */
 const besideNow = (r: Slot, mark: 'besideTask' | 'besideHost', now: number) => r[mark] === true && (r.besideUntil === undefined || r.besideUntil > now)
 /** A cap's own places, apart from the places beside it (MAX_CALLS_BESIDE_PER_TASK). */
-const inTaskCap = (owner: string) => (r: Slot, now: number) => r.owner === owner && !besideNow(r, 'besideTask', now)
+const inTaskCap = (owner: string, waitOnly: boolean) => (r: Slot, now: number) => ofOwner(owner, waitOnly)(r) && !besideNow(r, 'besideTask', now)
 const inHostCap = (host: string, waitOnly: boolean) => (r: Slot, now: number) => onHost(host, waitOnly)(r) && !besideNow(r, 'besideHost', now)
 
 /** The places that fill `cap` (its own places, not the ones beside it): whose ends free a place in it (host-exec-line.ts). */
 export function inCapOf(cap: Cap, owner: string, host: string): (r: Slot, now: number) => boolean {
-  return cap === 'task' ? inTaskCap(owner) : inHostCap(host, cap === 'host-waits')
+  return isCallerCap(cap) ? inTaskCap(owner, isWaitCap(cap)) : inHostCap(host, isWaitCap(cap))
 }
 
 /** How many runs `cap` holds before it is full. */
-export const capSize = (cap: Cap): number => cap === 'task' ? MAX_RUNNING_PER_TASK : cap === 'host' ? MAX_RUNNING_PER_HOST : MAX_WAITING_PER_HOST
+const CAP_SIZE: Record<Cap, number> = { task: MAX_RUNNING_PER_TASK, 'task-waits': MAX_WAITING_PER_TASK, host: MAX_RUNNING_PER_HOST, 'host-waits': MAX_WAITING_PER_HOST }
+export const capSize = (cap: Cap): number => CAP_SIZE[cap]
 
 /** Which cap a new run would pass over now: its caller's (placeOwner), its host's for its kind (work or waits), or none. */
 export function capReached(owner: string, host: string, waitOnly: boolean): Cap | null {
-  if (countRunning(inTaskCap(owner)) >= MAX_RUNNING_PER_TASK) return 'task'
-  if (countRunning(inHostCap(host, waitOnly)) >= (waitOnly ? MAX_WAITING_PER_HOST : MAX_RUNNING_PER_HOST)) return waitOnly ? 'host-waits' : 'host'
+  for (const cap of waitOnly ? ['task-waits', 'host-waits'] as const : ['task', 'host'] as const) {
+    if (countRunning(inCapOf(cap, owner, host)) >= capSize(cap)) return cap
+  }
   return null
 }
 
 /**
  * A refusal at `cap` that is the brake's own pace, not a place the run was owed: its caller's own
  * places (`task`) are full of its own live runs, or its host's places for work (`host`) are full of
- * live runs, and the run could never go beside them (a wait, or a run neither short nor quick:
- * placeFor). It may run once one of them ends; the host.busy alarm counts it apart
+ * live runs, and the run could never go beside them (a run neither short nor quick: placeFor). It may run once one of them ends; the host.busy alarm counts it apart
  * (`host.busy.paced`, core/hosts/busy-count.ts), never in the alarm. 2026-12-15: the CI
  * task's helpers started 40 to 120 minute test runs, a 10 minute command and a 150 s wait while its
  * four places held test runs of 6 to 19 minutes, 30 calls in an hour, and
@@ -241,20 +254,21 @@ export function capReached(owner: string, host: string, waitOnly: boolean): Cap 
  * A holder silent for STUCK_QUIET_MS or more may be hung (2026-12-09: test runs silent for two
  * hours held their places to their deadline): the refusal then counts in the alarm again, so a task
  * stuck behind its own hung runs is still seen. A short or quick run refused at its own cap counts
- * (it was meant to find a place beside), and so does a wait at the host's waits (`host-waits`) and
- * every other cap, host_copy's, host_http's and
+ * (it was meant to find a place beside), and so does a wait at its caller's or its host's waits
+ * (`task-waits`, `host-waits`: it costs the host nothing, so a refused one says a limit is wrong or
+ * a loop starts them; 2026-12-22: waits refused at `task` read as pace, and the alarm stayed OK
+ * over 59 of them in a day) and every other cap, host_copy's, host_http's and
  * host_mcp_call's own per-task caps included: they have no places beside to tell the two apart.
  */
 export const STUCK_QUIET_MS = 30 * 60_000
 export function ownPace(cap: Cap, waitOnly: boolean, short: boolean, quick: boolean, holders: Pick<Holder, 'quietMs'>[]): boolean {
-  const paceCap = cap === 'task' || (cap === 'host' && !waitOnly)
-  return paceCap && (waitOnly || !(short || quick)) && holders.every((h) => (h.quietMs ?? 0) < STUCK_QUIET_MS)
+  return !isWaitCap(cap) && !waitOnly && !(short || quick) && holders.every((h) => (h.quietMs ?? 0) < STUCK_QUIET_MS)
 }
 
 /** The longest deadline a run beside a cap may have: a foreground run's default, so a place beside frees within it. */
 export const BESIDE_MAX_MS = 2 * 60_000
 
-const besideTaskOf = (owner: string) => (r: Slot, now: number) => r.owner === owner && besideNow(r, 'besideTask', now)
+const besideTaskOf = (owner: string) => (r: Slot, now: number) => ofOwner(owner)(r) && besideNow(r, 'besideTask', now)
 const besideHostOf = (host: string) => (r: Slot, now: number) => onHost(host)(r) && besideNow(r, 'besideHost', now)
 
 /**
@@ -275,23 +289,22 @@ export interface Place { besideTask: boolean; besideHost: boolean; full: Cap | n
  * places beside (the quick runs that went on count in it), and its place beside ends BESIDE_MAX_MS on.
  */
 export function placeFor(owner: string, host: string, waitOnly: boolean, short: boolean, quick = false): Place | Cap {
+  if (waitOnly) return capReached(owner, host, true) ?? { besideTask: false, besideHost: false, full: null }
   type Pick = (r: Slot, now: number) => boolean
   const at = (inCap: Pick, besideIt: Pick, cap: number, most: number, mine: number): boolean | null => {
     const inIt = countRunning(inCap)
     if (inIt < cap) return false
-    if (!(short || quick) || waitOnly) return null
+    if (!(short || quick)) return null
     const besideAll = countRunning(besideIt)
     if (besideAll >= most || mine >= MAX_CALLS_BESIDE_PER_TASK) return null
     // Quick runs that went on count in the cap: with those beside now, never more than cap + most at once.
     if (!short && inIt + besideAll >= cap + most) return null
     return countRunning((r, now) => inCap(r, now) && r.inCall === true) < cap ? true : null
   }
-  const besideTask = at(inTaskCap(owner), besideTaskOf(owner), MAX_RUNNING_PER_TASK, MAX_CALLS_BESIDE_PER_TASK, 0)
+  const besideTask = at(inTaskCap(owner, false), besideTaskOf(owner), MAX_RUNNING_PER_TASK, MAX_CALLS_BESIDE_PER_TASK, 0)
   if (besideTask === null) return 'task'
-  const besideHost = waitOnly
-    ? (countRunning(inHostCap(host, true)) < MAX_WAITING_PER_HOST ? false : null)
-    : at(inHostCap(host, false), besideHostOf(host), MAX_RUNNING_PER_HOST, MAX_CALLS_BESIDE_PER_HOST, countRunning((r, now) => besideHostOf(host)(r, now) && r.owner === owner))
-  if (besideHost === null) return waitOnly ? 'host-waits' : 'host'
+  const besideHost = at(inHostCap(host, false), besideHostOf(host), MAX_RUNNING_PER_HOST, MAX_CALLS_BESIDE_PER_HOST, countRunning((r, now) => besideHostOf(host)(r, now) && r.owner === owner))
+  if (besideHost === null) return 'host'
   const beside = besideTask || besideHost
   return { besideTask, besideHost, full: besideTask ? 'task' : besideHost ? 'host' : null, ...(beside && !short ? { besideUntil: Date.now() + BESIDE_MAX_MS } : {}) }
 }
@@ -312,7 +325,7 @@ export function besideSaid(cap: 'task' | 'host', owner: string, host: string): s
 
 /** The places a refresh at that cap asks the hosts about. */
 export function capPlaces(cap: Cap, owner: string, host: string): (r: Slot) => boolean {
-  return cap === 'task' ? ofOwner(owner) : onHost(host, cap === 'host-waits')
+  return isCallerCap(cap) ? ofOwner(owner, isWaitCap(cap)) : onHost(host, isWaitCap(cap))
 }
 
 /**

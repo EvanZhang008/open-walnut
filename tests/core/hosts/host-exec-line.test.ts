@@ -7,7 +7,7 @@
  * refused again. Fake timers: every run ends at its deadline, the worst case the projection names.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MAX_RUNNING_PER_TASK, confirmPlace, release, resetHeldMsForTest, resetRefreshesForTest, running } from '../../../src/core/hosts/host-exec-slots.js'
+import { MAX_RUNNING_PER_TASK, MAX_WAITING_PER_TASK, confirmPlace, release, resetHeldMsForTest, resetRefreshesForTest, running } from '../../../src/core/hosts/host-exec-slots.js'
 import { RESEND_GAP_MS, RETRY_AFTER_MAX_MS, lineLengthForTest, resetLineForTest, waitInLine, type LineAnswer, type LineCall } from '../../../src/core/hosts/host-exec-line.js'
 
 const RUN_MS = 15_000
@@ -164,5 +164,22 @@ describe('host_exec\'s line at a full cap', () => {
     void call(seen, 'c', 6_000)
     await vi.advanceTimersByTimeAsync(7_000)
     expect(seen.refused).toEqual([expect.objectContaining({ id: 'c', firstRetryMs: 20_000, retryAfterMs: RETRY_AFTER_MAX_MS, capped: true })])
+  })
+
+  it('two callers full of waits stand in lines of their own: a freed wait of one lets only its own next one in', async () => {
+    const wait = (id: string, owner: string, until: number) => running.set(id, { taskId: owner, owner, host: 'h', until: Date.now() + until, at: 0, waitOnly: true })
+    for (const o of ['A', 'B']) for (let i = 0; i < MAX_WAITING_PER_TASK; i++) wait(`${o}${i}`, o, 600_000)
+    const got: string[] = []
+    const ask = (id: string, owner: string, waitMs: number) => waitInLine({ jobId: id, taskId: owner, owner, host: 'h', waitOnly: true, short: false, quick: false, inCall: false, runMs: RUN_MS, waitUntil: Date.now() + waitMs, pendingMs: 75_000 }, hooks)
+      .then((a) => { got.push(`${id} ${'place' in a ? 'placed' : 'full' in a ? a.full : 'left'}`) })
+    void ask('a-next', 'A', 30_000)
+    await vi.advanceTimersByTimeAsync(1_000)
+    void ask('b-next', 'B', 30_000)
+    await vi.advanceTimersByTimeAsync(1_000)
+    release('B0')
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(got).toEqual(['b-next placed'])
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(got).toEqual(['b-next placed', 'a-next task-waits'])
   })
 })

@@ -14,15 +14,15 @@
  * again every few seconds under the same op or run id (`callId`), and each ask is refused again.
  * `cap` says which cap was full (the task's own places, the host's, its waits, the host's own...),
  * so a task that starved itself is its own alarm, never read as a full host. A refusal that is its
- * caller's own pace (host-exec-slots.ts ownPace, a long run or a wait at its own full places, all
+ * caller's own pace (host-exec-slots.ts ownPace, a long run at its own full places, all
  * live) counts under HOST_BUSY_PACED_METRIC instead, which no alarm reads.
  */
 import { count } from '../observability/metrics.js'
 
 export const HOST_BUSY_METRIC = 'host.busy'
 /**
- * The refusals that are their caller's own pace (host-exec-slots.ts ownPace): a long run or a wait
- * at its own full places, all live. Kept as a series of their own for an investigation; no alarm reads it.
+ * The refusals that are their caller's own pace (host-exec-slots.ts ownPace): a long run at its
+ * own full places, all live. Kept as a series of their own for an investigation; no alarm reads it.
  */
 export const HOST_BUSY_PACED_METRIC = 'host.busy.paced'
 

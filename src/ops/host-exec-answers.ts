@@ -478,7 +478,7 @@ export function runOutcome(body: unknown, args: Record<string, unknown> = {}) {
     typeof b.earlierNeverStarted === 'string' ? `An earlier call sent this job_id and its run never started there (${b.earlierNeverStarted}), so nothing ran then: this call ran the command.` : '',
     typeof b.note === 'string' ? b.note : '',
     typeof b.timeoutCappedMs === 'number' ? `Its deadline was ${secs(b.timeoutCappedMs)}, the most a ${args.background === true ? 'background' : 'foreground'} run may have, not the timeout_ms you asked for${args.background === true ? '' : ' (background:true allows up to 2 hours)'}.` : '',
-    typeof b.slotWaitMs === 'number' ? `It waited ${secs(b.slotWaitMs)} for a free slot first (a task runs 4 commands at once, a host 8), so its time counts from then.` : '',
+    typeof b.slotWaitMs === 'number' ? `It waited ${secs(b.slotWaitMs)} for a free slot first (${args.resumable === true ? 'a task has 8 runs that only wait at once, a host 32' : 'a task runs 4 commands at once, a host 8'}), so its time counts from then.` : '',
     blockedLine(b) ?? '',
     leftLine(b, args),
     offsetNote(b, args),

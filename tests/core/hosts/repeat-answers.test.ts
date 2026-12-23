@@ -135,7 +135,7 @@ describe('request log: a full cap is one warn line per caller and host each cloc
     const text = read('src/core/hosts/host-exec.ts')
     const fn = text.slice(text.indexOf('async function takeSlot('), text.indexOf('\n}\n', text.indexOf('async function takeSlot(')))
     const throws = [...fn.matchAll(/new HostExecError\([^\n]*?429, 'busy', (\w+)\)/g)]
-    expect(throws.length).toBe(3)
+    expect(throws.length).toBe(4)
     for (const m of throws) expect(m[1]).toBe('data')
     expect(fn).toMatch(/const data: Record<string, unknown> = \{ cap: full,/)
   })

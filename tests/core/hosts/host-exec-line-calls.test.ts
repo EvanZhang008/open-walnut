@@ -35,7 +35,7 @@ vi.mock('../../../src/core/hosts/host-exec-grant.js', () => ({
 }))
 
 import { execOnHost, resetHostExecForTest } from '../../../src/core/hosts/host-exec.js'
-import { MAX_RUNNING_PER_TASK, release, running } from '../../../src/core/hosts/host-exec-slots.js'
+import { MAX_RUNNING_PER_TASK, MAX_WAITING_PER_TASK, release, running } from '../../../src/core/hosts/host-exec-slots.js'
 
 /** The task's four places, held by runs that end only when a test says so. */
 function fillTaskCap(): void {
@@ -79,5 +79,19 @@ describe('host_exec calls in the line', () => {
     expect(stand.runs).toEqual(['hx-same-0001'])
     expect(a).toMatchObject({ jobId: 'hx-same-0001' })
     expect(b).toMatchObject({ jobId: 'hx-same-0001', sameJob: true })
+  })
+
+  it('a call that only waits starts at once while its task\'s places for work are full; a full set of its waits says so', async () => {
+    fillTaskCap()
+    const poll = await execOnHost({ host: 'macbox', command: 'tail --pid=1 -f x', job_id: 'hx-poll-0001', resumable: true, background: true }, 's-line')
+    expect(poll).toMatchObject({ jobId: 'hx-poll-0001' })
+    expect(stand.runs).toEqual(['hx-poll-0001'])
+    for (let i = 0; i < MAX_WAITING_PER_TASK; i++) running.set(`hx-wait-${i}`, { taskId: 't-line', owner: 't-line', host: 'macbox', until: Date.now() + 60 * 60_000, at: 0, waitOnly: true })
+    const full = execOnHost({ host: 'macbox', command: 'tail -f y', job_id: 'hx-poll-0002', resumable: true, background: true }, 's-line').then(() => null, (e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(30_000)
+    const err = await full as { status: number; message: string; data: { cap: string; ownPace?: boolean } }
+    expect(err).toMatchObject({ status: 429, code: 'busy', data: { cap: 'task-waits' } })
+    expect(err.data.ownPace).toBeUndefined()
+    expect(err.message).toContain(`already runs ${MAX_WAITING_PER_TASK} host_exec commands that only wait`)
   })
 })

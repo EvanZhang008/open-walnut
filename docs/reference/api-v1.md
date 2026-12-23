@@ -2805,7 +2805,7 @@ A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_r
   (the caller's own host: use its own shell), `404 unknown_host`, `400 bad_request`,
   `403 exec_grant_required { letterId }` (no grant yet: ONE letter asks the user, the session
   is told when they allow it), `403 exec_grant_denied`, `429 busy` (4 runs per task on all
-  hosts together, 8 per host, and apart from those up to 32 `resumable` runs per host; a call at a cap waits in line for a slot first, served in
+  hosts together, 8 per host, and apart from those `resumable` runs, 8 per task and 32 per host; a call at a cap waits in line for a slot first, served in
   the order calls came (up to 4 minutes with an `x-walnut-answer-by` deadline, foreground runs half of what it
   leaves; 20 s without one; less through a host's gateway); a host_exec refusal adds `retry_first_ms` (a realistic
   first try, the recent runs' median hold; also the `Retry-After` header) and `retry_after_ms` (when the call's
@@ -2813,7 +2813,7 @@ A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_r
   runs; the same `job_id` again while its first call is in flight answers with that run (`sameJob: true`, or
   `409 job_starting` when its own time runs out first); every cap's refusal names the runs that hold it,
   `running: [{ jobId, host, taskId, waitOnly, ranMs?, quietMs? }]` (`host_copy`'s caps: `copying: [{ copyId, taskId, fromHost, toHost, ranMs }]`); a task reads or stops only its own runs (another task's job id: `409 job_id_taken`); a run that waited a second or
-  more for its slot adds `slotWaitMs`; `cap` names the full cap, and `ownPace: true` marks a long run or a wait refused at its own task's cap while that task's runs are live, which only it can free), `409 daemon_upgrade`, `503 host_offline`, `400 cwd_missing`. The grant and the host's
+  more for its slot adds `slotWaitMs`; `cap` names the full cap (`task`, `task-waits`, `host`, `host-waits`), and `ownPace: true` marks a long run refused at its own task's cap or its host's while the runs there are live), `409 daemon_upgrade`, `503 host_offline`, `400 cwd_missing`. The grant and the host's
   hard stop are read again right before the run is sent: a revoke or a stop while the call
   waited for a slot or the host answers `403 exec_grant_revoked` or `403 exec_host_closed`
   with nothing run (also for `host_mcp`, `host_http`, `host_copy` and `host_daemon_update`).

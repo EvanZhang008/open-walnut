@@ -474,9 +474,9 @@ describe('host_exec', () => {
     expect(long).toMatchObject({ status: 429, body: { code: 'busy' } })
     expect(long.body.error).toMatch(/already runs 4 host_exec commands, the most/)
     expect(long.body.ownPace).toBe(true)
-    // A wait is never beside either: its own pace too.
+    // A wait has places of its own: the four that work never hold it up (2026-12-22, 65 such refusals in a day).
     const wait = await api('POST', '/api/v1/hosts/macbox/exec', { command: 'true', resumable: true, timeout_ms: 60_000 }, SID)
-    expect(wait).toMatchObject({ status: 429, body: { code: 'busy', cap: 'task', ownPace: true } })
+    expect(wait).toMatchObject({ status: 200, body: { exitCode: 0 } })
     // A short background run (its deadline 2 minutes or less) goes beside as a foreground one does:
     // the deadline bounds the place, not the call waiting on it (2026-12-14 host.busy{cap=host}).
     const beside = [

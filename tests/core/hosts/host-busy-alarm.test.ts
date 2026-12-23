@@ -12,8 +12,8 @@
  *   - B4 (class guard): every busy a host call answers in src/core/hosts names its cap, the
  *     host's own busy included, and only the refusal mark counts the metric;
  *   - B5: the counter is collected for the health monitor and a built-in alarm reads it per host and cap;
- *   - B6 (class guard): a long run or a wait refused at its caller's own full places, all live, is that
- *     caller's pace (ownPace), counted apart (host.busy.paced); a short or quick one there, a holder
+ *   - B6 (class guard): a long run refused at its caller's own full places, all live, is that
+ *     caller's pace (ownPace), counted apart (host.busy.paced); a wait, a short or quick one, a holder
  *     silent STUCK_QUIET_MS (maybe hung), and every other cap still count in the alarm.
  *     2026-12-15: the CI task's helpers started 40 to 120 minute runs behind its own four, 30 calls
  *     an hour, and host.busy{cap=task,host=clouddev} opened a fix task for the brake doing its work.
@@ -155,18 +155,18 @@ describe('host.busy: refused calls counted', () => {
     expect(def!.action.then).toBe('fix-task')
   })
 
-  it('B6: a long run or a wait at its caller\'s own full places, or a long run at its host\'s, all live, is the brake\'s pace and counts apart; a short or quick one, a silent holder or another cap counts (the class)', () => {
+  it('B6: a long run at its caller\'s own full places or at its host\'s, all live, is the brake\'s pace and counts apart; a wait, a short or quick one, a silent holder or another cap counts (the class)', () => {
     // Every kind of run at every cap: only the caller's own cap, for a run that may never go beside it.
     const live = [{ quietMs: 60_000 }, {}]
-    const caps: Cap[] = ['task', 'host', 'host-waits']
+    const caps: Cap[] = ['task', 'task-waits', 'host', 'host-waits']
     const said: string[] = []
     for (const cap of caps) for (const waitOnly of [false, true]) for (const short of [false, true]) for (const quick of [false, true]) {
       if (ownPace(cap, waitOnly, short, quick, live)) said.push([cap, ...(waitOnly ? ['wait'] : []), ...(short ? ['short'] : []), ...(quick ? ['quick'] : [])].join(' '))
     }
-    expect(said.sort()).toEqual(['host', 'task', 'task wait', 'task wait quick', 'task wait short', 'task wait short quick'])
+    expect(said.sort()).toEqual(['host', 'task'])
     // A holder silent for STUCK_QUIET_MS may be hung: the refusal counts in the alarm again.
     expect(ownPace('task', false, false, false, [...live, { quietMs: STUCK_QUIET_MS }])).toBe(false)
-    expect(ownPace('task', true, false, false, [{ quietMs: STUCK_QUIET_MS - 1 }])).toBe(true)
+    expect(ownPace('task', false, false, false, [{ quietMs: STUCK_QUIET_MS - 1 }])).toBe(true)
     // The host's places: a long run behind live runs is the brake's pace; behind a silent one it counts.
     expect(ownPace('host', false, false, false, [...live, { quietMs: STUCK_QUIET_MS }])).toBe(false)
     for (let i = 0; i < 3; i++) refuse('/api/v1/hosts/clouddev/exec', 'host', {}, { command: 'bun run test', job_id: 'hx-long-h1', timeout_ms: 600_000 }, { ownPace: true })

@@ -111,10 +111,12 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     // Counted once per refused call and per cap (core/hosts/busy-count.ts), never from the request log's level:
     // that log keeps one warn per caller, host and cap an hour, so it cannot say how often a cap
     // stays full (2026-12-12: 1,301 refused calls in a day while log.spike read OK).
+    // 10 an hour, not 30 (2026-12-23): 100 calls were refused in a day, 14 in the worst hour, and it read
+    // OK; apart from a caller's own pace, real use then met a full cap once an hour at most.
     id: 'host.busy',
     title: 'Host calls wait for a free place',
-    description: 'Calls to a host refused because a cap was full, so nothing ran (host_exec, host_copy, host_http, host_mcp_call). Each call counts once: while it waits, its gateway asks again every few seconds under the same id, and each ask is refused and logged again, so the log holds several lines per call (2026-12-12 22Z: 120 lines, 18 calls). `cap` names which: task (the calling task\'s own places; a long run or a wait refused there while its own runs are live is the task\'s own pace and counts apart, as host.busy.paced), host or host-waits (the host\'s places for all tasks), host-side (the host\'s own wait caps), copies-task, copies-all, http-task or mcp-task. For host_exec the log line "host exec: cap full, nothing ran" names who held them.',
-    metric: `${HOST_BUSY_METRIC}{cap=*,host=*}`, kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>=', threshold: 30,
+    description: 'Calls to a host refused because a cap was full, so nothing ran (host_exec, host_copy, host_http, host_mcp_call). Each call counts once: while it waits, its gateway asks again every few seconds under the same id, and each ask is refused and logged again, so the log holds several lines per call (2026-12-12 22Z: 120 lines, 18 calls). `cap` names which: task (the calling task\'s own places; a long run refused there while its own runs are live is the task\'s own pace and counts apart, as host.busy.paced), task-waits (its places for runs that only wait), host or host-waits (the host\'s places for all tasks), host-side (the host\'s own wait caps), copies-task, copies-all, http-task or mcp-task. For host_exec the log line "host exec: cap full, nothing ran" names who held them.',
+    metric: `${HOST_BUSY_METRIC}{cap=*,host=*}`, kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>=', threshold: 10,
     evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
     unit: 'refused calls per hour', action: { then: 'fix-task' },
   },

@@ -12,8 +12,8 @@
  *     sent, so a revoke or the host's hard stop during the wait for a slot or the dial starts
  *     nothing; a call naming its grant (`grant_id`) runs under that grant only, and never makes
  *     a grant or asks the user;
- *   - at most 4 runs at once per task and 8 per host, a run that only waits (resumable) not
- *     counted for its host (host-exec-slots.ts); a call at a cap waits in a line for a
+ *   - at most 4 runs at once per task and 8 per host, a run that only waits (resumable) in
+ *     places of its own, 8 per task and 32 per host (host-exec-slots.ts); a call at a cap waits in a line for a
  *     slot (takeSlot, host-exec-line.ts), so a burst from parallel agents runs in the order it
  *     came, and one refused is told when its turn comes (retry_after_ms);
  *     a run with a short deadline (foreground or background) still finds a place beside runs no call waits on (placeFor);
@@ -70,7 +70,7 @@ export { HostExecError, callerOf, hostAwayError, hostLostError, hostName, sameMa
 export { assertStillGranted, grantFor, isOwnHost }
 
 // The places the caps count (host-exec-slots.ts): a run that only waits takes none of its host's.
-import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, type Place, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, adoptRun, confirmPlace, wakeWaiters, type Slot } from './host-exec-slots.js'
+import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, BESIDE_MAX_MS, besideMarks, besideSaid, capPlaces, ownPace, type Place, holdersOf, holdersSaid, ownerSaid, placeOwner, lookGeneration, noteSeen, refreshHostOnce, release, resetRefreshesForTest, running, sendBegins, adoptRun, confirmPlace, wakeWaiters, type Slot } from './host-exec-slots.js'
 // The calls waiting at a full cap, served in the order they came (host-exec-line.ts).
 import { resetLineForTest, waitInLine, type LineAnswer } from './host-exec-line.js'
 export { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST }
@@ -490,7 +490,7 @@ async function refreshRunning(pred: (r: Slot) => boolean, within: number): Promi
  * LINE_WAIT_MAX_MS (SLOT_WAIT_MAX_MS for a caller with no deadline) and half of what its answer time
  * leaves, asking the hosts now and then which runs still go (a background job nobody read again may
  * have ended). Refused, it says when its turn comes (retry_after_ms).
- * A run that only waits (`waitOnly`, resumable) counts toward its host's waits, not its work (host-exec-slots.ts).
+ * A run that only waits (`waitOnly`, resumable) takes its caller's and its host's places for waits, never one for work (host-exec-slots.ts).
  * A short run (`short`: its deadline is at most BESIDE_MAX_MS, foreground or background; placeFor),
  * or a quick one (`quick`: the caller's word that it usually ends in seconds; for BESIDE_MAX_MS), may take one of the places beside a full cap, once a look at the hosts found the cap still full (a
  * background job nobody read may have ended), so long runs never refuse short commands.
@@ -536,7 +536,7 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
   // and how to free one (2026-12-09: 471 refusals of a full clouddev named none, and three of
   // its eight places were held for two hours by test runs that had hung).
   const holders = holdersOf(capPlaces(full, owner, host), jobId)
-  // A long run or a wait at its caller's own full places, or a long run at its host's, all live, is told so (ownPace): the alarm counts it apart.
+  // A long run at its caller's own full places or at its host's, all live, is told so (ownPace): the alarm counts it apart.
   const paced = ownPace(full, waitOnly, short, quick, holders) ? { ownPace: true } : undefined
   // retry_after_ms: when this call's turn comes at the latest (every run ahead to its deadline,
   // host-exec-line.ts turnAt); retry_first_ms: a realistic first try (recent runs' median hold).
@@ -557,12 +557,13 @@ async function takeSlot(caller: Caller, host: string, jobId: string, since: numb
   })
   const again = retrySaid(firstRetryMs, retryAfterMs, got.retryCapped)
   if (full === 'task') {
-    const beside = (short || quick) && !waitOnly ? besideSaid('task', owner, host) : ''
+    const beside = short || quick ? besideSaid('task', owner, host) : ''
     const how = holdersSaid(holders, caller.taskId, 8, owner) || ' Wait for one (host_exec_read) or stop one (host_exec_stop), then run it again.'
     throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_RUNNING_PER_TASK} host_exec commands${beside}, the most it may run at once on all hosts together, ${late}.${how}${again}`, 429, 'busy', data)
   }
+  if (full === 'task-waits') throw new HostExecError(`${ownerSaid(caller)} already runs ${MAX_WAITING_PER_TASK} host_exec commands that only wait (resumable), the most it may run at once on all hosts together, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
   if (full === 'host-waits') throw new HostExecError(`${await hostName(host)} already runs ${MAX_WAITING_PER_HOST} host_exec commands that only wait (resumable), the most it runs at once for all tasks, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
-  const beside = (short || quick) && !waitOnly ? besideSaid('host', owner, host) : ''
+  const beside = short || quick ? besideSaid('host', owner, host) : ''
   throw new HostExecError(`${await hostName(host)} already runs ${MAX_RUNNING_PER_HOST} host_exec commands${beside}, the most it runs at once for all tasks, ${late}.${holdersSaid(holders, caller.taskId, 8, owner)}${again}`, 429, 'busy', data)
 }
 

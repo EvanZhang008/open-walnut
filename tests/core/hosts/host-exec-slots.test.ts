@@ -1,10 +1,10 @@
 /**
- * host_exec's caps (src/core/hosts/host-exec-slots.ts): a run that only waits (resumable) takes a
- * place in its task's cap and one of its host's waits, never one for work. 2026-12-09: clouddev's 8 places were held by
+ * host_exec's caps (src/core/hosts/host-exec-slots.ts): a run that only waits (resumable) takes one
+ * of its caller's places for waits and one of its host's, never one for work. 2026-12-09: clouddev's 8 places were held by
  * lands and test runs, two only waiting for a land's result, and 47 calls were refused busy.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, besideSaid, capReached, placeFor, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
+import { BESIDE_MAX_MS, MAX_CALLS_BESIDE_PER_HOST, MAX_CALLS_BESIDE_PER_TASK, MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, MAX_WAITING_PER_TASK, besideSaid, capReached, placeFor, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
 
 function take(id: string, taskId: string, host: string, waitOnly: boolean, until = Date.now() + 60_000, owner = taskId): void {
   const slot: Slot = { taskId, owner, host, until, at: 0, waitOnly }
@@ -34,10 +34,19 @@ describe('host_exec places', () => {
     expect(capReached('t-new', 'big', false)).toBeNull()
   })
 
-  it('a task\'s waits count toward its own cap: one task cannot start waits without end', () => {
-    for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) take(`m${i}`, 'mine', 'big', true)
-    expect(capReached('mine', 'big', true)).toBe('task')
-    expect(capReached('mine', 'other', false)).toBe('task')
+  // 2026-12-22: waits and work shared a caller's 4, and 65 of 73 calls refused there in a day were
+  // that alone (the land relay's polls behind its own lands; a fifth follower behind four).
+  it('a caller\'s waits and its work never hold each other\'s places, whichever fills up', () => {
+    for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) take(`l${i}`, 'mine', 'big', false)
+    expect(capReached('mine', 'big', false)).toBe('task')
+    expect(placeFor('mine', 'big', true, false)).toMatchObject({ full: null })
+    running.clear()
+    for (let i = 0; i < MAX_WAITING_PER_TASK; i++) take(`m${i}`, 'mine', 'big', true)
+    expect(capReached('mine', 'big', false)).toBeNull()
+    // Its waits still end somewhere: one task cannot start waits without end, on any host.
+    expect(capReached('mine', 'big', true)).toBe('task-waits')
+    expect(placeFor('mine', 'other', true, false)).toBe('task-waits')
+    expect(capReached('else', 'big', true)).toBeNull()
   })
 
   // 2026-12-12 host.busy{cap=task,host=clouddev}: the land link relay, a trigger's check acting for
@@ -81,8 +90,8 @@ describe('host_exec places', () => {
       expect(placeFor(owner, 'big', false, true)).toEqual(besideAt[cap])
       // Only a short run its call waits on goes beside: a background, long or waiting run still meets the cap.
       expect(placeFor(owner, 'big', false, false)).toBe(cap)
-      // A wait counts in its caller's cap, and on its host in the waits' own places.
-      expect(placeFor(owner, 'big', true, false)).toEqual(cap === 'task' ? 'task' : IN)
+      // A wait has places of its own, its caller's and its host's.
+      expect(placeFor(owner, 'big', true, false)).toEqual(IN)
       expect(capReached(owner, 'big', false)).toBe(cap)
     })
 
@@ -169,7 +178,7 @@ describe('host_exec places', () => {
       expect(placeFor('relay', 'big', false, false)).toBe(cap)
       expect(placeFor('relay', 'big', false, true)).not.toHaveProperty('besideUntil')
       // A quick wait is a wait: it never goes beside.
-      expect(placeFor('relay', 'big', true, false, true)).toEqual(cap === 'task' ? 'task' : { besideTask: false, besideHost: false, full: null })
+      expect(placeFor('relay', 'big', true, false, true)).toEqual({ besideTask: false, besideHost: false, full: null })
     })
 
     it('past BESIDE_MAX_MS a quick run counts in the cap it was beside, and frees its place beside', () => {
