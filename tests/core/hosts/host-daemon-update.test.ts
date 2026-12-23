@@ -17,6 +17,7 @@ const gate = vi.hoisted(() => ({
   dialed: [] as string[],
   kind: 'net' as string,
   requests: 0,
+  hints: [] as Array<string | null | undefined>,
   /** The gate the update was handed, and what the grant reads like when the updater asks it later. */
   handed: null as null | (() => void),
   /** What the asker said, as the connection was handed it. */
@@ -29,7 +30,7 @@ vi.mock('../../../src/core/hosts/host-exec.js', async (importOriginal) => {
   return {
     ...real,
     callerOf: async () => ({ sid: 's1', taskId: 'task-1', taskTitle: 'Ship it', host: 'devbox' }),
-    targetHost: async (raw: string) => raw,
+    targetHost: async (raw: string, _caller: unknown, sameHostHint?: string | null) => { gate.hints.push(sameHostHint); return raw },
     hostName: async (host: string) => host,
   }
 })
@@ -75,6 +76,7 @@ beforeEach(() => {
   gate.dialed = []
   gate.kind = 'net'
   gate.requests = 0
+  gate.hints = []
   gate.handed = null
   gate.said = null
   gate.later = null
@@ -86,6 +88,21 @@ describe('host_daemon_update', () => {
     expect(gate.asked).toEqual([{ host: 'studio-mac', preview: expect.stringContaining('Walnut update (to this server') }])
     expect(gate.requests).toBe(1)
     expect(gate.rechecked).toEqual([{ taskId: 'task-1', host: 'studio-mac', grantId: 'g-1' }])
+  })
+
+  it('a session updates its own host as it does another, under the same grant', async () => {
+    expect(await requestHostDaemonUpdate('devbox', 's1')).toMatchObject({ host: 'devbox', phase: 'running' })
+    expect(gate.hints).toEqual([null])
+    expect(gate.asked.map((a) => a.host)).toEqual(['devbox'])
+  })
+
+  it('only a caller that says so may name its own host; an unknown one is refused either way', async () => {
+    const { targetHost } = await import('../../../src/core/hosts/host-exec-target.js')
+    const caller = { sid: 's1', taskId: 'task-1', taskTitle: 'Ship it', host: 'devbox' }
+    await expect(targetHost('devbox', caller)).rejects.toMatchObject({ code: 'same_host' })
+    expect(await targetHost('devbox', caller, null)).toBe('devbox')
+    expect(await targetHost('studio-mac', caller, null)).toBe('studio-mac')
+    await expect(targetHost('nowhere', caller, null)).rejects.toMatchObject({ code: 'unknown_host' })
   })
 
   it('the update is handed a gate that refuses once the grant is gone; the user\'s own ask has none', async () => {

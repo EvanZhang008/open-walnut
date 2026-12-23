@@ -108,7 +108,8 @@ export async function sameMachineNote(alias: string, refused = false): Promise<s
     + `${refused ? `this answer is ${to}'s` : `Walnut used ${to}`}. Name ${to} from now on.`
 }
 
-export async function targetHost(raw: string, caller: Caller, sameHostHint = 'run the command with your own Bash tool'): Promise<string> {
+/** `sameHostHint`: what a session does instead on its own host; null = its own host is a fine target. */
+export async function targetHost(raw: string, caller: Caller, sameHostHint: string | null = 'run the command with your own Bash tool'): Promise<string> {
   const { parseHostSelector, pickHost, HostSelectorError } = await import('./host-select.js')
   let host: string
   try {
@@ -125,7 +126,7 @@ export async function targetHost(raw: string, caller: Caller, sameHostHint = 'ru
     host = joined
   }
   // Another alias of the session's own daemon is still this machine (daemon-twins.ts): its own Bash runs it.
-  if (host === caller.host || (host !== LOCAL && caller.host !== LOCAL && await oneMachine(host, caller.host))) {
+  if (sameHostHint !== null && (host === caller.host || (host !== LOCAL && caller.host !== LOCAL && await oneMachine(host, caller.host)))) {
     throw new HostExecError(`This session already runs on ${host === LOCAL ? thisMachine() : host}: ${sameHostHint}`, 400, 'same_host')
   }
   if (host !== LOCAL) {

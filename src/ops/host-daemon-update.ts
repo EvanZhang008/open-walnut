@@ -18,7 +18,7 @@ defineOp({
   name: 'host_daemon_update',
   title: 'Update a host\'s Walnut server now',
   description:
-    'Update the Walnut server on another host to this one\'s build, now: a host reached over SSH or one that joined '
+    'Update the Walnut server on a host, your own included, to this one\'s build, now: a host reached over SSH or one that joined '
     + 'over the host network. Walnut does this by itself after a deploy, but replaces a host\'s Walnut server at most once every 2 hours, '
     + 'so a fix to host-side code can wait that long; this op puts it there now (past that gap, a shared program kept, the busy '
     + 'clock, the cooldown after a try and a build\'s day off; never past an update still running there or another host name of the '

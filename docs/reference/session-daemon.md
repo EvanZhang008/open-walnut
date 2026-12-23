@@ -1639,7 +1639,8 @@ by that signal, as the signal alone would have (a service manager reads a death 
 stop, an exit code 143 as a failure).
 
 To have it now (a task that just fixed host-side code): `host_daemon_update <host>` (POST
-`/api/v1/hosts/:host/daemon-update`), for an SSH host and a host network machine alike. It goes past the
+`/api/v1/hosts/:host/daemon-update`), for an SSH host and a host network machine alike, a session's own
+host included (a service hands over only after that call's answer; without one the link may close first, and asking again tells). It goes past the
 gap, a shared daemon kept, the busy clock, the cooldown after a try and a build's day off, never past
 an update still running there, its probation or another host name of the same daemon updating it. It
 waits for the host's work (writes in flight, host_exec runs, open ACP turns, the daemon's own requests

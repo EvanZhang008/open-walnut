@@ -8,7 +8,8 @@
  * config says `autofix: false`, this is the only way it is updated: someone guards that
  * machine and picks the moment. A task's session asks under the same grant rules as host_exec
  * (the user's grant for the task and host, asked once by letter; a host the user
- * closed refuses); the person at this machine needs none.
+ * closed refuses), for the session's own host too (2026-12-23: a session on a dev host had to ask
+ * another task to run it, twice in a night); the person at this machine needs none.
  *
  * The answer comes as soon as the update is decided or started (the upload and the
  * handover take minutes); asking again tells how it went. `over_busy` (UpdateAsk.overBusy): the
@@ -29,7 +30,9 @@ export async function requestHostDaemonUpdate(raw: string, callerSid: string | u
   let granted: { taskId: string; grantId: string } | null = null
   if (callerSid) {
     const caller = await callerOf(callerSid)
-    host = await targetHost(raw, caller, 'ask from a session on another host, or the user asks from the Mac')
+    // Its own host too: the sessions there run on through it, and a service's handover waits for this call's
+    // answer (on an SSH host with no service the link may close first: asking again tells how it went).
+    host = await targetHost(raw, caller, null)
     granted = { taskId: caller.taskId, grantId: await grantFor(caller, host, `Walnut update (to this server's build${said.overBusy ? ', over the work in progress there' : ''}) on ${host}`) }
   } else {
     host = raw.trim() === 'local' ? LOCAL : raw.trim()
