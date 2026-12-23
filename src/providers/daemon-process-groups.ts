@@ -39,7 +39,7 @@ export interface DaemonProcessGroupsDeps {
 /** One process: `name` = its program, `tty` = it has a controlling terminal, `zombie` = it ended, not reaped yet. */
 export interface ProcessRow { pid: number; ppid: number; pgid: number; tty: boolean; zombie: boolean; name: string }
 
-/** One `-o` per field: `pid=,ppid=` in one is a single column headed ",ppid=", on Linux and macOS alike. */
+/** One `-o` per field: a list of blank headers after one `-o` is a single column on older Linux (procps-ng 3.3.10). */
 export const PROCESS_TABLE_ARGS = ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'tty=', '-o', 'stat=', '-o', 'comm='] as const
 
 /** What ps prints for PROCESS_TABLE_ARGS; no terminal is `?` on Linux and `??` on macOS, whose comm is a path. Pure. */
