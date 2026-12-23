@@ -19,7 +19,8 @@
  *    (threadRelatives, same-ask-tree.ts relativeAsksIndex);
  *  - his message on THAT thread is his word on it (repliedOnThread), so the fold reads answered
  *    once the thread carries it no more; a message on another thread of the holder is not.
- * Off with the experiment: nothing is read and every fold is as before.
+ * Off with the experiment: nothing is read and every fold is as before, but for the one card a
+ * pointer names (card-pointer.ts).
  */
 import { isDecisionId, memoryOf, oneDecision } from '../ask-decision.js';
 import { askKey, type RelativeAsk } from '../same-ask.js';
@@ -38,8 +39,8 @@ export interface ThreadDecision {
   byWords?: string;
 }
 
-/** What a fold reads of a holder's threads. */
-export interface HolderThreads { decisions: ThreadDecision[] }
+/** What a fold reads of a holder's threads: the decisions they carry, and the rows a pointer to a card reads (card-pointer.ts). */
+export interface HolderThreads { decisions: ThreadDecision[]; threads: readonly OrgThread[] }
 
 /** A decision as a fold or a pointer names it: its id, its words, or the key of its words. */
 export interface DecisionRef { id?: string; ask?: string; key?: string }
@@ -102,19 +103,21 @@ export type ThreadRows = (task: Task) => Promise<readonly OrgThread[] | null>;
 
 /**
  * Per task, what a fold reads of its threads: each open task whose threads take its asks
- * (sessions/status-threads.ts placesAskOnThread). Empty with the experiment off. Never throws.
+ * (sessions/status-threads.ts placesAskOnThread), none with the experiment off; and each task in
+ * `pointed`, which a pointer to a card names (an Org node or a finished task too). Never throws.
  */
-export async function holderThreadsOf(tasks: ReadonlyArray<Task | undefined>, rows?: ThreadRows): Promise<Map<string, HolderThreads>> {
+export async function holderThreadsOf(tasks: ReadonlyArray<Task | undefined>, rows?: ThreadRows, pointed?: ReadonlySet<string>): Promise<Map<string, HolderThreads>> {
   const out = new Map<string, HolderThreads>();
-  if (!replyTagNow()) return out;
+  if (!replyTagNow() && !pointed?.size) return out;
   try {
     const [{ placesAskOnThread }, { threadDecisionsOf }] = await Promise.all([import('../sessions/status-threads.js'), import('./card-decision.js')]);
-    const asking = tasks.filter((t): t is Task => !!t && !closed(t) && placesAskOnThread(t));
+    const hasDecisions = (t: Task) => replyTagNow() && !closed(t) && placesAskOnThread(t);
+    const asking = tasks.filter((t): t is Task => !!t && (hasDecisions(t) || !!pointed?.has(t.id)));
     if (!asking.length) return out;
     const read: ThreadRows = rows ?? (async (t) => (await (await import('./threads-store.js')).readThreads(t.id)).threads);
     for (const t of asking) {
       const threads = await read(t).catch(() => null);
-      if (threads) out.set(t.id, { decisions: threadDecisionsOf(t, threads) });
+      if (threads) out.set(t.id, { decisions: hasDecisions(t) ? threadDecisionsOf(t, threads) : [], threads });
     }
   } catch { /* unread: no fold reads a thread */ }
   return out;

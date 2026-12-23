@@ -44,7 +44,7 @@ export interface ReportChange {
   ask_id?: string;
   /** needs, the same decision: what is really new about it (a fact, an option, a deadline). */
   ask_new?: string;
-  /** needs: the existing task that owns this same decision. Walnut stores a pointer, not another ask.
+  /** needs: the existing task that owns this same decision, or the card (`th-…`) that asks it. Walnut stores a pointer, not another ask.
    *  Or the request (`rq-…`) the task handed a node above it to put before the user: stored as a wait on it (handed-asks.ts). */
   same_as?: string;
   /** needs: why it asks what a task in its tree already asks the user (same-ask.ts). Never stored. */
@@ -206,6 +206,21 @@ export async function keepReportRead(taskId: string, mark: AskReadMark): Promise
   }, { push: false, source: 'card-owed' });
 }
 
+/**
+ * Mark the report's pointer to card `thread` as told (sessions/card-answered.ts), under the task's
+ * lock. False when the report points there no more or was marked already. Quiet.
+ */
+export async function markCardAnswerTold(taskId: string, thread: string): Promise<boolean> {
+  const { updateTaskRaw } = await import('../task-manager.js');
+  const marked = await updateTaskRaw(taskId, (cur) => {
+    const r = cur.status_report;
+    const held = r?.decision_owner;
+    return r && held?.thread === thread && !held.told_at
+      ? { status_report: { ...r, decision_owner: { ...held, told_at: new Date().toISOString() } } } : null;
+  }, { push: false, source: 'card-answered' });
+  return marked.changed;
+}
+
 /** A report whose ask a call set (this file), not a person and not a turn end's own words: the card its door read. Pure. */
 export function reportIsDoorCard(r: StatusReport | null | undefined): r is StatusReport & { ask: string } {
   return !!r && r.state === 'needs' && !!r.ask?.trim() && (r.ask_by_self === true || (!!r.by && r.by !== 'human'));
@@ -251,9 +266,10 @@ async function saveTaskReport(
   }
   if (parsed.same_as) {
     const { listTasks } = await import('../task-manager.js');
-    const { bindDecisionOwnerNow } = await import('../decision-owner.js');
-    const bound = await bindDecisionOwnerNow(task, parsed, await listTasks());
-    if (!bound) throw new ReportChangeError('same_as must name the open task in this team that owns the decision, not another pointer.', 'same_ask', 409);
+    const { bindDecisionOwnerNow, unboundReason } = await import('../decision-owner.js');
+    const all = await listTasks();
+    const bound = await bindDecisionOwnerNow(task, parsed, all);
+    if (!bound) throw new ReportChangeError(await unboundReason(task, parsed.same_as, all), 'same_ask', 409);
     parsed = bound;
   }
   // The writer's session comes from the resolved caller only, never from the request body.

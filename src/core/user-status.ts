@@ -222,7 +222,9 @@ export interface StatusReport {
    *  (FOR_USER_ASK_SAME: different): Walnut's word test never folds it. */
   ask_distinct?: true;
   /** Explicit owner bound to the decision it held when referenced, not a free-form task link. */
-  decision_owner?: { taskId: string; decisionId?: string; askKey: string };
+  /** `thread`: the card it points at (org/card-pointer.ts), `at` when it was set, `told_at` when the
+   *  task was told he answered there (sessions/card-answered.ts). */
+  decision_owner?: { taskId: string; decisionId?: string; askKey: string; thread?: string; at?: string; told_at?: string };
   /** needs: the decision this ask is (ask-decision.ts): kept by the task across rewordings, a new one
    *  only when the session says so (FOR_USER_ASK_ID: new). Absent on a report an older Walnut stored. */
   ask_id?: string;

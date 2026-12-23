@@ -272,7 +272,7 @@ describe('a fold under a decision its holder carries on a needs thread', () => {
     const report = { state: 'needs' as const, ask: EN.ask, at: ASKED, rule: 2 as const, same_as: 'holder' }
     holderThreads(thread(TH, { state: 'needs', ask: EN.ask, askId: D1 }))
     let tasks = await settle([lead, holder(), mate], NOW)
-    expect((await bindDecisionOwnerNow(mate, report, tasks))?.decision_owner).toEqual({ taskId: 'holder', decisionId: D1, askKey: askKey(EN.ask) })
+    expect((await bindDecisionOwnerNow(mate, report, tasks))?.decision_owner).toEqual({ taskId: 'holder', decisionId: D1, askKey: askKey(EN.ask), thread: TH, at: expect.any(String) })
     // Its report asks another decision of the subject now: the words name the thread's.
     tasks = swap(tasks, (t) => ({ ...t, status_report: { state: 'needs', ask: EN.other, ask_id: D_OTHER, ask_own: own, at: ASKED, rule: 2 } }))
     tasks = await settle(tasks, NOW)

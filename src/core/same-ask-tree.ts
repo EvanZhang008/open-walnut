@@ -440,7 +440,7 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
   const fold = stored && self && foldTask && sameTaskArea(self, foldTask) ? stored : undefined;
   const above = self?.user_status?.answeredFor;
   if (!asks.length && !fold && !above && !reports.length) return own;
-  const lines = asks.slice(0, QUESTION_ASKS_MAX).map((a) => `- [${a.taskId}] ${a.title.replace(/\s+/g, ' ').slice(0, 80)} (${WHO[a.relation]}${a.matter ? `, about ${matterWords(a.matter)}` : ''}${a.where === 'letter' ? `, a decision letter ${a.letterId}` : a.where === 'thread' ? `, its card "${(a.threadTitle ?? '').replace(/\s+/g, ' ').slice(0, 80)}" on its Threads` : ''}): "${a.ask.replace(/\s+/g, ' ').slice(0, 200)}"`);
+  const lines = asks.slice(0, QUESTION_ASKS_MAX).map((a) => `- [${a.taskId}] ${a.title.replace(/\s+/g, ' ').slice(0, 80)} (${WHO[a.relation]}${a.matter ? `, about ${matterWords(a.matter)}` : ''}${a.where === 'letter' ? `, a decision letter ${a.letterId}` : a.where === 'thread' ? `, its card ${a.threadId} "${(a.threadTitle ?? '').replace(/\s+/g, ' ').slice(0, 80)}" on its Threads` : ''}): "${a.ask.replace(/\s+/g, ' ').slice(0, 200)}"`);
   const said = reports.slice(0, 3).map((r) => `- [${r.taskId}] ${r.title.replace(/\s+/g, ' ').slice(0, 80)} (another team, works on ${matterWords(r.matter)}), at ${r.at.slice(5, 16).replace('T', ' ')} UTC: "${r.said.replace(/\s+/g, ' ').slice(0, 200)}"`);
   const reported = said.length
     ? '\nOther teams work on the same matter and said lately (read it before you ask the user anything about it: it may be done already or not needed, and the user is not told two different things):\n' + said.join('\n')
@@ -455,6 +455,6 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
     : '';
   return `${own}\n\nThe user already has these asks open from this task's tree or about its matter, and sees each decision once, from the task closest to the work:\n${lines.join('\n') || '- (none open now)'}${folded}${answered}${reported}\n`
     + 'Do not ask the user again what one of these asks: if it is the decision your FOR_USER_ASK is about, the task that asks it carries the answer (task_send it if you need the answer too).\n'
-    + (asks.some((a) => a.where === 'thread') ? 'A card on Threads above you that asks your decision is where he answers it: tell that node what you need (task_send) and report waiting on it, instead of asking him again.\n' : '')
+    + (asks.some((a) => a.where === 'thread') ? 'A card on Threads above you that asks your decision is where he answers it: answer needs-you with that card\'s id in FOR_USER_ASK_SAME, not a second ask.\n' : '')
     + 'FOR_USER_ASK_SAME: needs-you only: the id of the listed task whose ask is the same decision as yours, or "different" when yours is another decision. Otherwise none.';
 }

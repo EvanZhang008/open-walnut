@@ -645,8 +645,11 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
     const id = /\b([a-z0-9]{8}-[a-z0-9]{4}(?:-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{12})?)\b/i.exec(same)?.[1];
     // A request it handed a node above it (handed-asks.ts): `rq-` and 12 hex.
     const request = /\b(rq-[0-9a-f]{12})\b/i.exec(same)?.[1];
+    // A card on a Threads list (org/card-pointer.ts), named over the task id beside it.
+    const card = /\b(th-[0-9a-f]{6,32})\b/i.exec(same)?.[1];
     if (/^different\b/i.test(same)) out.ask_distinct = true;
     else if (request) out.same_as_request = request.toLowerCase();
+    else if (card) out.same_as = card.toLowerCase();
     else if (id) out.same_as = id;
     // Its word on its own decision (ask-decision.ts), as said: the store resolves it (stampSaidDecision).
     const decisionId = read('FOR_USER_ASK_ID');

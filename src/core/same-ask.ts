@@ -294,6 +294,8 @@ export interface FoldContext {
   declared?: (taskId: string) => Pick<StatusReport, 'same_as' | 'ask_distinct' | 'decision_owner'> | null | undefined;
   /** Explicit owner reference after team and open-decision validation. */
   decisionOwner?: RelativeAsk;
+  /** The report points at a card and that card was read: it alone says whether the fold holds. */
+  cardPointer?: boolean;
   /** When a person last wrote to that task's sessions (ISO): the evidence an answer went there. */
   personInputAt?: (taskId: string) => string | null | undefined;
   /** Whether that task still holds this ask while it is not shown (its turn runs on it, its report
@@ -414,7 +416,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
       ...((hit as RelativeAsk).matter ? { matter: (hit as RelativeAsk).matter } : {}),
       ...(decision ? { decision } : {}),
     };
-  } else if (!prev || draftStillLocal(prev.ask)) {
+  } else if (!ctx.cardPointer && (!prev || draftStillLocal(prev.ask))) {
     // An answer given there for the user that was taken back since the fold (sessions/ask-withdraw.ts):
     // only what reached that task after it counts (2026-11-09 review: a teammate read the withdrawn
     // answer as answered for good).
@@ -755,7 +757,7 @@ export function sameAskMessage(hit: TreeAsk, what: AskOutlet): string {
       + `If yours is a separate decision the user must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
   }
   const instead = hit.where === 'thread' && what !== 'thread'
-    ? `Do not ask it again: the user answers it on that card, and ${hit.taskId} carries the answer (task_send it what you need or know, and report waiting on it).`
+    ? `Do not ask it again: the user answers it on that card. Point your status at it (task_report_set, needs, same_as "${hit.threadId}") and you are told his answer.`
     : what === 'thread'
     ? 'Keep this thread working or pending and name that task in it (tasks, or ask_owner when it asks him in its status); its answer reaches you through that task.'
     : what === 'choice'

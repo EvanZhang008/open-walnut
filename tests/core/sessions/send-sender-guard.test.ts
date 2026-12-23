@@ -126,6 +126,8 @@ const CALL_SITES: Record<string, number> = {
   // Two places asking him one decision: one Walnut note to the one that gives way, and one more when the
   // place it left the decision to stops asking it; source wait-until like matter-news.
   'src/core/sessions/standing-asks.ts': 2,
+  // A task that pointed its decision at a card is told he answered there: one Walnut note, source wait-until.
+  'src/core/sessions/card-answered.ts': 1,
   'src/core/sessions/session-request-notify.ts': 4, // and the 10-minute silent-target notice (remindSilent)
   'src/core/sessions/session-send-core.ts': 5,
   'src/core/sessions/status-push.ts': 1,

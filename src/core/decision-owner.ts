@@ -1,13 +1,17 @@
 /** Resolve a same-decision pointer to its open root, within one task team and incoming-item area. */
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
-import { askKey, FOLDABLE_SOURCES, type RelativeAsk } from './same-ask.js';
-import { tasksByIdOf, treeAround } from './same-ask-tree.js';
+import { askKey, FOLDABLE_SOURCES } from './same-ask.js';
+import { tasksByIdOf, teamKeysOf, treeAround } from './same-ask-tree.js';
 import { sameTaskArea } from './router/same-area.js';
 import { reportDecision } from './ask-decision.js';
+import { THREAD_ID_RE, type OrgThread } from './org/threads-model.js';
+import { asksHim } from './org/ask-alike.js';
+import { askThreadsServed } from './org/ask-threads.js';
+import { cardAsk, cardPointed, cardsFor, openCardsOf, pointerTo, type DecisionPointer, type PointedAsk } from './org/card-pointer.js';
 import { decisionOnThread, holderThreadsOf, type HolderThreads, type ThreadDecision } from './org/thread-held-decision.js';
 
-type Ref = NonNullable<StatusReport['decision_owner']>;
+type Ref = DecisionPointer;
 /** What a fold reads of a holder's threads (org/thread-held-decision.ts), by task id. */
 export type HolderThreadsOf = (taskId: string) => HolderThreads | undefined;
 
@@ -24,33 +28,54 @@ function holds(task: Task, ref: Ref, onThread: ThreadDecision | null): boolean {
   return !!ask && (ref.decisionId ? decision?.id === ref.decisionId : askKey(ask) === ref.askKey);
 }
 
+const finished = (t: Task): boolean => t.phase === 'COMPLETE' || t.status === 'done';
+
 /** A decision on a needs thread as the fold reads a shown ask. */
-const threadAsk = (owner: Task, d: ThreadDecision): RelativeAsk => ({ id: owner.id, title: owner.title, ask: d.ask, ...(d.id ? { decision: { id: d.id, key: d.id } } : {}) });
+const threadAsk = (owner: Task, d: ThreadDecision): PointedAsk => ({ id: owner.id, title: owner.title, ask: d.ask, card: d.thread, ...(d.id ? { decision: { id: d.id, key: d.id } } : {}) });
+
+/**
+ * The tasks a pointer may name: the asker's tree (a finished root too, which can still hold an
+ * answered decision) and the leads of its project, whose cards the status question lists.
+ */
+function reachOf(task: Task, all: readonly Task[]): Set<string> {
+  const ids = new Set(treeAround(task.id, all, { allOpen: true }).map((row) => row.task.id));
+  const leads = all.filter((t) => t.org_role === 'lead' && !finished(t));
+  for (const k of teamKeysOf(task, tasksByIdOf(all), leads)) if (k.startsWith('lead:')) ids.add(k.slice(5));
+  ids.delete(task.id);
+  return ids;
+}
 
 /**
  * `hint`: the asking task's own words, for a pointer that names no decision yet (same_as): of the
- * owner's needs threads, the one asking that in other words is the decision it names.
+ * owner's needs threads, the one asking that in other words is the decision it names, else the only
+ * one, else the only one that names the asking task.
  */
-export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly Task[], binding?: Ref, threadsOf?: HolderThreadsOf, hint?: string, tasksById?: ReadonlyMap<string, Task>): RelativeAsk | undefined {
+export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly Task[], binding?: Ref, threadsOf?: HolderThreadsOf, hint?: string, tasksById?: ReadonlyMap<string, Task>): PointedAsk | undefined {
   // `tasksById`: the tasks as the caller reads them now (a pass that wrote onto copies of some of `all`'s rows); `all` is for the tree.
   const byId = tasksById ?? tasksByIdOf(all);
-  // A completed root can still hold an answered decision. Include it only for team membership.
-  const allowed = new Set(treeAround(task.id, all, { allOpen: true }).map((row) => row.task.id));
+  const allowed = reachOf(task, all);
   const seen = new Set([task.id]);
   let id = ownerId;
   let ref = binding;
-  let settled: RelativeAsk | undefined;
+  let settled: PointedAsk | undefined;
   for (let hops = 0; hops < 12; hops++) {
     const owner = byId.get(id);
     const held = owner ? threadsOf?.(id) : undefined;
+    if (!owner || seen.has(id) || !allowed.has(id) || !sameTaskArea(task, owner)) return undefined;
+    // A pointer to a card is read from that card alone (org/card-pointer.ts).
+    if (ref?.thread) return held ? cardPointed(owner, held.threads, ref) : undefined;
     // The decision a needs thread of its own carries (org/thread-held-decision.ts): the one the ref names, else the asking words'.
     const want = ref ? { ...(ref.decisionId ? { id: ref.decisionId } : {}), key: ref.askKey } : hint ? { ask: hint } : null;
-    const onThread = owner && want ? decisionOnThread(owner, held, want) : null;
-    if (!owner || seen.has(id) || !allowed.has(id) || !sameTaskArea(task, owner)
-      || (ref && !holds(owner, ref, onThread))) return undefined;
+    const onThread = want ? decisionOnThread(owner, held, want) : null;
+    if (ref && !holds(owner, ref, onThread)) return undefined;
     seen.add(id);
     if (settled) return owner.user_status?.state === 'needs' ? undefined : { ...settled, id: owner.id, title: owner.title };
-    if (owner.phase === 'COMPLETE' || owner.status === 'done') return undefined;
+    const cards = !ref && held ? openCardsOf(owner, held.threads) : [];
+    const { words, naming } = cardsFor(cards, task.id, hint);
+    // An Org node shows no ask of its own: its cards are where he answers, whatever its chat points at.
+    const direct = owner.org_role ? words ?? (naming.length === 1 ? naming[0] : undefined) : undefined;
+    if (direct && !finished(owner)) return cardAsk(owner, direct);
+    if (finished(owner)) return undefined;
     const s = owner.user_status;
     if (s?.sameAsk?.answered) {
       settled = { id: s.sameAsk.id, title: s.sameAsk.title, ask: s.sameAsk.ask, answered: true };
@@ -68,9 +93,9 @@ export function resolveDecisionOwner(task: Task, ownerId: string, all: readonly 
     if (s?.state === 'needs' && s.ask && s.source && FOLDABLE_SOURCES.has(s.source)) {
       return { id: owner.id, title: owner.title, ask: s.ask, ...(s.decision ? { decision: s.decision } : {}) };
     }
-    // A pointer that names no decision, to a task whose only one is on a needs thread of its own: that one.
-    const only = !ref ? decisionOnThread(owner, held, null) : null;
-    return only ? threadAsk(owner, only) : undefined;
+    // A pointer that names no decision, to a task whose decision is on a card: the words', the only one, the one naming the asker.
+    const card = words ?? (cards.length === 1 ? cards[0] : naming.length === 1 ? naming[0] : undefined);
+    return card ? cardAsk(owner, card) : undefined;
   }
   return undefined;
 }
@@ -79,8 +104,7 @@ export function bindDecisionOwner(task: Task, report: StatusReport, all: readonl
   if (!report.same_as || report.state !== 'needs') return report;
   const owner = resolveDecisionOwner(task, report.same_as, all, undefined, threadsOf, report.ask);
   if (!owner || owner.answered) return null;
-  return { ...report, same_as: owner.id, decision_owner: { taskId: owner.id,
-    ...(owner.decision?.id ? { decisionId: owner.decision.id } : {}), askKey: askKey(owner.ask) } };
+  return { ...report, same_as: owner.id, decision_owner: pointerTo(owner) };
 }
 
 /**
@@ -101,9 +125,65 @@ export function ownerChain(id: string, byId: ReadonlyMap<string, Task>): Task[] 
   return out;
 }
 
-/** bindDecisionOwner with what the named tasks' threads carry: a decision one put on a needs thread of its own binds too, at any hop. */
+/** The card `threadId` on a Threads list in the asker's reach, and the task that holds it. */
+async function cardInReach(task: Task, threadId: string, all: readonly Task[]): Promise<{ owner: Task; card: OrgThread } | null> {
+  const { readThreads, threadTaskIds } = await import('./org/threads-store.js');
+  const reach = reachOf(task, all);
+  const byId = tasksByIdOf(all);
+  for (const id of await threadTaskIds()) {
+    const owner = reach.has(id) ? byId.get(id) : undefined;
+    if (!owner || !sameTaskArea(task, owner)) continue;
+    const rows = await readThreads(id).then((f) => f.threads, () => []);
+    const card = askThreadsServed(owner, rows).find((t) => t.id === threadId && !t.movedTo);
+    if (card) return { owner, card };
+  }
+  return null;
+}
+
+/** The threads of the tasks a pointer walks, Org nodes' and finished tasks' too. */
+const pointedThreads = (tasks: readonly Task[]) => holderThreadsOf(tasks, undefined, new Set(tasks.map((t) => t.id)));
+
+/**
+ * The one way a report's same_as becomes a stored pointer (tests/core/decision-pointer-doors.test.ts).
+ * It names a task (its shown ask, or a card of its) or a card (`th-...`); what the named tasks'
+ * threads carry is read at any hop. `task.status_report` is the report before this one. Null: no
+ * pointer (unboundReason says why).
+ */
 export async function bindDecisionOwnerNow(task: Task, report: StatusReport, all: readonly Task[]): Promise<StatusReport | null> {
   if (!report.same_as || report.state !== 'needs') return report;
-  const held = await holderThreadsOf(ownerChain(report.same_as, tasksByIdOf(all)));
+  const named = report.same_as.toLowerCase();
+  // The card pointer it already holds stays: the session's own write carried over a turn end, or
+  // his answer there that has not reached it yet (sessions/card-answered.ts).
+  const prev = task.status_report?.decision_owner;
+  if (prev?.thread && (named === prev.thread || report.same_as === prev.taskId)) {
+    const owners = await pointedThreads(all.filter((t) => t.id === prev.taskId));
+    const now = resolveDecisionOwner(task, prev.taskId, all, prev, (id) => owners.get(id));
+    const carried = report.decision_owner?.thread === prev.thread;
+    if (now && (carried || (now.answered && !prev.told_at))) return { ...report, same_as: prev.taskId, decision_owner: prev };
+  }
+  if (THREAD_ID_RE.test(named)) {
+    const found = await cardInReach(task, named, all);
+    if (!found || finished(found.owner) || !asksHim(found.card)) return null;
+    const ask = cardAsk(found.owner, found.card);
+    return { ...report, same_as: found.owner.id, decision_owner: pointerTo(ask) };
+  }
+  const held = await pointedThreads(ownerChain(report.same_as, tasksByIdOf(all)));
   return bindDecisionOwner(task, report, all, (id) => held.get(id));
+}
+
+/** Why `sameAs` bound to nothing, and what to pass instead. */
+export async function unboundReason(task: Task, sameAs: string, all: readonly Task[]): Promise<string> {
+  const named = sameAs.toLowerCase();
+  if (THREAD_ID_RE.test(named)) {
+    const found = await cardInReach(task, named, all);
+    return found
+      ? `Card ${named} of "${found.owner.title.slice(0, 80)}" is closed or no longer asks him: it is no pointer. Ask what is still open in your own words, without same_as.`
+      : `No card ${named} on a Threads list in your team. Pass the id of a card or task above or beside you that asks this decision.`;
+  }
+  const owner = reachOf(task, all).has(sameAs) ? tasksByIdOf(all).get(sameAs) : undefined;
+  if (!owner || !sameTaskArea(task, owner)) return `No task or card ${sameAs.slice(0, 40)} in your team.`;
+  const held = (await pointedThreads([owner])).get(owner.id);
+  const { naming } = cardsFor(held ? openCardsOf(owner, held.threads) : [], task.id, undefined);
+  if (naming.length > 1) return `Several open cards of "${owner.title.slice(0, 80)}" name you (${naming.slice(0, 6).map((c) => c.id).join(', ')}): pass the id of the one that asks your decision as same_as.`;
+  return 'same_as must name the open task in this team that owns the decision, not another pointer, or the id (th-...) of the card that asks it.';
 }

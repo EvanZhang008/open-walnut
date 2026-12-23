@@ -1120,7 +1120,10 @@ export async function readFoldEvidence(facts: StatusFacts, targets: readonly Tas
   // threads_reply_tag: a decision on a needs thread of a task is still that task's, and a teammate's
   // same ask folds under it (org/thread-held-decision.ts): the holders folds and pointers name, at
   // every hop, and every task waiting on him that may carry one. Empty with the experiment off.
-  facts.holderThreads = await timedRead(took, 'holder-threads', () => holderThreadsOf(replyTagNow() ? foldHolders(facts, targets, ids) : [], nodeThreadRows));
+  // A task a pointer to a card names is read whatever the experiment (org/card-pointer.ts).
+  const carded = new Set(targets.flatMap((t) => (t.status_report?.decision_owner?.thread ? [t.status_report.decision_owner.taskId] : [])));
+  const holders = foldHolders(facts, targets, ids);
+  facts.holderThreads = await timedRead(took, 'holder-threads', () => holderThreadsOf(replyTagNow() ? holders : holders.filter((t) => carded.has(t.id)), nodeThreadRows, carded));
   if (!ids.size) return;
   await timedRead(took, 'fold-evidence', () => safely('fold-evidence', async () => {
     const { listSessionsForTasks } = await import('./session-tracker.js');
@@ -1254,7 +1257,9 @@ export function statusOf(
   const nodeAsks = task.org_role && facts.tasksById
     ? treeAround(task.id, boardOf(facts)).map(({ task: t }) => facts.tasksById!.get(t.id) ?? t).flatMap((t) => t.user_status?.state === 'needs' && t.user_status.ask && (t.user_status.source === 'session' || t.user_status.source === 'choice')
       ? [{ id: t.id, title: t.title, ask: t.user_status.ask, ...(t.user_status.decision ? { decision: t.user_status.decision } : {}) }] : []) : asks;
+  const card = reportIsCurrent(input) && task.status_report?.decision_owner?.thread ? task.status_report.decision_owner : undefined;
   const foldedChat = foldSameAsk(task.id, forFold, nodeAsks, {
+    cardPointer: !!card && !!facts.holderThreads?.has(card.taskId),
     report: reportIsCurrent(input) ? task.status_report?.decision_owner && !explicitDecisionOwner(task, facts)
       ? { ...task.status_report, same_as: undefined } : task.status_report ?? null : null,
     prev: task.user_status ?? null,
@@ -1644,8 +1649,12 @@ async function derivePass(
     if (task.parent_task_id) follow(task.parent_task_id);
     // The tasks whose same ask waits on it (same-ask.ts) read its new status in the next pass.
     for (const id of followers.of(task.id)) follow(id);
-    // A teammate folded under another whose ask was just answered there is told once.
-    if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
+    // A task that pointed at a card is told what he wrote there, stopped or not, once (sessions/card-answered.ts).
+    const pointed = task.status_report?.decision_owner;
+    if (next.sameAsk?.answered && pointed?.thread && pointed.taskId === next.sameAsk.id) {
+      if (!pointed.told_at) void import('./sessions/card-answered.js').then((m) => m.tellCardAnswered(task.id)).catch(() => {});
+    } else if (next.sameAsk?.answered && next.sameAsk.team && !prior?.sameAsk?.answered) {
+      // A teammate folded under another whose ask was just answered there is told once.
       void import('./sessions/ask-answer.js').then((m) => m.tellFoldAnswered(task, next.sameAsk!)).catch(() => {});
     }
     // Into Needs you: the line `walnut-logs.sh flips` pairs with the phase moves.
@@ -2172,7 +2181,8 @@ function onEvent(event: { name: string; data: unknown; source?: string; late?: t
       // A node whose thread names that task may list its result (org/thread-subject-pairs.ts carried).
       if (typeof d.taskId === 'string' && popUpNow()) ownerThreadsChanged(d.taskId, mark);
       // threads_reply_tag: a fold under a decision its thread carries reads that thread (org/thread-held-decision.ts).
-      if (typeof d.taskId === 'string' && replyTagNow()) for (const id of foldedUnder.get(d.taskId) ?? []) mark(id);
+      // A pointer to a card reads that card whatever the experiment.
+      if (typeof d.taskId === 'string') for (const id of foldedUnder.get(d.taskId) ?? []) mark(id);
       // letters_as_threads: whether a thread still holds a letter decides whether the letter counts.
       if (lettersAsThreadsNow() && (typeof d.threadId !== 'string' || isLetterThread(d.threadId))) dropSlow('letters');
       // brief_off: whether a thread still holds a Board choice decides whether the choice counts.

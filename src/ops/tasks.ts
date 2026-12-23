@@ -913,7 +913,7 @@ const REPORT_CHANGE = z.object({
   user_kind_words: z.string().max(500).optional().describe(USER_KIND_WORDS_PARAM),
   user_kind_about: z.string().max(200).optional().describe(USER_KIND_ABOUT_PARAM),
   design_review: z.string().max(500).optional().describe(DESIGN_REVIEW_PARAM),
-  same_as: z.string().max(200).optional().describe('With needs: the task in your team that owns this same decision. Keep it as a pointer, not a second Needs you ask. Its current decision must still be open.'),
+  same_as: z.string().max(200).optional().describe('With needs: the task in your team that owns this same decision, or the id (th-...) of the card that asks it. Keep it as a pointer, not a second Needs you ask. Its current decision must still be open.'),
   same_ask_reason: z.string().max(300).optional()
     .describe('With needs: only when a task in its tree already asks the user the same (409 same_ask) and this is really a different decision: one line saying why'),
   user_words: z.string().max(4000).optional()
