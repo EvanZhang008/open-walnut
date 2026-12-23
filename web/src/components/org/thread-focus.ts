@@ -7,10 +7,11 @@
  * after the click still takes it; once a view took it, only a moment more.
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
-import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
+import { jumpTo, scrollerOf, untilHisInput } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
 import { STAND_IN } from './cards-soon';
+import { decisionPastEnd } from './land-on-decision';
 
 const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
@@ -138,10 +139,11 @@ export const headRoomOf = (root: Element): number => HEAD_GAP + (listBarOf(root)
  * it longer, until no card is left a title: the titles below a card deep in the list are short, so
  * the first jump can stop short of the top, and it is the cards drawing that make the room
  * (2026-12-11, WebKit on a slow machine: a fill longer than SETTLE_MS left the card 640 px down).
- * Returns the stop.
+ * Returns the stop. `ownTop`: a card waiting on his decision too starts at its own top (the sweep: its Enter
+ * acknowledges what he read on the way down, so he starts above it), not at the decision (scrollToTop).
  */
-export function scrollCardToTop(root: HTMLElement, id: string): () => void {
-  return scrollToTop(root, cardOfThread(id));
+export function scrollCardToTop(root: HTMLElement, id: string, ownTop = false): () => void {
+  return scrollToTop(root, cardOfThread(id), ownTop);
 }
 
 /** How much of a card's end shows below the bar at least, where the view's own bottom room would leave it under the bar. */
@@ -151,11 +153,12 @@ const END_ROOM = 48;
  * `el`'s top to the top of the view of the list `root`, just below the bar row the list keeps there
  * (headRoomOf, read now: the row can hold the sweep's lines too). The ONE write that brings a row of
  * the list under the bar (a card asked for: scrollToTop; the Organize panel: ThreadOrganizeRun.tsx).
+ * `over`: the room kept above it, when more than the bar stays there (a card's pinned head).
  * His own act, so the list's keepers are told (jumpTo); returns whether they were. The row keeps the
  * scroll margin until its caller takes it off.
  */
-export function bringUnderBar(root: Element, el: HTMLElement): boolean {
-  el.style.scrollMarginTop = `${headRoomOf(root)}px`;
+export function bringUnderBar(root: Element, el: HTMLElement, over = headRoomOf(root)): boolean {
+  el.style.scrollMarginTop = `${over}px`;
   return jumpTo(el, { block: 'start', behavior: 'auto' });
 }
 
@@ -235,18 +238,26 @@ export function whileSettling(root: HTMLElement, align: (his: { restart: () => v
   return stop;
 }
 
-/** The first match of `find` in `root` (or what it returns) to the top of the view below the bar, held there while the list settles (whileSettling). */
-function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null)): () => void {
-  let card: HTMLElement | null = null;
+/**
+ * The first match of `find` in `root` (or what it returns) to the top of the view below the bar, held there while the
+ * list settles (whileSettling). A card waiting on his decision with old messages over it starts at the decision, its
+ * name pinned above (2026-12-23: opened by Show all he saw the old talk, the question past the view's end).
+ */
+function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null), ownTop = false): () => void {
+  const moved = new Set<HTMLElement>();
   let first = true;
   return whileSettling(root, (his) => {
-    card = typeof find === 'string' ? root.querySelector<HTMLElement>(find) : find();
+    const card = typeof find === 'string' ? root.querySelector<HTMLElement>(find) : find();
     if (!card) return;
+    const bar = listBarOf(root)?.offsetHeight || 0, view = viewOf(card), list = scrollerOf(card);
+    const pad = list ? parseFloat(getComputedStyle(list).scrollPaddingTop) || 0 : 0;
+    const at = ownTop ? null : decisionPastEnd(card, view.bottom - view.top - pad - bar - HEAD_GAP);
+    moved.add(at?.decision ?? card);
     // Below a bar the list keeps at its top (ThreadListBar.tsx): the card's top is never under it.
     // His own act: the list's keeper holds this card from here, never the row under a still pointer.
     // Where the pointer rests is read from the first jump that told it, as the keeper reads it.
-    if (bringUnderBar(root, card) && first) { first = false; his.restart(); }
-  }, () => { if (card) card.style.scrollMarginTop = ''; });
+    if ((at ? bringUnderBar(root, at.decision, bar + at.head + HEAD_GAP) : bringUnderBar(root, card)) && first) { first = false; his.restart(); }
+  }, () => { for (const el of moved) el.style.scrollMarginTop = ''; });
 }
 
 /**

@@ -349,7 +349,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   // The card's top to the top of the view below the bar, held there while the list settles (scrollCardToTop), in place of the last jump's hold.
   const align = useLeanCallback((id: string) => {
     scroll.current?.();
-    scroll.current = root.current ? scrollCardToTop(root.current, id) : null;
+    scroll.current = root.current ? scrollCardToTop(root.current, id, true) : null;
   }, [root]);
 
   // A card wholly out of the view, back where he reads it: one he scrolled past (above the view, its

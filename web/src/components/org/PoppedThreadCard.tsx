@@ -274,8 +274,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
     ...(letter || keysBelow ? {} : { stayInField: true as const }),
   } : undefined;
+  const headBoxWords = useMemo(() => everyBoxText(boxed ? boxes : null), [boxed, boxes]);
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: everyBoxText(boxes) } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} read={fold.readLine} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} read={fold.readLine} />;
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
     <AnswerFieldsContext.Provider value={answers}>

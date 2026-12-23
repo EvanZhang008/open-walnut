@@ -2,70 +2,59 @@
   "steps": {
     "acknowledge a card's last box": {
       "card": {
-        "AckStayLabel": 5,
-        "AgentText": 2,
+        "AckStayLabel": 4,
         "AskFoldLine": 1,
-        "AtPressDrawn": 10,
-        "AtPressRoot": 10,
-        "BoxesGround": 4,
-        "BoxLine": 5,
-        "BoxStayLabel": 5,
-        "Bubble": 1,
-        "CardAckAll": 4,
-        "CardBoxMenu": 1,
-        "CardBoxRow": 1,
-        "CardDecisionBoxes": 4,
-        "CardField": 4,
-        "CardHeadName": 4,
+        "AtPressDrawn": 7,
+        "AtPressRoot": 7,
+        "BoxesGround": 3,
+        "BoxLine": 3,
+        "BoxStayLabel": 4,
+        "CardAckAll": 3,
+        "CardDecisionBoxes": 3,
+        "CardField": 3,
+        "CardHeadName": 3,
         "CardIdWordsOf": 2,
-        "CardStayLabel": 4,
-        "CardStayTools": 5,
-        "CardWords": 1,
-        "CardWriteFailure": 5,
-        "ChatInput": 4,
-        "ChatInputBody": 4,
-        "ClassicDrawingPad": 4,
-        "ClearKey": 5,
-        "ComposerAttachmentStrip": 4,
-        "ComposerCamera": 4,
-        "CopyableId": 4,
-        "CrashProbe": 4,
-        "DisclosureButton": 4,
-        "DisclosureChevron": 4,
-        "DrawingPad": 4,
-        "FieldNote": 4,
-        "Fold": 1,
+        "CardStayLabel": 3,
+        "CardStayTools": 4,
+        "CardWriteFailure": 3,
+        "ChatInput": 3,
+        "ChatInputBody": 3,
+        "ClassicDrawingPad": 3,
+        "ClearKey": 4,
+        "ComposerAttachmentStrip": 3,
+        "ComposerCamera": 3,
+        "CopyableId": 3,
+        "CrashProbe": 3,
+        "DisclosureButton": 3,
+        "DisclosureChevron": 3,
+        "DrawingPad": 3,
+        "FieldNote": 3,
         "FoldedStayLabel": 1,
-        "FoldStayHead": 5,
-        "FollowUp": 4,
-        "HisOwnWords": 1,
-        "LiveWhen": 1,
-        "MenuCaret": 4,
-        "MicButton": 4,
-        "NoticeClose": 4,
-        "OrgThreadSnooze": 4,
-        "RegionErrorBoundary": 4,
-        "ReplyComposer": 4,
-        "RowWords": 1,
-        "StayLabel": 9,
-        "StayWord": 5,
-        "ThreadApprovals": 4,
-        "ThreadCard": 5,
-        "ThreadCardBoxes": 4,
-        "ThreadDescriptionRow": 4,
+        "FoldStayHead": 4,
+        "FollowUp": 3,
+        "MenuCaret": 3,
+        "MicButton": 3,
+        "NoticeClose": 3,
+        "OrgThreadSnooze": 3,
+        "RegionErrorBoundary": 3,
+        "ReplyComposer": 3,
+        "StayLabel": 8,
+        "StayWord": 4,
+        "ThreadApprovals": 3,
+        "ThreadCard": 4,
+        "ThreadCardBoxes": 3,
+        "ThreadDescriptionRow": 3,
         "ThreadFoldedItem": 1,
-        "ThreadIdMark": 4,
+        "ThreadIdMark": 3,
         "ThreadItem": 2,
-        "ThreadLayerMenu": 5,
-        "ThreadOutdated": 4,
-        "ThreadParentLine": 4,
-        "ThreadReplyDescription": 1,
-        "ThreadState": 4,
-        "ThreadSweepFoot": 4,
-        "ThreadTitle": 4,
-        "ThreadTools": 4,
-        "TopicThreadBadge": 4,
-        "Words": 1
+        "ThreadLayerMenu": 4,
+        "ThreadOutdated": 3,
+        "ThreadParentLine": 3,
+        "ThreadState": 3,
+        "ThreadSweepFoot": 3,
+        "ThreadTitle": 3,
+        "ThreadTools": 3,
+        "TopicThreadBadge": 3
       },
       "others": {
         "AckStayLabel": 59,
@@ -102,70 +91,59 @@
     },
     "acknowledge a card's last box, five cards greyed": {
       "card": {
-        "AckStayLabel": 5,
-        "AgentText": 2,
+        "AckStayLabel": 4,
         "AskFoldLine": 1,
-        "AtPressDrawn": 10,
-        "AtPressRoot": 10,
-        "BoxesGround": 4,
-        "BoxLine": 5,
-        "BoxStayLabel": 5,
-        "Bubble": 1,
-        "CardAckAll": 4,
-        "CardBoxMenu": 1,
-        "CardBoxRow": 1,
-        "CardDecisionBoxes": 4,
-        "CardField": 4,
-        "CardHeadName": 4,
+        "AtPressDrawn": 7,
+        "AtPressRoot": 7,
+        "BoxesGround": 3,
+        "BoxLine": 3,
+        "BoxStayLabel": 4,
+        "CardAckAll": 3,
+        "CardDecisionBoxes": 3,
+        "CardField": 3,
+        "CardHeadName": 3,
         "CardIdWordsOf": 2,
-        "CardStayLabel": 4,
-        "CardStayTools": 5,
-        "CardWords": 1,
-        "CardWriteFailure": 5,
-        "ChatInput": 4,
-        "ChatInputBody": 4,
-        "ClassicDrawingPad": 4,
-        "ClearKey": 5,
-        "ComposerAttachmentStrip": 4,
-        "ComposerCamera": 4,
-        "CopyableId": 4,
-        "CrashProbe": 4,
-        "DisclosureButton": 4,
-        "DisclosureChevron": 4,
-        "DrawingPad": 4,
-        "FieldNote": 4,
-        "Fold": 1,
+        "CardStayLabel": 3,
+        "CardStayTools": 4,
+        "CardWriteFailure": 3,
+        "ChatInput": 3,
+        "ChatInputBody": 3,
+        "ClassicDrawingPad": 3,
+        "ClearKey": 4,
+        "ComposerAttachmentStrip": 3,
+        "ComposerCamera": 3,
+        "CopyableId": 3,
+        "CrashProbe": 3,
+        "DisclosureButton": 3,
+        "DisclosureChevron": 3,
+        "DrawingPad": 3,
+        "FieldNote": 3,
         "FoldedStayLabel": 1,
-        "FoldStayHead": 5,
-        "FollowUp": 4,
-        "HisOwnWords": 1,
-        "LiveWhen": 1,
-        "MenuCaret": 4,
-        "MicButton": 4,
-        "NoticeClose": 4,
-        "OrgThreadSnooze": 4,
-        "RegionErrorBoundary": 4,
-        "ReplyComposer": 4,
-        "RowWords": 1,
-        "StayLabel": 9,
-        "StayWord": 5,
-        "ThreadApprovals": 4,
-        "ThreadCard": 5,
-        "ThreadCardBoxes": 4,
-        "ThreadDescriptionRow": 4,
+        "FoldStayHead": 4,
+        "FollowUp": 3,
+        "MenuCaret": 3,
+        "MicButton": 3,
+        "NoticeClose": 3,
+        "OrgThreadSnooze": 3,
+        "RegionErrorBoundary": 3,
+        "ReplyComposer": 3,
+        "StayLabel": 8,
+        "StayWord": 4,
+        "ThreadApprovals": 3,
+        "ThreadCard": 4,
+        "ThreadCardBoxes": 3,
+        "ThreadDescriptionRow": 3,
         "ThreadFoldedItem": 1,
-        "ThreadIdMark": 4,
+        "ThreadIdMark": 3,
         "ThreadItem": 2,
-        "ThreadLayerMenu": 5,
-        "ThreadOutdated": 4,
-        "ThreadParentLine": 4,
-        "ThreadReplyDescription": 1,
-        "ThreadState": 4,
-        "ThreadSweepFoot": 4,
-        "ThreadTitle": 4,
-        "ThreadTools": 4,
-        "TopicThreadBadge": 4,
-        "Words": 1
+        "ThreadLayerMenu": 4,
+        "ThreadOutdated": 3,
+        "ThreadParentLine": 3,
+        "ThreadState": 3,
+        "ThreadSweepFoot": 3,
+        "ThreadTitle": 3,
+        "ThreadTools": 3,
+        "TopicThreadBadge": 3
       },
       "others": {
         "AckStayLabel": 64,
@@ -214,68 +192,22 @@
     },
     "acknowledge all of a card": {
       "card": {
-        "AckStayLabel": 2,
-        "AgentText": 6,
+        "AckStayLabel": 1,
         "AskFoldLine": 4,
-        "AtPressDrawn": 8,
-        "AtPressRoot": 8,
-        "BoxesGround": 1,
-        "BoxLine": 3,
+        "AtPressDrawn": 4,
+        "AtPressRoot": 4,
         "BoxStayLabel": 5,
-        "Bubble": 3,
-        "CardAckAll": 1,
-        "CardBoxMenu": 3,
-        "CardBoxRow": 3,
-        "CardDecisionBoxes": 1,
-        "CardField": 1,
-        "CardHeadName": 1,
         "CardIdWordsOf": 3,
-        "CardStayLabel": 1,
-        "CardStayTools": 2,
-        "CardWords": 3,
-        "CardWriteFailure": 4,
-        "ChatInput": 1,
-        "ChatInputBody": 1,
-        "ClassicDrawingPad": 1,
-        "ClearKey": 6,
-        "ComposerAttachmentStrip": 1,
-        "ComposerCamera": 1,
-        "CopyableId": 1,
-        "CrashProbe": 1,
-        "DrawingPad": 1,
-        "FieldNote": 1,
-        "Fold": 3,
+        "CardStayTools": 1,
+        "ClearKey": 5,
         "FoldedStayLabel": 5,
-        "FoldStayHead": 2,
-        "FollowUp": 1,
-        "HisOwnWords": 3,
-        "LiveWhen": 3,
-        "MenuCaret": 1,
-        "MicButton": 1,
-        "NoticeClose": 1,
-        "OrgThreadSnooze": 1,
-        "RegionErrorBoundary": 1,
-        "ReplyComposer": 1,
-        "RowWords": 3,
-        "StayLabel": 7,
-        "StayWord": 6,
-        "ThreadApprovals": 1,
-        "ThreadCard": 5,
-        "ThreadCardBoxes": 1,
-        "ThreadDescriptionRow": 1,
+        "FoldStayHead": 1,
+        "StayLabel": 6,
+        "StayWord": 5,
+        "ThreadCard": 4,
         "ThreadFoldedItem": 4,
-        "ThreadIdMark": 1,
         "ThreadItem": 3,
-        "ThreadLayerMenu": 2,
-        "ThreadOutdated": 1,
-        "ThreadParentLine": 1,
-        "ThreadReplyDescription": 3,
-        "ThreadState": 1,
-        "ThreadSweepFoot": 1,
-        "ThreadTitle": 1,
-        "ThreadTools": 1,
-        "TopicThreadBadge": 1,
-        "Words": 3
+        "ThreadLayerMenu": 1
       },
       "others": {
         "AckStayLabel": 59,
@@ -439,19 +371,13 @@
     {
       "at": "acknowledge a card's last box > card > FieldNote",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "the card's one reply field says under it where his words go (threads_box_input)"
-    },
-    {
-      "at": "acknowledge a card's last box > card > HisOwnWords",
-      "from": 0,
-      "to": 4,
-      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
     },
     {
       "at": "acknowledge a card's last box > card > ThreadTitle",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "the card's title, drawn with its own internal id out (threads_one_card), and pressed to rename it"
     },
     {
@@ -463,19 +389,13 @@
     {
       "at": "acknowledge a card's last box, five cards greyed > card > FieldNote",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "the card's one reply field says under it where his words go (threads_box_input)"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > HisOwnWords",
-      "from": 0,
-      "to": 4,
-      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > ThreadTitle",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "the card's title, drawn with its own internal id out (threads_one_card), and pressed to rename it"
     },
     {
@@ -483,24 +403,6 @@
       "from": 0,
       "to": 3,
       "why": "the card takes its own internal id out of its words (threads_one_card): one small part per card"
-    },
-    {
-      "at": "acknowledge all of a card > card > FieldNote",
-      "from": 0,
-      "to": 4,
-      "why": "the card's one reply field says under it where his words go (threads_box_input)"
-    },
-    {
-      "at": "acknowledge all of a card > card > HisOwnWords",
-      "from": 0,
-      "to": 15,
-      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
-    },
-    {
-      "at": "acknowledge all of a card > card > ThreadTitle",
-      "from": 0,
-      "to": 4,
-      "why": "the card's title, drawn with its own internal id out (threads_one_card), and pressed to rename it"
     },
     {
       "at": "a thread the chat names is renamed > card > CardIdWordsOf",
@@ -587,45 +489,21 @@
       "why": "the card he acknowledged is drawn again at the press as its folded one-line item, with the stay label on that line: parts of that one card, drawn for the card the press is about"
     },
     {
-      "at": "acknowledge a card's last box > card > AtPressDrawn",
-      "from": 8,
-      "to": 10,
-      "why": "one for the card's one line, a root a label at his press can be drawn in (thread-fold.tsx), and one for the message, which folds by a draw of its own once the place of what is under it was read (thread-box-line.tsx, folded-at-ack.ts)"
-    },
-    {
-      "at": "acknowledge a card's last box > card > AtPressRoot",
-      "from": 8,
-      "to": 10,
-      "why": "one for the card's one line, a root a label at his press can be drawn in (thread-fold.tsx), and one for the message, which folds by a draw of its own once the place of what is under it was read (thread-box-line.tsx, folded-at-ack.ts)"
-    },
-    {
       "at": "acknowledge a card's last box > card > BoxLine",
       "from": 0,
-      "to": 5,
+      "to": 3,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
-    },
-    {
-      "at": "acknowledge a card's last box > card > BoxStayLabel",
-      "from": 4,
-      "to": 5,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge a card's last box > card > ClearKey",
-      "from": 4,
-      "to": 5,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
     },
     {
       "at": "acknowledge a card's last box > card > DisclosureButton",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
     },
     {
       "at": "acknowledge a card's last box > card > DisclosureChevron",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
     },
     {
@@ -635,27 +513,9 @@
       "why": "the card he acknowledged is drawn again at the press as its folded one-line item, with the stay label on that line: parts of that one card, drawn for the card the press is about"
     },
     {
-      "at": "acknowledge a card's last box > card > StayLabel",
-      "from": 8,
-      "to": 9,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge a card's last box > card > StayWord",
-      "from": 4,
-      "to": 5,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge a card's last box > card > ThreadCard",
-      "from": 4,
-      "to": 5,
-      "why": "a card acknowledged whole is drawn greyed and still open first, so the place of what is under it can be read, then as its one line (folded-at-ack.ts): the fold is that one draw more"
-    },
-    {
       "at": "acknowledge a card's last box > card > ThreadDescriptionRow",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "an open card draws its Description row, or the Add description key where it would stand: one part for each card that draws"
     },
     {
@@ -671,45 +531,21 @@
       "why": "the card he acknowledged is drawn again at the press as its folded one-line item, with the stay label on that line: parts of that one card, drawn for the card the press is about"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > card > AtPressDrawn",
-      "from": 8,
-      "to": 10,
-      "why": "one for the card's one line, a root a label at his press can be drawn in (thread-fold.tsx), and one for the message, which folds by a draw of its own once the place of what is under it was read (thread-box-line.tsx, folded-at-ack.ts)"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > AtPressRoot",
-      "from": 8,
-      "to": 10,
-      "why": "one for the card's one line, a root a label at his press can be drawn in (thread-fold.tsx), and one for the message, which folds by a draw of its own once the place of what is under it was read (thread-box-line.tsx, folded-at-ack.ts)"
-    },
-    {
       "at": "acknowledge a card's last box, five cards greyed > card > BoxLine",
       "from": 0,
-      "to": 5,
+      "to": 3,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > BoxStayLabel",
-      "from": 4,
-      "to": 5,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > ClearKey",
-      "from": 4,
-      "to": 5,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > DisclosureButton",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > card > DisclosureChevron",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
     },
     {
@@ -719,27 +555,9 @@
       "why": "the card he acknowledged is drawn again at the press as its folded one-line item, with the stay label on that line: parts of that one card, drawn for the card the press is about"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > card > StayLabel",
-      "from": 8,
-      "to": 9,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > StayWord",
-      "from": 4,
-      "to": 5,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > ThreadCard",
-      "from": 4,
-      "to": 5,
-      "why": "a card acknowledged whole is drawn greyed and still open first, so the place of what is under it can be read, then as its one line (folded-at-ack.ts): the fold is that one draw more"
-    },
-    {
       "at": "acknowledge a card's last box, five cards greyed > card > ThreadDescriptionRow",
       "from": 0,
-      "to": 4,
+      "to": 3,
       "why": "an open card draws its Description row, or the Add description key where it would stand: one part for each card that draws"
     },
     {
@@ -773,52 +591,16 @@
       "why": "the card he acknowledged is drawn again at the press as its folded one-line item, with the stay label on that line: parts of that one card, drawn for the card the press is about"
     },
     {
-      "at": "acknowledge all of a card > card > BoxLine",
-      "from": 0,
-      "to": 3,
-      "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
-    },
-    {
       "at": "acknowledge all of a card > card > BoxStayLabel",
       "from": 0,
       "to": 5,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge all of a card > card > ClearKey",
-      "from": 5,
-      "to": 6,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
+      "why": "counted on main 30ea19283f, after the one-line message and the Description row changed what a card holds; this part draws more often on that card than before and the rise is not traced to one commit"
     },
     {
       "at": "acknowledge all of a card > card > FoldedStayLabel",
       "from": 0,
       "to": 5,
       "why": "the card he acknowledged is drawn again at the press as its folded one-line item, with the stay label on that line: parts of that one card, drawn for the card the press is about"
-    },
-    {
-      "at": "acknowledge all of a card > card > StayLabel",
-      "from": 6,
-      "to": 7,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge all of a card > card > StayWord",
-      "from": 5,
-      "to": 6,
-      "why": "the card he acknowledged whole is its one line at once (thread-fold.tsx, 2026-12-23), and that line says \"Acknowledged\" with its Undo and Clear all (FoldedStayLabel): drawn on that line in place of the open card, whose own parts fell"
-    },
-    {
-      "at": "acknowledge all of a card > card > ThreadCard",
-      "from": 4,
-      "to": 5,
-      "why": "a card acknowledged whole is drawn greyed and still open first, so the place of what is under it can be read, then as its one line (folded-at-ack.ts): the fold is that one draw more"
-    },
-    {
-      "at": "acknowledge all of a card > card > ThreadDescriptionRow",
-      "from": 0,
-      "to": 1,
-      "why": "an open card draws its Description row, or the Add description key where it would stand: one part for each card that draws"
     },
     {
       "at": "acknowledge all of a card > card > ThreadFoldedItem",

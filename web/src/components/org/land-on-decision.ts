@@ -1,4 +1,6 @@
 /**
+ * A card he opens that waits on his decision shows what he decides, over a chat and in a list alike.
+ *
  * A floating card (ThreadFloat.tsx) that waits on his decision opens at what he decides: his old
  * messages and answers stand over it, and the card opened on them with the question and its choices
  * past its end (2026-12-23, his own data at 1440 x 900: a 630 px card, the question 1043 px down). The
@@ -40,6 +42,19 @@ function fitWords(decision: Element, room: number): void {
 
 /** Where what he decides ends: its choices, or the box itself. */
 const endOf = (decision: Element): number => (decision.querySelector('.org-thread-box-choices') ?? decision).getBoundingClientRect().bottom;
+
+/**
+ * Where a card brought to the top of a list (thread-focus.ts scrollToTop) starts: at what he decides, when the
+ * card from its own top would show it past the end of a view `room` px tall; null: at its own top. `head`: its
+ * pinned head, which stays over it (a card whose head does not stay keeps its own top, or he would not see
+ * which card it is).
+ */
+export function decisionPastEnd(card: HTMLElement, room: number): { decision: HTMLElement; head: number } | null {
+  const decision = card.querySelector<HTMLElement>(DECISION);
+  if (!decision) return null;
+  const { head } = pinnedOf(card), last = parseFloat(getComputedStyle(card).getPropertyValue('--keys-foot')) || 0;
+  return head > 0 && decision.getBoundingClientRect().bottom - card.getBoundingClientRect().top + last > room + 1 ? { decision, head } : null;
+}
 
 /** The card just put in `box` starts at its top, or, waiting on him, with its decision in sight, kept there until he does something. Answers its stop. */
 export function landOnDecision(box: HTMLElement): () => void {

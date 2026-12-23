@@ -99,7 +99,7 @@ const pairCard = (card: (typeof PAIR)[number]) => ({
   messages: ([1, 2, 3] as const).map((n) => message(pairMsg(card, n), n, 60 - n * 10, `How many bulbs for bed ${n}?`, `Forty for bed ${n}, ten kept back.`)),
 })
 /** Cards with nothing left for him once he presses: one message, and two. */
-const ONE = 7, TWO = 8
+const ONE = 7, TWO = 8, KEPT = 9
 const readCard = (w: Width, card: number, title: string, n: 1 | 2 = 1) => ({
   ...base(threadId(w, card), `${title} ${w}`), state: 'answered',
   messages: [message(msg(w, card, 'short'), 1, 30, 'Is the pond net in place?', 'It is, pegged at the four corners.'), ...(n === 2 ? [message(msg(w, card, 'long'), 2, 20, 'And the pump?', 'Lifted out and dried.')] : [])],
@@ -127,7 +127,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2)]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2)]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -622,6 +622,28 @@ for (const width of WIDTHS) {
       const id = threadId(width, n)
       const card = await openCard(page, width, id)
       const line = card.getByTestId('org-thread-folded'), acks = card.getByTestId('org-thread-entry-ack')
+      if (n === TWO) {
+        // The first of two with words in its own Reply: it greys, and nothing in the list moves.
+        const box = boxOf(card, msg(width, n, 'short')), other = boxOf(card, msg(width, n, 'long'))
+        await replyKey(box).click()
+        await replyField(box).fill('Not sent yet')
+        await box.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        await page.waitForTimeout(400)
+        const tops = async () => { const [a, b] = [(await box.boundingBox())!, (await other.boundingBox())!]; return [Math.round(a.y), Math.round(b.y)] }
+        const was = await tops()
+        await acks.first().click()
+        await expect(card.getByTestId('thread-ack-stay-label').first()).toBeVisible()
+        await expect(replyField(box)).toHaveValue('Not sent yet')
+        await page.waitForTimeout(400)
+        const now = await tops()
+        expect(now[0], 'the message stands where it was').toBe(was[0])
+        // On a phone its keys went from two lines to one.
+        expect(Math.abs(was[1]! - now[1]!), 'and the one under it').toBeLessThanOrEqual(width === 390 ? 20 : 0)
+        await card.getByTestId('thread-ack-stay-undo').first().click()
+        await replyField(box).fill('')
+        await page.keyboard.press('Escape')
+        await expect(acks).toHaveCount(2)
+      }
       const press = async () => { await acks.first().click(); if (n === TWO) { await expect(line, 'one is still to read').toHaveCount(0); await acks.first().click() } }
       await press()
       await expect(line, `card ${n}: one line at once`).toBeVisible()
@@ -641,7 +663,8 @@ for (const width of WIDTHS) {
         await replyKey(box).click()
         await replyField(box).fill('Not sent yet')
         const top = async () => Math.round((await card.boundingBox())!.y)
-        await acks.scrollIntoViewIfNeeded()
+        await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+        await page.waitForTimeout(400)
         const was = await top()
         await acks.click()
         await expect(card.getByTestId('thread-ack-stay-label').first()).toBeVisible()
@@ -674,5 +697,22 @@ for (const width of WIDTHS) {
       await page.keyboard.press('Enter')
       await expect.poll(async () => (await stored(request, lead.task, id)).messages.some((m) => m.text === 'Take it off in March.'), { timeout: 30_000 }).toBe(true)
     }
+  })
+  test(`${width}: words of his in the card's own field keep it open; each message he acknowledges is one line and stays one`, async ({ page, request }) => {
+    const id = threadId(width, KEPT)
+    const card = await openCard(page, width, id)
+    const acks = card.getByTestId('org-thread-entry-ack'), lines = card.getByTestId('org-thread-box-line')
+    await cardField(card).fill('Kept for later')
+    await acks.first().click()
+    await expect(lines).toHaveCount(1)
+    await acks.first().click()
+    await expect(lines).toHaveCount(2)
+    await expect.poll(async () => (await stored(request, lead.task, id)).messages.every((m) => !!m.readAt || !!m.replies?.every((x) => x.acted)), { timeout: 30_000 }).toBe(true)
+    await page.waitForTimeout(400)
+    await expect(lines, 'filed: both still lines').toHaveCount(2)
+    await expect(card.getByTestId('org-thread-folded'), 'the card stays open').toHaveCount(0)
+    await expect(cardField(card)).toHaveValue('Kept for later')
+    await expect(card.getByTestId('thread-ack-stay-undo'), 'his last press can be taken back').toBeVisible()
+    await page.screenshot({ path: `${STILLS}/kept-open-${width}.png` })
   })
 }

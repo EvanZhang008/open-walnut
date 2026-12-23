@@ -9,7 +9,7 @@
  * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
  * unread (the unread dot) with the newest words.
  */
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
 import type { OrgThread } from '@/api/org-threads';
@@ -38,7 +38,7 @@ import { AckFoldContext } from './useAckStay';
 import { useWordsWritten } from './thread-words-held';
 import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld, readHeld } from './ack-stay';
-import { useFoldedAtAck } from './folded-at-ack';
+import { useKeptUnder, useOpenAtPress } from './folded-at-ack';
 import { useKeysBelow } from './keys-below';
 import type { HeadStatus } from './conversation-status';
 import { AtPressRoot, FoldedStayLabel } from './stay-label';
@@ -154,13 +154,13 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // His Acknowledge of the whole card: its line at once, till his Show in the stay.
   const mark = useRef<HTMLElement | null>(null);
   const read = useAckStaysOf((m) => readHeld(m, t.id)) && below && !!id && !line && !place?.approval;
-  const [peek, setPeek] = useState(false);
-  // What was so at his press: words of his not sent yet leave it open, so nothing folds and nothing scrolls, till his x.
-  const [press, setPress] = useState({ read: false, open: false });
-  if (press.read !== read) { const open = read && (writing || typedInCard(id, boxKeys)); setPress({ read, open }); setPeek(open); }
-  const readFolded = useFoldedAtAck(read && !press.open, mark);
+  const openAt = useOpenAtPress(read, () => writing || typedInCard(id, boxKeys));
+  // His Show (true) or x (false) in the stay.
+  const [peek, setPeek] = useState<boolean | null>(null);
+  if (!read && peek !== null) setPeek(null);
+  useKeptUnder(read && !openAt, mark);
   useEffect(() => { if (read) unshow(); }, [read]); // eslint-disable-line react-hooks/exhaustive-deps -- once, at his press
-  const readLine = (readFolded || (read && press.open)) && !peek && !writing;
+  const readLine = read && !(peek ?? openAt) && !writing;
   const wrote = below && !!id && folded && byDefault && typedInCard(id, boxKeys);
   const drawnFolded = readLine || (folded && !held && !wrote);
   // Kept as it is drawn (as useStayHeld): from an effect the whole card was drawn once more for it, each time it folded.
@@ -305,6 +305,7 @@ export const undecided = (t: Pick<OrgThread, 'askAfterAnswer' | 'state' | 'close
 export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see the options again, or say what you decide.';
 
 /**
+ * Drawn again only when what it says changes: its card draws at every step of a press being filed.
  * `latest` (experiment threads_reply_is_card): the row reads "subject \u00b7 latest", the subject
  * whole (it wraps), the latest line giving way with an ellipsis, on the next line when a short part of
  * it would be all that fits beside the subject; Show opens the card to read it whole.
@@ -320,7 +321,7 @@ export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see t
  * words of the open card's Description row (cardDescriptionOf), which its line never says, as the open
  * card's head never does, nor a sentence of its boxes' words (`boxWords`, the open card's everyBoxText): folded and open, the card says the same line.
  */
-export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false, read = false }: { read?: boolean; t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
+export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false, read = false }: { read?: boolean; t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
   const names = useCardNames();
   const descAt = desc?.at;
   const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [names, t, descAt, description, boxWords]);
@@ -352,4 +353,4 @@ export function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, descri
       </AtPressRoot>
     </li>
   );
-}
+});

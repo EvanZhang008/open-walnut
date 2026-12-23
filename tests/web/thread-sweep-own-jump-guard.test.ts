@@ -37,7 +37,7 @@ describe('the sweep jumps in its own list only', () => {
   it('the jump reveals through the list and scrolls its own root', () => {
     const hook = code(readFileSync(join(ORG, 'useThreadSweep.ts'), 'utf8'))
     expect(hook).toMatch(/\breveal\(t\)/)
-    expect(hook).toMatch(/scrollCardToTop\(root\.current, id\)/)
+    expect(hook).toMatch(/scrollCardToTop\(root\.current, id, true\)/)
     const list = readFileSync(join(ORG, 'OrgThreads.tsx'), 'utf8')
     expect(list).toMatch(/useThreadSweep\(\{[^}]*\breveal: showCard\b/)
     expect(list).toMatch(/useFocusedThread\(owner\?\.id, all, rootRef, showCard\)/)

@@ -3,7 +3,8 @@
  * first (2026-12-23, his own data at 1440 x 900: it opened on his old messages, the question and its
  * choices past its end). A decision over four long unread answers: opened, paged to and at a phone's
  * width, its question and first choice are in sight; the old talk is a scroll up, and stays where he
- * scrolled. Invented harbour data.
+ * scrolled. Show all opens the same card in the Threads view: it starts at the question there too, its name
+ * pinned over it (2026-12-23), and stays where he scrolls. Invented harbour data.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -123,11 +124,29 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await expect.poll(() => float.evaluate((el) => el.scrollTop)).toBe(0)
     await page.setViewportSize({ width, height: height - 20 })
     await expect.poll(() => float.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
-    // Show all, then Close: his column again, as it was.
-    if (width === 390) return
     await page.setViewportSize({ width, height })
     const column = (await panel.boundingBox())!
     await top.getByTestId('top-thread-whole').click()
+    const card = page.locator(`[data-testid="org-thread"][data-thread-id="${LETTER}"]:not([data-copy])`).locator('visible=true')
+    await expect(card).toHaveCount(1, { timeout: 30_000 })
+    const q = card.getByTestId('org-thread-decision-question')
+    await expect(q).toBeInViewport({ ratio: 1, timeout: 15_000 })
+    await onTop(q)
+    if (width > 390) await onTop(card.getByTestId('org-answer-option').first())
+    await onTop(card.getByTestId('org-thread-title').first())
+    await page.waitForTimeout(1_500)
+    await onTop(q)
+    await shot(page, `${width}-show-all`)
+    // He scrolls to the old talk: it stays there.
+    const y = async () => (await q.boundingBox())!.y, landed = await y()
+    await q.hover()
+    await page.mouse.wheel(0, -300)
+    await expect.poll(y).toBeGreaterThan(landed + 200)
+    const his = await y()
+    await page.waitForTimeout(1_500)
+    expect(Math.abs(await y() - his)).toBeLessThanOrEqual(1)
+    // Show all, then Close: his column again, as it was.
+    if (width === 390) return
     const pane = panel.getByTestId('session-threads-pane')
     await expect(pane).toBeVisible()
     await pane.getByRole('button', { name: /^Close/ }).first().click()

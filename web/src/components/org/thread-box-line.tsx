@@ -9,11 +9,13 @@ import { useRef, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
-import { STAY_LIVE } from '@/utils/stay-live';
+import { STAY_GREYED, STAY_LIVE } from '@/utils/stay-live';
 import { shownDraft } from '@/utils/drafts';
 import { firstWords } from './card-field-target';
 import { boxReplyDraftKey } from './thread-box-draft';
-import { useFoldedAtAck } from './folded-at-ack';
+import { cardGreyed } from './ack-stay';
+import { useAckStaysOf } from './ack-stay-store';
+import { useKeptUnder, useOpenAtPress } from './folded-at-ack';
 import { AtPressRoot, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import type { CardBox } from './thread-card-boxes-model';
@@ -32,25 +34,32 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, chi
 }) {
   const mark = useRef<HTMLElement>(null);
   const stay = useBoxStay(t.id, b.ack?.id, b.ack?.at);
-  const acked = useFoldedAtAck(stay.on, mark);
+  const wrote = () => !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
+  const openAt = useOpenAtPress(stay.on, wrote);
+  // The card's last message: its press greys the card whole a moment later, and a card kept open for words of his keeps this line.
+  const cardHeld = useAckStaysOf((m) => cardGreyed(m, t.id));
+  const line = useRef(false);
+  const acked = stay.on ? !openAt : line.current && cardHeld;
+  line.current = acked;
+  useKeptUnder(acked, mark);
   const quiet = useStayHeld(t.id, isQuiet) || acked;
   const [open, setOpen] = useRowDisclosure(`thread-box\n${t.id}\n${b.key}${starts ? '\nnewest' : ''}`, starts);
   if (!quiet) return children(<i ref={mark} hidden />);
-  const whole = open || !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
+  const whole = open || wrote();
   const turn = () => setOpen(!whole);
   if (whole) {
     return children(<><i ref={mark} hidden /><DisclosureButton expanded={whole} className="org-thread-toggle org-thread-box-less" data-testid="org-thread-box-less" {...STAY_LIVE} onClick={turn}>Show less</DisclosureButton></>);
   }
   const at = b.asked ?? b.at;
   return (
-    <li className="thread-folded" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-folded="" {...stay.attrs}>
+    <li className="thread-folded" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-folded="" {...stay.attrs} {...(acked ? STAY_GREYED : {})}>
       <AtPressRoot scope={ENTRY_ROWS}>
       <i ref={mark} hidden />
       <DisclosureButton expanded={whole} block className="thread-folded-key" data-testid="org-thread-box-line" {...STAY_LIVE} onClick={turn}
-        trailing={<span className="thread-folded-end">{!stay.on && status}{at && <span className="thread-folded-when">{clock(at, now)}</span>}</span>}>
+        trailing={<span className="thread-folded-end">{!acked && status}{at && <span className="thread-folded-when">{clock(at, now)}</span>}</span>}>
         {firstWords(b.messages[0]?.text ?? b.text ?? '', WORDS)}
       </DisclosureButton>
-      {stay.on && stay.label}
+      {acked && stay.label}
       </AtPressRoot>
     </li>
   );
