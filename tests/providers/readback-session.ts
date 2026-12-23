@@ -39,15 +39,15 @@ function countRun(): void {
 
 let n = 0
 type Hooked = { hooks: Array<{ command: string }> }
-/** The commands of each event as readbackGuardHooks gives them for a user of this name (it sets his name's words first). */
-function namedCommands(name: string): Record<string, string> {
-  const h = readbackGuardHooks({}, name) as Record<string, Hooked[]>
+/** The commands of each event as readbackGuardHooks gives them for a user of this name (it sets his name's words first), or of a session that leads. */
+function namedCommands(name: string | null, leads = false): Record<string, string> {
+  const h = readbackGuardHooks({}, name, leads) as Record<string, Hooked[]>
   const of = (ev: string) => h[ev]![0]!.hooks[0]!.command
   return { PostToolUse: of('PostToolUse'), Warm: of('PostToolUse'), Stop: of('Stop'), UserPromptSubmit: of('UserPromptSubmit'), PreToolUse: of('PreToolUse'), PostToolUseFailure: of('PostToolUseFailure') }
 }
-/** One session's hook, in a state folder of its own; `name`: the user's own name, as his config sets it. */
-export function session(shell = SHELLS[0], opts: { warm?: boolean; name?: string } = {}) {
-  const named = opts.name === undefined ? null : namedCommands(opts.name)
+/** One session's hook, in a state folder of its own; `name`: the user's own name, as his config sets it; `leads`: a session that leads others. */
+export function session(shell = SHELLS[0], opts: { warm?: boolean; name?: string; leads?: boolean } = {}) {
+  const named = opts.name === undefined && !opts.leads ? null : namedCommands(opts.name ?? null, opts.leads)
   const tmp = fs.mkdtempSync(path.join(ROOT, 's-'))
   const sid = `sess-${++n}`
   // The hook's clock, when a test sets one (WRB_NOW, seconds): what a day keeps is read by it.
@@ -69,6 +69,9 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean; name?: string
   let id = 0
   const post = (tool_name: string, tool_input: Record<string, unknown>, response: unknown = { stdout: 'ok' }) =>
     call({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response: response, tool_use_id: `toolu_${++id}` })?.hookSpecificOutput?.additionalContext as string | undefined
+  /** A call one of the session's subagents made: Claude Code runs the session's own hooks for it, with the subagent's id. */
+  const agentPost = (agent_id: string, tool_name: string, tool_input: Record<string, unknown>, response: unknown = { stdout: 'ok' }) =>
+    call({ agent_id, agent_type: 'Explore', hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response: response, tool_use_id: `toolu_${++id}` })
   const bash = (command: string) => post('Bash', { command, description: 'd' })
   /** A call that failed (PostToolUseFailure: a command that exited non-zero, a tool that errored): it answers nothing. */
   const fail = (tool_name: string, tool_input: Record<string, unknown>, error = 'Exit code 1') => {
@@ -95,7 +98,7 @@ export function session(shell = SHELLS[0], opts: { warm?: boolean; name?: string
   }
   // Any earlier tool call on this host wrote the program (another session's counts too).
   if (opts.warm !== false) call({ hook_event_name: 'Warm' })
-  return { post, bash, fail, stop, pre, ask, state, at, tmp, sid }
+  return { post, agentPost, bash, fail, stop, pre, ask, state, at, tmp, sid }
 }
 
 /** The line Claude Code writes into the session when a Stop hook holds a reply (read from the CLI's own stream). */

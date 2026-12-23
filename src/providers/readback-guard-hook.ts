@@ -72,6 +72,7 @@ import {
 import { HIS_RULE_AWK, HIS_RULE_VARS, awkString, awkNames } from './readback-his-rule-awk.js'
 import { NO_ANSWER_AWK, NO_ANSWER_VARS } from './readback-no-answer-awk.js'
 import { OLD_REPORT_AWK, OLD_REPORT_VARS } from './readback-old-report-awk.js'
+import { forLead } from '../lib/readback-lead-words.js'
 import { userNameWords } from '../lib/user-name-words.js'
 import { CANT_READ, CANT_READ_NOT, CANT_READ_FAILED, CANT_READ_ASK, CANT_READ_SENTENCE_END, OUTSIDE_READ_TOOLS, OUTSIDE_READ_COMMAND } from '../lib/readback-cant-read.js'
 import { STILL_LOOKING, WAITS_ON, LOOK_AFTER, TO_READER, CORRECTS, SAID_EARLIER, CALLED_WRONG, INTERIM_HOLD_MAX } from '../lib/readback-interim.js'
@@ -239,7 +240,7 @@ function load(   line, f) {
   # QF: what the person's messages of this turn asked ("a" lines: lib/readback-no-answer.ts), QW the last question's
   # words; EQF, EQW: before the last turn end; AL: the "a" lines of the last day.
   hzero(); hsave()
-  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; LM = 0; DM = 0; RO = 0; ERO = 0; RDY = 0; QF = ""; QW = ""; EQF = ""; EQW = ""; NAL = 0; LOADED = 1
+  HL = 0; HLA = 0; IH = 0; EIH = 0; RUN = 0; NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""; HEARD = " "; NP = 0; NO = 0; NPT = 0; PBY = 0; ASKED = " "; NQ = 0; NZ = 0; LM = 0; DM = 0; RO = 0; ERO = 0; RDY = 0; QF = ""; QW = ""; EQF = ""; EQW = ""; NAL = 0; LOADED = 1
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
@@ -253,6 +254,7 @@ function load(   line, f) {
     # (RO: a read outside the machine since the message that started the turn; ERO: before the last turn end.)
     else if (f[1] == "o") RO = 1
     else if (f[1] == "y") RDY += f[2]
+    else if (f[1] == "z" && NOW - f[2] < KNOWNSECS) ZL[++NZ] = line
     else if (f[1] == "u" || f[1] == "U") { if (!PA) { QF = ""; QW = "" } LU = f[2] + 0; RA = f[1] == "U" && LR > LU; DM = f[1] == "U" && LM > LU; delete CT["d"]; PA = 1; PK = 1; LE = 0; RO = 0; RDY = 0; HL = 0; HLA = 0; IH = 0; RUN = 0; delete CT["s"]; delete CT["p"]; hzero() }
     else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) { RN = RV; DM = f[1] == "V" && LM > LV; RO = 0; RDY = 0 } NA = 1; NT = fit(NT f[3] " ") } }
     else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT) ("n" in CT) ("d" in CT) ("rs" in CT) ("rp" in CT) ("gs" in CT) ("gp" in CT) ("a" in CT) ("us" in CT) ("up" in CT) ("os" in CT) ("op" in CT); EQF = QF; EQW = QW; QF = ""; QW = ""; EIH = IH; IH = 0; ERO = RO; RO = 0; delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; HL = 0; HLA = 0; hsave(); hzero() }
@@ -321,7 +323,7 @@ function known(t,   ws, nw, i) {
 # A read of TestFlight or its builds read each build number in it (testflight-236; 12-08: an App Store
 # Connect builds read that never said "TestFlight").
 function readt(s, ti, o,   r, x, t) {
-  if (!o) print "t\t" NOW "\nm\t" NOW >> F
+  if (!o) print "t\t" NOW "\nm\t" NOW (AGID != "" ? "\nz\t" NOW "\t" AGID : "") >> F
   callbody(s, ti); t = BRESP; r = (o ? "" : BIN) " " t
   # (The build numbers of what it returned: a query that names a build reads nothing by itself.)
   x = ""; if (tolower(r) ~ /testflight|appstoreconnect|asc_api|builds/) { while (length(x) < 1000 && match(t, /[0-9][0-9]+/)) { x = x " testflight-" substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
@@ -437,6 +439,18 @@ function callof(s,   p, x, sh) {
     else if (COP !~ SRCREAD) return "wop"
   }
   return ""
+}
+# Which subagent made this call ("" for the session itself). A background one reads in the turn that started it, and
+# its answer comes as the next turn's message: its reads ("z") count for that turn (told(), 2026-12-22: a lead that
+# had a subagent read a cause was held for reading nothing). Its id is the notification's <task-id>.
+function agentof(s,   i, a) { i = index(s, "\"agent_id\""); if (!i || i > index(s, "\"tool_input\"")) return ""; a = rawval(s, "agent_id"); gsub(/[^A-Za-z0-9_-]/, "", a); return a }
+# Whether d carries the end of a subagent that read a source in the last day.
+function told(d,   ids, line, f, r) {
+  ids = " "; r = 0
+  while (match(d, /<task-id>[A-Za-z0-9_-]+<\/task-id>/)) { ids = ids substr(d, RSTART + 9, RLENGTH - 19) " "; d = substr(d, RSTART + RLENGTH) }
+  if (ids == " ") return 0
+  while ((getline line < F) > 0) if (substr(line, 1, 2) == "z\t") { split(line, f, "\t"); if (index(ids, " " f[3] " ") && NOW - f[2] < KNOWNSECS) r = 1 }
+  close(F); return r
 }
 function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, parts, hit, tk, pw, ar, c) {
   c = callof(s); tn = CTN; ti = CTI; op = COP; ar = CAR; cmd = CCMD; srv = CSRV; name = CNAME
@@ -1066,6 +1080,9 @@ function compact(   i, N, k, x) {
   nk = split(HEARD, hk, " "); for (ik = (nk > SRCIDSMAX ? nk - SRCIDSMAX + 1 : 1); ik <= nk; ik++) print "s\t" HTM[hk[ik]] "\t" hk[ik] ":" (HFC[hk[ik]] ? "c" : "") (HFN[hk[ik]] ? "n" : "") (HST[hk[ik]] ? "t" : "") ":" HRT[hk[ik]] > N
   # (A read of a source since the message that started the turn: after that message's line.)
   if (DM) print "m\t" LM > N
+  # (Which subagents read a source in the last day, each once at its newest, the last 20.)
+  k = 0; for (i = NZ; i >= 1 && k < 20; i--) { split(ZL[i], hp, "\t"); if (!((hp[3], "z") in DN)) { DN[hp[3], "z"] = 1; k++; ZK[k] = ZL[i] } }
+  for (i = k; i >= 1; i--) print ZK[i] > N
   # (The links and files the reads of the last day showed, the newest PLKEEP bytes; the decisions asked about in it.)
   k = 0; for (i = NP; i >= 1 && (k += length(PL[i])) < PLKEEP; i--); for (i++; i <= NP; i++) print PL[i] > N
   k = 0; for (i = NO; i >= 1 && (k += length(OL[i])) < PLKEEP; i--); for (i++; i <= NO; i++) print OL[i] > N
@@ -1113,15 +1130,17 @@ BEGIN { RS = "\001"; srand(); NOW = srand(); if (ENVIRON["WRB_NOW"] ~ /^[0-9]+$/
     }
     # (A picture he sent that is in the message as an image, as Walnut's own reminder there says, is a source he
     # gave: seen with the message, so a read after it. One a notice quotes is none.)
+    tr = index(d, "<task-notification>") ? told(d) : 0
     # (A link or a file the person named himself is his: a decision may name it.)
     if (p ~ /[^ \t\r\n]/) { x = places(p, PLMAX, 0); if (x != " ") print "p\t" NOW "\t" substr(x, 2, length(x) - 2) >> F }
     if (p ~ /[^ \t\r\n]/) { print (L ? "U" : "u") "\t" NOW >> F; d = cut(d, "<walnut-message", "</walnut-message>"); if (index(d, PICONE) || index(d, PICMANY)) print "t\t" NOW >> F; noteq(p, L) }
     else print (L ? "V" : "v") "\t" NOW "\t" nums(tolower(q)) >> F
+    if (tr) print "t\t" NOW "\nm\t" NOW >> F
     exit 0
   }
   if (ev == "PostToolUseFailure") { failedcall(s); exit 0 }
   if (ev != "PostToolUse") load()
-  if (ev == "PostToolUse") { post(s); exit 0 }
+  if (ev == "PostToolUse") { AGID = agentof(s); post(s); exit 0 }
   if (ev == "Stop") {
     # Even right after another hook's hold: what is held once (each write, a cause per turn) is in the state,
     # and the turn that hold went on is still the one the person's message started.
@@ -1350,14 +1369,14 @@ ${OLD_REPORT_VARS}
 `
 
 const PROGRAM_TEXT = slimAwk(VARS + JESC_AWK + PROGRAM)
-/** The program's file, named by its content: a session of another Walnut version reads its own. */
-const PROGRAM_FILE = `rb-${createHash('sha256').update(PROGRAM_TEXT).digest('hex').slice(0, 16)}.awk`
+/** The program's file, named by its content: a session of another Walnut version, or of another role, reads its own. */
+const programFile = (text: string): string => `rb-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.awk`
 /**
  * The state folder and the program file in it. Only a folder of this user's own that is no link is
  * used (another user of a shared /tmp could make one first): a folder that fails the check turns the
  * check off for that session, and nothing else.
  */
-const PLACE = `d="\${TMPDIR:-/tmp}/walnut-readback-$(id -u)"; p="$d/${PROGRAM_FILE}"`
+const place = (text: string): string => `d="\${TMPDIR:-/tmp}/walnut-readback-$(id -u)"; p="$d/${programFile(text)}"`
 const OWN = '[ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || exit 0'
 const AWK = 'umask 077; [ -O "$p" ] && WRB_DIR="$d" WRB_NAME="$WRB_NAME" LC_ALL=C awk -f "$p" 2>/dev/null'
 /**
@@ -1377,11 +1396,11 @@ const RUN = [AWK, SWAP, 'exit 0'].join('\n')
 const MKDIR = '[ -d "$d" ] || (umask 077; mkdir -p "$d" && chmod 700 "$d") 2>/dev/null'
 /** Prompts that came before this version's program was on this host (READBACK_PROMPT_COMMAND), read now, at their own time, before this call. */
 const PENDING = 'for q in "$d"/q-*.ups; do [ -f "$q" ] || continue; t=${q##*/q-}; mv -f "$q" "$q.$$" 2>/dev/null || continue; [ -O "$p" ] && WRB_LATE=1 WRB_NOW=${t%%-*} WRB_DIR="$d" WRB_NAME="$WRB_NAME" LC_ALL=C awk -f "$p" <"$q.$$" 2>/dev/null; rm -f "$q.$$"; done'
-export const READBACK_GUARD_COMMAND = [
-  PLACE,
+const guardCommand = (text: string): string => [
+  place(text),
   MKDIR,
   OWN,
-  `[ -f "$p" ] || (umask 077; printf '%s' ${shQuote(PROGRAM_TEXT)} > "$p.$$" && mv -f "$p.$$" "$p") 2>/dev/null`,
+  `[ -f "$p" ] || (umask 077; printf '%s' ${shQuote(text)} > "$p.$$" && mv -f "$p.$$" "$p") 2>/dev/null`,
   PENDING,
   RUN,
 ].join('\n')
@@ -1394,8 +1413,8 @@ export const READBACK_GUARD_COMMAND = [
  */
 /** (What the rule check kept of a turn's reads goes a day after its last read: lib/readback-his-rule.ts.) */
 const SWEEP = 'find "$d" -type f -name "*.r[dr]" -mmin +1440 -exec rm -f {} + 2>/dev/null'
-export const READBACK_CHECK_COMMAND = [PLACE, OWN, AWK, SWAP, SWEEP, 'exit 0'].join('\n')
-export const READBACK_PRE_COMMAND = [PLACE, OWN, AWK, 'exit 0'].join('\n')
+const checkCommand = (text: string): string => [place(text), OWN, AWK, SWAP, SWEEP, 'exit 0'].join('\n')
+const preCommand = (text: string): string => [place(text), OWN, AWK, 'exit 0'].join('\n')
 /**
  * The UserPromptSubmit command. A session's first prompt on a host comes before any tool call, so
  * before this version's program is there when it is new (2026-12-05: the first two sessions on a new
@@ -1404,8 +1423,8 @@ export const READBACK_PRE_COMMAND = [PLACE, OWN, AWK, 'exit 0'].join('\n')
  * waits in the folder, the user's own, and the next PostToolUse reads it before its own call, as the
  * start of a turn at its own time: a read by any call after that time counts after it.
  */
-export const READBACK_PROMPT_COMMAND = [
-  PLACE,
+const promptCommand = (text: string): string => [
+  place(text),
   MKDIR,
   OWN,
   '[ -O "$p" ] || { (umask 077; head -c 16384 >"$d/q-$(date +%s)-$$.ups") 2>/dev/null; exit 0; }',
@@ -1413,25 +1432,36 @@ export const READBACK_PROMPT_COMMAND = [
   'exit 0',
 ].join('\n')
 
+const commandsOf = (text: string) => ({ guard: guardCommand(text), check: checkCommand(text), pre: preCommand(text), prompt: promptCommand(text) })
+const WORKER = commandsOf(PROGRAM_TEXT)
+/** The same program in the words of a session that leads (lib/readback-lead-words.ts). */
+const LEAD = commandsOf(forLead(PROGRAM_TEXT))
+export const READBACK_GUARD_COMMAND = WORKER.guard
+export const READBACK_CHECK_COMMAND = WORKER.check
+export const READBACK_PRE_COMMAND = WORKER.pre
+export const READBACK_PROMPT_COMMAND = WORKER.prompt
+
 /** Seconds the CLI waits for it: the bound on what it can add to any tool call or turn end. */
 const HOOK_TIMEOUT_SECS = 5
 
 /**
  * `userName`: the user's own name (config.user.name), whose words the rule check knows him by ("Alice's rule",
  * lib/readback-his-rule.ts RULE_NAME); each command sets them first (WRB_NAME). With none, he is "you" only.
+ * `leads`: Main, a VP or a Pure leader, told to have the source read, never to read it itself.
  */
-export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env, userName: string | null = null): Record<string, unknown> | null {
+export function readbackGuardHooks(env: NodeJS.ProcessEnv = process.env, userName: string | null = null, leads = false): Record<string, unknown> | null {
   if (env.WALNUT_READBACK_GUARD === '0') return null
   const words = userNameWords(userName)
+  const run = leads ? LEAD : WORKER
   const named = (command: string): string => words.length ? `WRB_NAME=${shQuote(words.join('|'))}\n${command}` : command
-  const check = { type: 'command', command: named(READBACK_CHECK_COMMAND), timeout: HOOK_TIMEOUT_SECS }
+  const check = { type: 'command', command: named(run.check), timeout: HOOK_TIMEOUT_SECS }
   return {
-    PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: named(READBACK_PRE_COMMAND) }] }],
-    PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: named(READBACK_GUARD_COMMAND) }] }],
+    PreToolUse: [{ matcher: 'Bash|mcp__walnut__.*', hooks: [{ ...check, command: named(run.pre) }] }],
+    PostToolUse: [{ matcher: '*', hooks: [{ ...check, command: named(run.guard) }] }],
     // A failed call that tried a place outside the machine counts as a try (failedcall(); lib/readback-cant-read.ts).
-    PostToolUseFailure: [{ matcher: '*', hooks: [{ ...check, command: named(READBACK_PRE_COMMAND) }] }],
+    PostToolUseFailure: [{ matcher: '*', hooks: [{ ...check, command: named(run.pre) }] }],
     Stop: [{ hooks: [check] }],
     // From the file too: the program rides the PostToolUse command alone.
-    UserPromptSubmit: [{ hooks: [{ ...check, command: named(READBACK_PROMPT_COMMAND) }] }],
+    UserPromptSubmit: [{ hooks: [{ ...check, command: named(run.prompt) }] }],
   }
 }
