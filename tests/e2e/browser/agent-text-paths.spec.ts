@@ -137,20 +137,29 @@ test.beforeAll(async ({ request }) => {
     const res = await request.post('/api/v1/org/contact', { data: { to: project } });
     owner = (await res.json()).task.id;
     made.push(owner);
+    // A lead's session starts when someone opens its page: started here, so it can write its thread below.
+    const started = await request.post('/api/sessions/quick-start', { data: { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: owner } });
+    expect(started.ok(), await started.text()).toBeTruthy();
   }
   expect((await (await request.get(`/api/tasks/${owner}`)).json()).task.org_role).toBe('lead');
   const envelope = await request.post('/api/v1/human-inbox', { data: { subject: project, type: 'info', user_asked: true, text: `Design: ${picture}`, markdown: `Design: ${picture}` } });
   expect(envelope.ok(), await envelope.text()).toBeTruthy();
   letter = (await envelope.json()).id;
   letters.push(letter);
-  const opened = await request.post(`/api/v1/tasks/${owner}/threads/open`, { data: {
-    title: 'Clickable agent output', from: 'node', state: 'answered', reply: `Design: ${picture}\n\nFile: ${document}:2-3\n\nVideo: ${movie}\n\nMissing: ${missing}\n\n[Website](https://example.com/design) <task-ref id="${workerId}" label="Worker"/> ${letter}`,
+  // Written by the node's own session, as an agent's thread is: a first post with no session behind it
+  // is the person's own words, read from the start (thread-view.ts hisOpener), and its card folds away.
+  let nodeSid = '';
+  await expect.poll(async () => (nodeSid = (await (await request.get(`/api/tasks/${owner}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('');
+  const asNode = { 'x-walnut-caller-sid': nodeSid };
+  const opened = await request.post(`/api/v1/tasks/${owner}/threads/open`, { headers: asNode, data: {
+    // Its answer first, its summary in the write below: two texts in one opening write are kept as one message (thread-one-body.ts).
+    title: 'Clickable agent output', from: 'node', state: 'answered',
     text: `Answer image: ${picture}\n\nFile: ${document}:2-3\n\n${'Long answer. '.repeat(140)}\n\nAt the end: ${document}:4`,
   } });
   expect(opened.ok(), await opened.text()).toBeTruthy();
   const thread = (await opened.json()).thread;
   threadId = thread.id;
-  const updated = await request.patch(`/api/v1/tasks/${owner}/threads/${thread.id}`, { data: {
+  const updated = await request.patch(`/api/v1/tasks/${owner}/threads/${thread.id}`, { headers: asNode, data: {
     reply: `Design: ${picture}\n\nFile: ${document}:2-3\n\nVideo: ${movie}\n\nMissing: ${missing}\n\n[Website](https://example.com/design) <task-ref id="${workerId}" label="Worker"/> ${letter}`,
   } });
   expect(updated.ok(), await updated.text()).toBeTruthy();
@@ -248,10 +257,10 @@ test('long agent output keeps links after scrolling, window resizing and text se
   const card = page.getByTestId('org-thread').filter({ hasText: 'Clickable agent output' });
   await click(page, card.getByTestId('org-thread-history'));
   await page.setViewportSize({ width: 1024, height: 720 });
-  const answer = card.getByTestId('org-thread-answer-body');
+  const answer = card.getByTestId('org-thread-answer-body').filter({ hasText: 'Long answer.' });
   const unfold = card.getByTestId('org-thread-answer-body-more');
   if (await unfold.isVisible() && await unfold.getAttribute('aria-expanded') !== 'true') await click(page, unfold);
-  const caption = answer.locator('a.inline-image-path');
+  const caption = answer.locator(`a.inline-image-path[data-file-path="${picture}"]`);
   await click(page, caption);
   await expectImage(page);
   await closeFile(page);
@@ -488,7 +497,7 @@ test('thread summary paths and answer captions open without navigating; repeat, 
   await click(page, card.getByTestId('org-thread-history'));
   const unfold = card.getByTestId('org-thread-answer-body-more');
   if (await unfold.isVisible() && await unfold.getAttribute('aria-expanded') !== 'true') await click(page, unfold);
-  const caption = card.getByTestId('org-thread-answer-body').locator('a.inline-image-path');
+  const caption = card.getByTestId('org-thread-answer-body').filter({ hasText: 'Long answer.' }).locator(`a.inline-image-path[data-file-path="${picture}"]`);
   await expect(caption).toBeVisible();
   await click(page, caption);
   await expectImage(page);

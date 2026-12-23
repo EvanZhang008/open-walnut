@@ -3744,6 +3744,9 @@ if (process.env.PW_AGENT_TEXT_ENTRIES === '1') {
       lastMessage: { text: `Quoted from the remote writer: ${doc}:2 WS_NOTICE_QUOTE`, actions: ['Read: notes'] },
     })
     const users: Array<{ text: string; injected?: boolean }> = [
+      // A person started this chat: a received message that starts one stands open at its top with its
+      // pictures (opening-message.ts), and the cases below read what a folded one asks for.
+      { text: 'Compare the notes the other tasks send. WS_START' },
       // (1) a remote peer's note: the envelope saved its author's host
       { text: buildPeerWrapper(`Remote notes at ${doc}:2 and the picture ${shot} WS_PEER_REMOTE`,
         { title: 'Limits: a host with no readings', shortId: remoteSid.slice(0, 8), sessionId: remoteSid, taskId: 'pw-task-remote-writer', host: 'fixture-remote' },
