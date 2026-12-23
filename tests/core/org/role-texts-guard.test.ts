@@ -122,7 +122,9 @@ function hookWords(hooks: Record<string, unknown> | null): string {
     else if (v && typeof v === 'object') Object.entries(v).forEach(([k, x]) => (k === 'command' && typeof x === 'string' ? out.push(x) : walk(x)))
   }
   walk(hooks)
-  return out.flatMap((c) => [...c.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => m[1]!).concat([...c.matchAll(/'([^'\n]{30,})'/g)].map((m) => m[1]!)))
+  // One pass over both quotes: an apostrophe inside a double-quoted run opens nothing.
+  return out.flatMap((c) => [...c.matchAll(/"((?:[^"\\\n]|\\.)*)"|'([^'\n]*)'/g)].map((m) => m[1] ?? (m[2]!.length >= 30 ? m[2]! : ''))
+    .concat([...c.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => m[1]!)))
     .filter((s) => /[a-z]{2,} [a-z]{2,} [a-z]/i.test(s)).join('\n')
 }
 
