@@ -234,7 +234,6 @@ import { ReplyThreadContext, type ReplyThreadHost } from './reply-thread-line';
 import { ChatCardReplyRow } from './chat-card-reply-row';
 import { ThreadRefCard } from '@/components/org/ThreadRefCard';
 import { backingNode } from '@open-walnut/thread-groups';
-import { orgNodePath } from '@/apps/mail/mail-route-model';
 import { keepsThreads, threadsLeader } from '@open-walnut/keeps-threads';
 import { dropSavedColumn } from '@/utils/layout-record';
 import { useTreeSplit } from '@/hooks/useTreeSplit';
@@ -984,6 +983,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const threadsMenu = !inset && taskSlot === 'live' && threadsOffered(sessionTask, boardTab === 'shown', threadsEveryTask, threadsAsWhole);
   // What the task says, whether or not the header can show it yet (the view kept over a reload).
   const threadsKept = threadsKeptBy(sessionTask, threadsEveryTask);
+  // What can show beside this chat: those, and Main's and a lead's own, which the Org page lists too (no chip
+  // here: a Show all or a thread's title opens them in this column, never the Org page in its place).
+  const ownKeeps = threadsKept || (!!sessionTask?.org_role && keepsThreads(sessionTask));
   // Read while they are on, for the pane and the chip's count of threads with something for him.
   // Not while the turn-on is on its way: the list shows it first, and a read then is refused.
   const [threadsSaving, setThreadsSaving] = useState(false);
@@ -1020,7 +1022,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     record: recordRead,
     namesTask: !!linkedTaskId,
     task: taskRead,
-    threadsKept: threadsKept || threadsOpening.current,
+    threadsKept: ownKeeps || threadsOpening.current,
     threadsKnown,
   });
   // Retry reads again what failed: the task's own record, or the conversation's when that names no task yet.
@@ -2071,23 +2073,18 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     return rows.length ? rows : undefined;
   }, [threadsChoice, cardsRow, threadsMode, pickThreadsMode, chatCardsOffered, chatCardsView, pureLeaderRow]);
   // The chat's thread lines (reply-thread-line.tsx) open this task's own Threads: the Threads view
-  // beside the chat, or for Main and a lead their node on the Org page. Inside that node (the Org
-  // page's chat) the node's own host stands.
+  // beside the chat, Main's and a lead's too. Inside a node of the Org page (its chat) the node's own
+  // host stands.
   const outerReplyHost = useContext(ReplyThreadContext);
-  // The host and its opener go by what they read of the task (its id, its node's path, whether it
+  // The host and its opener go by what they read of the task (its id, whether it
   // keeps threads, the node that backs them), never the task: a write of it (a status line) is a new
   // object, and a new host drew every bubble of the chat again (tests/web/reply-host-stable.test.ts).
   const ownId = sessionTask?.id;
-  const ownNodePath = sessionTask ? orgNodePath(sessionTask) : null;
-  const ownKeeps = threadsKept || (!!sessionTask?.org_role && keepsThreads(sessionTask));
   const ownBacking = backingNode(sessionTask);
   // The chat's view is read when it runs (a lean callback runs the latest committed draw), never a
   // dependency: one made again on each switch to Threads and back made a new host, and every bubble
   // of the chat drew again on the click (tests/web/reply-host-stable.test.ts).
-  const showOwnThreads = useLeanCallback(() => {
-    if (threadsKept) { showThreadsView(); return; }
-    if (ownNodePath) navigate(ownNodePath);
-  }, [threadsKept, ownNodePath]);
+  const showOwnThreads = useLeanCallback(() => showThreadsView(), []);
   const replyHost = useMemo<ReplyThreadHost | null>(() => {
     if (!ownId) return null;
     if (outerReplyHost?.chat === ownId) return outerReplyHost;
@@ -2103,7 +2100,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEffect(() => {
     // The task's current chat: an older one of it (an engine switch kept it) is not where the link opens.
     const current = sessionTask?.session_id ? sessionTask.session_id === sessionId : taskSlot === 'live';
-    if (!threadsKept || inset || !current) return;
+    if (!ownKeeps || inset || !current) return;
     // While its page is on show, and again each time it comes back (after that commit, as an
     // effect of it ran).
     return whileShown(shownSignal, () => {
@@ -2112,18 +2109,18 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
       showThreadsView();
     }, { afterCommit: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [threadsKept, inset, shownSignal, taskSlot, sessionTask?.id, sessionTask?.session_id, showThreadsView, sessionId, threadsAskTick]);
+  }, [ownKeeps, inset, shownSignal, taskSlot, sessionTask?.id, sessionTask?.session_id, showThreadsView, sessionId, threadsAskTick]);
   // Threads off (turned off here, on another surface or by an agent, or a view kept over a reload
   // after that) close their view back to the chat; not while the menu's turn-on is on its way.
   useEffect(() => {
     if (threadsOnly && activeView === 'threads') { toggleView('threads'); return; }
-    if (threadsKept) { threadsOpening.current = false; return; }
+    if (ownKeeps) { threadsOpening.current = false; return; }
     // Not before the page knows whether Threads are on at all (a first load reads them off until
     // its config answers), nor before the task is in hand: until then the view says what it waits for.
     if (activeView !== 'threads' || threadsOpening.current || taskView !== 'closes') return;
     log.info('session-panel', 'threads view closed: threads are off', { sessionId, taskId: sessionTask?.id ?? '' });
     toggleView('threads');
-  }, [activeView, threadsKept, threadsOnly, sessionTask, toggleView, sessionId, taskView]);
+  }, [activeView, ownKeeps, threadsOnly, sessionTask, toggleView, sessionId, taskView]);
   // A Board view open for a task that does not lead (one restored from an earlier visit)
   // closes back to the chat instead of leaving a pane behind a tab that is gone. One the
   // user opened while the task led is held above (boardHeld) until they leave it.
@@ -4322,6 +4319,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                         task={sessionTask}
                         sessionId={sessionId}
                         barRightSlot={chatBarSlot}
+                        {...(threadsKept ? {} : { onClose: () => toggleView('threads') })}
                       />
                     )}
                     {/* Threads or Board kept for this place while the task is not in hand: what the

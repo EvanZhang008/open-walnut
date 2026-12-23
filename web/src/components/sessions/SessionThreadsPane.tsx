@@ -1,7 +1,7 @@
 /**
  * A task's Threads beside its chat (the session split view 'threads'): the user's own requests to
  * it, one thread per subject, the same view and state Main and the leads keep on the Org page
- * (OrgThreads, useOrgThreads). Any task other than Main or a lead keeps them only once the user
+ * (OrgThreads, useOrgThreads), and theirs too when a card in their own chat opens them here. Any task other than Main or a lead keeps them only once the user
  * turned them on in its ⋮ menu (Task.threads_on, src/core/org/keeps-threads.ts; 2026-11-18, the
  * user: "we should be able to enable the thread for a leader, default off ... click the more and
  * select to open").
@@ -16,17 +16,19 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { SessionCardStream } from '@/components/org/card-stream-provider';
 import { setTaskThreads } from './session-threads-model';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
-import { ICON_EYE_OFF } from '@/components/common/Icons';
+import { ICON_CLOSE, ICON_EYE_OFF } from '@/components/common/Icons';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
 import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from '@/components/org/ThreadsViewSearch';
 import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
 import '@/styles/session-threads.css';
 
-export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
+export function SessionThreadsPane({ task, sessionId, barRightSlot, onClose }: {
   task: Task;
   sessionId: string;
   /** Chat segment of the full-width bar (see SessionFileExplorer.barRightSlot). */
   barRightSlot?: ReactNode;
+  /** Main's or a lead's, opened from a card in its chat: no chip in the header closes this view, so its bar does. Theirs are no switch of this view's. */
+  onClose?: () => void;
 }) {
   // Read here, not by the panel: a read of the threads draws this pane, never the whole panel and its chat.
   const threads = useOrgThreads(task.id, true);
@@ -51,8 +53,10 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot }: {
         <div className="session-threads-bar-right" data-fit-actions="">
           {failed && <span className="session-threads-error" role="alert">Did not save. Try again.</span>}
           <ThreadsSearchKey search={search} />
-          <FitButton icon={ICON_EYE_OFF} label="Turn off" onClick={() => void turnOff()} data-testid="session-threads-off"
-            title="Turn off: stop filing your messages to this task as threads" />
+          {onClose
+            ? <FitButton icon={ICON_CLOSE} label="Close" onClick={onClose} data-testid="session-threads-close" title="Close: back to the chat alone" />
+            : <FitButton icon={ICON_EYE_OFF} label="Turn off" onClick={() => void turnOff()} data-testid="session-threads-off"
+            title="Turn off: stop filing your messages to this task as threads" />}
           <HeaderFitMore />
           {barRightSlot}
         </div>

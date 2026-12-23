@@ -1,7 +1,8 @@
 /**
- * Open one thread where it is kept, scrolled to and marked (thread-focus.ts): Main's and a lead's on
- * their node of the Org page, any other task's in its Threads view beside its chat. One way for every
- * link to a thread: a chat message's thread line (sessions/reply-thread-line.tsx).
+ * Open one thread where it is kept, scrolled to and marked (thread-focus.ts): in its task's Threads view
+ * beside its chat, Main's and a lead's too. Only from the Org page itself does theirs open on their node
+ * there (2026-12-23, the user's walk: a card's Show all took his Home and its columns away for the Org
+ * page). One way for every link to a thread: a chat message's thread line (sessions/reply-thread-line.tsx).
  */
 import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { keepsThreads } from '@open-walnut/keeps-threads';
@@ -11,6 +12,9 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { orgNodePath } from '@/apps/mail/mail-route-model';
 import { askThreadsView } from '@/components/sessions/session-threads-model';
 import { askThreadFocus } from './thread-focus';
+
+/** Is the page on show the Org page? */
+const onOrgPage = (): boolean => window.location?.pathname === orgNodePath(null);
 
 export function useOpenThread(): (node: string, thread?: string, here?: string) => void {
   const store = useTaskStoreActions();
@@ -23,7 +27,7 @@ export function useOpenThread(): (node: string, thread?: string, here?: string) 
     if (thread && here) { askThreadFocus(here, thread); return; }
     if (thread) askThreadFocus(node, thread);
     const task = store?.get(node) ?? null;
-    if (task?.org_role && keepsThreads(task)) { navigate(orgNodePath(task)); return; }
+    if (task?.org_role && keepsThreads(task) && onOrgPage()) { navigate(orgNodePath(task)); return; }
     askThreadsView(node);
     openTask(node);
   }, [store, navigate, openTask]);
