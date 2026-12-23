@@ -37,6 +37,13 @@ export async function runLeaderSwitchCommand(options: Record<string, unknown>): 
   const out = (line: string) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${line}`)
   const home = typeof options.home === 'string' ? options.home : WALNUT_HOME
   try {
+    // A job stops only the servers its homes' own lock files name, as a Walnut server stops what it owns: the kill check of
+    // the agent session that started the command (kill-guard-core.ts) would refuse a server no session started.
+    if (options.job !== undefined) {
+      const { dropGuardVars, dropKillGuard } = await import('../providers/kill-guard-core.js')
+      dropGuardVars(process.env)
+      dropKillGuard()
+    }
     // The jobs themselves (the command below starts them, detached): exit 0 done, 3 rolled back, 1 refused.
     if (options.job === 'source') {
       const { runSourceJob } = await import('../core/leader/switch/source-job.js')

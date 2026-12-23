@@ -23,6 +23,7 @@ import { SESSION_IDENTITY_KEYS } from '../../../providers/session-env.js'
 import { consoleDir, consoleDirOfAccount } from '../../handed-over-console.js'
 import type { WitnessReachReport } from './witness-reach.js'
 import { callerHeaders } from '../../../lib/caller-name.js'
+import { instanceLockHolderGone, readInstanceLockAt } from '../../instance-lock.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -106,12 +107,9 @@ export class LocalSide implements SwitchSide {
   constructor(readonly machine: MachinePlace) {}
 
   runningServer(): { pid: number; port: number | null } | null {
-    try {
-      const lock = JSON.parse(fs.readFileSync(path.join(this.machine.home, 'server.lock.json'), 'utf8')) as { pid?: number; port?: number | null }
-      return typeof lock.pid === 'number' && alive(lock.pid) ? { pid: lock.pid, port: lock.port ?? null } : null
-    } catch {
-      return null
-    }
+    // Not a lock left by another boot or by a process whose pid another one has now: stopServer signals this pid.
+    const lock = readInstanceLockAt(this.machine.home)
+    return lock && alive(lock.pid) && !instanceLockHolderGone(lock) ? { pid: lock.pid, port: lock.port ?? null } : null
   }
 
   standbyServer(): StandbyServer | null {

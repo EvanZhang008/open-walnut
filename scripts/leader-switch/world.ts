@@ -18,6 +18,7 @@ import type { LocalWitnessPlace, MachinePlace } from '../../src/core/leader/swit
 import { spawnJournalPath } from '../../src/providers/external-session-scan-core.js'
 import { previousKeepRoot } from '../../src/providers/local-daemon-replace.js'
 import { taskDirRoot } from '../../src/lib/task-dir.js'
+import { withoutOwnKills } from './own-kills.js'
 
 /** `env` for a switch command of a rehearsal: a test knob in it opens the gate (TEST_KNOBS_ENV=1) for that command's jobs. */
 export function withTestKnobs(env: Record<string, string>): Record<string, string> {
@@ -146,7 +147,7 @@ export function makeWorld(root: string, opts: { portA: number; portB: number; in
     cli(home, args, env = {}) {
       return new Promise((resolve) => {
         const child = spawn(process.execPath, [path.join(REPO, 'src/cli.ts'), ...args], {
-          env: { ...process.env, OPEN_WALNUT_HOME: home, ...withTestKnobs(env) },
+          env: { ...withoutOwnKills(), OPEN_WALNUT_HOME: home, ...withTestKnobs(env) },
           stdio: ['ignore', 'pipe', 'pipe'],
         })
         let out = ''

@@ -17,6 +17,7 @@ import { execFile, spawn } from 'node:child_process'
 import type { MachinePlace } from '../../src/core/leader/switch/settings.js'
 import { FAULT_OPS, tcpListeners } from './machine-ops-faults.js'
 import { launcherOps } from './launcher-ops.js'
+import { withoutOwnKills } from './own-kills.js'
 import { darwinProvider, listenersUnderRoot, LSOF_RECORDER, lsofProgram, platformProvider, startKeyOf, underRoot, usesDarwinProvider } from './mac-proc.js'
 import { psProgram } from '../../src/utils/ps-program.js'
 import { programRegistryFile } from '../../src/providers/session-registry-path.js'
@@ -649,7 +650,7 @@ export const OPS = {
   runtime: (): { bun: string; repo: string } => ({ bun: process.execPath, repo: REPO }),
   /** `walnut <args>` with the home `home`, as its own process here; its exit and output. */
   cli: (home: string, args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; signal: string | null; out: string }> => new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(REPO, 'src/cli.ts'), ...args], { env: { ...process.env, OPEN_WALNUT_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, [path.join(REPO, 'src/cli.ts'), ...args], { env: { ...withoutOwnKills(), OPEN_WALNUT_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
     recordStart('cli', child.pid, ['walnut', ...args])
     let out = ''
     child.stdout.on('data', (d) => { out += String(d) })

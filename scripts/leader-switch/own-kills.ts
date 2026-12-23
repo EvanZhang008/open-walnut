@@ -9,3 +9,9 @@
 export function declareOwnKills(env: NodeJS.ProcessEnv = process.env): void {
   env.WALNUT_KILL_OWN_CHECK = 'the rehearsal checks each process it stops by its own record'
 }
+
+/** The env of a `walnut` command the rehearsal runs: without the rehearsal's own declaration, so the command stands under the guard as an agent's does. */
+export function withoutOwnKills(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const { WALNUT_KILL_OWN_CHECK: _, ...rest } = env
+  return rest
+}
