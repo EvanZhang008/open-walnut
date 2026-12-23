@@ -53,6 +53,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { STDIN_MAIN_PROLOGUE } from '../stt/daemon-source.js';
 import { QWEN_REFERENCE_CODEBOOKS, QWEN_REFERENCE_CODES, QWEN_REFERENCE_TEXT } from './qwen-reference.js';
 
 /** Text for a Python string literal in plain ASCII (the script is fed over stdin, whose encoding is the machine's). */
@@ -445,5 +446,5 @@ class Handler(BaseHTTPRequestHandler):
 ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
 `;
 
-/** The script's revision, derived from its text so a changed script is never adopted stale. */
-export const QWEN_TTS_REV = createHash('sha256').update(QWEN_TTS_PY).digest('hex').slice(0, 12);
+/** The script's revision, derived from the text python reads so a changed script is never adopted stale. */
+export const QWEN_TTS_REV = createHash('sha256').update(STDIN_MAIN_PROLOGUE + QWEN_TTS_PY).digest('hex').slice(0, 12);

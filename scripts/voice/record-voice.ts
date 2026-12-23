@@ -5,12 +5,13 @@
  * It refuses numbers made by another version of the daemon or outside the limits. Steps: scripts/voice/README.md.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { STDIN_MAIN_PROLOGUE } from '../../src/core/stt/daemon-source.js';
 import { QWEN_TTS_PY, QWEN_TTS_REV } from '../../src/core/tts/qwen-daemon-script.js';
 import { outOfLimits, soundSettings, type VoiceReport } from './sound-settings.js';
 
 const arg = process.argv[2];
 if (arg === '--daemon') {
-  process.stdout.write(QWEN_TTS_PY);
+  process.stdout.write(STDIN_MAIN_PROLOGUE + QWEN_TTS_PY);
   // The revision is the file's own hash, so an older file left there never passes for this one.
   console.error(`run it as: <the voice's python> daemon.py ${soundSettings().model} 7896 600 $(shasum -a 256 daemon.py | cut -c1-12)`);
 } else if (arg) {

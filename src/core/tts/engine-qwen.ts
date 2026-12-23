@@ -187,7 +187,11 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
     if (now() - usedAt < idleTtlMs / 2) return Promise.resolve();
     waking ??= fetch(`http://127.0.0.1:${port}/wake`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(cfg.loadWaitMs ?? QWEN_LOAD_WAIT_MS),
-    }).then((res) => { if (res.ok) usedAt = now(); void res.body?.cancel(); }, () => {}).finally(() => { waking = null; });
+    }).then(async (res) => {
+      const said = await res.text();
+      if (res.ok) usedAt = now();
+      else log.stt.warn(`the local voice did not wake: HTTP ${res.status} ${said.slice(0, 300)}`);
+    }, () => {}).finally(() => { waking = null; });
     return waking;
   }
 

@@ -26,11 +26,37 @@ export const PYTHON_STDIN_SCRIPT = '-';
  * and die on `<cwd>/<stdin>`; with no `__file__` at all it skips re-running
  * main, which is right for a server. None of the current model stack forks
  * workers, this keeps that true by construction rather than by audit.
+ *
+ * And what the daemon prints never fails it. python-daemon.ts closes its end of both
+ * pipes once the daemon is ready, so any later print raised BrokenPipeError: it ended the
+ * voice daemon's idle thread (the model then stayed in memory for good) and failed the
+ * piece that woke it (2026-12-23). The first write nobody reads turns the stream to /dev/null.
  */
 export const STDIN_MAIN_PROLOGUE = `
 import sys
 if getattr(sys.modules["__main__"], "__file__", None) == "<stdin>":
     del sys.modules["__main__"].__file__
+
+class _Unread:
+    def __init__(self, out):
+        self._out = out
+    def _try(self, do, *a):
+        try:
+            return do(*a)
+        except BrokenPipeError:
+            import os
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, self._out.fileno())
+            os.close(null)
+    def write(self, s):
+        self._try(self._out.write, s)
+        return len(s)
+    def flush(self):
+        self._try(self._out.flush)
+    def __getattr__(self, name):
+        return getattr(self._out, name)
+
+sys.stdout, sys.stderr = _Unread(sys.stdout), _Unread(sys.stderr)
 `;
 
 export function feedDaemonSource(proc: ChildProcess, source: string): void {

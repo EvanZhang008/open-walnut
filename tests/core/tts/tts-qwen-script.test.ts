@@ -104,6 +104,10 @@ class Model:
         yield Result([0.5, -0.5])
         yield Result([[2.0, -2.0], [0.25]])
 
+    def __del__(self):
+        with open(os.environ["FAKE_TTS_CALLS"] + ".gone", "a") as f:
+            f.write("x")
+
 def load_model(model_id):
     with open(os.environ["FAKE_TTS_CALLS"] + ".loads", "a") as f:
         f.write("x")
@@ -180,9 +184,12 @@ afterEach(async () => {
 describe('local voice daemon script', () => {
   it('after its idle time the model leaves memory and the process stays; a wake or a piece loads it again', async (ctx) => {
     if (!python) ctx.skip();
-    const { port, proc, output } = await startDaemon({ FAKE_TTS_TYPE: 'base' }, 1);
+    const { port, proc } = await startDaemon({ FAKE_TTS_TYPE: 'base' }, 1);
+    // As the server does once the daemon is ready (python-daemon.ts): nobody reads what it prints from here on.
+    proc.stdout!.destroy();
+    proc.stderr!.destroy();
     const loads = async () => (await readFile(`${callsPath}.loads`, 'utf8')).length;
-    const asleep = (times: number) => vi.waitFor(() => expect(output().split('asleep').length - 1).toBe(times), { timeout: 15_000, interval: 50 });
+    const asleep = (times: number) => vi.waitFor(async () => expect((await readFile(`${callsPath}.gone`, 'utf8')).length).toBe(times), { timeout: 15_000, interval: 50 });
     expect(await loads()).toBe(1);
     await asleep(1);
     expect(proc.exitCode).toBeNull();
@@ -198,6 +205,8 @@ describe('local voice daemon script', () => {
     const all = await calls();
     expect(all.at(-1)!.ref_steps).toBe(all[0].ref_steps);
     expect(all.at(-1)!.ref_steps).not.toBeNull();
+    // And it sleeps again after that: its idle thread is still there.
+    await asleep(3);
     // A web page cannot wake it.
     expect((await fetch(`http://127.0.0.1:${port}/wake`, { method: 'POST', body: '{}' })).status).toBe(403);
   }, 60_000);
