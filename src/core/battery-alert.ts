@@ -33,6 +33,11 @@
  * charger, not "plug it in"), once at low and once at critical. Such an episode closes only once
  * the charge is above LOW_PCT on power. On power at LOW_PCT or less it checks every minute.
  *
+ * Falling on power well above that level (battery-falling.ts): one letter with the charger's watts,
+ * rung as any letter (quiet holds it: nothing stops at 75%). Its episode closes at FALL_DONE_PCT,
+ * and no other such letter comes within FALL_AGAIN_MS. The low and critical notifications still go out
+ * each time the charge gets there.
+ *
  * Checks: every minute on battery, at the low level or while an episode is open, every 5 minutes on power. The state
  * lives in WALNUT_HOME/local (never synced), written before the letter is sent with the op key the
  * store dedupes on, so a restart neither sends the letter twice nor forgets to archive it.
@@ -47,7 +52,8 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
 import { log } from '../logging/index.js'
 import { readJsonFile, writeJsonFile } from '../utils/fs.js'
-import type { BatteryReading } from './battery.js'
+import type { BatteryReading, PowerNumbers } from './battery.js'
+import { FALL_AGAIN_MS, FALL_DONE_PCT, FALL_PCT, isFalling, nextTrend, trendFrom, type PowerTrend } from './battery-falling.js'
 import { letterOpKey } from './human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from './human-inbox/walnut-letters/languages.js'
 import { MAC_BATTERY_DONE, MAC_BATTERY_JOINED_OVER, MAC_BATTERY_LOW, batteryPushWords, type BatteryLevel } from './human-inbox/walnut-letters/mac-battery-low.js'
@@ -122,9 +128,11 @@ export interface BatteryEpisode {
   weakTries?: Partial<Record<BatteryLevel, number>>
   /** The episode opened on such power: its letter says so. */
   openedOnWeak?: boolean
+  /** The episode opened on a charge falling on power, from this charge. */
+  fellFrom?: number
 }
 
-interface StateFile { version: 1; episode: BatteryEpisode }
+interface StateFile { version: 1; episode?: BatteryEpisode; trend?: PowerTrend; fellToldAt?: number }
 
 export interface BatteryPushOutcome {
   /** Devices it reached. */
@@ -133,6 +141,17 @@ export interface BatteryPushOutcome {
   settled?: string
   /** Why this try failed (tried again at the next check). */
   failed?: string
+}
+
+function told(ep: BatteryEpisode, l: BatteryLevel): boolean {
+  return !!(ep.pushed[l] || ep.weak?.[l] || ep.tries[l] || ep.weakTries?.[l])
+}
+
+/** The level was left: its notifications, on battery and on weak power, may go out again. */
+function forget(ep: BatteryEpisode, l: BatteryLevel): void {
+  delete ep.pushed[l]; delete ep.pushedPct[l]; delete ep.tries[l]
+  delete ep.weak?.[l]; delete ep.weakTries?.[l]
+  if (l === 'critical') { delete ep.repeats; delete ep.lastRepeatAt; delete ep.repeatTries; delete ep.criticalSent }
 }
 
 export interface BatteryNotice {
@@ -150,8 +169,10 @@ export interface BatteryAlertDeps {
   read: () => Promise<BatteryReading | null>
   /** The experiment is on (read at every check). */
   enabled: () => Promise<boolean>
-  /** Send the letter, idempotent by `opKey`; resolves with its id. */
-  send: (letter: { subject: string; markdown: string; opKey: string }) => Promise<string>
+  /** The charger's watts and the Mac's use, for the letter on a falling charge; null when unknown. */
+  power?: () => Promise<PowerNumbers | null>
+  /** Send the letter, idempotent by `opKey`; resolves with its id. `ring`: with the letter's own notification. */
+  send: (letter: { subject: string; markdown: string; opKey: string; ring?: boolean }) => Promise<string>
   /** The phone notification. `seq`: 0 for a level's own, 1 and on for its repeats near empty (each its own banner). */
   push: (n: BatteryNotice) => Promise<BatteryPushOutcome>
   /** Archive the episode's letter (found by its op key). */
@@ -181,6 +202,11 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
   let episode: BatteryEpisode | null = null
   let prev: BatteryReading | null = null
   let prevAt = 0
+  /** The charge on this power so far; written down once it is below its highest. */
+  let trend: PowerTrend | null = null
+  let trendSaved = false
+  /** When the latest letter on a falling charge went. */
+  let fellToldAt = 0
   /** Readings in a row clearly above both low marks while an episode is open (two close it). */
   let aboveRun = 0
   let timer: unknown = null
@@ -190,6 +216,9 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
 
   const loaded = (async () => {
     const raw = await readJsonFile<Partial<StateFile> | null>(statePath, null).catch(() => null)
+    trend = trendFrom(raw?.trend)
+    trendSaved = !!trend
+    fellToldAt = Number(raw?.fellToldAt) || 0
     const ep = raw?.episode
     if (!ep || typeof ep.opKey !== 'string' || !ep.opKey) return
     const levels = (o: unknown): Partial<Record<BatteryLevel, number>> => {
@@ -215,11 +244,15 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
       ...(Object.keys(levels(ep.weak)).length ? { weak: levels(ep.weak) } : {}),
       ...(Object.keys(levels(ep.weakTries)).length ? { weakTries: levels(ep.weakTries) } : {}),
       ...(ep.openedOnWeak === true ? { openedOnWeak: true } : {}),
+      ...(Number(ep.fellFrom) ? { fellFrom: Number(ep.fellFrom) } : {}),
     }
   })()
 
   async function save(): Promise<void> {
-    if (episode) await writeJsonFile(statePath, { version: 1, episode } satisfies StateFile)
+    const falling = trend && trend.low < trend.high ? trend : null
+    trendSaved = !!falling
+    const told = fellToldAt && now() - fellToldAt < FALL_AGAIN_MS ? fellToldAt : 0
+    if (episode || falling || told) await writeJsonFile(statePath, { version: 1, ...(episode ? { episode } : {}), ...(falling ? { trend: falling } : {}), ...(told ? { fellToldAt: told } : {}) } satisfies StateFile)
     else await fs.rm(statePath, { force: true })
   }
 
@@ -238,6 +271,8 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
       return
     }
     episode = null
+    // A later fall is measured from here, not from a high already told.
+    if (trend && prev) trend = { high: prev.pct, low: prev.pct, at: trend.at }
     await save()
     log.web.info('battery episode closed', { opKey: ep.opKey, letterId: ep.letterId, why })
   }
@@ -302,7 +337,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
     const ep = episode
     const lang = (await deps.language?.().catch(() => 'en' as const)) ?? 'en'
     if (!ep.letterId) {
-      const { subject, markdown } = MAC_BATTERY_LOW.render(lang, { pct: r.pct, ...(r.remainingMin ? { remainingMin: r.remainingMin } : {}), ...(ep.openedOnWeak ? { weakPower: true } : {}) })
+      const { subject, markdown } = MAC_BATTERY_LOW.render(lang, { pct: r.pct, ...(r.remainingMin ? { remainingMin: r.remainingMin } : {}), ...(ep.openedOnWeak ? { weakPower: true } : {}), ...(ep.fellFrom && r.onAc ? { fellFrom: ep.fellFrom } : {}) })
       try {
         ep.letterId = await deps.send({ subject, markdown, opKey: ep.opKey })
         await save()
@@ -338,6 +373,29 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
     await save()
   }
 
+  /** Falling on power: one letter, tried at each check until it is sent. */
+  async function onFalling(r: BatteryReading): Promise<void> {
+    if (!episode) {
+      const at = now()
+      episode = { opKey: letterOpKey(MAC_BATTERY_LOW.id, at.toString(36)), openedAt: at, pushed: {}, pushedPct: {}, tries: {}, fellFrom: trend!.high }
+      await save()
+      log.web.warn('Mac battery falling on power: episode opened', { opKey: episode.opKey, from: trend!.high, pct: r.pct })
+    }
+    const ep = episode
+    if (ep.letterId || !ep.fellFrom) return
+    const lang = (await deps.language?.().catch(() => 'en' as const)) ?? 'en'
+    const power = await deps.power?.().catch(() => null) ?? null
+    const { subject, markdown } = MAC_BATTERY_LOW.render(lang, { pct: r.pct, fellFrom: ep.fellFrom, ...(power ? { chargerW: power.chargerW, ...(power.usesW ? { usesW: power.usesW } : {}) } : {}) })
+    try {
+      ep.letterId = await deps.send({ subject, markdown, opKey: ep.opKey, ring: true })
+      fellToldAt = now()
+      await save()
+      log.web.info('battery falling letter sent', { opKey: ep.opKey, letterId: ep.letterId, from: ep.fellFrom, pct: r.pct, chargerW: power?.chargerW ?? null, usesW: power?.usesW ?? null })
+    } catch (err) {
+      log.web.warn('battery letter could not be sent; trying at the next check', { opKey: ep.opKey, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
   async function step(): Promise<BatteryLevel | 'ok' | 'ac' | 'off' | null> {
     await loaded
     if (stopped) return null
@@ -354,6 +412,8 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
     if (!prev || prev.onAc !== r.onAc) log.web.info('battery power source', { onAc: r.onAc, pct: r.pct, remainingMin: r.remainingMin, charging: r.charging, episode: episode?.opKey ?? null })
     prev = r
     prevAt = at
+    trend = nextTrend(trend, r, at)
+    if (trendSaved || (trend && trend.low < trend.high)) await save()
     if (r.onAc || batteryLevelOf(r, before)) aboveRun = 0
     if (r.onAc) {
       if (weakPowerOf(r, before)) {
@@ -361,12 +421,26 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
         await onWeak(level, r)
         return level
       }
+      const unsent = !!episode?.fellFrom && !episode.letterId && r.pct <= FALL_PCT
+      if (unsent || (!episode && isFalling(trend, r) && at - fellToldAt >= FALL_AGAIN_MS)) {
+        await onFalling(r)
+        return 'ac'
+      }
       if (episode) {
         if (!episode.acSince) { episode.acSince = at; await save() }
         // Told the power does not keep up: closed only once it charged out of the low level, never on
         // a few minutes of a charge that rises and falls (a new letter each time).
         const weakTold = Object.keys(episode.weak ?? {}).length > 0
-        if (at - episode.acSince >= AC_CLOSE_MS && (!weakTold || r.pct > LOW_PCT)) await close('the Mac is on power')
+        const settled = at - episode.acSince >= AC_CLOSE_MS
+        const done = episode.fellFrom ? r.pct >= FALL_DONE_PCT : !weakTold || r.pct > LOW_PCT
+        if (settled && !done) {
+          // Its letter stays, and it charged out of a level: falling there again is told again. The low
+          // level only once well above it, so a charge resting on the line does not ring each time.
+          const left = (['critical', 'low'] as const).filter((l) => told(episode!, l) && r.pct > (l === 'critical' ? LOW_PCT : CLOSE_ABOVE_PCT))
+          for (const l of left) forget(episode, l)
+          if (left.length) await save()
+        }
+        if (settled && done) await close('the Mac is on power')
       }
       return 'ac'
     }
@@ -376,9 +450,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
       delete episode.acSince
       for (const l of ['low', 'critical'] as const) {
         if (episode.pushed[l] && r.pct >= (episode.pushedPct[l] ?? 0) + REARM_GAIN_PCT) {
-          delete episode.pushed[l]; delete episode.pushedPct[l]; delete episode.tries[l]
-          if (l === 'critical') { delete episode.repeats; delete episode.lastRepeatAt; delete episode.repeatTries; delete episode.criticalSent }
-          if (episode.weak?.[l]) { delete episode.weak[l]; delete episode.weakTries?.[l] }
+          forget(episode, l)
         }
       }
       await save()
@@ -468,17 +540,19 @@ export async function startBatteryAlert(opts: {
 async function defaultBatteryAlertDeps(): Promise<BatteryAlertDeps> {
   const { archiveAlertLetter, sendLetterOnce } = await import('./human-inbox/store.js')
   const { walnutLetterLanguage } = await import('./human-inbox/walnut-letters/languages.js')
-  const { readBattery } = await import('./battery.js')
+  const { readBattery, readPowerNumbers } = await import('./battery.js')
   return {
     read: () => readBattery(),
+    power: () => readPowerNumbers(),
     enabled: async () => {
       const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('./config-manager.js'), import('./experimental.js')])
       return experimentalEnabled((await getConfig()).experimental, 'mac_battery_alert')
     },
     // `quiet`: the letter's own push is not sent; the alert sends its notification itself, through quiet.
-    send: async ({ subject, markdown, opKey }) => (await sendLetterOnce({
+    // A falling charge has no notification of the alert's own: that letter rings as any letter does (`ring`).
+    send: async ({ subject, markdown, opKey, ring }) => (await sendLetterOnce({
       subject, type: 'review', markdown, sender: { sessionId: 'external', host: 'local' },
-    }, { opKey, quiet: true })).letter.id,
+    }, { opKey, quiet: !ring })).letter.id,
     push: pushBatteryNotice,
     // Its own letter only: an open letter its send joined (letter-fold.ts) is its sender's to close.
     archive: async ({ letterId, opKey }) => {

@@ -64,6 +64,28 @@ const defaultExec: PmsetExec = async (cmd, args) => {
   }
 }
 
+export interface PowerNumbers {
+  /** What the charger gives at most, as it agreed with the Mac just now. */
+  chargerW: number
+  /** What the whole Mac uses now; null when macOS does not say. */
+  usesW: number | null
+}
+
+/** The charger's watts and the Mac's use from `ioreg -rn AppleSmartBattery -w0`; null with no charger named. */
+export function parsePowerNumbers(stdout: string): PowerNumbers | null {
+  const adapter = stdout.split('\n').find((l) => /"AdapterDetails" = /.test(l))
+  const watts = Number(adapter?.match(/"Watts"=(\d+)/)?.[1])
+  if (!watts) return null
+  const mw = Number(stdout.match(/"SystemLoad"=(\d+)/)?.[1])
+  return { chargerW: watts, usesW: mw > 0 && mw < 1_000_000 ? Math.round(mw / 1000) : null }
+}
+
+/** Read the charger's watts and the Mac's use now; null when ioreg fails or names no charger. */
+export async function readPowerNumbers(exec: PmsetExec = defaultExec): Promise<PowerNumbers | null> {
+  const res = await exec('/usr/sbin/ioreg', ['-rn', 'AppleSmartBattery', '-w0'])
+  return res.ok ? parsePowerNumbers(res.stdout) : null
+}
+
 /** Read the battery now; null on a Mac with none, off macOS, or when pmset fails. */
 export async function readBattery(exec: PmsetExec = defaultExec): Promise<BatteryReading | null> {
   const res = await exec('/usr/bin/pmset', ['-g', 'batt'])

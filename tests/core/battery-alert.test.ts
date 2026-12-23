@@ -13,7 +13,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parsePmsetBatt, type BatteryReading } from '../../src/core/battery.js'
+import { parsePmsetBatt, parsePowerNumbers, type BatteryReading } from '../../src/core/battery.js'
+import { FALL_AGAIN_MS, FALL_GAP_MS, isFalling, nextTrend, trendFrom } from '../../src/core/battery-falling.js'
 import {
   AC_CLOSE_MS, FIRST_CHECK_MS, ON_AC_EVERY_MS, ON_BATTERY_EVERY_MS, PUSH_TRIES, REPEATS_MAX, REPEAT_EVERY_MS, REPEAT_TRIES_MAX,
   batteryAlertOff, batteryLevelOf, createBatteryAlert, type BatteryAlertDeps, type BatteryPushOutcome,
@@ -73,7 +74,7 @@ describe('createBatteryAlert', () => {
   let reading: BatteryReading | null
   let enabled: boolean
   let reads: number
-  let letters: Array<{ subject: string; markdown: string; opKey: string }>
+  let letters: Array<{ subject: string; markdown: string; opKey: string; ring?: boolean }>
   let pushes: Array<{ title: string; level: string; letterId?: string; seq?: number; at?: number; weak?: boolean }>
   let archived: string[]
   let pushOutcome: () => BatteryPushOutcome
@@ -303,8 +304,12 @@ describe('createBatteryAlert', () => {
 
   it('on power that charges, at a low charge, or holding at 80%: nothing is told', async () => {
     const alert = make()
-    for (const r of [ac(3), ac(3), ac(4), ac(5), weakAc(80), weakAc(80), { pct: 16, onAc: true, remainingMin: null, charging: false }]) {
+    for (const r of [ac(3), ac(3), ac(4), ac(5), weakAc(80), weakAc(80)]) {
       clock += 60_000; reading = r; await alert.check()
+    }
+    // Another stretch of power, first read at 16%: above the low level.
+    for (const r of [weakAc(16), weakAc(16)]) {
+      clock += FALL_GAP_MS + 1; reading = r; await alert.check()
     }
     expect(letters).toHaveLength(0)
     expect(pushes).toHaveLength(0)
@@ -319,6 +324,153 @@ describe('createBatteryAlert', () => {
     expect(batteryPushWords('zh', 'low', { pct: 12 }, { weak: true }).title).toBe('Mac \u7535\u91cf 12%\uff1a\u63d2\u7740\u7535\u4f46\u6ca1\u5728\u5145')
     const src = fs.readFileSync(path.join(ROOT, 'src/core/battery-alert.ts'), 'utf8')
     expect(src).toContain("collapseId: `mac-battery:${n.opKey}:${n.level}${n.weak ? ':weak' : ''}")
+  })
+
+  /** The charge the Mac's own power log shows for the night of 2026-12-22, by minutes from 23:00. */
+  const NIGHT: Array<[number, number]> = [
+    [0, 100], [20, 99], [40, 97], [69, 96], [78, 94], [87, 84], [97, 79], [125, 74], [139, 72], [159, 69], [179, 66],
+    [199, 61], [219, 55], [239, 48], [259, 42], [279, 39], [299, 37], [330, 38], [360, 40], [456, 43],
+    [463, 48], [477, 65], [485, 73], [500, 80], [518, 82], [530, 92], [550, 97],
+  ]
+  const nightPct = (m: number) => { let p = NIGHT[0]!; for (const n of NIGHT) if (n[0] <= m) p = n; return p[1] }
+
+  it('replays the night of 2026-12-22: plugged in, "charging", 100% to 37%, a restart every 12 minutes: one letter at 75% or just under, with its watts', async () => {
+    const power = async () => ({ chargerW: 45, usesW: 57 })
+    let alert = make({ power })
+    const start = clock
+    let toldAt = -1
+    let due = 0
+    for (let m = 0; m <= 550; m++) {
+      clock = start + m * 60_000
+      if (m % 12 === 11) { alert.stop(); alert = make({ power }); due = m + 1 }
+      if (m < due) continue
+      reading = ac(nightPct(m))
+      await alert.check()
+      due = m + Math.max(1, timers.at(-1)!.ms / 60_000)
+      if (toldAt < 0 && letters.length) toldAt = m
+      if (m === 460) expect(archived).toHaveLength(0)
+    }
+    expect(letters).toHaveLength(1)
+    expect(letters[0]!.subject).toBe('Your Mac is plugged in, but its battery fell from 100% to 74%')
+    expect(letters[0]!.markdown).toContain('gives 45 W at most right now and the Mac uses about 57 W')
+    expect(letters[0]!.ring).toBe(true)
+    // About two hours in (01:05), hours before the 37% at 04:00.
+    expect(toldAt).toBeGreaterThanOrEqual(125)
+    expect(toldAt).toBeLessThanOrEqual(131)
+    // Nothing near empty: no notification through quiet. Charged above 80% again: archived.
+    expect(pushes).toHaveLength(0)
+    expect(archived).toEqual([letters[0]!.opKey])
+  })
+
+  it('told on power and it keeps falling to the low level: the same letter, and the notifications through quiet', async () => {
+    const alert = make()
+    for (let pct = 90; pct >= 4; pct--) { clock += 3 * 60_000; reading = ac(pct); await alert.check() }
+    expect(letters).toHaveLength(1)
+    expect(pushes.map((p) => [p.level, !!p.weak])).toEqual([['low', true], ['critical', true]])
+  })
+
+  it('falls to 4%, charges to 60%, falls again: the low and critical notifications go out both times, on one letter', async () => {
+    const alert = make()
+    const walk = async (from: number, to: number) => {
+      for (let pct = from; pct !== to; pct += Math.sign(to - from)) { clock += 2 * 60_000; reading = ac(pct); await alert.check() }
+    }
+    await walk(100, 4); await walk(4, 60)
+    expect(pushes.map((p) => p.level)).toEqual(['low', 'critical'])
+    await walk(60, 2)
+    expect(pushes.map((p) => p.level)).toEqual(['low', 'critical', 'low', 'critical'])
+    expect(letters).toHaveLength(1)
+  })
+
+  it('a charge resting on the low line, 15% and 16%, does not ring each time', async () => {
+    const alert = make()
+    for (let pct = 100; pct >= 16; pct--) { clock += 60_000; reading = ac(pct); await alert.check() }
+    for (let m = 0; m < 120; m++) { clock += 60_000; reading = ac(m % 12 < 6 ? 15 : 16); await alert.check() }
+    expect(pushes.map((p) => p.level)).toEqual(['low'])
+  })
+
+  it('told on battery, charged on weak power, unplugged again: the low level on battery is told again', async () => {
+    const alert = make()
+    for (let pct = 100; pct >= 70; pct--) { clock += 60_000; reading = ac(pct); await alert.check() }
+    for (let pct = 15; pct >= 4; pct--) { clock += 60_000; reading = bat(pct, 40); await alert.check() }
+    for (let pct = 4; pct <= 60; pct++) { clock += 2 * 60_000; reading = ac(pct); await alert.check() }
+    for (let pct = 60; pct >= 16; pct--) { clock += 2 * 60_000; reading = ac(pct); await alert.check() }
+    const before = pushes.length
+    clock += 60_000; reading = bat(15, 40); await alert.check()
+    expect(pushes.slice(before).map((p) => [p.level, p.seq ?? 0])).toEqual([['low', 0]])
+  })
+
+  it('a Mac held at 80%: its letter is archived there', async () => {
+    const alert = make()
+    for (const pct of [85, 80, 75, 70, 75, 79, 79]) { clock += 5 * 60_000; reading = ac(pct); await alert.check() }
+    expect(letters).toHaveLength(1)
+    expect(archived).toEqual([letters[0]!.opKey])
+  })
+
+  it('a charge that goes between 70% and 82% all day is one letter in 12 hours, a restart included', async () => {
+    let alert = make()
+    const start = clock
+    for (let i = 0; clock - start < 2 * FALL_AGAIN_MS - 60 * 60_000; i++) {
+      if (i % 40 === 39) { alert.stop(); alert = make() }
+      const k = i % 24
+      clock += 5 * 60_000; reading = ac(k < 12 ? 82 - k : 70 + (k - 12)); await alert.check()
+    }
+    expect(letters).toHaveLength(2)
+    expect(archived).toHaveLength(2)
+  })
+
+  it('a falling letter that only gets out at the low level still says it is plugged in', async () => {
+    const alert = make()
+    sendFails = true
+    for (let pct = 90; pct >= 12; pct -= 2) { clock += 60_000; reading = ac(pct); await alert.check() }
+    sendFails = false
+    clock += 60_000; reading = ac(11); await alert.check()
+    expect(letters.map((l) => l.subject)).toEqual(['Your Mac is plugged in, but its battery fell from 90% to 11%'])
+  })
+
+  it('a charger with watts to spare is not called too weak', () => {
+    const { markdown } = MAC_BATTERY_LOW.render('en', { pct: 70, fellFrom: 90, chargerW: 140, usesW: 40 })
+    expect(markdown).toContain('should be enough')
+    expect(markdown).not.toContain('W at most')
+  })
+
+  it('a falling letter that could not be sent goes at the next check, once', async () => {
+    const alert = make()
+    sendFails = true
+    for (const pct of [90, 80, 75]) { clock += 5 * 60_000; reading = ac(pct); await alert.check() }
+    expect(letters).toHaveLength(0)
+    sendFails = false
+    clock += 60_000; await alert.check(); clock += 60_000; await alert.check()
+    expect(letters).toHaveLength(1)
+  })
+
+  it.each<[string, Array<[number, BatteryReading]>]>([
+    ['charging up from a low charge', [[5, bat(40, 90)], [5, ac(40)], [5, ac(50)], [5, ac(60)]]],
+    ['resting at an 80% charge limit', [[5, ac(100)], [5, weakAc(90)], [5, weakAc(80)], [5, weakAc(79)]]],
+    ['drained unplugged while asleep, then plugged in', [[5, ac(100)], [600, ac(60)], [5, ac(61)]]],
+    ['drained on battery, then plugged in', [[5, ac(100)], [5, bat(98, 300)], [5, bat(60, 200)], [5, ac(60)], [5, ac(61)]]],
+    ['a dip of a few points', [[5, ac(80)], [5, ac(74)], [5, ac(71)]]],
+    ['fell, and on its way up when first read low enough', [[5, ac(100)], [5, ac(76)], [5, ac(77)], [5, ac(78)]]],
+  ])('%s: nothing is told', async (_name, steps) => {
+    const alert = make()
+    for (const [min, r] of steps) { clock += min * 60_000; reading = r; await alert.check() }
+    expect(letters).toHaveLength(0)
+    expect(pushes).toHaveLength(0)
+  })
+
+  it('the trend: a gap or a battery reading starts it over, and only its own shape is read back', () => {
+    const t = nextTrend(null, ac(90), 0)!
+    expect(isFalling(nextTrend(t, ac(75), FALL_GAP_MS), ac(75))).toBe(true)
+    expect(nextTrend(t, ac(75), FALL_GAP_MS + 1)).toEqual({ high: 75, low: 75, at: FALL_GAP_MS + 1 })
+    expect(nextTrend(t, bat(89), 1)).toBeNull()
+    expect(trendFrom({ high: 90, low: 80, at: 5 })).toEqual({ high: 90, low: 80, at: 5 })
+    for (const bad of [null, undefined, {}, { high: '90', low: 80, at: 5 }]) expect(trendFrom(bad)).toBeNull()
+  })
+
+  it('reads the charger\'s watts and the Mac\'s use from ioreg; no charger named is unknown', () => {
+    const out = '      "AppleRawAdapterDetails" = ({"Watts"=96})\n      "AdapterDetails" = {"IsWireless"=No,"Watts"=45,"Current"=2250}\n      "PowerTelemetryData" = {"AccumulatedSystemLoad"=7340044871,"SystemLoad"=56840,"SystemPowerIn"=44012}\n'
+    expect(parsePowerNumbers(out)).toEqual({ chargerW: 45, usesW: 57 })
+    expect(parsePowerNumbers(out.replace('"SystemLoad"=56840,', ''))).toEqual({ chargerW: 45, usesW: null })
+    expect(parsePowerNumbers('      "AdapterDetails" = {"FamilyCode"=0}\n')).toBeNull()
   })
 
   it('a loose cable that drops AC for a minute is the same episode: no second letter or notification', async () => {
