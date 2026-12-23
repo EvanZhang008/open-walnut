@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>the room</title>
+<script>
+// Every sound here goes to ONE named virtual device and nowhere else: a context is made with no
+// sink at all (silent), and moved to the device by its id; when that fails it stays silent.
+// Its label or a part of it (VOICE_LOOP_DEVICE) is set by a script injected before this one; with none, nothing matches.
+const NAME = String(window.__loopDevice ?? '').trim().toLowerCase()
+const LOOP = { test: (label) => NAME !== '' && String(label).toLowerCase().includes(NAME) }
+async function loopDevices() {
+  const all = await navigator.mediaDevices.enumerateDevices()
+  const out = all.find((d) => d.kind === 'audiooutput' && LOOP.test(d.label) && d.deviceId !== 'default')
+  const inp = all.find((d) => d.kind === 'audioinput' && LOOP.test(d.label) && d.deviceId !== 'default')
+  return { out: out?.deviceId ?? null, inp: inp?.deviceId ?? null, all: all.map((d) => `${d.kind}: ${d.label || '(no label)'}${d.deviceId === 'default' ? ' [default]' : ''}`) }
+}
+async function loopContext() {
+  const { out } = await loopDevices()
+  if (!out) throw new Error('no loop output device')
+  const ctx = new AudioContext({ sinkId: { type: 'none' }, sampleRate: 48000 })
+  await ctx.setSinkId(out)
+  if (ctx.sinkId !== out) { await ctx.close(); throw new Error('the context is not on the loop device') }
+  return ctx
+}
+const buffers = new Map()
+async function load(ctx, url) {
+  if (!buffers.has(url)) buffers.set(url, await ctx.decodeAudioData(await (await fetch(url)).arrayBuffer()))
+  return buffers.get(url)
+}
+let playCtx = null
+/** Plays a file into the loop device at `gain`; answers its length in ms once it started. */
+async function play(url, gain = 1) {
+  playCtx ??= await loopContext()
+  await playCtx.resume()
+  const src = playCtx.createBufferSource()
+  src.buffer = await load(playCtx, url)
+  const g = playCtx.createGain(); g.gain.value = gain
+  src.connect(g).connect(playCtx.destination)
+  src.start()
+  return { ms: Math.round(src.buffer.duration * 1000), at: performance.now(), latency: playCtx.outputLatency, base: playCtx.baseLatency }
+}
+/** Opens the loop device as a mic with the given processing and measures its RMS every 50 ms for `ms`. */
+async function listen(ms, constraints) {
+  const { inp } = await loopDevices()
+  if (!inp) throw new Error('no loop input device')
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: inp }, ...constraints } })
+  const track = stream.getAudioTracks()[0]
+  const settings = track.getSettings()
+  const ctx = new AudioContext({ sinkId: { type: 'none' } })
+  const an = ctx.createAnalyser(); an.fftSize = 2048
+  ctx.createMediaStreamSource(stream).connect(an)
+  const buf = new Float32Array(an.fftSize)
+  const rms = []
+  const t0 = performance.now()
+  await new Promise((done) => {
+    const iv = setInterval(() => {
+      an.getFloatTimeDomainData(buf)
+      let s = 0; for (const x of buf) s += x * x
+      rms.push(Math.round(Math.sqrt(s / buf.length) * 10000) / 10000)
+      if (performance.now() - t0 >= ms) { clearInterval(iv); done() }
+    }, 50)
+  })
+  let stats = null
+  try { const st = track.stats; stats = st ? { delivered: st.deliveredFrames, total: st.totalFrames, dropped: st.totalFrames - st.deliveredFrames, latency: st.latency, maxLatency: st.maximumLatency } : null } catch (e) { stats = String(e) }
+  track.stop(); await ctx.close()
+  return { label: track.label, settings, rms, stats }
+}
+function playStats() { try { const s = playCtx?.playbackStats; return s ? { underrunDuration: s.underrunDuration, underrunEvents: s.underrunEvents, total: s.totalDuration, maxLatency: s.maximumLatency } : null } catch (e) { return String(e) } }
+</script>

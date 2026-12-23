@@ -1,17 +1,25 @@
 /**
- * The numbers that decide what voice mode hears while it reads an answer aloud, and the record
- * of the silent self-test they were last tried with (scripts/voice/heard.json).
+ * The code that decides what voice mode hears while it reads an answer aloud, and the record
+ * of the silent self-test it was last tried with (scripts/voice/heard.json).
  *
  * On 2026-12-22 a change of these rules was to be accepted by asking the person to open a page
  * and talk at it for two minutes. Recordings and simulated rooms try the same thing with no
  * sound and nobody's time, so that is how a change of them is tried: README.md, "What voice
  * mode hears".
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import ts from 'typescript';
 
-/** The modules (web/src/voice/<name>.ts) whose constants are the rules. */
-export const HEARING_MODULES = ['voice-activity', 'answer-duck', 'echo-subtract', 'stop-word'] as const;
-export type HearingModule = (typeof HEARING_MODULES)[number];
+/** The parts of hearing a run covers, and the files (web/src/voice/<name>.ts) each is made of. */
+export const HEARING_FILES = {
+  'voice-activity': ['voice-activity'],
+  'answer-duck': ['answer-duck'],
+  'echo-subtract': ['echo-subtract'],
+  'stop-word': ['stop-word', 'stop-word-listener', 'stop-word.worker', 'stop-word.worklet'],
+} as const;
+export type HearingModule = keyof typeof HEARING_FILES;
+export const HEARING_MODULES = Object.keys(HEARING_FILES) as HearingModule[];
 
 /**
  * How a run may be made. None of them plays a sound anyone hears, opens the person's own
@@ -45,24 +53,56 @@ export interface HeardRecord {
   notTested: string[];
 }
 
-const source = (module: string): string => readFileSync(new URL(`../../web/src/voice/${module}.ts`, import.meta.url), 'utf8');
+const source = (file: string): string => readFileSync(new URL(`../../web/src/voice/${file}.ts`, import.meta.url), 'utf8');
 
-/** Each module's top-level constants (UPPER_CASE names) with their values as written, comments and spacing left out. */
-export function hearingRules(read: (module: HearingModule) => string = source): Record<string, Record<string, string>> {
+/** The tokens of a piece of code, in order: no comment, no spacing, no comma before a closing bracket. */
+function tokens(node: ts.Node, file: ts.SourceFile, out: string[] = []): string[] {
+  const children = node.getChildren(file);
+  if (children.length === 0) {
+    const text = node.getText(file);
+    if (text === '') return out;
+    if (/^[\])}]$/.test(text) && out.at(-1) === ',') out.pop();
+    out.push(text);
+    return out;
+  }
+  for (const child of children) if (!ts.isJSDoc(child)) tokens(child, file, out);
+  return out;
+}
+
+/** What a top-level statement declares: a function's, class's or enum's name, a `const`'s names. */
+function declared(statement: ts.Statement): string | null {
+  if (ts.isVariableStatement(statement)) return statement.declarationList.declarations.map((d) => d.name.getText()).join('+');
+  if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)) return statement.name?.text ?? null;
+  return null;
+}
+
+/**
+ * Each part's code as it runs: every top-level statement of its files under the name it
+ * declares, as a short hash of its tokens. A comment, spacing, a line wrapped another way or a
+ * declaration moved up or down the file change nothing; a number, a condition, a new or removed
+ * statement do. Imports and types are left out: they decide nothing that is heard.
+ */
+export function hearingRules(read: (file: string) => string = source): Record<string, Record<string, string>> {
   const rules: Record<string, Record<string, string>> = {};
   for (const module of HEARING_MODULES) {
-    // Comments out first, whole lines and the ends of lines alike (a `//` with no space before it is part of a value).
-    const code = read(module).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
     const found: Record<string, string> = {};
-    for (const m of code.matchAll(/^(?:export )?const ([A-Z][A-Z0-9_]*)(?::[^=\n]+)? = ([\s\S]*?);\s*$/gm)) {
-      found[m[1]!] = m[2]!.replace(/\s+/g, ' ').trim();
+    for (const name of HEARING_FILES[module]) {
+      const file = ts.createSourceFile(`${name}.ts`, read(name), ts.ScriptTarget.Latest, true);
+      for (const statement of file.statements) {
+        if (ts.isImportDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) continue;
+        const hash = createHash('sha256').update(tokens(statement, file).join(' ')).digest('hex').slice(0, 12);
+        let key = `${name === module ? '' : `${name}:`}${declared(statement) ?? `statement ${hash}`}`;
+        // Two statements of one name (overloads): each counts.
+        while (found[key] !== undefined) key += "'";
+        found[key] = hash;
+      }
     }
     rules[module] = found;
   }
   return rules;
 }
 
-/** The names of the constants that differ between two sets of rules, as `module.NAME`. */
+/** The declarations that differ between two sets of rules, as `module.NAME`. */
 export function changedRules(now: HeardRecord['rules'], kept: HeardRecord['rules']): string[] {
   const names = new Set<string>();
   for (const module of new Set([...Object.keys(now), ...Object.keys(kept)])) {

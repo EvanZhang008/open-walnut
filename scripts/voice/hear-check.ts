@@ -100,7 +100,8 @@ async function words(clip: Float32Array): Promise<string> {
     method: 'POST',
     // The header keeps what a Walnut server writes for this off the person's board.
     headers: { 'Content-Type': 'application/json', 'x-walnut-test-run': 'voice-hear-check' },
-    body: JSON.stringify({ audio, format: 'wav', configuredLanguage: true }),
+    // As the page asks: in the language set for dictation, without the vocabulary as context.
+    body: JSON.stringify({ audio, format: 'wav', configuredLanguage: true, noContext: true }),
     signal: AbortSignal.timeout(240_000),
   });
   if (!res.ok) throw new Error(`the clip was not read: ${res.status} ${(await res.text()).slice(0, 200)}`);

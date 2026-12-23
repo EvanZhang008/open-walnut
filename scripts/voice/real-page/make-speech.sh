@@ -1,0 +1,104 @@
+#!/bin/bash
+# Makes every sound file of the self-test: made-up speech with ffmpeg's flite voices (the answer slt,
+# a woman's voice; the person rms, a man's voice), a room made of numbers, and noises. It plays nothing.
+# Near voices and the answer have the same mean level, -23 dBFS RMS. No file of it goes into the repo.
+# usage: make-speech.sh [--work <folder>]     (default $TMPDIR/walnut-voice-real-page, as run.sh)
+# It writes <work>/www/audio/*.wav (the room's sounds) and <work>/tts-cache/<hash>.wav (the answer, one
+# file per piece of text the page asks for). They can be made on another machine and copied over.
+set -euo pipefail
+D="$(cd "$(dirname "$0")" && pwd -P)"
+REPO="$(cd "$D/../../.." && pwd -P)"
+refuse() { echo "make-speech.sh: $*" >&2; exit 2; }
+WORK="${TMPDIR:-/tmp}"; WORK="${WORK%/}/walnut-voice-real-page"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --work) [ $# -ge 2 ] || refuse "--work needs a folder"; WORK="$2"; shift 2 ;;
+    --work=*) WORK="${1#*=}"; shift ;;
+    -h|--help) sed -n '2,/^set -/p' "$0" | sed -e '/^set -/d' -e 's/^# \{0,1\}//'; exit 0 ;;
+    *) refuse "unknown argument $1" ;;
+  esac
+done
+WORK="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "$WORK")"
+case "$WORK/" in "$REPO"/*) refuse "--work $WORK is inside the repo: sound files stay out of it" ;; esac
+case "$(ffmpeg -hide_banner -filters 2> /dev/null)" in *" flite "*) ;; *) refuse "this ffmpeg has no flite voices (a build with --enable-libflite is needed)" ;; esac
+
+A="$WORK/www/audio"; TTS="$WORK/tts-cache"; mkdir -p "$A" "$TTS"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/walnut-voice-speech.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
+cd "$TMP"   # flite's text file is then named with no folder, whose signs a filter could misread
+ff() { ffmpeg -hide_banner -loglevel error -nostdin -y "$@"; }
+level() { # in out mean|max target_db: a 48 kHz mono 16 bit copy at that level
+  local now gain
+  now="$(ffmpeg -hide_banner -nostdin -i "$1" -af volumedetect -f null - 2>&1 | sed -nE "s/.*$3_volume: (-?[0-9.]+) dB.*/\1/p")"
+  [ -n "$now" ] || refuse "no level could be read for $2"
+  gain="$(awk -v m="$now" -v t="$4" 'BEGIN{printf "%.2f", t-m}')"
+  ff -i "$1" -af "volume=${gain}dB" -ar 48000 -ac 1 -c:a pcm_s16le "$2"
+}
+speak() { ff -f lavfi -i "flite=textfile=$1:voice=$2" "$3"; } # text file, voice, out
+quieter() { ff -i "$1" -af "volume=-$3dB" -c:a pcm_s16le "$2"; } # in out dB
+
+# The person: one unbroken sentence, one with a pause, and a lone "Stop.", quick and slow (0.6 of the speed).
+printf '%s' "Can you tell me which file you changed first and why you wanted to start with that one" > flow.txt
+printf '%s' "Wait, stop for a second. I have a question about that." > halt.txt
+printf '%s' "Stop." > stop.txt
+for t in flow halt stop; do speak $t.txt rms $t-raw.wav; done
+ff -i stop-raw.wav -af atempo=0.6 stopslow-raw.wav
+level flow-raw.wav "$A/person-rms-p2.wav" mean -23
+level halt-raw.wav "$A/voice-near.wav" mean -23
+level stop-raw.wav "$A/person-rms-stop.wav" max -9
+level stopslow-raw.wav "$A/person-rms-stop-slow.wav" max -9
+quieter "$A/person-rms-p2.wav" "$A/person-rms-p2-mid.wav" 10
+quieter "$A/person-rms-p2.wav" "$A/person-rms-p2-far.wav" 20
+quieter "$A/voice-near.wav" "$A/voice-far.wav" 20
+
+# Noises: two bursts of dull noise and the start of a third (a cough), and 13 clicks (keys).
+ff -f lavfi -i "anoisesrc=color=pink:sample_rate=48000:duration=1.9:seed=1" -af "lowpass=f=2500,volume='between(mod(t,0.7),0.3,0.6)':eval=frame" cough-raw.wav
+level cough-raw.wav "$A/noise-cough.wav" mean -25
+ff -f lavfi -i "anoisesrc=color=white:sample_rate=48000:duration=2.5:seed=2" -af "highpass=f=1500,volume='between(t,0.3,2.4)*lt(mod(t-0.3,0.17),0.04)':eval=frame" keys-raw.wav
+level keys-raw.wav "$A/noise-keys.wav" mean -25
+ff -f lavfi -i "anoisesrc=color=pink:sample_rate=48000:duration=60:seed=3" noise-raw.wav
+level noise-raw.wav "$A/room-noise.wav" mean -50
+
+# The person's voice as a room gives it: the direct sound, then a noise tail that falls 60 dB in 0.45 s.
+# Further away there is less direct sound over the tail (drr, in dB) and the whole is quieter.
+room() { # distance drr dB-quieter
+  python3 - "ir-$1.wav" "$2" << 'PY'
+import math, random, struct, sys, wave
+out, drr = sys.argv[1], float(sys.argv[2])
+random.seed(1); rate = 48000; rt60 = 0.45; n = int(rate * rt60 * 0.9)
+tail = [random.gauss(0, 1) * math.exp(-6.9 * i / (rate * rt60)) * min(1.0, i / 120) for i in range(1, n)]
+g = math.sqrt(10 ** (-drr / 10) / sum(v * v for v in tail))
+h = [1.0] + [v * g for v in tail]
+scale = 0.5 / max(abs(v) for v in h)
+w = wave.open(out, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
+w.writeframes(b''.join(struct.pack('<h', int(v * scale * 32767)) for v in h)); w.close()
+PY
+  local pair word dry mean
+  for pair in sentence:person-rms-p2 stop:person-rms-stop stopslow:person-rms-stop-slow; do
+    word="${pair%%:*}"; dry="$A/${pair#*:}.wav"
+    mean="$(ffmpeg -hide_banner -nostdin -i "$dry" -af volumedetect -f null - 2>&1 | sed -nE 's/.*mean_volume: (-?[0-9.]+) dB.*/\1/p')"
+    # Float in between, so a loud moment is not clipped before its level is set.
+    ff -i "$dry" -i "ir-$1.wav" -filter_complex "[0:a][1:a]afir,volume=0.25" -c:a pcm_f32le wet.wav
+    level wet.wav "$A/room-$word-$1.wav" mean "$(awk -v m="$mean" -v q="$3" 'BEGIN{printf "%.2f", m-q}')"
+  done
+}
+room near 6 0
+room 1m 0 6
+room 3m -5 14
+
+# The answer: one file per piece of text, named by a hash of it (harness.mjs, speech()). The pieces of
+# speech-texts.json, and those a run with --collect found since.
+python3 - "$D/speech-texts.json" "$TTS/texts.json" << 'PY'
+import hashlib, json, os, sys
+for file in sys.argv[1:]:
+    for text in (json.load(open(file, encoding='utf-8')).values() if os.path.exists(file) else ()):
+        with open('say-' + hashlib.sha256(text.encode()).hexdigest()[:16] + '.txt', 'w', encoding='utf-8') as f: f.write(text)
+PY
+for t in say-*.txt; do
+  hash="${t#say-}"; hash="${hash%.txt}"
+  speak "$t" slt answer-raw.wav
+  level answer-raw.wav "$TTS/$hash.wav" mean -23
+done
+
+for f in "$A"/*.wav "$TTS"/*.wav; do
+  printf '%s: ' "${f#"$WORK"/}"; ffmpeg -hide_banner -nostdin -i "$f" -af volumedetect -f null - 2>&1 | sed -nE 's/.*(Duration: [0-9:.]+|(mean|max)_volume: .*)/\1/p' | tr '\n' ' '; echo
+done

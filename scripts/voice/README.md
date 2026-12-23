@@ -29,11 +29,13 @@ What it does not measure: whether the words are right, and how alike two voices 
 # What voice mode hears
 
 A change of what voice mode hears while it reads an answer aloud ships only after it was tried
-**a silent way**, with the runs on record. "What it hears" is every constant of
+**a silent way**, with the runs on record. "What it hears" is the code of
 `web/src/voice/voice-activity.ts` and `answer-duck.ts` (talking over the answer) and of
-`echo-subtract.ts` and `stop-word.ts` (a lone "stop"): a threshold, a time, a filter step, a stop
-phrase, a new rule. `tests/web/voice/heard-self-test-guard.test.ts` fails until the steps below are
-done for the changed rules. A comment or a moved line asks for nothing.
+`echo-subtract.ts`, `stop-word.ts` and the stop word's listener, worker and worklet (a lone "stop"):
+a threshold, a time, a filter step, a stop phrase, a condition, a statement.
+`tests/web/voice/heard-self-test-guard.test.ts` fails until the steps below are done for the changed
+code, and names the declarations that changed. A comment, the layout, an import, a type or a
+declaration moved within its file asks for nothing.
 
 Never ask the person to open a page and talk at it, and never use their microphone or speaker: on
 2026-12-22 a two-minute test of that kind was planned, and recordings and simulated rooms turned out
@@ -59,9 +61,9 @@ Steps:
    `<url>` is a Walnut with a speech engine of its own (an isolated one, or a running one: the route
    it uses keeps nothing). It plays nothing and takes a few minutes.
 3. The talk-over rules, when they changed: the real page on a virtual sound card, with a voice file
-   played into it over an answer and, as controls, the answer alone and a short noise. Write the
-   counts as runs in the same form (`what`, `how`, `covers`, `said`, `takes`, `heard`, `date`,
-   `commit`) in a second file.
+   played into it over an answer and, as controls, the answer alone and a short noise:
+   `scripts/voice/real-page/` (its own `README.md` has the steps). It writes its counts as runs in
+   the same form (`what`, `how`, `covers`, `said`, `takes`, `heard`, `date`, `commit`).
 4. `bun scripts/voice/record-heard.ts stop.json <the second file>` checks them and writes
    `heard.json` with the rules as the checkout has them. It refuses runs made another way, a module
    with no run in which a voice sounded or with no control, and a control in which the answer stopped.
