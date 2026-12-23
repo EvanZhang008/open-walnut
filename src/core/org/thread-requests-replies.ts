@@ -15,6 +15,8 @@
  * - A decision put to him (entered, changed, or kept by no reply yet) as an ask reply; asked again
  *   while he has not answered it, that same reply; a new decision after he answered one is a new reply,
  *   whatever its words (finding 1).
+ * - A reply never holds the card's earlier note: its older words are a reply already, or become one of
+ *   their own before it (withoutNote, fileOlder).
  * - The first post's own words given again with it (thread-one-body.ts) are the first post: a decision
  *   takes the place of the post's copy, one reply; a result gives that copy its kind. Other words
  *   later never overwrite them: they are a reply of their own, and the old question is history (read).
@@ -37,17 +39,18 @@
  * Pure.
  */
 import type { OrgThread } from './threads-model.js';
-import { descriptionOf, EARLIER_LABEL } from './thread-reply-view.js';
+import { descriptionOf, EARLIER_HEADS, EARLIER_LABEL, notesIn, splitEarlier } from './thread-reply-view.js';
+import { CUT_MARK } from './thread-answer-max.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-write.js';
-import { answerKind, answerMark, actSettlesDecision, FIRST_ROUND, higherKind, replyPlace, requestKey, splitRequestKey, REQUEST_REPLIES_MAX, type ReplyKind, type ThreadReply } from './thread-requests.js';
+import { answerKind, answerMark, actSettlesDecision, FIRST_ROUND, higherKind, replyPlace, requestKey, splitRequestKey, validReplies, REQUEST_REPLIES_MAX, type ReplyKind, type ThreadReply } from './thread-requests.js';
 import type { Edit, HeadRef, Msg } from './thread-requests-edit.js';
 import type { SaidLine } from './reply-said.js';
 import type { SaidPlace } from './thread-requests-said.js';
 import { numbersKept } from './thread-readable.js';
-import { exchangesOf, type ViewThread } from './thread-view.js';
+import { exchangesOf, summaryUnread, type ViewThread } from './thread-view.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { oneMessage } from './thread-one-body.js';
-import { norm, says, standsIn } from './thread-text-stands.js';
+import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 
 /** Old threads only (one-record-look.ts): two replies of one session this near may be one. No filing here goes by minutes. */
@@ -131,7 +134,7 @@ function onlyCarried(words: string, sources: readonly string[]): boolean {
  * split inside any write): a summary made only of them is no new words; any other summary is filed
  * (review round 3, R3-2).
  */
-export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null, turn: TurnWrite | null = null): void {
+export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: boolean, at: string, carried: readonly string[] | null = null, said: SaidLine | null = null, saidOn = false, place: SaidPlace | null = null, turn: TurnWrite | null = null, were: ReadonlyMap<string, OrgThread> = new Map()): void {
   const t = e.t;
   // The place the line named, checked (thread-requests-said.ts validateSaid): for the words this
   // write put there (a slot it wrote, the summary it changed), never a decision; else today's rule.
@@ -141,7 +144,14 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   const wroteSlot = (m: Msg) => !!m.answer && slotBefore.get(m.id) !== answerMark(m.answer);
   const wrote = { now: true as const, ...(turn?.row ?? turn?.call ? { write: turn.row ?? turn.call } : {}) };
   const events = new Map<string, Filing[]>();
-  const push = (key: string | null, ev: Filing) => { if (key) (events.get(key) ?? events.set(key, []).get(key)!).push(ev); };
+  // The older words the filed ones carried as the card's earlier note, by request.
+  const notes = new Map<string, string[]>();
+  const push = (key: string | null, whole: Filing) => {
+    if (!key) return;
+    const { ev, older } = withoutNote(whole);
+    (events.get(key) ?? events.set(key, []).get(key)!).push(ev);
+    if (older.length) notes.set(key, [...(notes.get(key) ?? []), ...older]);
+  };
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
   const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: Filing; placed?: true }>();
   e.uniqueNames();
@@ -208,7 +218,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
       const told = kindSaid(said, guess);
       const kind = told.kind;
       const ev: Filing = { at: t.replyAt ?? at, text: words, ...told, from: 'summary', ...wrote, ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}), ...askOf(t, kind) };
-      const again = !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev, words) : null;
+      const again = !place && said?.answeredNone && kind === 'answer' ? restatedAnswer(e, prev && splitEarlier(prev).head, splitEarlier(words).head) : null;
       if (place && kind !== 'ask') push(place.key, placed(ev));
       else if (again) push(again.key, { ...ev, replaces: again.name });
       else push(latest, ev);
@@ -223,6 +233,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   for (const [key, evs] of events) {
     const head = e.head(key);
     const post = e.opener?.req !== undefined && requestKey(e.opener.req, e.opener.reqNode) === key ? e.opener : undefined;
+    if (head) for (const words of notes.get(key) ?? []) fileOlder(e, key, words, evs[0]!.at, at, were);
     if (head) for (const ev of coalesce(evs)) fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, post);
   }
 }
@@ -293,6 +304,54 @@ function askToItsQuestion(e: Edit, key: string, words: string, asked: string, fr
   }
 }
 
+/**
+ * A reply is its new words alone: the note a writer keeps under them in the summary ("Earlier on this
+ * card", reply-earlier-of.ts) is taken off, its older words given apart, oldest first. The summary
+ * itself keeps the note: older builds and the phone read it there.
+ */
+function withoutNote(whole: Filing): { ev: Filing; older: string[] } {
+  const { head, note } = splitEarlier(whole.text);
+  if (!head || !note) return { ev: whole, older: [] };
+  return { ev: { ...whole, text: head }, older: notesIn(whole.text).reverse() };
+}
+
+/** `text` says the words of a note: they stand in it, or the note is its beginning, cut to the room the card had. */
+function saysNote(text: string, note: string): boolean {
+  const cut = norm(note);
+  return standsIn(note, text.replace(EARLIER_HEADS, '\n\n')) || (cut.endsWith(CUT_MARK) && cut.length > CUT_MIN && norm(text).startsWith(cut.slice(0, -CUT_MARK.length).trimEnd()));
+}
+
+/**
+ * The older words a note carried are on the thread once: nothing when a stored reply or the first post
+ * says them, else a reply of their own before the new one, with the time and his read mark they had
+ * where they stood before this write (`were`: a reply, else a summary). Words found nowhere are the
+ * node's own, typed under the label: new to him. A note the card's room cut keeps its mark, so it is known again.
+ */
+function fileOlder(e: Edit, key: string, note: string, newAt: string, at: string, were: ReadonlyMap<string, OrgThread>): void {
+  // Its paragraphs may stand in several: a note an older thread carried is read so.
+  const stand = [...(e.opener ? [e.opener.text] : []), ...e.keys().flatMap((k) => e.head(k)!.replies().map((r) => r.text))];
+  if ([[note], paragraphsOf(note)].some((parts) => parts.every((p) => stand.some((w) => saysNote(w, p))))) return;
+  let found: Omit<ThreadReply, 'name' | 'filedAt'> | null = null;
+  // This thread first, then another a merge took them from.
+  const own = were.get(e.t.id);
+  for (const t of [...(own ? [own] : []), ...[...were.values()].filter((x) => x !== own)]) {
+    if (found) break;
+    // Another card's first post is filed by the merge itself (thread-message-numbers.ts carryFirstPosts).
+    if (t.id !== e.t.id && t.opener && saysNote(t.opener.text, note)) return;
+    const held = [t.opener, ...t.messages].flatMap((m) => validReplies((m as Partial<Msg> | undefined)?.replies)).find((r) => saysNote(r.text, note));
+    if (held) { found = { at: held.at, kind: held.kind === 'ask' ? 'update' : held.kind, text: held.text, from: held.from === 'opener' ? 'summary' : held.from, ...withoutUndef({ sid: held.sid, host: held.host, msgId: held.msgId, write: held.write, acted: held.acted }) }; continue; }
+    const said = splitEarlier(descriptionOf(t) ?? '');
+    const text = saysNote(said.head, note) ? said.head : said.note && saysNote(said.note, note) ? note : null;
+    if (text) {
+      const since = t.replyAt ?? t.updatedAt;
+      found = { at: since, kind: t.state === 'answered' ? 'answer' : 'update', text, from: 'summary', ...withoutUndef({ sid: t.reply_sid, host: t.reply_host }), ...(summaryUnread(t as unknown as ViewThread) ? {} : { acted: { at: since, how: 'legacy' as const } }) };
+    }
+  }
+  // Older than the new words, by a moment: with the same time the two would read as one turn's (sameWrite) and join.
+  const before = new Date((Date.parse(newAt) || Date.parse(at)) - 1).toISOString();
+  fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { ...(found ?? { at: before, kind: 'update', text: note, from: 'summary' }), filedAt: at, placed: true });
+}
+
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */
 function holdsAsk(e: Edit): boolean {
   const all = e.keys().flatMap((k) => e.head(k)?.replies() ?? []);
@@ -305,11 +364,13 @@ function askOf(t: OrgThread, kind: ReplyKind): Partial<ReplyEvent> {
   return { ...(t.ask ? { ask: t.ask } : {}), ...(t.options?.length ? { options: t.options.map((x) => x.label) } : {}), ...(t.askId ? { askId: t.askId } : {}) };
 }
 
+const paragraphsOf = (t: string): string[] => t.split(/\n[^\S\n]*\n/).filter((p) => p.trim());
+
 /** The longer of two texts whole, then each paragraph of the other that does not stand in it: no word of either is lost, none is said twice. */
 function bothTexts(a: string, b: string): string {
   const [long, short] = norm(b).length > norm(a).length ? [b, a] : [a, b];
   if (standsIn(short, long)) return long;
-  return [long.trimEnd(), ...short.split(/\n[^\S\n]*\n/).filter((p) => p.trim() && !standsIn(p, long))].join('\n\n');
+  return [long.trimEnd(), ...paragraphsOf(short).filter((p) => !standsIn(p, long))].join('\n\n');
 }
 
 /** Both texts fit in one reply: else they are two, for the cap would cut one. */
@@ -400,7 +461,8 @@ function fileOne(head: HeadRef, round: string, filing: Filing, at: string, saidO
     } else if (open >= 0) merge(open, 'again');
     else append();
   } else {
-    const again = replies.findIndex((r) => says(r.text, ev.text) && (to === undefined || here(r) || sameWrite(r, ev)));
+    // A reply stored before 2026-12-23 may still hold the note under its words.
+    const again = replies.findIndex((r) => (says(r.text, ev.text) || says(splitEarlier(r.text).head, ev.text)) && (to === undefined || here(r) || sameWrite(r, ev)));
     if (again >= 0) {
       // The same words again (a part filed twice): one reply; holding words may now be the result.
       const r = replies[again]!;

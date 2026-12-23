@@ -170,7 +170,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const line = saidFor(o.said, e.t.id);
       const checked = line ? validateSaid(e, line, before, homesNow) : null;
       if (checked) refused.push(...checked.refused);
-      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null);
+      fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads);
     }
     for (const e of live) if (acting(e)) boxReplies(e, curMsgs);
     if (o.acts) {

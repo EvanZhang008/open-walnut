@@ -279,7 +279,9 @@ yet. "Every experiment on" turns it on.
   sentences (`standsIn`, `thread-text-stands.ts`), the fuller text kept; an unread reply that a write
   naming no message goes on from (it grows where it stands); and two doors of one write (`sameWrite`: the same chat
   message or op call, kept as `write` on the reply), then the longer text followed by the other's own
-  paragraphs. A decision asked again while unanswered is that same reply. Several messages of his can
+  paragraphs. A reply holds its new words alone: the note a writer keeps under them in `reply`
+  ("Earlier on this card") is taken off as it is filed, and its older words, when no stored reply says them,
+  become a reply of their own before it, with the time and his read mark they had. A decision asked again while unanswered is that same reply. Several messages of his can
   share a number: a reply is stored under the one it answers, and one that names none under the last the
   node had read (never the first of the number; every reply went there until 2026-12-23). Its names stay
   unique in the number, and `placed` on it says so: it answers its message and those of the number before

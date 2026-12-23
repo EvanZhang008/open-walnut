@@ -6,7 +6,7 @@
 import { isCutShortOf } from './thread-answer-max.js';
 
 /** A text the store cut short is known by its first words, at least this many characters of them. */
-const CUT_MIN = 40;
+export const CUT_MIN = 40;
 
 /** A text with each run of spaces and line breaks one space. */
 export const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();

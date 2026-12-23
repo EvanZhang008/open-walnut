@@ -65,6 +65,8 @@ const EARLIER_HEAD = `\\n\\n(?:${Object.values(EARLIER_LABEL).map(escaped).join(
 export const EARLIER_NOTE = new RegExp(`${EARLIER_HEAD}[\\s\\S]*$`);
 /** Every earlier note's head in a summary (a note may hold an older one). */
 export const EARLIER_HEADS = new RegExp(EARLIER_HEAD, 'g');
+/** The earlier notes at a summary's end, each whole and without its head, the newest first: a note is one message, its paragraphs together. Pure. */
+export const notesIn = (summary: string): string[] => (EARLIER_NOTE.exec(summary)?.[0].split(EARLIER_HEADS) ?? []).map((x) => x.trim()).filter(Boolean);
 /**
  * A summary as its own words and the earlier note written into its end (a card written by the
  * older writers keeps the note inside `reply`): `note` its words, the heads taken off; none when it
