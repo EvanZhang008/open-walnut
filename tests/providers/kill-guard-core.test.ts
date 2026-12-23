@@ -351,7 +351,9 @@ describe('the ways around it that a line shows', () => {
 describe('its files and variables', () => {
   it('writes every file whole, only when it changed, and each parses', () => {
     const shim = path.join(root, 'w', 'launch-bin'), dir = path.join(root, 'w', 'kill-guard')
-    expect(writeKillGuard(fs, shim, dir)).toBe(true)
+    const noted: string[] = []
+    expect(writeKillGuard(fs, shim, dir, (f, n) => { noted.push(`${f} ${n}`) })).toBe(true)
+    expect(noted).toEqual(killGuardFiles(shim, dir).map((f) => `${f.path} ${Buffer.byteLength(f.text)}`))
     const files = killGuardFiles(shim, dir)
     for (const f of files) {
       expect(fs.readFileSync(f.path, 'utf8')).toBe(f.text)

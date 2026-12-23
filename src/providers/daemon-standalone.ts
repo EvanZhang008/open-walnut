@@ -412,7 +412,7 @@ dropKillGuard()
 function killGuardReady(): boolean {
   if (!killGuardOn) return false
   if (killGuardThere(fs, KILL_GUARD_DIR)) return true
-  const wrote = writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR)
+  const wrote = writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR, options.noteDiskWrite)
   if (!wrote) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
   return wrote
 }
@@ -6349,7 +6349,7 @@ function writeWalnutShim() {
   const hasCommand = (c: string) => commandOnPath(fs, daemonEnv.PATH, c, path.join, [LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR])
   if (!writeLaunchShims(fs, LAUNCH_SHIM_DIR, [GATEWAY_SHIM_DIR], path.join, hasCommand)) logMsg('warn', 'launch shims write failed', { dir: LAUNCH_SHIM_DIR })
   if (!killGuardOn) removeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR)
-  else if (!writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR)) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
+  else if (!writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR, options.noteDiskWrite)) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
   installUserWalnutShim()
 }
 

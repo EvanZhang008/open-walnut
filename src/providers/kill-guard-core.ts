@@ -580,8 +580,11 @@ export function killGuardFiles(shimDir: string, guardDir: string): Array<{ path:
 
 type GuardFs = Pick<typeof import('node:fs'), 'mkdirSync' | 'readFileSync' | 'writeFileSync' | 'renameSync' | 'chmodSync'>
 
-/** Write the guard's files, each only when its text changed and by rename, so no shell reads half of one. False: something could not be written. */
-export function writeKillGuard(fs: GuardFs, shimDir: string, guardDir: string): boolean {
+/**
+ * Write the guard's files, each only when its text changed and by rename, so no shell reads half of one.
+ * `noteWrite`: the disk-write ledger of the server this runs in. False: something could not be written.
+ */
+export function writeKillGuard(fs: GuardFs, shimDir: string, guardDir: string, noteWrite?: (file: string, bytes: number) => void): boolean {
   try {
     for (const d of [shimDir, guardDir, `${guardDir}/zsh`, `${guardDir}/python`]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
     for (const f of killGuardFiles(shimDir, guardDir)) {
@@ -591,6 +594,7 @@ export function writeKillGuard(fs: GuardFs, shimDir: string, guardDir: string): 
       if (have === f.text) continue
       const tmp = `${f.path}.tmp-${process.pid}`
       fs.writeFileSync(tmp, f.text, { mode })
+      noteWrite?.(f.path, Buffer.byteLength(f.text))
       fs.chmodSync(tmp, mode)
       fs.renameSync(tmp, f.path)
     }
