@@ -47,12 +47,14 @@ describe('the voice that ships is the voice that was measured', () => {
     expect(changed(/"""Silences the pauses.*/, '"""Other words."""')).toBe(now);
   });
 
-  it('the limits refuse the voice the user complained about, and an answer another engine finished', () => {
+  it('the limits refuse another voice, an uneven pace and breaths, each by itself, and an answer another engine finished', () => {
     const zh = kept.report.groups.zh!;
     const as = (g: Partial<typeof zh>): VoiceReport => ({ ...kept.report, groups: { ...kept.report.groups, zh: { ...zh, ...g } } });
-    // The three runs of 2026-12-22, before the fix.
+    // What the user heard on 2026-12-22, each number from a run before the fix.
     for (const pitchJumpSemitones of [4.6, 4.9, 5.6]) expect(outOfLimits(as({ pitchJumpSemitones }))).toHaveLength(1);
-    expect(outOfLimits({ ...kept.report, breathsPerMinute: 4.2 })).toHaveLength(1);
+    for (const paceSpreadPercent of [54, 66]) expect(outOfLimits(as({ paceSpreadPercent }))).toHaveLength(1);
+    expect(outOfLimits(as({ paceSyllablesPerSecond: 4.2 }))).toHaveLength(1);
+    for (const breathsPerMinute of [4.2, 5, 8.9]) expect(outOfLimits({ ...kept.report, breathsPerMinute })).toHaveLength(1);
     expect(outOfLimits(as({ engines: ['elevenlabs', 'qwen'] }))).toHaveLength(1);
     expect(outOfLimits({ ...kept.report, groups: { zh } })).toHaveLength(2);
   });
