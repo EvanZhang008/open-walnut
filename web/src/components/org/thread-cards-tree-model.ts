@@ -20,6 +20,7 @@
  */
 import { parentLines, type ParentLine } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
+import { decidesHere } from '@open-walnut/thread-view';
 import { liveHere } from './request-view-model';
 
 /**
@@ -181,3 +182,11 @@ export function restoredTop(place: ViewPlace | undefined, now: BoxNow): number {
   if (place.row && now.row !== null) return Math.max(0, now.top + now.row - place.row.offset);
   return Math.max(0, now.top + now.root - place.root);
 }
+
+/**
+ * The card offers him a decision (it reads Needs you, with its decision box): a thread waiting on him,
+ * its decision not asked in a task, and his to answer here (decidesHere: a completed task's thread
+ * that came up only for an unread answer is not). The chat's card and a reference card ask it. Pure.
+ */
+export const offersDecision = (t: OrgThread): boolean =>
+  !t.closed && t.state === 'needs' && !(t.askedIn && !t.askedIn.answered) && decidesHere(t);
