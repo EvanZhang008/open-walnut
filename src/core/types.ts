@@ -441,6 +441,14 @@ export interface SessionHintTold {
   compact?: string;
   /** Stated by the post-compaction hook at this time. */
   byHookAt?: string;
+  /**
+   * What the conversation held before a hook's statement replaced it. A fork of the conversation
+   * (the turn-end report, a subagent) runs the same hooks when IT compacts; its statement is void
+   * (sessions/hook-statement.ts) and the conversation still holds this one.
+   */
+  prior?: Omit<SessionHintTold, 'prior'>;
+  /** The send and time of the last whole statement, when the last one told only what changed. */
+  whole?: { send: number; at: string };
 }
 
 /** One Ask here question as it was sent (SessionRecord.asksSent). */

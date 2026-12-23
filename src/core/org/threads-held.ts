@@ -10,8 +10,8 @@
  *     answered, working or waiting, newest first, each `th-... "title"`, another task's (a task
  *     below's, or one handed to it: handedToTask) marked with that task, and its one line
  *     (TL;DR); rides the `threads-held` message hint (hint-registry.ts) at session start, after a
- *     compaction (the restatement goes through it), every 10 messages, 4 hours after the last list,
- *     and on a change through someone else (the whole list each time);
+ *     compaction (the restatement goes through it), every 10 messages and 4 hours after the last
+ *     whole list; a change through someone else is told as that change alone (`threadsHeldChangeText`);
  *   - the create answer (`createdAnswer`): after thread_create, the node's other open threads, those
  *     of the tasks the new one names and those handed to it, with how to join the new one to one of them.
  * No word comparison picks or orders a line. The readers (threadsHeldFor, createdAnswerFor) never throw.
@@ -56,6 +56,8 @@ export interface ThreadsHeldState {
  */
 export const HELD_LINES_MAX = 18;
 export const THREADS_HELD_MAX_BYTES = 3_000;
+/** The most a change note takes; a longer change is told as the whole list. */
+export const CHANGE_MAX_BYTES = 1_200;
 const LATEST_CUT = 120;
 /** The create answer: at most this many lines, and the characters they take together (the receipt is 2,000: answer.ts RECEIPT_MAX_CHARS). */
 export const CREATED_LINES_MAX = 12;
@@ -265,14 +267,14 @@ export function heldChangedSince(s: ThreadsHeldState, toldHash: string | undefin
  * else what it was told, so its own writes and a change right after the list say nothing. Null with
  * no open thread. `sinceTold`: messages since it was last told (none: never); `toldAt`: when. Pure.
  */
-export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined, toldAt?: string, nowMs: number = Date.now()): string | null {
+export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined, toldAt?: string, nowMs: number = Date.now(), wholeAt: string | undefined = toldAt): string | null {
   if (!s || (!s.own.length && !s.below.length)) return null;
   const now = keyOf(s);
   const told = parseKey(toldHash);
   if (!told || toldHash === undefined) return now;
   // HELD_WAKE_MS after the list it was told, the list is due again on any
   // message, however few came since (threads-held-wake.ts wakes a node that sends none).
-  if (heldStale(toldAt, nowMs)) return `${now}|@${toldAt}`;
+  if (heldStale(wholeAt, nowMs)) return `${now}|@${wholeAt}`;
   if (sinceTold !== undefined && sinceTold < HELD_MIN_GAP) return toldHash;
   const { added, removed } = foreignChanges(told, s, toldAt);
   if (!added.length && !removed.length) return toldHash;
@@ -280,6 +282,29 @@ export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: s
   // name it in the identity, or the change would compare equal and never be told.
   const outside = removed.filter((id) => !told.own.has(id) && !told.below.has(id)).sort();
   return outside.length ? `${now}|~${outside.join(',')}` : now;
+}
+
+/**
+ * What changed through someone else since the list the node holds, as a note of its own: the new
+ * rows as the list writes them and the ids that left it. Null when the whole list is due instead:
+ * nothing told to compare with, the last whole list HELD_WAKE_MS old, or no such change. Pure.
+ */
+export function threadsHeldChangeText(s: ThreadsHeldState, toldHash: string | undefined, toldAt?: string, wholeAt: string | undefined = toldAt, nowMs: number = Date.now()): string | null {
+  const told = parseKey(toldHash);
+  if (!told || heldStale(wholeAt, nowMs)) return null;
+  const { added, removed } = foreignChanges(told, s, toldAt);
+  if (!added.length && !removed.length) return null;
+  // One that moved between the node and a task below is on the list still: it is new there, not gone.
+  const now = new Set(added.map((r) => r.id));
+  const left = removed.filter((id) => !now.has(id));
+  // "Off your list" claims no close: a thread of a task below is listed only while it waits on him.
+  const text = [
+    `Your list of open threads changed through someone else since you last read it (${s.own.length + s.below.length} on it now; thread_list reads them all):`,
+    ...(added.length ? ['New on it:', ...added.map((r) => `- ${r.id} [${r.state}] ${JSON.stringify(cut(r.title, TITLE_CUT))}${tldrOf(r)}${unreadOf(r)}${onTask(r)}`)] : []),
+    ...(left.length ? [`Off it now (closed, merged, or its task took it back to work; thread_get says which): ${left.join(', ')}.`] : []),
+  ].join('\n');
+  // A change as long as the list itself is told as the list.
+  return Buffer.byteLength(text, 'utf8') <= CHANGE_MAX_BYTES ? text : null;
 }
 
 /** A row of the create answer. Pure. */

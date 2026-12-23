@@ -28,7 +28,7 @@ import { composeEscaped, composeHinted, hintKindsIn, parseHinted, renderHintBloc
 import { trailingVoiceBlockAt, voiceReplyBlocks } from '../sessions/voice-reply.js';
 import { effectiveHints, hintApplies, needsTaskForAudience, type EffectiveHint, type HintTarget } from './hint-registry.js';
 import { dueReasons } from './hint-schedule.js';
-import { hookStatementVoid } from '../sessions/hook-statement.js';
+import { HOOK_RACE_MS, heldStatement, hookStatementVoid } from '../sessions/hook-statement.js';
 import { ROLE_RULES_HINT, USER_WORDS_HINT } from './hint-origin.js';
 import { withAskSent } from '../sessions/ask-unanswered.js';
 import type { AwayState } from '../org/user-away.js';
@@ -57,6 +57,8 @@ export interface HintPlan {
   carried: CarriedHint[];
   /** Kind → identity, for each hint this message tells. */
   told: Record<string, string>;
+  /** Kinds told only in part (what changed): their whole statement keeps its place in the schedule. */
+  part?: string[];
   /** Kind → the triggers that sent it: always some of that hint's own (tests/core/hints/hint-triggers-only.test.ts). */
   reasons: Record<string, MessageHintTrigger[]>;
 }
@@ -76,14 +78,18 @@ export function hintTargetOf(sessionId: string, task: Pick<Task, 'id' | 'org_rol
 /**
  * A hint the post-compaction hook stated on the current boundary that no boundary of this
  * session's own came near was told to a fork (a side question that compacted), not to this
- * conversation (sessions/hook-statement.ts). What this conversation was told is then unknown:
- * a hint that starts with the session reads it as never told, any other as told something
- * else, before any boundary (so `on_change`, `after_compaction` and `every_n_turns` all see it
- * owed). Pure.
+ * conversation (sessions/hook-statement.ts). The conversation still holds what it was told before
+ * that statement (`prior`): nothing is due again for a fork's compaction (2026-12-23: a lead's
+ * turn-end report compacted, the next message carried all 31 KB of rules, lists and the user's
+ * words again, and the session's own compaction a minute later restated them a second time).
+ * With no prior, what it was told is unknown: a hint that starts with the session reads it as
+ * never told, any other as told something else, before any boundary (so `on_change`,
+ * `after_compaction` and `every_n_turns` all see it owed). Pure.
  */
 type ToldEntry = SessionHintState['told'][string];
 function toldHere(hint: EffectiveHint, t: ToldEntry | undefined, record: HintRecord | null | undefined): ToldEntry | undefined {
   if (!t?.byHookAt || (t.compact ?? '') !== (record?.lastCompactUuid ?? '') || !hookStatementVoid(t.byHookAt, record ?? {})) return t;
+  if (t.prior) return t.prior;
   if (hint.triggers.includes('session_start')) return undefined;
   const { byHookAt: _fork, compact: _boundary, ...rest } = t;
   return { ...rest, send: 0, hash: '' };
@@ -165,7 +171,7 @@ export function planHints(input: {
       ...(away ? { away } : {}), ...(input.focus !== undefined ? { focus: input.focus } : {}), ...(input.brief ? { brief: input.brief } : {}),
       ...(input.thread ? { thread: input.thread } : {}),
       ...(input.threadsTidy ? { threadsTidy: input.threadsTidy } : {}),
-      ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at } : {}),
+      ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at, wholeAt: told.whole?.at ?? told.at } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
       ...(input.orgRules ? { orgRules: input.orgRules } : {}),
       ...(input.roleRules ? { roleRules: input.roleRules } : {}),
@@ -205,6 +211,7 @@ export function planHints(input: {
     const block = renderHintBlock(hint.kind, rendered.text, rendered.arg);
     (hint.placement === 'before' ? plan.before : plan.after).push(block);
     plan.carried.push({ kind: hint.kind, ...(rendered.arg ? { arg: rendered.arg } : {}), text: rendered.text });
+    if (rendered.part) (plan.part ??= []).push(hint.kind);
     plan.told[hint.kind] = identity;
     plan.reasons[hint.kind] = reasons;
   }
@@ -216,17 +223,32 @@ export function advanceHintState(
   cur: SessionHintState | undefined,
   record: HintRecord | null | undefined,
   told: Record<string, string>,
-  opts: { now: number; byHook?: boolean; count?: boolean },
+  opts: { now: number; byHook?: boolean; count?: boolean; part?: readonly string[] },
 ): SessionHintState {
   const base = cur ?? seededState(record);
   const sends = base.sends + (opts.count === false ? 0 : 1);
   const at = new Date(opts.now).toISOString();
   const next: SessionHintState = { sends, told: { ...base.told } };
+  // A message goes out: a hook statement that is void by now (a fork's) gives way to what the
+  // conversation held before it. Left in place, the session's own next compaction would carry it
+  // onto its boundary (hintStateAtBoundary) and a hint its hooks had no room for would count as told.
+  if (!opts.byHook) {
+    for (const [kind, t] of Object.entries(base.told)) {
+      if (t.prior && t.byHookAt && opts.now - Date.parse(t.byHookAt) > HOOK_RACE_MS && hookStatementVoid(t.byHookAt, record ?? {})) next.told[kind] = t.prior;
+    }
+  }
   for (const [kind, hash] of Object.entries(told)) {
+    // A hook's statement may be a fork's: what the conversation held before it is kept beside it.
+    const held = opts.byHook ? heldStatement(base.told[kind], record ?? {}) : undefined;
+    // A note of what changed leaves the last whole statement's send and time where they were.
+    const was = opts.part?.includes(kind) ? heldStatement(base.told[kind], record ?? {}) : undefined;
+    const whole = was ? was.whole ?? { send: was.send, at: was.at } : undefined;
     next.told[kind] = {
       send: sends, hash, at,
       ...(record?.lastCompactUuid ? { compact: record.lastCompactUuid } : {}),
       ...(opts.byHook ? { byHookAt: at } : {}),
+      ...(held ? { prior: held } : {}),
+      ...(whole ? { whole } : {}),
     };
   }
   return next;
@@ -388,8 +410,9 @@ const WORDS_CLOCK_MARGIN_MS = 10 * 60_000;
 async function userWordsDue(task: Task | undefined | null, record: HintRecord | null | undefined, hints: readonly EffectiveHint[]): Promise<string | null> {
   const boundary = record?.lastCompactUuid;
   if (!task || !record || !boundary || !hints.some((h) => h.kind === USER_WORDS_HINT && h.enabled)) return null;
-  const told = record.hintState?.told[USER_WORDS_HINT];
-  if (told?.compact === boundary && !hookStatementVoid(told.byHookAt, record)) return null;
+  // What the conversation holds: a fork's statement (void) leaves the one before it standing.
+  const told = heldStatement(record.hintState?.told[USER_WORDS_HINT], record);
+  if (told?.compact === boundary) return null;
   try {
     const file = await (await import('../sessions/user-asks.js')).wordsRecordFor(task);
     if (!file) return null;
@@ -687,7 +710,7 @@ async function hintedSendInScope(
         const ask = plan.carried.find((h) => h.kind === 'question' && h.arg);
         const askName = ask ? /<walnut-ask thread="[^"]*"(?: name="([^"]*)")?>/.exec(ask.text)?.[1] ?? '' : '';
         await writeHintState(sid, (cur) => ({
-          hintState: advanceHintState(cur.hintState, cur, plan.told, { now: at }),
+          hintState: advanceHintState(cur.hintState, cur, plan.told, { now: at, ...(plan.part ? { part: plan.part } : {}) }),
           ...(ask?.arg ? { asksSent: withAskSent(cur.asksSent, { thread: ask.arg, name: askName, words: body, at }) } : {}),
           // Kept for a rollback: the release before the registry reads its rich edge here.
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),
@@ -799,7 +822,7 @@ export async function prepareStartHints<T extends StartHintData>(data: T, opts: 
       data: { ...data, message },
       async commit(sessionId: string): Promise<void> {
         await writeHintState(sessionId, (cur) => ({
-          hintState: advanceHintState(cur.hintState, cur, plan.told, { now: now() }),
+          hintState: advanceHintState(cur.hintState, cur, plan.told, { now: now(), ...(plan.part ? { part: plan.part } : {}) }),
           ...(plan.told['rich-output'] ? { output_mode_injected: plan.told['rich-output'] === 'rich' ? 'rich' : 'markdown' } : {}),
         }));
       },
@@ -853,7 +876,7 @@ async function compactionNet(sessionId: string, message: string): Promise<Prepar
     const enqueueText = composeEscaped(plain.enqueueText, { before: plan.before, after: plan.after });
     return {
       ...plain, enqueueText, changed: true,
-      commit: (into?: string) => writeHintState(into ?? sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, plan.told, { now: Date.now(), count: false }) })),
+      commit: (into?: string) => writeHintState(into ?? sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, plan.told, { now: Date.now(), count: false, ...(plan.part ? { part: plan.part } : {}) }) })),
     };
   } catch {
     return plain;

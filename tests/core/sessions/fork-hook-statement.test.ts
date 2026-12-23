@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
-import { HOOK_BOUNDARY_MS, hookStatementVoid } from '../../../src/core/sessions/hook-statement.js'
+import { HOOK_BOUNDARY_MS, answersBoundary, hintStateAtBoundary, hookStatementVoid } from '../../../src/core/sessions/hook-statement.js'
 import { instructionNoticeFor } from '../../../src/core/sessions/instruction-notice.js'
 import { LEAD_NEWS_ONCE_LINE, WALNUT_PROMPT_MARK, defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { promptHash as placePromptHash, toldPlaceOf } from '../../../src/core/sessions/place-notice.js'
@@ -86,6 +86,41 @@ describe('a fork\'s compaction tells the main conversation nothing', () => {
     // Had it been the conversation's own compaction (boundary read 2 s later), it is told.
     Object.assign(rec, structuredClone(snapshot), { lastCompactAt: carried })
     expect(send(cfg('rich'), { now: hookAt + 60_000 })).not.toContain('rich-output')
+  })
+})
+
+describe('a fork\'s statement of what the conversation already holds', () => {
+  // 2026-12-23: a lead's turn-end report compacted; its hooks stated every hint, the statement was
+  // void, and the next message carried all of them again (31 KB), a minute before the session's
+  // own compaction restated them a second time.
+  it('brings nothing again: every hint due after a compaction stays told, once by a message and once by the session\'s own hooks', () => {
+    const config = { session: { output_mode: 'rich', hints: { tone: { text: 'Be brief.', triggers: ['after_compaction', 'on_change'] } } } } as unknown as Pick<Config, 'session'>
+    for (const first of ['message', 'hook'] as const) {
+      const rec: { claudeSessionId: string; hintState?: SessionHintState; lastCompactUuid?: string; lastCompactAt?: string } =
+        { claudeSessionId: `s-${first}`, lastCompactUuid: 'c0', lastCompactAt: iso(hookAt - 3_600_000) }
+      const send = (opts: { afterCompaction?: boolean; byHook?: boolean; now: number }) => {
+        const plan = planHints({ hints: effectiveHints(config), target: { sessionId: rec.claudeSessionId }, record: rec as never, config, ...(opts.afterCompaction ? { afterCompaction: true } : {}) })
+        rec.hintState = advanceHintState(rec.hintState, rec as never, plan.told, { now: opts.now, ...(opts.byHook ? { byHook: true, count: false } : {}) })
+        return plan.carried.map((c) => c.kind).sort()
+      }
+      // The conversation is told after its own compaction c0: by its hooks (2 s before the boundary was read), or by the next message.
+      const told = first === 'hook'
+        ? send({ afterCompaction: true, byHook: true, now: hookAt - 3_600_000 - 2_000 })
+        : send({ now: hookAt - 3_000_000 })
+      expect(told).toEqual(['rich-output', 'tone'])
+      expect(send({ now: hookAt - 600_000 })).toEqual([])
+      // A fork compacts an hour later, twice: its hooks state both hints, no boundary of the session's own near.
+      expect(send({ afterCompaction: true, byHook: true, now: hookAt })).toEqual(['rich-output', 'tone'])
+      expect(send({ afterCompaction: true, byHook: true, now: hookAt + 120_000 })).toEqual(['rich-output', 'tone'])
+      // The conversation holds what it was told: nothing rides its next messages.
+      expect(send({ now: hookAt + 180_000 })).toEqual([])
+      // Its own compaction a minute after that message, whose hooks gave nothing: the boundary the
+      // server reads carries no fork's statement onto it (review 2026-12-23), and both are due again.
+      const boundaryAt = hookAt + 240_000
+      const carriedOn = hintStateAtBoundary(rec.hintState, 'c1', (atMs) => answersBoundary(atMs, rec.lastCompactAt, boundaryAt))
+      Object.assign(rec, { lastCompactUuid: 'c1', lastCompactAt: iso(boundaryAt), ...(carriedOn ? { hintState: carriedOn } : {}) })
+      expect(send({ now: boundaryAt + 60_000 })).toEqual(['rich-output', 'tone'])
+    }
   })
 })
 

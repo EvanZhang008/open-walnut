@@ -151,6 +151,15 @@ and recorded as told once the CLI names its session. A fork, a rewind and a tran
 conversation and get none. Before 2026-11-05 a session's `session_start` hints went out on its
 second message, which a one-turn worker never received.
 
+A fork of the conversation that compacts (the turn-end report, a subagent) runs the same
+post-compaction hooks, and its statement is recorded like the session's own. It is void
+(`sessions/hook-statement.ts`), and the conversation still holds what it was told before it: every
+hook statement keeps that as `prior` (`SessionHintTold.prior`), so nothing is sent again for a
+fork's compaction. Before 2026-12-23 a void statement left a hint as never told: a lead's turn-end
+report compacted, the next message carried 31 KB (every rule, the list of threads, 18 KB of the
+user's words), and the session's own compaction a minute later kept that message and restated all
+of it (`tests/core/sessions/fork-hook-statement.test.ts`).
+
 Defaults: `question`, `voice-reply` and `object-context` on request (`object-context`: what a client says about the thing the person asks about, a web page in the browser side panel, a mail, a tab they let the ask act in; the client stores it with `POST /api/v1/hints/context` and names its id on the send, the first one of a quick start included, so Walnut's note rides beside the person's words, never inside them: `src/core/hints/hint-context.ts`, guard `tests/web/walnut-words-are-hints.test.ts`); `rich-output` at session
 start, after a compaction and on a change (its reminder every 5 messages is gone, 2026-11-06).
 A merged message (several queue rows sent as one line) carries each hint once, the last copy
@@ -262,8 +271,10 @@ description is marked `[no description]` and the list asks the node to write eac
 the node reads one with `thread_get` (`src/core/org/threads-held.ts`; 2026-11-29, the user,
 paraphrased: the node must know which threads it holds, like a todo list it is reminded of, so it
 judges a new subject itself; the one lines and unread counts 2026-12-18, his design page; the
-description mark 2026-12-19). His held chat is never listed. The 4 hours count from the last list,
-never from the last word; a node with open threads whose list changed through someone else since
+description mark 2026-12-19). His held chat is never listed. A change through someone else is told
+as that change alone (the new rows, the ids that left), and the whole list keeps its own clock: 10
+messages and 4 hours from the last whole one, never from a change note (`SessionHintTold.whole`;
+2026-12-23). The 4 hours count from the last list, never from the last word; a node with open threads whose list changed through someone else since
 (`heldChangedSince`) and that got a message after it but sends nothing in that time is woken once
 by the re-check pass to get it (`src/core/org/threads-held-wake.ts`). These were the
 `threads_explicit_open` switch's until 2026-12-19, and are everyone's since. A change the node made

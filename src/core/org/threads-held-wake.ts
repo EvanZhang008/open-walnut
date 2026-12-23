@@ -20,6 +20,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { HELD_WAKE_MS, heldStale } from './threads-held.js';
+import { heldStatement } from '../sessions/hook-statement.js';
 
 /** The node woken last and when, in this process: a note still queued (its list not yet told) wakes it no more often. */
 const wokeAt = new Map<string, number>();
@@ -36,9 +37,10 @@ export function heldWakeMessage(hours: number): string {
 }
 
 /** Whether `node`'s delivery session is due a wake by the clock: told the list HELD_WAKE_MS ago, a message came after it, not woken since (runHeldWake also needs the list changed through someone else). Pure but for the switch. */
-export function heldWakeDue(session: Pick<SessionRecord, 'hintState'> | undefined, nodeId: string, nowMs: number, woke: ReadonlyMap<string, number> = wokeAt): boolean {
-  const told = session?.hintState?.told?.['threads-held'];
-  if (!told || !heldStale(told.at, nowMs)) return false;
+export function heldWakeDue(session: Pick<SessionRecord, 'hintState' | 'lastCompactAt'> | undefined, nodeId: string, nowMs: number, woke: ReadonlyMap<string, number> = wokeAt): boolean {
+  // What the conversation holds: a fork's statement (void) is not a list it read (sessions/hook-statement.ts).
+  const told = heldStatement(session?.hintState?.told?.['threads-held'], session ?? {});
+  if (!told || !heldStale(told.whole?.at ?? told.at, nowMs)) return false;
   // Nothing came after the list (its send is the last one): the node holds it as it is, so a wake would only re-read its context.
   if ((session?.hintState?.sends ?? 0) <= told.send) return false;
   const last = woke.get(nodeId);
@@ -65,7 +67,8 @@ export async function runHeldWake(nodes: readonly Task[], nowMs = Date.now()): P
       // Nothing changed through someone else since the list: the node holds it as it is.
       if (!state || !held.heldChangedSince(state, target.hintState!.told['threads-held']!.hash, toldAt)) continue;
       if (await recheck.inTurnNow(target)) continue;
-      const hours = Math.floor((nowMs - Date.parse(toldAt)) / 3600_000);
+      const whole = target.hintState!.told['threads-held']!.whole?.at ?? toldAt;
+      const hours = Math.floor((nowMs - Date.parse(whole)) / 3600_000);
       try {
         await recheck.sendThreadNote(target.claudeSessionId, heldWakeMessage(hours), node.id);
         wokeAt.set(node.id, nowMs);
