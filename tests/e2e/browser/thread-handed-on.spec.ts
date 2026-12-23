@@ -127,10 +127,10 @@ test('a question handed on still waits, naming the task; the result then shows w
   await expect(card.locator(`[data-testid="org-thread-task"][data-task-id="${worker.id}"]`)).toHaveCount(1)
   // Five hours old, but the task works on it: no overdue line, one voice on the card.
   await expect(card.getByTestId('org-thread-overdue')).toHaveCount(0)
-  // A task not loaded here: its chip by id, never "a task".
+  // A task not loaded here: its chip opens it by id and says "A task", never the raw id (9d4d2b1521).
   const other = cardIn(rail, THREAD2).getByTestId('org-thread-entry-handed')
-  await expect(other.locator(`[data-testid="org-thread-task"][data-task-id="${GONE}"]`)).toHaveText(GONE)
-  await expect(other).not.toContainText('a task')
+  await expect(other.locator(`[data-testid="org-thread-task"][data-task-id="${GONE}"]`)).toHaveText('A task')
+  await expect(other).not.toContainText(GONE)
   // Nothing to acknowledge: the hand-off is no answer.
   await expect(card.getByTestId('org-thread-entry')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-entry-ack')).toHaveCount(0)

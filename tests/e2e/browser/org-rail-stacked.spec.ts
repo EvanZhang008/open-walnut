@@ -117,6 +117,8 @@ interface Sizes {
   mask: string
   /** Every scroller of the pane that its foot cuts with rows still below, and shows no fade there. */
   cutFlush: string[]
+  /** A row a card keeps at the foot of the view (a tall card's reply field) stands there: it is the foot, so nothing fades over it (useMoreBelow solidFoot). */
+  held: boolean
 }
 
 const sizes = (page: Page): Promise<Sizes> => page.evaluate(() => {
@@ -141,10 +143,16 @@ const sizes = (page: Page): Promise<Sizes> => page.evaluate(() => {
     if (unseen.length < 6 && r.right > paneEdge + 1 && !(r.width > 0 && r.height > 0)) unseen.push(`${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.right - paneEdge)}`)
   }
   const foot = rail.getBoundingClientRect().bottom
+  // What is drawn just inside the list's foot, or a part it stands in, sticks to that foot.
+  const listAt = body.getBoundingClientRect()
+  let at: Element | null = document.elementsFromPoint(listAt.left + listAt.width / 2, listAt.bottom - 2).find((el) => el !== body && body.contains(el)) ?? null
+  while (at && at !== body && !(getComputedStyle(at).position === 'sticky' && getComputedStyle(at).bottom !== 'auto')) at = at.parentElement
+  const held = !!at && at !== body
   const cutFlush = Array.from(rail.querySelectorAll<HTMLElement>('*')).filter((el) => {
     const cs = getComputedStyle(el)
     if (cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return false
     if (el.scrollHeight - el.clientHeight - el.scrollTop <= 12 || el.getBoundingClientRect().bottom < foot - 2) return false
+    if (el === body && held) return false
     return !(cs.maskImage && cs.maskImage !== 'none') && !(cs.getPropertyValue('-webkit-mask-image') && cs.getPropertyValue('-webkit-mask-image') !== 'none')
   }).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')}`)
   const boxAt = box?.getBoundingClientRect()
@@ -160,10 +168,15 @@ const sizes = (page: Page): Promise<Sizes> => page.evaluate(() => {
     sideways,
     unseen,
     cutFlush,
+    held,
     more: body.getAttribute('data-more'),
     mask: style.maskImage && style.maskImage !== 'none' ? style.maskImage : (style.getPropertyValue('-webkit-mask-image') || 'none'),
   }
 })
+
+/** How the foot of a cut list reads: it fades while cards are below it, or a card's own row stands there whole and nothing fades. */
+const footReads = (s: Sizes): string => `${s.held ? 'held' : 'cut'}, ${s.more ?? 'no more'}, ${s.mask === 'none' ? 'no fade' : 'fades'}`
+const FOOT = /^(cut, true, fades|held, no more, no fade)$/
 
 const scrollList = (page: Page, to: 'top' | 'end') => page.evaluate((to) => {
   const body = document.querySelector<HTMLElement>('[data-testid="org-rail"] .org-rail-body')!
@@ -184,7 +197,7 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   await expect.poll(async () => { const a = await sizes(page); await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null)))); const b = await sizes(page); return a.rail === b.rail && a.bar === b.bar ? 'rests' : 'moves' }, { timeout: 10_000 }).toBe('rests')
   console.log(`[org-rail-stacked] ${name} ${JSON.stringify(await sizes(page))}`)
   await shot(page, `${name}-top`)
-  await expect.poll(async () => (await sizes(page)).more, { timeout: 10_000 }).toBe('true')
+  await expect.poll(async () => footReads(await sizes(page)), { timeout: 10_000 }).toMatch(FOOT)
   const top = await sizes(page)
   expect(top.bar, 'the list draws its bar row').toBeGreaterThan(0)
   expect(top.cutFlush, 'every list the pane cuts fades its foot').toEqual([])
@@ -192,7 +205,6 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   expect(top.body - top.bar, `the cards' room under the bar (list ${top.body}, bar ${top.bar})`).toBeGreaterThanOrEqual(CARDS_ROOM)
   expect(top.chat, 'the chat keeps its room under the pane').toBeGreaterThanOrEqual(CHAT_ROOM)
   expect(top.boxInView, 'the chat box is whole in the window').toBe(true)
-  expect(top.mask, 'the foot fades while cards are below it').not.toBe('none')
   // At the list's end nothing is below: no fade, and the chat has not moved.
   await scrollList(page, 'end')
   // One read says both: nothing is below, and nothing fades (a card that grows between two reads would split them).
@@ -205,7 +217,7 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   // foot fades as any cut list's (the row is never stuck there over the card's words).
   // From a foot that fades (the list at its top), so the read below is the hook's own, not what the list's end left.
   await scrollList(page, 'top')
-  await expect.poll(async () => { const s = await sizes(page); return `${s.more ?? 'no more'}, mask ${s.mask === 'none' ? 'none' : 'fades'}` }, { timeout: 10_000 }).toBe('true, mask fades')
+  await expect.poll(async () => footReads(await sizes(page)), { timeout: 10_000 }).toMatch(FOOT)
   await page.locator(cardSel(T.multi)).evaluate((card) => card.scrollIntoView({ block: 'start' }))
   const rowAt = () => page.evaluate((sel) => {
     const card = document.querySelector<HTMLElement>(sel)!
@@ -320,7 +332,7 @@ test('the Brief above the chat at 390 (the Brief on): one list, the pane\'s own,
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByTestId('org-rail')).toHaveAttribute('data-placement', 'top')
   await expect(page.locator(cardSel(T.long))).toBeVisible({ timeout: 30_000 })
-  await expect.poll(async () => (await sizes(page)).more, { timeout: 10_000 }).toBe('true')
+  await expect.poll(async () => footReads(await sizes(page)), { timeout: 10_000 }).toMatch(FOOT)
   const threads = await sizes(page)
   // The Brief is one list, the pane's own: its letter is no second scroller cut inside the pane, the
   // pane's foot fades over it, and the chat stands at the same place.
