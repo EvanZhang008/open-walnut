@@ -22,6 +22,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { DEFAULT_MAX_LOAD_PER_CPU_DARWIN, ephemeralLoadWaitMs, ephemeralMaxLoad, waitForCalmMachine } from '../../src/commands/ephemeral-load.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 // The load average itself, a host's 1-minute load as host_load reports it, or the
@@ -83,6 +84,20 @@ const START_GATES: Record<string, RegExp[]> = {
   'src/core/session-auto-recover.ts': [/this\.deps\.loadPerCpu\(this\.cfg\.maxLoadPerCpu\)/],
 }
 
+/**
+ * Waits on the whole load alone, allowed only while both hold (the test below checks them):
+ *   - the line is over the ceiling, where every gate counts the whole load whoever holds it
+ *     (OWN_LOAD_CEILING, scripts/lib/own-load.sh), so our own share would change nothing;
+ *   - the wait ends by itself and the start goes on, so a load that never falls shuts nobody out,
+ *     which is what the gates of 2026-11-07 did.
+ * Free CPU is no way past such a line: a Mac short of memory shows idle CPU while everything on it
+ * waits for pages. Of the 12 samples at a load of 205 to 315 on 2026-12-22 and 23, 11 had 20 to
+ * 48% of the CPU idle (the other 6%), with 1,600 to 22,000 pages read back a second.
+ */
+const BOUNDED_WAITS: Record<string, string> = {
+  'src/commands/ephemeral-load.ts': 'a test server on a copy of the data (2 to 3 GB of memory) waits over 8 per CPU on a Mac, 15 minutes at most, then starts anyway. From 12-16 to 12-23 the load was over that line in 87 stretches, 2 minutes in the median, 7 of them longer than 15 minutes',
+}
+
 /** Readers that never hold a run on the load, with what they do. */
 const REPORTS: Record<string, string> = {
   'scripts/bridge-monitor/collector.mjs': 'records the load in its samples',
@@ -92,6 +107,7 @@ const REPORTS: Record<string, string> = {
   'scripts/leader-switch/real/mac/gate.sh': 'prints the Mac\'s load and its idle CPU beside the other facts; the verdict is mac-judge.ts judgeMacGate (WAIT at 4 load per core and under 20% idle), which the operator reads, never a wait in the script',
   'scripts/leader-switch/real/preflight.sh': 'prints the other machine\'s load for rehearsal (b)\'s one-time go or no-go (real-world.ts judgeFacts: refuse at or above the core count), never waits on it',
   'scripts/pw-cleanup.sh': 'prints the load in its status',
+  'scripts/voice/real-page/harness.mjs': 'writes the load into each take\'s result and its last line, never waits on it',
   'src/core/file-pool-watch.ts': 'writes the machine load into a held file pool line, never waits on it',
   'src/core/machine-load-log.ts': 'writes the load, with the machine CPU in use and the busiest processes, into a line once a minute, never waits on it',
   'src/core/session-health-monitor.ts': 'writes the load per core into its slow-tick warning, never waits on it',
@@ -131,7 +147,7 @@ function trackedFiles(): string[] {
 describe('machine gates judge free CPU', () => {
   it('every file that reads the load average is a gate that reads idle CPU too, or a listed report', () => {
     const readers = trackedFiles().filter((f) => READS_LOAD.test(fs.readFileSync(path.join(ROOT, f), 'utf8')))
-    const unlisted = readers.filter((f) => !(f in GATES) && !(f in REPORTS) && !(f in START_GATES))
+    const unlisted = readers.filter((f) => !(f in GATES) && !(f in REPORTS) && !(f in START_GATES) && !(f in BOUNDED_WAITS))
     expect(unlisted, 'a new file reads the load average: gate on idle CPU (tests/setup/cpu-idle.ts) or list it in REPORTS with what it does').toEqual([])
     for (const [f, idle] of Object.entries(GATES)) {
       expect(readers, `${f} no longer reads the load: move it out of GATES`).toContain(f)
@@ -139,6 +155,19 @@ describe('machine gates judge free CPU', () => {
     }
     const gone = Object.keys(REPORTS).filter((f) => !readers.includes(f))
     expect(gone, 'listed readers that no longer read the load: remove them from REPORTS').toEqual([])
+  })
+
+  it('a wait on the whole load alone sits over the ceiling and ends by itself', async () => {
+    expect(Object.keys(BOUNDED_WAITS), 'a new one needs its own checks here').toEqual(['src/commands/ephemeral-load.ts'])
+    expect(fs.readFileSync(path.join(ROOT, 'src/commands/ephemeral-load.ts'), 'utf8')).toMatch(READS_LOAD)
+    const ceiling = Number(/^OWN_LOAD_CEILING=\$\{OWN_LOAD_CEILING:-(\d+)\}$/m.exec(fs.readFileSync(path.join(ROOT, 'scripts/lib/own-load.sh'), 'utf8'))?.[1])
+    expect(ceiling).toBeGreaterThan(0)
+    expect(DEFAULT_MAX_LOAD_PER_CPU_DARWIN, 'under the ceiling it must judge our own share and free CPU').toBeGreaterThan(ceiling)
+    // The defaults on a 14-core Mac whose load never falls: it starts, after 15 minutes at most.
+    let t = 0
+    const got = await waitForCalmMachine({ max: ephemeralMaxLoad({}, 'darwin', 14), waitMs: ephemeralLoadWaitMs({}), say: () => {}, load: () => 400, now: () => t, sleep: async (ms) => { t += ms } })
+    expect(got).toBe('waited')
+    expect(t).toBeLessThanOrEqual(15 * 60_000)
   })
 
   it('every gate keeps the load line of 2 per core and waits on tight memory: free CPU never replaces them', () => {
