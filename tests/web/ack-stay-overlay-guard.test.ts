@@ -15,6 +15,10 @@
  *  - with threads_keys_below a card's rows close up over the part that is gone (2026-12-23, the user of an
  *    empty 110 px and 175 px beside his field: no holes): `display: none` on a part of a row that keeps its
  *    height by the parts left in it (IN_ROW), no other property.
+ *  - a card's one line (its row in the Tree, a card folded in the List) shares its ONE row between its words and the
+ *    label that stands in it (IN_LINE): how wide each is, never how tall the row is
+ *    (tests/e2e/browser/thread-tree-rows-fit.spec.ts measures the row as tall as it was, at every width).
+ *  - a label in the flow is listed by its selector with what proves its card keeps its height (IN_FLOW).
  * A new rule on a greyed card that sets another property fails here.
  */
 import { describe, expect, it } from 'vitest'
@@ -34,6 +38,24 @@ const LOOK = /^(--[\w-]+|color|background(-color)?|border-color|box-shadow|opaci
 /** Parts of a row of a card with its keys at the bottom that may go: its status, its read keys, the card's black key and what stood for it. */
 const IN_ROW = /^\.org-thread\.is-keys-below\[data-ack-stay\](?::not\(\[data-ack-gone\]\))? .*> (\.org-conversation-status|:is\(\.org-thread-entry-ack, \.org-thread-box-menu\)|\.org-thread-ack-all)$/
 const inRow = (r: Rule): boolean => r.props.every(([k, v]) => k === 'display' && v === 'none') && r.selector.split(/,\s*(?=\.org-thread)(?![^(]*\))/).every((s) => IN_ROW.test(s.trim()))
+/**
+ * A greyed line's words and title give the label standing in their row a share of its width (thread-keys-below.css,
+ * "A greyed row"): the row is one line with or without the label, nothing wraps, so only widths change. On a live row
+ * the same shares would stretch the title over the room its time and Show stand in, so the rule cannot be the row's
+ * own. Its height is held by tests/e2e/browser/thread-tree-rows-fit.spec.ts. This selector and these two properties only.
+ */
+const IN_LINE = { selector: '.org-thread-folded[data-ack-stay-box] > .top-thread-line > :is(.org-thread-folded-words, .top-thread-line-title)', props: ['flex', 'min-width'] }
+const inLine = (r: Rule): boolean => r.selector === IN_LINE.selector && r.props.every(([k]) => IN_LINE.props.includes(k))
+/**
+ * The labels drawn in the flow, by the selector of their rule: why, and what proves the card keeps its height.
+ * Any other rule that places a greyed card's or box's label places it out of the flow (`position: absolute`).
+ */
+const IN_FLOW: Record<string, string> = {
+  // A card's one line: the label is in the line's own row between its words and Show, one key tall (24 px, the rule after it); the row as tall as it was: tests/e2e/browser/thread-tree-rows-fit.spec.ts.
+  '.org-thread-folded[data-ack-stay-box] > .top-thread-line > .thread-ack-stay-label': 'web/src/styles/thread-keys-below.css',
+  // The card in a chat (another task's file): no Acknowledge's room is kept there for the label to stand over, so it stands in the row's flow, one key tall; the row keeps its height: tests/e2e/browser/chat-thread-card-grey-now.spec.ts.
+  '.chat-thread-card[data-ack-stay-box] .chat-thread-card-stay > .thread-ack-stay-label': 'web/src/styles/chat-thread-card.css',
+}
 
 type Rule = { file: string; selector: string; props: Array<[string, string]> }
 function rules(): Rule[] {
@@ -62,7 +84,7 @@ describe('the greyed stay is only a look over what he pressed', () => {
     const bad: string[] = []
     for (const r of stay) {
       // The label and what is inside it are drawn out of the flow (the last test holds that).
-      if (OWN_PARTS.test(r.selector) || inRow(r)) continue
+      if (OWN_PARTS.test(r.selector) || inRow(r) || inLine(r)) continue
       for (const [k, v] of r.props) {
         // Kept out of the way as it stands: relative only places what is drawn over it.
         if (k === 'position' && v === 'relative') continue
@@ -81,9 +103,17 @@ describe('the greyed stay is only a look over what he pressed', () => {
   })
 
   it('its label is drawn out of the flow, in the room of the controls it stands in for', () => {
-    const label = stay.find((r) => /\.thread-ack-stay-label\s*$/.test(r.selector))
-    expect(label, 'the label\'s own rule').toBeTruthy()
-    expect(label!.props).toContainEqual(['position', 'absolute'])
+    // Every rule that places the label of a greyed card or box, not only the first one written (2026-12-23: a rule in
+    // another file came first in the read and the test judged that one alone).
+    // The word inside a label drawn as a slot of keys is a part of that label (`.is-slot > .thread-ack-stay-label`), placed by the slot: no label of a card.
+    const part = (sel: string): boolean => (sel.match(/\.thread-ack-stay-label/g) ?? []).length > 1
+    const placed = stay.filter((r) => /\.thread-ack-stay-label\s*$/.test(r.selector) && !part(r.selector) && r.props.some(([k]) => k === 'position'))
+    expect(placed.some((r) => r.props.some(([k, v]) => k === 'position' && v === 'absolute')), 'the label\'s own rule').toBe(true)
+    const inFlow = placed.filter((r) => !r.props.some(([k, v]) => k === 'position' && v === 'absolute'))
+    expect(inFlow.filter((r) => IN_FLOW[r.selector] !== r.file).map((r) => `${r.file}: ${r.selector}`), 'a label in the flow that IN_FLOW does not name').toEqual([])
+    // No entry outlives its rule.
+    expect(Object.keys(IN_FLOW).filter((sel) => !inFlow.some((r) => r.selector === sel)), 'IN_FLOW names a rule that is gone').toEqual([])
+    expect(stay.some(inLine), 'IN_LINE names a rule that is gone').toBe(true)
     // "Moved to ..." (leave-motion-stay.ts) is the same label, its own class beside it.
     expect(fs.readFileSync('web/src/components/org/leave-motion-stay.ts', 'utf8')).toMatch(/label\.className = 'thread-ack-stay-label /)
   })
