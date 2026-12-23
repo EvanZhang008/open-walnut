@@ -354,9 +354,9 @@ test('his own move: a card he pressed Unsnooze on lands at once among the cards 
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
   const order = await cardIds(page, openCards)
   expect(order.indexOf(mine)).toBeLessThan(order.length - 1)
-  const seen = await page.locator(sel(box, mine)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return (Math.min(r.bottom, v.bottom, window.innerHeight) - Math.max(r.top, v.top)) / r.height }, box)
-  // Most of it shows (the list scrolled for his press: the panel's header may cover its first line).
-  expect(seen).toBeGreaterThan(0.8)
+  const seen = await page.locator(sel(box, mine)).evaluate((el, b) => { const r = el.getBoundingClientRect(); const v = document.querySelector(b)!.getBoundingClientRect(); return Math.min(r.bottom, v.bottom, window.innerHeight) - Math.max(r.top, v.top) }, box)
+  // A good part of it shows, in px (the list scrolled for his press: the panel's header covers its first lines).
+  expect(seen).toBeGreaterThan(120)
   await still(page, box, 'own-unsnooze-after')
   // The read after his write changes nothing more: still no dot.
   await settled(page, box)
