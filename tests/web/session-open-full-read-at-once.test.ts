@@ -45,6 +45,7 @@ vi.mock('@/utils/session-open-latency', () => ({
 }))
 
 const { useSessionHistory } = await import('../../web/src/hooks/useSessionHistory')
+const { pressed, resetPressServedForTests } = await import('../../web/src/utils/press-served')
 const { apiGet, getFetchQueueStats, SHARED_FETCH_SLOTS } = await import('../../web/src/api/client')
 
 const rows: Row[] = [{ role: 'user', text: 'Ship the fix', msgId: 'm-1' }, { role: 'assistant', text: 'Shipped.', msgId: 'm-2' }]
@@ -53,6 +54,8 @@ const isFullRead = (url: string) => url.includes('/history?') && url.includes('l
 
 let fullReads: Array<'at once' | 'later'> = []
 let held: Array<(r: Response) => void> = []
+/** Every fetch, in the order it was made. */
+let urls: string[] = []
 let root: ReturnType<typeof createRoot> | undefined
 let session = 0
 
@@ -64,7 +67,12 @@ beforeEach(() => {
   Object.assign(fake, { memory: null, idb: null, sending: false, sent: 0 })
   fullReads = []
   held = []
+  urls = []
+  // The person clicked: what opens is his ask, not what the page load brings back.
+  resetPressServedForTests()
+  pressed()
   vi.stubGlobal('fetch', vi.fn((url: string) => {
+    urls.push(url)
     if (url.startsWith('/api/held/')) return new Promise<Response>((resolve) => { held.push(resolve) })
     if (isFullRead(url)) fullReads.push(fake.sending ? 'at once' : 'later')
     return Promise.resolve(answer({ messages: rows, total: rows.length, ...(isFullRead(url) ? { cursor: rows.length } : {}) }))
@@ -78,6 +86,7 @@ afterEach(async () => {
     for (const resolve of held.splice(0)) resolve(answer({}))
     expect(getFetchQueueStats()).toEqual({ inFlight: 0, queued: 0 })
   })
+  resetPressServedForTests()
   vi.unstubAllGlobals()
 })
 
@@ -111,4 +120,35 @@ it("the click's own task makes the fetch: it does not wait for the rest of what 
   fake.memory = { messages: rows, msgCount: 2, baseOffset: 0 }
   openChat()
   expect(fullReads).toEqual(['at once'])
+})
+
+describe('a page load, before the person has pressed anything: its chats go out as every other read does', () => {
+  beforeEach(() => { resetPressServedForTests() })
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+  const letOneGo = async () => { held.shift()!(answer({})); await settled() }
+
+  it.each(WAYS)('with a connection free, in a microtask of its own: %s', async (_way, given) => {
+    given()
+    openChat()
+    await vi.waitFor(() => expect(fullReads).toEqual(['later']))
+  })
+
+  it('with the shared connections busy, in its turn: after what was asked before it, before what came after, the kept one left idle', async () => {
+    fake.memory = { messages: rows, msgCount: 2, baseOffset: 0 }
+    for (let i = 0; i < SHARED_FETCH_SLOTS + 2; i++) void apiGet(`/api/held/${i}`).catch(() => {})
+    openChat()
+    void apiGet('/api/held/after').catch(() => {})
+    await settled()
+    expect(fake.sent).toBe(1)
+    expect(getFetchQueueStats()).toEqual({ inFlight: SHARED_FETCH_SLOTS, queued: 4 })
+    const before = urls.length
+    for (let i = 0; i < 3; i++) await letOneGo()
+    expect(urls.slice(before).map((u) => (isFullRead(u) ? 'full' : u))).toEqual([`/api/held/${SHARED_FETCH_SLOTS}`, `/api/held/${SHARED_FETCH_SLOTS + 1}`, 'full', '/api/held/after'])
+  })
+
+  it('a first screen still has the kept connection', async () => {
+    for (let i = 0; i < SHARED_FETCH_SLOTS + 2; i++) void apiGet(`/api/held/${i}`).catch(() => {})
+    openChat()
+    await vi.waitFor(() => expect(urls.at(-1)).toContain('source=streams'))
+  })
 })

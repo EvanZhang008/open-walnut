@@ -167,6 +167,18 @@ export function installPressServed(): void {
   document.addEventListener('visibilitychange', () => { if (document.hidden && waiting.size + afterSwitch.size > 0) settle(); });
 }
 
+/**
+ * Whether the person has pressed a key or clicked in this page since it loaded. Until then a chat's
+ * reads are the page load's, not an open of his, and go in the load's order: no kept connection for
+ * a full read, no send in the caller's own task. 2026-12-23, three columns loaded in WebKit from a
+ * server 80 ms slower, 28 rounds in turns: sent ahead there, their first content came about 160 ms
+ * later. Not the browser's navigator.userActivation: that is true too for a page only a script from
+ * outside has touched (Playwright's Chromium and WebKit, right after a load).
+ */
+export function personHasPressed(): boolean {
+  return presses > 0;
+}
+
 /** A press: the hold starts, or goes on to a frame that begins after this one. Exported for tests. */
 export function pressed(at: number = now()): void {
   presses++;

@@ -8,6 +8,7 @@ import type { SessionHistoryMessage } from '@/types/session';
 import type { RowLine } from '../../../src/core/org/row-lines';
 import { log } from '@/utils/log';
 import { noteFullReadCut } from '@/utils/session-open-latency';
+import { personHasPressed } from '@/utils/press-served';
 import type { HostStatus } from './hosts';
 import { serverRoleNow } from './server-role';
 import { getAllHostStatus } from '@/hooks/useHostStatus';
@@ -414,8 +415,15 @@ async function fetchSessionHistoryOnce(
   return inflightHistory.read(
     key,
     (signal, lane) => fetchSessionHistoryRaw(sessionId, params, opts?.source, opts?.tail, signal, lane),
-    { lane: { interactive: opts?.interactive === true, ...(opts?.source ? {} : { borrows: true }) }, signal: opts?.signal },
+    { lane: historyLane(opts), signal: opts?.signal },
   );
+}
+
+/** A history read's claim to the kept connection, when the person waits on it: a first screen's
+ *  outright, a full read's on loan (FetchLane.borrows). */
+function historyLane(opts: Parameters<typeof fetchSessionHistory>[1]): FetchLane {
+  const waited = opts?.interactive === true;
+  return waited && !opts?.source ? { interactive: true, borrows: true } : { interactive: waited };
 }
 
 async function fetchSessionHistoryRaw(
@@ -459,7 +467,7 @@ async function fetchSessionHistoryRaw(
     initialUserText?: string;
     total?: number;
   }>(
-    `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, atOnce: true, onCut: () => noteFullReadCut(sessionId), ...(lane ? { lane } : {}) },
+    `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, atOnce: personHasPressed(), onCut: () => noteFullReadCut(sessionId), ...(lane ? { lane } : {}) },
   );
   if (res.historyUnavailable) {
     throw new Error(`HISTORY_UNAVAILABLE:${res.historyUnavailable}`);
