@@ -35,6 +35,7 @@ import { holdSends } from './chat-card-send-hold'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { WAITING_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
+import { holdsStill } from './holds-still-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -341,8 +342,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   // His next press outside the card: the answer's card says something else, so the old one keeps its
   // words, greyed (2026-12-23; only a duplicate folds: chat-card-fold.ts foldsUnder).
   await hist.getByText('GN_AFTER answer 0', { exact: false }).first().click()
-  await page.waitForTimeout(500) // a real pause: nothing should happen
-  await expect(drip).not.toHaveAttribute('data-folded', /.+/)
+  await holdsStill(page, async () => { expect(await drip.getAttribute('data-folded')).toBeFalsy() })
   await expect(drip).toHaveAttribute('data-ack-stay-box', '')
   await expect(hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T.drip}"]`).last()).not.toHaveAttribute('data-folded', /.+/)
   expect(errors).toEqual([])

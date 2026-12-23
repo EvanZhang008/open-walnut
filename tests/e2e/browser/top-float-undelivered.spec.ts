@@ -11,6 +11,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
+import { holdsStill } from './holds-still-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -84,8 +85,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await notice.getByTestId('top-undelivered-retry').click()
     await expect(notice).toContainText('Sending your answer again')
     await expect(notice.getByTestId('top-undelivered-retry')).toHaveCount(0)
-    await page.waitForTimeout(1_500) // a real pause: the send's answer and a queue read land, and the card should stay
-    await expect(notice).toContainText('Sending your answer again')
+    // The send's answer and a queue read land, and the card stays.
+    await holdsStill(page, async () => { expect((await notice.allTextContents()).join()).toContain('Sending your answer again') }, 1_500)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${width}-sending-again.png` })
   })
 

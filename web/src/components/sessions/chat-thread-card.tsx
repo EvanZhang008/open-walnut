@@ -68,7 +68,7 @@ import { THREAD_GONE_HINT } from '@/utils/thread-link-facts';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
-import { ThreadState, WordInRoom } from '@/components/org/ThreadState';
+import { ThreadState, wordInRoom } from '@/components/org/ThreadState';
 import { stateWordOf } from '@/components/org/stay-words';
 import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
@@ -379,7 +379,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
       data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
       {/* A folded card's row opens and closes its old words at a click anywhere on it; its title and Latest reply only go somewhere. */}
       <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>
-        {asks.head && (chose !== undefined ? <span className="org-thread-state" data-testid="chat-thread-card-chose" title={chose}><WordInRoom was={wordWas}>{stateWordOf(chose)}</WordInRoom></span> : headBadge ? <ThreadState badge={headBadge} threadId={at.id} was={(greyed ? wordWas : undefined) ?? headBadge.label} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
+        {asks.head && (chose !== undefined ? <span className="org-thread-state" data-testid="chat-thread-card-chose" title={chose}>{wordInRoom(stateWordOf(chose), { was: wordWas })}</span> : headBadge ? <ThreadState badge={headBadge} threadId={at.id} was={(greyed ? wordWas : undefined) ?? headBadge.label} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
         <span className="chat-thread-card-title">
           {rename.editing && t ? <WordsField t={t} state={state} what="title" onDone={rename.done}>{title}</WordsField> : <button type="button" className={`btn btn-link btn-link-inline${rowLook ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? THREAD_GONE_HINT : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>}

@@ -59,13 +59,18 @@ export function ThreadState({ badge, threadId, signal = false, was, unread = fal
   return (
     <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group} {...(unread ? { 'data-unread': 'true', title: UNREAD_REPLY_WORDS } : {})}>
       <i className={known ? 'is-known' : undefined} style={word === '' ? { opacity: 0 } : known ? undefined : { background: dot }} />
-      {word === undefined ? <WordInRoom was={was} own={was === badge.label}>{badge.label}</WordInRoom> : <WordInRoom was={badge.label} title={gone ? undefined : chose}>{word}</WordInRoom>}
+      {word === undefined ? wordInRoom(badge.label, { was, own: was === badge.label }) : wordInRoom(word, { was: badge.label, title: gone ? undefined : chose })}
     </span>
   );
 }
 
-/** A state's word in the room of the one it takes over (`was`; thread-ack-stay.css .org-thread-state-stay), so nothing beside it wraps again; plain with none. */
-export function WordInRoom({ was, title, own, children }: { was: string | undefined; title?: string | undefined; /** The word it always had: only its box is this one, so the next word finds the very same room (to the part of a pixel). */ own?: boolean; children: string }) {
-  if (was === undefined) return <>{children}</>;
-  return <span className="org-thread-state-stay" data-was={was} title={title} {...(own ? { 'data-own-word': '' } : {})}><span>{children}</span></span>;
+/**
+ * A state's word in the room of the one it takes over (`was`; thread-ack-stay.css .org-thread-state-stay), so nothing
+ * beside it wraps again; plain with none. `own`: the word it always had, so only its box is this one and the next word
+ * finds the very same room (to the part of a pixel). Called, never mounted: it holds nothing, and a component of its
+ * own was one more draw at every press (threads-pane-press-draws.test.ts).
+ */
+export function wordInRoom(word: string, { was, title, own }: { was: string | undefined; title?: string | undefined; own?: boolean }) {
+  if (was === undefined) return word;
+  return <span className="org-thread-state-stay" data-was={was} title={title} {...(own ? { 'data-own-word': '' } : {})}><span>{word}</span></span>;
 }

@@ -10,6 +10,7 @@ import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitFor
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { pickCards } from './chat-cards-mode-helpers'
+import { holdsStill } from './holds-still-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
@@ -138,11 +139,13 @@ for (const kind of (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'before'))
     await ack.click()
     await expect(card).toHaveAttribute('data-ack-stay-box', '')
     await expect(card.getByTestId('thread-ack-stay-undo')).toBeVisible({ timeout: 15_000 })
-    await page.waitForTimeout(1_500) // a real pause: the store's answer and its reads settle, and nothing should move
+    // While the store's answer and its reads settle, nothing moves.
+    await holdsStill(page, async () => {
+      expect(await lines(card)).toEqual(was)
+      expect(Math.abs((await card.boundingBox())!.y - at0)).toBeLessThanOrEqual(1)
+    }, 1_500)
     const now = await lines(card)
-    expect(Math.abs((await card.boundingBox())!.y - at0)).toBeLessThanOrEqual(1)
     await card.screenshot({ path: `${SHOTS}/${kind}-after.png` })
-    expect(now).toEqual(was)
     expect(await headHeights(card), 'the title wraps where it did, whatever word the state has now').toEqual(heads)
     // The thread's line stands right under its title, above the row that adds a description.
     if (kind === 'latest') expect(now.lines.findIndex((l) => l.endsWith('The hedge is cut'))).toBeLessThan(now.lines.findIndex((l) => l.endsWith('Add description')))
@@ -167,8 +170,9 @@ test('the same words come again on the open page: the card he acknowledged befor
   await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: `${WRITTEN['ps-before']}\n`, msgId: 'ps-again' })
   await expect(cards).toHaveCount(2, { timeout: 30_000 })
   await expect(cards.nth(1)).toHaveAttribute('data-closed', 'true')
-  await page.waitForTimeout(500) // a real pause: nothing should fold
-  await expect(cards.first()).not.toHaveAttribute('data-folded', /.+/)
-  expect((await lines(cards.first())).height).toBe(height)
+  await holdsStill(page, async () => {
+    expect(await cards.first().getAttribute('data-folded')).toBeFalsy()
+    expect((await lines(cards.first())).height).toBe(height)
+  })
   expect(errors).toEqual([])
 })
