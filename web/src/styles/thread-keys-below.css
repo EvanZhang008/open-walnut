@@ -14,6 +14,10 @@
    until keys-below.ts useKeysFoot has read its height. --list-foot: the room at the bottom of the list the card
    is in (session-threads.css), which every pinned row gives back alike, or they part by it. */
 
+/* What a card has room for is read from the list it is in, never from the window: a side panel on a wide
+   screen is as narrow as a phone. The list, since a card cannot ask its own width. */
+.org-thread-list:has(> .org-thread.is-keys-below) { container: thread-cards / inline-size; }
+
 .org-thread.is-keys-below {
   --keys-foot: 62px; --thread-ground: var(--bg-secondary);
   /* What lies over what while it is pinned: a message's last row, the card's own, the name, what stands in the name's row, the close key. */
@@ -56,7 +60,7 @@
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title > .org-thread-state { order: 3; margin: 0; font-size: var(--font-size-sm); font-weight: 600; }
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title > .org-thread-from { flex: 1 1 0; min-width: 9em; max-width: none; margin-left: auto; }
 /* The thread's id (a developer's switch) takes the line under them, so where it is from is whole. */
-@media (min-width: 641px) {
+@container thread-cards (min-width: 641px) {
   .org-thread.is-keys-below.is-popped.has-id > .ask-card > .ask-card-title { flex-wrap: wrap; row-gap: 4px; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title > .org-thread-id { order: 4; flex: 0 0 100%; display: flex; justify-content: flex-end; }
   .org-thread.is-keys-below.is-popped.has-id > .ask-card > .ask-card-question > .org-thread-tldr { padding-right: 150px; }
@@ -137,7 +141,7 @@
 .org-thread.is-keys-below .org-thread-ack-all { --btn-primary-fill: var(--fg); --btn-primary-fill-hover: var(--fg-secondary); --on-accent: var(--bg); }
 
 /* --- narrow: the field takes its own line, the keys follow it; the name keeps the row it shares with its status */
-@media (max-width: 640px) {
+@container thread-cards (max-width: 640px) {
   .org-thread.is-keys-below { --keys-foot: 98px; padding-inline: 8px; }
   .org-thread.is-keys-below > .org-thread-head { margin-inline: -8px; width: calc(100% + 16px); padding-inline: 14px 36px; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-meta { display: none; }
@@ -155,4 +159,9 @@
   .org-thread.is-keys-below.is-popped { --keys-foot: 98px; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { flex-basis: 100%; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-thread-goes-to { display: none; }
+}
+/* Narrower still, a side panel: the status row and the name of a card of a task below no longer fit side by side, so the name goes under it. */
+@container thread-cards (max-width: 350px) {
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { padding-top: 42px; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-title { padding-right: 0; }
 }

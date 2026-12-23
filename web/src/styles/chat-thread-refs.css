@@ -2,7 +2,7 @@
    a row is the chat thread card's own frame (chat-thread-card.css), an open one the Threads list's
    card (thread-ref-card.css); only their place is here. */
 .chat-thread-refs { display: grid; gap: 4px; min-width: 0; margin-top: 8px; }
-.chat-thread-ref { min-width: 0; container: chat-thread-ref / inline-size; }
+.chat-thread-ref { min-width: 0; }
 .chat-thread-ref > .chat-thread-card { margin: 0; }
 /* The card is read with the chat: its name, keys and field stay in their places in it. In a list they pin
    to the list's edges; here that would lay a second field on the chat's own. A box that clips is what
@@ -14,7 +14,3 @@
 /* A click on its id marks it a moment, as a list's card is marked (org-threads.css .org-thread.is-focused). */
 .chat-thread-ref[data-focused="true"] > * > .org-thread-list > .org-thread { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow 0.3s ease; }
 .chat-thread-refs-more { justify-self: start; font-size: var(--font-size-xs); }
-/* A narrow chat (beside the Threads list): the name keeps its row, as on a phone (thread-keys-below.css). */
-@container chat-thread-ref (max-width: 480px) {
-  .chat-thread-ref .org-thread.is-keys-below > .org-thread-head > .org-thread-meta { display: none; }
-}

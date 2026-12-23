@@ -326,6 +326,36 @@ test('the switch off: today\'s card, its status at the top and its count of ever
   }
 })
 
+// A side panel on a wide screen: the card lays out by its list's width, never the window's (the name of a card of a task below was one letter per line).
+for (const kind of [WALK, BELOW]) {
+  test(`a list 330px wide in a 1440px window (${kind === WALK ? 'own card' : 'card of a task below'}): the name has room beside its status and stays pinned, and the reply field has its own line`, async ({ page }) => {
+    const card = await openCard(page, 1280, threadId(1280, kind))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.addStyleTag({ content: '.org-threads { width: 330px; }' })
+    await expect.poll(async () => (await card.boundingBox())!.width).toBeLessThanOrEqual(330)
+    await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    const head = await card.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el.querySelector('[data-testid="org-thread-title"]')!)
+      const lines = [...range.getClientRects()], state = el.querySelector('.org-thread-state')!.getBoundingClientRect(), box = el.getBoundingClientRect()
+      return {
+        widest: Math.max(...lines.map((r) => r.width)),
+        over: lines.some((r) => r.right > state.left && r.left < state.right && r.bottom > state.top && r.top < state.bottom),
+        out: [...lines, state].some((r) => r.right > box.right + 1 || r.left < box.left - 1),
+      }
+    })
+    expect(head.widest, 'a line of the name holds words').toBeGreaterThan(90)
+    expect({ over: head.over, out: head.out }).toEqual({ over: false, out: false })
+    await still(page, card, `narrow-${kind === WALK ? 'own' : 'below'}`, 1280)
+    // Its reply field takes the card's own line, its keys the next.
+    const reply = (await cardField(card).boundingBox())!
+    expect(reply.width, 'the reply field').toBeGreaterThan(200)
+    // Down the card, its name is still at the top of the list.
+    await card.evaluate((el) => { let s = el.parentElement!; while (!/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement!; s.scrollTop += Math.min(300, el.getBoundingClientRect().height / 2) })
+    await expect(nameOf(card)).toBeInViewport()
+  })
+}
+
 test('he types in one card, then presses in the one above it: the message under his hand stays where it is', async ({ page }) => {
   const card = await openCard(page, 1280, threadId(1280, PAIR[0]))
   await page.setViewportSize({ width: 1600, height: 1400 })
