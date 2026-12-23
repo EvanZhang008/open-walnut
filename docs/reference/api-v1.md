@@ -103,7 +103,6 @@ All v1 errors use one shape (plus optional endpoint-specific extras):
 | `main_session` | 409 | Retired 2026-10-27, no longer sent: a session may stop or restart Main's session, as a person may |
 | `session_exists` | 409 | `POST /tasks/:id/start` refused: the task already has a live session (`existing_session_id`); message it with `POST /messages` |
 | `project_elsewhere` | 409 | `POST /tasks` from a session: `project` names a project other than the caller task's own (and not one the caller leads) and `user_words` does not quote the user naming it. Nothing is created; the body also carries `callerProject` and `requestedProject` |
-| `related_open_tasks` | 409 | `POST /tasks` (and the legacy `POST /api/tasks` with a caller header) from a session: open tasks look like the same work and the body has no `confirm_new: true`. Nothing is created. Extras: `candidates` (at most 5, best first: `id`, `title`, `project`, `folder?`, `phase`, `user_status?`, `session_running`, `updated_at?`, `reason`, `your_subtask?`) and `hint` (the two ways out). `confirm_new: true` without a `new_reason` of 10+ characters is `400 bad_request` |
 | `task_snoozed` | 409 | `POST /human-inbox` from a session: the sender's task or a task in `task_refs` is snoozed (a start date still to come, its own or an ancestor's) and the body has no `snooze_reason` of 10+ characters. Nothing is sent; with a reason, the reason leads the letter. `user_asked: true` skips the check |
 | `info_not_inbox` | 409 | `POST /human-inbox` from a session (and the same letter through a replica's relay or a host's journal): an `info` letter without `user_asked: true`. An info letter is only for a report the user asked for; progress or an FYI goes in the task's thread or note. Nothing is sent. A task that keeps Threads still has the update filed to its thread first. A caller with no session gets a notice instead (`201 { outcome: "notice" }`, below) |
 | `user_kind` | 409 | `PUT /tasks/:id/report` with `state: needs` set by a task, `POST /human-inbox` (an `action_required` letter) from a task session, or `POST`/`PATCH /tasks/:id/threads/...` by an agent that opens a thread waiting on the user or moves one to `needs`: the body has no `user_kind` (`outward`, `spending`, `credentials`, `permissions`, `cloud_delete`, `irreversible`, `user_info` or `user_own`) with a `user_kind_why` of 10+ characters; or (an explicit call, not the turn-end line) the reason rests on the user's earlier words without `user_kind_words` and `user_kind_about`, or `user_kind_about` names an id the question does not. Nothing is sent or changed; with them, the kind leads the letter. Only an `action_required` letter from a task session is judged; a plugin's, a triage run's and a report letter are not |
@@ -1111,17 +1110,18 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `project_reason` the agent wrote is no longer enough and is ignored. A lead
   files in every project it leads. Humans, asks and callers with no session are
   never asked.
-  Related open tasks (additive, 2026-10-26): before a session caller (a worker,
-  an ask, a session with no task) creates, the server ranks the open tasks against
-  the new title and description and answers `409 related_open_tasks` with the
-  ones that look like the same work; nothing is created. Two body fields
-  (optional, booleans/strings): `confirm_new: true` creates anyway, and needs
-  `new_reason` (10+ characters saying why this is a separate deliverable), which
-  is kept as the last line of the task's description. Neither field is part of the
-  idempotency fingerprint, so a replay of the original payload with the same
-  `idempotency_key` after a confirmed create reuses that task. A create with no
-  caller (the board, the phone, the CLI), a replica and plugins are never
-  checked; a lookup that fails or runs past its deadline lets the create through.
+  Related open tasks (additive, 2026-10-26; since 2026-12-23 the create is never
+  refused for them): when a session caller (a worker, an ask, a session with no
+  task) creates, the answer also carries `related`, the tasks that look like the
+  same work (at most 5 by shared words, best first, plus what search finds by
+  meaning for a lead: `id`, `title`, `project`, `folder?`, `phase`,
+  `user_status?`, `session_running`, `updated_at?`, `reason`, `your_subtask?`,
+  `deliverable?`, `first_request?`, `latest?`, `found_by?`), and `related_hint`
+  (one line: close the new task and send there when one of them owns the work).
+  Absent when none. The body fields `confirm_new` and `new_reason` are retired:
+  accepted, ignored, and no part of the idempotency fingerprint. A create with no
+  caller (the board, the phone, the CLI), a replica and plugins get no list; a
+  lookup that fails or runs past its deadline lists nothing.
   Implementation: `src/core/sessions/related-open-tasks.ts`.
   Depth limit (additive, 2026-09-28): a session's subtask sits at most 3 levels
   below a top-level task; a create that would go deeper answers

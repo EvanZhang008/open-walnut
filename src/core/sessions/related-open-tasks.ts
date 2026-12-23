@@ -1,46 +1,24 @@
 /**
- * Before a SESSION creates a task, Walnut lists the related OPEN tasks and creates
- * nothing until the session confirms its work is a new deliverable.
+ * When a SESSION creates a task, the answer also lists the related OPEN tasks, so the session that
+ * just made a duplicate closes it and sends the work to its owner.
  *
- * Why (2026-10-26): Main and a lead opened three new tasks in one day, each beside an
- * open task already doing related work. The rule was in the prompt (the task routing
- * contract) and agents skipped it, and the team list a create returns
- * (`placement.open_subtasks`) arrives after the task exists. So the check is the
- * server's, on the create itself:
+ * Why (2026-10-26): Main and a lead opened three new tasks in one day, each beside an open task
+ * already doing related work. Until 2026-12-23 the create was refused until the session confirmed its
+ * work as new; that cost a round trip each time and any ten-character reason passed it. The create
+ * now goes through, and the list comes with it: shared words (related-open-rank.ts) and, for a lead's
+ * or Main's create, what search finds by meaning, open or finished lately (related-by-meaning.ts),
+ * each with its deliverable, first request and latest report, so the caller judges by meaning.
  *
- *   session create, no confirm ──► related open tasks? ── none ──► create as before
- *     (shared words, related-open-rank.ts; for a lead's or Main's create also what search
- *      finds by meaning, open or finished lately, related-by-meaning.ts; each listed with its
- *      deliverable, first request and latest report, so the caller judges by meaning)
- *                                         │
- *                                        yes ──► 409 related_open_tasks {candidates, hint}
- *                                                  nothing created
- *   retry with confirm_new + new_reason ──► create; the reason is kept in the description
- *
- * Who: every session caller (a worker, a Personal AI ask, a session with no task).
- * Humans (no `x-walnut-caller-sid`: the web console, the phone), a cloud replica (no
- * session registry: `unknown`), plugins and sync (in-process, no header) never meet it.
- *
- * Paths a session can still create through, unchecked, and why:
- *   - the cloud companion while it leads (the Mac away): a session's task_create goes
- *     to the replica's leader ops (src/core/leader/backup-gateway.ts), where every
- *     caller is `unknown` because a replica keeps no session registry. Its open-task
- *     copy is partial and the create is drained to the Mac later, where refusing it
- *     would remove a task its session was told exists;
- *   - the human launchers (POST /api/v1/sessions, /api/sessions/quick-start) reached
- *     through the generic `api` op: they make a task for a new session, read no caller
- *     header and skip every other session rule too (placement, project_reason, the
- *     title brake). No named op leads there;
- *   - the offline drain (offline-merge/apply-v2.ts): the task already exists for its
- *     caller, so a refusal there would lose it.
+ * Who: every session caller (a worker, a Personal AI ask, a session with no task). Humans (no
+ * `x-walnut-caller-sid`: the web console, the phone), a cloud replica (no session registry:
+ * `unknown`), plugins and sync (in-process, no header) are never listed anything.
  *
  * Cost: the deadline (RELATED_CHECK_DEADLINE_MS) bounds the waits, not the CPU, so the
  * synchronous part is kept small instead: the open rows only, filtered before any copy
  * (listOpenTaskViews), at most RELATED_MAX_ROWS of them, ranked in chunks of RANK_CHUNK
  * rows with a yield to the event loop between chunks; a timed-out run stops at the next
  * chunk. On the real board (110 open of 5,117) one ranking is a few ms per chunk.
- * It FAILS OPEN: on a timeout or any error the create goes ahead as before and the
- * reason is logged.
+ * A timeout or any error lists nothing and is logged.
  */
 
 import { log } from '../../logging/index.js';
@@ -50,9 +28,6 @@ import { routingView } from '../task-deliverable.js';
 
 /** How long the lookup may take before the create goes ahead without it. */
 export const RELATED_CHECK_DEADLINE_MS = 300;
-/** A reason long enough to say something. */
-export const NEW_REASON_MIN = 10;
-export const RELATED_OPEN_TASKS_CODE = 'related_open_tasks';
 /** The most recently updated open tasks ranked; older open rows past this are not read. */
 export const RELATED_MAX_ROWS = 1000;
 /** The caller's ancestors walked (the subtask depth cap is 3, so this is slack). */
@@ -81,10 +56,8 @@ export interface RelatedCandidate {
   found_by?: 'meaning';
 }
 
-export type RelatedGate =
-  | { kind: 'proceed'; footer?: string; skipped?: 'timeout' | 'error' | 'disabled' }
-  | { kind: 'bad_request'; message: string }
-  | { kind: 'refuse'; message: string; candidates: RelatedCandidate[]; hint: string };
+/** The one line a create's answer says beside the list. */
+export const RELATED_HINT = 'If one of these already owns this work, close the new task and send it there (task_send).';
 
 type Lookup = (input: LookupInput, stop: { stopped: boolean }) => Promise<RelatedCandidate[]>;
 
@@ -98,79 +71,25 @@ interface LookupInput {
 }
 
 let injectedLookup: Lookup | null = null;
-/** Tests: replace the lookup (a failure or a hang proves the fail-open path). */
+/** Tests: replace the lookup (a failure or a hang never holds the create). */
 export function _injectRelatedLookupForTesting(fn: Lookup | null): void { injectedLookup = fn; }
 
 const isSession = (caller: CallerPlacement): caller is Extract<CallerPlacement, { session: unknown }> => 'session' in caller;
 
-/** How long a shown list keeps a session's confirm_new good. In memory: after a restart it is shown once more. */
-export const RELATED_LIST_SEEN_MS = 30 * 60 * 1000;
-const listShownAt = new Map<string, number>();
-
 /**
- * A list is shown for one create: confirm_new answers the list of THAT title, so one confirm never
- * waves the session's next, different create through (a lead's every create meets the second leg).
+ * The related tasks a session's create is told of, best first; [] for any other caller. Read before the
+ * create, so the new task is never among them. `decision` is the caller placement's (the project and
+ * folder the task will land in); `idempotentId` the id an idempotency key maps to: a task that exists
+ * already is a retry, which lists nothing. Never throws.
  */
-const shownKey = (sessionId: string, title: string) => `${sessionId}\n${title.replace(/\s+/g, ' ').trim().toLowerCase()}`;
-
-function noteRelatedListShown(sessionId: string, title: string, now = Date.now()): void {
-  listShownAt.set(shownKey(sessionId, title), now);
-  for (const [key, at] of listShownAt) if (now - at > RELATED_LIST_SEEN_MS) listShownAt.delete(key);
-}
-
-function sawRelatedList(sessionId: string, title: string, now = Date.now()): boolean {
-  const at = listShownAt.get(shownKey(sessionId, title));
-  return at !== undefined && now - at <= RELATED_LIST_SEEN_MS;
-}
-
-/** Tests: forget which sessions were shown a list. */
-export function _resetRelatedListsShownForTesting(): void { listShownAt.clear(); }
-
-/** The confirm fields as the body sent them: a 400 message, or what they say. */
-export function readConfirm(body: { confirm_new?: unknown; new_reason?: unknown }): { error: string } | { confirm: boolean; reason: string } {
-  const { confirm_new: confirm, new_reason: reason } = body;
-  if (confirm !== undefined && typeof confirm !== 'boolean') return { error: 'confirm_new must be a boolean' };
-  if (reason !== undefined && typeof reason !== 'string') return { error: 'new_reason must be a string' };
-  const text = typeof reason === 'string' ? reason.replace(/\s+/g, ' ').trim() : '';
-  if (confirm === true && text.length < NEW_REASON_MIN) {
-    return { error: `confirm_new needs new_reason: at least ${NEW_REASON_MIN} characters saying why this is a new deliverable and not one of the related open tasks` };
-  }
-  return { confirm: confirm === true, reason: text };
-}
-
-/** The line a confirmed create keeps in its description, so a person sees why it is separate. */
-export function newReasonFooter(reason: string): string {
-  return `Created as new work, not an existing open task: ${reason}`;
-}
-
-/**
- * The gate the create routes run for a caller. `decision` is the caller placement's
- * (the project and folder the task will land in); `idempotentId` the id an
- * idempotency key maps to, whose existing row means this is a retry of a create that
- * already happened (never refused: the original is reused as before).
- */
-export async function relatedOpenTasksGate(args: {
+export async function relatedOpenTasks(args: {
   caller: CallerPlacement;
   decision: PlacementDecision;
   title: string;
   description?: string;
-  body: { confirm_new?: unknown; new_reason?: unknown };
   idempotentId?: string;
-}): Promise<RelatedGate> {
-  const confirm = readConfirm(args.body);
-  if ('error' in confirm) return { kind: 'bad_request', message: confirm.error };
-  if (!isSession(args.caller)) return { kind: 'proceed' };
-  // confirm_new answers a list the caller has read: only after this session met the 409 lately.
-  // Sent blind (2026-11-16: a lead's FIRST create of an on-call task carried it, and last week's
-  // owner was never shown), the check runs anyway and a found list is shown first.
-  if (confirm.confirm && sawRelatedList(args.caller.session.id, args.title)) {
-    log.web.info('related open tasks check: confirmed as new work', { callerSid: args.caller.session.id, newReason: confirm.reason });
-    return { kind: 'proceed', footer: newReasonFooter(confirm.reason) };
-  }
-  const blind = confirm.confirm;
-  const proceed = (gate: Extract<RelatedGate, { kind: 'proceed' }> = { kind: 'proceed' }): RelatedGate =>
-    (blind ? { ...gate, footer: newReasonFooter(confirm.reason) } : gate);
-  if (process.env.WALNUT_RELATED_CHECK === '0') return proceed({ kind: 'proceed', skipped: 'disabled' });
+}): Promise<RelatedCandidate[]> {
+  if (!isSession(args.caller) || process.env.WALNUT_RELATED_CHECK === '0') return [];
   const caller = args.caller;
   const callerTask = 'task' in caller ? caller.task : undefined;
   const input: LookupInput = {
@@ -188,7 +107,7 @@ export async function relatedOpenTasksGate(args: {
     if (args.idempotentId) {
       const { getTask } = await import('../task-manager.js');
       const existing = await getTask(args.idempotentId).catch(() => undefined);
-      if (existing?.id === args.idempotentId) return proceed();
+      if (existing?.id === args.idempotentId) return [];
     }
     const lookup = injectedLookup ?? findRelatedOpenTasks;
     const stop = { stopped: false };
@@ -200,50 +119,17 @@ export async function relatedOpenTasksGate(args: {
       ]),
       meaningLeg(input),
     ]);
-    if (result === 'timeout') {
-      log.web.warn('related open tasks check timed out; judging by meaning alone', { callerSid: caller.session.id, deadlineMs: deadline, meaning: meaning.length });
-      if (!meaning.length) return proceed({ kind: 'proceed', skipped: 'timeout' });
-    }
+    if (result === 'timeout') log.web.warn('related open tasks timed out; listed by meaning alone', { callerSid: caller.session.id, deadlineMs: deadline, meaning: meaning.length });
     const words = result === 'timeout' ? [] : result;
     const listed = [...words, ...meaning.filter((m) => !words.some((w) => w.id === m.id))];
-    log.web.info('related open tasks check', { callerSid: caller.session.id, candidates: words.length, byMeaning: meaning.length, ms: Date.now() - started, blind });
-    if (listed.length === 0) return proceed();
-    noteRelatedListShown(caller.session.id, args.title);
-    const text = refusalText(args.title, listed);
-    return { kind: 'refuse', candidates: listed, ...text,
-      ...(blind ? { message: `confirm_new counts only after you have read the related open tasks, and this create had not seen them yet. ${text.message}` } : {}) };
+    log.web.info('related open tasks', { callerSid: caller.session.id, candidates: words.length, byMeaning: meaning.length, ms: Date.now() - started });
+    return listed;
   } catch (err) {
-    log.web.warn('related open tasks check failed; creating without it', { error: err instanceof Error ? err.message : String(err) });
-    return proceed({ kind: 'proceed', skipped: 'error' });
+    log.web.warn('related open tasks failed; creating without them', { error: err instanceof Error ? err.message : String(err) });
+    return [];
   } finally {
     if (timer) clearTimeout(timer);
   }
-}
-
-/** The 409's message and hint: readable alone, by a session whose op help predates the check. */
-export function refusalText(title: string, candidates: RelatedCandidate[]): { message: string; hint: string } {
-  const lines = candidates.map((c, i) => {
-    const where = c.folder ? `${c.project || 'Inbox'} / ${c.folder}` : (c.project || 'Inbox');
-    const state = [c.user_status ?? c.phase, c.session_running ? 'session running' : 'no session running'].join(', ');
-    const read = [
-      c.deliverable ? `deliverable: "${c.deliverable}"` : '',
-      c.first_request ? `first asked: "${c.first_request}"` : '',
-      c.latest ? `latest: ${c.latest}` : '',
-    ].filter(Boolean).map((l) => `\n   ${l}`).join('');
-    return `${i + 1}. ${c.id} "${c.title}" (${where}; ${state}; ${c.reason})${read}`;
-  });
-  const hint = 'Read each one\'s deliverable: if, by meaning, your work IS one of them or a step of the issue it holds (its continuation, '
-    + 'a fix, a revision, a check of it, or a regression of what a finished one delivered), send it there instead and let that task fan out '
-    + 'with its own subagents or subtasks: '
-    + `walnut tools call task_send '{"to":"<task id>","title":"...","text":"..."}' (it also reaches a task with no session; a COMPLETE one `
-    + 'takes "force": true with a "reason"). The same file, component, place or person is not the same deliverable. '
-    + 'If yours is a separate deliverable, create it again with "confirm_new": true and "new_reason" '
-    + `(at least ${NEW_REASON_MIN} characters saying why it is not one of them).`;
-  const byMeaning = candidates.some((c) => c.found_by === 'meaning')
-    ? 'The rows "search finds it by meaning" are the nearest tasks search found, often only neighbours: read them and judge. ' : '';
-  const message = `Not created: "${title}" may be work ${candidates.length === 1 ? 'this task already owns' : 'one of these tasks already owns'}:\n`
-    + `${lines.join('\n')}\n${byMeaning}${hint}`;
-  return { message, hint };
 }
 
 /** The caller and every task above it, COMPLETE ones included, plus `extra`: never a place to send its new task. */
@@ -294,7 +180,7 @@ type OpenRow = RankableTask & { phase: string; parent_task_id?: string; updated_
 /** Let the event loop run between chunks of the ranking (setImmediate: after pending I/O). */
 const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-/** The related open tasks, best first, at most 5. Throws on a store error (the gate fails open). */
+/** The related open tasks, best first, at most 5. Throws on a store error (relatedOpenTasks lists nothing then). */
 export async function findRelatedOpenTasks(input: LookupInput, stop: { stopped: boolean } = { stopped: false }): Promise<RelatedCandidate[]> {
   const tm = await import('../task-manager.js');
   const { isAskTask } = await import('./caller-placement.js');

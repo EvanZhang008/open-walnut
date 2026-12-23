@@ -909,8 +909,8 @@ tasksRouter.get('/:id', async (req: Request, res: Response, next: NextFunction) 
 tasksRouter.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { title, priority, status, pinned, focus_tier: focusTier } = req.body
-    // Everything else goes to addTask by name; the correlation id and the confirm fields never do.
-    const { client_request_id: clientRequestId, confirm_new: confirmNew, new_reason: newReason,
+    // Everything else goes to addTask by name; the correlation id and the retired confirm fields never do.
+    const { client_request_id: clientRequestId, confirm_new: _confirmNew, new_reason: _newReason,
       // An outside program's ownership comes only from its sender key (core/program-owner.ts), never a body.
       user_words: userWords, project_reason: _projectReason, program_owner: _programOwner, ...body } = req.body
 
@@ -967,30 +967,24 @@ tasksRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
     }
     body.pure_leader = typeof req.body.pure_leader === 'boolean' ? req.body.pure_leader : undefined
     // This is the web console's create, which sends no caller. A session that reaches
-    // it anyway (the `api` op, a raw request) meets the same related-open-tasks check
-    // as POST /api/v1/tasks (related-open-tasks.ts), and a worker files in another
+    // it anyway (the `api` op, a raw request) is told the related open tasks as by
+    // POST /api/v1/tasks (related-open-tasks.ts), and a worker files in another
     // project only with the user's words naming it (caller-placement.ts).
     const rawSid = req.headers['x-walnut-caller-sid']
     const sid = Array.isArray(rawSid) ? rawSid[0] : rawSid
+    let related: import('../../core/sessions/related-open-tasks.js').RelatedCandidate[] = []
     if (sid?.trim()) {
       const { resolveCallerPlacement, decidePlacement, projectElsewhereRefusal } = await import('../../core/sessions/caller-placement.js')
       const caller = await resolveCallerPlacement(sid).catch(() => ({ kind: 'unknown' as const }))
       const elsewhere = projectElsewhereRefusal(
         { ...(typeof req.body.project === 'string' ? { project: req.body.project } : {}), user_words: userWords }, caller)
       if (elsewhere) { res.status(409).json({ error: { code: 'project_elsewhere', message: elsewhere } }); return }
-      const { relatedOpenTasksGate } = await import('../../core/sessions/related-open-tasks.js')
-      const gate = await relatedOpenTasksGate({
+      const { relatedOpenTasks } = await import('../../core/sessions/related-open-tasks.js')
+      related = await relatedOpenTasks({
         caller,
         decision: decidePlacement(typeof req.body.project === 'string' ? { project: req.body.project } : {}, caller),
         title, description: typeof body.description === 'string' ? body.description : undefined,
-        body: { confirm_new: confirmNew, new_reason: newReason },
       })
-      if (gate.kind === 'bad_request') { res.status(400).json({ error: gate.message }); return }
-      if (gate.kind === 'refuse') {
-        res.status(409).json({ error: { code: 'related_open_tasks', message: gate.message }, candidates: gate.candidates, hint: gate.hint })
-        return
-      }
-      if (gate.footer) body.description = typeof body.description === 'string' && body.description.trim() ? `${body.description}\n\n${gate.footer}` : gate.footer
     }
     // source is passed through to addTask; validation happens in task-manager against
     // the project registry (a claimed project's source wins; Inbox is local-only).
@@ -1022,7 +1016,7 @@ tasksRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
       ...((await import('../../core/sessions/send-sent-by.js')).routeSource('ui', req) === 'ui' ? { humanTouchAt: result.task.created_at } : {}),
       ...(typeof clientRequestId === 'string' ? { clientRequestId } : {}),
     }, ['web-ui'], { source: 'api' })
-    res.status(201).json(result)
+    res.status(201).json(related.length ? { ...result, related, related_hint: (await import('../../core/sessions/related-open-tasks.js')).RELATED_HINT } : result)
   } catch (err) {
     if (err instanceof ProjectSourceConflictError) {
       res.status(409).json({

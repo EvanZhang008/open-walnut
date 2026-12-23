@@ -1,21 +1,19 @@
 /**
- * A session's task create first meets the related OPEN tasks
+ * A session's task create answers with the related OPEN tasks
  * (src/core/sessions/related-open-tasks.ts), end to end through a real
  * startServer({ port: 0, dev: true }) with an isolated home.
  *
  * The contract pinned here:
- *   - a session caller (worker or Personal AI ask) whose new task looks like open work
- *     gets 409 related_open_tasks with the candidates, and NOTHING is created;
- *   - the candidates skip the caller's own task, the tasks above it, COMPLETE tasks,
+ *   - a session caller (worker or Personal AI ask) whose new task looks like open work creates it,
+ *     and the answer lists the look-alikes in `related` with one line saying what to do;
+ *   - the list skips the new task, the caller's own task, the tasks above it, COMPLETE tasks,
  *     asks, leads, and tasks the brief names by id as other work (one it takes over
- *     under its own title stays), and include the caller's own open subtasks;
- *   - confirm_new + new_reason creates once (the reason kept in the description);
- *     confirm_new without a real reason is a 400, also creating nothing;
- *   - a human (no caller header: the web console, the phone) is never checked;
- *   - a lookup that throws or hangs lets the create go ahead (fail open);
- *   - an idempotent retry of a create that happened is reused, never refused;
- *   - the legacy POST /api/tasks and the task_create op see the same answer.
- * The harness turns the check off for every other test (vitest config env); this
+ *     under its own title stays), and includes the caller's own open subtasks;
+ *   - the retired confirm_new and new_reason are accepted, whatever they hold, and change nothing;
+ *   - a human (no caller header: the web console, the phone) gets no list;
+ *   - a lookup that throws or hangs never holds the create;
+ *   - the legacy POST /api/tasks and the task_create op say the same.
+ * The harness turns the list off for every other test (vitest config env); this
  * file turns it back on.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
@@ -33,7 +31,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { addTask, getTask, listTasks, updateTask, createFolder, addToGroup } from '../../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
-import { _injectRelatedLookupForTesting } from '../../../src/core/sessions/related-open-tasks.js'
+import { RELATED_HINT, _injectRelatedLookupForTesting } from '../../../src/core/sessions/related-open-tasks.js'
 import { executeOp } from '../../../src/ops/index.js'
 
 let server: HttpServer
@@ -107,133 +105,70 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
 
-describe('a session create that looks like open work is refused, nothing made', () => {
-  it('409 with the candidates; own subtask listed, own task, its parent, done work, asks and leads not', async () => {
-    const before = await count()
-    const { status, json } = await post({ title: 'Fix the iOS keyboard layout bug' }, worker.sid)
-    expect(status).toBe(409)
-    expect(json.error.code).toBe('related_open_tasks')
-    expect(await count()).toBe(before)
-    const ids = (json.candidates as Array<{ id: string }>).map((c) => c.id)
+/** The new task is there, and what its answer lists. */
+async function madeWith(r: { status: number; json: Record<string, any> }): Promise<string[]> {
+  expect(r.status, JSON.stringify(r.json)).toBe(201)
+  expect(await getTask(r.json.task.id)).toBeTruthy()
+  const ids = ((r.json.related ?? []) as Array<{ id: string }>).map((c) => c.id)
+  expect(ids).not.toContain(r.json.task.id)
+  expect(typeof r.json.related_hint).toBe(ids.length ? 'string' : 'undefined')
+  return ids
+}
+
+describe('a session create that looks like open work is made, and lists it', () => {
+  it('own subtask listed; own task, its parent, done work, asks and leads not', async () => {
+    const r = await post({ title: 'Fix the iOS keyboard layout bug' }, worker.sid)
+    const ids = await madeWith(r)
     expect(ids[0]).toBe(subtaskId)
     expect(ids).not.toContain(worker.id)
     expect(ids).not.toContain(parentId)
-    expect(json.candidates.length).toBeLessThanOrEqual(5)
-    const titles = json.candidates.map((c: { title: string; project: string }) => `${c.project}:${c.title}`)
+    expect(ids.length).toBeLessThanOrEqual(5)
+    const titles = r.json.related.map((c: { title: string; project: string }) => `${c.project}:${c.title}`)
     expect(titles).not.toContain('marina:Fix iOS keyboard layout regression')
     expect(titles.filter((t: string) => t === 'marina:Fix iOS keyboard layout')).toHaveLength(1)
     expect(titles.some((t: string) => t.startsWith('Ask Walnut:'))).toBe(false)
-    const own = json.candidates[0]
+    const own = r.json.related[0]
     expect(own).toMatchObject({ title: 'Fix iOS keyboard layout', project: 'marina', phase: 'TODO', session_running: false, your_subtask: true })
     // The words that carried the match; ones most open tasks share are left out.
     expect(own.reason).toContain('"keyboard"')
     expect(own.reason).toContain('your subtask')
     expect(typeof own.updated_at).toBe('string')
-    // The message alone tells an older session both ways out.
-    expect(json.error.message).toContain(subtaskId)
-    expect(json.error.message).toContain('task_send')
-    expect(json.error.message).toContain('confirm_new')
-    expect(json.hint).toContain('new_reason')
+    expect(r.json.related_hint).toBe(RELATED_HINT)
   })
 
   it('a running candidate says so, with its folder-free place', async () => {
-    const { status, json } = await post({ title: 'Photo picker crash on iOS' }, worker.sid)
-    expect(status).toBe(409)
-    const photo = json.candidates.find((c: { id: string }) => c.id === photoId)
+    const { json } = await post({ title: 'Photo picker crash on iOS' }, worker.sid)
+    const photo = json.related.find((c: { id: string }) => c.id === photoId)
     expect(photo).toMatchObject({ session_running: true, project: 'marina' })
     expect(photo.your_subtask).toBeUndefined()
   })
 
   it('a Personal AI ask is a session caller too', async () => {
-    const before = await count()
-    const { status, json } = await post({ title: 'iOS photo picker crash' }, askSid)
-    expect(status).toBe(409)
-    expect(json.candidates[0].id).toBe(photoId)
-    expect(await count()).toBe(before)
+    expect(await madeWith(await post({ title: 'iOS photo picker crash' }, askSid))).toContain(photoId)
   })
 
-  it('work that only shares the common words goes through', async () => {
-    const { status } = await post({ title: 'Fix iOS widget timezone label' }, worker.sid)
-    expect(status).toBe(201)
+  it('work that only shares the common words lists nothing', async () => {
+    expect(await madeWith(await post({ title: 'Fix iOS widget timezone label' }, worker.sid))).toEqual([])
   })
 })
 
-describe('confirm', () => {
-  // 2026-11-16: a lead's FIRST create of an on-call task carried confirm_new, so last week's owner
-  // of the same on-call work was never shown. confirm_new answers a list the session has read.
-  it('confirm_new sent blind (no list seen yet) still shows the related open tasks first, then counts', async () => {
-    const other = (await addTask({ title: 'Keyboard layout follow-ups', project: 'marina', parent_task_id: parentId })).task
-    const fresh = await session(other.id, 'marina')
-    const before = await count()
-    const body = { title: 'Fix the iOS keyboard layout', confirm_new: true, new_reason: 'a separate fix from the open one, I am sure' }
-    const blind = await post(body, fresh)
-    expect(blind.status).toBe(409)
-    expect(blind.json.error.code).toBe('related_open_tasks')
-    expect(blind.json.error.message).toMatch(/^confirm_new counts only after you have read the related open tasks/)
-    expect(blind.json.candidates.length).toBeGreaterThan(0)
-    expect(await count()).toBe(before)
-    const seen = await post(body, fresh)
-    expect(seen.status).toBe(201)
-    expect((await getTask(seen.json.task.id)).description).toContain('Created as new work, not an existing open task: a separate fix')
+describe('the retired confirm fields and retries', () => {
+  it('confirm_new and new_reason in any shape change nothing: made, listed, not kept', async () => {
+    for (const extra of [{ confirm_new: true }, { confirm_new: 'yes' }, { confirm_new: true, new_reason: 'a separate fix from the open one' }]) {
+      const r = await post({ title: 'Fix the iOS keyboard layout', description: 'Rotate the phone.', ...extra }, worker.sid)
+      expect(await madeWith(r)).toContain(subtaskId)
+      expect((await getTask(r.json.task.id)).description).toBe('Rotate the phone.')
+    }
   })
 
-  it('confirm_new sent blind with nothing related creates at once, keeping its reason', async () => {
-    const other = (await addTask({ title: 'Garden notes', project: 'marina' })).task
-    const fresh = await session(other.id, 'marina')
-    const r = await post({ title: 'Quarterly garden photos album', confirm_new: true, new_reason: 'nothing like it is open anywhere' }, fresh)
-    expect(r.status).toBe(201)
-    expect((await getTask(r.json.task.id)).description).toContain('nothing like it is open anywhere')
-  })
-
-  it('confirm_new without a reason, or a short one, is a 400 and creates nothing', async () => {
-    const before = await count()
-    const none = await post({ title: 'Fix the iOS keyboard layout bug', confirm_new: true }, worker.sid)
-    expect(none.status).toBe(400)
-    expect(none.json.error.message).toContain('new_reason')
-    const short = await post({ title: 'Fix the iOS keyboard layout bug', confirm_new: true, new_reason: 'new' }, worker.sid)
-    expect(short.status).toBe(400)
-    const wrongType = await post({ title: 'Fix the iOS keyboard layout bug', confirm_new: 'yes' }, worker.sid)
-    expect(wrongType.status).toBe(400)
-    expect(await count()).toBe(before)
-  })
-
-  it('confirm_new + new_reason creates once, keeps the reason, and a repeat confirm does not loop', async () => {
-    const before = await count()
-    const reason = 'landscape keyboard only, a separate fix from the portrait one'
-    const body = { title: 'Fix the iOS keyboard layout bug', description: 'Rotate the phone.', confirm_new: true, new_reason: reason }
-    const first = await post(body, worker.sid)
-    expect(first.status).toBe(201)
-    expect(await count()).toBe(before + 1)
-    const stored = await getTask(first.json.task.id)
-    expect(stored.description).toBe(`Rotate the phone.\n\nCreated as new work, not an existing open task: ${reason}`)
-    // A confirmed create never meets the check again: the agent is not sent round in circles.
-    const again = await post(body, worker.sid)
-    expect(again.status).toBe(201)
-    expect(await count()).toBe(before + 2)
-  })
-
-  it('a replay of the original payload after a confirmed create reuses it (the confirm is not in the fingerprint)', async () => {
+  it('a retry with the same key reuses the task, with or without them', async () => {
     const ask = { title: 'iOS photo picker crash fix', idempotency_key: 'picker-fix-1' }
-    const refused = await post(ask, worker.sid)
-    expect(refused.status).toBe(409)
-    const confirmed = await post({ ...ask, confirm_new: true, new_reason: 'the crash on rotation, a different bug' }, worker.sid)
-    expect(confirmed.status).toBe(201)
+    const first = await post({ ...ask, confirm_new: true, new_reason: 'the crash on rotation, a different bug' }, worker.sid)
+    expect(first.status).toBe(201)
     const before = await count()
     const replay = await post(ask, worker.sid)
     expect(replay.status).toBe(200)
-    expect(replay.json.reused).toBe(true)
-    expect(replay.json.task.id).toBe(confirmed.json.task.id)
-    expect(await count()).toBe(before)
-  })
-
-  it('an idempotent retry of a create that happened is reused, not refused by its own first try', async () => {
-    const body = { title: 'Ledger export totals', idempotency_key: 'ledger-export-1' }
-    const first = await post(body, worker.sid)
-    expect(first.status).toBe(201)
-    const before = await count()
-    const retry = await post(body, worker.sid)
-    expect(retry.status).toBe(200)
-    expect(retry.json.reused).toBe(true)
+    expect(replay.json).toMatchObject({ reused: true, task: { id: first.json.task.id } })
     expect(await count()).toBe(before)
   })
 })
@@ -245,8 +180,7 @@ describe('the caller\'s own tree is never listed back', () => {
     const leaf = (await addTask({ title: 'Ledger close second pass', project: 'books', parent_task_id: mid.id })).task
     await updateTask(mid.id, { phase: 'COMPLETE' })
     const sid = await session(leaf.id, 'books')
-    const { status } = await post({ title: 'Quarterly ledger close checklist' }, sid)
-    expect(status).toBe(201)
+    expect(await madeWith(await post({ title: 'Quarterly ledger close checklist' }, sid))).not.toContain(top.id)
   })
 })
 
@@ -256,22 +190,17 @@ describe('a task the brief names by id', () => {
     const lead = (await addTask({ title: 'Greenhouse season plan', project: 'garden' })).task
     const sid = await session(lead.id, 'garden')
     const about = 'the seed tray watering schedule'
-    // Without the id the brief reads as that work: refused, the schedule listed.
-    const unnamed = await post({ title: 'Greenhouse sensor dashboard', description: `Coordinate with ${about}: show its readings.` }, sid)
-    expect(unnamed.status).toBe(409)
-    expect(unnamed.json.candidates.map((c: { id: string }) => c.id)).toContain(seed.id)
-    // Named by id as other work: the session already knows it, so it is created.
-    const named = await post({ title: 'Greenhouse sensor dashboard', description: `Coordinate with ${seed.id} (${about}): show its readings.` }, sid)
-    expect(named.status).toBe(201)
-    // Named by id under its own title ("take over X"): that is X's work, still refused.
-    const takeOver = await post({ title: 'Seed tray watering schedule', description: `Take over ${seed.id}; its session stopped.` }, sid)
-    expect(takeOver.status).toBe(409)
-    expect(takeOver.json.candidates[0].id).toBe(seed.id)
+    // Without the id the brief reads as that work: the schedule is listed.
+    expect(await madeWith(await post({ title: 'Greenhouse sensor dashboard', description: `Coordinate with ${about}: show its readings.` }, sid))).toContain(seed.id)
+    // Named by id as other work: the session already knows it.
+    expect(await madeWith(await post({ title: 'Greenhouse sensor dashboard', description: `Coordinate with ${seed.id} (${about}): show its readings.` }, sid))).not.toContain(seed.id)
+    // Named by id under its own title ("take over X"): that is X's work, listed.
+    expect((await madeWith(await post({ title: 'Seed tray watering schedule', description: `Take over ${seed.id}; its session stopped.` }, sid)))[0]).toBe(seed.id)
   })
 })
 
 describe('humans and failures', () => {
-  it('no caller header (the web console, the phone): the same title is created, never checked', async () => {
+  it('no caller header (the web console, the phone): the same title is created, nothing looked up', async () => {
     const lookup = vi.fn(async () => { throw new Error('must not be called') })
     _injectRelatedLookupForTesting(lookup)
     const { status } = await post({ title: 'Fix the iOS keyboard layout bug' })
@@ -279,7 +208,7 @@ describe('humans and failures', () => {
     expect(lookup).not.toHaveBeenCalled()
   })
 
-  it('a lookup that throws fails open: created', async () => {
+  it('a lookup that throws never holds the create', async () => {
     _injectRelatedLookupForTesting(async () => { throw new Error('store busy') })
     const before = await count()
     const { status } = await post({ title: 'iOS photo picker crash again' }, worker.sid)
@@ -287,7 +216,7 @@ describe('humans and failures', () => {
     expect(await count()).toBe(before + 1)
   })
 
-  it('a lookup that hangs fails open within the deadline: created', async () => {
+  it('a lookup that hangs never holds the create past its deadline', async () => {
     // The lookup never settles: a create that waited on it would outlast the test's
     // own timeout, so only the deadline can answer this POST.
     _injectRelatedLookupForTesting(() => new Promise(() => {}))
@@ -295,11 +224,10 @@ describe('humans and failures', () => {
     expect(status).toBe(201)
   })
 
-  it('WALNUT_RELATED_CHECK=0 turns the check off', async () => {
+  it('WALNUT_RELATED_CHECK=0 turns the list off', async () => {
     process.env.WALNUT_RELATED_CHECK = '0'
     try {
-      const { status } = await post({ title: 'iOS photo picker crash' }, worker.sid)
-      expect(status).toBe(201)
+      expect(await madeWith(await post({ title: 'iOS photo picker crash' }, worker.sid))).toEqual([])
     } finally {
       process.env.WALNUT_RELATED_CHECK = '1'
     }
@@ -307,48 +235,33 @@ describe('humans and failures', () => {
 })
 
 describe('the other ways a session creates a task', () => {
-  it('the legacy POST /api/tasks with a caller header is checked; without one it is not', async () => {
-    const before = await count()
-    const refused = await post({ title: 'iOS photo picker crash', project: 'marina' }, worker.sid, '/api/tasks')
-    expect(refused.status).toBe(409)
-    expect(refused.json.error.code).toBe('related_open_tasks')
-    // Same-word look-alikes made above (fail-open, check off) are listed too; the original among them.
-    expect(refused.json.candidates.map((c: { id: string }) => c.id)).toContain(photoId)
-    expect(await count()).toBe(before)
-    const human = await post({ title: 'iOS photo picker crash', project: 'marina' }, undefined, '/api/tasks')
-    expect(human.status).toBe(201)
-    const confirmed = await post({ title: 'iOS photo picker crash', project: 'marina', confirm_new: true, new_reason: 'the iPad picker, a different component' }, worker.sid, '/api/tasks')
-    expect(confirmed.status).toBe(201)
-    expect(confirmed.json.task.description).toContain('the iPad picker, a different component')
+  it('the legacy POST /api/tasks with a caller header lists them; without one it does not', async () => {
+    const own = await post({ title: 'iOS photo picker crash', project: 'marina', confirm_new: true, new_reason: 'the iPad picker' }, worker.sid, '/api/tasks')
+    // Same-word look-alikes made above are listed too; the original may be past the five.
+    expect((await madeWith(own)).length).toBeGreaterThan(0)
+    expect(own.json.task.description ?? '').not.toContain('the iPad picker')
+    expect(await madeWith(await post({ title: 'iOS photo picker crash', project: 'marina' }, undefined, '/api/tasks'))).toEqual([])
   })
 
-  it('the task_create op answers with text a session can act on, and confirm goes through', async () => {
+  it('the task_create op makes the task and answers with the list and the one line', async () => {
     const before = await count()
     const opts = { apiBase: `http://127.0.0.1:${port}`, callerSid: worker.sid, origin: '__local__' }
-    const refused = await executeOp('task_create', { title: 'Keyboard layout broken on iOS', record_only: true }, opts)
-    expect(refused.ok).toBe(false)
-    const message = (refused as { message: string }).message
-    expect(message).toContain('related_open_tasks')
-    expect(message).toContain(subtaskId)
-    expect(message).toContain('"Fix iOS keyboard layout"')
-    expect(message).toContain('task_send')
-    expect(message).toContain('"confirm_new": true')
-    expect(await count()).toBe(before)
-    const made = await executeOp('task_create', {
-      title: 'Keyboard layout broken on iOS', record_only: true, confirm_new: true, new_reason: 'the external keyboard case, not the on-screen one',
-    }, opts)
-    expect(made.ok).toBe(true)
+    const made = await executeOp('task_create', { title: 'Keyboard layout broken on iOS', record_only: true, confirm_new: true }, opts)
+    expect(made.ok, JSON.stringify(made)).toBe(true)
     expect(await count()).toBe(before + 1)
+    const result = (made as { result: { outcome: string; related: Array<{ id: string; title: string }> } }).result
+    expect(result.related.length).toBeGreaterThan(0)
+    expect(result.outcome).toContain(RELATED_HINT)
   })
 })
 
 /**
- * A normal team flow with the check ON: a lead files its workers (each brief ends with
+ * A normal team flow with the list ON: a lead files its workers (each brief ends with
  * the same standard paragraph), a long title meets the title brake, a worker files its
  * own subtask, and an ask files an errand. Distinct deliverables in one project: none
- * of them may be refused.
+ * of them lists another.
  */
-describe('a normal multi-task session flow is never refused', () => {
+describe('a normal multi-task session flow lists nothing', () => {
   it('a lead, its workers and an ask create distinct work in one project', async () => {
     for (const t of ['Bakery logo refresh', 'Supplier invoices for October', 'Fix the till printer']) await addTask({ title: t, project: 'bakery' })
     const lead = (await addTask({ title: 'Bakery website launch', project: 'bakery' })).task
@@ -364,13 +277,13 @@ describe('a normal multi-task session flow is never refused', () => {
     const made: string[] = []
     for (const [title, description] of workers) {
       const { status, json } = await post({ title, ...(description ? { description } : {}) }, leadSid)
-      expect({ title, status, error: json.error?.code }).toEqual({ title, status: 201, error: undefined })
+      expect({ title, status, related: json.related }).toEqual({ title, status: 201, related: undefined })
       made.push(json.task.id)
     }
     const menuSid = await session(made[0], 'bakery')
     const own = await post({ title: 'Price sheet import script', description: 'Read the price sheet into the menu data.' }, menuSid)
-    expect(own.status).toBe(201)
+    expect(await madeWith(own)).toEqual([])
     const errand = await post({ title: 'Book the bakery photographer', description: 'For the gallery photos.' }, askSid)
-    expect(errand.status).toBe(201)
+    expect(await madeWith(errand)).toEqual([])
   })
 })

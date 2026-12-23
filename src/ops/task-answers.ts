@@ -178,9 +178,19 @@ function taskRows(v: unknown, max = 5): unknown {
   return v.slice(0, max).map((r) => (isObj(r) ? { id: r.id, phase: r.phase } : r))
 }
 
+/** The related tasks a create lists (core/sessions/related-open-tasks.ts): what tells an owner from a neighbour. */
+function relatedRows(v: unknown): unknown {
+  if (!Array.isArray(v)) return v
+  return v.filter(isObj).slice(0, 5).map((r) => ({
+    id: r.id, title: cutText(String(r.title), 100), phase: r.phase, reason: cutText(String(r.reason), 100),
+    ...(typeof r.deliverable === 'string' ? { deliverable: cutText(r.deliverable, 120) } : {}),
+    ...(typeof r.latest === 'string' ? { latest: cutText(r.latest, 100) } : {}),
+  }))
+}
+
 const reportOf = (r: Obj): Obj | undefined => (isObj(r.task) && isObj(r.task.result_report) ? r.task.result_report : undefined)
 
-export const TASK_CREATE_ANSWER = taskReceiptAnswer({ changed: fieldsSet, keep: { placement: placementReceipt } }, 3_000)
+export const TASK_CREATE_ANSWER = taskReceiptAnswer({ changed: fieldsSet, keep: { placement: placementReceipt, related: relatedRows } }, 4_000)
 
 export const TASK_UPDATE_ANSWER = taskReceiptAnswer({ changed: fieldsSet })
 

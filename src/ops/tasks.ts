@@ -643,9 +643,7 @@ defineOp({
     'and it fans out with its own subagents or subtasks. ' +
     'Explicit new-task/clean-context requests take priority. Check plausible unfinished work before creating; ' +
     'use the same idempotency_key and payload for retries or handoffs of one ask, a new key for a new ask. ' +
-    'From a session the server checks too: when open tasks look like the same work, the create answers ' +
-    '409 related_open_tasks listing them and makes nothing; then task_send the one that owns it, or, for a separate ' +
-    'deliverable, retry with confirm_new=true and new_reason saying why it is none of them. ' +
+    'From a session the result also lists `related` tasks: if one already owns this work, close the new task and task_send that one. ' +
     'The first message carries the current request, valid constraints, done condition and necessary evidence only, ' +
     'never Main\'s or an old task\'s transcript. The result lists the other open subtasks you lead. Words: a "subagent" is Claude Code\'s Agent tool inside your session, never a ' +
     'Walnut task; a "subtask" or "task" is a Walnut task, which this creates. In Walnut\'s own chat, where ' +
@@ -669,8 +667,8 @@ defineOp({
     project: z.string().optional().describe('Project name; "Inbox" (or "") for the Inbox. Omit to use your own task\'s project (from inside a task) or the Inbox (elsewhere)'),
     user_words: z.string().optional().describe('From inside a task, with a `project` that is not your own task\'s: exactly what the user said asking for that project (quoted, in their language; it must name the project). Not needed when project is omitted'),
     project_reason: z.string().optional().describe('Retired: an explanation no longer files work in another project; pass user_words'),
-    confirm_new: z.boolean().optional().describe('After a 409 related_open_tasks only: true creates the task anyway, as a separate deliverable. Needs new_reason'),
-    new_reason: z.string().optional().describe('With confirm_new: why this is new work and not one of the listed open tasks (10 characters or more). Kept in the task description'),
+    confirm_new: z.boolean().optional().describe('Retired and ignored'),
+    new_reason: z.string().optional().describe('Retired and ignored'),
     group_id: z.string().optional().describe('Folder id (g_...) inside the target project; "" for no folder. Omit to join your own task\'s folder (a new one when it has none) when the task lands in your project'),
     priority: PRIORITY.optional().describe('immediate | important | backlog | none'),
     due_date: z.string().optional().describe('YYYY-MM-DD or a full ISO-8601 datetime'),
@@ -736,7 +734,7 @@ defineOp({
       throw badInput('record_only does not accept execution options. Omit record_only to start work.')
     }
     const created = await call('POST', '/tasks', fields) as
-      { task?: Record<string, unknown>; placement?: Placement; reused?: boolean } | undefined
+      { task?: Record<string, unknown>; placement?: Placement; reused?: boolean; related?: unknown[]; related_hint?: string } | undefined
     const task = created?.task
     const id = taskId(task)
     if (!task || !id) throw new Error('Create response has no task id. Check task_list before retrying; the write may have succeeded.')
@@ -746,7 +744,8 @@ defineOp({
       ...(placement?.group_id ? { group_id: placement.group_id } : {}),
       ...(placement?.parent_task_id ? { parent_task_id: placement.parent_task_id } : {}),
     }
-    const extra = placement ? { placement } : {}
+    const related = created?.related?.length ? created.related : undefined
+    const extra = { ...(placement ? { placement } : {}), ...(related ? { related } : {}) }
     const handoff = (created as { thread_handoff?: HandOffResult } | undefined)?.thread_handoff
     // The create handed the named thread on: the start that follows guesses none beside it (core/org/thread-handoff-run.ts linkAwaiting).
     if (handoff && (handoff.moved.length || handoff.linked.length)) {
@@ -759,7 +758,7 @@ defineOp({
     // start, so a start kept for the Mac hands it on there (lib/asked-start-args.ts); an online start ignores it.
     else if (typeof fields.thread === 'string' && fields.thread) launch.create_thread = fields.thread
     const where = placementSentence(placement) + titleCutSentence(placement, task, fields.description !== undefined)
-      + teamSentence(placement) + hostNote + (handoff ? `${handOffLine(handoff)} ` : '')
+      + teamSentence(placement) + (related ? `Related tasks are listed (related). ${created?.related_hint ?? ''} ` : '') + hostNote + (handoff ? `${handOffLine(handoff)} ` : '')
     // Where its card sits depends on whether a session started, so it is read after the start answers.
     const parentId = placement?.parent_task_id ?? (task.parent_task_id as string | undefined)
     const cardLine = (started: boolean) => boardCardSentence(parentId, id, started, call)
