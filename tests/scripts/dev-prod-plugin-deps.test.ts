@@ -19,7 +19,7 @@ const fn = (name: string): string => {
   return m![0]
 }
 const FNS = () => [
-  'clone_copy', 'clone_dir', 'clone_deps', 'plugin_deps_key', 'plugin_deps_tree', 'plugin_deps_place', 'pool_plugin_deps', 'plugin_deps_keep',
+  'spare_from_temp_cleaner', 'plugin_deps_whole', 'clone_copy', 'clone_dir', 'clone_deps', 'plugin_deps_key', 'plugin_deps_tree', 'plugin_deps_place', 'pool_plugin_deps', 'plugin_deps_keep',
   'keep_plugin_deps', 'sweep_plugin_deps', 'stage_plugin_source', 'carry_plugin_source', 'dir_has_live_process',
   'stage_has_live_process', 'unborrow_lkg_deps',
 ].map(fn).concat(/^PLUGIN_SOURCE_DIRS=.*$/m.exec(script)![0]).join('\n')
@@ -220,6 +220,46 @@ describe('shared plugin dependencies', () => {
     fs.rmSync(s, { recursive: true })
     expect(sweep().status).toBe(0)
     expect(fs.existsSync(named)).toBe(false)
+  })
+
+  // macOS removes each file on the temp volume whose creation and access times are both over 3 days old.
+  it("the nightly cleaner of the temp volume finds nothing old in a pool, and the files' own times stay", () => {
+    const w = world()
+    const old = new Date('2020-01-02T03:04:05Z')
+    const each = (d: string, f: (p: string) => void): void => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name)
+        if (e.isDirectory()) each(p, f); else f(p)
+      }
+    }
+    each(w.mirror, (p) => fs.lutimesSync(p, old, old))
+    w.stage('1.1')
+    let files = 0
+    each(path.join(w.poolRoot, w.pools()[0]!), (p) => {
+      const s = fs.lstatSync(p)
+      files += 1
+      expect(s.atimeMs, p).toBeGreaterThan(Date.now() + 300 * 86_400_000)
+      if (s.isFile()) expect(s.mtimeMs, p).toBe(old.getTime())
+    })
+    expect(files).toBeGreaterThan(3)
+  })
+
+  it('every stage is spared from the cleaner once it is complete, before the server runs from it', () => {
+    const at = (s: string): number => { const i = script.indexOf(s); expect(i, s).toBeGreaterThan(-1); return i }
+    expect(at('\nspare_from_temp_cleaner "$STAGE_DIR"')).toBeGreaterThan(at('selftest_run || selftest_rc=$?'))
+    expect(at('\nspare_from_temp_cleaner "$STAGE_DIR"')).toBeLessThan(at('# ── Pre-kill smoke boot'))
+    expect(fn('stage_lkg_for_rollback')).toContain('spare_from_temp_cleaner "$dir"')
+  })
+
+  it('a pool that lost files is made again at the same path, so a running stage finds them too', () => {
+    const w = world()
+    const a = w.stage('1.1')
+    const pool = path.join(w.poolRoot, w.pools()[0]!)
+    fs.rmSync(path.join(pool, 'node_modules', '@scope', 'scoped', 'package.json'))
+    fs.rmSync(path.join(pool, 'node_modules', '@scope', 'scoped', 'index.js'))
+    w.stage('2.2')
+    expect(fs.readdirSync(w.poolRoot)).toEqual([path.basename(pool)])
+    expect(runBundle(path.join(a, 'plugin-source'), CODE)).toEqual({ stdout: 'chalkish scoped committed', stderr: '' })
   })
 
   it('with the pool off, or a pool that cannot be made, each stage copies the install as before', () => {

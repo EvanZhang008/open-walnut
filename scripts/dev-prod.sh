@@ -862,6 +862,18 @@ clone_copy() {
   cp -R "$1" "$2"
 }
 
+# macOS empties the temp volume of old files every night at 03:35 (com.apple.bsd.dirhelper): each file
+# created AND last read more than 3 days ago goes. A clone keeps its source's times, and reads do not
+# move the access time here, so a stage made minutes before was old already. 2026-12-23: the package
+# pool lost 48,639 of its 48,647 files (every deploy after it failed its plugin check), and the running
+# server's stage 3,758 source files and most of its runtime tree. So what a deploy leaves on the temp
+# volume gets an access time years ahead: the file times that caches compare (modification) stay.
+# Running a program or mapping a library sets the access time back to now, so those stay 3 days past their
+# last start. Stages and pools are removed by this script.
+spare_from_temp_cleaner() {
+  find "$@" ! -type d -exec touch -h -a -t "$(( $(date +%Y) + 2 ))01010000" {} + 2>/dev/null || true
+}
+
 # WALNUT_INSTALL_DIR (constants.ts) walks up from the bundle looking for a .git
 # next to a package.json, which a stage never has: since staging landed, the
 # server believed it was an npm install, so "Fix Walnut" hid and "Ask AI to
@@ -1051,6 +1063,17 @@ plugin_deps_place() {
   rm -rf "$2/${1##*/}"
 }
 
+# Whether pool dir $2 still holds every package of node_modules $1 (a workspace package is a link there).
+plugin_deps_whole() {
+  [[ -d "$2" ]] || return 1
+  local e name
+  for e in "$1"/* "$1"/@*/*; do
+    name="${e#"$1"/}"
+    [[ -f "$e/package.json" && ! -L "$2/$name" ]] || continue
+    [[ -f "$2/$name/package.json" ]] || return 1
+  done
+}
+
 # Stage the dependencies of plugin-source $3 from the build's node_modules $1 (workspace packages in
 # $2) through the pool on the temp volume, made once per install. Fails (the caller copies as before)
 # with the pool off or anything amiss, leaving no node_modules behind.
@@ -1063,7 +1086,7 @@ pool_plugin_deps() {
   # A pool on the temp volume serves one UTC day: the volume's cleaner takes files nothing read for
   # days, and a pool many stages share would otherwise outlive what it holds.
   pool="$root/$key.$(date -u +%Y%m%d)"
-  if [[ ! -d "$pool/node_modules" ]]; then
+  if ! plugin_deps_whole "$nm" "$pool/node_modules"; then
     tmp="$root/.make.$key.$$"
     rm -rf "$tmp"; mkdir -p "$tmp" || return 1
     # The same copy a stage made for itself before; dropped when an install ran meanwhile.
@@ -1071,7 +1094,16 @@ pool_plugin_deps() {
       || [[ "$(plugin_deps_key "$nm" "$pkgs" "$(dirname "$nm")/patches" 2>/dev/null)" != "$key" ]]; then
       rm -rf "$tmp"; return 1
     fi
+    spare_from_temp_cleaner "$tmp"
+    # The cleaner may have run between the copy and the line above.
+    plugin_deps_whole "$nm" "$tmp/node_modules" || { rm -rf "$tmp"; return 1; }
+    # A pool that lost files makes way for the whole one at the same path, where running stages link.
+    if [[ -d "$pool" ]]; then
+      echo "The shared plugin dependencies at $pool lost files; made again." >&2
+      mv "$pool" "$tmp.damaged" 2>/dev/null || { rm -rf "$tmp"; return 1; }
+    fi
     plugin_deps_place "$tmp" "$pool" || return 1
+    rm -rf "$tmp.damaged"
   fi
   touch "$pool"
   rm -rf "$ps/node_modules"
@@ -1188,11 +1220,13 @@ unborrow_lkg_deps() {
     if [[ -f "$LKG_DIR/plugin-source/.walnut-plugin-deps" ]] && plugin_deps_tree "$link" "$link.new" \
       && cp "$LKG_DIR/plugin-source/.walnut-plugin-deps" "$s/plugin-source/.walnut-plugin-deps" \
       && rm "$link" && mv "$link.new" "$link"; then
+      spare_from_temp_cleaner "$link"
       continue
     fi
     rm -f "$s/plugin-source/.walnut-plugin-deps"
     rm -rf "$link.new"
     if clone_deps "$link" "$link.new" "$LKG_DIR/plugin-source/packages" && rm "$link" && mv "$link.new" "$link"; then
+      spare_from_temp_cleaner "$link"
       continue
     fi
     rm -rf "$link.new"
@@ -1388,6 +1422,8 @@ if [[ "${WALNUT_DEVPROD_SKIP_SELFTEST:-0}" != "1" ]]; then
   rm -rf "$SELFTEST_TMP" 2>/dev/null || true
   SELFTEST_TMP=""
 fi
+# The stage is complete (the self-test unpacked its runtime tree), and may wait here for a quiet moment.
+spare_from_temp_cleaner "$STAGE_DIR"
 
 # ── Pre-kill smoke boot ─────────────────────────────────────────────────────
 # 2026-08-22/23 outages: a dist built from a broken working tree hangs in module
@@ -2638,6 +2674,7 @@ stage_lkg_for_rollback() {
   # Production is down here: the rollback borrows the LKG's dependencies instead of
   # copying 48k files (unborrow_lkg_deps copies them before the LKG is replaced).
   carry_plugin_source "$src" "$dir" "" borrow
+  spare_from_temp_cleaner "$dir"
   printf '%s' "$dir"
 }
 

@@ -23,7 +23,7 @@ function fn(name: string): string {
 
 /** The functions that copy a stage's plugin dependencies (clone_deps and what it calls). */
 function depsFns(): string {
-  return [fn('clone_dir'), fn('clone_deps')].join('\n')
+  return [fn('spare_from_temp_cleaner'), fn('clone_dir'), fn('clone_deps')].join('\n')
 }
 
 /** The stage reap loop (top-level code), from its `for` to its `done`. */
