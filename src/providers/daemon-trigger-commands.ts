@@ -143,7 +143,7 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
         newItemCount: output ? newItemsOf(output.items, state).length : 0,
       }
       // What it would report armed under a server that reads it, whatever this trigger's def says.
-      const unreadable = output && !error ? unreadableOfRun({ takesUnreadable: true }, output, proc) : undefined
+      const unreadable = output && !error ? unreadableOfRun({ takesUnreadable: true }, output) : undefined
       if (unreadable) result.unreadable = unreadable
       // A test is a human pressing a button on host data, so it is worth one line:
       // "the check the form showed me was fine" is otherwise unverifiable later.

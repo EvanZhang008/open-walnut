@@ -216,6 +216,7 @@ describe('compileTriggerDefs', () => {
       limits: { maxFiresPerDay: 7 },
       // Where the host delivers a fire no server claimed (trigger-claim-v1).
       deliver: { home: WALNUT_HOME, taskId: 't-1', prompt: 'read the comments' },
+      takesUnreadable: true,
     });
   });
 

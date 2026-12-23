@@ -2029,7 +2029,7 @@ export interface Config {
    *  reported as "could not read", whatever the script printed. `check` is a shell line run on the
    *  check's host: exit 0 signed in, 1 signed out, anything else unknown. `hosts`: the hosts it is
    *  on, by their key in trigger_list (`__local__` for this machine; none named: not used); `except`: trigger ids that name its words without reading through it
-   *  (its own watcher). Rides the trigger_unreadable_reports experiment. */
+   *  (its own watcher). */
   trigger_sign_ins?: Array<{ name: string; check: string; uses: string[]; hosts: string[]; except?: string[] }>;
   /** The health monitor (core/health-monitor/): what an alarm that needs code work does.
    *  `record` (default): it files one "fix Walnut" task with the evidence, no session runs;

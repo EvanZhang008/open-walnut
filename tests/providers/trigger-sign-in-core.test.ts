@@ -13,7 +13,7 @@ import {
   SIGN_IN_FRESH_MS, SCRIPT_FILES_MAX, type SignInWatchIo,
 } from '../../src/providers/trigger-sign-in-core.js'
 import { triggersSetHash, validateTriggerDef, type TriggerDef } from '../../src/providers/trigger-check-core.js'
-import { checkDefOf, compileTriggerDefs, unreadableReports, type CheckJob } from '../../src/core/routines/trigger-push.js'
+import { checkDefOf, compileTriggerDefs, type CheckJob } from '../../src/core/routines/trigger-push.js'
 import { setTriggerSignIns, signInsForHost } from '../../src/core/routines/trigger-sign-ins.js'
 
 const SIGN_IN = { name: 'The work sign-in', check: 'probe-work', uses: ['planted-tool', '.planted/cookie'] }
@@ -38,7 +38,7 @@ function fakeIo(files: Record<string, string>, exits: Record<string, number | 't
   return { io, clock, probes, reads }
 }
 
-afterEach(() => { unreadableReports.forget(); setTriggerSignIns([]) })
+afterEach(() => { setTriggerSignIns([]) })
 
 describe('which checks read through a sign-in', () => {
   it('finds the script files a run line names, and the ones they name', () => {
@@ -178,9 +178,6 @@ describe('the wire', () => {
       { name: 'This machine and devhost', check: 'p4', uses: ['any-tool'], hosts: ['__local__', 'devhost'] },
       { name: 'Its own watcher', check: 'p5', uses: ['any-tool'], hosts: ['devhost', '__local__'], except: ['r-1'] },
     ])
-    unreadableReports.set(false)
-    expect(checkDefOf(job).signIns).toBeUndefined()
-    unreadableReports.set(true)
     expect(checkDefOf(job).signIns?.map((s) => s.name)).toEqual(['The work sign-in', 'This machine and devhost'])
     expect(signInsForHost('__local__')?.map((s) => s.name)).toEqual(['This machine and devhost', 'Its own watcher'])
     setTriggerSignIns([])
@@ -193,7 +190,6 @@ describe('the wire', () => {
       executor: { type: 'session', config: { target: 't-1', prompt: 'p' } }, check: { run: 'bash check.sh', host }, state: {},
     }) as unknown as CheckJob
     setTriggerSignIns([{ ...SIGN_IN, hosts: ['devhost'] }])
-    unreadableReports.set(true)
     // One set per machine, pushed for every alias that reaches it: no def of it may miss the sign-in.
     for (const aliases of [['devhost', 'old-devhost'], ['old-devhost', 'devhost']]) {
       const { triggers } = compileTriggerDefs([job('a', 'devhost'), job('b', 'old-devhost'), job('c', 'elsewhere')], aliases).payload

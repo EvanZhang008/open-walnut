@@ -496,7 +496,7 @@ defineOp({
       )
     }
     const result = (body?.result ?? {}) as {
-      parsed?: { warnings?: unknown; unreadable?: unknown } | null; wouldFire?: boolean; newItemCount?: number; error?: string | null
+      parsed?: { warnings?: unknown } | null; wouldFire?: boolean; newItemCount?: number; error?: string | null
       unreadable?: string
     }
     // A test of an armed trigger (id) is fixed on that trigger, never armed a second time.
@@ -505,13 +505,10 @@ defineOp({
     const repaired = warnings.length
       ? ` Walnut had to repair its output, so it still counts, but fix the script: ${warnings.join('; ')}.`
       : ''
-    // It could not read (trigger-unreadable-core.ts): said by the script, or read from what it wrote.
+    // Its script said it could not read (trigger-unreadable-core.ts).
     const unreadable = typeof result.unreadable === 'string' && result.unreadable ? result.unreadable : ''
-    const saidUnreadable = typeof result.parsed?.unreadable === 'string'
     const outcome = result.parsed && unreadable
-      ? saidUnreadable
-        ? `The script parsed and says it COULD NOT READ its source (${unreadable}). Armed (with trigger_unreadable_reports on), such a run shows as an error that never stops the trigger.${repaired}`
-        : `The script printed fire:false, but what it wrote says it COULD NOT READ its source (${unreadable}). Armed (with trigger_unreadable_reports on), Walnut reports such a run as an error, not as nothing changed.${repaired}`
+      ? `The script parsed and says it COULD NOT READ its source (${unreadable}). Armed, such a run shows as an error that never stops the trigger.${repaired}`
       : result.parsed
       ? result.wouldFire
         ? `The script parsed and WOULD fire now (${result.newItemCount ?? 0} new item(s)).${repaired}`
@@ -536,8 +533,6 @@ defineOp({
         ? `Fix the refused call in the script (the op's name, and its arguments as the op takes them), test again, and let the script fail (non-zero exit) when a walnut call fails, so it never reads as "nothing yet".`
       : !result.parsed
         ? 'Fix the script so its LAST stdout line is one JSON object with a boolean "fire", then test again.'
-      : unreadable && !saidUnreadable
-        ? 'Make the script say it itself: on a failed read print {"fire":false,"unreadable":"<why>"} (or exit non-zero for a broken script), never a bare fire:false, then test again.'
         : limit?.warning
           ? `Make it finish well inside its time limit (or pass a larger timeoutSeconds), test again, then ${armed
             ? `give trigger ${armed} the same timeoutSeconds with trigger_update (same id, nothing it saw is lost).`

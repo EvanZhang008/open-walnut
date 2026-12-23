@@ -25,7 +25,7 @@ import {
 } from './trigger-clock-core.js';
 import type { GatewayErrorCode } from './gateway-core.js';
 import { CHECK_CALL_REFUSED_OP } from './check-call-report.js';
-import { readFailureOf, unreadableErrorText, unreadableField } from './trigger-unreadable-core.js';
+import { unreadableErrorText, unreadableField } from './trigger-unreadable-core.js';
 import { dueField, type CheckDue } from './trigger-due-core.js';
 import { signInsKey, validateSignIns, type TriggerSignIn } from './trigger-sign-in-core.js';
 import { pathWithShim } from './own-walnut-first.js';
@@ -178,8 +178,8 @@ export interface TriggerDef {
   deliver?: TriggerDeliverSpec;
   /**
    * The server reads an unreadable report (trigger-unreadable-core.ts): a check run that could not
-   * read goes to it as an error that never counts toward the stop. Without it (an older server, or
-   * the trigger_unreadable_reports experiment off) such a run is the quiet run it always was.
+   * read goes to it as an error that never counts toward the stop. Without it (an older server)
+   * such a run is the quiet run it always was.
    */
   takesUnreadable?: true;
   /**
@@ -1183,16 +1183,15 @@ export function checkErrorOf(proc: CheckProcessResult, parsed: ParsedCheck | nul
 }
 
 /**
- * The error a quiet run reports because it could not read its source, or undefined: the script's
- * own `unreadable`, else a line it wrote about itself that says a sign-in or a credential failed
- * (trigger-unreadable-core.ts readFailureOf). Only for a def whose server reads the report, only a
- * run that printed `fire: false`. Redacted: the text travels as far as any check error.
+ * The error a quiet run reports because its script said it could not read its source
+ * (`unreadable`), or undefined. Only for a def whose server reads the report, only a run that
+ * printed `fire: false`. Redacted: the text travels as far as any check error.
  */
 export function unreadableOfRun(
-  def: Pick<TriggerDef, 'takesUnreadable'>, output: Pick<TriggerCheckOutput, 'fire' | 'unreadable'>, proc: Pick<CheckProcessResult, 'stdout' | 'stderrTail'>,
+  def: Pick<TriggerDef, 'takesUnreadable'>, output: Pick<TriggerCheckOutput, 'fire' | 'unreadable'>,
 ): string | undefined {
   if (def.takesUnreadable !== true || output.fire) return undefined;
-  const reason = output.unreadable ?? readFailureOf(proc.stdout, proc.stderrTail);
+  const reason = output.unreadable;
   return reason ? unreadableErrorText(redactSecrets(reason)) : undefined;
 }
 

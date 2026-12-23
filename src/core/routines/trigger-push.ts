@@ -27,7 +27,6 @@ import { DELIVER_PROMPT_MAX, FIRE_BUDGET_UNLIMITED, clampTimeoutSeconds, trigger
 import type { TriggerDef, TriggerDeliverSpec, TriggersConfigurePayload } from '../../providers/trigger-check-core.js';
 import { cloudModeSkipsJob } from '../cron/jobs.js';
 import type { CronJob } from '../cron/types.js';
-import { experimentCache } from '../experimental-cache.js';
 import { readTriggerSignIns, signInsForHost } from './trigger-sign-ins.js';
 import type { HostClocks } from './clock-placement.js';
 
@@ -62,9 +61,6 @@ export interface CompiledTriggers {
   /** The daemon refused it: what this set handed over comes back. */
   rejected?: () => Promise<void>;
 }
-
-/** trigger_unreadable_reports: the server reads an unreadable report, so each def says so (TriggerDef.takesUnreadable). */
-export const unreadableReports = experimentCache('trigger_unreadable_reports');
 
 /**
  * One stored job → one wire def. Returns null when the job is not a trigger for this host.
@@ -103,12 +99,12 @@ export function checkDefOf(job: CheckJob, aliases: readonly string[] = []): Trig
       ? { limits: { maxFiresPerDay: wireFireCap(job.check.maxFiresPerDay) } }
       : {}),
     ...(deliver ? { deliver } : {}),
-    // Last read value: compileTriggersForHost reads the switch before it compiles. An older daemon drops it.
-    ...(unreadableReports.now() ? { takesUnreadable: true as const } : {}),
+    // This server reads an unreadable report. An older daemon drops the field.
+    takesUnreadable: true,
   };
-  // The sign-ins its host's checks read through (trigger-sign-ins.ts), read before the compile; only
-  // with takesUnreadable, as the run they turn is an unreadable one. An older daemon drops the field.
-  const signIns = def.takesUnreadable ? signInsForHost([job.check.host || '__local__', ...aliases], job.id) : undefined;
+  // The sign-ins its host's checks read through (trigger-sign-ins.ts), read before the compile. An older
+  // daemon drops the field.
+  const signIns = signInsForHost([job.check.host || '__local__', ...aliases], job.id);
   if (signIns) def.signIns = signIns;
   return def;
 }
@@ -171,7 +167,6 @@ export async function compileTriggersForHost(
   const { getCronService } = await import('../../web/routes/cron.js');
   const service = getCronService();
   if (!service) return null;
-  await unreadableReports.on();
   await readTriggerSignIns();
   const aliases = aliasesOf(host, opts.sameDaemon);
   // The checks of this machine's own host row run on this machine's own daemon, and the row never connects, so no push of its

@@ -1,7 +1,7 @@
 /**
  * A check that could not read its source, on the real daemon (trigger-unreadable-core.ts,
  * daemon-trigger-runs.ts): under a def whose server reads it (`takesUnreadable`), a run that says
- * `unreadable`, or a quiet run whose own log says a sign-in failed, goes up as an error with
+ * `unreadable` goes up as an error with
  * `unreadable` (never counted: the daemon's own count stays 0), keeps the script's cursor, and the
  * host's state file never names the field; under a def without it the same run is the quiet run it
  * always was. trigger_test (triggers.test) says what an armed run would report.
@@ -158,16 +158,13 @@ describe.skipIf(!BUN)('a check that could not read, standalone daemon (bun)', ()
     // Five in a row and more: never counted on the host either.
     for (let i = 0; i < 6; i++) expect((await run('{"fire": false, "unreadable": true}')).consecutiveErrors).toBe(0)
 
-    // A script that still swallows it: read from what it wrote on stderr.
-    const swallowed = await run('{"fire": false}', 'the reviews API returned HTTP 401: Unauthenticated')
-    expect(swallowed).toMatchObject({ outcome: 'error', unreadable: true })
-    expect(swallowed.error).toContain('HTTP 401')
-    // A plain quiet run is quiet.
+    // A quiet run is quiet, whatever its log says.
+    expect(await run('{"fire": false}', 'the reviews API returned HTTP 401: Unauthenticated')).toMatchObject({ outcome: 'quiet', reason: 'fire-false' })
     expect(await run('{"fire": false}')).toMatchObject({ outcome: 'quiet', reason: 'fire-false' })
     expect((await run('{"fire": false}')).unreadable).toBeUndefined()
 
     // What trigger_test shows for it, whatever the def says.
-    const tested = await rpc(d, { cmd: 'triggers.test', check: { run: `echo 'token has expired' >&2; echo '{"fire": false}'`, timeoutSeconds: 30 } })
+    const tested = await rpc(d, { cmd: 'triggers.test', check: { run: `echo '{"fire": false, "unreadable": "token has expired"}'`, timeoutSeconds: 30 } })
     expect(tested.ok, JSON.stringify(tested)).toBe(true)
     expect(JSON.stringify(tested)).toContain('could not read: token has expired')
 

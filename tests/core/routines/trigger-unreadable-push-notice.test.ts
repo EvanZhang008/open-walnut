@@ -1,11 +1,11 @@
 /**
  * The two server ends of an unreadable check (trigger-unreadable-core.ts): the wire def says the
- * server reads the report only while the trigger_unreadable_reports experiment is on (an older
- * daemon drops the field; a daemon given no field keeps the quiet run it always had), and the
+ * server reads the report (an older daemon drops the field; a daemon given no field, by an older
+ * server, keeps the quiet run it always had), and the
  * notice its task reads says the watch is blind, why, and what to do.
  */
-import { describe, it, expect, afterEach } from 'vitest'
-import { checkDefOf, unreadableReports, type CheckJob } from '../../../src/core/routines/trigger-push.js'
+import { describe, it, expect } from 'vitest'
+import { checkDefOf, type CheckJob } from '../../../src/core/routines/trigger-push.js'
 import { buildUnreadableNotice } from '../../../src/core/routines/trigger-health.js'
 import { validateTriggerDef, triggersSetHash } from '../../../src/providers/trigger-check-core.js'
 
@@ -15,19 +15,14 @@ const job = {
   check: { run: 'bash check.sh', host: 'devhost' }, state: {},
 } as unknown as CheckJob
 
-afterEach(() => unreadableReports.forget())
-
 describe('the wire def', () => {
-  it('carries takesUnreadable only while the experiment is on, and the daemon keeps it', () => {
-    unreadableReports.set(false)
-    const off = checkDefOf(job)
-    expect(off.takesUnreadable).toBeUndefined()
-    unreadableReports.set(true)
+  it('carries takesUnreadable, and the daemon keeps it', () => {
     const on = checkDefOf(job)
+    const { takesUnreadable: _, ...off } = on
     expect(on.takesUnreadable).toBe(true)
     const v = validateTriggerDef(JSON.parse(JSON.stringify(on)))
     expect(v.ok && v.def.takesUnreadable).toBe(true)
-    // A flip moves the set's hash, so the host writes the set it now holds.
+    // A set pushed by an older server hashes apart, so the host writes the set it now holds.
     expect(triggersSetHash([on])).not.toBe(triggersSetHash([off]))
     // A def without the field hashes as it always did.
     expect(validateTriggerDef({ ...off, takesUnreadable: 'yes' }).ok && (validateTriggerDef({ ...off, takesUnreadable: 'yes' }) as any).def.takesUnreadable).toBeUndefined()

@@ -220,10 +220,7 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
   `could not read: <why>` in trigger_list and History, counts it toward no stop
   (the trigger goes on by itself once it reads again), keeps the `state` you
   print (print the one you got, unchanged, so the cursor never moves past what
-  was not read), and tells this task once when it has not read for 30 minutes. A quiet run
-  whose own log lines or extra JSON words say a sign-in or credential failed
-  ("401", "Unauthenticated", "token expired", "signed out") is read the same
-  way, but say it yourself: `trigger_test` shows `unreadable` for both. A
+  was not read), and tells this task once when it has not read for 30 minutes. A
   broken script (a bug, bad output) still exits non-zero.
 
 - **Must be told by a time (`due`).** A check that warns ahead of a time (an

@@ -417,7 +417,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       // A run that did not fire, of a check that reads through a sign-in the host says is out
       // (trigger-sign-in-core.ts): it could not read, whatever it printed. Asked before `now` is read,
       // as the probe may take a while; a script error with no sign-in out stays a script error.
-      const ranQuiet = !error && parsed.ok && !parsed.output.fire && !unreadableOfRun(entry.def, parsed.output, proc)
+      const ranQuiet = !error && parsed.ok && !parsed.output.fire && !unreadableOfRun(entry.def, parsed.output)
       const signedOut = (error && !callFault && !shellBroken) || ranQuiet ? await signedOutOf(entry.def) : undefined
       const now = Date.now()
       // A signed-out sign-in is told as could not read (below), never as the machine's.
@@ -502,7 +502,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       // It ran and said it could not read (trigger-unreadable-core.ts): an error no one counts. Its cursor
       // is kept as on any quiet run (applyCheckOutcome above); only a server that reads it hears it so.
       const unreadable = fire ? undefined
-        : unreadableOfRun(entry.def, output, proc) ?? (signedOut ? unreadableErrorText(signedOutReason(signedOut)) : undefined)
+        : unreadableOfRun(entry.def, output) ?? (signedOut ? unreadableErrorText(signedOutReason(signedOut)) : undefined)
       if (!fire) entry.state.lastCheck = unreadable
         ? {
           type: 'trigger.checked', id: entry.def.id, atMs: now, outcome: 'error', error: unreadable,
