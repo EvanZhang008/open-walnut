@@ -418,7 +418,8 @@ function resultReads(file: string): number {
   return codeLines(file).filter(([, l]) => {
     const typed = TYPED.test(l) && (/\.result\b/.test(l) || /\{[^}]*\bresult\b[^}]*\}\s*=/.test(l))
     if (ENGINE_FILE.test(file)) return typed
-    return typed || /\.result\b/.test(l.replace(NOT_THE_TURN, ''))
+    // turnAnswer reads the event's result with the reply before it (core/sessions/turn-answer.ts).
+    return typed || /\bturnAnswer(?:Parts)?\(/.test(l) || /\.result\b/.test(l.replace(NOT_THE_TURN, ''))
   }).length
 }
 
@@ -429,8 +430,8 @@ const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: strin
   'src/core/session-channel/host-resend.ts': { lines: 1, fine: 'hands the turn end to the retriers, which read only an error turn\'s text to tell its kind; nothing shows it' },
   // Three reads: the turn's words handed to the card write, at a turn's end and at a follow-up end
   // while work is still held open (org/reply-card.ts turnEndedWith reads the lines and shows
-  // nothing), and the last message a notice quotes, through noticeText.
-  'src/core/session-hooks/builtins.ts': { lines: 4, drops: 'noticeText' },
+  // nothing), and the last message a notice quotes, through noticeOfSaid.
+  'src/core/session-hooks/builtins.ts': { lines: 4, drops: 'noticeOfSaid' },
   'src/core/session-hooks/derive/session.ts': {
     lines: 5,
     fine: 'builds the session hooks\' payloads (a tool result, an error, the turn\'s words, a follow-up settle\'s own result text) and keys the words an end was read with (heardBefore: length and hash, nothing shown): a hook gets the words as the engine gave them, the tasks line and the turn marker too, and drops what it shows; the one in the repo that quotes them is builtins.ts above',
@@ -449,7 +450,7 @@ const TURN_READERS: Record<string, { lines: number; drops?: string; fine?: strin
   'src/core/triage/runs.ts': { lines: 2, fine: ERROR_TEXT },
   'src/providers/claude-code-session.ts': { lines: 1, fine: ERROR_TEXT },
   'src/web/routes/quick-main-follow.ts': { lines: 2, drops: 'stripInternalLines' },
-  'src/web/server.ts': { lines: 1, drops: 'stripInternalLines' },
+  'src/web/server.ts': { lines: 2, drops: 'stripInternalLines' },
   'src/web/session-event-sse.ts': { lines: 1, fine: 'a tool result\'s preview (session:tool-result) in a file that also names the turn end' },
 }
 
@@ -462,26 +463,26 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
   })
 
   it('each one calls a reader that drops the line, or says why its text needs none', () => {
-    const readers = /^(?:stripInternalLines|stripCardTags|readCardTags|splitInternalLines|noticeText)$/
+    const readers = /^(?:stripInternalLines|stripCardTags|readCardTags|splitInternalLines|noticeOfSaid)$/
     for (const [file, row] of Object.entries(TURN_READERS)) {
       expect(!!row.drops !== !!row.fine, file).toBe(true)
       if (!row.drops) { expect(row.fine!.length, file).toBeGreaterThan(40); continue }
       expect(row.drops, file).toMatch(readers)
       expect(read(file), `${file} no longer calls ${row.drops}`).toMatch(new RegExp(`\\b${row.drops}\\(`))
     }
-    // noticeText is the notice's quote, which part 3 holds to the card line.
-    expect(read('src/core/sessions/session-request-notify.ts')).toMatch(/export (?:async )?function noticeText\(/)
+    // noticeOfSaid is the notice's quote, cut by clipNoticeMessage, which part 3 holds to the card line.
+    expect(read('src/core/sessions/session-request-notify.ts')).toMatch(/export function noticeOfSaid\([\s\S]{0,400}clipNoticeMessage\(/)
   })
 
   it('the text each dropping file hands on has no card line: the title model\'s answer, a push, the quick answer', () => {
     const lines = (file: string) => codeLines(file).map(([, l]) => l)
     // The read and the strip are one expression, or the strip is the next thing done to the value read.
-    expect(lines('src/core/sessions/thread-title.ts').some((l) => l.includes('answer: stripInternalLines(data.result ?? \'\')'))).toBe(true)
-    expect(lines('src/core/sessions/thread-takeaway.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(data.result)'))).toBe(true)
-    expect(lines('src/core/push-notification.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(data.result)'))).toBe(true)
+    expect(lines('src/core/sessions/thread-title.ts').some((l) => l.includes('answer: stripInternalLines(turnAnswer(data))'))).toBe(true)
+    expect(lines('src/core/sessions/thread-takeaway.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(turnAnswer(data))'))).toBe(true)
+    expect(lines('src/core/push-notification.ts').filter((l) => /\.result\b/.test(l)).every((l) => l.includes('stripInternalLines(turnAnswer(data))'))).toBe(true)
     expect(lines('src/web/server.ts').some((l) => l.includes('stripInternalLines(rawResult)'))).toBe(true)
     expect(lines('src/web/routes/quick-main-follow.ts').some((l) => l.includes('stripInternalLines(text.trim() ? text : result)'))).toBe(true)
-    expect(lines('src/core/session-hooks/builtins.ts').some((l) => l.includes('noticeText(lastMessage)'))).toBe(true)
+    expect(lines('src/core/session-hooks/builtins.ts').some((l) => l.includes('noticeOfSaid(turnAnswerParts('))).toBe(true)
     // Its other reads are the card write's own: the words go to the reader of the lines and nowhere else.
     const reads = lines('src/core/session-hooks/builtins.ts').filter((l) => /\bp\.result\b/.test(l))
     // The turn's end, a withheld end and a late end (org/turn-end-late.ts).
