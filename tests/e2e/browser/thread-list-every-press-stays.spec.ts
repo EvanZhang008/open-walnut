@@ -30,15 +30,15 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const STILLS = process.env.OLDLIST_STILLS ?? 'test-results/thread-list-every-press'
 const made: string[] = []
-type How = 'follow-up' | 'ack' | 'snooze' | 'snooze-undo' | 'resnooze' | 'approval' | 'follow-fail' | 'news' | 'box-follow' | 'box-follow-long' | 'box-follow-join' | 'his-message' | 'resort' | 'rename'
+type How = 'follow-up' | 'ack' | 'snooze' | 'snooze-undo' | 'resnooze' | 'approval' | 'follow-fail' | 'news' | 'box-follow' | 'box-follow-long' | 'box-follow-keys' | 'box-follow-join' | 'his-message' | 'resort' | 'rename'
 const WIDTHS = [1440, 800, 390] as const
-const HOWS: readonly How[] = ['follow-up', 'ack', 'snooze', 'snooze-undo', 'resnooze', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'his-message', 'resort', 'rename']
+const HOWS: readonly How[] = ['follow-up', 'ack', 'snooze', 'snooze-undo', 'resnooze', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'his-message', 'resort', 'rename']
 /** The stay's two rules for news (the lead, 2026-12-10), walked at 800 px only. */
 const AT_800: ReadonlySet<How> = new Set(['his-message', 'resort', 'rename'])
 /** Threads he acknowledged, their answers read: the card's own Follow up field, no box of its own. */
-const FOLLOWS: ReadonlySet<How> = new Set(['follow-up', 'ack', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'resort', 'his-message', 'rename'])
+const FOLLOWS: ReadonlySet<How> = new Set(['follow-up', 'ack', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'resort', 'his-message', 'rename'])
 /** Leads whose session his words go to (a Follow up, a choice). */
-const SESSIONS: ReadonlySet<How> = new Set(['follow-up', 'ack', 'snooze-undo', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-join', 'his-message', 'resort', 'rename'])
+const SESSIONS: ReadonlySet<How> = new Set(['follow-up', 'ack', 'snooze-undo', 'approval', 'follow-fail', 'news', 'box-follow', 'box-follow-long', 'box-follow-keys', 'box-follow-join', 'his-message', 'resort', 'rename'])
 const leads = new Map<string, { project: string; lead: string; below: string; ids: [string, string, string]; until?: string }>()
 const keyOf = (width: number, how: How) => `${width}-${how}`
 /**
@@ -71,7 +71,7 @@ test.beforeAll(async ({ request }) => {
   for (const width of WIDTHS) {
     for (const how of HOWS) {
       i++
-      if (AT_800.has(how) && width !== 800) continue
+      if ((AT_800.has(how) && width !== 800) || (how === 'box-follow-keys' && width !== 1440)) continue
       const project = `Orchard ${how} ${width} ${STAMP}`
       const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard work ${i} ${STAMP}`, project, source: 'local' })).task.id
       made.push(below)
@@ -98,7 +98,7 @@ test.beforeAll(async ({ request }) => {
               ? [{ id: tm(n), at: at(60), text: `Is the ${tree} pruned?`, via: 'chat', readAt: at(20), answer: { text: `The ${tree} is pruned; the cuts are sealed.`, at: at(17) } },
                   { id: tm(n + 5), at: at(25), text: `Is the ${tree} fed?`, via: 'follow-up', readAt: at(20), answer: { text: `The ${tree} is fed with compost.`, at: at(15) } },
                   { id: tm(n + 7), at: at(22), text: `Is the ${tree} watered?`, via: 'follow-up', readAt: at(20), answer: { text: `The ${tree} is watered at dawn.`, at: at(12) } }]
-              : (how === 'box-follow' || how === 'box-follow-long') && n === 1
+              : (how === 'box-follow' || how === 'box-follow-long' || how === 'box-follow-keys') && n === 1
               // Two answers he has not read: each a box with its own Follow up field (threads_box_input).
               ? [{ id: tm(n), at: at(60), text: `Is the ${tree} pruned?`, via: 'chat', readAt: at(20), answer: { text: `The ${tree} is pruned; the cuts are sealed.`, at: at(30 + n) } },
                   { id: tm(n + 5), at: at(25), text: `Is the ${tree} fed?`, via: 'follow-up', readAt: at(20), answer: { text: `The ${tree} is fed with compost.`, at: at(15) } }]
@@ -128,7 +128,7 @@ test.afterAll(async ({ request }) => {
 async function open(page: Page, width: number, how: How, off: readonly string[] = []): Promise<{ rail: Locator; ids: [string, string, string]; lead: string; below: string; until?: string }> {
   const l = leads.get(keyOf(width, how))!
   // A phone has no sidebar: the Org page is opened wide, then the window narrowed.
-  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, PROD, [...off])
+  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, how === 'box-follow-keys' ? [...PROD, 'threads_keys_below'] : PROD, [...off])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -685,10 +685,13 @@ for (const width of WIDTHS) {
   // more in the field at every width, so the field is taller at his Send than when it is empty: the pressed
   // box keeps that height from his Send while its stay is drawn (2026-12-12: at 390 px two lines of words
   // shrank 20 px for four frames).
-  for (const long of [false, true]) test(`${width} px: his Follow up from the card's field greys the box it files under and is a new box at the card's end at once, the focus kept, nothing above that box moving${long ? ', words of three lines or more' : ''}`, async ({ page }) => {
+  // `keys`: the same with every message's keys at its foot (threads_keys_below), where a message he acknowledged is one line.
+  // At 1440 only: in a narrower list that look pins no field (70482891cf), and the field he typed in holds its place instead of the card.
+  for (const [how, more] of [['box-follow', ''], ['box-follow-long', ', words of three lines or more'], ...(width === 1440 ? [['box-follow-keys', ', its keys at the bottom'] as const] : [])] as const) test(`${width} px: his Follow up from the card's field greys the box it files under and is a new box at the card's end at once, the focus kept, nothing above that box moving${more}`, async ({ page }) => {
     // Each its own card (`box-follow-long`): the short case's words stay on its card as a new box waiting for
     // an answer, so a second press there joined that question (2026-12-13, round z: red in the whole file only).
-    const { ids: [, pressed, next] } = await open(page, width, long ? 'box-follow-long' : 'box-follow')
+    const { ids: [, pressed, next] } = await open(page, width, how)
+    const long = how === 'box-follow-long'
     const card = await openCard(page, pressed)
     const own = card.locator('.org-thread-follow.is-card-field')
     const field = own.getByTestId('org-thread-follow-input')
@@ -735,10 +738,10 @@ for (const width of WIDTHS) {
     expect({ card: drift.card, gone: drift.gone, view: drift.view }, 'the card\'s top, in the list and in the window (px, every frame for 4 s)').toEqual({ card: 0, gone: 0, view: 0 })
     expect(drift.next, 'the card below moves only by the card\'s growth').toBeLessThanOrEqual(drift.height)
     expect(await page.evaluate(() => (window as unknown as { __boxDrift: Record<string, number> }).__boxDrift), 'the box he pressed in: its top and height (px, every frame for 4 s)').toEqual({ top: 0, height: 0, gone: 0 })
-    await still(page, `${width}-box-follow-1-stay`)
+    await still(page, `${width}-${how}-1-stay`)
     expect(await endTimer(page)).toBeGreaterThan(0)
     await expect(page.locator(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${pressed}"]`).filter({ hasText: words }).first(), 'his words drawn once the stay ends').toBeVisible({ timeout: 10_000 })
-    await still(page, `${width}-box-follow-2-after`)
+    await still(page, `${width}-${how}-2-after`)
   })
 
   // His words from the card's one field, then more while that question of his still waits (main's rule merges them

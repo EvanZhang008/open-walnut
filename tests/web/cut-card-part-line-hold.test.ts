@@ -61,7 +61,7 @@ beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>')
   Object.assign(globalThis, {
     window: dom.window, document: dom.document, Node: dom.window.Node, NodeFilter, HTMLElement: dom.window.HTMLElement,
-    getComputedStyle: (e: Element) => ({ position: e.getAttribute('data-position') ?? 'static' }),
+    getComputedStyle: (e: Element) => ({ position: e.getAttribute('data-position') ?? 'static', bottom: e.getAttribute('data-bottom') ?? 'auto' }),
   })
   Object.assign(document, { createRange: () => new FakeRange(), createTreeWalker: treeWalker })
 })
@@ -128,6 +128,23 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     card.at.height += 60
     expect(partSeen(held)?.moved).toBe(0)
     expect(cutReadTop(-900, 1200, 1260, 400, false, partSeen(held))).toBe(-900)
+  })
+
+  // 2026-12-23, 800 px: his Follow up filed his words above the field he typed them in, pinned at the list's
+  // bottom, and holding that field scrolled his card 54 px up.
+  it('a field pinned at the bottom of the view is no part to hold, the box above it is; at its own place, the card ending in view, it is', () => {
+    const card = el('div', 'org-thread', -30, 445)
+    const entry = el('div', 'org-thread-entry', 133, 121)
+    const field = el('div', 'reply-composer', 262, 68)
+    const row = el('div', null, 262, 68)
+    row.setAttribute('data-position', 'sticky')
+    row.setAttribute('data-bottom', '32px')
+    row.appendChild(field)
+    card.append(entry, row)
+    list(card, 362)
+    const look = { parts: PARTS, pressed: [field] }
+    expect(lookedPart(card, look, 0, 362).part).toBe(entry)
+    expect(lookedPart(card, look, 0, 420).part).toBe(field)
   })
 
   // Review of 9bceb9f2 round 2 (F3): the stay label (stay-label.tsx, thread-ack-stay.css: position

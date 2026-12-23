@@ -31,23 +31,25 @@ import { focusLabel, ownLabelIn } from './ack-stay-focus';
  * greyed thing is one box still has the key. It fits the foot at every width because the label is in
  * the foot's flow there and its word gives way to its check mark (thread-ack-stay.css, "A box's foot").
  */
-export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
+export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean; followed: boolean } {
   // Only a box the stay greys, or whose label is the card's, reads the stay: the others draw nothing as each press moves its end.
   const mine = useAckStaysOf((all) => boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
   const m = useAckStaysFor(mine ? threadId : '');
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
-  const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
+  const followed = boxFollowed(m, threadId, ackId);
+  const word = choseWordOf(m, threadId, ackId) ?? (followed ? FOLLOWED_WORD : ACK_WORD);
   const undo = useContext(AckUndoContext);
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
   if (!!ackId && cardLabelBox(m, threadId) === ackId) {
     const card = !!undo && !!undoOf(m, threadId);
-    return { attrs: {}, label: <BoxStayLabel scope={CARD_ROWS} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false };
+    return { attrs: {}, label: <BoxStayLabel scope={CARD_ROWS} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false, followed };
   }
   return {
     attrs: on ? { ...STAY_GREYED, 'data-ack-until': String(m.deadline) } : {},
     label: on ? <BoxStayLabel scope={ENTRY_ROWS} word={word} final={!can && ackId !== undefined && pressFinal(m, threadId, ackId)} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} /> : null,
     on,
+    followed,
   };
 }
 

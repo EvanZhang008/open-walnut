@@ -154,7 +154,14 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     const b = p.getBoundingClientRect();
     return { top: b.top - edge, bottom: b.bottom - edge, pressed: look.pressed.includes(p) };
   });
-  const i = heldPartIndex(at, r.top - edge, r.bottom - edge, view);
+  let i = heldPartIndex(at, r.top - edge, r.bottom - edge, view);
+  // A part pinned at the box's bottom stands where the box puts it, not where the row does: held, it scrolled the
+  // card he typed in by what came in above it (2026-12-23: 54 px at 800, his Follow up). Another holds.
+  while (i >= 0 && r.bottom > edge + view && pinnedBelow(list[i]!, row)) {
+    list.splice(i, 1);
+    at.splice(i, 1);
+    i = heldPartIndex(at, r.top - edge, r.bottom - edge, view);
+  }
   const part = i >= 0 ? list[i]! : null;
   const holds: PartHold[] = [];
   if (part) {
@@ -168,6 +175,19 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   const mid = (Math.max(edge, r.top) + Math.min(edge + view, r.bottom)) / 2;
   const f = foot.getBoundingClientRect();
   return { part, foot: f.top <= mid && mid < f.bottom, holds };
+}
+
+/**
+ * Whether `part` of `row` is pinned at the bottom of the box's view, or in what is (a Threads card's field,
+ * in sight under a card longer than the list). Asked while the row ends below the view: with its end in
+ * view the part stands at its own place, a part as any other.
+ */
+function pinnedBelow(part: Element, row: Element): boolean {
+  for (let el: Element | null = part; el && el !== row; el = el.parentElement) {
+    const s = getComputedStyle(el);
+    if (s.position === 'sticky' && s.bottom !== 'auto') return true;
+  }
+  return false;
 }
 
 /** The last part of `row` drawn in its flow, looked for inside a part that is all of it (a card drawn as one ask card); null when it has none or one only. */

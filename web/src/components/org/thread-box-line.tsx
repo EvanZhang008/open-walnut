@@ -16,7 +16,6 @@ import { boxReplyDraftKey } from './thread-box-draft';
 import { cardGreyed } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { useKeptUnder, useOpenAtPress } from './folded-at-ack';
-import { useKeysBelow } from './keys-below';
 import { AtPressRoot, useBoxStay } from './stay-label';
 import { ENTRY_ROWS } from './leave-motion-names';
 import type { CardBox } from './thread-card-boxes-model';
@@ -26,14 +25,15 @@ import { useStayHeld } from './ConversationStatus';
 /** More words than any line holds: the line cuts them itself. */
 const WORDS = 40;
 
-export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, children }: {
+export function BoxLine({ b, t, now, folds, quiet: isQuiet, status, starts = false, children }: {
   b: CardBox<OrgThreadMessage>; t: OrgThread; now: number; quiet: boolean; status: ReactNode;
+  /** Its messages are one line each here (threads_keys_below, never the compact card): elsewhere the one he acknowledged stays greyed as it was. */
+  folds: boolean;
   /** Open till he folds it: the card has no other message to show. */
   starts?: boolean;
   /** The message whole; `fold`: its way back to the line, none on one that is never folded. */
   children: (fold: ReactNode) => ReactNode;
 }) {
-  const below = useKeysBelow();
   const mark = useRef<HTMLElement>(null);
   const stay = useBoxStay(t.id, b.ack?.id, b.ack?.at);
   const wrote = () => !!shownDraft(boxReplyDraftKey(t.id, b.key)).trim();
@@ -41,8 +41,9 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, chi
   // The card's last message: its press greys the card whole a moment later, and a card kept open for words of his keeps this line.
   const cardHeld = useAckStaysOf((m) => cardGreyed(m, t.id));
   const line = useRef(false);
-  // threads_keys_below off: the message he acknowledges greys whole, in place, as it always did.
-  const acked = below && (stay.on ? !openAt : line.current && cardHeld);
+  // His Follow up keeps the message whole till the stay ends: his words land under it as it greys, and folded then
+  // it moved the card he typed in (77 px at 390).
+  const acked = folds && (stay.on ? line.current || !(openAt || stay.followed) : line.current && cardHeld);
   line.current = acked;
   useKeptUnder(acked, mark);
   const quiet = useStayHeld(t.id, isQuiet) || acked;
@@ -55,7 +56,7 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, starts = false, chi
   }
   const at = b.asked ?? b.at;
   return (
-    <li className="thread-folded" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-folded="" {...stay.attrs} {...(acked ? STAY_GREYED : {})}>
+    <li className="thread-folded" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-ack-id={b.ack ? b.ackId : undefined} data-folded="" {...stay.attrs} {...(acked ? STAY_GREYED : {})}>
       <AtPressRoot scope={ENTRY_ROWS}>
       <i ref={mark} hidden />
       <DisclosureButton expanded={whole} block className="thread-folded-key" data-testid="org-thread-box-line" {...STAY_LIVE} onClick={turn}
