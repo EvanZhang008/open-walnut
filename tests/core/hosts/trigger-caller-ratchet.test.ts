@@ -14,6 +14,7 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { daemonAreaModules } from '../../helpers/daemon-runtime-text.js'
+import { HOST_SHELL_CONTROL } from '../../../src/providers/trigger-check-core.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -87,6 +88,7 @@ describe('every task-only host route is one a check reaches', () => {
  */
 const NOT_A_TRIGGER_CHECK: Record<string, string> = {
   runSignInProbe: 'a sign-in\'s probe from the user\'s config (trigger-sign-in-core.ts): it says signed in or out by its exit, for no trigger',
+  hostShellBroken: 'the control beside a failed check (HOST_SHELL_CONTROL, a fixed line that calls no `walnut`): it asks whether the host runs any command, once for all the checks that failed together, so it is no one trigger\'s',
 }
 
 describe('every check the daemon starts carries its run\'s token', () => {
@@ -103,5 +105,11 @@ describe('every check the daemon starts carries its run\'s token', () => {
     }
     expect(total, 'the daemon runs checks').toBeGreaterThanOrEqual(2)
     expect(bare, 'a check started here has no token (trigger-check-core.ts checkCallers)').toEqual([])
+  })
+
+  it('the host\'s control calls no `walnut`, so it needs no token', () => {
+    // Its reason in the list above holds only while this is the whole of what it runs.
+    expect(HOST_SHELL_CONTROL).toBe('env sh -c :')
+    expect(read('src/providers/daemon-trigger-runs.ts')).toMatch(/runCheckProcess\(\{ run: HOST_SHELL_CONTROL, /)
   })
 })
