@@ -37,6 +37,7 @@ import { anchorRanges, escapedTagAttrRanges, linkBareTaskIds, splitHtml, type Ba
 import { idAnchor, idHref, linkAgentIds, type IdLinkKinds } from './id-links';
 import { ensureReadableText, withReadableInk } from './html-contrast';
 import { asModelMarkup, holdMarkupInBox } from './model-markup-box';
+import { PARAGRAPH_CLASS, plainRender } from './plain-render';
 import { taskPath } from './task-path';
 import { beginCodeBlockRender, highlightCodeBlocks, renderCodeBlockFrame } from './code-block';
 import { projectDisplayName } from './project-display';
@@ -383,8 +384,7 @@ export function renderImageBlock(imgPath: string, captionText: string): string {
  */
 let fileLinkRenderCtx: { cwd?: string; host?: string; inlineImages?: boolean; idKinds?: IdLinkKinds } | null = null;
 
-/** The class a render with `paragraphClass` puts on each of its paragraphs (RenderMarkdownOptions). */
-export const PARAGRAPH_CLASS = 'md-para';
+export { PARAGRAPH_CLASS };
 
 let paragraphRenders = 0;
 
@@ -2194,7 +2194,8 @@ export function renderMarkdownWithRefs(
     // shape, not the exotic one.
     // asModelMarkup: every class, id, name and data attribute the model wrote is renamed
     // into its own namespace, so no app selector matches it (utils/model-names.ts).
-    html = withReadableInk(() => asModelMarkup(() => withParagraphClass(opts?.paragraphClass === true, () => DOMPurify.sanitize(parsed, {
+    // Words alone need no sanitizer: plainRender hands back the bytes it would (plain-render.ts).
+    html = (DOMPurify.isSupported ? plainRender(parsed, opts?.paragraphClass === true) : null) ?? withReadableInk(() => asModelMarkup(() => withParagraphClass(opts?.paragraphClass === true, () => DOMPurify.sanitize(parsed, {
       ADD_ATTR: SANITIZE_ATTRS,
       ...(opts?.boardText ? {
         ALLOWED_TAGS: ['p', 'br', 'ul', 'ol', 'li', 'pre', 'code', 'blockquote', 'strong', 'em', 'del', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'],

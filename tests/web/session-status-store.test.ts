@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SESSION_ENGINE_IDS } from '../../src/core/types';
+import { log } from '../../web/src/utils/log';
 import {
   SessionStatusStore,
   type SessionStatusSnapshot,
@@ -405,6 +406,29 @@ describe('SessionStatusStore', () => {
       status: { ...status(2), activity: undefined },
     })).toBe('rejected-invalid');
     expect(store.getStatus('provider-session-1')).toBeNull();
+  });
+
+  it('says a task list it refused in one line, not a line per session', () => {
+    // A page load seeds the list over snapshots already held: a warning per session was 60 ms of the
+    // Board's open and a line each in the server's log (2026-12-22).
+    const store = new SessionStatusStore();
+    const ids = Array.from({ length: 40 }, (_, i) => `provider-session-${i + 1}`);
+    for (const id of ids) store.applyVersioned(status(3, { sessionId: id }), 'ws');
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => undefined);
+    try {
+      const list = ids.map((id, i) => ({ id: `task-${i}`, session_id: id, session_status: { process_status: 'running' } }));
+      store.seedTaskList(list);
+      expect(warn.mock.calls.map((c) => [c[0], (c[2] as { sessions?: number }).sessions])).toEqual([['session-status', 40]]);
+      // Said once per session: the next poll of the same list is quiet.
+      store.seedTaskList(list);
+      expect(warn).toHaveBeenCalledTimes(1);
+      // A single record still names its session.
+      store.seedSessionRecord({ claudeSessionId: ids[0], process_status: 'running' });
+      expect(warn.mock.calls[1]?.[2]).toMatchObject({ sessionId: ids[0], source: 'rest:session' });
+    } finally {
+      warn.mockRestore();
+    }
+    expect(store.getStatus(ids[0]!)).toMatchObject({ process_status: 'idle', statusRevision: 3 });
   });
 
   it('does not admit pending UI or ACP runtime identities', () => {

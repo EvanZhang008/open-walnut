@@ -1,10 +1,11 @@
 /**
- * A time's words are written once per instant (src/core/time-words.ts `written`): every thread card,
- * task row and hover title writes the same few times again on every draw, and the engine's date
- * formatting builds a new formatter on each call.
+ * A time's words are put together by hand (src/core/time-words.ts), never by the engine's date
+ * formatting, which builds a new formatter on each call: every thread card, task row and hover title
+ * writes a few times on every draw.
  *
  * 2026-12-11, his data on a dev copy: 2 minutes of the Org page under live traffic spent 6.9 s in
- * clockTime, fullTime and dayDate (CardBoxRow's foot and title, ThreadCard, SectionCard's title).
+ * clockTime, fullTime and dayDate. 2026-12-22: words kept per instant still cost a 60 card Board's
+ * open 28 ms, as each of its times was new to the page.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clockTime, dayDate, fullTime, pointInTime } from '../../web/src/utils/time';
@@ -16,19 +17,35 @@ afterEach(() => {
   else process.env.TZ = ZONE_WAS;
 });
 
-describe('time words written once per instant', () => {
-  it('asks the engine once for a time drawn again', () => {
-    const time = vi.spyOn(Date.prototype, 'toLocaleTimeString');
-    const date = vi.spyOn(Date.prototype, 'toLocaleDateString');
-    const at = '2026-12-09T21:40:12.000Z';
-    const first = [clockTime(at), clockTime(at, { seconds: true }), fullTime(at), dayDate(at, { now: Date.parse('2026-12-11T12:00:00Z') })];
-    const asked = time.mock.calls.length + date.mock.calls.length;
-    expect(asked).toBeGreaterThan(0);
+describe('time words written without the engine\'s date formatting', () => {
+  it('never asks the engine, for a time new to the page or drawn again', () => {
+    const asked = [
+      vi.spyOn(Date.prototype, 'toLocaleTimeString'), vi.spyOn(Date.prototype, 'toLocaleDateString'),
+      vi.spyOn(Date.prototype, 'toLocaleString'), vi.spyOn(Intl, 'DateTimeFormat'),
+    ];
+    const now = Date.parse('2026-12-11T12:00:00Z');
     for (let i = 0; i < 50; i++) {
-      expect([clockTime(at), clockTime(at, { seconds: true }), fullTime(at), dayDate(at, { now: Date.parse('2026-12-11T12:00:00Z') })]).toEqual(first);
-      pointInTime(at, { now: Date.parse('2026-12-11T12:00:00Z') });
+      const at = Date.parse('2026-12-09T21:40:12.000Z') + (i % 25) * 3_600_000;
+      expect([clockTime(at), clockTime(at, { seconds: true }), fullTime(at), dayDate(at, { now }), pointInTime(at, { now })]).not.toContain('');
     }
-    expect(time.mock.calls.length + date.mock.calls.length, 'engine calls for the same instants drawn 50 more times').toBe(asked);
+    expect(asked.map((s) => s.mock.calls.length)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('writes the words the engine writes, for every month, weekday, hour and a clock change', () => {
+    const plain = (s: string) => s.replace(/[\u202f\u00a0]/g, ' ');
+    for (const zone of ['UTC', 'America/Los_Angeles', 'Asia/Kolkata', 'Pacific/Auckland']) {
+      process.env.TZ = zone;
+      // 700 steps of 13 h 7 min 11 s from early 2025: over a year, each hour and both clock changes.
+      for (let i = 0; i < 700; i++) {
+        const d = new Date(Date.UTC(2025, 0, 1) + i * 47_231_000);
+        const said = `${zone} ${d.toISOString()}`;
+        expect(clockTime(d), said).toBe(plain(d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })));
+        expect(clockTime(d, { seconds: true }), said).toBe(plain(d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' })));
+        expect(dayDate(d, { dated: true, now: d.getTime() }), said).toBe(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+        expect(dayDate(d, { dated: true, now: Date.UTC(2030, 5, 1) }), said).toBe(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }));
+        expect(fullTime(d), said).toBe(`${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}, ${clockTime(d)}`);
+      }
+    }
   });
 
   it('keeps each form apart: seconds, the year, the weekday', () => {

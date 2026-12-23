@@ -381,6 +381,8 @@ export class SessionStatusStore {
   private statuses = new Map<string, StoredSessionStatus>();
   /** session+source pairs whose legacy-input rejection was already logged. */
   private legacyRejectWarned = new Set<string>();
+  /** The first such rejections of the running bulk apply, counted per source: one line at its end. */
+  private bulkLegacyRefused = new Map<SessionStatusSource, number>();
   private aliases = new Map<string, string>();
   /** Settings every surface must show now — see SessionSettingsPatch. */
   private settings = new Map<string, SessionSettingsEntry>();
@@ -692,11 +694,13 @@ export class SessionStatusStore {
       // Expected steady-state: every task/task-list poll re-seeds legacy
       // fields for sessions that already hold a versioned WS snapshot. Warn
       // once per session+source; repeating it turned page load into hundreds
-      // of console lines (each forwarded to the server log — real overhead).
+      // of console lines (each forwarded to the server log — real overhead). In a bulk apply
+      // they are one line for the whole list: a line each still cost 60 ms of the Board's open.
       const warnKey = `${canonicalId}:${source}`;
       if (!this.legacyRejectWarned.has(warnKey)) {
         this.legacyRejectWarned.add(warnKey);
-        log.warn('session-status', 'rejected unversioned input after versioned snapshot (once per session+source)', {
+        if (this.bulkDepth > 0) this.bulkLegacyRefused.set(source, (this.bulkLegacyRefused.get(source) ?? 0) + 1);
+        else log.warn('session-status', 'rejected unversioned input after versioned snapshot (once per session+source)', {
           sessionId: canonicalId,
           revision: current.statusRevision,
           source,
@@ -1005,6 +1009,12 @@ export class SessionStatusStore {
       apply();
     } finally {
       this.bulkDepth--;
+      if (this.bulkDepth === 0) {
+        for (const [source, sessions] of this.bulkLegacyRefused) {
+          log.warn('session-status', 'rejected unversioned input after versioned snapshots (once per session+source)', { source, sessions });
+        }
+        this.bulkLegacyRefused.clear();
+      }
       if (this.bulkDepth === 0 && this.bulkEmitPending) {
         this.bulkEmitPending = false;
         this.emit();
