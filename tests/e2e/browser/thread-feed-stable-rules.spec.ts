@@ -582,9 +582,11 @@ test('R3, at the very top with the pointer on the second card: the first card gr
   expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
   // The first card is written live, longer each time (a change of size only: the same rows above his).
   const h0 = (await page.locator(sel(box, first)).boundingBox())!.height
+  // Longer than any reply a case above wrote on it (the press case writes 12 lines on a card of this list).
+  const lines0 = 16
   const moved = worstMove(page, box, [second], 5_000)
   for (let k = 1; k <= 5; k++) {
-    await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${first}`, { reply: longReply(90 + k, 4 + 3 * k), state: 'answered' }, lead.sid)
+    await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${first}`, { reply: longReply(90 + k, lines0 + 3 * k), state: 'answered' }, lead.sid)
     await expect.poll(async () => (await page.locator(sel(box, first)).boundingBox())!.height, { timeout: 10_000 }).toBeGreaterThan(h0 + 30 * k)
   }
   expect(await moved).toBeLessThanOrEqual(TOLERANCE)
