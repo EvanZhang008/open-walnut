@@ -55,6 +55,14 @@ function gatedOpens(file: string): string[] {
 }
 
 describe('a view opened on request is shown, never only toggled', () => {
+  it('a view closed by its own tab stays full screen; only the pane\'s Close after Show all gives the column back', () => {
+    const src = fs.readFileSync(PANEL, 'utf8')
+    const body = (name: string) => { const at = src.indexOf(`const ${name} = use`); return src.slice(at, src.indexOf('\n  }, [', at)) }
+    expect(body('toggleView')).not.toMatch(/exitFullscreen/)
+    expect(body('closeThreadsPane')).toMatch(/if \(fromColumn\) exitFullscreen\(\)/)
+    expect(src).toMatch(/onClose: closeThreadsPane \}/)
+  })
+
   it('no web source opens a view behind an activeView check of its own', () => {
     const hits = sources(root).flatMap(gatedOpens)
     expect(hits, 'open it with showView (SessionPanel.tsx): a view kept from an earlier visit reads as open and is not on screen').toEqual([])

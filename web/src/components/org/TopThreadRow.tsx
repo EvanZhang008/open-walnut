@@ -33,7 +33,7 @@ interface TopThreadRowProps {
   /** The key to a decision held on another thread, when there is one: drawn short when its words leave no room. */
   elsewhere?: (short: boolean) => ReactNode;
   /** What he just answered on another card, or that it was not sent (top-onward.tsx): in the title's place. */
-  note?: ReactNode;
+  note?: { key: ReactNode; word: string; refused: boolean };
   /** What the row holds besides the title (its page, counts and the key's words): a change fits the row again. */
   fit: string;
   /** What the card's Show all opens today: the thread whole in the Threads view. */
@@ -53,6 +53,8 @@ export function TopThreadRow({ t, pager, counts, elsewhere, note, fit, onShowAll
   // A key that lost its words says them in the family's tooltip (hover-tip.ts), as its name does.
   useEffect(installHoverTip, []);
   // The parts a level hides are hidden by the CSS (data-fit); the level names the keys that lose their words.
+  // An answer that was not sent is said by the key itself where the row has no room for its words.
+  const named = note?.refused ? `${note.word}: ${t.title}` : t.title;
   // Open, the card right under it says the title: the row says it once more nowhere (2026-12-23, a reader who had not seen it).
   const wordless = open || !!note || level >= ROW_LEVELS.indexOf('no-words');
   return (
@@ -62,11 +64,11 @@ export function TopThreadRow({ t, pager, counts, elsewhere, note, fit, onShowAll
         {/* A disclosure (standard.md, Choice controls): the card it shows floats right under it. No
             aria-haspopup: that is a menu key's mark, whose open look is the accent pill. */}
         <DisclosureButton ref={titleRef} expanded={open} className="top-row-title" data-testid="top-thread-row-title"
-          {...(open ? { 'aria-controls': floatId } : {})} {...(wordless ? { 'aria-label': t.title, 'data-hover-tip': t.title } : {})} onClick={() => onOpen(!open)}>
-          <i className={`top-thread-dot${decidesHere(t) ? ' is-needs' : ''}`} aria-hidden="true" />
+          {...(open ? { 'aria-controls': floatId } : {})} {...(wordless ? { 'aria-label': named, 'data-hover-tip': named } : {})} onClick={() => onOpen(!open)}>
+          <i className={`top-thread-dot${decidesHere(t) || note?.refused ? ' is-needs' : ''}`} aria-hidden="true" />
           <span className="top-row-title-words">{t.title}</span>
         </DisclosureButton>
-        {note && <span className="top-row-note">{note}</span>}
+        {note && <span className="top-row-note">{note.key}</span>}
         {/* What gives way as the row narrows, and in which order: top-row-fit.ts. */}
         {counts && <span className="top-row-counts">{counts}</span>}
         {elsewhere && <span className="top-row-key">{elsewhere(level >= ROW_LEVELS.indexOf('key-short'))}</span>}
@@ -163,7 +165,8 @@ function TopRowFloat({ id, rowRef, titleRef, threadId, title, onClose, children 
     };
     measure();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    ro?.observe(row);
+    // The panel and the composer too: a shorter window, a taller draft.
+    for (const el of [row, panelRef.current, panelRef.current?.querySelector(COMPOSER)]) if (el) ro?.observe(el);
     return () => ro?.disconnect();
   }, [rowRef, phone]);
   // The row is inside: a second click on the title toggles it shut, the pager pages it.

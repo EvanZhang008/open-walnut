@@ -130,7 +130,8 @@ describe('the row and its CSS say the same levels (source guard)', () => {
     expect(row).toMatch(/rowLevel\(parts, row\.getBoundingClientRect\(\)\.width\)/)
     expect(row).toMatch(/data-fit=\{ROW_LEVELS\[level\]\}/)
     // A key that loses its words keeps them as its name and its tooltip (the family's, hover-tip.ts).
-    expect(row).toMatch(/wordless \? \{ 'aria-label': t\.title, 'data-hover-tip': t\.title \}/)
+    expect(row).toMatch(/wordless \? \{ 'aria-label': named, 'data-hover-tip': named \}/)
+    expect(row).toMatch(/const named = note\?\.refused \? `\$\{note\.word\}: \$\{t\.title\}` : t\.title;/)
     expect(row).toMatch(/useEffect\(installHoverTip, \[\]\)/)
     expect(row).toMatch(/pager\(level >= ROW_LEVELS\.indexOf\('no-pos'\)\)/)
     expect(row).toMatch(/elsewhere\(level >= ROW_LEVELS\.indexOf\('key-short'\)\)/)

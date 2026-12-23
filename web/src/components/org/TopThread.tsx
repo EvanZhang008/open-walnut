@@ -225,7 +225,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, decis
       <div ref={rootRef} className="top-thread is-row" data-testid="top-thread" data-threads-node={task.id} data-form="row" data-count={n} data-thread-id={t.id}>
         <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 ? counts : null}
           fit={`${i}/${n}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
-          {...(said ? { note: onward } : {})} onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
+          {...(said ? { note: { key: onward, word: note.word, refused: !!note.refused } } : {})} onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
           card={<ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul>} />
       </div>
     );

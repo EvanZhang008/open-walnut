@@ -35,6 +35,8 @@ export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCur
   const unread = (n: OnwardNote | null): n is OnwardNote => !!n?.refused && n.id !== t?.id && list.some((x) => x.id === n.id);
   useEffect(() => {
     if (!t || !answered || on === undefined || went.current.get(t.id) === on) return;
+    // Answered again: that it was not sent the time before is over.
+    setNote((n) => (n?.refused && n.id === t.id ? null : n));
     const to = nextToAnswer(list, i, (id) => !!greyed.stays.get(id)?.whole);
     if (to < 0) return;
     went.current.set(t.id, on);
