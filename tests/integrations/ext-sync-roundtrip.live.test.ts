@@ -193,6 +193,8 @@ describe.skipIf(!shouldRun)('ExtSync roundtrip via ephemeral server (LIVE)', () 
     const result = execSync(`node ${cliPath} web --ephemeral`, {
       encoding: 'utf-8',
       timeout: 30_000,
+      // Its own 30 s are up long before a busy Mac calms down (src/commands/ephemeral-load.ts).
+      env: { ...process.env, WALNUT_EPHEMERAL_MAX_LOAD: '0' },
     });
 
     serverInfo = JSON.parse(result.trim()) as EphemeralServerInfo;

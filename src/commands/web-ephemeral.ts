@@ -8,6 +8,7 @@
  *      or once the process it works for is gone (ephemeral-owner.ts).
  * At most WALNUT_EPHEMERAL_MAX run at once (2 on a Mac): the launcher takes a slot before
  * anything else and waits for one when all are held (ephemeral-slots.ts).
+ * On a busy Mac it then waits for the load to ease, 15 minutes at most (ephemeral-load.ts).
  */
 
 /** Written by the launcher into the snapshot: the process the server works for. */
@@ -36,6 +37,7 @@ import { ownerGone, processStartOf, resolveEphemeralOwner, startOwnerWatch, type
 import { EPHEMERAL_SLOT_FILE, acquireEphemeralSlot, ephemeralMaxServers, ephemeralSlotDir, ephemeralWaitMs, giveUpLines, releaseSlot, slotWanted, updateSlot, type HeldSlot } from './ephemeral-slots.js'
 import { endServerThenRemove, ephemeralStartTimeoutMs, failedStartLines } from './ephemeral-start.js'
 import { reserveEphemeralDisk, watchEphemeralDisk } from './ephemeral-disk.js'
+import { ephemeralLoadWaitMs, ephemeralMaxLoad, waitForCalmMachine } from './ephemeral-load.js'
 import { copyDataSnapshot, dropSnapshotQueuedMessages, snapshotDirsToRemove, ephemeralChildEnv, pauseSnapshotCronJobs, stopSnapshotTriage, stopSnapshotTunnels, stripSnapshotPushTokens } from './ephemeral-snapshot.js'
 
 /** Auto-shutdown after this long with no HTTP request (WALNUT_EPHEMERAL_IDLE_MINUTES, default 10). */
@@ -85,6 +87,18 @@ export async function runEphemeralLauncher(): Promise<void> {
   // launcher gives it back unless the server took it over; a killed one leaves a dead pid.
   const slot = await takeLauncherSlot(WALNUT_HOME, owner)
   if (slot) process.on('exit', () => releaseSlot(slot.file, process.pid))
+
+  // A busy Mac: wait for the load to ease (ephemeral-load.ts). With the slot held, so the launchers
+  // that wait here are never more than may run.
+  const calm = await waitForCalmMachine({
+    max: ephemeralMaxLoad(), waitMs: ephemeralLoadWaitMs(), say: (line) => process.stderr.write(`${line}\n`),
+    ...(owner ? { ownerGone: () => ownerGone(owner) } : {}),
+  })
+  if (calm === 'owner-gone') {
+    console.log(JSON.stringify({ error: true, reason: `The test server did not start: the process that asked for it (pid ${owner?.pid}) is gone.` }))
+    process.exit(1)
+    return
+  }
 
   // Room for the copy and what its server writes, above the disk floor (ephemeral-disk.ts).
   const room = await reserveEphemeralDisk(WALNUT_HOME, os.tmpdir())

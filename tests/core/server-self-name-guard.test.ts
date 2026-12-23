@@ -53,6 +53,7 @@ const KNOWN: Record<string, { count: number; why: string }> = {
   'src/providers/pattern-kill-guard-hook.ts': { count: 1, why: 'a hook message to an agent about other sessions\' test servers' },
   'src/providers/daemon-update-behind.ts': { count: 1, why: 'a `why` in DAEMON_UPDATE_STOPS, read only by its ratchet test' },
   'src/commands/web-ephemeral.ts': { count: 1, why: 'the developer launcher (`bun run dev:ephemeral`) child\'s idle exit reason on its stderr; the Demo runs demo-server.ts, never this launcher' },
+  'src/commands/ephemeral-load.ts': { count: 3, why: 'the developer launcher\'s lines while a busy Mac holds it (WALNUT_EPHEMERAL_MAX_LOAD); the Demo starts through `walnut demo`, never this launcher' },
   'src/commands/ephemeral-slots.ts': { count: 1, why: 'the developer launcher\'s slot wait lines (WALNUT_EPHEMERAL_MAX); the Demo takes no ephemeral slot' },
   'web/src/components/first-run/first-run-model.ts': {
     count: 1,

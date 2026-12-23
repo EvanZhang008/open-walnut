@@ -76,6 +76,7 @@ describe('web --ephemeral launcher with no room on the disk', () => {
         PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: tmp,
         OPEN_WALNUT_HOME: home, WALNUT_EPHEMERAL_SLOT_DIR: slots, WALNUT_EPHEMERAL_RUNTIME_ROOT: runtimeRoot,
         WALNUT_EPHEMERAL_EXIT_LOG: path.join(root, 'exit.log'), WALNUT_EPHEMERAL_OWNER_PID: '0',
+        WALNUT_EPHEMERAL_MAX_LOAD: '0',
         // A floor no disk has: the start is refused whatever this machine holds.
         WALNUT_DISK_RESERVE_DIR: ledger, DISK_FLOOR_START_GB: '1000000',
       },
@@ -87,5 +88,39 @@ describe('web --ephemeral launcher with no room on the disk', () => {
     expect(fs.readdirSync(runtimeRoot)).toEqual([])
     expect(fs.readdirSync(slots).filter((n) => n.endsWith('.json'))).toEqual([])
     expect(fs.existsSync(ledger) ? fs.readdirSync(ledger) : []).toEqual([])
+  }, 90_000)
+})
+
+describe('web --ephemeral launcher on a busy machine', () => {
+  it('waits for the load with its reason, then goes on, and gives its slot back', () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-eph-load-e2e-')))
+    const runtimeRoot = fs.mkdtempSync('/tmp/wsl-')
+    fs.chmodSync(runtimeRoot, 0o700)
+    dirs.push(root, runtimeRoot)
+    const home = path.join(root, 'home'); fs.mkdirSync(home)
+    const tmp = path.join(root, 'tmp'); fs.mkdirSync(tmp)
+    const slots = path.join(root, 'slots'); fs.mkdirSync(slots)
+    // A made-up load, so the test says the same on any machine.
+    const driver = path.join(root, 'launch.ts')
+    fs.writeFileSync(driver, `import os from 'node:os'\nos.loadavg = () => [250, 250, 250]\nconst m = await import(${JSON.stringify(LAUNCHER)}); await m.runEphemeralLauncher()\n`)
+    const started = Date.now()
+    const r = spawnSync(process.execPath, [driver, '--ephemeral'], {
+      encoding: 'utf-8', timeout: 60_000,
+      env: {
+        PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: tmp,
+        OPEN_WALNUT_HOME: home, WALNUT_EPHEMERAL_SLOT_DIR: slots, WALNUT_EPHEMERAL_RUNTIME_ROOT: runtimeRoot,
+        WALNUT_EPHEMERAL_EXIT_LOG: path.join(root, 'exit.log'), WALNUT_EPHEMERAL_OWNER_PID: '0',
+        WALNUT_EPHEMERAL_MAX_LOAD: '112', WALNUT_EPHEMERAL_LOAD_WAIT_MINUTES: '0.05',
+        // The step after the wait refuses, so no real server runs here.
+        WALNUT_DISK_RESERVE_DIR: path.join(root, 'ledger'), DISK_FLOOR_START_GB: '1000000',
+      },
+    })
+    expect(r.status, r.stderr).toBe(1)
+    expect(Date.now() - started).toBeGreaterThanOrEqual(3_000)
+    expect(r.stderr).toContain('this machine is busy (load 250, over 112)')
+    expect(r.stderr).toContain('starting the test server anyway')
+    // Stdout is the JSON alone: the caller parses it.
+    expect(JSON.parse(r.stdout).reason).toContain('this disk has')
+    expect(fs.readdirSync(slots).filter((n) => n.endsWith('.json'))).toEqual([])
   }, 90_000)
 })
