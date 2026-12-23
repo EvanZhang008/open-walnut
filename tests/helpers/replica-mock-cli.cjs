@@ -41,6 +41,10 @@
  * as the real CLI does: it ends with "No conversation found" at once when there is none, and writes <new>'s file only
  * with its first user line (an idle fork that ends before one leaves no transcript: real CLI 2.1.322, 2026-11-29).
  *
+ * "please leave <n> turns elsewhere after <path>" answers "echo: left"; then, once <path> exists, n made-up
+ * turns ("elsewhere ask 1", "elsewhere reply 1.") join the transcript with nothing said on this CLI's
+ * output, as when a person runs the session in a terminal of their own. "<path>.written" says they are in.
+ *
  * "please plan <text>" answers "echo: planned" with an ExitPlanMode call whose plan is "# Plan" and
  * the text, as a plan turn files it in the transcript.
  *
@@ -274,6 +278,11 @@ function runNext() {
     setTimeout(() => finish('echo: planned', [{ type: 'tool_use', id: `toolu_${crypto.randomBytes(6).toString('hex')}`, name: 'ExitPlanMode', input: { plan: `# Plan\n\n${plan[1]}` } }]), THINK_MS)
     return
   }
+  const left = /^please leave (\d+) turns elsewhere after (\/\S+)$/i.exec(words.trim())
+  if (left) {
+    setTimeout(() => { finish('echo: left'); leaveElsewhere(Number(left[1]), left[2]) }, THINK_MS)
+    return
+  }
   setTimeout(() => finish(`echo: ${words}`), THINK_MS)
   function finish(reply, blocks = []) {
     // "FILL ...": the request read a nearly full window from a one-hour cache, so an idle compaction is due (idle-compaction.ts).
@@ -293,6 +302,24 @@ function runNext() {
     busy = false
     runNext()
   }
+}
+/** The turns another program writes (see the head of this file). */
+function leaveElsewhere(n, gate) {
+  const timer = setInterval(() => {
+    if (!fs.existsSync(gate)) return
+    clearInterval(timer)
+    for (let i = 1; i <= n; i++) {
+      for (const type of ['user', 'assistant']) {
+        const uuid = crypto.randomUUID()
+        const message = type === 'user' ? { role: 'user', content: `elsewhere ask ${i}` }
+          : { id: `msg_${uuid}`, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text: `elsewhere reply ${i}.` }], stop_reason: 'end_turn' }
+        file({ type, uuid, parentUuid: parent, message })
+        parent = uuid
+      }
+    }
+    fs.writeFileSync(`${gate}.written`, '')
+  }, 50)
+  timer.unref()
 }
 /** A follow-up turn a background helper's notification woke: its answer `reply`, then `then`. */
 function followup(id, reply, then) {
