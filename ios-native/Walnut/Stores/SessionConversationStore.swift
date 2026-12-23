@@ -377,6 +377,8 @@ final class SessionConversationStore {
     var loadedOnce = false
     /// The rows on screen came from this device's copy and no read has answered yet.
     @ObservationIgnored private var paintedFromCopy = false
+    /// Whether the page's replies show the tasks they are about (kept with its copy).
+    @ObservationIgnored var showsAbout = false
     /// What the last copy kept held (`keepPageCopy`).
     @ObservationIgnored private var keptCopyMark = ""
     /// `open()` has begun for this store: a page shown again over it is not a new open.
@@ -503,7 +505,7 @@ final class SessionConversationStore {
         paintedFromCopy = true
         setOlderExists(copy.olderExists)
         // The next page of this session draws it from its first frame.
-        SessionPageCopy.hold(SessionPageCopy(messages: historyMessages, olderExists: copy.olderExists),
+        SessionPageCopy.hold(SessionPageCopy(messages: historyMessages, olderExists: copy.olderExists, showsAbout: copy.showsAbout),
                              server: server, sessionId: sessionId)
         scrollToBottomSignal += 1
         SessionOpenClock.shared.reached(.firstRead, sessionId)
@@ -524,10 +526,11 @@ final class SessionConversationStore {
     private func keepPageCopy() {
         guard SessionPageCopy.isOn, loadedOnce, let server = AppConfig.serverURL?.absoluteString else { return }
         let settled = historyMessages.filter { !Self.isProvisional($0) }
-        guard let copy = SessionPageCopy.of(settled, olderExists: olderExists) else { return }
+        guard var copy = SessionPageCopy.of(settled, olderExists: olderExists) else { return }
+        copy.showsAbout = showsAbout
         SessionPageCopy.hold(copy, server: server, sessionId: sessionId)
         // Unchanged since the last one kept: nothing to write.
-        let mark = "\(copy.messages.count)|\(copy.messages.last?.id ?? "")|\(copy.olderExists)"
+        let mark = "\(copy.messages.count)|\(copy.messages.last?.id ?? "")|\(copy.olderExists)|\(showsAbout)"
         guard mark != keptCopyMark else { return }
         keptCopyMark = mark
         SessionPageCopy.save(copy, server: server, sessionId: sessionId)
@@ -763,6 +766,12 @@ final class SessionConversationStore {
         viewClosed = true
         refreshVisible = nil
         suspend()
+        // The page went off screen, and when it is gone its layout goes too: lay out the rows it
+        // kept for the next open.
+        if SessionPageCopy.isOn, let server = AppConfig.serverURL?.absoluteString,
+           let copy = SessionPageCopy.held(server: server, sessionId: sessionId) {
+            TimelineWarmLayouts.shared.warm(copy, sessionId: sessionId, newest: true)
+        }
     }
 
     /// Backgrounding enters a closed state before cancelling work, so late URL

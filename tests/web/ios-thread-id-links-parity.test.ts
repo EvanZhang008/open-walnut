@@ -81,7 +81,11 @@ describe('the phone links thread ids as the web does', () => {
     const keys = parser.split('\n').filter((l) => /let key = "\\\((?:TaskMentionResolver\.shared|resolver)\.version\)/u.test(l))
     expect(keys.length).toBeGreaterThanOrEqual(2)
     for (const k of keys) expect(k).toContain('ThreadLinkFacts.shared.version')
-    expect(read('ios-native/Walnut/Timeline/TimelineLayoutActor.swift')).toMatch(/mentionsVersion = TaskMentionResolver\.shared\.version[^\n]*ThreadLinkFacts\.shared\.version/u)
+    // One property says it, and both the open page's memo and a layout made ahead compare it.
+    const actor = read('ios-native/Walnut/Timeline/TimelineLayoutActor.swift')
+    expect(actor).toMatch(/static var mentionsVersion: Int \{\s*TaskMentionResolver\.shared\.version[^\n]*ThreadLinkFacts\.shared\.version/u)
+    expect(actor).toContain('let mentionsVersion = Self.mentionsVersion')
+    expect(read('ios-native/Walnut/Timeline/TimelineWarmLayouts.swift')).toContain('TimelineLayoutActor.mentionsVersion')
     expect(read('ios-native/Walnut/Core/LocalDataReset.swift')).toContain('ThreadLinkFacts.shared.forgetMissing()')
   })
 

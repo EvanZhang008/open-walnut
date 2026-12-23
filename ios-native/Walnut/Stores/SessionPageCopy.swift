@@ -20,11 +20,15 @@ import UIKit
 /// draws it from its first frame, with no wait for its `.task`, a disk read and a second pass.
 /// 2026-12-22, build 315 on the phone: first opens with a copy on disk drew their rows 156 and
 /// 255 ms after the page appeared (335 and 435 ms from the tap), waiting on exactly those steps.
+/// Each held copy is laid out ahead too (`TimelineWarmLayouts`).
 struct SessionPageCopy: Codable, Equatable {
     /// The page's rows, oldest first, none of them provisional (sending, streaming, local).
     var messages: [ChatMessage]
     /// Rows older than these exist (the page's Load earlier).
     var olderExists: Bool
+    /// The page's replies showed the tasks they are about (Main's and a lead's chat), so a
+    /// layout made ahead draws them too. Nil in a copy an older build kept.
+    var showsAbout: Bool? = nil
 
     static let experimentID = "phone_session_page_copy"
 
@@ -67,6 +71,7 @@ struct SessionPageCopy: Codable, Equatable {
         heldCopies[key] = nil
         heldOrder.removeAll { $0 == key }
         heldGeneration += 1
+        TimelineWarmLayouts.shared.forget(sessionId: sessionId)
         DiskCache.remove(key: key)
     }
 
@@ -111,6 +116,7 @@ struct SessionPageCopy: Codable, Equatable {
         heldCopies = [:]
         heldOrder = []
         heldGeneration += 1
+        TimelineWarmLayouts.shared.forgetAll()
     }
 
     /// Fill the room left in memory with the newest copies on disk for `server`, read and given
@@ -130,7 +136,7 @@ struct SessionPageCopy: Codable, Equatable {
                     guard let copy = DiskCache.readOffMain(SessionPageCopy.self, key: key), !copy.messages.isEmpty
                     else { return nil }
                     let rows = SessionConversationStore.assignStableIDs(copy.messages)
-                    return (key, SessionPageCopy(messages: rows, olderExists: copy.olderExists))
+                    return (key, SessionPageCopy(messages: rows, olderExists: copy.olderExists, showsAbout: copy.showsAbout))
                 }
             }.value
             holdingRecent = false
@@ -138,6 +144,7 @@ struct SessionPageCopy: Codable, Equatable {
             for (key, copy) in read where heldCopies[key] == nil && heldOrder.count < heldCount {
                 heldCopies[key] = copy
                 heldOrder.append(key)
+                TimelineWarmLayouts.shared.warm(copy, sessionId: String(key.dropFirst(prefix.count)), newest: false)
             }
         }
     }

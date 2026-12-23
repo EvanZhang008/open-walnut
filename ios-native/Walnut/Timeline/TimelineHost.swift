@@ -145,7 +145,8 @@ struct TimelineHost: UIViewControllerRepresentable {
         var lastScrollSignal = 0
         var expandedRowIDs: Set<String> = []
         var onAction: (TimelineRowAction) -> Void = { _ in }
-        private let actor = TimelineLayoutActor()
+        /// Chosen at the first build: a session page takes the layout made ahead for it.
+        private(set) var actor: TimelineLayoutActor?
         private var islandObserver: NSObjectProtocol?
         private var mentionsObserver: NSObjectProtocol?
         /// Each code block's own Wrap lives in `CodeWrapMemory`, by this timeline's
@@ -210,13 +211,23 @@ struct TimelineHost: UIViewControllerRepresentable {
             input.expandedRowIDs = expandedRowIDs
             input.sizeCategory = controller.traitCollection.preferredContentSizeCategory
             input.wrappedCodeKeys = wrappedCodeKeys(scope: input.scope)
-            Task { [actor] in
+            let actor = layoutActor(for: input, session: controller.openClockSession)
+            Task {
                 await actor.submit(input) { snapshot in
                     Task { @MainActor [weak self] in
                         self?.controller?.apply(snapshot)
                     }
                 }
             }
+        }
+
+        private func layoutActor(for input: TimelineInput, session: String?) -> TimelineLayoutActor {
+            if session != nil { TimelineWarmLayouts.shared.measured(width: input.width) }
+            if let actor { return actor }
+            let made = session == nil ? nil : TimelineWarmLayouts.shared.take(scope: input.scope)
+            let chosen = made ?? TimelineLayoutActor()
+            actor = chosen
+            return chosen
         }
 
         func handle(_ action: TimelineRowAction) {

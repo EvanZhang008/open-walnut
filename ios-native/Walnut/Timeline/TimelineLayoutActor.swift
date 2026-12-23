@@ -73,6 +73,12 @@ actor TimelineLayoutActor {
     /// its business.
     private var richEntryIdentities: [String: Set<String>] = [:]
 
+    /// Laid out ahead of its page: a card may have been measured since, and the change went to
+    /// another page's build.
+    private var heightsMayHaveMoved = false
+    /// Messages parsed and measured, not replayed from the memo (tests read it).
+    private(set) var rowBuilds = 0
+
     /// The shape each turn settled into while the session was quiet, so it holds
     /// while the next turn streams (`TimelineTurnShape.settle`). Per conversation.
     private var settledTurnKinds: [String: TimelineTurnShape.Kind] = [:]
@@ -100,20 +106,34 @@ actor TimelineLayoutActor {
         building = false
     }
 
+    /// Fill the memo with a page nobody has opened yet (`TimelineWarmLayouts`). The heights
+    /// measured since are left for the page on screen: `drainChanges` hands each change out
+    /// once, so taking them here would leave that page's cards at their guesses. This actor
+    /// reads every card's height again in its own first build instead.
+    func layOutAhead(_ input: TimelineInput) {
+        _ = build(input, ahead: true)
+        heightsMayHaveMoved = true
+    }
+
     /// Synchronous build — actor-serialized. Exposed for tests (deterministic
     /// single build without the coalescing loop).
     func buildSnapshot(_ input: TimelineInput) -> TimelineSnapshot {
         build(input)
     }
 
-    private func build(_ input: TimelineInput) -> TimelineSnapshot {
+    /// The titles and thread links every memoized row was drawn with.
+    static var mentionsVersion: Int {
+        TaskMentionResolver.shared.version &* 31 &+ ThreadLinkFacts.shared.version
+    }
+
+    private func build(_ input: TimelineInput, ahead: Bool = false) -> TimelineSnapshot {
         generation += 1
         // Fonts are resolved for the CURRENT text size rather than frozen at first
         // access, so a live Dynamic Type change has to reach the styler before any
         // measurement in this build reads a font.
         TimelineTextStyler.adopt(input.sizeCategory)
         // The thread id links' facts change what a row draws as much as a task title does.
-        let mentionsVersion = TaskMentionResolver.shared.version &* 31 &+ ThreadLinkFacts.shared.version
+        let mentionsVersion = Self.mentionsVersion
         if input.width != cacheWidth || input.sizeCategory != cacheSizeCategory
             || mentionsVersion != cacheMentionsVersion || input.showMessageAbout != cacheShowAbout
             || input.showHiddenLines != cacheShowHiddenLines || input.listHidden != cacheListHidden {
@@ -155,7 +175,7 @@ actor TimelineLayoutActor {
             liveLastRowID = nil
             cacheScope = input.scope
         }
-        applyRichHeightChanges()
+        if !ahead { applyRichHeightChanges() }
         var rows: [TimelineRow] = []
         rows.reserveCapacity(input.messages.count * 2 + 4)
         if input.showLoadEarlier {
@@ -166,6 +186,7 @@ actor TimelineLayoutActor {
             let key = cacheKey(message, expandedRowIDs: input.expandedRowIDs,
                                scope: input.scope, queued: queued)
             if let cached = rowCache[key], cached.message == message { return cached.rows }
+            rowBuilds += 1
             let built = builder.rows(for: message, width: input.width,
                                      expandedRowIDs: input.expandedRowIDs,
                                      scope: input.scope, queued: queued,
@@ -482,6 +503,13 @@ actor TimelineLayoutActor {
     /// and the end of the build is reported to the NEXT build, and the host
     /// always resubmits after recording, so the row converges one build later.
     private func applyRichHeightChanges() {
+        if heightsMayHaveMoved {
+            heightsMayHaveMoved = false
+            for (key, identities) in richEntryIdentities {
+                guard let cached = rowCache[key] else { continue }
+                rowCache[key] = (cached.message, builder.rebankRichHeights(cached.rows, width: cacheWidth, changed: identities))
+            }
+        }
         switch RichHTMLHeightCache.shared.drainChanges() {
         case .none:
             return

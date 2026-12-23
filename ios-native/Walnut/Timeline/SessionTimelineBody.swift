@@ -248,6 +248,7 @@ struct SessionTimelineBody: View {
                 .presentationDragIndicator(.visible)
         }
         .letterReaderSheet($openedLetter)
+        .onChange(of: showMessageAbout, initial: true) { store.showsAbout = showMessageAbout }
         .task { await ServerClientSettings.shared.refreshIfStale() }
         // The sizes of the files the messages name, for their cards, from the
         // session's host.
