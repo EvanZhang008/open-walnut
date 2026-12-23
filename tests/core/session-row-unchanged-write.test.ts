@@ -165,7 +165,9 @@ describe('putSessionRow: a stored row that differs is changed where it is', () =
   const at = (n: number) => new Date(Date.parse('2026-12-10T00:00:00.000Z') + n * 1000).toISOString();
 
   it('a column that changed is the only one written: the row keeps its place and its payload is not touched', () => {
-    inTx(() => putSessionRow(getDb()!, record('s1')));
+    // 3 to 2 keeps its width (0 and 1 take no byte in a row): a column of another size moves the
+    // payload's spaces with it (session-row-hot-field-write-bytes.test.ts).
+    inTx(() => putSessionRow(getDb()!, record('s1', { messageCount: 3 })));
     const first = rowid('s1');
     const named = watchColumns('message_count', 'title', 'last_active_at', 'payload');
     const before = sessionRowWriteStats();

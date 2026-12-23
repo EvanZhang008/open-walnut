@@ -20,10 +20,15 @@
  *   - A large payload ends in spaces (JSON allows trailing whitespace; JSON.parse, json_valid and
  *     json_extract read it as before), so a write whose text is a little shorter or longer than
  *     the stored one keeps its byte length: the row keeps its size and is rewritten in place.
+ *   - It begins with spaces too (2026-12-22): the row's other columns lie before it, so one of them a
+ *     byte longer (what the session is doing, its status and reason, a title) moved every page of the
+ *     payload, 10 pages a write where a payload field takes 3; about a quarter of the live row writes
+ *     changed one. The spaces in front give the bytes back: the text begins where it began. Only a
+ *     payload of several pages has them (LEAD_MIN_BYTES).
  *
  * An older build reads both (it parses the text) and writes its own text once per row (its
  * compare sees the spaces); this build pads that row again on its next write. A text compare of
- * two payloads drops the trailing spaces (rtrim): the spaces alone never make a write.
+ * two payloads drops the spaces around them (trim): the spaces alone never make a write.
  * Guard: tests/core/session-row-hot-field-write-bytes.test.ts.
  */
 
@@ -37,20 +42,32 @@ export function payloadHeadroom(bytes: number): number {
   return Math.ceil(h / 64) * 64;
 }
 
+/** The spaces in front of a payload that takes a new place: what the columns before it may grow by. */
+export const PAD_LEAD_BYTES = 256
+/** Below this many bytes most of the row is on its own page, which a write rewrites anyway: no spaces in front. */
+export const LEAD_MIN_BYTES = 4_096
+
+/** A stored payload's UTF-8 bytes, its spaces included, and how many of them stand in front. */
+export interface StoredPayload { bytes: number; lead: number }
+
 /**
- * The text a write stores for payload `content` (JSON, no trailing space) over a stored payload of
- * `storedBytes` UTF-8 bytes (null: none stored, or not known): the stored length while it leaves
- * between a quarter of the headroom and three times it empty, else the content with fresh
- * headroom. So a growing payload takes a new length about once per 3/4 of its headroom, a text an
- * older build wrote (no spaces) gets its headroom on its first write here, and one that shrank a
- * lot gives the space back.
+ * The text a write stores for payload `content` (JSON, no spaces around it) over a stored payload
+ * (null: none stored, or not known) when the row's other columns take `shift` bytes more than they
+ * did: the same place and the same end while that leaves room in front, and between a quarter of the
+ * headroom and three times it behind, else the content with fresh spaces. So a growing payload takes a
+ * new length about once per 3/4 of its headroom, a text an older build wrote (no spaces) gets its
+ * headroom on its first write here, and one that shrank a lot gives the space back.
  */
-export function paddedPayload(content: string, storedBytes: number | null): string {
-  const bytes = Buffer.byteLength(content, 'utf8');
-  const headroom = payloadHeadroom(bytes);
-  if (headroom === 0) return content;
-  if (storedBytes !== null && storedBytes - bytes >= headroom / 4 && storedBytes - bytes <= 3 * headroom) return content + ' '.repeat(storedBytes - bytes);
-  return content + ' '.repeat(headroom);
+export function paddedPayload(content: string, stored: StoredPayload | null, shift = 0): string {
+  const bytes = Buffer.byteLength(content, 'utf8')
+  const headroom = payloadHeadroom(bytes)
+  if (headroom === 0) return content
+  if (stored !== null) {
+    const lead = stored.lead - shift
+    const tail = stored.bytes - shift - lead - bytes
+    if (lead >= 0 && lead <= 3 * PAD_LEAD_BYTES && tail >= headroom / 4 && tail <= 3 * headroom) return ' '.repeat(lead) + content + ' '.repeat(tail)
+  }
+  return ' '.repeat(bytes < LEAD_MIN_BYTES ? 0 : PAD_LEAD_BYTES) + content + ' '.repeat(headroom)
 }
 
 /**

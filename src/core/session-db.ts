@@ -37,7 +37,8 @@ import {
 } from './session-prompts.js';
 import { callerSite, enterCallLabel, leaveCallLabel, lookForHolders } from './blocking-calls.js';
 import { copyCallerCounter } from './observability/memory-ledger.js';
-import { paddedPayload } from './session-payload-layout.js';
+import { LEAD_MIN_BYTES, paddedPayload, type StoredPayload } from './session-payload-layout.js';
+import { textSerial, varintBytes } from '../lib/sqlite-row-pad.js';
 import { noteStoreOpenFailure } from '../lib/store-open-failures.js';
 
 /** SQLite file path. Sits next to the legacy sessions.json in WALNUT_HOME. */
@@ -1825,7 +1826,7 @@ function encodeSessionRow(
     payload[key] = val;
     hasPayload = true;
   }
-  // In the record's key order (session-payload-layout.ts); putSessionRow adds the trailing spaces.
+  // In the record's key order (session-payload-layout.ts); putSessionRow adds the spaces around it.
   if (hasPayload) row.payload = JSON.stringify(payload);
   else if ('payload' in session) row.payload = null; // explicit clear request
   // The stubs of the texts this payload holds, for the cache scan (none in release B's shape).
@@ -1980,10 +1981,10 @@ export function readSessionPrompts(handle: DatabaseType, sid: string): SessionPr
 }
 
 /** What the writes of this process cost since it started (the `memory sample` line's sessionStore note). */
-// payloadResized: payload writes over a stored payload that changed its byte length; columnsResized: updates
-// in which another column changed the size it takes in the row (a text's bytes, an integer's width, a
-// value that became NULL or came back). Either moves the row's bytes (session-payload-layout.ts): their
-// share of rowsUpdated is the share of updates the in-place rewrite does not reach.
+// columnsResized: updates in which a column other than the payload changed the size it takes in the row
+// (a text's bytes, an integer's width, a value that became NULL or came back), which the payload's
+// spaces make up for (session-payload-layout.ts). payloadResized: payload writes that did not keep the
+// row's size: their share of rowsUpdated is the share of updates the in-place rewrite does not reach.
 const writeStats = { writes: 0, writeMs: 0, writeMaxMs: 0, payloadBytesWritten: 0, promptRowsWritten: 0, shadowMismatches: 0, rowsSame: 0, rowsUpdated: 0, payloadResized: 0, columnsResized: 0 };
 export function sessionRowWriteStats(): Readonly<typeof writeStats> { return { ...writeStats }; }
 export function _resetSessionRowWriteStatsForTesting(): void { for (const k of Object.keys(writeStats) as (keyof typeof writeStats)[]) writeStats[k] = 0; }
@@ -2060,12 +2061,21 @@ export function putSessionRow(
   const compared = opts.insert ? null : columnsThatDiffer(handle, cols, bound, session);
   const differ = compared?.differ ?? null;
   const same = differ?.length === 0;
-  // A payload this write stores keeps the stored one's byte length when it fits (session-payload-layout.ts).
-  if (typeof bound.payload === 'string' && (differ === null || differ.includes('payload'))) {
-    bound.payload = paddedPayload(bound.payload, compared?.payloadBytes ?? null);
-    if (compared?.payloadBytes != null && Buffer.byteLength(bound.payload as string, 'utf8') !== compared.payloadBytes) writeStats.payloadResized += 1;
+  // A payload this write stores keeps its place and the row its size when it fits, also when it is
+  // another column that changed its size (session-payload-layout.ts).
+  const sizes = compared && differ!.length > 0 ? columnSizesOf(cols, bound) : null;
+  const resized = sizes !== null && sizes !== compared!.columnSizes;
+  if (resized) writeStats.columnsResized += 1;
+  if (typeof bound.payload === 'string' && (differ === null || differ.includes('payload') || resized)) {
+    const stored = compared?.payload ?? null;
+    const shift = resized ? columnBytesOf(sizes!) - columnBytesOf(compared!.columnSizes) : 0;
+    const named = differ === null || differ.includes('payload');
+    if (named || (shift !== 0 && stored !== null && stored.bytes >= LEAD_MIN_BYTES)) {
+      bound.payload = paddedPayload(bound.payload, stored, shift);
+      if (!named) differ!.push('payload');
+      if (stored && Buffer.byteLength(bound.payload as string, 'utf8') !== stored.bytes - shift) writeStats.payloadResized += 1;
+    }
   }
-  if (compared && differ!.length > 0 && compared.columnSizes !== columnSizesOf(cols, bound)) writeStats.columnsResized += 1;
   let updated = false;
   if (differ?.length) {
     // One statement per set of columns that differ, the least lately used let go (a Map keeps the order its keys were set in).
@@ -2141,7 +2151,7 @@ export function putSessionRow(
  */
 function columnsThatDiffer(
   handle: DatabaseType, cols: readonly string[], bound: Record<string, unknown>, session: SessionRecord,
-): { differ: string[]; payloadBytes: number | null; columnSizes: string } | null {
+): { differ: string[]; payload: StoredPayload | null; columnSizes: string } | null {
   // The own-row guard would refuse another row's UPDATE: the whole row goes in, and its triggers say
   // no. A copy write (the guard aside) compares like any other writer.
   if (copyWriteDepth === 0 && ownRows?.guarded === handle && !(bound.host === ownRows.hostKey && session.judge === 'host')) return null;
@@ -2149,11 +2159,12 @@ function columnsThatDiffer(
   let sql = differSql.get(key);
   if (!sql) {
     // `IS`: a NULL equals a NULL. The id by `=`, so the seek is the primary key's. The payload is
-    // compared without its trailing spaces (session-payload-layout.ts), and its stored byte length
-    // comes along, for the padding of the text that replaces it.
-    const same = (c: string) => (c === 'payload' ? `rtrim(payload, ' ') IS @payload AS payload` : `${c} IS @${c} AS ${c}`);
+    // compared without the spaces around it (session-payload-layout.ts), and its stored byte length
+    // and the spaces in front come along, for the padding of the text that replaces it.
+    const same = (c: string) => (c === 'payload' ? `trim(payload, ' ') IS @payload AS payload` : `${c} IS @${c} AS ${c}`);
     sql = `SELECT ${cols.filter((c) => c !== 'claude_session_id').map(same).join(', ')},
         CASE WHEN typeof(payload) = 'text' THEN length(CAST(payload AS BLOB)) END AS ${STORED_PAYLOAD_BYTES},
+        CASE WHEN typeof(payload) = 'text' THEN max(instr(payload, '{') - 1, 0) END AS ${STORED_PAYLOAD_LEAD},
         ${cols.filter((c) => !UNSIZED_COLUMNS.has(c)).map(storedSizeSql).join(` || ',' || `)} AS ${STORED_COLUMN_BYTES}
       FROM sessions WHERE claude_session_id = @claude_session_id`;
     differSql.set(key, sql);
@@ -2162,13 +2173,14 @@ function columnsThatDiffer(
   if (!equal) return null;
   const stored = equal[STORED_PAYLOAD_BYTES];
   return {
-    differ: Object.keys(equal).filter((c) => c !== STORED_PAYLOAD_BYTES && c !== STORED_COLUMN_BYTES && Number(equal[c]) !== 1),
-    payloadBytes: typeof stored === 'number' || typeof stored === 'bigint' ? Number(stored) : null,
+    differ: Object.keys(equal).filter((c) => c !== STORED_PAYLOAD_BYTES && c !== STORED_PAYLOAD_LEAD && c !== STORED_COLUMN_BYTES && Number(equal[c]) !== 1),
+    payload: typeof stored === 'number' || typeof stored === 'bigint' ? { bytes: Number(stored), lead: Number(equal[STORED_PAYLOAD_LEAD]) } : null,
     columnSizes: String(equal[STORED_COLUMN_BYTES] ?? ''),
   };
 }
-/** The names columnsThatDiffer gives the stored payload's byte length and its other columns' sizes (no columns of the table). */
+/** The names columnsThatDiffer gives the stored payload's byte length, the spaces in front of it and its other columns' sizes (no columns of the table). */
 const STORED_PAYLOAD_BYTES = 'stored_payload_bytes__';
+const STORED_PAYLOAD_LEAD = 'stored_payload_lead__';
 const STORED_COLUMN_BYTES = 'stored_column_bytes__';
 /** Not in the column sum: the id never changes, the payload is measured on its own. */
 const UNSIZED_COLUMNS = new Set(['claude_session_id', 'payload']);
@@ -2200,6 +2212,15 @@ function columnSizesOf(cols: readonly string[], bound: Record<string, unknown>):
     else out.push(Buffer.isBuffer(v) || v instanceof Uint8Array ? v.byteLength : 'n');
   }
   return out.join(',');
+}
+/** The bytes of those columns in the row, their part of its header included (a size over 57 is a text's). */
+function columnBytesOf(sizes: string): number {
+  let bytes = 0;
+  for (const size of sizes.split(',')) {
+    const n = size === 'n' ? 0 : Number(size);
+    bytes += n + varintBytes(n > 57 ? textSerial(n) : 0);
+  }
+  return bytes;
 }
 /** columnsThatDiffer's statement text per column list (two at most: with the stubs column, and a fixture's table without it). */
 const differSql = new Map<string, string>();

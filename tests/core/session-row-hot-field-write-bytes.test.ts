@@ -105,6 +105,24 @@ describe('a write of a few small fields of a large session row', () => {
     expect(sql).toEqual({ ok: 1, offset: last.consumedOffset, summary: last.summary });
   });
 
+  it('a column that changes its size leaves the payload where it is (2026-12-22)', async () => {
+    inTx(() => putSessionRow(getDb()!, record('s1')));
+    await updateSessionRecord('s1', { activity: 'reading' });
+    walFrames(true);
+    const resizedBefore = sessionRowWriteStats().payloadResized;
+    const N = 40;
+    const columnsBefore = sessionRowWriteStats().columnsResized;
+    for (let n = 0; n < N; n++) await updateSessionRecord('s1', { activity: `running ${'a test '.repeat(n % 9)}`, status_reason: n % 2 ? 'turn_completed' : 'turn' });
+    expect(sessionRowWriteStats().columnsResized - columnsBefore).toBeGreaterThan(N / 2);
+    expect(sessionRowWriteStats().payloadResized).toBe(resizedBefore);
+    // The row's leaf, a page of the payload's end and the time index's entry. Before: 10, the whole payload.
+    expect(walFrames()).toBeLessThanOrEqual(N * 3);
+    const text = storedPayload('s1');
+    expect(text.startsWith(' ')).toBe(true);
+    expect(JSON.parse(text).tools).toHaveLength(900);
+    expect(getDb()!.prepare(`SELECT json_valid(payload) AS ok, json_extract(payload, '$.tools[0]') AS tool FROM sessions`).get()).toEqual({ ok: 1, tool: 'mcp__server__tool_number_0' });
+  });
+
   it('a row an older build wrote is read whole, padded on its next write, then written in place', async () => {
     const legacy = record('s1', { summary: 'old summary', consumedOffset: 5 } as Partial<SessionRecord>);
     inTx(() => putSessionRow(getDb()!, legacy));
@@ -132,9 +150,9 @@ describe('a write of a few small fields of a large session row', () => {
     expect(text.endsWith(' ')).toBe(true);
     const before = sessionRowWriteStats();
     for (const spaces of [0, 1, 3_000]) {
-      getDb()!.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run(text.trimEnd() + ' '.repeat(spaces), 's1');
+      getDb()!.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run(' '.repeat(spaces) + text.trim() + ' '.repeat(spaces), 's1');
       inTx(() => putSessionRow(getDb()!, record('s1', { summary: 'x' } as Partial<SessionRecord>)));
-      expect(Buffer.byteLength(storedPayload('s1'))).toBe(Buffer.byteLength(text.trimEnd()) + spaces);
+      expect(Buffer.byteLength(storedPayload('s1'))).toBe(Buffer.byteLength(text.trim()) + 2 * spaces);
     }
     expect(sessionRowWriteStats()).toMatchObject({ writes: before.writes, rowsSame: before.rowsSame + 3 });
   });
@@ -170,17 +188,28 @@ describe('the payload layout', () => {
 
   it('keeps a stored length that fits', () => {
     const text = JSON.stringify({ big: 'b'.repeat(5_000), small: 1 });
+    const size = Buffer.byteLength(text);
     // A small payload stays on its page whatever its size: no spaces.
-    expect(paddedPayload('{"a":1}', 100)).toBe('{"a":1}');
+    expect(paddedPayload('{"a":1}', { bytes: 100, lead: 0 })).toBe('{"a":1}');
     const padded = paddedPayload(text, null);
-    expect(padded.trimEnd()).toBe(text);
-    expect(padded.length).toBeGreaterThan(text.length);
+    expect(padded.trim()).toBe(text);
+    const stored = { bytes: padded.length, lead: padded.indexOf('{') };
+    expect(stored.lead).toBeGreaterThan(0);
+    expect(padded.length).toBeGreaterThan(size + stored.lead);
     // Shorter or a little longer: the stored length. Far longer, or far shorter: a new length.
-    expect(paddedPayload(text.replace('"small":1', '"small":12345'), padded.length)).toHaveLength(padded.length);
-    expect(paddedPayload(text, padded.length + 10)).toHaveLength(padded.length + 10);
+    expect(paddedPayload(text.replace('"small":1', '"small":12345'), stored)).toHaveLength(padded.length);
+    expect(paddedPayload(text, { bytes: size + 200, lead: 0 })).toHaveLength(size + 200);
     // Almost no room left: fresh headroom now, not at the next byte.
-    expect(paddedPayload(text, Buffer.byteLength(text) + 8).length).toBe(padded.length);
-    expect(paddedPayload(text, padded.length + 100_000).length).toBeLessThan(padded.length + 100_000);
+    expect(paddedPayload(text, { bytes: size + 8, lead: 0 }).length).toBe(padded.length);
+    expect(paddedPayload(text, { bytes: padded.length + 100_000, lead: 0 }).length).toBe(padded.length);
+    // The columns before it 10 bytes longer: 10 spaces fewer in front, none taken at the end. Shorter: more.
+    for (const shift of [10, -10]) {
+      const moved = paddedPayload(text, stored, shift);
+      expect(moved.indexOf('{')).toBe(stored.lead - shift);
+      expect(moved).toHaveLength(padded.length - shift);
+    }
+    // More than the spaces in front hold: a new place with fresh ones.
+    expect(paddedPayload(text, stored, stored.lead + 1).indexOf('{')).toBe(stored.lead);
   });
 });
 
