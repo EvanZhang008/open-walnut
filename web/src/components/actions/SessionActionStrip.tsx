@@ -8,7 +8,7 @@
  * first thread there instead (org/TopThread.tsx), under the items that are not threads yet (a live
  * prompt, an approval), which still lead as they do today and are not counted in its "1 / N".
  */
-import { memo, useLayoutEffect, useRef, type RefObject } from 'react';
+import { memo, useMemo, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { ActionItem } from '@open-walnut/user-status';
 import { keepsThreads } from '@open-walnut/keeps-threads';
@@ -16,7 +16,9 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
 import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/components/org/TopThread';
-import { useOnwardOnceAnswered } from '@/components/org/top-onward';
+import { useOnwardOnceAnswered, useShowUndelivered } from '@/components/org/top-onward';
+import { useCardOver } from '@/components/org/card-over-chat';
+import { undeliveredNote, withUndelivered, type UndeliveredAnswer } from '@/components/org/undelivered-answers';
 import { freeHeld, holdHeight, keepHeld, releaseHeld } from './top-held-height';
 import { AgentText } from '@/components/common/AgentText';
 import { taskTextSource } from '@/utils/agent-text-source';
@@ -33,6 +35,8 @@ import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org
 import { floorBoxes, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 import { useAckStay } from '@/components/org/useAckStay';
 
+const NONE_UNDELIVERED: readonly UndeliveredAnswer[] = [];
+
 /**
  * `threadsOpen`: the task's Threads view is open beside this chat. It shows every thread, so the top
  * draws none of them again, neither a card nor its line (2026-11-23, the user, on the same question in
@@ -40,13 +44,14 @@ import { useAckStay } from '@/components/org/useAckStay';
  */
 /** `float`: the panel's chat_glass_edges switch (on, never on a phone layer): alone above the
  *  timeline, the top floats on glass over it (useTopFloat). */
-export const SessionActionStrip = memo(function SessionActionStrip({ task, sessionId, threadsOpen = false, float = false }: { task: Task | null | undefined; sessionId: string; threadsOpen?: boolean; float?: boolean }) {
+/** `undelivered`: his answers on threads that did not reach the agent (undelivered-answers.tsx). */
+export const SessionActionStrip = memo(function SessionActionStrip({ task, sessionId, threadsOpen = false, float = false, undelivered = NONE_UNDELIVERED }: { task: Task | null | undefined; sessionId: string; threadsOpen?: boolean; float?: boolean; undelivered?: readonly UndeliveredAnswer[] }) {
   const on = useExperimental('action_needed_everywhere');
   const top = useExperimental('top_thread');
   const everyTask = useExperimental('task_threads');
   // A leader the user turned Threads off for (threads_modes) shows none of its threads here either.
   const modes = useExperimental('threads_modes');
-  if (top && task && keepsThreads(task, everyTask, modes)) return <SessionTop task={task} sessionId={sessionId} actions={on} threadsOpen={threadsOpen} float={float} />;
+  if (top && task && keepsThreads(task, everyTask, modes)) return <SessionTop task={task} sessionId={sessionId} actions={on} threadsOpen={threadsOpen} float={float} undelivered={undelivered} />;
   if (!on || !task?.user_status?.actions?.length) return null;
   return <PlainStrip task={task} sessionId={sessionId} />;
 });
@@ -410,12 +415,13 @@ function useTopFloat(ref: RefObject<HTMLDivElement | null>, on: boolean, leaves:
 const floats = new WeakMap<HTMLElement, HTMLElement>();
 
 /** The top of a chat whose task keeps Threads: the items that are not threads (when the strip is on), then the first thread. */
-function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean }) {
+function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean; undelivered: readonly UndeliveredAnswer[] }) {
   // His Acknowledge of the card above the chat greys it in place for the stay, as in a Threads list
   // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
   const { state: threads, provide, greyed, refused } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
-  const { at, list } = useTopThreads(threads);
+  const { at, list: forHim } = useTopThreads(threads);
+  const list = useMemo(() => withUndelivered(forHim, threads.threads, undelivered), [forHim, threads.threads, undelivered]);
   const paged = useTopCursor(list);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to
   // it). Hidden, it stays its thread's: the one line names it (hiddenAsk), and the strip never draws it
@@ -432,6 +438,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   // Paging changes the card and nothing under it: the top keeps the height it had (top-held-height.ts).
   const moves: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
   const { note, clear } = useOnwardOnceAnswered(list, moves, greyed, refused);
+  const undeliveredHere = useShowUndelivered(undelivered, moves, useCardOver(sessionId));
   const cursor: TopCursor = { ...moves, step: (to) => { clear(); moves.step(to); } };
   // Nothing to show draws nothing: an empty first child would still move the chat under the glass header.
   if (!shown) return null;
@@ -442,7 +449,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
         : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
-      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
+      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} decisions={actions && task.phase !== 'COMPLETE' ? all : []} />)}
     </div>
     </ChatBeside.Provider>
   );

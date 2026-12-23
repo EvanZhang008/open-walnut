@@ -13,8 +13,6 @@ import '@/styles/top-thread-row.css';
 
 /** The most the floating card takes of the window's height: it never fills the screen (rule 8). */
 const FLOAT_SHARE = 0.7;
-/** From this share of the window up, the room of its place is the card's height, so it never lies over what ends that place. */
-const ROOM_ENOUGH = 0.6;
 /** Between it and what it stands beside (px). */
 export const FLOAT_GAP = 4;
 
@@ -33,15 +31,16 @@ export function ThreadFloat({ id, testId, anchorRef, boundsRef, width, room = 0,
   boundsRef?: RefObject<HTMLElement | null>;
   /** Its width; null: not measured yet, so not placed. */
   width: number | null;
-  /** The height its place has for it: it takes just that, unless that is too little to read in (ROOM_ENOUGH). */
+  /** The height its place has for it: it takes just that, all of it (none: what its card needs, up to its share of the window). */
   room?: number;
   threadId: string; title: string; onClose: (reason: string) => void; children: ReactNode;
 }) {
   const floatRef = useRef<HTMLDivElement>(null);
   const phone = usePhoneLayout();
+  const fills = room > 0;
   const placement = useMenuPlacement(width !== null, anchorRef, floatRef, {
     align: 'start', edgeOverflow: 'clamp', gap: FLOAT_GAP, minHeight: 160, ...(boundsRef ? { boundsRef } : {}),
-    heightCap: room >= window.innerHeight * ROOM_ENOUGH ? room : Math.round(window.innerHeight * FLOAT_SHARE), anchorKey: `${threadId}:${width}:${room}`,
+    heightCap: fills ? room : Math.round(window.innerHeight * FLOAT_SHARE), anchorKey: `${threadId}:${width}:${room}`,
     onAnchorLost: () => onClose('anchor'),
   });
   const placed = placement !== null;
@@ -65,7 +64,7 @@ export function ThreadFloat({ id, testId, anchorRef, boundsRef, width, room = 0,
   });
   return createPortal(
     <div ref={floatRef} id={id} className={`top-row-float wn-overlay${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-label={title} tabIndex={-1}
-      data-testid={testId} data-thread-id={threadId}
+      data-testid={testId} data-thread-id={threadId} {...(fills ? { 'data-fills': '' } : {})}
       onPointerDown={(e) => e.stopPropagation()}
       style={{
         top: placement?.top, right: placement?.right, width: width ?? undefined,

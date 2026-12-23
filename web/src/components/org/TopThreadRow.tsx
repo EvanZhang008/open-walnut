@@ -24,6 +24,9 @@ import '@/styles/top-thread-row.css';
 /** The chat's own composer (ChatInput.tsx), never the answer field of a card in the chat, which is the same box and comes first. */
 const COMPOSER = '.session-panel-input .chat-input-row';
 
+/** The share of the window's height between the row and the composer that a card is read in. */
+const ROOM_ENOUGH = 0.6;
+
 interface TopThreadRowProps {
   t: OrgThread;
   /** TopPager: the arrows and "1 / N", the bar's own; short where the row has no room for "1 / N" (top-row-fit.ts no-pos). */
@@ -156,12 +159,13 @@ function TopRowFloat({ id, rowRef, titleRef, threadId, title, onClose, children 
     if (!row) return;
     panelRef.current = row.closest<HTMLElement>('.session-panel');
     // It may run down to the composer, so no line of the chat stands cut under its end; on a phone over it,
-    // so the card's field is the one field in sight. In a low window, its share of the window as before.
+    // so the card's field is the one field in sight, and so in a window too low to read in over the composer.
     const measure = () => {
       const at = row.getBoundingClientRect(), panel = panelRef.current;
-      const end = (phone ? panel : panel?.querySelector(COMPOSER))?.getBoundingClientRect()[phone ? 'bottom' : 'top'];
+      const over = panel?.querySelector(COMPOSER)?.getBoundingClientRect().top, bottom = panel?.getBoundingClientRect().bottom;
+      const end = !phone && over !== undefined && over - at.bottom >= window.innerHeight * ROOM_ENOUGH ? over : bottom;
       setWidth(Math.round(at.width));
-      setRoom(end === undefined ? 0 : Math.floor(end - at.bottom - 2 * FLOAT_GAP));
+      setRoom(end === undefined ? 0 : Math.max(0, Math.floor(end - at.bottom - 2 * FLOAT_GAP)));
     };
     measure();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);

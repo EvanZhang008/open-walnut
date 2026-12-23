@@ -10,10 +10,12 @@
  */
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
 import { frameLater } from '@/utils/frame-later';
-import { pinnedOf } from './keys-below';
+import { groundOf, pinnedOf } from './keys-below';
 import { DECISION_WORDS_BLOCK } from './top-word-blocks';
 
 const DECISION = '.org-thread-box[data-kind="decision"]';
+/** An answer of his that did not arrive, said over the card (undelivered-answers.tsx). */
+const UNDELIVERED = '[data-testid="top-undelivered"]';
 /** The float's own edge over its card (top-thread-row.css .top-row-float). */
 const EDGE = 6;
 /** The least of its words a decision keeps, over choices that then run on below (px, about four lines). */
@@ -56,16 +58,44 @@ export function decisionPastEnd(card: HTMLElement, room: number): { decision: HT
   return head > 0 && decision.getBoundingClientRect().bottom - card.getBoundingClientRect().top + last > room + 1 ? { decision, head } : null;
 }
 
-/** The card just put in `box` starts at its top, or, waiting on him, with its decision in sight, kept there until he does something. Answers its stop. */
+/**
+ * The card in `box` ends at the box's end when the box stands `at` px down it: what it lacks goes under its
+ * messages, so its last rows stay at the bottom, no line of the chat shows under a short card, and one
+ * brought to what he decides starts right there, never with the cut end of the message before it.
+ */
+function fillTo(box: HTMLElement, card: HTMLElement, at: number): void {
+  const ground = groundOf(card), last = box.lastElementChild;
+  if (!ground || !last) return;
+  const had = parseFloat(ground.style.getPropertyValue('--land-room')) || 0;
+  const whole = last.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop + EDGE - had;
+  const lacks = Math.max(0, Math.ceil(at + box.clientHeight - whole));
+  // thread-keys-below.css adds it to the ground's own margin.
+  if (Math.abs(lacks - had) > 1) ground.style.setProperty('--land-room', `${lacks}px`);
+}
+
+/**
+ * The card just put in `box` starts at its top, or, waiting on him, with its decision in sight, kept there until
+ * he does something; one that says an answer of his did not arrive starts at that. It fills the box as long as it
+ * is there. Answers its stop.
+ */
 export function landOnDecision(box: HTMLElement): () => void {
+  let his = false;
   const land = () => {
-    const card = box.querySelector<HTMLElement>('.org-thread'), decision = box.querySelector(DECISION);
-    if (!card || !decision) return;
+    const card = box.querySelector<HTMLElement>('.org-thread');
+    if (!card) return;
+    if (his) { fillTo(box, card, box.scrollTop); return; }
+    const decision = box.querySelector(UNDELIVERED) ? null : box.querySelector(DECISION);
+    fillTo(box, card, decision ? box.scrollTop : 0);
+    if (!decision) return;
     // The card's head and its last rows stay pinned over its words: what they cover is not in sight.
     const { head, foot } = pinnedOf(card), view = box.getBoundingClientRect(), end = Math.min(view.bottom, foot);
     fitWords(decision, end - view.top - head - 2 * EDGE);
     box.style.scrollPaddingTop = `${head + EDGE}px`;
-    if (decision.getBoundingClientRect().top < view.top + head - 1 || endOf(decision) > end + 1) jumpTo(decision, { block: 'start' });
+    const top = decision.getBoundingClientRect().top;
+    if (top < view.top + head - 1 || endOf(decision) > end + 1 || box.scrollTop > 0) {
+      fillTo(box, card, box.scrollTop + top - view.top - head - EDGE);
+      jumpTo(decision, { block: 'start' });
+    } else fillTo(box, card, 0);
   };
   box.style.scrollPaddingTop = `${EDGE}px`;
   if (box.firstElementChild) jumpTo(box.firstElementChild, { block: 'start' });
@@ -73,7 +103,6 @@ export function landOnDecision(box: HTMLElement): () => void {
   const again = frameLater(land);
   const settling = new ResizeObserver(again);
   for (const el of [box, ...box.children]) settling.observe(el);
-  const stop = () => { settling.disconnect(); again.cancel(); };
-  const input = untilHisInput(stop);
-  return () => { stop(); input.stop(); };
+  const input = untilHisInput(() => { his = true; });
+  return () => { settling.disconnect(); again.cancel(); input.stop(); };
 }

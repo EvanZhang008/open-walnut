@@ -1,0 +1,66 @@
+/**
+ * Which of his messages in a chat's queue are answers on a thread that did not reach the agent
+ * (web/src/components/org/undelivered-answers.tsx), and the top's list with their threads back in it.
+ */
+import { act, createElement } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { parseHTML } from 'linkedom'
+import { describe, expect, it, vi } from 'vitest'
+import { undeliveredNote, undeliveredOf, withUndelivered } from '../../web/src/components/org/undelivered-answers'
+import { useShowUndelivered } from '../../web/src/components/org/top-onward'
+import { noteSentOn } from '../../web/src/utils/sent-on-thread'
+
+const keys = { onRetry: vi.fn(), onDelete: vi.fn() }
+const failed = (queueId: string, more: object = {}) => ({ queueId, text: 'Yes', status: 'failed' as const, parked: true, serverUndelivered: true, ...more })
+
+describe('his answers that did not reach the agent', () => {
+  it('names the thread by the queue row, else by what this page sent', () => {
+    noteSentOn('qm-b', 'th-b')
+    const out = undeliveredOf([failed('qm-a', { thread: { id: 'th-a' } }), failed('qm-b'), failed('qm-c')], keys)
+    expect(out.map((u) => u.threadId)).toEqual(['th-a', 'th-b'])
+  })
+  it('leaves out what is on its way, and a send that waits for the connection', () => {
+    const on = { thread: { id: 'th-a' } }
+    expect(undeliveredOf([failed('qm-a', { ...on, status: 'received' }), failed('qm-b', { ...on, waitsForConnection: true })], keys)).toEqual([])
+  })
+  it('discards the row on the server, parked or its batch failed; one that waits for the agent has no Retry', () => {
+    const [parked, batch, waits] = undeliveredOf([failed('qm-a', { thread: { id: 'th-a' } }), failed('qm-b', { thread: { id: 'th-b' }, parked: undefined }), failed('qm-c', { thread: { id: 'th-c' }, waitsFor: 'engine_sign_in' })], keys)
+    parked!.discard(); batch!.discard(); parked!.retry!()
+    expect(keys.onDelete.mock.calls).toEqual([['qm-a'], ['qm-b']])
+    expect(keys.onRetry.mock.calls).toEqual([['qm-a']])
+    expect(waits!.retry).toBeUndefined()
+  })
+  it('puts a thread listed no more first, and leaves a listed one in its place', () => {
+    const [a, b] = [{ id: 'th-a' }, { id: 'th-b' }] as never[]
+    const one = undeliveredOf([failed('qm-a', { thread: { id: 'th-a' } })], keys)
+    expect(withUndelivered([b], [a, b], one)).toEqual([a, b])
+    const both = [b, a]
+    expect(withUndelivered(both, [a, b], one)).toBe(both)
+    expect(undeliveredNote(one, [a, b], 'th-b')).toMatchObject({ id: 'th-a', refused: true })
+    expect(undeliveredNote([], [a, b], 'th-b')).toBeNull()
+    expect(undeliveredNote(one, [b], 'th-b'), 'its thread is not listed').toBeNull()
+  })
+})
+
+describe('its card comes back above the chat', () => {
+  it('once, not at each automatic try that fails again, again after his own Retry, and never from under an open card', async () => {
+    const dom = parseHTML('<!DOCTYPE html><html><body><div id="r"></div></body></html>')
+    Object.assign(globalThis as object, { window: dom.window, document: dom.document, Node: dom.window.Node, IS_REACT_ACT_ENVIRONMENT: true })
+    const show = vi.fn()
+    let here: readonly { retry?: () => void }[] = []
+    const Top = ({ u, open }: { u: never[]; open: boolean }) => { here = useShowUndelivered(u, { i: 0, t: undefined, step: () => {}, show }, open); return null }
+    const root = createRoot(document.getElementById('r')!)
+    const draw = (u: object[], open = false) => act(async () => { root.render(createElement(Top as never, { u, open } as never)) })
+    const one = undeliveredOf([failed('qm-1', { thread: { id: 'th-a' } })], keys), other = undeliveredOf([failed('qm-2', { thread: { id: 'th-b' } })], keys)
+    await draw(one)
+    expect(show.mock.calls).toEqual([['th-a']])
+    await draw([]); await draw([...one])
+    expect(show).toHaveBeenCalledTimes(1)
+    here[0]!.retry!()
+    await draw([]); await draw([...one])
+    expect(show).toHaveBeenCalledTimes(2)
+    await draw(other, true)
+    expect(show).toHaveBeenCalledTimes(2)
+    await act(async () => { root.unmount() })
+  })
+})

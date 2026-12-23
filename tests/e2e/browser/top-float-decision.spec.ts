@@ -126,7 +126,8 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     const end = await float.evaluate((el) => el.getBoundingClientRect().bottom)
     const composer = (await panel.locator('.session-panel-input .chat-input-row').boundingBox())!
     if (width === 1440) { expect(composer.y - end).toBeLessThanOrEqual(12); expect(composer.y - end).toBeGreaterThanOrEqual(0) }
-    if (width === 390) expect(end).toBeGreaterThan(height - 16)
+    // On a phone, and in a window too low for both, it goes over the composer to the end.
+    if (width !== 1440) expect(end).toBeGreaterThan(height - 16)
     // Over the composer on a phone, so the card's own field is in sight without a scroll.
     await onTop(float.locator('textarea').last())
     // There is old talk over it: without the landing this says nothing.
@@ -136,8 +137,25 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     const words = float.locator('.org-thread-decision-words').first()
     if (width === 390) expect(await words.evaluate((el) => { const cut = el.scrollHeight - el.clientHeight; return cut > 100 && el.clientHeight >= 80 })).toBe(true)
     if (height === 900) expect(await words.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    // It starts right under the card's name: no cut end of the message before it.
+    const startsAtHead = () => expect.poll(() => float.evaluate((el) => {
+      const head = el.querySelector('.org-thread-head')!.getBoundingClientRect(), box = el.querySelector('.org-thread-box[data-kind="decision"]')!.getBoundingClientRect()
+      const over = [...el.querySelectorAll('.org-thread-box:not([data-kind="decision"])')].map((b) => b.getBoundingClientRect()).filter((b) => b.bottom > head.bottom + 1 && b.top < box.top)
+      return { cut: over.length, gap: box.top - head.bottom < 16 }
+    })).toEqual({ cut: 0, gap: true })
+    await startsAtHead()
+    // The chat's composer says whose it is while the card's own field is there, and steps back.
+    if (width > 390) {
+      await expect(panel.locator('.session-panel-input textarea').first()).toHaveAttribute('placeholder', 'Message the chat')
+      expect(await panel.locator('.session-panel-input').evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(0.7)
+    }
     await top.getByTestId('top-thread-next').click()
     await asked(ASK2)
+    // A short card is as tall as its place too, its field at the bottom: the chat never shows cut under it.
+    await expect.poll(() => float.evaluate((el) => el.getBoundingClientRect().bottom)).toBeCloseTo(end, 0)
+    await expect.poll(() => float.evaluate((el) => el.scrollTop > 0)).toBe(false)
+    expect(await float.evaluate((el) => el.getBoundingClientRect().bottom - el.querySelector('.org-thread')!.getBoundingClientRect().bottom)).toBeLessThan(12)
+    await shot(page, `${width}-short`)
     await top.getByTestId('top-thread-prev').click()
     await asked(ASK)
     // He scrolls to the old talk: it stays there.

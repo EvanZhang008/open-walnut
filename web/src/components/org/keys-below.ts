@@ -44,6 +44,8 @@ export function pinnedOf(card: HTMLElement): { head: number; foot: number } {
     foot: Math.min(Infinity, ...footOf(card).filter(pinned).map((el) => el.getBoundingClientRect().top)),
   };
 }
+/** What holds a card's messages: the room a floated card has left goes under it (land-on-decision.ts). */
+export const groundOf = (card: HTMLElement): HTMLElement | null => card.querySelector<HTMLElement>(GROUND);
 const watched = new WeakMap<Element, HTMLElement>();
 const changed = new Set<HTMLElement>();
 let sizes: ResizeObserver | undefined;

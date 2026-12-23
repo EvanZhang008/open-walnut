@@ -9,7 +9,7 @@
  * he writes on the card on show, that card stays and the bar says it. Held by the top's own component
  * (SessionActionStrip SessionTop), so opening and closing the Threads view forgets none of it.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import type { AckStays } from './ack-stay';
 import { cardsWriting } from './stay-writing';
@@ -55,10 +55,25 @@ export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCur
   return { note, clear: () => setNote((n) => (unread(n) ? n : null)) };
 }
 
+/**
+ * An answer that did not reach the agent brings its card back, once: Walnut's own next tries that fail again do
+ * not, only one he pressed Retry on. Never from under a card he has open or writes on: there the row says it, and
+ * a press on that goes to it. Answers the same answers, each Retry of his heard.
+ */
+export function useShowUndelivered<U extends { queueId: string; threadId: string; retry?: () => void }>(undelivered: readonly U[], cursor: TopCursor, cardOpen: boolean): readonly U[] {
+  const told = useRef(new Set<string>());
+  useEffect(() => {
+    const fresh = undelivered.find((u) => !told.current.has(u.queueId));
+    for (const u of undelivered) told.current.add(u.queueId);
+    if (fresh && !cardOpen && (!cursor.t || !cardsWriting([cursor.t.id]).size)) cursor.show(fresh.threadId);
+  }, [undelivered]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each, on the card on show then
+  return useMemo(() => undelivered.map((u) => (u.retry ? { ...u, retry: () => { told.current.delete(u.queueId); u.retry!(); } } : u)), [undelivered]);
+}
+
 /** The note on one line of the bar: a key back to its card, or plain words on that card itself. None once its thread left the list. */
 export function OnwardNoteKey({ note, list, shown, onGo }: { note: OnwardNote | null | undefined; list: readonly OrgThread[]; shown: string; onGo: (at: number) => void }) {
   const at = note ? list.findIndex((x) => x.id === note.id) : -1;
   if (!note || at < 0) return null;
-  if (note.id === shown) return note.refused ? <span className="top-thread-answered" role="alert" data-testid="top-thread-answered">{note.word}</span> : null;
-  return <button type="button" className="btn btn-link btn-link-inline top-thread-answered" data-testid="top-thread-answered" title="Go back to it" onClick={() => onGo(at)}>{note.word}</button>;
+  if (note.id === shown) return note.refused ? <span className="top-thread-answered" data-refused="" role="alert" data-testid="top-thread-answered">{note.word}</span> : null;
+  return <button type="button" className="btn btn-link btn-link-inline top-thread-answered" {...(note.refused ? { 'data-refused': '' } : {})} data-testid="top-thread-answered" title="Go back to it" onClick={() => onGo(at)}>{note.word}</button>;
 }

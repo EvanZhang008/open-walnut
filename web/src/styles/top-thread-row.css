@@ -57,6 +57,22 @@
   max-height: var(--menu-max-height, 70vh); overflow-y: auto; overscroll-behavior: contain; padding: 6px;
 }
 .top-row-float:focus-visible { outline: none; }
+/* As tall as its place, whatever its card holds (ThreadFloat.tsx `room`; land-on-decision.ts fillTo lays the room). */
+/* Its upper shadow is the page's own ground, so no line of the chat shows in the 4 px between the row and it. */
+html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh); box-shadow: 0 -4px 0 var(--bg), var(--overlay-shadow); }
+/* The room a floated card has left goes under its messages (thread-keys-below.css adds it to its own margin there). */
+.top-row-float :is(.org-thread-boxes-ground, .ask-card-detail) { margin-bottom: var(--land-room, 0px); }
+/* An answer that is not where he sent it reads as one, not as a count. */
+.top-row-note > .top-thread-answered[data-refused] { color: var(--error); }
+/* His answer that did not arrive, over its card (undelivered-answers.tsx). */
+.top-undelivered { flex: none; display: grid; gap: 10px; margin: 0 0 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+.top-undelivered-answer { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.top-undelivered-answer > p { display: grid; gap: 2px; min-width: 0; margin: 0; }
+.top-undelivered-said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-undelivered .session-msg-failed-badge { text-align: left; font-size: var(--font-size-sm); }
+.top-undelivered .session-msg-queued-actions { flex: none; margin: 0; padding: 0; }
+/* The chat's own composer steps back while a card is over the chat, till he goes to it (card-over-chat.ts). */
+.session-panel-input[data-card-over]:not(:focus-within, :hover) { opacity: .5; }
 .top-row-float > .org-thread-list { margin: 0; padding: 0; }
 /* The card's pinned head and last rows rest on the float's own edges: no words show in its 6 px over or under them. */
 .top-row-float > .top-row-float-list { --head-top: -6px; --list-foot: 6px; }
@@ -71,6 +87,9 @@
 /* A phone: finger-sized controls. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .app-shell-navigation .top-thread-row { height: 44px; }
+  /* What became of his answer is said whole: the counts give it their room. */
+  .top-thread-row[data-note] > .top-row-counts { display: none; }
+  .top-undelivered-answer { flex-direction: column; align-items: stretch; }
   /* Its state on a line of its own, so a long title has the card's width. */
   .top-row-float-list .org-thread.is-keys-below > .org-thread-head { padding-right: 38px; }
   .top-row-float-list .org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 1; grid-row: 3; justify-self: start; }

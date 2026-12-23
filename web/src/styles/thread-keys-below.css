@@ -167,7 +167,7 @@
 .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 60; justify-self: end; align-content: flex-start; padding: 8px 0 12px; min-height: 58px; }
 /* It is pinned once some of the card's own words are in sight over it (--pin-room, keys-below.ts), so a card just coming
    in shows what it says before where to answer; and what goes on under it fades, so a choice cut there reads as cut. */
-.org-thread.is-keys-below > .org-thread-boxes-ground, .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail { margin-bottom: calc(0px - var(--pin-room, 0px)); }
+.org-thread.is-keys-below > .org-thread-boxes-ground, .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail { margin-bottom: calc(var(--land-room, 0px) - var(--pin-room, 0px)); }
 /* What stands between the messages and that row (its tasks, an approval) stays under the messages: the room given back above is not its. Clear of the row's fade. */
 .org-thread.is-keys-below > .org-thread-boxes-ground ~ :is(.org-thread-tasks, .thread-approvals),
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-detail ~ :is(.org-thread-tasks, .thread-approvals) { position: relative; top: var(--pin-room, 0px); margin-bottom: 12px; }

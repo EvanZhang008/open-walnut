@@ -10,6 +10,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { failedFromSameBox, removeBatchMessages, markDeliveredMessages, settleShownByUuid, statusOnAdopt, unmatchedDeliveredIds } from '@/components/sessions/optimistic-dedup';
 import { launchSeedFor } from '@/components/sessions/launch-prompt-seed';
 import { markBubblesFailed } from '@/components/sessions/parked-bubbles';
+import { noteSentOn, threadSentOn } from '@/utils/sent-on-thread';
 import { withoutRiders } from '@open-walnut/history-walnut-riders';
 import { parseHinted } from '@open-walnut/hint-format';
 import { splitAttachmentHeaders } from '@open-walnut/attachment-headers';
@@ -564,7 +565,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       // Adopt dedupText when the server augmented the text (image refs) — the
       // bubble keeps rendering the user's original, but dedups against what was
       // actually enqueued. See OptimisticMessage.dedupText.
-      if (res?.messageId) { adoptAnswer(tempId, res); opts?.onAnswer?.(res.messageId); }
+      if (res?.messageId) { if (opts?.threadId) noteSentOn(res.messageId, opts.threadId); adoptAnswer(tempId, res); opts?.onAnswer?.(res.messageId); }
       return true;
     } catch (e) {
       const err = e as Error;
@@ -721,6 +722,8 @@ export function useSessionSend(activeSessionId: string | null, options?: {
           setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== queueId));
           return;
         }
+        const on = failedMsg.threadId ?? threadSentOn(queueId);
+        if (res?.messageId && on) noteSentOn(res.messageId, on);
         if (res?.messageId) adoptAnswer(queueId, res);
       })
       .catch((e: Error) => {

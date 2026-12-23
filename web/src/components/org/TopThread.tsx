@@ -34,6 +34,8 @@ import { ReplyThreadContext } from '@/components/sessions/reply-thread-line';
 import type { OrgThreadsState } from './useOrgThreads';
 import { TOP_HIDDEN_VIEW, decisionsElsewhere, hiddenAsk, hiddenParts, topForm, topIndex, topThreads } from './top-thread-model';
 import { OnwardNoteKey, type OnwardNote } from './top-onward';
+import { UndeliveredNotice, type UndeliveredAnswer } from './undelivered-answers';
+import { holdCardOver } from './card-over-chat';
 import { useChatCardsOn } from '@/components/sessions/chat-cards-mode';
 import { TopThreadRow } from './TopThreadRow';
 import { useOpenThread } from './open-thread';
@@ -131,6 +133,8 @@ interface TopThreadProps {
   cursor: TopCursor;
   /** What he just answered on another card, or that it was not sent (top-onward.tsx). */
   note?: OnwardNote | null;
+  /** His answers that did not reach the agent: said on their thread's card (undelivered-answers.tsx). */
+  undelivered?: readonly UndeliveredAnswer[];
   /** The task's Action needed items the strip leaves to the threads: the bar points to one held elsewhere. */
   decisions?: readonly ActionItem[];
 }
@@ -144,7 +148,7 @@ export function TopThread(props: TopThreadProps) {
   return <SessionCardStream sessionId={props.sessionId}><TopThreadCard {...props} /></SessionCardStream>;
 }
 
-function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, decisions = [] }: TopThreadProps) {
+function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undelivered = [], decisions = [] }: TopThreadProps) {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const [folded, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   // The chat's cards mode draws the top as one row (topForm), never folded: the row is one line already.
@@ -158,6 +162,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, decis
   const { i, t, step } = cursor;
   // No row, or no thread to name: nothing floats, and nothing opens again by itself later.
   useEffect(() => { if (!row || !t) setPopoverOpen(false); }, [row, t]);
+  useEffect(() => (popoverOpen ? holdCardOver(sessionId) : undefined), [sessionId, popoverOpen]);
   // A thread line in this chat about one of these steps the top to it and marks it (thread-focus.ts);
   // hidden, the top lists none, so the line opens the Threads view as without it.
   useEffect(() => {
@@ -212,6 +217,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, decis
     </button>
   );
   const onward = <OnwardNoteKey note={note} list={list} shown={t.id} onGo={step} />;
+  const notDelivered = <UndeliveredNotice answers={undelivered.filter((u) => u.threadId === t.id)} />;
   // The one card: compact under the bar, whole when it floats from the row (the Threads view's card).
   const card = (whole: boolean) => (
     <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
@@ -226,7 +232,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, decis
         <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 ? counts : null}
           fit={`${i}/${n}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
           {...(said ? { note: { key: onward, word: note.word, refused: !!note.refused } } : {})} onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
-          card={<ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul>} />
+          card={<>{notDelivered}<ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul></>} />
       </div>
     );
   }
@@ -250,6 +256,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, decis
         {/* Its × folds the top to one line that counts the threads (the Show line), never closes one. */}
         <NoticeClose onClose={() => setHidden(true)} label="Fold it to one line that counts the threads" testId="top-thread-hide" className="top-thread-close" />
       </div>
+      {notDelivered}
       {/* One compact card by design: its long words fold here, and only here (thread-card-text.tsx CardTextFolds). */}
       <CardTextFolds.Provider value>
       <ul className="org-thread-list top-thread-list" {...COVER_LIST_PROPS} data-testid="top-thread-list">{card(false)}</ul>

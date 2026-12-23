@@ -121,6 +121,8 @@ import { useEvent } from '@/hooks/useWebSocket';
 import { fetchSession, peekSessionRecord, keepSessionRecord, executePlanContinue, executePlanSession, updateSession, restartSession, recheckSession, investigateSession, type ContinueInNewFolderResult } from '@/api/sessions';
 import { FolderGoneBanner } from './FolderGoneBanner';
 import { SessionActionStrip } from '@/components/actions/SessionActionStrip';
+import { useUndelivered } from '@/components/org/undelivered-answers';
+import { useCardOver } from '@/components/org/card-over-chat';
 import { SessionBrowserChip } from './SessionBrowserChip';
 import { useBrowserView } from './useBrowserView';
 import { UsageLimitBanner, UsageLimitContinuedNote, useContinuingAfterLimit } from './UsageLimitBanner';
@@ -2962,6 +2964,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     retryFailed(queueId, sessionId);
   }, [sessionId, retryFailed]);
 
+  const undelivered = useUndelivered(optimisticMsgs, { onRetry: handleRetry, onDelete: handleDelete });
+  const cardOver = useCardOver(sessionId);
+
   // The chat column's box: its width beside a view, and Tree Mode's columns, one per page
   // (tree-split.css lays the pages out by them).
   const chatColWidth = splitOpen && !chatCollapsed ? chatPanel.width : undefined;
@@ -4595,7 +4600,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           {/* What its task asks the user, right under the title bar (experiment action_needed_everywhere):
               the body's first flow child, so the glass header's offset rule places it. With
               chat_glass_edges on it comes last of these rows instead (below). */}
-          {!glassChat && session?.taskId && sessionTask?.id === session.taskId && <SessionActionStrip task={sessionTask} sessionId={sessionId} threadsOpen={threadsBeside || activeView === 'threads'} />}
+          {!glassChat && session?.taskId && sessionTask?.id === session.taskId && <SessionActionStrip task={sessionTask} sessionId={sessionId} undelivered={undelivered} threadsOpen={threadsBeside || activeView === 'threads'} />}
           {/* A transferred task names the other end in one quiet line (the header row is precious). */}
           <TransferLinks task={sessionTask} className="xfer-links-panel" testId="session-transfer-links" />
           {/* A phone says one plain sentence for a session that is gone (N29). */}
@@ -4606,7 +4611,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           {/* With chat_glass_edges on, the strip is the last of the rows above the timeline: alone (the
               usual case) it is the body's first child and floats on glass over the timeline's top
               (session-scroll-glass.css); under another row it sits in flow below it. */}
-          {glassChat && session?.taskId && sessionTask?.id === session.taskId && <SessionActionStrip task={sessionTask} sessionId={sessionId} threadsOpen={threadsBeside || activeView === 'threads'} float />}
+          {glassChat && session?.taskId && sessionTask?.id === session.taskId && <SessionActionStrip task={sessionTask} sessionId={sessionId} undelivered={undelivered} threadsOpen={threadsBeside || activeView === 'threads'} float />}
           <IslandHostContext.Provider value={islandHost}>
           <MessageAboutContext.Provider value={sessionTask?.org_role === 'main' || sessionTask?.org_role === 'lead'}>
           <TreeHalfContext.Provider value={rightHalf}>
@@ -4665,7 +4670,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
           </IslandHostContext.Provider>
         </KeptBox>
 
-        <div className="session-panel-input" ref={composerWrapRef}>
+        <div className="session-panel-input" ref={composerWrapRef} {...(cardOver ? { 'data-card-over': '' } : {})}>
           {sendError && !isFolderGoneReason(sendError) && (
             <div className="text-xs" style={{ color: 'var(--error)', padding: '4px 12px' }}>
               {sendError}
@@ -4767,7 +4772,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
               // A desktop says it in the line above the box (composer-prompt-warning), once.
               // The red box of an unread reply says what it means (input-box.css). Otherwise the
               // box is empty: the user found the long hint ugly (2026-11-23, "remove this too ugly").
-              : unread ? 'New reply above, not read yet' : '')}
+              : cardOver ? (unread ? 'Message the chat (new reply above, not read yet)' : 'Message the chat') : unread ? 'New reply above, not read yet' : '')}
             label="Send a message to this session"
             onValueChange={handleComposerValue}
             showCommands={false}
