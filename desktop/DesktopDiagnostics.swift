@@ -1,5 +1,7 @@
 import Foundation
 
+// In the Electron app each entry goes to that app's log (desktop/electron/native/helper/HelperLogger.swift).
+#if !WALNUT_ELECTRON
 final class DesktopLogger {
     static let shared = DesktopLogger()
 
@@ -76,6 +78,7 @@ final class DesktopLogger {
         try? FileManager.default.moveItem(at: url, to: rotated)
     }
 }
+#endif
 
 final class ProcessOutputReader {
     private let handle: FileHandle

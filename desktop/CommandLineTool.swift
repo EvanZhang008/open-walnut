@@ -123,6 +123,34 @@ struct CommandLineTool {
             if let note = pathNote { lines.append(note) }
             return lines.joined(separator: "\n")
         }
+
+        func logFields(shellAnswered: Bool) -> [String: String] {
+            return [
+                "linked": String(linked),
+                "already": String(alreadyLinked),
+                "left": left ?? "",
+                "profile": profileEdited ?? "",
+                "shellAnswered": String(shellAnswered),
+                "error": error ?? "",
+            ]
+        }
+    }
+
+    /// Whether a launch has anything to decide: not when the name is already ours or someone
+    /// else's file, so the login shell (it runs the user's profile) is not asked then.
+    func needsCheck(target: String) -> Bool {
+        switch existing() {
+        case .linkTo(let dest, let ok) where dest == target && ok: return false
+        case .otherFile: return false
+        default: return true
+        }
+    }
+
+    /// Asks the user's login shell, then installs. Blocks; call it off the main thread.
+    func check(target: String, environment: [String: String] = ProcessInfo.processInfo.environment) -> (outcome: Outcome, view: ShellView?) {
+        let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
+        let view = CommandLineTool.probeShell(shell)
+        return (install(target: target, shell: shell, view: view), view)
     }
 
     func existing(fileManager: FileManager = .default) -> Existing {

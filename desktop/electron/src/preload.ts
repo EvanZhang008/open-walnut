@@ -2,15 +2,14 @@
  * What the console finds in this window. The page talks to the Mac app through
  * `window.webkit.messageHandlers.<name>.postMessage(...)` (web/src/utils/mac-app.ts), so this app
  * gives it the same names and the page needs no second set of calls. A handler that is not here
- * (the app's update) reads as an app without that part, and
- * the page falls back as it does in a browser. Runs in the main frame only, never a frame inside it.
+ * reads as an app without that part, and the page falls back as it does in a browser. Runs in the main frame only, never a frame inside it.
  */
 import { contextBridge, ipcRenderer } from 'electron'
 
 const send = (channel: string) => ({ postMessage: (body: unknown) => { ipcRenderer.send(channel, body) } })
 const ask = (channel: string) => ({ postMessage: (body: unknown) => ipcRenderer.invoke(channel, body) })
-/** A handler the Swift helper answers (dictation.ts); a refusal rejects with its words alone, as in the Swift app. */
-const askHelper = (channel: string) => ({
+/** A handler that may refuse (dictation.ts, server/update.ts); a refusal rejects with its words alone, as in the Swift app. */
+const askOrRefuse = (channel: string) => ({
   postMessage: async (body: unknown) => {
     const answer = await ipcRenderer.invoke(channel, body) as { value: unknown } | { error: string }
     if ('error' in answer) throw new Error(answer.error)
@@ -27,9 +26,10 @@ if (location.protocol === 'http:' && self.origin === location.origin) {
       walnutNotify: ask('walnutNotify'),
       walnutQuickBar: send('walnutQuickBar'),
       // Only a Mac has the helper, and the page shows the rows for these by their being here.
-      ...(process.platform === 'darwin' ? { walnutDictation: askHelper('walnutDictation'), walnutClaudeSignIn: askHelper('walnutClaudeSignIn') } : {}),
-      // Its presence says: beside the installed Walnut.app, never in its place.
-      walnutPreview: send('walnutPreview'),
+      ...(process.platform === 'darwin' ? { walnutDictation: askOrRefuse('walnutDictation'), walnutClaudeSignIn: askOrRefuse('walnutClaudeSignIn') } : {}),
+      // Which of the two this app is (flavor.ts, passed by main.ts): `walnutPreview` says beside the
+      // installed Walnut.app, never in its place, so that app's own update is no news here.
+      ...(process.argv.includes('--walnut-replaces') ? { walnutUpdate: askOrRefuse('walnutUpdate') } : { walnutPreview: send('walnutPreview') }),
     },
   })
 

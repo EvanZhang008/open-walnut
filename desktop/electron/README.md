@@ -28,6 +28,7 @@ that app's own update is not shown here.
 | `src/notices.ts` | macOS notifications for approvals |
 | `src/native.ts` | the Swift helper as a process: questions with deadlines, its death, its end |
 | `src/dictation.ts`, `src/dictation-state.ts` | the page's dictation and sign-in requests, the Dictation menu, whose keys they are |
+| `src/server/` | in the installed app's place only: the first launch, the server, the app's own update (below) |
 | `src/installed-app.ts` | whether the installed Walnut.app runs (macOS says so; nothing polls); a system-wide key is on only while it does not |
 | `src/move/` | the unsent drafts of the installed app, moved in before the console first opens (below) |
 | `native/old-app-store.swift` | reads them out of that app's own store |
@@ -55,11 +56,51 @@ from the installed app. macOS asks for the microphone, Accessibility and Input M
 name of the app that started it, so there is one Walnut in System Settings. `HelperLine.swift` has
 the lines the two exchange.
 
+## In the installed app's place
+
+With `src/flavor.json` true it does all the installed app does for a server; as the preview it does
+none of this and asks the launcher nothing.
+
+| File | What it holds |
+|---|---|
+| `setup.ts`, `store.ts` | the first launch, Reset Setup, the Walnut the app carries put over an older one; the setup in `config.json`, the installed app's own file |
+| `keeper.ts`, `rules.ts` | attach to the server that runs, else start one; restart it after a crash; what a quit and an update stop |
+| `screen.ts`, `ui/start.html` | the screen over the window until the console shows |
+| `opening.ts` | the console from the page kept last time when the server takes over 1.5 s |
+| `update.ts` | the page's `walnutUpdate` requests, the menu item, the ask before a restart with unsent words |
+| `core.ts` | the questions to the launcher |
+| `installed.ts` | all of it put together for `main.ts` |
+
+**Who does what.** The server is a child of Electron's main process, as it is of the installed app: it
+ends with the app, and macOS asks for permissions in the app's name. Everything about the Mac is
+answered by the launcher with `--app-core` (`native/launcher/AppCore.swift`), from the installed app's
+own Swift files: which Walnut is installed, how it is started, who holds the data folder, `install.sh`,
+the `walnut` command, the download and check of an update. **Every stop of a process this app did not
+start is there too**, by the installed app's rules, and looks at the process again right before the
+signal. Electron signals only its own child.
+
+**An update** is swapped in by `desktop/apply-update.sh` once the app has quit. The new app says that it
+started (`AppUpdateStarts`); one that ends without a word is taken out again, the old one is opened and
+that version is not offered again.
+
+**A slow server.** Chromium has the page's code in its cache but asks the server for the page itself.
+`opening.ts` keeps that page and answers the one request with it through Chromium's debugger protocol,
+attached only for that. (`navigationHistory.restore` does the same without one, but only in a window
+that has loaded nothing.)
+
+Its tests give it a stand-in server and launcher (`tests/fixtures/standin-*.cjs`):
+`tests/desktop/electron-server.test.ts`, `electron-setup.test.ts` and
+`tests/e2e/browser/electron-server.spec.ts`. An unpackaged run takes `WALNUT_DESKTOP_REPLACES=1` (as if
+the switch were on) and `WALNUT_DESKTOP_CORE=<script>`; a packaged app reads neither.
+
+**Its release** is `desktop/build-release.sh` (and `build.sh` on one's own Mac): with the switch on they
+build this app through `make-app.sh`, one per architecture, and the rest of the release is the same.
+Electron asks for macOS 13; the Swift app ran on 12.
+
 ## What it has not yet
 
 | Part | Where it will come from |
 |---|---|
-| The app's own update, installing Walnut on a new Mac, starting the server | after the preview |
 | A server using this app for its session hosts and calendar | the server looks for `Walnut.app` only (`src/providers/session-host-core.ts`), so once this app has that name |
 | The console from its cache while a slow server starts | not found in Electron yet |
 

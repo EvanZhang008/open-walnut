@@ -12,6 +12,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 export interface HelperRequest { op: string; body?: unknown }
 
 export interface HelperOptions {
+  /** What the person knows it as, in a refusal they may read. */
+  name?: string
   command: string
   args?: string[]
   log(event: string, fields?: Record<string, unknown>): void
@@ -43,7 +45,7 @@ interface Waiting { resolve(value: unknown): void; reject(error: Error): void; t
 interface Running { child: ChildProcessWithoutNullStreams; waiting: Map<number, Waiting>; ending: boolean }
 
 export function makeHelper(options: HelperOptions): Helper {
-  const { deadlineMs = 15_000, idleMs = 300_000, restartMs = [1000, 5000, 30_000] } = options
+  const { name = 'Walnut dictation', deadlineMs = 15_000, idleMs = 300_000, restartMs = [1000, 5000, 30_000] } = options
   let running: Running | null = null
   let nextId = 1
   let kept = false
@@ -66,7 +68,7 @@ export function makeHelper(options: HelperOptions): Helper {
 
   function died(r: Running, fields: Record<string, unknown>): void {
     if (r.ending) return
-    end(r, 'The Walnut dictation helper stopped.')
+    end(r, `${name} stopped.`)
     const now = Date.now()
     deaths = [...deaths.filter((t) => now - t < DEATHS_WINDOW_MS), now]
     options.log('helper_died', { ...fields, inTenMinutes: deaths.length })
@@ -125,7 +127,7 @@ export function makeHelper(options: HelperOptions): Helper {
       const timer = setTimeout(() => {
         r.waiting.delete(id)
         options.log('helper_no_answer', { op, ms: deadline })
-        reject(new Error('Walnut dictation did not answer in time.'))
+        reject(new Error(`${name} did not answer in time.`))
         // One slow answer, or a helper that hangs? A hung one would keep the key and do nothing.
         if (op === 'ping') died(r, { why: 'no answer' })
         else if (!r.ending) send(r, 'ping', undefined, deadlineMs).catch(() => {})
@@ -142,7 +144,7 @@ export function makeHelper(options: HelperOptions): Helper {
       if (kept || !running) return
       if (running.waiting.size > 0) return endLater()
       options.log('helper_ended_unused')
-      end(running, 'The Walnut dictation helper ended.')
+      end(running, `${name} ended.`)
     }, idleMs)
     idle.unref()
   }

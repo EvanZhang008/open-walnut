@@ -17,11 +17,11 @@ export const electronBinary = (): string | null => {
 }
 
 /** A new app with data of its own; what it hands to the browser is kept for `opened`. */
-export async function launchElectron(ports: string, env: Record<string, string> = {}): Promise<{ app: ElectronApplication; data: string }> {
+export async function launchElectron(ports: string, env: Record<string, string> = {}, args: string[] = []): Promise<{ app: ElectronApplication; data: string }> {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-electron-'))
   const app = await _electron.launch({
     executablePath: electronBinary()!,
-    args: ['--no-sandbox', '--ozone-platform=headless', APP],
+    args: ['--no-sandbox', '--ozone-platform=headless', ...args, APP],
     env: { ...process.env as Record<string, string>, WALNUT_DESKTOP_PORTS: ports, WALNUT_DESKTOP_USER_DATA: data, WALNUT_DESKTOP_E2E_BACKGROUND: '1', ...env },
   })
   await app.evaluate(({ shell }) => {

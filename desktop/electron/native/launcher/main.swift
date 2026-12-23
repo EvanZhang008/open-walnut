@@ -5,6 +5,7 @@
  *    (the end of desktop/main.swift): a server runs this file with `--session-host`,
  *    `--calendar-bridge`, `--reader-bridge` or `--desktop-update-bridge`. A server finds them by
  *    reading the flags out of this file (src/providers/desktop-app.ts), so they must be in it.
+ *    `--app-core` is the Electron app's own question to this Mac (AppCore.swift).
  *  - Electron, for every other launch.
  *
  * It calls into Electron's framework in this same process, which is all that Electron's own small
@@ -30,6 +31,7 @@ if says("WalnutServerModes") {
     runCalendarBridgeIfRequested()
     runReaderBridgeIfRequested()
     runDesktopUpdateBridgeIfRequested()
+    runAppCoreIfRequested()
 }
 
 private func refuse(_ why: String) -> Never {

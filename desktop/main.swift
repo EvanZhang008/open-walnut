@@ -326,28 +326,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             if showResult { showCommandLineToolResult("Walnut is not set up yet.") }
             return
         }
-        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
         let tool = CommandLineTool(home: home)
-        // On launch, nothing to decide when the name is already ours or someone else's
-        // file: skip asking the login shell (it runs the user's profile).
-        if !showResult {
-            switch tool.existing() {
-            case .linkTo(let dest, let ok) where dest == target && ok: return
-            case .otherFile: return
-            default: break
-            }
-        }
+        if !showResult && !tool.needsCheck(target: target) { return }
         DispatchQueue.global(qos: .utility).async {
-            let view = CommandLineTool.probeShell(shell)
-            let outcome = tool.install(target: target, shell: shell, view: view)
-            DesktopLogger.shared.log("walnut_command_checked", fields: [
-                "linked": String(outcome.linked),
-                "already": String(outcome.alreadyLinked),
-                "left": outcome.left ?? "",
-                "profile": outcome.profileEdited ?? "",
-                "shellAnswered": String(view != nil),
-                "error": outcome.error ?? "",
-            ])
+            let (outcome, view) = tool.check(target: target)
+            DesktopLogger.shared.log("walnut_command_checked", fields: outcome.logFields(shellAnswered: view != nil))
             if showResult {
                 DispatchQueue.main.async { self.showCommandLineToolResult(outcome.summary) }
             }
@@ -1348,44 +1331,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             "port": String(port),
             "runtime": launch.executable
         ])
-        let nodeDir = (launch.executable as NSString).deletingLastPathComponent
         process.executableURL = URL(fileURLWithPath: launch.executable)
         process.arguments = launch.arguments
         process.currentDirectoryURL = URL(fileURLWithPath: launch.directory)
-        var env = ProcessInfo.processInfo.environment
-        env["OPEN_WALNUT_HOME"] = home
-        env["NODE_NO_WARNINGS"] = "1"
-        // Parent-death watchdog: tell the server to self-terminate if we (its
-        // parent) die without a clean shutdown (force-quit, crash, logout). Without
-        // this the server orphans onto PID 1 and holds the port forever. See the
-        // OPEN_WALNUT_EXIT_ON_ORPHAN handling in open-walnut's src/commands/web.ts.
-        env["OPEN_WALNUT_EXIT_ON_ORPHAN"] = "1"
-        // Permission Doctor: authoritative "who launched me" signal. macOS TCC
-        // attributes every permission request from the server (and the agent
-        // sessions under it) to THIS app bundle as the responsible process, so
-        // fix instructions must say "grant to Walnut.app" — not to node or to
-        // whatever terminal the user last used. See src/core/permissions/.
-        env["WALNUT_LAUNCHER"] = "mac-app"
-        // The self-contained Walnut updates while its server runs (updateRuntimeInBackground),
-        // never before it listens: that install would count against the startup deadline
-        // (an archive's npm took 6.5 min under load, and every launch was killed at 180 s),
-        // and the restart after it would be a process this app does not know.
-        if let layout = runtimeLayout {
-            for (key, value) in BundledRuntime.serverUpdateEnv(layout) { env[key] = value }
-        }
-        let extraPaths = [
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            NSHomeDirectory() + "/.nvm/current/bin",
-            NSHomeDirectory() + "/.fnm/current/bin"
-        ]
-        let currentPath = env["PATH"] ?? "/usr/bin:/bin"
-        if let runtime = runtime, let layout = runtimeLayout {
-            env["PATH"] = runtime.serverPath(current: currentPath, extra: extraPaths, layout: layout)
-        } else {
-            env["PATH"] = ([nodeDir] + extraPaths + [currentPath]).joined(separator: ":")
-        }
-        process.environment = env
+        process.environment = BundledRuntime.serverEnvironment(
+            base: ProcessInfo.processInfo.environment, userHome: NSHomeDirectory(), dataHome: home,
+            launch: launch, runtime: runtime, layout: runtimeLayout)
 
         let pipe = Pipe()
         process.standardOutput = pipe

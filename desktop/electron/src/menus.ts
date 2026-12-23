@@ -12,6 +12,8 @@ export interface MenuActions {
   reducesGlass(): boolean
   reduceGlass(on: boolean): void
   demo(what: 'open' | 'reset'): void
+  /** What an app with a server of its own has beside these (server/installed.ts): its update, its setup. */
+  installed: { update: MenuItemConstructorOptions[]; setup: MenuItemConstructorOptions[] }
   /** The Dictation menu, with its separator (dictation.ts). */
   dictation: MenuItemConstructorOptions[]
 }
@@ -20,8 +22,9 @@ export function installMenuBar(name: string, act: MenuActions): void {
   const separator: MenuItemConstructorOptions = { type: 'separator' }
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: name, submenu: [
-      { role: 'about' }, separator,
+      { role: 'about' }, ...act.installed.update, separator,
       { label: 'Settings…', accelerator: 'Cmd+,', click: act.settings },
+      ...act.installed.setup,
       { label: 'Open Demo', click: () => act.demo('open') },
       { label: 'Reset Demo', click: () => act.demo('reset') }, separator,
       ...act.dictation,

@@ -1,0 +1,354 @@
+/**
+ * The server of the Mac app on Chromium (desktop/electron/src/server/keeper.ts): which one it
+ * shows, when it starts one, which one it stops. Real processes (tests/fixtures/standin-server.cjs)
+ * on ports of their own, in a temp folder. The Swift program that looks at the Mac is stood in for
+ * by `core`, which stops only what this file started. The Swift app's rules are the expectations.
+ */
+import { spawn, type ChildProcess } from 'node:child_process'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Core, Setup, Stopped } from '../../desktop/electron/src/server/core'
+import { ServerKeeper, type CLOCKS } from '../../desktop/electron/src/server/keeper'
+import { endedSessionProblems, exitWords, RestartPolicy, timeoutWords } from '../../desktop/electron/src/server/rules'
+import { SetupStore } from '../../desktop/electron/src/server/store'
+
+vi.mock('electron', () => ({ app: { isPackaged: false, on: () => {}, getPath: () => '/nonexistent' } }))
+
+const STANDIN = path.resolve(__dirname, '../fixtures/standin-server.cjs')
+const started = new Set<ChildProcess>()
+let dir = ''
+let home = ''
+let ports: number[] = []
+let keepers: ServerKeeper[] = []
+
+const freePort = (): Promise<number> => new Promise((resolve) => {
+  const s = net.createServer().listen(0, 'localhost', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)) })
+})
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+const alive = (pid: number | undefined): boolean => { try { process.kill(pid!, 0); return true } catch { return false } }
+async function until<T>(what: string, look: () => T | Promise<T>, ms = 8000): Promise<NonNullable<T>> {
+  for (const end = Date.now() + ms; Date.now() < end; await wait(25)) { const v = await look(); if (v) return v as NonNullable<T> }
+  throw new Error(`not in time: ${what}`)
+}
+async function servedBy(port: number): Promise<number | null> {
+  try { return Number(/pid (\d+)/.exec(await (await fetch(`http://localhost:${port}/`)).text())?.[1]) } catch { return null }
+}
+
+/** A server that runs already, not started by the app. */
+async function others(port: number, how: object = {}): Promise<ChildProcess> {
+  const child = spawn(process.execPath, [STANDIN, 'web', '--port', String(port)], { env: { ...process.env, STANDIN: JSON.stringify(how) }, stdio: 'ignore' })
+  started.add(child)
+  if (!('never' in how)) await until('the other server', () => servedBy(port))
+  return child
+}
+
+interface World {
+  /** What each start of ours does, in order; the last one goes on for the rest. */
+  starts: object[]
+  holder: { pid: number; port: number | null } | null
+  /** A pid of this file's own that `reclaim` finds left behind on the port. */
+  orphan: number | null
+  /** The kept pid is another program now. */
+  stale: boolean
+  replaceable: number | null
+}
+
+function make(over: Partial<World> = {}, core: Partial<Core> = {}, clocks: Partial<typeof CLOCKS> = {}) {
+  const world: World = { starts: [{}], holder: null, orphan: null, stale: false, replaceable: null, ...over }
+  const seen = { said: [] as string[], opened: [] as number[], failed: [] as string[], events: [] as string[], stopped: [] as string[], launched: [] as number[] }
+  const store = new SetupStore(path.join(dir, 'support'))
+  const setup: Setup = { walnutHome: home, walnutSourceDir: dir, runtimeDir: dir }
+  const stop = async (what: string, pid: number | null): Promise<Stopped> => {
+    if (pid === null) return { state: 'none' }
+    const child = [...started].find((c) => c.pid === pid)
+    if (!child) throw new Error(`${what}: not a process of this test: ${pid}`)
+    seen.stopped.push(`${what} ${pid}`)
+    child.kill('SIGTERM')
+    await until('it to end', () => !alive(pid))
+    return { state: 'gone', pid }
+  }
+  const keeper = new ServerKeeper({
+    store, ports, log: (event) => { seen.events.push(event) },
+    core: {
+      holder: async (_home, not) => (world.holder && !not.includes(world.holder.pid) && alive(world.holder.pid) ? world.holder : null),
+      isServer: async (pid) => alive(pid),
+      launch: async (_setup, port) => {
+        const how = world.starts.length > 1 ? world.starts.shift() : world.starts[0]
+        seen.launched.push(port)
+        return { executable: process.execPath, arguments: [STANDIN, 'web', '--port', String(port)], directory: dir, env: { STANDIN: JSON.stringify(how), OPEN_WALNUT_HOME: home } }
+      },
+      reclaim: async (_setup, _port, recorded) => (world.stale ? { state: 'stale' } : stop('reclaim', recorded === world.orphan ? world.orphan : null)),
+      replace: async () => stop('replace', world.replaceable),
+      plannedRestart: async () => { seen.stopped.push('planned-restart') },
+      ...core,
+    },
+    waiting: (words) => { seen.said.push(words) }, failed: (words) => { seen.failed.push(words) }, open: (port) => { seen.opened.push(port) },
+    listens: () => { seen.events.push('listens') }, served: () => { seen.events.push('served') },
+    clocks: { check: 400, holderPoll: 50, holderAsk: 400, readyPoll: 50, sessionAgain: 200, second: 15, startup: 4000, ...clocks },
+  })
+  keepers.push(keeper)
+  return { keeper, world, seen, store, setup }
+}
+const childOf = (keeper: ServerKeeper): ChildProcess | null => (keeper as unknown as { child: ChildProcess | null }).child
+
+beforeEach(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-server-'))
+  home = path.join(dir, 'home')
+  fs.mkdirSync(home)
+  ports = [await freePort(), await freePort()]
+})
+afterEach(async () => {
+  for (const k of keepers.splice(0)) { const child = childOf(k); if (child) started.add(child); k.quit() }
+  // By the handles of children this file spawned, never by a pid from anywhere else.
+  const runs = (c: ChildProcess): boolean => !!c.pid && c.exitCode === null && c.signalCode === null
+  for (const c of started) if (runs(c)) c.kill('SIGKILL')
+  await until('every stand-in to end', () => ![...started].some(runs))
+  started.clear()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('a server that runs already', () => {
+  it('is shown, and neither a Retry nor a quit stops it or starts a second one', async () => {
+    const other = await others(ports[0])
+    const { keeper, seen, store, setup } = make()
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    expect(seen.opened).toEqual([ports[0]])
+    keeper.retry(setup)
+    await until('the console again', () => seen.opened.length === 2)
+    keeper.quit()
+    await wait(200)
+    expect(alive(other.pid)).toBe(true)
+    expect(seen.launched).toEqual([])
+    expect(seen.stopped).toEqual([])
+    expect(store.pid()).toBeNull()
+  })
+
+  it('that holds the data folder and does not answer yet is waited for, and named', async () => {
+    const slow = await others(ports[1], { never: true })
+    const { keeper, seen, setup } = make({ holder: { pid: slow.pid!, port: ports[1] } })
+    keeper.start(setup)
+    await until('the words', () => seen.said.includes(`Walnut is already running on port ${ports[1]} (pid ${slow.pid}). Waiting for it to answer...`))
+    await wait(300)
+    expect(seen.launched).toEqual([])
+    // At last something answers on the port the lock names.
+    await others(ports[1])
+    await until('the console', () => seen.opened.length)
+    expect(seen.opened).toEqual([ports[1]])
+    expect(seen.launched).toEqual([])
+  })
+
+  it('that dies while it is waited for: the search starts over, and starts one', async () => {
+    const dying = await others(ports[1], { never: true })
+    const { keeper, seen, setup } = make({ holder: { pid: dying.pid!, port: ports[1] } })
+    keeper.start(setup)
+    await wait(150)
+    expect(seen.launched).toEqual([])
+    dying.kill('SIGKILL')
+    await until('a server of our own', () => seen.opened.length)
+    expect(seen.launched).toEqual([ports[0]])
+  })
+
+  it('that never answers ends on a screen that names it, still with no second one', async () => {
+    const stuck = await others(ports[0], { never: true })
+    const { keeper, seen, setup } = make({ holder: { pid: stuck.pid!, port: ports[0] } }, {}, { startup: 300 })
+    keeper.start(setup)
+    await until('the error', () => seen.failed.length)
+    expect(seen.failed[0]).toContain(`kill ${stuck.pid}`)
+    expect(seen.launched).toEqual([])
+    expect(alive(stuck.pid)).toBe(true)
+  })
+
+  it('that says its login session ended is replaced once, after the console opened', async () => {
+    const old = await others(ports[0], { problems: ['user_lookup'] })
+    const { keeper, seen, setup } = make({ starts: [{ problems: ['user_lookup'] }], replaceable: old.pid! })
+    keeper.start(setup)
+    await until('both consoles', () => seen.opened.length === 2)
+    expect(seen.stopped).toEqual([`replace ${old.pid}`])
+    // The one we started says the same: it is not replaced again.
+    await wait(500)
+    expect(seen.launched).toEqual([ports[0]])
+  })
+
+  it('that stops answering a page is waited for, never replaced by one of ours', async () => {
+    const other = await others(ports[0])
+    const { keeper, seen, setup } = make()
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    other.kill('SIGKILL')
+    await until('its end', () => !alive(other.pid))
+    keeper.again()
+    await wait(400)
+    expect(seen.said.at(-1)).toBe('Walnut does not answer. Waiting for it...')
+    expect(seen.launched).toEqual([])
+    await others(ports[0])
+    await until('the console again', () => seen.opened.length === 2)
+  })
+
+  it('is not looked past when the look itself fails: no server is started on a guess', async () => {
+    const { keeper, seen, setup } = make({}, { holder: () => Promise.reject(new Error('no answer')) })
+    keeper.start(setup)
+    await until('the error', () => seen.failed.length)
+    expect(seen.failed[0]).toContain('no answer')
+    expect(seen.launched).toEqual([])
+  })
+})
+
+describe('a server of our own', () => {
+  it('is started when none runs, its pid is kept, and it ends as the app quits', async () => {
+    const { keeper, seen, store, setup } = make()
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    const pid = await servedBy(ports[0])
+    expect(store.pid()).toBe(pid)
+    expect(seen.events.filter((e) => e === 'listens' || e === 'served')).toEqual(['listens', 'served'])
+    keeper.quit()
+    expect(store.pid()).toBeNull()
+    await until('it to end', () => !alive(pid!))
+  })
+
+  it('left behind by an earlier run is taken back: stopped, and a new one started on its port', async () => {
+    const orphan = await others(ports[0])
+    const { keeper, seen, store, setup } = make({ orphan: orphan.pid! })
+    store.keepPid(orphan.pid!)
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    expect(seen.stopped).toEqual([`reclaim ${orphan.pid}`])
+    expect(seen.launched).toEqual([ports[0]])
+    expect(store.pid()).toBe(await servedBy(ports[0]))
+  })
+
+  it('whose kept pid is another program now is forgotten, and what runs is shown', async () => {
+    const other = await others(ports[0])
+    const { keeper, seen, store, setup } = make({ stale: true })
+    store.keepPid(4242)
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    expect(store.pid()).toBeNull()
+    expect(seen.launched).toEqual([])
+    expect(alive(other.pid)).toBe(true)
+  })
+
+  it('that dies is started again, on the port the page has', async () => {
+    const { keeper, seen, setup } = make()
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    const first = await servedBy(ports[0])
+    await fetch(`http://localhost:${ports[0]}/die`)
+    await until('the console again', () => seen.opened.length === 2)
+    expect(seen.opened).toEqual([ports[0], ports[0]])
+    expect(seen.said).toContain('Server stopped. Restarting in 1 second...')
+    expect(await servedBy(ports[0])).not.toBe(first)
+  })
+
+  it('that dies at every start again ends on a screen, after five tries', async () => {
+    const { keeper, seen, setup } = make({ starts: [{}, { exit: 3, say: 'SERVER EXIT: broken {"detail":"disk is full"}' }] })
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    await fetch(`http://localhost:${ports[0]}/die`)
+    await until('the error', () => seen.failed.length)
+    expect(seen.failed[0]).toContain('after 5 automatic restart attempts')
+    expect(seen.failed[0]).toContain('disk is full')
+    expect(seen.launched).toHaveLength(6)
+  })
+
+  it('takes the next port only when the first is in use', async () => {
+    // Something that is no web server at all has the first port.
+    const taken = net.createServer((s) => s.destroy()).listen(ports[0], 'localhost')
+    try {
+      const { keeper, seen, setup } = make()
+      keeper.start(setup)
+      await until('the console', () => seen.opened.length)
+      expect(seen.opened).toEqual([ports[1]])
+      expect(seen.launched).toEqual(ports)
+    } finally { taken.close() }
+  })
+
+  it('that exits before it listens is an error at once, with its own last words', async () => {
+    const { keeper, seen, store, setup } = make({ starts: [{ exit: 2, say: 'cannot read the data folder' }] })
+    keeper.start(setup)
+    await until('the error', () => seen.failed.length)
+    expect(seen.failed[0]).toContain('exit code 2')
+    expect(seen.failed[0]).toContain('cannot read the data folder')
+    expect(seen.launched).toEqual([ports[0]])
+    expect(store.pid()).toBeNull()
+  })
+
+  it('refused because another owns the data folder becomes a wait for that one', async () => {
+    const elsewhere = await freePort()
+    const other = await others(elsewhere)
+    // The holder is seen only once ours was refused.
+    let looks = 0
+    const { keeper, seen, setup } = make({ starts: [{ exit: 1, say: 'another Walnut owns this folder' }] }, { holder: async () => (++looks > 1 ? { pid: other.pid!, port: elsewhere } : null) })
+    keeper.start(setup)
+    await until('the console', () => seen.opened.length)
+    expect(seen.opened).toEqual([elsewhere])
+    expect(seen.launched).toEqual([ports[0]])
+    expect(seen.failed).toEqual([])
+  })
+
+  it('that never says it listens is stopped at the deadline', async () => {
+    const { keeper, seen, store, setup } = make({ starts: [{ never: true }] }, {}, { startup: 400 })
+    keeper.start(setup)
+    const pid = await until('its pid', () => store.pid())
+    await until('the error', () => seen.failed.length)
+    expect(seen.failed[0]).toContain('did not become ready within')
+    await until('it to end', () => !alive(pid))
+  })
+
+  it('that cannot be started says why, and Retry looks again', async () => {
+    let tries = 0
+    const { keeper, seen, setup } = make({}, { launch: async (_s, port) => {
+      if (++tries === 1) throw new Error('Walnut is no longer installed in /rt.')
+      return { executable: process.execPath, arguments: [STANDIN, 'web', '--port', String(port)], directory: dir, env: {} }
+    } })
+    keeper.start(setup)
+    await until('the error', () => seen.failed.length)
+    expect(seen.failed).toEqual(['Walnut is no longer installed in /rt.'])
+    keeper.retry(setup)
+    await until('the console', () => seen.opened.length)
+  })
+
+  it('gets its time to end before an update; one that will not end stays on record', async () => {
+    const good = make()
+    good.keeper.start(good.setup)
+    await until('the console', () => good.seen.opened.length)
+    const pid = await servedBy(ports[0])
+    await good.keeper.stopForUpdate(3000)
+    expect(alive(pid!)).toBe(false)
+    expect(good.seen.stopped).toEqual(['planned-restart'])
+    expect(good.store.pid()).toBeNull()
+
+    const deaf = make({ starts: [{ deafTerm: true }] })
+    deaf.keeper.start(deaf.setup)
+    await until('the console', () => deaf.seen.opened.length)
+    const child = childOf(deaf.keeper)!
+    started.add(child)
+    await deaf.keeper.stopForUpdate(200)
+    expect(deaf.store.pid()).toBe(child.pid)
+  })
+})
+
+describe('the plain rules', () => {
+  it('waits 1, 2, 4, 8, 16 seconds, then no more; two healthy minutes start them over', () => {
+    const p = new RestartPolicy()
+    expect([1, 2, 3, 4, 5, 6].map(() => p.next(1000))).toEqual([1, 2, 4, 8, 16, null])
+    expect(p.next(120_000)).toBe(1)
+  })
+
+  it('reads only the two problems a new session would fix', () => {
+    expect(endedSessionProblems('{"loginSession":{"problems":["user_lookup","cwd_gone","dns_config"]}}')).toEqual(['user_lookup', 'dns_config'])
+    for (const text of ['', 'null', '{}', '{"loginSession":{"problems":"user_lookup"}}']) expect(endedSessionProblems(text), text).toEqual([])
+  })
+
+  it('says the reason first and cuts long lines (StartupExitText)', () => {
+    const words = exitWords(1, `one\n[t] SERVER EXIT: uncaughtException {"detail":"the lock is held"}\n${'x'.repeat(400)}`, 'hint')
+    expect(words).toMatch(/exit code 1\)\.\n\nthe lock is held\n\nLast output:/)
+    expect(words).toContain('x'.repeat(300) + '...')
+    expect(exitWords(1, '', 'hint')).toContain('No output was captured.')
+    expect(timeoutWords(180, 'installing it before starting')).toContain('still installing a Walnut update')
+  })
+})

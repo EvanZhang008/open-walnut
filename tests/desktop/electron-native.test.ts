@@ -225,7 +225,8 @@ describe('the two sides agree', () => {
     const modes = (src: string): string[] => [...src.matchAll(/^ *(run\w+IfRequested)\(\)/gm)].map((m) => m[1]!)
     const launcher = read('desktop/electron/native/launcher/main.swift')
     expect(modes(read('desktop/main.swift')).length).toBeGreaterThanOrEqual(4)
-    expect(modes(launcher)).toEqual(modes(read('desktop/main.swift')))
+    // The last one is the Electron app's own (AppCore.swift): the Swift app needs no program beside it.
+    expect(modes(launcher)).toEqual([...modes(read('desktop/main.swift')), 'runAppCoreIfRequested'])
     expect(launcher.lastIndexOf('IfRequested()')).toBeLessThan(launcher.indexOf('dlopen('))
   })
 

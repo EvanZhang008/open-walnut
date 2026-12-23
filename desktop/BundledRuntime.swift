@@ -326,6 +326,40 @@ struct BundledRuntime {
         return (extra + [current] + (layout == .archive ? [nodeBinDir] : [])).joined(separator: ":")
     }
 
+    /// The environment of a server the app starts. `runtime` is nil for a checkout's, whose bun
+    /// stands in `launch.executable`.
+    static func serverEnvironment(base: [String: String], userHome: String, dataHome: String, launch: Launch, runtime: BundledRuntime?, layout: Layout?) -> [String: String] {
+        var env = base
+        env["OPEN_WALNUT_HOME"] = dataHome
+        env["NODE_NO_WARNINGS"] = "1"
+        // Parent-death watchdog: tell the server to self-terminate if we (its
+        // parent) die without a clean shutdown (force-quit, crash, logout). Without
+        // this the server orphans onto PID 1 and holds the port forever. See the
+        // OPEN_WALNUT_EXIT_ON_ORPHAN handling in open-walnut's src/commands/web.ts.
+        env["OPEN_WALNUT_EXIT_ON_ORPHAN"] = "1"
+        // Permission Doctor: authoritative "who launched me" signal. macOS TCC
+        // attributes every permission request from the server (and the agent
+        // sessions under it) to THIS app bundle as the responsible process, so
+        // fix instructions must say "grant to Walnut.app" — not to node or to
+        // whatever terminal the user last used. See src/core/permissions/.
+        env["WALNUT_LAUNCHER"] = "mac-app"
+        // The self-contained Walnut updates while its server runs (servingUpdate),
+        // never before it listens: that install would count against the startup deadline
+        // (an archive's npm took 6.5 min under load, and every launch was killed at 180 s),
+        // and the restart after it would be a process this app does not know.
+        if let layout = layout {
+            for (key, value) in serverUpdateEnv(layout) { env[key] = value }
+        }
+        let extraPaths = ["/opt/homebrew/bin", "/usr/local/bin", userHome + "/.nvm/current/bin", userHome + "/.fnm/current/bin"]
+        let currentPath = env["PATH"] ?? "/usr/bin:/bin"
+        if let runtime = runtime, let layout = layout {
+            env["PATH"] = runtime.serverPath(current: currentPath, extra: extraPaths, layout: layout)
+        } else {
+            env["PATH"] = ([(launch.executable as NSString).deletingLastPathComponent] + extraPaths + [currentPath]).joined(separator: ":")
+        }
+        return env
+    }
+
     /// The one line of install.sh's output that names its step: the last one
     /// ("Downloading walnut-<version>-darwin-<arch>.gz..."), trimmed, never the progress bar.
     static func statusLine(from output: String) -> String? {

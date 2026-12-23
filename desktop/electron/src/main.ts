@@ -1,15 +1,15 @@
 /**
  * The Walnut Mac app's window on Chromium: it shows the console a Walnut server on this Mac
- * already serves (http://localhost:3456). This is the version tried beside the installed Walnut.app
- * (desktop/main.swift): its own name, bundle id and data, and it never starts, stops or updates a
- * server. What it does not have yet, and where that will come from: desktop/electron/README.md.
+ * already serves (http://localhost:3456). While it is the version tried beside the installed
+ * Walnut.app (desktop/main.swift, src/flavor.ts) it has its own name, bundle id and data, and never
+ * starts, stops or updates a server; in that app's place it does (server/installed.ts).
  */
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, powerMonitor, screen, session, shell, systemPreferences, type IpcMainEvent, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import path from 'node:path'
 import { CONSOLE_PERMISSIONS } from '../../../desktop-windows/src/model'
 import { acceptsLink, LINK_SCHEME, LinkQueue } from './app-link'
 import { sendToDemo } from './demo'
-import { BUNDLE_ID, REPLACES_INSTALLED_APP } from './flavor'
+import { APP_NAME as NAME, BUNDLE_ID, REPLACES_INSTALLED_APP } from './flavor'
 import { dressPage, setGlass } from './glass'
 import { dictationMenu, setDictationPort, startDictation } from './dictation'
 import { watchInstalledApp } from './installed-app'
@@ -19,10 +19,11 @@ import { answerNotice } from './notices'
 import { careForPage, reloadsItself } from './page-care'
 import { isAgentReference, isAppOrigin, isLoopback, isOwnPage, isSameWindowTarget, linkVerdict, reloadDelay, usableBounds, windowColor, zoomStep } from './policy'
 import { QuickBar } from './quickbar'
+import { startInstalled, type Installed } from './server/installed'
+import { openConsole } from './server/opening'
 import { BACKGROUND, log, PORTS, readState, saveState } from './shell-state'
 import { nativeWindow } from './titlebar'
 
-const NAME = 'Walnut Preview'
 const LOADING = path.join(__dirname, '..', 'ui', 'loading.html')
 
 app.setName(NAME)
@@ -41,6 +42,8 @@ let wanted: string | undefined
 let quitting = false
 /** False while the old app's drafts are moved in: the console's code must not run beside that. */
 let ready = false
+/** The server, the setup and the update of the app that takes the installed one's place; null beside it. */
+let installed: Installed | null = null
 /** The Mac is logging out or shutting down: no question holds it back. */
 let shutdown = false
 /** Windows asked about and on their way out. */
@@ -57,7 +60,7 @@ const windowOf = (wc: WebContents): BrowserWindow | null => BrowserWindow.fromWe
 /** The menu acts on the console's window in front, never on the quick bar's panel. */
 const front = (): BrowserWindow | null => { const w = BrowserWindow.getFocusedWindow(); return w && !quickBar.owns(w) ? w : main }
 /** The port a console answers on; null while the window still waits for one. */
-const livePort = (): number | null => (waiting ? null : port)
+const livePort = (): number | null => (waiting || (installed && installed.port === null) ? null : port)
 
 const quickBar = new QuickBar({
   port: livePort,
@@ -116,7 +119,7 @@ function openWindow(from: WebContents, url: string): void {
 /** A page that is gone, or not the console, holds nothing; one too busy to answer might. */
 async function holdsUnsaved(wc: WebContents, scope: 'reload' | 'leave'): Promise<boolean | 'stuck'> {
   return Promise.race([
-    wc.isCrashed() ? false : wc.executeJavaScript(`window.__walnutDesktop?.hasUnsavedWork(${JSON.stringify(scope)}) === true`).then((v) => v === true, () => false),
+    wc.isCrashed() || !wc.getURL() ? false : wc.executeJavaScript(`window.__walnutDesktop?.hasUnsavedWork(${JSON.stringify(scope)}) === true`).then((v) => v === true, () => false),
     new Promise<'stuck'>((r) => setTimeout(() => r('stuck'), 3000)),
   ])
 }
@@ -145,18 +148,26 @@ async function mayDiscard(win: BrowserWindow, message: string, go: string, scope
   return unsaved === 'stuck' ? 'stuck' : 'go'
 }
 
+/** A window with something to show for the first time. */
+function reveal(win: BrowserWindow): void {
+  if (shown.has(win)) return
+  shown.add(win)
+  if (BACKGROUND) win.showInactive()
+  else win.show()
+}
+
 function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWindow {
   const win = new BrowserWindow({
     minWidth: 400, minHeight: 300, title: NAME, show: false,
     ...(BACKGROUND && process.platform === 'darwin' ? { type: 'desktop', focusable: false } : {}),
     ...place,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !BACKGROUND },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !BACKGROUND, additionalArguments: REPLACES_INSTALLED_APP ? ['--walnut-replaces'] : [] },
   })
   // Until the page reports its own.
   paint(win, nativeTheme.shouldUseDarkColors ? [0, 0, 0] : [255, 255, 255])
   nativeWindow?.quiet(win.getNativeWindowHandle())
   careForPage(win, { port: livePort, showsConsole: (w) => isOwnPage(w.webContents.getURL(), true, port), unsaved: holdsUnsaved, restart: restartPage })
-  win.once('ready-to-show', () => { shown.add(win); if (BACKGROUND) win.showInactive(); else win.show() })
+  win.once('ready-to-show', () => reveal(win))
   win.on('close', (e) => {
     if (quitting || shutdown || closing.has(win)) return
     e.preventDefault()
@@ -203,6 +214,7 @@ function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWin
     if (win === main) void showConsole(url)
     else setTimeout(() => { if (!win.isDestroyed()) void wc.loadURL(url).catch(() => {}) }, 2000)
   })
+  wc.on('did-finish-load', () => { if (isOwnPage(wc.getURL(), true, port)) installed?.pageLoaded(wc, win === main) })
   wc.on('unresponsive', () => log('page_unresponsive'))
   wc.on('responsive', () => log('page_responsive'))
   wc.on('render-process-gone', (_e, d) => {
@@ -236,7 +248,7 @@ async function showConsole(at?: string): Promise<void> {
   if (waiting || !main) return
   waiting = true
   try {
-    let found = await findServer()
+    let found = installed ? await installed.server() : await findServer()
     if (found === null) {
       log('server_waited_for', { ports: PORTS })
       setDictationPort(null)
@@ -254,7 +266,8 @@ async function showConsole(at?: string): Promise<void> {
   } finally { waiting = false }
   const page = wanted && isOwnPage(wanted, true, port) ? wanted : home()
   wanted = undefined
-  await main.loadURL(page).catch(() => { /* did-fail-load has it */ })
+  if (page === home()) await openConsole(main.webContents, page, port)
+  else await main.loadURL(page).catch(() => { /* did-fail-load has it */ })
 }
 
 function createMain(): void {
@@ -265,8 +278,10 @@ function createMain(): void {
   main.on('resized', keep)
   main.on('moved', keep)
   main.on('closed', () => { main = null; links.pageLeft() })
+  installed?.window(main)
   const wc = main.webContents
   wc.on('did-navigate', () => links.pageLeft())
+  wc.on('dom-ready', () => { if (isOwnPage(wc.getURL(), true, port)) installed?.shown() })
   wc.on('render-process-gone', () => links.pageLeft())
   wc.on('did-finish-load', () => { if (isOwnPage(wc.getURL(), true, port)) links.pageLoaded() })
   void showConsole()
@@ -330,6 +345,7 @@ function menu(): void {
   const page = (then: (wc: WebContents, win: BrowserWindow) => void) => (): void => { const w = front(); if (w) then(w.webContents, w) }
   installMenuBar(NAME, {
     dictation: dictationMenu(),
+    installed: installed?.menu() ?? { update: [], setup: [] },
     settings: () => {
       showMain()
       if (waiting || !main?.webContents.getURL().startsWith('http')) void showConsole(home() + 'settings')
@@ -376,6 +392,17 @@ function menu(): void {
   })
 }
 
+function startServerSide(): void {
+  installed = startInstalled({
+    main: () => main,
+    consoleWindows: () => BrowserWindow.getAllWindows().filter((w) => !quickBar.owns(w) && isOwnPage(w.webContents.getURL(), true, port)),
+    reveal, bringForward, fromConsole, unsaved: holdsUnsaved, menuChanged: menu,
+    reopen: () => void showConsole(),
+    portChanged: setDictationPort,
+    quitNow: () => { shutdown = true; app.quit() },
+  })
+}
+
 /** What the app holds, every ten minutes: the number the old app's memory is compared with. */
 function logMemory(): void {
   const all = app.getAppMetrics()
@@ -392,9 +419,10 @@ else {
   // The quick bar's receipts are no such window.
   app.on('activate', () => { if (!main || !BrowserWindow.getAllWindows().some((w) => !quickBar.owns(w) && w.isVisible())) showMain() })
   app.on('before-quit', (e) => {
-    if (quitting || shutdown) return
+    if (installed?.beingUpdated()) shutdown = true
     // No console yet, so nothing to ask about: only the move is stopped.
     if (!ready) { quitting = true; stopMove(); return }
+    if (quitting || shutdown) return
     e.preventDefault()
     void (async () => {
       const stuck: BrowserWindow[] = []
@@ -415,6 +443,8 @@ else {
     if (BACKGROUND && process.platform === 'darwin') app.setActivationPolicy('accessory')
     if (REPLACES_INSTALLED_APP && app.isPackaged && !BACKGROUND) app.setAsDefaultProtocolClient(LINK_SCHEME)
     permissions()
+    // Before the move: it also tells the updater that this version started, or an early quit would put the old one back.
+    if (REPLACES_INSTALLED_APP) startServerSide()
     menu()
     const moved = await moveDraftsIn(REPLACES_INSTALLED_APP)
     if (quitting) return
@@ -422,6 +452,7 @@ else {
     // After the move: what reads the old store runs under the installed app's bundle id.
     watchInstalledApp()
     startDictation({ fromConsole, menuChanged: menu })
+    menu()
     createMain()
     tell(moved, main)
     // Another app can still call a logout off: then the questions come back.
