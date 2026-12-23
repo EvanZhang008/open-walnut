@@ -140,12 +140,12 @@ export interface VoicePin {
  * `engines` held to a pin. `elevenlabs`: that engine alone, nothing behind it,
  * also where another engine would read the piece first (a Chinese piece with the
  * local voice ready). `qwen`: the local voice alone too: the answer it began is
- * never finished by another voice (the client stops there and says so). A pinned
- * engine that cannot read this piece (not configured any more, or not for its
- * language) is no pin.
+ * never finished by another voice (the client stops there and says so), so when
+ * it cannot read this piece (turned off, or its setup not checked yet after a
+ * restart) no engine does. An `elevenlabs` pin that cannot be held is no pin.
  */
 export function pinEngines(engines: PieceEngines, pin?: VoicePin): PieceEngines {
-  if (pin?.engine === 'qwen') return engines.engine?.id === 'qwen' ? { engine: engines.engine, fallback: null } : engines;
+  if (pin?.engine === 'qwen') return { engine: engines.engine?.id === 'qwen' ? engines.engine : null, fallback: null };
   if (pin?.engine !== 'elevenlabs') return engines;
   const pinned = [engines.engine, engines.fallback].find((e) => e?.id === 'elevenlabs');
   return pinned ? { engine: pinned, fallback: null } : engines;

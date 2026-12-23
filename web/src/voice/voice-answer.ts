@@ -119,10 +119,12 @@ export class VoiceAnswer {
 
   constructor(private readonly host: VoiceAnswerHost) {}
 
-  /** A message went out: its turn is read as it streams (a muted turn reads what comes next). */
-  sent(): void {
+  /** A message went out: its turn is read as it streams (a muted turn reads what comes next).
+   *  `reopen`: true when the reading of a running turn had broken off (`VoiceSpeaker.reopen`): the rest of the message it broke off in stays unread. */
+  sent(reopen?: (turn: number) => boolean): void {
     this.stopped = false;
     if (this.turn) {
+      if (reopen?.(this.turn.id)) { this.turn.lead = null; this.turn.reader.mute(); }
       this.turn.reader.markSend();
       this.turn.reader.resume();
     } else {

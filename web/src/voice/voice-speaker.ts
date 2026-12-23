@@ -481,8 +481,14 @@ export class VoiceSpeaker {
             this.pieceSaid(run, item, whole);
             continue;
           }
-          // Read by a voice this turn already left: not played, the device says it and the rest.
           if (audio instanceof PcmFeed) audio.cancel();
+          // Another voice answered for the local one (an older server): not played either.
+          if (this.voices.get(item.turn)?.engine === 'qwen') {
+            this.endTurn(item, new Error(`${readBy ? voiceName(readBy) : 'another voice'} answered for it`));
+            this.prefetchOpen = true;
+            continue;
+          }
+          // Read by a voice this turn already left: not played, the device says it and the rest.
           this.toDevice(item.turn);
           this.prefetchOpen = true;
         } catch (err) {
@@ -519,8 +525,9 @@ export class VoiceSpeaker {
   /**
    * The voice that answered a piece is its turn's from now on. Another one than
    * the turn's means the turn's could not read this piece: the turn moves to it,
-   * said once in the log. False: a voice the turn already left answered (so the
-   * piece is not played and the device says the rest: no turn goes A, B, A).
+   * said once in the log. False, and the piece is not played: a voice the turn
+   * already left answered (the device says the rest: no turn goes A, B, A), or
+   * another one than the local voice the turn began with (the turn ends there).
    */
   private holds(item: Queued, readBy: ReadBy | null): boolean {
     if (!readBy) return true;
@@ -535,6 +542,7 @@ export class VoiceSpeaker {
       now.voice ||= readBy.voice;
       return true;
     }
+    if (now.engine === 'qwen') return false;
     const from = voiceName(now);
     const to = voiceName(readBy);
     if (now.left.includes(to)) {
@@ -561,10 +569,16 @@ export class VoiceSpeaker {
     this.opts.onCutOff?.();
   }
 
-  /** Replay: an answer the local voice broke off is asked for again, whole. */
-  reread(turn: number | undefined): void {
+  /**
+   * A turn the local voice broke off is asked for again: Replay (the whole of it), and a message
+   * sent while the turn still runs (what comes next answers the new words, in the same turn).
+   * True when it had broken off.
+   */
+  reopen(turn: number | undefined): boolean {
     const voice = turn === undefined ? undefined : this.voices.get(turn);
-    if (voice) voice.ended = false;
+    if (!voice?.ended) return false;
+    voice.ended = false;
+    return true;
   }
 
   /** The device says the rest of this turn. */

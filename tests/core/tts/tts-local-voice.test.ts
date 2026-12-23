@@ -337,11 +337,11 @@ describe('a pinned piece: the engine a client names reads it (one reply, one voi
     ['elevenlabs, English: the engine it has anyway', cfg(KEY, ON), 'en-US', { engine: 'elevenlabs' }, {}, 'elevenlabs', null],
     ['no pin, English: the same voice as Chinese', cfg(KEY, ON), 'en-US', undefined, {}, 'qwen', 'elevenlabs'],
     ['qwen, English: the local voice alone', cfg(KEY, ON), 'en-US', { engine: 'qwen' }, {}, 'qwen', null],
-    ['qwen, Japanese: the local voice reads none, so the pin is ignored', cfg(KEY, ON), 'ja-JP', { engine: 'qwen' }, {}, 'elevenlabs', null],
+    ['qwen, Japanese: the local voice reads none, and no other voice goes on for it', cfg(KEY, ON), 'ja-JP', { engine: 'qwen' }, {}, null, null],
     ['elevenlabs, but its key is gone: ignored, the local voice reads Chinese', cfg({}, ON), 'zh-CN', { engine: 'elevenlabs' }, {}, 'qwen', null],
     ['elevenlabs, its key gone, Japanese: no engine (the device speaks)', cfg({}, ON), 'ja-JP', { engine: 'elevenlabs' }, {}, null, null],
-    ['qwen, but the experiment is off now: ignored', cfg(KEY, {}), 'zh-CN', { engine: 'qwen' }, {}, 'elevenlabs', null],
-    ['qwen, but it is not set up: ignored', cfg(KEY, ON), 'zh-CN', { engine: 'qwen' }, installing, 'elevenlabs', null],
+    ['qwen, but the experiment is off now: no other voice goes on', cfg(KEY, {}), 'zh-CN', { engine: 'qwen' }, {}, null, null],
+    ['qwen, but its setup is not checked yet (a restart mid-answer): no other voice goes on', cfg(KEY, ON), 'zh-CN', { engine: 'qwen' }, installing, null, null],
     ['elevenlabs, Chinese, the device chosen for Chinese: the pin brings no server voice back', cfg({ ...KEY, zh_engine: 'device' }, ON), 'zh-CN', { engine: 'elevenlabs' }, {}, null, null],
     ['elevenlabs, the device as usual engine and elevenlabs for Chinese: Chinese only', cfg({ ...KEY, engine: 'device', zh_engine: 'elevenlabs' }, ON), 'zh-CN', { engine: 'elevenlabs' }, {}, 'elevenlabs', null],
     ['elevenlabs, the device as usual engine, English: the device speaks', cfg({ ...KEY, engine: 'device', zh_engine: 'elevenlabs' }, ON), 'en-US', { engine: 'elevenlabs' }, {}, null, null],
@@ -352,7 +352,7 @@ describe('a pinned piece: the engine a client names reads it (one reply, one voi
     expect([got.engine?.id ?? null, got.fallback?.id ?? null]).toEqual([engine, fallback])
   })
 
-  it('pinEngines alone: elevenlabs is taken from either place, and a pin it cannot hold changes nothing', () => {
+  it('pinEngines alone: elevenlabs is taken from either place, and a pin to it that cannot be held changes nothing; qwen is held or nothing reads', () => {
     const qwen = fakeEngine('qwen', async () => new Uint8Array([1]))
     const eleven = fakeEngine('elevenlabs', async () => new Uint8Array([2]))
     const both = { engine: qwen, fallback: eleven }
@@ -360,7 +360,7 @@ describe('a pinned piece: the engine a client names reads it (one reply, one voi
     expect(pinEngines({ engine: eleven, fallback: null }, { engine: 'elevenlabs' })).toEqual({ engine: eleven, fallback: null })
     expect(pinEngines(both, { engine: 'qwen' })).toEqual({ engine: qwen, fallback: null })
     const other = { engine: eleven, fallback: null }
-    expect(pinEngines(other, { engine: 'qwen' })).toBe(other)
+    expect(pinEngines(other, { engine: 'qwen' })).toEqual({ engine: null, fallback: null })
     expect(pinEngines(both)).toBe(both)
     const local = { engine: qwen, fallback: null }
     expect(pinEngines(local, { engine: 'elevenlabs' })).toBe(local)
@@ -396,8 +396,9 @@ describe('a pinned piece: the engine a client names reads it (one reply, one voi
     // A voice the settings no longer name is never asked for: the engine picks.
     expect(await read('zh-CN', { engine: 'elevenlabs', voice: 'voice-gone' })).toBe('voice-zh')
     expect(await read('en-US', { engine: 'elevenlabs', voice: 'voice-gone' })).toBe('voice-main')
-    // A voice with another engine pinned, or none, does not count.
-    expect(await read('zh-CN', { engine: 'qwen', voice: 'voice-main' })).toBe('voice-zh')
+    // Pinned to the local voice, which is off here: no other voice goes on for it.
+    await expect(read('zh-CN', { engine: 'qwen', voice: 'voice-main' })).rejects.toMatchObject({ code: 'tts_unavailable' })
+    // A voice with no engine pinned does not count.
     expect(await read('zh-CN', { voice: 'voice-main' })).toBe('voice-zh')
     // No voice set: the default voice is the one the settings name.
     expect(await read('zh-CN', { engine: 'elevenlabs', voice: ELEVENLABS_DEFAULT_VOICE }, { ...KEY, elevenlabs_voice_id_zh: 'voice-zh' })).toBe(ELEVENLABS_DEFAULT_VOICE)

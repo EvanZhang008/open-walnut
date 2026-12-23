@@ -54,10 +54,11 @@
  * back as `engine` (`elevenlabs` or `qwen`) and `voice` with every later piece of
  * the same reply. `engine: "elevenlabs"`: that engine alone, nothing behind it,
  * even for a Chinese piece the local voice could read. `engine: "qwen"`: the local
- * voice alone, asked again once when it fails soon, then an error: the answer it began is not finished by
- * another voice, so the client ends the reading there and says so. `voice` counts only with
+ * voice alone, asked again once when it fails soon, then an error (at once when it is off, or not
+ * checked yet after a restart): the answer it began is not finished by another voice, so the
+ * client ends the reading there and says so. `voice` counts only with
  * `engine: "elevenlabs"`, and only while its settings still name that voice (its
- * voice or its Chinese voice); the pinned voice then reads every language. A pin
+ * voice or its Chinese voice); the pinned voice then reads every language. Any other pin
  * the server cannot hold (the engine is not set up any more, an engine it does
  * not know) is ignored, and the headers say what read the piece instead. Without
  * the two fields nothing changes.

@@ -34,6 +34,8 @@ interface FakeServer {
   dies: (call: number, engine: Engine) => boolean
   /** The route itself fails this call. */
   fails: (call: number) => Error | null
+  /** An older server: a local-voice pin it cannot hold is no pin, and its other voice answers. */
+  dropsPin?: boolean
 }
 
 const healthy: FakeServer = {
@@ -60,7 +62,7 @@ function serve(piece: Piece): { engine: Engine; voice: string } {
   let order: Engine[] = local ? ['qwen', ...(eleven ? ['elevenlabs' as const] : [])] : eleven ? ['elevenlabs'] : []
   // The pin rule: the engine named, alone, when it can read the piece.
   if (piece.engine === 'elevenlabs' && order.includes('elevenlabs')) order = ['elevenlabs']
-  if (piece.engine === 'qwen' && order.includes('qwen')) order = ['qwen']
+  if (piece.engine === 'qwen' && (order.includes('qwen') || !server.dropsPin)) order = order.filter((id) => id === 'qwen')
   for (const engine of order) {
     if (server.dies(call, engine)) continue
     if (engine === 'qwen') {
@@ -229,7 +231,7 @@ const rows: Row[] = [
       await say(zh(2, 7, 8))
       // Said again without a replay (what a hold kept): still not read. Replay asks for the whole of it again.
       await speaker.say(zh(1, 5, 6))
-      speaker.reread(1)
+      speaker.reopen(1)
       await speaker.say(zh(1, 1, 2, 3))
     },
     turns: [[1, 5, [LOCAL]], [2, 2, [LOCAL]]],
@@ -240,13 +242,24 @@ const rows: Row[] = [
   },
   {
     name: 'a voice the reply left answers again (the settings changed twice mid-reply): that piece is not played, the device says the rest',
-    // The local voice is off at piece 2 (its pin is ignored, MAIN answers); from piece 3 on the key is gone, so that pin is ignored and LOCAL answers.
-    server: { local: (call) => call !== 2, eleven: (call) => (call >= 3 ? null : { voice: 'voice-main' }) },
+    // Another voice is configured at piece 2 only, so a pin to the one before is ignored each time.
+    server: { local: () => false, eleven: (call) => ({ voice: call === 2 ? 'voice-zh' : 'voice-main' }) },
     script: async () => { await say(zh(1, 1, 2, 3, 4)) },
-    turns: [[1, 4, [LOCAL, MAIN, DEVICE]]],
+    turns: [[1, 4, [MAIN, ZH_VOICE, DEVICE]]],
     breaks: 2,
     also: () => expect(calls).toHaveLength(3),
   },
+  ...[false, true].map((dropsPin): Row => ({
+    name: `the server restarts mid-reply and has not checked the local voice yet (${dropsPin ? 'an older one: its other voice answers' : 'it answers 503'}): the reading ends there, no other voice is heard`,
+    server: { local: (call) => call < 3 || call > 3, dropsPin },
+    script: async () => {
+      await say(zh(1, 1, 2, 3, 4))
+      expect(cutOffs).toBe(1)
+      await say(zh(2, 5))
+    },
+    turns: [[1, 2, [LOCAL]], [2, 1, [LOCAL]]],
+    also: () => expect(calls).toHaveLength(4),
+  })),
   {
     name: '"OK." then Chinese, with a Chinese voice of its own configured: the voice that said "OK." reads all of it; a reply that starts in Chinese gets the Chinese voice',
     server: { local: () => false, eleven: () => ({ voice: 'voice-main', voiceZh: 'voice-zh' }) },
@@ -429,6 +442,32 @@ describe('the answer reader names the turn on everything it hands out', () => {
     expect(replay.turn).toBe(turns[1])
     expect(await speaker.say(replay)).toBe('done')
     expectOneVoice(turns[1]!, 4, [LOCAL])
+  })
+
+  // A message sent into a turn that still runs is answered in that turn: skipped, nothing was read and nothing said why.
+  it('the local voice broke off, and the person sends the next message while the turn runs: its answer is read', async () => {
+    server = { ...healthy, dies: (call, engine) => engine === 'qwen' && call === 2 }
+    open()
+    const { answer, handed, delta } = conversation()
+    answer.sent((turn) => speaker.reopen(turn))
+    for (const n of [1, 2]) { delta(`${Z(n)}\n`, 'm1'); await quiet() }
+    expect(cutOffs).toBe(1)
+    expect(reads).toHaveLength(1)
+    answer.sent((turn) => speaker.reopen(turn))
+    // The rest of the message it broke off in is not picked up again; the answer to the new words is read.
+    delta(`${Z(9)}\n`, 'm1')
+    for (const n of [3, 4]) delta(Z(n), 'm2')
+    answer.onToolUse({ sessionId: SID })
+    await quiet()
+    expect(handed.some((r) => r.text.includes(Z(9)))).toBe(false)
+    expect(new Set(handed.map((r) => r.turn)).size).toBe(1)
+    expectOneVoice(handed[0]!.turn!, handed.length - 1, [LOCAL])
+    // A voice that breaks off again says so again.
+    server = { ...server, dies: () => true }
+    delta(Z(5), 'm3')
+    answer.onToolUse({ sessionId: SID })
+    await quiet()
+    expect(cutOffs).toBe(2)
   })
 
   // "OK." alone has no clear language: asked for alone it got the English voice, and as the

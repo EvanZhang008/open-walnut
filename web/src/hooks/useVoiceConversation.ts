@@ -346,7 +346,7 @@ export function useVoiceConversation(
         // The local voice leaves memory after ten quiet minutes: it loads while the answer is thought out.
         void warmUpVoice().catch(() => {});
         setEngineNote((note) => (note === CUT_OFF_NOTE ? null : note));
-        answer().sent();
+        answer().sent((turn) => speakerRef.current?.reopen(turn) ?? false);
         // What is read from here on answers these words: a stop word still with the speech engine was said over another answer.
         answerSeqRef.current++;
         ackSaidRef.current = null;
@@ -593,7 +593,7 @@ export function useVoiceConversation(
   const replay = useLeanCallback(() => {
     const last = answer().last();
     if (!last) return;
-    speakerRef.current?.reread(last.turn);
+    speakerRef.current?.reopen(last.turn);
     dispatch({ type: 'replay', spoken: last.text });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatch]);
