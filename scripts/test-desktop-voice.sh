@@ -16,7 +16,9 @@ command -v ffmpeg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet f
 sw_vers
 failed=0
 bun build tests/desktop/voice-recorder-page.ts --target browser --format iife --outfile "$OUT/page.js"
-swiftc tests/desktop/voice-recorder-probe.swift -framework Cocoa -framework WebKit -o "$OUT/voice-recorder-probe"
+# The probe holds the entry point, which swiftc takes only from a file named main.swift.
+cp tests/desktop/voice-recorder-probe.swift "$OUT/main.swift"
+swiftc "$ROOT/desktop/QuietKeyWindow.swift" "$OUT/main.swift" -framework Cocoa -framework WebKit -o "$OUT/voice-recorder-probe"
 if "$OUT/voice-recorder-probe" "$OUT/page.js" "$OUT/clips.json"; then
     bun tests/desktop/voice-recorder-judge.ts "$OUT/clips.json" || failed=1
 else

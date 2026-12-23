@@ -28,7 +28,7 @@ config.mediaTypesRequiringUserActionForPlayback = []
 config.userContentController.add(probe, name: "voiceClips")
 config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 // In a window on screen: a page nobody can see has its timers slowed.
-let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
+let window = QuietKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
 let web = WKWebView(frame: window.contentLayoutRect, configuration: config)
 window.contentView = web
 window.orderFrontRegardless()
