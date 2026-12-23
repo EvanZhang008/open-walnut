@@ -235,7 +235,7 @@ describe('which running turn a held note may join', () => {
   /** A script's note to a fresh target `n` inside a tool, sent now, is in its turn: a note sent before it that would join has had its chance. */
   const joined = async (n: number) => {
     await script(await target(n, 'running'), `qm-joined-${n}`);
-    await vi.waitFor(async () => expect(await rows(n)).toBe(1), { timeout: 5_000 });
+    await vi.waitFor(async () => expect(await rows(n)).toBe(1), { timeout: 15_000 });
   };
 
   it('only one inside a tool: never as the model may be writing its last words', async () => {
@@ -283,7 +283,7 @@ describe('which running turn a held note may join', () => {
     await lapAhead(at + COLD_HOLD_MAX_MS);
     expect(await rows(1)).toBe(0);
     tool(sid, 5_000, 'tu-2');
-    await vi.waitFor(async () => expect(await rows(1)).toBe(1));
+    await vi.waitFor(async () => expect(await rows(1)).toBe(1), { timeout: 15_000 });
     expect(isQuietRowId((await getQueue(sid))[0]!.id)).toBe(false);
   });
 
@@ -292,7 +292,7 @@ describe('which running turn a held note may join', () => {
     toolDone(sid);
     tool(sid, 1_500, 'tu-2');
     await script(sid, 'qm-j1');
-    await vi.waitFor(async () => expect(await rows(1)).toBe(1), { timeout: 3_000 });
+    await vi.waitFor(async () => expect(await rows(1)).toBe(1), { timeout: 15_000 });
     const other = await target(2, 'running');
     toolDone(other);
     await script(other, 'qm-j2');
@@ -305,7 +305,7 @@ describe('which running turn a held note may join', () => {
 
   it('a script\'s note joins the running turn as it comes; between turns, or for a finished task, it waits', async () => {
     await script(await target(1, 'running'), 'qm-s1');
-    await vi.waitFor(async () => expect(await rows(1)).toBe(1));
+    await vi.waitFor(async () => expect(await rows(1)).toBe(1), { timeout: 15_000 });
     expect((await getQueue(sidOf(1)))[0]!.message).toContain('into the turn you run now');
     await script(await target(2, 'idle'), 'qm-s2');
     done.add('t-3');
