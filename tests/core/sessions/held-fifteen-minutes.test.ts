@@ -232,6 +232,11 @@ describe('which running turn a held note may join', () => {
   const rows = async (n: number) => (await getQueue(sidOf(n))).length;
   const script = (sid: string, mid: string) => holdQuietNote(sid, { key: 'automation: load-watchdog@local', label: 'automation: load-watchdog (on local, not your user)' },
     { at: Date.now(), mid, title: 'Load watchdog paused your job (pid 1)', text: 'Paused. No reply needed.', by: 'script' });
+  /** A script's note to a fresh target `n` inside a tool, sent now, is in its turn: a note sent before it that would join has had its chance. */
+  const joined = async (n: number) => {
+    await script(await target(n, 'running'), `qm-joined-${n}`);
+    await vi.waitFor(async () => expect(await rows(n)).toBe(1), { timeout: 5_000 });
+  };
 
   it('only one inside a tool: never as the model may be writing its last words', async () => {
     // 2026-12-23, the review: a line that comes after the last tool boundary starts a turn of its own.
@@ -291,10 +296,10 @@ describe('which running turn a held note may join', () => {
     const other = await target(2, 'running');
     toolDone(other);
     await script(other, 'qm-j2');
-    await new Promise((r) => setTimeout(r, 200));
+    await joined(3);
     bus.emit(EventNames.SESSION_RESULT, { sessionId: other }, ['main-ai'], { source: 'session-runner' });
     tool(other, 5_000, 'tu-3');
-    await new Promise((r) => setTimeout(r, 200));
+    await joined(4);
     expect(await rows(2)).toBe(0);
   });
 
@@ -307,7 +312,7 @@ describe('which running turn a held note may join', () => {
     await script(await target(3, 'running'), 'qm-s3');
     // A session's own note keeps the rule.
     await note(await target(4, 'running'), 'qm-s4', Date.now());
-    await new Promise((r) => setTimeout(r, 200));
+    await joined(5);
     expect([await rows(2), await rows(3), await rows(4)]).toEqual([0, 0, 0]);
   });
 
