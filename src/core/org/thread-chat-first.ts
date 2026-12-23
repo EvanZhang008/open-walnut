@@ -12,6 +12,9 @@
  *    (threads-store.ts mergeThread) in the turn's reply: that reply answered them, so the card keeps
  *    the state the node's line gave it, and the reminder tells the node where they went; a join the
  *    store refuses leaves it chat, as below (Walnut never makes a card of his chat by itself);
+ *    His words join BEFORE the turn's lines are written where that write is no decision (joinBeforeLines),
+ *    so the answer is filed under the message it answers (2026-12-23, production: the line was written 41 ms
+ *    before his question joined, the answer went under his older question and his own read WIP);
  *  - else it is chat: the thread is removed (his words stay in the chat and, for Main and a lead too,
  *    in the unanswered-message record: sessions/user-asks.ts; the benchmark counts them by id and time,
  *    thread-chat-kept.ts). A thread that gained anything since
@@ -29,6 +32,7 @@
 import { log } from '../../logging/index.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { turnReplyTexts } from '../../lib/card-turn.js';
+import { closesNow } from './reply-card-decision.js';
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { waitsOnHisDecisionFor } from './thread-one-matter.js';
 import { cutEnd } from '../text-cut.js';
@@ -90,7 +94,8 @@ export function placeTurn(threads: readonly OrgThread[], lines: readonly CardTag
 export const CHAT_LEFT_MAX = 4;
 export const CHAT_LEFT_WORDS = 40;
 
-type Said = { req?: number; text: string };
+/** A message of his as the reminder names it. */
+export type Said = { req?: number; text: string };
 
 /** At most CHAT_LEFT_MAX of `msgs`, by number and their first words, and how many more. */
 function saidOf(msgs: readonly Said[]): string {
@@ -135,6 +140,41 @@ export const chatLeftKey = (sid: string, upTo: string): string => `chat-left:${s
 const hadWords = (input: ForNowTurn): boolean => input.judge && turnReplyTexts(input, true).some((t) => !!t?.trim());
 
 /**
+ * The joins of this end that come first: each chat-only thread of his this turn read whose words the turn's
+ * lines (`reads`, the Stop check's held lines the oldest) put on one thread joins it now, by the same rules and the
+ * same write as at the settle (placeTurn, joinTurn), so the lines written next find his message there. A line that
+ * asks him (state needs) or closes the thread on his words is written first: his words, on the thread before the ask,
+ * would read as written since it last asked, and the store would refuse it. The caller asks again once those stand
+ * (`decided`), before the words above them are filed. What joins is kept on `input.put`, for the settle's
+ * reminder, which rides from here on. Answers whether any did. Never throws.
+ */
+export async function joinBeforeLines(input: ForNowTurn, threads: readonly OrgThread[], reads: readonly Pick<CardRead, 'cards'>[], decided = false): Promise<boolean> {
+  try {
+    const marked = threads.filter((t) => t.forNow && t.chatOnly && !t.closed && !t.mergedInto && !t.movedTo && t.messages.some((m) => m.sid === input.turn.sid));
+    if (!marked.length || !hadWords(input)) return false;
+    const { unreadByTurn } = await import('./thread-for-now.js');
+    const lines = placementLines({ threads: [...threads] }, reads);
+    const places = placeTurn(threads, lines, marked);
+    const put = (input.put ??= new Map<string, Said[]>());
+    let any = false;
+    for (const t of marked) {
+      const place = places.get(t.id);
+      if (place?.how !== 'join' || unreadByTurn(t, input.turn) || (!decided && lines.some((c) => writtenBy(c) === place.into && (c.state === 'needs' || closesNow(c))))) continue;
+      if (!(await joinTurn(input, t, place.into))) continue;
+      any = true;
+      put.set(place.into, [...(put.get(place.into) ?? []), ...saidIn(t)]);
+      log.task.info('one matter: placed', { taskId: input.taskId, provisional: t.id, stopRan: input.stopRan, chatFirst: true, by: 'session', how: 'turn', first: true, kept: place.into });
+    }
+    // Told now; the settle says it again under the same key when it has more to tell.
+    if (any) (await import('../sessions/status-riding.js')).rideLine(input.sessionId, chatLeftKey(input.sessionId, input.turn.upTo), chatLeftLine([], put));
+    return any;
+  } catch (err) {
+    log.task.warn('one matter: his words were not joined before the turn\'s lines', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) });
+    return false;
+  }
+}
+
+/**
  * Settle the chat-only threads `marked` this end hands over (thread-for-now.ts settleForNow), by the
  * turn's lines (`reads`, read through placementLines), over `threads` as read. `clear`: the marks of
  * these ids go (thread-for-now.ts writeMarks). Never throws.
@@ -148,7 +188,7 @@ export async function settleChatFirst(input: ForNowTurn, threads: readonly OrgTh
     const places = placeTurn(threads, placementLines({ threads: [...threads] }, reads), marked);
     const opened: string[] = [];
     const chat: OrgThread[] = [];
-    const put = new Map<string, Said[]>();
+    const put = new Map<string, Said[]>(input.put ?? []);
     for (const t of marked) {
       const place = places.get(t.id) ?? { how: 'chat' as const };
       if (place.how === 'opened') { opened.push(t.id); row(t.id, { by: 'session', how: 'opened', kept: t.id }); }

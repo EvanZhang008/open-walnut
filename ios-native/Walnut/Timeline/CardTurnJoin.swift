@@ -3,25 +3,20 @@ import Foundation
 /// One turn, one thread, its words from several messages: the live card's half of the server's
 /// turn rule (`src/lib/card-turn.ts` `joinTurnWords`, experiment threads_card_stream), so the words
 /// a card shows while a later message is written are the words the server keeps at the turn's end.
-///  - a later message's words for a thread whose earlier words were a result (a line in answered,
-///    done or needs) are added below them, in the order written;
-///  - they replace the earlier words when those were holding words (a line in working, waiting or
-///    pending), or an earlier piece they repeat, in its place, the others kept in order. They repeat
-///    it when each of its sentences and lines is, whole, one of theirs (`rewrites`);
+///  - a later message's words for a thread are added below the earlier ones, in the order written,
+///    whatever the state of either line;
+///  - a piece that says an earlier one again takes its place, the others kept in order: each of the
+///    earlier one's sentences and lines is, whole, one of its own (`rewrites`);
 ///  - a line with no words changes no words. The card's cap (`max`) is the server's only.
 /// Both sides run the server's join cases, `tests/fixtures/internal-lines/turn-join-cases.json`
 /// (`CardTurnJoinTests` here), and the live card's, `tests/fixtures/card-stream/cases.json`
 /// (`CardStreamCasesTests`). Units compare as the server's strings do, unit by unit in UTF-16.
 enum CardTurnJoin {
-    /// One message's words for a thread: `held` when its line kept the work open.
+    /// One message's words for a thread.
     struct Piece: Equatable {
         let thread: String
         let words: String
-        let held: Bool
     }
-
-    /// A line in these states keeps the work open: its words are holding words, which later words replace.
-    static let holdingStates: Set<String> = ["working", "waiting", "pending"]
 
     private static let unitBreak = InternalLines.js(#"(?<=[.!?;])\s+|(?<=[\x{3002}\x{FF01}\x{FF1F}\x{FF1B}])"#)
     private static let spaces = InternalLines.js(#"\s+"#)
@@ -54,6 +49,31 @@ enum CardTurnJoin {
         return replaced(endMarks, in: s, with: "")
     }
 
+    /// `text` says, from its start, all of `start`, white space aside (the server's `startsWithWords`). Pure.
+    static func startsWithWords(_ text: String, _ start: String) -> Bool { Array(flat(text).utf16).starts(with: Array(flat(start).utf16)) }
+
+    private static func flat(_ s: String) -> String { InternalLines.trimmed(replaced(spaces, in: s, with: " ")) }
+
+    /// The server's `RETRY_MIN`.
+    private static let retryMin = 8
+
+    /// `text` goes on from `start` inside the start's last word (the server's `goesOnInWord`). Pure.
+    private static func goesOnInWord(_ text: String, _ start: String) -> Bool {
+        let t = Array(flat(text).utf16), s = Array(flat(start).utf16)
+        guard let last = s.last, t.count > s.count else { return false }
+        let at = String(utf16CodeUnits: [last, t[s.count]], count: 2)
+        return at.range(of: "^[\\p{L}\\p{N}]{2}$", options: .regularExpression) != nil
+            && at.range(of: "[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]", options: .regularExpression) == nil
+    }
+
+    /// What an earlier message left open for a thread, then the words a later one gives it (the server's `joinLeftOpen`):
+    /// a message cut off and written again says the same from its start, so the longer of the two is the words. Pure.
+    static func leftOpen(_ thread: String, _ left: String?, _ words: String) -> String {
+        guard let left, !left.isEmpty else { return words }
+        if startsWithWords(words, left), flat(left).utf16.count >= retryMin || !goesOnInWord(words, left) { return words }
+        return startsWithWords(left, words) ? left : join([Piece(thread: thread, words: left), Piece(thread: thread, words: words)])
+    }
+
     /// `later` repeats `earlier`: every unit of it is, whole, a unit of `later` (the server's `rewrites`). Pure.
     static func rewrites(_ earlier: String, _ later: String) -> Bool {
         // In UTF-16 units, as the server compares: Swift's String == takes canonically equivalent forms as equal.
@@ -69,9 +89,7 @@ enum CardTurnJoin {
         for p in pieces {
             let words = InternalLines.trimmed(p.words)
             guard !words.isEmpty else { continue }
-            let piece = Piece(thread: p.thread, words: words, held: p.held)
-            guard let last = kept.last else { kept.append(piece); continue }
-            if last.held { kept[kept.count - 1] = piece; continue }
+            let piece = Piece(thread: p.thread, words: words)
             // The earlier pieces it rewrites: it takes the first one's place, the others it covers go, the rest stay in order.
             let covered = kept.indices.filter { rewrites(kept[$0].words, words) }
             if let first = covered.first {

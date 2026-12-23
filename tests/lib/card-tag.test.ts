@@ -230,9 +230,9 @@ describe('the forms a card line takes', () => {
 
   it('a held claim and a misplaced line count the decision a merge line carries (review r23a r1, A L4, L6)', () => {
     // His target's words, then the decision on it carried by a merge line, then the target's working line in the next
-    // message: the interim words are the decision's, held (lib/card-turn.ts grants them to it, not to the merge).
+    // message: the interim words are the decision's (lib/card-turn.ts grants them to it, not to the merge).
     const [first] = readCardTurn([`<walnut-card open="${FENCE}"/>\nPosts are up so far.\n${NEEDS_MERGE}`, `<walnut-card open="${FENCE}"/>\nStill on it.\n<walnut-card thread="${FENCE}" state="working"/>`], { ...RIDES, mergeCloses: true })
-    expect(first!.cards).toEqual([{ thread: SEEDS, merge: FENCE, part: '' }, { ...DECISION, part: 'Posts are up so far.', partHeld: true }])
+    expect(first!.cards).toEqual([{ thread: SEEDS, merge: FENCE, part: '' }, { ...DECISION, part: 'Posts are up so far.' }])
     // With the reply as the card off (latest is no attribute then), a decision merge line further up is named misplaced for both threads.
     const off = readCardTags(`${NEEDS_MERGE.replace(' latest="Waits on him"', '')}\none\ntwo\nthree\nfour\n${cardTagLine('th-00000000000c')}`, { mergeRides: true })
     expect(off.errors).toEqual([SEEDS, FENCE].map((id) => `the card line for ${id} is not among the reply's last lines: move it to the end`))

@@ -306,15 +306,15 @@ describe('the live words meet the boxes (threads_card_boxes with threads_card_st
   const glass: T & { id: string } = { id: GLASS, state: 'working', messages: [msg('tm-0000000000l6', 4, 'Is the greenhouse warm enough?')] } as never
   const interim = [cardOpenLine(GLASS), 'Checking the thermometer now.', cardTagLine(GLASS, 'working')].join('\n')
 
-  it('a later message of the turn that opens the thread again: the box of his message shows the interim words, then only the final reply', () => {
+  it('a later message of the turn that opens the thread again: the box of his message shows the interim words, then the final reply under them', () => {
     expect(slotWords(glass, [interim])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'Checking the thermometer now.' })
     expect(slotWords(glass, [interim, cardOpenLine(GLASS)])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'Checking the thermometer now.' })
-    expect(slotWords(glass, [interim, [cardOpenLine(GLASS), 'It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'It holds 14 degrees at night.' })
+    expect(slotWords(glass, [interim, [cardOpenLine(GLASS), 'It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'Checking the thermometer now.\n\nIt holds 14 degrees at night.' })
   })
 
-  it('a later message with words and the line but no opening: the box of his message shows the words above that line (review r5, F1)', () => {
+  it('a later message with words and the line but no opening: the box of his message shows the words above that line under the ones before (review r5, F1)', () => {
     expect(slotWords(glass, [interim, 'It holds 14 degrees at night.'])).toMatchObject({ key: 'tm-0000000000l6', words: 'Checking the thermometer now.' })
-    expect(slotWords(glass, [interim, ['It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'It holds 14 degrees at night.' })
+    expect(slotWords(glass, [interim, ['It holds 14 degrees at night.', cardTagLine(GLASS)].join('\n')])).toEqual({ key: 'tm-0000000000l6', kind: 'answer', words: 'Checking the thermometer now.\n\nIt holds 14 degrees at night.' })
   })
 
   it('holding words: the answer being written takes the place of that box\'s holding words, as the stored answer does (M1)', () => {

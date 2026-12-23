@@ -38,14 +38,15 @@ enum CardStream {
         let carry = read(msg, carry)
         return carry.segs.enumerated().map { i, seg in
             // Its words by the turn's rule (CardTurnJoin): every message's line for it so far, then,
-            // while its line has not come, the words being written, below a result or in place of
-            // holding words; an earlier message's words stay until new ones come.
+            // while its line has not come, the words being written, below them.
             var pieces = carry.pieces.filter { $0.thread == seg.thread }
             if !seg.taken {
-                // A pair of it an earlier message left open: holding words, kept until new ones come (CardPairs `before`).
-                if let before = seg.before { pieces.append(.init(thread: seg.thread, words: before, held: true)) }
-                let words = i == carry.current ? soFar(CardPairs.segText(seg)) : CardPairs.segText(seg)
-                pieces.append(.init(thread: seg.thread, words: words, held: false))
+                // What an earlier message left open for it stands above them, as in the stored part (CardPairs `segWords`).
+                let words = CardTurnJoin.leftOpen(seg.thread, seg.before, InternalLines.trimmed(i == carry.current ? soFar(CardPairs.segText(seg)) : CardPairs.segText(seg)))
+                // Words that so far only say an earlier piece again wait until they differ: whole, they take its place.
+                if !pieces.contains(where: { $0.words != words && CardTurnJoin.startsWithWords($0.words, words) }) {
+                    pieces.append(.init(thread: seg.thread, words: words))
+                }
             }
             return Part(thread: seg.thread, words: CardTurnJoin.join(pieces), closed: seg.taken)
         }

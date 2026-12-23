@@ -659,14 +659,16 @@ for (const width of WIDTHS) {
  */
 async function movedBy(page: Page, press: () => Promise<void>, ms = 1500): Promise<{ px: number; scroll: number; what: string }> {
   await page.evaluate((forMs) => {
-    const at = '.main-page-session-column [data-testid="org-thread"], .main-page-session-column [data-testid="org-thread-entry"]'
+    // The list's own cards: the one card above a chat steps on to the next thread as he acknowledges it.
+    const inList = '.main-page-session-column [data-testid="org-threads"] '
+    const at = `${inList}[data-testid="org-thread"], ${inList}[data-testid="org-thread-entry"]`
     const rows = [...document.querySelectorAll<HTMLElement>(at)].map((el) => ({ el, r: el.getBoundingClientRect(), id: el.dataset.threadId ?? el.dataset.entry ?? '' }))
     let list = rows[0]!.el.parentElement!
     while (!(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement!
     const top = list.scrollTop, out = { px: 0, scroll: 0, what: '' }, end = performance.now() + forMs
     // A card or message drawn anew flashes though it stands where it stood: said with where it left and came.
     const born: string[] = [], name = (n: Node | null) => (n instanceof HTMLElement ? `${n.tagName.toLowerCase()}[${n.dataset.testid ?? ''} ${n.dataset.threadId ?? n.dataset.entry ?? n.dataset.group ?? ''} ${String(n.className).slice(0, 40)}]` : String(n?.nodeName))
-    new MutationObserver((recs) => { for (const r of recs) for (const [w, ns] of [['-', r.removedNodes], ['+', r.addedNodes]] as const) for (const n of Array.from(ns)) if (n instanceof HTMLElement && (n.matches(at.replaceAll('.main-page-session-column ', '')) || n.querySelector('[data-testid="org-thread"]'))) born.push(`${w}${name(n)} in ${name(r.target)}`) }).observe(document.body, { childList: true, subtree: true })
+    new MutationObserver((recs) => { for (const r of recs) for (const [w, ns] of [['-', r.removedNodes], ['+', r.addedNodes]] as const) for (const n of Array.from(ns)) if (n instanceof HTMLElement && (n.matches(at.replaceAll(inList, '')) || n.querySelector('[data-testid="org-thread"]'))) born.push(`${w}${name(n)} in ${name(r.target)}`) }).observe(list, { childList: true, subtree: true })
     const step = () => {
       out.scroll = Math.max(out.scroll, Math.abs(list.scrollTop - top))
       for (const { el, r, id } of rows) {

@@ -28,6 +28,7 @@ export { forNowMark, keptApartPair } from './thread-one-matter.js';
 import { cardReadNow } from './card-read-now.js';
 import { proposalOf, proposeJoin, settleProposals } from './thread-for-now-propose.js';
 import type { CardTag } from '../../lib/card-tag.js';
+import type { Said } from './thread-chat-first.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { OrgThread, ThreadApart, ThreadsFile } from './threads-model.js';
 import { opensForLine, settledByWalnut } from './thread-closed-by.js';
@@ -116,6 +117,8 @@ export interface ForNowTurn {
   /** The end was not cut off (reply-card.ts sets it); read by nothing since the turn end's judge went (2026-12-19). */
   judge: boolean;
   held?: readonly CardTag[];
+  /** His words this end joined to a thread before its lines were written (thread-chat-first.ts joinBeforeLines), by thread: the reminder names them. */
+  put?: Map<string, Said[]>;
 }
 
 /**

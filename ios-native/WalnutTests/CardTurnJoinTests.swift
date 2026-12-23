@@ -3,7 +3,7 @@ import XCTest
 
 /// The turn join rule on the phone (`CardTurnJoin`, the server's `src/lib/card-turn.ts`
 /// joinTurnWords): one thread's words from several messages of a turn are added below a result,
-/// and replace only holding words or an earlier piece they repeat whole. Runs the server's own cases
+/// and take the place only of an earlier piece they repeat whole. Runs the server's own cases
 /// (`tests/fixtures/internal-lines/turn-join-cases.json`, read by `tests/lib/card-turn-join.test.ts`
 /// too), so a change of the rule on one side the other lacks fails here.
 final class CardTurnJoinTests: XCTestCase {
@@ -53,9 +53,9 @@ final class CardTurnJoinTests: XCTestCase {
         let addition = "The type check passes too, and all tests pass on WebKit."
         XCTAssertFalse(CardTurnJoin.rewrites(answer, addition))
         XCTAssertTrue(CardTurnJoin.rewrites(answer, "All tests pass. The type check passes too."))
-        let p = { (w: String, held: Bool) in CardTurnJoin.Piece(thread: "th-0a1b2c3d4e5f", words: w, held: held) }
-        XCTAssertEqual(CardTurnJoin.join([p(answer, false), p(addition, false)]), "\(answer)\n\n\(addition)")
-        XCTAssertEqual(CardTurnJoin.join([p("Let me look.", true), p(answer, false)]), answer)
-        XCTAssertEqual(CardTurnJoin.join([p(answer, false), p("", false)]), answer)
+        let p = { (w: String) in CardTurnJoin.Piece(thread: "th-0a1b2c3d4e5f", words: w) }
+        XCTAssertEqual(CardTurnJoin.join([p(answer), p(addition)]), "\(answer)\n\n\(addition)")
+        XCTAssertEqual(CardTurnJoin.join([p("Let me look."), p(answer)]), "Let me look.\n\n\(answer)")
+        XCTAssertEqual(CardTurnJoin.join([p(answer), p("")]), answer)
     }
 }

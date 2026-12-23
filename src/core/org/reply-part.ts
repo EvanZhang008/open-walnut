@@ -32,7 +32,7 @@ import { cutEnd } from '../text-cut.js';
 import type { OrgThread } from './thread-types.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
-import { asksAnswer, bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
+import { answeredUpTo, asksAnswer, bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
 import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import type { StatusThreadLine } from '../sessions/status-thread-types.js';
 
@@ -115,17 +115,33 @@ export function heldFills(t: OrgThread, threads: readonly OrgThread[], lined: Re
  * The ids of his messages a turn's part is filed under, oldest first: the turn's messages
  * (turnMessages) that are not holding words, and every earlier one held by holding words that the
  * result may fill (thread-answer-facts.ts mayFillHeld: never while a newer message of his there still
- * waits), as one exchange. `also`: a message the caller counts as the turn's too (reply-part-answers.ts:
+ * waits), as one exchange; one held by news he was given (an update) is left once a newer message of his
+ * has its answer (gaveNews). `also`: a message the caller counts as the turn's too (reply-part-answers.ts:
  * another read of a turn already filed). `full`: the words are a full answer (thread-answer-earlier.ts
- * fullAnswer), so every message owedBefore names goes with them. `held` false: the words are the
+ * fullAnswer), so every message owedBefore names goes with them, unless the turn holds a question of his of its
+ * own: the words answer that one, and an older one with no answer stays unanswered (2026-12-23, production: one
+ * answer stood under two of his questions, right under one). One a merge brought in still takes them (arrivedAt,
+ * thread-answer-earlier.ts: else its reminder never ended). `held` false: the words are the
  * answer to a message of his on another thread, spoken on this card (heldFills, the store's only:
  * the live card passes none), so they fill no holding words here. The one rule of both the store
  * (partAnswers) and the live card (web card-live-thread.ts liveAnswers). Pure.
  */
 export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'replyIs' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false, held = true): string[] {
-  const now = new Set(turnMessages(t, turn, saw).filter((m) => !isInterim(m)).map((m) => m.id));
-  const owed = new Set(full ? owedBefore(t, turn, saw).map((m) => m.id) : []);
-  return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || (held && m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m)) || owed.has(m.id)).map((m) => m.id);
+  const his = turnMessages(t, turn, saw);
+  const now = new Set(his.filter((m) => !isInterim(m)).map((m) => m.id));
+  const owed = new Set(full ? owedBefore(t, turn, saw).filter((m) => !!m.arrivedAt || !his.some(asksOwnAnswer)).map((m) => m.id) : []);
+  const answered = answeredUpTo(t);
+  const fills = (m: ThreadMessage): boolean => held && m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m) && !(gaveNews(m) && m.at < answered);
+  return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || fills(m) || owed.has(m.id)).map((m) => m.id);
+}
+
+/**
+ * His message's newest reply is news (state="update", or working words long enough to be read as news: thread-requests.ts answerKind): the work on it goes on, and he has words to
+ * read under it. With a newer message of his answered since, words that name no message are that newer one's, never
+ * filed here too (2026-12-23, production: one reply stood under two of his questions). Pure.
+ */
+function gaveNews(m: ThreadMessage & { replies?: ReadonlyArray<{ kind: string }> }): boolean {
+  return m.replies?.[m.replies.length - 1]?.kind === 'update';
 }
 
 /**

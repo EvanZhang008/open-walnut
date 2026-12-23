@@ -130,8 +130,8 @@ export function withCarriers(lines: ReadonlyArray<{ c: CardTag; at: number }>, c
     const k = kept.get(to);
     if (k === undefined) { kept.set(to, out.length); out.push({ c, at }); continue; }
     const into = out[k]!.c;
-    // Interim words a reopening gave a merge line (partHeld) meet the target's decision or close line: dropped in silence, as without the merge line.
-    if (!plainStateLine(into) && into.state) { if (!c.partHeld) dropped.push({ thread: from, under: to }); continue; }
+    // Words that meet the target's decision or close line stand on no card: the agent is told, always.
+    if (!plainStateLine(into) && into.state) { dropped.push({ thread: from, under: to }); continue; }
     if (!replyPartText(into.part)) { out[k]!.c = into.summary?.trim() ? { ...into, part: c.part! } : withWordsOf(into, c); continue; }
     if (replyPartText(into.part).includes(replyPartText(c.part))) continue;
     const pieces = [pieceOf(into), pieceOf(c)];
@@ -209,7 +209,7 @@ export function mergeWordsLand(after: ThreadsFile, c: Pick<CardTag, 'thread' | '
  * decision line's state goes with its words (`carriedState`), so they keep that reading (reply-part-answers.ts). Pure.
  */
 export const carrierOf = (c: CardTag, to: string): CardTag => ({
-  thread: to, part: c.part!, ...(c.turnTotal !== undefined ? { turnTotal: c.turnTotal } : {}), ...(c.partHeld ? { partHeld: true as const } : {}),
+  thread: to, part: c.part!, ...(c.turnTotal !== undefined ? { turnTotal: c.turnTotal } : {}),
   ...(!c.merge && c.state ? { carriedState: c.state } : {}),
 });
 

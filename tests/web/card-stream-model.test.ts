@@ -372,17 +372,17 @@ describe('a card never shows words he never reads in the chat (a reply sent back
   }
 
   // 2026-12-05, real use: an interim message before the tool calls, then the final reply, each opening A.
-  it('a later message of the turn that opens A again starts A over: the old words until the new come, then the final reply\'s', () => {
+  it('a later message of the turn that opens A again adds to A: the old words stay, the final reply\'s grow below them', () => {
     const interim = block([cardOpenLine(A), 'Measuring the bed now.', cardTagLine(A, 'working')].join('\n'), 'm1')
     expect(words([interim, block(cardOpenLine(A), 'm2')], new Set(), null)).toEqual(['Measuring the bed now.'])
-    expect(words([interim, block([cardOpenLine(A), 'The bed is forty'].join('\n'), 'm2')], new Set(), null)).toEqual(['The bed is forty'])
-    expect(words([interim, block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')], new Set(), null)).toEqual(['The bed is forty centimetres deep.'])
+    expect(words([interim, block([cardOpenLine(A), 'The bed is forty'].join('\n'), 'm2')], new Set(), null)).toEqual(['Measuring the bed now.\n\nThe bed is forty'])
+    expect(words([interim, block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')], new Set(), null)).toEqual(['Measuring the bed now.\n\nThe bed is forty centimetres deep.'])
   })
 
   it('a later message with words and A\'s line but no opening: the words above the line are A\'s (review r5, F1)', () => {
     const interim = block([cardOpenLine(A), 'Measuring the bed now.', cardTagLine(A, 'working')].join('\n'), 'm1')
     expect(words([interim, block('The bed is forty', 'm2')], new Set(), null)).toEqual(['Measuring the bed now.'])
-    expect(words([interim, block(['The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')], new Set(), null)).toEqual(['The bed is forty centimetres deep.'])
+    expect(words([interim, block(['The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')], new Set(), null)).toEqual(['Measuring the bed now.\n\nThe bed is forty centimetres deep.'])
   })
 
   it('a reply the turn-end check sent back leaves the card, and its rewrite streams there', () => {

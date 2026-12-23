@@ -101,13 +101,14 @@ describe('a full answer leaves no earlier message of his owed one', () => {
     expect(Object.keys({ ...FULL, ...NOT_FULL }).filter((k) => !callSites().includes(k)), 'a sorted door no longer in the source').toEqual([])
   })
 
-  it('turn part: an answered line\'s words go under every earlier message the session read with no answer', () => {
+  it('turn part: an answered line\'s words go under the question of its turn alone, and with none under every earlier message the session read with no answer', () => {
     const file = fileOf([...shapes(), his('tm-e1', 20, 'Separately, how long do the poles last?')])
     const turn = { after: at(10), upTo: at(25) }
     const parts = partAnswers(file, [{ thread: 'th-bean00000001', part: FULL_WORDS, state: 'answered' }], () => true, turn, turn.upTo)
     const r = setAnswers(file, byMessage(parts), { upTo: turn.upTo })
-    expect(owedLeft(file.threads[0], r.file.threads[0], at(20))).toEqual([])
-    // Even with no message of his in the turn's own window.
+    // 2026-12-23, production: one answer stood under two of his questions. An older one a merge brought in still takes it (arrivedAt).
+    expect(r.file.threads[0].messages.filter((m) => m.answer?.text === FULL_WORDS && !m.arrivedAt).map((m) => m.id)).toEqual(['tm-e1'])
+    // With no message of his in the turn's own window.
     const quiet = fileOf(shapes())
     const q = setAnswers(quiet, byMessage(partAnswers(quiet, [{ thread: 'th-bean00000001', part: FULL_WORDS, state: 'answered' }], () => true, turn, turn.upTo)), { upTo: turn.upTo })
     expect(owedLeft(quiet.threads[0], q.file.threads[0], at(10))).toEqual([])

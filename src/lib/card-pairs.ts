@@ -40,9 +40,10 @@
  *    pair (on no card). A line that only moves a state (working, waiting) needs no words, nor does
  *    a merge line or a close on his words (`words="..."`); and a turn whose opening was malformed is
  *    told that fault instead.
- * Pure, no imports but types: card-tag.ts imports this.
+ * Pure; imports only the turn's join rule: card-tag.ts imports this.
  */
 import type { CardFault, CardSpan } from './card-tag.js';
+import { joinLeftOpen } from './card-turn-join.js';
 
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
 const OPEN_ATTR = /\sopen="([^"]*)"/u;
@@ -75,7 +76,7 @@ export function openingOf(tag: string): Opening {
 /** What a turn's earlier messages leave open for the next one (readCardTurn). */
 export interface PairCarry {
   /** Each thread opened so far: its words, a chunk per message, and whether its end line took them. */
-  /** `before`: the words of a pair of it an earlier message left open, which only the live card shows until new words come. */
+  /** `before`: the words of a pair of it an earlier message left open: the first of its words (segWords). */
   segs: Array<{ thread: string; chunks: string[]; taken: boolean; before?: string }>;
   /** The thread whose words the text goes on now (-1: none). */
   current: number;
@@ -98,15 +99,13 @@ export interface PairCarry {
   /**
    * Merge lines standing in an open pair of their target (`mergeCloses`): `by`, the merge line's own thread, of
    * message `msg`, span `span`; `into`, the target. Pending until settled: A's own later line voids it; A opened
-   * again or the turn's last message grants it (`granted`: its words are the merge line's part; `held` when the
-   * reopening granted it: they were the interim words before the tool calls, which the target's later answer
-   * replaces, as on main: review answer-once r2, M2).
+   * again or the turn's last message grants it (`granted`: its words are the merge line's part).
    */
   claims?: MergeClaim[];
 }
 
 /** A merge line's claim on its target's open words (PairCarry.claims). */
-export interface MergeClaim { by: string; into: string; msg: number; span: number; granted?: string; held?: true }
+export interface MergeClaim { by: string; into: string; msg: number; span: number; granted?: string }
 
 export const emptyCarry = (): PairCarry => ({ segs: [], current: -1, again: [], unopened: [], justTook: '', malformed: false });
 /**
@@ -138,6 +137,8 @@ export interface Pairs {
 const bare = (l: string) => l.replace(/\r$/u, '');
 /** A thread's words: its chunks, each trimmed, a blank line between messages. Pure. */
 export const segText = (seg: { chunks: readonly string[] }): string => seg.chunks.map((c) => c.trim()).filter(Boolean).join('\n\n');
+/** Its words whole: what an earlier message of the turn left open, then these, by the turn's one rule (card-turn-join.ts). Pure. */
+export const segWords = (seg: { chunks: readonly string[]; before?: string }): string => joinLeftOpen(seg.before, segText(seg));
 
 /**
  * The pairs of one message's lines. `spans`: every card tag (cardSpans); `opening`: each span read
@@ -154,16 +155,15 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   const owners = new Array<string | null>(lines.length).fill(null);
   const msg = c.msg ?? 0;
   // A pending claim on `into`'s pair is settled: granted (its words the merge line's part), or void (its own line took them).
-  const settle = (into: string, grant: boolean, held = false): void => {
+  const settle = (into: string, grant: boolean): void => {
     const k = c.claims?.findIndex((x) => x.into === into && x.granted === undefined) ?? -1;
     if (k < 0) return;
     const claim = c.claims![k]!;
     const seg = c.segs.find((x) => x.thread === into);
     if (!grant || !seg) { c.claims!.splice(k, 1); return; }
-    const words = segText(seg) || seg.before || '';
+    const words = segWords(seg);
     seg.taken = true;
     claim.granted = words;
-    if (held) claim.held = true;
     if (claim.msg === msg) parts[claim.span] = words;
   };
   // The threads this message opened: a second opening of one of them is a fault; of any other, a start over.
@@ -199,13 +199,13 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       const prior = c.segs.findIndex((x) => x.thread === o.thread);
       if (prior >= 0 && !openedHere.has(o.thread)) {
         // A merge line's claim on its earlier pair: no line of its own closed that pair, so the merge did (mergeCloses).
-        settle(o.thread, true, true);
+        settle(o.thread, true);
         // Opened in an earlier message of the turn: a new pair here, its words this message's part (card-turn.ts joins them).
         openedHere.add(o.thread);
         // A second opening in its earlier message no longer drops this message's line (review r5, M1).
         if (c.again.includes(o.thread)) c.again = c.again.filter((t) => t !== o.thread);
-        // Its pair left open there: those words are holding words the live card keeps until new ones come (card-stream.ts).
-        const left = c.segs[prior].taken ? '' : segText(c.segs[prior]) || c.segs[prior].before;
+        // Its pair left open there: those words stay, the new ones join them (segWords).
+        const left = c.segs[prior].taken ? '' : segWords(c.segs[prior]);
         c.segs[prior] = { thread: o.thread, chunks: [], taken: false, ...(left ? { before: left } : {}) };
         c.current = prior;
         return;
@@ -243,7 +243,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       // Its pair closed in an earlier message: this line's part is the words above it here (F1; card-turn.ts joins them).
       outside.splice(outAt);
       owners.fill(named, from, s.start);
-      Object.assign(closed, { chunks: [words], taken: true });
+      Object.assign(closed, { chunks: [words], taken: true, before: undefined });
       takenHere.add(named);
       c.justTook = named;
       parts[n] = segText(closed);
@@ -273,7 +273,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     seg.taken = true;
     takenHere.add(seg.thread);
     c.justTook = seg.thread;
-    parts[n] = segText(seg);
+    parts[n] = segWords(seg);
   });
   onText(pos, lines.length);
   flush();

@@ -15,7 +15,7 @@ import Foundation
 /// and no opening, for a thread an earlier message's pair closed: its words are that message's
 /// part, which joins the earlier ones by the turn's rule (`CardTurnJoin`, the server's
 /// `joinTurnWords`; each part a `Carry.pieces` entry). A pair an earlier message left open keeps
-/// its words as holding words (`before`) until new ones come.
+/// its words (`before`): the first of the thread's words, the new ones below them (`segWords`).
 enum CardPairs {
     private static let threadID = InternalLines.js(#"^th-[0-9a-f]{6,32}\z"#)
     private static let openAttr = InternalLines.js(#"\sopen="([^"]*)""#)
@@ -37,7 +37,7 @@ enum CardPairs {
         let thread: String
         var chunks: [String]
         var taken: Bool
-        /// A pair of it an earlier message left open: its words, holding words shown until new ones come.
+        /// The words of a pair of it an earlier message left open: the first of its words (`segWords`).
         var before: String?
     }
 
@@ -68,6 +68,11 @@ enum CardPairs {
         guard let value = group(openAttr, flat), !InternalLines.test(hasThread, flat) else { return nil }
         guard InternalLines.test(aloneShape, flat), InternalLines.test(threadID, value) else { return .fault }
         return .thread(value)
+    }
+
+    /// A thread's words whole: what an earlier message left open, then these, by the turn's one rule (the server's `segWords`). Pure.
+    static func segWords(_ seg: Seg) -> String {
+        CardTurnJoin.leftOpen(seg.thread, seg.before, segText(seg))
     }
 
     /// A thread's words (the server's `segText`): its chunks, each trimmed, a blank line between messages. Pure.
@@ -112,7 +117,7 @@ enum CardPairs {
                         openedHere.insert(thread)
                         // A second opening in its earlier message no longer drops this message's line.
                         c.again.removeAll { $0 == thread }
-                        // Its pair left open there: those words are holding words the live card keeps until new ones come.
+                        // Its pair left open there: those words stay, the new ones join them.
                         let left = c.segs[prior].taken ? nil : had(c.segs[prior])
                         c.segs[prior] = Seg(thread: thread, chunks: [], taken: false, before: left)
                         c.current = prior
@@ -140,7 +145,7 @@ enum CardPairs {
             if let seg = c.segs.firstIndex(where: { $0.thread == thread && !$0.taken }) {
                 c.segs[seg].taken = true
                 takenHere.insert(thread)
-                if let line { read.append(Read(line: line, words: segText(c.segs[seg]))) }
+                if let line { read.append(Read(line: line, words: segWords(c.segs[seg]))) }
                 continue
             }
             if let line { read.append(Read(line: line, words: "")) }
@@ -202,8 +207,8 @@ enum CardPairs {
         }
         return read.indices.compactMap { i in
             let r = read[i]
-            guard taken[i].allSatisfy({ keeps($0, i) }), let state = r.line.state, !r.words.isEmpty else { return nil }
-            return CardTurnJoin.Piece(thread: r.line.thread, words: r.words, held: CardTurnJoin.holdingStates.contains(state))
+            guard taken[i].allSatisfy({ keeps($0, i) }), r.line.state != nil, !r.words.isEmpty else { return nil }
+            return CardTurnJoin.Piece(thread: r.line.thread, words: r.words)
         }
     }
 
@@ -236,9 +241,8 @@ enum CardPairs {
 
     /// The words a thread had when a later message starts it over: its own, else the ones it kept.
     private static func had(_ seg: Seg) -> String? {
-        let words = segText(seg)
-        if !words.isEmpty { return words }
-        return seg.before.flatMap { $0.isEmpty ? nil : $0 }
+        let words = segWords(seg)
+        return words.isEmpty ? nil : words
     }
 
     /// A span's whole text, its lines' "\r" ends left out (the server's `tagOf`).

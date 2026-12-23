@@ -4,6 +4,9 @@
  * last message, but the answer went under none of his messages, so the overdue recheck kept saying
  * the thread held no answer and the node sent the same answer again and again).
  *
+ * Only a turn with no question of his of its own gives it (reply-part.ts partMessageIds): an answer goes under
+ * the question it answers, never under an older one beside it, but for one a merge brought in (2026-12-23).
+ *
  *  - fullAnswer: words that read on their own: not holding words (ThreadAnswer.interim), not a
  *    hand-off's row (handedTo), not words that only say someone is on it (thread-summary-content.ts
  *    onlyHoldsWork).

@@ -128,6 +128,9 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   const push = (key: string | null, ev: Filing) => { if (key) (events.get(key) ?? events.set(key, []).get(key)!).push(ev); };
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
   const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: Filing; placed?: true }>();
+  for (const m of [...e.msgs]) {
+    if (t.state === 'needs' && m.req !== undefined && m.answer?.text?.trim() && m.answerFiled !== answerMark(m.answer)) askToItsQuestion(e, requestKey(m.req, m.reqNode), m.answer.text, m.at, wrote.write);
+  }
   const known = repliesByRequest(e);
   e.msgs.forEach((m, i) => {
     const own = m.req !== undefined ? requestKey(m.req, m.reqNode) : m.reactsTo ? requestKey(m.reactsTo.req, m.reactsTo.reqNode) : null;
@@ -240,6 +243,27 @@ function sameWords(a: string, b: string): boolean {
   let shared = 0;
   for (const w of x) if (y.has(w)) shared++;
   return shared >= SAME_WORDS_MIN && shared * 2 >= Math.min(x.size, y.size);
+}
+
+/**
+ * A decision is filed under his newest request there. His question of the same turn joins a thread that
+ * waits on him only once the decision stands (thread-chat-first.ts joinBeforeLines), so the decision was
+ * filed under the request before it. When the words above that decision are then his question's answer (`words`,
+ * asked at `asked`, before the decision, both of one turn: `write`), the decision goes under that question, as
+ * filed (its id, its #n and its words): it is asked there, and the words stand once.
+ */
+function askToItsQuestion(e: Edit, key: string, words: string, asked: string, write: string | undefined): void {
+  const to = e.head(key);
+  for (const k of to ? e.keys() : []) {
+    const from = k === key ? null : e.head(k);
+    const replies = from?.replies() ?? [];
+    const i = findLast(replies, (r) => r.kind === 'ask' && !r.acted && r.at >= asked && (!r.write || !write || r.write === write) && norm(r.text) === norm(words));
+    if (!to || !from || i < 0) continue;
+    const { name: _n, ...ask } = replies[i]!;
+    from.set({ replies: replies.filter((_, j) => j !== i) });
+    fileCarried(to, e.round(key, FIRST_ROUND), ask);
+    return;
+  }
 }
 
 /** A reply on the thread keeps the decision it asks now (by its id, or an unanswered ask when it has none). */

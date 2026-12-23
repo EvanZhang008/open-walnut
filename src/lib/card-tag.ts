@@ -407,11 +407,6 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const parts = pairs ? pairs.parts : opts.reply ? partsOf(lines, spans) : null;
   // No opening: which spans have words of their own above them (the chat's test, card-chat-pieces.ts), so a plain slot reads by them.
   if (parts) setParts(read, parts, !pairs && opts.reply ? partRanges(lines, spans).map((r) => r.own) : undefined);
-  // A claim granted by its target's reopening in this message: the words of its line are interim words (card-pairs.ts held).
-  for (const x of pairs?.carry.claims ?? []) {
-    const e = x.msg === here && x.held ? read.find((y) => y.words.includes(x.span)) : undefined;
-    if (e) e.card = { ...e.card, partHeld: true };
-  }
   const twice = namedTwice(read, opts.mergeCloses ? WORDS_ON_NO_CARD : '');
   errors.push(...twice.errors);
   unread.push(...twice.unread);

@@ -9,7 +9,7 @@
  * One rule, at the turn's end (reply-card.ts applyReplyCards), for EVERY card with no part and no
  * summary of its own: the card takes the turn's words for its thread, every message's line for it
  * with words above it joined by the turn's rule (lib/card-turn.ts joinTurnWords: a later one added
- * below a result, in place of holding words or of words it rewrites; the lines as they name threads
+ * below the earlier ones, in place only of words it says again; the lines as they name threads
  * now: cardsNow). When no
  * message of the turn holds one, the turn's last message with words gives its whole text only when
  * that message holds no card line at all and no message of the turn holds an opening line

@@ -37,6 +37,7 @@ const LISTED: Record<string, Why> = {
   'src/core/org/reply-card-told.ts:readRefusals': { why: 'reads each message\'s read errors to tell them, no thread\'s words' },
   'src/core/org/reply-card-stop.ts:turnLinesSoFar': { why: 'the Stop check\'s lines of the turn so far, for the threads they place or name (decision B): thread ids and placing attributes, never words' },
   'src/core/org/thread-chat-first.ts:placementLines': { why: 'names each message\'s lines as the threads are now for where his chat-only messages go (threads_chat_first): thread ids and placing attributes, never words' },
+  'src/core/org/thread-chat-first.ts:joinBeforeLines': { why: 'joins his chat-only messages to the one thread the turn\'s lines write, before those lines are written (placeTurn): thread ids and a line\'s state only, never a card\'s words' },
   'src/core/org/thread-chat-first.ts:settleChatFirst': { why: 'places his chat-only messages by which threads the turn\'s lines write (placeTurn): thread ids only, never a card\'s words' },
   'src/core/org/thread-for-now.ts:settleForNow': { why: 'places his messages\' threads Walnut opened by the turn\'s lines, read as the turn end\'s write reads them (merge, apart, under and which threads they write): thread ids and placing attributes, never a card\'s words' },
   'src/core/org/turn-unpaired.ts:unpairedOf': { why: 'the text outside every pair (ReplyTurn.unpaired), the words of no thread\'s card' },

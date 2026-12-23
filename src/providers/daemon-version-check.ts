@@ -406,6 +406,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/card-said-places.ts',
   // A card's opening and end lines read as pairs (card-tag.ts imports it).
   'src/lib/card-pairs.ts',
+  // How one thread's words of a turn join (card-pairs.ts imports it).
+  'src/lib/card-turn-join.ts',
   // An opening line written inline, put on a line of its own first (card-tag.ts imports it).
   'src/lib/card-open-inline.ts',
   'src/lib/raw-reply.ts',

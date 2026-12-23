@@ -2,9 +2,10 @@
  * One turn, one thread, its words from several messages (src/lib/card-turn.ts joinTurnWords;
  * threads_reply_is_card). 2026-12-06, real use: in 24 of 976 turns with card lines a second message
  * of the turn (after a Stop hook that is not Walnut's sent it on) added a few sentences under the
- * thread's line again, and the card kept only those. The rule: over a result, later words are added
- * below; they replace only holding words or an earlier piece they repeat (every sentence and line
- * of it, whole, one of theirs: rewrites).
+ * thread's line again, and the card kept only those. The rule: later words are added below, whatever
+ * the state of either line (2026-12-23, the user: only the agent takes words of its own away); they take
+ * the place of an earlier piece only when they say all of it again (every sentence and line of it,
+ * whole, one of theirs: rewrites).
  *
  * The cases (tests/fixtures/internal-lines/turn-join-cases.json) are ASCII with escapes so the Swift
  * port reads the same bytes: the phone's live card (ios-native/Walnut/Timeline/CardTurnJoin.swift,
@@ -38,7 +39,7 @@ const CASES = JSON.parse(RAW) as Case[]
 describe('the shared cases', () => {
   it('cover every way a later message joins, and every case is ASCII', () => {
     const joins = new Set(CASES.flatMap((c) => Object.values(c.joins).flat()))
-    expect([...joins].sort()).toEqual(['added', 'first', 'replaced_holding', 'rewrite'])
+    expect([...joins].sort()).toEqual(['added', 'first', 'rewrite'])
     // The file is ASCII: its Chinese words are escapes (a Swift port would read the same bytes).
     expect(RAW).toMatch(/^[\x20-\x7e\n]*$/)
     expect(CASES.some((c) => /[\u4e00-\u9fff]/u.test(c.messages.join('')))).toBe(true)
@@ -69,7 +70,7 @@ describe('the rewrite measure: unit equals unit (review 1206 r2, M3)', () => {
   const P3 = 'Leeks and chard do well in the first year; leave the carrots for the second, once the soil is loose.'
   const ANS = [P1, P2, P3].join('\n\n')
   const ADD = 'One correction to the above: the cardboard goes under the topsoil, not over it.'
-  const R = (words: string) => ({ words, held: false })
+  const R = (words: string) => words
   it('the units are the lines, cut after each sentence (and after a semicolon)', () => {
     expect(unitsOf(`${P1} ${P2}\n\n- a\n- b`)).toEqual([P1, P2, '- a', '- b'])
     expect(unitsOf('\u82d7\u5e8a\u3002\u6d47\u6c34\u3002')).toEqual(['\u82d7\u5e8a\u3002', '\u6d47\u6c34\u3002'])
@@ -127,14 +128,14 @@ describe('over the cap', () => {
   const first = Array.from({ length: 573 }, (_, i) => `Bed ${i} gets ${(i % 7) + 30} cm of soil.`).join(' ')
   const add = 'One correction: the cardboard goes under the topsoil, not over it.'
   it('the newest piece stays whole, the oldest loses its end, and the turn\'s total is told', () => {
-    const j = joinTurnWords([{ words: first, held: false }, { words: add, held: false }], { max: 16000 })
+    const j = joinTurnWords([first, add], { max: 16000 })
     expect(j.words.length).toBeLessThanOrEqual(16000)
     expect(j.words.endsWith(`\n\n${add}`)).toBe(true)
     expect(j.words.startsWith('Bed 0 gets 30 cm')).toBe(true)
     expect(j.total).toBe(first.length + 2 + add.length)
   })
   it('under the cap nothing is cut and no total is told', () => {
-    expect(joinTurnWords([{ words: 'Bed 1.', held: false }, { words: add, held: false }], { max: 16000 }).total).toBeUndefined()
+    expect(joinTurnWords(['Bed 1.', add], { max: 16000 }).total).toBeUndefined()
   })
   it('a card cut to the cap says the turn\'s total (withTurnParts turnTotal)', () => {
     const A = 'th-0a1b2c3d4e5f'
@@ -155,9 +156,9 @@ describe('the live card while the later message is written', () => {
     expect(cardStreamParts([first, `${cardOpenLine(A)}\nOne correction: the card`])).toEqual([{ thread: A, words: `${ANS}\n\nOne correction: the card`, closed: false }])
     expect(cardStreamParts([first, `${cardOpenLine(A)}\n${FIX}\n${cardTagLine(A)}`])).toEqual([{ thread: A, words: `${ANS}\n\n${FIX}`, closed: true }])
   })
-  it('over holding words the new words take their place once they come', () => {
+  it('below the words of a working line too: they stay, and the new words grow below them', () => {
     const hold = [cardOpenLine(A), 'Checking the chart.', cardTagLine(A, 'working')].join('\n')
     expect(cardStreamParts([hold, cardOpenLine(A)])[0]!.words).toBe('Checking the chart.')
-    expect(cardStreamParts([hold, `${cardOpenLine(A)}\n${ANS}`])[0]!.words).toBe(ANS)
+    expect(cardStreamParts([hold, `${cardOpenLine(A)}\n${ANS}`])[0]!.words).toBe(`Checking the chart.\n\n${ANS}`)
   })
 })

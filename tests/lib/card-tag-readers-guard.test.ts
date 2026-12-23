@@ -132,11 +132,13 @@ const NOT_A_READER: Record<string, string> = {
   'card-turn.ts turnOpensCards': 'answers yes or no',
   'card-turn.ts turnReplyTexts': 'picks which whole messages are read',
   'card-turn.ts turnPairsRow': 'counts the turn\'s openings for the log row, ids and counts only',
-  'card-turn.ts joinTurnWords': 'joins one thread\'s parts of a turn (lines already read, no tag in a part)',
-  'card-turn.ts rewrites': 'gives a yes or no',
-  'card-turn.ts unitKey': 'normalises one sentence of words already read (a part, no tag in it)',
-  'card-turn.ts unitsOf': 'cuts words already read (a part, no tag in it) into sentences',
-  'card-turn.ts unitsRepeated': 'gives counts',
+  'card-turn-join.ts joinTurnWords': 'joins one thread\'s parts of a turn (lines already read, no tag in a part)',
+  'card-turn-join.ts joinLeftOpen': 'joins words already read (no tag in them) with the ones left open before them',
+  'card-turn-join.ts startsWithWords': 'gives a yes or no',
+  'card-turn-join.ts rewrites': 'gives a yes or no',
+  'card-turn-join.ts unitKey': 'normalises one sentence of words already read (a part, no tag in it)',
+  'card-turn-join.ts unitsOf': 'cuts words already read (a part, no tag in it) into sentences',
+  'card-turn-join.ts unitsRepeated': 'gives counts',
   'card-turn.ts turnJoinsRow': 'gives counts of lines already read',
   'card-turn.ts turnPiecesOf': 'picks the parts of lines already read',
   'card-turn.ts turnWordsOf': 'joins the parts of lines already read (joinTurnWords)',
@@ -176,7 +178,7 @@ const NOT_A_READER: Record<string, string> = {
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
 }
-const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-merge-line.ts', 'src/lib/card-said-places.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/reply-parts.ts', 'src/lib/thread-list-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
+const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-merge-line.ts', 'src/lib/card-said-places.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/card-turn-join.ts', 'src/lib/internal-lines.ts', 'src/lib/reply-parts.ts', 'src/lib/thread-list-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
 
 describe('1. every reader of the shared text modules drops the card line, or is a raw tasks-line reader', () => {
   it('every exported function of those modules is classified', () => {
@@ -637,17 +639,18 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
   })
 
   // 2026-12-05, real use: an interim message and the final reply of one turn each opened the thread.
-  it('every reader of a turn reads a later message\'s opening as the thread started over: the final pair is its words', async () => {
+  it('every reader of a turn reads a later message\'s opening as more of the thread: the interim words stay above the final pair\'s', async () => {
     const turn = [j(cardOpenLine(FENCE), 'Checking the posts.', cardTagLine(FENCE, 'working')), j(cardOpenLine(FENCE), WORDS, cardTagLine(FENCE))]
     // The turn's end (reply-card.ts reads the newest message's line for a thread two name).
     const reads = readCardTurn(turn, { reply: true })
     expect(reads[1].cards.map((c) => [c.thread, c.state, c.part])).toEqual([[FENCE, 'answered', WORDS]])
     expect(reads.flatMap((r) => r.faults ?? [])).toEqual([])
-    // A card with no words of its own takes the newest message's part (reply-card-earlier.ts).
+    // A card with no words of its own takes the turn's words for it (reply-card-earlier.ts).
     const { partsFromTurn } = await import('../../src/core/org/reply-card-earlier.js')
-    expect(partsFromTurn([{ thread: FENCE, state: 'answered' }], turn)[0].part).toBe(WORDS)
+    const BOTH = `Checking the posts.\n\n${WORDS}`
+    expect(partsFromTurn([{ thread: FENCE, state: 'answered' }], turn)[0].part).toBe(BOTH)
     // The live card, and the answered check's text outside every pair.
-    expect(cardStreamParts(turn)).toEqual([{ thread: FENCE, words: WORDS, closed: true }])
+    expect(cardStreamParts(turn)).toEqual([{ thread: FENCE, words: BOTH, closed: true }])
     expect(turnTextOutsidePairs(reads, turn)).toBe('')
   })
 

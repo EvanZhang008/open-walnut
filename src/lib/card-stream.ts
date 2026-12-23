@@ -8,7 +8,8 @@
 import { cardSpans, stripCardTags, type CardReadOptions } from './card-tag.js';
 import { segText } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
-import { joinTurnWords, readCardTurn, turnPiecesOf } from './card-turn.js';
+import { joinLeftOpen, joinTurnWords, startsWithWords } from './card-turn-join.js';
+import { readCardTurn, turnPiecesOf } from './card-turn.js';
 
 const HEAD = '<walnut-card';
 
@@ -46,13 +47,13 @@ export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
   if (!carry) return [];
   return carry.segs.map((seg, i) => {
     // Its words by the turn's rule (card-turn.ts joinTurnWords): every message's line for it so far,
-    // then, while its line has not come, the words being written, below a result or in place of
-    // holding words; an earlier message's words stay until new ones come.
+    // then, while its line has not come, the words being written, below them.
     const pieces = turnPiecesOf(reads, seg.thread);
     if (!seg.taken) {
-      // A pair of it an earlier message left open: holding words, kept until new ones come (card-pairs.ts `before`).
-      if (seg.before) pieces.push({ words: seg.before, held: true });
-      pieces.push({ words: i === carry.current ? soFar(segText(seg)) : segText(seg), held: false });
+      // What an earlier message left open for it stands above them, as in the stored part (card-pairs.ts segWords).
+      const words = joinLeftOpen(seg.before, (i === carry.current ? soFar(segText(seg)) : segText(seg)).trim());
+      // Words that so far only say an earlier piece again wait until they differ: whole, they take its place.
+      if (!pieces.some((p) => p !== words && startsWithWords(p, words))) pieces.push(words);
     }
     return { thread: seg.thread, words: joinTurnWords(pieces).words, closed: seg.taken };
   });

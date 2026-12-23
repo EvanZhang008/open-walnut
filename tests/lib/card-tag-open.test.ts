@@ -157,16 +157,25 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
   // Real use, 2026-12-05: an interim message before the tool calls and the final reply each opened the
   // thread. The later message's opening starts the thread over: its pair is the card, nothing is told
   // (tests/e2e/reply-card-stream.test.ts shows the card through the server).
-  it('the same thread opened in two messages of one turn: the later pair is the card, no fault', () => {
+  it('the same thread opened in two messages of one turn: each message gives its words, those left open stay, no fault', () => {
     const texts = [reply(cardOpenLine(A), 'Checking now.', end(A, 'working')), reply(cardOpenLine(A), 'The fence is up.', end(A))]
     const turn = readCardTurn(texts, { reply: true })
     expect(turn.map((r) => r.cards.map((c) => [c.thread, c.state, c.part]))).toEqual([[[A, 'working', 'Checking now.']], [[A, 'answered', 'The fence is up.']]])
     expect(turn.flatMap((r) => r.faults ?? [])).toEqual([])
     expect(turnTextOutsidePairs(turn, texts)).toBe('')
-    // The interim message with no end line: the later pair takes the thread whole, no fault.
+    // The interim message with no end line: its words stay above the later ones (2026-12-23: none of the agent's words goes by itself).
     const open = readCardTurn([reply(cardOpenLine(A), 'Checking now.'), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true })
-    expect(open.map((r) => r.cards.map((c) => [c.thread, c.part]))).toEqual([[], [[A, 'The fence is up.']]])
+    expect(open.map((r) => r.cards.map((c) => [c.thread, c.part]))).toEqual([[], [[A, 'Checking now.\n\nThe fence is up.']]])
     expect(open.flatMap((r) => r.faults ?? [])).toEqual([])
+    // A message cut off and written again says the same from its start: once.
+    const again = [reply(cardOpenLine(A), 'The fence is'), reply(cardOpenLine(A), 'The fence is up.', end(A))]
+    expect(readCardTurn(again, { reply: true })[1].cards.map((c) => c.part)).toEqual(['The fence is up.'])
+    // A short word left open is no start of another word: both stay.
+    expect(readCardTurn([reply(cardOpenLine(A), 'No'), reply(cardOpenLine(A), 'Note the gate.', end(A))], { reply: true })[1].cards.map((c) => c.part)).toEqual(['No\n\nNote the gate.'])
+    // An answer said again while it streams waits until it differs, never twice on the card.
+    const said = 'The fence is up. The gate hangs on the new post.'
+    const twice = (words: string) => cardStreamParts([reply(cardOpenLine(A), said, end(A)), reply(cardOpenLine(A), words)]).map((c) => c.words)
+    expect([twice('The fence is'), twice(said), twice('The fence is painted.')]).toEqual([[said], [said], [`${said}\n\nThe fence is painted.`]])
     // The later opening left open: today's rule for an opening left open, for that later pair.
     const left = readCardTurn([reply(cardOpenLine(A), 'Checking now.', end(A, 'working')), reply(cardOpenLine(A), 'The fence is')], { reply: true })
     expect(left[1].cards).toEqual([])
@@ -182,12 +191,12 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
   })
 
   // Review r5. M1: a double opening in the earlier message no longer drops the later message's line.
-  it('a double opening with no line in one message, then a full pair in the next: the later pair is the card, only the double opening told', () => {
+  it('a double opening with no line in one message, then a full pair in the next: its first words and the later pair are the card, only the double opening told', () => {
     const turn = readCardTurn([reply(cardOpenLine(A), 'w1', cardOpenLine(A), 'w2'), reply(cardOpenLine(A), 'w3', end(A))], { reply: true })
-    expect(turn[1].cards.map((c) => [c.thread, c.part])).toEqual([[A, 'w3']])
+    expect(turn[1].cards.map((c) => [c.thread, c.part])).toEqual([[A, 'w1\n\nw3']])
     expect(turn[1].carry?.again).toEqual([])
     expect(turn.flatMap((r) => r.faults ?? []).map((f) => f.error)).toEqual([expect.stringMatching(/opened twice in one reply/)])
-    expect(cardStreamParts([reply(cardOpenLine(A), 'w1', cardOpenLine(A), 'w2'), reply(cardOpenLine(A), 'w3', end(A))])).toEqual([{ thread: A, words: 'w3', closed: true }])
+    expect(cardStreamParts([reply(cardOpenLine(A), 'w1', cardOpenLine(A), 'w2'), reply(cardOpenLine(A), 'w3', end(A))])).toEqual([{ thread: A, words: 'w1\n\nw3', closed: true }])
   })
 
   // Review r5, F1: a later message's line for a thread an earlier message's pair closed, with no opening there.
@@ -198,7 +207,7 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     expect(turn.flatMap((r) => r.faults ?? [])).toEqual([])
     expect(turnTextOutsidePairs(turn, msgs)).toBe('')
     const { partsFromTurn } = await import('../../src/core/org/reply-card-earlier.js')
-    expect(partsFromTurn([{ thread: A, state: 'answered' }], msgs)[0].part).toBe('Checked the gauge.\nThe fence is up.')
+    expect(partsFromTurn([{ thread: A, state: 'answered' }], msgs)[0].part).toBe('Still looking.\n\nChecked the gauge.\nThe fence is up.')
     // The words after the previous tag only: a closed pair of another thread before them keeps its own.
     const after = readCardTurn([msgs[0], reply(cardOpenLine(B), 'Tulips in November.', end(B), 'The fence is up.', end(A))], { reply: true })
     expect(after[1].cards.map((c) => [c.thread, c.part])).toEqual([[B, 'Tulips in November.'], [A, 'The fence is up.']])
@@ -206,9 +215,9 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     const same = readCardTags(reply(cardOpenLine(A), 'One.', end(A), 'Two.', end(A)), { reply: true })
     expect(same.errors).toEqual([`2 card lines name ${A}: one line per thread: the first was read, the later one was not`])
     expect(same.cards.map((c) => [c.thread, c.part])).toEqual([[A, 'One.']])
-    // Live: the earlier words until the line comes, then the words above it.
+    // Live: the earlier words, then the words above the line below them once it comes.
     expect(cardStreamParts([msgs[0], 'Checked the gauge.'])).toEqual([{ thread: A, words: 'Still looking.', closed: true }])
-    expect(cardStreamParts(msgs)).toEqual([{ thread: A, words: 'Checked the gauge.\nThe fence is up.', closed: true }])
+    expect(cardStreamParts(msgs)).toEqual([{ thread: A, words: 'Still looking.\n\nChecked the gauge.\nThe fence is up.', closed: true }])
   })
 
   // Review r5, F2 (pinned, not changed): a later pair with no words keeps the words the thread had.
@@ -222,12 +231,12 @@ describe('faults: one clear behaviour each, told once, his card never guessed', 
     expect(cardStreamParts(msgs)).toEqual([{ thread: A, words: 'The posts are in.', closed: true }])
   })
 
-  it('the live card while a later message starts a thread over: the old words until new ones come, then only the new', () => {
+  it('the live card while a later message starts a thread over: the old words stay, the new ones grow below them', () => {
     const first = reply(cardOpenLine(A), 'Checking now.', end(A, 'working'))
     expect(cardStreamParts([first, cardOpenLine(A)])).toEqual([{ thread: A, words: 'Checking now.', closed: false }])
     expect(cardStreamParts([first, reply(cardOpenLine(A), '<walnut-c')])).toEqual([{ thread: A, words: 'Checking now.', closed: false }])
-    expect(cardStreamParts([first, reply(cardOpenLine(A), 'The fence')])).toEqual([{ thread: A, words: 'The fence', closed: false }])
-    expect(cardStreamParts([first, reply(cardOpenLine(A), 'The fence is up.', end(A))])).toEqual([{ thread: A, words: 'The fence is up.', closed: true }])
+    expect(cardStreamParts([first, reply(cardOpenLine(A), 'The fence')])).toEqual([{ thread: A, words: 'Checking now.\n\nThe fence', closed: false }])
+    expect(cardStreamParts([first, reply(cardOpenLine(A), 'The fence is up.', end(A))])).toEqual([{ thread: A, words: 'Checking now.\n\nThe fence is up.', closed: true }])
   })
 
   it('an opening that names no thread id: ignored as an opening, told, its words on no card', () => {
@@ -422,13 +431,11 @@ describe('a line of a thread the turn never opened', () => {
 
   // Review answer-once r2, M2: words a reopening gives a merge line were the interim words before the tool calls:
   // held, so the target's later answer replaces them (lib/card-turn.ts pieceOf), as without the option.
-  it('a claim granted by its target\'s reopening holds interim words', () => {
+  it('a claim granted by its target\'s reopening keeps its words, and the target\'s later answer is added below them', () => {
     const reads = readCardTurn([reply(cardOpenLine(A), 'Looking into it now.', `<walnut-card thread="${B}" merge="${A}"/>`), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true, mergeCloses: true })
     const m = reads[0]!.cards.find((c) => c.merge)!
-    expect([m.part, m.partHeld]).toEqual(['Looking into it now.', true])
-    expect(joinTurnWords([pieceOf(m), pieceOf(reads[1]!.cards[0]!)]).words).toBe('The fence is up.')
-    // Granted by the turn's end, not a reopening: the merge line's own answer, not held.
-    expect(readCardTurn([reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}"/>`)], { reply: true, mergeCloses: true })[0]!.cards[0]!.partHeld).toBeUndefined()
+    expect(m.part).toBe('Looking into it now.')
+    expect(joinTurnWords([pieceOf(m), pieceOf(reads[1]!.cards[0]!)]).words).toBe('Looking into it now.\n\nThe fence is up.')
   })
 })
 

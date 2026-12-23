@@ -347,7 +347,9 @@ describe('his chat message is chat until the node tracks it', () => {
     expect(forNow).toMatch(/else if \(t\.chatOnly\) chatTurn\.push\(t\);/)
     expect(forNow).toMatch(/const chatTurn: OrgThread\[\] = \[\];/)
     // Its merge is made only on placeTurn's join, the turn's own lines.
-    expect(chat.match(/\bjoinTurn\(/g)).toHaveLength(2)
+    expect(chat.match(/\bjoinTurn\(/g), 'its declaration, the join before the lines are written, the join at the settle').toHaveLength(3)
+    expect(chat).toMatch(/const places = placeTurn\(threads, lines, marked\);/)
+    expect(chat).toMatch(/if \(place\?\.how !== 'join' \|\| unreadByTurn\(t, input\.turn\) \|\| [^\n]*\) continue;\n\s*if \(!\(await joinTurn\(input, t, place\.into\)\)\) continue;/)
     expect(chat).toMatch(/const places = placeTurn\(threads, placementLines\(\{ threads: \[\.\.\.threads\] \}, reads\), marked\);/)
     // A turn end with no reply words places and removes nothing (thread-chat-first.ts hadWords).
     expect(chat).toMatch(/if \(!hadWords\(input\)\) \{ for \(const t of marked\) row\(t\.id, \{ by: 'none', how: 'next_end', kept: t\.id \}\); return; \}/)
