@@ -58,6 +58,14 @@ describe('which errors an agent looks into', () => {
     rec({ dedupKey: 'h', category: 'Sessions', occurrences: 9, fix: { taskId: 't-fix' } as never }),
   ], now)
 
+  // 2026-12-23: "k8stest-1 does not run as one Walnut service", said once and open for 40 minutes, rang the alarm.
+  it('never a state an item only informs of, however long it is open; a warning still counts', () => {
+    const open = { category: 'Sessions', timestamp: now - KEEPS_HAPPENING_MS - 60_000, lastTimestamp: now - 60_000 }
+    const said = rec({ ...open, dedupKey: 'one-service-offer:devbox', severity: 'info', occurrences: 9 })
+    const warned = rec({ ...open, dedupKey: 'w', severity: 'warning' })
+    expect(keepHappeningByCategory([said, warned], now).map(g => g.rows.map(r => r.dedupKey))).toEqual([['w']])
+  })
+
   it('counts open Walnut Health errors that keep happening, one group per category', () => {
     expect(groups.map(g => [g.slug, g.rows.map(r => r.dedupKey)])).toEqual([
       ['sessions', ['a', 'b']],

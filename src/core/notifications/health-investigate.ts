@@ -61,6 +61,8 @@ export function keepHappeningByCategory(
   for (const r of records) {
     // One already handed to a repair session ("Fix with agent") has its investigation.
     if (r.resolved || r.fix || audienceOf(r) !== 'health') continue
+    // A state said once, nothing failed (a host left on its own server until it is known): it stays on the page.
+    if (r.severity === 'info') continue
     const times = r.occurrences ?? r.count ?? 1
     const lastSeen = r.lastTimestamp ?? r.timestamp
     // Still happening: seen in the last hour. A card left open days after its one occurrence is not.
