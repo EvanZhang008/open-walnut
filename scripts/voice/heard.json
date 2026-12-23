@@ -149,6 +149,19 @@
       "commit": "105ebad8a3"
     },
     {
+      "what": "a sentence said near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": true,
+      "takes": 3,
+      "heard": 3,
+      "date": "2026-12-23",
+      "commit": "8e7e5eaa7"
+    },
+    {
       "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on)",
       "how": "real-page-sound-card",
       "covers": [
@@ -161,20 +174,7 @@
       "takes": 3,
       "heard": 0,
       "date": "2026-12-23",
-      "commit": "8e7e5eaa7"
-    },
-    {
-      "what": "a sentence said near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
-      "how": "real-page-sound-card",
-      "covers": [
-        "voice-activity",
-        "answer-duck"
-      ],
-      "said": true,
-      "takes": 3,
-      "heard": 3,
-      "date": "2026-12-23",
-      "commit": "8e7e5eaa7"
+      "commit": "0bcd41960"
     },
     {
       "what": "keys typed near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
@@ -189,7 +189,63 @@
       "takes": 3,
       "heard": 0,
       "date": "2026-12-23",
-      "commit": "8e7e5eaa7"
+      "commit": "0bcd41960"
+    },
+    {
+      "what": "a quick lone \"Stop.\" near the microphone, 6 s into the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 3,
+      "heard": 2,
+      "date": "2026-12-23",
+      "commit": "0bcd41960"
+    },
+    {
+      "what": "a slow lone \"Stop.\" near the microphone, 6 s into the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 3,
+      "heard": 3,
+      "date": "2026-12-23",
+      "commit": "0bcd41960"
+    },
+    {
+      "what": "the answer with nobody talking (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 5,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "0bcd41960"
+    },
+    {
+      "what": "a cough near the microphone, over the answer (voice_answer_dip on, voice_stop_word on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck",
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 3,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "0bcd41960"
     }
   ],
   "notTested": [
@@ -198,6 +254,7 @@
     "the talk-over rules (voice-activity.ts, answer-duck.ts): they hear the browser's echo-cancelled microphone, which this simulation does not make",
     "a real room, a real speaker and a real voice (the loop device joins the page's speaker to its microphone with no room between)",
     "a voice further than about a metre with the speaker on",
-    "a lone \"Stop.\" on the real page, read through the server's own draft route: heard in 0 of 3 takes on 2026-12-23 at commit 8e7e5eaa7 (the route gave the engine the vocabulary as context; the page now asks for none, to be tried again once that is live)"
+    "the first answer after the page opens in a new browser: in 3 of 3 such takes on 2026-12-23 at commit 0bcd41960 it paused twice with nobody talking and read on to its end, with the stop word on or off; the cause is not known",
+    "a lone \"Stop.\" with headphones on (the speaker muted), and one said further than about a metre"
   ]
 }
