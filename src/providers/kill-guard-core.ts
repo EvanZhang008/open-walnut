@@ -87,6 +87,13 @@ const shq = (s: string) => `'${s.split("'").join(`'\\''`)}'`
 /** An engine's CLI by command line: another session's is never an agent's to signal, even one of the same task. */
 const ENGINE_NAMES = 'claude|codex|codex-app-server|gemini|kiro-cli[^ /]*|opencode|goose|antigravity|agy'
 const ENGINE_ARGS = `(^|/)(${ENGINE_NAMES})( |$)|acp-worker`
+/**
+ * One headless run of an engine, as a tool starts it and stops it at its own time limit. This task's own
+ * may be stopped; a session Walnut runs keeps its input open (--input-format, a server) and never is.
+ * Only options stand before the word, so one inside a prompt or a config value does not count.
+ */
+const ENGINE_ONE_RUN = '(^|/)(claude|gemini) (-[^ ]+ ([^- ][^ ]* )?)*(-p|--print|--prompt)( |$)|(^|/)codex (-[^ ]+ ([^ ]*=[^ ]* )?)*exec( |$)'
+const ENGINE_KEPT_OPEN = '--input-format|acp-worker|(^| )(app-server|mcp-server|acp|--acp|--experimental-acp)( |$)'
 /** What a host's own server program is called in a process table. */
 const PROGRAM = 'daemon'
 /** Engines and Walnut servers: never signalled when this task did not start them, with or without a reason. */
@@ -148,7 +155,9 @@ END {
   for (q in want) {
     if (tree) print "T", q
     if (q in keep) print "K", q
-    else if (mine(q)) print "M", q
+    # Or in a group whose leader is: nothing joins a group from outside, so what was left behind in one
+    # (its parent gone, its environment hidden) was started from there.
+    else if (mine(q) || (pg[q] != q && (pg[q] in pp) && !(pg[q] in keep) && mine(pg[q]))) print "M", q
     else {
       print "U", q
       p = pp[q]; last = q
@@ -275,7 +284,10 @@ wk_refuse() {
 # cannot read a case inside $( ).
 wk_never_of() {
   while read -r wk_p wk_a; do
-    case "$wk_foreign " in *" $wk_p "*) wk_re=${shq(PROTECTED_ARGS)} ;; *) wk_re=${shq(ENGINE_ARGS)} ;; esac
+    case "$wk_foreign " in *" $wk_p "*) wk_re=${shq(PROTECTED_ARGS)} ;; *)
+      wk_re=${shq(ENGINE_ARGS)}
+      if printf '%s\\n' "$wk_a" | grep -Eq -e ${shq(ENGINE_ONE_RUN)} && ! printf '%s\\n' "$wk_a" | grep -Eq -e ${shq(ENGINE_KEPT_OPEN)}; then continue; fi ;;
+    esac
     printf '%s\\n' "$wk_a" | grep -Eq -e "$wk_re" && printf '%s ' "$wk_p"
   done
 }
@@ -349,7 +361,9 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
       else
         [ -z "$wk_tasks" ] || wk_first="\${wk_first%;}; started by task \${wk_tasks% }"
         wk_what=$(printf '%s\\n' "$wk_args" | awk -v l="$wk_foreign " 'index(l, " " $1 " ") && n++ < 3 { sub(/.*\\//, "", $2); printf "%s,", $2 }')
-        wk_refuse foreign $wk_c "$wk_c of its $wk_n processes were not started by this task (\${wk_first%;}): finding a process by its name does not make it yours. Only when the user asked for exactly this, name why on the line, with the id of the task that started it: ${KILL_REASON_ENV}='<why, 10+ characters>' kill <pid> (at most ${KILL_FOREIGN_MAX})." "of=$(printf %s "\${wk_tasks:-none}" | sed 's/ $//' | tr ' ' ,) ran=\${wk_what%,}"
+        if [ -n "$wk_tasks" ]; then wk_say="were not started by this task (\${wk_first%;}): finding a process by its name does not make it yours. Only when the user asked for exactly this, name why on the line, with the id of the task that started it: ${KILL_REASON_ENV}='<why, 10+ characters>'"
+        else wk_say="show nothing that says this task started them (\${wk_first%;}). Only when you know it did (you have the pid from the command that started it), or the user asked for exactly this, say how you know on the line: ${KILL_REASON_ENV}='<how you know, 10+ characters>'"; fi
+        wk_refuse foreign $wk_c "$wk_c of its $wk_n processes $wk_say kill <pid> (at most ${KILL_FOREIGN_MAX})." "of=$(printf %s "\${wk_tasks:-none}" | sed 's/ $//' | tr ' ' ,) ran=\${wk_what%,}"
       fi
     fi
   fi

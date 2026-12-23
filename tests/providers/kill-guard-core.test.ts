@@ -56,6 +56,23 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(74), P(31), P(74), '/bin/bash /h/open-walnut/tasks/task-mine/tool.sh'],
   [P(75), 1, P(75), 'python3 -c x="/h/open-walnut/tasks/task-mine/log";run()'],
   [P(76), 1, P(76), '/bin/bash /h/open-walnut/tasks/task-mine-2/queue.sh'],
+  // Left behind by a script that ended, still in the group it was started in: my command's, and another task's.
+  [P(96), 1, P(21), 'sleep 60'],
+  [P(97), 1, P(31), 'sleep 60'],
+  // One-shot runs of an engine a tool of mine started, and left behind; another task's; and a session of
+  // this same task, which Walnut runs.
+  [P(90), 1, P(90), '/bin/bash /tmp/check/claude -p --output-format json --settings {"hooks":{}}', 'mine'],
+  [P(91), 1, P(91), 'codex exec --json look', 'mine'],
+  [P(92), 1, P(92), 'claude -p --output-format json', 'other'],
+  [P(93), P(10), P(93), 'claude -p --output-format stream-json --verbose --input-format stream-json', 'mine'],
+  [P(94), 1, P(94), 'codex app-server', 'mine'],
+  [P(95), 1, P(95), 'claude --resume 5', 'mine'],
+  [P(200), 1, P(200), 'codex app-server -c developer_instructions=run exec now', 'mine'],
+  [P(201), 1, P(201), 'codex --yolo please exec the plan', 'mine'],
+  [P(202), 1, P(202), 'gemini --experimental-acp -p x', 'mine'],
+  [P(203), 1, P(203), 'claude --resume abc --append-system-prompt use the -p flag', 'mine'],
+  [P(204), 1, P(204), 'codex -c model=x --json exec look', 'mine'],
+  [P(205), 1, P(205), 'claude --model opus --verbose --print look', 'mine'],
   // The same script where it is no orphan: in the person's terminal, in tmux, below another task's script.
   [P(80), 1, P(80), '/Applications/Terminal.app/Contents/MacOS/Terminal'],
   [P(81), P(80), P(81), 'login -pf me'],
@@ -243,6 +260,24 @@ describe('what a kill may reach', () => {
     expect(ask(mac, P(70), P(50))).toBe(KILL_REFUSED_EXIT)
     // Where every environment can be read, one that names nobody is nobody's.
     for (const n of [70, 71, 72]) expect(ask(linux, P(n)), `linux P(${n})`).toBe(KILL_REFUSED_EXIT)
+  })
+  it('says what to do about a process nobody is named for, and about another task\'s', () => {
+    const ask = (n: number, reason?: string) => spawnSync('/bin/sh', [guard, 'check', String(P(21)), '-TERM', '--', String(P(n))], { env: taskEnv(reason ? { WALNUT_KILL_REASON: reason } : {}), encoding: 'utf8' })
+    expect(ask(50).stderr).toMatch(/nothing that says this task started them \(.*proxy\.py\)\. Only when you know it did .*WALNUT_KILL_REASON='<how you know/)
+    expect(ask(50, 'my command printed this pid').status).toBe(0)
+    expect(ask(32).stderr).toMatch(/not started by this task .*started by task task-other.*with the id of the task/)
+    expect(ask(32, 'my command printed this pid').status).toBe(KILL_REFUSED_EXIT)
+  })
+  it('what a script left behind in the group of my command is mine, in another task\'s it is not', () => {
+    const ask = (n: number) => spawnSync('/bin/sh', [guard, 'check', String(P(21)), '-TERM', '--', String(P(n))], { env: taskEnv(), encoding: 'utf8' }).status
+    expect(ask(96)).toBe(0)
+    expect(ask(97)).toBe(KILL_REFUSED_EXIT)
+  })
+  it('an engine: this task\'s own headless run may be stopped, a session never', () => {
+    const ask = (...a: string[]) => spawnSync('/bin/sh', [guard, 'check', String(P(21)), '-KILL', '--', ...a], { env: taskEnv(), encoding: 'utf8' })
+    for (const n of [90, 91, 204, 205]) expect(ask(String(P(n))).status, `P(${n})`).toBe(0)
+    expect(ask(`-${P(90)}`).status).toBe(0)
+    for (const n of [30, 92, 93, 94, 95, 200, 201, 202, 203]) expect(ask(String(P(n))), `P(${n})`).toMatchObject({ status: KILL_REFUSED_EXIT, stderr: expect.stringContaining('an engine\'s session') })
   })
   it('takes a reason for a few processes of others, never for a server, an engine or many', () => {
     const reason = { WALNUT_KILL_REASON: 'the user asked to stop it' }
