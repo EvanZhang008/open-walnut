@@ -119,9 +119,26 @@ interface Sizes {
   cutFlush: string[]
   /** A row a card keeps at the foot of the view (a tall card's reply field) stands there: it is the foot, so nothing fades over it (useMoreBelow solidFoot). */
   held: boolean
+  /** The card named in the read, when one is: its "Acknowledge n replies" row against the list's foot. */
+  row: { position: string; rowToFoot: number; keyToFoot: number; cardBelowFoot: number; left: number } | null
 }
 
-const sizes = (page: Page): Promise<Sizes> => page.evaluate(() => {
+type FootReader = { footHeld: (box: HTMLElement) => boolean }
+/** Whether a row a card keeps at the foot of the view stands at the foot of `box`, read as useMoreBelow's footHeld reads it. */
+const footHeld = (box: HTMLElement): boolean => {
+  const at = box.getBoundingClientRect()
+  let el: Element | null = document.elementsFromPoint(at.left + at.width / 2, at.bottom - 2).find((hit) => hit !== box && box.contains(hit)) ?? null
+  for (; el && el !== box; el = el.parentElement) {
+    const cs = getComputedStyle(el)
+    if (cs.position === 'sticky' && cs.bottom !== 'auto') return true
+    // It sticks to the nearest scroller, a hidden overflow too: inside one it is no foot of the list's.
+    if (['auto', 'scroll', 'hidden'].includes(cs.overflowY)) return false
+  }
+  return false
+}
+test.beforeEach(({ page }) => page.addInitScript(`window.footHeld = ${footHeld.toString()}`))
+
+const sizes = (page: Page, cardAt = ''): Promise<Sizes> => page.evaluate((sel) => {
   const rail = document.querySelector<HTMLElement>('[data-testid="org-rail"]')!
   const body = rail.querySelector<HTMLElement>('.org-rail-body')!
   // The row as drawn at the list's top, kept there or, in a pane it would take too much of, the list's first row (thread-list-bar-model.ts barKeptAtTop).
@@ -143,20 +160,26 @@ const sizes = (page: Page): Promise<Sizes> => page.evaluate(() => {
     if (unseen.length < 6 && r.right > paneEdge + 1 && !(r.width > 0 && r.height > 0)) unseen.push(`${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.right - paneEdge)}`)
   }
   const foot = rail.getBoundingClientRect().bottom
-  // What is drawn just inside the list's foot, or a part it stands in, sticks to that foot.
   const listAt = body.getBoundingClientRect()
-  let at: Element | null = document.elementsFromPoint(listAt.left + listAt.width / 2, listAt.bottom - 2).find((el) => el !== body && body.contains(el)) ?? null
-  while (at && at !== body && !(getComputedStyle(at).position === 'sticky' && getComputedStyle(at).bottom !== 'auto')) at = at.parentElement
-  const held = !!at && at !== body
+  const footHeld = (window as unknown as FootReader).footHeld
+  const held = footHeld(body)
   const cutFlush = Array.from(rail.querySelectorAll<HTMLElement>('*')).filter((el) => {
     const cs = getComputedStyle(el)
     if (cs.overflowY !== 'auto' && cs.overflowY !== 'scroll') return false
     if (el.scrollHeight - el.clientHeight - el.scrollTop <= 12 || el.getBoundingClientRect().bottom < foot - 2) return false
-    if (el === body && held) return false
+    // A list not drawn at all (the one under a search's hits) cuts nothing he sees.
+    if (cs.opacity === '0' || footHeld(el)) return false
     return !(cs.maskImage && cs.maskImage !== 'none') && !(cs.getPropertyValue('-webkit-mask-image') && cs.getPropertyValue('-webkit-mask-image') !== 'none')
   }).map((el) => `${el.tagName.toLowerCase()}.${String(el.className).trim().split(/\s+/).join('.')}`)
   const boxAt = box?.getBoundingClientRect()
   const style = getComputedStyle(body)
+  const card = sel ? document.querySelector<HTMLElement>(sel) : null
+  const key = card?.querySelector<HTMLElement>('.org-thread-ack-all') ?? null
+  const keyRow = key?.closest<HTMLElement>('.org-thread-actions, .ask-card-answer') ?? null
+  const to = (el: Element) => Math.round(listAt.bottom - el.getBoundingClientRect().bottom)
+  const row = card && key && keyRow
+    ? { position: getComputedStyle(keyRow).position, rowToFoot: to(keyRow), keyToFoot: to(key), cardBelowFoot: -to(card), left: Math.round(body.scrollHeight - body.clientHeight - body.scrollTop) }
+    : null
   return {
     placement: rail.getAttribute('data-placement'),
     rail: Math.round(rail.getBoundingClientRect().height),
@@ -171,11 +194,12 @@ const sizes = (page: Page): Promise<Sizes> => page.evaluate(() => {
     held,
     more: body.getAttribute('data-more'),
     mask: style.maskImage && style.maskImage !== 'none' ? style.maskImage : (style.getPropertyValue('-webkit-mask-image') || 'none'),
+    row,
   }
-})
+}, cardAt)
 
 /** How the foot of a cut list reads: it fades while cards are below it, or a card's own row stands there whole and nothing fades. */
-const footReads = (s: Sizes): string => `${s.held ? 'held' : 'cut'}, ${s.more ?? 'no more'}, ${s.mask === 'none' ? 'no fade' : 'fades'}`
+const footReads = (s: Pick<Sizes, 'held' | 'more' | 'mask'>): string => `${s.held ? 'held' : 'cut'}, ${s.more ?? 'no more'}, ${s.mask === 'none' ? 'no fade' : 'fades'}`
 const FOOT = /^(cut, true, fades|held, no more, no fade)$/
 
 const scrollList = (page: Page, to: 'top' | 'end') => page.evaluate((to) => {
@@ -219,20 +243,11 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   await scrollList(page, 'top')
   await expect.poll(async () => footReads(await sizes(page)), { timeout: 10_000 }).toMatch(FOOT)
   await page.locator(cardSel(T.multi)).evaluate((card) => card.scrollIntoView({ block: 'start' }))
-  const rowAt = () => page.evaluate((sel) => {
-    const card = document.querySelector<HTMLElement>(sel)!
-    const body = card.closest<HTMLElement>('.org-rail-body')!
-    const key = card.querySelector<HTMLElement>('.org-thread-ack-all')
-    const row = key?.closest<HTMLElement>('.org-thread-actions, .ask-card-answer')
-    if (!key || !row) return null
-    const foot = body.getBoundingClientRect().bottom
-    const style = getComputedStyle(body)
-    const fades = (style.maskImage && style.maskImage !== 'none') || (style.getPropertyValue('-webkit-mask-image') && style.getPropertyValue('-webkit-mask-image') !== 'none')
-    return { more: body.getAttribute('data-more'), fades: !!fades, left: Math.round(body.scrollHeight - body.clientHeight - body.scrollTop), position: getComputedStyle(row).position, rowToFoot: Math.round(foot - row.getBoundingClientRect().bottom), keyToFoot: Math.round(foot - key.getBoundingClientRect().bottom), cardBelowFoot: Math.round(card.getBoundingClientRect().bottom - foot) }
-  }, cardSel(T.multi))
-  // One read says all of it: the row is below the foot with the card's end, rows are below, and the foot fades.
+  const rowAt = async () => { const s = await sizes(page, cardSel(T.multi)); return s.row && { ...s.row, foot: footReads(s) } }
+  // One read says all of it: the row is below the foot with the card's end, and the foot fades, or is the
+  // card's own reply field, which a card taller than the view keeps there.
   let row = await rowAt()
-  await expect.poll(async () => { row = await rowAt(); return row ? `row ${row.rowToFoot < 0 ? 'below' : 'on or above'} the foot, ${row.more ?? 'no more'}, ${row.fades ? 'fades' : 'no fade'}` : 'no row' }, { timeout: 10_000 }).toBe('row below the foot, true, fades')
+  await expect.poll(async () => { row = await rowAt(); return row ? `row ${row.rowToFoot < 0 ? 'below' : 'on or above'} the foot; ${row.foot}` : 'no row' }, { timeout: 10_000 }).toMatch(/^row below the foot; (cut, true, fades|held, no more, no fade)$/)
   console.log(`[org-rail-stacked] ${name} row at the card's end ${JSON.stringify(row)}`)
   await shot(page, `${name}-row-at-end`)
   expect(row, 'the card draws its "Acknowledge n replies" row').not.toBeNull()
@@ -240,11 +255,11 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   expect(row!.cardBelowFoot, 'the card runs on below the view').toBeGreaterThan(40)
   expect(row!.left, 'rows are below the view').toBeGreaterThan(40)
   // The card read to its end, its row back in its own place above the foot: the cards under it are
-  // cut again, and the foot fades again.
+  // cut again, and the foot fades again, or is the next card's own reply field.
   await page.locator(cardSel(T.multi)).evaluate((card) => { const body = card.closest<HTMLElement>('.org-rail-body')!; body.scrollTop += Math.round(card.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom) + 60 })
   const under = await rowAt()
   expect(under?.left ?? 0, 'cards are still below the one read to its end').toBeGreaterThan(40)
-  await expect.poll(async () => { const r = await rowAt(); return r ? `row ${r.rowToFoot > 0 ? 'above' : 'on'} the foot, ${r.more ?? 'no more'}, ${r.fades ? 'fades' : 'no fade'}` : 'no row' }, { timeout: 10_000 }).toBe('row above the foot, true, fades')
+  await expect.poll(async () => { const r = await rowAt(); return r ? `row ${r.rowToFoot > 0 ? 'above' : 'on'} the foot; ${r.foot}` : 'no row' }, { timeout: 10_000 }).toMatch(/^row above the foot; (cut, true, fades|held, no more, no fade)$/)
   console.log(`[org-rail-stacked] ${name} row left the foot ${JSON.stringify(under)}`)
   // The same list as a tree: cut by the pane the same way, it fades the same way.
   const keys = page.getByTestId('thread-list-bar-keys')
@@ -376,10 +391,11 @@ test('the cards a search found above the chat at 390: their own scroller fades i
   const read = () => layer.evaluate((el) => {
     const cs = getComputedStyle(el)
     const fades = (cs.maskImage && cs.maskImage !== 'none') || (cs.getPropertyValue('-webkit-mask-image') && cs.getPropertyValue('-webkit-mask-image') !== 'none')
-    return { more: el.getAttribute('data-more'), fades: !!fades, left: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), scrolls: cs.overflowY }
+    const held = (window as unknown as FootReader).footHeld(el as HTMLElement)
+    return { held, more: el.getAttribute('data-more'), mask: fades ? 'fades' : 'none', left: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop), scrolls: cs.overflowY }
   })
   let hits = await read()
-  await expect.poll(async () => { hits = await read(); return `${hits.more ?? 'no more'}, ${hits.fades ? 'fades' : 'no fade'}` }, { timeout: 10_000 }).toBe('true, fades')
+  await expect.poll(async () => { hits = await read(); return footReads(hits) }, { timeout: 10_000 }).toMatch(FOOT)
   console.log(`[org-rail-stacked] narrowed-390 search ${JSON.stringify(hits)}`)
   expect(hits.left, 'the found cards run on below the pane').toBeGreaterThan(40)
   // The list under the hits has cards at the pane's foot too: it is not drawn, so none of it shows through the fade.
@@ -390,7 +406,7 @@ test('the cards a search found above the chat at 390: their own scroller fades i
   expect(now.chatTop, 'the chat stands where it stood').toBe(before.chatTop)
   await shot(page, 'narrowed-390-search')
   await layer.evaluate((el) => { el.scrollTop = el.scrollHeight })
-  await expect.poll(async () => { const r = await read(); return `${r.more ?? 'no more'}, ${r.fades ? 'fades' : 'no fade'}` }, { timeout: 10_000 }).toBe('no more, no fade')
+  await expect.poll(async () => { const r = await read(); return `${r.more ?? 'no more'}, ${r.mask === 'none' ? 'no fade' : 'fades'}` }, { timeout: 10_000 }).toBe('no more, no fade')
   await shot(page, 'narrowed-390-search-end')
   // The words cleared: the list is back, drawn, where it was.
   await fieldOf(rail).fill('')

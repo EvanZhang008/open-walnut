@@ -73,4 +73,4 @@
 .org-thread-folded-sep { white-space: pre; }
 /* A folded row whose words its session writes now (threads_card_stream): the live entry's quiet mark, the same size. */
 /* The label's own room for its band (.session-working-label padding) grows no row: every folded row is one height. */
-.top-thread-line > .org-thread-folded-writing { flex: none; margin-bottom: -3px; font-size: var(--font-size-xs); color: var(--fg-muted); }
+.top-thread-line > .org-thread-folded-writing { flex: none; margin-bottom: -4px; font-size: var(--font-size-xs); color: var(--fg-muted); }

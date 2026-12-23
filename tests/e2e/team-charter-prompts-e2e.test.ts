@@ -35,7 +35,7 @@ import { addTask } from '../../src/core/task-manager.js'
 import { getSessionByClaudeId, getSessionsForTask, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { parseHinted } from '../../src/core/hints/hint-format.js'
-import { TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js'
+import { TEAM_CHARTER, TEAM_CHARTER_NODE, TEAM_CHARTER_WORKER } from '../../src/core/team-charter.js'
 import { ensureMainTask } from '../../src/core/org/org-store.js'
 import type { OrgRole } from '../../src/core/types.js'
 import { acpWorkerBundle } from '../helpers/acp-worker-bundle.js'
@@ -143,7 +143,9 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
   it('a project lead', async () => {
     const { args } = await startOn('lead', 'marina lead')
     const { append } = promptsOf(args)
-    expect(append).toContain(TEAM_CHARTER)
+    // A role that leads reads the charter as the one its teams work under, never as the one who does the work (CHARTER_FOR_LEADERS).
+    expect(append).toContain(TEAM_CHARTER_NODE)
+    expect(append).not.toContain(TEAM_CHARTER)
     expect(append).toMatch(/You assign work, coordinate across teams and unblock/)
     keep('claude-lead-new.txt', append!)
   }, 60_000)
@@ -151,7 +153,8 @@ describe('the prompt each role is spawned with (Claude Code)', () => {
   it('Main', async () => {
     const { args } = await startOn('main', 'Main')
     const { append } = promptsOf(args)
-    expect(append).toContain(TEAM_CHARTER)
+    expect(append).toContain(TEAM_CHARTER_NODE)
+    expect(append).not.toContain(TEAM_CHARTER)
     expect(append).toMatch(/you run their org as co-CEOs/)
     keep('claude-main-new.txt', append!)
   }, 60_000)
