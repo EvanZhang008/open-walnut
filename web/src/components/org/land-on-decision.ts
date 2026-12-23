@@ -2,16 +2,34 @@
  * A floating card (ThreadFloat.tsx) that waits on his decision opens at what he decides: his old
  * messages and answers stand over it, and the card opened on them with the question and its choices
  * past its end (2026-12-23, his own data at 1440 x 900: a 630 px card, the question 1043 px down). The
- * old talk gives way first, a scroll up from it. It lands again while the card still settles (a picture
+ * old talk gives way first, a scroll up from it; then the decision's own long words, which scroll in the
+ * room its question and choices leave (a phone: the choices were a screen further down). It lands again while the card still settles (a picture
  * above it loads), until his first input.
  */
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
 import { frameLater } from '@/utils/frame-later';
 import { pinnedOf } from './keys-below';
+import { DECISION_WORDS_BLOCK } from './top-word-blocks';
 
 const DECISION = '.org-thread-box[data-kind="decision"]';
 /** The float's own edge over its card (top-thread-row.css .top-row-float). */
 const EDGE = 6;
+/** The least of its words a decision keeps, over choices that then run on below (px, about four lines). */
+const WORDS_LEAST = 84;
+
+/** The decision's words take what its question and choices leave of `room` px, and scroll there; whole where all of it fits. */
+function fitWords(decision: Element, room: number): void {
+  const words = decision.querySelector<HTMLElement>(DECISION_WORDS_BLOCK);
+  if (!words) return;
+  words.style.maxHeight = words.style.overflowY = '';
+  const over = endOf(decision) - decision.getBoundingClientRect().top - room;
+  if (over <= 0) return;
+  words.style.maxHeight = `${Math.max(WORDS_LEAST, words.offsetHeight - over)}px`;
+  words.style.overflowY = 'auto';
+}
+
+/** Where what he decides ends: its choices, or the box itself. */
+const endOf = (decision: Element): number => (decision.querySelector('.org-thread-box-choices') ?? decision).getBoundingClientRect().bottom;
 
 /** The card just put in `box` starts at its top, or, waiting on him, with its decision in sight, kept there until he does something. Answers its stop. */
 export function landOnDecision(box: HTMLElement): () => void {
@@ -19,9 +37,10 @@ export function landOnDecision(box: HTMLElement): () => void {
     const card = box.querySelector<HTMLElement>('.org-thread'), decision = box.querySelector(DECISION);
     if (!card || !decision) return;
     // The card's head and its last rows stay pinned over its words: what they cover is not in sight.
-    const { head, foot } = pinnedOf(card), view = box.getBoundingClientRect(), d = decision.getBoundingClientRect();
+    const { head, foot } = pinnedOf(card), view = box.getBoundingClientRect(), end = Math.min(view.bottom, foot);
+    fitWords(decision, end - view.top - head - 2 * EDGE);
     box.style.scrollPaddingTop = `${head + EDGE}px`;
-    if (d.top < view.top + head - 1 || d.bottom > Math.min(view.bottom, foot) + 1) jumpTo(decision, { block: 'start' });
+    if (decision.getBoundingClientRect().top < view.top + head - 1 || endOf(decision) > end + 1) jumpTo(decision, { block: 'start' });
   };
   box.style.scrollPaddingTop = `${EDGE}px`;
   if (box.firstElementChild) jumpTo(box.firstElementChild, { block: 'start' });

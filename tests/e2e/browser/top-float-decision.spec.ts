@@ -101,7 +101,11 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await shot(page, `${width}-open`)
     // There is old talk over it: without the landing this says nothing.
     expect(await float.evaluate((el) => el.scrollTop)).toBeGreaterThan(200)
-    if (width > 390) await onTop(choice)
+    await onTop(choice)
+    // Long words scroll by themselves where they would push the choices out, and reach their end.
+    const words = float.locator('.org-thread-decision-words').first()
+    if (width === 390) expect(await words.evaluate((el) => { const cut = el.scrollHeight - el.clientHeight; return cut > 100 && el.clientHeight >= 80 })).toBe(true)
+    if (height === 900) expect(await words.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
     await top.getByTestId('top-thread-next').click()
     await asked(ASK2)
     await top.getByTestId('top-thread-prev').click()
