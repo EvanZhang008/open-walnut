@@ -48,6 +48,7 @@ import { STAY_GREYED, STAY_LIVE } from '@/utils/stay-live';
 import { useAckStayAttrs } from './ack-stay-store';
 import { useCardIds } from './card-ids';
 import { TREE_ROW_TITLE, taskLabelOf, treeRowLabel, useTreeRow, useTreeRowLook } from './thread-tree-row';
+import { FOR_HIM_GROUPS } from '@open-walnut/thread-groups';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -208,7 +209,8 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const latestHeld = nameHeld && !had;
   const keptRef = useKeptHeight(roomNow, kept && !roomNow);
   const cardRef = useLeanCallback((el: HTMLLIElement | null) => { keptRef.current = el; }, [keptRef]);
-  return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded || !!treeRow, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef };
+  // `seen`: drawn where he can read it, the one answer both views give their list (useAckStay.tsx useCardOpen): open in the List, or its row in the Tree.
+  return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded || !!treeRow, seen: !!treeRow || !drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef };
 }
 
 /** Where the top of card `el` shows: its own place, or, scrolled away, the first of his view it can show at. */
@@ -318,7 +320,9 @@ export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see t
  * whole (it wraps), the latest line giving way with an ellipsis, on the next line when a short part of
  * it would be all that fits beside the subject; Show opens the card to read it whole.
  * `unread` (threads_fold_by_state): a reply he has not read waits on it, the one unread dot every
- * list uses (.task-unread-dot) before Show. `byDefault`: folded by its word's rule, not by him.
+ * list uses (.task-unread-dot) before Show. A row says it once: where its own state mark already says
+ * it needs him (marksForHim) no second dot is drawn (walnut-ui-requirements rule 17: one signal, one dot;
+ * 2026-12-23: every row of the Tree had two, a whole column red). `byDefault`: folded by its word's rule, not by him.
  * In the Tree every card his press holds greyed in the List is greyed on its row, whatever the press
  * (Acknowledge, Snooze, a follow-up, an answer, its node's close), saying the card's own word with its
  * Undo: the row reads the store the card's grey reads (useAckStayAttrs), never a rule of its own.
@@ -335,6 +339,14 @@ export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see t
  * the List, a sub-thread is one indent in, the row he came from is marked, and it names the task the
  * card names in the List (the task below it came from, or the one it was moved from).
  */
+/**
+ * The row's own state mark says it needs him (Need you to decide, Need you to read): read from the group of
+ * the badge the row is given, never from its word. A card drawn for him that reads where the work stands
+ * (`stands`: Working, Waiting) says no such thing. Pure.
+ */
+export const marksForHim = (badge: Pick<ThreadBadge, 'group' | 'stands'>): boolean => !badge.stands && FOR_HIM_GROUPS.includes(badge.group);
+
+
 export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
   const names = useCardNames();
   const oneLine = useKeysBelow();
@@ -354,13 +366,17 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   const li = useRef<HTMLLIElement>(null);
   const child = !!row?.child;
   const above = row?.nameAbove;
-  const from = row ? taskLabelOf(t, row.tree.now().name) : null;
-  const words = latest
+  // The task the row names: among its words, after its line, where it gives way before the title does (org-requests.css). A greyed row says its stay there instead.
+  const from = row && !held ? taskLabelOf(t, row.tree.now().name) : null;
+  // One dot a row: its unread dot only where its state mark does not say it needs him already.
+  const dot = unread && !marksForHim(badge);
+  const words = latest || from
   ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
       <span className="org-thread-folded-subject" data-testid="org-thread-title">{title}</span>
-      <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
+      {latest && <span className="org-thread-folded-latest" data-testid="org-thread-folded-latest" title={latest}>
         <span className="org-thread-folded-sep" aria-hidden="true">{' \u00b7 '}</span><span data-testid="org-thread-latest" {...(names ? { 'data-tldr': '' } : {})}>{latest}</span>
-      </span>
+      </span>}
+      {from && <span className="org-thread-from org-thread-folded-from" data-testid="org-thread-from" data-origin={from.from} title={from.hover}>{from.words}</span>}
     </span>)
   : <span className={FOLD_WORDS} data-testid="org-thread-title">{title}</span>;
   return (<>
@@ -370,11 +386,10 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.tree.now().open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"} {...(row ? { goesTo: treeRowLabel(title) } : {})}
         mark={held ? <></> : <ThreadState badge={badge} threadId={t.id} />} words={words}
         {...(held ? { live: STAY_LIVE } : {})}
-        extra={held ? <FoldedStayLabel threadId={t.id} /> : from || unread || writing || undecided(t) ? (<>
-          {from && <span className="org-thread-from org-thread-folded-from" data-testid="org-thread-from" data-origin={from.from} title={from.hover}>{from.words}</span>}
+        extra={held ? <FoldedStayLabel threadId={t.id} row={!!row} /> : dot || writing || undecided(t) ? (<>
           {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet</span>}
           {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}
-          {unread && <i className="task-unread-dot org-thread-folded-unread" role="img" aria-label="A reply you have not read" title="A reply you have not read" data-testid="org-thread-folded-unread" />}
+          {dot && <i className="task-unread-dot org-thread-folded-unread" role="img" aria-label="A reply you have not read" title="A reply you have not read" data-testid="org-thread-folded-unread" />}
         </>) : undefined} />
       </AtPressRoot>
     </li>

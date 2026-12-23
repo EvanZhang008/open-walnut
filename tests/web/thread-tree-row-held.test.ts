@@ -13,9 +13,13 @@
  *  - the feed's hold still ran under the rows, so a thread that arrived while he read the Tree stood
  *    behind a dot in the List: the hold is off while rows are drawn;
  *  - the Show of a row was named without the word it shows, from the raw title.
+ * A first-use walk of the same day found the row drawing more than its card says once: a moved or merged
+ * row had two keys named Show, every row a second (unread) dot beside its state mark, a row of a task below
+ * a label wider than its title; and a card another's write took while the Tree showed kept no row, because
+ * only a card drawn open told its list he could see it. Each is held below as its class.
  * Made-up threads only.
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -23,8 +27,9 @@ import { createElement, type ReactNode } from '../../web/node_modules/react/inde
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { MemoryRouter } from '../../web/node_modules/react-router-dom'
 import { TreeFrame } from '../../web/src/components/org/thread-cards-tree'
-import { ThreadFoldedItem } from '../../web/src/components/org/thread-fold'
-import { threadBadge } from '../../web/src/components/org/thread-badge'
+import { ThreadFoldedItem, marksForHim } from '../../web/src/components/org/thread-fold'
+import { groupBadge, threadBadge } from '../../web/src/components/org/thread-badge'
+import { FOR_HIM_GROUPS, type ThreadGroup } from '../../src/core/org/thread-groups'
 import { AckStaysStoreContext } from '../../web/src/components/org/ack-stay-store'
 import { AckUndoContext } from '../../web/src/components/org/useAckStay'
 import { AckStayLabel } from '../../web/src/components/org/stay-label'
@@ -114,6 +119,97 @@ describe('a row of the Tree says what its card says for every kind of stay', () 
     for (const m of [staySnoozed(NO_STAYS, ROW, NOW), stayAcked(NO_STAYS, ROW, NOW)]) {
       expect(within(m, false, foldedRow(ROW)).querySelector('li')!.hasAttribute('data-ack-stay-box')).toBe(false)
     }
+  })
+})
+
+/** Every way another's write takes a card out of the list (gone-stay.ts goneKey), as its row now. A new way joins here. */
+const SOON = new Date(Date.now() + 3 * 24 * 60 * 60_000).toISOString()
+const WENT: Array<[string, OrgThread, string | null]> = [
+  ['closed', { ...ROW, closed: { how: 'acked', at: at(590), by: 'task:t-other' } } as OrgThread, 'Reopen'],
+  ['snoozed', { ...ROW, snoozed: { until: SOON, at: at(590), by: 'task:t-other' } } as OrgThread, 'Unsnooze'],
+  ['merged', { ...ROW, closed: { how: 'acked', at: at(590), by: 'task:t-other' }, mergedInto: { id: OTHER.id, title: OTHER.title, at: at(590), by: 'task:t-other' } } as OrgThread, null],
+  ['moved', { ...ROW, closed: { how: 'acked', at: at(590), by: 'task:t-other' }, movedTo: { task: 't-beside', title: 'Print shop', at: at(590), by: 'task:t-other' } } as unknown as OrgThread, null],
+]
+
+describe('a row of the Tree has one key named Show, its own', () => {
+  it.each(WENT)('a card another\'s write took (%s): the row says the card\'s words, and only a key of another name stands beside its Show', (_how, gone, rowKey) => {
+    const m = stayGone(NO_STAYS, [[ROW, gone]], Date.now())
+    const row = within(m, true, foldedRow(ROW)).querySelector(`li[data-thread-id="${ROW.id}"]`)!
+    const card = said(within(m, false, createElement('li', { 'data-thread-id': ROW.id, className: 'org-thread' }, createElement(AckStayLabel, { m, threadId: ROW.id }))).querySelector('li'))
+    expect(row.hasAttribute('data-ack-gone'), 'the row is greyed as a card that went').toBe(true)
+    expect(said(row).word, 'the words are the card\'s').toBe(card.word)
+    // The card in the List keeps its one key, whatever it is named; the row drops only the one named as its own Show.
+    expect(card.keys).toEqual([rowKey ?? 'Show'])
+    expect(said(row).keys, 'the label\'s keys on the row').toEqual(rowKey ? [rowKey] : [])
+    const named = Array.from(row.querySelectorAll('button')).map((b) => (b.textContent ?? '').trim())
+    expect(named.filter((n) => n === 'Show'), 'keys named Show on the row').toHaveLength(1)
+    expect(row.querySelector('[data-testid="org-thread-show"]')!.textContent).toBe('Show')
+  })
+  it('the ways played are every key a gone card can have', () => {
+    expect(WENT.map(([, , k]) => k ?? 'Show').sort()).toEqual(['Reopen', 'Show', 'Show', 'Unsnooze'])
+  })
+})
+
+describe('a folded row has one dot that says it needs him', () => {
+  const unreadDots = (doc: Document) => doc.querySelectorAll('[data-testid="org-thread-folded-unread"]').length
+  const GROUPS: ThreadGroup[] = ['needs', 'read', 'working', 'waiting', 'known', 'finished', 'done', 'archived']
+  it('the state mark says it needs him for the groups drawn for him, read from the badge\'s group, never its word', () => {
+    for (const g of GROUPS) expect(marksForHim(groupBadge(g)), g).toBe(FOR_HIM_GROUPS.includes(g))
+    expect(GROUPS.filter((g) => marksForHim(groupBadge(g))).length, 'some group does').toBeGreaterThan(0)
+    // Drawn for him for an unread reply, reading where the work stands: its mark says Working or Waiting.
+    expect(marksForHim({ ...groupBadge('read'), stands: 'waiting' })).toBe(false)
+    // The word plays no part.
+    for (const g of GROUPS) expect(marksForHim({ ...groupBadge(g), label: 'Need you to read' })).toBe(FOR_HIM_GROUPS.includes(g))
+  })
+  it.each([true, false])('in the Tree (%s) and in the List: no unread dot beside a mark that says it needs him, one beside any other', (tree) => {
+    for (const g of GROUPS) {
+      const doc = within(NO_STAYS, tree, createElement(ThreadFoldedItem, { t: ROW, badge: groupBadge(g), onShow: () => {}, unread: true }))
+      expect(unreadDots(doc), g).toBe(FOR_HIM_GROUPS.includes(g) ? 0 : 1)
+      // The row still carries that a reply waits, for what reads it.
+      expect(doc.querySelector('li')!.getAttribute('data-unread')).toBe('true')
+    }
+    const stands = within(NO_STAYS, tree, createElement(ThreadFoldedItem, { t: ROW, badge: { ...groupBadge('read'), stands: 'waiting' as const }, onShow: () => {}, unread: true }))
+    expect(unreadDots(stands), 'a card that reads Waiting with a reply unread').toBe(1)
+    expect(unreadDots(within(NO_STAYS, tree, createElement(ThreadFoldedItem, { t: ROW, badge: groupBadge('working'), onShow: () => {} }))), 'nothing unread, no dot').toBe(0)
+  })
+})
+
+describe('a row\'s task label stands among its words, where the title has the room first', () => {
+  const BELOW_ROW = thread('th-aaaaaa000004', 'Order the tiles for the shed roof', 4, { owner: { task_id: 't-below', title: 'Mend the shed roof' } })
+  it('the label is a part of the row\'s words, after the title, with its hover text', () => {
+    const doc = within(NO_STAYS, true, foldedRow(BELOW_ROW))
+    const from = doc.querySelector('[data-testid="org-thread-from"]')!
+    expect(from.parentElement!.getAttribute('data-testid')).toBe('org-thread-folded-words')
+    expect(from.previousElementSibling, 'after the title, or its line').not.toBeNull()
+    expect(from.parentElement!.firstElementChild!.getAttribute('data-testid')).toBe('org-thread-title')
+    expect(from.getAttribute('title')).toContain('Mend the shed roof')
+    expect(within(NO_STAYS, false, foldedRow(BELOW_ROW)).querySelector('[data-testid="org-thread-from"]'), 'the List\'s folded line names no task').toBeNull()
+  })
+  it('the label gives way before the title, down to a floor, and is not drawn where the words have no room for both', () => {
+    const css = readFileSync(join(process.cwd(), 'web/src/styles/org-requests.css'), 'utf8')
+    const rule = css.split('\n').find((l) => l.startsWith('.org-thread-folded-words > .org-thread-folded-from {'))!
+    const shrink = Number(/flex: 0 (\d+) auto/.exec(rule)?.[1])
+    const title = readFileSync(join(process.cwd(), 'web/src/styles/thread-reply-card.css'), 'utf8').split('\n').find((l) => l.startsWith('.org-thread-folded-subject {'))!
+    expect(shrink, 'the label shrinks before the title').toBeGreaterThan(Number(/flex: 0 (\d+) auto/.exec(title)?.[1]) * 100)
+    expect(rule).toMatch(/max-width: min\(50%/)
+    const floor = Number(/min-width: (\d+)px/.exec(rule)?.[1])
+    expect(floor).toBeGreaterThan(0)
+    // Not drawn where the words' room holds no title as wide as the label's floor beside it.
+    const gone = /@container row-words \(max-width: (\d+)px\) \{\s*\.org-thread-folded-words > \.org-thread-folded-from \{ display: none; \}/.exec(css)
+    expect(Number(gone?.[1]), 'the words\' room under which the label is not drawn').toBeGreaterThanOrEqual(2 * floor)
+    expect(css).toMatch(/\.org-thread-folded-words \{ container: row-words \/ inline-size; \}/)
+  })
+})
+
+describe('a card another\'s write takes stays greyed in both views, by one answer', () => {
+  it('every card tells its list by the fold\'s own `seen`, never by a rule of its own', () => {
+    const dir = join(process.cwd(), 'web/src/components/org')
+    const calls = readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => readFileSync(join(dir, f), 'utf8').split('\n').filter((l) => /^\s*useCardOpen\(/.test(l)).map((l) => `${f}: ${l.trim()}`))
+    expect(calls.length, 'the cards that tell their list').toBeGreaterThanOrEqual(2)
+    expect(calls.filter((c) => !/useCardOpen\(t\.id, fold\.seen\b/.test(c)), 'calls that do not read the fold\'s `seen`').toEqual([])
+    // The Tree's row counts as seen, the List's folded line does not: the one line that says so.
+    const fold = readFileSync(join(dir, 'thread-fold.tsx'), 'utf8')
+    expect(fold).toContain('seen: !!treeRow || !drawnFolded')
   })
 })
 

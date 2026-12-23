@@ -82,9 +82,15 @@ export const AckTakeBackContext = createContext<((threadId: string) => void) | n
 /** His Clear all of the list's greyed cards and boxes (threads_ack_clear); none outside a list, with the switch off, or with nothing greyed. */
 export const AckClearContext = createContext<StayClear | null>(null);
 
-/** A card tells its list while it is drawn open (useCardOpen); returns the end of it. Null outside a list that greys. */
+/** A card tells its list while it is drawn where he can read it (useCardOpen); returns the end of it. Null outside a list that greys. */
 const CardOpenContext = createContext<((threadId: string) => () => void) | null>(null);
-/** Says to the card's list that this card is drawn open for him: one folded to its line, or in a folded group, he does not look at. */
+/**
+ * Says to the card's list that this card is drawn for him to read (`open`: thread-fold.tsx useThreadFold `seen`, the one
+ * answer of both views): open in the List, where one folded to its line or in a folded group he does not look at, or as
+ * its row in the Tree, where the line is all a card ever is. A card another's write takes stays greyed in place by this
+ * alone (gone-stay.ts goneBetween), so it does in both views (2026-12-23: asked "is it open", every row of the Tree
+ * answered no, and a thread another task closed while he read the Tree lost its row at once, the rows under it jumping up).
+ */
 export function useCardOpen(threadId: string, open: boolean): void {
   const tell = useContext(CardOpenContext);
   useLayoutEffect(() => (open ? tell?.(threadId) : undefined), [tell, threadId, open]);
@@ -113,7 +119,7 @@ export interface AckStayList {
  * his Follow up and his Snooze too (which leave at once on a list without it): the Threads list
  * (OrgThreads.tsx), where the rule is that nothing he does takes a card away. Guard:
  * tests/web/thread-list-stay-every-guard.test.ts (every caller).
- * `drawnOnly`: only a card drawn open for him (useCardOpen: not folded, its group open) stays greyed in its place
+ * `drawnOnly`: only a card drawn for him to read (useCardOpen: open in the List or its row in the Tree, its group open) stays greyed in its place
  * when another's write takes it out of the list (gone-stay.ts); off, every card of the last read. `writers`: who could have
  * made that write, for its words.
  * `node`: the node whose Threads the list shows, when `key` is not its id (a held card's row is read there: stay-row-read.ts).
@@ -133,7 +139,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const folds = !!opts?.folds;
   const liveUndo = every && !!opts?.liveUndo;
   const onward = opts?.onward;
-  // The cards drawn open in this list now, by thread (useCardOpen): each copy of one counts.
+  // The cards drawn for him to read in this list now, by thread (useCardOpen): each copy of one counts.
   const openCards = useRef(new Map<string, number>());
   const cardOpen = useLeanCallback((threadId: string): (() => void) => {
     const add = (n: number) => { const c = (openCards.current.get(threadId) ?? 0) + n; if (c > 0) openCards.current.set(threadId, c); else openCards.current.delete(threadId); };

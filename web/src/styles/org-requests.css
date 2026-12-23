@@ -10,5 +10,13 @@
 .org-thread-tree-name { list-style: none; padding: 4px 12px 0; font-size: var(--font-size-xs); font-weight: 600; color: var(--fg-muted); overflow-wrap: anywhere; }
 /* The row he came from (back in the Tree after its card) is the list's selected row: the light accent fill. */
 .org-threads-tree .org-thread-folded[aria-current='true'] > .top-thread-line { background: var(--accent-subtle); }
-/* The task a row names (its card's own words in the List), after its line and before Show: it gives way before the title does. */
-.top-thread-line > .org-thread-folded-from { flex: 0 1 auto; min-width: 0; max-width: min(30%, 11em); font-size: var(--font-size-xs); color: var(--fg-muted); }
+/* The task a row names (its card's own words in the List), among the row's words, after its line. The title has the
+   room first: where the two do not fit, the label gives way before the title loses a letter (its shrink against the
+   title's), down to its floor, never wider than half the words' room, so a cut title is never the shorter of the two;
+   where the words' room holds no title beside that floor it is not drawn (the card in the List, one press away, says
+   it whole). 2026-12-23, a phone: the label took the room and the titles read "Pear tr...", "Order t...". */
+.org-thread-folded-words { container: row-words / inline-size; }
+.org-thread-folded-words > .org-thread-folded-from { flex: 0 9999 auto; min-width: 84px; max-width: min(50%, 11em); box-sizing: border-box; margin-left: auto; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-xs); color: var(--fg-muted); }
+@container row-words (max-width: 179px) {
+  .org-thread-folded-words > .org-thread-folded-from { display: none; }
+}

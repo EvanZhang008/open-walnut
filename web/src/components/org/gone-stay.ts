@@ -8,8 +8,8 @@
  * Acknowledge: one timer per list, and every greyed card of the list leaves together when it runs out.
  * It joins a clock already running, never starts it again (review 1 of 2026-12-10: a sweep or tasks
  * completing every few minutes kept his acknowledged cards greyed for ever); with none running it starts
- * one of ACK_STAY_MS. Only a card he could see stays: drawn open for him in the last read, not snoozed,
- * not in a folded group. His own act stays by its own press, and a card still open for him in this list
+ * one of ACK_STAY_MS. Only a card he could see stays: drawn for him to read in the last read (open in the
+ * List, its row in the Tree: useAckStay.tsx useCardOpen), not snoozed, not in a folded group. His own act stays by its own press, and a card still open for him in this list
  * (moved to a task below, its state changed) has not left it. The card is drawn as it stood before, in
  * the group it left; its state word is the one it has now (none for one that lives on elsewhere), and one key takes it back or goes there.
  *
