@@ -94,7 +94,7 @@ struct OrgThreadEntryRow: View {
         switch entry.kind {
         case .opener:
             let o = entry.exchange?.opener
-            return "\(name) opened this\(o.map { " \u{00B7} \(OrgThreadModel.fromLabel($0))" } ?? "")"
+            return OrgThreadModel.openedThis(o, by: name)
         case .description:
             return time.isEmpty ? "\(name)\u{2019}s update" : "\(name)\u{2019}s update \u{00B7} \(time)"
         case .exchange:

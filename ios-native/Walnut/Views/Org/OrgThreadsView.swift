@@ -2137,7 +2137,7 @@ struct OrgThreadCard: View {
 
     /// When, and who opened it: "18m ago · Opened by Growth VP".
     private var meta: String {
-        OrgThreadCardLayout.metaLine(timeAgo: timeAgo, openedBy: t.opener != nil ? name : nil, undecided: OrgThreadModel.undecided(t))
+        OrgThreadCardLayout.metaLine(timeAgo: timeAgo, openedBy: t.opener.map { $0.isHis ? "you" : name }, undecided: OrgThreadModel.undecided(t))
     }
 
     /// The same mark folded or open: a check once closed, else its state's colour.
@@ -2697,7 +2697,7 @@ struct OrgThreadAnswer: View {
         let at: String
         let by: String
         if let o = exchange.opener {
-            text = o.text; at = o.at; by = "\(name) opened this · \(OrgThreadModel.fromLabel(o))"
+            text = o.text; at = o.at; by = OrgThreadModel.openedThis(o, by: name)
         } else {
             text = exchange.answer.map(OrgThreadModel.answerText) ?? ""; at = exchange.answer?.at ?? ""; by = name
         }

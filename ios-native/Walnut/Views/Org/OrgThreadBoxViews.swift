@@ -357,7 +357,7 @@ struct OrgThreadBoxRow: View {
         // A summary a newer one replaced: the node's earlier update, never a part of another box.
         case .update where box.history: return "\(name)\u{2019}s earlier update"
         case .update: return "\(name)\u{2019}s update"
-        case .opener: return "\(name) opened this\(thread.opener.map { " \u{00B7} \(OrgThreadModel.fromLabel($0))" } ?? "")"
+        case .opener: return OrgThreadModel.openedThis(thread.opener, by: name)
         case .decision where box.messages.isEmpty: return "\(name) asks"
         default: return nil
         }

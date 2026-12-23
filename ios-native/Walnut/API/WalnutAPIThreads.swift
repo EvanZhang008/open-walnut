@@ -113,6 +113,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
         var by: String? = nil
         var sid: String? = nil
         var host: String? = nil
+        /// He wrote it himself: read from the start, no news for him (server hisOpener).
+        var isHis: Bool { by == "human" }
     }
     struct Snoozed: Codable, Equatable { let until: String; let at: String }
     /// On his Watching list (additive, 2026-11-23): `at` is its place there, oldest first.

@@ -57,7 +57,7 @@ enum OrgThreadModel {
         let ackedByHim = t.closed?.by == "human"
         if let o = t.opener {
             out.append(Exchange(n: 0, messages: [], answer: nil, opener: o,
-                                known: ackedByHim || t.messages.contains { $0.at > o.at }))
+                                known: o.isHis || ackedByHim || t.messages.contains { $0.at > o.at }))
         }
         let m = t.messages
         var n = 1
@@ -549,6 +549,12 @@ enum OrgThreadModel {
         default: base = "Its own finding"
         }
         return o.ref.map { "\(base): \($0)" } ?? base
+    }
+
+    /// Who opened the thread and where it came from: his own first post is said as his, never the node's.
+    static func openedThis(_ o: OrgThread.Opener?, by name: String) -> String {
+        guard let o else { return "\(name) opened this" }
+        return o.isHis ? "You opened this" : "\(name) opened this \u{00B7} \(fromLabel(o))"
     }
 
     /// His words an answer replies to, one line. Never a code or a password (CredentialText), judged

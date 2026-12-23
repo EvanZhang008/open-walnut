@@ -116,7 +116,7 @@ enum OrgThreadEntries {
         let ackedByHim = t.closed?.by == "human"
         let reacted = t.reactedAt.flatMap { $0.isEmpty ? nil : $0 }
         if let o = t.opener {
-            let read = ackedByHim
+            let read = o.isHis || ackedByHim
                 || (t.ackedAt.map { $0 >= o.at } ?? false)
                 || t.entriesRead?.opener == o.at
                 || readAfter(at: o.at, text: o.text, hisAt: reacted)

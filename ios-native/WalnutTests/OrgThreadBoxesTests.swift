@@ -172,6 +172,24 @@ final class OrgThreadBoxesTests: XCTestCase {
         XCTAssertEqual(boxes(thanks).earlier.count, 2)
     }
 
+    /// A first post he wrote himself is read from the start (server hisOpener): no Acknowledge, not unread,
+    /// under both read rules, and said as his; the node's own first post keeps its Acknowledge.
+    func testAFirstPostHeWroteIsReadFromTheStart() throws {
+        let opener = { (by: String) in #","opener":{"text":"Look at the hotel.","at":"2026-12-05T09:00:00Z","from":"task","by":"\#(by)"}"# }
+        let his = try thread(state: "working", messages: "[]", extra: opener("human"))
+        let nodes = try thread(state: "working", messages: "[]", extra: opener("task:lead"))
+        for replyIsCard in [true, false] {
+            XCTAssertEqual(OrgThreadModel.exchanges(his, replyIsCard: replyIsCard).map(\.known), [true])
+            XCTAssertEqual(OrgThreadModel.exchanges(nodes, replyIsCard: replyIsCard).map(\.known), [false])
+        }
+        XCTAssertTrue(boxes(his).open.isEmpty)
+        XCTAssertEqual(boxes(his).earlier.map(\.key), ["opener"])
+        XCTAssertNil(boxes(his).earlier.first?.ack)
+        XCTAssertEqual(boxes(nodes).open.first?.ack?.id, "opener")
+        XCTAssertEqual(OrgThreadModel.openedThis(his.opener, by: "Growth VP"), "You opened this")
+        XCTAssertEqual(OrgThreadModel.openedThis(nodes.opener, by: "Growth VP"), "Growth VP opened this \u{00B7} A task")
+    }
+
     /// Every kind a box can be is drawn by some shape (a new kind needs its own shape here).
     func testEveryKindIsReachable() throws {
         var seen = Set<OrgThreadBoxes.Kind>()
