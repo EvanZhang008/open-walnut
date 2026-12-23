@@ -2,8 +2,9 @@
  * Where a card coming into a Threads list lands, so nothing he sees moves (experiment
  * threads_feed_stable). One rule for every list, the groups and the plain list beside a task's chat:
  * each list is a section (a group, or the plain list's open cards, in progress, snoozed, closed) and a
- * card enters a section last (core/org/thread-groups.ts inEntryOrder), at a place: after the card
- * drawn before it, before the one drawn after it, or where its section starts.
+ * card enters a section where the list's order puts it, newest change first (core/org/thread-view.ts
+ * orderedForHim: a new card is first of its section), at a place: after the card drawn before it,
+ * before the one drawn after it, or where its section starts.
  *
  *  - R1, the place is in the view with something he sees below it: the card waits, and ONE plain red
  *    dot sits at that place (FeedDots.tsx: a button, out of the layout); his click or Enter on it, or
