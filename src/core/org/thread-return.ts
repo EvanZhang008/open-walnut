@@ -7,12 +7,11 @@
  * in needs after it (or rewrites its decision while it waits on him) must:
  *   - say what it did since his message (`since_you_wrote`): Walnut puts that line first on the card,
  *     after his own words, so the card opens with his question answered, then the decision;
- *   - say whether this is the decision the thread asked before (`decision`: "same") or another one
- *     ("new"). A new decision is its own card (thread_create), never a rewrite of this one: here he
- *     gets the answer to his message (answered). threads_card_check keeps this rule: his words
- *     since may be only a follow-up, so the decision he was asked may still wait on him.
- * A letter's thread waiting on him carries the letter's buttons, so a new summary there says the
- * same (same or new) too. Pure; threads-model.ts updateThread calls it. Guard tests: tests/core/org/thread-return.test.ts.
+ * A question with its choices is put before him as it stands, asked before on this thread or not: the
+ * newest one takes the place of the one before (2026-12-23, the user, of a decision dropped for a
+ * missing `decision`: "there is a decision already so next decision need some flag?"). A letter with
+ * live buttons is the one exception, for they would sit under another question: a write there says
+ * whether it asks that decision (`decision`: "same") or another ("new", its own card). Pure; threads-model.ts updateThread calls it. Guard tests: tests/core/org/thread-return.test.ts.
  */
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
 import { withoutCredentials } from '../credential-text.js';
@@ -37,6 +36,9 @@ export function lastHisMessage(t: Pick<OrgThread, 'messages'> & Partial<Pick<Org
   return m ? { at: m.at, text: m.text } : null;
 }
 
+/** A decision letter whose own buttons are still on the thread. */
+const liveLetter = (t: Pick<OrgThread, 'letter'>): boolean => !!t.letter && !t.letter.done;
+
 /** The thread already asked him a decision: it waited on him before, or it holds a letter's choice. */
 function askedBefore(t: Pick<OrgThread, 'needsAt' | 'letter' | 'options'>): boolean {
   return !!t.needsAt || !!t.letter || !!t.options?.length;
@@ -56,9 +58,9 @@ const sameOptions = (a: ReadonlyArray<{ label: string }> | undefined, b: Readonl
 
 /**
  * Which rule a write that puts the thread before him again meets first, or null: `since` (he wrote
- * since it last waited, and the write says nothing of it), `decision` (it asked before, and the
- * write says not whether this is that decision), `new` (another decision: its own card, never a
- * rewrite of this one). `handsToUser`: the write moves it into needs; otherwise only a new set of
+ * since it last waited, and the write says nothing of it), `decision` (a letter's live buttons are on
+ * it, and the write says not whether this is that decision), `new` (another decision: a card line's
+ * opens its own card, an op's goes on this one but over a live letter: returnRefusal). `handsToUser`: the write moves it into needs; otherwise only a new set of
  * choices while it waits on him is judged. Pure; returnRefusal says it in the op's words, a card
  * line in its own (reply-card-decision.ts).
  */
@@ -77,7 +79,7 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
   // (thread-held-ask.ts sinceAnswered), or it is Walnut's write of a decision set aside: the answer under
   // his message says what was done, so no line about it is asked for.
   if (handsToUser && !answered && !sinceAnswered(cur, patch, by, handsToUser) && lastHisMessage(cur) && asked && (patch.since_you_wrote ?? '').trim().length < SINCE_MIN) return 'since';
-  if (asked && patch.decision !== 'same' && patch.decision !== 'new') return 'decision';
+  if (asked && liveLetter(cur) && patch.decision !== 'same' && patch.decision !== 'new') return 'decision';
   // A new decision on a card that asked him before is its own card, with threads_card_check on too:
   // his words since may be only a follow-up, so the decision may still wait on him, and it is never
   // written over (review 2026-11-30). A card that never asked takes it (no lack), its result kept
@@ -115,7 +117,7 @@ export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
     return 'Not handed to the user: this thread asked them a decision before. Pass decision "same" when it asks that decision again '
       + '(in other words is fine), or "new" when it is another one.' + OLD_TOOLS;
   }
-  if (lack === 'new') {
+  if (lack === 'new' && liveLetter(cur)) {
     return 'Not handed to the user: a new decision is its own card, never a rewrite of this one. Answer their message here '
       + '(state answered, with since_you_wrote or the answer in your summary), then open the new decision with thread_create '
       + `naming this thread in supersedes ("${cur.id}") when it replaces what this one asked${cur.letter ? ` and its letter (${cur.letter.id})` : ''}.`;

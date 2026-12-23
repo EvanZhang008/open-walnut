@@ -906,7 +906,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: JudgedCard | undefined;
   if (dry) judged = opts.whole && opts.whole.sig === wholeSig(await askFaceFor(taskId, dry)) ? opts.whole : await refuseNotWhole(taskId, dry, opts, true, input);
-  const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input) : [];
+  const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input, undefined, dry ?? undefined) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
   const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
@@ -1059,7 +1059,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       await (await import('./thread-same-subject.js')).refuseSameSubjectAsk(taskId, rest.title?.trim() || cur.title, [...(cur.tasks ?? []), ...(rest.add_tasks ?? [])], by, rest);
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await refuseNotWhole(taskId, dry, door, false, rest, cur);
-      replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id);
+      replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id, dry);
     } catch (err) {
       if (!aside || !(err instanceof ThreadError)) throw err;
       keepAside = true;

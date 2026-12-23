@@ -11,8 +11,10 @@
  *
  *  - his question (thread-decision-words.ts asksAboutDecision) sets the card's decision aside
  *    (`askAfterAnswer`, `own`): no buttons, not in Needs you, and the card says "Not decided yet";
- *  - a node's write that puts it back while his newest word there is a question is ACCEPTED, kept
- *    aside the same way, and its receipt says to only answer him (heldAskWords);
+ *  - a node's write that asks it again before his question has its answer is ACCEPTED, kept aside the
+ *    same way, and its receipt says to answer him first (heldAskWords). With his answer, in the same
+ *    message or before it, it goes on his card with its buttons (2026-12-23: he read "please decide"
+ *    under a full answer, and no buttons);
  *  - it goes back on the card when he asks for the choices (asksForChoices): by the node's own write,
  *    or by Walnut once that message has its answer (thread-held-ask-release.ts);
  *  - it ends when he decides in his own words (decidesInWords), or the thread closes.
@@ -120,8 +122,8 @@ export function setAside(t: OrgThread, m: { id: string; text: string; at: string
  * write (never his, never Walnut's own) that hands the thread to him again (`handsToUser`:
  * threads-model.ts patchHandsToUser) after he wrote there since it last asked (thread-return.ts
  * wroteSinceNeeds), on an open thread with no live letter or Board choice (those carry their own
- * buttons), while his newest word on it is a question, answered or not, or an earlier question of
- * his has no answer (`answered`: the write comes with it). Words asking for the choices, or an
+ * buttons), while a question of his on it has no answer (`answered`: the write comes with it), or he
+ * put it off. Words asking for the choices, or an
  * instruction ("change X and ask me again"), let it through. Pure.
  */
 export function askWaitsOn(cur: OrgThread, patch: Pick<ThreadPatch, 'supersedes' | 'decision' | 'close' | 'reopen'>, by: ThreadWriter, handsToUser: boolean, answered = false): HisMessage | null {
@@ -137,7 +139,6 @@ export function askWaitsOn(cur: OrgThread, patch: Pick<ThreadPatch, 'supersedes'
   const last = lastWordOnAsk(cur);
   if (!last) return cur.askAfterAnswer ? hisSinceAsk(cur)[0] ?? null : null;
   if (asksForChoices(last.text)) return null;
-  if (asksAboutDecision(last.text) && !decidesInWords(last.text, cur.options)) return last;
   return answered ? null : owedSinceAsk(cur).find((m) => asksAboutDecision(m.text)) ?? null;
 }
 
@@ -152,7 +153,7 @@ export function sinceAnswered(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
 
 /** The receipt's words for a decision set aside (ops/org-threads.ts thread_update; a card line's, reply-card.ts). */
 export function heldAskWords(threadId: string, forId: string): string {
-  return `Kept, not shown to him: on ${threadId} he wrote about this decision (${forId}) and has not said he wants to decide. `
-    + 'Only answer him, and end with one sentence that it still waits on him, with no options. Do not ask it again: it goes back on his card when he asks for the choices. '
-    + 'His silence is no yes: keep what waits on it stopped. If his words did decide it, or it is no longer needed: thread_update with ask "" and that in reply ends it.';
+  return `Kept, not shown to him: on ${threadId} he asked about this decision (${forId}) and has no answer yet, and a question put back first reads as his being ignored. `
+    + 'Answer him in your chat reply; if it is still his to decide then, that reply\'s decision line puts it on his card with its buttons. '
+    + 'His silence is no yes: keep what waits on it stopped. No longer needed: thread_update with ask "".';
 }

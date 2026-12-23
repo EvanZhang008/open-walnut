@@ -568,9 +568,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_answer_before_ask',
-    name: 'Your question on a decision card puts the decision aside until you want it',
-    description: 'When you write a question on a card that waits on your decision, its choices go away and the agent only answers you. The card then says it is not decided yet, asks you nothing, and does not count as Needs you. The decision comes back with its buttons when you ask for it ("show me the options again"), and it ends when you decide in your own words. Your silence is never taken as a yes: the work that waits on it stays stopped. Off: the agent may put the decision back at once, with one line on what it did.',
-    summary: 'After your question on a decision card, the choices stay away until you ask for them.',
+    name: 'Your question on a decision card is answered before the decision comes back',
+    description: 'When you write a question on a card that waits on your decision, its choices go away until you are answered. The card then says it is not decided yet, asks you nothing, and does not count as Needs you. The decision comes back with its buttons when the agent asks it again in the message that answers you, or when you ask for it ("show me the options again"), and it ends when you decide in your own words. Your silence is never taken as a yes: the work that waits on it stays stopped. Off: the agent may put the decision back at once, with one line on what it did.',
+    summary: 'After your question on a decision card, your answer comes before the choices.',
     default: false,
     inThreadsSet: true,
   },

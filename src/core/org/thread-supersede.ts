@@ -9,8 +9,9 @@
  * you now (a thread still waiting on him goes pending with a line naming where it is asked now, one
  * whose answer is his to read keeps it; a letter, or the letter a thread holds, is settled with that
  * line); `separate_reason` says why the others are other decisions. Neither: 409
- * other_open_asks, naming them. Only a task's own asks are read: his own threads and other teams'
- * asks are same-ask.ts's.
+ * other_open_asks, naming them. Only for an ask of the SAME decision, by its question's words (sameOwnDecision;
+ * 2026-12-23: a decision on one change was refused as the one another card held on another change). Only a task's
+ * own asks are read: his own threads and other teams' asks are same-ask.ts's.
  *
  * Every id `supersedes` names is acted on or refused, never dropped without a word (2026-11-25, the
  * user, of two cards asking one decision, a task's and its lead's, "two threads for the same thing"; the task
@@ -22,6 +23,8 @@
  * a write that named an ask, that ask does not wait on him. `supersedes` goes only with a thread
  * that waits on him: on any other write it is refused, never ignored.
  */
+import { sameOwnDecision, type DecisionWords } from '../ask-decision.js';
+import { threadWords } from './ask-alike.js';
 import { staysAside } from './thread-held-ask.js';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { movedAway, setReply, ThreadError } from './threads-model.js';
@@ -34,7 +37,7 @@ import { clause } from '../../utils/format.js';
 
 export const SEPARATE_REASON_MIN = 10;
 
-export interface OpenAsk { id: string; kind: 'thread' | 'letter'; title: string; /** Set aside while he asks about it (thread-held-ask.ts). */ aside?: true }
+export interface OpenAsk { id: string; kind: 'thread' | 'letter'; title: string; /** Its question and choices, to tell one decision from another. */ asks?: DecisionWords; /** Set aside while he asks about it (thread-held-ask.ts). */ aside?: true }
 
 
 /**
@@ -57,7 +60,7 @@ export function ownNeedsThreads(file: ThreadsFile, taskId: string, except?: stri
       && (((t.opener?.by === by || t.letter?.task === taskId)
         && (t.state === 'needs' || !!t.askAfterAnswer || (!!t.letter && t.letter.task === taskId && t.state !== 'pending' && !!openLetters?.has(t.letter.id))))
         || sameTask(t)))
-    .map((t) => ({ id: t.id, kind: 'thread' as const, title: t.title, ...(staysAside(t) ? { aside: true as const } : {}) }));
+    .map((t) => ({ id: t.id, kind: 'thread' as const, title: t.title, asks: threadWords(t.askAfterAnswer ? { ...t, state: 'needs', ...t.askAfterAnswer.patch } as OrgThread : t), ...(staysAside(t) ? { aside: true as const } : {}) }));
 }
 
 /** The tasks an ask names: its own input's, and on an update the thread's (`except`) too. */
@@ -78,11 +81,17 @@ function otherItem(t: OrgThread, ref?: string): boolean {
   return !!a && !!b && a !== b;
 }
 
-/** Why the write is refused, or null. `others`: the writer's other open asks. Pure. */
-export function otherAsksRefusal(others: readonly OpenAsk[], input: { supersedes?: unknown; separate_reason?: unknown }): string | null {
+/** The write asks `o`'s decision: the same question in one task's words rule, or the same title. Pure. */
+function sameDecision(o: OpenAsk, asks: DecisionWords & { title?: string }): boolean {
+  const title = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return (!!title(asks.title) && title(asks.title) === title(o.title)) || [o.asks, { ask: o.title }].some((x) => !!x?.ask && !!asks.ask && sameOwnDecision(x, asks));
+}
+
+/** Why the write is refused, or null. `others`: the writer's other open asks; `asks`: what the write asks him. Pure. */
+export function otherAsksRefusal(others: readonly OpenAsk[], input: { supersedes?: unknown; separate_reason?: unknown }, asks: DecisionWords & { title?: string }): string | null {
   if (!others.length) return null;
   const named = new Set(Array.isArray(input.supersedes) ? input.supersedes.filter((x): x is string => typeof x === 'string') : []);
-  const left = others.filter((o) => !named.has(o.id));
+  const left = others.filter((o) => !named.has(o.id) && sameDecision(o, asks));
   if (!left.length) return null;
   if (typeof input.separate_reason === 'string' && input.separate_reason.trim().length >= SEPARATE_REASON_MIN) return null;
   const list = left.map((o) => `${o.id} (${o.kind}: "${o.title.slice(0, 80)}")`).join('; ');
@@ -119,9 +128,9 @@ export async function otherOpenAsks(nodeTaskId: string, by: ThreadWriter, except
 }
 
 /** Refuse a write that leaves the writer's other asks unnamed (409 other_open_asks). */
-export async function refuseOtherOpenAsks(nodeTaskId: string, by: ThreadWriter, input: { supersedes?: unknown; separate_reason?: unknown; ref?: unknown; tasks?: unknown; add_tasks?: unknown }, except?: string): Promise<OpenAsk[]> {
+export async function refuseOtherOpenAsks(nodeTaskId: string, by: ThreadWriter, input: { supersedes?: unknown; separate_reason?: unknown; ref?: unknown; tasks?: unknown; add_tasks?: unknown }, except: string | undefined, card: OrgThread | undefined): Promise<OpenAsk[]> {
   const others = await otherOpenAsks(nodeTaskId, by, except, typeof input.ref === 'string' ? input.ref : undefined, input);
-  const why = otherAsksRefusal(others, input);
+  const why = otherAsksRefusal(others, input, card ? { ...threadWords(card), title: card.title } : {});
   if (why) throw new ThreadError('other_open_asks', 409, why);
   const aside = supersededAsks(others, input.supersedes).find((o) => o.aside);
   if (aside) throw new ThreadError('bad_input', 409, namedRefusal(aside.id, 'aside'));

@@ -53,7 +53,7 @@ const THREADS_ABOUT = 'Threads are the user\'s own requests to Main, a VP, a lea
  * write ops keep the few rules a writer cannot do without.
  */
 const RULES_IN_PROMPT = 'Main, a VP, a lead and a task with Threads on read the rules in their prompt\'s paragraph "Your Threads (...)". '
-  + 'Writing another node\'s Threads without it: his answer counts as known only once he reacted; the summary goes latest first, never a log; '
+  + 'Writing another node\'s Threads without it: his answer counts as known only once he reacted; a reply holds only what is new; '
   + 'news about a thread goes to that thread only, never also a letter; its proof (a path or URL) goes in the summary.'
 
 /** The node a thread op acts on: `task` as named, else the caller's own (org-thread-parents.ts shares it). */
@@ -307,12 +307,12 @@ const UPDATE_INPUT = {
   state: z.enum([...THREAD_STATES, 'waiting']).optional().describe('working (you are on it), needs (waits on him), answered (your answer is in; he may close it) or pending (or waiting: handed off, hidden); a new reply with no state sets answered'),
   ...ASK_INPUT,
   ask_owner: z.string().max(128).optional().describe('A team task whose Needs you already asks him this decision: the thread reads pending (askedIn) and waits on him again once that task stops asking; "" takes it off'),
-  reply: z.string().max(2000).optional().describe('The summary his card shows, latest first: what he must decide, then one or two sentences of background; Markdown ("" clears it)'),
+  reply: z.string().max(2000).optional().describe('One more message on his card, never what your chat reply says: he would read it twice. With needs: what he decides; Markdown ("" clears it)'),
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
   since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message (409 returned_ask)'),
-  decision: z.enum(['same', 'new']).optional().describe('Back to needs after he wrote, or new options, on a thread that asked before: "same" asks it again; "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
+  decision: z.enum(['same', 'new']).optional().describe('Only over a letter with live buttons: "same" asks it again, "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
   separate_reason: SEPARATE_REASON_ARG,
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
@@ -348,7 +348,7 @@ defineOp({
   name: 'thread_update',
   title: 'Update a Thread',
   description: 'Change one of your Threads. The common calls: '
-    + 'answer: {"id":"th-...","reply":"<summary>","state":"answered"}; '
+    + 'words your chat reply does not say: {"id":"th-...","reply":"<words>","state":"answered"}; '
     + 'ask him: {"id":"th-...","state":"needs","reply":"<what he decides, what you recommend>","user_kind":"<kind>","user_kind_why":"<why>","options":[{"label":"<pick>","recommended":true},{"label":"<other>"}]}; '
     + 'after he reacted: known "<tm-id>" or "all", or close "acked" or "dropped" (user_words quoting him when he asked for it); '
     + 'the same subject as another open thread: {"id":"th-...","merge_into":"th-..."} alone. '
