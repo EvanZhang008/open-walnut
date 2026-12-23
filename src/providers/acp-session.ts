@@ -1375,7 +1375,7 @@ export class AcpSession {
       case 'agent_message_chunk':
       case 'agent_thought_chunk': {
         const content = update.content as { type?: unknown; text?: unknown } | undefined
-        if (content?.type === 'text' && typeof content.text === 'string' && saysCompacted(this.engine, content.text)) this.noteCompaction(`said-${record.ts}`)
+        if (update.sessionUpdate === 'agent_message_chunk' && content?.type === 'text' && typeof content.text === 'string' && saysCompacted(this.engine, content.text)) this.noteCompaction(`said-${record.ts}`)
         const chars = content?.type === 'text' && typeof content.text === 'string' ? content.text.length : 0
         this._speed.chunk(record.ts, chars)
         if (record.ts - this._speedEmitAt >= 400) this.emitTurnSpeed(record.ts, false)

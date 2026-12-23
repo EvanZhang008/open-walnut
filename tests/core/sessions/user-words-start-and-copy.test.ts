@@ -11,7 +11,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-user-word
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTask, _resetForTesting } from '../../../src/core/task-manager.js'
-import { carryUserWords, fileLaunchWords, prepareUserAskCapture, readUserAsks, wordsRecordFor } from '../../../src/core/sessions/user-asks.js'
+import { carryUserWords, dropRewoundWords, fileLaunchWords, keptByRewind, prepareUserAskCapture, readUserAsks, wordsRecordFor } from '../../../src/core/sessions/user-asks.js'
 import { wordsReadbackText } from '../../../src/core/sessions/user-words-readback.js'
 
 let n = 0
@@ -53,13 +53,32 @@ describe('words that pass no chat send', () => {
     expect((await readUserAsks(a.id)).asks.every((x) => x.state === 'open')).toBe(true)
   })
 
-  it('a rewind leaves out the message it went back to and all after it', async () => {
+  it('a fork takes what its own conversation holds, not what he wrote to another session of the task', async () => {
     const [a, b] = [await newTask(), await newTask()]
     const t0 = Date.now() - 3_600_000
-    await say(a, 'use the blue pots', t0)
-    await say(a, 'paint them green', t0 + 600_000)
-    await say(a, 'no, stop', t0 + 1_200_000)
-    await carryUserWords(a.id, b.id, { before: 'paint them green' })
-    expect(await textsOf(b.id)).toEqual(['use the blue pots'])
+    for (const [i, [sid, text]] of [['s0', 'the first plan'], ['s1', 'use the blue pots'], ['s2', 'use plan two']].entries()) {
+      await (await prepareUserAskCapture({ task: a, message: text, inChat: true, sid, now: t0 + i * 600_000 }))!.commit()
+    }
+    await carryUserWords(a.id, b.id, { session: { id: 's1', startedAt: new Date(t0 + 300_000).toISOString() } })
+    expect(await textsOf(b.id)).toEqual(['the first plan', 'use the blue pots'])
+  })
+
+  // The row's words and time decide, never what he sends instead: that may be empty, edited or said before.
+  it('a rewind leaves out the message it went back to and all after it, in place or in a copy', async () => {
+    const [a, b] = [await newTask(), await newTask()]
+    const t0 = Date.now() - 3 * 3_600_000
+    const say3 = ['go on', 'use the blue pots', 'go on', 'paint them green', 'no, stop']
+    for (const [i, text] of say3.entries()) await say(a, text, t0 + i * 600_000)
+    const row = { text: 'go on', timestamp: new Date(t0 + 2 * 600_000 + 5_000).toISOString() }
+    await carryUserWords(a.id, b.id, { rewoundTo: row })
+    expect(await textsOf(b.id)).toEqual(['go on', 'use the blue pots'])
+    await dropRewoundWords(a.id, row)
+    expect(await textsOf(a.id)).toEqual(['go on', 'use the blue pots'])
+  })
+
+  it('a row whose words match nothing is placed by its time; one with neither drops nothing', () => {
+    const asks = [0, 1, 2].map((i) => ({ id: `ua-000${i}`, at: new Date(i * 60_000).toISOString(), text: `m${i}`, via: 'chat' as const, state: 'closed' as const }))
+    expect(keptByRewind(asks, { text: 'other', timestamp: new Date(60_000).toISOString() }).map((x) => x.text)).toEqual(['m0'])
+    expect(keptByRewind(asks, {})).toHaveLength(3)
   })
 })

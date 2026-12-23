@@ -611,10 +611,10 @@ export async function rewindSessionToMessage(
   }, ['session-runner'], { source });
   // The copy keeps his words up to the message it went back to, and that one as he sends it now.
   if (rewoundTaskId) {
-    const [{ carryUserWords, fileLaunchWords }, { readsAsPerson }] = await Promise.all([import('./user-asks.js'), import('./send-frame.js')]);
+    const { carryUserWords, fileLaunchWords } = await import('./user-asks.js');
     const again = input.message?.trim() ?? '';
-    void keepStoreWork(carryUserWords(record.taskId, rewoundTaskId, { before: again })
-      .then(() => fileLaunchWords({ taskId: rewoundTaskId, message: again, source, sid: rewoundId, person: readsAsPerson(again) })));
+    void keepStoreWork(carryUserWords(record.taskId, rewoundTaskId, { rewoundTo: target, session: { id: sessionId, startedAt: record.startedAt } })
+      .then(() => fileLaunchWords({ taskId: rewoundTaskId, message: again, source, sid: rewoundId })));
   }
 
   // ── 4. Archive the abandoned branch (best-effort, after the spawn) ──
@@ -774,6 +774,7 @@ async function rewindInPlace(
       // the ABANDONED branch tip (see the field's doc in types.ts).
       pendingResumeSessionAt: resumeAnchorUuid,
     });
+    await (await import('./user-asks.js')).dropRewoundWords(record.taskId, target);
     await invalidateSessionHistoryCaches(sessionId, record.host ?? undefined);
   } catch (err) {
     // Never leave a stopped session behind an error: respawn best-effort, then

@@ -29,7 +29,10 @@ export function isCompactionUpdate(update: Record<string, unknown>): boolean {
 /** The lines pi-acp sends when Pi compacted, by itself and by /compact (tests/providers/acp-compaction.test.ts reads them in the installed adapter). */
 export const PI_COMPACTED = ['Automatic compaction finished; context was summarized', 'Compaction completed.'] as const
 
+const PI_LINE_RE = /^\s*(?:Automatic compaction finished; context was summarized to continue the session\.\s*$|Compaction completed\.(?: \(custom instructions applied\))?(?:\n|\s*$))/
+
 /** A message of the engine's adapter that says it compacted. */
 export function saysCompacted(engine: string | undefined, text: string): boolean {
-  return engine === 'pi' && PI_COMPACTED.some((line) => text.trimStart().startsWith(line))
+  // The adapter sends its line as one piece; a reply of the model that opens with the words comes in smaller ones.
+  return engine === 'pi' && PI_LINE_RE.test(text)
 }

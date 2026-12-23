@@ -597,8 +597,8 @@ export async function runLaneTurn(
       : await getOrCreateLaneSession(agentId, conversationId, { firstMessage: startMessage });
     sessionId = lane.sessionId;
     laneCreated = lane.created;
-    // What he typed is his words in the conversation's own task (user-asks.ts); a lane's turn passes no chat send.
-    void keepStoreWork(fileLaneWords(lane.sessionId, message, opts.source));
+    // What he typed is his words in the conversation's own task (user-asks.ts): filed once the session has it.
+    if (lane.created) void keepStoreWork(fileLaneWords(lane.sessionId, message, opts.source));
 
     // A reused lane still busy with a stalled earlier turn: wait for it first.
     // Sending now would join that turn, and its single result would be claimed
@@ -669,6 +669,7 @@ export async function runLaneTurn(
         const { sendMessageToSession } = await import('../session-message-queue.js');
         sendStarted = true;
         const queued = await sendMessageToSession(sessionId, caught.message, { source: opts.source });
+        void keepStoreWork(fileLaneWords(sessionId, message, opts.source));
         const id = typeof queued?.id === 'string' ? queued.id : null;
         if (id === null) {
           // No id to correlate on: fall back to "first result after our send".
@@ -742,6 +743,7 @@ export async function runLaneTurn(
             if (movingFrom({ sessionId: sid }) || switchingFrom(sid)) throw new Error('the lane is moving to another session');
             const { sendMessageToSession } = await import('../session-message-queue.js');
             const queued = await sendMessageToSession(sid, text, { source: opts.source, messageId });
+            void keepStoreWork(fileLaneWords(typeof queued?.sessionId === 'string' ? queued.sessionId : sid, text, opts.source));
             // The send went to another session (the lane moved to another engine):
             // the message is in the conversation's lane now, so it is never sent
             // again, but this turn never reads that lane's answer and does not wait.

@@ -711,6 +711,7 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
     // The person's bubble reads their own report; the briefing is the agent's and rides as a
     // Walnut hint block beside it, which every surface takes off (hint-format.ts).
     const sessionMessage = message
+    const imagePrefix = messagePrefix ?? ''
     if (isFixWalnut) {
       const { repairBriefPrefix } = await import('../../core/self-repair/fix-briefing.js')
       messagePrefix = `${repairBriefPrefix(buildFixWalnutBrief())}${messagePrefix ?? ''}`
@@ -792,7 +793,7 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
       const { requestedHintsOf } = await import('../../core/hints/hint-request.js')
       const requestedHints = requestedHintsOf((req.body as { hints?: unknown }).hints)
       const updatedTask = await quickStartSession({
-        message: sessionMessage, messagePrefix, cwd, host, model, mode: launchMode,
+        message: sessionMessage, messagePrefix, imagePrefix, cwd, host, model, mode: launchMode,
         ...(launchEffort ? { effort: launchEffort } : {}),
         // The person picked this folder in the draft (its folder picker), not a folder the client
         // filled in: only such a folder holds a VP or lead outside its own directory (org-own-folder.ts).

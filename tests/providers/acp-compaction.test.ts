@@ -61,7 +61,9 @@ describe('an ACP engine compacts', () => {
   it('Pi says it in a line of its adapter, which the installed adapter still sends', async () => {
     const adapter = await fs.readFile('node_modules/pi-acp/dist/index.js', 'utf8')
     for (const line of PI_COMPACTED) expect(adapter).toContain(line)
-    expect(saysCompacted('gemini', PI_COMPACTED[0])).toBe(false)
+    expect(saysCompacted('gemini', 'Compaction completed.')).toBe(false)
+    expect(saysCompacted('pi', 'Compaction completed.\nTokens before: 900')).toBe(true)
+    expect(saysCompacted('pi', 'Compaction completed. Here is what I did next.')).toBe(false)
     const s = await open('pi', 'pi-c-1')
     s.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Reading the plan.' } })
     s.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Automatic compaction finished; context was summarized to continue the session.' } })

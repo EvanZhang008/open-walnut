@@ -64,6 +64,8 @@ export interface QuickStartParams {
    * the original handler's order: spill first, then prefix.
    */
   messagePrefix?: string;
+  /** The part of `messagePrefix` that names his pictures, when the rest is Walnut's own (a repair briefing). */
+  imagePrefix?: string;
   /**
    * One machine line appended AFTER the message the CLI receives (the phone's
    * voice-reply line, voice-reply.ts). Never part of any name, and skipped for an
@@ -965,7 +967,7 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
   }, ['session-runner'], { source });
   // His first message is his words in the task like every later one (user-asks.ts).
   const { fileLaunchWords } = await import('./user-asks.js');
-  void keepStoreWork(fileLaunchWords({ taskId: updatedTask.id, message: `${messagePrefix ?? ''}${message}`, source, callerSid: params.callerSid }));
+  void keepStoreWork(fileLaunchWords({ taskId: updatedTask.id, message: `${params.imagePrefix ?? messagePrefix ?? ''}${message}`, source, callerSid: params.callerSid }));
 
   // TEXT-FIRST auto-title: the launch message rides SESSION_START, which the
   // hook dispatcher never maps to onMessageSend — without this kick the task

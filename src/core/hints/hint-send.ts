@@ -816,9 +816,36 @@ export const QUEUE_HINT_SOURCES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The net under every message that ran no pipeline (an Ask conversation's turn, a line sent into a
+ * running one, a source of its own): after a compaction it still carries the user's own words when they
+ * are due, whatever sent it. No other hint. Never throws.
+ */
+async function userWordsNet(sessionId: string, message: string): Promise<PreparedHintedSend> {
+  const plain = escapedOnly(message);
+  try {
+    if ((await import('../server-role.js')).role() !== 'leader') return plain;
+    const record = await (await import('../session-tracker.js')).getSessionByClaudeId(sessionId);
+    if (!record?.taskId || !record.lastCompactUuid) return plain;
+    const config = await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
+    const hints = effectiveHints(config);
+    const task = (await (await import('../task-manager.js')).listTasksByIds([record.taskId]))[0];
+    const words = await userWordsDue(task, record, hints);
+    if (!words) return plain;
+    const enqueueText = composeEscaped(plain.enqueueText, { before: [renderHintBlock(USER_WORDS_HINT, words)], after: [] });
+    return { ...plain, enqueueText, changed: true, commit: (into?: string) => noteWordsCarried(into ?? sessionId) };
+  } catch {
+    return plain;
+  }
+}
+
+async function noteWordsCarried(sessionId: string): Promise<void> {
+  await writeHintState(sessionId, (cur) => ({ hintState: advanceHintState(cur.hintState, cur, { [USER_WORDS_HINT]: 'words' }, { now: Date.now(), count: false }) }));
+}
+
+/**
  * The pipeline for a message the queue composes itself (session-message-queue.ts).
  * Always returns the text to enqueue, escaped; it carries hints only for
- * QUEUE_HINT_SOURCES on the leader, which keeps the state. The caller commits it
+ * QUEUE_HINT_SOURCES on the leader, which keeps the state (any other: userWordsNet). The caller commits it
  * when the row it enqueued holds `enqueueText`, which counts the send even when no
  * hint was due. Never throws.
  */
@@ -829,7 +856,8 @@ export async function prepareQueuedHintedSend(
   /** The enqueuing send's step clock (core/sessions/send-steps.ts), when it has one. */
   clock?: import('../../lib/step-clock.js').StepClock,
 ): Promise<PreparedHintedSend> {
-  if (!source || !QUEUE_HINT_SOURCES.has(source) || message.startsWith('/')) return escapedOnly(message);
+  if (message.startsWith('/')) return escapedOnly(message);
+  if (!source || !QUEUE_HINT_SOURCES.has(source)) return userWordsNet(sessionId, message);
   try {
     // The state lives on the leader's record; a replica's copy may lag.
     const { role } = await import('../server-role.js');

@@ -233,6 +233,16 @@ describe('the user asks a task owes', () => {
     expect(after.enqueueText).not.toContain(KEY_LINES[0])
   })
 
+  it('a message that runs no hint pipeline (an Ask conversation\'s turn) carries them too, once', async () => {
+    const { prepareQueuedHintedSend } = await import('../../src/core/hints/hint-send.js')
+    await updateSessionRecord(WORKER_SID, { lastCompactUuid: 'c-lane', lastCompactAt: new Date().toISOString() } as never)
+    const next = await prepareQueuedHintedSend(WORKER_SID, 'api-v1', 'only the second one')
+    for (const line of KEY_LINES) expect(next.enqueueText).toContain(line)
+    expect(next.enqueueText).toContain('only the second one')
+    await next.commit()
+    expect((await prepareQueuedHintedSend(WORKER_SID, 'api-v1', 'and then?')).enqueueText).toBe('and then?')
+  })
+
   it('open_items words reads one message whole by its id', async () => {
     const id = (await readUserAsks(workerId)).asks.find((a) => a.text.includes(KEY_LINES[2]))!.id
     const res = await fetch(`${base}/api/v1/me/open?words=${id}`, { headers: { 'x-walnut-caller-sid': WORKER_SID } })

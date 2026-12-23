@@ -968,7 +968,7 @@ export async function forkSessionToTask(
   }, ['session-runner'], { source });
   // His words in the conversation it copied, and the ones he forked it with (user-asks.ts).
   const { carryUserWords, fileLaunchWords } = await import('./user-asks.js');
-  void keepStoreWork(carryUserWords(sourceRecord.taskId, task.id)
+  void keepStoreWork(carryUserWords(sourceRecord.taskId, task.id, { session: { id: sourceSessionId, startedAt: sourceRecord.startedAt } })
     .then(() => fileLaunchWords({ taskId: task.id, message: `${imageContext ?? ''}${message ?? ''}`, source, sid: forkSessionId })));
 
   return {

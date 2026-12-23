@@ -18,7 +18,7 @@ import { keepsThreads, threadsOnNow } from '../org/keeps-threads.js';
 import { chatFirstInForce } from '../org/thread-one-matter.js';
 import { orgEnabledCached } from '../org/org-enabled.js';
 import { requeueTaskSearch } from '../search/task-requeue.js';
-import {
+import { filedCount,
   addAsk, applyOwed, asksToJudge, closeAll, dueToWake, MAX_ASK_STOP_NUDGES, normalizeUserAsks, openAsks, owedQuestionBlock, personWordsText,
   owedReadback, owedStopReason, owedWakeBody, prune, UNANSWERED_WAKE_ATTRS, readOwedLine, staleOwed, type UserAsk, type UserAsksFile,
 } from './user-asks-model.js';
@@ -162,18 +162,55 @@ export async function fileLaunchWords(input: { taskId: string; message: string; 
   }
 }
 
+/** A message of his in a transcript: what the row holds and when it was written. */
+export interface RowOfHis { text?: string; timestamp?: string }
+
+/**
+ * His messages a rewind to `row` leaves in the conversation. The row's own message is found by its words
+ * (a row may hold several he sent together, and a remote host's clock may be off), else by its time. Pure.
+ */
+export function keptByRewind(asks: readonly UserAsk[], row: RowOfHis): UserAsk[] {
+  const flat = (s: string): string => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const sorted = [...asks].sort((x, y) => x.at.localeCompare(y.at));
+  const t = Date.parse(row.timestamp ?? '');
+  const words = flat(row.text ?? '');
+  const isRow = (a: UserAsk): boolean => !!flat(a.text) && words.includes(flat(a.text)) && (!Number.isFinite(t) || (t - Date.parse(a.at) <= REWIND_WAIT_MS && Date.parse(a.at) - t <= REWIND_CLOCK_MS));
+  let cut = sorted.map(isRow).lastIndexOf(true);
+  // The row holds more than that one message: those sent with it go too.
+  if (cut > 0 && flat(sorted[cut].text) !== words) while (cut > 0 && isRow(sorted[cut - 1])) cut--;
+  if (cut < 0) cut = Number.isFinite(t) ? sorted.findIndex((a) => Date.parse(a.at) >= t) : -1;
+  return cut < 0 ? sorted : sorted.slice(0, cut);
+}
+/** How long a message may wait in the queue before its row is written, and how far a remote host's clock may be off. */
+const REWIND_WAIT_MS = 2 * 3600_000;
+const REWIND_CLOCK_MS = 10 * 60_000;
+
+/** The conversation went back in place: what he took back is no longer read to it, nor owed. Never throws. */
+export async function dropRewoundWords(taskId: string | undefined, row: RowOfHis): Promise<void> {
+  if (!taskId) return;
+  try {
+    const cur = await readUserAsks(taskId);
+    if (keptByRewind(cur.asks, row).length === cur.asks.length) return;
+    await mutate(taskId, (f) => ({ ...f, asks: keptByRewind(f.asks, row), filed: filedCount(f) }));
+    requeueTaskSearch(taskId);
+  } catch (err) {
+    log.session.warn('user asks: rewound words not dropped', { taskId, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
 /**
  * A copy of a conversation (a fork, a rewind) lives in a new task: his words in it come along, or the
  * copy's first compaction has nothing of them to read back. Closed: the task they were asked in owes
- * them. `before`: a rewind to this message of his, which with all after it is no part of the copy. Never throws.
+ * them. `rewoundTo`: a rewind to this row, which with all after it is no part of the copy. `session`: only
+ * what that conversation holds, not what he wrote to another session of the task since it began. Never throws.
  */
-export async function carryUserWords(fromTaskId: string | undefined, toTaskId: string | undefined, opts: { before?: string } = {}): Promise<void> {
+export async function carryUserWords(fromTaskId: string | undefined, toTaskId: string | undefined, opts: { rewoundTo?: RowOfHis; session?: { id: string; startedAt?: string } } = {}): Promise<void> {
   if (!fromTaskId || !toTaskId || fromTaskId === toTaskId) return;
   try {
-    const from = (await readUserAsks(fromTaskId)).asks;
-    const words = opts.before?.trim();
-    const at = words ? from.map((a) => a.text.trim()).lastIndexOf(words) : -1;
-    const kept = (at < 0 ? from : from.slice(0, at)).map((a): UserAsk => ({ ...a, state: 'closed', closedAt: a.closedAt ?? a.at }));
+    const own = opts.session;
+    const from = (await readUserAsks(fromTaskId)).asks
+      .filter((a) => !own || !a.sid || a.sid === own.id || (!!own.startedAt && a.at < own.startedAt));
+    const kept = (opts.rewoundTo ? keptByRewind(from, opts.rewoundTo) : from).map((a): UserAsk => ({ ...a, state: 'closed', closedAt: a.closedAt ?? a.at }));
     if (!kept.length) return;
     await mutate(toTaskId, (cur) => {
       const have = new Set(cur.asks.map((a) => a.id));

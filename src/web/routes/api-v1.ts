@@ -3947,7 +3947,7 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
     }, OPEN_ITEMS_MS)
     // What it carries of his words is told only once it is out: a late or broken answer leaves them due with the next message.
     const delivered = open?.delivered
-    if (delivered) res.once('finish', () => { void keepStoreWork(delivered()).catch(() => {}) })
+    if (delivered && req.method === 'GET') res.once('finish', () => { void keepStoreWork(delivered()).catch(() => {}) })
     // Late: an answer the caller can use before its own 10 s timeout, saying where the whole one is.
     res.json(open ?? { subtasks: [], moreSubtasks: 0, waitingOn: [], askedOfYou: [], late: true, text: openItemsLateText(req.query.full === 'true') })
   } catch (err) {
