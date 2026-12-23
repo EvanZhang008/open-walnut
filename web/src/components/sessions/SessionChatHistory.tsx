@@ -124,7 +124,7 @@ import { noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { ChatCardHoldContext, ChatCardTimesContext } from './chat-card-reply';
 import { cardTimesKept } from './chat-card-reply-model';
-import { DrawnCardsContext, drawnCardsStore } from './chat-card-fold';
+import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
@@ -4677,7 +4677,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Each finished turn's shape (turn-shape.ts): hidden, answered, or open. Like
   // the no-action set, a shape settled while quiet holds while the next turn streams.
   const settledShapes = useRef<Map<string, TurnShape['kind']>>(new Map());
-  const turnShapes = useMemo(() => {
+  const { shapes: turnShapes, running: runningKey } = useMemo(() => {
     // A page's turn before its first sent row (several pages may have one) is keyed by its first row.
     const keyOf = (t: TurnShape) => (t.start >= 0 ? (messages[t.start].msgId ?? `${messages[t.start].timestamp}:${t.start}`)
       : t.rows?.length ? `head:${messages[t.rows[0]].msgId ?? t.rows[0]}` : 'head');
@@ -4706,11 +4706,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // watchedTurn, fold-rows.ts placeRead); words after the last step showed live and still show
       // (2026-11-12: the folded ones showed once it ended).
       if (answerId && watchedReplies.current.ids.has(answerId)) shapes[li] = watchedTurn(last, messages);
-      return shapes;
+      return { shapes, running: null };
     }
     const last = shapes[li];
+    const from = Math.max(0, last?.start ?? 0);
+    const rows = last?.rows ?? Array.from({ length: (last?.end ?? 0) - from }, (_, k) => from + k);
     if (last && settledShapes.current.get(keyOf(last)) !== last.kind) shapes[li] = { ...last, kind: 'open', answer: -1 };
-    return shapes;
+    return { shapes, running: rows.flatMap((i) => messages[i].msgId ?? []).join('\n') };
   }, [messages, isStreaming, noActionSet, threadTree, rowThreadKey]);
   // processToolsOf's per-part answers; a new map whenever what they read changes.
   const processToolsCache = useMemo(
@@ -6967,6 +6969,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const cardTimes = useMemo(() => (cardTimesRef.current = cardTimesKept(cardTimesRef.current, messages)), [messages]);
   // The cards this chat draws, one store per chat: an older card folds under its thread's newer one (chat-card-fold.ts).
   const drawnCards = useMemo(() => drawnCardsStore(), [sessionId]);
+  // While a turn runs, the newest saved turn's rows: a card there whose part no turn's end filed yet is still being answered (chat-thread-card.tsx `inTurn`).
+  const runningRows = useMemo(() => (runningKey === null ? null : new Set(runningKey.split('\n'))), [runningKey]);
   const streamReplyIds = new Set<string>();
   // Timeline positions of replies drawn as history rows (their own key in
   // bodyRows); every other live item gets a live-row wrapper.
@@ -7267,6 +7271,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     <ChatDrawFirst marks={drawMarks} />
     <ChatCardTimesContext.Provider value={cardTimes}>
     <DrawnCardsContext.Provider value={drawnCards}>
+    <TurnRunningContext.Provider value={runningRows}>
     <ChatCardHoldContext.Provider value={holdAtCard}>
     <WrittenRepliesProvider value={writtenReplies}>
     <ReaderOpenedFolds.Provider value={readerOpened}>
@@ -7694,6 +7699,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     </ReaderOpenedFolds.Provider>
     </WrittenRepliesProvider>
     </ChatCardHoldContext.Provider>
+    </TurnRunningContext.Provider>
     </DrawnCardsContext.Provider>
     </ChatCardTimesContext.Provider>
     <ChatDrawLast marks={drawMarks} />

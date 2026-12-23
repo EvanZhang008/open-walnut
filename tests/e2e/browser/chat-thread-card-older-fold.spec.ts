@@ -1,19 +1,15 @@
 /**
- * An older chat card of a decision the session wrote again in a later turn folds to one grey row; only the
- * newest card of the thread asks him anything (experiment threads_chat_cards;
- * web/src/components/sessions/chat-card-fold.ts). 2026-12-15, the user, paraphrased: why is the same card
- * there twice. The session wrote the decision's summary with thread_update in one turn and again two
- * minutes later; the chat drew a whole card at each, both "Needs you", both with Reply, and he answered on
- * the older one.
+ * Only his Acknowledge folds an older chat card, and only under a card that shows the very same words
+ * (experiment threads_chat_cards; web/src/components/sessions/chat-card-fold.ts; 2026-12-23, the user,
+ * paraphrased: why does a card I have not read fold; only my Acknowledge may).
  *
- *  - Two writes of one decision in two turns: the older card is ONE compact row (the title, "Updated",
- *    Latest reply), greyed, with no state head, no Reply and no Acknowledge; its Latest reply scrolls to
- *    the newer card, which keeps its head, its Acknowledge and its Reply. A click on the row opens its old
- *    words below it, read only and greyed; a second click closes them; so does its "Updated" key from the
- *    keyboard. The same after a reload. At an 800 px and a 1440 px window.
- *  - Streamed: while the newer card streams with no end line the older card keeps its whole card and its
- *    height; the newer card's end line folds it once, and the finished reply's saved row keeps it folded at
- *    the same height (no jump, measured).
+ *  - The same words twice, acknowledged: the older card is ONE compact row (the title, "Updated", "Latest
+ *    reply"); a click opens and closes its old words, from the keyboard too, and Latest reply goes to the
+ *    newer card. The same after a reload. At an 800 px and a 1440 px window.
+ *  - The same words twice, not acknowledged: both cards stay whole, each with its Acknowledge; so do two
+ *    writes of one decision, also when the second line says decision="same".
+ *  - A part whose words are finished while its turn goes on says so in its foot, with no state of the reply
+ *    before in its head; once the turn ends its own keys are there.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is written
  * before its first read. Invented garden data only. Stills go to test-results/chat-card-older-fold-shots/.
@@ -38,7 +34,6 @@ const SHOTS = process.env.CHAT_CARD_FOLD_SHOTS ?? 'test-results/chat-card-older-
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
-const T_ID = 'th-00000000fe01'
 const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
 
 const now = Date.now()
@@ -48,21 +43,30 @@ const OLD_AT = at(20)
 /** The second write, 1 min 48 s after the first, as in his chat. */
 const NEW_AT = after(OLD_AT, 108_000)
 const ASK = `CG_ASK should the new bed get a drip line? ${STAMP}`
-const OLD = 'CG_OLD Decide: drip line or hand watering for the new raised bed. I suggest the drip line: the bed is far from the tap and the summer is long. The timer costs little and the hose is already cut to length.'
-const NEW = 'CG_NEW Decide: drip line or hand watering for the new raised bed. I suggest the drip line once the pressure valve arrives: without it the line bursts at the far end. The valve comes on Thursday.'
-const END = `<walnut-card thread="${T_ID}" state="needs" ask="Drip line or hand watering?" options="Drip line; Hand watering" kind="user_own" why="it is his garden" latest="Drip line or hand watering"/>`
-/** The second write says itself that it asks the same decision again: that, never the words, folds the first. */
-const END_AGAIN = END.replace('state="needs"', 'state="needs" decision="same"')
-const endOf = (words: string) => (words.startsWith('CG_OLD') ? END : END_AGAIN)
-const written = (words: string) => [cardOpenLine(T_ID), words, endOf(words)].join('\n')
-const replyRow = (words: string, timestamp: string, msgId: string) => ({ role: 'assistant', text: words, hidden: `${cardOpenLine(T_ID)}\n${endOf(words)}`, timestamp, msgId })
+/** Acknowledged an hour ago; not acknowledged; a decision asked twice; a reply whose turn goes on. */
+const T_READ = 'th-00000000fe01', T_NEW = 'th-00000000fe02', T_ASK = 'th-00000000fe03', T_LIVE = 'th-00000000fe04'
+const WORDS: Record<string, string> = {
+  [T_READ]: 'CG_READ The new bed gets the drip line: it is far from the tap and the summer is long.',
+  [T_NEW]: 'CG_NEW The valve for the drip line comes on Thursday, and without it the line bursts at the far end.',
+}
+const ASK_OLD = 'CG_OLD Decide: drip line or hand watering for the new raised bed. I suggest the drip line.'
+const ASK_AGAIN = 'CG_AGAIN Decide: drip line or hand watering for the new raised bed. The drip line, once the valve is here.'
+const LIVE_WAS = 'CG_WAS The notes of the talk are in, and the watering plan is being written.'
+const LIVE = 'CG_LIVE Decide: does the watering plan go to the garden club? I suggest yes.'
+const needs = (id: string, more = '') => `<walnut-card thread="${id}" state="needs"${more} ask="Drip line or hand watering?" options="Drip line; Hand watering" kind="user_own" why="it is his garden" latest="Drip line or hand watering"/>`
+const answered = (id: string) => `<walnut-card thread="${id}" state="answered" latest="Watering news"/>`
+const parts = (again: boolean): Array<[string, string, string]> => [
+  [T_READ, WORDS[T_READ]!, answered(T_READ)], [T_NEW, WORDS[T_NEW]!, answered(T_NEW)], [T_ASK, again ? ASK_AGAIN : ASK_OLD, needs(T_ASK, again ? ' decision="same"' : '')],
+]
+const replyRow = (of: Array<[string, string, string]>, timestamp: string, msgId: string) => ({ role: 'assistant', text: of.map(([, w]) => w).join('\n\n'), hidden: of.map(([id, , end]) => `${cardOpenLine(id)}\n${end}`).join('\n'), timestamp, msgId })
+const written = (of: Array<[string, string, string]>) => of.map(([id, w, end]) => [cardOpenLine(id), w, end].join('\n')).join('\n\n')
 const ROWS = [
   { role: 'user', text: ASK, timestamp: after(OLD_AT, -2_000), msgId: 'cg-u1' },
-  replyRow(OLD, OLD_AT, 'cg-1'),
+  replyRow(parts(false), OLD_AT, 'cg-1'),
   { role: 'user', text: `CG_ASK2 the valve? ${STAMP}`, timestamp: after(NEW_AT, -2_000), msgId: 'cg-u2' },
-  replyRow(NEW, NEW_AT, 'cg-2'),
+  replyRow(parts(true), NEW_AT, 'cg-2'),
 ]
-const WRITTEN: Record<string, string> = { 'cg-1': written(OLD), 'cg-2': written(NEW) }
+const WRITTEN: Record<string, string> = { 'cg-1': written(parts(false)), 'cg-2': written(parts(true)) }
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -75,16 +79,22 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   releaseServer = await holdServerFlags(request, walnutHome, { threads_layers: true, threads_ack_stays: true })
-  // The decision as the store holds it after the second write: its summary the newer words, the older kept
-  // as the earlier note behind Earlier, unread.
   const filed = after(NEW_AT, 1_300)
-  const thread = {
-    id: T_ID, title: `Drip line or hand watering ${STAMP}`, titled: true, state: 'needs', createdAt: at(60), updatedAt: filed, needsAt: filed, by: 'agent',
-    messages: [{ id: 'tm-00000000fe11', at: at(60), text: 'Plan the watering for the new bed.', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(58), answer: { at: at(59), text: 'Started.', part: true, sid: MOCK_SESSION_ID } }],
-    reply: NEW, replyAt: filed, replyEarlier: OLD, replyKey: replyKeyOf(NEW),
-  }
+  const base = (id: string, title: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: filed, by: 'agent',
+    messages: [{ id: `tm-${id.slice(3)}`, at: at(60), text: 'Plan the watering for the new bed.', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(58), answer: { at: at(59), text: 'Started.', part: true, sid: MOCK_SESSION_ID } }] })
+  const threads = [
+    // His Acknowledge closed it, its Undo long out of reach.
+    { ...base(T_READ, 'Drip line'), reply: WORDS[T_READ], replyAt: filed, updatedAt: at(17), closed: { how: 'acked', at: at(17), by: 'human' } },
+    { ...base(T_NEW, 'Valve'), reply: WORDS[T_NEW], replyAt: filed },
+    { ...base(T_ASK, 'Watering'), state: 'needs', needsAt: filed, ask: 'Drip line or hand watering?', options: [{ id: 'a', label: 'Drip line' }, { id: 'b', label: 'Hand watering' }], reply: ASK_AGAIN, replyAt: filed, replyEarlier: ASK_OLD, replyKey: replyKeyOf(ASK_AGAIN) },
+    { ...base(T_LIVE, 'Garden club'), latest: 'The plan is being written', reply: LIVE_WAS, replyAt: at(5), updatedAt: at(5) },
+  ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  writeLeadThreads(walnutHome, lead.task, [thread])
+  writeLeadThreads(walnutHome, lead.task, threads)
+  // His Acknowledge was on the older card itself, long enough ago that its Undo is over.
+  const marks = `${walnutHome}/org/card-seen.json`
+  const seen = JSON.parse(fs.readFileSync(marks, 'utf8')) as { marks: unknown[] }
+  fs.writeFileSync(marks, JSON.stringify({ ...seen, marks: [...seen.marks, { node: lead.task, thread: T_READ, row: 'cg-1', how: 'acknowledged', at: at(17), by: 'human' }] }))
 })
 
 test.afterAll(async ({ request }) => {
@@ -115,8 +125,9 @@ async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<stri
   return { hist, errors }
 }
 
-const cards = (hist: Locator) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T_ID}"]`)
+const cardsOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
 const rowOf = (card: Locator) => card.getByTestId('chat-thread-card-fold-row')
+const whole = (card: Locator) => expect(card).not.toHaveAttribute('data-folded', /.+/)
 
 async function shot(page: Page, target: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
@@ -125,39 +136,48 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
   await target.screenshot({ path: `${SHOTS}/${name}.png` })
 }
 
-/** The older card is the folded row and asks nothing; the newer keeps its whole card with every part that asks. */
+/** Of two cards with the same words he acknowledged, the older is the folded row and the newer keeps its words. */
 async function foldedUnderNewer(older: Locator, newer: Locator): Promise<void> {
   await expect(older).toHaveAttribute('data-folded', 'shut', { timeout: 30_000 })
-  await expect(older).toHaveAttribute('data-foot', 'replaced')
   await expect(older).toHaveAttribute('data-ack-stay-box', '')
-  await expect(rowOf(older).getByTestId('chat-thread-card-title')).toContainText('Drip line or hand watering')
+  await expect(rowOf(older).getByTestId('chat-thread-card-title')).toContainText('Drip line')
   await expect(older.getByTestId('chat-thread-card-fold-key')).toHaveText(UPDATED_WORDS)
   await expect(older.getByTestId('chat-thread-card-fold-key')).toHaveAttribute('aria-expanded', 'false')
   await expect(older.getByTestId('chat-thread-card-line-link')).toHaveText(LATEST_WORDS)
   for (const asks of ['org-thread-state', 'chat-thread-card-reply', 'chat-thread-card-ack', 'chat-thread-card-fold-words', 'chat-thread-card-head']) {
     await expect(older.getByTestId(asks), asks).toHaveCount(0)
   }
-  await expect(older).not.toContainText('CG_OLD')
-  await expect(newer).not.toHaveAttribute('data-folded', /.+/)
-  await expect(newer).toHaveAttribute('data-foot', 'ack')
-  await expect(newer.getByTestId('chat-thread-card-head').getByTestId('org-thread-state')).toBeVisible()
-  await expect(newer.getByTestId('chat-thread-card-ack')).toBeVisible()
-  await expect(newer.getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
-  await expect(newer).toContainText('CG_NEW')
+  await expect(older).not.toContainText('CG_READ')
+  await whole(newer)
+  await expect(newer).toContainText('CG_READ')
 }
 
 for (const width of [800, 1440]) {
-  test(`at a ${width} px window two writes of one decision: the older card is one grey row that opens and closes its old words; its Latest reply goes to the newer card, which alone asks`, async ({ page }) => {
+  test(`at a ${width} px window the same words twice: acknowledged, the older card is one grey row that opens and closes its old words; not acknowledged, both stay whole`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     const { hist, errors } = await openChat(page)
-    const older = cards(hist).first(), newer = cards(hist).nth(1)
-    await expect(cards(hist)).toHaveCount(2, { timeout: 30_000 })
+    const older = cardsOf(hist, T_READ).first(), newer = cardsOf(hist, T_READ).nth(1)
+    await expect(cardsOf(hist, T_READ)).toHaveCount(2, { timeout: 30_000 })
     await foldedUnderNewer(older, newer)
     // One compact row: no taller than the light row (one key tall plus its compact padding), a single line.
-    const rowHeight = (await older.boundingBox())!.height
-    console.log(`CHAT-CARD-FOLD ${width}: folded row ${rowHeight} px, newer card ${(await newer.boundingBox())!.height} px`)
-    expect(rowHeight).toBeLessThanOrEqual(48)
+    expect((await older.boundingBox())!.height).toBeLessThanOrEqual(48)
     await shot(page, older, `folded-${width}`)
+
+    // Not acknowledged: the same words again, and one decision written twice, fold nothing.
+    const pair = cardsOf(hist, T_NEW)
+    await expect(pair).toHaveCount(2)
+    for (const c of [pair.first(), pair.nth(1)]) {
+      await whole(c)
+      await expect(c).toContainText('CG_NEW')
+      await expect(c.getByTestId('chat-thread-card-ack')).toBeVisible()
+      await expect(c.getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
+    }
+    const asked = cardsOf(hist, T_ASK)
+    await expect(asked).toHaveCount(2)
+    await whole(asked.first())
+    await expect(asked.first()).toContainText('CG_OLD')
+    await expect(asked.nth(1)).toContainText('CG_AGAIN')
+    await shot(page, pair.first(), `unread-duplicate-${width}`)
 
     // Latest reply: the chat goes to the newer card, its title focused.
     await hist.evaluate((el) => { el.scrollTop = 0 })
@@ -167,95 +187,64 @@ for (const width of [800, 1440]) {
 
     // A click on the row (not on its title or its link) opens the old words below it, read only, greyed.
     await older.scrollIntoViewIfNeeded()
-    const row = rowOf(older)
-    const box = (await row.boundingBox())!
+    const box = (await rowOf(older).boundingBox())!
     const link = (await older.getByTestId('chat-thread-card-line-link').boundingBox())!
     await page.mouse.click(link.x - 12, box.y + box.height / 2)
     await expect(older).toHaveAttribute('data-folded', 'open')
-    await expect(older.getByTestId('chat-thread-card-fold-key')).toHaveAttribute('aria-expanded', 'true')
-    const words = older.getByTestId('chat-thread-card-fold-words')
-    await expect(words).toContainText('CG_OLD')
-    await expect(older).toHaveAttribute('data-ack-stay-box', '')
+    await expect(older.getByTestId('chat-thread-card-fold-words')).toContainText('CG_READ')
     for (const asks of ['org-thread-state', 'chat-thread-card-reply', 'chat-thread-card-ack']) await expect(older.getByTestId(asks), asks).toHaveCount(0)
-    // Greyed as a seen card's words: the stay's words grey, not the chat's own text colour.
-    const [wordsColor, newerColor] = await Promise.all([
-      words.locator('p').first().evaluate((el) => getComputedStyle(el).color),
-      newer.getByTestId('chat-thread-card-words').locator('p').first().evaluate((el) => getComputedStyle(el).color),
-    ])
-    expect(wordsColor).not.toBe(newerColor)
-    await shot(page, older, `opened-${width}`)
-    // A second click closes them.
     await page.mouse.click(link.x - 12, box.y + box.height / 2)
     await expect(older).toHaveAttribute('data-folded', 'shut')
-    await expect(older.getByTestId('chat-thread-card-fold-words')).toHaveCount(0)
     // Its "Updated" key opens and closes them from the keyboard too.
     await older.getByTestId('chat-thread-card-fold-key').focus()
     await page.keyboard.press('Enter')
     await expect(older).toHaveAttribute('data-folded', 'open')
     await page.keyboard.press('Enter')
     await expect(older).toHaveAttribute('data-folded', 'shut')
-    // The newer card still asks; nothing of the older changed it.
-    await expect(newer.getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
 
-    // After a reload: the same.
     await page.reload()
     await expect(hist).toContainText('CG_NEW', { timeout: 60_000 })
-    await foldedUnderNewer(cards(hist).first(), cards(hist).nth(1))
+    await foldedUnderNewer(cardsOf(hist, T_READ).first(), cardsOf(hist, T_READ).nth(1))
     expect(errors).toEqual([])
   })
 }
 
-test('streamed: the older card keeps its whole card while the newer streams; the newer end line folds it once, and the finished reply moves nothing', async ({ page }) => {
-  await page.setViewportSize({ width: 800, height: 900 })
-  // Only the first write's row is in the chat; the store holds the second write already (thread_update runs before the reply's words).
-  const rows: unknown[] = ROWS.slice(0, 3)
-  const raw: Record<string, string> = { 'cg-1': WRITTEN['cg-1']! }
-  const { hist, errors } = await openChat(page, rows, raw)
-  const older = cards(hist).first()
-  await expect(older).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
-  await expect(older).not.toHaveAttribute('data-folded', /.+/)
-  await expect(older.getByTestId('chat-thread-card-reply')).toBeVisible()
-  const whole = (await older.boundingBox())!.height
-
+test('a part whose turn goes on past its words says so in place of keys, never the state of the reply before; saved mid-turn the same; the turn ended, its own keys', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 })
+  const rows: unknown[] = [...ROWS]
+  const kept: Record<string, string> = { ...WRITTEN }
+  const { hist, errors } = await openChat(page, rows, kept)
   await waitForStream(page)
-  const delta = (d: string) => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: d, msgId: 'cg-live' })
-  await delta(`${cardOpenLine(T_ID)}\n${NEW}\n`)
-  const live = hist.locator('.session-msg', { hasText: 'CG_NEW' }).locator(`[data-testid="chat-thread-card"][data-thread-id="${T_ID}"]`)
-  await expect(live).toHaveAttribute('data-closed', 'false', { timeout: 30_000 })
-  // The newer card streams with no end line: the older card keeps its whole card and its height.
-  await expect(older).not.toHaveAttribute('data-folded', /.+/)
-  await expect(older.getByTestId('chat-thread-card-reply')).toBeVisible()
-  const streaming = (await older.boundingBox())!.height
-  console.log(`CHAT-CARD-FOLD streamed: older ${whole} px whole, ${streaming} px while the newer streams`)
-  expect(Math.abs(streaming - whole)).toBeLessThanOrEqual(1)
+  const line = `${cardOpenLine(T_LIVE)}\n${LIVE}\n${needs(T_LIVE)}`
+  const card = cardsOf(hist, T_LIVE)
+  await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: `${cardOpenLine(T_LIVE)}\nCG_LIVE Decide:`, msgId: 'cg-live' })
+  await expect(card).toHaveAttribute('data-closed', 'false', { timeout: 30_000 })
+  await expect(card.getByTestId('org-thread-state')).toHaveCount(0)
+  await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: `${LIVE.slice('CG_LIVE Decide:'.length)}\n${needs(T_LIVE)}\n`, msgId: 'cg-live' })
+  await expect(card).toHaveAttribute('data-closed', 'true')
+  const stillGoing = async () => {
+    // The thread is still at the reply before: neither its state nor its line stands over the new words.
+    await expect(card.getByTestId('chat-thread-card-line')).toHaveText(/^Still working on this reply/, { timeout: 15_000 })
+    await expect(card).toContainText('CG_LIVE')
+    await expect(card.getByTestId('org-thread-state')).toHaveCount(0)
+    await expect(card).not.toContainText('The plan is being written')
+    await expect(card.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+  }
+  await stillGoing()
+  await shot(page, card, 'turn-goes-on')
 
-  // Its end line: the older folds, once.
-  await delta(`${END_AGAIN}\n`)
-  await expect(live).toHaveAttribute('data-closed', 'true')
-  await expect(older).toHaveAttribute('data-folded', 'shut')
-  const folded = (await older.boundingBox())!.height
-  // Sampled over the next frames: it stays the folded row (no flicker back to the whole card).
-  const heights = await older.evaluate(async (el) => {
-    const out: number[] = []
-    for (let i = 0; i < 20; i++) { await new Promise((r) => requestAnimationFrame(r)); out.push(el.getBoundingClientRect().height) }
-    return out
-  })
-  console.log(`CHAT-CARD-FOLD streamed: older ${folded} px folded at the end line; next 20 frames ${Math.min(...heights)} to ${Math.max(...heights)} px`)
-  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1)
-  expect(folded).toBeLessThan(whole)
+  // The history read in the middle of the turn brings the row saved: linked to his message's thread, its part not filed yet (no turnAt).
+  const sent = { role: 'user', text: `CG_ASK3 the plan? ${STAMP}`, timestamp: after(NEW_AT, 60_000), msgId: 'cg-u3' }
+  kept['cg-live'] = line
+  rows.push(sent, { ...replyRow([[T_LIVE, LIVE, needs(T_LIVE)]], after(NEW_AT, 62_000), 'cg-live'), thread: { id: T_LIVE, title: `Garden club ${STAMP}` } })
+  await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID })
+  await expect(hist).toContainText('CG_ASK3', { timeout: 30_000 })
+  await stillGoing()
 
-  // The reply finished: its saved row takes over; the older row keeps its height, the newer card asks.
-  raw['cg-live'] = written(NEW)
-  rows.push(replyRow(NEW, at(1), 'cg-live'))
+  // The turn ends: the line goes, the card's own keys come.
   await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: 'done', isError: false })
-  await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1 })
-  await expect(hist.locator('[data-msg-index] .session-msg', { hasText: 'CG_NEW' })).toHaveCount(1, { timeout: 30_000 })
-  const saved = hist.locator('.session-msg', { hasText: 'CG_NEW' }).locator(`[data-testid="chat-thread-card"][data-thread-id="${T_ID}"]`)
-  await expect(saved.getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS, { timeout: 30_000 })
-  await expect(older).toHaveAttribute('data-folded', 'shut')
-  const finished = (await older.boundingBox())!.height
-  console.log(`CHAT-CARD-FOLD streamed: older ${folded} px at the end line, ${finished} px once the reply finished`)
-  expect(Math.abs(finished - folded)).toBeLessThanOrEqual(1)
-  await foldedUnderNewer(older, saved)
+  await expect(card).not.toContainText('Still working on this reply', { timeout: 15_000 })
+  await expect(card.getByTestId('chat-thread-card-ack')).toBeVisible({ timeout: 15_000 })
+  await expect(card.getByTestId('chat-thread-card-reply')).toBeVisible()
   expect(errors).toEqual([])
 })

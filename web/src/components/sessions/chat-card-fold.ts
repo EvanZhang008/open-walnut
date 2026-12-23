@@ -10,17 +10,14 @@
  * Acknowledge. A click on the row opens its old words below it, read only and greyed; a second click
  * closes them.
  *
- * The user's rule (2026-12-23): an older card folds only as a duplicate; a new reply on the same thread
- * never folds the one before it, read or not (he looked back at what he had asked, and the answer under it
- * was one grey row since a later update of the thread landed). Only what the
- * session itself says goes (the same day: a program never decides by itself to take words away). A duplicate
- * is (a) a card whose very words a newer card shows: the newer one takes its open box over (liveStandingOf;
- * the store filed the reply once, at the first row's time, so the rewrite's row reads it as filed before it);
- * or (b) a decision the session's own line says it asks again (decision="same") in the next card that asks,
- * once the older holds nothing open for him (no box he has not read: its standing is not
- * `ack`). Every other older card stays where it is with its own words and keys, grey once he read it. A
- * card's Acknowledge reads only what that card shows (its own box, or the identical one it took over),
- * never a folded card's box.
+ * The user's rule (2026-12-23): only his Acknowledge on a card may fold it, and then only as a duplicate, a card
+ * whose very words a newer card shows. A new reply on the same thread never folds the one before it, read or
+ * not (he looked back at what he had asked, and the answer under it was one grey row), and what he has not
+ * acknowledged never folds, the same words again too. The newer of two with the same words takes the open
+ * box over (liveStandingOf; the store filed the reply once, at the first row's time, so the rewrite's row
+ * reads it as filed before it), so his Acknowledge on either greys both. Every other older card stays where
+ * it is with its own words and keys, grey once he read it. A card's Acknowledge reads only what that card
+ * shows (its own box, or the identical one it took over), never a folded card's box.
  *
  * "A newer card drawn below" is read from the cards the chat draws (DrawnCards, one store per chat history),
  * never from the rows that wrote the thread (cardTimesOf counts a turn that wrote it with no card), and
@@ -40,7 +37,7 @@ import type { PartStanding } from './chat-thread-card-model';
  * still streaming is the chat's newest), whether its end line came, its words as drawn, and its standing
  * on the thread as it draws it (after any take-over, liveStandingOf; null: none yet).
  */
-export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean; /** Its part asks him a decision: `again` when its line says it is the same one as before (decision="same"). */ asks?: 'decision' | 'again'; /** The thread its line named (a merge since leaves it): "again" is said of that thread's decision alone. */ as?: string }
+export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean }
 
 /** The time a card's row stands at among the chat's cards: a row still streaming is below every saved one. Pure. */
 export function drawnAtOf(rowAt: string, streaming: boolean): number {
@@ -72,20 +69,14 @@ const flat = (text: string | undefined) => (text ?? '').replace(/\s+/gu, ' ').tr
 /** Two cards show the very same words. Pure. */
 export const sameWords = (a: string | undefined, b: string | undefined): boolean => !!flat(a) && flat(a) === flat(b);
 
-/** A card holds something open for him: a box he has not read (`ack`). A light row asks nothing, whatever its standing. Pure. */
-export function holdsOpen(standing: PartStanding | null | undefined, light: boolean): boolean {
-  return !light && standing?.foot === 'ack';
-}
-
 /**
- * Whether a card folds under a newer card of its thread drawn below (`newer`): only as a duplicate, never
- * for being older. One of them shows its very words (that card took its box over), or it asks a decision, holds
- * nothing open for him, and the next card that asks says it is that one again (its session's word, `asks`):
- * never judged from the words here. The user's rule (2026-12-23). Pure.
+ * Whether a card folds under a newer card of its thread drawn below (`newer`): only once he pressed Acknowledge on
+ * it (`acked`: his mark on this very card), and only as a duplicate, where one of them shows its very words. What he has not acknowledged
+ * stays whole, a duplicate too, and a card never folds for being older (2026-12-23, the user, paraphrased:
+ * why does a card I have not read fold; only my Acknowledge may fold one). Pure.
  */
-export function foldsUnder(own: { standing: PartStanding | null | undefined; light: boolean; words: string; asks?: DrawnCard['asks']; as?: string }, newer: readonly DrawnCard[]): boolean {
-  if (newer.some((n) => sameWords(n.words, own.words))) return true;
-  return !!own.asks && !holdsOpen(own.standing, own.light) && newer.find((n) => n.asks && n.as === own.as)?.asks === 'again';
+export function foldsUnder(own: { acked: boolean; words: string }, newer: readonly DrawnCard[]): boolean {
+  return own.acked && newer.some((n) => sameWords(n.words, own.words));
 }
 
 /**
@@ -179,7 +170,7 @@ export function cardAsksOf(folded: boolean, decides = false): CardAsks {
 function sigOf(c: DrawnCard): string {
   const s = c.standing;
   const a = s?.answer;
-  return [c.thread, c.at, c.closed, !!c.light, c.asks ?? '', c.as ?? '', flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
+  return [c.thread, c.at, c.closed, !!c.light, flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
 }
 
 /**
@@ -231,6 +222,9 @@ export function drawnCardsStore(): DrawnCards {
 /** The chat history's drawn cards (SessionChatHistory); none: no card folds (a chat drawn elsewhere looks as before). */
 export const DrawnCardsContext = createContext<DrawnCards | null>(null);
 
+/** While a turn runs, the saved rows of the newest turn, by message id (SessionChatHistory); null: no turn runs. */
+export const TurnRunningContext = createContext<ReadonlySet<string> | null>(null);
+
 /** What a card hears of its thread's other finished cards in the chat: the newer ones below, and the older ones above. */
 export interface ThreadCardsDrawn { newer: readonly DrawnCard[]; older: readonly DrawnCard[] }
 const NONE: ThreadCardsDrawn = { newer: [], older: [] };
@@ -272,13 +266,11 @@ export function usePutDrawnCard(store: DrawnCards | null, key: string, card: Dra
   const words = card?.words;
   const standing = card?.standing;
   const light = !!card?.light;
-  const asks = card?.asks;
-  const as = card?.as;
   useLayoutEffect(() => {
     if (!store) return undefined;
-    store.set(key, thread ? { thread, at, closed, words, standing, light, ...(asks ? { asks, as } : {}) } : null);
+    store.set(key, thread ? { thread, at, closed, words, standing, light } : null);
     return undefined;
-  }, [store, key, thread, at, closed, words, standing, light, asks, as]);
+  }, [store, key, thread, at, closed, words, standing, light]);
   useLayoutEffect(() => () => { store?.set(key, null); }, [store, key]);
 }
 

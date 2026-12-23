@@ -2,7 +2,7 @@
  * The answer right under his message keeps its words when later updates of the same thread land below
  * (web/src/components/sessions/chat-card-fold.ts foldsUnder). 2026-12-23, the user, paraphrased: he asked,
  * the answer came, minutes later another update of that thread came, and when he looked back the answer
- * under his question was one grey row. A new reply never folds the one before it; only the same words do.
+ * under his question was one grey row. A new reply never folds the one before it, nor do the same words again: only his Acknowledge may.
  * The chat's rows are mocked over a real lead task. Invented garden data only.
  */
 import fs from 'node:fs'
@@ -87,9 +87,11 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await page.setViewportSize({ width, height })
     const cards: Locator = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T_ID}"]`)
     await expect(cards).toHaveCount(4, { timeout: 30_000 })
-    // The one written twice folds: proof that the fold ran before the others are read.
-    await expect(cards.nth(2)).toHaveAttribute('data-folded', 'shut', { timeout: 30_000 })
-    await expect(cards.nth(2)).not.toContainText('AS_THIRD')
+    // The newest asks for his Acknowledge: the store is read, so every card has its standing by now.
+    await expect(cards.nth(3).getByTestId('chat-thread-card-ack')).toBeVisible({ timeout: 30_000 })
+    // The one written twice is not acknowledged: it stays whole too.
+    await expect(cards.nth(2)).not.toHaveAttribute('data-folded', /.+/)
+    await expect(cards.nth(2)).toContainText('AS_THIRD')
     await expect(cards.nth(1)).not.toHaveAttribute('data-folded', /.+/)
     await expect(cards.nth(1)).toContainText('AS_SECOND')
     await expect(cards.first()).not.toHaveAttribute('data-folded', /.+/)

@@ -1,5 +1,5 @@
 /**
- * One live card per thread in one chat (experiment threads_chat_cards; web/src/components/sessions/chat-card-fold.ts).
+ * Two cards of one thread in one chat (experiment threads_chat_cards; web/src/components/sessions/chat-card-fold.ts).
  * 2026-12-16 QA on production: one decision drawn as two identical white "Needs you" cards, each with
  * Acknowledge, after a Stop hook refused the reply and the session wrote it again in the same turn; and two
  * cards of one thread from two replies, the older one white with its keys. The user (12-15, paraphrased):
@@ -8,10 +8,9 @@
  *  - A refused reply and its rewrite in one turn, the decision filed as the thread's summary: both cards
  *    found the one box (`ack`). The refused reply comes before the turn's answer, so it sits in the turn's
  *    "Worked for" fold (fold-rows.ts joinsQuiet; live too, turn-shape.ts watchedTurn): the chat shows ONE
- *    card, the rewrite's, and it alone asks. Opened, the fold shows the refused reply as one Note line
+ *    card, the rewrite's. Opened, the fold shows the refused reply as one Note line
  *    (StepRows.tsx FoldedWordsRow: words before the answer, the whole text a click away), still no second
- *    card; opened too, it draws the refused card as the grey row with no keys under the rewrite (a true
- *    duplicate, chat-card-fold.ts foldsUnder).
+ *    card; opened too, the refused card is whole beside the rewrite (not acknowledged, so never folded).
  *    His Acknowledge greys it; after a reload its Undo is still there (within SEEN_UNDO_MS of the press),
  *    and the Undo brings it back white with its Acknowledge.
  *  - The same, filed as the answer to his message at the refused row's time: the rewrite read it as filed
@@ -33,7 +32,6 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view'
-import { UPDATED_WORDS } from '../../../web/src/components/sessions/chat-thread-card-model'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -171,9 +169,9 @@ async function openNoteOf(hist: Locator, msgId: string, words: string): Promise<
 /**
  * A refused reply and its rewrite: while the turn's fold is shut the chat draws one card, the rewrite's,
  * with the keys. Opened, the fold shows the refused reply as a Note line, still one card; the Note opened,
- * it draws the refused one as the folded row with no keys; the newer alone carries them.
+ * it draws the refused one whole too, not acknowledged and so not folded (the user, 2026-12-23).
  */
-async function oneLive(hist: Locator, id: string, words: string, refusedId: string): Promise<{ older: Locator; newer: Locator }> {
+async function refusedAndRewrite(hist: Locator, id: string, words: string, refusedId: string): Promise<{ older: Locator; newer: Locator }> {
   const cards = cardsOf(hist, id)
   await expect(cards).toHaveCount(1, { timeout: 30_000 })
   await expect(cards.first()).not.toHaveAttribute('data-folded', /.+/)
@@ -186,35 +184,31 @@ async function oneLive(hist: Locator, id: string, words: string, refusedId: stri
   await openNoteOf(hist, refusedId, words)
   await expect(cards).toHaveCount(2, { timeout: 30_000 })
   const older = cards.first(), newer = cards.nth(1)
-  await expect(older).toHaveAttribute('data-folded', 'shut', { timeout: 30_000 })
-  await expect(older.getByTestId('chat-thread-card-fold-key')).toHaveText(UPDATED_WORDS)
-  for (const asks of ['org-thread-state', 'chat-thread-card-reply', 'chat-thread-card-ack', 'chat-thread-card-head']) {
-    await expect(older.getByTestId(asks), asks).toHaveCount(0)
+  for (const c of [older, newer]) {
+    await expect(c).not.toHaveAttribute('data-folded', /.+/)
+    await expect(c).toContainText(words)
+    // One box: the rewrite takes the refused card's over where the store filed it there.
+    await expect(c).toHaveAttribute('data-foot', 'ack')
+    await expect(c.getByTestId('chat-thread-card-ack')).toBeVisible()
+    await expect(c.getByTestId('chat-thread-card-reply')).toBeVisible()
   }
-  await expect(newer).not.toHaveAttribute('data-folded', /.+/)
-  await expect(newer).toContainText(words)
-  await expect(newer.getByTestId('chat-thread-card-ack')).toBeVisible()
-  await expect(newer.getByTestId('chat-thread-card-reply')).toBeVisible()
-  // The decision is asked once: one Acknowledge and one Reply for the thread in the whole chat.
-  await expect(cards.getByTestId('chat-thread-card-ack')).toHaveCount(1)
-  await expect(cards.getByTestId('chat-thread-card-reply')).toHaveCount(1)
   return { older, newer }
 }
 
-test('a reply a Stop hook refused and its rewrite, filed as the summary: one live card; its Acknowledge keeps its Undo through a reload, and the Undo brings it back', async ({ page }) => {
+test('a reply a Stop hook refused and its rewrite, filed as the summary: his Acknowledge greys both and keeps its Undo through a reload; the Undo brings both back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const { rows, written: raw } = turnRows(T_SUM, SUM, 'SUM')
   const { hist, errors } = await openChat(page, rows, raw, 'OL_ASK_SUM')
-  const { older, newer } = await oneLive(hist, T_SUM, SUM, 'ol-SUM-1')
-  // Both found the one box: each card's own standing is `ack`; only the newer asks.
-  await expect(older).toHaveAttribute('data-foot', 'ack')
-  await expect(newer).toHaveAttribute('data-foot', 'ack')
+  const { older, newer } = await refusedAndRewrite(hist, T_SUM, SUM, 'ol-SUM-1')
   await shot(page, hist.locator('.session-msg', { hasText: 'OL_SUM' }).last(), 'refused-rewrite-summary')
 
   await newer.getByTestId('chat-thread-card-ack').click()
   await expect(newer).toHaveAttribute('data-ack-stay-box', '')
   await expect(newer).toHaveAttribute('data-foot', 'read', { timeout: 15_000 })
   await expect(newer.getByTestId('thread-ack-stay-undo')).toBeVisible({ timeout: 15_000 })
+  // One box: the refused one is grey too, in place. He pressed nothing on it, so it does not fold.
+  await expect(older).toHaveAttribute('data-ack-stay-box', '', { timeout: 15_000 })
+  await expect(older).not.toHaveAttribute('data-folded', /.+/)
   // A reload within SEEN_UNDO_MS of the press: the Undo is still there (the server's record of the press).
   await page.reload()
   await expect(hist).toContainText('OL_SUM', { timeout: 60_000 })
@@ -225,22 +219,20 @@ test('a reply a Stop hook refused and its rewrite, filed as the summary: one liv
   await expect(again).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
   await expect(again).toHaveAttribute('data-ack-stay-box', '')
   await expect(again.getByTestId('thread-ack-stay-undo')).toBeVisible()
-  await expect(cardsOf(hist, T_SUM).first()).toHaveAttribute('data-folded', 'shut')
   await again.getByTestId('thread-ack-stay-undo').click()
   await expect(again).not.toHaveAttribute('data-ack-stay-box', '', { timeout: 15_000 })
   await expect(again).toHaveAttribute('data-foot', 'ack', { timeout: 15_000 })
   await expect(again.getByTestId('chat-thread-card-ack')).toBeVisible()
+  await expect(cardsOf(hist, T_SUM).first()).not.toHaveAttribute('data-folded', /.+/)
   expect(errors).toEqual([])
 })
 
-test('a refused reply and its rewrite, filed as the answer at the refused row\'s time: the rewrite takes the box over and alone asks (the order QA saw inverted)', async ({ page }) => {
+test('a refused reply and its rewrite, filed as the answer at the refused row\'s time: the rewrite takes the box over (the order QA saw inverted)', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 })
   const { rows, written: raw } = turnRows(T_ANS, ANS, 'ANS')
   const { hist, errors } = await openChat(page, rows, raw, 'OL_ASK_ANS')
-  const { older, newer } = await oneLive(hist, T_ANS, ANS, 'ol-ANS-1')
-  await expect(older).toHaveAttribute('data-foot', 'ack')
+  const { newer } = await refusedAndRewrite(hist, T_ANS, ANS, 'ol-ANS-1')
   // The rewrite's own standing was "updated"; it took over the older card's box with the very same words.
-  await expect(newer).toHaveAttribute('data-foot', 'ack')
   await expect(newer.getByTestId('chat-thread-card-ack')).not.toHaveAttribute('data-seen-mark', /.*/)
   await shot(page, hist.locator('.session-msg', { hasText: 'OL_ANS' }).last(), 'refused-rewrite-answer')
   expect(errors).toEqual([])

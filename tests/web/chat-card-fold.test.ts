@@ -1,8 +1,7 @@
 /**
- * An older chat card of a thread folds to one grey row once a newer card of the thread that says the same
- * again is drawn below it with its end line (web/src/components/sessions/chat-card-fold.ts; 2026-12-15, the
- * user, paraphrased: why is the same card there twice; he answered on the older of two whole cards of one
- * decision). A new reply that says something else folds nothing (2026-12-23). A guard fails
+ * An older chat card of a thread he acknowledged folds to one grey row once a newer card of the thread that
+ * says the same again is drawn below it with its end line (web/src/components/sessions/chat-card-fold.ts). What
+ * he has not acknowledged never folds, and a new reply that says something else folds nothing (2026-12-23). A guard fails
  * when a card that is not its thread's newest would draw a state head, a Reply or an Acknowledge; the
  * hook is mounted for real (linkedom and the web app's own React), so the order cards register in, a
  * newer card still streaming and one leaving are read as the chat reads them. Invented garden data.
@@ -36,35 +35,24 @@ describe('a card folds under a newer card of its thread', () => {
 
   it('the card folds through foldsUnder alone, with the standing it draws (2026-12-16: two white cards of one decision, both `ack`)', () => {
     const src = read('chat-thread-card.tsx')
-    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words, \.\.\.\(asksNow \? \{ asks: asksNow, as: piece\.thread \} : \{\}\) \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\) \|\| replyStays \|\| reply\.waits \|\| writing \|\| \(asksIt && \(decides \|\| decided\)\)\);/)
+    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ acked: standing\?\.foot !== 'ack' && mark\?\.by === HUMAN_BY, words \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\) \|\| \(!!mark && now - Date\.parse\(mark\.at\) < SEEN_UNDO_MS\) \|\| replyStays \|\| reply\.waits/)
     expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
   })
 })
 
-describe('an older card folds only as a duplicate (the user\'s rule, 2026-12-23: he looked back at his question and its answer was gone)', () => {
+describe('only his Acknowledge folds a card, and only a duplicate (the user\'s rule, 2026-12-23)', () => {
   const FIRST = 'The bed was watered twice.'
-  const FEET: PartFoot[] = ['ack', 'read', 'replaced', 'updated', 'kept', 'missing']
-  const newer = (words: string, more: Partial<DrawnCard> = {}): DrawnCard => ({ thread: BED, at: T1, closed: true, words, ...more })
-  const folds = (foot: PartFoot, below: DrawnCard[], more: { asks?: DrawnCard['asks']; light?: boolean } = {}) =>
-    foldsUnder({ standing: { answer: null, foot }, light: false, words: FIRST, ...more }, below)
+  const newer = (words: string): DrawnCard => ({ thread: BED, at: T1, closed: true, words })
 
-  it('a new reply on the thread never folds it, read or not, a one-line progress card neither', () => {
-    for (const foot of FEET) for (const light of [false, true]) {
-      expect(folds(foot, [newer('One timer is off now.')], { light }), `${foot} ${light}`).toBe(false)
-      expect(folds(foot, [newer('One timer is off now.', { asks: 'again' })], { light }), `${foot} ${light}: a decision below`).toBe(false)
-    }
+  it('what he has not acknowledged never folds, the very same words again too', () => {
+    expect(foldsUnder({ acked: false, words: FIRST }, [newer(FIRST)])).toBe(false)
+    expect(foldsUnder({ acked: false, words: FIRST }, [newer('One timer is off now.')])).toBe(false)
   })
 
-  it('the same words again fold it; a decision once he read or answered it, only when the next ask says it is that one again', () => {
-    const first = { asks: 'decision' as const }
-    for (const foot of FEET) {
-      expect(folds(foot, [newer(`${FIRST} `)]), foot).toBe(true)
-      expect(folds(foot, [newer('Asked again with the price.', { asks: 'again' })], first), foot).toBe(foot !== 'ack')
-      expect(folds(foot, [newer('Where does the timer hang?', { asks: 'decision' })], first), `${foot}: another decision`).toBe(false)
-    }
-    expect(folds('read', [newer('One timer is off now.')], first), 'answered below, not asked again').toBe(false)
-    expect(folds('read', [newer('Asked again.', { asks: 'again', as: HEDGE })], first), 'said of a thread merged in since').toBe(false)
-    expect(folds('read', [newer('Where does it hang?', { asks: 'decision' }), newer('Where, once more?', { asks: 'again' })], first), 'again is of the one between them').toBe(false)
+  it('acknowledged, it folds under the same words and under nothing else', () => {
+    expect(foldsUnder({ acked: true, words: FIRST }, [newer(`${FIRST} `)])).toBe(true)
+    expect(foldsUnder({ acked: true, words: FIRST }, [newer('One timer is off now.')])).toBe(false)
+    expect(foldsUnder({ acked: true, words: FIRST }, [])).toBe(false)
   })
 })
 
