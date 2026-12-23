@@ -29,7 +29,11 @@
 #   DISK_FLOOR_STOP_GB  (11) while the command runs: under it, the command is stopped. The Walnut
 #                       server warns of a full disk at 10 GiB and stops writing under 5 GiB.
 #   DISK_FLOOR_START_GB (13) to start, plus --need-gb (what this run itself may write).
-# The same floors as the maintainer's Mac run queue (a run starts with 13 GiB, stops under 11), and
+# A machine may set a line of its own for both, in one file every test and recording on it reads:
+# ~/.config/walnut/disk-floor.env (WALNUT_DISK_FLOOR_ENV names another), with lines
+# DISK_FLOOR_START_GB=N and DISK_FLOOR_STOP_GB=N. Order: the environment, that file, the default.
+# It is read, never sourced; a line that is no whole number is as if it were not there.
+# The defaults are the same floors as the maintainer's Mac run queue has without that file, and
 # as src/core/disk-reserve.ts, which Walnut's own heavy temporary writers go through (a restore
 # drill, a test server on a copy of the data dir).
 # The ledger (shared with src/core/disk-reserve.ts): a run writes one line, its pid and its
@@ -83,8 +87,9 @@ while [ $# -gt 0 ]; do
 done
 int() { case $1 in ''|*[!0-9]*) echo "$2" ;; *) echo "$1" ;; esac; }
 need=$(int "$need" 0)
-stop_gb=$(int "${DISK_FLOOR_STOP_GB:-}" 11)
-start_gb=$(( $(int "${DISK_FLOOR_START_GB:-}" 13) + need ))
+line() { sed -n "s/^$1=\([0-9][0-9]*\)[[:space:]]*\$/\1/p" "${WALNUT_DISK_FLOOR_ENV:-${HOME:-}/.config/walnut/disk-floor.env}" 2>/dev/null | tail -1; }
+stop_gb=$(int "${DISK_FLOOR_STOP_GB:-}" "$(int "$(line DISK_FLOOR_STOP_GB)" 11)")
+start_gb=$(( $(int "${DISK_FLOOR_START_GB:-}" "$(int "$(line DISK_FLOOR_START_GB)" 13)") + need ))
 grace=$(int "${DISK_FLOOR_GRACE_S:-}" 20)
 join_s=$(int "${DISK_FLOOR_GUARD_JOIN_S:-}" 30)
 phys_mib=$(( $(int "$(sysctl -n hw.memsize 2>/dev/null)" 0) / 1048576 ))

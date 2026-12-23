@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { diskStopReason, reserveDisk, type ReserveResult } from '../core/disk-reserve.js'
+import { diskStopReason, freeBytesAt, reserveDisk, testRunFloors, type ReserveResult } from '../core/disk-reserve.js'
 import { canClone, copyCapBytes, measureTopLevel } from './ephemeral-snapshot-copy.js'
 import { SNAPSHOT_SQLITE_INDEXES, snapshotSqliteStores } from './ephemeral-snapshot-stores.js'
 import { snapshotFilter } from './ephemeral-snapshot.js'
@@ -45,7 +45,8 @@ export function ephemeralNeedBytes(home: string, opts: { clone?: boolean; tmpRoo
 
 /** The launcher's reservation, before the copy is made in `tmpRoot`. */
 export function reserveEphemeralDisk(home: string, tmpRoot: string): Promise<ReserveResult> {
-  return reserveDisk({ path: tmpRoot, needBytes: ephemeralNeedBytes(home, { tmpRoot }), label: EPHEMERAL_DISK_LABEL })
+  const { startBytes, stopBytes } = testRunFloors()
+  return reserveDisk({ path: tmpRoot, needBytes: ephemeralNeedBytes(home, { tmpRoot }), label: EPHEMERAL_DISK_LABEL, floorBytes: startBytes, stopBytes })
 }
 
 /** How often a running test server reads the disk against the stop floor. */
@@ -58,7 +59,7 @@ export const EPHEMERAL_DISK_CHECK_MS = 30_000
 export function watchEphemeralDisk(snapshotDir: string, stop: (reason: string) => void, everyMs = EPHEMERAL_DISK_CHECK_MS): () => void {
   let done = false
   const t = setInterval(() => {
-    void diskStopReason(snapshotDir, 'This test server').then((why) => { if (why && !done) { done = true; stop(why) } })
+    void diskStopReason(snapshotDir, 'This test server', freeBytesAt, testRunFloors().stopBytes).then((why) => { if (why && !done) { done = true; stop(why) } })
   }, everyMs)
   t.unref?.()
   return () => { done = true; clearInterval(t) }

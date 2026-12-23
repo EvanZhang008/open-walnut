@@ -13,8 +13,9 @@
  *  - To start, a writer needs DISK_FLOOR_START_GB (13 GiB) plus what it expects to write, on top
  *    of what the other running writers on the same volume reserved and have not written yet.
  *  - While it runs, it ends itself once the disk falls under DISK_FLOOR_STOP_GB (11 GiB).
- *  - One kind of writer passes a floor of its own (floorBytes): a git gc, which gives space back when
- *    it ends (integrations/git-repack-room.ts).
+ *  - A writer may pass a floor of its own (floorBytes, stopBytes): a git gc, which gives space back
+ *    when it ends (integrations/git-repack-room.ts), and a test server, which keeps to the line this
+ *    machine sets for its tests (testRunFloors; commands/ephemeral-disk.ts).
  *  - It removes its temporary data when it ends (each writer's own code), and its ledger line goes
  *    with it; the line of a writer that was killed is skipped once its process is gone.
  *
@@ -48,6 +49,20 @@ const int = (v: string | undefined, d: number): number => (v && /^\d+$/.test(v) 
 export const stopFloorBytes = (): number => int(process.env.DISK_FLOOR_STOP_GB, 11) * GiB;
 /** To start, a writer needs this plus what it expects to write (GiB). */
 export const startFloorBytes = (): number => int(process.env.DISK_FLOOR_START_GB, 13) * GiB;
+
+/**
+ * The floors of a test run on this machine: the environment, then the machine's own line for its
+ * tests and recordings (~/.config/walnut/disk-floor.env, the file scripts/lib/disk-floor.sh reads),
+ * then the defaults above. Never for a writer the product needs (a restore drill, a git gc): those
+ * keep startFloorBytes and stopFloorBytes, whatever line a machine sets for its tests.
+ */
+export function testRunFloors(): { startBytes: number; stopBytes: number } {
+  let text = '';
+  try { text = fs.readFileSync(process.env.WALNUT_DISK_FLOOR_ENV || path.join(os.homedir(), '.config', 'walnut', 'disk-floor.env'), 'utf8') } catch { /* no line set on this machine */ }
+  const line = (name: string): string | undefined => [...text.matchAll(new RegExp(`^${name}=(\\d+)\\s*$`, 'gm'))].at(-1)?.[1];
+  const floor = (name: string, d: number): number => int(process.env[name], int(line(name), d)) * GiB;
+  return { startBytes: floor('DISK_FLOOR_START_GB', 13), stopBytes: floor('DISK_FLOOR_STOP_GB', 11) };
+}
 
 /** Where the ledger lives: shared by every process of this user, whatever its data dir. */
 export function reserveDir(): string {
@@ -161,6 +176,8 @@ export interface ReserveOptions {
    * disks too (a git gc: integrations/git-repack-room.ts). Default: the start floor.
    */
   floorBytes?: number;
+  /** The free space under which it ends itself while it runs. Default: the stop floor. */
+  stopBytes?: number;
   /** Tests: the free bytes (a fake small disk). */
   freeBytes?: (dir: string) => Promise<number | null>;
   /** Tests: the ledger's folder. */
@@ -173,11 +190,11 @@ export interface ReserveOptions {
  * Why a writer that is running must stop now: the disk where it writes fell under the stop floor.
  * Null while there is room, or when the free space cannot be read.
  */
-export async function diskStopReason(where: string, label: string, readFree: (dir: string) => Promise<number | null> = freeBytesAt): Promise<string | null> {
+export async function diskStopReason(where: string, label: string, readFree: (dir: string) => Promise<number | null> = freeBytesAt, floor = stopFloorBytes()): Promise<string | null> {
   if (noFloorHere(readFree)) return null;
   const f = await readFree(where);
-  if (f === null || f >= stopFloorBytes()) return null;
-  return `${label} was stopped: the disk fell to ${gb(f)} free while it ran, under the ${gb(stopFloorBytes())} floor a run keeps (the Walnut server stops writing under 5 GiB); free space and run it again`;
+  if (f === null || f >= floor) return null;
+  return `${label} was stopped: the disk fell to ${gb(f)} free while it ran, under the ${gb(floor)} floor a run keeps (the Walnut server stops writing under 5 GiB); free space and run it again`;
 }
 
 /** No floor: a CI runner's own disk (a reading handed in is judged everywhere). */
@@ -215,7 +232,7 @@ export async function reserveDisk(opts: ReserveOptions): Promise<ReserveResult> 
   if (!dev) { try { dev = (await fsp.stat(path.dirname(opts.path))).dev } catch { /* no volume id: counted with every writer */ } }
   const need = Math.max(0, Math.round(opts.needBytes));
   const floor = opts.floorBytes ?? startFloorBytes();
-  const stopReason = () => diskStopReason(opts.path, opts.label, readFree);
+  const stopReason = () => diskStopReason(opts.path, opts.label, readFree, opts.stopBytes);
   const pid = opts.pid ?? process.pid;
   const file = path.join(dir, `${pid}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.res`);
   const lineFor = (p: number) => [p, need, free ?? 0, dev, Date.now(), opts.label.replace(/[\t\n]/g, ' ')].join('\t');

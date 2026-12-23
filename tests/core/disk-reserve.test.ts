@@ -10,8 +10,8 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { diskStopReason, outstandingBytes, readReservations, reserveDisk } from '../../src/core/disk-reserve.js'
-import { ephemeralNeedBytes, EPHEMERAL_RUN_BYTES } from '../../src/commands/ephemeral-disk.js'
+import { diskStopReason, outstandingBytes, readReservations, reserveDisk, startFloorBytes, stopFloorBytes, testRunFloors } from '../../src/core/disk-reserve.js'
+import { ephemeralNeedBytes, EPHEMERAL_RUN_BYTES, reserveEphemeralDisk } from '../../src/commands/ephemeral-disk.js'
 
 const GiB = 1024 ** 3
 const FLOOR_SH = path.resolve(import.meta.dirname, '../../scripts/lib/disk-floor.sh')
@@ -20,7 +20,7 @@ let root: string
 let ledger: string
 let free: number
 const disk = async (): Promise<number> => free
-const saved = { start: process.env.DISK_FLOOR_START_GB, stop: process.env.DISK_FLOOR_STOP_GB, gha: process.env.GITHUB_ACTIONS }
+const saved = { start: process.env.DISK_FLOOR_START_GB, stop: process.env.DISK_FLOOR_STOP_GB, gha: process.env.GITHUB_ACTIONS, line: process.env.WALNUT_DISK_FLOOR_ENV }
 const kids: ChildProcess[] = []
 
 beforeEach(() => {
@@ -33,7 +33,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const k of kids.splice(0)) k.kill('SIGKILL')
-  for (const [k, v] of [['DISK_FLOOR_START_GB', saved.start], ['DISK_FLOOR_STOP_GB', saved.stop], ['GITHUB_ACTIONS', saved.gha]] as const) {
+  for (const [k, v] of [['DISK_FLOOR_START_GB', saved.start], ['DISK_FLOOR_STOP_GB', saved.stop], ['GITHUB_ACTIONS', saved.gha], ['WALNUT_DISK_FLOOR_ENV', saved.line]] as const) {
     if (v === undefined) delete process.env[k]; else process.env[k] = v
   }
   fs.rmSync(root, { recursive: true, force: true })
@@ -57,6 +57,43 @@ async function endWriters(): Promise<void> {
 
 const reserve = (needGb: number, label: string, extra: { pid?: number } = {}) =>
   reserveDisk({ path: root, needBytes: needGb * GiB, label, freeBytes: disk, dir: ledger, ...extra })
+
+describe("a machine's own disk line for its test runs (disk-floor.env)", () => {
+  const setLine = (text: string): void => {
+    process.env.WALNUT_DISK_FLOOR_ENV = path.join(root, 'disk-floor.env')
+    fs.writeFileSync(process.env.WALNUT_DISK_FLOOR_ENV, text)
+    delete process.env.DISK_FLOOR_START_GB
+    delete process.env.DISK_FLOOR_STOP_GB
+  }
+  const sh = (args: string[], freeGb: number) => {
+    fs.writeFileSync(path.join(root, 'free'), String(freeGb * 1024))
+    return spawnSync('bash', [FLOOR_SH, ...args, '--path', root], { encoding: 'utf8', env: { ...process.env, DISK_FLOOR_FREE_MIB_FILE: path.join(root, 'free'), WALNUT_DISK_RESERVE_DIR: ledger } })
+  }
+
+  it('moves the scripts and the test servers to it, and no writer the product needs', () => {
+    setLine('# this machine\nDISK_FLOOR_START_GB=28\nDISK_FLOOR_STOP_GB=27\n')
+    expect(testRunFloors()).toEqual({ startBytes: 28 * GiB, stopBytes: 27 * GiB })
+    expect([startFloorBytes(), stopFloorBytes()]).toEqual([13 * GiB, 11 * GiB])
+    expect([sh(['--check', '--need-gb', '2'], 29).status, sh(['--check', '--need-gb', '2'], 30).status]).toEqual([75, 0])
+    expect([sh(['--stop-check'], 26).status, sh(['--stop-check'], 27).status]).toEqual([75, 0])
+  })
+
+  it('gives way to the environment, and changes nothing when it is missing or no number', () => {
+    setLine('DISK_FLOOR_START_GB=$(touch ran)\nDISK_FLOOR_STOP_GB=x\n')
+    expect(testRunFloors()).toEqual({ startBytes: 13 * GiB, stopBytes: 11 * GiB })
+    expect([sh(['--check'], 12).status, sh(['--check'], 13).status, sh(['--stop-check'], 11).status]).toEqual([75, 0, 0])
+    setLine('DISK_FLOOR_START_GB=28\nDISK_FLOOR_STOP_GB=28\n')
+    process.env.DISK_FLOOR_START_GB = '5'
+    process.env.DISK_FLOOR_STOP_GB = '3'
+    expect(testRunFloors()).toEqual({ startBytes: 5 * GiB, stopBytes: 3 * GiB })
+    expect([sh(['--check'], 5).status, sh(['--stop-check'], 3).status]).toEqual([0, 0])
+  })
+
+  it('refuses a test server on a copy of the data under it', async () => {
+    setLine('DISK_FLOOR_START_GB=1000000\nDISK_FLOOR_STOP_GB=28\n')
+    expect(await reserveEphemeralDisk(root, root)).toMatchObject({ ok: false, reason: expect.stringContaining('a run needs 1000000.0 GiB plus') })
+  })
+})
 
 describe('a heavy temporary writer reserves its room under the disk floor', () => {
   it('starts with the floor plus its need, and is refused one byte short, with the reason', async () => {
