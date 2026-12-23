@@ -92,16 +92,30 @@ export function useReadToEnd(thread: string, ack: { id: string; at: string } | n
     const z = last.current;
     if (!key || !a || !z || read.has(key)) return undefined;
     const seen = { a: false, z: false };
-    const o = new IntersectionObserver((hits) => {
-      for (const h of hits) if (h.isIntersecting) seen[h.target === a ? 'a' : 'z'] = true;
-      if (!seen.a || !seen.z) return;
-      o.disconnect();
-      read.add(key);
-      for (const f of listeners) f();
-    }, { root: scrollerOf(a as HTMLElement), rootMargin: covered(a as HTMLElement) });
-    o.observe(a);
-    o.observe(z);
-    return () => o.disconnect();
+    // In the list's clear part, and in the window too: hidden Home moves its lists away whole
+    // (utils/home-away.ts), so in the list alone a line there stays in sight while he is on another page.
+    const list = scrollerOf(a as HTMLElement);
+    const roots = list ? [list, null] : [null];
+    const within = roots.map(() => ({ a: false, z: false }));
+    const watches: IntersectionObserver[] = [];
+    const stop = () => { for (const o of watches) o.disconnect(); };
+    roots.forEach((root, i) => {
+      const o = new IntersectionObserver((hits) => {
+        for (const h of hits) {
+          const end = h.target === a ? 'a' : 'z';
+          within[i]![end] = h.isIntersecting;
+          if (within.every((w) => w[end])) seen[end] = true;
+        }
+        if (!seen.a || !seen.z || read.has(key)) return;
+        stop();
+        read.add(key);
+        for (const f of listeners) f();
+      }, { root, rootMargin: root === list ? covered(a as HTMLElement) : '0px' });
+      watches.push(o);
+      o.observe(a);
+      o.observe(z);
+    });
+    return stop;
   }, [key, first, last]);
 }
 
