@@ -85,7 +85,11 @@
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card > :not(.ask-card-answer),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list :is(.ask-card-tools, .org-thread-held-ask > :not(.ask-card)),
 .session-top:is([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) > .action-needed.is-strip,
-.session-top:is([data-room="min"], [data-room="box"]) :is(.top-thread-bar > :not(.top-thread-close, .top-thread-whole), .top-thread-list .org-answer-options),
+.session-top[data-room="box"] .top-thread-bar > :not(.top-thread-close, .top-thread-whole),
+.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-answer-options,
+/* The key to a card opened whole says what it opens: its choices where the room hides them, else all of it. */
+.session-top:is([data-room="min"], [data-room="box"]) .top-thread-whole[data-choices] > .top-thread-whole-all,
+.session-top:not([data-room="min"], [data-room="box"]) .top-thread-whole > .top-thread-whole-choices,
 /* Show all for a thread waiting on him whose words are whole: only where its choices are hidden (min, box). */
 .session-top:not([data-room="min"], [data-room="box"]) .top-thread-whole[data-folded-only],
 .session-top[data-room="box"] .top-thread-list .org-thread-head { display: none; }
@@ -122,18 +126,19 @@
    never a share smaller than them (2026-11-27, a phone with its keyboard up: a third of a few lines was
    less than two lines, and the second ran over the chat, which then took its taps). */
 .session-top:not(:has(> :not(.is-hidden))) { max-height: none; }
-/* Min and box keep the bar's × and Show all alone, in the card's top right corner and out of the flow,
+/* Min keeps the bar whole: he pages on however little room is left. Box keeps its × and the key to
+   the whole card alone, in the card's top right corner and out of the flow,
    so the card still folds to its line however little room is left (2026-11-27, a 390 px phone: the bar
    went whole, its × with it, and nothing folded the card back), and the choices those levels hide stay
    one press away (2026-12-15 review: at min a decision showed its title and its box, no choice and no
    way to one). The card's row keeps clear of them. */
-.session-top:is([data-room="min"], [data-room="box"]) .top-thread { position: relative; }
-.session-top:is([data-room="min"], [data-room="box"]) .top-thread-bar { position: absolute; top: 0; right: 0; z-index: 1; }
+.session-top[data-room="box"] .top-thread { position: relative; }
+.session-top[data-room="box"] .top-thread-bar { position: absolute; top: 0; right: 0; z-index: 1; }
 /* The padding first, then the room on the right: the other way round the shorthand set the right
    back to 8 px, under the corner's keys (2026-12-15 review). */
 .session-top:is([data-room="min"], [data-room="box"]) .top-thread-list > .org-thread { padding: 6px 8px; gap: 4px; }
-.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list > .org-thread { padding-right: 52px; }
-.session-top:is([data-room="min"], [data-room="box"]) .top-thread[data-whole] .top-thread-list > .org-thread { padding-right: 124px; }
+.session-top[data-room="box"] .top-thread-list > .org-thread { padding-right: 52px; }
+.session-top[data-room="box"] .top-thread[data-whole] .top-thread-list > .org-thread { padding-right: 124px; }
 .top-thread-bar { display: flex; align-items: center; gap: 4px; font-size: var(--font-size-sm); color: var(--fg-muted); }
 .top-thread-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .top-thread-pos { font-variant-numeric: tabular-nums; color: var(--fg); font-weight: 500; }

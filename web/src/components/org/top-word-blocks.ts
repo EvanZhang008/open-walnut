@@ -6,7 +6,7 @@
  * and the reply box). Ratchet: tests/web/top-word-blocks.test.ts.
  */
 export const TOP_WORD_BLOCKS = [
-  '.org-thread-summary', '.org-thread-entries', '.org-thread-desc', '.org-thread-unread', '.org-thread-conversation', '.ask-card-detail',
+  '.org-thread-summary', '.org-thread-entries', '.org-thread-desc', '.org-thread-unread', '.org-thread-conversation', '.ask-card-detail', '.org-thread-decision-words',
 ] as const;
 
 /** The list as one selector list. */

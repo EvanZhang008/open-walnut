@@ -185,7 +185,8 @@ for (const boxed of [true, false]) {
           await pressable(whole)
           const keyLeft = (await whole.boundingBox())!.x
           const title = card.locator('.org-thread-title, .ask-card-question, .org-thread-decision-question').filter({ visible: true }).first()
-          if (await title.count()) expect(await title.evaluate((el) => el.getBoundingClientRect().right), 'the title line ends before the corner keys').toBeLessThanOrEqual(keyLeft + 1)
+          // Min keeps the whole bar above the card; box puts its keys in the card's corner, beside the title.
+          if (level === 'box' && await title.count()) expect(await title.evaluate((el) => el.getBoundingClientRect().right), 'the title line ends before the corner keys').toBeLessThanOrEqual(keyLeft + 1)
           await shot(page, panel, `card-${boxed ? 'boxed' : 'plain'}-${count}-choices-1280x${height}-${level}`, 400)
         }
       }

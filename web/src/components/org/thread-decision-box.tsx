@@ -65,7 +65,7 @@ export function DecisionBox({ parts, description, lead, label, stay, status, rep
           {(label || (status && !below)) && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{!below && status}{label}</div>}
           {lead}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
-          {description}
+          {description && <div className="org-thread-decision-words">{description}</div>}
           {controls && <div className="ask-card-answer org-thread-box-choices" data-testid="org-thread-decision-answer">{!below && !parts.stayInField && stay?.label}{controls}</div>}
           {parts.status}
         </AnswerPlaceholder.Provider>

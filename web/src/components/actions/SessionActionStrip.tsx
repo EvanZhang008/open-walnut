@@ -113,15 +113,16 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
  * while the rest of the card shows (2026-11-20, a 1280 x 800 window read a needs card with no
  * summary at all). Then, in a half, the strip folds away (its letters still in Needs you and the
 inbox) and each block keeps two lines (snug: an open conversation beside the summary, at 800 px
-tall). Then the card keeps only its title line, its choices and its box (lean); then
- * only that title line and the box (min); then the box alone (a phone with its keyboard up leaves a
+tall). Then the card keeps its title line, its question, its choices and its box, and the decision's own
+ * words scroll in the room those leave (lean with `words`, decisionWordsRoom), then without them (lean); then
+ * the title line, the question and the box, the choices behind the bar's "N choices" (min); then the box alone (a phone with its keyboard up leaves a
  * body of a few lines: the box he is typing in stays in sight, the chat keeps the rest). Read by
  * top-thread.css as data-room.
  */
 const ROOM_LEVELS = [
   { room: 'full', share: 3, floor: 3 }, { room: 'full', share: 2, floor: 3 }, { room: 'snug', share: 2, floor: 2 },
-  { room: 'lean', share: 2, floor: 0 }, { room: 'min', share: 3, floor: 0 }, { room: 'box', share: 3, floor: 0 },
-] as const;
+  { room: 'lean', share: 2, floor: 0, words: true }, { room: 'lean', share: 2, floor: 0 }, { room: 'min', share: 3, floor: 0 }, { room: 'box', share: 3, floor: 0 },
+] as const satisfies ReadonlyArray<{ room: string; share: number; floor: number; words?: true }>;
 /** The most a level with no cap (lean, min) may take of the body before the next one is tried. */
 const MIN_SHARE = 0.6;
 /**
@@ -192,6 +193,22 @@ function seenRoom(top: HTMLElement, body: HTMLElement, header: Element | null, a
   return Math.max(0, aboveComposer - (Math.max(top.getBoundingClientRect().top, cover) - from));
 }
 
+/** The least of a decision's words worth a block of their own: about three lines. */
+const DECISION_WORDS_MIN = 64;
+
+/**
+ * The room a decision's own words take at the lean level: what its other rows leave of `cap`, scrolling
+ * inside it, never under DECISION_WORDS_MIN (the level then does not fit, and the next one hides them). A null `cap`: no room set (every other level).
+ */
+function decisionWordsRoom(top: HTMLElement, cap: number | null): void {
+  const w = top.querySelector<HTMLElement>('.top-thread-list .org-thread-decision-words');
+  if (!w) return;
+  w.style.maxHeight = '';
+  if (cap === null) return;
+  const over = top.offsetHeight - cap;
+  if (over > 0) w.style.maxHeight = `${Math.max(DECISION_WORDS_MIN, w.offsetHeight - over)}px`;
+}
+
 function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -237,6 +254,9 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
           if (rows0 < 0) rows0 = rows;
           el.style.setProperty('--session-top-extra', `${grow ? Math.min(rows, Math.max(0, most - room)) : 0}px`);
           el.dataset.share = String(level.share);
+          const words = 'words' in level;
+          el.toggleAttribute('data-words', words);
+          decisionWordsRoom(el, words ? Math.floor(Math.min(most, h * MIN_SHARE)) : null);
           if (at === ROOM_LEVELS.length - 1 || (stripOnly && level.room === 'full' && level.share === 2)) break;
           if (UNCAPPED.has(level.room) ? el.offsetHeight <= Math.min(most, h * MIN_SHARE) : el.scrollHeight <= el.clientHeight + 1) break;
           spill = el.scrollHeight - el.clientHeight;

@@ -229,6 +229,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   // which hides its choices: the key is how he reaches them there (2026-12-15 review).
   const cut = clipped && !!readWhole;
   const whole = cut ? readWhole : decidesHere(t) ? showAll : undefined;
+  const choices = decidesHere(t) ? t.options?.length ?? 0 : 0;
   return (
     <div ref={rootRef} className="top-thread" data-testid="top-thread" data-threads-node={task.id} data-form="card" data-count={n} data-thread-id={t.id} {...(whole ? { 'data-whole': 'true' } : {})}>
       <div className="top-thread-bar">
@@ -236,8 +237,8 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
         {counts}
         {elsewhereKey(false)}
         {whole && (
-          <button type="button" className="top-thread-whole" data-testid="top-thread-whole" onClick={whole} {...(cut ? {} : { 'data-folded-only': 'true' })}
-            title={cut ? 'Its words are cut off here: open it whole in the Threads view' : 'Its choices do not fit here: open it whole in the Threads view'}>Show all</button>
+          <button type="button" className="top-thread-whole" data-testid="top-thread-whole" onClick={whole} {...(cut ? {} : { 'data-folded-only': 'true' })} {...(choices > 1 ? { 'data-choices': choices } : {})}
+            title={cut ? 'Its words are cut off here: open it whole in the Threads view' : 'Its choices do not fit here: open it whole in the Threads view'}><span className="top-thread-whole-all">Show all</span>{choices > 1 && <span className="top-thread-whole-choices">{choices} choices</span>}</button>
         )}
         {/* Its × folds the top to one line that counts the threads (the Show line), never closes one. */}
         <NoticeClose onClose={() => setHidden(true)} label="Fold it to one line that counts the threads" testId="top-thread-hide" className="top-thread-close" />

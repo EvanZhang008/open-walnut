@@ -123,14 +123,21 @@
 .org-thread.is-boxed .org-thread-box a[href],
 .org-thread.is-boxed .org-thread-box [tabindex] { scroll-margin-bottom: 136px; }
 /* The card above a chat with little room (top-thread.css: lean, min, box): a card waiting on his decision
-   keeps its decision box, and the box its answer (its choices and its field), as an ask card keeps its
-   answer row there; its other boxes, its Earlier row and the box's words give way. */
+   keeps its decision box, and the box its question and its answer (its choices and its field): choices
+   with no question ask him to decide on nothing (2026-12-23, the user's own card: five buttons and none
+   of what they decide). What gives way, in this order, on every card: its other boxes and its Earlier
+   row; then the decision's own words, which scroll in what is left (data-words, SessionActionStrip
+   decisionWordsRoom) before they go; then the choices, behind the bar's "N choices". */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread > .org-thread-boxes-ground.has-decision,
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card > .ask-card-detail:has(> .org-thread-boxes-ground.has-decision) { display: flex; flex-direction: column; }
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision > :not(.org-thread-boxes),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision > .org-thread-boxes > :not(.is-decision),
-.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > :not(.org-thread-box-choices) { display: none; }
-/* A card of a task below has no title of its own: its question stays there, on one line above its
-   choices, as its ask card's does (top-thread.css). */
-.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .org-thread-box.is-decision > .org-thread-decision-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .org-thread-box.is-decision > .org-thread-decision-question * { display: inline; white-space: nowrap; }
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > :not(.org-thread-box-choices, .org-thread-decision-question) { display: none; }
+.session-top[data-room="lean"][data-words] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words { display: block; overflow-y: auto; overscroll-behavior: contain; }
+.session-top[data-room="lean"][data-words] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words .org-thread-summary { display: block; max-height: none; overflow: visible; }
+.session-top[data-room="lean"] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* Less room still: the question on one line above the field. A decision box with neither a question of
+   its own (the title says it) nor a field is an empty frame there: not drawn. */
+.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question * { display: inline; white-space: nowrap; }
+.session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision:not(:has(.org-thread-decision-question, textarea)) { display: none; }
