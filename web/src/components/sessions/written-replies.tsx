@@ -46,7 +46,8 @@ import { PAGE_HOPS, changedSince, marksAfter, pageHop, readFrom, rowsToRead, set
 import { useChatCardsOn } from './chat-cards-mode';
 import { ChatCardsThreads } from './chat-cards-threads';
 
-/** New rows of one turn arrive in a burst: one read for them. */
+/** New rows of one turn arrive in a burst: one read for them. An open's rows come with its
+ *  full read: once they are all drawn its first read waits for nothing (`drawnFrom.landed`). */
 const SETTLE_MS = 250;
 /**
  * A tail read that failed or came back empty (the history still loading) is asked again this many
@@ -171,11 +172,15 @@ const NO_ROWS: ReadRows = { written: NONE, asides: new Map() };
  * `drawnFrom`: the id of the first row the chat's render window draws once it has grown, for the
  * session it draws (undefined: no window drawn yet, nothing is read; null: read every row): a
  * window still growing (a step a frame after an open) is read once, for every row it will draw.
+ * `drawnFrom.landed`: the chat waits for no read of its own and its window has grown. The rows of an
+ * open are all there then, so the first read from there on goes at once, one already waiting out its
+ * burst too (2026-12-23: on a short window that wait was most of the time its rows still changed after
+ * the full read was drawn).
  * Null with the experiment off.
  * `unread`: told, at every draw, whether rows the chat shows still wait for their read (a ref: the
  * answer itself draws the rows; a kept place that lands waits on it, useReadingPlace `loading`).
  */
-export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }, unread?: { current: boolean }): WrittenReplies | null {
+export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null; landed?: boolean }, unread?: { current: boolean }): WrittenReplies | null {
   const inPlace = useExperimental('chat_hidden_parts');
   // The chat's thread cards read the replies as written too (chat-thread-card.tsx), with nothing drawn in place.
   const cards = useChatCardsOn();
@@ -235,7 +240,8 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // reads that failed in a row. Rows that arrive meanwhile are looked at when it ends: a read is
   // never cut short for them, or a busy turn would never see one finish.
   // `gaveUp`: rows settled with no answer (failed, unreachable): not kept for the next chat, which asks again.
-  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; fails: Fails; gaveUp: Set<string> }>({ fails: { tail: 0, page: 0 }, gaveUp: new Set() });
+  // `burst`: the timer waits out a burst (not a retry's pause).
+  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; burst?: boolean; ac?: AbortController; fails: Fails; gaveUp: Set<string> }>({ fails: { tail: 0, page: 0 }, gaveUp: new Set() });
   const [again, setAgain] = useState(0);
   // Moves with every read that settled: the marks changed, though what the rows draw may not have.
   const [settled, setSettled] = useState(0);
@@ -251,9 +257,19 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   needRef.current = need;
   if (unread) unread.current = need !== null;
   const needKey = need?.key ?? '';
+  // The entry whose first read after its full read landed was sent (or had nothing to read).
+  const openRead = useRef<Entry | null>(null);
+  const landed = fromId !== undefined && drawnFrom?.landed === true;
   useEffect(() => {
     const w = work.current;
-    if (!sessionId || !needKey || w.timer !== undefined || w.ac) return;
+    const atOnce = landed && entry !== null && openRead.current !== entry;
+    if (w.ac || !sessionId) return;
+    if (atOnce) openRead.current = entry;
+    if (!needKey) return;
+    if (w.timer !== undefined) {
+      if (!atOnce || !w.burst) return;
+      clearTimeout(w.timer);
+    }
     // An answer settles only the rows it covered (settledBy); the others stay to be read.
     const settle = (want: WrittenRead, ids: readonly string[], got: ReadRows, floor?: string) => {
       const at = drawn.current;
@@ -278,8 +294,10 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
       setSettled((n) => n + 1);
       setState(own.current);
     };
+    w.burst = true;
     w.timer = setTimeout(() => {
       w.timer = undefined;
+      w.burst = false;
       const want = needRef.current;
       if (!want) return;
       // Only rows no read can reach are unread: they fall back, no request.
@@ -319,8 +337,8 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
           log.warn('session', 'written replies read failed', { sessionId, error: String(err), before: want.before?.at });
           failed();
         });
-    }, SETTLE_MS);
-  }, [sessionId, needKey, again, settled]);
+    }, atOnce ? 0 : SETTLE_MS);
+  }, [sessionId, needKey, again, settled, landed, entry]);
   // Another session, the experiment off, or the chat gone: its read ends there.
   useEffect(() => () => {
     const w = work.current;

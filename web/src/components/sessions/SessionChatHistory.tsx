@@ -1039,7 +1039,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // the transcript's lines no chat draws beside the row they stand by (read again when a turn ends).
   // Where the render window will start once it has grown (set after its pass, below): the read
   // reads from there, once, not a step at a time.
-  const [writtenFrom, setWrittenFrom] = useState<{ sid: string; id: string | null } | undefined>(undefined);
+  const [writtenFrom, setWrittenFrom] = useState<{ sid: string; id: string | null; landed: boolean } | undefined>(undefined);
   // Rows drawn whose reply as written is not read yet: their hidden lines still have to land.
   const writtenUnread = useRef(false);
   const writtenReplies = useWrittenReplies(sessionId, history.messages, assistantLabel, !isStreaming, writtenFrom, writtenUnread);
@@ -3783,8 +3783,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // Rows nobody asked for open a step a pass: a fresh view's first draw and each windowGrowth
     // tick; any other pass (the full read landing, a live row) adds none above the rows drawn.
     // What the reader asked for (rawLimit) is always drawn at once.
-    const stepping = windowGrowth !== seenWindowGrowth.current;
-    seenWindowGrowth.current = windowGrowth;
+    // A step React set aside for a more urgent draw (a press that changes the rows) has moved the
+    // window's start already: the draw in between is no step of its own, nor is the step drawn again.
+    const stepping = windowGrowth > seenWindowGrowth.current;
+    if (stepping) seenWindowGrowth.current = windowGrowth;
     // A reader off the live end keeps at most a cap of rows around them (useWindowEnd.ts): only
     // rows below drop where rows above are held on purpose (a question page, the review pane).
     const box = containerRef.current;
@@ -3989,10 +3991,19 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const writtenFromId = useMemo(() => windowFromId(messages, Math.max(0, hiddenCount - Math.max(0, heldRows))), [messages, hiddenCount, heldRows]);
   // Only while something reads (the hook answers null with both experiments off): no state, no extra pass.
   const writtenOn = writtenReplies !== null;
+  // With it, whether the chat waits for no read and its rows are all open: one state, so the raw read
+  // that goes at once then starts at the window's first row as it is with those rows. Not while rows
+  // still open: its answer draws rows again, one more long draw for a click to wait out. Once so it
+  // stays so.
+  const landed = messages.length > 0 && !loading && !phase2Pending && heldRows <= 0;
   useEffect(() => {
     if (!writtenOn) return;
-    setWrittenFrom((prev) => (prev?.sid === sessionId && prev.id === writtenFromId ? prev : { sid: sessionId, id: writtenFromId }));
-  }, [writtenOn, sessionId, writtenFromId]);
+    setWrittenFrom((prev) => {
+      const mine = prev?.sid === sessionId ? prev : undefined;
+      const came = landed || mine?.landed === true;
+      return mine && mine.id === writtenFromId && mine.landed === came ? mine : { sid: sessionId, id: writtenFromId, landed: came };
+    });
+  }, [writtenOn, sessionId, writtenFromId, landed]);
   useEffect(() => {
     if (!trimCheckWanted.current) return;
     // After the frame that drew the new rows; a commit before it schedules it again.
