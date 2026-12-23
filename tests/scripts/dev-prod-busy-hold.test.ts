@@ -91,7 +91,7 @@ describe('dev-prod.sh holds the stop while the Mac is busy', () => {
     expect(script.indexOf('unset WALNUT_DEPLOY_URGENT')).toBeGreaterThan(at)
     expect(script.indexOf("# ── The checkout's dist is the new build BEFORE the stop")).toBeGreaterThan(at)
     // The caller's default wait covers this hold and the move hold read again after it.
-    expect(fs.readFileSync(LIB, 'utf8')).toMatch(/\$\{DQ_QUIET_MAX:-0\} \+ DQ_STOP_BUSY \+ DQ_MOVE_HOLD/)
+    expect(fs.readFileSync(LIB, 'utf8')).toMatch(/\$\{DQ_QUIET_MAX:-0\}\) \+ DQ_STOP_BUSY \+ DQ_MOVE_HOLD/)
     // A hold that waited reads the move and freeze holds again.
     expect(script.slice(at, at + 300)).toMatch(/if \[\[ "\$\{DQ_BUSY_HELD:-0\}" == "1" \]\]; then\n    dq_hold_moves\n    if declare -F dq_hold_freeze >\/dev\/null; then dq_hold_freeze; fi\n  fi/)
   })

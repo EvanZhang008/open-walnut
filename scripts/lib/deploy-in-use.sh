@@ -119,16 +119,40 @@ dq_in_use() {
 DQ_QUIET="${WALNUT_DEPLOY_QUIET_SECS:-15}"; [[ "$DQ_QUIET" =~ ^[0-9]+$ ]] || DQ_QUIET=15; DQ_QUIET=$(( 10#$DQ_QUIET ))
 DQ_QUIET_MAX="${WALNUT_DEPLOY_QUIET_MAX_SECS:-180}"; [[ "$DQ_QUIET_MAX" =~ ^[0-9]+$ ]] || DQ_QUIET_MAX=180; DQ_QUIET_MAX=$(( 10#$DQ_QUIET_MAX ))
 DQ_QUIET_SETTLE="${WALNUT_DEPLOY_QUIET_SETTLE_SECS:-35}"; [[ "$DQ_QUIET_SETTLE" =~ ^[0-9]+$ ]] || DQ_QUIET_SETTLE=35; DQ_QUIET_SETTLE=$(( 10#$DQ_QUIET_SETTLE ))
+# While he is at it, a restart waits for his pause until 30 minutes after the last one, the three minutes
+# above or not (2026-12-23, Walnut VP: with restarts 10 minutes apart, his day would have had five an hour,
+# each about 7.5 s in which his pages hear nothing). Nobody at it: nothing waits, 10 minutes apart as
+# before. WALNUT_DEPLOY_QUIET_GAP_SECS (1800; 0: the three minutes alone).
+DQ_QUIET_GAP="${WALNUT_DEPLOY_QUIET_GAP_SECS:-1800}"; [[ "$DQ_QUIET_GAP" =~ ^[0-9]+$ ]] || DQ_QUIET_GAP=1800; DQ_QUIET_GAP=$(( 10#$DQ_QUIET_GAP ))
+# The newest restart at or before $1, whoever made it: a deploy, an app update's planned stop, a crash.
+dq_last_restart() {
+  local at last=0
+  for at in "$(dq_num "$(dq_dir)/last-restart")" "$(dq_last_planned_stop)" "$(dq_server_started)"; do
+    if (( at > last && at <= $1 )); then last=$at; fi
+  done
+  printf '%s' "$last"
+}
+# How long the input may still hold the stop: what is left of $1 s within the cap over every wait
+# (dq_stop_left, deploy-queue.sh), or the time to DQ_QUIET_GAP after the last restart, whichever is longer.
+dq_quiet_left() {
+  local left last now
+  left="$(dq_stop_left "$1")"; now="$(date +%s)"; last="$(dq_last_restart "$now")"
+  if (( last > 0 && last + DQ_QUIET_GAP - now > left )); then left=$(( last + DQ_QUIET_GAP - now )); fi
+  printf '%s' "$left"
+}
 dq_span() { if (( $1 >= 60 )); then printf '%d min' $(( $1 / 60 )); else printf '%d s' "$1"; fi; }
-# $1: how long it may wait (default DQ_QUIET_MAX), within what is left of the cap over every wait
-# before the stop (dq_stop_left, deploy-queue.sh); DQ_QUIET_WAITED adds up every wait of this deploy.
+# $1: how long it may wait (default DQ_QUIET_MAX; dq_quiet_left); DQ_QUIET_WAITED adds up every wait of
+# this deploy.
 dq_wait_quiet() {
   local s=$SECONDS
-  dq_wait_quiet_for "$(dq_stop_left "${1:-$DQ_QUIET_MAX}")"
+  DQ_QUIET_TARGET="${WALNUT_DEPLOY_TARGET:-${DQ_QUIET_TARGET-}}"; unset WALNUT_DEPLOY_TARGET
+  dq_wait_quiet_for "$(dq_quiet_left "${1:-$DQ_QUIET_MAX}")" "${1:+again}"
+  # A pause that came after the cap over every wait: a dictation he paused for, and the load, have it whole.
+  if (( DQ_QUIET_HELD == 1 )) && [[ -n "${DQ_STOP_BY-}" ]] && (( DQ_STOP_BY < $(date +%s) + DQ_STOP_MAX )); then DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); fi
   DQ_QUIET_WAITED=$(( ${DQ_QUIET_WAITED:-0} + SECONDS - s ))
 }
 dq_wait_quiet_for() {
-  local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll max="$1"
+  local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll fix max="$1"
   unset WALNUT_DEPLOY_URGENT
   DQ_QUIET_HELD=0
   [[ -z "$urgent" ]] || DQ_QUIET_URGENT="$urgent"
@@ -151,6 +175,14 @@ dq_wait_quiet_for() {
         echo "Someone is using Walnut ($(dq_input_where "$src"), ${age} s ago): the restart waits for a pause of $(dq_span "$DQ_QUIET") in the input, $(dq_span "$max") at most; the running server keeps serving." >&2
         dq_hold_set "for a pause in the input: someone is typing or clicking in Walnut, and the restart goes once nobody has for $(dq_span "$DQ_QUIET"), $(dq_span "$max") at most; the running server keeps serving"
       fi
+    fi
+    # An urgent commit that landed since this build began: the queue builds again with it at once (exit 76,
+    # as dq_hold_in_use), or, right before the switch, this restart waits no more.
+    if (( held == 1 )) && [[ -n "${DQ_QUIET_TARGET-}" ]] && fix="$(dq_urgent "$DQ_QUIET_TARGET" HEAD)" && [[ -n "$fix" ]]; then
+      dq_hold_clear
+      if [[ -n "${2-}" ]]; then echo "An urgent commit waits (${fix}): the restart goes now." >&2; return 0; fi
+      echo "Deploy deferred: an urgent commit landed while the restart waited for a pause (${fix}); the queue builds again with it now." >&2
+      exit 76
     fi
     if (( SECONDS - start >= max )); then
       dq_hold_clear
@@ -178,13 +210,13 @@ dq_quiet_seen() {
   [[ "$age" =~ ^[0-9]+$ ]] && (( age < DQ_QUIET )) || return 1
   DQ_QUIET_BACK="$age $src"
 }
-dq_quiet_back() { dq_quiet_seen && (( $(dq_stop_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))") > 0 )); }
+dq_quiet_back() { dq_quiet_seen && (( $(dq_quiet_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))") > 0 )); }
 dq_quiet_recheck() {
   local age src left
   DQ_QUIET_HELD=0
   dq_quiet_seen || return 0
   read -r age src <<< "$DQ_QUIET_BACK"
-  left="$(dq_stop_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))")"
+  left="$(dq_quiet_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))")"
   if (( left <= 0 )); then
     echo "Someone is using Walnut again ($(dq_input_where "$src"), ${age} s ago), but the restart has waited as long as it may already: it goes now." >&2
     return 0

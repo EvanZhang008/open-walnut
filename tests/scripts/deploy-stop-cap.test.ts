@@ -96,6 +96,8 @@ describe('one cap over every wait before the stop', () => {
     const free = new Set(['dq_hold_gap', 'dq_hold_freeze', 'dq_hold_in_use', 'dq_hold_set', 'dq_hold_clear', 'dq_hold_note', 'dq_wait_change'])
     const holds = [...lib.matchAll(/^(dq_hold_\w+|dq_wait_\w+)\(\) \{([\s\S]*?)^\}/gm)].filter((m) => !free.has(m[1]) && m[1] !== 'dq_wait_quiet_for')
     expect(holds.map((m) => m[1]).sort()).toEqual(expect.arrayContaining(['dq_hold_busy', 'dq_hold_moves', 'dq_wait_quiet']))
-    for (const [, name, body] of holds) expect(body, name).toContain('dq_stop_left')
+    for (const [, name, body] of holds) expect(body, name).toContain(name === 'dq_wait_quiet' ? 'dq_quiet_left' : 'dq_stop_left')
+    // His pause alone may outlast the cap, within a bound of its own (deploy-in-use.test.ts).
+    expect(lib).toMatch(/dq_quiet_left\(\) \{[^}]*dq_stop_left "\$1"/)
   })
 })

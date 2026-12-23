@@ -1719,7 +1719,8 @@ wait_for_full_wake
 # at most one restart per in-use gap while it is in use (dq_hold_in_use).
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_in_use >/dev/null; then dq_hold_in_use; fi
 unset WALNUT_DEPLOY_IN_USE_UNTIL
-# Then the stop waits for a pause: nobody typing or clicking in Walnut for 2 minutes, 20 at most
+# Then the stop waits for a pause: nobody typing or clicking in Walnut for about a minute, three minutes
+# at most, or until 30 minutes after the last restart when that is later
 # (dq_wait_quiet; a Deploy-Urgent commit and a forced deploy go at once).
 # A wait that held (minutes) reads the holds before it again: a move or a freeze may have begun, or
 # the Mac slept and woke in a dark wake, meanwhile.
@@ -1741,7 +1742,7 @@ if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then
     if declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
   fi
 fi
-unset WALNUT_DEPLOY_URGENT
+unset WALNUT_DEPLOY_URGENT WALNUT_DEPLOY_TARGET
 
 # ── The checkout's dist is the new build BEFORE the stop ─────────────────────
 # The `walnut` CLI here runs $SERVE_ROOT/dist and its op registry in process, so

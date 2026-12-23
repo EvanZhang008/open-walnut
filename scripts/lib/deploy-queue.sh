@@ -132,7 +132,8 @@ dq_busy_load() {
 # its own bound. A dictation cut by the restart goes on after it (the recorder keeps the clip and sends
 # it again). Not under it, and none of its time counts: a task move (one that takes 15 minutes would be
 # cut by every restart; it keeps DQ_MOVE_HOLD), a freeze (a person set it) and a sleeping Mac (it cannot
-# restart). WALNUT_DEPLOY_STOP_MAX_SECS (180). Guard: tests/scripts/deploy-stop-cap.test.ts.
+# restart). A pause in his input may take longer: until DQ_QUIET_GAP after the last restart (dq_quiet_left,
+# deploy-in-use.sh); the others then hold no more. WALNUT_DEPLOY_STOP_MAX_SECS (180). Guard: tests/scripts/deploy-stop-cap.test.ts.
 DQ_STOP_MAX="${WALNUT_DEPLOY_STOP_MAX_SECS:-180}"
 [[ "$DQ_STOP_MAX" =~ ^[0-9]+$ ]] && DQ_STOP_MAX=$(( 10#$DQ_STOP_MAX )) || DQ_STOP_MAX=180
 DQ_STOP_BY=""
@@ -1062,7 +1063,10 @@ dq_runner() {
     code=0
     # A Deploy-Urgent commit's stop waits for no pause in the input either (dq_wait_quiet).
     urgent_now="$(dq_urgent "$served_sha" "$target")"
-    WALNUT_DEPLOY_RUNNER=1 WALNUT_DEPLOY_WEB="$web" WALNUT_DEPLOY_IN_USE_UNTIL="$use_until" WALNUT_DEPLOY_URGENT="$urgent_now" bash "$DQ_SCRIPT" "$target" > "$log" 2>&1 < /dev/null || code=$?
+    # What the pause compares with HEAD for an urgent commit that lands meanwhile: only a build the next one
+    # would follow with HEAD (under a ceiling it would build the same again, and wait again).
+    on_head="$target"; [[ -z "$(dq_ceiling)" ]] && git -C "$SERVE_ROOT" merge-base --is-ancestor "$target" HEAD 2>/dev/null || on_head=""
+    WALNUT_DEPLOY_RUNNER=1 WALNUT_DEPLOY_WEB="$web" WALNUT_DEPLOY_IN_USE_UNTIL="$use_until" WALNUT_DEPLOY_TARGET="$on_head" WALNUT_DEPLOY_URGENT="$urgent_now" bash "$DQ_SCRIPT" "$target" > "$log" 2>&1 < /dev/null || code=$?
     rm -f "$q/current" "$q/stop-at" "$q/stop-in-use" "$q/holding"
     if (( code == 76 )) && grep -q '^Deploy deferred: Walnut came into use' "$log"; then
       # Someone began using Walnut while it built (dq_hold_in_use): nothing went out, and the waits above
@@ -1070,6 +1074,10 @@ dq_runner() {
       dq_log "Walnut came into use while ${target:0:12} built: no restart now; it builds again once nobody has used it for $(( DQ_USE_IDLE / 60 )) min, at $(dq_clock "$use_until") at the latest"
       # A hold too (the build it threw away ran meanwhile): a busy Mac holds the next build after it.
       held_at=$(date +%s)
+      continue
+    fi
+    if (( code == 76 )) && grep -q '^Deploy deferred: an urgent commit' "$log"; then
+      dq_log "an urgent commit landed while ${target:0:12} waited for a pause in the input: no restart with that build; it builds again with the urgent one now"
       continue
     fi
     if (( code == 75 )); then
@@ -1197,7 +1205,7 @@ dq_request() {
   # The default wait covers a busy Mac's longer gap, a move's hold and the wait for a pause in the
   # input too (a commit that comes just after a deploy started waits for that build, the busy gap, a
   # move, its own build and dq_wait_quiet).
-  wfor=${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + (DQ_MEM_GAP > DQ_BUSY_GAP ? DQ_MEM_GAP : DQ_BUSY_GAP) + DQ_MOVE_HOLD + ${DQ_QUIET_MAX:-0} + DQ_STOP_BUSY + DQ_MOVE_HOLD ))}
+  wfor=${WALNUT_DEPLOY_WAIT_SECS:-$(( 2400 + (DQ_MEM_GAP > DQ_BUSY_GAP ? DQ_MEM_GAP : DQ_BUSY_GAP) + DQ_MOVE_HOLD + (${DQ_QUIET_GAP:-0} > ${DQ_QUIET_MAX:-0} ? ${DQ_QUIET_GAP:-0} : ${DQ_QUIET_MAX:-0}) + DQ_STOP_BUSY + DQ_MOVE_HOLD ))}
   now="$(date +%s)"; deadline=$(( now + wfor ))
   while :; do
     # Read before the look below, so a change during it ends the wait at once.
