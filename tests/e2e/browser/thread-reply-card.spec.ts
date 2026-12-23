@@ -368,6 +368,12 @@ test('the card above the chat: folded as before, the clamp in place, the chat ne
       hidden,
     }
   })
+  // While he pages the top keeps the height it had, a taller card over the chat's first rows (top-held-height.ts);
+  // he turns to the chat, a wheel over it, and the top takes this card's own height.
+  const chatAt = (await panel.locator('.session-panel-body').boundingBox())!
+  await page.mouse.move(chatAt.x + chatAt.width / 2, chatAt.y + chatAt.height - 60)
+  await page.mouse.wheel(0, 40)
+  await expect(panel.getByTestId('session-top')).not.toHaveAttribute('data-held', '')
   const before = await look()
   console.log('chat top, cut', JSON.stringify(before))
   expect(before.hidden).toEqual([])
