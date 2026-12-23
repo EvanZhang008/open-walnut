@@ -211,10 +211,9 @@ describe('a request to a stopped task', () => {
 
   it('a slow watch does not hold the answer past its wait', async () => {
     sessions = sessions.map((s) => (s.claudeSessionId === SENDER ? s : down(s.claudeSessionId, s.taskId)));
+    // The watch never answers: a send that waited for it would never return.
     reportChainStopped.mockImplementation(() => new Promise(() => {}));
-    const t0 = Date.now();
     const result = await performSessionSend({ to: 'task-target', text: 'a slow watch', callerSid: SENDER, expectReply: true });
-    expect(Date.now() - t0).toBeLessThan(5_000);
     expect(result.stoppedTarget).toMatchObject({ outcome: 'all_stopped', userTold: 'unknown' });
   });
 

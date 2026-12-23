@@ -2,6 +2,7 @@
  * The words of the stopped-target rule (stopped-target.ts), apart from its reads so the task_send
  * answer (ops/work.ts) loads no session code.
  */
+import { clause } from '../../utils/format.js';
 import type { StatusReason, TurnRetryReason } from '../types.js';
 import type { StopCause } from './machine-stop-model.js';
 
@@ -91,16 +92,15 @@ function ago(since: string, now: number): string {
 /** One stop, for the sender's answer. */
 export function stoppedLine(s: StoppedWords, now = Date.now()): string {
   const when = ago(s.since, now);
-  const why = s.reason.replace(/[.\s]+$/, '');
   const ownWords = s.waitReason || s.gaveUp || s.cause !== 'error';
   if (s.expected) {
-    return `Sessions on the machine and model of ${s.taskId ?? s.sessionId} have failed every turn since ${s.since}${when ? ` (${when})` : ''}: ${why}. `
+    return `Sessions on the machine and model of ${s.taskId ?? s.sessionId} have failed every turn since ${s.since}${when ? ` (${when})` : ''}: ${clause(s.reason)}. `
       + `It has not failed yet, but its next turn meets the same error${s.cause === 'error' ? '' : `: ${STOP_CAUSE_WORDS[s.cause]}`}.`;
   }
   const what = s.machineFault && !ownWords ? 'several sessions on its machine stopped on the same error, so its next turn likely fails too'
     : s.waitReason ? TURN_WAIT_WORDS[s.waitReason] : s.gaveUp ? TURN_GAVE_UP_WORDS[s.gaveUp] : STOP_CAUSE_WORDS[s.cause];
   const failsToo = !s.waitReason && !s.gaveUp && s.cause === 'error' && !s.machineFault && s.asked ? ' If that turn fails too, you are told.' : '';
-  return `${s.taskId ?? s.sessionId} has stood on an error since ${s.sinceAtLeast ? 'at least ' : ''}${s.since}${when ? ` (${when})` : ''}: ${why}. ${what.charAt(0).toUpperCase()}${what.slice(1)}.${failsToo}`;
+  return `${s.taskId ?? s.sessionId} has stood on an error since ${s.sinceAtLeast ? 'at least ' : ''}${s.since}${when ? ` (${when})` : ''}: ${clause(s.reason)}. ${what.charAt(0).toUpperCase()}${what.slice(1)}.${failsToo}`;
 }
 
 /** The sender's answer about a target standing on an error (ops/work.ts task_send). */
