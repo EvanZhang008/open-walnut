@@ -103,6 +103,30 @@ test('the console runs in the app: its handlers, its windows and its links', asy
   })
 })
 
+test('a console left open is never loaded again, however often its window goes to the back, hides or the Mac wakes', async ({ baseURL }) => {
+  // WALNUT_OPEN_MINUTES=30 leaves it open as long as a person does.
+  const minutes = Number(process.env.WALNUT_OPEN_MINUTES || 0.3)
+  test.setTimeout((minutes + 3) * 60_000)
+  const a = await launch(new URL(baseURL!).port)
+  const page = await consolePage(a)
+  await page.evaluate(() => { Object.assign(window, { sinceOpen: true }) })
+  const loads = (): string[] => fs.readFileSync(path.join(data, 'desktop.log'), 'utf8').split('\n').filter((l) => l.includes('"page_load"'))
+  const rounds = 6
+  for (let i = 0; i < rounds; i++) {
+    await a.evaluate(async ({ BrowserWindow, powerMonitor }, half) => {
+      const [win] = BrowserWindow.getAllWindows()
+      const rest = (): Promise<void> => new Promise((r) => setTimeout(r, half))
+      win.blur(); win.hide()
+      await rest()
+      powerMonitor.emit('suspend'); powerMonitor.emit('resume')
+      win.showInactive(); win.minimize(); win.restore(); win.focus()
+      await rest()
+    }, minutes * 60_000 / rounds / 2)
+    expect(await page.evaluate(() => 'sinceOpen' in window)).toBe(true)
+  }
+  expect(loads()).toEqual([expect.stringContaining('"why":"console_opened"')])
+})
+
 test('with no server the window waits, then opens the console by itself; another program on the port is not it', async () => {
   let title = 'Something else'
   const server = http.createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end(`<title>${title}</title><p id="here">${title}</p>`) })
