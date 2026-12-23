@@ -45,6 +45,10 @@ const MAX_LOW_PRIORITY_IN_FLIGHT = 2;
 const INTERACTIVE_RESERVED = 1;
 const MAX_SHARED_FETCHES = MAX_CONCURRENT_FETCHES - INTERACTIVE_RESERVED;
 const MAX_QUEUE_WAIT_MS = 20_000;
+/** How often one read may be cut out of the kept slot (an open's own record often cuts it once). */
+const MAX_CUTS = 2;
+/** Requests asked for so far: each one's place in the line. */
+let asked = 0;
 // Low requests yield to every normal one, so on a busy page they can
 // legitimately wait longer than a normal request ever should.
 const MAX_LOW_QUEUE_WAIT_MS = 60_000;
@@ -66,7 +70,9 @@ export interface FetchLane {
   yields?: boolean;
   /** Takes the kept slot only on loan: any other read that claims it takes it back at once (this
    *  one is cut and asks again, giveBackKeptSlot). For an open's full read, which can take seconds
-   *  off a slow host: it goes at once when the slot is idle, and no first screen ever waits for it. */
+   *  off a slow host: it goes at once when the slot is idle, and no first screen ever waits for it.
+   *  It never gets its answer later than with no loan: its place in the shared line stays its own,
+   *  out or cut (loanTakesTurn), and after MAX_CUTS it only waits there. */
   borrows?: boolean;
 }
 
@@ -74,6 +80,10 @@ interface FetchAdmission {
   deadline: number;
   waitMs: number;
   suspended: boolean;
+  /** Its place in the line: when it was asked for, in order. */
+  seq: number;
+  /** How often it was cut out of a slot it had on loan. */
+  cuts: number;
 }
 
 interface QueuedFetch {
@@ -83,6 +93,8 @@ interface QueuedFetch {
   waitTimer: ReturnType<typeof setTimeout>;
   /** A write: sent at once when the page goes (sendQueuedWritesNow). */
   write: boolean;
+  /** Asked for by the person's own act: at the head of the line, whenever it came. */
+  urgent: boolean;
   /** Reads wait for cancellation or pageshow; durable writes can leave the queue. */
   read: boolean;
   admission: FetchAdmission;
@@ -100,7 +112,7 @@ let inFlightInteractiveFetches = 0;
 
 /** A granted connection, handed back as it was counted (a lane raised after dispatch counts nothing).
  *  `loan`: the kept slot on loan (FetchLane.borrows), aborted when its owner takes it back. */
-interface FetchSlot { low: boolean; interactive: boolean; label: string; since: number; loan?: AbortController }
+interface FetchSlot { low: boolean; interactive: boolean; label: string; since: number; admission: FetchAdmission; loan?: AbortController }
 /** The connections in use now: a request rejected for want of one names what held them. */
 const inFlightSlots = new Set<FetchSlot>();
 
@@ -113,13 +125,18 @@ function keptSlotFree(): boolean {
   return inFlightInteractiveFetches < INTERACTIVE_RESERVED && inFlightFetches < MAX_CONCURRENT_FETCHES;
 }
 
-function takeSlot(low: boolean, lane: FetchLane, label: string): FetchSlot {
+/** Whether a read may take the kept slot: one it waits on, a borrower only until it was cut too often. */
+function mayTakeKept(lane: FetchLane, admission: FetchAdmission): boolean {
+  return lane.interactive && (!lane.borrows || admission.cuts < MAX_CUTS);
+}
+
+function takeSlot(low: boolean, lane: FetchLane, label: string, admission: FetchAdmission): FetchSlot {
   // A borrower has the kept slot only when no shared one is left.
   const interactive = !low && lane.interactive && (!lane.borrows || sharedInUse() >= MAX_SHARED_FETCHES);
   inFlightFetches++;
   if (low) inFlightLowFetches++;
   if (interactive) inFlightInteractiveFetches++;
-  const slot: FetchSlot = { low, interactive, label, since: Date.now(), ...(interactive && lane.borrows ? { loan: new AbortController() } : {}) };
+  const slot: FetchSlot = { low, interactive, label, since: Date.now(), admission, ...(interactive && lane.borrows ? { loan: new AbortController() } : {}) };
   inFlightSlots.add(slot);
   return slot;
 }
@@ -141,11 +158,11 @@ function startQueued(next: QueuedFetch, low: boolean): void {
   if (next.callerSignal && next.onCallerAbort) {
     next.callerSignal.removeEventListener('abort', next.onCallerAbort);
   }
-  next.dispatch(takeSlot(low, next.lane, next.label));
+  next.dispatch(takeSlot(low, next.lane, next.label, next.admission));
 }
 
-function eligibleIndex(queue: QueuedFetch[], interactiveOnly = false): number {
-  return queue.findIndex((entry) => (!entry.read || !readsSuspended()) && (!interactiveOnly || entry.lane.interactive));
+function eligibleIndex(queue: QueuedFetch[]): number {
+  return queue.findIndex((entry) => !entry.read || !readsSuspended());
 }
 
 function pumpFetchQueue(): void {
@@ -156,6 +173,7 @@ function pumpFetchQueue(): void {
   while (sharedInUse() < MAX_SHARED_FETCHES) {
     const normal = eligibleIndex(fetchQueue);
     const low = eligibleIndex(lowFetchQueue);
+    if (loanTakesTurn(normal >= 0 ? fetchQueue[normal] : undefined)) continue;
     if (normal >= 0) {
       startQueued(fetchQueue.splice(normal, 1)[0], false);
     } else if (low >= 0 && inFlightLowFetches < MAX_LOW_PRIORITY_IN_FLIGHT) {
@@ -167,11 +185,11 @@ function pumpFetchQueue(): void {
   // The kept slot: the first waiting read the person waits on, first screens before what yields
   // (only among reads waiting now: FetchLane.yields).
   for (;;) {
-    const claims = (wanted: (lane: FetchLane) => boolean) => fetchQueue.findIndex((entry) => (!entry.read || !readsSuspended()) && entry.lane.interactive && wanted(entry.lane));
+    const claims = (wanted: (lane: FetchLane) => boolean) => fetchQueue.findIndex((entry) => (!entry.read || !readsSuspended()) && mayTakeKept(entry.lane, entry.admission) && wanted(entry.lane));
     const screen = claims((lane) => !lane.yields && !lane.borrows);
     const owner = screen >= 0 ? screen : claims((lane) => !lane.borrows);
     if (!keptSlotFree() && (owner < 0 || !giveBackKeptSlot())) break;
-    const next = owner >= 0 ? owner : eligibleIndex(fetchQueue, true);
+    const next = owner >= 0 ? owner : claims(() => true);
     if (next < 0) break;
     startQueued(fetchQueue.splice(next, 1)[0], false);
   }
@@ -182,7 +200,24 @@ function giveBackKeptSlot(): boolean {
   const slot = [...inFlightSlots].find((s) => s.loan);
   if (!slot) return false;
   countSlotOut(slot);
+  slot.admission.cuts++;
+  // The time it was out is no wait in the line.
+  slot.admission.deadline += Date.now() - slot.since;
   slot.loan!.abort();
+  return true;
+}
+
+/**
+ * A shared slot is free and `next` heads the line (none waits: undefined). If the read out on loan
+ * was asked for before it, this is that read's turn: it goes on in the shared slot, never cut from
+ * there, and the kept one is free.
+ */
+function loanTakesTurn(next: QueuedFetch | undefined): boolean {
+  const slot = [...inFlightSlots].find((s) => s.loan);
+  if (!slot || (next && (next.urgent || next.admission.seq < slot.admission.seq))) return false;
+  slot.loan = undefined;
+  slot.interactive = false;
+  inFlightInteractiveFetches--;
   return true;
 }
 
@@ -193,7 +228,7 @@ export function fetchLaneRaised(): void {
 
 function fetchAdmission(priority: FetchPriority): FetchAdmission {
   const waitMs = priority === 'low' ? MAX_LOW_QUEUE_WAIT_MS : MAX_QUEUE_WAIT_MS;
-  return { deadline: Date.now() + waitMs, waitMs, suspended: false };
+  return { deadline: Date.now() + waitMs, waitMs, suspended: false, seq: ++asked, cuts: 0 };
 }
 
 /** The slot itself when one is free now (a caller that must send in this task uses it at once), else a promise of it. */
@@ -204,12 +239,12 @@ function acquireFetchSlot(priority: FetchPriority, label: string, callerSignal?:
   }
   const low = priority === 'low';
   // A shared slot when nothing waits ahead; else the kept one, for a read the person waits on.
-  const interactive = lane.interactive && !low;
+  const interactive = !low && mayTakeKept(lane, admission);
   const free = (sharedInUse() < MAX_SHARED_FETCHES && eligibleIndex(fetchQueue) < 0)
-    || (interactive && keptSlotFree() && eligibleIndex(fetchQueue, true) < 0);
+    || (interactive && keptSlotFree() && !fetchQueue.some((e) => (!e.read || !readsSuspended()) && mayTakeKept(e.lane, e.admission)));
   if (!(read && readsSuspended()) && Date.now() < admission.deadline && free
     && (!low || (eligibleIndex(lowFetchQueue) < 0 && inFlightLowFetches < MAX_LOW_PRIORITY_IN_FLIGHT))) {
-    return takeSlot(low, lane, label);
+    return takeSlot(low, lane, label, admission);
   }
   const queue = low ? lowFetchQueue : fetchQueue;
   const { waitMs } = admission;
@@ -234,6 +269,7 @@ function acquireFetchSlot(priority: FetchPriority, label: string, callerSignal?:
       dispatch: resolve,
       callerSignal,
       write,
+      urgent: priority === 'urgent',
       read,
       admission,
       expire,
@@ -251,7 +287,10 @@ function acquireFetchSlot(priority: FetchPriority, label: string, callerSignal?:
       };
       callerSignal.addEventListener('abort', entry.onCallerAbort, { once: true });
     }
+    // A read that was cut goes back to its own place, before all that was asked for after it.
+    const after = admission.cuts > 0 ? queue.findIndex((e) => !e.urgent && e.admission.seq > admission.seq) : -1;
     if (priority === 'urgent') queue.unshift(entry);
+    else if (after >= 0) queue.splice(after, 0, entry);
     else queue.push(entry);
     if (queue === fetchQueue && fetchQueue.length % QUEUE_DEPTH_WARN_STEP === 0) {
       console.warn('[api] fetch queue backing up', {
@@ -492,7 +531,7 @@ async function sendOnce<T>(method: string, path: string, body?: unknown, extra?:
     }
   }
   const priority = priorityOf(method, extra);
-  let admission = fetchAdmission(priority);
+  const admission = fetchAdmission(priority);
   const lane = extra?.lane ?? { interactive: priority === 'interactive' };
   let retryWithToken: RetryWithToken | null = null;
   for (;;) {
@@ -508,8 +547,8 @@ async function sendOnce<T>(method: string, path: string, body?: unknown, extra?:
       if (read && readsSuspended()) { admission.suspended = true; continue; }
       return await attemptRequest<T>(method, path, body, loan ? { ...extra, signal: extra?.signal ? AbortSignal.any([extra.signal, loan]) : loan } : extra);
     } catch (err) {
-      // Cut for the slot's owner, not by its caller: back in the queue, its wait counted anew.
-      if (loan?.aborted && !extra?.signal?.aborted) { admission = fetchAdmission(priority); continue; }
+      // Cut for the slot's owner, not by its caller: it asks again, from its own place in the line.
+      if (loan?.aborted && !extra?.signal?.aborted) continue;
       if (err instanceof RetryWithToken) retryWithToken = err;
       else if (err !== RETRY_WITH_CACHE_BYPASS) throw err;
     } finally {
