@@ -18,7 +18,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, type View } from './thread-leave-stay-helpers'
 import { PHASE, SHOTS, cleanLook, note, openLook, seedLook, type Look } from './thread-look-helpers'
-import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
+import { KEYS_BESIDE, ORGANIZE_WORD } from './thread-clear-all-top-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -69,12 +69,19 @@ const keysOf = (page: Page) => page.evaluate((rail) => {
   const taps = Array.from(line.querySelectorAll('.wn-seg-item, .btn')).map((el) => ({ key: (el.textContent ?? '').trim(), height: r1(el.getBoundingClientRect().height), width: r1(el.getBoundingClientRect().width), ...probe(el) }))
   const strip = line.querySelector<HTMLElement>('.wn-seg')
   // The count key at the row's left, and the row's width inside its padding (what its layout follows).
-  const count = bar.querySelector<HTMLElement>('[data-testid="thread-sweep-key"]')?.getBoundingClientRect()
+  const countKey = bar.querySelector<HTMLElement>('[data-testid="thread-sweep-key"]')
+  const count = countKey?.getBoundingClientRect()
+  const organize = line.querySelector<HTMLElement>('[data-testid="thread-organize-key"]')
+  const shown = (el: Element | null | undefined) => !!el && el.getBoundingClientRect().width > 1
+  // The row's lines: the middle lines of all it draws (the count key, the decisions key, each line under the count, the keys).
+  const parts = [countKey, bar.querySelector('[data-testid="thread-sweep-decisions"]'), ...Array.from(bar.querySelectorAll('.thread-sweep > p')), line].filter((el): el is HTMLElement => !!el && el.getBoundingClientRect().height > 0)
+  const lines = new Set(parts.map((el) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2) })).size
   const pad = getComputedStyle(bar)
   return {
-    bar: r1(bar.getBoundingClientRect().height), line: r1(line.getBoundingClientRect().height), drawn, taps,
+    bar: r1(bar.getBoundingClientRect().height), lines, decision: !!bar.querySelector('[data-testid="thread-sweep-decisions"]'), line: r1(line.getBoundingClientRect().height), drawn, taps,
     inner: r1(bar.getBoundingClientRect().width - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)),
-    count: count ? { middle: r1(count.top + count.height / 2), right: r1(count.right) } : null, keysLeft: r1(line.getBoundingClientRect().left),
+    count: countKey && count ? { middle: r1(count.top + count.height / 2), right: r1(count.right), words: (countKey.textContent ?? '').trim(), name: countKey.getAttribute('aria-label') ?? '', arrow: shown(countKey.querySelector('svg')), tap: probe(countKey) } : null,
+    organize: organize ? { name: organize.getAttribute('aria-label') ?? (organize.textContent ?? '').trim(), word: shown(organize.querySelector('.btn-reserve')), icon: shown(organize.querySelector('.org-organize-icon')) } : null, keysLeft: r1(line.getBoundingClientRect().left),
     // The switch's own scroller never scrolls up and down (its targets fit inside it).
     stripScrolls: strip ? strip.scrollHeight - strip.clientHeight : 0,
     wraps: line.scrollWidth - line.clientWidth,
@@ -99,8 +106,23 @@ for (const p of PHONES) {
       expect.soft(t.width, `"${t.key}" is a finger wide`).toBeGreaterThanOrEqual(44)
     }
     // From the keys' threshold up (a phone at 390) the keys stand at the right of the count's line, on
-    // its middle line and clear of the count key; under it (a phone at 359) on the line under the count.
+    // its middle line and clear of the count key; under it (a row narrower than a phone at 359) on the line under the count.
+    // The keys take no line of their own at either width (2026-12-23: at 359 they did, and the row with
+    // nothing but a count was 98 px, not 52): the row has the count's line, and one more only while a
+    // decision is open. Each line is a finger tall, 2 px apart, inside the row's 8 px of padding.
+    expect.soft(at.count, 'the fixture has cards to acknowledge: the count key is in the row').not.toBeNull()
+    expect.soft(at.inner, `a phone ${p.view.width} px wide holds the keys beside the count`).toBeGreaterThanOrEqual(KEYS_BESIDE)
+    expect.soft(at.lines, `the row's lines: the count's with the keys in it${at.decision ? ', and the decisions key\'s' : ''}`).toBe(at.decision ? 2 : 1)
+    expect.soft(at.bar, `a row of ${at.lines} line(s) is this tall (px)`).toBe(8 + 44 * at.lines + 2 * (at.lines - 1))
     if (at.count) {
+      // The count key shows that it goes somewhere: an arrow after its words, and a name that says what a press does.
+      expect.soft(at.count.arrow, 'the count key draws its arrow').toBe(true)
+      expect.soft(at.count.name, 'the count key\'s name starts with the words it shows').toContain(at.count.words)
+      expect.soft(at.count.name, 'the count key\'s name says where a press goes').toMatch(/go to the next card$/)
+      expect.soft([at.count.tap.above, at.count.tap.middle, at.count.tap.below], 'the count key takes a finger 44 px tall about its middle').toEqual([true, true, true])
+      // Organize keeps its name at every width; its word shows exactly where the count's line has room for it.
+      expect.soft(at.organize?.name, 'the Organize key keeps its name').toBe('Organize')
+      expect.soft(at.organize && [at.organize.word, at.organize.icon], `a row ${at.inner} px wide: Organize says its word from the word's threshold, and is its icon under it`).toEqual(at.inner >= ORGANIZE_WORD ? [true, false] : [false, true])
       if (at.inner >= KEYS_BESIDE) {
         expect.soft(Math.abs(at.count.middle - at.drawn[0]!.middle), `a row ${at.inner} px wide: the keys share the count key's middle line (px apart)`).toBeLessThanOrEqual(0.5)
         expect.soft(at.keysLeft - at.count.right, 'the keys start clear of the count key (px)').toBeGreaterThanOrEqual(8)

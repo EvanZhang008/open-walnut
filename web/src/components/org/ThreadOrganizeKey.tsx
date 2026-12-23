@@ -26,6 +26,7 @@
  */
 import { useState } from 'react';
 import type { OrganizeActionId, OrganizeActionRow } from '@/api/org-organize';
+import { ICON_SPARKLE } from '@/components/common/Icons';
 import { MenuCaret } from '@/components/controls';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -85,11 +86,14 @@ export function ThreadOrganizeKey({ node, handle }: { node: string; handle: Orga
         aria-expanded={menuOpen}
         aria-busy={handle.busy || undefined}
         data-testid="thread-organize-key"
+        title={handle.busy ? ORGANIZE_BUSY_WORDS : ORGANIZE_WORDS}
         onClick={() => setMenuOpen(!menuOpen)}
       >
         {/* One width at rest and while a run is on its way, so the keys beside it stay where they are:
             the words keep the room of the wider of the two (`.btn-reserve`, buttons.css), and the
             spinner stands in the caret's own place (thread-organize.css). */}
+        {/* In a row too narrow for its word the key is this icon (thread-organize.css); the word stays its name, and the hover says it. */}
+        <span className="org-organize-icon">{ICON_SPARKLE}</span>
         <span className="btn-reserve" data-r1={ORGANIZE_BUSY_WORDS}><span>{handle.busy ? ORGANIZE_BUSY_WORDS : ORGANIZE_WORDS}</span></span>
         <span className="org-organize-mark">{handle.busy ? <span className="wn-spinner wn-spinner-sm" /> : <MenuCaret />}</span>
       </button>

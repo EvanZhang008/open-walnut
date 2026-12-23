@@ -124,6 +124,22 @@ describe('the bar row of a Threads list: its height depends on its width and its
     expect(key).toMatch(/className="org-organize-mark">\{handle\.busy \? <span className="wn-spinner wn-spinner-sm" \/> : <MenuCaret \/>\}/)
   })
 
+  it('the Organize key gives up its word for its icon by the row\'s width, in its own sheet: those rules change the key alone, never a line of the row', () => {
+    const sheet = plain(read('styles/thread-organize.css'))
+    const blocks = [...sheet.matchAll(/@container\s+thread-list-bar\s*([^{]*)\{\n([\s\S]*?)\n\}/g)].map((m) => ({ at: m[1]!.trim(), rules: rulesOf(m[2]!) }))
+    expect(blocks.map((b) => b.at)).toEqual(['(max-width: 355.98px)', '(min-width: 428px) and (max-width: 449.98px)'])
+    // The second place starts at the one line's threshold, where the decisions key joins the count's line.
+    expect(BAR).toMatch(/@container thread-list-bar \(min-width: 428px\) \{\n[^}]*align-self: stretch/)
+    for (const b of blocks) {
+      expect(b.rules).toHaveLength(2)
+      for (const [sel] of b.rules) expect(sel, 'a rule of the word\'s threshold names the key\'s word or its icon').toMatch(/\.org-organize-key > \.(btn-reserve|org-organize-icon)$/)
+    }
+    // The word is hidden from the eye only: the key's name is still its word.
+    expect(read('components/org/ThreadOrganizeKey.tsx')).toMatch(/className="org-organize-icon">\{ICON_SPARKLE\}/)
+    expect(sheet).toMatch(/\.org-organize-icon \{[^}]*display: none/)
+    for (const b of blocks) expect(b.rules[0]![1]).not.toMatch(/display:\s*none|visibility/)
+  })
+
   it('the sweep\'s box draws nothing, at every width: one rule, no state', () => {
     const boxes = rulesOf(BAR + SWEEP).filter(([sel]) => sel.split(',').some((s) => /\.thread-sweep$/.test(s.trim())))
     expect(boxes.map(([sel]) => sel)).toEqual(['.thread-sweep'])

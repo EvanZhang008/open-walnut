@@ -2160,9 +2160,12 @@ are gone with it.
   of its own is decided by the row's width alone, in three container queries on the row
   (`thread-list-bar.css`, each threshold written once with the sum it comes from): under a count the
   keys stand at the right of the count's line from the keys' threshold up and on the line under it
-  below that. The keys' threshold is 336 px of the row inside its padding, what the count key and
-  the keys need, so a phone 390 px wide (358 inside) keeps one line above its cards and the older
-  cards' line; one at 359 (327 inside) keeps the keys on their own line. From there up to the one
+  below that. The keys' threshold is 304 px of the row inside its padding, what the count key (its
+  words and the arrow that says it goes to the next card) and the keys need with Organize as its
+  icon, so a phone 359 px wide (327 inside) keeps one line above its cards and the older cards'
+  line. Where the count's line has no room for the word of Organize the key is its icon, its word
+  kept as its name (the word's thresholds, `thread-organize.css`: under 356 px, and from 428 up to 450 px while a decision
+  is open), so a phone 390 px wide (358 inside) keeps the word. From the keys' threshold up to the one
   line's threshold the decisions key, while a decision is open, is a line of its own under the
   count key (the row has that line or not: its height still follows its width and which lines it
   has, never the words in a line; on a phone the row is 46 px taller while a decision is open,

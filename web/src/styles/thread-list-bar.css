@@ -24,7 +24,7 @@
   font-size: var(--font-size-md);
 }
 /* The keys: one plain row at the right, never more than one line whatever the width (the keys do not
-   wrap; each keeps its size and its words). With no count in the row (the sweep off) they stand on
+   wrap; each keeps its size, and its words where the line has room for them: thread-organize.css). With no count in the row (the sweep off) they stand on
    the row's one line. The line is never wider than the row (its column gives way down to nothing,
    and so does the line). */
 .thread-list-bar-keys { grid-column: 2; grid-row: 1; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 28px; margin-left: 8px; }
@@ -38,12 +38,12 @@
    count's line, always; under it they are on their own line, always. It is what that line holds
    with a count of two digits, in px, measured in Chromium on Linux and, wider, on a Mac (his data,
    2026-12-22):
-     120 / 130  the count key, "99 to acknowledge"
+     138 / 148  the count key, "99 to acknowledge" and its arrow
    +   8        the keys' margin
    +  94        List / Tree in a phone layout, where a segment is a finger wide (81 / 83 elsewhere)
-   +   6 + 95 / 98  the keys' gap, Organize at the one width it keeps (thread-organize.css)
-   = 323 / 336. A phone 390 px wide (358 inside the row) holds it with room to spare, so its cards
-   start one line higher; a phone at 359 (327 inside) keeps the keys on their own line. A count of
+   +   6 + 48   the keys' gap, Organize as its icon (the word's thresholds: thread-organize.css)
+   = 294 / 304. A phone 359 px wide (327 inside the row) holds it with room to spare, so its cards
+   start one line higher; a narrower row keeps the keys on their own line. A count of
    three digits is wider than that: nothing wraps and nothing is pushed, the keys' column gives way
    (above). The note takes what is left of the count's line, cut with an ellipsis. */
 /* FROM THE KEYS' THRESHOLD UP TO THE ONE LINE'S (below) the count's line has no room for the decisions key beside the keys: the
@@ -53,7 +53,7 @@
    which lines it has: no line wraps by its words, the decisions key is cut with an ellipsis in a
    line too narrow for it. The dot that parts the key from the words before it is not drawn at the
    head of a line. Written in the keys' block, here; the one line's block takes it back. */
-@container thread-list-bar (min-width: 336px) {
+@container thread-list-bar (min-width: 304px) {
   .thread-sweep > .thread-sweep-top { grid-column: 1; display: grid; }
   .thread-sweep + .thread-list-bar-keys { grid-column: 2; grid-row: 1; justify-self: stretch; margin-left: 8px; }
   .thread-sweep > .thread-sweep-top > .thread-sweep-note { grid-row: 1; grid-column: 2; }
@@ -62,14 +62,16 @@
 }
 /* THE ONE LINE'S THRESHOLD, written once: from this width of the row the decisions key stands in the
    count's line too, and the row is one line. What that line holds, in px (measured as above):
-     120 / 130  the count key, "99 to acknowledge"
+     138 / 148  the count key, "99 to acknowledge" and its arrow
    +   8        the line's gap
    +  98 /  94  the decisions key, "9 decisions open" / "1 decision open" (the note after it takes
                 no room while it says nothing: thread-sweep.css)
    +   8        the keys' margin
    +  81 /  83  List / Tree (94 in a phone layout, where the decisions key gives way)
    +   6 + 95 / 98  the keys' gap, Organize
-   = 416 / 427. The Org page's side pane, 442 px wide at his window (434 inside the row's padding),
+   = 434 / 445: 18 px more than the threshold, the count key's arrow (2026-12-23), so up to the
+   word's second threshold (thread-organize.css) Organize is its icon in this line, 48 px, and the line holds
+   387 / 395. The Org page's side pane, 442 px wide at his window (434 inside the row's padding),
    is one line with room to spare, so a window a little narrower keeps it one.
    A count of three digits or decisions of two are wider than that: nothing wraps and nothing is
    pushed; the decisions key gives way, cut with an ellipsis (its name for a screen reader is its
