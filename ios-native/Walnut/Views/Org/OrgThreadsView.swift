@@ -2011,8 +2011,9 @@ struct OrgThreadCard: View {
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     titleText.frame(maxWidth: .infinity, alignment: .leading)
-                    headState.fixedSize()
-                    headerButtons
+                    // The fold key a greyed card gains stands in its hidden status's room: his press moves nothing.
+                    headState.fixedSize().overlay(alignment: .trailing) { if ackStayed { headerButtons } }
+                    if !ackStayed { headerButtons }
                 }
             }
             if let latest = latestLine { latestText(latest) }

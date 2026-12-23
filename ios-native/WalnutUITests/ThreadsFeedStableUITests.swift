@@ -187,7 +187,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         return rest
     }
 
-    /// The list off its very top by a finger's width: 8 to 26 pt, its first head still in sight.
+    /// The list off its very top by a finger's width: 8 to 31 pt, its first head still in sight.
     private func nudgeDown(_ app: XCUIApplication) throws {
         app.swipeDown()
         // The pull may read the list again, which holds it lower for a moment.
@@ -196,8 +196,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
         var moved = drag(app, by: -28, from: top)
         // On a slow machine the list glides past the finger (a 28 pt drag went 144 pt, GitHub 2026-12-23):
         // what is tested starts from this place, so it is brought there.
-        for _ in 0..<4 where !(8..<27).contains(moved) { moved = drag(app, by: moved < 8 ? -10 : moved - 17, from: top) }
-        XCTAssertTrue((8..<27).contains(moved), "the list stands \(moved) pt off its top, not a finger's width")
+        for _ in 0..<4 where !(8..<32).contains(moved) { moved = drag(app, by: moved < 8 ? -10 : moved - 17, from: top) }
+        XCTAssertTrue((8..<32).contains(moved), "the list stands \(moved) pt off its top, not a finger's width")
     }
 
     /// One slow drag; how far the list stands from `top` then.

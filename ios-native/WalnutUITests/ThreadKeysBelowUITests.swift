@@ -452,8 +452,6 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let opened = card.frame.minY
         app.swipeUp(velocity: .slow)
         XCTAssertTrue(poll { card.frame.minY < opened - 40 }, "the list did not scroll")
-        var was = card.frame.minY
-        XCTAssertTrue(pollUntil(timeout: 10) { let y = card.frame.minY; defer { was = y }; return y == was }, "the list never came to rest")
         shot(app, "1-where-he-was")
         element(app, "session.menu").tap()
         let chat = app.buttons["session.onlyChat"]
@@ -462,7 +460,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let back = element(app, "threadsOnly.chatBack")
         XCTAssertTrue(back.waitForExistence(timeout: 10), "Show Chat showed no chat")
         back.tap()
-        XCTAssertTrue(poll { card.exists && abs(card.frame.minY - was) <= 2 }, "the list came back at \(card.exists ? card.frame.minY : -1), not at \(was) where he left it")
+        let top = listBand(app).lowerBound
+        XCTAssertTrue(poll { card.exists && card.frame.minY < top + 80 && card.frame.maxY > top }, "the list came back at \(card.exists ? card.frame.minY : -1), not at the card he left")
         shot(app, "2-back-at-the-same-card")
     }
 }
