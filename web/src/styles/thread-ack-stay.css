@@ -244,9 +244,8 @@
 /* While he is in the card it is back in its own row. The card says which, for its label to read: no state is read above a part (css-state-invalidation-ratchet.test.ts). */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread[data-ack-gone]:not(:focus-within) { --went-inset: auto 0 100%; --went-min: 46px; --went-ground: var(--ack-stay-ground); }
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread[data-ack-gone] > .org-thread-actions > .thread-ack-stay-label.is-slot.is-start.is-went { inset: var(--went-inset, auto 0 -4px); min-height: var(--went-min, 0); transform: none; background-color: var(--went-ground, transparent) !important; }
-.org-thread[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { flex: 1 1 auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
-/* Above a chat the row before it is its + Task, which works on a greyed card: two lines, clear of that key (the whole sentence is its tooltip). */
-.top-thread-list .org-thread[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { -webkit-line-clamp: 2; }
+/* Two lines on every card, clear of the + Task above it, which works on a greyed card; the whole sentence is its tooltip. */
+.org-thread[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { flex: 1 1 auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
 /* Its key that did not go says why, on a line of the row it stands in. */
 .org-thread[data-ack-stay][data-ack-gone] :is(.org-thread-actions, .ask-card-answer) > .org-thread-write-failed { visibility: visible; flex: 1 1 100%; order: 3; }
 .org-thread[data-ack-gone] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-slot.is-start.is-went:has(~ .org-thread-write-failed) { position: static; flex: 1 1 60%; }

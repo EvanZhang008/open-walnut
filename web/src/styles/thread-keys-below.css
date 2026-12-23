@@ -260,8 +260,6 @@
   .top-row-float .org-thread.is-keys-below > .org-thread-follow.is-card-field { bottom: calc(var(--keys-row, 52px) - var(--list-foot, 0px)); margin-bottom: calc(0px - var(--pin-room, 0px)); }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 61; justify-self: stretch; min-height: 44px; padding: 0 0 8px; }
   .org-thread.is-keys-below[data-ack-gone] > .org-thread-follow.is-card-field ~ .org-thread-actions { width: auto; }
-  /* Two lines fit the phone's last row: a third ran over the card's edge and the field above. */
-  .org-thread.is-keys-below[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { -webkit-line-clamp: 2; }
   .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { padding: 0 0 8px; }
   /* The field says whom it goes to: no line under it. */
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { flex-basis: 100%; }

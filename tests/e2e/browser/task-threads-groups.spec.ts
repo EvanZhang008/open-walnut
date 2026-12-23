@@ -16,7 +16,7 @@
  *  4. the heads, counts and folded lines fit: the pane at 360, 480 and 720 px, Threads only at 1440
  *     and 800 windows; light and dark stills (TG_STILLS, TG_LABEL names them before or after).
  * In the pane: an Acknowledge greys the card, it stays, then leaves its group; a Follow up from a
- * box; a new answer arriving enters To review last and nothing in view moves. The feed's rules in the
+ * box; a new answer arriving enters To review first and nothing in view moves. The feed's rules in the
  * grouped pane (useFeedHold.ts): a new card waits behind one dot at its place and a click or Enter
  * lands it (R1); the window focused or the page shown again lands it (R5); a chip pick leaves a new
  * card waiting behind its dot (thread-origin.ts pickBrings). In Threads only: his
@@ -54,6 +54,9 @@ const PROD = [
 const PROD_FLAGS = Object.fromEntries(PROD.map((f) => [f, true]))
 /** The Org page's order with every group folding (thread-group-folds.ts FOLD_ORDER), the groups this task has. */
 const ORDER = ['needs', 'read', 'watching', 'working', 'waiting', 'done', 'triage']
+/** Once he has acknowledged a result (the first pane walk does), it is over at once (thread-known.ts resultOver): the folded Done group holds it, after Waiting. */
+let resultRead = false
+const orderNow = () => (resultRead ? [...ORDER.slice(0, 5), 'finished', ...ORDER.slice(5)] : ORDER)
 const T = {
   needs: 'th-00000000f001', read1: 'th-00000000f002', read2: 'th-00000000f003', working: 'th-00000000f004', waiting: 'th-00000000f005',
   snoozed: 'th-00000000f006', closed: 'th-00000000f007', watched: 'th-00000000f008', triage: 'th-00000000f009', team: 'th-00000000f010',
@@ -366,7 +369,7 @@ async function openAsAgent(request: APIRequestContext, words: { title: string; t
   return ((await res.json()) as { thread: { id: string } }).thread.id
 }
 
-test('pane: Acknowledge greys the card where it stands, then it leaves its group; a Follow up from a box; a new answer enters To review last and nothing in view moves', async ({ page, request }) => {
+test('pane: Acknowledge greys the card where it stands, then it leaves its group; a Follow up from a box; a new answer enters To review first and nothing in view moves', async ({ page, request }) => {
   const { root } = await open(page, request, 'pane')
   await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER)
   // A Follow up from the card's one field of a To review card, filed under its newest box: the box says so, the server files his words under it.
@@ -395,10 +398,11 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
   await endAckTimer(page)
   await endAckTimer(page)
   await expect(cardIn(root, T.read2)).toHaveCount(0, { timeout: 15_000 })
+  resultRead = true
   await expect(cardIn(root, T.read1)).toHaveCount(0, { timeout: 15_000 })
   await checkRuns(root)
 
-  // A new answer arrives while he looks: nothing in view moves; it comes last in To review.
+  // A new answer arrives while he looks: nothing in view moves; it comes first in To review (every list is newest first, thread-view.ts orderedForHim).
   const before = await topsInView(root)
   const title = `Netting for the brassicas ${STAMP}`
   await openAsAgent(request, { title, text: `${title}: the net is up.`, reply: 'The net is up over the brassicas, pegged at every corner.' })
@@ -410,7 +414,7 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
   if (await dot.count()) await dot.click()
   await expect(fresh).toBeVisible()
   const read = (await cardRuns(root)).filter((c) => c.in === 'read')
-  expect(read.at(-1)?.id, 'the new card is last in To review').toBe(await fresh.getAttribute('data-thread-id'))
+  expect(read[0]?.id, 'the new card is first in To review').toBe(await fresh.getAttribute('data-thread-id'))
   await checkRuns(root)
 })
 
@@ -422,7 +426,7 @@ async function answered(request: APIRequestContext, words: string): Promise<stri
 
 test('pane, grouped: a new card waits behind one dot at its place (R1), his return lands it (R5), a chip pick leaves it waiting', async ({ page, request }) => {
   const { root } = await open(page, request, 'pane')
-  await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER)
+  await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(orderNow())
   // Needs you folded by his click: To review and the heads below it in view, so a card entering To
   // review lands among rows he sees.
   await head(root, 'needs').click()
@@ -436,11 +440,11 @@ test('pane, grouped: a new card waits behind one dot at its place (R1), his retu
     await expect(dotOf(id)).toHaveCount(1, { timeout: 30_000 })
     await expect(cardIn(root, id)).toHaveCount(0)
   }
-  // Landed last in To review, then closed from another screen, so To review stays short and the next
+  // Landed first in To review, the list newest first, then closed from another screen, so To review stays short and the next
   // card's place stays in view.
-  const lastInReview = async (id: string) => {
+  const firstInReview = async (id: string) => {
     await expect(cardIn(root, id)).toBeVisible({ timeout: 15_000 })
-    expect((await cardRuns(root)).filter((c) => c.in === 'read').at(-1)?.id, `${id} is last in To review`).toBe(id)
+    expect((await cardRuns(root)).filter((c) => c.in === 'read')[0]?.id, `${id} is first in To review`).toBe(id)
     await send(request, 'patch', `/api/v1/tasks/${ids.task}/threads/${id}`, { close: 'acked' })
     await expect(cardIn(root, id)).toHaveCount(0, { timeout: 15_000 })
     // Its close motion played out before the next card comes.
@@ -454,7 +458,7 @@ test('pane, grouped: a new card waits behind one dot at its place (R1), his retu
   const after = await topsInView(root)
   for (const [id, y] of Object.entries(tops)) if (id in after) expect(Math.abs(after[id]! - y), `${id} did not move`).toBeLessThanOrEqual(2)
   await dotOf(one).click()
-  await lastInReview(one)
+  await firstInReview(one)
   await expect(anyDot).toHaveCount(0)
   // R1 by the keyboard: focus on the dot, Enter.
   await page.mouse.move(5, 5)
@@ -464,19 +468,19 @@ test('pane, grouped: a new card waits behind one dot at its place (R1), his retu
   await dotOf(two).focus()
   await expect(dotOf(two)).toBeFocused()
   await page.keyboard.press('Enter')
-  await lastInReview(two)
+  await firstInReview(two)
 
   // R5: the window focused again, then the page shown again, lands what waits.
   await page.mouse.move(5, 5)
   const three = await answered(request, 'Leek trench')
   await waits(three)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await lastInReview(three)
+  await firstInReview(three)
   await expect(anyDot).toHaveCount(0)
   const four = await answered(request, 'Onion sets')
   await waits(four)
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await lastInReview(four)
+  await firstInReview(four)
   await expect(anyDot).toHaveCount(0)
 
   // A chip pick lands what the pick brings back, never a new card waiting behind its dot.
@@ -494,7 +498,7 @@ test('pane, grouped: a new card waits behind one dot at its place (R1), his retu
   await page.waitForTimeout(600)
   await waits(five)
   await dotOf(five).click()
-  await lastInReview(five)
+  await firstInReview(five)
   await checkRuns(root)
   await head(root, 'needs').click()
   await expect(head(root, 'needs')).toHaveAttribute('aria-expanded', 'true')
@@ -502,7 +506,7 @@ test('pane, grouped: a new card waits behind one dot at its place (R1), his retu
 
 test('Threads only: his message in the box is a card in Pending triage at once, inside its group', async ({ page, request }) => {
   const { root } = await open(page, request, 'only')
-  await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER)
+  await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(orderNow())
   const composer = sessionComposer(panelOf(page))
   await composer.fill('snapshot-long-turn:8000:Sow the parsley in the cold frame')
   await composer.press('Enter')
