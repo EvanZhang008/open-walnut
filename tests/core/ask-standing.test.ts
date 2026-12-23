@@ -184,6 +184,9 @@ describe('guard: the pass reads the places the write check reads', () => {
     const clock = src('src/core/sessions/needs-recheck.ts')
     const at = clock.indexOf("import('./standing-asks.js')")
     expect(at).toBeGreaterThan(0)
-    expect(clock.slice(clock.lastIndexOf('if (', at), at)).toContain('!ephemeral')
+    // Inside the list only a server that is not a copy runs.
+    const list = clock.lastIndexOf('...(ephemeral ? [] : [', at)
+    expect(list).toBeGreaterThan(0)
+    expect(clock.slice(list, at)).not.toContain('])')
   })
 })
