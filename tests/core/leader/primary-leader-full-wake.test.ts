@@ -1,6 +1,6 @@
 /**
  * A machine that woke for real (its display on) takes a host back from the cloud companion at once;
- * only a dark wake waits out TAKE_BACK_AWAKE_MS (src/core/leader/primary-leader.ts,
+ * a dark wake waits until it turns full, TAKE_BACK_DARK_MS at most (src/core/leader/primary-leader.ts,
  * src/core/leader/machine-full-wake.ts).
  *
  * 2026-12-15: all six wakes of the day were lid openings (`Wake from ... [CDNVA]` in pmset's log), yet
@@ -19,7 +19,7 @@ vi.mock('../../../src/core/leader/home-busy-health.js', () => ({
 }))
 vi.mock('../../../src/core/leader/switch/boot.js', () => ({ currentLeaderPermit: () => null }))
 
-import { configureHostLeader, FULL_WAKE_LOOK_MS, TAKE_BACK_AWAKE_MS, _forgetTakeBackWaitsForTesting, _setMachineWakeForTesting } from '../../../src/core/leader/primary-leader.js'
+import { configureHostLeader, FULL_WAKE_LOOK_MS, TAKE_BACK_AWAKE_MS, TAKE_BACK_DARK_MS, _forgetTakeBackWaitsForTesting, _setMachineWakeForTesting } from '../../../src/core/leader/primary-leader.js'
 import { parseLidSleeps, parseSystemState, wakeFrom, _setFullWakeForTesting, type FullWake } from '../../../src/core/leader/machine-full-wake.js'
 import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
 import { notifyOutwardDoorsOpened, setOutwardDoorChecker, _forgetDoorsOpenedListenersForTesting } from '../../../src/core/leader/switch/doors.js'
@@ -114,13 +114,13 @@ describe('a machine that woke for real takes a host back at once', () => {
     expect(h.sent).toEqual(['leader.configure', 'leader.claim'])
   })
 
-  it('a dark wake waits as before, and once the display comes on within the wait the link\'s own look goes before the wait ends', async () => {
+  it('a dark wake waits, and once the display comes on within the wait the link\'s own look goes before the wait ends', async () => {
     let says: FullWake = DARK
     wokeAgo(3_000, () => says)
     const h = backupHost({ ownWay: true })
-    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', takeBackInMs: TAKE_BACK_AWAKE_MS - 3_000 })
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', takeBackInMs: TAKE_BACK_DARK_MS - 3_000 })
     expect(h.sent).toEqual(['leader.configure'])
-    await vi.advanceTimersByTimeAsync(FULL_WAKE_LOOK_MS * 3)
+    await vi.advanceTimersByTimeAsync(TAKE_BACK_AWAKE_MS * 2)
     expect(h.looks).toBe(0)
     says = FULL
     await vi.advanceTimersByTimeAsync(FULL_WAKE_LOOK_MS + 10)
@@ -128,7 +128,7 @@ describe('a machine that woke for real takes a host back at once', () => {
     // The link's round describes the Walnut again: the display is on, so the lead is claimed.
     expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary', epoch: 3 })
     // The end-of-wait look was dropped with it: no second look.
-    await vi.advanceTimersByTimeAsync(TAKE_BACK_AWAKE_MS)
+    await vi.advanceTimersByTimeAsync(TAKE_BACK_DARK_MS)
     expect(h.looks).toBe(1)
   })
 
@@ -140,7 +140,7 @@ describe('a machine that woke for real takes a host back at once', () => {
     says = FULL
     await vi.advanceTimersByTimeAsync(FULL_WAKE_LOOK_MS + 10)
     await vi.waitFor(() => expect(h.sent).toEqual(['leader.configure', 'leader.configure', 'leader.claim']))
-    await vi.advanceTimersByTimeAsync(TAKE_BACK_AWAKE_MS)
+    await vi.advanceTimersByTimeAsync(TAKE_BACK_DARK_MS)
     expect(h.sent.filter((c) => c === 'leader.claim')).toHaveLength(1)
   })
 
@@ -166,6 +166,26 @@ describe('a machine that woke for real takes a host back at once', () => {
     says = FULL
     await vi.advanceTimersByTimeAsync(FULL_WAKE_LOOK_MS + 10)
     expect(h.looks).toBe(1)
+  })
+
+  it('a reading that keeps failing holds the host no longer than the plain wait', async () => {
+    wokeAgo(3_000, () => UNREAD)
+    const h = backupHost()
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', takeBackInMs: TAKE_BACK_AWAKE_MS - 3_000 })
+    await vi.advanceTimersByTimeAsync(TAKE_BACK_AWAKE_MS)
+    await vi.waitFor(() => expect(h.sent).toEqual(['leader.configure', 'leader.configure', 'leader.claim']))
+  })
+
+  it('a wake that read as dark stays dark for a reading that fails later in it (the link came up again a minute on)', async () => {
+    let says: FullWake = DARK
+    wokeAgo(3_000, () => says)
+    const h = backupHost({ ownWay: true })
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    says = UNREAD
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup' })
+    expect(h.sent).not.toContain('leader.claim')
   })
 
   it('a display on while the write permission is closed claims nothing; the lead is taken back once the doors open', async () => {
@@ -216,7 +236,7 @@ describe('a machine that woke for real takes a host back at once', () => {
   })
 
   it('no wake known, or long ago: macOS is not asked at all', async () => {
-    const m = wokeAgo(TAKE_BACK_AWAKE_MS + 60_000, () => FULL)
+    const m = wokeAgo(TAKE_BACK_DARK_MS + 60_000, () => DARK)
     const h = backupHost()
     expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary' })
     expect(m.reads()).toBe(0)

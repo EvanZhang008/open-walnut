@@ -14,8 +14,8 @@
  *     switch's write permission the claim waits until this server may act (a
  *     restart after a switch rolled back boots waiting for its earlier handover
  *     to run out): a host never follows a leader whose permit record does not stand.
- *     A machine that just woke claims only once it stayed awake for TAKE_BACK_AWAKE_MS: a
- *     closed laptop wakes for a few seconds about every minute (a dark wake), and a lead taken
+ *     A machine that just woke claims only once it stayed awake (TAKE_BACK_DARK_MS in a dark
+ *     wake, TAKE_BACK_AWAKE_MS where macOS cannot say): a closed laptop wakes for a few seconds about every minute (a dark wake), and a lead taken
  *     back in one of those left its hosts with a sleeping leader until the companion took over
  *     again, a minute later (2026-12-08). A full wake (the display on, machine-full-wake.ts) claims
  *     at once: a dark wake never turns the display on (2026-12-15).
@@ -27,7 +27,7 @@ import { LEADER_HEARTBEAT_KIND, LEADER_HEARTBEAT_MS, LEADER_RESTART_GRACE_MS, ty
 import { isFollower } from '../server-role.js'
 import { doorsClosed, onceOutwardDoorsOpened } from './switch/doors.js'
 import { lastWokeAt, sleepLedgerNow } from '../../lib/sleep-ledger.js'
-import { machineFullWake } from './machine-full-wake.js'
+import { machineFullWake, type FullWake } from './machine-full-wake.js'
 
 export interface HostLeaderState {
   epoch: number
@@ -36,14 +36,15 @@ export interface HostLeaderState {
   /** Set when this connect took the lead back from the companion. */
   tookBackAt?: string
   backupLedMs?: number
-  /** The companion leads and this machine just woke: the lead is taken back in this long (TAKE_BACK_AWAKE_MS). */
+  /** The companion leads and this machine just woke: the lead is taken back in this long, or as it wakes for real (TAKE_BACK_DARK_MS). */
   takeBackInMs?: number
 }
 
 const hostState = new Map<string, HostLeaderState>()
 
 /**
- * How long this machine stays awake after a sleep before it takes a host back from the companion.
+ * How long this machine stays awake after a sleep before it takes a host back from the companion,
+ * where macOS cannot say what kind of wake it is (a full one claims at once, a dark one: TAKE_BACK_DARK_MS).
  * 2026-12-08: a closed laptop on battery woke for 4 to 22 s about every minute; in one of those the
  * server took the lead back at 01:35:18Z and the machine slept again 8 s later, so that host's calls
  * went to a sleeping leader until the companion took over at 01:36:33Z. Well above the longest such
@@ -55,6 +56,21 @@ export const TAKE_BACK_AWAKE_MS = 45_000
 export function takeBackAwakeMs(raw: string | undefined = process.env.WALNUT_TAKE_BACK_AWAKE_MS): number {
   const n = raw === undefined || raw.trim() === '' ? NaN : Number(raw)
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : TAKE_BACK_AWAKE_MS
+}
+
+/**
+ * The same while macOS says the wake is a dark one (machine-full-wake.ts): it waits for a full wake,
+ * this long at most. 2026-12-23: a Mac left idle woke for its maintenance nine times in 90 minutes,
+ * 45 s and more each time, so the 45 s ended as it went back to sleep: it took every host back, slept
+ * within seconds, and their calls went to a sleeping leader until the companion took over again (51
+ * timed out on one host). Longest of 63 dark wakes in a week: 180 s. A machine that works on with its
+ * display off is no such wake, and leads again after this.
+ */
+export const TAKE_BACK_DARK_MS = 5 * 60_000
+
+/** The dark wake's wait; a test's own wait (`WALNUT_TAKE_BACK_AWAKE_MS`) is the whole wait in either wake. */
+function takeBackDarkMs(): number {
+  return process.env.WALNUT_TAKE_BACK_AWAKE_MS?.trim() ? takeBackAwakeMs() : TAKE_BACK_DARK_MS
 }
 
 /**
@@ -94,6 +110,26 @@ const kernelWake = async (): Promise<number | undefined> => {
 }
 
 let readMachineWake = kernelWake
+
+/** The last wake macOS called dark: a reading that fails later in the same wake does not end its wait. */
+let darkWakeAt: number | undefined
+/** The ledger and the kernel tell one wake's time this far apart at most (the kernel's is whole seconds, the ledger's its next look). */
+const SAME_WAKE_MS = 10_000
+
+/**
+ * How long this machine must still wait after that wake, and what macOS says of it: nothing in a full
+ * wake; in a dark one until it turns full, TAKE_BACK_DARK_MS at most; TAKE_BACK_AWAKE_MS where macOS
+ * cannot say (another system, a wake with no reading that worked).
+ */
+async function takeBackWait(wokeAt: number | undefined): Promise<{ waitMs: number; woke?: FullWake }> {
+  if (takeBackWaitMs(sleepLedgerNow(), wokeAt, Math.max(takeBackAwakeMs(), takeBackDarkMs())) === 0) return { waitMs: 0 }
+  const woke = await machineFullWake()
+  if (woke?.full) return { waitMs: 0, woke }
+  const sameDark = darkWakeAt !== undefined && wokeAt !== undefined && Math.abs(wokeAt - darkWakeAt) <= SAME_WAKE_MS
+  const dark = woke !== undefined && (!woke.unread || sameDark)
+  if (dark) darkWakeAt = wokeAt
+  return { waitMs: takeBackWaitMs(sleepLedgerNow(), wokeAt, dark ? takeBackDarkMs() : takeBackAwakeMs()), ...(woke ? { woke } : {}) }
+}
 
 /** Tests: the machine's own wake time (null puts the real reading back). */
 export function _setMachineWakeForTesting(read: (() => Promise<number | undefined>) | null): void {
@@ -174,6 +210,7 @@ function takeBackOnceAwake(conn: LeaderHostConnection, waitMs: number, wokeAt: n
 export function _forgetTakeBackWaitsForTesting(): void {
   for (const t of takeBackTimers.values()) clearWait(t)
   takeBackTimers.clear()
+  darkWakeAt = undefined
 }
 
 /** Whether the companion may lead while this box is away (config, default on). */
@@ -410,16 +447,15 @@ export async function configureHostLeader(conn: LeaderHostConnection): Promise<H
     claimOnceDoorsOpen(conn, state)
   } else if (state.holder === 'backup') {
     const wokeAt = await lastWakeKnown()
-    const waitMs = takeBackWaitMs(sleepLedgerNow(), wokeAt, takeBackAwakeMs())
     // A full wake (the display on: the lid opened, a key pressed) is no dark wake: claimed now.
-    const woke = waitMs > 0 && wokeAt !== undefined ? await machineFullWake() : undefined
+    const { waitMs, woke } = await takeBackWait(wokeAt)
     if (woke?.full === true) {
       log.leader.info('leader: this machine woke for real (its display is on); the lead is taken back without waiting out the wake', {
         host: conn.hostKey, wokeAt: new Date(wokeAt!).toISOString(), capabilities: woke.capabilities,
       })
     } else if (waitMs > 0 && wokeAt !== undefined) {
       // This machine woke a moment ago and may be asleep again in seconds (a dark wake): the host
-      // stays with the companion, which leads it well, until this machine stayed awake.
+      // stays with the companion, which leads it well, until this machine woke for real or stayed awake.
       takeBackOnceAwake(conn, waitMs, wokeAt)
       state = { ...state, takeBackInMs: waitMs }
       hostState.set(conn.hostKey, state)

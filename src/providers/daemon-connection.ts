@@ -10218,7 +10218,7 @@ export class DaemonConnection {
       // The cloud companion led this host while we were silent (a sleep the
       // socket outlived): take the handover, then the lead back (core/leader/).
       if (event.ev === 'leader-lost') {
-        // This machine just woke and waits to see it stays awake (primary-leader.ts TAKE_BACK_AWAKE_MS):
+        // This machine just woke and waits to see it wakes for real or stays awake (primary-leader.ts TAKE_BACK_DARK_MS):
         // its own look takes the lead back then, and the host's nudges meanwhile start nothing.
         if (Date.now() < this.leadWaitsUntil) return
         log.session.info('DaemonConnection: the cloud companion leads this host; taking its journal, then the lead back', { host: this.hostKey })

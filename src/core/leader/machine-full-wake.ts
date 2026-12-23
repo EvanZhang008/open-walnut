@@ -3,7 +3,7 @@
  * a dark wake, as macOS says: `pmset -g systemstate` ("Current System Capabilities are: CPU Graphics
  * Audio Network"; a dark wake lists no Graphics) and the root power domain's lid keys (`ioreg -r -k
  * AppleClamshellState -d 1`). primary-leader.ts takes a host back from the companion at once when the
- * machine woke for real, and waits out TAKE_BACK_AWAKE_MS only in a dark wake.
+ * machine woke for real, and in a dark wake waits until it turns full (TAKE_BACK_DARK_MS at most).
  *
  * Why (2026-12-15, the day's six lid-open wakes, all `Wake from ... [CDNVA]` in `pmset -g log`):
  * the 45 s wait kept the companion leading clouddev after the user opened the lid, so a clouddev

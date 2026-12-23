@@ -27,8 +27,12 @@ the daemons hold, and the Mac takes the lead back when it returns (`docs/plan/wa
 `src/providers/leader-core.ts`, `src/core/leader/`). Only what a host cannot answer alone (a
 session on another host, a task outside its copy) goes to the leader.
 
-**A machine that just woke takes a host back only once it stayed awake for 45 s** (2026-12-08,
-`TAKE_BACK_AWAKE_MS` in `src/core/leader/primary-leader.ts`). The last wake is the later of the
+**A machine that just woke takes a host back only once it woke for real, or stayed awake for
+5 minutes** (45 s where macOS cannot say which wake it is; `TAKE_BACK_DARK_MS` and
+`TAKE_BACK_AWAKE_MS` in `src/core/leader/primary-leader.ts`). It was 45 s for every wake
+(2026-12-08) until 2026-12-23: a Mac left idle wakes for its maintenance for 45 s and more, took
+every host back as that ended and slept within seconds, so 51 calls on one host timed out in 90
+minutes. The last wake is the later of the
 sleep ledger's and, on macOS, the kernel's own (`kern.waketime`: a server started in a dark wake saw
 no sleep itself). A closed laptop on battery wakes for a few seconds about every minute; a lead taken
 back in such a dark wake left the host with a sleeping leader for the minute the companion needs to
@@ -46,7 +50,7 @@ linked. A closed lid that sleeps the machine (`AppleClamshellState` and `AppleCl
 in `ioreg -r -k AppleClamshellState -d 1`) is never a full wake: a dark wake an app lit up
 (`DarkWake to FullWake`, then `Clamshell Sleep`) waits as a dark one. A machine that can never say
 (not macOS, no pmset) waits as before and is not asked again; a reading that failed once (a
-timeout) is asked again at the next look. The write permission is checked again right before the
+timeout) is asked again at the next look, and waits 45 s if it keeps failing. The write permission is checked again right before the
 claim. Not covered: a machine that sleeps again after it stayed awake that long, or right after a
 full wake (the host waits out the companion's takeover as before).
 Tests: `tests/core/leader/primary-leader-claim-permit.test.ts`, `tests/core/leader/primary-leader-full-wake.test.ts`.

@@ -21,7 +21,7 @@ vi.mock('../../../src/core/leader/home-busy-health.js', () => ({
 }))
 vi.mock('../../../src/core/leader/switch/boot.js', () => ({ currentLeaderPermit: () => null }))
 
-import { configureHostLeader, takeBackAwakeMs, takeBackWaitMs, TAKE_BACK_AWAKE_MS, _forgetTakeBackWaitsForTesting, _setMachineWakeForTesting } from '../../../src/core/leader/primary-leader.js'
+import { configureHostLeader, takeBackAwakeMs, takeBackWaitMs, TAKE_BACK_AWAKE_MS, TAKE_BACK_DARK_MS, _forgetTakeBackWaitsForTesting, _setMachineWakeForTesting } from '../../../src/core/leader/primary-leader.js'
 import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../../src/lib/sleep-ledger.js'
 import { notifyOutwardDoorsOpened, setOutwardDoorChecker, _forgetDoorsOpenedListenersForTesting } from '../../../src/core/leader/switch/doors.js'
 import { resetHomeMoveForTests } from '../../../src/core/home-move.js'
@@ -103,8 +103,35 @@ describe('a machine that just woke takes a host back only once it stayed awake',
     expect(h.sent.filter((c) => c === 'leader.claim')).toEqual([])
   })
 
-  it('the lid opened for real: once the machine stayed awake for the wait, the lead is taken back', async () => {
+  // The Mac's own log of 2026-12-23 14:38Z to 15:55Z: how long it slept, then stayed up for its maintenance.
+  it('a Mac left idle: none of its maintenance wakes takes the host back, however long one lasts', async () => {
     fakeClocks()
+    const h = backupHost()
+    run(60_000)
+    for (const [slept, awake] of [[2, 44], [180, 46], [535, 46], [271, 164], [261, 47], [420, 45], [411, 45], [900, 146], [907, 79]]) {
+      sleep(slept! * 1_000)
+      // The kernel tells every wake; the ledger leaves out a sleep under 5 s (the first one).
+      const woke = clock.wall
+      _setMachineWakeForTesting(async () => woke)
+      for (let left = awake!; left > 0; left -= 15) { run(Math.min(left, 15) * 1_000); await configureHostLeader(h.conn) }
+    }
+    expect(h.sent.filter((c) => c === 'leader.claim')).toEqual([])
+  })
+
+  it('a Mac that works on with its display off is no maintenance wake: it leads again after the longer wait', async () => {
+    fakeClocks()
+    const h = backupHost()
+    run(60_000)
+    sleep(600_000)
+    run(TAKE_BACK_DARK_MS - 5_000)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', takeBackInMs: expect.any(Number) })
+    run(6_000)
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary', epoch: 3 })
+  })
+
+  it('a machine whose wake cannot be told: once it stayed awake for the wait, the lead is taken back', async () => {
+    fakeClocks()
+    _setFullWakeForTesting(async () => undefined)
     const h = backupHost()
     run(60_000)
     sleep(600_000)
@@ -161,9 +188,9 @@ describe('a machine that just woke takes a host back only once it stayed awake',
     const woke = clock.wall - 8_000
     _setMachineWakeForTesting(async () => woke)
     const h = backupHost()
-    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', takeBackInMs: TAKE_BACK_AWAKE_MS - 8_000 })
+    expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'backup', takeBackInMs: TAKE_BACK_DARK_MS - 8_000 })
     expect(h.sent).toEqual(['leader.configure'])
-    run(TAKE_BACK_AWAKE_MS)
+    run(TAKE_BACK_DARK_MS)
     expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary' })
   })
 
@@ -211,7 +238,7 @@ describe('a machine that just woke takes a host back only once it stayed awake',
     notifyOutwardDoorsOpened()
     await vi.waitFor(() => expect(h.sent).toEqual(['leader.configure', 'leader.configure']))
     expect(h.sent.filter((c) => c === 'leader.claim')).toEqual([])
-    run(TAKE_BACK_AWAKE_MS)
+    run(TAKE_BACK_DARK_MS)
     expect(await configureHostLeader(h.conn)).toMatchObject({ holder: 'primary' })
   })
 })

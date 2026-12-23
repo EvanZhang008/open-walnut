@@ -206,7 +206,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/core/leader/switch/setup-follow.ts': [UNREAD],
   'src/core/leader/switch/takeover-settle.ts': [UNREAD],
   'src/core/leader/switch/takeover-watch.ts': [UNREAD],
-  'src/core/leader/primary-leader.ts': [['light', 'Armed only while the companion leads a host and this machine has not yet stayed awake TAKE_BACK_AWAKE_MS (45 s of awake time; the timer stands still in sleep, so a closed lid\'s dark wakes run it a few seconds each, again at every dark wake): one pmset and one ioreg read off the loop (spawn-off-thread) every 2 s, one reading shared by every host for 1 s.']],
+  'src/core/leader/primary-leader.ts': [['light', 'Armed only while the companion leads a host and this machine has not yet woken for real or stayed awake TAKE_BACK_DARK_MS (5 minutes of awake time, 45 s where macOS cannot say; the timer stands still in sleep, so a closed lid\'s dark wakes run it a few seconds to three minutes each, again at every dark wake): one pmset and one ioreg read off the loop (spawn-off-thread) every 2 s, one reading shared by every host for 1 s.']],
   'src/core/observability/kept-logs.ts': [UNREAD],
   'src/core/session-hooks/builtins.ts': [UNREAD],
   'src/core/org/card-owed.ts': [UNREAD],
