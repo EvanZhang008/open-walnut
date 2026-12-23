@@ -9,7 +9,7 @@
  * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
  * unread (the unread dot) with the newest words.
  */
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
 import type { OrgThread } from '@/api/org-threads';
@@ -154,13 +154,15 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // His Acknowledge of the whole card: its line at once, till his Show in the stay.
   const mark = useRef<HTMLElement | null>(null);
   const read = useAckStaysOf((m) => readHeld(m, t.id)) && below && !!id && !line && !place?.approval;
-  const readFolded = useFoldedAtAck(read, mark);
   const [peek, setPeek] = useState(false);
-  if (!read && peek) setPeek(false);
+  // What was so at his press: words of his not sent yet leave it open, so nothing folds and nothing scrolls, till his x.
+  const [press, setPress] = useState({ read: false, open: false });
+  if (press.read !== read) { const open = read && (writing || typedInCard(id, boxKeys)); setPress({ read, open }); setPeek(open); }
+  const readFolded = useFoldedAtAck(read && !press.open, mark);
   useEffect(() => { if (read) unshow(); }, [read]); // eslint-disable-line react-hooks/exhaustive-deps -- once, at his press
-  const wrote = below && !!id && (readFolded || (folded && byDefault)) && typedInCard(id, boxKeys);
-  const readLine = readFolded && !peek && !writing && !wrote;
-  const drawnFolded = readLine || (folded && !held && !(wrote && byDefault));
+  const readLine = (readFolded || (read && press.open)) && !peek && !writing;
+  const wrote = below && !!id && folded && byDefault && typedInCard(id, boxKeys);
+  const drawnFolded = readLine || (folded && !held && !wrote);
   useEffect(() => {
     if ((opens || !holding) && was !== drawnFolded) setWas(drawnFolded);
     if (opens) setSeen(true); else if (!holding && seen) setSeen(false);
@@ -202,7 +204,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const nameHeld = inList && kept && !drawnFolded;
   const latestHeld = nameHeld && !had;
   const keptRef = useKeptHeight(roomNow, kept && !roomNow);
-  const cardRef = useCallback((el: HTMLLIElement | null) => { keptRef.current = el; mark.current = el; }, [keptRef]);
+  const cardRef = useLeanCallback((el: HTMLLIElement | null) => { keptRef.current = el; mark.current = el; }, [keptRef]);
   return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef, readLine, peeked: read && !readLine };
 }
 

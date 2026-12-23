@@ -13,9 +13,10 @@
  * `withOption`. Words begun for something else (a reply to another message) stay where they are.
  * Guard: tests/web/answer-fields.test.tsx.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import type { ImageAttachment } from '@/api/chat';
 import { jumpTo } from '@/hooks/scroll-jump';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 
 /** Sends words from a field: true once taken, false keeps them (and their pictures) in it. */
 export type WordsSend = (text: string, images?: ImageAttachment[]) => Promise<boolean>;
@@ -35,7 +36,7 @@ const make = (): AnswerFields => ({ fields: new Set(), option: null });
 /** The fields around this answer: the card's, else (`own`, or none around it) its own, for it to provide. */
 export function useAnswerFields(own = false): AnswerFields {
   const around = useContext(AnswerFieldsContext);
-  const mine = useMemo(make, []);
+  const mine = useState(make)[0];
   return own ? mine : around ?? mine;
 }
 
@@ -84,8 +85,7 @@ export function useAnswerField(box: RefObject<HTMLElement | null>, sendTestId: s
     at.fields.add(field);
     return () => { at.fields.delete(field); };
   }, [at, on, box, sendTestId]);
-  return useMemo(() => {
-    const sends = () => { if (at && on) at.option = null; };
-    return { typed: () => { last.current = Date.now(); sends(); }, sends };
-  }, [at, on]);
+  const sends = useLeanCallback(() => { if (at && on) at.option = null; }, [at, on]);
+  const typed = useLeanCallback(() => { last.current = Date.now(); if (at && on) at.option = null; }, [at, on]);
+  return { typed, sends };
 }
