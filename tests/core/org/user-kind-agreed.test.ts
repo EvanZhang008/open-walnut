@@ -1,57 +1,36 @@
 /**
- * A question whose reason says the user already agreed to it is refused: the step that follows is the
- * task's own (src/core/org/user-kind.ts followsAgreedStep; 2026-11-20, the user: "why ... is this need
- * you ... nothing need from me" about a task asking whether to swap in new CR descriptions after he had
- * agreed to publish the CRs). A reason that names what is new in the step still reaches him.
+ * A question is never turned away for saying the user agreed to something before (2026-12-23).
+ *
+ * From 2026-11-20 a word list read "you approved" or "he agreed" in user_kind_why as "the rest is
+ * yours, do it now". Words cannot tell a follow-up from a new step, and its mistake sent an agent on
+ * without his yes ("You already approved the design; the vendor now wants a signed contract").
+ * Whether a step follows from what he agreed to is the agent's to judge, by the charter
+ * (ANSWERED_THERE_RULE); an agent that still asks reaches him. The rest of this file is the other
+ * checks of the same door.
  */
 import { describe, it, expect } from 'vitest'
-import { followsAgreedStep, userKindVerdict } from '../../../src/core/org/user-kind.js'
+import { userKindVerdict } from '../../../src/core/org/user-kind.js'
 import { emptyThreads, openThread, updateThread } from '../../../src/core/org/threads-model.js'
 import { timePerCall } from '../../helpers/wall-clock-cures.js'
 
 const AT = '2026-11-20T21:22:00.000Z'
 
-describe('a follow-up of what the user already agreed to is never his', () => {
-  const followUps = [
-    'He already approved publishing both CRs; this swaps in their new descriptions',
-    'The user already agreed to the CR, this only updates its pictures',
-    'The user said yes to the release earlier, so this runs their words',
-    'She already gave the go-ahead for the reply',
-    '\u4ed6\u5df2\u7ecf\u540c\u610f\u53d1\u5e03\u8fd9\u4e24\u4e2a CR\uff0c\u8fd9\u91cc\u53ea\u662f\u6362\u63cf\u8ff0',
-    '\u8fd9\u4e2a CR \u4ed6\u540c\u610f\u8fc7\u4e86\uff0c\u8865\u4e24\u5f20\u56fe',
-  ]
-  const stillHis = [
-    'Alex already agreed to move the meeting; only he can pick the new time',
-    'The team already approved the budget; this extra $500 is spending',
-    'He already approved the purchase; the card needs his one-time code',
-    'It posts in his name to a channel of colleagues, though he agreed to the draft',
-    'It posts in his name to a channel of colleagues',
-    'He already approved the CR, but publishing the release to npm is a new public step',
-    'They approved the draft; sending it to another team was never agreed',
-    '\u4ed6\u5df2\u7ecf\u540c\u610f\u4e86 CR\uff0c\u4f46\u5bf9\u5916\u53d1\u5e03\u662f\u65b0\u7684\u4e00\u6b65',
-  ]
+const REASONS = [
+  'You already approved the design; the vendor now wants a signed contract',
+  'You approved the trip, but the airline moved the flight to Friday',
+  'The user already agreed to the CR, this only updates its pictures',
+  '\u4f60\u5df2\u7ecf\u540c\u610f\u8fc7\u8bbe\u8ba1\uff0c\u4f46\u4f9b\u5e94\u5546\u73b0\u5728\u8981\u7b7e\u5408\u540c',
+]
 
-  it('reads the reasons', () => {
-    for (const why of followUps) expect(followsAgreedStep(why), why).toBe(true)
-    for (const why of stillHis) expect(followsAgreedStep(why), why).toBe(false)
-  })
-
-  it('refuses the verdict with a pointer to do it, and keeps a new step', () => {
-    for (const why of followUps) {
-      const v = userKindVerdict({ user_kind: 'outward', user_kind_why: why, subject: 'Swap in the new descriptions?' })
-      expect(v.ok, why).toBe(false)
-      if (!v.ok) expect(v.message).toMatch(/the step that follows is yours\. Do it now and tell them in one line afterwards/)
+describe('a reason that names an earlier yes', () => {
+  it.each(REASONS)('still reaches him: %s', (why) => {
+    for (const kind of ['outward', 'irreversible', 'user_own'] as const) {
+      const v = userKindVerdict({
+        user_kind: kind, user_kind_why: why, subject: 'Sign the vendor contract for the orchard gate today?',
+        detail: 'The vendor sent the final contract for the gate. It costs nothing more than the quote; signing it binds you for one year.',
+      })
+      expect(v, JSON.stringify(v)).toMatchObject({ ok: true, kind, why })
     }
-    for (const why of stillHis) expect(userKindVerdict({ user_kind: 'outward', user_kind_why: why, subject: 'Move the meeting with Alex to Thursday 3pm?', detail: 'Alex can no longer make Tuesday; Thursday 3pm is free on both calendars.' }).ok, why).toBe(true)
-    // The turn-end line has no subject: it keeps the old verdict (a refusal there would silently drop the ask).
-    expect(userKindVerdict({ user_kind: 'outward', user_kind_why: followUps[0] }).ok).toBe(true)
-  })
-
-  it('refuses a thread opened or moved to needs on such a reason', () => {
-    const why = followUps[0]!
-    expect(() => openThread(emptyThreads('vp'), { title: 'Swap CR descriptions', text: 'Swap them in?', from: 'task', user_kind: 'outward', user_kind_why: why }, 'task:cis', AT)).toThrow(/the step that follows is yours/)
-    const { file, thread } = openThread(emptyThreads('vp'), { title: 'CRs published', text: 'Published.', from: 'task', state: 'answered' }, 'task:cis', AT)
-    expect(() => updateThread(file, thread.id, { state: 'needs', user_kind: 'outward', user_kind_why: why }, 'task:cis', AT)).toThrow(/the step that follows is yours/)
   })
 })
 

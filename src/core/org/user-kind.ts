@@ -125,23 +125,6 @@ export type UserKindVerdict =
 function str(v: unknown): string { return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''; }
 
 /**
- * A reason that says the user already agreed to it, with nothing new named (2026-11-20, the user:
- * "why the fuck is this need you, shoudl be done right , nothing need from me"): a task whose CRs he
- * had agreed to publish sat in Needs you asking whether to swap in their new descriptions. A step
- * that finishes what they agreed to is the task's own (team-charter.ts, answered-there.ts). A reason
- * that names what is new in the step (a new step, another recipient, one beyond or outside what they
- * agreed to) still reaches them. "New descriptions" alone is not that: it was the follow-up of 11-20. Pure; exported for tests.
- */
-export function followsAgreedStep(why: string): boolean {
-  // Only the user's own yes counts ("Alex already agreed to move the meeting" is someone else's).
-  const agreed = /\b(?:he|she|you|the user) (?:has |had )?(?:already |previously |earlier )?(?:agreed|approved|said (?:yes|ok(?:ay)?)|ok(?:ay)?(?:'?e)?d|signed off|gave (?:the |his |her |a )?(?:go-ahead|yes|ok(?:ay)?|approval))\b|(?:\u4ed6|\u5979|\u4f60)(?:\u5df2(?:\u7ecf)?|\u65e9\u5c31|\u4e4b\u524d)?(?:\u540c\u610f|\u6279\u51c6|\u70b9\u5934|\u7b54\u5e94|\u62cd\u677f)(?:\u8fc7|\u4e86)|(?:\u4ed6|\u5979|\u4f60)(?:\u5df2(?:\u7ecf)?|\u65e9\u5c31)(?:\u540c\u610f|\u6279\u51c6|\u70b9\u5934|\u7b54\u5e94|\u62cd\u677f)/i;
-  if (!agreed.test(why)) return false;
-  // A step of another of his kinds (a code only he has, money, a delete, his name) is still his.
-  const newStep = /\b(?:a new (?:step|action)|new (?:public|outward)|another (?:step|team|person|recipient|channel)|beyond|outside (?:what|the)|not covered|did not cover|didn't cover|never agreed|not agreed|never approved|not approved|extra|one-time code|code|password|passkey|sign(?:s|ing)? in|log(?:s|ging)? in|pay(?:s|ing|ment)?|charge|spend(?:s|ing)?|delet(?:e|es|ing)|in (?:his|her|their|the user's) name)\b|\$\s?\d|\u65b0\u7684\u4e00\u6b65|\u53e6\u4e00|\u8d85\u51fa|\u4e0d\u5728.{0,8}\u8303\u56f4|\u6ca1(?:\u6709)?\u540c\u610f|\u9a8c\u8bc1\u7801|\u5bc6\u7801|\u767b\u5f55|\u4ed8\u6b3e|\u82b1\u94b1|\u5220\u9664|\u4ee5\u4ed6\u7684\u540d\u4e49/i;
-  return !newStep.test(why);
-}
-
-/**
  * A reason that rests on words the user said earlier ("you said the CR descriptions go to you
  * first"). 2026-11-20: a task asked him about the descriptions of its CRs on such a reason, and
  * his words had been about one other CR, in another task. Asking only ("he asked to pick a date")
@@ -181,9 +164,8 @@ function citedWordsRefusal(why: string, input: UserKindInput, askWords?: string)
   }
   if (wordsAboutThisAsk(about, askWords ?? str(input.subject))) return null;
   return `Not sent to the user: the words you cite were about ${about}, and the question itself does not name it, so it reads as `
-    + 'about something else. Those words cover only what they were about; never make them a rule for anything else. Decide this '
-    + 'yourself, and a step that follows from what they already agreed to is yours: do it, then tell them in one line. If the '
-    + `question really is about ${about}, name it in the question.`;
+    + `about something else. Those words cover only what they were about. If this question is about ${about}, name it in the question; `
+    + 'if it is not, leave user_kind_words out and say in user_kind_why what in this question makes it his. This is never his yes.';
 }
 
 export interface UserKindInput {
@@ -215,16 +197,6 @@ export function userKindVerdict(input: UserKindInput, opts: { askWords?: string 
   const kind = str(input.userKind ?? input.user_kind);
   const why = str(input.userKindWhy ?? input.user_kind_why);
   const known = (USER_KINDS as readonly string[]).includes(kind);
-  // Only explicit ops (a subject passed); the turn-end line keeps the old verdict, a refusal there
-  // would silently turn the ask into a report to the lead.
-  if (known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined && followsAgreedStep(why)) {
-    return {
-      ok: false,
-      message: 'Not sent to the user: user_kind_why says they already agreed to this, so the step that follows is yours. '
-        + 'Do it now and tell them in one line afterwards (a new description or picture for the same change, carrying out their words). '
-        + 'Only if this step goes beyond what they agreed to, name what is new in it in user_kind_why.',
-    };
-  }
   // Whether to close the task is never his (org/close-only-ask.ts): only with user_own (a kind of his
   // the session named otherwise keeps it his), unless his own earlier words are cited for it (their
   // record is checked before the door's lock: closeAskWordsRefusal). A card is judged by its title
