@@ -11,6 +11,7 @@
  * then a reload. A sampler in the page looks at every frame: once drawn, the answer is never missing.
  */
 import { test, expect, type Page } from '@playwright/test';
+import { framesDrawn } from './thread-close-motion-helpers';
 
 const SESSION_ID = 'pw-shown-reply';
 const SHOTS = '/tmp/shown-reply';
@@ -145,8 +146,11 @@ for (const quick of [false, true]) {
     await expect(history).toContainText('SHOWN_ADDED');
     rows = settled();
     await injectEvent(page, 'session:result', { sessionId: SESSION_ID, result: ADDED, isError: false });
+    // History takes over from the live blocks once this read is in; the frames drawn after it are the ones at risk.
+    const read = page.waitForResponse((r) => r.url().includes(`/api/sessions/${SESSION_ID}/history`));
     await injectEvent(page, 'session:batch-completed', { sessionId: SESSION_ID, count: 1 });
-    await page.waitForTimeout(3000);
+    await (await read).finished();
+    await framesDrawn(page, 120);
     const seen = await watched(page);
     expect(seen.shown).toBeGreaterThan(20);
     expect(seen.missing, 'frames without the answer after it was drawn').toBe(0);

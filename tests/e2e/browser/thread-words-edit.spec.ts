@@ -19,6 +19,7 @@ import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -224,8 +225,9 @@ for (const s of SURFACES.slice(0, 2)) {
     await field(card, 'title').fill('Half a tit')
     const read = page.waitForResponse((r) => /\/api\/v1\/tasks\/[^/]+\/threads(\?|$)/.test(r.url()) && r.request().method() === 'GET')
     await send(request, 'patch', `/api/v1/tasks/${nodeOf(s.id)}/threads/${s.id}`, { snooze: new Date(Date.now() + 86_400_000).toISOString(), title: `Renamed meanwhile ${STAMP}` })
-    await read
-    await page.waitForTimeout(500)
+    // The page has the update and has drawn since: the field and the place are what it made of it.
+    await (await read).finished()
+    await framesDrawn(page, 30)
     await expect(field(card, 'title')).toBeFocused()
     await field(card, 'title').pressSequentially('le j k')
     await expect(field(card, 'title')).toHaveValue('Half a title j k')
@@ -257,8 +259,8 @@ test('in Pending triage: the agent places the card while he writes, an Escape of
   await field(card, 'description').fill('Half a thou')
   const read = page.waitForResponse((r) => /\/api\/v1\/tasks\/[^/]+\/threads(\?|$)/.test(r.url()) && r.request().method() === 'GET')
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${T.fresh}`, { reply: 'Blue paint is on the shelf.', state: 'answered' })
-  await read
-  await page.waitForTimeout(500)
+  await (await read).finished()
+  await framesDrawn(page, 30)
   await expect(field(card, 'description')).toBeFocused()
   await field(card, 'description').pressSequentially('ght')
   await expect(field(card, 'description')).toHaveValue('Half a thought')
