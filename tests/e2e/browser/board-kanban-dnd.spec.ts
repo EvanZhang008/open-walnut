@@ -189,6 +189,15 @@ test('C36: Escape mid drag, or a drop outside the lanes, cancels with no request
   await drag(page, card(pane, from[0]), await pointOn(laneBody(pane, 'waiting-cr').locator('[data-testid="kanban-card"]').first(), 'top'), async () => {
     await page.keyboard.press('Escape')
   })
+  // A hand lets go well after the Escape, over the card it held: that is no click on the card, which
+  // would open its task over the Board (web/src/utils/dnd-pointer-sensor.ts).
+  const held = (await card(pane, from[0]).getByTestId('kanban-card-title').boundingBox())!
+  await drag(page, card(pane, from[0]), { x: held.x + 50, y: held.y + held.height / 2 }, async () => {
+    await expect(pane.getByTestId('kanban-live')).toHaveText(/ is over /)
+    await page.keyboard.press('Escape')
+    await expect(pane.getByTestId('kanban-live')).toHaveText('Move cancelled.')
+    await page.waitForTimeout(300)
+  })
   const header = (await pane.getByTestId('kanban-header').boundingBox())!
   await drag(page, card(pane, from[0]), { x: header.x + header.width / 2, y: header.y + 6 })
   await page.waitForTimeout(800)

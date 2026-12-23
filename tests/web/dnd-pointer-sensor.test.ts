@@ -11,8 +11,8 @@
  * document, where the guard listens, and the guard is seen by the click's stopped propagation):
  * - dnd-kit's own sensor still has the window (so the class is real, and an upgrade that drops it
  *   shows here);
- * - the app's sensor stops the release's click, lets the click after a new press through, and
- *   ends the guard by the timer when no press comes;
+ * - the app's sensor stops the release's click, however long after the Escape the hand lets go, lets
+ *   the click after a new press through, and ends the guard by the timer after the release;
  * - no file in web/src uses dnd-kit's own PointerSensor, MouseSensor or TouchSensor (one base
  *   class, the same guard), by name or through a namespace import, and no DndContext goes without
  *   `sensors` (it would fall back to dnd-kit's own PointerSensor).
@@ -46,7 +46,7 @@ type SensorClass = new (props: never) => unknown
 const at = (type: string, init: Record<string, unknown>) => Object.assign(new win.Event(type, { bubbles: true }), init)
 
 /** A drag started on the card (past its 6 px), then cancelled with Escape while the pointer is still down. */
-function dragThenEscape(Sensor: SensorClass): { started: boolean } {
+function dragThenEscape(Sensor: SensorClass, px = 20): { started: boolean } {
   const card = doc.getElementById('card')!
   const seen = { started: false }
   const props = {
@@ -59,19 +59,20 @@ function dragThenEscape(Sensor: SensorClass): { started: boolean } {
     onMove: () => {}, onEnd: () => {}, onCancel: () => {}, onAbort: () => {}, onPending: () => {},
   }
   new Sensor(props as never)
-  doc.dispatchEvent(at('pointermove', { clientX: 20, clientY: 0 }))
+  doc.dispatchEvent(at('pointermove', { clientX: px, clientY: 0 }))
   doc.dispatchEvent(at('keydown', { code: 'Escape', key: 'Escape' }))
   return seen
 }
 
 /** A click at the document, where the drag's guard listens: true when it stopped it. */
-function clickStopped(): boolean {
-  const click = at('click', {})
+function clickStopped(detail = 1): boolean {
+  const click = at('click', { detail })
   doc.dispatchEvent(click)
   return click.cancelBubble
 }
 
 const press = () => doc.dispatchEvent(at('pointerdown', { clientX: 40, clientY: 0, isPrimary: true, button: 0 }))
+const release = () => doc.dispatchEvent(at('pointerup', { clientX: 20, clientY: 0, isPrimary: true, button: 0 }))
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => {
@@ -97,13 +98,38 @@ describe('a click after a drag', () => {
     expect(clickStopped()).toBe(false)
   })
 
-  it("the app's sensor: with no press, the guard ends on dnd-kit's own timer", () => {
+  it("dnd-kit alone: a release long after the Escape clicks the card (the class)", () => {
+    dragThenEscape(dnd.PointerSensor as unknown as SensorClass)
+    vi.advanceTimersByTime(DND_CLICK_GUARD_MS + 300)
+    release()
+    expect(clickStopped()).toBe(false)
+  })
+
+  it("the app's sensor: the guard lasts until the release, however late, and ends after it", () => {
     dragThenEscape(PointerSensor as unknown as SensorClass)
+    vi.advanceTimersByTime(DND_CLICK_GUARD_MS + 5_000)
+    // Enter on a button while the pointer is still down is no click of the release.
+    expect(clickStopped(0)).toBe(false)
+    release()
+    // A tap's own mousedown comes between its release and its click: no new press.
+    doc.dispatchEvent(at('mousedown', { button: 0 }))
     expect(clickStopped()).toBe(true)
     vi.advanceTimersByTime(DND_CLICK_GUARD_MS)
     expect(clickStopped()).toBe(false)
-    // A press later finds nothing of the old drag to end, and its click goes through.
     press()
+    expect(clickStopped()).toBe(false)
+  })
+
+  it("the app's sensor: a press after a release nobody saw (outside the window) is the person's", () => {
+    dragThenEscape(PointerSensor as unknown as SensorClass)
+    vi.advanceTimersByTime(DND_CLICK_GUARD_MS + 5_000)
+    press()
+    expect(clickStopped()).toBe(false)
+  })
+
+  it("the app's sensor: an Escape before the drag began stops no click", () => {
+    dragThenEscape(PointerSensor as unknown as SensorClass, 2)
+    release()
     expect(clickStopped()).toBe(false)
   })
 })
