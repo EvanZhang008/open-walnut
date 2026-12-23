@@ -125,7 +125,9 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
         const out: WatchFault[] = [];
         for (const job of await triggers(true)) {
           const since = job.state.unreadableSinceMs;
-          if (!job.state.lastCheck?.unreadable || since === undefined || now - since < UNREADABLE_TELL_AFTER_MS) continue;
+          const last = job.state.lastCheck;
+          // Two readings that far apart, the rule of its own notice: an hourly check that missed once is not blind for an hour (2026-12-23).
+          if (!last?.unreadable || since === undefined || last.atMs - since < UNREADABLE_TELL_AFTER_MS) continue;
           // A sign-in that is out blinds dozens at once and has a letter of its own (config trigger_sign_ins).
           if (lastError(job).includes(SIGNED_OUT_WORDS)) continue;
           out.push(await fault(job, 'trigger-unreadable', since,
@@ -144,7 +146,8 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
         const out: WatchFault[] = [];
         for (const job of await triggers(true)) {
           const since = job.state.machineFaultSinceMs;
-          if (!job.state.lastCheck?.fault || since === undefined || awake(since, now) < MACHINE_FAULT_QUIET_MAX_MS) continue;
+          const last = job.state.lastCheck;
+          if (!last?.fault || since === undefined || awake(since, last.atMs) < MACHINE_FAULT_QUIET_MAX_MS) continue;
           out.push(await fault(job, 'trigger-machine-fault', since,
             `The trigger ${nameOf(job)} has not checked for ${ago(now, since)}: its machine fails it (${lastError(job)})`,
             'nothing in its script is wrong; if the work cannot wait for the machine, watch it from another host.'));

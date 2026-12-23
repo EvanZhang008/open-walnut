@@ -223,6 +223,20 @@ describe('the task above always hears of what stays broken', () => {
 });
 
 describe('no flood', () => {
+  it.each([
+    ['unreadable', HOUR, (at: number) => ({ unreadableSinceMs: at, lastCheck: { atMs: at, outcome: 'error', error: 'throttled', unreadable: true } })],
+    ['machine fault', 12 * HOUR, (at: number) => ({ machineFaultSinceMs: at, lastCheck: { atMs: at, outcome: 'error', error: 'no space left', fault: 'machine' } })],
+  ])('one %s check between two good ones is not a broken watch, however long its period', async (_what, everyMs, state) => {
+    const w = world(T0);
+    w.jobs = [trigger('a', { schedule: { kind: 'every', everyMs }, state: state(T0) as never })];
+    await w.runTo(T0 + everyMs);
+    expect(w.sent).toEqual([]);
+    // The next check fails the same way: now it is.
+    w.jobs = [trigger('a', { schedule: { kind: 'every', everyMs }, state: { ...state(T0), lastCheck: { ...state(T0).lastCheck, atMs: T0 + everyMs } } as never })];
+    await w.runTo(T0 + everyMs + HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['owner']);
+  });
+
   it('a dozen broken at once is one message per reader', async () => {
     const w = world(T0);
     w.jobs = Array.from({ length: 12 }, (_, i) => stopped(`t${i}`));
