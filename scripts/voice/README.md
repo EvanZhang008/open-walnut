@@ -41,6 +41,20 @@ Never ask the person to open a page and talk at it, and never use their micropho
 2026-12-22 a two-minute test of that kind was planned, and recordings and simulated rooms turned out
 to try the same. What a silent way cannot reach is written in the record (`notTested`), not left out.
 
+**Where they run.** On a Linux dev host whenever it gives the same result: the real page has a loop
+there with no sound card at all (`real-page/README.md`, "On Linux, with no sound card"), and the
+simulation needs only a Walnut with a speech engine of its own that the host can reach. On a
+person's own machine only for what that machine alone has (its browser's echo cancelling, its sound
+devices), and then inside these lines:
+
+- No sound, no change of the system's volume, never their real microphone, never a window they use.
+- Not while they use the machine or are in a call, and not under the machine's disk floor (the
+  isolated server refuses to start there; free space or wait, never work around it).
+- After every run the default input and output are the devices they were before. The tools never
+  change them: read them before and after, and put back what something else moved.
+- A machine may hold `~/.config/walnut/no-audio`. Leave the file as it is, and never work around a
+  tool that it stops: ask whoever looks after that machine which line may be lifted.
+
 The silent ways (`SILENT_WAYS` in `hearing-rules.ts`):
 
 - **simulated-room**: made-up speech through rooms made of numbers. For the stop word this is one

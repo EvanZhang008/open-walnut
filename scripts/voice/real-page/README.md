@@ -5,6 +5,10 @@ web app runs in a headless Chrome whose speaker and microphone are one virtual l
 headless Chrome is the room: it plays a made-up voice, or a noise, into the same device while an answer
 is read aloud. The harness counts how often the answer stopped and whether the words were sent.
 
+Run it on a Linux dev host when that gives the same result, and on a person's own machine only for
+what that machine alone has, inside the lines of `scripts/voice/README.md`, "Where they run" (not while
+they use it or are in a call, not under its disk floor, the default devices as they were afterwards).
+
 Three promises:
 
 - No sound is heard. Every sound goes to the loop device; one that cannot be put there stays silent.
