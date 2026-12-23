@@ -234,9 +234,11 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
  * A done line on his request is the finished kind (nothing for him to look at) only when nothing
  * says otherwise: the Done check did not read a result or a question for him in its words, and the
  * words (or, with none, the chat answer his card shows) hold no proof to open and ask him to check
- * nothing. Otherwise it is written as answered, as before. Pure but for the check's read.
+ * nothing, and no decision of his is set aside there. Otherwise it is written as answered, as before. Pure but for the check's read.
  */
 function doneNothingToSee(t: OrgThread, reply: string | undefined, taskId: string | undefined, card = reply): boolean {
+  // His question set its decision aside: that is still his to make (org/thread-held-ask.ts).
+  if (t.askAfterAnswer) return false;
   const read = taskId && reply ? doneReadKind(taskId, t.id, reply) : undefined;
   if (read === 'result' || read === 'asks') return false;
   // `card`: the summary as it will stand (a kept result under the words holds its proof too).
