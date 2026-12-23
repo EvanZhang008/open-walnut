@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const here = import.meta.dirname
+const testId = process.env.WALNUT_APP_BUNDLE_ID
 const arch = process.argv[2] ?? 'arm64'
 const png = fs.readFileSync(path.join(here, '..', 'assets', 'walnut-preview-icon.png'))
 const { replacesInstalledApp } = JSON.parse(fs.readFileSync(path.join(here, 'src', 'flavor.json'), 'utf8'))
@@ -23,7 +24,7 @@ const [out] = await packager({
   platform: 'darwin',
   arch,
   name: 'Walnut Preview',
-  appBundleId: process.env.WALNUT_APP_BUNDLE_ID ?? 'dev.openwalnut.walnut-preview',
+  appBundleId: testId ?? 'dev.openwalnut.walnut-preview',
   appVersion: process.env.WALNUT_APP_VERSION ?? '0.1.0',
   appCategoryType: 'public.app-category.productivity',
   icon: icns,
@@ -34,6 +35,9 @@ const [out] = await packager({
   // The app is its bundle and one page; nothing of node_modules or the sources goes in.
   ignore: (file) => file !== '' && !/^\/(out|ui|package\.json)(\/|$)/.test(file),
   extendInfo: {
+    // Read by the launcher (native/launcher/main.swift), and signed with the app.
+    WalnutServerModes: replacesInstalledApp || !!testId,
+    WalnutTestCopy: !!testId,
     NSMicrophoneUsageDescription: 'Walnut uses the microphone for voice input (speech-to-text) and for the sound of videos you record in chat.',
     NSCameraUsageDescription: 'Walnut uses the camera for photos and videos you send in chat. It is on only while the camera panel is open.',
     // The launcher answers calendar requests under this app's name (native/launcher/main.swift).
@@ -48,6 +52,8 @@ await flipFuses(path.join(out, 'Walnut Preview.app'), {
   [FuseV1Options.RunAsNode]: false,
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
   [FuseV1Options.EnableNodeCliInspectArguments]: false,
+  [FuseV1Options.OnlyLoadAppFromAsar]: true,
+  [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
 })
 fs.cpSync(path.join(here, 'native'), path.join(out, 'finish', 'native'), { recursive: true })
 fs.cpSync(path.join(here, 'node_modules', 'node-api-headers', 'include'), path.join(out, 'finish', 'include'), { recursive: true })

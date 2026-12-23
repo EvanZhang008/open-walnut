@@ -122,8 +122,11 @@ async function holdsUnsaved(wc: WebContents, scope: 'reload' | 'leave'): Promise
 /** The page again, in a new process: render-process-gone loads it. */
 function restartPage(win: BrowserWindow): void {
   log('page_process_restarted')
-  deaths.delete(win.webContents)
-  win.webContents.forcefullyCrashRenderer()
+  const wc = win.webContents
+  deaths.delete(wc)
+  // It gets no unload of its own: its last saves run now, with a moment to leave the process.
+  const saves = wc.executeJavaScript(`window.dispatchEvent(new PageTransitionEvent('pagehide'))`).then(() => new Promise((r) => setTimeout(r, 200)))
+  void Promise.race([saves, new Promise((r) => setTimeout(r, 1500))]).catch(() => {}).finally(() => { if (!win.isDestroyed()) wc.forcefullyCrashRenderer() })
 }
 
 /**
@@ -182,14 +185,16 @@ function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWin
   wc.on('context-menu', (_e, p) => showContextMenu(win, wc, p, port, (url) => openWindow(wc, url)))
   // Chromium keeps a page that asks to be kept, and says nothing: ask the person.
   wc.on('will-prevent-unload', (e) => {
-    if (shutdown || discarded.has(win)) return e.preventDefault()
+    if (shutdown) return e.preventDefault()
     if (reloadsItself.delete(win)) return
+    if (discarded.has(win)) return e.preventDefault()
     const go = dialog.showMessageBoxSync(win, { type: 'warning', message: 'Leave this page and discard unsaved work?', buttons: ['Stay', 'Discard'], defaultId: 0, cancelId: 0 })
     if (go === 1) return e.preventDefault()
     quitting = false
     closing.delete(win)
   })
-  wc.on('did-navigate', () => { wc.setZoomFactor(readState().zoom ?? 1); dressPage(wc) })
+  // What the person gave up was the page before this one.
+  wc.on('did-navigate', () => { discarded.delete(win); wc.setZoomFactor(readState().zoom ?? 1); dressPage(wc) })
   wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || !isOwnPage(url, true, port)) return
     log('console_load_failed', { code, description })

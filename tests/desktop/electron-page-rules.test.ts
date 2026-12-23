@@ -123,6 +123,11 @@ describe('the card about memory', () => {
     expect(run(j, 91 * MIN, 95 * MIN, 7100, held)).toContain(true)
     j.swapped(T, true)
     expect(run(j, 100 * MIN, 104 * MIN, 3600, held)).toContain(true)
+    // One it did not swap itself (a restart from the menu, a crash) counts the same.
+    j.cardPutOff()
+    j.newProcess()
+    expect(j.card(1600, { act: 'hold' }, T + 105 * MIN)).toBe(false)
+    expect(run(j, 106 * MIN, 110 * MIN, 3600, held)).toContain(true)
   })
 })
 

@@ -48,10 +48,11 @@ export function showMemoryCard(win: BrowserWindow, status: string, pressed: (but
     remove() {
       if (!there) return
       there = false
-      if (win.isDestroyed()) return
-      win.off('resize', place)
-      win.contentView.removeChildView(view)
-      view.webContents.close()
+      const open = !win.isDestroyed()
+      if (open) { win.off('resize', place); win.contentView.removeChildView(view) }
+      // A window that closed leaves the card's own process behind.
+      if (view.webContents && !view.webContents.isDestroyed()) view.webContents.close()
+      if (!open) return
       void makeRoom(0)
     },
   }

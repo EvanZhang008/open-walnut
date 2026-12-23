@@ -134,6 +134,9 @@ final class GlobalDictation: NSObject {
         set { newValue.save(in: .standard) }
     }
 
+    /// How often the keys were given up (`releaseKeys`).
+    private var releases = 0
+
     /// macOS did not give this app the key it asked for.
     var hotKeyRefused: Bool { takesHotKey && hotKeyRef == nil }
 
@@ -205,7 +208,11 @@ final class GlobalDictation: NSObject {
     func setShortcut(_ wanted: DictationShortcut) -> String? {
         let before = Self.shortcut
         // A copy that takes no keys only remembers the choice.
-        guard takesHotKey, eventHandler != nil else { Self.shortcut = wanted; return nil }
+        guard takesHotKey, eventHandler != nil else {
+            if Self.systemUses(wanted) { return DictationShortcut.Change.systemKey.notice(for: wanted) }
+            Self.shortcut = wanted
+            return nil
+        }
         // The order (try, then save; a refusal puts the old key back) is DictationShortcut.change.
         var refused: OSStatus?
         let change = DictationShortcut.change(
@@ -323,6 +330,7 @@ final class GlobalDictation: NSObject {
     /// installed app starts and takes them). An open take ends as by the pill's close: nothing is
     /// typed, its audio goes to the voice history. registerHotKey takes the keys again.
     func releaseKeys() {
+        releases += 1
         if isRecording { closeTake() }
         unregisterHotKey()
         takesHotKey = false
@@ -404,9 +412,11 @@ final class GlobalDictation: NSObject {
         }
         // Ask once; macOS shows its own prompt because the bundle declares
         // NSMicrophoneUsageDescription. A denial is reported rather than silent.
+        let asked = releases
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                // The keys went to another app while macOS asked: the take is not ours any more.
+                guard let self = self, self.releases == asked else { return }
                 guard granted else {
                     self.showHUD("Microphone access denied — enable Walnut under System Settings, Privacy and Security, Microphone",
                                  style: .error, autoHide: 6)

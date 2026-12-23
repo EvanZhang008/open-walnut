@@ -222,11 +222,22 @@ describe('the two sides agree', () => {
   })
 
   it('the launcher has every mode the installed app has, before Electron is loaded', () => {
-    const modes = (src: string): string[] => [...src.matchAll(/^(run\w+IfRequested)\(\)/gm)].map((m) => m[1]!)
+    const modes = (src: string): string[] => [...src.matchAll(/^ *(run\w+IfRequested)\(\)/gm)].map((m) => m[1]!)
     const launcher = read('desktop/electron/native/launcher/main.swift')
     expect(modes(read('desktop/main.swift')).length).toBeGreaterThanOrEqual(4)
     expect(modes(launcher)).toEqual(modes(read('desktop/main.swift')))
     expect(launcher.lastIndexOf('IfRequested()')).toBeLessThan(launcher.indexOf('dlopen('))
+  })
+
+  it('no other program reaches the app through its launch: the preview has no modes and passes no switches on', () => {
+    const launcher = read('desktop/electron/native/launcher/main.swift')
+    const pack = read('desktop/electron/package-mac.mjs')
+    expect(launcher).toMatch(/if says\("WalnutServerModes"\) \{\n {4}run/)
+    expect(launcher).toContain('says("WalnutTestCopy") ? CommandLine.argc : 1')
+    expect(pack).toContain('WalnutServerModes: replacesInstalledApp || !!testId')
+    expect(pack).toContain('WalnutTestCopy: !!testId')
+    for (const off of ['RunAsNode', 'EnableNodeOptionsEnvironmentVariable', 'EnableNodeCliInspectArguments']) expect(pack).toContain(`FuseV1Options.${off}]: false`)
+    for (const on of ['OnlyLoadAppFromAsar', 'EnableEmbeddedAsarIntegrityValidation']) expect(pack).toContain(`FuseV1Options.${on}]: true`)
   })
 
   it('the build compiles Swift files that are there, and each is signed before what holds it', () => {

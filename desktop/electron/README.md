@@ -59,6 +59,7 @@ the lines the two exchange.
 | A server using this app for its session hosts and calendar | the server looks for `Walnut.app` only (`src/providers/session-host-core.ts`), so once this app has that name |
 | The Safari extension | the extension of `desktop/` |
 | Shortcuts and Spotlight actions | to be checked: an App Intents extension inside the app |
+| The console from its cache while a slow server starts | not found in Electron yet |
 | Unsent drafts kept by the installed app | moved over before it is ever replaced |
 
 ## Build

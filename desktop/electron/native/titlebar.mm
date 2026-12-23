@@ -6,6 +6,7 @@
 // quiet(handle): a key the page leaves unhandled makes no alert sound, as desktop/QuietKeyWindow.swift.
 // round(handle, radius, hairline): the corners of a window that is one sheet of glass, as the panel of
 // desktop/QuickBarPanel.swift; Electron's own rounding has a radius of its own choice.
+// sheet(handle): whether a file chooser or a question hangs on the window now.
 // Built by finish-mac.sh; without it the window has the system's plain title bar, keys and corners.
 #import <Cocoa/Cocoa.h>
 #import <objc/message.h>
@@ -77,8 +78,16 @@ static napi_value Round(napi_env env, napi_callback_info info) {
   return nullptr;
 }
 
+static napi_value Sheet(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value arg[1], open;
+  napi_get_cb_info(env, info, &argc, arg, nullptr, nullptr);
+  napi_get_boolean(env, WindowOf(env, arg[0]).attachedSheet != nil, &open);
+  return open;
+}
+
 NAPI_MODULE_INIT() {
-  const struct { const char *name; napi_callback call; } calls[] = {{"blend", Blend}, {"quiet", Quiet}, {"round", Round}};
+  const struct { const char *name; napi_callback call; } calls[] = {{"blend", Blend}, {"quiet", Quiet}, {"round", Round}, {"sheet", Sheet}};
   for (const auto &c : calls) {
     napi_value fn;
     napi_create_function(env, c.name, NAPI_AUTO_LENGTH, c.call, nullptr, &fn);

@@ -13,7 +13,7 @@ const INSIDE = 'Contents/Helpers/Walnut Demo.app'
 async function demoApp(ownApp: string): Promise<string | null> {
   try {
     const found = (await run('/usr/bin/lsappinfo', ['find', `bundleid=${DEMO_ID}`], { timeout: 3000 })).stdout.trim()
-    const asn = /^(ASN:\S+)/.exec(found)?.[1]
+    const asn = /^(ASN:0x[0-9a-f]+-0x[0-9a-f]+)/i.exec(found)?.[1]
     const at = asn && /"LSBundlePath"="([^"]+)"/.exec((await run('/usr/bin/lsappinfo', ['info', '-only', 'bundlepath', asn], { timeout: 3000 })).stdout)?.[1]
     if (at && fs.existsSync(at)) return at
   } catch { /* none runs */ }

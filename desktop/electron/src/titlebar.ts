@@ -8,6 +8,7 @@ interface NativeWindow {
   blend(handle: Buffer, red: number, green: number, blue: number): void
   quiet(handle: Buffer): void
   round(handle: Buffer, radius: number, hairline: boolean): void
+  sheet(handle: Buffer): boolean
 }
 
 export const nativeWindow = ((): NativeWindow | null => {

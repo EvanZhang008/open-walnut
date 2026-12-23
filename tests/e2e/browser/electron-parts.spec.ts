@@ -150,6 +150,14 @@ test('the quick bar lets its page go when unused, goes with the switch, and hear
     expect(log()).toContain('quickbar_panel_released')
     await press(a)
     await expect.poll(async () => (await panel(a))?.visible).toBe(true)
+    // Its page may load itself again (a new build); a press after that reaches the new page.
+    const again = a.windows().find((w) => w.url().endsWith('/quickbar'))!
+    await again.evaluate(() => { (window as unknown as { calls: string[] }).calls.push('before'); location.reload() }).catch(() => {})
+    await expect.poll(() => again.evaluate(() => (window as unknown as { calls?: string[] }).calls?.includes('before')).catch(() => true)).toBe(false)
+    await expect.poll(async () => (await panel(a))?.visible).toBe(false)
+    await press(a)
+    await expect.poll(async () => (await panel(a))?.visible).toBe(true)
+    expect(await again.evaluate(() => (window as unknown as { calls: string[] }).calls)).toEqual(['open'])
     await post(page, { type: 'flag', on: false })
     await expect.poll(() => panel(a)).toBeNull()
   } finally { server.close() }

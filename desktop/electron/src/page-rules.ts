@@ -144,9 +144,11 @@ export class PageJudge {
   /** The same process shows the page again: what it holds is asked anew, a card put off stays so. */
   reloaded(): void { this.cardPutOff(); this.clearHold() }
 
+  /** Another process shows the page, however it came: the card may show again. How many swaps there were stays. */
+  newProcess(): void { this.reloaded(); this.spentTier = -1 }
+
   swapped(now: number, counts: boolean): void {
-    this.reloaded()
-    this.spentTier = -1
+    this.newProcess()
     if (counts) this.swaps = [...this.swaps.filter((t) => now - t < 60 * MINUTE), now]
   }
 }

@@ -147,12 +147,17 @@ export class QuickBar {
       e.preventDefault()
       this.call('close()')
     })
+    // A quit the person called off may have closed it already.
+    win.on('closed', () => { if (this.win === win) this.tearDown() })
     const wc = win.webContents
     // The console's zoom is its own: the panel's size is counted in the page's plain pixels.
     wc.setZoomMode('isolated')
     wc.on('did-navigate', () => wc.setZoomFactor(1))
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
-    wc.on('will-navigate', (e) => e.preventDefault())
+    // Its own reload only (a new build, the error screen's button); it says again when it is ready.
+    const own = `http://localhost:${port}/quickbar`
+    wc.on('will-navigate', (e) => { if (e.url.split(/[?#]/)[0] !== own) e.preventDefault() })
+    wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument && this.win === win) this.ready = false })
     const gone = (why: string) => (): void => {
       log('quickbar_page_lost', { why })
       // Not in the page's own event; and the next press loads a new one.
@@ -160,7 +165,7 @@ export class QuickBar {
     }
     wc.on('did-fail-load', (_e, code, _d, _u, isMainFrame) => { if (isMainFrame && code !== -3) gone('load_failed')() })
     wc.on('render-process-gone', gone('process_gone'))
-    void win.loadURL(`http://localhost:${port}/quickbar`).catch(() => { /* did-fail-load has it */ })
+    void win.loadURL(own).catch(() => { /* did-fail-load has it */ })
     log('quickbar_panel_built', { port })
   }
 

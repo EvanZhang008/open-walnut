@@ -8,6 +8,7 @@ import { app, dialog, ipcMain, powerMonitor, type BrowserWindow, type WebContent
 import { showMemoryCard, type MemoryCard } from './notice-card'
 import { bundleOf, memoryWords, PAGE_RULES, PageJudge, type PageRules, type PageSample, type Reason, type Unsaved, type Verdict } from './page-rules'
 import { BACKGROUND, log } from './shell-state'
+import { nativeWindow } from './titlebar'
 
 const RELOAD_DEADLINE = 60_000
 
@@ -30,6 +31,8 @@ export const reloadsItself = new WeakSet<BrowserWindow>()
 
 let served: string | null = null
 let servedBroken = false
+/** Whether the server gave any answer at the last look. */
+let answers = false
 const pages = new Set<PageCare>()
 let timer: NodeJS.Timeout | undefined
 
@@ -50,9 +53,10 @@ async function readServed(host: Host): Promise<void> {
   try {
     const r = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(15_000), cache: 'no-store' })
     status = r.status
+    answers = true
     const bundle = r.ok ? bundleOf(await r.text()) : null
     if (bundle) { served = bundle; servedBroken = false; return }
-  } catch { return }
+  } catch { answers = false; return }
   if (servedBroken) return
   servedBroken = true
   log('server_page_broken', { status })
@@ -83,7 +87,7 @@ class PageCare {
       void wc.executeJavaScript(`[...document.scripts].map((s) => s.src).join(' ')`).then((src: string) => { this.bundle = bundleOf(src) }).catch(() => {})
     })
     wc.on('render-process-gone', () => this.dropCard())
-    win.on('closed', () => { pages.delete(this); clearInterval(this.look) })
+    win.on('closed', () => { pages.delete(this); clearInterval(this.look); this.dropCard() })
   }
 
   heard(v: unknown): void {
@@ -114,7 +118,7 @@ class PageCare {
       const heard = await this.probe()
       if (this.gone) return
       const pid = wc.getOSProcessId()
-      if (pid !== this.pid) { this.pid = pid; this.since = Date.now(); this.dropCard() }
+      if (pid !== this.pid) { this.pid = pid; this.since = Date.now(); this.judge.newProcess(); this.dropCard() }
       const resident = app.getAppMetrics().find((m) => m.pid === pid)?.memory.workingSetSize ?? 0
       const now = Date.now()
       this.last = {
@@ -166,6 +170,9 @@ class PageCare {
   private async go(reason: Reason, asked = false): Promise<void> {
     const wc = this.win.webContents
     if (!asked) {
+      // Never under an open file chooser or question, nor for the waiting page of a server that is away.
+      if (nativeWindow?.sheet(this.win.getNativeWindowHandle())) return this.wait({ act: 'wait', reason, why: 'sheet_open' })
+      if (!answers) return this.wait({ act: 'wait', reason, why: 'server_away' })
       const verdict = this.judge.answered(await this.host.unsaved(wc, 'reload'), reason, Date.now())
       if (this.gone) return
       if (verdict.act !== 'go') return this.wait(verdict)

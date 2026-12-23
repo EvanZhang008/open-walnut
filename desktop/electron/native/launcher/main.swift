@@ -13,17 +13,24 @@
  * update check compares it with the app on disk (DesktopUpdateBridge.probe). One file, one
  * signature, for the window and for every mode.
  *
- * ELECTRON_RUN_AS_NODE is not honoured, unlike in Electron's program: with it, any script on this
- * Mac would run with what the person granted to Walnut.
+ * What another program says at the start does not reach Chromium: `--remote-debugging-port` would
+ * hand it the console's page, `--gpu-launcher` would run its file, and ELECTRON_RUN_AS_NODE its
+ * script, each with what the person granted to Walnut. A test copy (its own bundle id, named so in
+ * its signed Info.plist by package-mac.mjs) takes them.
  */
 import Darwin
 import Foundation
 
-// First, before any window code: a mode never becomes an app.
-runSessionHostIfRequested()
-runCalendarBridgeIfRequested()
-runReaderBridgeIfRequested()
-runDesktopUpdateBridgeIfRequested()
+private func says(_ key: String) -> Bool { Bundle.main.object(forInfoDictionaryKey: key) as? Bool == true }
+
+// First, before any window code: a mode never becomes an app. An app tried beside the installed one
+// has no modes: every server uses the installed app's.
+if says("WalnutServerModes") {
+    runSessionHostIfRequested()
+    runCalendarBridgeIfRequested()
+    runReaderBridgeIfRequested()
+    runDesktopUpdateBridgeIfRequested()
+}
 
 private func refuse(_ why: String) -> Never {
     FileHandle.standardError.write(Data("Walnut could not start: \(why)\n".utf8))
@@ -40,4 +47,6 @@ private let framework = Bundle.main.bundlePath + "/Contents/Frameworks/Electron 
 guard let handle = dlopen(framework, RTLD_NOW | RTLD_GLOBAL) else { refuse(String(cString: dlerror())) }
 guard let entry = dlsym(handle, "ElectronMain") else { refuse("Electron has no ElectronMain") }
 private typealias ElectronMain = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32
-exit(unsafeBitCast(entry, to: ElectronMain.self)(CommandLine.argc, CommandLine.unsafeArgv))
+private let argc: Int32 = says("WalnutTestCopy") ? CommandLine.argc : 1
+if argc == 1 { CommandLine.unsafeArgv[1] = nil }
+exit(unsafeBitCast(entry, to: ElectronMain.self)(argc, CommandLine.unsafeArgv))

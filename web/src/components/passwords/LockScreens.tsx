@@ -13,6 +13,7 @@ import { CopyButton as SharedCopyButton } from '@/components/common/CopyButton'
 import { Checkbox } from '@/components/controls'
 import { log } from '@/utils/log'
 import { fullTime } from '@/utils/time'
+import { holdUnsavedWork } from '@/utils/unsaved-work'
 import { unlockFootText } from './unlock-words'
 import type { UnlockWords } from '@/plugins/passwords-unlock-store'
 import { unlockRefusalText } from '../../../../src/core/vault/unlock-retry'
@@ -56,7 +57,9 @@ export function RecoveryKitCard({ kit, confirmLabel, onConfirmed }: { kit: Recov
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
     window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
+    // The Mac app also ends a page without that event (too much memory); it asks this first.
+    const release = holdUnsavedWork(() => ({ what: 'New recovery kit', where: 'Passwords', lostOn: 'both' }))
+    return () => { window.removeEventListener('beforeunload', warn); release() }
   }, [])
   const confirm = async () => {
     setBusy(true); setError('')
