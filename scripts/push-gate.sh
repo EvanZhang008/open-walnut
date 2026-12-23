@@ -149,8 +149,11 @@ if [ "${1:-}" = --run ]; then
     land_key="$(git rev-parse "$t^{tree}").$(git rev-parse "$lb^{tree}")"
   fi
   if [ "$(git rev-parse "$b^{tree}")" = "$(git rev-parse "$t^{tree}")" ] && [ -z "${WALNUT_PUSH_GATE_SAME_TREE:-}" ]; then echo "Test gate: GitHub's main already has these files; nothing to judge."; exit 0; fi
-  # What the push will carry, as the Mac's own commits: the ones GitHub has no copy of (by patch).
-  carried=$(git log --cherry-pick --right-only --no-merges --format='  %h %s' "$b...$t" 2>/dev/null | head -40)
+  # What the push will carry, as the Mac's own commits: those after the one that holds the files GitHub's
+  # main has. The two mains share no recent commit, so comparing them by patch read about 25,000 commits,
+  # on every gate, for a list only a refusal prints (2026-12-23: 48 minutes on a loaded Mac).
+  carried=$(git log -2000 --format='%T  %h %s' "$t" 2>/dev/null \
+    | awk -v held="$(git rev-parse "$b^{tree}")" '$1 == held { on = 1 } !on && n < 40 { sub(/^[0-9a-f]+/, ""); print; n++ }')
   parent=$b
   if [ $gk = full ] && [ -n "${WALNUT_PUSH_GATE_SINCE:-}" ]; then
     sb=$(git rev-parse -q --verify "$WALNUT_PUSH_GATE_SINCE^{commit}") || { echo "push-gate --run: no commit $WALNUT_PUSH_GATE_SINCE (WALNUT_PUSH_GATE_SINCE)" >&2; exit 2; }
