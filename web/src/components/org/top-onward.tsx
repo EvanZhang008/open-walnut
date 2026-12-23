@@ -74,8 +74,8 @@ export function useShowUndelivered<U extends { queueId: string; threadId: string
 export function OnwardNoteKey({ note, list, shown, onGo }: { note: OnwardNote | null | undefined; list: readonly OrgThread[]; shown: string; onGo: (at: number) => void }) {
   const at = note ? list.findIndex((x) => x.id === note.id) : -1;
   if (!note || at < 0) return null;
-  if (note.id === shown) return note.refused ? <span className="top-thread-answered top-row-refused" role="alert" data-testid="top-thread-answered">{note.word}</span> : null;
+  if (note.id === shown) return note.refused ? <span className="top-thread-answered top-row-refused" role="alert" data-testid="top-thread-answered"><span className="top-answered-words">{note.word}</span></span> : null;
   // Said over another card: which one it is about, or it reads as said of the card he sees.
   const word = note.refused && !note.several ? `${note.word}: ${list[at]!.title}` : note.word;
-  return <button type="button" className={`btn btn-link btn-link-inline top-thread-answered${note.refused ? ' btn-danger' : ''}`} data-testid="top-thread-answered" title="Go back to it" onClick={() => onGo(at)}>{word}</button>;
+  return <button type="button" className={`btn btn-link btn-link-inline top-thread-answered${note.refused ? ' btn-danger' : ''}`} data-testid="top-thread-answered" title="Go back to it" onClick={() => onGo(at)}><span className="top-answered-words">{word}</span></button>;
 }

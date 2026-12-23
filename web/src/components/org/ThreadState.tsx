@@ -28,7 +28,7 @@ import { stateWordOf } from './stay-words';
  * its red dot alone, the word only its accessible name (walnut-ui-requirements rule 17: never a word
  * saying the same beside the dot). Every other state keeps its dot and word; a card keeps both always.
  */
-export function ThreadState({ badge, threadId, signal = false }: { badge: ThreadBadge; threadId?: string; signal?: boolean }) {
+export function ThreadState({ badge, threadId, signal = false, was }: { badge: ThreadBadge; threadId?: string; signal?: boolean; /** The word it had at his press, on a card outside a list's stay: its room is kept. */ was?: string | undefined }) {
   const stays = useAckStaysFor(threadId ?? '');
   const drawnOf = useContext(AckStayDrawnOfContext);
   const chose = threadId === undefined || !stays.stays.has(threadId) ? undefined : headWordOf(stays, threadId, drawnOf?.(threadId));
@@ -49,7 +49,13 @@ export function ThreadState({ badge, threadId, signal = false }: { badge: Thread
   return (
     <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group}>
       <i className={known ? 'is-known' : undefined} style={word === '' ? { opacity: 0 } : known ? undefined : { background: badge.dot }} />
-      {word === undefined ? badge.label : <span className="org-thread-state-stay" data-was={badge.label} title={gone ? undefined : chose}><span>{word}</span></span>}
+      {word === undefined ? <WordInRoom was={was} own={was === badge.label}>{badge.label}</WordInRoom> : <WordInRoom was={badge.label} title={gone ? undefined : chose}>{word}</WordInRoom>}
     </span>
   );
+}
+
+/** A state's word in the room of the one it takes over (`was`; thread-ack-stay.css .org-thread-state-stay), so nothing beside it wraps again; plain with none. */
+export function WordInRoom({ was, title, own, children }: { was: string | undefined; title?: string | undefined; /** The word it always had: only its box is this one, so the next word finds the very same room (to the part of a pixel). */ own?: boolean; children: string }) {
+  if (was === undefined) return <>{children}</>;
+  return <span className="org-thread-state-stay" data-was={was} title={title} {...(own ? { 'data-own-word': '' } : {})}><span>{children}</span></span>;
 }

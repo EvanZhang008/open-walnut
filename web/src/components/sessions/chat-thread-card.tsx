@@ -68,14 +68,13 @@ import { THREAD_GONE_HINT } from '@/utils/thread-link-facts';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
-import { ThreadState } from '@/components/org/ThreadState';
+import { ThreadState, WordInRoom } from '@/components/org/ThreadState';
 import { stateWordOf } from '@/components/org/stay-words';
 import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
-import { useWordsWritten } from '@/components/org/thread-words-held';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
-import { boxStatusOf } from '@/components/org/conversation-status';
+import { boxStatusOf, STATUS_LOOK } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard, sameWords } from '@/components/org/thread-tldr';
 import { ChatCardDescription, useChatCardDescription } from '@/components/org/thread-description-row';
@@ -302,8 +301,6 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
   const cardRef = useRef<HTMLElement>(null);
   const replyStays = useReplyStay(reply.goingAt, cardRef);
-  // Nor while he writes its title or description.
-  const writing = useWordsWritten(t?.id);
   // The thread waits on his decision: its newest card here asks it, with the thread card's own question,
   // choices and field (org/ThreadDecisionOnly.tsx), and nothing else (2026-12-23, his walk: "for you to
   // decide" over an Acknowledge, and no choices). Drawn on after his choice, while that says what he chose.
@@ -324,7 +321,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   if (decides && !decided) setDecided(true);
   // Nor under a light row of its thread while it asks, or says what he chose.
   // Nor while his words sent from it wait for an answer: what he asked stays in sight till it is answered (2026-12-23).
-  const folded = cardFolds(foldsUnder({ acked: standing?.foot !== 'ack' && mark?.by === HUMAN_BY, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || (!!mark && now - Date.parse(mark.at) < SEEN_UNDO_MS) || replyStays || reply.waits || writing || (asksIt && (decides || decided)));
+  // One that asked or was held whole on this page stays whole there: the end of the hold never folds it under his eyes.
+  const held = standing?.foot === 'ack' || !!reply.row || pressHolds(press, pressUndo) || replyStays || reply.waits || (asksIt && (decides || decided));
+  const [stayedWhole, setStayedWhole] = useState(false);
+  if (held && !stayedWhole) setStayedWhole(true);
+  const folded = cardFolds(foldsUnder({ ackedAt: mark?.by === HUMAN_BY ? mark.at : null, words }, cardsDrawn.newer), held || stayedWhole);
   const asks = cardAsksOf(folded, decides);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
@@ -345,6 +346,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const kind = decides ? null : light ? 'light' : t ? standing?.foot ?? null : null;
   const grey = cardGreyOf(kind, { replied: reply.replied, pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null });
   const greyed = !!grey;
+  // The head's word as it read before his press or his choice: the new one takes its room, so the title beside it wraps as it did.
+  const [wordWas, setWordWas] = useState<string>();
+  if (!greyed && chose === undefined && badge && badge.label !== wordWas) setWordWas(badge.label);
+  // Done asked him nothing, so his press leaves it: a longer word in its place (Closed) moved the title 8 px.
+  const headBadge = badge && greyed && wordWas === STATUS_LOOK.done.word ? { ...badge, label: wordWas } : badge;
   // The white card's Acknowledge: its box's (`ack`), else its seen mark's, on its quiet line (chat-thread-card-grey.ts SEEN_BY).
   const markAck = cardAckOf(kind, grey) === 'mark';
   // His Undo takes back his Acknowledge only (of the box, else the card's mark, while in reach); a card his Reply greyed has none (a sent reply stays sent).
@@ -373,7 +379,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
       data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
       {/* A folded card's row opens and closes its old words at a click anywhere on it; its title and Latest reply only go somewhere. */}
       <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>
-        {asks.head && (chose !== undefined ? <span className="org-thread-state" data-testid="chat-thread-card-chose" title={chose}>{stateWordOf(chose)}</span> : badge ? <ThreadState badge={badge} threadId={at.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
+        {asks.head && (chose !== undefined ? <span className="org-thread-state" data-testid="chat-thread-card-chose" title={chose}><WordInRoom was={wordWas}>{stateWordOf(chose)}</WordInRoom></span> : headBadge ? <ThreadState badge={headBadge} threadId={at.id} was={(greyed ? wordWas : undefined) ?? headBadge.label} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
         <span className="chat-thread-card-title">
           {rename.editing && t ? <WordsField t={t} state={state} what="title" onDone={rename.done}>{title}</WordsField> : <button type="button" className={`btn btn-link btn-link-inline${rowLook ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? THREAD_GONE_HINT : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>}

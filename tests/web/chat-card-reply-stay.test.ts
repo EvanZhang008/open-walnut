@@ -44,7 +44,7 @@ describe('his Reply\'s stay (pure)', () => {
   it('the chat card holds its fold on the stay beside the press (wiring)', () => {
     const src = readFileSync(join(__dirname, '../../web/src/components/sessions/chat-thread-card.tsx'), 'utf8')
     expect(src).toMatch(/const replyStays = useReplyStay\(reply\.goingAt, cardRef\);/)
-    expect(src).toMatch(/pressHolds\(press, pressUndo\) \|\| \(!!mark && .* < SEEN_UNDO_MS\) \|\| replyStays \|\| reply\.waits \|\| writing \|\| \(asksIt && \(decides \|\| decided\)\)\);/)
+    expect(src).toMatch(/pressHolds\(press, pressUndo\) \|\| replyStays \|\| reply\.waits \|\| \(asksIt && \(decides \|\| decided\)\);/)
     expect(src).toMatch(/<section ref=\{cardRef\} className="chat-thread-card"/)
     expect(readFileSync(join(__dirname, '../../web/src/components/sessions/chat-card-reply.tsx'), 'utf8')).toMatch(/goingAt: going\?\.at \?\? null/)
   })
@@ -58,7 +58,7 @@ describe('useReplyStay, mounted', () => {
     const ref = useRef<HTMLElement>(null)
     const drawn = useThreadCardsDrawn(store, id, c)
     const stays = useReplyStay(goingAt, ref)
-    const folded = cardFolds(foldsUnder({ acked: true, words: c.words ?? '' }, drawn.newer), false, stays)
+    const folded = cardFolds(foldsUnder({ ackedAt: new Date(0).toISOString(), words: c.words ?? '' }, drawn.newer, Number.MAX_VALUE), stays)
     folds.set(id, folded)
     return h('section', { ref, id }, h('button', { id: `${id}-key` }))
   }

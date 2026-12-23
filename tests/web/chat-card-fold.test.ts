@@ -14,6 +14,7 @@ import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { foldsUnder, cardAsksOf, cardFolds, drawnAtOf, drawnCardsStore, newerCardDrawn, useNewerCardDrawn, type DrawnCard, type DrawnCards } from '../../web/src/components/sessions/chat-card-fold'
+import { SEEN_UNDO_MS } from '../../src/core/org/card-seen'
 import { UPDATED_WORDS, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
 
 const { LightRowTail } = await import('../../web/src/components/sessions/chat-thread-card-light')
@@ -27,38 +28,50 @@ const T1 = Date.parse('2026-12-15T19:12:24.000Z')
 
 describe('a card folds under a newer card of its thread', () => {
   it('folds only with a newer card drawn, no Reply row of his open on it and no press of his holding it', () => {
-    expect(cardFolds(false, false, false), 'nothing newer').toBe(false)
-    expect(cardFolds(true, true, false), 'his Reply row open').toBe(false)
-    expect(cardFolds(true, false, true), 'his Acknowledge on it can still be undone').toBe(false)
-    expect(cardFolds(true, false, false), 'newer below').toBe(true)
+    expect(cardFolds(false, false), 'nothing newer').toBe(false)
+    expect(cardFolds(true, true), 'held whole by something of his, now or before on this page').toBe(false)
+    expect(cardFolds(true, false), 'newer below').toBe(true)
   })
 
   it('the card folds through foldsUnder alone, with the standing it draws (2026-12-16: two white cards of one decision, both `ack`)', () => {
     const src = read('chat-thread-card.tsx')
-    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ acked: standing\?\.foot !== 'ack' && mark\?\.by === HUMAN_BY, words \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\) \|\| \(!!mark && now - Date\.parse\(mark\.at\) < SEEN_UNDO_MS\) \|\| replyStays \|\| reply\.waits/)
+    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ ackedAt: mark\?\.by === HUMAN_BY \? mark\.at : null, words \}, cardsDrawn\.newer\), held \|\| stayedWhole\);/)
+    // What asks or is held whole stays whole for as long as the page draws it.
+    expect(src).toMatch(/const held = standing\?\.foot === 'ack' \|\| !!reply\.row \|\| pressHolds\(press, pressUndo\) \|\| replyStays \|\| reply\.waits/)
+    expect(src).toMatch(/if \(held && !stayedWhole\) setStayedWhole\(true\);/)
     expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
   })
 })
 
 describe('only his Acknowledge folds a card, and only a duplicate (the user\'s rule, 2026-12-23)', () => {
   const FIRST = 'The bed was watered twice.'
+  const OPENED = T1 + 3_600_000
+  const ACKED = new Date(OPENED - SEEN_UNDO_MS - 60_000).toISOString()
   const newer = (words: string): DrawnCard => ({ thread: BED, at: T1, closed: true, words })
 
   it('what he has not acknowledged never folds, the very same words again too', () => {
-    expect(foldsUnder({ acked: false, words: FIRST }, [newer(FIRST)])).toBe(false)
-    expect(foldsUnder({ acked: false, words: FIRST }, [newer('One timer is off now.')])).toBe(false)
+    expect(foldsUnder({ ackedAt: null, words: FIRST }, [newer(FIRST)], OPENED)).toBe(false)
+    expect(foldsUnder({ ackedAt: null, words: FIRST }, [newer('One timer is off now.')], OPENED)).toBe(false)
   })
 
   it('acknowledged, it folds under the same words and under nothing else', () => {
-    expect(foldsUnder({ acked: true, words: FIRST }, [newer(`${FIRST} `)])).toBe(true)
-    expect(foldsUnder({ acked: true, words: FIRST }, [newer('One timer is off now.')])).toBe(false)
-    expect(foldsUnder({ acked: true, words: FIRST }, [])).toBe(false)
+    expect(foldsUnder({ ackedAt: ACKED, words: FIRST }, [newer(`${FIRST} `)], OPENED)).toBe(true)
+    expect(foldsUnder({ ackedAt: ACKED, words: FIRST }, [newer('One timer is off now.')], OPENED)).toBe(false)
+    expect(foldsUnder({ ackedAt: ACKED, words: FIRST }, [], OPENED)).toBe(false)
+  })
+
+  it('nothing folds while the page is open: neither a card he pressed there, nor one whose words come again there', () => {
+    expect(foldsUnder({ ackedAt: new Date(OPENED + 1_000).toISOString(), words: FIRST }, [newer(FIRST)], OPENED)).toBe(false)
+    // Pressed before a reload, its Undo still in reach when the page opened: whole till the next one.
+    expect(foldsUnder({ ackedAt: new Date(OPENED - SEEN_UNDO_MS + 1_000).toISOString(), words: FIRST }, [newer(FIRST)], OPENED)).toBe(false)
+    expect(foldsUnder({ ackedAt: ACKED, words: FIRST }, [{ ...newer(FIRST), at: OPENED + 1_000 }], OPENED)).toBe(false)
+    expect(foldsUnder({ ackedAt: ACKED, words: FIRST }, [{ ...newer(FIRST), at: Number.POSITIVE_INFINITY }], OPENED)).toBe(false)
   })
 })
 
 describe('a card that is not its thread\'s newest asks nothing (guard)', () => {
   it('a folded card: no state head, no Reply, no Acknowledge, its words only on open', () => {
-    expect(cardAsksOf(cardFolds(true, false, false))).toEqual({ head: false, reply: false, ack: false, words: 'on-open' })
+    expect(cardAsksOf(cardFolds(true, false))).toEqual({ head: false, reply: false, ack: false, words: 'on-open' })
     // The newest card keeps every part.
     expect(cardAsksOf(false)).toEqual({ head: true, reply: true, ack: true, words: 'shown' })
   })

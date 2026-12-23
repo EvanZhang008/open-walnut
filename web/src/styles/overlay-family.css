@@ -80,7 +80,8 @@ html .wn-dialog:not(.wn-glass) {
   /* The raised surface (overlay-glass.css keeps it solid: --overlay-glass-bg is the same value). */
   background: var(--bg-elevated, var(--card-bg));
   border: 1px solid var(--overlay-border);
-  box-shadow: var(--overlay-shadow);
+  /* A surface joined to what it hangs from adds a lip of its own ground (--overlay-lip, top-thread-row.css). */
+  box-shadow: var(--overlay-lip, 0 0 transparent), var(--overlay-shadow);
   color: var(--fg);
 }
 

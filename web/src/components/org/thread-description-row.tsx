@@ -20,13 +20,13 @@ import { threadSummarySource } from './thread-text-source';
 import { pressEdits, useWordsEdit, WordsField, WordsPencil, type WordsOf } from './thread-words-edit';
 import '@/styles/thread-card-boxes.css';
 
-export function ThreadDescriptionRow({ t, state, row, description, source }: WordsOf & { row?: string; description: ThreadDescription | null; source: AgentTextSource }) {
+export function ThreadDescriptionRow({ t, state, row, description, source, closedToo }: WordsOf & { row?: string; /** Offer to add one on a closed thread too: the row stays where it is when a press closes the thread. */ closedToo?: true; description: ThreadDescription | null; source: AgentTextSource }) {
   const [open, setOpen] = useRowDisclosure(`thread-description\n${t.id}${row ? `\n${row}` : ''}`, false);
   const id = `${t.id}-description`;
   const edit = useWordsEdit<HTMLButtonElement>();
   const start = () => { setOpen(true); edit.start(); };
   if (!description && !edit.editing) {
-    return t.closed ? null : (
+    return t.closed && !closedToo ? null : (
       <div className="org-thread-description-row" data-testid="org-thread-description-none">
         <button ref={edit.opener} type="button" className="btn btn-link btn-sm btn-link-quiet org-thread-description-add" data-testid="org-thread-description-add" onClick={start}>Add description</button>
       </div>
@@ -62,5 +62,5 @@ export function useChatCardDescription(t: OrgThread | undefined, words: string |
 /** The chat card's Description row under its head's TLDR: the one useChatCardDescription decided, or where one is added when its thread has none. */
 export function ChatCardDescription({ t, state, row, description }: WordsOf & { row: string; description: ThreadDescription | null }) {
   const on = useCardNames();
-  return description || (on && !ownDescriptionOf(t)) ? <ThreadDescriptionRow t={t} state={state} row={row} description={description} source={threadSummarySource(t)} /> : null;
+  return description || (on && !ownDescriptionOf(t)) ? <ThreadDescriptionRow t={t} state={state} row={row} closedToo description={description} source={threadSummarySource(t)} /> : null;
 }

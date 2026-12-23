@@ -8,7 +8,7 @@
  * Which thread a message was sent on: its queue row's (`thread`, a reload too), else what this page's own
  * send named (noteSentOn). An answer that goes to another task's session is not in this chat's queue.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import type { OptimisticMessage } from '@/components/sessions/SessionChatHistory';
 import { parkedWords } from '@/components/sessions/parked-bubbles';
@@ -30,17 +30,16 @@ export interface UndeliveredAnswer {
   sending?: true;
 }
 
-type Bubble = Pick<OptimisticMessage, 'queueId' | 'text' | 'status' | 'parked' | 'waitsFor' | 'waitsForConnection' | 'failedError' | 'autoRetryAt' | 'threadId' | 'serverUndelivered' | 'queueNotice'> & { thread?: { id: string } };
+type Bubble = Pick<OptimisticMessage, 'queueId' | 'text' | 'status' | 'parked' | 'waitsFor' | 'waitsForConnection' | 'failedError' | 'autoRetryAt' | 'threadId' | 'serverUndelivered' | 'queueNotice' | 'sentAgain'> & { thread?: { id: string } };
 interface Keys { onRetry: (queueId: string) => void; onDelete: (queueId: string) => void }
 
-const NONE: ReadonlySet<string> = new Set();
 export const SENDING_AGAIN = 'Sending your answer again\u2026';
 
-/** His answers on threads that did not reach the agent, oldest first; `retried`: those he sent again, said while on their way. Pure. */
-export function undeliveredOf(msgs: readonly Bubble[], keys: Keys, retried: ReadonlySet<string> = NONE): UndeliveredAnswer[] {
+/** His answers on threads that did not reach the agent, oldest first; one he sent again is said while on its way. Pure. */
+export function undeliveredOf(msgs: readonly Bubble[], keys: Keys): UndeliveredAnswer[] {
   return msgs.flatMap((m): UndeliveredAnswer[] => {
     const threadId = m.thread?.id ?? m.threadId ?? threadSentOn(m.queueId);
-    if (threadId && retried.has(m.queueId) && (m.status === 'pending' || m.status === 'received' || m.waitsForConnection)) {
+    if (threadId && m.sentAgain && (m.status === 'pending' || m.status === 'received' || m.waitsForConnection)) {
       return [{ threadId, queueId: m.queueId, text: m.text, words: SENDING_AGAIN, discard: () => keys.onDelete(m.queueId), sending: true }];
     }
     if (m.status !== 'failed' || m.waitsForConnection || !m.serverUndelivered || !threadId) return [];
@@ -58,8 +57,7 @@ export function undeliveredOf(msgs: readonly Bubble[], keys: Keys, retried: Read
 
 /** undeliveredOf, the same list while nothing it says changes: the top is drawn again only then. */
 export function useUndelivered(msgs: readonly Bubble[], { onRetry, onDelete }: Keys): readonly UndeliveredAnswer[] {
-  const [retried, setRetried] = useState(NONE);
-  const now = undeliveredOf(msgs, { onRetry: (id) => { setRetried((was) => new Set(was).add(id)); onRetry(id); }, onDelete }, retried);
+  const now = undeliveredOf(msgs, { onRetry, onDelete });
   const key = now.map((u) => `${u.queueId}\n${u.threadId}\n${u.words}`).join('\n\n');
   return useMemo(() => now, [key, onRetry, onDelete]); // eslint-disable-line react-hooks/exhaustive-deps -- `key` is all it says
 }

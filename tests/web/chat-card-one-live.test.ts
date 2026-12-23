@@ -76,7 +76,7 @@ function chat(cards: Drawn[]) {
   return cards.map((c, i) => {
     const s = standing.get(i) ?? null
     const newer = newerCardsOf(put, { thread: c.thread ?? T_ID, at: c.at })
-    const folded = cardFolds(foldsUnder({ acked: ackedOf(c, s), words: c.words }, newer), false, false)
+    const folded = cardFolds(foldsUnder({ ackedAt: ackedOf(c, s) ? at(24 * 60) : null, words: c.words }, newer, NOW), false)
     const asks = cardAsksOf(folded)
     const finished = c.done ?? true
     return { folded, standing: s, keys: finished && (asks.reply || asks.ack), newer, words: c.words }
@@ -205,7 +205,7 @@ describe('guard: in one chat, only a card he acknowledged folds, and only under 
         const cards = chat(drawn)
         const why = `${source}: older ${a}, newer ${b}, ${mark ? 'acknowledged' : 'not acknowledged'}`
         cards.forEach((c, i) => {
-          expect(c.folded, why).toBe(mark && c.standing?.foot !== 'ack' && c.newer.some((n) => sameWords(n.words, c.words)))
+          expect(c.folded, why).toBe(mark && c.standing?.foot !== 'ack' && c.newer.some((n) => n.at < NOW && sameWords(n.words, c.words)))
           if (!c.folded) expect(c.keys, why).toBe(drawn[i]!.done !== false)
         })
         // The newest finished card is live.
@@ -282,20 +282,20 @@ describe('3: his Acknowledge\'s Undo, on a reload or not, only for a press on th
   it('an older card he pressed, a newer card of its thread below: whole with its Undo while in reach, on a reload or not; folded after it (chat-thread-card-foot.spec.ts)', () => {
     // The newer card says the same again: by the fold rule alone the older would fold at once and lose its Undo.
     const newer: DrawnCard[] = [{ thread: T_ID, at: NOW - 30_000, closed: true, words: WORDS, standing: { answer: null, foot: 'missing' } }]
-    const under = foldsUnder({ acked: ackedOf({ mark: true }, readByPress), words: WORDS }, newer)
+    const under = foldsUnder({ ackedAt: at(24 * 60), words: WORDS }, newer, NOW)
     expect(under).toBe(true)
     const press = { ack: { id: 'description', at: at(30) }, undoAt: PRESSED_AT }
     const later = Date.parse(PRESSED_AT) + SEEN_UNDO_MS + 30_000
     // On its way to the server, then filed here: held.
-    expect(cardFolds(under, false, pressHolds({ ack: press.ack }, pressUndoOf({ ack: press.ack }, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
-    expect(cardFolds(under, false, pressHolds(press, pressUndoOf(press, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
+    expect(cardFolds(under, pressHolds({ ack: press.ack }, pressUndoOf({ ack: press.ack }, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
+    expect(cardFolds(under, pressHolds(press, pressUndoOf(press, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
     // After a reload: the server's record of this card's press holds it the same.
-    expect(cardFolds(under, false, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
+    expect(cardFolds(under, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, mine, NOW)))).toBe(false)
     // Out of reach, with a reload or without: it folds, and stays folded.
-    expect(cardFolds(under, false, pressHolds(press, pressUndoOf(press, readByPress, pressed, undefined, mine, later)))).toBe(true)
-    expect(cardFolds(under, false, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, mine, later)))).toBe(true)
+    expect(cardFolds(under, pressHolds(press, pressUndoOf(press, readByPress, pressed, undefined, mine, later)))).toBe(true)
+    expect(cardFolds(under, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, mine, later)))).toBe(true)
     // A press elsewhere (no mark of this card) holds nothing.
-    expect(cardFolds(under, false, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, null, NOW)))).toBe(true)
+    expect(cardFolds(under, pressHolds(undefined, pressUndoOf(undefined, readByPress, pressed, undefined, null, NOW)))).toBe(true)
   })
 
   it('the model\'s standing for a box read by his press finds that record', () => {

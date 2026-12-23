@@ -192,7 +192,8 @@ function problemsOf(cls: string): string[] {
     const opacity = decl(rule.body, 'opacity');
     if (pseudo) {
       // Only a layer drawn over the whole box (the glass ::before) paints the surface.
-      if (!bg || decl(rule.body, 'inset') === null) continue;
+      // One that starts at the box's edge and goes outward (a fade over the row: `inset: auto 0 100%`) is not it.
+      if (!bg || /^(null|.*\b100%.*)$/.test(String(decl(rule.body, 'inset')))) continue;
       if (opaqueBackground(bg)) paints = true;
       else if (!/^(none|transparent)$/.test(bg)) bad.push(`${at} { background: ${bg} }`);
       continue;

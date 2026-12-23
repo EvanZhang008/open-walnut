@@ -44,7 +44,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { TOP_WORD_BLOCKS_SELECTOR } from './top-word-blocks';
-import { CardTextFolds } from './thread-card-text';
+import { CardTextFolds, hisWords } from './thread-card-text';
 import { SessionCardStream } from './card-stream-provider';
 import '@/styles/top-thread.css';
 import { COVER_LIST_PROPS } from './leave-motion-names';
@@ -217,7 +217,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
     </button>
   );
   const onward = <OnwardNoteKey note={note} list={list} shown={t.id} onGo={step} />;
-  const missed = undelivered.filter((u) => u.threadId === t.id);
+  const missed = undelivered.filter((u) => u.threadId === t.id).map((u) => ({ ...u, text: hisWords(u, t) }));
   const notDelivered = <UndeliveredNotice answers={missed} />;
   // The card's "Chose ..." gives way to the notice over it, which says what became of that answer.
   const missedMark = missed.length ? { 'data-undelivered': '' } : {};

@@ -283,7 +283,7 @@
 .org-thread-state-stay { display: inline-grid; }
 /* Its dot goes with the word: the stay's grey, never the group's red beside "Chose" on a card whose
    boxes greyed one by one (a card greyed whole has it from the rule above). */
-.org-thread-state:has(> .org-thread-state-stay) i { background-color: var(--ack-stay-words, currentColor) !important; }
+.org-thread-state:has(> .org-thread-state-stay:not([data-own-word])) i { background-color: var(--ack-stay-words, currentColor) !important; }
 .org-thread-state-stay::before { content: attr(data-was); visibility: hidden; grid-area: 1 / 1; }
 .org-thread-state-stay > span { grid-area: 1 / 1; }
 

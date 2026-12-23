@@ -91,10 +91,6 @@ test.beforeAll(async ({ request }) => {
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   writeLeadThreads(walnutHome, lead.task, threads)
-  // His Acknowledge was on the older card itself, long enough ago that its Undo is over.
-  const marks = `${walnutHome}/org/card-seen.json`
-  const seen = JSON.parse(fs.readFileSync(marks, 'utf8')) as { marks: unknown[] }
-  fs.writeFileSync(marks, JSON.stringify({ ...seen, marks: [...seen.marks, { node: lead.task, thread: T_READ, row: 'cg-1', how: 'acknowledged', at: at(17), by: 'human' }] }))
 })
 
 test.afterAll(async ({ request }) => {
@@ -116,6 +112,13 @@ async function openChat(page: Page, rows: unknown[] = ROWS, written: Record<stri
     if (url.searchParams.get('raw') !== '1') return route.fallback()
     const messages = (rows as Array<{ msgId?: string }>).map((r) => ({ ...r, ...(r.msgId && written[r.msgId] ? { rawText: written[r.msgId] } : {}) }))
     await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
+  })
+  // His Acknowledge was on the older card itself, long enough ago that its Undo is over. Added to what the page
+  // reads, never written into the store's file, which other specs' presses write meanwhile.
+  await page.route('**/card-seen', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const res = await route.fetch(), body = await res.json() as { marks?: unknown[] }
+    await route.fulfill({ response: res, json: { ...body, marks: [...(body.marks ?? []), { thread: T_READ, row: 'cg-1', how: 'acknowledged', at: at(17), by: 'human' }] } })
   })
   const hist = await open(page)
   await waitForWs(page)

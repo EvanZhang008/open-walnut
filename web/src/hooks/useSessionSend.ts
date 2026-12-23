@@ -683,7 +683,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     // Clear `parked` too: the server un-parks the row on this explicit retry, so
     // a second failure must render as an ordinary "Send failed", not a stale park.
     if (!waiting) setOptimisticMsgs((prev) => prev.map((m) =>
-      m.queueId === queueId ? { ...m, status: 'pending' as const, failedError: undefined, parked: undefined, waitsFor: undefined, leftQueueAt: undefined, queueNotice: undefined, waitsForConnection: undefined, autoTries } : m
+      m.queueId === queueId ? { ...m, status: 'pending' as const, failedError: undefined, parked: undefined, waitsFor: undefined, leftQueueAt: undefined, queueNotice: undefined, waitsForConnection: undefined, autoTries, ...(auto ? {} : { sentAgain: true as const }) } : m
     ));
 
     // The pre-assigned user-line uuid rides the retry too: the thread anchor recorded

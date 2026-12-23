@@ -78,11 +78,32 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
   test(`${width} x ${height}: an answer that did not reach the agent brings its card back, with Retry and Discard`, async ({ page }) => {
     const { notice } = await onShow(page, width, height)
     // Sent again: the card says so till it is there, with nothing to press meanwhile.
-    await setMockRpc(page, 'session:get-queue', { messages: parked().map((m) => ({ ...m, status: 'pending', parkedReason: undefined })) })
+    // Its row was gone, so the server takes it anew under another id: the card stays, still saying so.
+    await setMockRpc(page, 'session:send', { ok: true, messageId: 'qm-tu-2' })
+    await setMockRpc(page, 'session:get-queue', { messages: parked().map((m) => ({ ...m, id: 'qm-tu-2', status: 'pending', parkedReason: undefined })) })
     await notice.getByTestId('top-undelivered-retry').click()
     await expect(notice).toContainText('Sending your answer again')
     await expect(notice.getByTestId('top-undelivered-retry')).toHaveCount(0)
+    await page.waitForTimeout(1_500) // a real pause: the send's answer and a queue read land, and the card should stay
+    await expect(notice).toContainText('Sending your answer again')
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${width}-sending-again.png` })
+  })
+
+  test(`${width} x ${height}: said over another card, the row's words are whole and its dot stays`, async ({ page }) => {
+    const { top } = await onShow(page, width, height)
+    await page.getByTestId('top-thread-next').first().click()
+    await expect(top).toHaveAttribute('data-thread-id', NEXT)
+    const row = page.getByTestId('top-thread-row').first()
+    await expect(row.getByTestId('top-thread-answered')).toContainText('Answer not delivered: ')
+    const at = await row.evaluate((el) => {
+      const key = el.querySelector('[data-testid="top-thread-answered"]')!, words = document.createRange()
+      words.selectNodeContents(key)
+      const w = words.getBoundingClientRect(), k = key.getBoundingClientRect(), d = el.querySelector('.top-thread-dot')!.getBoundingClientRect(), t = el.querySelector('.top-row-title')!.getBoundingClientRect(), r = el.getBoundingClientRect()
+      // The key is a pill 44 px tall on a phone: its round corners must not cut the words.
+      return { pillCuts: getComputedStyle(key).overflowX === 'visible' ? 0 : 1, cutLeft: Math.round(k.left - w.left), over: Math.round(Math.max(r.top - w.top, w.bottom - r.bottom)), dotOut: Math.round(d.right - t.right), dotUnder: Math.round(d.right - k.left) }
+    })
+    for (const [what, px] of Object.entries(at)) expect(px, `${what}: ${JSON.stringify(at)}`).toBeLessThanOrEqual(0)
+    if (SHOTS) await row.screenshot({ path: `${SHOTS}/${width}-row-over-another.png` })
   })
 
   test(`${width} x ${height}: thrown away, its card goes`, async ({ page }) => {

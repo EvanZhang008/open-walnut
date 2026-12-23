@@ -29,6 +29,7 @@
  * older card its whole look back, white if it is unseen: kept so on purpose (review r1 item 7), the chat
  * then draws no newer card of the thread for it to fold under.
  */
+import { SEEN_UNDO_MS } from '../../../../src/core/org/card-seen';
 import { createContext, useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import type { PartStanding } from './chat-thread-card-model';
 
@@ -69,14 +70,20 @@ const flat = (text: string | undefined) => (text ?? '').replace(/\s+/gu, ' ').tr
 /** Two cards show the very same words. Pure. */
 export const sameWords = (a: string | undefined, b: string | undefined): boolean => !!flat(a) && flat(a) === flat(b);
 
+/** When this page opened (epoch ms): what folds is decided by what stood then, so nothing folds under his eyes. */
+export const PAGE_AT = typeof performance === 'undefined' ? 0 : performance.timeOrigin;
+
 /**
  * Whether a card folds under a newer card of its thread drawn below (`newer`): only once he pressed Acknowledge on
- * it (`acked`: his mark on this very card), and only as a duplicate, where one of them shows its very words. What he has not acknowledged
+ * it (`ackedAt`: his mark on this very card), and only as a duplicate, where one of them shows its very words.
+ * Both stood when the page opened, his Undo over by then: a press greys the card in place, and the page never
+ * moves by itself after it (2026-12-23, the user, paraphrased: a press is a press, greyed, the page stays
+ * static, or he cannot find where he was). What he has not acknowledged
  * stays whole, a duplicate too, and a card never folds for being older (2026-12-23, the user, paraphrased:
  * why does a card I have not read fold; only my Acknowledge may fold one). Pure.
  */
-export function foldsUnder(own: { acked: boolean; words: string }, newer: readonly DrawnCard[]): boolean {
-  return own.acked && newer.some((n) => sameWords(n.words, own.words));
+export function foldsUnder(own: { ackedAt: string | null; words: string }, newer: readonly DrawnCard[], pageAt = PAGE_AT): boolean {
+  return !!own.ackedAt && Date.parse(own.ackedAt) + SEEN_UNDO_MS < pageAt && newer.some((n) => n.at < pageAt && sameWords(n.words, own.words));
 }
 
 /**
@@ -134,9 +141,9 @@ export function useReplyStay(goingAt: string | null | undefined, card: RefObject
   return live;
 }
 
-/** Whether a card folds: it folds under a newer card (foldsUnder), no Reply row of his is open on it, and no press or Reply of his holds it (pressHolds, useReplyStay). Pure. */
-export function cardFolds(under: boolean, replying: boolean, pressed: boolean): boolean {
-  return under && !replying && !pressed;
+/** Whether a card folds: it folds under a newer card (foldsUnder), and nothing of his holds it whole or did on this page (its Reply row open, pressHolds, useReplyStay). Pure. */
+export function cardFolds(under: boolean, held: boolean): boolean {
+  return under && !held;
 }
 
 /**

@@ -348,6 +348,8 @@ export interface OptimisticMessage extends SessionHistoryMessage {
    *  died), so its uuid proves nothing and only the server's own delivery event
    *  settles it (optimistic-dedup.ts uuidProves). */
   serverUndelivered?: boolean;
+  /** He pressed Retry on it: it stays so under a new id the server gives it, till it is there or fails again (undelivered-answers.tsx). */
+  sentAgain?: true;
   /** Server-side text ACTUALLY enqueued to the CLI, when it differs from `text`.
    *  `text` is what the user typed (and what we render); with attachments the
    *  server prepends image refs before enqueueing, so the persisted echo carries

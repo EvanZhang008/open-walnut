@@ -13,6 +13,8 @@
   background: var(--card-bg);
   min-width: 0;
 }
+/* Its line under its head, in the order written: the head grid's row number (org-threads.css) is not this card's. */
+.chat-thread-card > .org-thread-tldr { grid-row: auto; }
 .chat-thread-card-head {
   display: flex;
   flex-wrap: wrap;

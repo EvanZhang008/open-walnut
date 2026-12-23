@@ -29,7 +29,10 @@
 .top-thread-row[data-untitled] .top-row-title-words { display: none; }
 .top-row-note { flex: 0 1 auto; display: inline-flex; min-width: 0; margin-right: auto; }
 .top-row-note > .top-thread-answered { margin-left: 0; }
-.top-thread-row[data-note] > .wn-disclosure.top-row-title { margin-right: 0; }
+/* Its words are cut in their own box: the key is a pill, and cut by it they lose their corners. */
+.top-row-note > .btn.top-thread-answered { overflow: visible; white-space: nowrap; }
+.top-answered-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; /* meta: one-line chrome above the chat; the card it goes back to shows the whole title */ }
+.top-thread-row[data-note] > .wn-disclosure.top-row-title { flex: none; margin-right: 0; }
 /* What comes after the title sits at the row's end: the title's own margin pushes it there, whichever
    of them a level hides (the next one's margin went with the counts, and from no-count the key and
    Show all stood against the title). With no title, Show all keeps the end. */
@@ -59,7 +62,7 @@
 .top-row-float:focus-visible { outline: none; }
 /* As tall as its place, whatever its card holds (ThreadFloat.tsx `room`; land-on-decision.ts fillTo lays the room). */
 /* Its upper shadow is the page's own ground, so no line of the chat shows in the 4 px between the row and it. */
-html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh); box-shadow: 0 -4px 0 var(--bg), var(--overlay-shadow); }
+html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh); --overlay-lip: 0 -4px 0 var(--bg); }
 /* The room a floated card has left goes under its messages (thread-keys-below.css adds it to its own margin there). */
 .top-row-float :is(.org-thread-boxes-ground, .ask-card-detail) { margin-bottom: var(--land-room, 0px); }
 /* An answer that is not where he sent it reads as one, not as a count (its key is .btn-danger). */
@@ -93,6 +96,9 @@ html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh
   .app-shell-navigation .top-thread-row { height: 44px; }
   /* What became of his answer is said whole: the counts give it their room. */
   .top-thread-row[data-note] > .top-row-counts { display: none; }
+  /* Two lines at most, inside the row's own height. */
+  .top-row-note > .btn.top-thread-answered { align-items: center; justify-content: flex-start; white-space: normal; line-height: 1.3; }
+  .top-answered-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; padding-bottom: 2px; }
   .top-undelivered-answer { flex-direction: column; align-items: stretch; }
   /* Its state on a line of its own, so a long title has the card's width. */
   .top-row-float-list .org-thread.is-keys-below > .org-thread-head { padding-right: 38px; }
