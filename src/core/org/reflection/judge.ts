@@ -7,6 +7,7 @@
  * real bad decisions, with evidence: quote the session and the rule").
  */
 import type { ReflectionSignal } from './signals.js';
+import { answerObject } from './answer-json.js';
 import { noteReflectionCall } from './model-health.js';
 import { screenTitle } from '../../title-answer.js';
 import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
@@ -46,7 +47,8 @@ export type Verdict =
   | { verdict: 'bad_decision'; finding: Finding }
   | { verdict: 'no_issue'; why: string }
   /** callFailed: no verdict, the call itself failed (a restart cut it): judged again on a later pass (pipeline.ts). */
-  | { verdict: 'unverified'; why: string; callFailed?: true };
+  /** `refused`: the call answered, and its answer could not be read or its quotes are in no record. */
+  | { verdict: 'unverified'; why: string; callFailed?: true; refused?: true };
 
 export interface JudgeInput {
   signal: ReflectionSignal;
@@ -220,9 +222,9 @@ const str = (v: unknown, max = 2000): string => (typeof v === 'string' ? v.trim(
 
 /** The judge's answer read and checked. Pure. */
 export function verifyFinding(raw: string, input: Pick<JudgeInput, 'signal' | 'sessionText' | 'userText' | 'rulesText' | 'guidance' | 'pains'>): Verdict {
-  const json = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+  const json = answerObject(raw);
   let parsed: { verdict?: unknown; why?: unknown; finding?: Record<string, unknown> };
-  try { parsed = JSON.parse(json); } catch { return { verdict: 'unverified', why: 'the judge did not answer JSON' }; }
+  try { parsed = JSON.parse(json); } catch { return { verdict: 'unverified', why: 'the judge did not answer JSON', refused: true }; }
   if (parsed.verdict !== 'bad_decision') return { verdict: 'no_issue', why: str(parsed.why) || 'no bad decision' };
   const f = parsed.finding ?? {};
   const finding: Finding = {
@@ -247,24 +249,26 @@ export function verifyFinding(raw: string, input: Pick<JudgeInput, 'signal' | 's
     finding.skill = { name: str(sk.name, 48), description: str(sk.description, 200), text: str(sk.text, 8000) };
   }
   if (!finding.session_quote || !quoteHolds(finding.session_quote, input.sessionText)) {
-    return { verdict: 'unverified', why: `session quote not in the record: "${finding.session_quote.slice(0, 120)}"` };
+    return { verdict: 'unverified', why: `session quote not in the record: "${finding.session_quote.slice(0, 120)}"`, refused: true };
   }
   // An ask he has not answered has no words of his to quote.
   const userQuoteNeeded = input.signal !== 'needs_ask';
   if ((userQuoteNeeded || finding.user_quote) && !quoteHolds(finding.user_quote, input.userText)) {
-    return { verdict: 'unverified', why: `user quote not in the record: "${finding.user_quote.slice(0, 120)}"` };
+    return { verdict: 'unverified', why: `user quote not in the record: "${finding.user_quote.slice(0, 120)}"`, refused: true };
   }
   if (finding.user_quote) finding.user_quote = quoteAsWritten(finding.user_quote, input.userText);
   if (finding.rule_quote && !quoteHolds(finding.rule_quote, input.rulesText)) {
-    return { verdict: 'unverified', why: `rule quote not in the rules: "${finding.rule_quote.slice(0, 120)}"` };
+    return { verdict: 'unverified', why: `rule quote not in the rules: "${finding.rule_quote.slice(0, 120)}"`, refused: true };
   }
-  if (!finding.correct_action || !finding.what_went_wrong) return { verdict: 'unverified', why: 'no wrong or right way given' };
+  if (!finding.correct_action || !finding.what_went_wrong) return { verdict: 'unverified', why: 'no wrong or right way given', refused: true };
   return { verdict: 'bad_decision', finding };
 }
 
+const readable = (raw: string): boolean => { try { JSON.parse(answerObject(raw)); return true; } catch { return false; } };
+
 /** The whole step: prompt, one call, the checked verdict. A call that fails is unverified, never a finding. */
 export async function judge(input: JudgeInput, callModel: CallModel, nodeId?: string): Promise<Verdict> {
-  // A reply with no JSON at all (2026-11-19 replay: an empty thinking block and no text) is asked once more.
+  // A reply that holds no JSON to read (2026-11-19 replay: an empty thinking block and no text) is asked once more.
   for (let attempt = 0; ; attempt++) {
     let raw: string;
     try {
@@ -272,7 +276,7 @@ export async function judge(input: JudgeInput, callModel: CallModel, nodeId?: st
     } catch (err) {
       return { verdict: 'unverified', why: `the judge call failed: ${err instanceof Error ? err.message : String(err)}`, callFailed: true };
     }
-    if (raw.includes('{') || attempt >= 1) return verifyFinding(raw, input);
+    if (readable(raw) || attempt >= 1) return verifyFinding(raw, input);
   }
 }
 

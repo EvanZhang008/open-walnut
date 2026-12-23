@@ -12,6 +12,7 @@
  * case of a rule already stated needs no room.
  */
 import type { Task } from '../../types.js';
+import { answerObject } from './answer-json.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
 import { quotesSomeone, reflectionsOwn } from './guidance-merge.js';
@@ -82,7 +83,7 @@ type CoveredAnswer = { covered: Map<number, string>; same: Map<number, number> }
 async function askCovered(callModel: CallModel, nodeId: string, lessons: readonly string[], head: string, sources: readonly string[]): Promise<CoveredAnswer> {
   const raw = await callModel(COVERED_SYSTEM, `${head}\nWAITING LESSONS:\n${lessons.map((l, i) => `${i + 1}. ${l}`).join('\n')}`, nodeId).catch(() => '');
   let a: { covered?: unknown; same?: unknown };
-  try { a = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { return null; }
+  try { a = JSON.parse(answerObject(raw)); } catch { return null; }
   const num = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= lessons.length;
   const out = { covered: new Map<number, string>(), same: new Map<number, number>() };
   for (const c of Array.isArray(a.covered) ? a.covered : []) {
@@ -209,7 +210,7 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   const lines = await readGuidance(node.id);
   const texts = lines.map((l) => l.text);
   const room = guidanceRoomLeft(nodeName, texts);
-  const queued = (await waitingLessons(node.id, texts, deps, nowMs)).map((l) => l.text);
+  const queued = (await waitingLessons(node.id, texts, deps, nowMs)).lessons.map((l) => l.text);
   // Once a day, the ones a line, his rules or an org skill already says leave the queue first.
   const settled = new Set((await settleCovered(node, queued, texts, deps, nowMs).catch(() => [])).map(normalizeForQuote));
   const waiting = queued.filter((w) => !settled.has(normalizeForQuote(w)));

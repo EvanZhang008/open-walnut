@@ -17,12 +17,15 @@ vi.mock('../../../src/constants.js', () => createMockConstants('reflection-audit
 import type { Task } from '../../../src/core/types.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { BURST_MAX, foldBursts, hisWords, MOMENT_MAX_AGE_MS, type Candidate } from '../../../src/core/org/reflection/candidates.js'
-import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, GUIDANCE_WAITING_ROOM, lineMaxFor } from '../../../src/core/org/reflection/guidance-budget.js'
+import { answerObject } from '../../../src/core/org/reflection/answer-json.js'
+import { normalizeForQuote, verifyFinding } from '../../../src/core/org/reflection/judge.js'
+import { quotesSomeone, GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, GUIDANCE_WAITING_ROOM, lineMaxFor } from '../../../src/core/org/reflection/guidance-budget.js'
+import { LIMIT_KEPT_SYSTEM } from '../../../src/core/org/reflection/guidance-check.js'
 import { markGuidanceSeen, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
 import { MERGE_SYSTEM, mergeGuidance } from '../../../src/core/org/reflection/guidance-merge.js'
 import { writeWaitingFile } from '../../../src/core/org/reflection/guidance-waiting.js'
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
-import { guidanceFileOf, parseGuidance, readDayEntries, readGuidance, readWaitingKept, reflectionDayFileOf, renderGuidance, waitingFileOf } from '../../../src/core/org/reflection/records.js'
+import { appendDayEntry, guidanceFileOf, parseGuidance, readDayEntries, readGuidance, readWaitingKept, reflectionDayFileOf, renderGuidance, waitingFileOf } from '../../../src/core/org/reflection/records.js'
 import { messageSignals, REFLECTION_SIGNALS } from '../../../src/core/org/reflection/signals.js'
 import { DAILY_CALLS_EASE_DAYS, DAILY_CALLS_MAX, DAILY_CALLS_RESERVED, localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { teamGuidanceIdentity, teamGuidanceText, waitingShown } from '../../../src/core/org/reflection/team-guidance-hint.js'
@@ -57,7 +60,7 @@ function deps(node: Task, messages: Msg[], over: Partial<ReflectDeps> = {}) {
     ] as never,
     readMessages: async (id) => (id === 'w-1' ? messages : []),
     readThreads: async () => [],
-    callModel: async (system, user) => { calls.push({ system, user }); return /THE MOMENT:/.test(user) ? answer({ user_quote: messages.find((m) => user.includes(m.text))?.text ?? '' }) : '{}' },
+    callModel: async (system, user) => { calls.push({ system, user }); return /THE MOMENT:/.test(user) ? answer({ user_quote: messages.find((m) => user.includes(`THE MOMENT: ${m.at}`))?.text ?? '' }) : '{}' },
     send: async (_t, text) => { sent.push(text); return true },
     confirmSend: async () => true,
     rulesText: async () => '',
@@ -101,11 +104,11 @@ describe('his own words come first in the day\'s judge calls', () => {
 
   it('reads as anger what he says when he is not understood', () => {
     for (const t of [
-      'did u miss context?', 'did u missi context?', 'please if u don\'t udnersadn understand it, don\'t be like this', 'can u refelct on it', 'come on',
+      'the list was there yesterday, come on!', 'did u miss context?', 'did u missi context?', 'please if u don\'t udnersadn understand it, don\'t be like this come on', 'can u refelct on it', 'come on', 'don\'t be like this come on',
       // Test data: "I feel you did not understand at all"; "you do not understand"; "is something wrong with your head"; "no, no, no".
       '\u6211\u89c9\u5f97\u4f60\u6839\u672c\u5c31\u6ca1\u6709\u7406\u89e3', '\u4f60\u4e0d\u7406\u89e3', '\u4f60\u8111\u5b50\u6709\u95ee\u9898\u5427', '\u4e0d\u5bf9\uff0c\u4e0d\u5bf9\uff0c\u8fd9\u4e2a\u592a\u6162',
     ]) expect(messageSignals(t), t).toContain('frustration')
-    for (const t of ['Add the context to the page.', 'I do not understand Rust yet, teach me.', 'Deploy it when the tests pass.', '\u6211\u7406\u89e3\u4e86']) expect(messageSignals(t), t).toEqual([])
+    for (const t of ['The lights come on at night.', 'If you do not understand a rule, ask me.', 'You never lose the context.', '\u6211\u8111\u5b50\u6709\u4e2a\u60f3\u6cd5', 'Add the context to the page.', 'I do not understand Rust yet, teach me.', 'Deploy it when the tests pass.', '\u6211\u7406\u89e3\u4e86']) expect(messageSignals(t), t).toEqual([])
   })
 })
 
@@ -127,13 +130,42 @@ describe('a moment the budget left', () => {
     }
     const free = NOW + 6 * 24 * HOUR
     expect(free - Date.parse(messages[0]!.at)).toBeGreaterThan(MOMENT_MAX_AGE_MS)
-    await updateReflectionState(node.id, (s) => { s.day = { date: localDate(free), calls: 0, budgetLeft: ['x'], budgetLeftCount: 1, leftSaid: 'x' } }, free)
+    // The new day's record named none yet: it still says that the ones of days before are judged.
+    await updateReflectionState(node.id, (s) => { s.day = { date: localDate(free), calls: 0 } }, free)
     const last = deps(node, messages, { nowMs: () => free })
     const r = await reflectForNode(node, node.title, all, last.d)
     expect(r.findings.map((f) => f.candidate.messages[0]!.id).sort()).toEqual(['m1', 'm2'])
     const s = await readReflectionState(node.id, free)
     expect(Object.keys(s.leftAt ?? {})).toEqual([])
-    expect(await dayText(node, free)).toContain('Judge budget: 0 moments wait')
+    expect(await dayText(node, free)).toContain('Judge budget: 0 moments wait: every one the budget had left is judged (the last in "Upgrade the dock page")')
+  })
+
+  it('is given back by a restart at any age, and a waiting long talk keeps its session', async () => {
+    const node = NODES[1]!
+    const H = HOUR
+    const at = (m: number) => new Date(NOW - 100 * H + m * 60_000).toISOString()
+    // Six messages in ten minutes, three of them follow-ups: a long talk of four days ago.
+    const talk = ['Add the list.', 'wait', 'so what now', 'Make it blue.', 'then what', 'Ship it.'].map((text, i) => ({ id: `r${i}`, at: at(i * 2), text }))
+    const one = { id: 'old', at: at(60), text: 'this is stupid' }
+    await settle(node, 0, NOW, 10)
+    await updateReflectionState(node.id, (s) => {
+      s.leftAt = { 'msg:w-1:old': iso(90 * 60), 'rounds:w-1:r0': iso(90 * 60) }
+      // Its judge call was cut by a restart half an hour ago.
+      s.seen['msg:w-1:old'] = { at: iso(30), verdict: 'pending', momentAt: one.at }
+    }, NOW)
+    const { d } = deps(node, [...talk, one])
+    d.readTranscript = async (sid: string) => (sid ? [{ role: 'assistant', text: BEFORE, timestamp: at(-5) }, ...[...talk, one].map((m) => ({ role: 'user', text: m.text, timestamp: m.at, sentBy: 'person' }))] : []) as never
+    const r = await reflectForNode(node, node.title, [node, workerOf(node)], d)
+    expect(r.findings.map((f) => f.candidate.key).sort()).toEqual(['msg:w-1:old', 'rounds:w-1:r0'])
+    expect(r.findings.map((f) => f.candidate.sessionId)).toEqual(['sess-1', 'sess-1'])
+    expect(r.findings.every((f) => f.verdict.verdict === 'bad_decision')).toBe(true)
+  })
+
+  it('from before the switch went on is never judged, waiting or not', async () => {
+    const node = NODES[1]!
+    await settle(node, 0)
+    await updateReflectionState(node.id, (s) => { s.since = iso(60); s.leftAt = { 'msg:w-1:m1': iso(80) } }, NOW)
+    expect((await reflectForNode(node, node.title, [node, workerOf(node)], deps(node, [{ id: 'm1', at: iso(90), text: 'this is stupid' }]).d)).judged).toBe(0)
   })
 
   it('the record\'s count is kept current in one line, in its Markdown and its JSON', async () => {
@@ -155,14 +187,66 @@ describe('a moment the budget left', () => {
   })
 })
 
+describe('a judge answer', () => {
+  it('with text or a stray brace after its object is read as the answer it is', () => {
+    const whole = answer({ user_quote: 'why } is "it" {' })
+    expect(answerObject(`Here it is:\n${whole}}`)).toBe(whole)
+    expect(answerObject(`${whole}\n\nDone {ok}.`)).toBe(whole)
+    // Cut off before it closes: from its first brace to the last there is, for the readers that take what is complete.
+    expect(answerObject('{"edits":[{"lines":[1],"text":"a"},{"lines":[2')).toBe('{"edits":[{"lines":[1],"text":"a"}')
+    expect(answerObject('no json')).toBe('')
+    expect(verifyFinding(`${answer({ user_quote: 'this is stupid' })}}`, { signal: 'frustration', sessionText: BEFORE, userText: 'this is stupid', rulesText: '', guidance: [], pains: [] }).verdict).toBe('bad_decision')
+  })
+
+  it('is read in one place (a ratchet)', async () => {
+    const dir = path.resolve(__dirname, '../../../src/core/org/reflection')
+    for (const f of (await fs.readdir(dir)).filter((x) => x.endsWith('.ts') && x !== 'answer-json.ts')) {
+      const src = await fs.readFile(path.join(dir, f), 'utf-8')
+      expect(src, f).not.toMatch(/lastIndexOf\('\}'\)/)
+      expect(src, f).not.toContain('[\\s\\S]*\\}/')
+    }
+  })
+
+  it.each(NODES)('$title: refused on his words, it is asked again on a later pass, then named in the record', async (node) => {
+    await settle(node, 0)
+    const messages = [{ id: 'm1', at: iso(30), text: 'this is stupid' }]
+    const bad = async () => answer({ user_quote: 'words he never wrote anywhere' })
+    const all = [node, workerOf(node)]
+    await reflectForNode(node, node.title, all, deps(node, messages, { callModel: bad }).d)
+    expect((await readReflectionState(node.id, NOW)).seen['msg:w-1:m1']).toBeUndefined()
+    expect(await dayText(node)).toContain('Judge budget: 1 moment is not judged yet')
+    const later = NOW + 10 * 60_000
+    await reflectForNode(node, node.title, all, deps(node, messages, { callModel: bad, nowMs: () => later }).d)
+    expect((await readReflectionState(node.id, later)).seen['msg:w-1:m1']?.verdict).toBe('unverified')
+    const md = await dayText(node)
+    expect(md).toContain('Not judged: the judge answered 2 times on the user\'s words of 2026-12-22 21:30 UTC in "Upgrade the dock page" (w-1)')
+    expect(md).toContain('"this is stupid"')
+  })
+})
+
 describe('messages minutes apart', () => {
   const burst = [
     { id: 'b1', at: iso(40), text: 'this is stupid' }, { id: 'b2', at: iso(37), text: 'did u miss context?' }, { id: 'b3', at: iso(35), text: 'come on, the list used to show' },
   ]
+  // Few enough calls left that they share one: his moments would take over half of them.
+  const SHORT = DAILY_CALLS_MAX - 7
 
-  it('that wait together are judged in one call, all of them read, each settled with it', async () => {
+  it('each get a call of their own while calls are plenty, and another complaint does always', async () => {
     const node = NODES[1]!
     await settle(node, 0)
+    const plenty = deps(node, burst)
+    await reflectForNode(node, node.title, [node, workerOf(node)], plenty.d)
+    expect(plenty.judged()).toHaveLength(3)
+    const other = foldBursts([
+      { key: 'msg:w-1:a', signal: 'regression', task: { id: 'w-1' } as Task, sessionId: 's', messages: [{ id: 'a', at: iso(9), text: 'the list used to show' }], from: iso(9), to: iso(9), why: '' },
+      { key: 'msg:w-1:b', signal: 'frustration', task: { id: 'w-1' } as Task, sessionId: 's', messages: [{ id: 'b', at: iso(7), text: 'this is stupid' }], from: iso(7), to: iso(7), why: '' },
+    ])
+    expect(other).toHaveLength(2)
+  })
+
+  it('that wait together while calls are short are judged in one call, all of them read, each settled with it', async () => {
+    const node = NODES[1]!
+    await settle(node, SHORT)
     const { d, judged } = deps(node, [...burst, { id: 'far', at: iso(10), text: 'why is it slow' }])
     const r = await reflectForNode(node, node.title, [node, workerOf(node)], d)
     expect(judged()).toHaveLength(2)
@@ -177,14 +261,17 @@ describe('messages minutes apart', () => {
     expect(await dayText(node)).toContain('3 messages of his, minutes apart, judged together.')
   })
 
-  it('all wait again when their call fails', async () => {
+  it('all wait again when their call fails, said in the record', async () => {
     const node = NODES[1]!
-    await settle(node, 0)
+    await settle(node, DAILY_CALLS_MAX - 3)
     const { d } = deps(node, burst, { callModel: async () => { throw new Error('the link dropped') } })
     await reflectForNode(node, node.title, [node, workerOf(node)], d)
     const s = await readReflectionState(node.id, NOW)
     expect(['b1', 'b2', 'b3'].filter((id) => s.seen[`msg:w-1:${id}`])).toEqual([])
-    const later = NOW + 2 * HOUR
+    expect(Object.keys(s.leftAt ?? {}).sort()).toEqual(['msg:w-1:b1', 'msg:w-1:b2', 'msg:w-1:b3'])
+    expect(await dayText(node)).toContain('Judge budget: 3 moments are not judged yet (3 of his own words, 0 asks waiting on him)')
+    expect(await dayText(node)).toContain('The judge model gave no answer a short while ago')
+    const later = NOW + HOUR
     const next = deps(node, burst, { nowMs: () => later })
     await reflectForNode(node, node.title, [node, workerOf(node)], next.d)
     expect(next.judged()).toHaveLength(1)
@@ -237,6 +324,27 @@ describe('a lesson learned while the guidance is full', () => {
     expect(text.length - teamGuidanceText({ node: 'Marina VP', lines: ['One rule.'], file: 'f' }).length).toBeLessThanOrEqual(GUIDANCE_WAITING_ROOM + 1)
   })
 
+  it('lists the day\'s newest first, stays as it is while the step check gives no answer, and says the older ones', async () => {
+    const node = NODES[1]!
+    await updateReflectionState(node.id, () => {}, NOW)
+    await writeLines(node, fullFile())
+    const said = { violet: 'Name the harbour in every notice.', crimson: 'Count the boats twice before supper.', amber: 'Fold old sails into the dry shed.', cobalt: 'Ring the bell when fog arrives.' }
+    const words = Object.keys(said) as Array<keyof typeof said>
+    for (const [i, w] of words.entries()) await appendDayEntry(node.id, node.title, localDate(NOW), {
+      at: iso(60 - i * 10), signal: 'frustration', task: { id: 'w-1', title: 'x' }, finding: JSON.parse(answer({ guidance: said[w] })).finding,
+      corrected: 'off', rule: { kind: 'none', text: 'not added (file_full; not merged: x): x' },
+    })
+    await writeWaitingFile(node, node.title, {}, NOW)
+    const listed = await readWaitingKept(node.id)
+    expect(listed.map((t) => words.find((w) => t === said[w]))).toEqual([...words].reverse())
+    // A gate version reset empties the kept verdicts and the model is down: the list stays.
+    await updateReflectionState(node.id, (s) => { s.stepChecked = {} }, NOW)
+    let asked = 0
+    await writeWaitingFile(node, node.title, { checkStep: async () => { asked++; throw new Error('down') } }, NOW)
+    expect(await readWaitingKept(node.id)).toEqual(listed)
+    expect(asked).toBeLessThanOrEqual(3)
+  })
+
   it('joins a line longer than the usual limit without growing it, and a refused answer is tried once more with the reason', async () => {
     const node = NODES[1]!
     await updateReflectionState(node.id, () => {}, NOW)
@@ -248,6 +356,7 @@ describe('a lesson learned while the guidance is full', () => {
     expect(good.length).toBeGreaterThan(GUIDANCE_LINE_MAX)
     const asked: string[] = []
     const model = async (system: string, user: string) => {
+      if (system === LIMIT_KEPT_SYSTEM) return '{"kept":[0]}'
       if (system !== MERGE_SYSTEM) return '{"lost":[]}'
       asked.push(user)
       return JSON.stringify({ line: 1, text: asked.length === 1 ? good.replace('never state a guess as the cause; ', '') : good })
@@ -265,20 +374,27 @@ describe('a guidance its lead tidied', () => {
   const PLAIN = 'Rewrite a card so it reads alone, the recommendation first.'
   const QUOTE = 'Colours: his words: "only ever use the blue one on the dock page"'
   const HIS = 'Never move the anchor list.'
+  // No limit, no quote, no source note: his all the same.
+  const HIS_PLAIN = 'Write every page title in plain English words.'
   const SHORT = 'A card reads alone, the recommendation first.'
 
   it.each(NODES)('$title: stands as written; his words and his own line go back word for word, and what else it dropped is kept beside it', async (node) => {
     await updateReflectionState(node.id, () => {}, NOW)
-    await writeLines(node, [{ text: LIMIT, from: 'x', date: '2026-12-01' }, { text: PLAIN, from: 'x', date: '2026-12-01' }, { text: QUOTE, from: 'the user', date: '2026-12-01' }, { text: HIS }])
+    await writeLines(node, [{ text: LIMIT, from: 'x', date: '2026-12-01' }, { text: PLAIN, from: 'x', date: '2026-12-01' }, { text: QUOTE, from: 'the user', date: '2026-12-01' }, { text: HIS }, { text: HIS_PLAIN }])
     await markGuidanceSeen(node.id, NOW)
     await writeLines(node, [{ text: SHORT, from: 'your team', date: '2026-12-22' }])
     const sent: string[] = []
     const rules = 'Dock page: "only ever use the blue one on the dock page".'
-    const callModel = async (system: string) => (system.includes('"lost"') ? '{"lost":[]}' : '{}')
+    // The model reads his plain line as gone, every other sentence as said by the short one.
+    const callModel = async (system: string, user: string) => {
+      if (!system.includes('"lost"')) return '{}'
+      const n = user.split('\n').findIndex((l) => l.includes('plain English'))
+      return JSON.stringify({ lost: n > 0 ? [n] : [] })
+    }
     expect(await tellLostGuidance(node, { send: async (_t, text) => { sent.push(text); return true }, userRules: async () => rules, callModel }, NOW + 60_000)).toBe(true)
     const now = await readGuidance(node.id)
     expect(now[0]).toEqual({ text: SHORT, from: 'your team', date: '2026-12-22' })
-    expect(now.map((l) => l.text).sort()).toEqual([SHORT, QUOTE, HIS].sort())
+    expect(now.map((l) => l.text).sort()).toEqual([SHORT, QUOTE, HIS, HIS_PLAIN].sort())
     // His own line still reads as his: no source note came with it.
     expect(now.find((l) => l.text === HIS)?.from).toBeUndefined()
     await writeWaitingFile(node, node.title, {}, NOW + 60_000)
@@ -293,10 +409,37 @@ describe('a guidance its lead tidied', () => {
     const before = await fs.readFile(guidanceFileOf(node.id), 'utf-8')
     await tellLostGuidance(node, { send: async () => true, userRules: async () => rules, callModel }, NOW + 120_000)
     expect(await fs.readFile(guidanceFileOf(node.id), 'utf-8')).toBe(before)
+    // An older build that ran meanwhile dropped the state's list: the file gives it back.
+    await updateReflectionState(node.id, (s) => { delete s.setAside }, NOW + 150_000)
+    await writeWaitingFile(node, node.title, {}, NOW + 150_000)
+    expect((await readReflectionState(node.id, NOW + 150_000)).setAside).toEqual([{ at: '2026-12-22', text: LIMIT }])
     // Said again in a line: it leaves the list.
     await writeLines(node, [{ text: SHORT, from: 'x', date: '2026-12-22' }, { text: LIMIT, from: 'x', date: '2026-12-22' }])
     await writeWaitingFile(node, node.title, {}, NOW + 180_000)
     expect(await fs.access(waitingFileOf(node.id)).then(() => true, () => false)).toBe(false)
+  })
+
+  it('is told once what it left out, never the next day again, and a line the step check held is kept beside it too', async () => {
+    const node = NODES[1]!
+    // Invented: a line an earlier step check named, with a rule of its own beside the step.
+    const HELD = 'Post the notes yourself; never write a key into a document.'
+    await updateReflectionState(node.id, (s) => { s.linesHeldTold = [normalizeForQuote(HELD)] }, NOW)
+    await writeLines(node, [{ text: LIMIT, from: 'x', date: '2026-12-01' }, { text: HELD, from: 'x', date: '2026-12-01' }])
+    await markGuidanceSeen(node.id, NOW)
+    await writeLines(node, [{ text: SHORT, from: 'x', date: '2026-12-22' }])
+    const sent: string[] = []
+    const send = async (_t: Task, text: string) => { sent.push(text); return true }
+    await tellLostGuidance(node, { send }, NOW + 60_000)
+    await writeWaitingFile(node, node.title, {}, NOW + 60_000)
+    expect(parseGuidance(await fs.readFile(waitingFileOf(node.id), 'utf-8')).map((l) => l.text).sort()).toEqual([HELD, LIMIT].sort())
+    expect(sent).toHaveLength(1)
+    for (const h of [1, 25, 49]) await tellLostGuidance(node, { send }, NOW + h * HOUR)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('reads short labels in straight quotes as no quote of anyone', () => {
+    expect(quotesSomeone('Never write "here", "it" or "that one" on a card; name the thing.')).toBe(false)
+    expect(quotesSomeone('His words: "never the red one on the dock page".')).toBe(true)
   })
 
   it('keeps every sentence of a long rewrite, uncut and past the ones a note names', async () => {

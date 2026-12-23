@@ -12,6 +12,7 @@
  * grounds: a reworded rule is shown as WAS and NOW, and the quoted rule must hold a word NOW adds.
  */
 import type { Task } from '../../types.js';
+import { answerObject } from './answer-json.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote, quoteHolds, type CallModel } from './judge.js';
 import { sessionNowOf } from './candidates.js';
@@ -61,7 +62,7 @@ export function alignPrompt(changes: readonly RuleChange[], lines: readonly stri
 /** The answer read and checked: a line the reflection wrote, a quote from a NOW line holding a word that line adds. Pure. */
 export function readAlign(raw: string, lines: readonly string[], check: ReadonlySet<number>, changes: readonly RuleChange[]): AlignFlag[] {
   let a: { conflicts?: unknown };
-  try { a = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { return []; }
+  try { a = JSON.parse(answerObject(raw)); } catch { return []; }
   const out: AlignFlag[] = [];
   for (const c of Array.isArray(a.conflicts) ? a.conflicts as Array<Record<string, unknown>> : []) {
     const n = Number(c.line);

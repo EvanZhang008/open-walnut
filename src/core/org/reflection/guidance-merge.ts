@@ -24,6 +24,7 @@
  * guidanceRoomLeft): when that room is spent, the record says so, for the user to tidy the file.
  */
 import crypto from 'node:crypto';
+import { answerObject } from './answer-json.js';
 import fsp from 'node:fs/promises';
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
@@ -31,7 +32,7 @@ import { normalizeForQuote, type CallModel } from './judge.js';
 import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
-import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
+import { EDIT_CHECK_SYSTEM, editCheckPrompt, limitsKeptElsewhere, readEditCheck } from './guidance-check.js';
 import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, lineMaxFor, quotesSomeone } from './guidance-budget.js';
 import { BACKFILL_CARRIED_MAX, localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft, quotedRoomLeft } from './team-guidance-hint.js';
@@ -144,7 +145,7 @@ export const mostlyCjk = (t: string): boolean => (t.match(CJK_RE)?.length ?? 0) 
  * read from the answer as written.
  */
 function parseAnswer(raw: string): { line?: unknown; text?: unknown; same?: unknown } | null {
-  const body = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+  const body = answerObject(raw);
   try { return JSON.parse(body); } catch { /* read it as written below */ }
   const same = /"same"\s*:\s*(\d+)/.exec(body);
   if (same) return { same: Number(same[1]) };
@@ -276,8 +277,12 @@ async function tryMerge(
     }
     // The rule the compaction keeps holds for a merge too: a limit of the line is never said away (review of the 12-14
     // diff: a merge at no room is where a line is most often squeezed).
-    const lost = limitCoresOf(old.text).find((c) => !keepsLimit(c, r.text));
-    if (lost) return { kind: 'failed', why: `the rewrite drops a limit of the line: "${limitShownOf(old.text, lost)}"` };
+    // Said in other words is kept, when the model copies the words of the rewrite that still forbid it (guidance-check.ts
+    // limitsKeptElsewhere; 2026-12-23, a real run: "does not match, do not send it" for "when it does not match, never
+    // send it first" was refused six times). Every one lost is named, so a second try mends them together.
+    const lost = [...new Set(limitCoresOf(old.text).filter((c) => !keepsLimit(c, r.text)).map((c) => limitShownOf(old.text, c)))];
+    if (lost.length && !(await limitsKeptElsewhere([old.text], [r.text], deps.callModel, node.id)).has(old.text))
+      return { kind: 'failed', why: `the rewrite drops a limit of the line: ${lost.map((x) => `"${x}"`).join(', ')}` };
     const checked = readEditCheck(await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt([{ old: [old.text], text: r.text }]), node.id).catch(() => ''), 1);
     if (!checked) return { kind: 'failed', why: 'the rewrite could not be checked' };
     if (checked.has(1)) return { kind: 'failed', why: `the rewrite acts against the line: ${checked.get(1)}` };
@@ -363,7 +368,8 @@ export { quotesSomeone } from './guidance-budget.js';
 
 /** A lesson the day records hold as not added: its text, its day, and the user's words it quotes with where and when he wrote them. */
 /** `md`: read from a day's Markdown (no JSON that day), which the backfill reads only BACKFILL_DAYS days back. */
-export interface DroppedLesson { text: string; date: string; own: boolean; said?: { quote: string; at?: string; task: string; thread?: string }; md?: boolean }
+/** `at`: when it was learned (its entry's time), to tell the newest of a day; none on a carried or Markdown one. */
+export interface DroppedLesson { text: string; date: string; at?: string; own: boolean; said?: { quote: string; at?: string; task: string; thread?: string }; md?: boolean }
 
 /**
  * The user's own words the node's day records quote, each checked against his record when it was judged (judge.ts
@@ -382,12 +388,15 @@ export async function hisRecordedWords(nodeId: string, nowMs: number): Promise<s
 
 export async function droppedLessons(nodeId: string, nowMs: number): Promise<DroppedLesson[]> {
   const out: DroppedLesson[] = [];
-  const push = (text: string, date: string, own: boolean, said?: DroppedLesson['said'], md = false) => {
+  const push = (text: string, date: string, own: boolean, said?: DroppedLesson['said'], md = false, learnedAt?: string) => {
     const t = text.trim();
     const at = out.findIndex((x) => normalizeForQuote(x.text) === normalizeForQuote(t));
     if (!t) return;
-    if (at < 0) out.push({ text: t, date, own, ...(said ? { said } : {}), ...(md ? { md } : {}) });
-    else if (own) { out[at].own = true; out[at].said ??= said; }
+    if (at < 0) out.push({ text: t, date, own, ...(learnedAt ? { at: learnedAt } : {}), ...(said ? { said } : {}), ...(md ? { md } : {}) });
+    else {
+      if (own) { out[at].own = true; out[at].said ??= said; }
+      if (learnedAt) out[at].at = learnedAt;
+    }
   };
   for (let i = BACKFILL_OWN_WORDS_DAYS - 1; i >= 0; i--) {
     const date = localDate(nowMs - i * 24 * 3600_000);
@@ -399,7 +408,7 @@ export async function droppedLessons(nodeId: string, nowMs: number): Promise<Dro
         if (e.rule.kind !== 'none' || !DROPPED_TEXT_RE.test(e.rule.text) || !e.finding?.guidance) continue;
         const own = !!e.finding.user_quote?.trim();
         const said = own ? { quote: e.finding.user_quote!.trim(), ...(e.saidAt ? { at: e.saidAt } : {}), task: e.task.id, ...(e.thread?.id ? { thread: e.thread.id } : {}) } : undefined;
-        push(e.finding.guidance, date, own, said);
+        push(e.finding.guidance, date, own, said, false, e.at);
       }
       continue;
     }

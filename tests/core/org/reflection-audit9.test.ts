@@ -109,22 +109,20 @@ describe('what a guidance lost', () => {
     expect(sent[0]).not.toContain('asked once')
   })
 
-  it('names a lost sentence once more a day later if no line holds it, then never again; one put back is not named', async () => {
-    await writeGuidance(['Report slow operations step by step, with where the time goes.', 'Never post progress made only of internal terms.', 'Rewrite cards so they read alone.'])
+  it('names a lost sentence once and keeps it beside the guidance word for word; no second note a day later', async () => {
+    const lost = 'Report slow operations step by step, with where the time goes.'
+    await writeGuidance([lost, 'Rewrite cards so they read alone.'])
     await markGuidanceSeen(vp.id, NOW)
     await writeGuidance(['Rewrite cards so they read alone.'])
     const { sent, send } = sentTo()
     expect(await tellLostGuidance(vp, { send }, NOW)).toBe(true)
     expect(sent).toHaveLength(1)
-    // The node puts one back; a day later the other is named again.
-    await writeGuidance(['Rewrite cards so they read alone.', 'Never post progress made only of internal terms.'])
+    expect(sent[0]).toContain(lost)
+    expect(((await readReflectionState(vp.id, NOW)).setAside ?? []).map((l) => l.text)).toContain(lost)
     expect(await tellLostGuidance(vp, { send }, NOW + 3600_000)).toBe(false)
-    expect(await tellLostGuidance(vp, { send }, NOW + LOST_REMIND_AFTER_MS + 60_000)).toBe(true)
-    expect(sent[1]).toContain('A day ago you were told')
-    expect(sent[1]).toContain('Report slow operations step by step')
-    expect(sent[1]).not.toContain('internal terms')
+    expect(await tellLostGuidance(vp, { send }, NOW + LOST_REMIND_AFTER_MS + 60_000)).toBe(false)
     expect(await tellLostGuidance(vp, { send }, NOW + 3 * LOST_REMIND_AFTER_MS)).toBe(false)
-    expect(sent).toHaveLength(2)
+    expect(sent).toHaveLength(1)
   })
 
   it('the mark is the file as compared: a line the node deletes while the note goes is named next pass', async () => {

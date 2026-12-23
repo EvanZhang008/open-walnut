@@ -48,6 +48,7 @@ export const GUIDANCE_QUOTED_ROOM = 1200;
  * A line quoting someone's words: a span of QUOTED_MIN characters or more in quote marks (the user's words always
  * come quoted). A short quoted label ("Needs you") is none, nor a line that only says "when the user asked" (review). Pure.
  */
-export const quotesSomeone = (text: string): boolean => QUOTED_RE.test(text);
+export const quotesSomeone = (text: string): boolean => [...text.matchAll(SPAN_RE)].some((m) => m[0].length - 2 >= QUOTED_MIN);
 const QUOTED_MIN = 12;
-const QUOTED_RE = new RegExp(`"[^"\\n]{${QUOTED_MIN},}"|\u201c[^\u201d\\n]{${QUOTED_MIN},}\u201d|\u300c[^\u300d\\n]{${QUOTED_MIN},}\u300d|\u300e[^\u300f\\n]{${QUOTED_MIN},}\u300f`);
+/** Quoted spans, each from its own opening mark: straight quotes pair in order, so two short labels are no long quote. */
+const SPAN_RE = /"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u300c[^\u300d\n]*\u300d|\u300e[^\u300f\n]*\u300f/g;

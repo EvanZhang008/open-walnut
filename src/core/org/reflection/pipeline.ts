@@ -19,7 +19,7 @@ import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turn
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
 import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, setDayNote, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
 import { awakeBetween } from '../../../lib/sleep-ledger.js';
-import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_CALLS_RESERVED, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, JUDGED, type JudgedFinding, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
+import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_CALLS_RESERVED, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, REFUSED_TRIES_MAX, JUDGED, type JudgedFinding, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { managedTasks } from './team.js';
 import { collectCandidates, foldBursts, hisWords, sessionNowOf, type Candidate, type CandidateDeps } from './candidates.js';
@@ -539,7 +539,9 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   const waiting = new Set(Object.keys(state.leftAt ?? {}).filter((k) => !state.seen[k]));
   const { candidates: found, quiet } = await collectCandidates(node, all, since, new Set(Object.keys(state.seen)), deps, waiting);
   await markSeen(node.id, quiet, 'no_signal', now);
-  const candidates = foldBursts(found);
+  // His messages share a call only while calls are short: when they would take over half of those open now.
+  const short = found.filter((c) => hisWords(c) && c.signal !== 'wrong_language').length > (hisMax - state.day.calls) / 2;
+  const candidates = short ? foldBursts(found) : found;
   result.candidates = candidates.length;
   // The spent budget's leftovers: each waits, unseen, for a later pass.
   const left: Candidate[] = [];
@@ -549,8 +551,10 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   const general = (signal: string) => signal === 'frustration' || signal === 'many_rounds';
   const today = localDate(now);
   const thisPass = new Set<string>();
-  // The model failed or its pause is on: what waits was not all counted, so the note of it stays as it was.
-  let cutShort = false;
+  // The model failed a short while ago: what is left waits for it, not for the budget.
+  let paused = false;
+  // Moments an earlier pass left that are judged now.
+  const cleared: Candidate[] = [];
   // Older than two days: judged before newer ones of its kind, every other call.
   const aging = (c: Candidate) => Date.parse(c.to) < now - (MOMENT_MAX_AGE_MS - 24 * 3600_000);
   // His own words before the asks that wait on him. In each, newest first (the most worth correcting), every other call
@@ -573,7 +577,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     // Awake time only: a night the machine slept fixes nothing.
     // A judge call failed a short while ago: nothing is judged until the pause is over; every moment waits, unseen.
     const failedAt = (await readReflectionState(node.id, now)).judgeFailedAt;
-    if (failedAt && now - Date.parse(failedAt) < JUDGE_PAUSE_MS && c.signal !== 'wrong_language') { cutShort = true; continue; }
+    if (failedAt && now - Date.parse(failedAt) < JUDGE_PAUSE_MS && c.signal !== 'wrong_language') { paused = true; left.push(c); continue; }
     const keys = [...(c.folded ?? []), c.key];
     const waited = keys.map((k) => state.leftAt?.[k]).filter((x): x is string => !!x).sort()[0];
     const lessonOnly = general(c.signal) && (aging(c) || (!!waited && awakeBetween(Date.parse(waited), now) > LEFT_WAIT_MAX_MS));
@@ -589,10 +593,17 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
       // Claimed already: a failure is never judged (or sent) again.
       out = { verdict: { verdict: 'unverified', why: `the step failed: ${err instanceof Error ? err.message : String(err)}` } };
     }
-    // A call that got no verdict (failed, a restart cut it) is judged again on a later pass, a few times at most; the
-    // pass stops there, so a model that is down costs one try a pass, never one for every moment (review of the 12-14 diff).
+    // A call that got no verdict (failed, a restart cut it) is judged again on a later pass, a few times at most; no
+    // other is asked this pass (the pause), so a model that is down costs one try a pass, never one for every moment (review of the 12-14 diff).
     const failed = out.verdict.verdict === 'unverified' && !!out.verdict.callFailed;
-    const back = failed ? await releaseClaim(node.id, c.key, now, true, reflectionModelDown()) : false;
+    // His own words whose judgment was refused (an answer no one can read, a quote in no record) are judged once more on
+    // a later pass, and named in the record when that is refused too: never marked done without a word (2026-12-23).
+    const refused = out.verdict.verdict === 'unverified' && !!out.verdict.refused && hisWords(c);
+    const back = failed ? await releaseClaim(node.id, c.key, now, true, reflectionModelDown())
+      : refused ? await releaseClaim(node.id, c.key, now, false, false, REFUSED_TRIES_MAX) : false;
+    if (refused && back) left.push(c);
+    if (refused && !back) await appendDayNote(node.id, nodeName, today, `Not judged: the judge answered ${REFUSED_TRIES_MAX} times on the user's words of ${c.to.slice(0, 16).replace('T', ' ')} UTC in "${c.task.title.slice(0, 80)}" (${c.task.id}) and neither answer held (${out.verdict.verdict === 'unverified' ? out.verdict.why.slice(0, 160) : ''}). Read them there: "${c.messages.map((m) => m.text).join(' / ').slice(0, 300)}".`, now).catch(() => {});
+    if (waited && !back && !out.again) cleared.push(c);
     await updateReflectionState(node.id, (s) => {
       // Given back to a later pass, with the messages folded into it.
       if (back || out.again) for (const k of c.folded ?? []) delete s.seen[k];
@@ -614,8 +625,9 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
       if (!(await dayNoteSaid(node.id, today, 'Judge down').catch(() => true))) {
         await appendDayNote(node.id, nodeName, today, `Judge down: a judge call failed at ${new Date(now).toISOString().slice(11, 16)} UTC (${out.verdict.verdict === 'unverified' ? out.verdict.why.slice(0, 200) : ''}); the moment waits and is judged again on a later pass.`, now).catch(() => {});
       }
-      cutShort = true;
-      break;
+      // The rest wait: the pause just set keeps every later one of this pass from the model.
+      if (back) left.push(c);
+      paused = true;
     }
   }
   // Said in the day's record, each pass that judged one: which ones, so the audit finds their lessons.
@@ -627,11 +639,11 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   // does any more (2026-12-22: the record said 4 moments waited while 27 did).
   result.skipped = left.length;
   const spent = left.length ? (await readReflectionState(node.id, now)).day.calls : 0;
-  const said = left.length ? leftNote(left, spent, callsMax, hisMax) : '';
-  if (!cutShort && await recordBudgetLeft(node.id, left.flatMap((c) => [...(c.folded ?? []), c.key]), said, now)) {
+  const said = left.length ? leftNote(left, spent, callsMax, hisMax, paused) : '';
+  if (await recordBudgetLeft(node.id, left.flatMap((c) => [...(c.folded ?? []), c.key]), said, now, cleared.length > 0)) {
     if (left.length) log.task.info('reflection: the day\'s judge budget is spent', { nodeId: node.id, leftForLater: left.length, calls: spent });
     const at = `${new Date(now).toISOString().slice(11, 16)} UTC`;
-    await setDayNote(node.id, nodeName, today, 'Judge budget:', said ? `${said} (as of ${at}).` : `Judge budget: 0 moments wait: every one the budget had left is judged, or its ask is no longer open (as of ${at}).`, now)
+    await setDayNote(node.id, nodeName, today, 'Judge budget:', said ? `${said} (as of ${at}).` : `Judge budget: 0 moments wait: every one the budget had left is judged${cleared.length ? ` (the last in ${[...new Set(cleared.map((c) => `"${c.task.title.slice(0, 60)}"`))].slice(0, LEFT_TASKS_NAMED).join(', ')})` : ''}, or its ask is no longer open (as of ${at}).`, now)
       .catch((err) => log.task.warn('reflection: what the budget left was not said', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   }
   // What was held for a later send goes now where it may: one message per task.
@@ -658,7 +670,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
 const LEFT_TASKS_NAMED = 6;
 
 /** What waits for a judge call, for the day's record: how many moments, whose words, in which tasks. Pure. */
-export function leftNote(left: readonly Candidate[], calls: number, callsMax: number, openNow: number): string {
+export function leftNote(left: readonly Candidate[], calls: number, callsMax: number, openNow: number, paused = false): string {
   const n = (c: Candidate) => 1 + (c.folded?.length ?? 0);
   const total = left.reduce((s, c) => s + n(c), 0);
   const his = left.filter(hisWords).reduce((s, c) => s + n(c), 0);
@@ -666,7 +678,8 @@ export function leftNote(left: readonly Candidate[], calls: number, callsMax: nu
   for (const c of left) { const t = byTask.get(c.task.id) ?? { title: c.task.title, n: 0 }; t.n += n(c); byTask.set(c.task.id, t); }
   const tasks = [...byTask.entries()].sort((a, b) => b[1].n - a[1].n);
   const named = tasks.slice(0, LEFT_TASKS_NAMED).map(([id, t]) => `${t.n} in "${t.title.slice(0, 60)}" (${id})`).join(', ');
-  const why = calls >= callsMax ? `all ${callsMax} judge calls of today are spent` : `${calls} of today's ${callsMax} judge calls are spent${openNow < callsMax ? ', more open each hour' : ''}`;
+  const why = paused ? `the judge model gave no answer a short while ago (${calls} of today's ${callsMax} calls are spent)`
+    : calls >= callsMax ? `all ${callsMax} judge calls of today are spent` : `${calls} of today's ${callsMax} judge calls are spent${openNow < callsMax ? ', more open each hour' : ''}`;
   return `Judge budget: ${total} moment${total === 1 ? ' is' : 's are'} not judged yet (${his} of his own words, ${total - his} ask${total - his === 1 ? '' : 's'} waiting on him): ${named}${tasks.length > LEFT_TASKS_NAMED ? `, and ${tasks.length - LEFT_TASKS_NAMED} more tasks` : ''}. ${why[0]!.toUpperCase()}${why.slice(1)}; ${total === 1 ? 'it waits' : 'they wait'} for the next calls, his own words first, and none is dropped`;
 }
 

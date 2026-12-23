@@ -131,11 +131,19 @@ export const WAITING_HEAD = '## New lessons, waiting for a place in guidance.md'
 export const ASIDE_HEAD = '## Taken out of guidance.md by a rewrite, kept word for word';
 
 /** The waiting lessons of the file's text, newest first; what a rewrite took out is no lesson for a session. Pure. */
-export function parseWaiting(text: string): string[] {
+export const parseWaiting = (text: string): string[] => parseWaitingLines(text).map((l) => l.text);
+/** The same lines with the day each was learned. Pure. */
+export function parseWaitingLines(text: string): Array<{ text: string; date: string; own: boolean }> {
   const from = text.indexOf(WAITING_HEAD);
   if (from < 0) return [];
   const to = text.indexOf(ASIDE_HEAD, from);
-  return parseGuidance(text.slice(from, to < 0 ? undefined : to)).map((l) => l.text);
+  return parseGuidance(text.slice(from, to < 0 ? undefined : to)).map((l) => ({ text: l.text, date: l.date ?? '', own: false }));
+}
+
+/** What a rewrite took out, as the file's text lists it, oldest first. Pure. */
+export function parseAside(text: string): Array<{ at: string; text: string }> {
+  const from = text.indexOf(ASIDE_HEAD);
+  return from < 0 ? [] : parseGuidance(text.slice(from)).map((l) => ({ at: l.date ?? '', text: l.text })).reverse();
 }
 
 /** The waiting lessons for the hint a send shows, read from the kept text while the file is unchanged. */
@@ -202,8 +210,19 @@ export async function restoreGuidanceLines(nodeId: string, nodeName: string, lin
 
 /** Two lessons that say much the same: of about one length, most of the shorter one's character pairs in the other (any script). */
 export function nearlySame(a: string, b: string): boolean {
-  const pairs = (t: string) => { const x = normalizeForQuote(t).replace(/\s+/g, ''); const out = new Set<string>(); for (let i = 0; i < x.length - 1; i++) out.add(x.slice(i, i + 2)); return out; };
-  const [p, q] = [pairs(a), pairs(b)];
+  return nearlySamePairs(charPairs(a), charPairs(b));
+}
+
+/** A text's character pairs, as nearlySame weighs it: built once by a caller that compares many. Pure. */
+export function charPairs(t: string): Set<string> {
+  const x = normalizeForQuote(t).replace(/\s+/g, '');
+  const out = new Set<string>();
+  for (let i = 0; i < x.length - 1; i++) out.add(x.slice(i, i + 2));
+  return out;
+}
+
+/** nearlySame on texts' pairs. Pure. */
+export function nearlySamePairs(p: ReadonlySet<string>, q: ReadonlySet<string>): boolean {
   if (!p.size || !q.size) return false;
   const [small, big] = p.size <= q.size ? [p, q] : [q, p];
   // Of about one length: a short lesson inside a long line is another lesson (2026-11-24 review: "Run the

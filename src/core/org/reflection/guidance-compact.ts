@@ -29,6 +29,7 @@
  * as any line the reflection writes.
  */
 import type { Task } from '../../types.js';
+import { answerObject } from './answer-json.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
 import { screenSkillWrite } from '../../memory-safety.js';
@@ -139,7 +140,7 @@ function completeEdits(raw: string): unknown[] {
 /** The model's answer read and each edit checked by rule; `targets` are the lines it may change. Pure. */
 export function readCompact(raw: string, lines: readonly GuidanceLine[], targets: ReadonlySet<number>): CompactResult {
   let a: { edits?: unknown; merges?: unknown; lines?: unknown; text?: unknown };
-  try { a = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch {
+  try { a = JSON.parse(answerObject(raw)); } catch {
     // An answer cut off mid-way still holds the edits written out whole before the cut.
     const whole = completeEdits(raw);
     if (!whole.length) return { kind: 'failed', why: 'the answer is not JSON' };

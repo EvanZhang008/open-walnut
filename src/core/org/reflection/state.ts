@@ -256,6 +256,8 @@ export const LEFT_WAIT_MAX_MS = 8 * 3600_000;
  * moments whose calls a restart cut were never judged, one of them his anger, so neither corrected nor learned from).
  */
 export const JUDGE_TRIES_MAX = 5;
+/** Calls his own words get when the judge's answer is refused (unreadable, or quoting what no record holds). */
+export const REFUSED_TRIES_MAX = 2;
 /**
  * After a judge call failed, the node judges nothing this long: a model that is down costs a try and a call each
  * JUDGE_PAUSE_MS, never one a pass (review of the 12-14 diff: two hours down spent a day's calls and five moments).
@@ -270,17 +272,19 @@ export const JUDGED = 'judged';
  * Give a moment whose judge call got no verdict back to later passes, or, past JUDGE_TRIES_MAX,
  * keep it judged as unverified. Answers whether it goes back.
  */
-export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), failed = false, modelDown = false): Promise<boolean> {
+export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), failed = false, modelDown = false, max = JUDGE_TRIES_MAX): Promise<boolean> {
   return updateReflectionState(nodeId, (s) => {
     // A call that failed pauses the node's judging (JUDGE_PAUSE_MS); a claim a restart cut does not.
     if (failed) s.judgeFailedAt = new Date(nowMs).toISOString();
     // While every model call fails (model-health.ts), the moment is not what fails: its try is not counted, so a long
     // outage drops no moment unjudged (2026-12-22 audit: nine hours of failed calls left 27 moments on their tries).
     const tries = (s.judgeTries?.[key] ?? 0) + (modelDown ? 0 : 1);
-    if (tries >= JUDGE_TRIES_MAX) { if (s.judgeTries) delete s.judgeTries[key]; return false; }
+    if (tries >= max) { if (s.judgeTries) delete s.judgeTries[key]; return false; }
     (s.judgeTries ??= {})[key] = tries;
     // The call stays spent: a call a restart cut may have been billed (review of the 12-14 diff).
     delete s.seen[key];
+    // It waits from here, so its age never takes it (candidates.ts reads a waiting moment past the window).
+    (s.leftAt ??= {})[key] ??= new Date(nowMs).toISOString();
     return true;
   }, nowMs);
 }
@@ -297,8 +301,10 @@ export async function cutClaims(nodeId: string, nowMs = Date.now(), tooOldMs = I
   const pending = stale('pending');
   // Aged by its moment when the claim kept it: a moment past the window is never collected again, so one released
   // would be judged by no pass and recorded by none (2026-12-15 audit: released claims never judged again).
-  const old = (v: { at: string; momentAt?: string }) => !(nowMs - Date.parse(v.momentAt ?? v.at) <= tooOldMs);
-  return { pending: pending.filter(([, v]) => !old(v)).map(([k]) => k), judged: stale(JUDGED).map(([k]) => k), old: pending.filter(([, v]) => old(v)).map(([k]) => k) };
+  // One the budget left waiting is read however old it is (candidates.ts), so it is given back at any age (review of the
+  // 2026-12-23 change: a restart lost a moment that had waited four days).
+  const old = (k: string, v: { at: string; momentAt?: string }) => !s.leftAt?.[k] && !(nowMs - Date.parse(v.momentAt ?? v.at) <= tooOldMs);
+  return { pending: pending.filter(([k, v]) => !old(k, v)).map(([k]) => k), judged: stale(JUDGED).map(([k]) => k), old: pending.filter(([k, v]) => old(k, v)).map(([k]) => k) };
 }
 
 export const stateFileOf = (nodeId: string): string => {
@@ -427,11 +433,12 @@ export async function claimCandidate(
 /**
  * The moments this pass leaves unjudged for want of a call, as they stand now (`day.budgetLeft`): each stays unseen and
  * keeps when it first waited (`leftAt`), so a later pass judges it, however old it gets. `said` is what the day's record
- * says of them; answers whether that changed since it was last said today.
+ * says of them; answers whether that changed since it was last said today. `cleared`: moments an earlier pass left are
+ * judged now, which is said on a day whose record named none yet too.
  */
-export async function recordBudgetLeft(nodeId: string, left: readonly string[], said: string, nowMs = Date.now()): Promise<boolean> {
+export async function recordBudgetLeft(nodeId: string, left: readonly string[], said: string, nowMs = Date.now(), cleared = false): Promise<boolean> {
   const had = (await readReflectionState(nodeId, nowMs)).day;
-  if (!left.length && !had.budgetLeftCount && !had.leftSaid) return false;
+  if (!left.length && !had.budgetLeftCount && !had.leftSaid) return cleared;
   return updateReflectionState(nodeId, (s) => {
     s.day.budgetLeft = left.slice(0, BUDGET_LEFT_KEPT);
     s.day.budgetLeftCount = left.length;

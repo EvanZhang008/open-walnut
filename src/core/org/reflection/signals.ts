@@ -75,11 +75,12 @@ const FRUSTRATION_RE = new RegExp([
   '\\u660e\\u660e(?!\\u767d)(?:\\u5199|\\u8bf4|\\u663e\\u793a|\\u6807)', // ming ming xie, shuo, xian shi, biao (it plainly says, shows)
   // He was not understood, or told it to look at itself (2026-12-22 audit: of nine messages in 13 minutes, "please if u
   // don't understand it, don't be like this come on" and "did u miss context?" carried no signal and were never judged).
-  '\\b(?:u|you|agent|it) (?:still |just |really )?(?:don\'?t|didn\'?t|do not|did not|never) (?:\\w+ )?(?:understand|undersatnd|udnerstand|get it)\\b',
-  '\\b(?:miss\\w*|los[et]\\w*) (?:\\w+ )?context\\b', '\\bcome on\\b', '\\bcan (?:u|you) (?:please |pls )?ref\\w{2,4}ct\\b',
+  '(?<!\\bif )\\b(?:u|you|agent|it) (?:still |just |really )?(?:don\'?t|didn\'?t|do not|did not|never) (?:\\w+ )?(?:understand|undersatnd|udnerstand|get it)\\b',
+  '(?<!\\b(?:never|not|don\'t|won\'t) )\\b(?:miss\\w*|los[et]\\w*) (?:\\w+ )?context\\b',
+  '(?:^|[,.!?;]\\s*|\\b(?:this|that|please|pls|bro|man) )come on(?=\\s*(?:[,.!?]|$))', '\\bcan (?:u|you) (?:please |pls )?ref\\w{2,4}ct\\b',
   '\u4f60[^\u3002\uff0c,\uff1f?]{0,6}\u6ca1(?:\u6709)?(?:\u7406\u89e3|\u660e\u767d|\u542c\u61c2|\u770b\u61c2|\u641e\u61c2)', // ni ... mei li jie / ming bai / ting dong (you did not understand)
   '\u4f60[^\u3002\uff0c,\uff1f?]{0,4}\u4e0d\u7406\u89e3', // ni ... bu li jie (you do not understand)
-  '\u8111\u5b50\u6709', // nao zi you wen ti (is something wrong with your head)
+  '\u8111\u5b50\u6709(?:\u95ee\u9898|\u6bdb\u75c5|\u75c5)', // nao zi you wen ti (is something wrong with your head)
   '\u4e0d\u5bf9[\uff0c, ]*\u4e0d\u5bf9', // bu dui, bu dui (no, no)
 ].join('|'), 'im');
 
@@ -95,6 +96,7 @@ const REGRESSION_RE = new RegExp([
   '\\u4e0d\\u89c1\\u4e86', // bu jian le (gone)
   '\\u4e22\\u4e86', // diu le (lost)
   '(?:\\u600e\\u4e48|\\u53c8|\\u90fd|\\u5168)\\u6ca1\\u4e86', // zen me / you / dou / quan mei le (gone, all of it)
+  '\u73b0\u5728[\u5c31\u53c8\u4e5f\u5374]?\u6ca1\u4e86', // xian zai mei le (it was there, now it is gone)
   '\\u600e\\u4e48\\u53d8\\u4e86', // zen me bian le (why did it change)
   '\\u88ab\\u6539', // bei gai (was changed)
 ].join('|'), 'i');

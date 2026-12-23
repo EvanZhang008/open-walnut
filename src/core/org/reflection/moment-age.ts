@@ -12,6 +12,7 @@
  * lacked what it had): a card that waits on him no more, or that has it now, gets none.
  */
 import type { Task } from '../../types.js';
+import { answerObject } from './answer-json.js';
 import type { CallModel } from './judge.js';
 import { PRODUCT_DEFECT_KINDS, quoteHolds, type FindingKind } from './judge.js';
 import { statusAskText, threadCardText, type Candidate, type ReflectionThread } from './candidates.js';
@@ -105,7 +106,7 @@ export async function takenUp(
     raw = await callModel(TAKEN_UP_SYSTEM, ['CORRECTIONS:', ...corrections.map((t, i) => `${i + 1}. ${t}`), '', 'LATER:', laterText].join('\n'), nodeId);
   } catch { return null; }
   try {
-    const a = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as { done?: unknown };
+    const a = JSON.parse(answerObject(raw)) as { done?: unknown };
     if (!Array.isArray(a.done)) return null;
     return a.done.flatMap((d) => {
       const n = (d as { n?: unknown })?.n;

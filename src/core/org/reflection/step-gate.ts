@@ -12,6 +12,7 @@
  * be read, holds the text: a correction too few is the lesser harm.
  */
 import crypto from 'node:crypto';
+import { answerObject } from './answer-json.js';
 import type { CallModel, Finding } from './judge.js';
 import { normalizeForQuote, quoteHolds } from './judge.js';
 import { readReflectionState, updateReflectionState } from './state.js';
@@ -243,7 +244,7 @@ export function gatedByWords(text: string, userName: string | null = currentUser
 
 /** Read the model's answer: steps it names, or null when it cannot be read; a step his rules settle (quoted exactly) is not held. Pure. */
 export function readGateAnswer(raw: string, userRules = '', asked: readonly string[] = []): GateResult | null {
-  const body = raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1);
+  const body = answerObject(raw);
   let a: unknown;
   try { a = JSON.parse(body); } catch { return null; }
   if (!a || typeof a !== 'object' || !Array.isArray((a as { steps?: unknown }).steps)) return null;
