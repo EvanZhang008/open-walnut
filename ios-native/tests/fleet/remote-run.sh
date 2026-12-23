@@ -3,8 +3,8 @@
 # task that runs on another host. The caller sends the sources (src.tgz, unpacked into
 # <run-dir>/src), runs this through host_exec, and fetches <run-dir>/out.tgz back.
 #
-#   remote-run.sh <run-dir> <unit|ui|build|run> [--video] [--keep-xcresult] [--stub] [--min-idle P] [--max-load N] [--udid U] [--runner] [-- ARGS...]
-#   remote-run.sh --can-start [--min-idle P] [--max-load N] [--queue-name NAME]
+#   remote-run.sh <run-dir> <unit|ui|build|run> [--video] [--keep-xcresult] [--stub] [--min-idle P] [--max-load N] [--look] [--udid U] [--runner] [-- ARGS...]
+#   remote-run.sh --can-start [--min-idle P] [--max-load N] [--look] [--queue-name NAME]
 #
 # --can-start asks only whether a run would start on this Mac now: it goes through the same
 # refusals a run meets before it builds (the tools, a hold or the night, load, memory, free CPU,
@@ -23,6 +23,9 @@
 #   build  xcodebuild build-for-testing ARGS
 #   run    ARGS is a command, run in ios-native with WALNUT_SIM_UDID set
 #
+# --look: the run checks how the app works and looks, never its speed. Once nobody touched this Mac for
+# 10 minutes its load line is 6 per CPU (84 on 14), here and in the lent queue, which ends the run when
+# the person is back or in a call; it is then sent away busy, its place asked for again at the next try.
 # --runner: this is a CI runner nobody sits at (.github/workflows/ios-fleet.yml), so none of the
 # refusals below that keep a person's Mac theirs apply (a hold, the night, audio, load, memory, a
 # call, a deploy, Simulator open); it waits until xcodebuild sees the simulator it booted
@@ -55,7 +58,7 @@ CAN_START=0; QUEUE_NAME=can-start
 if [ "${1:-}" = --can-start ]; then CAN_START=1; RUN_DIR=""; MODE=can-start; shift
 else RUN_DIR=${1:?run dir}; MODE=${2:?mode}; shift 2
 fi
-VIDEO=0; KEEP_XCRESULT=0; STUB=0; MIN_IDLE=25; MAX_LOAD=2; ASKED_UDID=""; AUDIO_WHY=""; RUNNER=0
+VIDEO=0; KEEP_XCRESULT=0; STUB=0; MIN_IDLE=25; MAX_LOAD=2; ASKED_UDID=""; AUDIO_WHY=""; RUNNER=0; FLEET_LOOK=0
 while [ $# -gt 0 ]; do
   case $1 in
     --video) VIDEO=1 ;;
@@ -64,6 +67,7 @@ while [ $# -gt 0 ]; do
     --keep-xcresult) KEEP_XCRESULT=1 ;;
     --stub) STUB=1 ;;
     --max-load) MAX_LOAD=$2; shift ;;
+    --look) FLEET_LOOK=1 ;;
     --min-idle) MIN_IDLE=$2; shift ;;
     --audio) AUDIO_WHY=$2; shift ;;
     --queue-name) QUEUE_NAME=$2; shift ;;
@@ -179,6 +183,8 @@ if [ "$RUNNER" = 0 ]; then
     fleet_keep_place "$(basename "$RUN_DIR")" "$RUN_DIR"; PLACE=$FLEET_PLACE
     [ -z "$PLACE" ] || echo "remote-run: lane $FLEET_LENT_LANE of this Mac's simulator queue: $PLACE" >&2
   fi
+  # Only on a lent lane: its governor is what ends the run when the person is back.
+  if [ "$FLEET_LOOK" = 1 ] && [ -n "$FLEET_LENT_LANE" ] && [ -z "$ASKED_UDID" ] && fleet_away; then MAX_LOAD=$(awk -v m="$MAX_LOAD" 'BEGIN { print (m > 6) ? m : 6 }'); fi
   # The load line is our own work's share of the load (scripts/lib/own-load.sh): processes we
   # neither own nor can stop (a call app, security agents) held it at 40 to 80 for hours.
   OWN_LOAD_NOTE=
@@ -225,6 +231,16 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
 fi
 echo $$ > "$LOCK_DIR/pid"
 
+# The lent queue ended this look run (the person is back, a call, a Mac short of memory): no verdict on
+# the tests, so it is sent away busy and tried again.
+look_ended() {
+  [ "$FLEET_LOOK" = 1 ] || return 0
+  local why; why=$(fleet_stopped_why "$$")
+  [ -n "$why" ] || return 0
+  rm -rf "$OUT/Test.xcresult"   # xcodebuild refuses a result bundle that is there at the next try
+  refuse 75 "BUSY: the run was stopped: $why; it starts again once this Mac is free" busy
+}
+
 STARTED=""   # set once this run started the simulator: only then is it shut down
 finish() {
   place_gone
@@ -253,6 +269,7 @@ elif [ -n "$FLEET_LENT_LANE" ]; then
   trap 'fleet_give_back "$LOCK_DIR"; finish' EXIT
   trap 'exit 143' HUP INT TERM
   sed 's/^/remote-run: /' "$OUT/lease.txt" >&2
+  [ "$LENT_RC" = 0 ] || look_ended   # it ended while the simulator booted
   [ "$LENT_RC" != 1 ] || refuse 75 "BUSY: this Mac's simulator queue lends nothing on lane $FLEET_LENT_LANE now; try another Mac or later" busy
   [ "$LENT_RC" = 0 ] || refuse 64 "this Mac's simulator queue could not lend lane $FLEET_LENT_LANE (see its words above; ~/.config/walnut/fleet.env names it)" failed
   UDID=$WALNUT_SIM_DEVICE; LENT=$UDID
@@ -298,10 +315,11 @@ echo "remote-run: simulator $UDID (${RUNTIME_NAME:-runtime unknown}, Xcode ${XCO
 if [ -z "$LENT" ] && /usr/bin/xcrun simctl boot "$UDID" >/dev/null 2>&1; then
   STARTED=$UDID; echo "$$ $UDID" > "$LOCK_DIR/started"
 fi
-/usr/bin/xcrun simctl bootstatus "$UDID" -b >/dev/null || refuse 1 "the simulator $UDID did not boot" failed
+/usr/bin/xcrun simctl bootstatus "$UDID" -b >/dev/null || { look_ended; refuse 1 "the simulator $UDID did not boot" failed; }
 
 cd "$RUN_DIR/src/ios-native" || refuse 1 "no ios-native in the sent sources" failed
 xcodegen generate --quiet || refuse 1 "xcodegen generate failed" failed
+look_ended
 # A runner's first boot can take minutes before xcodebuild lists the simulator (CI's iOS job).
 if [ "$RUNNER" = 1 ] && [ -f tests/wait-sim-visible.sh ]; then
   bash tests/wait-sim-visible.sh "$UDID" || refuse 1 "xcodebuild never listed the simulator $UDID" failed
@@ -325,7 +343,7 @@ if [ "$VIDEO" = 1 ] && [ "$MODE" = ui ] && grep -q WALNUT_UITEST_BUILD_ONLY test
   echo "remote-run: building the app and its UI tests before the recording starts"
   WALNUT_UITEST_LEASE_HELD=1 WALNUT_UITEST_DD="$DERIVED" WALNUT_UITEST_BUILD_ONLY=1 \
     "${POLITE[@]}" bash tests/ui/run-ui-tests.sh "$@" &
-  wait $! || refuse 1 "the build for the UI tests failed (see above)" failed
+  fleet_look_wait $! "$$" || { look_ended; refuse 1 "the build for the UI tests failed (see above)" failed; }
   UI_PREBUILT=1
 fi
 
@@ -342,6 +360,7 @@ XCB=(-project Walnut.xcodeproj -scheme Walnut -destination "platform=iOS Simulat
 # until a foreground child exits).
 [ "$MODE" != run ] || [ $# -gt 0 ] || refuse 64 "run needs a command after --" failed
 # ui: the pairing-aware runner, paired to the mid-turn stub with --stub.
+look_ended
 UI_RUN=(bash tests/ui/run-ui-tests.sh "$@")
 [ "$STUB" = 0 ] || UI_RUN=(bash tests/ui/with-ui-stub.sh "$OUT/stub.log" "${UI_RUN[@]}")
 case $MODE in
@@ -353,10 +372,11 @@ case $MODE in
   run) "${POLITE[@]}" bash "$FLOOR" --label "the run's command" -- "$@" & ;;
   *) refuse 64 "unknown mode $MODE (unit, ui, build, run)" failed ;;
 esac
-wait $!
+fleet_look_wait $! "$$"
 STATUS=$?
 
 if [ -n "$REC_PID" ]; then kill -INT "$REC_PID" 2>/dev/null; wait "$REC_PID" 2>/dev/null; REC_PID=""; fi
+look_ended
 if [ -s "$OUT/disk-floor.txt" ]; then
   # A stopped build or test fails the run itself (its exit 75); a stopped video only ends early,
   # and the tests' own result stands. Either way the result says why.

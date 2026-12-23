@@ -137,6 +137,61 @@ describe('the reasons a Mac sends a run away busy, asked in one place', () => {
     const peek = 'b peek fleet-can-start'
     expect(asked).toEqual([peek, peek, peek, peek, peek, 'b show', peek, 'b show'])
   })
+
+  it('a look run: its own line only once nobody is there, --look to the queue and the gate, and its end told', () => {
+    const calls = path.join(dir, 'calls')
+    const q = path.join(dir, 'queue.sh')
+    fs.writeFileSync(q, [
+      '#!/bin/bash',
+      `echo "$*" >> "${calls}"`,
+      'case "$1/$3/${FAKE_OLD:-}" in',
+      '  join/--look/1) echo "BAD minutes --look"; exit 2 ;;',
+      '  join/*) echo "WAIT load" ;;',
+      '  peek/*) echo "MAY $2" ;;',
+      'esac',
+    ].join('\n') + '\n')
+    const lane = `FLEET_LENT_QUEUE="${q}"; FLEET_LENT_LANE=b;`
+    const seen = () => { const t = fs.readFileSync(calls, 'utf8').trim().split('\n'); fs.rmSync(calls); return t }
+    sh(`${lane} FLEET_LOOK=1; fleet_keep_place r1 "${dir}"; fleet_lane_may r1`)
+    expect(seen()).toEqual(['join fleet-r1 --look', 'peek fleet-r1 --look'])
+    sh(`${lane} fleet_keep_place r1 "${dir}"; fleet_lane_may r1`)
+    expect(seen()).toEqual(['join fleet-r1', 'peek fleet-r1'])
+    // A queue that does not know --look yet still keeps the run's place.
+    expect(sh(`${lane} FLEET_LOOK=1; fleet_keep_place r1 "${dir}"; echo "$FLEET_PLACE"`, { FAKE_OLD: '1' }).stdout.trim()).toBe('WAIT load')
+    expect(seen()).toEqual(['join fleet-r1 --look', 'join fleet-r1'])
+    // The gate hears it is a look run; for any other the lease says so, not the caller.
+    fs.writeFileSync(path.join(dir, 'machine-gate.sh'), `#!/bin/bash\necho "\${GATE_LOOK:-unset}" >> "${calls}"\n`)
+    sh(`${lane} FLEET_LOOK=1; fleet_gate_why all; FLEET_LOOK=0; fleet_gate_why all`)
+    expect(seen()).toEqual(['1', 'unset'])
+    // Away = no input for 10 minutes; one that cannot be read is a person who is there.
+    const ioreg = path.join(dir, 'ioreg')
+    const away = (out: string) => {
+      fs.writeFileSync(ioreg, `#!/bin/bash\necho '${out}'\n`); fs.chmodSync(ioreg, 0o755)
+      return sh('fleet_away && echo away || echo here', { FLEET_IOREG: ioreg }).stdout.trim()
+    }
+    expect([away('  | "HIDIdleTime" = 600000000000'), away('  | "HIDIdleTime" = 599000000000'), away('nothing')]).toEqual(['away', 'here', 'here'])
+    // The governor's marker: a look run's end is named, a disk stop is not one.
+    const why = (marker: string) => {
+      fs.writeFileSync(path.join(dir, 'disk-stop.7'), marker)
+      return sh('fleet_stopped_why 7', { FLEET_GOVERNOR_DIR: dir }).stdout.trim()
+    }
+    expect(why('1798000000 look 0 fleet-r1\nthe user is back at this Mac\n')).toBe('the user is back at this Mac')
+    expect(why('1798000000 27.1 28 fleet-r1\n')).toBe('')
+    expect(sh('fleet_stopped_why 8', { FLEET_GOVERNOR_DIR: dir }).stdout.trim()).toBe('')
+  })
+
+  it('once the governor ended a look run its command stops whole, and its next step never starts', () => {
+    const wait = (look: string, marker: string) => sh(
+      `FLEET_LOOK=${look}; (sleep 1; echo step; sleep 2; echo next > "${dir}/next") & p=$!; ${marker} fleet_look_wait $p 7; echo "rc=$?"`,
+      { FLEET_GOVERNOR_DIR: dir, FLEET_LOOK_POLL: '0.2' }).stdout.trim().split('\n')
+    const next = path.join(dir, 'next')
+    const stop = `(sleep 1.5; printf '1 look 0 a\\nthe user is back at this Mac\\n' > "${dir}/disk-stop.7") &`
+    expect(wait('1', stop)).toEqual(['step', 'rc=143'])
+    expect(fs.existsSync(next)).toBe(false)
+    // A run that is no look run is not ended by it, and its own code comes back.
+    expect(wait('0', '')).toEqual(['step', 'rc=0'])
+    expect(fs.existsSync(next)).toBe(true)
+  })
 })
 
 describe('remote-run.sh --can-start', () => {
@@ -154,6 +209,8 @@ describe('remote-run.sh --can-start', () => {
       // The lock a run takes: --can-start asks fleet_lock_why instead (above).
       'refuse 75 "BUSY: another fleet iOS run (pid $OWNER) is using this Mac\'s test simulator" busy',
       'rm -rf "$LOCK_DIR"; mkdir "$LOCK_DIR" || refuse 75 "BUSY: could not take the simulator lock" busy',
+      // A look run that had started and was ended because the person is back: nothing --can-start could meet.
+      'refuse 75 "BUSY: the run was stopped: $why; it starts again once this Mac is free" busy',
       // The lease a run takes: --can-start asks the queue's may (above) instead.
       '[ "$LENT_RC" != 1 ] || refuse 75 "BUSY: this Mac\'s simulator queue lends nothing on lane $FLEET_LENT_LANE now; try another Mac or later" busy',
     ]

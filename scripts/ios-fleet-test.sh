@@ -50,6 +50,9 @@
 #                    (2026-11-07); a backstop of 4 let a lease boot at load 48 and the load reach 377
 #                    (2026-11-08). Free CPU (--min-idle) is an extra condition, never instead of it;
 #                    the Mac itself also refuses while its memory is tight (remote-run.sh)
+#   --look           the run checks how the app works and looks, never its speed: once nobody touched
+#                    the Mac for 10 minutes it starts at up to 6 per CPU (84 on 14 cores), and it is
+#                    stopped and waits again when the person is back or in a call
 #   --wait MIN       when no Mac can take the run now, wait up to MIN minutes for one
 #                    (default 30; 0 gives up at once). A wait outlasts a tool call's
 #                    foreground limit: start the script in the background to wait
@@ -97,7 +100,7 @@ KEY_LINES='^(remote-run:|github-run:|FLEET_RESULT|\*\* (BUILD|TEST)|Test Case .*
 while [ $# -gt 0 ]; do
   case $1 in
     --host) HOST=$2; shift ;;
-    --video|--keep-xcresult|--stub) FLAGS+=("$1") ;;
+    --video|--keep-xcresult|--stub|--look) FLAGS+=("$1") ;;
     --udid) FLAGS+=(--udid "$2"); shift ;;
     --max-load) MAX_LOAD=$2; shift ;;
     --min-idle) MIN_IDLE=$2; shift ;;

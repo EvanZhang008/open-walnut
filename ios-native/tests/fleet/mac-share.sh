@@ -120,13 +120,53 @@ fleet_keep_place() {
   FLEET_PLACE=""
   [ -n "$FLEET_LENT_QUEUE" ] && [ -n "$FLEET_LENT_LANE" ] || return 0
   n=$(fleet_queue_name "$1")
-  if ! out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" join "$n" 2>&1 </dev/null); then
+  if ! { [ "${FLEET_LOOK:-0}" = 1 ] && out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" join "$n" --look 2>&1 </dev/null); } \
+    && ! out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" join "$n" 2>&1 </dev/null); then
     # An earlier try's place stays queued (a join refused now removes nothing): still name it.
     [ -f "$2/queued" ] && FLEET_PLACE="still queued as $n from an earlier try (the queue now said: $(printf '%s' "$out" | head -1))"
     return 0
   fi
   printf '%s\n%s\n%s\n' "$FLEET_LENT_QUEUE" "$FLEET_LENT_LANE" "$n" > "$2/queued"
   FLEET_PLACE=$(printf '%s' "$out" | head -1)
+}
+# FLEET_LOOK=1 (remote-run.sh --look): a run that checks how the app works and looks, never its speed.
+# The lent queue lets it in at its look line (the person away 10 minutes, load 84 on 14 CPUs) and ends
+# it when they are back; a queue that does not know --look is joined the plain way.
+# fleet_away: nobody touched this Mac for 10 minutes (HIDIdleTime, no permission asked); not when unreadable.
+fleet_away() {
+  local s; s=$(${FLEET_IOREG:-/usr/sbin/ioreg} -c IOHIDSystem 2>/dev/null | awk '/HIDIdleTime/ { print int($NF / 1000000000); exit }')
+  case $s in ''|*[!0-9]*) return 1 ;; esac
+  [ "$s" -ge 600 ]
+}
+# fleet_stopped_why <holder pid>: why the lent lane's governor ended a look run of ours (its marker's
+# second line), nothing when it did not.
+fleet_stopped_why() {
+  local m="${FLEET_GOVERNOR_DIR:-$HOME/.local/state/walnut-sim/governor}/disk-stop.$1" a=""
+  [ -f "$m" ] || return 0
+  read -r _ a _ < "$m"
+  [ "$a" != look ] || sed -n 2p "$m"
+}
+# fleet_look_wait <pid> <holder pid>: wait for a look run's command (a child of this shell) and return its
+# code. Once the governor ended the run, the lane may be another's within seconds, so the whole command
+# (it and every descendant, each told by its start time) gets SIGTERM, and SIGKILL 5 s later: a script
+# that would go on to its next xcodebuild does not. For any other run it is a plain wait.
+fleet_look_wait() {
+  local p=$1 list pid st rc=0
+  while [ "${FLEET_LOOK:-0}" = 1 ] && kill -0 "$p" 2>/dev/null; do
+    if [ -n "$(fleet_stopped_why "$2")" ]; then
+      list=$(ps -axo pid=,ppid=,lstart= | awk -v r="$p" '{ up[$1] = $2; l = $3; for (i = 4; i <= NF; i++) l = l " " $i; at[$1] = l }
+        END { for (q in up) { x = q; for (i = 0; i < 40 && x > 1; i++) { if (x == r) { print q, at[q]; break } x = up[x] } } }')
+      while read -r pid st; do [ "${pid:-0}" -gt 1 ] && kill -TERM "$pid" 2>/dev/null; done <<< "$list"
+      sleep 5
+      while read -r pid st; do
+        [ "${pid:-0}" -gt 1 ] && [ "$(ps -o lstart= -p "$pid" 2>/dev/null | awk '{ $1 = $1; print }')" = "$st" ] && kill -KILL "$pid" 2>/dev/null
+      done <<< "$list"
+      break
+    fi
+    sleep "${FLEET_LOOK_POLL:-1}"
+  done
+  wait "$p" || rc=$?
+  return "$rc"
 }
 # fleet_leave_place <run dir>: take the run's name out of the queue it joined (fleet_keep_place),
 # for a run that gives up or ran on another Mac. Idempotent; nothing when it joined none. The
@@ -244,7 +284,8 @@ fleet_gate_why() {
   [ -n "$gate" ] && [ -f "$gate" ] || return 0
   udid=${WALNUT_MACHINE_GATE_UDID:-}
   [ -n "$udid" ] || [ ! -f "$env" ] || udid=$(fleet_env_value "$env" WALNUT_MACHINE_GATE_UDID)
-  out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$gate" ${udid:+--exclude "$udid"} 2>/dev/null </dev/null) || rc=$?
+  # A look run asks at its own line; any other leaves it to the lease the gate reads itself.
+  out=$([ "${FLEET_LOOK:-0}" != 1 ] || export GATE_LOOK=1; SIM_LANE="$FLEET_LENT_LANE" bash "$gate" ${udid:+--exclude "$udid"} 2>/dev/null </dev/null) || rc=$?
   out=$(printf '%s\n' "$out" | tail -n 1); out=${out#WAIT }
   case $rc/$1 in
     0/*) ;;
@@ -272,7 +313,7 @@ fleet_lock_why() {
 # only on MAY.
 fleet_lane_may() {
   local out rc=0
-  out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" peek "$(fleet_queue_name "$1")" 2>/dev/null </dev/null) || rc=$?
+  out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" peek "$(fleet_queue_name "$1")" $([ "${FLEET_LOOK:-0}" != 1 ] || echo --look) 2>/dev/null </dev/null) || rc=$?
   case $out in
     usage:*|*$'\n'usage:*)
       out=$(SIM_LANE="$FLEET_LENT_LANE" bash "$FLEET_LENT_QUEUE" show 2>/dev/null </dev/null) || true
