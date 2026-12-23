@@ -272,7 +272,7 @@ async function showConsole(at?: string): Promise<void> {
   } finally { waiting = false }
   const page = wanted && isOwnPage(wanted, true, port) ? wanted : home()
   wanted = undefined
-  if (page === home()) await openConsole(main.webContents, page, port)
+  if (installed && page === home()) await openConsole(main.webContents, page, port)
   else await main.loadURL(page).catch(() => { /* did-fail-load has it */ })
 }
 
