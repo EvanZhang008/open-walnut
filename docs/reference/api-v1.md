@@ -2333,6 +2333,13 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   2026-12-15, so a client says so instead of opening a task that is not there), `400 bad_request` for a string that is not a thread id, `503 busy` when the lookup
   passes its 3 s deadline, `503 host_reconnecting` when it met a host link failure, and `503
   primary_only` on the companion. Read only, asked once per click. The phone does not call it.
+- Where several threads live, in one read (additive, 2026-12-22, for the web's thread cards under a
+  chat reply, experiment `threads_ref_cards`): `GET /api/v1/thread-refs?ids=th-a,th-b&viewer=<task id>`
+  (1 to 40 ids) → `200 { refs: [{ id, task_id, thread_id, below? }] }`, a merged thread's `thread_id`
+  being the one it went into, and `below: true` when the viewer's own Threads list that task's; `{ id }`
+  alone when no thread has it, `{ id, gone: true }` when its task was deleted. `400 bad_request` for no
+  id, a bad one or more than 40, `503 busy` past its 3 s deadline, `503 primary_only` on the companion.
+  The phone does not call it.
 
 ### Focus spaces (additive, 2026-11-21, experiment `focus_workspace`): `/focus-spaces`
 

@@ -14,6 +14,7 @@ import { THREAD_ID_EXACT_SRC } from '../../../../src/lib/thread-id-shape';
 import { useOpenThread } from './open-thread';
 import { shownThreadsPane } from './threads-pane-shown';
 import { ThreadLinksSwitch } from './ThreadLinksSwitch';
+import { ThreadPeekHost } from './ThreadPeekHost';
 
 /** The ids a link is drawn for (src/lib/thread-id-shape.ts): a request for any other is not one of ours. */
 const THREAD_ID_RE = new RegExp(THREAD_ID_EXACT_SRC);
@@ -45,5 +46,5 @@ export function ThreadLinkOpener() {
     };
     return () => { window.removeEventListener(OPEN_THREAD_EVENT, onEvent); channel?.close(); };
   }, [open]);
-  return <ThreadLinksSwitch />;
+  return <><ThreadLinksSwitch /><ThreadPeekHost /></>;
 }

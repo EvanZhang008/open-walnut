@@ -11,14 +11,12 @@
  * page while it is open shows the next thread's card in it. Placed by useMenuPlacement under the
  * row, as wide as the row and inside the session panel (web/src/AGENTS.md, menus and overlays).
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { decidesHere } from '@open-walnut/thread-view';
-import { useMenuPlacement } from '@/hooks/useMenuPlacement';
-import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { installHoverTip } from '@/components/common/hover-tip';
 import type { OrgThread } from '@/api/org-threads';
+import { ThreadFloat } from './ThreadFloat';
 import { ROW_LEVELS, rowLevel } from './top-row-fit';
 import '@/styles/top-thread-row.css';
 
@@ -131,22 +129,11 @@ function measureRow(row: HTMLElement): number {
   return at;
 }
 
-/** The most the floating card takes of the window's height: it never fills the screen (rule 8). */
-const FLOAT_SHARE = 0.7;
-
-/** Focus is on a text field inside `root`. */
-function fieldIn(root: HTMLElement | null): boolean {
-  const el = document.activeElement;
-  return !!root && el instanceof HTMLElement && root.contains(el)
-    && el.matches('textarea, input, select, [contenteditable=""], [contenteditable="true"]');
-}
-
+/** Its card floating under the row, as wide as the row and inside the chat's own panel (ThreadFloat.tsx). */
 function TopRowFloat({ id, rowRef, titleRef, threadId, title, onClose, children }: {
   id: string; rowRef: RefObject<HTMLDivElement | null>; titleRef: RefObject<HTMLButtonElement | null>;
   threadId: string; title: string; onClose: () => void; children: ReactNode;
 }) {
-  const floatRef = useRef<HTMLDivElement>(null);
-  // It stays inside the chat's own panel, as wide as the row.
   const panelRef = useRef<HTMLElement | null>(null);
   const [width, setWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -159,40 +146,9 @@ function TopRowFloat({ id, rowRef, titleRef, threadId, title, onClose, children 
     ro?.observe(row);
     return () => ro?.disconnect();
   }, [rowRef]);
-  const placement = useMenuPlacement(width !== null, rowRef, floatRef, {
-    align: 'start', edgeOverflow: 'clamp', gap: 4, minHeight: 160, boundsRef: panelRef,
-    heightCap: Math.round(window.innerHeight * FLOAT_SHARE), anchorKey: `${threadId}:${width}`,
-    onAnchorLost: onClose,
-  });
-  const placed = placement !== null;
-  // Focus goes into the card, so the keys reach its choices and its box; Escape gives it back to the title.
-  useLayoutEffect(() => {
-    if (placed) floatRef.current?.focus({ preventScroll: true });
-  }, [placed]);
-  // The row is inside: a second click on the title toggles it shut, the pager pages it. The card's
-  // own menus (Snooze) are layers of their own above this one, so a press in them is never outside,
-  // and their Escape is theirs. A field of the card (its reply box, with its @ and / lists) takes
-  // Escape first; only one it leaves unclaimed closes the card (OrgSettingsMenu.tsx, the same rule).
-  useOverlayLayer({
-    open: true,
-    refs: [floatRef, rowRef],
-    closeOnEscape: () => (fieldIn(floatRef.current) ? 'if-unclaimed' : true),
-    onClose: (reason) => {
-      onClose();
-      if (reason === 'escape') titleRef.current?.focus({ preventScroll: true });
-    },
-  });
-  return createPortal(
-    <div ref={floatRef} id={id} className="top-row-float wn-overlay" role="dialog" aria-label={title} tabIndex={-1}
-      data-testid="top-thread-float" data-thread-id={threadId}
-      onPointerDown={(e) => e.stopPropagation()}
-      style={{
-        top: placement?.top, right: placement?.right, width: width ?? undefined,
-        visibility: placement ? undefined : 'hidden',
-        ['--menu-max-height' as string]: placement ? `${placement.maxHeight}px` : undefined,
-      } as CSSProperties}>
-      {children}
-    </div>,
-    document.body,
+  // The row is inside: a second click on the title toggles it shut, the pager pages it.
+  return (
+    <ThreadFloat id={id} testId="top-thread-float" anchorRef={rowRef} boundsRef={panelRef} width={width} threadId={threadId} title={title}
+      onClose={(reason) => { onClose(); if (reason === 'escape') titleRef.current?.focus({ preventScroll: true }); }}>{children}</ThreadFloat>
   );
 }

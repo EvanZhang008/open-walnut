@@ -104,7 +104,8 @@ export function rowsOffView(rows: readonly RowEdges[], view: { top: number; bott
 /**
  * A row left as it is: it holds the keyboard focus or the selection (taking its content out would
  * move the focus to the page or drop the selection), a rich HTML block (its frame reports its
- * height, and a frame taken out of the layout could report a wrong one), or a box inside it the
+ * height, and a frame taken out of the layout could report a wrong one), a whole thread card (its
+ * parts measure themselves as in a Threads list, where nothing is taken out), or a box inside it the
  * reader scrolled by wheel (a tool's output, a long code block; watched only with the experiment
  * stable_chat_scrollers): WebKit keeps the scrolling node of such a box when its content goes out,
  * with its layers, for good (utils/wheel-scrolled.ts), so taking the row out would leave behind
@@ -116,7 +117,7 @@ export function keepsRowAsIs(row: HTMLElement): boolean {
   if (active && active !== document.body && row.contains(active)) return true;
   if (selectionInside(row)) return true;
   if (experimentalOn('stable_chat_scrollers') && holdsWheelScrolled(row)) return true;
-  return !!row.querySelector('iframe');
+  return !!row.querySelector('iframe, .thread-ref-card');
 }
 
 /**

@@ -69,6 +69,7 @@ const LIST_PARTS: Record<string, string> = {
 /** Surfaces that draw one thread card, never a list of a node's threads: why. */
 const ONE_CARD: Record<string, string> = {
   [`${ORG}/TopThread.tsx`]: 'the compact card above a chat: one card at a time with its pager, not a list',
+  [`${ORG}/ThreadRefCard.tsx`]: 'one thread\'s card under a chat reply that names it, or floating where he clicked it (threads_ref_cards)',
   [`${ORG}/ThreadAskCard.tsx`]: 'a task row\'s or a chat strip\'s one held ask, drawn as its thread\'s card',
 }
 

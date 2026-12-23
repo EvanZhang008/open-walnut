@@ -50,7 +50,7 @@
  *              the bottom, Reopen on each
  */
 import { countRender, countRenderOf } from '@/utils/render-count';
-import { Children, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, Children, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
@@ -74,7 +74,7 @@ import { SnoozedUntil } from './OrgThreadSnooze';
 import { threadBadge } from './thread-badge';
 import { AtWorkProvider, useAtWork, useWorkingTasks } from './at-work-hooks';
 import { useThreadTasks } from './thread-tasks';
-import { ORIGIN_ALL, fromOrigin, pickBrings, threadOrigin } from './thread-origin';
+import { ORIGIN_ALL, fromOrigin, pickBrings, SeenElsewhere, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
@@ -90,6 +90,7 @@ import { ThreadTriageGroup } from './ThreadTriageGroup';
 import { TopicThreadBadge } from '@/components/topics/TopicThreadBadge';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
 import { ThreadChoiceAnswer, answersChoice } from './ThreadChoiceAnswer';
+import { useThreadLinkInList } from './thread-link-in-list';
 import { askThreadFocus, useFocusedThread } from './thread-focus';
 import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
@@ -220,6 +221,9 @@ function closedWords(t: OrgThread, w: Writers, now: number): string {
 /** A held ask drawn outside the Threads view (ThreadAskCard): its answer predicted on the click, and the list's own tools left of its Snooze. */
 export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode }
 
+/** A card drawn compact, its newest entry alone. `keysBelow`: with the list's own look (threads_keys_below), as a card under a chat reply is. */
+interface CompactCard { onShowAll: () => void; keysBelow?: boolean }
+
 function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, compact, foldPlace, inList }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined;
@@ -238,7 +242,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   foldable: boolean;
   askSlot?: HeldAskSlot;
   /** Drawn compact above a chat: the newest entry alone (thread-reply-entries.tsx). */
-  compact?: { onShowAll: () => void };
+  compact?: CompactCard;
   /** Where the list draws it, for the fold its word starts with (thread-fold-default.ts). */
   foldPlace?: FoldPlace;
   /** Drawn in a Threads list, where his input lets a held latest line go (thread-fold.tsx `inList`). */
@@ -320,7 +324,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const headLive = useStayLive(t.id, live);
   const head = liveHeadOf(t, headLive), conversations = useConversations(t);
   const badge = useHeadBadge(threadBadge(head, listed, now, useAtWork(), backingNode(owner), shared), headLive ? null : conversations);
-  const origin = threadOrigin(t, name);
+  const elsewhere = useContext(SeenElsewhere);
+  const origin = threadOrigin(t, name, elsewhere);
   // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place. In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
   const [copyOpen, setCopyOpen] = useState(false);
   const folded = !!copy && !copyOpen;
@@ -374,8 +379,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // sends file under the open decision, else the newest box that takes words, read at each send. By the
   // thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
   const boxInputOn = useExperimental('threads_box_input') && boxed && !!onFollowUp;
-  // Its messages' keys at their bottom, its name pinned, its field then its Acknowledge at the end (keys-below.ts); never in the bounded card above a chat.
-  const below = useKeysBelow() && boxed && !compact;
+  // Its messages' keys at their bottom, its name pinned, its field then its Acknowledge at the end (keys-below.ts); never in the bounded card above a chat, which has no room for it; a reference card in the chat has (CompactCard).
+  const below = useKeysBelow() && boxed && (!compact || !!compact.keysBelow);
   const boxInput = boxInputOn && takesBoxInput(t);
   // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
   const boxReply: BoxReplyTo | null = boxInputOn ? { owner, send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
@@ -664,7 +669,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   /** Drawn as a task's held ask outside its Threads (ThreadAskCard). */
   askSlot?: HeldAskSlot;
   /** Drawn compact above a chat (TopThread): the newest entry alone, and a line that opens the card whole. */
-  compact?: { onShowAll: () => void };
+  compact?: CompactCard;
   /** Where the list draws it (Pending triage, an approval waiting on it): its fold's start (thread-fold-default.ts). */
   foldPlace?: FoldPlace;
   /** Drawn in this view's Threads list (OrgThreads' root): only there is a latest line held past a turn (thread-fold.tsx). */
@@ -769,6 +774,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const rootRef = useRef<HTMLDivElement>(null);
   // List or Tree (threads_cards_tree, with threads_layers): the tree stands in place of the cards (thread-cards-tree.tsx).
   const cardsTree = useCardsTree(foldNode, owner?.id, all, !!state.error, rootRef);
+  // A thread link to a card of this list goes to that card (experiment threads_ref_cards).
+  useThreadLinkInList(rootRef, owner?.id, all);
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
   // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
   const drawnPlaces = useRef<DrawnPlaces | null>(null);
@@ -878,7 +885,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   return provide(
     <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
-    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}`} data-testid="org-threads" {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
+    <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
       <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}

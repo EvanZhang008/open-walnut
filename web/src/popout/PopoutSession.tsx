@@ -13,6 +13,7 @@ import { FocusBarProvider } from '@/contexts/FocusBarContext';
 import { NotificationToaster } from '@/components/common/NotificationToaster';
 import { OperationErrorBridge } from '@/components/common/OperationErrorBridge';
 import { TransferDialogHost } from '@/components/transfer/TransferDialogHost';
+import { ThreadPeekHost } from '@/components/org/ThreadPeekHost';
 import { useConfirm } from '@/hooks/useConfirm';
 import { yieldFullscreen } from '@/hooks/useFullscreen';
 import { useProjectRegistry } from '@/hooks/useProjectRegistry';
@@ -31,6 +32,7 @@ export function PopoutSession() {
     <NotificationToaster />
     <OperationErrorBridge />
     <TransferDialogHost />
+    <ThreadPeekHost />
   </FocusBarProvider></NotificationProvider></TasksProvider>;
 }
 

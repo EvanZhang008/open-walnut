@@ -141,3 +141,11 @@ export function useAgentLinkClickFallback(): void {
     return () => document.removeEventListener('click', onClick, true);
   }, []);
 }
+
+/** The thread link a plain click landed on; null for any other click (a new tab, a key held, links off). */
+export function clickedThreadLink(e: MouseEvent): { id: string; anchor: HTMLElement } | null {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !threadLinksOn()) return null;
+  const anchor = (e.target as Element | null)?.closest?.<HTMLElement>('a.thread-link');
+  const id = anchor?.dataset.threadLink;
+  return anchor && id ? { id, anchor } : null;
+}

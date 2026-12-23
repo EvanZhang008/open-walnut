@@ -1,0 +1,20 @@
+/* Reference cards under a reply (experiment threads_ref_cards, components/sessions/ChatThreadRefs.tsx):
+   a row is the chat thread card's own frame (chat-thread-card.css), an open one the Threads list's
+   card (thread-ref-card.css); only their place is here. */
+.chat-thread-refs { display: grid; gap: 4px; min-width: 0; margin-top: 8px; }
+.chat-thread-ref { min-width: 0; container: chat-thread-ref / inline-size; }
+.chat-thread-ref > .chat-thread-card { margin: 0; }
+/* The card is read with the chat: its name, keys and field stay in their places in it. In a list they pin
+   to the list's edges; here that would lay a second field on the chat's own. A box that clips is what
+   they pin to, and it never scrolls. The room around it keeps the cards' edge lines whole. */
+.chat-thread-ref > .thread-ref-card > .org-thread-list { overflow: hidden; margin: -4px; padding: 4px; }
+.chat-thread-ref-row { cursor: pointer; }
+/* The task it is from, at the row's end: the one control that leaves for that task. */
+.chat-thread-card .chat-thread-ref-from { margin-left: auto; min-width: 0; font-size: var(--font-size-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
+/* A click on its id marks it a moment, as a list's card is marked (org-threads.css .org-thread.is-focused). */
+.chat-thread-ref[data-focused="true"] > * > .org-thread-list > .org-thread { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow 0.3s ease; }
+.chat-thread-refs-more { justify-self: start; font-size: var(--font-size-xs); }
+/* A narrow chat (beside the Threads list): the name keeps its row, as on a phone (thread-keys-below.css). */
+@container chat-thread-ref (max-width: 480px) {
+  .chat-thread-ref .org-thread.is-keys-below > .org-thread-head > .org-thread-meta { display: none; }
+}

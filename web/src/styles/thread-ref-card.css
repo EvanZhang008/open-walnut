@@ -1,0 +1,9 @@
+/* A thread's whole card away from its own list (experiment threads_ref_cards, org/ThreadRefCard.tsx):
+   the list's card as it is (org-threads.css); only its place and whose it is are here. */
+.thread-ref-card { min-width: 0; }
+.thread-ref-card > .org-thread-list { margin: 0; padding: 0; }
+.thread-ref-head { display: flex; align-items: center; gap: 12px; margin: 0 4px 4px; font-size: var(--font-size-xs); color: var(--fg-muted); }
+.thread-ref-head > .thread-ref-from { margin: 0; min-width: 0; font-size: inherit; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.thread-ref-end { flex: none; margin-left: auto; }
+/* Where a clicked thread link stood: the floating card is placed by it (org/ThreadPeek.tsx). */
+.thread-peek-spot { position: fixed; pointer-events: none; }

@@ -6,7 +6,8 @@
  * The class, read from the source of the web (comments left out):
  *  - every file that draws a card as the lists do (`<ThreadItem`) calls `useLeaveMotion(` on the
  *    root it draws them in: the Threads lists (OrgThreads), the card above a chat (TopThread), a task
- *    row's card (ThreadAskCard); a new surface without it fails with its file;
+ *    row's card (ThreadAskCard); a new surface without it fails with its file, unless no card leaves
+ *    it (STAYS: a reference card stays where he pressed);
  *  - the kinds of card (`<ThreadCard`, `<PoppedThreadCard`, `<MergedThreadRow`, `<ThreadFoldedItem`)
  *    are drawn only through ThreadItem and the cards themselves, so no surface draws one outside it;
  *  - every file that draws a card's row (an element of any tag with the card's test id, its
@@ -128,17 +129,27 @@ function plays(file: string): { rows: number; found: boolean; inMotion: boolean 
   return { rows: rows.length, found: rows.length > 0 && rows.every((r) => /\sdata-thread-id=/.test(r)), inMotion: drawnInMotion(file) }
 }
 
+/**
+ * Surfaces no card leaves: the card stays where he pressed, redrawn by its record, so no close plays.
+ * `never`: what in the file takes the list's own leave away, read from its code.
+ */
+const STAYS: Record<string, { why: string; never: RegExp }> = {
+  'web/src/components/org/ThreadRefCard.tsx': { why: 'a reference card in a chat, or floating where he clicked (threads_ref_cards): it goes only as he folds or closes it', never: /const \{ leave: _leave, isLeft: _left, \.\.\.rest \} = listed;\s+return rest;[\s\S]*useMemo\(\(\) => stayingState\(listed\), \[listed\]\)/ },
+}
+
 describe('every surface that draws thread cards runs the shared close motion', () => {
   it('finds the surfaces from the source', () => {
     expect(drawing('ThreadItem')).toEqual([
       'web/src/components/org/OrgThreads.tsx',
       'web/src/components/org/ThreadAskCard.tsx',
+      'web/src/components/org/ThreadRefCard.tsx',
       'web/src/components/org/TopThread.tsx',
     ])
   })
 
-  it('each one calls useLeaveMotion on its root', () => {
-    const missing = drawing('ThreadItem').filter((f) => !/\buseLeaveMotion\(\s*\w+/.test(codeOf(f)))
+  it('each one calls useLeaveMotion on its root, or lets no card leave', () => {
+    for (const [f, s] of Object.entries(STAYS)) expect(codeOf(f), `${f}: ${s.why}`).toMatch(s.never)
+    const missing = drawing('ThreadItem').filter((f) => !STAYS[f] && !/\buseLeaveMotion\(\s*\w+/.test(codeOf(f)))
     expect(missing, 'A surface that draws <ThreadItem> runs the close motion on its root: useLeaveMotion(rootRef, key) (web/src/components/org/useLeaveMotion.ts)').toEqual([])
   })
 

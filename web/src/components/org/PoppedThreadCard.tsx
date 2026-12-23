@@ -38,10 +38,7 @@ import { GoesTo } from './thread-card-answer';
 import { draftKey } from '@/utils/drafts';
 import type { Task } from '@open-walnut/core';
 import { useOpenTask } from '@/hooks/useOpenTask';
-import { replyOnOrgThread, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
-import { log } from '@/utils/log';
-import { randomId } from '@/utils/random-id';
-import { buildImageRefsPayload, uploadedImageName } from '@/api/image-upload';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { ImageAttachment } from '@/api/chat';
 import { AgentText } from '@/components/common/AgentText';
 import { threadSummarySource } from './thread-text-source';
@@ -87,8 +84,7 @@ import { useCompactFailure } from './useThreadCompact';
 import { CardWriteFailure } from './thread-write-failure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { messageRowsOf, saysToHim, useRowWords } from './card-id-words';
-import { SERVER_UPDATING, serverTakes, THREAD_BOX_BELOW_CAP } from '@/utils/server-sends';
-import { FollowUpRefused, type ThreadBox } from './thread-follow-up-send';
+import { FollowUpRefused, replyBelow, type ThreadBox } from './thread-follow-up-send';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
@@ -190,19 +186,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const seenNow = useSeenAtPress(t.id);
   // `box`: typed in that box (thread-box-reply.tsx), so it names the box, and neither the decision nor what the card showed. The why it was not sent, thrown.
   const post = async (text: string, images: ImageAttachment[] | undefined, from: { seen?: ReturnType<typeof seenNow>; box?: ThreadBox }): Promise<OrgThread> => {
-    try {
-      const what = `${from.box?.re ?? ''}\u0000${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
-      const key = keys.current.get(what) ?? `pr-${randomId().replace(/-/g, '').slice(0, 24)}`;
-      keys.current.set(what, key);
-      const pictures = images?.length ? await buildImageRefsPayload(images) : undefined;
-      const back = await replyOnOrgThread(node, t.id, text, from.box ? undefined : t.ask_id, key, pictures, from.seen, owner.task_id, from.box);
-      keys.current.delete(what);
-      if (back.message) setSent(back.message);
-      return back.thread;
-    } catch (err) {
-      log.warn('org-threads', 'reply below not sent', { taskId: node, threadId: t.id, owner: owner.task_id, error: err instanceof Error ? err.message : String(err) });
-      throw new FollowUpRefused(images?.length ? 'Not sent. Your words and pictures are still here.' : 'Not sent. Your words are still here.');
-    }
+    const back = await replyBelow({ viewer: node, owner: owner.task_id, threadId: t.id, askId: t.ask_id }, keys.current, text, images, from);
+    if (back.message) setSent(back.message);
+    return back.thread;
   };
   const reply = (how: 'reply' | 'choice' | 'follow-up') => (text: string, images?: ImageAttachment[]): Promise<boolean> => { const seen = seenNow(); return leave.words(how, text, async () => {
     setFailed(null);
@@ -218,7 +204,6 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const boxReply: BoxReplyTo | null = useExperimental('threads_box_input') && boxed ? {
     owner: undefined,
     send: (b, text, images) => replyFromBox(leave, t, b, text, async (box) => {
-      if (box && !(await serverTakes(THREAD_BOX_BELOW_CAP))) throw new FollowUpRefused(SERVER_UPDATING);
       await post(text, images, box ? { box } : {});
       return true;
     }),

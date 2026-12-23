@@ -8,11 +8,14 @@
  * Its own id follows its title for a developer who keeps hidden lines on screen (ThreadIdMark), as on every card:
  * a click on it opens this record in its node's Threads.
  */
+import { useContext } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { fullTime, timeAgo } from '@/utils/time';
 import { whoDid } from './closed-reason';
 import { useOpenThread } from './open-thread';
+import { SeenElsewhere } from './thread-origin';
+import { openThreadHere } from '@/utils/thread-open-here';
 import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
@@ -27,6 +30,7 @@ export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = t
   t: OrgThread; node: string | undefined; backing?: string; name: string; tasks: ReadonlyArray<{ id: string; title: string }>; now: number; listed?: boolean; foldable?: boolean;
 }) {
   const openThread = useOpenThread();
+  const elsewhere = useContext(SeenElsewhere);
   const badge = threadBadge(t, listed, now, useAtWork(), backing);
   // One line already: it never starts folded (thread-fold-default.ts); his × still folds it.
   const fold = useThreadFold(t, badge, foldable, { line: true });
@@ -45,7 +49,7 @@ export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = t
       <p className="org-thread-merged" data-testid="org-thread-closed">
         Merged into{' '}
         {where
-          ? <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-merged-into" {...STAY_LIVE} title={into.taskTitle ? `On ${into.taskTitle}` : undefined} onClick={() => openThread(where, into.id)}>{intoName}</button>
+          ? <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-merged-into" {...STAY_LIVE} title={into.taskTitle ? `On ${into.taskTitle}` : undefined} onClick={(e) => { if ((!elsewhere && (!into.task || into.task === node)) || !openThreadHere(into.id, e.currentTarget)) openThread(where, into.id); }}>{intoName}</button>
           : <span data-testid="org-thread-merged-into">{intoName}</span>}
         {' '}by {whoDid(into.by, { name, node, tasks })}{' \u00b7 '}
         <span title={fullTime(into.at)}>{timeAgo(into.at, { now })}</span>

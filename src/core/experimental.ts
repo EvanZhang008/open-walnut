@@ -117,6 +117,14 @@ export const EXPERIMENTAL_FEATURES = [
     inThreadsSet: true,
   },
   {
+    id: 'threads_ref_cards',
+    name: 'Threads of other tasks show in the chat',
+    summary: 'A reply that names a thread of another task shows that thread as a card under it, and a click opens it there.',
+    description: 'In the chat of a task that keeps Threads, a reply that names a thread of another task (a subtask\'s, by its th- id) shows that thread as a card under it: its title, state, the task it is from and its latest answer, with Reply and Acknowledge as on the other thread cards. Your reply goes to the task that owns the thread. A click on a thread id in the chat opens its card right there instead of leaving for that task; the task name on the card opens the task. Off: the chat and its thread links are as before.',
+    default: false,
+    inThreadsSet: true,
+  },
+  {
     id: 'router_tidies_noise_mail',
     category: 'mail',
     name: 'Mail router tidies noise',

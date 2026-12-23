@@ -117,6 +117,16 @@ const HELD: Record<string, Held> = {
     // Each calls it from a menu item's or a button's click, never as it draws.
     namedBy: ['components/chat/ChatMessage.tsx: ChatMessageBubble', 'components/common/CopyMessageButtons.tsx: writeRich', 'components/sessions/SessionMessage.tsx: SessionMessageBubble'],
   },
+  'components/sessions/ChatThreadRefs.tsx: useChatThreadRefs': {
+    reads: ['clickedThreadLink'],
+    why: 'a chat row\'s click handler: the links\' switch is read at the click',
+    drawnAgainBy: 'nothing to draw',
+  },
+  'components/org/thread-link-in-list.ts: useThreadLinkInList': {
+    reads: ['clickedThreadLink'],
+    why: 'a Threads list\'s click handler: the links\' switch is read at the click',
+    drawnAgainBy: 'nothing to draw',
+  },
   'utils/open-anywhere.ts: useAgentLinkClickFallback': {
     reads: ['linkSelector', 'openAgentLink'],
     why: 'the document\'s one click handler: the links\' switch and the link are read at the click',

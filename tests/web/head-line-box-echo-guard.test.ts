@@ -237,6 +237,9 @@ describe('every card that names its thread hands its line to what it draws', () 
     'web/src/components/org/PoppedThreadCard.tsx': [/const headLine = useHeadLine\(t, /, /drawn=\{headDrawn\} desc=\{desc\} line=\{headLine\} \/>/, /<CardHeadLine\.Provider value=\{headLine\}>\n\s+<CardEarlierOpen\.Provider value=\{earlier\}>/, /bodyWithoutHead\(detailShown, headLine\)/, /entries: entriesDrawn/],
     // Its head line is read over the same words its CardHeadName is handed.
     'web/src/components/sessions/chat-thread-card.tsx': [/bodyWithoutHead\(shown, headLine\)/, /const headLine = useHeadLine\(t, \{ drawn: headDrawn, desc: headDesc \}\);/, /<CardHeadName t=\{t\} drawn=\{headDrawn\} desc=\{headDesc\} line=\{headLine\} \/>/],
+    // A closed reference row draws its head's line alone, or its latest line when it has none.
+    // Its state is the open card's, from the same inputs (2026-12-22: folded it said Done over a card that said Need you to read).
+    'web/src/components/sessions/ChatThreadRef.tsx': [/useHeadBadge\(t \? threadBadge\(t, true, now, working, backing, shared\) : null, useConversations\(t\)\)/, /const headLine = useHeadLine\(t, \{ drawn: headDrawn \}, open\);/, /headLine \? '' : refLineOf\(t!\)/, /<CardHeadName t=\{t\} drawn=\{headDrawn\} line=\{headLine\} \/>/],
     // A merged record's row draws no reply under its head.
     'web/src/components/org/MergedThreadRow.tsx': [/drawnOnFoldedRow\(\)/],
   }

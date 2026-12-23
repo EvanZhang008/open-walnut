@@ -15,13 +15,15 @@
  * The rule of which line a card gets is core/org/thread-layers-view.ts `parentLines`; every surface
  * that draws a thread's card reads it here (the lists, the top of a chat).
  */
-import { useContext, useRef } from 'react';
+import { useContext, useRef, type MouseEvent } from 'react';
 import { parentLines, parentTarget, type ParentLine } from '@open-walnut/thread-groups';
 import { PARENT_LABEL } from '../../../../src/core/org/thread-card-words';
 import { useExperimental } from '@/hooks/useExperimental';
 import type { OrgThread } from '@/api/org-threads';
 import { ReplyThreadContext } from '@/components/sessions/reply-thread-line';
+import { openThreadHere } from '@/utils/thread-open-here';
 import { askThreadFocus, topShows } from './thread-focus';
+import { SeenElsewhere } from './thread-origin';
 import { useThreadLayerMove } from './useThreadLayerMove';
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-layers.css';
@@ -48,15 +50,18 @@ export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
   const walnutOn = useExperimental('threads_layers_auto');
   const move = useThreadLayerMove(state);
   const host = useContext(ReplyThreadContext);
+  const elsewhere = useContext(SeenElsewhere);
   const line = on && !t.owner ? linesOf(all, walnutOn).get(t.id) : undefined;
   // How many times the title was clicked: a named parent goes to the next other card on each (parentTarget).
   const clicks = useRef(0);
   if (!line) return null;
   const aim = parentTarget(line, clicks.current);
-  const show = () => {
+  const show = (e: MouseEvent<HTMLElement>) => {
     if (!node) return;
     const { to } = parentTarget(line, clicks.current++);
     if (!to) return;
+    // Read away from its task: that task's list may not be on screen, so it opens here.
+    if (elsewhere && openThreadHere(to, e.currentTarget)) return;
     askThreadFocus(node, to);
     // The card on top of a chat: the Threads pane may be closed, and only it can show the card.
     if (host && host.chat === node && !topShows(node, to)) host.showOwn();

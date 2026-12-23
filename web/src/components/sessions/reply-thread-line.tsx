@@ -23,6 +23,7 @@ import { sameJson } from '@/utils/same-json';
 import type { LiveThread } from './hidden-card-lines-model';
 import type { ChatCardReplyFieldProps } from './chat-card-reply-model';
 import '@/styles/reply-thread-line.css';
+import { ThreadInPlaceContext, type ThreadRefCardProps } from './thread-refs-context';
 import { STAY_LIVE } from '@/utils/stay-live';
 
 export interface ReplyThreadHost {
@@ -39,6 +40,8 @@ export interface ReplyThreadHost {
    * the cards draw no Reply. One component for the app's life, so the host never moves with it.
    */
   replyField?: ComponentType<ChatCardReplyFieldProps>;
+  /** The whole card a reference to another task's thread opens as (org/ThreadRefCard.tsx), given for the same reason. None: no reference cards. */
+  refCard?: ComponentType<ThreadRefCardProps>;
 }
 
 /** One of the chat's threads as the host read it (the one shape, hidden-card-lines-model.ts LiveThread). */
@@ -114,14 +117,17 @@ export function useReplyThreadLineOn(): boolean {
 export function useOpenReplyThread(): (t: ReplyThread) => void {
   const host = useContext(ReplyThreadContext);
   const openThread = useOpenThread();
+  const inPlace = useContext(ThreadInPlaceContext);
   return useLeanCallback((t: ReplyThread) => {
     if (!host || t.gone) return;
     const node = t.node ?? host.chat;
     log.info('reply-thread', 'thread line opened', { taskId: host.chat, node, threadId: t.id });
     // The thread on show above this chat (TopThread) steps to it there; any other opens its Threads.
     if (node === host.chat) { askThreadFocus(node, t.id); if (!topShows(node, t.id)) host.showOwn(); return; }
+    // threads_ref_cards: a thread of another task opens under this message, never leaving for that task.
+    if (inPlace) { inPlace(t.id); return; }
     openThread(node, t.id);
-  }, [host, openThread]);
+  }, [host, openThread, inPlace]);
 }
 
 /**

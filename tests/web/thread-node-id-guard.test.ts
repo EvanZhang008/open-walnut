@@ -24,6 +24,7 @@ const CALLERS: Record<string, string> = {
   'web/src/components/org/OrgThreads.tsx': 'the list and its cards: backingNode(owner)',
   'web/src/components/org/MergedThreadRow.tsx': 'a closed record: `backing`, the list\'s backingNode(owner)',
   'web/src/components/org/PoppedThreadCard.tsx': 'a thread of a task below: `backing`, the list\'s backingNode(owner)',
+  'web/src/components/sessions/ChatThreadRef.tsx': 'a reference row under a chat reply: `backing`, backingNode of the task that owns the thread',
   'web/src/components/sessions/chat-thread-card.tsx': 'a thread\'s card inside a chat reply: the chat host\'s `backing` (backingNode of the chat\'s task, set by SessionPanel and OrgNodeDetail)',
   'web/src/components/org/thread-left.ts': 'answersTakeCard: the group before and after his answers are read, compared with each other only',
 }

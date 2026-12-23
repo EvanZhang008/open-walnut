@@ -47,6 +47,7 @@ import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
 import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
+import { openThreadHere } from '@/utils/thread-open-here';
 import { outsideAskSeq, useThreadFocusTick } from './thread-focus';
 import { THREADS_SEARCH_CLOSED, foundCountLine, foundHitsOf, isThreadsSearchKept, keepListedHere, keptWithWords, searchFieldOpen, threadsScopeNote, threadsViewScopeOf, type FoundHits, type ThreadsViewSearchKept } from './threads-view-search';
 import { movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchStepOf, tellIfMoved, watchSearchPlace, type ListPlace } from './threads-search-place';
@@ -312,7 +313,8 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
 
   // Only another agent's hit is a row (foundHitsOf): it opens where it is kept, as Home's hit does.
   const openHit = useLeanCallback((row: ThreadHitRow) => {
-    openThread(row.node, row.threadId);
+    // threads_ref_cards: over this list, where he clicked; else where it is kept.
+    if (!openThreadHere(row.threadId, document.activeElement instanceof HTMLElement ? document.activeElement : null)) openThread(row.node, row.threadId);
   }, [openThread]);
 
   return {

@@ -106,9 +106,16 @@ describe('every card kind names its thread in its head', () => {
     expect(src.indexOf('<CardHeadName')).toBeLessThan(src.indexOf('{folded ? opened && <>'))
   })
 
+  it('the reference row under a reply (threads_ref_cards): its title in the head row and its TLDR under it', () => {
+    const src = read('web/src/components/sessions/ChatThreadRef.tsx')
+    expect(src).toMatch(/data-testid="chat-thread-ref-title"/)
+    expect(src).toContain('<CardHeadName t={t} drawn={headDrawn} line={headLine} />')
+    expect(src).toContain('const headDrawn = drawnOnFoldedRow();')
+  })
+
   it('no other card kind draws a thread head without its name', () => {
     // A new component that draws the Threads state chip in a head is a new card kind: it must say here how it names its thread.
-    const KINDS = ['OrgThreads.tsx', 'PoppedThreadCard.tsx', 'chat-thread-card.tsx', 'ThreadsOnlyView.tsx', 'thread-fold.tsx']
+    const KINDS = ['OrgThreads.tsx', 'PoppedThreadCard.tsx', 'chat-thread-card.tsx', 'ThreadsOnlyView.tsx', 'thread-fold.tsx', 'ChatThreadRef.tsx']
     const dirs = ['web/src/components/org', 'web/src/components/sessions']
     const users = dirs.flatMap((d) => fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.tsx')).filter((f) => /<ThreadState badge=/.test(read(`${d}/${f}`))))
     expect(users.filter((f) => !KINDS.includes(f)), 'a new card kind with a head: draw CardHeadName in it and add it here').toEqual([])

@@ -24,6 +24,7 @@ import { apiGet } from '@/api/client';
 import { ApiError } from '@/api/api-error';
 import { isPopoutPath } from '@/popout/openPopout';
 import { log } from '@/utils/log';
+import { openThreadHere } from './thread-open-here';
 import { noteThreadLookup, THREAD_TASK_GONE, type ThreadFound } from './thread-link-facts';
 
 /** The app's window opens a found thread on it: `detail` is ThreadOpenRequest. */
@@ -93,6 +94,8 @@ export function requestThreadOpen(req: ThreadOpenRequest): void {
 }
 
 export function openThreadLink(threadId: string, anchor?: HTMLElement): void {
+  // threads_ref_cards: it opens where he clicked (org/ThreadPeek.tsx), never in the task that owns it.
+  if (openThreadHere(threadId, anchor ?? null)) return;
   if (asking.has(threadId)) return;
   asking.add(threadId);
   // A note an earlier click left is about that click: it goes now, so a "try again" never stays up

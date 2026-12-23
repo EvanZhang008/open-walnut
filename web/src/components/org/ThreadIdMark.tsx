@@ -13,10 +13,11 @@
  * (sessions/hidden-card-lines.tsx, `always`: that line shows only with the switch on).
  * tests/web/hidden-card-lines-guard.test.ts fails on a thread card kind without it.
  */
-import type { KeyboardEvent, MouseEvent } from 'react';
+import { useContext, type KeyboardEvent, type MouseEvent } from 'react';
 import { CopyableId } from '@/components/common/CopyableId';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { useOpenThread } from './open-thread';
+import { SeenElsewhere } from './thread-origin';
 import '@/styles/org-threads.css';
 import { STAY_LIVE } from '@/utils/stay-live';
 
@@ -37,8 +38,10 @@ export function ThreadIdMark({ id, node, open, gone = false, lead = false, alway
 }) {
   const on = useShowHiddenLines();
   const openThread = useOpenThread();
+  const elsewhere = useContext(SeenElsewhere);
   if (!on && !always) return null;
-  const jump = open ?? (node ? () => openThread(node, id) : undefined);
+  // On a card read away from its task (ThreadRefCard.tsx) the thread is open here already: its id copies.
+  const jump = open ?? (node && !elsewhere ? () => openThread(node, id) : undefined);
   return (
     <>
       {lead && ' \u00b7 '}

@@ -17,6 +17,7 @@
  * see different threads ... there can be a filter by ... by default, at least all"): All, This task,
  * then each task below with a thread in the list. Pure.
  */
+import { createContext } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 
 /** The filter's picks besides a task below (its id): every thread, this task's own, or the ones of every task below it cannot read. */
@@ -46,8 +47,12 @@ export function ownerName(o: NonNullable<OrgThread['owner']>): { title: string; 
   return { title: found ? o.title.trim() : GONE_TITLE, found };
 }
 
-/** Where `t` came from, as the Threads of `name` read it. */
-export function threadOrigin(t: Pick<OrgThread, 'owner' | 'opener'> & Partial<Pick<OrgThread, 'movedFrom'>>, name: string): ThreadOrigin {
+/** The card is drawn in another task's chat (ThreadRefCard.tsx): "this task" would read as that one. */
+export const SeenElsewhere = createContext(false);
+
+/** Where `t` came from, as the Threads of `name` read it; `elsewhere`: read from another task. */
+export function threadOrigin(t: Pick<OrgThread, 'owner' | 'opener'> & Partial<Pick<OrgThread, 'movedFrom'>>, name: string, elsewhere = false): ThreadOrigin {
+  const task = elsewhere ? 'that task' : 'this task';
   if (t.owner) {
     // A task the server could not read (removed, or not here) comes with its id for a title
     // (core/org/thread-popup.ts poppedOne): never an id on screen, and no link to open nothing.
@@ -56,10 +61,10 @@ export function threadOrigin(t: Pick<OrgThread, 'owner' | 'opener'> & Partial<Pi
   }
   // Moved here with its work or handed on: he did not ask this task (review 2026-11-23).
   const came = t.movedFrom?.title.trim();
-  if (came) return { from: 'own', opened: 'task', words: `Moved here from ${came}`, hover: `Moved to this task (${name}) from ${came}` };
+  if (came) return { from: 'own', opened: 'task', words: `Moved here from ${came}`, hover: `Moved to ${task} (${name}) from ${came}` };
   // A first post the node wrote (thread_create): its agent opened it. With none, his message filed it.
-  if (t.opener && t.opener.by !== 'human') return { from: 'own', opened: 'task', words: 'Opened by this task', hover: `Opened by this task (${name})` };
-  return { from: 'own', opened: 'you', words: 'You asked this task', hover: `You asked this task (${name})` };
+  if (t.opener && t.opener.by !== 'human') return { from: 'own', opened: 'task', words: `Opened by ${task}`, hover: `Opened by ${task} (${name})` };
+  return { from: 'own', opened: 'you', words: `You asked ${task}`, hover: `You asked ${task} (${name})` };
 }
 
 /** Whether `t` shows under `pick`: every thread, this task's own, or the threads of one task below. */

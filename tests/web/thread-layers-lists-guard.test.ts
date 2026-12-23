@@ -32,11 +32,12 @@ const LISTS: Record<string, string> = {
   'web/src/components/org/OrgThreadsWatching.tsx': 'Watching: copies of threads that are each drawn in their own group too',
   'web/src/components/org/TopThread.tsx': 'the top of a chat draws one card at a time, stepping through them',
   'web/src/components/org/ThreadAskCard.tsx': 'a task\'s held ask drawn as its one card outside its Threads',
+  'web/src/components/org/ThreadRefCard.tsx': 'one thread\'s card under a chat reply that names it, or where he clicked it',
   'web/src/components/org/ThreadTriageGroup.tsx': 'Pending triage: messages not filed yet',
   'web/src/components/org/threads-found.tsx': 'the threads the view\'s search found, each its own card again in the layer over the list, in rank order',
 }
 /** Files that build a thread's card (by ThreadItem or the list's `card`). */
-const BUILDERS = ['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/OrgThreadsFlat.tsx', 'web/src/components/org/OrgThreadsWatching.tsx', 'web/src/components/org/TopThread.tsx', 'web/src/components/org/ThreadAskCard.tsx']
+const BUILDERS = ['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/OrgThreadsFlat.tsx', 'web/src/components/org/OrgThreadsWatching.tsx', 'web/src/components/org/TopThread.tsx', 'web/src/components/org/ThreadAskCard.tsx', 'web/src/components/org/ThreadRefCard.tsx']
 /** Where the card component of OrgThreads.tsx ends and the list component starts. */
 const LIST_COMPONENT = 'export const OrgThreads = memo(function OrgThreads('
 /** The names of the nested display, gone from the web source. */

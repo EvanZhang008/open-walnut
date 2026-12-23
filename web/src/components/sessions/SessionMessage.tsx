@@ -75,6 +75,8 @@ import { MessageAboutContext, rowAbout } from './message-about';
 import { AboutLine, ReplyThreadContext, ReplyThreadLine, useReplyThreadLineOn } from './reply-thread-line';
 import { wroteLinesBeside } from './reply-wrote-lines';
 import { ChatCardPieces, useCardThreadIds, useChatCardPieces } from './chat-cards';
+import { useChatThreadRefs } from './ChatThreadRefs';
+import { ThreadInPlaceContext } from './thread-refs-context';
 import { rowThreadsOf } from './chat-thread-card-model';
 import { answerTasks, type ReplyThread } from '@open-walnut/reply-thread';
 import { shortenFileAboutLine } from '@/utils/thread-tree';
@@ -1643,6 +1645,8 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // Thread cards in the chat (experiment threads_chat_cards, chat-cards.tsx): the parts of the reply that answer threads as their cards.
   const cardPieces = useChatCardPieces(message, written, bodyText, plainReply && !laterPart);
   const cardIds = useCardThreadIds(cardPieces, rowThreadsOf(message));
+  // Threads of other tasks the reply names, as reference cards under it; a thread link opens here (experiment threads_ref_cards).
+  const refs = useChatThreadRefs({ role, text: bodyText, streaming: message.rawText !== undefined, lineThreads: useMemo(() => [lineThread, ...(wroteLines ?? [])].filter((t) => !!t), [lineThread, wroteLines]), cardIds, rowId: message.msgId ?? message.walnutMessageId, rowAt: timestamp, sessionId, contentRef });
   // Every hidden line not drawn in place goes after the words, once: the row is no plain reply
   // (a suggest card, a search answer, no words at all), no written reply places it yet, or a later
   // message's card lines joined the row since it was read. Walnut's own lines among them go into the
@@ -1754,6 +1758,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
         : isUser ? 'session-msg-user' : 'session-msg-assistant'}`}
       onContextMenu={(e) => rowMenu.open(e, undefined)}
     >
+      <ThreadInPlaceContext.Provider value={refs.open}>
       <div className="session-msg-content" ref={contentRef} onClick={handleContentClick}>
         {thinking && !answerOnly && <SessionThinking text={thinking} disclosureId={disclosureIds.thinking(message.msgId)} />}
         {/* Folded machine blocks first, then the human's words — the typed text
@@ -1809,11 +1814,12 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
         {bodyText && (lined && !isUser
           ? (
             <>
-              {lineThread && !cardIds?.has(lineThread.id) && <ReplyThreadLine thread={lineThread} side="answer" {...(lineTasks?.length ? { tasks: lineTasks } : {})} />}
-              {wroteLines?.filter((t) => !cardIds?.has(t.id)).map((t, i) => <ReplyThreadLine key={t.id} thread={t} side="answer" {...(!lineThread && i === 0 && lineTasks?.length ? { tasks: lineTasks } : {})} />)}
+              {lineThread && !cardIds?.has(lineThread.id) && !refs.drawn?.has(lineThread.id) && <ReplyThreadLine thread={lineThread} side="answer" {...(lineTasks?.length ? { tasks: lineTasks } : {})} />}
+              {wroteLines?.filter((t) => !cardIds?.has(t.id) && !refs.drawn?.has(t.id)).map((t, i) => <ReplyThreadLine key={t.id} thread={t} side="answer" {...(!lineThread && i === 0 && lineTasks?.length ? { tasks: lineTasks } : {})} />)}
             </>
           )
           : aboutIds.length > 0 && <AboutLine ids={aboutIds} />)}
+        {refs.list}
         {tools && tools.length > 0 && (() => {
           // CLI content order is prose first, tool_use blocks after — render
           // in that order. Merge consecutive generic tools into one "Ran 3
@@ -1878,6 +1884,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
           />
         )}
       </div>
+      </ThreadInPlaceContext.Provider>
       {attached}
       {rowMenu.state && (
         <ContextMenu
@@ -1896,7 +1903,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // Hidden parts in place (experiment chat_hidden_parts): the hints Walnut sent with his words, under them.
   const hintsLine = isUser && inPlace.on && !noHiddenLines && message.hints?.length
     ? <HiddenHintsFold hints={message.hints} disclosureId={disclosureIds.hints(message.walnutMessageId ?? message.msgId ?? message.timestamp)} /> : null;
-  const userLine = threadLine || hintsLine ? <>{threadLine}{hintsLine}</> : null;
+  const userLine = threadLine || hintsLine ? <ThreadInPlaceContext.Provider value={refs.open}>{threadLine}{hintsLine}</ThreadInPlaceContext.Provider> : null;
   const leadShown = !!riderSegments && !ridersFolded && !(personWords && !showAdded);
   // The notes after the words: the history places them in the fold of the turn they start
   // (SessionChatHistory `trailingFolded`); drawn here only when it did not.

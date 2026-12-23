@@ -3719,6 +3719,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/thread-parents-v1.js')).threadParentsV1Router)
   // Where a thread lives by its id alone, for a thread id link in text (experiment thread_id_links).
   app.use('/api/v1', (await import('./routes/thread-holder-v1.js')).threadHolderV1Router)
+  // Where several threads live at once, for a reply's reference cards (experiment threads_ref_cards).
+  app.use('/api/v1', (await import('./routes/thread-refs-v1.js')).threadRefsV1Router)
   // Seen marks of a node's thread cards (core/org/card-seen.ts): a mark never changes the thread.
   app.use('/api/v1', (await import('./routes/card-seen-v1.js')).cardSeenV1Router)
   // Topics: group chats of tasks, org nodes and people (core/topics/; experiment topics, 404 while off).

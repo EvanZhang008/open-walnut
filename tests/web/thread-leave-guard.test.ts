@@ -10,7 +10,7 @@
  *  - a patch passed as a variable (`.update(id, patch)`) in a file that holds a node's thread state
  *    (OrgThreadsState, useOrgThreads): what it writes cannot be read here, so it goes through
  *    `leave.patch` too; and a direct `patchOrgThread(...)` outside the API module and the store;
- *  - his words sent on a card (`onFollowUp(t.id, ...)`, `replyOnOrgThread(...)`): each inside the
+ *  - his words sent on a card (`onFollowUp(t.id, ...)`, `replyBelow(...)`): each inside the
  *    `send` of a `leave.words(...)`, or of a `leave.boxWords(...)` from one box's own field;
  *  - an answer a card holds (a letter's, a Board choice's, the task's held ask): the letter and choice
  *    answers get the card's `leave`, and a held ask's AskCard settles through `leave.answer(...)`.
@@ -121,11 +121,14 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
 
   it('every send of his words from a card is the send of a leave.words', () => {
     const bad: string[] = []
+    // The senders a surface hands its cards as onFollowUp: the card's own call of it is the one checked here.
+    const SENDERS = new Set(['web/src/components/org/thread-follow-up-send.ts'])
     for (const f of FILES) {
+      if (SENDERS.has(f)) continue
       const code = codeOf(f)
       // A box's own field (threads_box_input) sends through leave.boxWords: the same path, its box read as its Acknowledge reads it.
       const inside = calls(code, /\bleave\.(?:words|boxWords)\s*\(/g)
-      for (const c of calls(code, /\b(onFollowUp|replyOnOrgThread)\s*\(/g)) {
+      for (const c of calls(code, /\b(onFollowUp|replyOnOrgThread|replyBelow)\s*\(/g)) {
         if (c.name === 'onFollowUp' && !/^\s*t\.id\b/.test(c.args)) continue
         // The one write of a task-below card's words (`post`), itself called only inside the path (its decision's words, a message's Reply).
         const post = /const post = async \([\s\S]*?\n  };\n/.exec(code)

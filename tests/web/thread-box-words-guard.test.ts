@@ -152,6 +152,7 @@ const SURFACES: Record<string, string> = {
   'web/src/components/org/OrgThreads.tsx': 'the lists (in groups and flat): through useAckStay, the box greyed "Followed up" in place',
   'web/src/components/org/TopThread.tsx': 'the card above a chat, one card: no greyed cards; the box leaves in the plain close motion (no grey box)',
   'web/src/components/org/ThreadAskCard.tsx': 'a task row\'s card, one card: as the card above a chat',
+  'web/src/components/org/ThreadRefCard.tsx': 'a reference card in a chat or floating (threads_ref_cards), one card that stays: as the card above a chat',
 }
 
 describe('every surface with box fields says how his box words show', () => {
