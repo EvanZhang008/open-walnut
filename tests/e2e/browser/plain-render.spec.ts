@@ -5,12 +5,12 @@
  * Unicode, broken paragraphs. The browser's own parser is the judge, so this runs in a page; it
  * needs no app and no server data.
  */
-import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { PARAGRAPH_CLASS, plainRender } from '../../../web/src/utils/plain-render'
 
-const PURIFY = path.join(path.dirname(fileURLToPath(import.meta.resolve('dompurify'))), 'purify.min.js')
+// The app's own copy: the package is web/'s dependency, not the root's.
+const PURIFY = fileURLToPath(new URL('../../../web/node_modules/dompurify/dist/purify.min.js', import.meta.url))
 
 // Unicode, control and markup pieces as test data, written as escapes.
 const PIECES = ['alpha', 'Waiting on ', ' ', '  ', '\n', '\t', '\f', '.', ',', '"', "'", '`', '=', '/', '-', '\u4f60\u597d', '\u{1F600}', '\u200b', '\ufeff', '\u2028', '\u0001', '\u007f', '\u0085', '\ud800', '\\', '{{x}}', '${y}', ']]>', '--']
