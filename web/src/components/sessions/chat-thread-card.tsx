@@ -67,6 +67,7 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
+import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
 import { useWordsWritten } from '@/components/org/thread-words-held';
 import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
@@ -364,6 +365,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
           {drawnWords && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
+        {t && host && <TaskChips t={t} state={state} node={host.chat} />}
         {reply.sent}
         {decided && asksIt && t && Decision && host?.chat && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly={{ said: words }} />}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}

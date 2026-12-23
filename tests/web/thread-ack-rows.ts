@@ -74,7 +74,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     p: card('"has not answered yet"'),
     AgentText: card('Walnut\'s own line in place of a summary'),
     'org-thread-stand-in': card('the note under Walnut\'s own line'),
-    TaskChips: card('the tasks no answer names: a row read alone can change them'),
     ThreadApprovals: card('an approval its work waits on'),
     'org-thread-unread-toggle': card('the new answers\' fold line'),
     'org-thread-unread': card('the new answers, unfolded'),
@@ -180,6 +179,8 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-compact-ack': card('the combined box\'s own Acknowledge, drawn only while the card\'s own key does not read exactly its replies (compactOwnKey): his Acknowledge of another box can take it away, in his answer\'s card, held'),
   },
   'web/src/components/org/thread-fold.tsx': {
+    ThreadState: card('a folded line\'s state: left out on the line of a card he acknowledged whole, whose label stands there'),
+    FoldedStayLabel: card('"Acknowledged" with its Undo on the line of a card he acknowledged whole: drawn on that card\'s own line at his press'),
     'org-thread-folded-words': card('a folded line\'s subject and latest'),
     'org-thread-title': card('a folded line\'s subject'),
     'org-thread-undecided': card('a folded line\'s "Not decided yet" (threads_answer_before_ask): drawn by his question, never by his acknowledge'),

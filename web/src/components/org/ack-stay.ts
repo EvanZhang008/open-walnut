@@ -409,7 +409,7 @@ export function boxFollowed(m: AckStays, id: string, ackId: string | undefined):
  * That box of the card stands greyed in it (never in a card greyed whole: one grey, not two); with
  * `at` (the time the box shows), only as he saw it: the same entry filed anew since is live. Pure.
  */
-export function boxGreyed(m: AckStays, id: string, ackId: string | undefined, at?: string): boolean {
+export function boxGreyed(m: Pick<AckStays, 'stays'>, id: string, ackId: string | undefined, at?: string): boolean {
   const s = m.stays.get(id);
   if (!s || s.whole || !ackId || !s.boxes.has(ackId)) return false;
   const was = s.seen?.get(ackId);

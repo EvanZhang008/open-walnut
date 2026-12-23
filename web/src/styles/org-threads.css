@@ -133,6 +133,8 @@
   text-align: left; cursor: pointer;
 }
 .org-thread-task > .wn-fixed { margin-top: 4px; }
+/* "+ Task", first in the row: its own height beside a chip whose name wraps. */
+.org-thread-attach { flex: none; align-self: flex-start; }
 
 /* The answers he has not seen, under the summary: what each answers in one line, the answer folded. */
 .org-thread-unread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }

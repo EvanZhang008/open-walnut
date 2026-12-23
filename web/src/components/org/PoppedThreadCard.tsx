@@ -59,6 +59,7 @@ import { ThreadOptions } from './OrgInlineAnswer';
 import { HeldField } from './stay-said';
 import { useSeenAtPress } from './stay-seen';
 import { ThreadSentWords } from './ThreadSentWords';
+import { TaskChips } from './ThreadTaskChips';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
@@ -311,6 +312,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           {/* Its agent flagged its words as no longer holding (threads_organize): one line of why. */}
           <ThreadOutdated t={t} />
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{below.found ? below.title : 'The task below'} is not running now: your reply is kept and goes to it when it is back.</p>}
+          <TaskChips t={t} state={state} />
           {approvals}
           <ThreadSentWords t={t} owner={below.title} justSent={choiceHeld ? null : sent} />
           {shownFailure && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{shownFailure}</p>}

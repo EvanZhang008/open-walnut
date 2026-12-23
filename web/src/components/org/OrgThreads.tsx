@@ -119,7 +119,7 @@ import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneK
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import { useDoneKindSwitches } from './done-kind-switch';
-import { TaskChips } from './ThreadTaskChips';
+import { NO_CHIPS, TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { waitingOn } from '@/components/approvals/thread-approvals';
 import { CardsSoon, cardKey, useDrawnSoon, useStandIn } from './cards-soon';
@@ -563,7 +563,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {standIn && !live && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{standIn}</span>}
         </>))}
       {liveOwn && <LiveOwnRow t={t} />}
-      {chips.length > 0 && !known && <TaskChips ids={chips} tasks={tasks} />}
+      <TaskChips t={t} state={state} node={owner?.id} ids={known ? NO_CHIPS : chips} />
       {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx). Once, on the card in its own group: never again on its copy in Watching. */}
       {!copy && <ThreadApprovals t={t} all={all} tasks={tasks} state={state} />}
       {/* The card is its title and summary: the new answers fold behind one line until a click (2026-11-08, the user: "the history should all be collapsed unless I click to expand"). */}

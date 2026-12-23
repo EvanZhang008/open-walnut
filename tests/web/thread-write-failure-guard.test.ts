@@ -75,6 +75,8 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/CardAckAll.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/ThreadCompactBox.tsx': 'web/src/components/org/OrgThreads.tsx',
   'web/src/components/org/thread-reply-entries.tsx': 'web/src/components/org/thread-reply-entries.tsx',
+  // A task attached or dropped: a refused one is said in the open picker, over the rows he presses.
+  'web/src/components/org/ThreadTaskChips.tsx': 'web/src/components/org/ThreadTaskChips.tsx',
   'web/src/components/org/useThreadLayerMove.ts': 'web/src/components/org/OrgThreads.tsx',
   // The greyed list's own write (threads_ack_stays): passes his control on to the store unchanged.
   'web/src/components/org/useAckStay.tsx': 'web/src/components/org/OrgThreads.tsx',

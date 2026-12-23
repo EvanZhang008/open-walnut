@@ -77,6 +77,8 @@ export function optimistic(t: OrgThread, patch: OrgThreadPatch, rows: readonly O
   }
   // Its title or description he wrote on the card (thread-words-edit.tsx): no news, as the store keeps it (onlyWordsMoved).
   if (patch.title !== undefined || patch.description !== undefined) return { ...t, ...(patch.title !== undefined ? { title: patch.title, titled: true } : {}), ...(patch.description !== undefined ? { description: patch.description } : {}) };
+  // A task he attached to it or dropped (ThreadTaskChips.tsx).
+  if (patch.tasks || patch.add_tasks) return { ...t, tasks: [...new Set([...(patch.tasks ?? t.tasks ?? []), ...(patch.add_tasks ?? [])])] };
   if (patch.reopen) { const { closed: _c, ...rest } = t; return { ...rest, updatedAt: at }; }
   // One answer read (threads_reply_is_card): the server's own rule (core/org/thread-answer-ack.ts), drawn now.
   if (patch.ack_answer) { const acked = ackAnswerOn(t, patch.ack_answer, at, undefined, patch.ack_answer_at); return acked.ok ? { ...t, messages: acked.messages } : t; }

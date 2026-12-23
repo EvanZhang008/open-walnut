@@ -222,10 +222,26 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
   // A box his Follow up greyed ("Followed up") is drawn live too: his words a new box at the card's end
   // at once, the focus in its field, nothing above the box he pressed moving, the card growing below
   // (main's rule, review C2; the task owner's decision 2026-12-13 took back the 2026-12-10 hold of them).
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); if (!s) return t; if (placeOnly(s)) return s.undoOut || (t.closed && !s.row.closed && s.ownClose) ? s.row : t; if (s.whole) return greyedLive(t, s); const p = pictureOf(s); return p ? withLeft(p, t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row); });
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return s ? drawnRow(t, s) : t; });
   const have = new Set(rows.map((t) => t.id));
   for (const [id, s] of m.stays) { const p = have.has(id) ? null : heldRowOf(s); if (p) drawn.push(p); }
   return drawn;
+}
+
+/** What a stay's card draws of its live row, kept while both are the same objects: another card's press draws nothing in it (thread-item-same.ts). */
+const drawnRows = new WeakMap<Stay, { live: OrgThread; row: OrgThread }>();
+function drawnRow(t: OrgThread, s: Stay): OrgThread {
+  const kept = drawnRows.get(s);
+  if (kept?.live === t) return kept.row;
+  const row = rowOf(t, s);
+  drawnRows.set(s, { live: t, row });
+  return row;
+}
+function rowOf(t: OrgThread, s: Stay): OrgThread {
+  if (placeOnly(s)) return s.undoOut || (t.closed && !s.row.closed && s.ownClose) ? s.row : t;
+  if (s.whole) return greyedLive(t, s);
+  const p = pictureOf(s);
+  return p ? withLeft(p, t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row);
 }
 
 /**

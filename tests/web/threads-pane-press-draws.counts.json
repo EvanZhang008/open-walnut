@@ -168,67 +168,23 @@
         "Words": 1
       },
       "others": {
-        "AckStayLabel": 74,
-        "AgentText": 80,
-        "AtPressDrawn": 75,
-        "AtPressRoot": 75,
-        "BoxesGround": 20,
-        "BoxLine": 60,
-        "BoxStayLabel": 20,
-        "Bubble": 40,
-        "CardAckAll": 20,
-        "CardBoxMenu": 40,
-        "CardBoxRow": 40,
-        "CardDecisionBoxes": 15,
-        "CardField": 15,
-        "CardHeadName": 15,
-        "CardIdWordsOf": 15,
-        "CardStayLabel": 20,
-        "CardStayTools": 74,
-        "CardWords": 40,
-        "CardWriteFailure": 55,
-        "ChatInput": 15,
-        "ChatInputBody": 15,
-        "ClassicDrawingPad": 15,
-        "ClearKey": 20,
-        "ComposerAttachmentStrip": 15,
-        "ComposerCamera": 15,
-        "CopyableId": 15,
-        "CrashProbe": 15,
-        "DisclosureButton": 20,
-        "DisclosureChevron": 20,
-        "DrawingPad": 15,
-        "FieldNote": 15,
-        "Fold": 40,
-        "FoldStayHead": 74,
-        "FollowUp": 15,
-        "HisOwnWords": 40,
-        "LiveWhen": 40,
-        "MenuCaret": 15,
-        "MicButton": 15,
-        "NoticeClose": 15,
-        "OrgThreadSnooze": 15,
-        "RegionErrorBoundary": 15,
-        "ReplyComposer": 15,
-        "RowWords": 40,
-        "StayLabel": 94,
-        "StayWord": 20,
-        "ThreadApprovals": 20,
-        "ThreadCard": 15,
-        "ThreadCardBoxes": 15,
-        "ThreadDescriptionRow": 20,
-        "ThreadIdMark": 15,
-        "ThreadItem": 15,
+        "AckStayLabel": 64,
+        "AtPressDrawn": 5,
+        "AtPressRoot": 5,
+        "BoxLine": 5,
+        "BoxStayLabel": 10,
+        "CardAckAll": 5,
+        "CardStayLabel": 5,
+        "CardStayTools": 64,
+        "ClearKey": 10,
+        "DisclosureButton": 5,
+        "DisclosureChevron": 5,
+        "FoldStayHead": 64,
+        "StayLabel": 74,
+        "StayWord": 10,
+        "ThreadApprovals": 5,
         "ThreadLayerMenu": 177,
-        "ThreadOutdated": 15,
-        "ThreadParentLine": 15,
-        "ThreadReplyDescription": 40,
-        "ThreadState": 20,
-        "ThreadSweepFoot": 15,
-        "ThreadTitle": 15,
-        "ThreadTools": 15,
-        "TopicThreadBadge": 15,
-        "Words": 40
+        "ThreadState": 5
       },
       "otherCards": 59,
       "page": {
@@ -523,30 +479,6 @@
       "why": "the card's title, drawn with its own internal id out (threads_one_card), and pressed to rename it"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > others > CardIdWordsOf",
-      "from": 0,
-      "to": 15,
-      "why": "the card takes its own internal id out of its words (threads_one_card): one small part per card"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > others > FieldNote",
-      "from": 0,
-      "to": 15,
-      "why": "the card's one reply field says under it where his words go (threads_box_input)"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > others > HisOwnWords",
-      "from": 0,
-      "to": 60,
-      "why": "his own messages are drawn as he wrote them, outside the part that takes ids out"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > others > ThreadTitle",
-      "from": 0,
-      "to": 15,
-      "why": "the card's title, drawn with its own internal id out (threads_one_card), and pressed to rename it"
-    },
-    {
       "at": "acknowledge all of a card > card > CardIdWordsOf",
       "from": 0,
       "to": 3,
@@ -633,19 +565,19 @@
     {
       "at": "acknowledge a card's last box, five cards greyed > others > BoxStayLabel",
       "from": 0,
-      "to": 20,
+      "to": 10,
       "why": "a greyed box's label reads the list's Clear all itself, so a box not greyed draws nothing for it"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > ClearKey",
       "from": 0,
-      "to": 20,
+      "to": 10,
       "why": "a greyed box offers Clear all in its own label, not only a card greyed whole"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > StayWord",
       "from": 0,
-      "to": 20,
+      "to": 10,
       "why": "a greyed box's word is its own part beside its Clear all key"
     },
     {
@@ -819,26 +751,20 @@
     {
       "at": "acknowledge a card's last box, five cards greyed > others > BoxLine",
       "from": 0,
-      "to": 60,
+      "to": 5,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > DisclosureButton",
       "from": 0,
-      "to": 20,
+      "to": 5,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
     },
     {
       "at": "acknowledge a card's last box, five cards greyed > others > DisclosureChevron",
       "from": 0,
-      "to": 20,
+      "to": 5,
       "why": "a message with nothing left for him is drawn as one grey line with its own fold key (the one-line message): these parts draw with their card in place of the open box, whose own counts fell"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > others > ThreadDescriptionRow",
-      "from": 0,
-      "to": 20,
-      "why": "an open card draws its Description row, or the Add description key where it would stand: one part for each card that draws"
     },
     {
       "at": "acknowledge all of a card > card > AskFoldLine",

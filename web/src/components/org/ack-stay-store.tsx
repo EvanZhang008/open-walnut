@@ -18,7 +18,7 @@
  * Outside a list: none greyed.
  */
 import { createContext, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { NO_STAYS, cardGreyed, type AckStays } from './ack-stay';
+import { NO_STAYS, cardGreyed, type AckStays, type Stay } from './ack-stay';
 
 export interface AckStaysStore { get: () => AckStays; subscribe: (fn: () => void) => () => void }
 
@@ -39,8 +39,8 @@ export function useAckStaysStore(m: AckStays): AckStaysStore {
   return box.store;
 }
 
-/** What one card reads of its list's greyed set: `select` returns a primitive, so the card draws again only when it changed. */
-export function useAckStaysOf<T extends string | number | boolean | null | undefined>(select: (m: AckStays) => T): T {
+/** What one card reads of its list's greyed set: `select` returns a primitive, or the card's own record (one object till it changes), so the card draws again only when it changed: never as another card's press moves the list's timer. */
+export function useAckStaysOf<T extends string | number | boolean | Stay | null | undefined>(select: (m: AckStays) => T): T {
   const store = useContext(AckStaysStoreContext);
   const read = () => select(store.get());
   return useSyncExternalStore(store.subscribe, read, read);

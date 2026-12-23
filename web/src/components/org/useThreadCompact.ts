@@ -32,7 +32,7 @@ import type { CardBox } from './thread-card-boxes-model';
 import { boxGreyed } from './ack-stay';
 import { COMPACT_FAILED_WORDS, NO_COMPACT_MENU, UNDO_COMPACT_FAILED_WORDS, UNDO_COMPACT_NOTHING_WORDS, UNDO_COMPACT_STALE_WORDS, compactFoldOf, compactMenuOf, compactRunWords, latchNext, type CompactFold, type CompactLatch, type CompactMenu } from './thread-compact-model';
 import { UNREACHED_WORDS, type WriteFailure } from './thread-write-failure';
-import { useAckStaysFor } from './ack-stay-store';
+import { useAckStaysOf } from './ack-stay-store';
 import { ThreadCardId } from './useLeaveCard';
 
 /**
@@ -92,7 +92,7 @@ const NO_SHARED: ReadonlySet<string> = new Set();
 export function useThreadCompact(t: OrgThread, open: readonly Box[], x: { node?: string; ground: RefObject<Element | null> }): CompactFold<OrgThreadMessage> | null {
   const on = useExperimental(COMPACT_ID);
   const card = useContext(ThreadCardId);
-  const stays = useAckStaysFor(t.id);
+  const stay = useAckStaysOf((m) => m.stays.get(t.id));
   const { node, ground } = x;
   // Nothing changes under his eyes (latchNext says why): kept for this drawing of the card, so a list
   // opened again draws what is stored. The latch is state, moved only by a drawing React kept: a
@@ -126,7 +126,7 @@ export function useThreadCompact(t: OrgThread, open: readonly Box[], x: { node?:
   const parts = useMemo(() => (on ? partsOfBoxes(forRules(t), open) : NO_PARTS), [on, t, open]);
   // The server's one rule for a record that is drawn (compactDrawnOf), on the record this card shows.
   const drawn = useMemo(() => compactDrawnOf(parts, shown ?? undefined, true), [parts, shown]);
-  const fold = useMemo(() => compactFoldOf(open, drawn, (a) => boxGreyed(stays, t.id, a.id, a.at)), [open, drawn, stays, t.id]);
+  const fold = useMemo(() => compactFoldOf(open, drawn, (a) => boxGreyed({ stays: new Map(stay ? [[t.id, stay]] : []) }, t.id, a.id, a.at)), [open, drawn, stay, t.id]);
   // The card of a task below draws its boxes by its own rules (its decision box, a completed task's
   // reasons: PoppedThreadCard.tsx), the server by those of the thread's own card, on the record where
   // it lives: it offers Compact only where both take the same replies, so a press never asks for what

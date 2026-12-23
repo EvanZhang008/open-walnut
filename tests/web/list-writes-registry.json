@@ -204,9 +204,10 @@
       },
       "components/tasks/AdoptWorkerFlyout.tsx": {
         "handlers": [
-          "pick"
+          "pick",
+          "rowNote"
         ],
-        "what": "checks once more, against the list on screen, that the row he picked can still be adopted, then writes by id through the store (reparentTask, which works from the store's own rows). A row that stopped being a candidate while he typed in the flyout's search passes the check, and the server decides"
+        "what": "rowNote only names a row's leader. pick checks once more, against the list on screen, that the row he picked can still be adopted, then writes by id through the store (reparentTask, which works from the store's own rows). A row that stopped being a candidate while he typed in the flyout's search passes the check, and the server decides"
       },
       "components/tasks/PhoneTaskDetailHead.tsx": {
         "handlers": [

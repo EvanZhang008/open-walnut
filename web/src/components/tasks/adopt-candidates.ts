@@ -56,14 +56,28 @@ function stamp(t: Task): number {
 /** Candidates for `leaderId`, filtered by `query` (title, project, id prefix), newest first. */
 export function adoptCandidates(tasks: readonly Task[], leaderId: string, query = ''): Task[] {
   const excluded = adoptExclusions(tasks, leaderId);
-  const q = query.trim().toLowerCase();
   return tasks
-    .filter((t) => !excluded.has(t.id) && !isDoneTask(t))
-    .filter((t) => !q
-      || t.title.toLowerCase().includes(q)
-      || orgDisplayTitle(t).toLowerCase().includes(q)
-      || (t.project ?? '').toLowerCase().includes(q)
-      || projectDisplayName(t.project).toLowerCase().includes(q)
-      || t.id.toLowerCase().startsWith(q))
+    .filter((t) => !excluded.has(t.id) && !isDoneTask(t) && taskMatches(t, query))
     .sort((a, b) => stamp(b) - stamp(a));
+}
+
+/** Whether the filter's words are in a task's title or project, or start its id. */
+function taskMatches(t: Task, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  return !q
+    || t.title.toLowerCase().includes(q)
+    || orgDisplayTitle(t).toLowerCase().includes(q)
+    || (t.project ?? '').toLowerCase().includes(q)
+    || projectDisplayName(t.project).toLowerCase().includes(q)
+    || t.id.toLowerCase().startsWith(q);
+}
+
+/**
+ * The tasks a thread may be attached to, filtered as above: `first` (attached when the picker opened,
+ * finished ones too, so each can be dropped), then the open tasks, newest first. Never `owner`, whose thread it is.
+ */
+export function attachCandidates(tasks: readonly Task[], owner: string | undefined, first: ReadonlySet<string>, query = ''): Task[] {
+  return tasks
+    .filter((t) => (first.has(t.id) || (t.id !== owner && !isDoneTask(t))) && taskMatches(t, query))
+    .sort((a, b) => Number(first.has(b.id)) - Number(first.has(a.id)) || stamp(b) - stamp(a));
 }

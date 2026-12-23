@@ -9,7 +9,7 @@ import { ACK_WORD, CLEAR_ALL_WORD, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, RE
 import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { AckReopenContext, AckUndoContext, useStayClear } from './useAckStay';
-import { useAckStaysFor } from './ack-stay-store';
+import { useAckStaysFor, useAckStaysOf } from './ack-stay-store';
 import type { StayClear } from './ack-stay-release';
 import { typedOf } from './stay-sent';
 import { nodeCloseWords } from './node-close-stay';
@@ -29,7 +29,9 @@ import { focusLabel, ownLabelIn } from './ack-stay-focus';
  * the foot's flow there and its word gives way to its check mark (thread-ack-stay.css, "A box's foot").
  */
 export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean } {
-  const m = useAckStaysFor(threadId);
+  // Only a box the stay greys, or whose label is the card's, reads the stay: the others draw nothing as each press moves its end.
+  const mine = useAckStaysOf((all) => boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
+  const m = useAckStaysFor(mine ? threadId : '');
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
   const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);

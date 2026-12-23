@@ -269,6 +269,9 @@ export interface OrgThreadPatch {
   unack?: { at: string; boxes?: string[] };
   /** Replies acknowledged by name: only these are read (core/org/thread-requests-write.ts actOnNamed). */
   ack_replies?: Array<{ req: number; node?: string; name: string }>;
+  /** The tasks attached to it, all of them (replaces the list); `add_tasks`: these beside the ones it has. */
+  tasks?: string[];
+  add_tasks?: string[];
   reopen?: boolean;
   /** An ISO time it comes back at, or '' to take the snooze off. */
   snooze?: string;
