@@ -70,7 +70,6 @@ const TABLE: Record<string, Row> = {
   'PATCH /sessions/:id/queue/:messageId': { offline: 'leader', why: 'a queued message lives in the Mac\'s queue until it is sent' },
   'DELETE /sessions/:id/queue/:messageId': { offline: 'leader', why: 'a queued message lives in the Mac\'s queue until it is sent' },
   'PATCH /sessions/:id': { offline: 'journal', kind: 'session-meta' },
-  'POST /sessions/:id/current-prompt': { offline: 'agent' },
   'POST /sessions/:id/terminate': { offline: 'leader', why: LEADER_SESSION },
   'POST /sessions/:id/restart': { offline: 'leader', why: LEADER_SESSION },
   'POST /sessions/:id/retry': { offline: 'leader', why: LEADER_SESSION },

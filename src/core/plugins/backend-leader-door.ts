@@ -34,7 +34,7 @@ export type BackendLeaderRoute = (call: { from: BackendCaller; pluginId: string;
 /** The largest request a route takes: a plugin's write (a task, a note) is far below it. */
 export const BACKEND_LEADER_MAX_BODY = 1024 * 1024
 
-interface RouteEntry { route: BackendLeaderRoute; settles: boolean; asks: boolean }
+interface RouteEntry { route: BackendLeaderRoute; settles: boolean; asks: boolean; ofHost: boolean }
 
 const routes = new Map<string, RouteEntry>()
 
@@ -43,10 +43,12 @@ const routes = new Map<string, RouteEntry>()
  * or reads an op the caller began (it sends and writes nothing), so the host P ran on may still call it.
  * `asks`: it only tells the calling host something about itself (where P is placed for it now) and acts on
  * nothing, so any host link may call it (a machine whose lease stopped P runs nothing of P to be held on).
+ * `ofHost`: it is about the calling host's own sessions and no plugin (`pluginId` is ''), so the route itself
+ * checks what it answers against `from`.
  */
-export function registerBackendLeaderRoute(name: string, route: BackendLeaderRoute, opts: { settles?: boolean; asks?: boolean } = {}): () => void {
+export function registerBackendLeaderRoute(name: string, route: BackendLeaderRoute, opts: { settles?: boolean; asks?: boolean; ofHost?: boolean } = {}): () => void {
   if (!/^[a-z][a-z0-9/-]*$/.test(name)) throw new Error(`bad plugin backend route name: ${name}`)
-  const entry = { route, settles: opts.settles === true, asks: opts.asks === true }
+  const entry = { route, settles: opts.settles === true, asks: opts.asks === true, ofHost: opts.ofHost === true }
   routes.set(name, entry)
   return () => { if (routes.get(name) === entry) routes.delete(name) }
 }
@@ -103,14 +105,19 @@ export async function answerBackendLeader(from: BackendCaller | undefined, metho
   try { body = await read() } catch (err) {
     return { status: (err as { status?: number }).status ?? 400, json: { error: err instanceof Error ? err.message : String(err) } }
   }
+  if (route.ofHost) return run(route, { from, pluginId: '', body })
   let pluginId: string
   try { pluginId = validatePluginId(typeof body.pluginId === 'string' ? body.pluginId : '') } catch (err) {
     return { status: 400, json: { error: err instanceof Error ? err.message : String(err) } }
   }
   const refused = backendCallerRefusal(from, pluginId)
   if (refused && !route.asks && !(route.settles && backendRecordOf(pluginId)?.host === from.hostKey)) return { status: 403, json: { error: refused, code: 'not_placed_here' } }
+  return run(route, { from, pluginId, body })
+}
+
+async function run(route: RouteEntry, call: Parameters<BackendLeaderRoute>[0]): Promise<BackendLeaderAnswer> {
   try {
-    return await route.route({ from, pluginId, body })
+    return await route.route(call)
   } catch (err) {
     return { status: 500, json: { error: err instanceof Error ? err.message : String(err) } }
   }

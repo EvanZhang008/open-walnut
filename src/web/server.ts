@@ -1726,6 +1726,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       installedPlugins: () => ((hostReplicaFront?.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.reportInstalledPlugins === true ? readInstalledCode() : null),
     })
     const front = hostReplicaFront
+    // What this host asks its leader about its own sessions (core/sessions/leader-prompt.ts).
+    {
+      const [{ createBackendLeaderClient, setHostLeaderClient }, { PLUGIN_BACKEND_PURPOSE }] = await Promise.all([import('../replica/backend-leader-client.js'), import('../lib/plugin-backend-names.js')])
+      setHostLeaderClient(createBackendLeaderClient({
+        open: () => front.link.openStream('primary', PLUGIN_BACKEND_PURPOSE),
+        linked: () => front.link.linkState() === 'following',
+      }))
+    }
     if (hasCapability('host-local-calls')) {
       const [{ createLocalCalls }, { leaderAnswers }] = await Promise.all([import('../replica/local-calls.js'), import('../core/server-role.js')])
       front.answerLocalCalls(createLocalCalls({
@@ -7723,6 +7731,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   publishFeatureNodes()
   installCalendarEventForwarder()
 
+  // A host's service asks for the current prompt of the sessions it runs, plugins loaded or not.
+  if (!isFollower()) (await import('../core/sessions/leader-prompt-door.js')).installHostPromptAsk()
+
   // -- Load integration plugins --
   try {
     // A leader switch's trial start loads no plugin (its trial column): a plugin's own code may send outward.
@@ -9095,6 +9106,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     ws.setRpcGate(null)
     ws.setConnectEvent(null)
     const front = hostReplicaFront
+    ;(await import('../replica/backend-leader-client.js')).setHostLeaderClient(null)
     await shutdownStep('host replica front', () => front.stop())
     hostReplicaFront = null
     ;(await import('../replica/notes-source.js')).installReplicaNotesSource(null)

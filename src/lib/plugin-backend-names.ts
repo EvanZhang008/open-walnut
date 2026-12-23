@@ -21,6 +21,8 @@ export const BACKEND_OP_PATH = '/host-api/plugin-backend/op'
 
 /** On the leader's backend door (backend-leader-door.ts): every route starts so. */
 export const BACKEND_LEADER_PREFIX = '/plugin-backend/'
+/** On the same door, for no plugin: what a host's service asks about its own sessions (core/sessions/leader-prompt-door.ts). */
+export const HOST_CURRENT_PROMPT_ASK = 'host/current-prompt'
 
 /**
  * The op id of one outward send of a placed plugin, as both ends and the write permission know it:

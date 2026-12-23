@@ -122,8 +122,6 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   { method: 'GET', pattern: '/api/v1/sessions/:id/transcript', cls: 'local', local: 'session', away: 'read' },
   { method: 'POST', pattern: '/api/v1/sessions/:id/messages', away: 'host-write' },
   { method: W, pattern: '/api/v1/sessions/:id/messages', away: 'needs-leader', why: 'session_writes_need_mac' },
-  // A host's own session asks for its current prompt, which only the leader builds (core/sessions/leader-prompt.ts).
-  { method: 'POST', pattern: '/api/v1/sessions/:id/current-prompt', away: 'needs-leader', why: 'session_writes_need_mac' },
   // A phone's file for a session, one chunk at a time (session-upload-v1.ts): the Mac relays it to the host.
   { method: 'PUT', pattern: '/api/v1/sessions/:id/uploads/:uploadId', away: 'needs-leader', why: 'session_writes_need_mac' },
   // A file for a message with no session yet (a new session's first words): it lands on the Mac.

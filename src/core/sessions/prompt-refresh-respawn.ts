@@ -296,14 +296,22 @@ export class PromptRefreshRespawn {
     const rec = await this.deps.getSession(sessionId);
     const boundary = rec?.lastCompactUuid;
     if (!rec || !boundary || rec.promptRefresh?.compactUuid === boundary) return 'decided';
-    const task = rec.taskId ? await this.deps.getTask(rec.taskId) : null;
-    if (!task || task.phase === 'COMPLETE') return 'task-complete';
+    const held = rec.taskId ? await this.deps.getTask(rec.taskId) : null;
+    if (held?.phase === 'COMPLETE') return 'task-complete';
     await this.deps.refreshInputs();
     // Built here on the leader; a host's own service asks it (leader-prompt.ts).
     const here = promptRefreshable(rec);
     const asked = !here && this.deps.leaderPrompt && respawnableShape(rec) ? await this.deps.leaderPrompt(rec) : undefined;
     // Not decided while the leader is away: a later quiet turn end asks again. Old hooks wait for nobody.
     if (asked === null && !this.deps.hooksBehind(rec)) return 'leader-away';
+    // A host's copy may not hold the task: the leader said whether it is open.
+    const task = held ?? (asked?.open && rec.taskId ? { id: rec.taskId, phase: 'IN_PROGRESS' } as Task : null);
+    if (!task) {
+      // Never silent: 2026-12-23 a lead stood on a worker's prompt for a day behind this exit.
+      log.session.info('prompt refresh: respawn skipped', { sessionId, taskId: rec.taskId, why: 'task-not-here' });
+      return 'task-not-here';
+    }
+    if (asked?.open === false) return 'task-complete';
     const prompts = here || !!asked;
     const folder = here && await this.deps.folderDue(rec, task);
     const hooks = this.deps.hooksBehind(rec);

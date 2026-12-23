@@ -6,7 +6,7 @@
  * decides (the leader's refusal or the away write port's answer comes back as it is).
  */
 import { describe, expect, it } from 'vitest'
-import { createHostSessionPort, StartBundles, type OwnApi } from '../../../src/core/session-channel/host-port.js'
+import { createHostSessionPort, StartBundles, type HostSessionPortOptions, type OwnApi } from '../../../src/core/session-channel/host-port.js'
 import { isNeedsLeaderError } from '../../../src/core/replication/needs-leader.js'
 import type { SessionPort } from '../../../src/core/sessions/session-port.js'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
@@ -65,13 +65,13 @@ function fakeApi(answer: (method: string, path: string, body: unknown, sid: stri
   return { api, seen }
 }
 
-function port(over: { api?: OwnApi | null; sessionOfTask?: (t: string) => string | null; bundles?: StartBundles } = {}) {
+function port(over: { leaderAsk?: HostSessionPortOptions['leaderAsk']; api?: OwnApi | null; sessionOfTask?: (t: string) => string | null; bundles?: StartBundles } = {}) {
   const f = fakeBase()
   const renames: string[] = []
   const drops: string[][] = []
   const bundles = over.bundles ?? new StartBundles()
   const p = createHostSessionPort({
-    hostKey: HOST, bundles, api: async () => over.api ?? null, base: f.base,
+    hostKey: HOST, bundles, api: async () => over.api ?? null, base: f.base, ...(over.leaderAsk ? { leaderAsk: over.leaderAsk } : {}),
     sessionOfTask: over.sessionOfTask ?? (() => 'sid-run-1'),
     onRename: (a, b) => renames.push(`${a}>${b}`), onDrop: (s) => drops.push(s),
   })
@@ -227,14 +227,14 @@ describe('launch and messages', () => {
 
 describe('the current prompt of a resume', () => {
   it('is asked of the leader, never built from this host\'s copy (2026-12-22)', async () => {
-    const { api, seen } = fakeApi(() => ({ status: 200, body: { fresh: 'the leader\'s prompt', debtBytes: 5000, otherRole: true } }))
-    const { p } = port({ api })
+    const seen: unknown[] = []
+    const { p } = port({ leaderAsk: async (body) => { seen.push(body); return { status: 200, body: { fresh: 'the leader\'s prompt', debtBytes: 5000, otherRole: true } } } })
     const { freshResumePrompt } = await p.recovery.loadPromptRefresh()
     const record = { claudeSessionId: 'sid-run-1', taskId: 'task-1', appliedAppendSystemPrompt: 'stored' } as SessionRecord
     expect(await freshResumePrompt(record, Date.now(), undefined, { decided: true })).toBe('the leader\'s prompt')
-    expect(seen).toEqual([{ method: 'POST', path: '/api/v1/sessions/sid-run-1/current-prompt', body: { prompt: 'stored', decided: true }, sid: 'sid-run-1' }])
-    // No API yet: the stored prompt stays.
-    const none = await port({ api: null }).p.recovery.loadPromptRefresh()
+    expect(seen).toEqual([{ sessionId: 'sid-run-1', prompt: 'stored', decided: true }])
+    // No link yet: the stored prompt stays.
+    const none = await port({ leaderAsk: async () => null }).p.recovery.loadPromptRefresh()
     expect(await none.freshResumePrompt(record)).toBeNull()
   })
 })

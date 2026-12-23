@@ -80,3 +80,14 @@ export function setBackendLeaderClient(c: BackendLeaderClient | null): void {
 export function backendLeaderClient(): BackendLeaderClient | null {
   return client
 }
+
+let hostClient: BackendLeaderClient | null = null
+
+/** The same way to the leader for what this host asks about its own sessions: on every host replica, plugins placed here or not. */
+export function setHostLeaderClient(c: BackendLeaderClient | null): void {
+  hostClient = c
+}
+
+export function hostLeaderClient(): BackendLeaderClient | null {
+  return hostClient
+}

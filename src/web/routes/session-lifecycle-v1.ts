@@ -34,7 +34,7 @@
 import { logRouteError } from './route-error-log.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
-import { isCompanion, isFollower } from '../../core/server-role.js'
+import { isCompanion } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
 import { relayControlAction, sendV1Error as sendError, v1ErrorCode } from './v1-control-relay.js'
 import { isImageAttachError } from './images.js'
@@ -391,26 +391,6 @@ sessionLifecycleV1Router.get('/sessions/:id/thread-ai-calls', async (req: Reques
     res.json({ calls: threadAiCallCounts(sessionId) })
   } catch (err) {
     next(err)
-  }
-})
-
-/** A host's own service asks for the current prompt of a session it runs (core/sessions/leader-prompt.ts). It only builds one: the session and its row stay as they are. */
-sessionLifecycleV1Router.post('/sessions/:id/current-prompt', async (req: Request, res: Response, next: NextFunction) => {
-  const sessionId = validSid(req, res)
-  if (!sessionId) return
-  try {
-    const ask = (req.body ?? {}) as Partial<import('../../core/sessions/leader-prompt.js').LeaderPromptAsk>
-    if (typeof ask.prompt !== 'string' || !ask.prompt) { sendError(res, 400, 'bad_request', 'prompt is required'); return }
-    if (isFollower()) { sendError(res, 503, 'needs_leader', 'Only the leader builds a session\'s prompt'); return }
-    const [{ getSessionByClaudeId }, { listTasksByIds }, { answerLeaderPrompt, NO_PROMPT_MOVE }] = await Promise.all([
-      import('../../core/session-tracker.js'), import('../../core/task-manager.js'), import('../../core/sessions/leader-prompt.js'),
-    ])
-    const row = await getSessionByClaudeId(sessionId)
-    const [task] = row?.taskId ? await listTasksByIds([row.taskId]) : []
-    if (!row || !task) { res.json(NO_PROMPT_MOVE); return }
-    res.json(await answerLeaderPrompt(row, task, ask as import('../../core/sessions/leader-prompt.js').LeaderPromptAsk))
-  } catch (err) {
-    await sendLocalError(res, next, err)
   }
 })
 

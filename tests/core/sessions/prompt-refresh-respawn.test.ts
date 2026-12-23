@@ -319,8 +319,8 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
     // A lead on a dev host became a Pure leader while it ran and kept the worker's prompt and hooks at every compaction.
     process.env.WALNUT_HOST_SERVER = '1'
     try {
-      const run = async (answer: { fresh: string | null; debtBytes: number; otherRole: boolean } | null) => {
-        const h = harness({ hooksBehind: () => false, leaderPrompt: vi.fn(async () => answer) })
+      const run = async (answer: { fresh: string | null; debtBytes: number; otherRole: boolean; open?: boolean } | null, over: Partial<PromptRefreshRespawnDeps> = {}) => {
+        const h = harness({ hooksBehind: () => false, leaderPrompt: vi.fn(async () => answer), ...over })
         await h.pr.onTurnEnd(SID)
         await h.fireAll()
         return h
@@ -338,6 +338,14 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
       const away = await run(null)
       expect(away.deps.respawn).not.toHaveBeenCalled()
       expect(away.get()!.promptRefresh).toBeUndefined()
+      // 2026-12-23: the lead's task was not in the host's copy, which read as completed. The leader says whether it is open.
+      const move = { fresh: 'the leader prompt', debtBytes: 900, otherRole: true }
+      const unheld = await run({ ...move, open: true }, { getTask: async () => null })
+      expect(unheld.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: false, prompt: 'the leader prompt' })
+      for (const open of [false, undefined]) {
+        const h = await run({ ...move, open }, { getTask: async () => null })
+        expect(h.deps.respawn).not.toHaveBeenCalled()
+      }
     } finally { delete process.env.WALNUT_HOST_SERVER }
   })
 

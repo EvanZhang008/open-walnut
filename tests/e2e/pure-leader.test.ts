@@ -21,6 +21,10 @@ import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-pure-leader'))
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
+import { duplexPair } from 'node:stream'
+import { acceptBackendLeaderStream } from '../../src/core/plugins/backend-leader-door.js'
+import { askOverLink } from '../../src/core/sessions/leader-prompt.js'
+import { createBackendLeaderClient, setHostLeaderClient } from '../../src/replica/backend-leader-client.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
@@ -109,10 +113,18 @@ describe('Pure leader on a task', () => {
   })
 
   it('a host that runs the session asks for its prompt: a worker\'s prompt on a Pure leader comes back as the leader\'s', async () => {
+    // The host's own client over a byte stream into the leader's real door: no part of the way is faked (2026-12-23: the
+    // unit tests faked the call, and on a real host every ask was answered 503 by the host itself).
+    await updateSessionRecord(SID, { host: 'devbox' })
+    const linkFrom = (hostKey: string) => createBackendLeaderClient({
+      linked: () => true,
+      open: async () => { const [near, far] = duplexPair(); acceptBackendLeaderStream({ hostKey, machineId: null }, far); return near },
+    })
     const ask = async (prompt: string, extra: Record<string, unknown> = {}) => {
-      const res = await fetch(`${base}/api/v1/sessions/${SID}/current-prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, ...extra }) })
-      expect(res.status).toBe(200)
-      return await res.json() as { fresh: string | null; debtBytes: number; otherRole: boolean }
+      setHostLeaderClient(linkFrom('devbox'))
+      const res = await askOverLink({ sessionId: SID, prompt, ...extra })
+      expect(res!.status).toBe(200)
+      return res!.body as { fresh: string | null; debtBytes: number; otherRole: boolean; open?: boolean }
     }
     const behind = await ask(spawnedOff, { decided: true })
     expect(behind.otherRole).toBe(true)
@@ -120,7 +132,12 @@ describe('Pure leader on a task', () => {
     expect(behind.fresh).toContain(HEAD)
     expect(behind.fresh).not.toContain('do the work with your own tools')
     const now = await ask(behind.fresh!, { decided: true })
-    expect(now).toMatchObject({ otherRole: false, debtBytes: 0 })
+    expect(now).toMatchObject({ otherRole: false, debtBytes: 0, open: true })
+    // Another host is told nothing of it.
+    setHostLeaderClient(linkFrom('otherbox'))
+    expect((await askOverLink({ sessionId: SID, prompt: spawnedOff }))!.status).toBe(403)
+    setHostLeaderClient(null)
+    await updateSessionRecord(SID, { host: undefined })
   })
 
   it('off again: the block leaves and a session spawned on hears it is gone', async () => {

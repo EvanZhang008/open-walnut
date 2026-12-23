@@ -206,6 +206,8 @@ export interface HostSessionPortOptions {
   hostKey: string
   bundles: StartBundles
   api: () => Promise<OwnApi | null>
+  /** How it asks the leader for a session's current prompt (default: over its link). */
+  leaderAsk?: import('../sessions/leader-prompt.js').LeaderAsk
   /** The session of this host that runs `taskId`, for a task write made on its behalf. */
   sessionOfTask?(taskId: string): string | null
   /** Before the store renames: the emitter expects it (host-emitter.ts expectRename). */
@@ -328,11 +330,11 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
 
   /** The current prompt is the leader's to build: a resume or a respawn asks it, and stays on the stored one without it. */
   const promptRefresh = async (): Promise<PromptRefreshPort> => {
-    const [local, { askLeaderPrompt }] = await Promise.all([base.recovery.loadPromptRefresh(), import('../sessions/leader-prompt.js')])
+    const [local, { askLeaderPrompt, askOverLink }] = await Promise.all([base.recovery.loadPromptRefresh(), import('../sessions/leader-prompt.js')])
     return {
       missingResumePrompt: local.missingResumePrompt,
       freshResumePrompt: async (record, _now, facts, opts) =>
-        (await askLeaderPrompt(o.api, record as Parameters<typeof askLeaderPrompt>[1], facts ?? record.promptCache, opts))?.fresh ?? null,
+        (await askLeaderPrompt(o.leaderAsk ?? askOverLink, record as Parameters<typeof askLeaderPrompt>[1], facts ?? record.promptCache, opts))?.fresh ?? null,
     }
   }
 

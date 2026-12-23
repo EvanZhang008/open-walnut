@@ -4,7 +4,7 @@
  * stored one. It asks the leader, which builds it as for a session of its own machine.
  *
  *   host: a compaction's quiet end (prompt-refresh-respawn.ts) or a cold resume (freshResumePrompt)
- *     ──► POST /api/v1/sessions/:id/current-prompt  { prompt it holds, cache facts, ... }
+ *     ──► its link to the leader, HOST_CURRENT_PROMPT_ASK (leader-prompt-door.ts)  { sessionId, prompt it holds, cache facts, ... }
  *     ◄── { fresh, debtBytes, otherRole }   judged by the same rules (prompt-refresh.ts)
  *
  * Why (2026-12-22): a lead on a dev host had become a Pure leader while it ran. Its process still held the
@@ -37,9 +37,11 @@ export interface LeaderPromptAnswer {
   debtBytes: number;
   /** The process started as another role than the task has now (hooksOfOtherRole). */
   otherRole: boolean;
+  /** The task is still open: a host's copy may not hold it (2026-12-23: a lead's did not, which read as completed). */
+  open?: boolean;
 }
 
-/** Nothing to move to: also what an older leader's 404 reads as. */
+/** Nothing to move to: also what the 404 of a leader older than the ask reads as. */
 export const NO_PROMPT_MOVE: LeaderPromptAnswer = { fresh: null, debtBytes: 0, otherRole: false };
 
 /**
@@ -58,16 +60,28 @@ export async function answerLeaderPrompt(row: SessionRecord, task: Task, ask: Le
     lastCompactUuid: ask.lastCompactUuid, promptRefresh: ask.promptRefresh,
   } as SessionRecord;
   if (!promptRefreshable(record as RefreshRecord)) return NO_PROMPT_MOVE;
+  const { isOrgEnabled, isOrgNode } = await import('../org/org-enabled.js');
+  if (isOrgNode(task) && !(await isOrgEnabled())) return NO_PROMPT_MOVE;
   await (await import('./prompt-inputs.js')).refreshPromptInputs();
   const fresh = await freshResumePrompt(record, now, ask.promptCache, { decided: !!ask.decided });
-  return { fresh, debtBytes: promptDebtBytes(record, task), otherRole: hooksOfOtherRole(record, task) };
+  return { fresh, debtBytes: promptDebtBytes(record, task), otherRole: hooksOfOtherRole(record, task), open: task.phase !== 'COMPLETE' };
 }
 
-type AskApi = { request(method: 'POST', path: string, body: unknown, opts: { sid: string | null }): Promise<{ status: number; body: unknown }> };
+/** One ask over this host's link to the leader; null where there is no link yet. */
+export type LeaderAsk = (body: LeaderPromptAsk & { sessionId: string }) => Promise<{ status: number; body: unknown } | null>;
+
+/** The real one: never this server's own API, which answers its own calls and forwards none. */
+export const askOverLink: LeaderAsk = async (body) => {
+  const [{ hostLeaderClient }, { HOST_CURRENT_PROMPT_ASK }] = await Promise.all([import('../../replica/backend-leader-client.js'), import('../../lib/plugin-backend-names.js')]);
+  const client = hostLeaderClient();
+  if (!client) return null;
+  const { status, json } = await client.call(HOST_CURRENT_PROMPT_ASK, body as unknown as Record<string, unknown>, LEADER_PROMPT_WAIT_MS);
+  return { status, body: json };
+};
 
 /** On a host: ask the leader. Null while it is away or did not answer in time (ask again later). */
 export async function askLeaderPrompt(
-  api: () => Promise<AskApi | null>,
+  leader: LeaderAsk,
   record: RefreshRecord & Pick<SessionRecord, 'claudeSessionId'>,
   facts: PromptCacheFacts | undefined,
   opts: { decided?: boolean; answers?: () => boolean } = {},
@@ -76,24 +90,22 @@ export async function askLeaderPrompt(
   if (!stored || !record.taskId || record.lane) return NO_PROMPT_MOVE;
   const answers = opts.answers ?? (await import('../server-role.js')).leaderAnswers;
   if (!answers()) return null;
-  const own = await api();
-  if (!own) return null;
-  const ask: LeaderPromptAsk = {
-    prompt: stored, ...(facts ? { promptCache: facts } : {}), ...(record.lastCompactUuid ? { lastCompactUuid: record.lastCompactUuid } : {}),
+  const ask = {
+    sessionId: record.claudeSessionId, prompt: stored, ...(facts ? { promptCache: facts } : {}), ...(record.lastCompactUuid ? { lastCompactUuid: record.lastCompactUuid } : {}),
     ...(record.promptRefresh ? { promptRefresh: record.promptRefresh } : {}), ...(opts.decided ? { decided: true } : {}),
   };
   // Said each time: a session that stays on another role's prompt unseen is what this is for.
   const missed = (why: number | string) => log.session.warn('leader prompt: not given, the session stays on its stored prompt for now', { sessionId: record.claudeSessionId, taskId: record.taskId, why });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), LEADER_PROMPT_WAIT_MS); timer.unref?.(); });
-  const res = await Promise.race([own.request('POST', `/api/v1/sessions/${encodeURIComponent(record.claudeSessionId)}/current-prompt`, ask, { sid: record.claudeSessionId }).catch(() => null), late])
+  const res = await Promise.race([leader(ask).catch(() => null), late])
     .finally(() => clearTimeout(timer));
   if (!res) { missed('no answer'); return null; }
-  // A leader older than this route.
+  // A leader older than this ask.
   if (res.status === 404) return NO_PROMPT_MOVE;
   const b = res.body as Partial<LeaderPromptAnswer> | null;
   if (res.status !== 200 || !b || typeof b.debtBytes !== 'number') { missed(res.status); return null; }
-  return { fresh: typeof b.fresh === 'string' && b.fresh ? b.fresh : null, debtBytes: b.debtBytes, otherRole: b.otherRole === true };
+  return { fresh: typeof b.fresh === 'string' && b.fresh ? b.fresh : null, debtBytes: b.debtBytes, otherRole: b.otherRole === true, ...(typeof b.open === 'boolean' ? { open: b.open } : {}) };
 }
 
 /** A resume waits on this: a leader slower than it leaves the session on its stored prompt. */

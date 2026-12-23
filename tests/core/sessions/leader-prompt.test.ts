@@ -8,7 +8,10 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-leader-prompt'))
 
 import { _resetPureLeaderForTesting, setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
-import { NO_PROMPT_MOVE, askLeaderPrompt, hooksOfOtherRole, LEADER_PROMPT_WAIT_MS } from '../../../src/core/sessions/leader-prompt.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { setHostLeaderClient } from '../../../src/replica/backend-leader-client.js'
+import { NO_PROMPT_MOVE, askLeaderPrompt, askOverLink, hooksOfOtherRole, LEADER_PROMPT_WAIT_MS } from '../../../src/core/sessions/leader-prompt.js'
 import { log } from '../../../src/logging/index.js'
 import { defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { promptDebtBytes, MIN_REFRESH_DEBT_BYTES } from '../../../src/core/sessions/prompt-refresh.js'
@@ -36,7 +39,7 @@ describe('a process of another role', () => {
 })
 
 describe('asking the leader', () => {
-  const api = (status: number, body: unknown) => async () => ({ request: async () => ({ status, body }) })
+  const api = (status: number, body: unknown) => async () => ({ status, body })
   const ask = (a: Parameters<typeof askLeaderPrompt>[0], answers = true) => askLeaderPrompt(a, rec('stored'), undefined, { answers: () => answers })
 
   it('takes its answer', async () => {
@@ -61,12 +64,26 @@ describe('asking the leader', () => {
 
   it('never asks while the leader is away, and never holds a resume on a slow one', async () => {
     const request = vi.fn()
-    expect(await ask(async () => ({ request }), false)).toBeNull()
+    expect(await ask(request, false)).toBeNull()
     expect(request).not.toHaveBeenCalled()
     vi.useFakeTimers()
-    const slow = ask(async () => ({ request: () => new Promise<never>(() => {}) }))
+    const slow = ask(() => new Promise<never>(() => {}))
     await vi.advanceTimersByTimeAsync(LEADER_PROMPT_WAIT_MS)
     expect(await slow).toBeNull()
+  })
+
+  it('goes over the link to the leader, never to this server\'s own API, which forwards nothing (2026-12-23: 101 asks, 101 times 503)', async () => {
+    setHostLeaderClient(null)
+    expect(await askOverLink({ sessionId: 'sid-1', prompt: 'p' })).toBeNull()
+    const sent: unknown[] = []
+    setHostLeaderClient({ call: async (route, body) => { sent.push([route, body]); return { status: 200, json: { fresh: null } } } })
+    expect(await askOverLink({ sessionId: 'sid-1', prompt: 'p' })).toEqual({ status: 200, body: { fresh: null } })
+    expect(sent).toEqual([['host/current-prompt', { sessionId: 'sid-1', prompt: 'p' }]])
+    setHostLeaderClient(null)
+    // The write port alone may call this server's own API: its rows are kept there while the leader is away.
+    const dir = path.resolve(__dirname, '../../../src')
+    const users = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts') && /\bselfOwnApi\b/.test(fs.readFileSync(path.join(dir, f), 'utf8')))
+    expect(users.sort()).toEqual(['core/session-channel/host-boot.ts', 'core/session-channel/host-port.ts'])
   })
 
   it('has nothing to ask for a session with no prompt, no task, or a lane', async () => {
