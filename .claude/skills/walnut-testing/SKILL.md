@@ -14,7 +14,7 @@ For the layered pipeline (which tier to run when), see
 ## Run the cheap layer (start here)
 
 ```bash
-bun run test:quick          # the fast files (~2,250), the default
+bun run test                # the tests of your change, about a minute: the default
 bun run test:focus <path>   # one file/dir, 0.3-30s
 bun run test:baseline       # ⭐ the honest verdict: fails ONLY on NEW failures
 bun run test:pre-commit     # maps your diff to the affected tiers

@@ -5,7 +5,7 @@ description: The requirements every change the user can see in Walnut must meet 
 
 # Walnut UI requirements
 
-Read this before you plan a UI change, and check every rule again before you land it. Each rule is
+Read this before you plan a UI change. Each rule is
 one sentence; the example under it is a real incident from the user's own use. The implementation
 detail lives elsewhere and is linked, never copied: [web/src/AGENTS.md](../../../web/src/AGENTS.md)
 (invariants, menus and overlays), the `walnut-web-frontend` skill (how the SPA works), and the root
@@ -24,7 +24,7 @@ detail lives elsewhere and is linked, never copied: [web/src/AGENTS.md](../../..
 
 1. **Never drop an existing feature: before you change a card or panel, list everything it has now (buttons, text, links, replies, states, inputs, shortcuts), and after the change check each one is still there and still works.**
    Example (2026-11-20): after a thread card was redesigned, the user's reply on it vanished from the card and never reached the task.
-2. **Walk the core flows again before every release, on a copy of the user's data, and add a test for each.**
+2. **Walk the core flows again right after every release, on a copy of the user's data, and add a test for each.**
    Example (2026-11-20): replying inside a card, pressing Acknowledge and switching tabs broke in builds that had passed their own new tests.
 
 ## States, tabs and words
@@ -78,15 +78,16 @@ the Mac app, the phone). When in doubt, take the simpler, rounder, quieter one.
 
 ## Proof and shipping
 
-21. **Proof is a Playwright video recorded on a Linux dev host on a copy of the user's data, at the window size and with the flags he uses, at least 1280 px wide, slow enough to see each step and its result.**
+21. **Proof is a Playwright video, made after the change is live and never holding it, recorded on a Linux dev host on a copy of the user's data, at the window size and with the flags he uses, at least 1280 px wide, slow enough to see each step and its result.**
     Example (2026-11-20): a demo on toy fixtures looked good while the real product with real data looked bad.
 22. **One task ships one thing; when many asks pile onto one task, split them and land them one at a time.**
     Example (2026-11-20): one task carried the Needs you card's new look, one-decision paging and the full-window expand fix at once, so each slipped behind the others.
 23. **Report to the user briefly, with pictures or GIFs instead of long text.**
     Example (2026-11-20): after long reports the user asked for an image or a GIF in place of a long block of text, with the answer to his question at the top.
 
-## Before you land
+## Before you land, and after
 
-Go through this list for the change: every item of rule 1 checked, the core flows of rule 2 walked,
-rules 14 to 20 held on every screen you touched (and nothing restyled that the user did not ask about, rule 4),
-the video of rule 21 watched by you frame by frame, and, after it is live, the one-line note to the user in its thread (rule 4).
+Before: every item of rule 1 the change touches checked, and rules 14 to 20 held on the screens you
+touched (nothing restyled that the user did not ask about, rule 4), in the one real use of the
+feature the root AGENTS.md asks for. After it is live: the core flows of rule 2, the video of rule
+21 watched by you frame by frame, and the one-line note to the user in its thread (rule 4).

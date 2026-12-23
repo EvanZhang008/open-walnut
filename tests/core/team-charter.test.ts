@@ -43,7 +43,7 @@ describe('the charter itself', () => {
       /What you cannot see, or a collision with another team's work, goes to the task that owns it or to your lead, who decides it and never passes it up/,
       /The user's word counts wherever Walnut's record shows they said it \(task_history rows with sentBy "person", only their personText, or a thread message they wrote\)/,
       /never ask them to say it again\. Permission prompts, and approval rules that name a step/,
-      /Testing and review scale with the change: a small one \(a revert to what production ran, CSS or copy, a few lines of no new logic\) runs only the tests it touches \(in Chromium; WebKit only for an engine bug\) and its owner reads its own diff; a medium one adds its test groups and one review agent; only a large or risky one \(user data, concurrency, security, permissions, outward sends, process lifecycle on a host, a migration\) gets the full suite and an independent review\./,
+      /Ship fast: write it, run only the tests it touches \(in Chromium; WebKit only for an engine bug\), have an agent really use it once to see that it works, one review, then ship at once\. The big tests, the full walk on a copy of the user's data and the video come after it is live and never hold it\. A revert or a change of copy, CSS or docs needs no agent: its owner reads the diff\. A change that stops processes or touches user data or permissions ships only after the tests it touches passed\. A look or feature new to the user is shown to them first, while the rest goes on\. Only a blocker brings another review: one reviewer on the fix, 3 rounds at most, and only the user's own words raise that\./,
       /A coding task never starts in plan mode unless the user asks for a plan/,
       /A project lead assigns work, coordinates across teams and unblocks; it reads a team's work only when an outcome looks wrong\. Main sets direction with the user; it does not review implementation details\./,
       /send one only when the receiver must act on it\./,
@@ -219,8 +219,8 @@ describe('review round cap and wrong-chat forwarding', () => {
 
   it('the charter ends review at a round with no blocker and runs long tests once on the final version', () => {
     // 2026-12-21: tasks treated the cap as the goal: 3 rounds, 4 reviewers a round, the whole test layer after each.
-    expect(TEAM_CHARTER).toMatch(/Review ends at the first round with no blocker; later rounds are one reviewer on the fix;/)
-    expect(TEAM_CHARTER).toMatch(/Long tests run once, on the final version\./)
+    expect(TEAM_CHARTER).toMatch(/Only a blocker brings another review: one reviewer on the fix, 3 rounds at most/)
+    expect(TEAM_CHARTER).toMatch(/come after it is live and never hold it\./)
   })
 
   it('the charter forwards a misplaced message instead of asking the user to resend it (tests/core/misplaced-message-rule.test.ts)', () => {

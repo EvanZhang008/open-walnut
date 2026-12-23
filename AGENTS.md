@@ -127,7 +127,7 @@ says "Walnut server", never `daemon` (`tests/docs/one-name-walnut-server.test.ts
 bun install && bun run build      # server → dist/ ; cd web && bun x vite build for the SPA
 bun run test                      # DEFAULT: the tests of your change, about a minute
 bun run test:focus <path>         # one module
-bun run test:land                 # what the land check runs
+bun run test:land                 # every test the change needs, before a pull request
 bun run test:pre-commit           # maps your diff to the affected tiers
 bun run test:baseline             # fails only on failures not in tests/setup/known-failures.json
 ```
@@ -141,8 +141,9 @@ noise; rerun the file alone and attribute before acting. **Never raise the local
 ## E2E-First Development
 
 - **At the start of development, actually invoke `/plan-develop-test-verify-review-commit`**; if it is not available, say so and meet this section instead. A docs-only or config-only change is verified by its real effect, with no browser.
-- **List the acceptance scenarios before writing code; the main agent owns the final result**: it walks the user's flow itself on the final build. A subagent's report, a type check, a started test run or a deploy never replaces that. While anything fails or still runs, report progress, never done.
-- **Testing and review scale with the change.** Small (a revert, CSS, copy, docs, a few dozen lines with no new branch): the one or two tests it touches, read your own diff, deploy. Medium (new logic in one area): its test groups, the touched flow in Playwright, one review agent on a mid-size model. Large (any trigger, or across subsystems): the scenario matrix, `test:pre-commit`, an independent review on the strongest model. Triggers: user data or storage formats, a migration, concurrency, security, permissions or credentials, an outward send, process lifecycle on a host, deploy or release scripts, the frozen `/api/v1` or older clients.
+- **Ship fast; nothing artificial waits** (2026-12-23): write it, run only the tests it touches, have an agent really use the feature once in an isolated Walnut to see that it works, one review, then land at once. The big tests, the full walk on a copy of real data and the video come after it is live and never hold it; a red one is fixed forward or reverted.
+- A revert or a change of copy, CSS or docs: its owner reads the diff and lands, no agent. A change that stops processes or touches user data (a migration included) or permissions lands only after the tests it touches passed. A look or feature the user has not seen is shown to them first, while the rest goes on.
+- The main agent reads the evidence of that real use, not only a summary, and looks at live prod itself before it says done.
 - **A bug fix covers the whole class, with a guard test** that fails when a new member of the class appears; it is fixed only when it works on the data that showed it, in the user's own engine when the bug depends on the engine.
 - **Browser checks run in Chromium; WebKit only for an engine-dependent bug** (scrolling, painting, layout, focus, input, media), on a Linux dev host (`PW_WEBKIT=1 bun x playwright test <spec> --project webkit`), never as a test run on the Mac. The Mac gets a short read-only look at live prod after the land. Only MediaRecorder specs (`stt-*`, `voice-*`) and macOS-font layouts run on the Mac, in its :3457 queue.
 - **NEVER** commit a UI change without Playwright verification; **NEVER** use `page.goto()`: real UI clicks. Sessions render in two surfaces on Home: scope locators to `.main-page-session-column`.

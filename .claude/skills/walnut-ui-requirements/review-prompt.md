@@ -4,14 +4,14 @@ Every design or UI result goes through this review before the user sees it (2026
 "have some quality ensure agent", "ask that session to have some sol quality assure"). The task
 that made the change starts ONE independent subagent on GPT-6.2 Sol (Agent tool, `subagent_type:
 "sol"`), gives it the prompt below with the blanks filled, and fixes what it finds before handing
-the result on. Report the three scores with the result. A score under 8 on any line, or any
-blocker, means fix and review again (at most 3 rounds, then fix once more and hand it on with the
+the result on. Report the three scores with the result. Fix what it finds;
+only a blocker means another review (at most 3 rounds, then fix once more and hand it on with the
 open items named).
 
 What the reviewer needs, as absolute paths (it starts with no context):
 
 - screenshots of the changed view at the user's window size, light theme, at least 1280 px wide;
-  a video when the change moves (hover, expand, paging, a send);
+  a short clip when the change moves (hover, expand, paging, a send);
 - screenshots of the views right next to it (the same panel, the other kind of card in the same
   list), so it can compare;
 - the diff (`git diff <base>...HEAD -- web/src > <task dir>/review.diff`);

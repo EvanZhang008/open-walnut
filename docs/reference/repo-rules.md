@@ -287,7 +287,7 @@ bun run build                 # Build server → dist/
 cd web && bun x vite build    # Build React SPA
 cd web && bun x vite          # Frontend hot reload (:5173, proxies to :3456)
 bun run test                  # ⭐ DEFAULT (= test:local): the tests of your change, about a minute
-bun run test:land             # what the land check runs: every test the change needs, a few minutes
+bun run test:land             # every test the change needs, a few minutes: before a pull request
 bun run test:quick            # the whole quick tier, ~3,200 files
 bun run test:ci               # Everything CI runs: quick, slow, e2e, frontend, one after another
 ```
@@ -299,10 +299,10 @@ Full details: [Testing pipeline](./docs/reference/testing-pipeline.md).
 | Layer | Command | Time | When |
 |---|---|---|---|
 | L0 local | `bun run test` (`test:local`) | about 1 min | every code change: the change's own tests, fast importers, scan tests |
-| Land | `bun run test:land` | a few min | before a land (the land check runs it): every test the change needs, to the end |
+| Land | `bun run test:land` | a few min | before a pull request: every test the change needs, to the end (a land runs no tests) |
 | L1 quick | `bun run test:quick` | ~10 min at 8 workers | a change that reaches far; the push gate runs it |
 | L2 focus | `bun run test:focus <path>` | 0.3 to 30s | one module |
-| L3 pre-commit | `bun run test:pre-commit` | 1 to 6 min | before a larger commit: maps your diff → affected tiers |
+| L3 pre-commit | `bun run test:pre-commit` | 1 to 6 min | when you want it: maps your diff → affected tiers |
 | L4 CI | GitHub Actions, automatic | free | every push/PR |
 | L5 live | `bun run test:live:cloud` / `test:live:daemon` | ~25s / ~2min | cross-machine feature sign-off: zero mocks, real cloud→bridge→CLI; asserts the CLI's actual reply. Mock-green ≠ working (2026-08-07: live layer's first run caught a spawn race no mock can reproduce) |
 
@@ -320,40 +320,30 @@ acceptance bar instead; never claim it was invoked. A docs-only or config-only c
 by its real effect; do not start a browser for a change with no UI.
 
 **List the acceptance scenarios before writing code; the main agent owns the final result.**
-Tests cover the real usage path and data density of the target UI, plus the relevant edge,
-concurrency, failure and recovery paths; say why any of them does not apply. Pick the browser
+Before the ship: the scenarios the change touches. After it: the real data density, and the relevant
+edge, concurrency, failure and recovery paths. Pick the browser
 engine by what the bug is about (2026-11-12, the user: "why try it in webkit just in chrome is
 fine"): Playwright in Chromium for everything, WebKit only for a bug that depends on the engine
 (scrolling, painting, layout, focus, input, media).
 
 **WebKit acceptance runs on a Linux dev host, never as a test run on the Mac** (2026-11-12: at load 358, five UI tasks sat in the Mac's :3457 queue waiting for WebKit). Browser checks run in Chromium; a bug in the Mac app's web pages that depends on the engine (scrolling, painting, layout, focus, input, media) is accepted with Playwright's WebKit (its Linux build of the same engine, headless: `PW_WEBKIT=1 bun x playwright test <spec> --project webkit`) on a Linux dev host, never the Mac a person uses. After the land, the Mac gets only a short read-only look at live prod in the Mac app: no fixture server, no test run. Only what Linux WebKit cannot show runs on the Mac, one at a time in its :3457 queue: the MediaRecorder specs (`stt-*`, `voice-*`, Linux WebKit has no MediaRecorder) and a layout that differs only in macOS fonts. A task's placement never keeps it on the Mac for WebKit.
 
-**The main agent does the key steps and checks the evidence itself.** Subagents may help, but
-their reports, a simple text sample, a type check, a test run that has only started, or a
-successful deploy never replace walking the user's flow. After a fix, rerun the original repro
-and the related regressions, and confirm you verified the final build. While anything still
-fails, a key scenario is untested, or a background test is still running, report progress or the
-blocker, never done. When a tool cannot show a screenshot, say so; never call a DOM check a visual
-review.
+**Ship fast; nothing artificial waits** (2026-12-23, the user on tests: "it shoudln't blck the goping online", and all waiting down to "almost zero"; it replaces the three sizes of 2026-11-02). One flow for every change:
 
-**Testing and review scale with the change, not with the process** (2026-11-02, the user: "the review should be scale based on the actually scale of the code"; a one-minute `git revert` of a full-screen change then ran Chromium and Linux WebKit specs and a review agent for 30 minutes). Pick the tier before testing and name it in one line; any escalation trigger moves a change up, whatever its size:
+1. Write it.
+2. Run only the tests it touches, in Chromium (WebKit only for an engine bug, on a Linux dev host). A real failure is fixed; a run stuck in a queue or timed out is not waited for.
+3. An agent really uses the feature once in an isolated Walnut and sees that it works; a bug is walked on the path that showed it. The main agent reads that evidence, not only a summary.
+4. One review, at the same time as step 3. Only a blocker brings another round, one reviewer on the fix.
+5. Land at once.
+6. After it is live: the main agent looks at prod itself, then the big tests, the full walk on a copy of real data and the video. A red one is fixed forward or reverted.
 
-| Tier | What counts | Run | Skip |
-|---|---|---|---|
-| Small | a revert to a state production already ran; CSS, copy, docs or config text only; a few dozen lines with no new branch or state | the one or two tests or specs that touch it, in Chromium (WebKit only when the bug depends on the engine, on a Linux dev host); the owner reads its own diff; deploy; a short video when it is visible | the full quick tier, `test:pre-commit`, other browser engines, a review agent, an HTML explainer |
-| Medium | new logic in one area, a few files, no trigger | the affected test groups (`test:focus`, or `test:pre-commit` for its tiers) and the touched flow in Playwright in Chromium (WebKit only for an engine-dependent bug); one review agent on a mid-size model | the whole suite, a second engine unless the change is engine-specific |
-| Large | any trigger, or a change across subsystems | the full flow below: scenario matrix, `test:pre-commit`, the engines the change reaches, an independent review on the strongest model | nothing |
+Exceptions: a revert or a change of copy, CSS or docs needs no agent, its owner reads the diff; a change that stops processes or touches user data (a migration included) or permissions lands only after the tests it touches ran and passed; a look or feature the user has not seen is shown to them first, while the rest goes on. A bug fix still adds its guard test. When a tool cannot show a screenshot, say so; never call a DOM check a visual review.
 
-Triggers: user data or storage formats, a migration, concurrency (locks, queues, ordering), security, permissions or credentials, an outward send, the session daemon or process lifecycle, the deploy or release scripts, the frozen `/api/v1` contract or older clients. A failing test in a lower tier is fixed and rerun alone; it moves the change up only when the failure shows the change reaches further than its tier said. A bug fix still adds its guard test in every tier.
-
-- Bug fix: Playwright repro → fix → verify same flow → commit
 - **A bug fix covers the whole class, with a guard test** (2026-10-29: three bugs reported fixed came back the same day; each first fix covered only the known case, a fixed list of note types, one of 29 components with the same render mistake). Name the class the bug belongs to, fix every member, and add a test that fails when a NEW member of the class appears (enumerate the members from the source, as the ratchets here do), not only one for the case that was reported.
 - **A bug is fixed when it works on the data that showed it.** Against the real data of the report; a green test on a fixture is not that proof. A bug that depends on the engine (scrolling, painting, layout, focus, input, media) is checked in the user's own engine too: the Mac app's WKWebView (WebKit acceptance on a Linux dev host, then the read-only look at live prod in the app) or the phone build.
-- Feature: define E2E scenarios → implement → build → Playwright verify → commit
 - Test UI changes as a real user with Playwright; for load bugs, test `/` and the reported URL 5× and report worst full-load time/errors.
 - **NEVER** commit UI changes without Playwright verification
 - **NEVER** use `page.goto()`: use real UI clicks (SPA navigation)
-- Use `/verify` after implementation
 
 ### Playwright runs are machine-wide serialized (don't fight the gate)
 
