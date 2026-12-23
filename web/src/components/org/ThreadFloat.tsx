@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { landOnDecision } from './land-on-decision';
 import '@/styles/top-thread-row.css';
 
 /** The most the floating card takes of the window's height: it never fills the screen (rule 8). */
@@ -42,6 +43,11 @@ export function ThreadFloat({ id, testId, anchorRef, boundsRef, width, threadId,
   useLayoutEffect(() => {
     if (placed) floatRef.current?.focus({ preventScroll: true });
   }, [placed]);
+  // Each card he pages to starts at its own top, or at what he decides (land-on-decision.ts).
+  useLayoutEffect(() => {
+    const box = floatRef.current;
+    return placed && box ? landOnDecision(box) : undefined;
+  }, [placed, threadId]);
   // The card's own menus (Snooze) are layers of their own above this one, so a press in them is never
   // outside, and their Escape is theirs. A field of the card (its reply box, with its @ and / lists)
   // takes Escape first; only one it leaves unclaimed closes the card (OrgSettingsMenu.tsx, the same rule).

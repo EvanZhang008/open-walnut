@@ -314,10 +314,11 @@ for (const two of [false, true]) {
     expect(await full()).toMatch(words)
     const rowHeight = await heightOf(row)
     const check = async (label: string, wide: number) => {
+      // The row settles a frame after the column's width.
+      await rowFits(row, panel)
       const parts = await widths(row)
       console.log(`[top-row] ${two ? 'two' : 'one'} decision(s) at ${wide}: ${JSON.stringify(parts)} short=${await key.getAttribute('data-short')}`)
       // Nothing cut or pushed out: the pager, the key and Show all whole and inside the row.
-      await rowFits(row, panel)
       expect(await key.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'the key whole').toBe(true)
       // The key still says a decision waits elsewhere: its dot, its words as its name and tooltip when short.
       await expect(key.locator('.top-thread-dot.is-needs')).toBeVisible()

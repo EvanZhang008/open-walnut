@@ -35,6 +35,15 @@ const HEAD = ':scope > .org-thread-head, :scope > .ask-card > .ask-card-question
 /** The card's own words in sight, at least, over its pinned row (px). */
 const WORDS_OVER = 140;
 const footOf = (card: HTMLElement): HTMLElement[] => Array.from(card.querySelectorAll<HTMLElement>(FOOT));
+
+/** What of a card stays pinned over its words now: how tall its head is there, and where its last rows start (the window's px; none: Infinity). */
+export function pinnedOf(card: HTMLElement): { head: number; foot: number } {
+  const pinned = (el: HTMLElement) => el.offsetWidth > 0 && getComputedStyle(el).position === 'sticky';
+  return {
+    head: Math.max(0, ...[...card.querySelectorAll<HTMLElement>(HEAD)].filter(pinned).map((el) => el.offsetHeight)),
+    foot: Math.min(Infinity, ...footOf(card).filter(pinned).map((el) => el.getBoundingClientRect().top)),
+  };
+}
 const watched = new WeakMap<Element, HTMLElement>();
 const changed = new Set<HTMLElement>();
 let sizes: ResizeObserver | undefined;

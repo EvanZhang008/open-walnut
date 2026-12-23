@@ -1,0 +1,116 @@
+/**
+ * The card the one row above a chat floats (cards mode, top-thread-row.spec.ts) shows what he decides
+ * first (2026-12-23, his own data at 1440 x 900: it opened on his old messages, the question and its
+ * choices past its end). A decision over four long unread answers: opened, paged to and at a phone's
+ * width, its question and first choice are in sight; the old talk is a scroll up, and stays where he
+ * scrolled. Invented harbour data.
+ */
+import fs from 'node:fs'
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { pinPageFlags } from './page-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { pickCards } from './chat-cards-mode-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Top float ${STAMP}`
+const SHOTS = process.env.TOP_FLOAT_SHOTS
+const made: string[] = []
+const lead = { task: '' }
+const FLAGS = ['top_thread', 'threads_chat_cards', 'threads_one_card', 'threads_modes', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays', 'threads_keys_below', 'threads_box_input', 'threads_conversation_status', 'chat_glass_edges']
+
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+const LETTER = 'th-00000000fc01'
+const PLAIN = 'th-00000000fc02'
+const ASK = 'TF2_ASK May I send this letter to all 38 guests of the north pier today?'
+const ASK2 = 'TF2_ASK2 What do we call the new pier?'
+const WHY = 'The power is off on Thursday from nine to noon, so the shore supply stops and the guests with fridges need to know a day ahead. '
+const ROWS = Array.from({ length: 12 }, (_v, n) => ({
+  role: n % 2 === 0 ? 'user' : 'assistant', msgId: `tq-${n}`, timestamp: at(90 - n),
+  text: n % 2 === 0 ? `TF2_ROW ${n}: how does the pier stand?` : `The tide is out at ${n}; the boats lie still. TF2_LAST`,
+}))
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Harbour ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  const old = (id: string, k: number) => ({ id: `tm-${id.slice(3, -2)}${k}a`, at: at(200 - k), text: `Older question ${k} about the pier?`, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(150), answer: { text: `Older answer ${k}. ${WHY}`, at: at(199 - k), sid: MOCK_SESSION_ID } })
+  const threads = [
+    {
+      id: LETTER, title: `Letter to the north pier ${STAMP}`, titled: true, state: 'needs', ask: ASK, askId: 'ak-00000000fc01', latest: 'The letter is ready; 38 guests', reply: WHY.repeat(9), replyAt: at(4),
+      createdAt: at(210), updatedAt: at(4), needsAt: at(4),
+      options: ['Send it to all 38 now', 'Only the 12 with a boat that day', 'Change a sentence first', 'Tomorrow at nine', 'Do not send it'].map((label, k) => ({ id: `o-${k}`, label, detail: `Option ${k + 1} of five`, ...(k === 0 ? { recommended: true } : {}) })),
+      messages: [1, 2, 3, 4].map((k) => { const { readAt: _read, ...unread } = old(LETTER, k); return { ...unread, answer: { ...unread.answer, text: `Older answer ${k}. ${WHY.repeat(4)}` } } }),
+    },
+    {
+      id: PLAIN, title: `A name ${STAMP}`, titled: true, state: 'needs', ask: ASK2, askId: 'ak-00000000fc02', reply: WHY.repeat(3), replyAt: at(6), createdAt: at(210), updatedAt: at(6), needsAt: at(6),
+      messages: [old(PLAIN, 5)],
+    },
+  ]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+})
+
+test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: `${SHOTS}/${name}.png` })
+}
+
+for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
+  test(`${width} x ${height}: the floating card opens at its question and choices, also when he pages to it`, async ({ page }) => {
+    await pinPageFlags(page, FLAGS)
+    await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+    const hist = await open(page)
+    await waitForWs(page)
+    await expect(hist).toContainText('TF2_LAST', { timeout: 60_000 })
+    const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+    await pickCards(page, panel)
+    await page.setViewportSize({ width, height })
+    const top = panel.getByTestId('top-thread')
+    await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
+    if ((await top.getAttribute('data-thread-id')) !== LETTER) await top.getByTestId('top-thread-prev').click()
+    await top.getByTestId('top-thread-row-title').click()
+    const float = page.locator('.top-row-float')
+    const question = float.getByTestId('org-thread-decision-question'), choice = float.getByTestId('org-answer-option').first()
+    // What he sees there is the thing itself, not the card's pinned head or its last rows over it.
+    const onTop = (l: Locator) => expect.poll(() => l.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return [r.top + 3, r.top + r.height / 2, r.bottom - 3].map((y) => el.contains(document.elementFromPoint(r.left + 12, y)))
+    })).toEqual([true, true, true])
+    const asked = async (words: string) => {
+      await expect(question).toContainText(words)
+      await expect(question).toBeInViewport({ ratio: 1 })
+      const [q, f] = [(await question.boundingBox())!, (await float.boundingBox())!]
+      expect(q.y).toBeGreaterThanOrEqual(f.y - 1)
+      expect(q.y + q.height).toBeLessThanOrEqual(f.y + f.height + 1)
+      await onTop(question)
+    }
+    await asked(ASK)
+    await shot(page, `${width}-open`)
+    // There is old talk over it: without the landing this says nothing.
+    expect(await float.evaluate((el) => el.scrollTop)).toBeGreaterThan(200)
+    if (width > 390) await onTop(choice)
+    await top.getByTestId('top-thread-next').click()
+    await asked(ASK2)
+    await top.getByTestId('top-thread-prev').click()
+    await asked(ASK)
+    // He scrolls to the old talk: it stays there.
+    await float.hover()
+    await page.mouse.wheel(0, -5_000)
+    await expect.poll(() => float.evaluate((el) => el.scrollTop)).toBe(0)
+    await page.setViewportSize({ width, height: height - 20 })
+    await expect.poll(() => float.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+  })
+}

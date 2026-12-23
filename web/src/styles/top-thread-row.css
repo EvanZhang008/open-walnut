@@ -53,6 +53,8 @@
 }
 .top-row-float:focus-visible { outline: none; }
 .top-row-float > .org-thread-list { margin: 0; padding: 0; }
+/* The card's pinned head and last rows rest on the float's own edges: no words show in its 6 px over or under them. */
+.top-row-float > .top-row-float-list { --head-top: -6px; --list-foot: 6px; }
 
 /* A phone: finger-sized controls. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
