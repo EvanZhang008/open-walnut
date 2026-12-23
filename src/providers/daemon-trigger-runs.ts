@@ -458,7 +458,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         else applyCheckError(entry.state, now)
         if (excused) entry.strainExcused = true
         // A run the machine failed by sleeping runs again once the wake's window is over (strainRecheckMs).
-        entry.nextRunAtMs = nextRunAfterError(now, triggerCadenceMs(entry), excused ? strain : null, shellBroken !== null)
+        // Counted from the run's end, the time the check is reported at: the probes above are no part of its interval.
+        entry.nextRunAtMs = nextRunAfterError(endedAt, triggerCadenceMs(entry), excused ? strain : null, shellBroken !== null)
         entry.state.lastCheck = {
           type: 'trigger.checked', id: entry.def.id, atMs: endedAt, outcome: 'error', error, durationMs: proc.durationMs,
           nextRunAtMs: entry.nextRunAtMs, consecutiveErrors: entry.state.consecutiveErrors,
