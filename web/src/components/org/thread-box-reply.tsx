@@ -15,7 +15,7 @@
  *
  * The words are kept under the box's own key until sent, and a card drawn again with words there shows
  * the field again; the decision gone meanwhile, they come into the card's own field (useDecisionWordsBack).
- * Escape or a second press closes an empty field. As his Send goes the focus moves to the
+ * Escape or a second press closes an empty field. Sent, the words stay greyed in the field's place (threads_keys_below). As his Send goes the focus moves to the
  * box's Reply key, never to the card's resting field: his next words there would answer the decision.
  * Guard: tests/web/thread-box-reply.test.ts (every status and every kind of box has the key).
  */
@@ -34,6 +34,7 @@ import { CardFieldSlotContext } from './card-field-slot';
 import { decisionOf, firstWords, lockOf, parsedLock, sameLock } from './card-field-target';
 import { boxReplyDraftKey, cardDraftKey, cardTargetKey } from './thread-box-draft';
 import { DECISION_FIELD } from './thread-decision-words';
+import { useKeysBelow } from './keys-below';
 import { FollowUp } from './thread-card-answer';
 import { boxRefOf, type CardBox } from './thread-card-boxes-model';
 import type { ThreadBox } from './thread-follow-up-send';
@@ -119,6 +120,10 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const decides = b.kind === 'decision';
   const begun = () => parsedLock(readDraftJson<unknown>(begunKey(draft)));
   const [gone, setGone] = useState(false);
+  // threads_keys_below: what he sent stays greyed where he wrote it, at the field's height, so nothing under it moves
+  // (2026-12-23, the user: "keep whatever it is, just gray out"; the field closing moved the card 77 px).
+  const below = useKeysBelow();
+  const [sent, setSent] = useState<{ words: string; height: number } | null>(null);
   // One place to write: the card's own field gives way while this one is open, and stands again the moment it holds
   // anything (his words back from a send that failed, a picture, words brought in): card-field-slot.ts watchField.
   useLayoutEffect(() => {
@@ -138,6 +143,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     const own = decides ? fieldIn(keyRef.current?.closest('[data-testid="org-thread-entry"]')) : null;
     if (own && (insideAwayHome(own) || getComputedStyle(own).visibility !== 'hidden')) { goTo(own); return; }
     if (decides) takeCardWords(t, draft, keyRef.current?.closest('[data-testid="org-thread"]'));
+    setSent(null);
     setOpen(true);
     setPresses((n) => n + 1);
   };
@@ -152,27 +158,30 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // They answer it while the question they were begun for is the one asked.
   const answersIt = () => { const was = begun(); return !was || sameLock(was, lockOf(decisionOf(t))); };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
+    if (below && root.current) setSent({ words: text, height: root.current.offsetHeight });
     keyRef.current?.focus({ preventScroll: true });
     // Not taken: his words are in the field again, and so is the focus, unless he went on to type elsewhere.
-    const back = () => { if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
+    const back = () => { setSent(null); if (!typingOutside(root.current)) fieldIn(root.current)?.focus({ preventScroll: true }); };
     const answer = decides ? slot?.decision()?.send ?? to.answer : undefined;
     const answers = !!answer && answersIt();
     if (answers) answering.add(t.id);
     const ok = await (answers ? answer(text, images) : to.send(b, text, images)).catch((e: unknown) => { back(); throw e; }).finally(() => answering.delete(t.id));
     if (ok && decides) clearDraft(begunKey(draft));
     // Words he typed while it was on its way stay, in the open field.
-    if (!ok) back(); else if (!holds()) setOpen(false);
+    if (!ok) back(); else if (!holds()) setOpen(false); else setSent(null);
     return ok;
   };
   return {
     key: <button ref={keyRef} type="button" className="btn btn-sm btn-ghost org-thread-box-reply-key" data-testid="org-thread-box-reply" aria-expanded={open} data-on={open ? 'true' : undefined} {...STAY_LIVE} onClick={press}>Reply</button>,
     field: open ? (
-      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" {...STAY_LIVE}
+      <div ref={root} className="org-thread-box-reply" data-testid="org-thread-box-reply-field" style={sent ? { minHeight: sent.height } : undefined} {...STAY_LIVE}
         onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && !holds()) { e.preventDefault(); e.stopPropagation(); close(); } }}>
         <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={decides && (to.answer || slot?.decision()) ? DECISION_FIELD : 'Reply\u2026'} box={{ key: b.key, name: firstWords(b.messages[0]?.text ?? b.text ?? '') }} draft={draft} stayLive onSend={send}
           {...(decides ? { answers: answersIt, quietFailure: () => !!slot?.decision()?.saysFailure, onWords } : {})} />
         {gone && <span className="org-answer-note">{GONE}</span>}
       </div>
+    ) : sent ? (
+      <div className="org-thread-box-reply is-sent" data-testid="org-thread-box-reply-sent" style={{ minHeight: sent.height }}>{sent.words}</div>
     ) : null,
   };
 }

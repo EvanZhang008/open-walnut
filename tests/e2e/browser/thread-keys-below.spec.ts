@@ -785,14 +785,15 @@ for (const width of WIDTHS) {
     await page.evaluate(({ id: of, keys }) => {
       const seen = { copies: 0, lines: 0, gone: 0 }, moves: string[] = [], from = performance.now()
       Object.assign(window, { seen, moves })
-      let last = NaN
+      let last = '', first = true
       const step = () => {
         const c = document.querySelector(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${of}"]`)
         let list = c?.parentElement
         while (list && !(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement
-        const y = c?.getBoundingClientRect().top ?? NaN
-        if (Math.abs(y - last) > 1) moves.push(`${Math.round(performance.now() - from)} ms: ${last} to ${y}, card ${c?.getBoundingClientRect().height}, scrolled ${list?.scrollTop} of ${list ? list.scrollHeight - list.clientHeight : ''}`)
-        last = y
+        // The card, and the message under the one he replied to: the field he wrote in keeps its place.
+        const y = [c, c?.querySelector(`[data-entry="${keys[1]}"]`)].map((el) => Math.round(el?.getBoundingClientRect().top ?? NaN)).join(' and ')
+        if (y !== last && !first) moves.push(`${Math.round(performance.now() - from)} ms: ${last} to ${y}, card ${c?.getBoundingClientRect().height}, scrolled ${list?.scrollTop} of ${list ? list.scrollHeight - list.clientHeight : ''}`)
+        last = y; first = false
         seen.copies = Math.max(seen.copies, document.querySelectorAll('[data-leaving]').length)
         seen.lines = Math.max(seen.lines, c?.querySelectorAll('[data-testid="org-thread-box-line"], [data-testid="org-thread-folded"]').length ?? 0)
         if (keys.some((k) => !c?.querySelector(`[data-entry="${k}"]`))) seen.gone++
@@ -811,6 +812,7 @@ for (const width of WIDTHS) {
     expect(await page.evaluate(() => (window as never as { moves: string[] }).moves), 'the card stands where it stood, in every frame').toEqual([])
     expect(Math.abs((await card.boundingBox())!.y - head.y), 'and at the end').toBeLessThanOrEqual(1)
     expect(Math.abs((await box.boundingBox())!.y - first.y), 'and so does the message he replied to').toBeLessThanOrEqual(1)
+    await expect(box.getByTestId('org-thread-box-reply-sent'), 'his words stay greyed where he wrote them').toHaveText(words)
     await expect(other.getByText('Lifted out and dried.')).toBeVisible()
     // Then the other one, by its key; Clear all is his own press, and folds what is read.
     const moved = await movedBy(page, () => ackKey(other).click())
