@@ -105,6 +105,8 @@ describe('only the session\'s own word joins his message\'s thread', () => {
       'src/core/org/threads-store.ts': 4,
       // A task merged into another task (TaskMergedInto): no thread.
       'src/core/task-manager.ts': 1,
+      // The list's answer names where a merged thread's words went (mergedEnd): a read, nothing written.
+      'src/web/routes/org-threads-v1.ts': 1,
     })
     const callers = (name: string) => files(SRC).flatMap((f) => callsIn(fs.readFileSync(f, 'utf8'), new RegExp(`\\b${name}\\s*\\(`, 'g')).map(() => rel(f)))
     expect(callers('mergedRecord')).toEqual(['src/core/org/thread-merged-record.ts'])
