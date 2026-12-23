@@ -21,7 +21,8 @@
  *
  * With threads_feed_stable on (`stable`) ONE way keeps the list still instead, the same for the groups
  * and the plain list: the order is the data's (each list newest change first: core/org/
- * thread-view.ts orderedForHim) while he is at the very top and not typing, and else every card
+ * thread-view.ts orderedForHim) when he asks for it at the very top, typing in no field (his scroll
+ * back there, the end of his writing, his return), and else every card
  * keeps the place this visit drew it at, new content or not (kept-order.ts); the scroll keeper holds the card he reads, else
  * the card at the top of the view, at the very top too and wherever the pointer is (useScrollAnchor
  * `still`), but that at the very top, typing in no field, a card that enters or is placed again
@@ -223,7 +224,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const rows = useMemo(() => (stable ? [] : groups ? (Object.values(groups) as OrgThread[][]).flat() : [...open]).map((t) => ({ key: t.id })), [open, groups, stable]);
   const hold = usePointerHold(rows);
   const { shown, flat: given } = feedOf ?? {};
-  // Each list in its true order while he is at the very top and not typing, else in the order this visit drew it (kept-order.ts).
+  // Each list in the order this visit drew it, a new card entering by the true order; the true order again when he asks for it at the very top, not typing (kept-order.ts).
   const lists = useMemo((): Readonly<Record<string, readonly OrgThread[]>> => groups ?? { open, hidden: given?.hidden ?? [], snoozed: given?.snoozed ?? [], closed: given?.closed ?? [] }, [groups, open, given?.hidden, given?.snoozed, given?.closed]);
   // The one rule of this list, read by its order, its feed and its keeper alike.
   const top = useShowsNewAtTop(stable, rootRef);

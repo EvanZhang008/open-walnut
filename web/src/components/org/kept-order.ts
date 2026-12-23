@@ -3,14 +3,18 @@
  * list is drawn in. ONE rule for a new card and for a card with new content, driven by the rule
  * every view of these threads shares (shows-new-at-top.ts showsNewAtTop):
  *
- *  - he is at the very top of the list and types in no field of it: the list is drawn in its true
- *    order, newest change first (core/org/thread-view.ts orderedForHim): a new card shows at the
- *    top, and a card with new content takes its place at the top of its section;
- *  - he scrolled down, or he is typing: NOTHING is placed again. Every card keeps the place this
- *    visit drew it at, new content or not (2026-12-23: a card above the view whose reply was
- *    rewritten went to the top of its section at once and what he read moved 4 px); a card entering
- *    a section is placed after the last kept card the order puts before it, first when none is, and
- *    is held there by the feed's rules (useFeedHold.ts R1 to R5);
+ *  - a card drawn in this visit is placed again only when HE asks for the order (below), never
+ *    because the lists changed under him: every card keeps the place this visit drew it at, new
+ *    content or not, wherever he is (2026-12-23: a card above the view whose reply was rewritten
+ *    went to the top of its section at once and what he read moved 4 px; then, at the very top, the
+ *    card he had just written in went over the card above it when its answer was written, 261 px,
+ *    while he read it);
+ *  - a card entering a section is placed after the last kept card the order puts before it, first
+ *    when none is: at the very top with no field typed in it shows there at once, else it is held
+ *    by the feed's rules (useFeedHold.ts R1 to R5);
+ *  - he asks for the order while at the very top and typing in no field (his scroll back to the
+ *    top, the end of the input that ended his writing): the list is drawn in its true order,
+ *    newest change first (core/org/thread-view.ts orderedForHim);
  *  - he comes back (the page shown again or the window focused again, as R5 lands what waits, unless
  *    he is typing or dictating in a field of the list; the list mounted again; or he scrolls back to
  *    the very top, typing in no field): the list takes its true order again;
@@ -66,10 +70,16 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
   // The order drawn is not the true one: his return to the very top draws it again.
   const stale = useRef(false);
   const [turn, setTurn] = useState(0);
+  // The asks for the order this hook has drawn: a draw for the same asks is a change of the lists alone.
+  const asks = `${turn}:${top.turn}`;
+  const drawnFor = useRef('');
   const kept = useMemo(() => {
     if (!on) return lists;
     // Read in render, as the feed reads the page (useFeedHold.ts): where he is now decides the order.
-    const free = back.current || top.free();
+    // The rule is read at every draw (while he writes it notes that a draw is owed at his writing's
+    // end), but only HIS ask places a drawn card again: a node's write alone moves no card he may read.
+    const at = top.free();
+    const free = back.current || (drawnFor.current !== asks && at);
     let same = true;
     const out: Record<string, readonly T[]> = {};
     for (const [key, list] of Object.entries(lists)) {
@@ -82,8 +92,9 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
   }, [on, lists, turn, top.turn]);
   useLayoutEffect(() => {
     back.current = false;
+    drawnFor.current = asks;
     drawn.current = on ? new Map(Object.entries(kept).map(([key, list]) => [key, list.map((t) => t.id)] as const)) : new Map();
-  }, [on, kept]);
+  }, [on, kept, asks]);
   useEffect(() => {
     const root = rootRef.current;
     if (!on || !root) return;
