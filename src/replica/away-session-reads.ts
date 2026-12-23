@@ -1,6 +1,9 @@
 /**
  * A host replica answering alone (the Mac away and no companion standing in:
- * the dispatcher's route is `alone`): the reads of a session's own data
+ * the dispatcher's route is `alone`), and this host's own `walnut` calls while a
+ * companion stands in, which are answered here whoever leads (dispatch.ts
+ * selfCall; 2026-12: task_history of a session elsewhere then read "could not be
+ * read in time; retry shortly", which no retry could mend): the reads of a session's own data
  * (docs/plan/walnut-replica-servers-impl.md, WP7 and section 8). The session
  * row comes from the sessions copy and passes through; what is behind it is
  * not in any copy:
@@ -51,8 +54,8 @@ export const SESSION_FILES_NEED_MAC = 'session_files_need_mac'
 export const HISTORY_PAGES_NEED_MAC = 'history_pages_need_mac'
 
 export interface AwaySessionReadsDeps {
-  /** The dispatcher's route is `alone`: the Mac away AND no companion standing in. */
-  alone(): boolean
+  /** This request is answered here with the Mac away: nobody else stands in, or it is this host's own call. */
+  alone(req: Request): boolean
   /** The headers an answer from here carries (x-walnut-offline and its why), as the dispatcher sets them. */
   offlineHeaders(): Record<string, string>
   /** The Mac's name for this host (WALNUT_HOST_KEY), or null when not told. */
@@ -234,7 +237,7 @@ export function awaySessionReads(deps: AwaySessionReadsDeps) {
   }
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    if (!deps.alone()) return next()
+    if (!deps.alone(req)) return next()
     const read = hostReadOf(req.method, req.path)
     if (!read) return next()
     const { sid } = read

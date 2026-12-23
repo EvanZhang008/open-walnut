@@ -43,7 +43,6 @@ const NO_COPY: Record<string, string> = {
   app_state: 'the person\'s app state is the leader\'s',
   tag_display_list: 'tag display settings are the leader\'s',
   folder_list: 'folders are not in the slice',
-  thread_get: 'threads are the leader\'s',
   project_list: 'projects are the leader\'s', project_metadata_get: 'projects are the leader\'s',
   status_check: 'the org is the leader\'s', org_get: 'the org is the leader\'s', topic_list: 'topics are the leader\'s', topic_read: 'topics are the leader\'s',
   triage_rule_list: 'triage rules are the leader\'s', trigger_templates: 'templates are the leader\'s', plugin_settings: 'the config is the leader\'s',

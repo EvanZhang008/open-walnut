@@ -21,7 +21,11 @@
  *      handler calls) the route table answers needs-leader; a `by` module that answers needs_leader
  *      itself (needsLeaderAnswer: file-wide, so a row may say refused for a part that rarely comes);
  *      or a write with no `by` whose routes cannot be listed (the passthrough `api`). Rules 2 to 5
- *      hold a part's decision as they hold a row's;
+ *      hold a part's decision as they hold a row's. A refusal is not always `needs_leader` (2026-12-23:
+ *      thread_get was refused `primary_only` and task_history `transcript_unavailable`, both from rows
+ *      that said "answered here"): a route the table answers here also counts when its own handler
+ *      refuses on every replica (tests/helpers/replica-route-refusals.ts), or when it is answered here
+ *      only for a session or a host that is this one (route-table.ts `local`);
  * and the ops the host refuses itself and never relays (away-host-answers-core.ts HOST_ACTS_OPS)
  * are exactly the rows that say so. The checker is tests/helpers/away-companion-check.ts; the last
  * group runs it on doctored tables and facts, so each rule is seen to fail.
@@ -32,6 +36,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { listOps } from '../../src/ops/index.js'
 import { AWAY_OP_DECISIONS, opsAnsweredHere, type AwayOpDecision } from '../../src/replica/away-op-decisions.js'
 import { OWN_TASK_OPS } from '../../src/replica/kept-local-calls.js'
+import { classify, ROUTE_TABLE } from '../../src/replica/route-table.js'
 import { gatewayTakes, LEADER_OPS } from '../../src/core/leader/backup-gateway.js'
 import { COMPANION_FIELD_OPS } from '../../src/core/offline-merge/companion-task-fields.js'
 import { LED_ASK_OPS } from '../../src/core/leader/led-asks-gateway.js'
@@ -40,8 +45,9 @@ import { MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { holdOptionsOf } from '../../src/providers/follower-gateway-core.js'
 import { companionClassProblems, type CompanionFacts } from '../helpers/away-companion-check.js'
 import { quotedStrings } from '../helpers/source-literals.js'
+import { refusedBy, refusingRoutes, refusingRoutesOf } from '../helpers/replica-route-refusals.js'
 import { ANY_SAMPLES, ASK_SAMPLES, HELD_PART_SAMPLES, heldPayload, leaderHeldOps } from '../helpers/held-samples.js'
-import { awayOf, buildsPaths, routesOf, type Op } from './away-op-routes.js'
+import { awayOf, buildsPaths, handlerCalls, routesOf, type Op } from './away-op-routes.js'
 import { JHOME, SID_A, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -68,7 +74,29 @@ function keptLocalHeldOps(): string[] {
 /** Every route an op reaches that this test can read: its binding, its declared routes, the literal paths its handler calls. */
 function allRoutes(op: Op): Array<[string, string]> {
   const full = (p: string) => (p.startsWith('/api/') ? p : `/api/v1${p.startsWith('/') ? p : `/${p}`}`).split('?')[0]!
-  return [...routesOf(op), ...(op.routes ?? []).map((r): [string, string] => [r.method, full(r.path)])]
+  const called = handlerCalls(op).flatMap(([m, p]): Array<[string, string]> => (p ? [[m, full(p)]] : []))
+  return [...routesOf(op), ...called, ...(op.routes ?? []).map((r): [string, string] => [r.method, full(r.path)]), ...(READS_BY_BUILT_PATH[op.name] ?? [])]
+}
+
+/**
+ * The reads answered here whose handler calls no path this test can read (one it builds elsewhere),
+ * with the routes they call; none for a read that calls no route. A new one fails until it is listed,
+ * so no read is left out of rule 7.
+ */
+const READS_BY_BUILT_PATH: Record<string, Array<[string, string]>> = {
+  note_read: [['GET', '/api/v1/notes/content/x']],
+  project_tracking_get: [['GET', '/api/v1/notes/content/x']],
+  board_get: [['GET', '/api/v1/tasks/x/board']],
+  link_check: [],
+  reply_language_check: [['GET', '/api/v1/me/reply-language']],
+}
+
+const REFUSING = refusingRoutes()
+
+/** Whether some calls of a route the table answers here are refused all the same (the header, rule 7). */
+function refusedDespiteRow(method: string, p: string): boolean {
+  if (awayOf(method, p) === 'needs-leader') return false
+  return !!refusedBy(REFUSING, method, p) || classify(method, p).row?.local !== undefined
 }
 
 /** A `by` module that answers needs_leader itself (replica/write-port.ts needsLeaderAnswer). */
@@ -84,7 +112,7 @@ function partOps(table: Readonly<Record<string, AwayOpDecision>> = AWAY_OP_DECIS
     const d = table[op.name]
     if (!d || d.answer !== 'host' || op.tags.localHostGateway) continue
     const routes = allRoutes(op)
-    const routeNeedsLeader = routes.some(([m, p]) => awayOf(m, p) === 'needs-leader')
+    const routeNeedsLeader = routes.some(([m, p]) => awayOf(m, p) === 'needs-leader' || refusedDespiteRow(m, p))
     const byNeedsLeader = !!d.by && answersNeedsLeader(d.by)
     const unlistedWrite = !d.by && op.tags.readonly !== true && (routes.length === 0 || buildsPaths(op))
     if (routeNeedsLeader || byNeedsLeader || unlistedWrite) out.push(op.name)
@@ -149,6 +177,28 @@ describe('every call a host cannot answer while the Mac is away says what the co
     expect(f.partOps).toEqual(expect.arrayContaining(['task_note_write', 'task_update', 'project_tracking_ensure', 'task_create', 'task_start', 'agent_memory_write', 'trigger_update', 'api']))
     for (const op of ['task_get', 'task_list', 'search', 'memory_read', 'health_status', 'link_check']) expect(f.partOps, op).not.toContain(op)
     expect(f.partOps.length).toBeGreaterThan(20)
+  })
+
+  it('every read answered here has routes this guard can read, or is listed with them', () => {
+    const unread = listOps({ includeDeprecated: true })
+      .filter((op) => AWAY_OP_DECISIONS[op.name]?.answer === 'host' && op.tags.readonly === true && !AWAY_OP_DECISIONS[op.name]!.by && !op.tags.localHostGateway)
+      .filter((op) => routesOf(op).length === 0 && !handlerCalls(op).some(([, p]) => p) && !op.routes?.length).map((op) => op.name)
+    expect(unread.sort(), 'declare the op\'s routes, or list them in READS_BY_BUILT_PATH').toEqual(Object.keys(READS_BY_BUILT_PATH).sort())
+  })
+
+  it('a read route that needs the leader says why, so a refusal by route (the passthrough api) is stated: a plugin\'s own route too', () => {
+    const silent = ROUTE_TABLE.filter((r) => (r.method === 'GET' || r.method === '*') && (r.localAway ?? r.away) === 'needs-leader' && !r.why).map((r) => `${r.method} ${r.pattern}`)
+    expect(silent).toEqual([])
+    expect(classify('GET', '/api/plugins/acme/counts')).toMatchObject({ away: 'needs-leader', why: 'plugins_need_mac' })
+    expect(AWAY_OP_DECISIONS.api!.companionPart!.why).toContain('a plugin\'s own route')
+  })
+
+  it('the refusals of 2026-12-23 that were no needs_leader: threads need the leader whole, a conversation elsewhere is a stated part', () => {
+    for (const op of ['thread_get', 'thread_list']) {
+      expect(AWAY_OP_DECISIONS[op], op).toMatchObject({ answer: 'leader', companion: { answer: 'refused' } })
+      expect(opsAnsweredHere(), op).not.toContain(op)
+    }
+    for (const op of ['task_history', 'session_transcript']) expect(AWAY_OP_DECISIONS[op]!.companionPart, op).toMatchObject({ answer: 'refused' })
   })
 
   it('the observed refusal of a note\'s append is held, and each part the brief named says what the code does', () => {
@@ -267,6 +317,33 @@ describe('the checker fails on each rule (doctored tables and facts)', () => {
       .toEqual(['task_dir: a companionPart, but none of its calls needs the leader (read from the code)'])
     expect(companionClassProblems(withRow('task_merge', { ...AWAY_OP_DECISIONS.task_merge!, companionPart: { answer: 'refused', why } }), f))
       .toEqual(['task_merge: a leader row with a companionPart (its `companion` says it)'])
+  })
+
+  it('7. a refusal under another name than needs_leader is found from the code: a handler\'s own, and a row for this host\'s sessions only', () => {
+    // As they stood on 2026-12-23: the row said "answered here", and nothing of the refusal.
+    expect(partOps(withRow('task_history', { answer: 'host', why }))).toContain('task_history')
+    expect(companionClassProblems(withRow('task_history', { answer: 'host', why }), f)).toEqual(['task_history: a host row some of whose calls need the leader, with no companionPart'])
+    expect(refusedBy(REFUSING, 'GET', '/api/v1/tasks/t1/threads/th-1')).toMatchObject({ file: 'src/web/routes/org-threads-v1.ts' })
+    expect(partOps(withRow('thread_get', { answer: 'host', why }))).toContain('thread_get')
+    // A handler that refuses on its own line, through a function of its file, or not at all.
+    const src = [
+      'const gone = 1', 'function onlyThere(res) {', '  if (isFollower()) { sendV1Error(res, 503, \'primary_only\', \'x\'); return true }', '}',
+      'r.get(\'/a/:id\', async (req, res) => {', '  if (isFollower()) throw primaryOnly(\'reach\')', '})',
+      'r.get(\'/b\', async (req, res) => {', '  if (onlyThere(res)) return', '})',
+      // The refusal on a later line of the block, past a comment, or through a helper given as a middleware.
+      'r.get(\'/d\', async (req, res) => {', '  if (isFollower()) {', '    // why', '    sendError(res, 501, \'not_supported_cloud\', \'x\')', '    return', '  }', '})',
+      'r.get(\'/e\', onlyThere, async (req, res) => {', '  res.json({})', '})',
+      // The role asked for something else, and a refusal outside its block.
+      'r.get(\'/f\', async (req, res) => {', '  if (isFollower()) {', '    res.json({ templates: [] })', '    return', '  }', '  if (!req.x) sendError(res, 503, \'unavailable\', \'x\')', '})',
+      'r.get(\'/g\', async (req, res) => {', '  if (!isFollower()) {', '    res.status(503).end()', '  }', '})',
+      'r.get(\'/c\', async (req, res) => {', '  res.json({ role: isFollower() ? \'replica\' : \'primary\' })', '})',
+    ].join('\n')
+    expect(refusingRoutesOf(src, 'x.ts').map((r) => r.patterns[0])).toEqual(['/api/v1/a/:id', '/api/v1/b', '/api/v1/d', '/api/v1/e'])
+    // A router-wide check refuses every route of its file.
+    expect(refusingRoutesOf(['r.use((_req, res, next) => {', '  if (isFollower()) {', '    next(new NeedsLeaderError(\'x\', \'y\'))', '    return', '  }', '  next()', '})', 'r.get(\'/h\', async (req, res) => {', '  res.json({})', '})'].join('\n'), 'y.ts')).toHaveLength(1)
+    // Files written that way, as they stand.
+    for (const [method, p] of [['GET', '/api/v1/subagents'], ['GET', '/api/drawings'], ['POST', '/api/v1/messages']] as const) expect(refusedBy(REFUSING, method, p), p).toBeDefined()
+    expect(REFUSING.length).toBeGreaterThan(20)
   })
 
   it('a part\'s decision meets rules 2 to 5 as a row\'s does', () => {

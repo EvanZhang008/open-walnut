@@ -2709,6 +2709,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       import('../replica/away-session-reads.js'), import('../core/session-tracker.js'), import('../replica/self-host.js'),
       import('./ws/handler.js'),
     ])
+    const { isSelfCall } = await import('../replica/write-actor.js')
     const hostKey = (process.env.WALNUT_HOST_KEY ?? '').trim() || null
     // Every answer below is logged like the Mac's routes (method, path, status, ms, reqId,
     // the write's op id): the away routes answer before the logger's own mount further on,
@@ -2719,7 +2720,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // file (W11 must journal it again) and record a journaled write as applied.
     app.use('/api', requestLogger)
     app.use('/api', awaySessionReads({
-      alone: () => front.route().kind === 'alone',
+      alone: (req) => { const { kind } = front.route(); return kind === 'alone' || (kind === 'companion' && isSelfCall(req)) },
       offlineHeaders: () => front.offlineHeaders(),
       hostKey: () => hostKey,
       hostOf: async (sid) => { const r = await getSessionByClaudeId(sid); return r ? (r.host ?? undefined) : null },

@@ -263,6 +263,11 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   // The main agent's task: the phone asks before every word to the CEO. A replica answers the one
   // its copy holds (org-v1.ts); only making one is the Mac's, and that still answers 501 here.
   { method: 'POST', pattern: '/api/v1/org/main', away: 'read' },
+  // A task's Threads are kept by the leader alone (core/org/org-threads.ts): the route refuses on every
+  // replica (`primary_only`, its own words on a phone or a browser, as before), so this host's own
+  // call hears it as every other call that needs the Mac (2026-12: thread_get was listed as answered here).
+  { method: 'GET', pattern: '/api/v1/tasks/:id/threads', away: 'read', localAway: 'needs-leader', why: 'threads_need_leader' },
+  { method: 'GET', pattern: '/api/v1/tasks/:id/threads/:thread', away: 'read', localAway: 'needs-leader', why: 'threads_need_leader' },
   // The Threads benchmark's rows and its run are counted from the threads, on the leader only (core/org/thread-benchmark.ts).
   { method: 'GET', pattern: '/api/v1/thread-benchmark', away: 'needs-leader', why: 'threads_need_leader' },
   { method: 'POST', pattern: '/api/v1/thread-benchmark/run', away: 'needs-leader', why: 'threads_need_leader' },

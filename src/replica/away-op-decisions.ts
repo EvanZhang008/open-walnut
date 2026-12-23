@@ -22,7 +22,8 @@
  * holds it to the companion's gateway, the daemon's hold and its bridge). `companionPart` says the same
  * for the calls of a `host` row this server still refuses finally for want of a leader (a `report`
  * line of task_update, a note's append): the guard finds those rows from the code (a route of the op
- * that needs the leader, a `by` module that answers needs_leader, a write whose routes it cannot list).
+ * that needs the leader, one whose own handler refuses on every replica, one answered here only for a
+ * session of this host, a `by` module that answers needs_leader, a write whose routes it cannot list).
  * One row per op in the registry (src/ops), checked by
  * tests/replica/away-op-decisions.test.ts: an op with no row, a stale row, or a row the route
  * table contradicts fails it. tools.list and walnut_status read it (capability-router.ts,
@@ -147,6 +148,11 @@ const ledAskWrite = (what: string, companion: AwayCompanionDecision): AwayOpDeci
  */
 const LED_ASK = '; a cloud companion that leads this host and keeps led asks takes it instead (core/leader/led-asks-gateway.ts), and when it takes nothing this answer stands'
 
+/** Threads are the leader's records: no replica keeps a copy, the companion included. */
+const THREADS_KEPT = 'a task\'s Threads are kept by the leader alone and no replica holds a copy: its read route refuses on every replica (web/routes/org-threads-v1.ts primaryOnly), so this host\'s own call needs the leader (threads_need_leader)'
+/** A conversation is read on the host its session runs on. */
+const P_SESSION_ELSEWHERE = partRefused('the conversation of a session that runs elsewhere (session_on_mac: it is on that host, and no copy of the leader\'s holds it)')
+
 /** An op only a session on the Mac may run: the follower answers it as the leader does, with the refusal. */
 const LOCAL_ONLY = 'refused for a session off the Mac, here as on the leader (the op is localHostGateway: ops/executor.ts originRefusal)'
 
@@ -191,7 +197,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_watch: held(`A watch on a task: ${OWN_HELD}`, HELD, companionTaskField('the watch (its clock runs on the Mac alone, so it acts once the Mac is back, as its answer says)')),
   task_make_local: macWrite('Making a synced task local', C_TASK_SHAPE),
   task_sync_to_project: macWrite('Syncing a task to its project\'s provider', C_TASK_SHAPE),
-  task_history: read('the task\'s conversation: a session on this host is read here (self-host.ts, host-history.ts), one elsewhere needs the leader'),
+  task_history: host('the task\'s conversation: a session on this host is read here (self-host.ts, host-history.ts), one elsewhere needs the leader (session_on_mac)', undefined, P_SESSION_ELSEWHERE),
   task_sessions: read('the sessions copy; a task made here lists its sessions here (away-reads.ts)'),
   task_dir: read(),
   tag_display_list: read(),
@@ -210,7 +216,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
 
   // ── sessions and status ──
   session_list: read('the sessions copy plus the sessions this host started alone, this host\'s with their state now (away-read-folds.ts)'),
-  session_transcript: read('a session on this host is read here; one elsewhere needs the leader (session_on_mac)'),
+  session_transcript: host('a session on this host is read here; one elsewhere needs the leader (session_on_mac)', undefined, P_SESSION_ELSEWHERE),
   walnut_status: host('this replica\'s status, saying the leader is away, what waits for it and what answers here', 'src/replica/away-read-folds.ts'),
   app_state: read(),
   status_check: read(),
@@ -272,8 +278,8 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   org_pin: macWrite('An org pin', C_MAC_STORE),
   org_rules: leader('ORG rules live in the leader\'s artifacts folder, which no replica copies: an empty answer here would look real (org_rules_need_leader)', C_MAC_STORE),
   org_rule_write: { ...macWrite('An ORG rule or memory', C_MAC_STORE), cannotHold: 'leader_state' },
-  thread_list: read(),
-  thread_get: read(),
+  thread_list: leader(THREADS_KEPT, C_MAC_STORE),
+  thread_get: leader(THREADS_KEPT, C_MAC_STORE),
   thread_create: held(`A new thread: ${OWN_HELD}; its id is the leader's to give`, HELD, C_HOLDS),
   thread_update: held(`A thread: ${OWN_HELD}`, HELD, C_HOLDS),
   thread_split: held(`Splitting a thread: ${OWN_HELD}; the new thread's id is the leader's to give`, HELD, C_HOLDS),
@@ -354,7 +360,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   workspace_providers: read(),
   link_check: host('runs in this server\'s own process: no route'),
   reply_language_check: read('the config copy: the reply-language setting and the experiment switch'),
-  api: host(`any route: answered by that route's own row here (reads on the copies; a write without an away row needs the leader)${OWN_CLOSE_HELD} (a complete route, a PATCH to COMPLETE)`, undefined, partRefused('a route call this host cannot answer (a write whose route has no away row): the companion takes no passthrough call')),
+  api: host(`any route: answered by that route's own row here (reads on the copies; a write without an away row, and a read whose row needs the leader, are refused: a plugin\'s own route, GET included, is one, since a plugin\'s backend and credentials run on the leader, plugins_need_mac)${OWN_CLOSE_HELD} (a complete route, a PATCH to COMPLETE)`, undefined, partRefused('a route call this host cannot answer (a write whose route has no away row, or a read only the leader answers: a plugin\'s own route, which a plugin\'s scheduled job calls, needs the plugin\'s backend and credentials, and the companion loads neither for a host): the companion takes no passthrough call')),
 
   // ── hosts, exec, copies ──
   host_list: leader('the fleet is the leader\'s: fleet_needs_mac', C_FLEET),

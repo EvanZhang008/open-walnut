@@ -7,15 +7,18 @@
  * through untouched, every read); with an older daemon, their history comes
  * from the stream file. The session row itself, and every read while the
  * replica is not alone (the Mac answers, or the companion stands in), pass
- * through to the routes.
+ * through to the routes; but this host's own `walnut` call, answered here whoever
+ * stands in, is refused the same way.
  *
  * A real express app with the middleware mounted as server.ts mounts it (under
  * /api); the routes behind it are stand-ins that say they ran.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import express from 'express'
+import fs from 'node:fs'
 import http from 'node:http'
 import type net from 'node:net'
+import path from 'node:path'
 import { awaySessionReads, hostReadSession, SESSION_FILES_NEED_MAC, SESSION_ON_MAC, type AwaySessionReadsDeps } from '../../src/replica/away-session-reads.js'
 
 const AS_OF = 1_760_000_000_000
@@ -35,7 +38,8 @@ let server: http.Server
 beforeAll(async () => {
   const app = express()
   app.use('/api', awaySessionReads({
-    alone: () => state.alone,
+    // As server.ts: nobody else answers, or this host's own call (its credential; a header here).
+    alone: (req) => state.alone || req.headers['x-own-call'] === '1',
     offlineHeaders: () => OFFLINE,
     hostKey: () => state.hostKey,
     hostOf: async (sid) => (sid in SESSIONS ? SESSIONS[sid] : null),
@@ -50,9 +54,9 @@ beforeAll(async () => {
 afterAll(async () => { await new Promise((r) => server.close(r)) })
 beforeEach(() => { state.alone = true; state.hostKey = 'devbox'; state.selfHost = false; daemonReads.length = 0 })
 
-function request(p: number, method: string, path: string): Promise<{ status: number; json: any; headers: http.IncomingHttpHeaders }> {
+function request(p: number, method: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; json: any; headers: http.IncomingHttpHeaders }> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: p, method, path, agent: false }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: p, method, path, headers, agent: false }, (res) => {
       let text = ''
       res.setEncoding('utf8')
       res.on('data', (c) => { text += c })
@@ -99,6 +103,25 @@ describe('answering alone', () => {
         expect(r.headers['retry-after']).toBe('5')
       }
     }
+  })
+
+  it('this host\'s own call while a companion stands in: a session elsewhere needs the Mac, this host\'s own is read; anyone else\'s read passes', async () => {
+    state.alone = false
+    state.selfHost = true
+    const own = { 'x-own-call': '1' }
+    for (const sid of ['mac-1', 'other-1']) {
+      const r = await request(port, 'GET', `/api/v1/sessions/${sid}/transcript?fresh=1`, own)
+      expect(r.status, sid).toBe(503)
+      expect(r.json.error, sid).toMatchObject({ code: 'needs_leader', why: SESSION_ON_MAC })
+    }
+    expect((await request(port, 'GET', '/api/v1/sessions/here-1/transcript', own)).json).toEqual({ ran: '/v1/sessions/here-1/transcript' })
+    expect((await call('GET', '/api/v1/sessions/other-1/transcript')).json).toEqual({ ran: '/v1/sessions/other-1/transcript' })
+  })
+
+  it('the server tells the two apart by its own credential, and never while the Mac answers', () => {
+    const server = fs.readFileSync(path.resolve(__dirname, '../../src/web/server.ts'), 'utf8')
+    const mount = server.slice(server.indexOf("app.use('/api', awaySessionReads({"))
+    expect(mount.slice(0, 300)).toContain("kind === 'alone' || (kind === 'companion' && isSelfCall(req))")
   })
 
   it('no spelling slips past to the route: a Mac session read in any case or with a trailing slash is refused', async () => {
