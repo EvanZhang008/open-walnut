@@ -9,8 +9,9 @@
  *    room under its key scrolls inside, as every menu does;
  *  - a row with nothing to do is plainly quieter than a row he can run: its name, its line and its
  *    count are all drawn in the off colour, and its name loses the weight a live name has;
- *  - "View prompt" opens a dialog, so it is drawn as the product's inline link key: the link colour
- *    at rest and under the pointer, underlined, with the focus ring where the keyboard is;
+ *  - "View prompt" opens a dialog, so it is a key beside the row and no row: a quiet icon at the row's
+ *    end (2026-12-23: a blue underlined link in every row read as a form), the secondary colour at
+ *    rest, the text colour under the pointer, never a row's fill, the focus ring where the keyboard is;
  *  - the Organize key shows a keyboard focus ring only after a key closed the menu (Escape), never
  *    after a pointer press closed it (outside the menu, or on a control of a row).
  * Made-up threads only (thread-look-helpers.ts).
@@ -79,7 +80,7 @@ for (const l of LAYOUTS) {
   })
 }
 
-test('a row with nothing to do is quieter than a live one, View prompt is a link key, and only a key leaves a focus ring on the Organize key', async ({ page }) => {
+test('a row with nothing to do is quieter than a live one, View prompt is a quiet icon key, and only a key leaves a focus ring on the Organize key', async ({ page }) => {
   await openLook(page, look!, { width: 1280, height: 900, theme: 'light' })
   const menu = await openMenu(page)
   const live = menu.locator('[data-testid="thread-organize-row"]:not([data-nothing])').first()
@@ -97,17 +98,17 @@ test('a row with nothing to do is quieter than a live one, View prompt is a link
   expect.soft(liveLook.name.colour, 'a live row\'s name is the text colour').toBe(fg)
   for (const part of ['name', 'line', 'count'] as const) expect.soft(offLook[part].colour, `the dimmed row's ${part}`).toBe(offText)
   expect.soft(Number(offLook.name.weight), 'the dimmed name is lighter than a live name').toBeLessThan(Number(liveLook.name.weight))
-  // A3: "View prompt" is the inline link key: the link colour, underlined at rest.
+  // A3: "View prompt" is a quiet icon key: the secondary colour at rest, no underline.
   const prompts = await menu.getByTestId('thread-organize-view-prompt').evaluateAll((all) => all.map((el) => { const cs = getComputedStyle(el); return { colour: cs.color, line: cs.textDecorationLine, classes: el.className } }))
-  const link = await paintOf(page, '--accent-text')
-  note('A3 View prompt', { prompts: prompts[0], link })
+  const quiet = await paintOf(page, '--fg-secondary')
+  note('A3 View prompt', { prompts: prompts[0], quiet })
   expect(prompts.length).toBeGreaterThan(0)
   for (const p of prompts) {
-    expect.soft(p.colour, 'View prompt is in the link colour').toBe(link)
-    expect.soft(p.line, 'View prompt is underlined').toContain('underline')
+    expect.soft(p.colour, 'View prompt is in the secondary colour').toBe(quiet)
+    expect.soft(p.line, 'View prompt is not underlined').not.toContain('underline')
     expect.soft(p.classes).toContain('btn-link-inline')
   }
-  // Under the pointer it is still the link, and the keyboard's place on it is the focus ring.
+  // Under the pointer it takes the text colour and no fill, and the keyboard's place on it is the focus ring.
   const first = menu.getByTestId('thread-organize-view-prompt').first()
   await first.hover()
   await framesDrawn(page, 4)
@@ -117,7 +118,7 @@ test('a row with nothing to do is quieter than a live one, View prompt is a link
   await page.keyboard.press('ArrowRight')
   const focused = await first.evaluate((el) => { const cs = getComputedStyle(el); return { on: document.activeElement === el, ring: cs.outlineStyle, fill: cs.backgroundColor } })
   note('A3 View prompt under the pointer and the keyboard', { hovered, focused })
-  expect.soft(hovered.colour, 'View prompt keeps the link colour under the pointer').toBe(link)
+  expect.soft(hovered.colour, 'View prompt takes the text colour under the pointer').toBe(fg)
   expect.soft(hovered.fill, 'no row fill under the link').toBe('rgba(0, 0, 0, 0)')
   expect.soft(focused, 'the keyboard\'s place on View prompt is the focus ring').toEqual({ on: true, ring: 'solid', fill: 'rgba(0, 0, 0, 0)' })
   await page.keyboard.press('ArrowLeft')

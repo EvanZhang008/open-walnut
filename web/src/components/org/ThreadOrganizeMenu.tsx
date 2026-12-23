@@ -2,9 +2,12 @@
  * The Organize menu of a node's Threads (experiment threads_organize; the key is
  * ThreadOrganizeKey.tsx): one row per action of the server's registry, in its order. A row is TWO
  * controls, each its own stop for Tab and the arrow keys and each with its own name: the action
- * (its name, its one line, what a run would touch now) and "View prompt". Under the rows "Run all
- * four…", then "Merges" while the node has a proposal to check or a merge to split back, and at the
- * foot the one thing no action here does.
+ * (its name, what a run would touch now) and "View prompt", a quiet icon key at the row's end. Under
+ * the rows "Run all four…", then "Merges" while the node has a proposal to check or a merge to split
+ * back. A plain menu, one line a row (2026-12-23, his words on the menu with a two-line description
+ * and a blue link in every row: "UI so ugly avoid this"): a row's one line of description is its
+ * hover title and is still read with its name, and the one thing no action here does is said with
+ * the menu's name, neither is drawn.
  *
  * It reads the actions and the preview when it opens: "Loading…" until both are in, and a failure
  * in plain words with Retry, never an empty menu. The node's merges are read beside them and never
@@ -30,6 +33,7 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { log } from '@/utils/log';
 import { LoadingState } from '../common/EmptyState';
+import { ICON_FILE } from '../common/Icons';
 import { MERGES_ROW_LINE, MERGES_ROW_NAME, NONE_SEEN_WORDS, ORGANIZE_MENU_HEADING, PARTIAL_NOTE, RUN_ALL_LINE, VIEW_PROMPT_WORDS, menuRows, mergesRowWords, nothingAtAll, runAllWords, type MenuKnows } from './thread-organize-model';
 import '@/styles/thread-organize.css';
 
@@ -43,10 +47,10 @@ export const MENU_BUSY_WORDS = 'A run is on its way. Its steps are in the panel 
 /** The box's controls a key can land on, in the order they are drawn. A row with nothing to do is one of them: it is read, and does nothing. */
 const stops = (menu: HTMLElement): HTMLElement[] => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [data-menu-stop]'));
 
-/** A row's own control: a name over its one line, with what it holds at the right. `off`: dimmed, read, and a press does nothing. */
+/** A row's own control: its name, with what it holds at the right; its one line is its hover title, read with the name and not drawn. `off`: dimmed, read, and a press does nothing. */
 function Act({ name, line, count, off, testId, action, onPress }: { name: string; line: string; count?: string; off: boolean; testId: string; action?: string; onPress: () => void }) {
   return (
-    <button type="button" role="menuitem" className="org-organize-act" aria-disabled={off || undefined} data-testid={testId} data-action={action} onClick={() => { if (!off) onPress(); }}>
+    <button type="button" role="menuitem" className="org-organize-act" title={line} aria-disabled={off || undefined} data-testid={testId} data-action={action} onClick={() => { if (!off) onPress(); }}>
       <span className="org-organize-act-name">{name}</span>
       <span className="org-organize-act-line">{line}</span>
       {count !== undefined && <span className="org-organize-act-count" data-testid="thread-organize-count">{count}</span>}
@@ -170,9 +174,9 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
             return (
               <div key={r.id} className="org-organize-row" role="presentation" data-organize-row={r.id} data-nothing={r.nothing ? 'true' : undefined} data-uncounted={r.uncounted ? 'true' : undefined} data-testid="thread-organize-row">
                 <Act name={r.name} line={r.line} count={r.count} off={r.nothing || busy} testId="thread-organize-run" action={r.id} onPress={() => onRun(r.id, data)} />
-                {/* It opens a dialog: the inline link key, a stop of the menu beside the row and no row of it, so it has the link's look and the focus ring, not a row's fill (tests/web/menu-row-focus-fill-guard.test.ts LINK_STOPS); its cell keeps it at the row's end. */}
+                {/* It opens a dialog: the inline link key, a stop of the menu beside the row and no row of it, so it has the focus ring, not a row's fill (tests/web/menu-row-focus-fill-guard.test.ts LINK_STOPS). Drawn as a quiet icon at the row's end; its words are read, not drawn. */}
                 <span className="org-organize-prompt-cell" role="presentation">
-                  <button type="button" role="menuitem" className="btn btn-link btn-link-inline org-organize-prompt-key" aria-label={r.promptLabel} data-testid="thread-organize-view-prompt" data-action={r.id} onClick={() => onPrompt(action)}>{VIEW_PROMPT_WORDS}</button>
+                  <button type="button" role="menuitem" className="btn btn-link btn-link-inline org-organize-prompt-key" aria-label={r.promptLabel} title={VIEW_PROMPT_WORDS} data-testid="thread-organize-view-prompt" data-action={r.id} onClick={() => onPrompt(action)}>{ICON_FILE}<span className="org-organize-prompt-words">{VIEW_PROMPT_WORDS}</span></button>
                 </span>
               </div>
             );
