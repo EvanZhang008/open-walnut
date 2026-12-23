@@ -278,9 +278,11 @@ every send counts the next 10 messages from it. At most 18 thread lines and 3,00
 before the one lines: about 820 bytes for nine open threads (880 as a block), 1,410 bytes at the
 line cap with long titles.
 
-`hand-on` (Main and the leads, by its default audience; at session start, after a compaction and
-every 3 messages): one line, at most 3 commands of your own in a turn, then hand the rest to the team (`src/core/org/core-instructions.ts` `orgHandOnHint`; 2026-11-03, the user: "it shudo
-use prompt and in correct time to avoid forget"). Its other half runs inside the turn: the org work hook
+`hand-on` (Main and the leads by its default audience, a Pure leader by its own switch; at session start
+only): how a session that leads gets a fact: the task that owns it, else one read-only subagent with one question, a
+look of its own as the exception (`src/core/org/core-instructions.ts` `ORG_HAND_ON_HINT`, from `org/source-check.ts`). Until
+2026-12-22 it came back every 3 messages; the user: "every turn reminds you, I think that is a waste". After a
+compaction `open_items` says it instead (`LEAD_AFTER_COMPACTION`). Its other half runs inside the turn: the org work hook
 (`src/providers/org-work-guard-hook.ts`) adds the same reminder to the result of the node's 3rd command
 of its own in a turn, once per turn, and never refuses one (2026-11-04, the user: "remove this
 shodln;'t do this at all"; an older `org.block_own_commands` in config.yaml is ignored).

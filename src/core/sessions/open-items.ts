@@ -266,7 +266,11 @@ export async function collectOpenItems(
       // did the work itself right after the compaction). Counted in the room the notice needs.
       const core = (task.org_role === 'main' || task.org_role === 'lead') && task.phase !== 'COMPLETE'
         ? await import('./session-context.js').then((m) => m.coreInstructionsBlock(task)) : '';
-      const lead = core ? `Restated after the compaction, first because they are your role's first rules.\n${core}` : '';
+      // A session that leads: the summary's account of what it did is no rule (org/source-check.ts, 2026-12-22).
+      const { isPureLeader } = await import('../org/pure-leader.js');
+      const leads = task.phase !== 'COMPLETE' && (task.org_role === 'main' || task.org_role === 'lead' || isPureLeader(task));
+      const role = leads ? (await import('../org/source-check.js')).LEAD_AFTER_COMPACTION : '';
+      const lead = [role, core ? `Restated after the compaction, first because they are your role's first rules.\n${core}` : ''].filter(Boolean).join('\n');
       // His recent words, answered ones too, right after: the summary of a summary keeps less of
       // them each time (user-asks-model.ts recentWordsReadback).
       const recent = await (await import('./user-asks.js')).recentWordsReadbackFor(task, now);

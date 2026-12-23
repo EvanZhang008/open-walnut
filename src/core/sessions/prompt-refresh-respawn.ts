@@ -19,10 +19,10 @@
  * lead, the Walnut VP restated 14 KB and 17 KB 98 minutes apart; 2026-12-11 for every other one, a
  * worker restated 27.1K characters at each of 16 compactions in 2.3 days).
  *
- * Only where the prompt is built (promptRefreshable: the leader, for the sessions it judges). A
- * host's own service builds no prompt: it judges its sessions' debt as none and respawns them only
- * for its hooks, on the stored prompt (2026-12-10, a VP and a Director on a dev host kept
- * their 11-21 prompts through every such respawn).
+ * The leader builds the prompt (promptRefreshable). A host's own service asks it for its sessions'
+ * (leader-prompt.ts, 2026-12-22); until then it judged their debt as none and respawned them only for
+ * its hooks, on the stored prompt (2026-12-10, a VP and a Director on a dev host kept their 11-21
+ * prompts; 12-22, a Pure leader kept a worker's prompt and hooks). With the leader away it still does.
  *
  * Decided once per compaction boundary (`SessionRecord.promptRefresh`). Never while anything could
  * be cut: only a live idle CLI on a clean turn end, quiet for QUIET_MS, with no prompt open, no
@@ -39,6 +39,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { PromptCacheFacts } from './prompt-cache.js';
 import { quietTurnRunning } from './quiet-turn.js';
+import { hooksOfOtherRole, type LeaderPromptAnswer } from './leader-prompt.js';
 import { sessionHooksVersion } from '../../providers/claude-session-settings.js';
 import { statusQuestionPending } from './status-question.js';
 import {
@@ -81,6 +82,8 @@ export interface PromptRefreshRespawnDeps {
   refreshInputs: () => Promise<void>;
   /** Bytes of the current default instructions the stored prompt lacks (prompt-refresh.ts). */
   debtBytes: (rec: SessionRecord, task: Task) => number;
+  /** On a host's own service, which builds no prompt: what the leader says of this session (leader-prompt.ts), null while it is away. */
+  leaderPrompt?: (rec: SessionRecord) => Promise<LeaderPromptAnswer | null>;
 }
 
 /** What a respawn is for beyond a stale prompt: one type for every runner that takes it (a host's wrapper too). */
@@ -174,7 +177,7 @@ export function respawnSkipReason(input: {
   quietTurn: boolean;
   idleCompactionArmed: boolean;
   orgOff: boolean;
-  /** Its CLI runs an older build's hooks: due on a host's own service too, which builds no prompt. */
+  /** Its CLI runs an older build's hooks, or the leader built its prompt: due on a host's own service too. */
   hooks?: boolean;
 }): string | null {
   const { rec, task, live } = input;
@@ -244,7 +247,7 @@ export class PromptRefreshRespawn {
   async onTurnEnd(sessionId: string, endedAt = this.deps.now()): Promise<void> {
     if (this.stopped || process.env.WALNUT_PROMPT_REFRESH_RESPAWN === '0') return;
     const rec = await this.deps.getSession(sessionId);
-    if (!rec || !respawnDue(rec, this.deps.hooksBehind(rec))) return;
+    if (!rec || !respawnDue(rec, this.deps.hooksBehind(rec) || !!this.deps.leaderPrompt)) return;
     // A send that came while the record was read (context-full recovery resends on this result).
     if ((this.sentAt.get(sessionId) ?? -Infinity) >= endedAt) return;
     const compactedAt = this.deps.live(sessionId).promptCache?.compactedAt;
@@ -262,9 +265,8 @@ export class PromptRefreshRespawn {
     this.timers.set(sessionId, { timer, token, retries });
   }
 
-  private verdict(rec: SessionRecord, task: Task, folder: boolean, hooks: boolean): { pays: boolean; debtBytes: number; rewriteTokens?: number } {
+  private verdict(rec: SessionRecord, debtBytes: number, folder: boolean, hooks: boolean): { pays: boolean; debtBytes: number; rewriteTokens?: number } {
     const facts = this.deps.live(rec.claudeSessionId).promptCache ?? rec.promptCache;
-    const debtBytes = promptRefreshable(rec) ? this.deps.debtBytes(rec, task) : 0;
     // The folder move takes the repository's instruction files off every later request: it pays.
     // So do hooks of an older build: a check that is not mounted holds nothing, whatever it costs.
     // A smaller debt pays only on an expired cache: on a warm one its restatement stays text, whatever
@@ -293,11 +295,15 @@ export class PromptRefreshRespawn {
     const task = rec.taskId ? await this.deps.getTask(rec.taskId) : null;
     if (!task || task.phase === 'COMPLETE') return 'task-complete';
     await this.deps.refreshInputs();
-    // Only where the prompt is refreshed: a host's own service restarts a session for its hooks alone.
-    const prompts = promptRefreshable(rec);
-    const folder = prompts && await this.deps.folderDue(rec, task);
-    const hooks = this.deps.hooksBehind(rec);
-    const verdict = this.verdict(rec, task, folder, hooks);
+    // Built here on the leader; a host's own service asks it (leader-prompt.ts).
+    const here = promptRefreshable(rec);
+    const asked = !here && this.deps.leaderPrompt && respawnableShape(rec) ? await this.deps.leaderPrompt(rec) : undefined;
+    // Not decided while the leader is away: a later quiet turn end asks again. Old hooks wait for nobody.
+    if (asked === null && !this.deps.hooksBehind(rec)) return 'leader-away';
+    const prompts = here || !!asked;
+    const folder = here && await this.deps.folderDue(rec, task);
+    const hooks = this.deps.hooksBehind(rec) || (here ? hooksOfOtherRole(rec, task) : !!asked?.otherRole);
+    const verdict = this.verdict(rec, here ? this.deps.debtBytes(rec, task) : asked?.debtBytes ?? 0, folder, hooks);
     const base = { compactUuid: boundary, debtBytes: verdict.debtBytes, ...(verdict.rewriteTokens !== undefined ? { rewriteTokens: verdict.rewriteTokens } : {}) };
     const stamp = () => new Date(this.deps.now()).toISOString();
     if (!verdict.pays) {
@@ -314,7 +320,7 @@ export class PromptRefreshRespawn {
       quietTurn: quietTurnRunning(sessionId), idleCompactionArmed: this.deps.idleCompactionArmed(sessionId),
       statusQuestion: this.deps.statusQuestion(sessionId),
       orgOff: await this.deps.orgOffFor(task),
-      hooks,
+      hooks: hooks || prompts,
     });
     // The status question comes 5 s after the turn end and may still run: it ends with no turn
     // end of its own to arm this again, so wait for it here.

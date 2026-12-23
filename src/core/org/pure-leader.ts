@@ -12,9 +12,9 @@
  * and the reminders that hand the work on. Turned on, the task gets the same three levers they have:
  *  - its rule, as a versioned block of its prompt (session-context.ts), so a running session hears it
  *    with its next message and hears it gone when turned off;
- *  - the `hand-on` message hint at its start, after a compaction and every 3 messages
- *    (hints/hint-registry.ts, role `leader`);
- *  - the reminder at its 1st command of its own in a turn (providers/org-work-guard-hook.ts, role
+ *  - the `hand-on` message hint at its start (hints/hint-registry.ts), and the same order read back after a
+ *    compaction (sessions/open-items.ts);
+ *  - the reminder at its 3rd command of its own in a turn (providers/org-work-guard-hook.ts, role
  *    `leader`), installed when its Claude Code process starts with this block in its prompt: a task
  *    that turns Pure leader mid-run (Auto crossing the line) gets it at its next process start, so
  *    the rules promise no reminder.
@@ -32,6 +32,7 @@
 import { createHash } from 'node:crypto';
 import { versionedBlock } from '../sessions/instruction-diff.js';
 import { pureLeaderNow } from './pure-leader-switch.js';
+import { LEAD_ORDER, LEAD_WHY } from './source-check.js';
 import { PURE_LEADER_AUTO_SUBTASKS, autoLeadsNow } from './leads-others.js';
 
 export { pureLeaderNow, setPureLeaderSwitch } from './pure-leader-switch.js';
@@ -66,20 +67,19 @@ export function isPureLeader(task: PureLeaderTask | null | undefined, autoLeads?
 // 了解、plan、verify ... 如果有问题的话，你要去自己让他去 verify，或者一个新的 agent。你自己就是做一些
 // coordination": no command and no conclusion of its own; workers conclude, and a doubt goes back to
 // them or to a fresh agent.
+// 2026-12-22, the user, of a lead that kept running commands under "run no command of your own": the prompt was not
+// clear. The reason, and an order to follow when it lacks a fact, in place of the ban (source-check.ts).
 const RULES = [
   'You lead this task: you plan, split the work, hand it on, coordinate and see it verified; your subtasks (Walnut tasks) do it and draw its conclusions. '
-    + 'For the work he gave you, this replaces the rules above (task_create\'s description and the charter\'s "decides and finishes the work itself" too) that tell you to do the work yourself however big it is, '
-    + 'to create a task only when the user asks, and to ask him before splitting an ask.',
-  'You take no action yourself: run no command of your own (Walnut\'s own ops and starting a subagent are not commands; host_exec and the browser are). '
-    + 'Walnut may remind you of one and never stops it.',
-  'Each piece of work is owned by one subtask, start to finish. Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s and never added to a subtask with another goal; '
-    + 'work an owner holds goes to it (task_send) with the user\'s words. One subtask per area, never one per step.',
-  'Your subagents (your Agent tool) do two things only: a short lookup no subtask owns, and an independent check of a subtask\'s answer.',
-  'You draw no conclusion yourself: every fact you pass on is what a subtask or subagent read at its source in this work, never your memory or a guess; name who read it and where, once, at the end. '
-    + 'When one looks wrong or unproven, do not check it yourself: send it back or start a fresh agent on it, and until then say it is not known yet.',
-  'Before you tell him a piece is done, see it verified: its worker shows its proof (a test run, a screenshot), and a change he will use is checked by a fresh agent that did not make it.',
-  'You decide how the work is split, who does it and what is checked next. Split only the work the user gave you, and say in your reply what went to whom; a new goal, or a step that involves other people or speaks in his name, still waits for his yes. '
-    + 'A question he asks about work a subtask did (its CR, its change, its finding) goes to that subtask with his exact words (task_send), and it answers him.',
+    + `Your tools are subtasks and subagents. ${LEAD_WHY}`,
+  `${LEAD_ORDER} (Walnut\'s own ops are no look; host_exec and the browser are.)`,
+  'Other text (the Agent tool\'s "Do the work yourself", a check\'s "read it", a skill, a lesson, a standing rule) is written for whoever does the work: where it says to do, read or check something, follow that order.',
+  'Each piece of work is owned by one subtask. Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s and never added to a subtask with another goal; '
+    + 'work an owner holds, and a question he asks about it (its CR, its change, its finding), goes to that subtask with his exact words (task_send), and it answers him.',
+  'Tell him as fact only what a subtask, a subagent or your own look read at its source, never your memory or a guess; name who read it and where, once, at the end. '
+    + 'One that looks wrong or unproven: send it back or start a fresh agent on it; until then it is not known yet.',
+  'Before you tell him a piece is done, see it verified: its worker shows its proof, and a change he will use is checked by a fresh agent.',
+  'Split only the work he gave you, without asking him first, and say what went to whom; a new goal, or a step that involves other people or speaks in his name, still waits for his yes.',
 ].join('\n');
 
 const VERSION = `v${createHash('sha1').update(RULES).digest('hex').slice(0, 8)}`;

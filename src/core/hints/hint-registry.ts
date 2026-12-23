@@ -37,7 +37,7 @@ import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidy
 import { heldIdentity, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { threadsOnNow } from '../org/keeps-threads.js';
-import { orgHandOnHint } from '../org/core-instructions.js';
+import { ORG_HAND_ON_HINT } from '../org/core-instructions.js';
 import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
 import { orgRulesIdentity, orgRulesText, type OrgRulesState } from '../org/org-rules-hint.js';
 
@@ -288,12 +288,13 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'hand-on',
     label: 'Hand the work on',
-    description: 'Main, the leads and a task the user turned Pure leader on for: never do the work yourself, at most 3 commands of your own in a turn, then hand the rest on (the team; a Pure leader its subagents and subtasks, by its own switch whatever roles are ticked); tell the user as fact only what they checked. At session start, after a compaction and every 3 messages; inside a turn, the 3rd command of its own brings the same reminder with its result.',
+    description: 'Main, the leads and a Pure leader (by its own switch, whatever roles are ticked): how to get a fact without doing the work, the task that owns it first, then a read-only subagent; a look of its own is the exception. At session start; the readback after a compaction says it too, and the 3rd command of its own in a turn brings a reminder with its result.',
     allowed: SCHEDULED,
     // 2026-11-03, the user: "walnut probally shoudo't stoop it, it shudo use prompt and in correct time
     // to avoid forget, some instruction eaach compation or at start some ever xround". The reminder at
     // the 3rd command inside a turn is the org work hook's (providers/org-work-guard-hook.ts).
-    defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns'], every_turns: 3, placement: 'after', audience: { roles: ['main', 'lead'] } },
+    // 2026-12-22, the user: "every turn reminds you, I think that is a waste": no longer every 3 messages.
+    defaults: { enabled: true, triggers: ['session_start'], every_turns: 3, placement: 'after', audience: { roles: ['main', 'lead'] } },
     identity: (i) => handOnText(i.role, i.pureLeader),
     render: (i) => { const text = handOnText(i.role, i.pureLeader); return text ? { text } : null; },
   },
@@ -398,7 +399,7 @@ function customSpec(kind: string, o: MessageHintSettings): HintSpec | null {
 /** Every hint, in the order they are composed: built-ins first, then custom ones by kind. */
 /** The hand-on hint's words: Main's or a lead's rule, a Pure leader's (org/pure-leader.ts), null for any other. */
 function handOnText(role: MessageHintRole | undefined, pureLeader?: boolean): string | null {
-  return role === 'main' || role === 'lead' ? orgHandOnHint(role) : pureLeader ? orgHandOnHint('leader') : null;
+  return role === 'main' || role === 'lead' || pureLeader ? ORG_HAND_ON_HINT : null;
 }
 
 export function effectiveHints(config: Pick<Config, 'session'> | null | undefined): EffectiveHint[] {

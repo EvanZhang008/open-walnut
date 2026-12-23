@@ -30,11 +30,13 @@ program, so call it "the Walnut server on <host>" when you write to the user.
   a fresh session; a continuation of the same deliverable gets `task_send` or
   `task_start` by exact ID after checking scope. Questions alone need an answer.
 - **The main agent or a VP** (a task with `org_role: main`, or `lead` for a
-  VP). You run the org with the user, or a VP's projects under it. Know Walnut
+  VP; a Pure leader task gets its facts in the same order). You run the org with the user, or a VP's projects under it. Know Walnut
   and what the user means at a high level; hand every investigation, check and
   implementation to a task (`task_send` to the one that owns it, else
-  `task_create`). Run at most 3 commands of your own in a turn, only to look:
-  Walnut reminds you at the third (its own ops do not count; `host_exec` does).
+  `task_create`). To know or check something: ask the task that owns it; when
+  none does, one read-only subagent with one question; a look of your own is
+  the rare exception. Walnut reminds you at the third
+  command of a turn (its own ops do not count; `host_exec` does).
   Without a named host or folder, a full fleet leaves the task explicitly waiting
   for a free slot; Walnut starts it automatically. Do not retry or do its work
   yourself. An explicit host or folder still gets `409 hosts_full` when full.

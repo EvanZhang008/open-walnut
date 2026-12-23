@@ -25,11 +25,11 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-me-
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
-import { addTask, completeTask } from '../../../src/core/task-manager.js'
+import { addTask, completeTask, updateTask } from '../../../src/core/task-manager.js'
 import { createSessionRecord, updateSessionRecord, getSessionByClaudeId } from '../../../src/core/session-tracker.js'
 import { RICH_OUTPUT_MODE_ON_INSTRUCTION } from '../../../src/core/sessions/output-mode.js'
 import { renderHintBlock } from '../../../src/core/hints/hint-format.js'
-import { orgHandOnHint } from '../../../src/core/org/core-instructions.js'
+import { LEAD_AFTER_COMPACTION } from '../../../src/core/org/source-check.js'
 import { createSessionRequest, settleReplied } from '../../../src/core/session-requests.js'
 import { executeOp } from '../../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
@@ -204,8 +204,8 @@ describe('open_items op', () => {
     expect(record?.outputModeHookAt).toEqual(expect.any(String))
   })
 
-  it('a VP after a compaction: the hook restates its rule (hand-on); a worker\'s does not', async () => {
-    // 2026-11-03, the user: "some instruction eaach compation or at start". hints/hint-registry.ts hand-on.
+  it('a VP after a compaction: the hook says how it gets a fact, and that the summary permits nothing; a worker\'s does not', async () => {
+    // 2026-11-03, the user: "some instruction eaach compation or at start"; 2026-12-22: a summary told a broken rule as a practice.
     const lead = (await addTask({ title: 'Acme VP', project: 'Acme', source: 'local', org_role: 'lead' } as never)).task
     const leadSid = '22222222-3333-4444-5555-aaaaaaaaaa01'
     await createSessionRecord(leadSid, lead.id, 'Acme', '/repo/acme', { title: 'Acme VP' })
@@ -216,9 +216,15 @@ describe('open_items op', () => {
       expect(r.ok, JSON.stringify(r)).toBe(true)
       return ((r as { result: any }).result.hookSpecificOutput?.additionalContext ?? '') as string
     }
-    expect(await hook(leadSid)).toContain(renderHintBlock('hand-on', orgHandOnHint('lead')))
-    expect((await getSessionByClaudeId(leadSid))?.hintState?.told['hand-on']).toMatchObject({ byHookAt: expect.any(String) })
-    expect(await hook(worker.sid)).not.toContain('hand-on')
+    expect(await hook(leadSid)).toContain(LEAD_AFTER_COMPACTION)
+    expect(await hook(worker.sid)).not.toContain(LEAD_AFTER_COMPACTION)
+    // A Pure leader hears it too, by its own switch.
+    const put = (on: boolean) => fetch(`${apiBase}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ experimental: { pure_leader: on } }) })
+    const pure = await seedSession('Acme leader', lead.id)
+    await updateTask(pure.id, { pure_leader: true } as never)
+    expect(await hook(pure.sid)).not.toContain(LEAD_AFTER_COMPACTION)
+    expect((await put(true)).status).toBe(200)
+    try { expect(await hook(pure.sid)).toContain(LEAD_AFTER_COMPACTION) } finally { await put(false) }
   })
 
   it('called directly: the lists plus an outcome', async () => {

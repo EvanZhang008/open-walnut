@@ -54,7 +54,7 @@ function fakeBase() {
       loadSessionContext: async () => ({ buildSessionContext: async () => ({ systemPrompt: 'from the copy' }) }),
     },
     messages: { queue: {}, loadMessageQueue: async () => ({}), loadHintSend: async () => ({ prepareStartHints: async (data: unknown) => ({ data: { ...(data as object), hinted: true }, commit: async () => {} }) }) },
-    recovery: {},
+    recovery: { loadPromptRefresh: async () => ({ freshResumePrompt: async () => 'built from the copy', missingResumePrompt: async () => null }) },
   } as unknown as SessionPort
   return { base, rows, calls, copyTask }
 }
@@ -222,5 +222,19 @@ describe('launch and messages', () => {
     expect(bundles.sidOf('task-two')).toBe('sid-b')
     bundles.clear('sid-b')
     expect(bundles.get('task-two')).toBeNull()
+  })
+})
+
+describe('the current prompt of a resume', () => {
+  it('is asked of the leader, never built from this host\'s copy (2026-12-22)', async () => {
+    const { api, seen } = fakeApi(() => ({ status: 200, body: { fresh: 'the leader\'s prompt', debtBytes: 5000, otherRole: true } }))
+    const { p } = port({ api })
+    const { freshResumePrompt } = await p.recovery.loadPromptRefresh()
+    const record = { claudeSessionId: 'sid-run-1', taskId: 'task-1', appliedAppendSystemPrompt: 'stored' } as SessionRecord
+    expect(await freshResumePrompt(record, Date.now(), undefined, { decided: true })).toBe('the leader\'s prompt')
+    expect(seen).toEqual([{ method: 'POST', path: '/api/v1/sessions/sid-run-1/current-prompt', body: { prompt: 'stored', decided: true }, sid: 'sid-run-1' }])
+    // No API yet: the stored prompt stays.
+    const none = await port({ api: null }).p.recovery.loadPromptRefresh()
+    expect(await none.freshResumePrompt(record)).toBeNull()
   })
 })

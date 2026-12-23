@@ -315,6 +315,31 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
     } finally { delete process.env.WALNUT_HOST_SERVER; said.mockRestore() }
   })
 
+  it('on a host\'s own service it asks the leader for the prompt: a stale one, or another role\'s, is moved (2026-12-22)', async () => {
+    // A lead on a dev host became a Pure leader while it ran and kept the worker's prompt and hooks at every compaction.
+    process.env.WALNUT_HOST_SERVER = '1'
+    try {
+      const run = async (answer: { fresh: string | null; debtBytes: number; otherRole: boolean } | null) => {
+        const h = harness({ hooksBehind: () => false, leaderPrompt: vi.fn(async () => answer) })
+        await h.pr.onTurnEnd(SID)
+        await h.fireAll()
+        return h
+      }
+      const role = await run({ fresh: null, debtBytes: 900, otherRole: true })
+      expect(role.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: true })
+      expect(role.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: 900 })
+      const stale = await run({ fresh: null, debtBytes: MIN_REFRESH_DEBT_BYTES, otherRole: false })
+      expect(stale.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: false })
+      const current = await run({ fresh: null, debtBytes: 0, otherRole: false })
+      expect(current.deps.respawn).not.toHaveBeenCalled()
+      expect(current.get()!.promptRefresh).toMatchObject({ outcome: 'current' })
+      // The leader away: nothing is decided, so the next quiet turn end asks again.
+      const away = await run(null)
+      expect(away.deps.respawn).not.toHaveBeenCalled()
+      expect(away.get()!.promptRefresh).toBeUndefined()
+    } finally { delete process.env.WALNUT_HOST_SERVER }
+  })
+
   it('behind is a spawn of another build, or one from before Walnut recorded it; WALNUT_HOOKS_RESPAWN=0 turns it off', () => {
     const now = sessionHooksVersion()
     expect(now).toMatch(/^[0-9a-f]{16}$/)

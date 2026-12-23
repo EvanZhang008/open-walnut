@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { _resetPureLeaderForTesting, setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
 import { isPureLeader, pureLeaderBlock, pureLeaderOfPrompt, pureLeaderSetting } from '../../../src/core/org/pure-leader.js'
 import { _setOpenParentsForTesting } from '../../../src/core/org/leads-others.js'
-import { orgHandOnHint } from '../../../src/core/org/core-instructions.js'
+import { ORG_HAND_ON_HINT } from '../../../src/core/org/core-instructions.js'
 import { defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { instructionNoticeFor } from '../../../src/core/sessions/instruction-notice.js'
 import { orgRoleOfPrompt } from '../../../src/core/org/org-prompt-role.js'
@@ -129,20 +129,21 @@ describe('the prompt block', () => {
     const prompt = defaultInstructions(LEADER as never)
     expect(prompt).toContain(HEAD)
     // After every rule it lifts in part (the work rules, the charter's ask before splitting), so "the rules above" names them.
-    expect(prompt.indexOf(HEAD)).toBeGreaterThan(prompt.indexOf('Split work with your own tools'))
-    expect(prompt.indexOf(HEAD)).toBeGreaterThan(prompt.indexOf('asking the user before splitting'))
+    expect(prompt.indexOf(HEAD)).toBeGreaterThan(prompt.indexOf('Route the work by deliverable'))
+    // The worker's rules it once lifted from far away are not in its prompt at all (2026-12-22).
+    expect(prompt).not.toContain('Split work with your own tools')
+    expect(prompt).not.toContain('asking the user before splitting')
     expect(prompt).toContain('host_exec and the browser are')
-    expect(prompt).toContain('starting a subagent are not commands')
-    expect(prompt).toContain('never stops it')
-    // 2026-12-12: no command and no conclusion of its own; a doubt goes back or to a fresh agent.
-    expect(prompt).toContain('You take no action yourself: run no command of your own')
-    expect(prompt).toContain('You draw no conclusion yourself')
+    // 2026-12-22, the user: the ban said neither why nor what to do; now the reason and the order (role-texts-guard.test.ts).
+    expect(prompt).not.toContain('run no command of your own')
+    expect(prompt).toContain('Your tools are subtasks and subagents.')
+    // 2026-12-12: its workers conclude; a doubt goes back or to a fresh agent.
+    expect(prompt).toContain('do it and draw its conclusions')
     expect(prompt).toContain('start a fresh agent on it')
     // 2026-12-15, the user: "if anytask that is bigger require writing code for a task, liek issueing a cr, it shoudl be a new task";
     // "the quesiton just need to forward to that task right, why u have tos tart a new subagwent".
     expect(prompt).toContain('Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s')
-    expect(prompt).toContain('Your subagents (your Agent tool) do two things only: a short lookup no subtask owns, and an independent check of a subtask\'s answer.')
-    expect(prompt).toContain('A question he asks about work a subtask did (its CR, its change, its finding) goes to that subtask with his exact words (task_send)')
+    expect(prompt).toContain('a question he asks about it (its CR, its change, its finding), goes to that subtask with his exact words (task_send)')
     expect(prompt).not.toContain('a check, a build) goes to a subagent')
     expect(prompt).toContain('Before you tell him a piece is done, see it verified')
     expect(prompt).not.toContain('reminds you at your first')
@@ -179,7 +180,7 @@ describe('the prompt block', () => {
 })
 
 describe('the hand-on hint', () => {
-  it('reaches a Pure leader by its own switch, in its own words, its role unchanged', () => {
+  it('reaches a Pure leader by its own switch, its role unchanged', () => {
     setPureLeaderSwitch(true)
     const target = hintTargetOf('s1', LEADER as never)
     expect(target).toMatchObject({ role: 'other', pureLeader: true })
@@ -187,13 +188,10 @@ describe('the hand-on hint', () => {
     expect(hintTargetOf('s1', { ...LEADER, parent_task_id: 'p' } as never)).toMatchObject({ role: 'worker', pureLeader: true })
     const handOn = effectiveHints(null).find((h) => h.kind === 'hand-on')!
     expect(hintApplies(handOn, target)).toBe(true)
-    expect(handOn.identity({ config: null, record: null, role: 'other', pureLeader: true } as never)).toBe(orgHandOnHint('leader'))
-    expect(orgHandOnHint('leader')).toContain('you lead this task')
-    expect(orgHandOnHint('leader')).toContain('no command and no conclusion of your own')
-    expect(orgHandOnHint('leader')).not.toContain('at most')
+    expect(handOn.identity({ config: null, record: null, role: 'other', pureLeader: true } as never)).toBe(ORG_HAND_ON_HINT)
     // 2026-12-15, the user: a question goes to the task that did the work; code or a CR is a new task.
-    expect(orgHandOnHint('leader')).toContain('task_send to the subtask that owns it (a question about its work too)')
-    expect(orgHandOnHint('leader')).toContain('any code or CR is a new subtask')
+    expect(orgWorkReminder('leader')).toContain('task_send to the subtask that owns it (a question about its work too)')
+    expect(orgWorkReminder('leader')).toContain('any code or CR is a new subtask')
     // A saved audience from before the switch (Main's and the leads' only) still reaches it.
     const saved = effectiveHints({ session: { hints: { 'hand-on': { audience: { roles: ['main', 'lead'] } } } } } as never).find((h) => h.kind === 'hand-on')!
     expect(hintApplies(saved, target)).toBe(true)

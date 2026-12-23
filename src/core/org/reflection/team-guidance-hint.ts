@@ -22,6 +22,8 @@
  */
 import type { Task } from '../../types.js';
 import { screenDocumentForPrompt } from '../../memory-safety.js';
+import { isPureLeader } from '../pure-leader.js';
+import { GUIDANCE_FOR_LEADS } from '../source-check.js';
 import { guidanceFileOf, readGuidanceKept } from './records.js';
 import { GUIDANCE_QUOTED_ROOM as QUOTED_ROOM, GUIDANCE_SKILLS_ROOM_MIN as SKILLS_ROOM_MIN, GUIDANCE_TEXT_ROOM as TEXT_ROOM, quotesSomeone } from './guidance-budget.js';
 
@@ -30,6 +32,8 @@ export interface TeamGuidanceState {
   node?: string;
   lines: string[];
   file?: string;
+  /** The session leads others: its lines are read as a lead reads them (org/source-check.ts GUIDANCE_FOR_LEADS). */
+  leads?: true;
   /** The org's skills, for a session that is no org node. */
   skills?: Array<{ name: string; description: string }>;
 }
@@ -62,6 +66,7 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
   return {
     lines,
     ...(manager && lines.length ? { node: orgDisplayTitle(manager), file: guidanceFileOf(manager.id) } : {}),
+    ...(lines.length && (isNode(task) || isPureLeader(task)) ? { leads: true as const } : {}),
     ...(skills.length ? { skills } : {}),
   };
 }
@@ -72,7 +77,7 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
  * within reach when its quoted lines got their own room, and its running sessions held three).
  */
 export function teamGuidanceIdentity(s: TeamGuidanceState): string {
-  return [...shownLines(s), ...(s.skills ?? []).map(skillRow), ...quotedMark(s)].join('\n');
+  return [...roleRow(s), ...shownLines(s), ...(s.skills ?? []).map(skillRow), ...quotedMark(s)].join('\n');
 }
 
 /**
@@ -82,6 +87,12 @@ export function teamGuidanceIdentity(s: TeamGuidanceState): string {
  */
 const QUOTED_MARK = '(lines quoting someone have their own room)';
 const quotedMark = (s: TeamGuidanceState): string[] => (s.lines.some(quotesSomeone) ? [QUOTED_MARK] : []);
+
+/**
+ * What the lines mean to a session that leads (2026-12-22: a lead told to run no command of its own read "read a
+ * cause at its source yourself" in its team's guidance). Outside the lines' room: it takes no lesson's place.
+ */
+const roleRow = (s: TeamGuidanceState): string[] => (s.lines.length && s.leads ? [GUIDANCE_FOR_LEADS] : []);
 
 /** The rows that fit in `room` (each with its line break); when not all do, the pointer to the rest fits too. */
 function fit(rows: string[], room: number, more: (left: number) => string): string[] {
@@ -179,7 +190,7 @@ export function teamGuidanceText(s: TeamGuidanceState): string {
   let used = 0;
   const part = guidancePart(s);
   if (part) {
-    out.push(part.head, ...part.rows);
+    out.push(part.head, ...roleRow(s), ...part.rows);
     used = part.head.length + part.mainUsed;
   }
   if (s.skills?.length) {
@@ -205,9 +216,9 @@ export function teamGuidanceChangeText(s: TeamGuidanceState, told: string): stri
   const whole = teamGuidanceText(s);
   const had = new Set(told.split('\n'));
   // Only lines the hint shows: one it leaves out reaches a running session no more than a new one.
-  const lines = shownLines(s).filter((l) => !had.has(l));
+  const lines = [...roleRow(s), ...shownLines(s)].filter((l) => !had.has(l));
   const skills = (s.skills ?? []).filter((k) => !had.has(skillRow(k)));
-  const now = new Set([...s.lines, ...(s.skills ?? []).map(skillRow), ...quotedMark(s)]);
+  const now = new Set([...roleRow(s), ...s.lines, ...(s.skills ?? []).map(skillRow), ...quotedMark(s)]);
   const gone = [...had].filter((row) => row && !now.has(row));
   if (!lines.length && !skills.length && !gone.length) return whole;
   const start = (row: string) => (row.length > GONE_SHOWN ? `${row.slice(0, GONE_SHOWN)}...` : row);

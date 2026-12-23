@@ -1,7 +1,6 @@
 /**
- * The hooks that remind Main and a VP (an org lead) of their first rule: never do the work yourself,
- * at most ORG_SELF_COMMAND_LIMIT commands of your own in a turn, only to look
- * (src/core/org/core-instructions.ts orgSelfWorkRule).
+ * The hooks that remind a session that leads (Main, a VP, a Pure leader) at its ORG_SELF_COMMAND_LIMIT-th
+ * command of its own in one turn, past the odd look its rule leaves it (src/core/org/source-check.ts LEAD_ORDER).
  *
  * Why a hook and not only the prompt (2026-11-03, the user: "U never never nver do it urslef unless it
  * is under 3 command run ... this si the most improt rule, for a VP or CEO"): after a compaction a
@@ -10,14 +9,15 @@
  *
  * It only reminds, and never refuses a call (the same day, the user: "I think walnut probally shoudo't
  * stoop it, it shudo use prompt and in correct time to avoid forget"; 2026-11-04, of a switch that
- * refused the 4th command: "remove this shodln;'t do this at all"). At the selfCommandLimit-th
- * command of a turn (3 for Main and a VP, the 1st for a Pure leader, which runs none of its own) the hook adds one line of context to that call (`additionalContext`, which
+ * refused the 4th command: "remove this shodln;'t do this at all"). At the 3rd
+ * command of a turn (a Pure leader's 1st until 2026-12-22, when that came in almost every turn and changed
+ * nothing) the hook adds one line of context to that call (`additionalContext`, which
  * Claude Code hands the model with the tool's result): this is your 3rd command, hand the rest on.
  * Once per turn. The refusal switch an older Walnut wrote into config.yaml is ignored, and the hook
  * prints no permission decision at all (tests/providers/org-work-guard-hook.test.ts fails on one). The
  * rule itself rides the prompt
- * (core instructions) and the `hand-on` message hint (core/hints/hint-registry.ts) at session start,
- * after a compaction and every few messages.
+ * (core instructions) and the `hand-on` message hint (core/hints/hint-registry.ts) at session start, and is
+ * read back after a compaction (sessions/open-items.ts).
  *
  * Only an org node's session gets these (sessionSettingsHooks with its role, decided from the
  * session's own prompt by core/org/org-prompt-role.ts). A PreToolUse hook on every tool counts the
@@ -44,7 +44,7 @@
  * the server turns the reminder off.
  */
 import { TMP_PATH_AWK, shQuoteAwk } from './tmp-path-awk.js'
-import { orgHandOn, ordinal, selfCommandLimit, type HandOnRole } from '../core/org/core-instructions.js'
+import { orgHandOn, ordinal, ORG_SELF_COMMAND_LIMIT, type HandOnRole } from '../core/org/core-instructions.js'
 
 /**
  * Who the hook reminds: Main or a VP, or `leader`, a task whose process started as a Pure leader
@@ -185,11 +185,11 @@ export function orgWorkReminder(role: WorkGuardRole): string {
   // A Pure leader's hook was installed at its process's start and does not follow a later Off (the
   // block's gone notice does): its words hold only while the switch is still on.
   if (role === 'leader') {
-    return 'Walnut: this is a command of your own. While Pure leader is still on for your task, you take no action and draw no conclusion yourself. '
-      + `Hand it on: ${orgHandOn(role)}, with what you saw so far (Walnut's own ops and starting a subagent do not count).`
+    return `Walnut: this is your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command of your own in this turn. `
+      + `While Pure leader is still on for your task, hand the question on now: ${orgHandOn(role)}, with what you saw so far.`
   }
-  return `Walnut: this is your ${ordinal(selfCommandLimit(role))} command of your own in this turn. `
-    + `Hand the rest to your team now: ${orgHandOn(role)}, with what you saw so far (Walnut's own ops do not count).`
+  return `Walnut: this is your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command of your own in this turn. `
+    + `Hand the rest on now: ${orgHandOn(role)}, with what you saw so far (Walnut's own ops do not count).`
 }
 
 // Per user: a shared /tmp dir another user made first would turn the guard off for this one.
@@ -209,7 +209,7 @@ export function orgWorkGuardCommand(role: WorkGuardRole): string {
     // One slot per call: mkdir is atomic, so parallel calls of a turn each get their own number.
     // Only the allowed slots are tried, so a call past them costs no more forks under load. The call
     // that takes the last one is reminded; past them nothing more is said.
-    `i=1; while [ $i -le ${selfCommandLimit(role)} ]; do if mkdir ${SLOTS}/$i 2>/dev/null; then [ $i -eq ${selfCommandLimit(role)} ] && ${remind}; exit 0; fi; i=$((i+1)); done`,
+    `i=1; while [ $i -le ${ORG_SELF_COMMAND_LIMIT} ]; do if mkdir ${SLOTS}/$i 2>/dev/null; then [ $i -eq ${ORG_SELF_COMMAND_LIMIT} ] && ${remind}; exit 0; fi; i=$((i+1)); done`,
     'exit 0',
   ].join('\n')
 }

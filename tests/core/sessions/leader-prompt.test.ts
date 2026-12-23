@@ -1,0 +1,67 @@
+/**
+ * A host's own service asks the leader for the current prompt of a session it runs (src/core/sessions/leader-prompt.ts;
+ * 2026-12-22: a task on a dev host that became a Pure leader while it ran kept the worker's prompt and hooks for life).
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SessionRecord, Task } from '../../../src/core/types.js'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-leader-prompt'))
+
+import { _resetPureLeaderForTesting, setPureLeaderSwitch } from '../../../src/core/org/pure-leader-switch.js'
+import { NO_PROMPT_MOVE, askLeaderPrompt, hooksOfOtherRole, LEADER_PROMPT_WAIT_MS } from '../../../src/core/sessions/leader-prompt.js'
+import { defaultInstructions } from '../../../src/core/sessions/session-context.js'
+import { promptDebtBytes, MIN_REFRESH_DEBT_BYTES } from '../../../src/core/sessions/prompt-refresh.js'
+
+const LEADER = { id: 'pl-1', title: 'Fleet cost review', project: 'Orchard', phase: 'IN_PROGRESS', pure_leader: true } as unknown as Task
+const WORKER = { ...LEADER, pure_leader: undefined } as unknown as Task
+const rec = (prompt: string) => ({ claudeSessionId: 'sid-1', taskId: 'pl-1', appliedAppendSystemPrompt: prompt } as SessionRecord)
+
+beforeEach(() => setPureLeaderSwitch(true))
+afterEach(() => { _resetPureLeaderForTesting(); vi.useRealTimers() })
+
+describe('a process of another role', () => {
+  it('is one started as a worker whose task leads now, and the other way round', () => {
+    const asWorker = rec(defaultInstructions(WORKER as never)), asLeader = rec(defaultInstructions(LEADER as never))
+    expect(hooksOfOtherRole(asWorker, LEADER)).toBe(true)
+    expect(hooksOfOtherRole(asLeader, WORKER)).toBe(true)
+    expect(hooksOfOtherRole(asLeader, LEADER)).toBe(false)
+    expect(hooksOfOtherRole(asWorker, WORKER)).toBe(false)
+    expect(hooksOfOtherRole({ ...asWorker, profile: { slim: true } } as never, LEADER)).toBe(false)
+  })
+
+  it('is behind by more than the size that moves a session on its own', () => {
+    expect(promptDebtBytes(rec(defaultInstructions(WORKER as never)), LEADER as never)).toBeGreaterThan(MIN_REFRESH_DEBT_BYTES)
+  })
+})
+
+describe('asking the leader', () => {
+  const api = (status: number, body: unknown) => async () => ({ request: async () => ({ status, body }) })
+  const ask = (a: Parameters<typeof askLeaderPrompt>[0], answers = true) => askLeaderPrompt(a, rec('stored'), undefined, { answers: () => answers })
+
+  it('takes its answer', async () => {
+    expect(await ask(api(200, { fresh: 'new', debtBytes: 10, otherRole: true }))).toEqual({ fresh: 'new', debtBytes: 10, otherRole: true })
+    expect(await ask(api(200, { fresh: null, debtBytes: 0, otherRole: false }))).toEqual(NO_PROMPT_MOVE)
+  })
+
+  it('reads a leader older than the route as nothing to move to, and a refusal or an odd answer as not known yet', async () => {
+    expect(await ask(api(404, { error: 'not found' }))).toEqual(NO_PROMPT_MOVE)
+    expect(await ask(api(503, { error: { code: 'needs_leader' } }))).toBeNull()
+    expect(await ask(api(200, 'x'))).toBeNull()
+  })
+
+  it('never asks while the leader is away, and never holds a resume on a slow one', async () => {
+    const request = vi.fn()
+    expect(await ask(async () => ({ request }), false)).toBeNull()
+    expect(request).not.toHaveBeenCalled()
+    vi.useFakeTimers()
+    const slow = ask(async () => ({ request: () => new Promise<never>(() => {}) }))
+    await vi.advanceTimersByTimeAsync(LEADER_PROMPT_WAIT_MS)
+    expect(await slow).toBeNull()
+  })
+
+  it('has nothing to ask for a session with no prompt, no task, or a lane', async () => {
+    for (const r of [rec(''), { ...rec('p'), taskId: undefined }, { ...rec('p'), lane: 'x' }]) {
+      expect(await askLeaderPrompt(async () => null, r as never, undefined, { answers: () => true })).toEqual(NO_PROMPT_MOVE)
+    }
+  })
+})

@@ -115,7 +115,7 @@ import { cardStreamNow } from '../org/card-stream-switch.js'
 import { oneMatterNow } from '../org/thread-one-matter.js'
 import { settleNow } from '../org/thread-settle.js'
 import { withDoneKinds } from '../org/thread-done-kind.js'
-import { TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../team-charter.js'
+import { TEAM_CHARTER, TEAM_CHARTER_NODE, TEAM_CHARTER_PURE_LEADER, TEAM_CHARTER_WORKER } from '../team-charter.js'
 import { leadsOthersNow } from '../org/leads-others.js'
 import { log } from '../../logging/index.js'
 import { WORK_PLACE_RULE, taskDirLine } from '../work-place.js'
@@ -123,11 +123,11 @@ import { PRIVATE_TASK_RULE } from '../private-tasks/rule.js'
 import { OWN_WAIT_TURN_END } from '../../lib/turn-end-marker.js'
 import { taskDirForHost } from './task-dir-place.js'
 import { isAskPlacement, isAskTask, projectPlaceName } from './caller-placement.js'
-import { pureLeaderBlock } from '../org/pure-leader.js'
+import { isPureLeader, pureLeaderBlock } from '../org/pure-leader.js'
 import { createHash } from 'node:crypto'
 import { versionedBlock } from './instruction-diff.js'
 import { ORG_INSTRUCTIONS_MAX } from '../org/org-tree.js'
-import { defaultOrgInstructions, orgSelfWorkRule, ordinal, ORG_SELF_COMMAND_LIMIT } from '../org/core-instructions.js'
+import { defaultOrgInstructions, orgSelfWorkRule } from '../org/core-instructions.js'
 import { THREADS_UPKEEP_RULE } from '../org/thread-upkeep.js'
 import { orgInstructionsAuthor } from '../org/instructions-author.js'
 import { currentUserProfile, userProfileLine } from './user-profile-context.js'
@@ -191,8 +191,8 @@ export const MAIN_DELEGATES_LINE =
   + 'project\'s lead and teams know the detail. Gather only the understanding you need to decide who should do '
   + 'the work and to write a clear hand-over, then stop. Every investigation, check, evaluation, research or '
   + 'implementation (reading code, reading logs, measuring, finding a cause) goes to a subtask: the task that '
-  + 'already owns that work (task_send), else a new subtask (task_create); never do it yourself. Look yourself only '
-  + `with at most ${ORG_SELF_COMMAND_LIMIT} commands in a turn (your core instructions say so first, and Walnut reminds you at the ${ordinal(ORG_SELF_COMMAND_LIMIT)}).\n\n`
+  + 'already owns that work (task_send), else a new subtask (task_create); never do it yourself. '
+  + 'One quick question goes in the order your core instructions give.\n\n'
 
 /**
  * 2g. Main keeps track (2026-10-25, the user: "main agent should also keep a
@@ -939,6 +939,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
   const ask = task ? isAskTask(task) : false
   const projectLead = task?.org_role === 'lead'
   const mainAgent = task?.org_role === 'main'
+  const pureLeader = isPureLeader(task)
   // A worker splits work with its own tools and makes a Walnut task only on the
   // user's signal; an ask is the dispatcher, whose persona decides (see 4 above).
   // Main routes work in its role line (2d, 2f), so the ask's rule would contradict it.
@@ -960,6 +961,14 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
         ? ' Work you create lands beside yours: same project, folder and board tier, same host and directory. '
           + 'Omit project; name another only when the user asked for it, quoting their words in user_words.'
         : '') + '\n\n'
+    // A Pure leader's own work rule (2026-12-22): it read the worker's, "do the work with your own tools", and
+    // the block that takes it back stood 9 KB further on.
+    : pureLeader
+    ? 'Route the work by deliverable: the subtask that owns it (task_send), or a new one (task_create); the user\'s request is the signal. '
+      + 'A subtask is a separate session the user opens and steers, a teammate owning one area with a clear goal, never a step. '
+      + 'Follow-ups and next steps of one issue stay with its subtask. '
+      + 'What you create lands beside yours: same project, folder and board tier, same host and directory. '
+      + 'Omit project; name another only when the user asked for it, quoting their words in user_words.\n\n'
     : 'Split work with your own tools (todo list, subagents, agent teams), however '
       + 'big it is. A Walnut task is a separate session the user opens and steers: '
       + 'create, start or hand work to one only when the user asks for a task, names '
@@ -991,6 +1000,8 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     // Main and a VP hand the work on (core-instructions.ts orgSelfWorkRule); a worker does it itself.
     + (mainAgent || projectLead
       ? 'Your teams do the work, never this session: Walnut is how you hand it on and follow it. '
+      : pureLeader
+      ? 'Your subtasks do the work, never this session: Walnut is how you hand it on and follow it. '
       : 'Walnut is not your toolbox: do the work with your own tools. ')
     // 2026-11-10, the user: use the MCP whenever it is there, the CLI when it gets a bit
     // more complex. The MCP tools and the CLI are the same ops; the CLI is the stand-in.
@@ -1073,7 +1084,8 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
   // The team charter (see 8 above): whole for a task that leads others (org/leads-others.ts: Main, a VP,
   // a Director, a Pure leader, a task with an open subtask) and for an ask (the Personal AI passes on the
   // user's requests), else a worker's bullets only.
-  c.add('how-we-work', ask || (task && leadsOthersNow(task)) ? TEAM_CHARTER : TEAM_CHARTER_WORKER)
+  c.add('how-we-work', mainAgent || projectLead ? TEAM_CHARTER_NODE : pureLeader ? TEAM_CHARTER_PURE_LEADER
+    : ask || (task && leadsOthersNow(task)) ? TEAM_CHARTER : TEAM_CHARTER_WORKER)
   // Pure leader (org/pure-leader.ts): the user's switch for this task, a versioned block after every
   // rule it lifts in part (the work rules, the charter's ask before splitting), so "the rules above" names
   // them all; a running session hears it turned on, and gone when turned off.

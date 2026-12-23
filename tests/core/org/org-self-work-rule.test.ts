@@ -20,7 +20,8 @@ import { WORD_TO_USER_RULE } from '../../../src/core/org/thread-rules.js'
 import { coreInstructionsBlock, defaultInstructions } from '../../../src/core/sessions/session-context.js'
 import { orgRoleOfPrompt } from '../../../src/core/org/org-prompt-role.js'
 import { orgWorkReminder } from '../../../src/providers/org-work-guard-hook.js'
-import { orgHandOnHint } from '../../../src/core/org/core-instructions.js'
+import { ORG_HAND_ON_HINT } from '../../../src/core/org/core-instructions.js'
+import { LEAD_ORDER, LEAD_WHY } from '../../../src/core/org/source-check.js'
 
 /** Words that tell the reader to do the work itself. An org node must read none of them. */
 const DO_IT_YOURSELF = [
@@ -47,7 +48,9 @@ describe('Main and a VP never do the work themselves', () => {
     expect(ORG_SELF_COMMAND_LIMIT).toBe(3)
     for (const role of ['main', 'lead'] as const) {
       expect(DEFAULT_ORG_INSTRUCTIONS[role].split('\n')[0]).toBe(orgSelfWorkRule(role))
-      expect(orgSelfWorkRule(role)).toMatch(/Never do the work yourself: run at most 3 commands of your own in a turn/)
+      expect(orgSelfWorkRule(role)).toMatch(/^Never do the work yourself: your team does it/)
+      // 2026-12-22, the user: say why, and what to do when it lacks a fact.
+      expect(orgSelfWorkRule(role)).toContain(`${LEAD_WHY} ${LEAD_ORDER}`)
       expect(orgSelfWorkRule(role)).toMatch(/waits for a free slot/)
       expect(orgSelfWorkRule(role)).toMatch(/Do not retry it/)
       expect(orgSelfWorkRule(role)).toMatch(/Explicit host or folder constraints still fail with 409 hosts_full/)
@@ -61,7 +64,7 @@ describe('Main and a VP never do the work themselves', () => {
     for (const role of ['main', 'lead'] as const) {
       expect(DEFAULT_ORG_INSTRUCTIONS[role].split('\n')).toContain(SOURCE_CHECK_RULE)
     }
-    expect(SOURCE_CHECK_RULE).toMatch(/only what you checked at its source yourself/)
+    expect(SOURCE_CHECK_RULE).toMatch(/only what you, or a read-only subagent of yours, read at its source/)
     // 2026-12-16: told in the node's own words with one closing line on the source, never a label on each sentence.
     expect(SOURCE_CHECK_RULE).toMatch(/tell its conclusion in your own words, and end with one line naming its source \(which task, the file path or link\) and that you have not checked it/)
     expect(SOURCE_CHECK_RULE).toMatch(/Label no sentence as someone's word/)
@@ -106,20 +109,21 @@ describe('Main and a VP never do the work themselves', () => {
 
   it('the mid-turn reminder names the hand-on and the hint says hand it to the team, never "do it here"', () => {
     for (const role of ['main', 'lead'] as const) {
-      for (const text of [orgWorkReminder(role), orgHandOnHint(role)]) {
+      for (const text of [orgWorkReminder(role), ORG_HAND_ON_HINT]) {
         for (const bad of DO_IT_YOURSELF) expect(text).not.toMatch(bad)
       }
       expect(orgWorkReminder(role)).toMatch(/task_create/)
       // The hint is one short line; the ops it names are in the prompt (orgSelfWorkRule).
-      expect(orgHandOnHint(role)).toBe('at most 3 commands of your own a turn, only to look; hand the rest to your team. Tell the user as fact only what you checked; the rest in your words, its source in one closing line. Hand on the user\'s exact words, then only context you checked; no reading of yours, never steer the task\'s decision.')
+      expect(ORG_HAND_ON_HINT).toMatch(/^you lead\. To know or check something, ask the task that owns it/)
+      expect(ORG_HAND_ON_HINT).toContain('a look of your own is the rare exception')
       // Short: they ride a tool result or a message.
-      expect(orgWorkReminder(role).length).toBeLessThan(300)
-      expect(orgHandOnHint(role).length).toBeLessThan(300)
+      expect(orgWorkReminder(role).length).toBeLessThan(330)
+      expect(ORG_HAND_ON_HINT.length).toBeLessThan(550)
     }
     // The rule says Walnut reminds, and never that it refuses (2026-11-04: "remove this shodln;'t do this at all").
     for (const role of ['main', 'lead'] as const) {
-      expect(orgSelfWorkRule(role)).toMatch(/Walnut reminds you at your 3rd command/)
-      for (const text of [orgSelfWorkRule(role), orgWorkReminder(role), orgHandOnHint(role), defaultInstructions({ org_role: role, project: 'Walnut' })]) {
+      expect(orgSelfWorkRule(role)).toMatch(/Walnut reminds you at your 3rd command in a turn and never stops one/)
+      for (const text of [orgSelfWorkRule(role), orgWorkReminder(role), ORG_HAND_ON_HINT, defaultInstructions({ org_role: role, project: 'Walnut' })]) {
         expect(text).not.toMatch(/Walnut refuses (your|the) (next|4th)|refuses? (your|the) 4th/)
       }
     }

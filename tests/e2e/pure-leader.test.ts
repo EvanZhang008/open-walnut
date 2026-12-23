@@ -91,7 +91,7 @@ describe('Pure leader on a task', () => {
     await patch(leaderId, { pure_leader: true })
     const leader = await getTask(leaderId)
     expect(defaultInstructions(leader)).not.toContain(HEAD)
-    expect(await hintsOn('how many nodes do the new regions run?')).not.toContain('you lead this task')
+    expect(await hintsOn('how many nodes do the new regions run?')).not.toContain('you lead. To know or check something')
     spawnedOff = defaultInstructions(leader)
   })
 
@@ -100,12 +100,27 @@ describe('Pure leader on a task', () => {
     const leader = await getTask(leaderId)
     spawnedOn = defaultInstructions(leader)
     expect(spawnedOn).toContain(HEAD)
-    expect(spawnedOn).toContain('Split only the work the user gave you')
+    expect(spawnedOn).toContain('Split only the work he gave you')
     const told = instructionNoticeFor({ appliedAppendSystemPrompt: spawnedOff, engine: 'claude-code' } as never, leader, { ignoreTold: false })
     expect(told).toContain(HEAD)
-    expect(await hintsOn('why does it need so much?')).toContain('you lead this task')
+    expect(await hintsOn('why does it need so much?')).toContain('you lead. To know or check something')
     expect(pureLeaderOfPrompt(spawnedOn)).toBe(true)
     expect(JSON.stringify(sessionSettingsHooks({}, { pureLeader: pureLeaderOfPrompt(spawnedOn), prompt: spawnedOn }))).toContain("ROLE='leader'")
+  })
+
+  it('a host that runs the session asks for its prompt: a worker\'s prompt on a Pure leader comes back as the leader\'s', async () => {
+    const ask = async (prompt: string, extra: Record<string, unknown> = {}) => {
+      const res = await fetch(`${base}/api/v1/sessions/${SID}/current-prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, ...extra }) })
+      expect(res.status).toBe(200)
+      return await res.json() as { fresh: string | null; debtBytes: number; otherRole: boolean }
+    }
+    const behind = await ask(spawnedOff, { decided: true })
+    expect(behind.otherRole).toBe(true)
+    expect(behind.debtBytes).toBeGreaterThan(4096)
+    expect(behind.fresh).toContain(HEAD)
+    expect(behind.fresh).not.toContain('do the work with your own tools')
+    const now = await ask(behind.fresh!, { decided: true })
+    expect(now).toMatchObject({ otherRole: false, debtBytes: 0 })
   })
 
   it('off again: the block leaves and a session spawned on hears it is gone', async () => {

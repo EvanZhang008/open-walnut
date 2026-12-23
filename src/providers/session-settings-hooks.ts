@@ -5,6 +5,7 @@
  * The CLI merges them with the user's own settings hooks.
  */
 import { compactOpenItemsHooks } from './compact-open-items-hook.js'
+import { compactSummaryHooks } from './compact-summary-hook.js'
 import { gitTmpGuardHooks } from './git-tmp-guard-hook.js'
 import { approvalsGuardHooks } from './approvals-guard-hook.js'
 import { tmpWriteNoteHooks } from './tmp-write-note-hook.js'
@@ -46,7 +47,7 @@ export function sessionSettingsHooks(env: NodeJS.ProcessEnv = process.env, opts:
   // guards (git, /tmp, sound, approvals, ...) are the same as every session's.
   const own = !opts.subagent
   // Concatenate per event, so two sources on the same event never drop one.
-  for (const part of [own ? compactOpenItemsHooks(env) : null, gitTmpGuardHooks(env), approvalsGuardHooks(env), tmpWriteNoteHooks(env), cloneIdentityHooks(env), shellDollarGuardHooks(env), patternSignalGuardHooks(env), soundGuardHooks(env), typecheckGuardHooks(env), codexProviderGuardHooks(env), own ? stopUnansweredHooks(env) : null, subagentWaitHooks(env), askLinksHooks(env), replyLanguageHooks(env, opts.outward ?? null), orgWorkGuardHooks(opts.orgRole === 'router' ? undefined : opts.orgRole ?? (opts.pureLeader ? 'leader' : undefined), env), ownReadbackHooks(opts.orgRole, opts.prompt ?? '', env), readbackGuardHooks(env, opts.userName ?? null), transcriptReadGuardHooks(env), userDataExportGuardHooks(env)]) {
+  for (const part of [own ? compactOpenItemsHooks(env) : null, compactSummaryHooks(env), gitTmpGuardHooks(env), approvalsGuardHooks(env), tmpWriteNoteHooks(env), cloneIdentityHooks(env), shellDollarGuardHooks(env), patternSignalGuardHooks(env), soundGuardHooks(env), typecheckGuardHooks(env), codexProviderGuardHooks(env), own ? stopUnansweredHooks(env) : null, subagentWaitHooks(env), askLinksHooks(env), replyLanguageHooks(env, opts.outward ?? null), orgWorkGuardHooks(opts.orgRole === 'router' ? undefined : opts.orgRole ?? (opts.pureLeader ? 'leader' : undefined), env), ownReadbackHooks(opts.orgRole, opts.prompt ?? '', env), readbackGuardHooks(env, opts.userName ?? null), transcriptReadGuardHooks(env), userDataExportGuardHooks(env)]) {
     for (const [event, groups] of Object.entries(part ?? {})) hooks[event] = [...(hooks[event] ?? []), ...(groups as unknown[])]
   }
   return Object.keys(hooks).length > 0 ? hooks : null

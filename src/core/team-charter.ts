@@ -97,6 +97,23 @@ const charterOf = (who: 'all' | 'lead'): string =>
 
 /** The whole charter: a task that leads others, the Personal AI and its lanes. */
 export const TEAM_CHARTER = charterOf(LEAD)
+/**
+ * The charter's sentences that tell their reader to do the work or look for itself, as a role that leads reads
+ * them (2026-12-22, the user, to a lead told "run no command of your own" that kept running them: "I think somehow
+ * the prompt not clear"). Each `from` stands once in the charter (tests/core/org/role-texts-guard.test.ts).
+ */
+export const CHARTER_FOR_LEADERS: ReadonlyArray<{ from: string; to: string; pureLeaderOnly?: true }> = [
+  { from: 'The task doing the work has the most context, so it decides and finishes the work itself:', to: 'The task you hand the work to, never you, has the most context, so it decides and finishes the work:' },
+  { from: 'A project lead assigns work, coordinates across teams and unblocks; it reads a team\'s work only when an outcome looks wrong.', to: 'You assign work, coordinate and unblock; when an outcome looks wrong, you have it checked (its own task, or a fresh agent).', pureLeaderOnly: true },
+  { from: 'Before you ask, read again where the answer would be', to: 'Before you ask, have a subagent read again where the answer would be', pureLeaderOnly: true },
+  { from: 'asking the user before splitting an ask into several tasks, the inbox rule', to: 'the inbox rule', pureLeaderOnly: true },
+]
+const charterForLeader = (pureLeader: boolean): string =>
+  CHARTER_FOR_LEADERS.reduce((text, r) => (r.pureLeaderOnly && !pureLeader ? text : text.replace(r.from, () => r.to)), TEAM_CHARTER)
+/** Main's and a VP's charter: their teams do the work. */
+export const TEAM_CHARTER_NODE = charterForLeader(false)
+/** A Pure leader's (org/pure-leader.ts): it runs no command of its own, a look included. */
+export const TEAM_CHARTER_PURE_LEADER = charterForLeader(true)
 /** The charter a plain worker task reads: every bullet but the ones for a task that leads others. */
 export const TEAM_CHARTER_WORKER = charterOf(ALL)
 

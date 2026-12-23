@@ -21,7 +21,7 @@ import { MESSAGE_TEXT_HINT, TEAM_CHARTER } from '../../src/core/team-charter.js'
 import { buildSessionContext, defaultInstructions } from '../../src/core/sessions/session-context.js'
 import { renderSelfKnowledgeContract } from '../../src/core/self-knowledge-contract.js'
 import { buildRoleSection } from '../../src/core/sessions/persona-sections.js'
-import { orgHandOnHint } from '../../src/core/org/core-instructions.js'
+import { ORG_HAND_ON_HINT } from '../../src/core/org/core-instructions.js'
 import { dueChanges, parseInstructions, renderDue } from '../../src/core/sessions/instruction-diff.js'
 import { getOp } from '../../src/ops/index.js'
 import type { Task } from '../../src/core/types.js'
@@ -88,7 +88,7 @@ describe('every way a session learns it', () => {
   })
 
   it('the hand-on hint that rides Main\'s and a lead\'s messages', () => {
-    for (const role of ['main', 'lead'] as const) expect(orgHandOnHint(role)).toContain(DELEGATE_WORDS_HAND_ON)
+    expect(ORG_HAND_ON_HINT).toContain(DELEGATE_WORDS_HAND_ON)
   })
 
   it('the messaging skill', () => {

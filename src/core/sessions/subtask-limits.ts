@@ -57,7 +57,7 @@ export async function assertSubtaskDepth(parentId: string, parentTitle?: string)
   const name = parentTitle ? `"${parentTitle}" (${parentId})` : parentId;
   throw new SubtaskLimitError('subtask_too_deep',
     `Refused: ${name} is already a subtask ${depth} level${depth === 1 ? '' : 's'} deep, and subtasks go at most `
-    + `${MAX_SUBTASK_DEPTH} levels. Do this part here with your own tools (todo list, subagents), or report it `
+    + `${MAX_SUBTASK_DEPTH} levels. Do this part here with your own tools (todo list, subagents; if you lead, only a subagent), or report it `
     + 'back to the task that started you.');
 }
 

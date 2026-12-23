@@ -318,8 +318,8 @@ describe('nothing refuses Main\'s or a VP\'s own command', () => {
 })
 
 // A task the user turned Pure leader on for (core/org/pure-leader.ts; 2026-12-10, the user: "for detiala
-// or subtask, acreate the subagtne or usubtask"): the reminder in its own words, at its 1st command
-// (2026-12-12, the user: "你自己不应该做任何的 action"), once a turn. Starting a subagent of any kind is
+// or subtask, acreate the subagtne or usubtask"): the reminder in its own words, at its 3rd command
+// (its 1st until 2026-12-22, when that came in almost every turn), once a turn. Starting a subagent of any kind is
 // handing on, never counted; its browser steps are its own work.
 describe('a Pure leader\'s work reminder', () => {
   const LEADER_CALLS: Array<[string, Record<string, unknown>, boolean]> = [
@@ -339,20 +339,17 @@ describe('a Pure leader\'s work reminder', () => {
   it.each(LEADER_CALLS)('%s %j counts: %s', async (tool, input, counts) => {
     const sid = `sid-leader-${Math.random().toString(36).slice(2)}`
     const said: string[] = []
-    for (let i = 0; i < 3; i++) said.push(await callAsync(tool, input, sid, 'leader'))
-    expect(said[0] !== '', 'the 1st of the same call is reminded only when it counts').toBe(counts)
-    if (counts) expect(said[0]).toBe(orgWorkReminder('leader'))
-    // Once a turn: the 2nd and 3rd say nothing more.
-    expect(said.slice(1)).toEqual(['', ''])
+    for (let i = 0; i < 4; i++) said.push(await callAsync(tool, input, sid, 'leader'))
+    // A look or two says nothing; the 3rd is reminded once a turn.
+    expect(said).toEqual(['', '', counts ? orgWorkReminder('leader') : '', ''])
   }, 30_000)
 
   it('names subagents and subtasks, and only reminds', () => {
     const text = orgWorkReminder('leader')
-    expect(text).toContain('a command of your own')
-    expect(text).toContain('no action and draw no conclusion yourself')
+    expect(text).toContain('your 3rd command of your own in this turn')
     // 2026-12-15: code or a CR is a new subtask; a subagent only looks up or checks.
     expect(text).toContain('any code or CR is a new subtask')
-    expect(text).toContain('a subagent only for a lookup no subtask owns or an independent check')
+    expect(text).toContain('a read-only subagent for one question no subtask owns')
     expect(text).toContain('task_create')
     expect(text).not.toMatch(/team/)
     // Installed at the process's start, it does not follow a later Off: its words say they hold only while on.

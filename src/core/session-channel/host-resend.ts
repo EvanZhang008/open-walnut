@@ -230,7 +230,12 @@ export async function startHostResendFamily(o: { say?: Say; reapsGate?: import('
     return h.stop
   })
   await step('prompt-refresh-respawn', async () =>
-    (await import('../sessions/prompt-refresh-respawn.js')).startPromptRefreshRespawn(leaderPromptRunner(sessionRunner), (id) => idleArmed(id)).stop)
+    (await import('../sessions/prompt-refresh-respawn.js')).startPromptRefreshRespawn(leaderPromptRunner(sessionRunner), (id) => idleArmed(id), {
+      leaderPrompt: async (rec) => {
+        const [{ askLeaderPrompt }, { selfOwnApi }] = await Promise.all([import('../sessions/leader-prompt.js'), import('./host-port.js')])
+        return askLeaderPrompt(selfOwnApi, rec, sessionRunner.promptCacheOf(rec.claudeSessionId) ?? rec.promptCache)
+      },
+    }).stop)
   await step('context-full-recovery', async () =>
     (await import('../sessions/context-full-recovery.js')).startContextFullRecovery({ gaveUp: contextRecoveryGaveUp(cardToLeader) }).stop)
   await step('safeguard-switch', async () =>

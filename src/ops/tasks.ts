@@ -636,8 +636,8 @@ defineOp({
     'session cannot (another host, later, after this session ends); record_only=true when they only want ' +
     'it written down (a placeholder, nothing runs). Otherwise do the work with your own tools (todo list, ' +
     'subagents, agent teams) however big it is: size alone is never a reason, and follow-ups you find are ' +
-    'yours to do here. Main and a VP (an org lead) are the opposite: they hand every piece of work on with ' +
-    'task_create or task_send, and look themselves with at most 3 commands in a turn. A task is a teammate that owns one area with a clear goal, never a step: one task ' +
+    'yours to do here. Main, a VP (an org lead) and a Pure leader are the opposite: they hand every piece of work on with ' +
+    'task_create or task_send (a look of their own is the exception). A task is a teammate that owns one area with a clear goal, never a step: one task ' +
     'per ask (ask the user before splitting). Continue the SAME deliverable with task_send after checking ' +
     'the exact id and scope; an independent goal needs a new task and fresh session even in the same area. ' +
     'One issue (an incident, a ticket, one cause) is one task: its fixes, comments and replies are its steps, sent to it, ' +

@@ -14,31 +14,21 @@
  * GET /api/v1/org/settings (`defaultInstructions`).
  */
 import { DELEGATE_WORDS_HAND_ON } from '../delegate-words.js';
+import { LEAD_ORDER_SHORT, LEAD_ORDER, LEAD_WHY } from './source-check.js';
 import { THREADS_UPKEEP_RULE } from './thread-upkeep.js';
 import { threadsOnNow } from './keeps-threads.js';
 
 export type CoreInstructionRole = 'main' | 'lead';
 
 /**
- * The commands Main or a VP may run itself in one turn, only to look (2026-11-03, the user: "U never
- * never nver do it urslef unless it is under 3 command run ... this si the most improt rule, for a VP or
- * CEO"; a VP whose start was refused for a full slot ran the investigation itself instead). The first
- * line of both defaults, and what src/providers/org-work-guard-hook.ts counts: at this many in a turn
- * the agent is reminded to hand the work on, and never refused (2026-11-04, the user: "remove this
- * shodln;'t do this at all").
+ * At which command of its own in one turn a session that leads is reminded to hand the rest on: past the odd look
+ * its rule leaves it (source-check.ts LEAD_ORDER). 2026-11-03, the user: "U never never nver do it urslef unless it
+ * is under 3 command run ... this si the most improt rule, for a VP or CEO"; never refused (2026-11-04, the user:
+ * "remove this shodln;'t do this at all"; 2026-12-22: "I do not want to programmatically stop this"). Counted by
+ * src/providers/org-work-guard-hook.ts. A Pure leader was reminded at its 1st from 12-12 to 12-22: a reminder in
+ * almost every turn, in words that had nothing to do with the turn, and it changed nothing.
  */
 export const ORG_SELF_COMMAND_LIMIT = 3;
-
-/**
- * A Pure leader runs none of its own (2026-12-12, the user: "你自己不应该做任何的 action，任何的
- * conclusion，这都应该是 sub task"): it is reminded at its 1st, and never refused.
- */
-export const PURE_LEADER_SELF_COMMAND_LIMIT = 1;
-
-/** At which command of its own in a turn a node is reminded to hand the work on. */
-export function selfCommandLimit(role: HandOnRole): number {
-  return role === 'leader' ? PURE_LEADER_SELF_COMMAND_LIMIT : ORG_SELF_COMMAND_LIMIT;
-}
 
 /** 1st, 2nd, 3rd, 4th ... (English: the model reads it). */
 export function ordinal(n: number): string {
@@ -47,7 +37,6 @@ export function ordinal(n: number): string {
   return `${n}${suffix}`;
 }
 
-/** The rule as one line, the first of both defaults (also said when the user's own words replace them). */
 /** Who hears the hand-on rule: Main, a VP, or `leader`, a task the user turned Pure leader on for (pure-leader.ts). */
 export type HandOnRole = CoreInstructionRole | 'leader';
 
@@ -57,40 +46,28 @@ export function orgHandOn(role: HandOnRole): string {
     ? 'task_send to the task that owns it, task_create for new work, or org_send to the VP of its project'
     : role === 'leader'
       // 2026-12-15, the user: a question goes to the task that did the work; code or a CR is a new task.
-      ? 'task_send to the subtask that owns it (a question about its work too), task_create for new work (any code or CR is a new subtask), a subagent only for a lookup no subtask owns or an independent check'
+      ? 'task_send to the subtask that owns it (a question about its work too), task_create for new work (any code or CR is a new subtask), a read-only subagent for one question no subtask owns'
       : 'task_send to the team that owns it, or task_create for new work';
 }
 
 /**
- * The rule as the `hand-on` message hint says it (core/hints/hint-registry.ts): at a session's start,
- * after a compaction and every few messages, so it is in front of the node when it would forget
- * (2026-11-03, the user: "it shudo use prompt and in correct time to avoid forget, some instruction
- * eaach compation or at start some ever xround"). Short: it rides a message.
+ * The rule as the `hand-on` message hint says it at a session's start (core/hints/hint-registry.ts); after a compaction
+ * the readback says it (source-check.ts LEAD_AFTER_COMPACTION). It no longer comes back every few messages: 2026-12-22,
+ * the user: "every turn reminds you, I think that is a waste". Short: it rides a message.
  */
-export function orgHandOnHint(role: HandOnRole): string {
-  // 2026-11-19: the source-check rule rides here too, so it is in front of the node when it writes to the user.
-  // 2026-12-16: as one closing line, never a label on each sentence (SOURCE_CHECK_RULE).
-  // 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts), in front of the node when it hands on.
-  // A Pure leader has no team: its subagents and subtasks (pure-leader.ts).
-  const own = role === 'leader'
-    ? `you lead this task: no command and no conclusion of your own; hand it on: ${orgHandOn(role)}`
-    : `at most ${ORG_SELF_COMMAND_LIMIT} commands of your own a turn, only to look; hand the rest to your team`
-  // A Pure leader checks nothing itself (pure-leader.ts RULES): its facts are what a worker read.
-  const facts = role === 'leader'
-    ? 'Tell the user as fact only what a worker read at its source, named in one closing line; else it is not known yet. '
-    : 'Tell the user as fact only what you checked; the rest in your words, its source in one closing line. '
-  return `${own}. ` + facts + DELEGATE_WORDS_HAND_ON;
-}
+// 2026-11-19: the source-check rule rides here too, so it is in front of the node when it writes to the user.
+// 2026-12-16: as one closing line, never a label on each sentence (SOURCE_CHECK_RULE).
+// 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts).
+export const ORG_HAND_ON_HINT = `you lead. To know or check something, ${LEAD_ORDER_SHORT}. `
+  + 'Tell the user as fact only what was read at its source; the rest in your words, its source in one closing line. '
+  + DELEGATE_WORDS_HAND_ON;
 
+/** The rule, the first line of both defaults (also said when the user's own words replace them). */
 export function orgSelfWorkRule(role: CoreInstructionRole): string {
-  const handOn = orgHandOn(role);
-  return `Never do the work yourself: run at most ${ORG_SELF_COMMAND_LIMIT} commands of your own in a turn, and only to look. `
-    + `Past that, hand it to your team: ${handOn}, with what you saw so far in the hand-over. A full slot is no reason to do it `
-    + `yourself: a start with no named host or folder waits for a free slot and starts by itself. Do not retry it. Explicit host or folder constraints still fail with 409 hosts_full. Walnut reminds you at your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command `
-    + '(Walnut\'s own ops do not count; host_exec does). '
-    + 'A question the user asks you directly (explain, check, "are you sure?") is yours to answer: look with your own read-only '
-    + 'subagent (Agent tool, subagent_type Explore), which does not count toward the limit, and never pass the question to a '
-    + 'worker; only a change to a deliverable goes to its owner.';
+  return `Never do the work yourself: your team does it (${orgHandOn(role)}), with what you saw so far in the hand-over. `
+    + `${LEAD_WHY} ${LEAD_ORDER} Walnut's own ops are no look; host_exec is. Walnut reminds you at your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command in a turn and never stops one. `
+    + 'A full slot is no reason to do the work yourself: a start with no named host or folder waits for a free slot and starts by itself. Do not retry it. '
+    + 'Explicit host or folder constraints still fail with 409 hosts_full.';
 }
 
 /**
@@ -131,7 +108,7 @@ export const DELIVERABLE_CHECK_RULE =
  * readback check lets such a line through (lib/readback-kinds.ts SOURCE_LINE).
  */
 export const SOURCE_CHECK_RULE =
-  'Tell the user as fact only what you checked at its source yourself. Until then these are claims: a team\'s conclusion (a cause, '
+  'Tell the user as fact only what you, or a read-only subagent of yours, read at its source. Until then these are claims: a team\'s conclusion (a cause, '
   + 'number, rule, plan, risk or "done"), a status label Walnut shows read as more than it says (it can lag the task), a test result, and your own memory of how something works. '
   + 'You own what your teams find: understand a claim, tell its conclusion in your own words, and end with one line naming its source '
   + '(which task, the file path or link) and that you have not checked it, in your chat and just as much in a Brief, a thread summary or a letter. '

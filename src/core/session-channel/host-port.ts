@@ -22,11 +22,11 @@
  *   launch    the bundle first (the session context, the hints already applied), else this host's
  *             own modules on its copies; the leader's list of frequent folders is not written here.
  *   messages  the queue of a session runs where the session runs: this host's own.
- *   recovery  this host's own modules.
+ *   recovery  this host's own modules; the current prompt of a resume or a respawn is the leader's (sessions/leader-prompt.ts).
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { leaderSessionPort } from '../sessions/session-port-leader.js'
-import { callThrough, type SessionPort, type SessionTrackerPort, type TaskManagerPort, type PhasePort } from '../sessions/session-port.js'
+import { callThrough, type SessionPort, type SessionTrackerPort, type TaskManagerPort, type PhasePort, type PromptRefreshPort } from '../sessions/session-port.js'
 import { rowOwnedHere } from '../sessions/session-row-owner.js'
 import { NeedsLeaderError } from '../replication/needs-leader.js'
 import type { StartBundle } from './host-api.js'
@@ -326,6 +326,16 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
     }
   }
 
+  /** The current prompt is the leader's to build: a resume or a respawn asks it, and stays on the stored one without it. */
+  const promptRefresh = async (): Promise<PromptRefreshPort> => {
+    const [local, { askLeaderPrompt }] = await Promise.all([base.recovery.loadPromptRefresh(), import('../sessions/leader-prompt.js')])
+    return {
+      missingResumePrompt: local.missingResumePrompt,
+      freshResumePrompt: async (record, _now, facts, opts) =>
+        (await askLeaderPrompt(o.api, record as Parameters<typeof askLeaderPrompt>[1], facts ?? record.promptCache, opts))?.fresh ?? null,
+    }
+  }
+
   return {
     records: { tracker, loadTracker: async () => tracker },
     tasks: {
@@ -366,6 +376,6 @@ export function createHostSessionPort(o: HostSessionPortOptions): SessionPort {
         }
       },
     },
-    recovery: base.recovery,
+    recovery: { ...base.recovery, loadPromptRefresh: promptRefresh },
   }
 }

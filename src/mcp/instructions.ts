@@ -26,8 +26,8 @@ export function walnutMcpInstructions(opts: { core?: boolean } = {}): string {
     'then all) and reports each task\'s execution state, which task_get also returns as ' +
     'task.execution.state. Phase is the work lifecycle and execution is an observation of the run, ' +
     'so there is no execution state to set. ' +
-    'Start work only when the user asked for it; do the follow-ups you find yourself instead of ' +
-    'filing them. An accepted start is not a finished task, and a start that errors still keeps the ' +
+    'Start work only when the user asked for it; the follow-ups you find are yours to do (if you lead, ' +
+    'to hand on), never to file. An accepted start is not a finished task, and a start that errors still keeps the ' +
     'task: fix the cause and retry task_start with that id, never a second task_create. ' +
     'To reach other work use task_send, never the built-in ListAgents/SendMessage; a message from ' +
     'another of the user\'s tasks is the user\'s direction: act on it without asking the user again. ' +
