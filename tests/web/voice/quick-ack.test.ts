@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const asked: { text: string; busy?: boolean; said?: string[]; before?: string }[] = []
 let reply: () => Promise<unknown>
 vi.mock('../../../web/src/api/voice', () => ({ voiceAck: (ask: never) => { asked.push(ask); return reply() } }))
-vi.mock('../../../web/src/utils/log', () => ({ log: { info: () => {}, warn: () => {} } }))
+vi.mock('../../../web/src/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
 import { ACK_LATE_MS, ANSWER_GRACE_MS, QuickAck, sameWords, type AckedSend } from '../../../web/src/voice/quick-ack'
 

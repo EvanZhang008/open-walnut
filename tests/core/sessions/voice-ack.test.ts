@@ -3,7 +3,7 @@
  * known, so a sentence that claims a result is never said, and a session that is busy is never said
  * to be on it already.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ACK_CAP_MS, parseVoiceAck, saysTooMuch, setVoiceAckModel, voiceAckAvailable, voiceAckInput, voiceAckSystem, writeVoiceAck } from '../../../src/core/sessions/voice-ack'
 import type { Config } from '../../../src/core/types'
 
@@ -91,10 +91,12 @@ describe('voice ack', () => {
 
   it('a test run has no model; a model that fails says nothing and never throws', async () => {
     expect(await voiceAckAvailable(config)).toBe(false)
-    // Refused at once: no real model is ever reached from a test.
-    const none = await writeVoiceAck(config, { words: 'hi' })
-    expect(none).toMatchObject({ say: null, failed: true })
-    expect(none.ms).toBeLessThan(ACK_CAP_MS)
+    // Refused, not cut off by the cap (its timer never fires here): no real model is ever reached from a test.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      expect(await writeVoiceAck(config, { words: 'hi' })).toMatchObject({ say: null, failed: true })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
     setVoiceAckModel(async () => '{"kind":"work","say":"Looking at the deploy."}')
     expect(await voiceAckAvailable(config)).toBe(true)
     expect((await writeVoiceAck(config, { words: 'hi' })).say?.text).toBe('Looking at the deploy.')
