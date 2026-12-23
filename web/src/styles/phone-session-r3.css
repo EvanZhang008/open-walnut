@@ -16,7 +16,7 @@
     font-size: var(--font-size-md);
   }
   .app-shell-navigation .session-panel.is-phone-layer :is(
-    .tool-run-fail, .bg-tasks-chip-icon, .bg-tasks-chip-status, .bg-tasks-chip-label, .task-group-model
+    .tool-run-fail, .bg-tasks-chip-icon, .bg-tasks-chip-status, .bg-tasks-chip-label
   ) {
     font-size: var(--font-size-sm);
   }

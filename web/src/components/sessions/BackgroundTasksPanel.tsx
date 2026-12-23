@@ -28,6 +28,7 @@ import { useStackedTitle } from './useStackedTitle';
 import { useSecondNow } from '@/utils/working-clock';
 import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
+import { badge } from '@/components/common/badge';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
@@ -138,16 +139,17 @@ function buildRows(tasks: readonly BackgroundTask[], known: KnownAgent[]): Row[]
   return rows;
 }
 
-/** The pill the reader's header wears: an agent's subagent type (accent), `Command`
- *  (amber) for a shell command. List rows need it only for agents: the tab names the rest.
+/** The label the reader's header wears, each the console's one label (`badge()`): an agent's
+ *  subagent type in the accent tone, `Command` and `Task` neutral. List rows need it only for
+ *  agents: the tab names the rest.
  *  A Walnut subagent says so first (`Walnut subagent`), then its engine, then its host
  *  when it runs on another machine: it is a hidden Walnut session, not a CLI agent. */
 function KindPill({ row }: { row: Row }) {
-  if (row.isCommand) return <span className="bg-task-kind bg-task-kind--command" title="Background shell command">Command</span>;
+  if (row.isCommand) return <span className={`${badge()} bg-task-kind bg-task-kind--command`} title="Background shell command">Command</span>;
   if (row.task && isWalnutSubagent(row.task)) return <WalnutSubagentChips engineLabel={row.subagentType} host={row.task.host} />;
-  if (row.isAgent && row.subagentType) return <span className="task-group-agent-type" title="Subagent type">{row.subagentType}</span>;
-  if (row.isAgent) return <span className="task-group-agent-type" title="Subagent">Agent</span>;
-  return <span className="bg-task-kind bg-task-kind--task" title="Background task">Task</span>;
+  if (row.isAgent && row.subagentType) return <span className={`${badge('accent')} task-group-agent-type`} title="Subagent type"><span>{row.subagentType}</span></span>;
+  if (row.isAgent) return <span className={`${badge('accent')} task-group-agent-type`} title="Subagent">Agent</span>;
+  return <span className={`${badge()} bg-task-kind bg-task-kind--task`} title="Background task">Task</span>;
 }
 
 /** `Walnut subagent`, its engine, and the host it runs on when not this machine (by its label). */
@@ -158,9 +160,9 @@ function WalnutSubagentChips({ engineLabel, host }: { engineLabel?: string; host
   const engine = suffix ? engineLabel!.slice(0, -suffix.length) : engineLabel;
   return (
     <>
-      <span className="bg-task-kind bg-task-kind--walnut" title="A Walnut subagent: its own hidden Walnut session">Walnut subagent</span>
-      {engine && <span className="task-group-agent-type" title="Engine">{engine}</span>}
-      {host && <span className="bg-task-kind bg-task-kind--host" title={`Runs on ${hostName}`}>on {hostName}</span>}
+      <span className={`${badge()} bg-task-kind bg-task-kind--walnut`} title="A Walnut subagent: its own hidden Walnut session">Walnut subagent</span>
+      {engine && <span className={`${badge('accent')} task-group-agent-type`} title="Engine"><span>{engine}</span></span>}
+      {host && <span className={`${badge()} bg-task-kind bg-task-kind--host`} title={`Runs on ${hostName}`}><span>on {hostName}</span></span>}
     </>
   );
 }
@@ -544,8 +546,8 @@ export function BackgroundTasksChip({ sessionId, agents }: { sessionId: string; 
         {state === 'running' ? <span className="task-group-streaming-dot" /> : state === 'failed' ? ICON_CROSS : state === 'done' ? ICON_CHECK : ICON_PHASE_TODO}
       </span>
       <span className="bg-tasks-chip-label">{n === 1 ? 'Agent' : `${n} agents`}</span>
-      {types.map(t => <span key={t} className="task-group-agent-type" title="Subagent type">{t}</span>)}
-      {models.map(m => <span key={m} className="task-group-model" title="Model">{m}</span>)}
+      {types.map(t => <span key={t} className={`${badge('accent')} task-group-agent-type`} title="Subagent type"><span>{t}</span></span>)}
+      {models.map(m => <span key={m} className={`${badge()} task-group-model`} title="Model"><span>{m}</span></span>)}
       <span className="bg-tasks-chip-desc"><span>{titles}</span></span>
       {(status || toolUses > 0) && (
         <span className="bg-tasks-chip-meta">

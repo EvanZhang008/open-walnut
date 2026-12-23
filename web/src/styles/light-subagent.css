@@ -30,17 +30,9 @@
 }
 
 /* A Walnut subagent row says what it is (KindPill): a hidden Walnut session, not a CLI
-   agent, in Walnut's amber; the host it runs on, when not this machine, in neutral. Words,
-   not code: the chips read in the UI font. In the list the chips take their own line under
+   agent, then its engine, then the host it runs on when not this machine, each the console's
+   one label (globals.css, `.bg-task-kind`). In the list the labels take their own line under
    the title; in the reader's head the title keeps its width and the timing line gives way. */
-.bg-task-kind.bg-task-kind--walnut,
-.bg-task-kind.bg-task-kind--host { font-family: inherit; font-size: var(--font-size-xs); }
-.bg-task-kind.bg-task-kind--walnut { background: rgba(196, 122, 30, 0.14); color: #9A5B12; font-weight: 600; }
-.bg-task-kind.bg-task-kind--host { background: var(--bg-tertiary); color: var(--fg-secondary); }
-[data-theme="dark"] .bg-task-kind.bg-task-kind--walnut { color: #E8A557; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .bg-task-kind.bg-task-kind--walnut { color: #E8A557; }
-}
 .bg-task-row-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-left: 17px; }
 
 /* A Walnut subagent's own session in the reader (WalnutSubagentChat): the normal chat

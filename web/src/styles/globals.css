@@ -3753,22 +3753,13 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
 }
-/* Two kinds of row, two pills: an agent wears its subagent type in the accent
-   tint (.task-group-agent-type); a background shell command wears `Command` in
-   amber, so the list never reads as one undifferentiated pile. */
-.bg-task-kind {
-  flex-shrink: 0;
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
-  font-size: var(--font-size-xs);
-  font-family: 'SF Mono', 'Fira Code', monospace;
-}
-.bg-task-kind--command { background: rgba(255, 149, 0, 0.14); color: #B25E00; }
-.bg-task-kind--task { background: var(--bg-tertiary); color: var(--fg-muted); }
-[data-theme="dark"] .bg-task-kind--command { color: #FFB340; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .bg-task-kind--command { color: #FFB340; }
-}
+/* A background task's kind (Command, Task, Walnut subagent, the host it runs on), an agent's
+   subagent type or engine and its model are the console's one label (`badge()`, styles/badge.css):
+   the agent's own in the accent tone, the rest neutral, so the list never reads as one
+   undifferentiated pile. These classes are their hooks and keep them from shrinking, nothing more. */
+.bg-task-kind,
+.task-group-agent-type,
+.task-group-model { flex-shrink: 0; }
 /* A command's reader: the command it ran and what it printed, both open, in the
    same terminal styling the chat's Bash card uses when expanded. The output pre
    is the whole reader, so it scrolls with the column instead of capping itself. */
@@ -5518,25 +5509,6 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   font-family: 'SF Mono', 'Fira Code', monospace;
   font-weight: 600;
   color: var(--accent);
-  flex-shrink: 0;
-}
-
-.task-group-agent-type {
-  font-size: var(--font-size-xs);
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
-  background: var(--accent-subtle);
-  color: var(--accent);
-  flex-shrink: 0;
-}
-
-.task-group-model {
-  font-size: var(--font-size-xs);
-  padding: 1px 5px;
-  border-radius: var(--radius-xs);
-  background: rgba(175, 82, 222, 0.10);
-  color: #AF52DE;
-  font-family: 'SF Mono', 'Fira Code', monospace;
   flex-shrink: 0;
 }
 
