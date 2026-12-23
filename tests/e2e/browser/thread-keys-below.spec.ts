@@ -721,6 +721,8 @@ for (const width of WIDTHS) {
       await expect(card.getByTestId('org-thread-boxes'), 'its words are all there').toBeVisible()
       await expect(card.getByTestId('org-thread-box-line'), 'none folded').toHaveCount(0)
       if (n === KEPT) await expect(cardField(card)).toHaveValue('Kept for later')
+      await card.getByTestId('thread-ack-stay-undo').first().scrollIntoViewIfNeeded()
+      await afterRest(page)
       const undone = await movedBy(page, () => card.getByTestId('thread-ack-stay-undo').first().click())
       // Two presses of up to 1 px each (a rounded row) are taken back at once.
       expect(undone.px, `card ${n}, Undo: ${undone.what}`).toBeLessThanOrEqual(2)
