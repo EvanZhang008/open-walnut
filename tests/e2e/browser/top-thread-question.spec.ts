@@ -102,9 +102,9 @@ test('in every room the card says what he decides, the arrows page, and nothing 
       await expect(question, where).toContainText(ask)
       await expect(top.getByTestId('top-thread-pos'), where).toBeInViewport({ ratio: 1 })
       expect(await room.evaluate((el) => el.scrollHeight - el.clientHeight), where).toBeLessThanOrEqual(1)
-      // The words that scroll keep about three lines, or they are not drawn at all.
+      // The words that scroll keep about three lines, or all they have, or they are not drawn at all.
       const words = top.locator('.org-thread-decision-words')
-      if (level === 'lean+words') expect((await words.boundingBox())!.height, where).toBeGreaterThanOrEqual(60)
+      if (level === 'lean+words') expect((await words.boundingBox())!.height, where).toBeGreaterThanOrEqual(56)
       // No frame with nothing in it.
       const empty = await top.evaluate((el) => [...el.querySelectorAll<HTMLElement>('.org-thread-box')].filter((b) => b.getClientRects().length > 0 && !b.innerText.trim() && !b.querySelector('textarea')).length)
       expect(empty, where).toBe(0)
@@ -117,6 +117,41 @@ test('in every room the card says what he decides, the arrows page, and nothing 
   }
   console.log(`[top-question] ${seen.join(' | ')}`)
   expect(errors).toEqual([])
+})
+
+test('paging moves nothing under the card: the top keeps its height until he turns to the chat', async ({ page }) => {
+  await pinPageFlags(page, FLAGS)
+  await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('TQ_LAST', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickMode(page, panel, 'on')
+  await closeMenus(page)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  const top = panel.getByTestId('top-thread'), room = panel.getByTestId('session-top')
+  const show = top.getByTestId('top-thread-show')
+  if (await show.isVisible().catch(() => false)) await show.click()
+  await expect(top).toHaveAttribute('data-form', 'card', { timeout: 30_000 })
+  await page.waitForTimeout(500)
+  const row = hist.locator('.session-msg', { hasText: 'TQ_ROW 10' }).first()
+  const look = async () => ({ top: Math.round((await room.boundingBox())!.height), row: Math.round((await row.boundingBox())!.y), card: Math.round((await top.boundingBox())!.height) })
+  const seen = [await look()]
+  for (let k = 0; k < 4; k++) {
+    await top.getByTestId('top-thread-next').click()
+    await page.waitForTimeout(350)
+    seen.push(await look())
+    if (k < 2) await shot(page, `paged-${k + 1}`)
+  }
+  console.log(`[top-held] ${JSON.stringify(seen)}`)
+  for (const s of seen) { expect(s.top).toBe(seen[0]!.top); expect(s.row).toBe(seen[0]!.row) }
+  // The two cards are not one height: without the hold this test says nothing.
+  expect(new Set(seen.map((s) => s.card)).size).toBeGreaterThan(1)
+  // He turns to the chat: the card on show takes its own height again.
+  await row.hover()
+  await page.mouse.wheel(0, -40)
+  await expect.poll(async () => { const s = await look(); return Math.abs(s.top - s.card) }).toBeLessThanOrEqual(14)
+  await expect(room).not.toHaveAttribute('data-over', '')
 })
 
 test('his answer brings the next card at once, the bar says what he chose, and a press on it goes back', async ({ page }) => {

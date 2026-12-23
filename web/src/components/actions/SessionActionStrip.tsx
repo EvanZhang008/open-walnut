@@ -15,7 +15,8 @@ import { keepsThreads } from '@open-walnut/keeps-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
-import { TopThread, useTopCursor, useTopThreads } from '@/components/org/TopThread';
+import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/components/org/TopThread';
+import { freeHeld, holdHeight, keepHeld, releaseHeld } from './top-held-height';
 import { AgentText } from '@/components/common/AgentText';
 import { taskTextSource } from '@/utils/agent-text-source';
 import { TOP_HIDDEN_VIEW, awakeAt, stripItems } from '@/components/org/top-thread-model';
@@ -217,6 +218,11 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
     if (!el || !body) return;
     const header = body.closest('.session-panel')?.querySelector(':scope > .session-panel-header') ?? null;
     const fit = () => {
+      freeHeld(el);
+      fitCard();
+      keepHeld(el);
+    };
+    const fitCard = () => {
       // The body runs on under the composer's glass (a negative bottom margin, session-scroll-glass.css):
       // its share is of the part above the composer.
       const h = body.clientHeight + Math.min(0, parseFloat(getComputedStyle(body).marginBottom) || 0);
@@ -303,6 +309,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
     const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(fit); };
     const resized = new ResizeObserver(later);
     resized.observe(body);
+    const letGo = releaseHeld(el, body, later);
     // The header's height moves where the top starts (the room he sees) and never the body's size.
     // Fitted two frames on: the top's margin takes the new height on the frame between (useHeightVar).
     // On a frame handle of its own, and only for a new height: a drag resizes the body and the header
@@ -328,7 +335,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean) {
     // Mode's path bar on glass lies over the body's first 44 px, session-scroll-glass.css).
     const column = body.closest('.session-panel-chat-col');
     if (column) changed.observe(column, { attributes: true, attributeFilter: ['class'] });
-    return () => { resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
+    return () => { letGo(); resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
   }, [shown]);
   useTopFloat(ref, shown && float, leaves);
   return ref;
@@ -397,7 +404,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   const { state: threads, provide, greyed } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list } = useTopThreads(threads);
-  const cursor = useTopCursor(list);
+  const paged = useTopCursor(list);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to
   // it). Hidden, it stays its thread's: the one line names it (hiddenAsk), and the strip never draws it
   // again (2026-11-23, the user, on a hidden top under the same question in the strip, asking to merge
@@ -410,6 +417,8 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float }: { task: Ta
   const shown = items.length > 0 || topShown;
   const [hidden, setHidden] = useTopHidden();
   const room = useTopRoom(shown, float, useExperimental('threads_close_motion'));
+  // Paging changes the card and nothing under it: the top keeps the height it had (top-held-height.ts).
+  const cursor: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
   // Nothing to show draws nothing: an empty first child would still move the chat under the glass header.
   if (!shown) return null;
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).

@@ -11,11 +11,19 @@
  *   where they are under it: --keys-row; and their width, which it leaves them beside it: --keys-width;
  *   and what of the card is over them before they are pinned: --pin-room.
  */
-import { useEffect, type RefObject } from 'react';
+import { createContext, useContext, useEffect, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { frameLater } from '@/utils/frame-later';
 
-export const useKeysBelow = (): boolean => useExperimental('threads_keys_below');
+/**
+ * Does the place draw its cards so? Not the bounded card above a chat, which has no room for it: the
+ * node's own card and one of a task below read alike there (OrgThreads.tsx ThreadItem gives it, for both).
+ */
+export const KeysBelowPlace = createContext(true);
+export const useKeysBelow = (): boolean => {
+  const on = useExperimental('threads_keys_below');
+  return useContext(KeysBelowPlace) && on;
+};
 
 /** The class of a card drawn so. */
 export const KEYS_BELOW_CARD = 'is-keys-below';

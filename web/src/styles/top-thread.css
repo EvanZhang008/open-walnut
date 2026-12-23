@@ -20,6 +20,9 @@
   flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 8px; min-width: 0;
   max-height: calc(var(--session-top-room, calc(100% / 3)) + var(--session-top-extra, 0px)); min-height: 0;
 }
+/* Paging, on a card taller than the height the top keeps (actions/top-held-height.ts): the card lies over the chat. */
+.session-top[data-over] { position: relative; z-index: 2; }
+.session-top[data-over] > .top-thread { flex: none; }
 .session-top > .action-needed.is-strip {
   margin: 0; flex: 0 0.2 auto; overflow-y: auto; overscroll-behavior: contain;
   /* About one item always shows: a letter waiting on him never folds to nothing. */

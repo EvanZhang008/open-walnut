@@ -110,7 +110,7 @@ import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
 import { CardField } from './thread-card-field';
 import { replyFromBox, type BoxReplyTo } from './thread-box-reply';
 import { useCardFieldSlot } from './card-field-slot';
-import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
+import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
@@ -384,8 +384,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // sends file under the open decision, else the newest box that takes words, read at each send. By the
   // thread's own state (takesBoxInput), the server's rule, never this card's drawing of it.
   const boxInputOn = useExperimental('threads_box_input') && boxed && !!onFollowUp;
-  // Its messages' keys at their bottom, its name pinned, its field then its Acknowledge at the end (keys-below.ts); never in the bounded card above a chat, which has no room for it; a reference card in the chat has (CompactCard).
-  const below = useKeysBelow() && boxed && (!compact || !!compact.keysBelow);
+  // Its messages' keys at their bottom, its name pinned, its field then its Acknowledge at the end (keys-below.ts); never in the bounded card above a chat (KeysBelowPlace).
+  const below = useKeysBelow() && boxed;
   const boxInput = boxInputOn && takesBoxInput(t);
   // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
   const boxReply: BoxReplyTo | null = boxInputOn ? { owner, send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
@@ -694,11 +694,11 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   if (!drawn) return <ThreadSoon t={t} listed={listed} now={now} owner={owner} shared={shared} />;
   return (
     <CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
-    <ThreadCardId.Provider value={cardId}>
+    <ThreadCardId.Provider value={cardId}><KeysBelowPlace.Provider value={!compact || !!compact.keysBelow}>
       {t.owner && owner
         ? <PoppedThreadCard {...(onReadWhole ? { readWhole: true } : {})} node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} inList={inList} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}
-    </ThreadCardId.Provider>)}</CardIdWordsOf>
+    </KeysBelowPlace.Provider></ThreadCardId.Provider>)}</CardIdWordsOf>
   );
 }
 /** A list's card: drawn again only for a change of its own (thread-item-same.ts). */
