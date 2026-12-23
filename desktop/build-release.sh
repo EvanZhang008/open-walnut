@@ -45,9 +45,21 @@ case "$APP_VERSION" in
     '' | *[!0-9.]*) echo "Not a version: '$APP_VERSION'" >&2; exit 1 ;;
 esac
 
-echo "=== Building $APP_NAME.app (Universal Binary) ==="
-
+UPDATE_FEED="${WALNUT_APP_UPDATE_FEED:-https://github.com/EvanZhang008/open-walnut/releases}"
 rm -rf "$APP_BUNDLE" "$DMG_OUT"
+
+# The app on Chromium (desktop/electron), once src/flavor.json gives it this one's place. Electron has
+# one app per architecture: the carried release's, else this Mac's. From the signing on, both are
+# built the same way.
+FINISH=""
+source "$SCRIPT_DIR/electron/make-app.sh"
+if electron_replaces; then
+    case "${WALNUT_APP_RUNTIME:-$(uname -m)}" in *darwin-arm64* | arm64) ELECTRON_ARCH=arm64 ;; *) ELECTRON_ARCH=x64 ;; esac
+    echo "=== Building $APP_NAME.app on Electron ($ELECTRON_ARCH) ==="
+    WALNUT_APP_VERSION="$APP_VERSION" WALNUT_APP_UPDATE_FEED="$UPDATE_FEED" electron_app "$APP_BUNDLE" "$ELECTRON_ARCH"
+    ENTITLEMENTS="$SCRIPT_DIR/electron/launcher.entitlements"
+else
+echo "=== Building $APP_NAME.app (Universal Binary) ==="
 mkdir -p "$MACOS" "$RESOURCES"
 
 # Compile for both architectures and create a universal binary
@@ -171,7 +183,6 @@ cat > "$CONTENTS/Info.plist" << 'EOF'
 </plist>
 EOF
 sed -i '' "s/@APP_VERSION@/$APP_VERSION/g" "$CONTENTS/Info.plist"
-UPDATE_FEED="${WALNUT_APP_UPDATE_FEED:-https://github.com/EvanZhang008/open-walnut/releases}"
 sed -i '' "s#@UPDATE_FEED@#$UPDATE_FEED#g" "$CONTENTS/Info.plist"
 
 # Create .icns from the PNG icon — first rounding it into the macOS Big Sur
@@ -200,6 +211,7 @@ if [ -f "$ICON_SRC" ]; then
     iconutil -c icns "$ICONSET" -o "$RESOURCES/AppIcon.icns"
     rm -rf "$ICONSET"
 fi
+fi
 
 # Sign with a Developer ID Application identity when one exists, falling back
 # to ad-hoc. macOS ties permission grants (microphone TCC) to the signing
@@ -221,8 +233,16 @@ else
         | { grep -o '"Developer ID Application[^"]*"' || true; } | tr -d '"')
 fi
 
+# The app on Chromium holds programs of its own: built and signed before the app, once per identity.
+FINISHED_WITH=""
+finish_parts() {
+    [ -n "$FINISH" ] && [ "$FINISHED_WITH" != "$1" ] || return 0
+    WALNUT_SIGN_IDENTITY="$1" WALNUT_SIGN_TIMESTAMP=1 bash "$FINISH" "$APP_BUNDLE" || return 1
+    FINISHED_WITH="$1"
+}
 # The hardened runtime and a secure timestamp: notarization takes nothing less.
 sign_app() {
+    finish_parts "$1" || return 1
     codesign --force --options runtime --timestamp --entitlements "$ENTITLEMENTS" \
         "${KEYCHAIN_ARGS[@]+"${KEYCHAIN_ARGS[@]}"}" --sign "$1" "$APP_BUNDLE"
 }
@@ -257,6 +277,7 @@ if [ -z "$SIGNED_WITH" ]; then
     echo "  Recipients will hit Gatekeeper on first open (right-click → Open, or"
     echo "  xattr -dr com.apple.quarantine Walnut.app). This is expected and safe;"
     echo "  an Apple Development cert is deliberately NOT used here (see above)."
+    finish_parts -
     codesign --force --sign - "$APP_BUNDLE"
 fi
 
@@ -287,6 +308,8 @@ STANDALONE_DEMO="$SCRIPT_DIR/Walnut Demo.app"
 WALNUT_DEMO_UNIVERSAL=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-demo.sh" "$APP_BUNDLE" "$STANDALONE_DEMO"
 WALNUT_DEMO_UNIVERSAL=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-demo.sh" "$APP_BUNDLE" "$CONTENTS/Helpers/Walnut Demo.app" --uses-parent-release
 # The Walnut extension for Safari, signed before the parent is notarized like the Demo copies.
+# finish-mac.sh may have put it in already.
+compgen -G "$CONTENTS/PlugIns/*Safari*.appex" > /dev/null || \
 WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SIGN_TIMESTAMP=1 WALNUT_SIGN_IDENTITY="${SIGNED_WITH:--}" bash "$SCRIPT_DIR/build-safari-extension.sh" "$APP_BUNDLE"
 if [ -n "$SIGNED_WITH" ]; then sign_app "$SIGNED_WITH"; else codesign --force --sign - "$APP_BUNDLE"; fi
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"

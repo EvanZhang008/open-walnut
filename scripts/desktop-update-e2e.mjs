@@ -314,10 +314,11 @@ export async function runUpdateE2E({ old, next, source, work: made, keep = false
     const newPid = (() => {
       // The relaunched app is the process whose EXECUTABLE is this run's own copy, an exact
       // path in its temp dir. Never `pgrep -f`: a pattern over command lines also matches
-      // any shell or agent whose command merely mentions the path.
+      // any shell or agent whose command merely mentions the path. With no arguments: the same
+      // program with some is a helper of the app (`--app-core`, `--session-host`).
       const exe = path.join(target, 'Contents', 'MacOS', 'Walnut')
       try {
-        const rows = execFileSync('/bin/ps', ['-axww', '-o', 'pid=', '-o', 'comm='], { encoding: 'utf8' }).split('\n')
+        const rows = execFileSync('/bin/ps', ['-axww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8' }).split('\n')
         for (const row of rows) {
           const m = row.match(/^\s*(\d+)\s+(.*\S)\s*$/)
           if (m && m[2] === exe && Number(m[1]) !== process.pid) return Number(m[1])

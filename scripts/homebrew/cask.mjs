@@ -6,7 +6,7 @@
  *
  *   brew install --cask evanzhang008/tap/walnut
  *
- *   bun scripts/homebrew/cask.mjs --version 0.7.0 --sha256-arm64 <sha> --sha256-x64 <sha> [--base-url <url>] > walnut.rb
+ *   bun scripts/homebrew/cask.mjs --version 0.7.0 --sha256-arm64 <sha> --sha256-x64 <sha> [--min-macos 13.0] [--base-url <url>] > walnut.rb
  *
  * Homebrew picks the DMG for the Mac it runs on. The app carries that
  * release's Walnut for its architecture: its first launch installs it into
@@ -28,8 +28,16 @@ export const BUNDLE_ID = 'com.local.walnut-desktop'
 export const DMG_ARCHES = [{ brew: 'arm', arch: 'arm64' }, { brew: 'intel', arch: 'x64' }]
 export const dmgName = (arch) => `Walnut-${arch}.dmg`
 
-/** `sha256` is `{ arm64, x64 }`: the sha256 of Walnut-arm64.dmg and Walnut-x64.dmg. */
-export function cask({ version, sha256, baseUrl = `${REPO_URL}/releases/download` }) {
+/** Homebrew's names for the macOS an app asks for. */
+const MACOS = { 12: 'monterey', 13: 'ventura', 14: 'sonoma', 15: 'sequoia' }
+
+/**
+ * `sha256` is `{ arm64, x64 }`: the sha256 of Walnut-arm64.dmg and Walnut-x64.dmg. `minMacos` is the
+ * app's own LSMinimumSystemVersion: brew then refuses a Mac on which it would not open.
+ */
+export function cask({ version, sha256, minMacos = '12.0', baseUrl = `${REPO_URL}/releases/download` }) {
+  const macos = MACOS[minMacos.split('.')[0]]
+  if (!macos) throw new Error(`no Homebrew name for macOS ${minMacos}`)
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`${version} is not a stable version (x.y.z)`)
   for (const { arch } of DMG_ARCHES) {
     if (!/^[0-9a-f]{64}$/.test(sha256?.[arch] ?? '')) throw new Error(`${sha256?.[arch]} is not a sha256 (for ${dmgName(arch)})`)
@@ -48,7 +56,7 @@ cask "walnut" do
   homepage "${REPO_URL}"
 
   auto_updates true
-  depends_on macos: :monterey
+  depends_on macos: :${macos}
 
   app "Walnut.app"
 
@@ -72,11 +80,12 @@ end
 }
 
 function main(argv) {
-  const opts = { version: null, sha256: {}, baseUrl: undefined }
+  const opts = { version: null, sha256: {}, minMacos: undefined, baseUrl: undefined }
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--version') opts.version = argv[++i]
     else if (argv[i] === '--sha256-arm64') opts.sha256.arm64 = argv[++i]
     else if (argv[i] === '--sha256-x64') opts.sha256.x64 = argv[++i]
+    else if (argv[i] === '--min-macos') opts.minMacos = argv[++i]
     else if (argv[i] === '--base-url') opts.baseUrl = argv[++i]
     else throw new Error(`unknown argument ${argv[i]}`)
   }

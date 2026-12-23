@@ -16,6 +16,18 @@ ICON_SRC="$SCRIPT_DIR/../web/public/walnut-icon.png"
 
 echo "Building $APP_NAME.app..."
 
+# The app on Chromium, once it has this one's place (desktop/electron/src/flavor.json). finish-mac.sh
+# signs it and all it holds, by the same certificate rule as below.
+source "$SCRIPT_DIR/electron/make-app.sh"
+if electron_replaces; then
+    ELECTRON_ARCH=x64; [ "$(uname -m)" = arm64 ] && ELECTRON_ARCH=arm64
+    WALNUT_APP_VERSION="${WALNUT_APP_VERSION:-1.0}" electron_app "$APP_BUNDLE" "$ELECTRON_ARCH"
+    WALNUT_SIGN_IDENTITY=- bash "$SCRIPT_DIR/build-demo.sh" "$APP_BUNDLE" "$CONTENTS/Helpers/Walnut Demo.app" --uses-parent-release
+    bash "$FINISH" "$APP_BUNDLE"
+    echo "Done! Built: $APP_BUNDLE"
+    exit 0
+fi
+
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS" "$RESOURCES"
 

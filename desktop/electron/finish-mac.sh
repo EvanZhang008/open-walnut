@@ -1,11 +1,13 @@
 #!/bin/bash
-# The macOS half of the packaging: builds the native parts (native/build-native.sh) and signs "Walnut Preview.app". The
+# The macOS half of the packaging: builds the native parts (native/build-native.sh) and signs the app. The
 # app that takes the installed one's place (src/flavor.json) also gets its two extensions: the
 # Spotlight and Shortcuts actions, and the one for Safari. The version beside it must not add a
 # second set of either.
-#   finish-mac.sh <path to Walnut Preview.app>
+#   finish-mac.sh <path to the app>
 # Signs for this Mac only, with the certificate the installed Walnut.app has (desktop/build.sh's
 # rule: macOS keys the microphone permission on it), else ad-hoc. Never notarizes or installs.
+# A release (desktop/build-release.sh) names its own: WALNUT_SIGN_IDENTITY, WALNUT_SIGN_KEYCHAIN, and
+# WALNUT_SIGN_TIMESTAMP=1 for the secure timestamp that notarization asks of every program inside.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$1"
@@ -22,7 +24,10 @@ if [ -n "$INSTALLED" ] && ! security find-identity -v -p codesigning | grep -F -
 ID="${WALNUT_SIGN_IDENTITY:-${INSTALLED:--}}"
 OPTIONS=(--force --sign "$ID")
 # Ad-hoc code has no team, so the hardened runtime would refuse Electron's own framework.
-[ "$ID" = "-" ] || OPTIONS+=(--options runtime --timestamp=none)
+if [ "$ID" != "-" ]; then
+    if [ "${WALNUT_SIGN_TIMESTAMP:-}" = 1 ]; then OPTIONS+=(--options runtime --timestamp); else OPTIONS+=(--options runtime --timestamp=none); fi
+    [ -z "${WALNUT_SIGN_KEYCHAIN:-}" ] || OPTIONS+=(--keychain "$WALNUT_SIGN_KEYCHAIN")
+fi
 
 if [ "$(plutil -extract replacesInstalledApp raw -o - "$HERE/flavor.json")" = true ]; then
     # Each signs what it makes; the app is signed after them, below.
@@ -36,6 +41,8 @@ while IFS= read -r file; do codesign "${OPTIONS[@]}" "$file"; done < <(find "$AP
 for f in "$APP/Contents/Frameworks"/*.framework; do codesign "${OPTIONS[@]}" "$f"; done
 for f in "$APP/Contents/Frameworks"/*.app; do codesign "${OPTIONS[@]}" --entitlements "$HERE/entitlements.plist" "$f"; done
 codesign "${OPTIONS[@]}" --entitlements "$HERE/native/helper/entitlements.plist" "$APP/Contents/Helpers/Walnut Dictation.app"
+DEMO="$APP/Contents/Helpers/Walnut Demo.app"
+[ ! -d "$DEMO" ] || codesign "${OPTIONS[@]}" "$DEMO"
 codesign "${OPTIONS[@]}" --entitlements "$HERE/launcher.entitlements" "$APP"
 codesign --verify --deep --strict "$APP"
 echo "Signed with: $ID"

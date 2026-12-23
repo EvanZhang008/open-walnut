@@ -149,9 +149,15 @@ export function installedVersion(runtimeDir) {
   return rt.kind === 'file' ? rt.version : JSON.parse(fs.readFileSync(rt.packageJson, 'utf8')).version
 }
 
+/** Whether the app's code has `text`: in its program, or, for the app on Electron, in the archive beside it. */
+function codeHas(binary, text) {
+  const asar = path.join(path.dirname(binary), '..', 'Resources', 'app.asar')
+  return [binary, asar].some((f) => fs.existsSync(f) && fs.readFileSync(f).includes(text))
+}
+
 /** Whether the app installs a newer carried Walnut over an older one on launch (an app update's relaunch). */
 export function upgradesCarriedRuntime(binary) {
-  return fs.readFileSync(binary).includes('runtime_upgrade_started')
+  return codeHas(binary, 'runtime_upgrade_started')
 }
 
 /**
@@ -162,7 +168,7 @@ export function upgradesCarriedRuntime(binary) {
  * release it builds, which may be days older (0.6.8 waited 20 minutes for a click).
  */
 export function readsAutosetupKnob(binary) {
-  return fs.readFileSync(binary).includes('WALNUT_DESKTOP_AUTOSETUP')
+  return codeHas(binary, 'WALNUT_DESKTOP_AUTOSETUP')
 }
 
 /**

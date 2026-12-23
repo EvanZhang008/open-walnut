@@ -1,4 +1,5 @@
-// Puts "Walnut Preview.app" together in dist/ from Electron's own macOS build; runs on Linux too.
+// Puts "Walnut Preview.app" together in dist/ from Electron's own macOS build; runs on Linux too. When
+// src/flavor.json says it takes the installed app's place: "Walnut.app", with what its release has.
 // finish-mac.sh then builds the native parts and signs it, which only a Mac can do.
 //   node package-mac.mjs [arm64|x64]
 import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses'
@@ -10,8 +11,9 @@ import path from 'node:path'
 const here = import.meta.dirname
 const testId = process.env.WALNUT_APP_BUNDLE_ID
 const arch = process.argv[2] ?? 'arm64'
-const png = fs.readFileSync(path.join(here, '..', 'assets', 'walnut-preview-icon.png'))
+const png = fs.readFileSync(process.env.WALNUT_APP_ICON ?? path.join(here, '..', 'assets', 'walnut-preview-icon.png'))
 const { replacesInstalledApp } = JSON.parse(fs.readFileSync(path.join(here, 'src', 'flavor.json'), 'utf8'))
+const name = replacesInstalledApp ? 'Walnut' : 'Walnut Preview'
 // An .icns file: a header, then the 1024 px PNG as one entry (macOS makes the small sizes from it).
 const entry = (type, data) => Buffer.concat([Buffer.from(type, 'latin1'), Buffer.from(Uint32Array.of(data.length + 8).buffer).swap32(), data])
 const icns = path.join(here, 'dist', 'icon.icns')
@@ -24,7 +26,7 @@ const [out] = await packager({
   overwrite: true,
   platform: 'darwin',
   arch,
-  name: 'Walnut Preview',
+  name,
   // As BUNDLE_ID in src/flavor.ts. The extensions' ids, the user's quick keys and macOS's permissions hang on it.
   appBundleId: testId ?? (replacesInstalledApp ? 'com.local.walnut-desktop' : 'dev.openwalnut.walnut-preview'),
   appVersion: process.env.WALNUT_APP_VERSION ?? '0.1.0',
@@ -34,14 +36,21 @@ const [out] = await packager({
   prune: false,
   // Only the build that takes the installed app's place opens its links (src/flavor.ts).
   ...(replacesInstalledApp ? { protocols: [{ name: 'Walnut link', schemes: ['open-walnut'] }] } : {}),
-  // On disk beside old-app-store, which hands it to WebKit.
-  extraResource: [path.join(here, 'out', 'move-page.js')],
+  extraResource: [
+    // On disk beside old-app-store, which hands it to WebKit.
+    path.join(here, 'out', 'move-page.js'),
+    // Run on the user's Mac by the launcher (BundledRuntime.swift, AppUpdater.swift).
+    ...(replacesInstalledApp ? [path.join(here, '..', '..', 'scripts', 'install.sh'), path.join(here, '..', 'apply-update.sh')] : []),
+  ],
   // The app is its bundle and one page; nothing of node_modules or the sources goes in.
   ignore: (file) => file !== '' && !/^\/(out|ui|package\.json)(\/|$)/.test(file),
   extendInfo: {
     // Read by the launcher (native/launcher/main.swift), and signed with the app.
     WalnutServerModes: replacesInstalledApp || !!testId,
     WalnutTestCopy: !!testId,
+    CFBundleIconFile: 'AppIcon.icns',
+    // Where the app looks for its own updates (AppUpdater.swift); a build made to try has none.
+    ...(process.env.WALNUT_APP_UPDATE_FEED ? { WalnutUpdateFeed: process.env.WALNUT_APP_UPDATE_FEED } : {}),
     NSMicrophoneUsageDescription: 'Walnut uses the microphone for voice input (speech-to-text) and for the sound of videos you record in chat.',
     NSCameraUsageDescription: 'Walnut uses the camera for photos and videos you send in chat. It is on only while the camera panel is open.',
     // The launcher answers calendar requests under this app's name (native/launcher/main.swift).
@@ -51,7 +60,8 @@ const [out] = await packager({
   },
 })
 // No other program may run code of its own in this app: it would have what the person allowed Walnut.
-await flipFuses(path.join(out, 'Walnut Preview.app'), {
+const app = path.join(out, `${name}.app`)
+await flipFuses(app, {
   version: FuseVersion.V1,
   [FuseV1Options.RunAsNode]: false,
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
@@ -59,6 +69,9 @@ await flipFuses(path.join(out, 'Walnut Preview.app'), {
   [FuseV1Options.OnlyLoadAppFromAsar]: true,
   [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
 })
+const resources = path.join(app, 'Contents', 'Resources')
+fs.rmSync(path.join(resources, 'electron.icns'), { force: true })
+for (const f of ['install.sh', 'apply-update.sh']) if (fs.existsSync(path.join(resources, f))) fs.chmodSync(path.join(resources, f), 0o755)
 fs.cpSync(path.join(here, 'native'), path.join(out, 'finish', 'native'), { recursive: true })
 fs.cpSync(path.join(here, 'node_modules', 'node-api-headers', 'include'), path.join(out, 'finish', 'include'), { recursive: true })
 // The Mac app's own Swift files: native/build-native.sh compiles the ones it names.
