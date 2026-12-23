@@ -201,6 +201,13 @@ const KNOWN_GATE = /\b(?:isKnown|knownHere|inAcknowledged)\(/
 const ASKS_DIRECTLY = new RegExp(`${UNREAD.source}|\\.stands\\b`)
 
 /** Every function that asks the predicate, directly or by calling one that does, to a fixed point. */
+/** The functions a body calls by name, read once a body: a pattern built for each name on each body took 40 s of CPU. */
+const CALLED = new Map<string, readonly string[]>()
+function called(body: string): readonly string[] {
+  let names = CALLED.get(body)
+  if (!names) CALLED.set(body, names = [...new Set([...body.matchAll(/\b(\w+)\(/g)].map((m) => m[1]!))])
+  return names
+}
 function askers(): Set<string> {
   const byName = new Map<string, string[]>()
   for (const [key, body] of DECIDING) { const name = key.split(' > ')[1]!; byName.set(name, [...(byName.get(name) ?? []), body]) }
@@ -210,13 +217,13 @@ function askers(): Set<string> {
     grew = false
     for (const [name, bodies] of byName) {
       if (asks.has(name)) continue
-      if (bodies.some((b) => [...asks].some((a) => new RegExp(`\\b${a}\\(`).test(b)))) { asks.add(name); grew = true }
+      if (bodies.some((b) => called(b).some((a) => asks.has(a)))) { asks.add(name); grew = true }
     }
   }
   return asks
 }
 const ASKERS = askers()
-const asksRule = (body: string) => ASKS_DIRECTLY.test(body) || [...ASKERS].some((a) => new RegExp(`\\b${a}\\(`).test(body))
+const asksRule = (body: string) => ASKS_DIRECTLY.test(body) || called(body).some((a) => ASKERS.has(a))
 
 /** Deciders of a card's place or word that rightly do not ask the predicate, each with why. */
 const NOT_DECIDING: Record<string, string> = {
