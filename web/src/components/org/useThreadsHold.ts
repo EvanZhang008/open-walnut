@@ -187,6 +187,9 @@ export function hisMove(was: { x: number; y: number } | null, e: { clientX: numb
 const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
+/** The feed's hold runs: threads_feed_stable in force (`stable`) and the list drawn as cards, not as rows (`rows`: the Tree). Pure. */
+export const feedHoldOn = (stable: boolean, rows: boolean): boolean => stable && !rows;
+
 /** What the list's root spreads: the order's hold and where he is reading. */
 export interface ThreadsHoldHandlers {
   onPointerEnter: (e: PointerEvent<HTMLElement>) => void;
@@ -196,7 +199,14 @@ export interface ThreadsHoldHandlers {
   onBlur: (e: FocusEvent<HTMLElement>) => void;
 }
 
-export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean } | null): {
+/**
+ * `feedOf.rows`: the list draws every thread as a row at its own place (the Tree): no card waits behind
+ * a dot there. The feed's hold is off for as long, so what arrived while he read the rows waits for
+ * nothing when the cards come back: he has seen its row (useFeedHold starts fresh when it comes on
+ * again, and nothing waits on a first draw). Off rather than "land all at the switch": a hold that
+ * still ran under the rows kept measuring places of cards that are not drawn (2026-12-23 review).
+ */
+export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean } | null): {
   open: readonly OrgThread[];
   groups: Record<G, OrgThread[]> | null;
   /** The plain list's lists below its open cards, in the order they are drawn (with threads_feed_stable, kept-order.ts). */
@@ -218,7 +228,8 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const keptOpen = groups ? open : kept.open!;
   const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);
   const sections = useMemo(() => (shown && flat ? feedSections(keptOpen, groups ? kept : null, shown, { hidden: flat.hidden, snoozed: flat.snoozed, closed: flat.closed, folds: { hidden: { open: flat.folds.hidden.open }, snoozed: { open: flat.folds.snoozed.open }, closed: { open: flat.folds.closed.open } } }) : null), [keptOpen, groups, kept, shown, flat?.hidden, flat?.snoozed, flat?.closed, flat?.folds.hidden.open, flat?.folds.snoozed.open, flat?.folds.closed.open]);
-  const feed = useFeedHold(stable, rootRef, sections, feedOf?.forHim ?? NO_FOR_HIM);
+  const feedOn = feedHoldOn(stable, !!feedOf?.rows);
+  const feed = useFeedHold(feedOn, rootRef, sections, feedOf?.forHim ?? NO_FOR_HIM);
   const held = useMemo(() => {
     if (stable) return { open: keptOpen, groups: (groups ? kept : null) as Record<G, OrgThread[]> | null };
     const at = new Map(hold.shown.map((r, i) => [r.key, i]));
@@ -285,5 +296,5 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
       if (!to || (pointer.current && !focusReads(to))) repick();
     },
   };
-  return { ...held, rest: flat ?? null, feed: stable ? feed : null, sections, handlers, reading: hold.holding };
+  return { ...held, rest: flat ?? null, feed: feedOn ? feed : null, sections, handlers, reading: hold.holding };
 }

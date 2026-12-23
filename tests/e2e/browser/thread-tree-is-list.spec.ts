@@ -18,6 +18,13 @@
  *    over its sub-threads;
  *  - no row carries a number of its own; a thread of a task below names that task, as its card does;
  *  - a row opens its card in the List.
+ * The same comparison with groups folded (a review, 2026-12-23: with every group opened first the walk
+ * never saw a family change its group at a fold): each group is folded and opened again in the Tree,
+ * and no other group's count or rows change.
+ * And a row stands for its card: a card he snoozed in the List is greyed on its row with the card's
+ * word and Undo (at 1280 and 390 wide, a parent with two sub-threads, one held; shots kept); a thread
+ * that arrives while the Tree shows is behind no dot in the List; the sweep's key pressed in the Tree
+ * goes to a card of the List and marks no row.
  * Shots of the Tree at 1440 and 390 wide and of the List at 1440 are kept for the review.
  * Made-up threads only, seeded per node; the page's switches are pinned on its own pages (page-flags.ts).
  */
@@ -60,7 +67,7 @@ const NEEDS_OWN = [COVER, LEASE, VENUE, BUDGET]
 /** A decision with choices that still stands: what makes a thread his to decide (thread-status5.ts). */
 const DECISION = { ask: 'Which one do we go with?', options: [{ id: 'o-first', label: 'The first', recommended: true }, { id: 'o-second', label: 'The second' }] }
 
-function threadsFile(lead: string) {
+function threadsFile(lead: string, without: readonly string[] = []) {
   const t0 = Date.now() - 3 * 60 * 60_000
   const at = (min: number) => new Date(t0 + min * 60_000).toISOString()
   const old = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString()
@@ -94,7 +101,7 @@ function threadsFile(lead: string) {
     ...Array.from({ length: 4 }, (_, i) => thread(`th-00000000e00${i + 1}`, `Order batch ${i + 1}: confirm the delivery window`, 'answered', 10 + i)),
     ...Array.from({ length: 3 }, (_, i) => thread(`th-00000000e10${i + 1}`, `Draft the ${['welcome', 'pricing', 'returns'][i]} page`, 'working', 15 + i)),
     ...Array.from({ length: 3 }, (_, i) => thread(`th-00000000e20${i + 1}`, `Archive the ${['winter', 'autumn', 'summer'][i]} photos`, 'answered', 5 + i, shut(8 + i))),
-  ] }
+  ].filter((t) => !without.includes(t.id)) }
 }
 
 /** The task below's own threads file: two threads waiting on him (what comes up to its leader). */
@@ -116,13 +123,13 @@ async function send<T>(request: APIRequestContext, url: string, data: unknown): 
 }
 
 const seeded: string[] = []
-async function seedLead(request: APIRequestContext, project: string): Promise<string> {
+async function seedLead(request: APIRequestContext, project: string, without: readonly string[] = []): Promise<string> {
   made.push((await send<{ task: { id: string } }>(request, '/api/tasks', { title: `Print the catalogue ${STAMP}`, project, source: 'local' })).task.id)
   const lead = (await send<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: project })).task.id
   made.push(lead)
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
-  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify(threadsFile(lead)))
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify(threadsFile(lead, without)))
   // A task below with Threads on and threads of its own: they come up to the lead's list as cards.
   const child = (await send<{ task: { id: string } }>(request, '/api/tasks', { title: `Paper supply ${STAMP}`, project, source: 'local', parent_task_id: lead })).task.id
   made.push(child)
@@ -194,7 +201,11 @@ async function openEveryGroup(page: Page): Promise<void> {
 }
 
 const HIS = { every_experiment: true, threads_close_settled: true, threads_done_group: true, threads_layers: true, threads_cards_tree: true, threads_conversation_status: true, brief_off: true }
-const PROJECTS = { wide: `Tree is list ${STAMP}`, phone: `Tree is list phone ${STAMP}` }
+/** With the switches that keep their own (experimental.ts ownSwitchOnly): a press greys its card in place, a card arriving in view waits behind a dot, every group folds, the sweep's bar. */
+const HIS_STAYS = { ...HIS, threads_ack_stays: true, threads_close_motion: true, threads_feed_stable: true, threads_fold_by_state: true, threads_sweep: true }
+const PROJECTS = { wide: `Tree is list ${STAMP}`, phone: `Tree is list phone ${STAMP}`, folds: `Tree folds ${STAMP}`, held: `Tree held ${STAMP}`, heldPhone: `Tree held phone ${STAMP}` }
+/** The lead of each project, by its name. */
+const LEADS: Record<string, string> = {}
 
 let release: RestoreServerFlags | undefined
 test.beforeAll(async ({ request }) => {
@@ -203,6 +214,10 @@ test.beforeAll(async ({ request }) => {
   release = await holdServerFlags(request, walnutHome, { threads_pop_up: true, threads_conversation_status: true })
   await seedLead(request, PROJECTS.wide)
   await seedLead(request, PROJECTS.phone)
+  LEADS[PROJECTS.folds] = await seedLead(request, PROJECTS.folds)
+  // The held walks: the catalogue with two sub-threads (one that needs him, one with a result).
+  LEADS[PROJECTS.held] = await seedLead(request, PROJECTS.held, [INDEX])
+  LEADS[PROJECTS.heldPhone] = await seedLead(request, PROJECTS.heldPhone, [INDEX])
 })
 
 test.afterAll(async ({ request }) => {
@@ -224,6 +239,92 @@ const fam = (id: string) => PARENT_OF[id] ?? id
 const families = (groups: DrawnGroup[]) => {
   const flat = groups.flatMap((g) => g.rows.map((r) => ({ g: g.group, id: r.id })))
   return flat.filter((x, i) => flat.findIndex((y) => fam(y.id) === fam(x.id)) === i).map((x) => `${x.g}:${fam(x.id)}`)
+}
+
+/** Each group's head as drawn: its group, whether it is open, and the count it says. */
+const heads = (page: Page): Promise<Array<{ group: string; open: boolean; count: string }>> => page.evaluate((list) =>
+  Array.from(document.querySelectorAll<HTMLElement>(`${list} [data-testid="org-thread-group"]`)).map((section) => ({
+    group: section.dataset.group ?? '', open: section.dataset.open === 'true',
+    count: section.querySelector('[data-testid="org-thread-group-count"]')?.textContent?.trim() ?? '',
+  })), LIST)
+
+/** The lead's list with its threads read, on a page with the user's switches. */
+async function openList(page: Page, project: string): Promise<string[]> {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, HIS_STAYS)
+  await loadHome(page)
+  await openLead(page, project)
+  for (const id of BELOW) await expect(page.locator(`${LIST} [data-testid="org-thread"][data-thread-id="${id}"]`).first()).toBeAttached({ timeout: 30_000 })
+  return errors
+}
+
+/** The Tree, every row of the List drawn in it. */
+async function toTree(page: Page, rows: number): Promise<void> {
+  await treeKey(page).click()
+  await expect(page.getByTestId('org-threads-tree')).toBeVisible()
+  await expect.poll(async () => (await drawn(page)).flatMap((g) => g.rows).length).toBe(rows)
+}
+
+/**
+ * A card he snoozed in the List is held on its row in the Tree: greyed, with the card's word and its
+ * Undo, under its parent beside the sub-thread that needs him. The shot is kept (`name`).
+ */
+async function heldWalk(page: Page, project: string, name: string): Promise<void> {
+  const errors = await openList(page, project)
+  await openEveryGroup(page)
+  const listRows = (await drawn(page)).flatMap((g) => g.rows).length
+  const card = page.locator(`${LIST} [data-testid="org-thread"][data-thread-id="${COSTS}"]:not([data-copy])`).first()
+  await card.scrollIntoViewIfNeeded()
+  // Folded to its line by its word: opened by its own Show, as he would.
+  if (await card.evaluate((el) => el.classList.contains('org-thread-folded'))) await card.getByTestId('org-thread-show').click()
+  await expect(card).not.toHaveClass(/org-thread-folded/)
+  // His Snooze, from the card: it greys where it stands and says so.
+  await card.getByTestId('org-thread-snooze').click()
+  const menu = page.getByTestId('org-thread-snooze-menu')
+  await expect(menu).toBeVisible()
+  await menu.getByRole('button', { name: '2h', exact: true }).click()
+  await expect(menu).toHaveCount(0)
+  await expect(card, 'the card he snoozed greys in place').toHaveAttribute('data-ack-stay', '', { timeout: 20_000 })
+  const cardWord = (await card.locator('.thread-ack-stay-said').first().textContent())?.trim()
+  expect(cardWord).toBe('Snoozed')
+  const until = await card.getAttribute('data-ack-until')
+
+  // The Tree: its row says what the card says.
+  await toTree(page, listRows)
+  const row = treeRow(page, COSTS)
+  await expect(row, 'the row is greyed as its card is').toHaveAttribute('data-ack-stay-box', '')
+  await expect(row).toHaveAttribute('data-ack-until', until!)
+  await expect(row.locator('.thread-ack-stay-said'), 'the row says the card\'s word').toHaveText(cardWord!)
+  // The word is drawn, at every width: a check mark alone says Acknowledged, never Snoozed.
+  expect(await row.locator('.thread-ack-stay-said').evaluate((el) => el.getBoundingClientRect().width), 'the word is on screen').toBeGreaterThan(20)
+  await expect(row.getByTestId('thread-ack-stay-undo'), 'with the card\'s Undo').toBeVisible()
+  await expect(row.getByTestId('org-thread-state'), 'no state word of a live thread on a held row').toHaveCount(0)
+  // Under its parent, one indent in, beside the sub-thread that needs him, which is not greyed.
+  const flat = (await drawn(page)).flatMap((g) => g.rows)
+  const at = flat.findIndex((r) => r.id === CATALOGUE)
+  expect(flat.slice(at + 1, at + 3).map((r) => r.id).sort(), 'the parent\'s two sub-threads stand under it').toEqual([COSTS, COVER].sort())
+  expect(flat.slice(at + 1, at + 3).map((r) => r.depth)).toEqual(['1', '1'])
+  await expect(treeRow(page, COVER)).not.toHaveAttribute('data-ack-stay-box', '')
+  const look = async (id: string) => treeRow(page, id).getByTestId('org-thread-title').evaluate((el) => getComputedStyle(el).color)
+  expect(await look(COSTS), 'a held row is drawn greyed, a live one is not').not.toBe(await look(COVER))
+  // No row is wider than the pane.
+  const pane = (await page.locator(LIST).boundingBox())!
+  const wide = await page.getByTestId('org-threads-tree').evaluate((root, right) => Array.from(root.querySelectorAll<HTMLElement>('li[data-thread-id]')).filter((li) => li.getBoundingClientRect().right > right + 1).map((li) => li.dataset.threadId), pane.x + pane.width)
+  expect(wide, 'rows wider than the pane').toEqual([])
+  // Its Show is named by the word it shows and the title drawn.
+  await expect(row.getByTestId('org-thread-show')).toHaveText('Show')
+  await expect(row.getByTestId('org-thread-show')).toHaveAttribute('aria-label', 'Show the card of Check the print costs in the list')
+  await treeRow(page, CATALOGUE).scrollIntoViewIfNeeded()
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.getByTestId('org-detail').screenshot({ path: `${SHOTS}/${name}.png` })
+
+  // His Undo, on the row: the thread is live again, on its row and on its card.
+  await row.getByTestId('thread-ack-stay-undo').click()
+  await expect(treeRow(page, COSTS), 'the row is live again').not.toHaveAttribute('data-ack-stay-box', '', { timeout: 20_000 })
+  await expect(treeRow(page, COSTS).getByTestId('org-thread-state')).toHaveCount(1)
+  expect(errors).toEqual([])
 }
 
 test.describe('at 1440 wide', () => {
@@ -369,5 +470,128 @@ test.describe('at 390 wide (a phone)', () => {
     expect(flat[at + 1]!.depth).toBe('1')
     expect(flat[at + 1]!.left).toBeGreaterThan(flat[at]!.left + 8)
     expect(errors).toEqual([])
+  })
+})
+
+test.describe('with groups folded, at 1440 wide', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('a family\'s group never depends on what is folded: folding a group, and opening it again, moves no row and changes no count', async ({ page }) => {
+    const errors = await openList(page, PROJECTS.folds)
+    await openEveryGroup(page)
+    const listRows = (await drawn(page)).flatMap((g) => g.rows).length
+    await toTree(page, listRows)
+    // The Tree with every group open: what each group holds, and the count its head says.
+    const open = await drawn(page)
+    const said = await heads(page)
+    const rowsOf = (groups: DrawnGroup[]) => Object.fromEntries(groups.map((g) => [g.group, g.rows.map((r) => r.id)]))
+    const counts = (h: Awaited<ReturnType<typeof heads>>) => Object.fromEntries(h.map((x) => [x.group, x.count]))
+    expect(said.map((h) => h.group)).toEqual(open.map((g) => g.group))
+    // The families that reach across groups are here: the parent at work stands in Needs you, the closed parent with its open sub-thread.
+    expect(rowsOf(open).needs).toEqual(expect.arrayContaining([CATALOGUE, COVER, COSTS, INDEX, LEASE, DEPOSIT]))
+    const head = (g: string) => page.locator(`${LIST} [data-testid="org-thread-group"][data-group="${g}"] [data-testid="org-thread-group-head"]`)
+    const section = (g: string) => page.locator(`${LIST} [data-testid="org-thread-group"][data-group="${g}"]`)
+    const folds: string[] = []
+    for (const { group } of said) {
+      // A group whose head folds it (every group with threads_fold_by_state; else the ones below those for him).
+      if ((await head(group).getAttribute('aria-expanded')) === null) continue
+      folds.push(group)
+      await head(group).click()
+      await expect(section(group)).toHaveAttribute('data-open', 'false')
+      const now = await drawn(page)
+      const nowSaid = await heads(page)
+      // The same groups, each saying the same count: no family went to another group.
+      expect(counts(nowSaid), `the counts with ${group} folded`).toEqual(counts(said))
+      // Every other group draws the rows it drew, in their order; the folded one draws none.
+      expect(rowsOf(now), `the rows with ${group} folded`).toEqual({ ...rowsOf(open), [group]: [] })
+      await head(group).click()
+      await expect(section(group)).toHaveAttribute('data-open', 'true')
+      await expect.poll(async () => rowsOf(await drawn(page)), { message: `the rows with ${group} open again` }).toEqual(rowsOf(open))
+      expect(counts(await heads(page))).toEqual(counts(said))
+    }
+    // A group that is for him, the one at work and one of what is over were each folded here.
+    expect(folds).toEqual(expect.arrayContaining(['needs', 'working', 'done']))
+    // Two folded at once, the one a family stands in and the one its parent came from: still nothing moves.
+    for (const g of ['working', 'done']) { await head(g).click(); await expect(section(g)).toHaveAttribute('data-open', 'false') }
+    expect(counts(await heads(page))).toEqual(counts(said))
+    expect(rowsOf(await drawn(page))).toEqual({ ...rowsOf(open), working: [], done: [] })
+    // The List under the same folds says the same groups; and its own counts are its own rows, as before the Tree.
+    await listKey(page).click()
+    await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
+    for (const g of ['working', 'done']) await expect(section(g)).toHaveAttribute('data-open', 'false')
+    expect(errors).toEqual([])
+  })
+})
+
+test.describe('a row stands for its card, at 1280 wide', () => {
+  test.use({ viewport: { width: 1280, height: 900 } })
+
+  test('a card he snoozed in the List is greyed on its row in the Tree, with the card\'s word and Undo', async ({ page }) => {
+    await heldWalk(page, PROJECTS.held, 'held-1280')
+  })
+
+  test('a thread that arrives while the Tree shows is behind no dot in the List', async ({ page, request }) => {
+    // His own writes to the list (a card of a write of his lands at once for a while: api/own-thread-writes.ts).
+    let wrote = Date.now()
+    const note = (r: { method: () => string; url: () => string }) => { if (r.method() !== 'GET' && /\/threads(?:[-/?]|$)|\/human-inbox\//.test(new URL(r.url()).pathname)) wrote = Date.now() }
+    page.on('request', note)
+    page.on('requestfinished', note)
+    const errors = await openList(page, PROJECTS.held)
+    // He reads the List at its top, where what needs him starts: a card that arrives there would wait
+    // behind a dot (useFeedHold.ts R1: its place in view, the group's head above it and cards below it).
+    const needsHead = page.locator(`${LIST} [data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread-group-head"]`)
+    await expect(needsHead).toBeInViewport()
+    await treeKey(page).click()
+    await expect(page.getByTestId('org-threads-tree')).toBeVisible()
+    await expect(needsHead).toBeInViewport()
+    await expect(treeRow(page, VENUE)).toBeVisible()
+    const before = (await drawn(page)).find((g) => g.group === 'needs')!.rows.length
+    // What arrives now is no move of his: the page sent no write to the list for longer than one lets its cards land at once (OWN_MOVE_MS, 8 s).
+    await expect.poll(() => Date.now() - wrote, { timeout: 60_000, intervals: [500], message: 'no write of his to the list in the last 8 s' }).toBeGreaterThan(8_500)
+    // A thread that needs him arrives while he reads the Tree: its row is drawn there, first of its group.
+    const { thread } = await send<{ thread: { id: string } }>(request, `/api/v1/tasks/${LEADS[PROJECTS.held]}/threads/open`, { title: `Book the courier ${STAMP}`, text: 'Which courier do we book for Friday?', from: 'node', state: 'needs' })
+    await expect(treeRow(page, thread.id), 'its row in the Tree').toBeVisible({ timeout: 30_000 })
+    await expect(treeRow(page, thread.id)).toBeInViewport()
+    const inTree = (await drawn(page)).find((g) => g.group === 'needs')!.rows
+    expect(inTree[0]!.id, 'the new row leads its group').toBe(thread.id)
+    expect(inTree.length).toBe(before + 1)
+    // Back in the List: he has seen it, so its card is drawn and nothing waits behind a dot.
+    await listKey(page).click()
+    await expect(page.getByTestId('org-threads-tree')).toHaveCount(0)
+    await expect(page.locator(`${LIST} [data-testid="org-thread"][data-thread-id="${thread.id}"]:not([data-copy])`).first(), 'its card is drawn').toBeAttached({ timeout: 20_000 })
+    await expect(page.locator(`${LIST} .is-soon`)).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.locator(`${LIST} .thread-feed-dot:not(.is-top)`), 'no card waits behind a dot').toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+
+  test('the sweep\'s key pressed in the Tree goes to a card of the List and presses no row', async ({ page }) => {
+    const errors = await openList(page, PROJECTS.held)
+    await treeKey(page).click()
+    const tree = page.getByTestId('org-threads-tree')
+    await expect(tree).toBeVisible()
+    await expect(tree.locator('li[aria-current="true"]')).toHaveCount(0)
+    // The decisions key of the bar: on to the next card that waits on his decision.
+    const key = page.locator(`${LIST} [data-testid="thread-sweep-decisions"]`)
+    await expect(key).toBeVisible({ timeout: 20_000 })
+    await key.click()
+    // The List shows, and the sweep's focus is on a card of it that needs him.
+    await expect(tree).toHaveCount(0)
+    const swept = () => page.evaluate(() => { const a = document.activeElement; return a instanceof HTMLElement && a.hasAttribute('data-sweep-at') && a.matches('[data-testid="org-thread"]') ? a.dataset.threadId ?? null : null })
+    await expect.poll(swept, { timeout: 20_000, message: 'the sweep holds a card of the List' }).not.toBeNull()
+    expect([...NEEDS_OWN, ...BELOW]).toContain(await swept())
+    // No row was pressed: back in the Tree none is marked as the one he came from.
+    await treeKey(page).click()
+    await expect(tree).toBeVisible()
+    await expect(tree.locator('li[data-thread-id]').first()).toBeVisible()
+    await expect(tree.locator('li[aria-current="true"]'), 'no row he never picked is marked').toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+})
+
+test.describe('a row stands for its card, at 390 wide (a phone)', () => {
+  test.use({ viewport: { width: 390, height: 1500 } })
+
+  test('a card he snoozed in the List is greyed on its row in the Tree, inside the pane', async ({ page }) => {
+    await heldWalk(page, PROJECTS.heldPhone, 'held-390')
   })
 })

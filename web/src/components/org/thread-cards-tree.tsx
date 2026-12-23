@@ -44,7 +44,7 @@ import { PLACED_ATTR } from './leave-scroll';
 import { firstShown, inFamilies, keepPlace, parentsHere, placesOf, restoredTop, rowCard, type Families, type RowCard, type ViewPlace } from './thread-cards-tree-model';
 import { CARD_HEAD, askThreadFocus, listBarOf, threadFocusAsk, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
-import { TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
+import { TREE_FRAME_CLASS, TreeRowContext, treeRowStore, type TreeRowsNow } from './thread-tree-row';
 // The Tree's hint, indent and named parents (org-requests.css).
 import '@/styles/org-requests.css';
 
@@ -183,7 +183,7 @@ export function TreeFrame({ treeRef, nav, name, families, hint, children }: {
   useLayoutEffect(() => { store.set(now); }, [store, now]);
   return (
     <TreeRowContext.Provider value={store}>
-      <div ref={treeRef} className="org-threads-tree" data-testid="org-threads-tree">
+      <div ref={treeRef} className={TREE_FRAME_CLASS} data-testid="org-threads-tree">
         {/* What a row does, said once above the rows: it leaves the Tree for the thread's card. */}
         {hint && <p className="org-request-note org-threads-tree-hint" data-testid="org-threads-tree-hint">{TREE_HINT}</p>}
         {children}
@@ -211,7 +211,7 @@ function treeNav(owner: string | undefined, go: Go, from: { id: string; owner?: 
 
 /** The List's lists with each family together, for these parents (module level, as rowsNow). */
 function familiesFor(parents: ReturnType<typeof parentsHere>): CardsTree['families'] {
-  return (lists, order, shown) => inFamilies(lists, order, parents, shown);
+  return (lists, order) => inFamilies(lists, order, parents);
 }
 
 /**
@@ -232,8 +232,8 @@ export interface CardsTree {
   treeRef: RefObject<HTMLDivElement | null>;
   /** What a row does and which one he came from (TreeFrame `nav`). */
   nav: TreeNav;
-  /** The List's lists, in the order it draws them, with each family together (thread-cards-tree-model.ts inFamilies); `shown`: the lists whose cards are drawn now. */
-  families: <K extends string>(lists: Readonly<Record<K, readonly OrgThread[]>>, order: readonly K[], shown?: (list: K) => boolean) => Families<K>;
+  /** The List's lists, in the order it draws them, with each family together (thread-cards-tree-model.ts inFamilies): the same whatever is folded. */
+  families: <K extends string>(lists: Readonly<Record<K, readonly OrgThread[]>>, order: readonly K[]) => Families<K>;
   /** Back to the cards: a jump to a card shows the list first. */
   toList: () => void;
 }

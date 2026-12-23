@@ -1,7 +1,7 @@
 /**
  * Each view of the Threads list keeps its own place, and the Tree marks the row he came from
- * (web/src/components/org/thread-cards-tree-model.ts placesOf, restoredTop, cameFrom; the body is
- * thread-cards-tree.tsx TreeBody). List and Tree are drawn in one scroll box: a view's place is saved
+ * (web/src/components/org/thread-cards-tree-model.ts placesOf, restoredTop; the mark is
+ * thread-cards-tree.tsx treeNav `current`, drawn by TreeFrame's rows). List and Tree are drawn in one scroll box: a view's place is saved
  * when he leaves it and taken again when he comes back by the switch; with none saved it starts at
  * its top. A row of the Tree that took him to a card is saved with its distance from the box's top,
  * so the Tree comes back with that row where it was even when rows moved while he was away.

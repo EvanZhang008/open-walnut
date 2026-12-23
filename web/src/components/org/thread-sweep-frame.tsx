@@ -15,6 +15,7 @@
 import { viewOf } from '@/utils/clip-ancestors';
 import { CARD_HEAD } from './thread-focus';
 import { listRowOf } from './thread-list-bar-model';
+import { inTreeFrame } from './thread-tree-row';
 import { footKeys, lineLeftFocus, pickKeys, type SweepKeysState, type SweepRun } from './thread-sweep-page-model';
 import '@/styles/thread-sweep.css';
 
@@ -117,10 +118,12 @@ export const sweepEndOf = (frame: Element): HTMLElement | null => frame.querySel
 /**
  * The Show of the card `id` where `root` draws it folded to one line (thread-fold.tsx
  * ThreadFoldedItem): the jump presses it, as he would, so the card is drawn whole. Null when the card
- * is not folded (or not drawn yet).
+ * is not folded (or not drawn yet). The sweep acts on the List's cards only: a row of the Tree is no
+ * card (thread-tree-row.ts inTreeFrame), so while the Tree still shows there is none, and the jump
+ * waits for the List it asked for.
  */
 export function sweepFoldedShowOf(root: Element, id: string): HTMLButtonElement | null {
-  return [...root.querySelectorAll<HTMLButtonElement>(FOLDED_SHOW)].find((b) => b.closest<HTMLElement>('.org-thread-folded[data-thread-id]')?.dataset.threadId === id) ?? null;
+  return [...root.querySelectorAll<HTMLButtonElement>(FOLDED_SHOW)].find((b) => !inTreeFrame(b) && b.closest<HTMLElement>('.org-thread-folded[data-thread-id]')?.dataset.threadId === id) ?? null;
 }
 
 /** A key of a card he can press now: not off, never the room of one whose answer is still being written. */

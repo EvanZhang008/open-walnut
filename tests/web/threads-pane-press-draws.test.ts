@@ -39,7 +39,7 @@ import path from 'node:path'
 import type { OrgThread, OrgThreadPatch } from '../../web/src/api/org-threads'
 import type { ChatCards } from '../../src/lib/card-chat-pieces'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../src/core/experimental'
-import { click, installPanelDom } from './helpers/panel-dom'
+import { click, installPanelDom, reactProps } from './helpers/panel-dom'
 import { countBodyRuns, type BodyRuns } from './helpers/commit-read'
 import { atBase, baseLine } from '../helpers/key-draws-scan'
 import { landReach } from '../helpers/land-reach'
@@ -229,6 +229,7 @@ const STEPS = [
   'the node\'s task is replaced, its thread counts alone changed',
   'the rows arrive again, equal',
   'a thread the chat names is renamed',
+  'one thread changes while the Tree shows',
 ] as const
 type StepName = (typeof STEPS)[number]
 const tested: string[] = []
@@ -441,6 +442,37 @@ describe('a press in the Threads pane beside a chat, 80 threads', () => {
     await open()
     const drawn = await renameNamed()
     return { drawn, about: NAMED, leaves: RENAME_DRAWS }
+  })
+})
+
+/**
+ * The Tree draws every thread as a row (thread-cards-tree.tsx TreeFrame, thread-tree-row.ts): the rows
+ * read one store that stays the same object, so one thread's change draws its own row and no other.
+ * Counted here, never read from the source: a context value made new on each read of the node drew
+ * every row again for one thread's change (2026-12-23).
+ */
+describe('one thread changes while the Tree shows, 80 threads', () => {
+  stepIt('one thread changes while the Tree shows', 'a thread renamed by its node draws its own row, and no other row', async () => {
+    await open()
+    // The switch's Tree segment wraps a native radio: its change, as React holds it (linkedom sends no change a tracker reads).
+    await step(() => (reactProps(host.querySelector('[data-testid="org-threads-view-tree"] input')!).onChange as () => void)())
+    await step(() => {})
+    const tree = host.querySelector('[data-testid="org-threads-tree"]')
+    expect(tree, 'the Tree shows').toBeTruthy()
+    const rows = [...tree!.querySelectorAll('li.org-thread-folded[data-thread-id]')]
+    expect(rows.length, 'every open thread is a row of the Tree').toBeGreaterThan(40)
+    expect(tree!.querySelectorAll('li.org-thread:not(.org-thread-folded)').length, 'no card is drawn whole in the Tree').toBe(0)
+    const target = MADE.three[7]!
+    const drawn = await step(() => {
+      api.list = (api.list as OrgThread[]).map((t) => (t.id === target ? { ...t, title: RENAMED, updatedAt: new Date().toISOString() } as OrgThread : t))
+      emit('org-threads:changed', { taskId: NODE })
+    })
+    expect(host.querySelector(`[data-testid="org-threads-tree"] li[data-thread-id="${target}"] [data-testid="org-thread-title"]`)?.textContent, 'its row shows the new title').toContain(RENAMED)
+    // The claim itself, whatever the line holds: its own row drew, and no other row did.
+    const line = lineOf(drawn, target)
+    expect(line.card?.ThreadFoldedItem ?? 0, 'its own row drew').toBeGreaterThan(0)
+    expect(line.otherCards, `rows of other threads that drew: ${JSON.stringify(line.others)}`).toBe(0)
+    return { drawn, about: target }
   })
 })
 

@@ -359,6 +359,43 @@
         "ThreadsOfChat": 1,
         "ThreadSweepBar": 1
       }
+    },
+    "one thread changes while the Tree shows": {
+      "card": {
+        "AskFoldLine": 1,
+        "AtPressDrawn": 1,
+        "AtPressRoot": 1,
+        "CardIdWordsOf": 1,
+        "ThreadCard": 1,
+        "ThreadFoldedItem": 1,
+        "ThreadItem": 1,
+        "ThreadState": 1
+      },
+      "others": {},
+      "otherCards": 0,
+      "page": {
+        "CardsSoon": 1,
+        "DisclosureButton": 2,
+        "DisclosureChevron": 2,
+        "FeedLayer": 1,
+        "GroupCount": 2,
+        "MenuCaret": 1,
+        "OrganizeOn": 1,
+        "OrgThreads": 1,
+        "OrgThreadsByState": 1,
+        "OrgThreadsCards": 1,
+        "Pane": 1,
+        "SweepBar": 1,
+        "ThreadGroupHead": 2,
+        "ThreadListBar": 1,
+        "ThreadOrganize": 1,
+        "ThreadOrganizeKey": 1,
+        "ThreadOrganizeRun": 1,
+        "ThreadsFound": 1,
+        "ThreadsOfChat": 1,
+        "ThreadSweepBar": 1,
+        "TreeFrame": 1
+      }
     }
   },
   "raised": [

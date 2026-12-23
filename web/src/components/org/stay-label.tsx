@@ -59,12 +59,26 @@ function BoxStayLabel(props: { scope: string; word?: string; final?: boolean; un
   return <StayLabel on place="end" clear={useStayClear()} {...props} />;
 }
 
-/** A card his Acknowledge folded to its line (thread-fold.tsx): the card's "Acknowledged" and Undo, in that line. */
-export function FoldedStayLabel({ threadId }: { threadId: string }) {
+/** The word a card greyed whole says of his press: what he chose, snoozed, followed up or folded, else "Acknowledged". Pure. */
+export const stayWordOf = (m: AckStays, threadId: string): string => choseWordOf(m, threadId) ?? ACK_WORD;
+/** His Undo takes the press that greyed the card whole back (his Acknowledge or choice filed, his Snooze, his x). Pure. */
+export const stayUndoable = (m: AckStays, threadId: string): boolean => !!undoOf(m, threadId) || snoozeHeld(m, threadId) || foldHeld(m, threadId);
+
+/**
+ * A greyed card drawn as its one line (thread-fold.tsx ThreadFoldedItem: his Acknowledge folded it, or
+ * the Tree draws every card as its line): what its card says of the stay, in that line. The word and
+ * the Undo are the card's own (stayWordOf, stayUndoable, as AckStayLabel reads them; a card its node
+ * closed says who and why, with Reopen), so a row never says less than the card it stands for
+ * (2026-12-23 review: a card he snoozed in the List was a plain "Needs you" row in the Tree).
+ */
+export function FoldedStayLabel({ threadId, writers }: { threadId: string; writers?: Writers }) {
   const m = useAckStaysFor(threadId);
   const undo = useContext(AckUndoContext);
-  const can = !!undo && !!undoOf(m, threadId);
-  return <BoxStayLabel scope={CARD_ROWS} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+  const reopen = useContext(AckReopenContext);
+  const closer = m.stays.get(threadId)?.closer;
+  if (closer) return <StayLabel on scope={CARD_ROWS} place="end" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={null} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
+  const can = !!undo && stayUndoable(m, threadId);
+  return <BoxStayLabel scope={CARD_ROWS} word={stayWordOf(m, threadId)} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /** What he could act on in a card: what he could DO on it is gone while the card is greyed. */
@@ -147,9 +161,9 @@ export function AckStayLabel({ m, threadId, place = 'start' }: { m: AckStays; th
   if (cardLabelBox(m, threadId) || (cardGreyed(m, threadId) && typedOf(m, threadId))) return null;
   // Greyed by his x: its label stands where the x was (FoldStayHead), never in the row.
   if (cardGreyed(m, threadId) && foldHeld(m, threadId)) return null;
-  const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId) || foldHeld(m, threadId));
+  const can = !!undo && stayUndoable(m, threadId);
   if (undoneLive(m, threadId)) return <UndoneWord />;
-  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place={place} word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place={place} word={stayWordOf(m, threadId)} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /** The stay label of a list's card, read from the store its data-ack-stay reads (ack-stay-store.tsx), so the two are drawn in one commit. */

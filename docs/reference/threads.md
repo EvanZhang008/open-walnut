@@ -2161,19 +2161,36 @@ decision scattered with no mark. Now there is one row, one grouping and one orde
 - A sub-thread stands under its parent with one more indent (`inFamilies`). A family stands where its
   FIRST member stands in the List's order: the parent's place, unless a sub-thread stands earlier (one
   that needs him while its parent is at work), so nothing the List shows first is drawn lower in the
-  Tree; and among the groups that show now (a folded group shows none), so a thread the List shows
-  never goes under a fold. Sub-threads of a named parent stand together under its name. A group's
-  count is of the rows drawn in it.
+  Tree. A family's group never depends on what is folded: a fold hides a group's rows and moves none
+  (until the 2026-12-23 review a family stood in the first group that showed, so opening Closed moved a
+  live parent under "Closed" and folding Needs you moved a sub-thread that needed him into Working).
+  The List's order puts what is for him first and what is over last, so a family with a member that is
+  for him stands in a group that is for him, and a live parent never stands in Done, Closed or
+  Archived. Sub-threads of a named parent stand together under its name. A group's count is of the
+  rows drawn in it, and the plain list's "n in progress, m waiting" line counts the rows it draws.
 - In the Tree no row waits behind the feed's dot and no "Moved to" line is left: both are placed by
-  the List's groups, and a family that changes its group takes every relative with it.
+  the List's groups, and a family that changes its group takes every relative with it. The feed's hold
+  is off while the rows are drawn (`useThreadsHold.ts` `feedHoldOn`), not hidden: what arrived while
+  he read the Tree is a row he has seen, so back in the List nothing of it waits behind a dot (the hold
+  starts fresh, and nothing waits on a first draw).
+- A row says what its card says of a stay: a card his press holds greyed in the List (his Acknowledge,
+  Snooze, follow-up, answer, or its node's close) is greyed on its row with the card's word and its
+  Undo, read from the store the card's grey reads (`ack-stay-store.tsx`; `stay-label.tsx`
+  `FoldedStayLabel`, `stayWordOf`, `stayUndoable`).
+- A row stands for a card and is none: the sweep's jump, pressed in the Tree, asks for the List and
+  waits for its card; it never presses a row's Show (`thread-tree-row.ts` `inTreeFrame`).
 - The rows read one store that stays the same object while the Tree shows (`thread-tree-row.ts`
-  `useTreeRowLook`): one thread's change draws its own row again, never every row. A row's Show is
-  named "Go to the card of <title>" for a screen reader.
+  `useTreeRowLook`): one thread's change draws its own row again, never every row (counted in
+  `tests/web/threads-pane-press-draws.test.ts`). A row's Show is named "Show the card of <title> in
+  the list" for a screen reader: the word it shows first, then the title as the row draws it.
 - One row per thread id: a thread moved to a task below is drawn as its record from below, not as the
   record a move or a merge left here. Watching (copies) is not drawn in the Tree.
-- Guards: `tests/web/thread-cards-tree.test.ts` (the Tree's lists are the List's for every state, and
-  the Tree's files draw no row and sort nothing) and `tests/e2e/browser/thread-tree-is-list.spec.ts`
-  (the two views read on one page and compared).
+- Guards: `tests/web/thread-cards-tree.test.ts` (the Tree's lists are the List's for every state, a
+  family's group for every pair of groups, and the Tree's files draw no row and sort nothing),
+  `tests/web/thread-tree-row-held.test.ts` (a row's stay for every press that greys a card whole, the
+  sweep's Show, the row's name) and `tests/e2e/browser/thread-tree-is-list.spec.ts` (the two views read
+  on one page and compared, with every group open and with groups folded; a snoozed card's row; a
+  thread that arrives in the Tree; the sweep's key in the Tree).
 
 **"Clear all" is not in the row** (2026-12-22). From 2026-12-15 the row also held "Clear all (n)", the
 list's own Clear all, with a kept room before it came and a focus rule after a press on it. With it

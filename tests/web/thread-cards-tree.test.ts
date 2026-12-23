@@ -18,7 +18,7 @@ import { describe, it, expect } from 'vitest'
 import { inFamilies, parentsHere, rowCard } from '../../web/src/components/org/thread-cards-tree-model'
 import { taskLabelOf } from '../../web/src/components/org/thread-tree-row'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { THREAD_GROUPS, groupThreads, type ThreadGroup } from '../../src/core/org/thread-groups'
+import { FOR_HIM_GROUPS, THREAD_GROUPS, groupThreads, type ThreadGroup } from '../../src/core/org/thread-groups'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString()
 const NOW = Date.parse(at(600))
@@ -147,23 +147,62 @@ describe('the Tree is the List: the same groups in the same order', () => {
     expect(rowCard(alone)).toEqual({ id: 'th-cccccc000002' })
   })
 
-  it('a thread the List shows never goes under a fold: a family stands at its first member in a group that shows', () => {
-    // The parent is in a group he opened; its sub-thread is in an earlier group that is folded.
-    const parent = thread('th-aaaaaa000001', 'Plan the fair', 1, { state: 'answered' })
-    const sub = thread('th-aaaaaa000002', 'Pick the hall', 2, { state: 'working', ...under('th-aaaaaa000001') })
-    const all = [parent, sub]
-    const lists = listOf(all)
-    const where = (t: OrgThread) => THREAD_GROUPS.find((g) => lists[g].includes(t))!
-    expect(THREAD_GROUPS.indexOf(where(sub))).toBeLessThan(THREAD_GROUPS.indexOf(where(parent)))
-    const folded = inFamilies(lists, THREAD_GROUPS, parentsHere(all, true), (g) => g !== where(sub))
-    expect(folded.lists[where(parent)].map((t) => t.id)).toEqual(['th-aaaaaa000001', 'th-aaaaaa000002'])
-    expect(folded.lists[where(sub)]).toEqual([])
-    // Every group showing: the family stands at its first member in the List's order.
-    const open = inFamilies(lists, THREAD_GROUPS, parentsHere(all, true), () => true)
-    expect(open.lists[where(sub)].map((t) => t.id)).toEqual(['th-aaaaaa000001', 'th-aaaaaa000002'])
-    // No group showing any of them: nothing is lost.
-    const none = inFamilies(lists, THREAD_GROUPS, parentsHere(all, true), () => false)
-    expect(THREAD_GROUPS.flatMap((g) => none.lists[g]).map((t) => t.id).sort()).toEqual(['th-aaaaaa000001', 'th-aaaaaa000002'])
+  /**
+   * A family's group is one fact of its threads, never of what he folded (2026-12-23 review: with a
+   * parent in a folded Working and a closed sub-thread, opening Closed moved the live parent under
+   * "Closed" and Working's count dropped; folding Needs you moved a needing sub-thread into Working).
+   * The whole class: every pair of groups a parent and its sub-thread can stand in.
+   */
+  describe('a family\'s group never depends on what is folded', () => {
+    type Make = (id: string, title: string, min: number, extra?: Record<string, unknown>) => OrgThread
+    const groupOf = (lists: Record<ThreadGroup, OrgThread[]>, id: string) => THREAD_GROUPS.find((g) => lists[g].some((t) => t.id === id))!
+    /** A thread the List draws in each group the made-up states reach: read from the List's own grouping, never assumed. */
+    const MAKE = new Map<ThreadGroup, Make>()
+    for (const state of STATES) for (const shut of [false, true]) {
+      const make: Make = (id, title, min, extra) => thread(id, title, min, { state, ...(shut ? closed(min + 2) : {}), ...extra })
+      const g = groupOf(listOf([make('th-aaaaaa000009', 'Alone', 5)]), 'th-aaaaaa000009')
+      if (!MAKE.has(g)) MAKE.set(g, make)
+    }
+    const MADE = [...MAKE.keys()]
+    /** The groups of what is over: no live thread is drawn there. */
+    const OVER: readonly ThreadGroup[] = ['finished', 'done', 'archived']
+    const PAIRS = MADE.flatMap((p) => MADE.map((c) => [p, c] as const))
+
+    it('the model is never told what is folded', () => {
+      expect(inFamilies.length, 'inFamilies takes the lists, their order and the parents: no fold').toBe(3)
+      const src = readFileSync(join(process.cwd(), 'web/src/components/org/OrgThreads.tsx'), 'utf8')
+      expect(src).toMatch(/cardsTree\.families\(hold\.groups, THREAD_GROUPS\)/)
+      expect(src).toMatch(/\}, FLAT_LISTS\);/)
+    })
+
+    it('the List\'s order puts what is for him first and what is over last: the rule below stands on it', () => {
+      expect(THREAD_GROUPS.slice(0, FOR_HIM_GROUPS.length)).toEqual([...FOR_HIM_GROUPS])
+      expect(THREAD_GROUPS.slice(-OVER.length)).toEqual([...OVER])
+      // The made-up threads reach the group that needs him, one at work and one of what is over.
+      expect(MADE).toEqual(expect.arrayContaining(['needs', 'working']))
+      expect(MADE.some((g) => OVER.includes(g)), MADE.join()).toBe(true)
+      expect(MADE.length).toBeGreaterThanOrEqual(4)
+    })
+
+    it.each(PAIRS)('a parent in %s with a sub-thread in %s: one group, a group for him is never left, a live parent never stands with what is over', (p, c) => {
+      const parent = MAKE.get(p)!('th-aaaaaa000001', 'Plan the fair', 10)
+      const sub = MAKE.get(c)!('th-aaaaaa000002', 'Pick the hall', 20, under('th-aaaaaa000001'))
+      const other = MAKE.get(c)!('th-aaaaaa000003', 'Water the plants', 30)
+      const all = [parent, sub, other]
+      const list = listOf(all)
+      expect([groupOf(list, parent.id), groupOf(list, sub.id)], 'the List draws them where the case says').toEqual([p, c])
+      const tree = treeOf(all).lists
+      // The family stands together, in the group of its first member in the List's order.
+      const at = groupOf(tree, parent.id)
+      expect(groupOf(tree, sub.id), 'the family is in one group').toBe(at)
+      expect(at).toBe(THREAD_GROUPS.indexOf(p) <= THREAD_GROUPS.indexOf(c) ? p : c)
+      // A member the List draws in a group that is for him: the family is in a group that is for him.
+      if (FOR_HIM_GROUPS.includes(p) || FOR_HIM_GROUPS.includes(c)) expect(FOR_HIM_GROUPS, `${at} is for him`).toContain(at)
+      // A live parent never stands with what is over.
+      if (!parent.closed) expect(OVER, `a live parent in ${at}`).not.toContain(at)
+      // A thread in no family keeps its group.
+      expect(groupOf(tree, other.id)).toBe(c)
+    })
   })
 
   it('every record once, whatever the stored parents say: a ring of parents draws no row twice', () => {

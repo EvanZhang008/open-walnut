@@ -59,10 +59,24 @@ export function useTreeRowLook(t: OrgThread): (TreeRowLook & { tree: TreeRow }) 
   return { ...tree.now().look(t), tree };
 }
 
+/** The class of the frame the Tree draws the list's rows in (thread-cards-tree.tsx TreeFrame). */
+export const TREE_FRAME_CLASS = 'org-threads-tree';
+/**
+ * `el` is drawn in a Tree: a row there stands for a card of the List and is none itself. What acts on
+ * the List's cards (the sweep's jump, which presses a folded card's Show to draw it whole) asks this,
+ * so it waits for the List and never presses a row, whose Show goes somewhere (2026-12-23 review: the
+ * sweep's key, pressed in the Tree, pressed the row's Show and marked a row he never picked).
+ */
+export const inTreeFrame = (el: Element): boolean => !!el.closest(`.${TREE_FRAME_CLASS}`);
+
 /** Said on hover for a row's Show in the Tree. */
 export const TREE_ROW_TITLE = "Go to this thread's card in the list";
-/** What a row's Show is named to a screen reader in the Tree: where it goes, and for which thread. */
-export const treeRowLabel = (title: string): string => `Go to the card of ${title}`;
+/**
+ * What a row's Show is named to a screen reader in the Tree: the word the key shows first (a voice
+ * command says what he sees: "Show"), then where it goes and for which thread. `title`: the title as
+ * the row draws it, its ids out (card-ids.ts).
+ */
+export const treeRowLabel = (title: string): string => `Show the card of ${title} in the list`;
 
 /**
  * The task a row names, in the words its card says it in the List (thread-origin.ts): the task below

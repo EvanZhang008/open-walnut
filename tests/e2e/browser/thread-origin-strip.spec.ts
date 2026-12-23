@@ -1,6 +1,6 @@
 /**
  * Two things a lead reads first on its Threads list, each held here as its class
- * (web/src/components/org/ThreadOriginFilter.tsx, request-view-tree.tsx; a review of the list's
+ * (web/src/components/org/ThreadOriginFilter.tsx, thread-cards-tree.tsx; a review of the list's
  * navigation at 390 and 359 px):
  *
  *  - the task filter is ONE line that scrolls sideways (ChipGroup `strip`,

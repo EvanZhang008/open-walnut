@@ -825,7 +825,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // around one) and the Tree is drawn alone; the List he comes back to is the one React draws then.
   useLeaveMotion(rootRef, `${foldNode} ${cardsTree.tree ? 'tree' : 'list'}`, 'early', went);
   // While he reads, the cards hold their order and the one he reads its place; with threads_feed_stable every card in view (useThreadsHold.ts).
-  const hold = useThreadsHold(rootRef, open, groups, stable ? { shown, flat: { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)) } : null);
+  // In the Tree no card waits behind the feed's dot: its hold is off there (`rows`), and `hold.feed` is null.
+  const hold = useThreadsHold(rootRef, open, groups, stable ? { shown, flat: { hidden, snoozed, closed, folds }, forHim: (t) => serverShows(t, listedIds.has(t.id)), rows: cardsTree.tree } : null);
   // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never
   // his kept show-this choice (those change only by his own click).
   // The fold or the list a thread is drawn in opens for this visit (plain state, never kept).
@@ -865,8 +866,6 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Approvals waiting on the cards below the open ones: the lines that would say nothing below is
   // for him say they wait instead (waitingWords).
   const waiting = useWaitingApprovals(all, tasks);
-  const waitingHidden = waitingOn(hidden, waiting);
-  const waitingBelow = waitingHidden + waitingOn(snoozed, waiting);
   // Nothing in either view: one empty line (ThreadsEmpty). A new topic starts from the Org list's
   // Topics heading or a task's menu, never here: a topic is not a thread (2026-11-23, the user, on
   // "+ New topic" in the Threads view: "Topic is topic").
@@ -909,23 +908,23 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const triageGroup = all !== null && (triage.length > 0 || !!pending)
     ? <ThreadTriageGroup count={triage.length} cards={triage} pending={pending} open={folds.triage.open} onOpen={folds.triage.set} {...(folds.foldsOn ? { inside: { pending: Children.count(pending), news: newsOf('triage', triage) } } : {})}>{triage.map((t) => card(t))}</ThreadTriageGroup>
     : null;
-  // The Tree's lists: the List's own, in the order it draws them, each family together and never under a fold the List shows it out of (thread-cards-tree-model.ts).
-  const flatOpen = { snoozed: folds.snoozed.open, hidden: folds.hidden.open, closed: folds.closed.open };
+  // The Tree's lists: the List's own, in the order it draws them, each family together; the same whatever is folded (thread-cards-tree-model.ts).
   const treeLists = useMemo(() => {
     if (!cardsTree.tree) return null;
-    if (hold.groups) { const f = cardsTree.families(hold.groups, THREAD_GROUPS, (g) => shown.has(g)); return { ...f, groups: f.lists, flat: null }; }
-    const f = cardsTree.families({ open: hold.open, snoozed: hold.rest?.snoozed ?? snoozed, hidden: hold.rest?.hidden ?? hidden, closed: hold.rest?.closed ?? closed }, FLAT_LISTS, (l) => l === 'open' || flatOpen[l]);
+    if (hold.groups) { const f = cardsTree.families(hold.groups, THREAD_GROUPS); return { ...f, groups: f.lists, flat: null }; }
+    const f = cardsTree.families({ open: hold.open, snoozed: hold.rest?.snoozed ?? snoozed, hidden: hold.rest?.hidden ?? hidden, closed: hold.rest?.closed ?? closed }, FLAT_LISTS);
     return { ...f, groups: null, flat: f.lists };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- flatOpen is read by its three flags
-  }, [cardsTree.tree, cardsTree.families, hold.groups, hold.open, hold.rest, snoozed, hidden, closed, shown, flatOpen.snoozed, flatOpen.hidden, flatOpen.closed]);
-  // The feed's hold places cards by the List's groups (useFeedHold.ts): the Tree draws every row at its place, none behind a dot.
-  const listFeed = cardsTree.tree ? null : hold.feed;
+  }, [cardsTree.tree, cardsTree.families, hold.groups, hold.open, hold.rest, snoozed, hidden, closed]);
+  // The plain list's lists as drawn: the Tree's (each family together) or the List's own. Their lines count these same rows.
+  const flatDrawn = treeLists?.flat ?? { open: hold.open, hidden: hold.rest?.hidden ?? hidden, snoozed: hold.rest?.snoozed ?? snoozed, closed: hold.rest?.closed ?? closed };
+  const waitingHidden = waitingOn(flatDrawn.hidden, waiting);
+  const waitingBelow = waitingHidden + waitingOn(flatDrawn.snoozed, waiting);
   return provide(
     <ThreadLayersContext.Provider value={layers}>
     <AtWorkProvider value={working}>
     <div ref={rootRef} className={`org-threads${stable ? ' is-feed-stable' : ''}${keysBelow ? ' is-keys-below-list' : ''}`} data-testid="org-threads" data-threads-node={owner?.id} {...sweep.rootProps} onClick={onEntityClick} {...hold.handlers}>
       {/* The feed's layer is out of the layout; before the bar, so the bar (the list's first row: the sweep's count at its left, the list's keys at its right) is drawn over its dots (thread-list-bar.css). */}
-      <FeedLayer root={rootRef} feed={cardsTree.tree ? null : hold.feed} sections={hold.sections} />
+      <FeedLayer root={rootRef} feed={hold.feed} sections={hold.sections} />
       {/* The list's ONE bar row, drawn here with what Organize hands it (threads_organize; off, no key): the Organize key in the row's keys, after List / Tree. Under the row, the panel of an Organize run. */}
       <ThreadOrganize node={owner?.id} state={state} bar={(key) => <ThreadListBar sweep={sweep}>{cardsTree.key}{key}</ThreadListBar>} />
       {state.error && <p className="org-thread-error" data-testid="org-threads-error">{state.error}</p>}
@@ -935,10 +934,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {/* The Tree is these same lists, each family together, every card as its row (thread-cards-tree.tsx TreeFrame). There, no Watching and no card lifted to the top: one row per thread, in its own group. */}
       {all !== null && inTree(cardsTree.tree ? { treeRef: cardsTree.treeRef, nav: cardsTree.nav, name, families: treeLists, hint: all.length > 0 } : null, <>
       {!cardsTree.tree && lifted.length > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
-      {hold.groups && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} noMoveLines={cardsTree.tree} watching={cardsTree.tree ? null : watchingList} groups={treeLists?.groups ?? hold.groups} needs={needs} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={listFeed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
+      {hold.groups && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} noMoveLines={cardsTree.tree} watching={cardsTree.tree ? null : watchingList} groups={treeLists?.groups ?? hold.groups} needs={needs} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
-        <OrgThreadsFlat folds={folds} name={name} card={card} feed={listFeed} watching={cardsTree.tree ? null : watchingList} triage={triageGroup} open={treeLists?.flat?.open ?? hold.open} hidden={treeLists?.flat?.hidden ?? hold.rest?.hidden ?? hidden} snoozed={treeLists?.flat?.snoozed ?? hold.rest?.snoozed ?? snoozed} closed={treeLists?.flat?.closed ?? hold.rest?.closed ?? closed}
-          empty={!open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
+        <OrgThreadsFlat folds={folds} name={name} card={card} feed={hold.feed} watching={cardsTree.tree ? null : watchingList} triage={triageGroup} open={flatDrawn.open} hidden={flatDrawn.hidden} snoozed={flatDrawn.snoozed} closed={flatDrawn.closed}
+          empty={!flatDrawn.open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />
       )}
       </>)}
     </div>

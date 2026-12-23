@@ -142,10 +142,11 @@
 .org-thread-folded[data-ack-stay-box] .thread-ack-stay-label.is-slot.is-end { position: static; transform: none; flex: none; margin: 0; }
 .thread-folded .thread-ack-stay-key.is-clear { display: none; }
 .org-thread-folded { border-radius: var(--radius-md); container: card-line / inline-size; }
-/* Narrow, the title keeps the room: no Clear all (it is on the opened card), and the check mark alone says Acknowledged, its word still read aloud. */
+/* Narrow, the title keeps the room: no Clear all (it is on the opened card), and the check mark alone says Acknowledged, its word still read aloud.
+   Only Acknowledged ([data-stay-ack]): a row held by another press (the Tree: Snoozed, Followed up, what he chose) keeps its word, which no check mark says. */
 @container card-line (max-width: 600px) {
   .thread-ack-stay-label .thread-ack-stay-key.is-clear { display: none; }
-  .thread-ack-stay-label .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+  .org-thread-folded[data-stay-ack] .thread-ack-stay-label .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
 }
 /* Opened in its stay by his Show, it can be folded again. */
 .org-thread.is-keys-below[data-ack-stay] :is(.org-thread-close, .ask-card-close)[data-stay-live] { visibility: visible; }

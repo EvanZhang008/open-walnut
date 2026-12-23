@@ -622,7 +622,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_cards_tree',
     name: 'List or Tree on the Threads list',
-    description: 'With "Say which thread a thread belongs to" on, the bar at the top of the Threads list gets a List / Tree switch. Tree shows every thread of this task once, each sub-thread under its parent with its counts, and closed threads with no sub-thread folded under one Closed line; a row opens its card in the list. List is the cards, as before. Off: no switch, the list as before.',
+    description: 'With "Say which thread a thread belongs to" on, the bar at the top of the Threads list gets a List / Tree switch. Tree is the same list in the same groups and order, every thread as one line with each sub-thread indented under its parent; Show on a line goes to that card in the list. Off: no switch, the list as before.',
     summary: 'A List / Tree switch on the Threads list: Tree shows each sub-thread under its parent.',
     default: false,
     inThreadsSet: true,
