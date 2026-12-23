@@ -16,7 +16,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
 import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/components/org/TopThread';
-import { useOnwardOnceAnswered, useShowUndelivered } from '@/components/org/top-onward';
+import { useKeptOnShow, useOnwardOnceAnswered, useShowUndelivered } from '@/components/org/top-onward';
 import { useCardOver } from '@/components/org/card-over-chat';
 import { undeliveredNote, withUndelivered, type UndeliveredAnswer } from '@/components/org/undelivered-answers';
 import { freeHeld, holdHeight, keepHeld, releaseHeld } from './top-held-height';
@@ -421,8 +421,10 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const { state: threads, provide, greyed, refused } = useAckStay(useOrgThreads(task.id, true), `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list: forHim } = useTopThreads(threads);
-  const list = useMemo(() => withUndelivered(forHim, threads.threads, undelivered), [forHim, threads.threads, undelivered]);
+  // The card he greyed on show keeps its place through news of its node (top-onward.tsx useKeptOnShow).
+  const { list, follow } = useKeptOnShow(useMemo(() => withUndelivered(forHim, threads.threads, undelivered), [forHim, threads.threads, undelivered]), threads.threads, greyed);
   const paged = useTopCursor(list);
+  follow(paged);
   // A decision a listed thread holds is drawn there, once (on another thread, the top's bar points to
   // it). Hidden, it stays its thread's: the one line names it (hiddenAsk), and the strip never draws it
   // again (2026-11-23, the user, on a hidden top under the same question in the strip, asking to merge

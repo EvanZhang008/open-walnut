@@ -18,14 +18,15 @@
  * Held by the top's own component (SessionActionStrip SessionTop), so opening and closing the Threads view
  * forgets none of it.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import type { AckStays } from './ack-stay';
+import { releasedAt } from './ack-stay-release';
 import { cardsWriting } from './stay-writing';
 import { REPLIED_WORD } from './stay-words';
 import type { TopCursor } from './TopThread';
-import { onwardOnceAnswered } from './top-thread-model';
+import { onwardOnceAnswered, withKeptOnShow, type KeptOnShow } from './top-thread-model';
 
 /** What the bar says of an answer of his: the thread it is on, and the words. */
 export interface OnwardNote { id: string; word: string; refused?: true; /** It counts several of his answers: no one card's name says which. */ several?: true }
@@ -65,6 +66,30 @@ export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCur
     if (!t || !cardsWriting([t.id]).size) cursor.show(id);
   }, [refused]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each refusal, on the card on show then
   return { note, clear: () => setNote((n) => (unread(n) ? n : null)) };
+}
+
+/**
+ * The card he greyed on show keeps its place when news of its node ends its grey (top-thread-model.ts
+ * withKeptOnShow), with his Clear all key only: without it the top goes on by itself as before. It gives
+ * its place up at his own move: the bar's arrows (another thread on show), or his Clear all, which the
+ * list's release says (ack-stay-release.ts releasedAt). `list`: what the top would step through; `all`:
+ * the node's rows as drawn. Answers the list to step through, and `follow`, told the thread on show.
+ */
+export function useKeptOnShow(list: OrgThread[], all: readonly OrgThread[] | null, greyed: AckStays): { list: OrgThread[]; follow: (cursor: Pick<TopCursor, 'i' | 't'>) => void } {
+  const tillClear = useExperimental('threads_ack_clear');
+  const [kept, setKept] = useState<KeptOnShow | null>(null);
+  // His Clear all let it go: it leaves with the rest, and is kept no more.
+  const cleared = !!kept && !list.some((t) => t.id === kept.id) && releasedAt([kept.id]) !== null;
+  if (cleared) setKept(null);
+  const held = tillClear && !cleared ? kept : null;
+  const out = useMemo(() => withKeptOnShow(list, all, held), [list, all, held]);
+  const shown = useRef<Pick<TopCursor, 'i' | 't'>>({ i: -1, t: undefined });
+  // Before the paint: paging off a kept card takes it out of the count in the same frame.
+  useLayoutEffect(() => {
+    const { i, t } = shown.current;
+    if (t && greyed.stays.has(t.id)) { if (kept?.id !== t.id || kept.at !== i) setKept({ id: t.id, at: i }); } else if (kept && kept.id !== t?.id) setKept(null);
+  });
+  return { list: out, follow: (cursor) => { shown.current = cursor; } };
 }
 
 /**

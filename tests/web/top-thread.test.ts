@@ -19,7 +19,7 @@ import { listedForHim, orderedForHim } from '../../src/core/org/thread-view.js'
 import { threadCounts } from '../../src/core/org/thread-groups.js'
 import type { ActionItem } from '../../src/core/action-needed.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { HELD_BY_THREAD, TOP_HIDDEN_VIEW, actionsNotThreads, awakeAt, decisionsElsewhere, hiddenAsk, hiddenLine, hiddenParts, holdingThreads, nextToAnswer, onwardOnceAnswered, stripItems, topIndex, topThreads } from '../../web/src/components/org/top-thread-model'
+import { HELD_BY_THREAD, TOP_HIDDEN_VIEW, actionsNotThreads, awakeAt, decisionsElsewhere, hiddenAsk, hiddenLine, hiddenParts, holdingThreads, nextToAnswer, onwardOnceAnswered, stripItems, topIndex, topThreads, withKeptOnShow } from '../../web/src/components/org/top-thread-model'
 import { ACTION_KINDS } from '../../src/core/action-needed.js'
 import { isBoolean, shownText, storedView, viewKey, writeView } from '../../web/src/utils/view-memory'
 
@@ -136,6 +136,25 @@ describe('the top steps through the Threads view\'s own list', () => {
     expect(onwardOnceAnswered(list, 0, done, false)).toBe(1)
     expect(onwardOnceAnswered(list, 2, done, false)).toBe(1)
     expect(onwardOnceAnswered([{ id: 'a' }], 0, () => true, false)).toBe(-1)
+  })
+  it('the thread he greyed on show keeps its place once the list holds it no more, drawn from its row as read now', () => {
+    const row = (id: string, words = '') => ({ id, words })
+    const all = [row('a'), row('b', 'news'), row('c'), row('d')]
+    const ids = (list: { id: string }[]) => list.map((t) => t.id)
+    // News made it its node's move: back at the place it stood, with the row that holds the news.
+    const kept = withKeptOnShow([all[0]!, all[2]!], all, { id: 'b', at: 1 })
+    expect(ids(kept)).toEqual(['a', 'b', 'c'])
+    expect(kept[1]).toBe(all[1])
+    // The list got shorter meanwhile: the last place; the first when it stood there.
+    expect(ids(withKeptOnShow([all[0]!], all, { id: 'b', at: 5 }))).toEqual(['a', 'b'])
+    expect(ids(withKeptOnShow([], all, { id: 'b', at: 0 }))).toEqual(['b'])
+    expect(ids(withKeptOnShow([all[2]!, all[3]!], all, { id: 'b', at: 0 }))).toEqual(['b', 'c', 'd'])
+    // Listed, none kept, or no row of the node's any more: the list itself.
+    const list = [all[0]!, all[1]!]
+    expect(withKeptOnShow(list, all, { id: 'b', at: 0 })).toBe(list)
+    expect(withKeptOnShow(list, all, null)).toBe(list)
+    expect(withKeptOnShow(list, all, { id: 'gone', at: 0 })).toBe(list)
+    expect(withKeptOnShow(list, null, { id: 'c', at: 0 })).toBe(list)
   })
 
   // 2026-11-21, a review on his data: pinning a Waiting card put it on the top's first page while it

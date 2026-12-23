@@ -141,6 +141,24 @@ export function onwardOnceAnswered(list: readonly Pick<OrgThread, 'id'>[], i: nu
   return tillClear ? -1 : nextToAnswer(list, i, done);
 }
 
+/** The thread he greyed on show, and where it stood in the top's list (top-onward.tsx useKeptOnShow). */
+export interface KeptOnShow { id: string; at: number }
+
+/**
+ * The top's list with the thread he greyed on show still in it (`kept`), at its place, once the list holds
+ * it no more: news of its node ended its grey and made it the node's move, which is no move of his
+ * (2026-12-23, the user: nothing he looks at leaves or is replaced by itself). Its row as it is read now
+ * (`all`), so it is drawn live with that news. The list itself while it lists the thread, or once the
+ * thread is no row of the node's at all. Pure.
+ */
+export function withKeptOnShow<T extends Pick<OrgThread, 'id'>>(list: T[], all: readonly T[] | null, kept: KeptOnShow | null): T[] {
+  if (!kept || list.some((t) => t.id === kept.id)) return list;
+  const row = all?.find((t) => t.id === kept.id);
+  if (!row) return list;
+  const at = Math.max(0, Math.min(kept.at, list.length));
+  return [...list.slice(0, at), row, ...list.slice(at)];
+}
+
 /**
  * Where the top stands: the thread it showed, while it is still listed; else the same place in the
  * list (the next one moved up into it), the last one when the list got shorter. Pure.
