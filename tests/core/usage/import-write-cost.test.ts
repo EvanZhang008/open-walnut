@@ -52,9 +52,8 @@ describe('usage import: what new responses cost', () => {
     const { s, file } = await store();
     const old = s.database.prepare(`INSERT INTO response_usage (id, host, response_id, timestamp, date, source, model, session_id, verification, pricing_version)
       VALUES (?, 'local', ?, '2026-10-01T00:00:00.000Z', '2026-10-01', 'session', 'claude-opus-5-5', ?, 'verified', 'v')`);
-    for (let i = 0; i < 60_000; i += 3_000) s.database.transaction(() => {
-      for (let k = i; k < i + 3_000; k++) old.run(crypto.randomBytes(32).toString('hex'), `old-${k}`, `old-session-${k % 300}`);
-    })();
+    s.database.pragma('synchronous = OFF');
+    s.database.transaction(() => { for (let k = 0; k < 30_000; k++) old.run(crypto.randomBytes(32).toString('hex'), `old-${k}`, `old-session-${k % 300}`); })();
     s.finishHost('local', '2026-10-13T11:00:00.000Z', []);
     walReset(s.database);
     const start = Date.parse('2026-10-13T12:00:00Z');

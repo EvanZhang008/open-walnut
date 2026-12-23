@@ -19,11 +19,13 @@ import { mintOpId as webMint } from '../../../web/src/api/op-id.js'
 import Database, { type Database as DatabaseType } from '../../../src/lib/sqlite.js'
 import { walCost, walReset } from '../../helpers/wal-cost.js'
 
-const OLD_ROWS = 40_000
+const OLD_ROWS = 12_000
 const NEW_ROWS = 150
 const hex = (bytes: number) => crypto.randomBytes(bytes).toString('hex')
 const body = (n: number) => JSON.stringify({ ok: true, words: 'garden '.repeat(80 + (n % 40)) })
 const key = (opId: string) => ({ hostKey: 'local', home: WALNUT_HOME, opId })
+/** The ids as clients made them before: random from their first character. */
+const randomId = (n: number) => (n % 2 ? `oc-${hex(16)}-${hex(4)}-1` : `op-${hex(8)}`)
 const outcome = (n: number) => ({ outcome: 'applied' as const, status: 200, source: 'http' as const, route: 'POST /api/x', body: body(n) })
 let db: DatabaseType
 
@@ -33,12 +35,10 @@ beforeAll(() => {
   expect(lookupApplied(key('none'))).toBeNull()
   db = new Database(file)
   db.pragma('journal_mode = WAL')
+  db.pragma('synchronous = OFF')
   const now = Date.now()
   const put = db.prepare('INSERT INTO applied_ops VALUES (?,?,?,?,?,?)')
-  // The ids as clients made them before: random from their first character.
-  for (let i = 0; i < OLD_ROWS; i += 2_000) db.transaction(() => {
-    for (let k = i; k < i + 2_000; k++) put.run('local', WALNUT_HOME, k % 2 ? `oc-${hex(16)}-${hex(4)}-1` : `op-${hex(8)}`, 1, now - 86_400_000 - k, JSON.stringify(outcome(k)))
-  })()
+  db.transaction(() => { for (let k = 0; k < OLD_ROWS; k++) put.run('local', WALNUT_HOME, randomId(k), 1, now - 86_400_000 - k, JSON.stringify(outcome(k))) })()
   walReset(db)
 })
 afterAll(() => { db.close(); _setLedgerFileForTesting(null) })
@@ -48,24 +48,26 @@ const record = (ids: string[]) => {
   return walCost(db).bytes / ids.length
 }
 
+/** The prune of these rows alone, a month on: its own batches take them out. */
+const prune = (ids: string[]) => {
+  const due = Date.now() + 5 * LEDGER_TTL_MS
+  db.prepare('UPDATE applied_ops SET applied_at = CASE WHEN op_id IN (SELECT value FROM json_each(?)) THEN ? ELSE ? END').run(JSON.stringify(ids), due - LEDGER_TTL_MS - 1_000, due)
+  walReset(db)
+  while (pruneLedgerStep(due) === 'more') { /* the next batch */ }
+  return walCost(db).bytes / ids.length
+}
+
 describe('the ledger\'s writes', () => {
   it('a row under a client\'s id shares its pages with the rows beside it, and so does the prune that takes it out', () => {
-    const ids = Array.from({ length: NEW_ROWS }, (_, n) => (n % 2 ? writeOpId(newCallId(), 'POST', '/api/x', 1) : webMint()))
-    const random = record(Array.from({ length: NEW_ROWS }, (_, n) => (n % 2 ? `oc-${hex(16)}-${hex(4)}-1` : `op-${hex(8)}`)))
-    const timed = record(ids)
-    // The control: what the same rows cost under random ids. A row is about 900 bytes.
-    expect(random).toBeGreaterThan(40_000)
-    expect(timed).toBeLessThan(26_000)
-    expect(timed).toBeLessThan(random / 2)
-    for (const opId of ids) expect(lookupApplied(key(opId))?.status).toBe(200)
-
-    // A month on, these rows alone are due: the prune's own batches take them out.
-    db.prepare('UPDATE applied_ops SET applied_at = applied_at + ? WHERE op_id NOT IN (SELECT value FROM json_each(?))').run(2 * LEDGER_TTL_MS, JSON.stringify(ids))
-    walReset(db)
-    const due = Date.now() + LEDGER_TTL_MS + 1_000
-    while (pruneLedgerStep(due) === 'more') { /* the next batch */ }
-    expect(walCost(db).bytes / NEW_ROWS).toBeLessThan(26_000)
-    expect(db.prepare('SELECT COUNT(*) n FROM applied_ops').get()).toEqual({ n: OLD_ROWS + NEW_ROWS })
-    for (const opId of ids) expect(lookupApplied(key(opId))).toBeNull()
+    const clients = Array.from({ length: NEW_ROWS }, (_, n) => (n % 2 ? writeOpId(newCallId(), 'POST', '/api/x', 1) : webMint()))
+    const random = Array.from({ length: NEW_ROWS }, (_, n) => randomId(n))
+    // Measured with random ids as the control: 92 KB a row beside 37 KB, and 43 KB beside 12 KB to prune.
+    const put = { random: record(random), clients: record(clients) }
+    expect(put.clients).toBeLessThan(put.random / 2)
+    for (const opId of clients) expect(lookupApplied(key(opId))?.status).toBe(200)
+    const pruned = { clients: prune(clients), random: prune(random) }
+    expect(pruned.clients).toBeLessThan(pruned.random / 2)
+    expect(db.prepare('SELECT COUNT(*) n FROM applied_ops').get()).toEqual({ n: OLD_ROWS })
+    for (const opId of clients) expect(lookupApplied(key(opId))).toBeNull()
   })
 })

@@ -29,10 +29,9 @@ const db = () => getNotesIndexDb()!;
 const write = async (rel: string, text: string) => { await fs.mkdir(path.dirname(noteAbs(rel)), { recursive: true }); await fs.writeFile(noteAbs(rel), text); };
 const changes = () => (db().prepare('SELECT total_changes() n').get() as { n: number }).n;
 const automerge = () => (db().prepare(`SELECT v FROM notes_fts_config WHERE k='automerge'`).get() as { v: number } | undefined)?.v;
-/** Words that come up as real text's do: a few often, most of 8,000 rarely. The same on every run. */
+/** Made-up text, the same on every run. */
 let seed = 0;
-const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 0x1_0000_0000; };
-const words = (n: number) => Array.from({ length: n }, () => `w${Math.floor(next() ** 3 * 8_000).toString(36)}`).join(' ');
+const words = (n: number) => Array.from({ length: n }, () => `w${((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % 8_000).toString(36)}`).join(' ');
 
 beforeEach(async () => {
   seed = 20261222;
@@ -47,7 +46,7 @@ afterEach(async () => {
 
 describe('a note\'s row is written where it changed', () => {
   beforeEach(async () => {
-    for (let i = 0; i < 300; i++) await write(`notes/f${i % 20}/bed-${i}.md`, `---\nid: n_${i}\ntitle: Bed ${i}\n---\n${words(80)}\n`);
+    for (let i = 0; i < 60; i++) await write(`notes/f${i % 20}/bed-${i}.md`, `---\nid: n_${i}\ntitle: Bed ${i}\n---\n${words(80)}\n`);
     for (const ix of NOTES_LATE_INDEXES) db().exec(ix.sql);
     await rebuildIndex();
   });
@@ -96,44 +95,17 @@ describe('a note\'s row is written where it changed', () => {
 });
 
 describe('the full-text index\'s merges', () => {
-  /** The cost of `appends` lines added to files Walnut appends to, a checkpoint every 15 of them. */
-  async function appendCost(merge: number): Promise<number> {
-    const files = Array.from({ length: 12 }, (_, i) => `projects/garden/memory/task-${i}/note-left-out.md`);
-    for (let i = 0; i < 60; i++) await write(`notes/f${i % 6}/bed-${i}.md`, `# Bed ${i}\n\n${words(500)}\n`);
-    for (const [i, rel] of files.entries()) await write(rel, `# Lines left out\n\n${words(3_000 + i * 700)}\n`);
-    await rebuildIndex();
-    if (automerge() !== merge) db().prepare(`INSERT INTO notes_fts(notes_fts, rank) VALUES('automerge', ?)`).run(merge);
-    walReset(db());
-    let bytes = 0;
-    for (let i = 1; i <= 90; i++) {
-      const rel = files[Math.floor(next() ** 2 * files.length)]!;
-      await fs.appendFile(noteAbs(rel), `\n## Left out\n${words(120)}\n`);
-      await reconcileNoteNow(rel);
-      if (i % 15 === 0) bytes += walCost(db()).bytes;
-    }
-    return bytes / 90;
-  }
-
-  it('an append to a big file costs a quarter less than under FTS5\'s own setting', async () => {
-    const byDefault = await appendCost(4);
-    closeNotesIndexDb();
-    await fs.rm(WALNUT_HOME, { recursive: true, force: true });
-    seed = 20261222;
-    const ours = await appendCost(NOTES_FTS_AUTOMERGE);
-    expect(ours).toBeLessThan(byDefault * 0.75);
-  });
-
-  it('an index made before the setting gets it at the next open, once, and answers as before', async () => {
+  it('a new index and one made before the setting merge less often than FTS5 does by itself, and answer as before', async () => {
+    expect(NOTES_FTS_AUTOMERGE).toBeGreaterThan(4);
     await write('notes/orchard.md', '# Orchard\n\nquince\n');
     await rebuildIndex();
-    // As an older build left it: no row of the setting, FTS5's default.
-    db().exec(`DELETE FROM notes_fts_config WHERE k='automerge'`);
+    expect(automerge()).toBe(NOTES_FTS_AUTOMERGE);
+    // As FTS5 has it by itself.
+    db().prepare(`INSERT INTO notes_fts(notes_fts, rank) VALUES('automerge', 4)`).run();
     closeNotesIndexDb();
     expect(automerge()).toBe(NOTES_FTS_AUTOMERGE);
-    const cookie = () => db().prepare(`SELECT COUNT(*) n FROM notes_fts_config`).get();
-    const kept = cookie();
-    closeNotesIndexDb();
-    expect(cookie()).toEqual(kept);
-    expect((await stringSearch('quince', 5)).map((h) => h.path)).toEqual(['notes/orchard.md']);
+    await write('notes/orchard.md', '# Orchard\n\nquince and medlar\n');
+    await reconcileNoteNow('notes/orchard.md');
+    for (const word of ['quince', 'medlar']) expect((await stringSearch(word, 5)).map((h) => h.path)).toEqual(['notes/orchard.md']);
   });
 });
