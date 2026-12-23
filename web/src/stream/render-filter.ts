@@ -17,6 +17,8 @@
  * which "deleting early" or "deleting wrong" can lose content. Failure inverts:
  * a missed match means a block briefly renders TWICE (next to its history
  * twin) and collapses as soon as evidence lands; it can never vanish.
+ * One thing hides a block without proof: its place is above the rows loaded, so
+ * the end of the chat is not where it goes (unloadedBlocks; 2026-12-23).
  *
  * Matching rules live in cache/promote-blocks.ts (computeAbsorbedIndices) —
  * the exact evidence semantics that survived the incident chain: msgId /
@@ -28,11 +30,12 @@
  */
 
 import type { StreamingBlock } from '@/stream/stream-reducer';
-import { lastMainLaneIndex } from '@/stream/stream-reducer';
+import { bornAtOf, isPendingPermissionBlock, lastMainLaneIndex } from '@/stream/stream-reducer';
 import { GROUPABLE_STREAM_TOOLS } from '@/stream/group-blocks';
 import type { SessionHistoryMessage } from '@/types/session';
-import { computeAbsorbedIndices, buildIdOnlyEvidence, turnRowsBelow, type DeltaEvidence } from '@/cache/promote-blocks';
+import { computeAbsorbedIndices, buildIdOnlyEvidence, ROW_CLOCK_SLACK_MS, turnRowsBelow, type DeltaEvidence } from '@/cache/promote-blocks';
 import { sentBackBlockIndices } from '@/stream/sent-back';
+import { isUnloadedAt, type UnloadedSpan } from '@/utils/unloaded-rows';
 import { replyAsRead } from '../../../src/core/sessions/reply-as-read';
 import { memoByText } from '../../../src/lib/bounded-cache';
 
@@ -76,11 +79,17 @@ export interface RenderFilterInput {
    *  (stream/sent-back.ts): their main-lane text is hidden, live tail included,
    *  and counts as absorbed (history has no row for it, by design). */
   sentBackMsgIds?: ReadonlySet<string>;
+  /** The stretches of the transcript `messages` does not hold (utils/unloaded-rows.ts
+   *  unloadedSpans). Omitted = the whole transcript is here. */
+  unloaded?: readonly UnloadedSpan[];
 }
 
 export interface RenderFilterResult {
   /** Indices of blocks proven absorbed by history → hidden at render. */
   hidden: Set<number>;
+  /** Blocks whose place is in a stretch that is not loaded: not drawn at the end, and not absorbed
+   *  either, so the reset never drops them (see unloadedBlocks). Disjoint from `hidden`. */
+  unloaded: Set<number>;
   /** Finished blocks with NO history twin — kept visible (never deleted), but
    *  a persistent occurrence means archive & stream disagree (a real bug the
    *  caller should surface). */
@@ -108,7 +117,7 @@ export interface RenderFilterResult {
  */
 export function computeRenderFilter(input: RenderFilterInput): RenderFilterResult {
   const { blocks, messages, watermark, isStreaming } = input;
-  if (blocks.length === 0) return { hidden: new Set(), unmatched: [] };
+  if (blocks.length === 0) return { hidden: new Set(), unloaded: new Set(), unmatched: [] };
   // Content evidence: the current turn's window. On shrink (/compact rewrote
   // history to fewer messages) the clamp yields an empty window — content
   // matching pauses (worst case: brief duplicate until the next turn resets
@@ -150,7 +159,38 @@ export function computeRenderFilter(input: RenderFilterInput): RenderFilterResul
   }
   // What he never reads, whatever history holds (a sent-back reply).
   for (const i of neverReadBlocks(blocks, { sentBackMsgIds: input.sentBackMsgIds })) absorbed.add(i);
-  return { hidden: absorbed, unmatched: unmatched.filter(row => !absorbed.has(row.index)) };
+  const unloaded = unloadedBlocks(blocks, input.unloaded, absorbed, liveTail);
+  return { hidden: absorbed, unloaded, unmatched: unmatched.filter(row => !absorbed.has(row.index) && !unloaded.has(row.index)) };
+}
+
+/**
+ * The blocks no loaded row stands for because their place is in a stretch that is not loaded: born
+ * before the window's first row, or inside a gap. The stream list holds a session's last turn after
+ * it ended, and draws what has no row at the END of the chat, which is right only for what is newer
+ * than every row. A session another program wrote on (2026-12-23: 200 turns in a terminal) opens at
+ * its newest 400 rows, the row of that last turn is above them, and its reply was drawn under the
+ * newest one. A long turn's own first blocks went the same way.
+ *
+ * A birth is before its row's time, so a block just above the window is placed right with no slack
+ * for the clocks, and a new block is misplaced only when its host's clock is ahead by more than the
+ * whole loaded window spans. The first block of a gap may be born just before the row above it: there
+ * ROW_CLOCK_SLACK_MS counts, as for a sent bubble.
+ *
+ * On purpose for a background agent still running too: its card is where it was started.
+ *
+ * A block with no birth (an older server's snapshot) is not newer than the next one that has one.
+ * Never the tail still being written, nor a card that waits on the person. Pure.
+ */
+function unloadedBlocks(blocks: readonly StreamingBlock[], spans: readonly UnloadedSpan[] | undefined, absorbed: ReadonlySet<number>, liveTail: number): Set<number> {
+  const out = new Set<number>();
+  if (!spans?.length) return out;
+  let at: number | undefined;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    at = bornAtOf(blocks[i]) ?? at;
+    if (at === undefined || i === liveTail || absorbed.has(i) || isPendingPermissionBlock(blocks[i])) continue;
+    if (isUnloadedAt(at, spans) || isUnloadedAt(at + ROW_CLOCK_SLACK_MS, spans)) out.add(i);
+  }
+  return out;
 }
 
 /**
@@ -173,7 +213,12 @@ export function neverReadBlocks(blocks: readonly StreamingBlock[], opts: { sentB
 
 /** `hidden` with neverReadBlocks added; the same Set when none is new (a selection's frozen set stays). */
 export function withNeverRead(hidden: Set<number>, blocks: readonly StreamingBlock[], opts: Parameters<typeof neverReadBlocks>[1]): Set<number> {
-  const add = [...neverReadBlocks(blocks, opts)].filter((i) => !hidden.has(i));
+  return withAlso(hidden, neverReadBlocks(blocks, opts));
+}
+
+/** `hidden` and `more`; the same Set when `more` adds nothing. */
+export function withAlso(hidden: Set<number>, more: ReadonlySet<number>): Set<number> {
+  const add = [...more].filter((i) => !hidden.has(i));
   if (add.length === 0) return hidden;
   const out = new Set(hidden);
   for (const i of add) out.add(i);

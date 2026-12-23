@@ -1,5 +1,5 @@
 /**
- * The server's stream buffer notes when each text or thinking block's first delta arrived, and
+ * The server's stream buffer notes when each block's first event arrived, and
  * sends it with a snapshot as `births`, by index, beside the blocks (src/web/session-stream-buffer.ts
  * StreamSnapshot.births). The browser takes it as the block's birth (web/src/stream/stream-reducer.ts
  * takeSnapshotBirths), so a page reloaded mid-turn still knows which history rows are too old to be
@@ -20,7 +20,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers() })
 
 describe('stream buffer births', () => {
-  it('a text or thinking block is born at its first delta and keeps it as it grows; others have none', () => {
+  it('a text or thinking block is born at its first delta and keeps it as it grows; a call is born when it came', () => {
     sessionStreamBuffer.appendThinkingDelta(SID, 'Check', 'msg_A')
     vi.setSystemTime(T0 + 1_000)
     sessionStreamBuffer.appendThinkingDelta(SID, 'ing', 'msg_A')
@@ -33,7 +33,7 @@ describe('stream buffer births', () => {
     sessionStreamBuffer.appendTextDelta(SID, 'Done.', 'msg_B')
     const snap = sessionStreamBuffer.getSnapshot(SID)
     expect(snap.blocks.map((b) => b.type)).toEqual(['thinking', 'text', 'tool_call', 'text'])
-    expect(snap.births).toEqual([T0, T0 + 2_000, null, T0 + 9_000])
+    expect(snap.births).toEqual([T0, T0 + 2_000, T0 + 3_000, T0 + 9_000])
   })
 
   it('the blocks carry no birth of their own (an older client sees the blocks it always saw)', () => {

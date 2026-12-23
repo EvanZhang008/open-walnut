@@ -39,6 +39,7 @@ import {
   type StreamingBlock,
   type StreamingPermissionBlock,
 } from '@/stream/stream-reducer';
+import { serverClockNow } from '@/utils/server-clock';
 import { splitPendingMarkup } from '@open-walnut/pending-markup';
 import { useSessionStatusOf } from './useSessionStatus';
 import { seedSessionStatus, sessionStatusStore, type StoredSessionStatus } from '@/stores/session-status-store';
@@ -283,11 +284,12 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
             isPendingPermissionBlock(b) && !serverIds.has(b.requestId) && retire(b);
           const hasZombie = prev.some(isZombie);
           const next: typeof prev = hasZombie
-            ? prev.map(b => (isZombie(b) ? { ...b, status: 'denied' as const } : b))
+            ? prev.map(b => (isZombie(b) ? noteBornAt({ ...b, status: 'denied' as const }, bornAtOf(b)) : b))
             : prev;
           const newBlocks = perms
             .filter(p => !existingIds.has(p.requestId))
-            .map(p => ({ type: 'permission' as const, requestId: p.requestId, toolName: p.toolName ?? 'unknown', input: p.input, reason: p.reason, acpOptions: p.acpOptions, ...(p.toolUseId ? { toolUseId: p.toolUseId } : {}) }));
+            .map(p => ({ type: 'permission' as const, requestId: p.requestId, toolName: p.toolName ?? 'unknown', input: p.input, reason: p.reason, acpOptions: p.acpOptions, ...(p.toolUseId ? { toolUseId: p.toolUseId } : {}) }))
+            .map(b => noteBornAt(b, serverClockNow()));
           if (newBlocks.length === 0) return hasZombie ? next : prev;
           return [...next, ...newBlocks];
         });

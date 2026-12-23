@@ -120,11 +120,12 @@ export interface StreamSnapshot {
    *  a fresh entry restarts at 1, and `seq === 0` means "no buffer". */
   seq: number
   /**
-   * When each block's first delta reached this server (ms, this server's clock), by index: a
-   * number for a text or thinking block, null for any other. The browser takes it as the block's
-   * birth (web/src/stream/stream-reducer.ts takeSnapshotBirths) and keeps it beside the block, not
-   * in it: a history row older than the birth by more than a slack is not the block's twin by
-   * content (web/src/cache/promote-blocks.ts ROW_CLOCK_SLACK_MS). Beside the blocks so a client
+   * When each block's first event reached this server (ms, this server's clock), by index; null
+   * for a block with none (a server before 2026-12-23 noted text and thinking only). The browser
+   * takes it as the block's birth (web/src/stream/stream-reducer.ts takeSnapshotBirths) and keeps it
+   * beside the block, not in it: a history row older than the birth by more than a slack is not the
+   * block's twin by content (web/src/cache/promote-blocks.ts ROW_CLOCK_SLACK_MS), and a block born
+   * before the first loaded row is not drawn below it (web/src/stream/render-filter.ts). Beside the blocks so a client
    * that does not know it sees the blocks it always saw. Absent from an older server, and dropped
    * by any copy that does not keep the blocks in step: the browser then matches as before.
    */
@@ -133,13 +134,13 @@ export interface StreamSnapshot {
 
 // ── Buffer implementation ──
 
-/** Each text or thinking block's birth (StreamSnapshot.births). The buffer grows a block in place,
+/** Each block's birth (StreamSnapshot.births). The buffer grows a block in place,
  *  so the object a delta opened keeps its birth until the buffer drops it. A line a host replays after
  *  this server restarted is born at the replay, later than its row: an id-less block then shows
  *  beside its row (never hidden); a Claude Code line carries its message id and matches by it. */
 const births = new WeakMap<StreamingBlock, number>()
-function born<B extends StreamingBlock>(block: B): B {
-  births.set(block, Date.now())
+function born<B extends StreamingBlock>(block: B, at: number = Date.now()): B {
+  births.set(block, at)
   return block
 }
 
@@ -183,7 +184,10 @@ class SessionStreamBuffer {
   private markedStreamingAt = new Map<string, number>()
   private pruneTimer: ReturnType<typeof setInterval> | null = null
   /** Pending deferred clears (clearSoon) — cancelled when a new turn starts. */
-  private pendingClears = new Map<string, ReturnType<typeof setTimeout>>()
+  private pendingClears = new Map<string, { timer: ReturnType<typeof setTimeout>; delayMs: number }>()
+  /** A clear markStreaming called off for a turn that has written nothing yet (its delay): still owed
+   *  when that turn ends without a word (markDone). */
+  private owedClears = new Map<string, number>()
 
   constructor() {
     this.pruneTimer = setInterval(() => this.pruneStale(), PRUNE_INTERVAL_MS)
@@ -355,14 +359,14 @@ class SessionStreamBuffer {
       this.carryPendingMarkup(entry)
     }
     this.touch(entry)
-    entry.blocks.push({
+    entry.blocks.push(born({
       type: 'tool_call', toolUseId, name, input, status: 'calling',
       ...(planContent ? { planContent } : {}),
       ...(parentToolUseId ? { parentToolUseId } : {}),
       ...(subagentType ? { subagentType } : {}),
       ...(taskDescription ? { taskDescription } : {}),
       ...(msgId ? { msgId } : {}),
-    })
+    }))
   }
 
   /** Claude Code took a user line here. Main-lane data: a line taken as a NEW turn
@@ -374,7 +378,7 @@ class SessionStreamBuffer {
     if (entry.blocks.some((b) => b.type === 'user_line' && b.uuid === uuid)) return
     this.carryPendingMarkup(entry)
     this.touch(entry)
-    entry.blocks.push({ type: 'user_line', uuid, ...(rowIds?.length ? { rowIds } : {}) })
+    entry.blocks.push(born({ type: 'user_line', uuid, ...(rowIds?.length ? { rowIds } : {}) }))
   }
 
   appendToolResult(sessionId: string, toolUseId: string, result: string): void {
@@ -400,7 +404,7 @@ class SessionStreamBuffer {
     this.resetIfTurnEnded(entry, sessionId)
     this.carryPendingMarkup(entry)  // card breaks text flow; an unfinished tag rides across
     this.touch(entry)
-    entry.blocks.push({ type: 'permission', requestId, toolName, input, reason, status: 'pending', ...(acpOptions?.length ? { acpOptions } : {}), ...(toolUseId ? { toolUseId } : {}) })
+    entry.blocks.push(born({ type: 'permission', requestId, toolName, input, reason, status: 'pending', ...(acpOptions?.length ? { acpOptions } : {}), ...(toolUseId ? { toolUseId } : {}) }))
   }
 
   /** Update a permission block status after resolution. */
@@ -419,13 +423,13 @@ class SessionStreamBuffer {
   appendSystem(sessionId: string, variant: 'compact' | 'error' | 'info', message: string, detail?: string, progress?: boolean, uuid?: string, cliError?: true): void {
     const entry = this.getOrCreate(sessionId)
     this.resetIfTurnEnded(entry, sessionId)
-    const row: StreamingSystemBlock = {
+    const row: StreamingSystemBlock = born({
       type: 'system', variant, message,
       // Claude Code's own error reply: a reconnecting client draws it as the live one does.
       ...(cliError ? { cliError } : {}),
       ...(detail ? { detail } : {}), ...(progress !== undefined ? { progress } : {}),
       ...(uuid ? { uuid } : {}),
-    }
+    })
     // A replayed notice is the one already up.
     if (uuid && variant !== 'compact' && entry.blocks.some(b => b.type === 'system' && b.uuid === uuid)) return
     // ONE compaction = ONE row, same rule the browser reducer applies — a snapshot
@@ -506,8 +510,9 @@ class SessionStreamBuffer {
     // blocks AND delete the streaming flag → blank snapshot on reload).
     const pending = this.pendingClears.get(sessionId)
     if (pending) {
-      clearTimeout(pending)
+      clearTimeout(pending.timer)
       this.pendingClears.delete(sessionId)
+      this.owedClears.set(sessionId, pending.delayMs)
       log.ws.info('stream buffer: cancelled deferred clear (new turn started)', { sessionId })
     }
     if (!had) log.ws.info('stream buffer markStreaming', { sessionId })
@@ -523,9 +528,17 @@ class SessionStreamBuffer {
     // them as a live turn (see BufferEntry.turnEnded).
     if (entry) {
       this.releasePendingMarkup(entry)
+      // Nothing was written since the clear was called off: the `running` that did it was no new turn
+      // but the finished one's own, heard after its result (a session its host judges says its status
+      // apart from its result), and the clear is still owed. Without it the last reply stayed in every
+      // snapshot for up to 10 minutes, and a chat opened past one read drew it under the newest row
+      // (2026-12-23).
+      const owed = entry.turnEnded ? this.owedClears.get(sessionId) : undefined
       entry.turnEnded = true
       entry.seq++
+      if (owed !== undefined) this.clearSoon(sessionId, owed)
     }
+    this.owedClears.delete(sessionId)
     log.ws.info('stream buffer markDone', { sessionId, wasStreaming: had, blocksRetained: entry?.blocks.length ?? 0 })
   }
 
@@ -559,7 +572,7 @@ class SessionStreamBuffer {
     const entry = this.buffers.get(sessionId)
     if (!entry) return
     if (wholeAgain) { this.releasePendingMarkup(entry); entry.textAccumulator = '' }
-    entry.blocks = entry.blocks.map((b) => (b.type === 'text' && !b.parentToolUseId && b.msgId === msgId ? { ...b, stays: true as const } : b))
+    entry.blocks = entry.blocks.map((b) => (b.type === 'text' && !b.parentToolUseId && b.msgId === msgId ? born({ ...b, stays: true as const }, births.get(b)) : b))
     this.touch(entry)
   }
 
@@ -665,13 +678,13 @@ class SessionStreamBuffer {
    *  window must not have its buffer wiped mid-stream. */
   clearSoon(sessionId: string, delayMs: number): void {
     const prev = this.pendingClears.get(sessionId)
-    if (prev) clearTimeout(prev)
+    if (prev) clearTimeout(prev.timer)
     const timer = setTimeout(() => {
       this.pendingClears.delete(sessionId)
       this.clear(sessionId)
     }, delayMs)
     timer.unref?.()
-    this.pendingClears.set(sessionId, timer)
+    this.pendingClears.set(sessionId, { timer, delayMs })
   }
 
   clear(sessionId: string): void {
@@ -682,9 +695,10 @@ class SessionStreamBuffer {
     this.markedStreamingAt.delete(sessionId)
     const pending = this.pendingClears.get(sessionId)
     if (pending) {
-      clearTimeout(pending)
+      clearTimeout(pending.timer)
       this.pendingClears.delete(sessionId)
     }
+    this.owedClears.delete(sessionId)
   }
 
   /** When this buffer last saw its turn alive (ms): the newer of the last markStreaming and the
@@ -747,8 +761,9 @@ class SessionStreamBuffer {
       clearInterval(this.pruneTimer)
       this.pruneTimer = null
     }
-    for (const timer of this.pendingClears.values()) clearTimeout(timer)
+    for (const { timer } of this.pendingClears.values()) clearTimeout(timer)
     this.pendingClears.clear()
+    this.owedClears.clear()
     this.buffers.clear()
     this.streaming.clear()
     this.markedStreamingAt.clear()

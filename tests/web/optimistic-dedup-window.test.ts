@@ -13,7 +13,8 @@
  * enqueued before the loaded window's first row is accounted for by position.
  */
 import { describe, it, expect } from 'vitest';
-import { dedupeOptimisticMessages, BUBBLE_CLOCK_SLACK_MS, windowHeadMs } from '@/components/sessions/optimistic-dedup';
+import { dedupeOptimisticMessages, BUBBLE_CLOCK_SLACK_MS } from '@/components/sessions/optimistic-dedup';
+import { windowHeadMs } from '@/utils/unloaded-rows';
 
 type Row = { role: 'user' | 'assistant'; text: string; timestamp?: string; walnutMessageId?: string };
 type Bubble = { text: string; status: string; queueId: string; timestamp?: string; launch?: boolean; dedupText?: string };

@@ -63,6 +63,7 @@ import { HeldNotesLine } from './HeldNotesLine';
 import { EngineSignInNote, parseNotSignedIn } from './EngineSignInNote';
 import { HistoryGapDivider } from './HistoryGapDivider';
 import { gapIndex, type HistoryGap } from '@/hooks/history-gap';
+import { unloadedSpans } from '@/utils/unloaded-rows';
 import { typedUserText } from '@open-walnut/history-injected-banner';
 import { computeRenderWindow, type RenderWindowAnchor } from './render-window';
 import { takeGrowthTurn } from './growth-turns';
@@ -75,7 +76,7 @@ import { pinBottomWhileLoading } from './load-bottom-pin';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
-import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirstCheckHold, turnQuestionShown, firstCheckHeldBelow, withNeverRead } from '@/stream/render-filter';
+import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirstCheckHold, turnQuestionShown, firstCheckHeldBelow, withNeverRead, withAlso } from '@/stream/render-filter';
 import { heldReplies, useSentBackMsgIds, withHeldTailId, withoutSentBackRows } from '@/stream/sent-back';
 import { useReplyHoldScript } from '@/api/reply-language';
 import { askStepTranslations, stepLinesToAsk, useStepTranslations, withTranslatedSteps } from '@/stream/step-translate';
@@ -1292,9 +1293,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // watermark, which only widens the content window (duplicate-safe, never
   // vanish). If you ever write the watermark on an independent trigger, this
   // memo will keep serving a stale filter until some dep happens to change.
-  const { hidden: liveHiddenBlocks, unmatched: unmatchedBlocks } = useMemo(
-    () => computeRenderFilter({ blocks, messages: loadedMessages, watermark: turnWatermark.current, isStreaming, completedLen, historyEvidence, finishedAgentIds, sentBackMsgIds }),
-    [blocks, loadedMessages, isStreaming, completedLen, historyEvidence, finishedAgentIds, sentBackMsgIds],
+  // Older rows that cannot be read (`olderUnavailable`) are still not here.
+  const historyFromStart = olderHidden === 0 && !olderWindowed && !olderUnavailable;
+  const unloaded = useMemo(() => unloadedSpans(loadedMessages, historyFromStart, gaps), [loadedMessages, historyFromStart, gaps]);
+  const { hidden: liveHiddenBlocks, unloaded: liveUnloadedBlocks, unmatched: unmatchedBlocks } = useMemo(
+    () => computeRenderFilter({ blocks, messages: loadedMessages, watermark: turnWatermark.current, isStreaming, completedLen, historyEvidence, finishedAgentIds, sentBackMsgIds, unloaded }),
+    [blocks, loadedMessages, isStreaming, completedLen, historyEvidence, finishedAgentIds, sentBackMsgIds, unloaded],
   );
   // Freeze the hidden set while a selection lives in the container: absorption
   // hides a streaming block and mounts its persisted twin — brand-new DOM — so
@@ -1303,6 +1307,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // the swap until the selection clears is safe by design: the failure mode of
   // a stale filter is a brief DOUBLE-render next to the twin, never a vanish.
   const frozenHiddenBlocks = useSelectionFrozenWith(containerRef, liveHiddenBlocks);
+  const unloadedBlocks = useSelectionFrozenWith(containerRef, liveUnloadedBlocks);
   // What he never reads (render-filter.ts neverReadBlocks: a sent-back or held reply) leaves even under a
   // selection.
   const hiddenBlocks = useMemo(
@@ -1321,9 +1326,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // (firstCheckHeldBelow). Rows that end with the question (a cache written
   // mid-turn) hold nothing, so a live turn's output shows as it comes. A drawn
   // block stays drawn: the held part only shrinks (`firstCheckShown`).
-  // Every render site reads `shownHiddenBlocks`; the reset gate, the tripwire and
-  // the forensics keep `hiddenBlocks` (what history absorbed), so a held block is
-  // never dropped (tests/web/stream/first-check-hold.test.ts).
+  // Every render site reads `shownHiddenBlocks`, which also leaves out the blocks
+  // whose place is above the loaded rows (render-filter.ts unloadedBlocks); the
+  // reset gate, the tripwire and the forensics keep `hiddenBlocks` (what history
+  // absorbed), so neither a held nor an unloaded block is ever dropped
+  // (tests/web/stream/first-check-hold.test.ts, unloaded-blocks.test.ts).
   const [firstCheckShown, setFirstCheckShown] = useState<{ sid: string | null; from: number } | null>(null);
   const [liveHoldOverFor, setLiveHoldOverFor] = useState<string | null>(null);
   useEffect(() => {
@@ -1350,8 +1357,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     }
   }, [firstCheckPending, firstCheckHeld, blocks.length, firstCheckShownFrom, sessionId]);
   const shownHiddenBlocks = useMemo(
-    () => withFirstCheckHold(blocks.length, hiddenBlocks, firstCheckHeld),
-    [blocks.length, hiddenBlocks, firstCheckHeld],
+    () => withFirstCheckHold(blocks.length, withAlso(hiddenBlocks, unloadedBlocks), firstCheckHeld),
+    [blocks.length, hiddenBlocks, unloadedBlocks, firstCheckHeld],
   );
 
   // Divergence tripwire: a FINISHED block with no history twin is kept visible
@@ -1964,7 +1971,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const chatEarlier = useChatEarlier(sessionId, !!chatLane && historyComplete);
   // The received message that started this session stands at its top, never in a fold
   // (opening-message.ts). A chat that goes on from an earlier session began there, not here.
-  const heldFromStart = olderHidden === 0 && !olderWindowed && !olderUnavailable && chatEarlier.length === 0;
+  const heldFromStart = historyFromStart && chatEarlier.length === 0;
   const openingIndex = useMemo(() => openingRowIndex(messages, { fromStart: heldFromStart }), [messages, heldFromStart]);
   const isOpeningPart = (part: HistoryPart): boolean => part.kind === 'msg' && part.globalIndex === openingIndex;
   // Not in the transcript yet (a session just started): the first message on its way to it. Only
@@ -3613,7 +3620,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // queueIds for the lifetime of this session view (cleared on session switch).
   const visibleOptimistic = allOptimistic.filter(m => !consumedQueueIds.current.has(m.queueId));
   const deduped = dedupeOptimisticMessages(visibleOptimistic, loadedMessages, turnWatermark.current,
-    { historyFromStart: olderHidden === 0 && !olderWindowed, gaps, claimed: consumedRowKeys.current });
+    { historyFromStart, gaps, claimed: consumedRowKeys.current });
   if (deduped.length !== visibleOptimistic.length) {
     const keptIds = new Set(deduped.map(m => m.queueId));
     for (const m of visibleOptimistic) {

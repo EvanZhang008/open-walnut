@@ -177,8 +177,8 @@ describe('ratchet: render sites read the held set', () => {
   const ALLOWED: { pattern: RegExp; why: string }[] = [
     // The absorbed set frozen under a selection, with a reply sent back for its language added (stream/sent-back.ts).
     { pattern: /const hiddenBlocks = useMemo\($/, why: 'the definition' },
-    { pattern: /withFirstCheckHold\(blocks\.length, hiddenBlocks,/, why: 'the held set is built from it' },
-    { pattern: /\[blocks\.length, hiddenBlocks, firstCheckHeld\]/, why: 'its memo deps' },
+    { pattern: /withFirstCheckHold\(blocks\.length, withAlso\(hiddenBlocks, unloadedBlocks\),/, why: 'the held set is built from it' },
+    { pattern: /\[blocks\.length, hiddenBlocks, unloadedBlocks, firstCheckHeld\]/, why: 'its memo deps' },
     { pattern: /hidden: hiddenBlocks\.has\(i\)/, why: 'tripwire evidence: what history absorbed' },
     { pattern: /allBlocksAbsorbed\(blocks, hiddenBlocks, isStreaming\)/, why: 'the reset gate must never see held blocks' },
     { pattern: /resetIfAbsorbed\(hiddenBlocks\.size\)/, why: 'the reset gate' },

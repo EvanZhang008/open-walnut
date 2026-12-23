@@ -22,6 +22,7 @@
 
 import { typedUserText } from '@open-walnut/history-injected-banner';
 import { sendUuidsOfRow } from '@/utils/send-uuids';
+import { isUnloadedAt, unloadedSpans, type GapSpan } from '@/utils/unloaded-rows';
 
 /** Minimal shapes — structural, so the component's richer types just fit. */
 interface PersistedLike {
@@ -43,12 +44,6 @@ interface PersistedLike {
   sourceUuid?: string;
   /** The other sends Claude Code drained into this one line (its `mergedSendUuids`). */
   mergedUuids?: readonly string[];
-}
-/** A stretch of the transcript missing from inside the loaded rows: the rows on
- *  either side of it, by the CLI's timestamps (history-gap.ts). */
-export interface GapSpan {
-  beforeTs?: string;
-  afterTs?: string;
 }
 
 interface OptimisticLike {
@@ -176,29 +171,6 @@ function tsMs(iso: string | undefined): number | undefined {
   return Number.isNaN(ms) ? undefined : ms;
 }
 
-/**
- * A delivered bubble whose row can only sit ABOVE the loaded window.
- *
- * The client often holds a tail window, not the whole transcript (a cold read
- * after a server restart is byte-bounded, and later deltas only append). A row
- * written before the window's first row is never loaded, so no text pass can
- * ever find it, and the bubble stayed pinned under every later turn until a
- * reload (which drops it, because the server removed the queue row at
- * delivery). The CLI writes the row within moments of delivery, so a bubble
- * enqueued well before the window head has its row above the window — the same
- * position reasoning the launch bubble uses. Only `delivered` qualifies: a
- * pending/received bubble has not reached the CLI and may still have no row at
- * all. Undefined when the history starts at the beginning or has no dated head.
- */
-export function windowHeadMs(messages: readonly PersistedLike[], historyFromStart: boolean): number | undefined {
-  if (historyFromStart) return undefined;
-  for (const m of messages) {
-    const ms = tsMs(m.timestamp);
-    if (ms !== undefined) return ms;
-  }
-  return undefined;
-}
-
 /** The text to match against persisted history. Prefers the server-reported
  *  enqueued text (`dedupText`) over the user-visible `text`: with attachments the
  *  server prepends `[Images attached …]` + paths before handing the message to
@@ -250,9 +222,9 @@ export function dedupScanStart(prevMsgLen: number, messagesLen: number): number 
  *      bindEchoClaims stamps qmIds[0] only, so 2..N have no id of their own)
  *   4. text-only merged run: the join of a contiguous run of unproven bubbles
  *      against the windowed multiset (works even with no id evidence at all)
- *   5. above the loaded window: a delivered bubble enqueued before the first
- *      loaded row (by more than the clock slack), whose row therefore sits in
- *      the unloaded head of a tail window
+ *   5. in a stretch that is not loaded (utils/unloaded-rows.ts): a delivered
+ *      bubble enqueued before the first loaded row, or inside a gap (by more than
+ *      the clock slack), whose row therefore sits where nothing is loaded
  * Passes 2–4 reach a row by TIME for a bubble that knows its enqueue: a row not
  * older than it (minus BUBBLE_CLOCK_SLACK_MS), below the watermark or past it.
  * By INDEX alone only past the watermark, for an undated row or a bubble with no
@@ -609,36 +581,21 @@ export function dedupeOptimisticMessages<T extends OptimisticLike>(
     }
   }
 
-  // Pass 5 — above the loaded window. No row proved the bubble, but the client
-  // holds only a tail whose first row is newer than the bubble's enqueue by more
-  // than the clock slack: the row the CLI wrote at delivery sits above what is
-  // loaded, where no text pass can see it. A delivered bubble in that position
-  // is accounted for the way the launch bubble is, by position. Nothing else
-  // qualifies: pending/received never reached the CLI, and inside the window a
-  // missing row is a real mismatch that must stay visible.
-  const headMs = windowHeadMs(messages, historyFromStart);
-  if (headMs !== undefined) {
-    for (let i = 0; i < optimistic.length; i++) {
-      if (state[i] !== 'open' || optimistic[i].status !== 'delivered' || optimistic[i].launch) continue;
-      const ms = floorOf(optimistic[i]);
-      if (ms !== undefined && ms + BUBBLE_CLOCK_SLACK_MS < headMs) state[i] = 'window';
-    }
-  }
-
-  // Pass 6 — inside a gap. Pass 5's reasoning for a hole in the MIDDLE of the
-  // array: when a turn outgrew what the server can read in one go, the client
-  // keeps what it held and the fresh window after a gap (history-gap.ts). A
-  // delivered bubble enqueued after the row before the gap and well before the
-  // row after it has its row in the gap, where nothing loaded can match it.
-  for (const gap of gaps ?? []) {
-    const beforeMs = tsMs(gap.beforeTs);
-    const afterMs = tsMs(gap.afterTs);
-    if (beforeMs === undefined || afterMs === undefined) continue;
-    for (let i = 0; i < optimistic.length; i++) {
-      if (state[i] !== 'open' || optimistic[i].status !== 'delivered' || optimistic[i].launch) continue;
-      const ms = floorOf(optimistic[i]);
-      if (ms !== undefined && ms + BUBBLE_CLOCK_SLACK_MS >= beforeMs && ms + BUBBLE_CLOCK_SLACK_MS < afterMs) state[i] = 'window';
-    }
+  // Pass 5 — in a stretch that is not loaded (utils/unloaded-rows.ts): above the
+  // window's first row, or in a gap inside it. The client often holds a tail
+  // window (a cold read after a server restart is byte-bounded, and later deltas
+  // only append), so no text pass can ever see such a row, and the bubble stayed
+  // pinned under every later turn until a reload (which drops it, because the
+  // server removed the queue row at delivery). The CLI writes the row within
+  // moments of delivery, so a delivered bubble enqueued well before the stretch
+  // ends is accounted for the way the launch bubble is, by position. Nothing else
+  // qualifies: pending/received never reached the CLI and may have no row at all,
+  // and among the loaded rows a missing one is a real mismatch that must stay visible.
+  const spans = unloadedSpans(messages, historyFromStart, gaps);
+  for (let i = 0; spans.length > 0 && i < optimistic.length; i++) {
+    if (state[i] !== 'open' || optimistic[i].status !== 'delivered' || optimistic[i].launch) continue;
+    const ms = floorOf(optimistic[i]);
+    if (ms !== undefined && isUnloadedAt(ms + BUBBLE_CLOCK_SLACK_MS, spans)) state[i] = 'window';
   }
 
   if (claimed) {

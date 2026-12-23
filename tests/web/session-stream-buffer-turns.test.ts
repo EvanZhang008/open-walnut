@@ -56,6 +56,35 @@ describe('sessionStreamBuffer turn boundaries', () => {
     expect(snap.blocks.some(b => b.type === 'text' && b.content.includes('turn two'))).toBe(true)
   })
 
+  it("a clear called off by the finished turn's own late 'running' still happens once that turn is done", () => {
+    // A session its host judges: the result, then the same turn's `running`, then `idle` (2026-12-23:
+    // the last reply stayed in every snapshot for 10 minutes and was drawn under newer rows).
+    vi.useFakeTimers()
+    sessionStreamBuffer.markStreaming(SID)
+    sessionStreamBuffer.appendTextDelta(SID, 'the short reply', 'msg_a')
+    sessionStreamBuffer.markDone(SID)
+    sessionStreamBuffer.clearSoon(SID, 2000)
+    sessionStreamBuffer.markStreaming(SID)
+    vi.advanceTimersByTime(500)
+    sessionStreamBuffer.markDone(SID)
+    expect(sessionStreamBuffer.getSnapshot(SID).blocks).toHaveLength(1)
+    vi.advanceTimersByTime(2100)
+    expect(sessionStreamBuffer.getSnapshot(SID).blocks).toEqual([])
+  })
+
+  it('a clear called off by a real new turn is not owed when that turn ends: its own blocks stay', () => {
+    vi.useFakeTimers()
+    sessionStreamBuffer.markStreaming(SID)
+    sessionStreamBuffer.appendTextDelta(SID, 'turn one', 'msg_a')
+    sessionStreamBuffer.markDone(SID)
+    sessionStreamBuffer.clearSoon(SID, 2000)
+    sessionStreamBuffer.markStreaming(SID)
+    sessionStreamBuffer.appendTextDelta(SID, 'turn two', 'msg_b')
+    sessionStreamBuffer.markDone(SID)
+    vi.advanceTimersByTime(2100)
+    expect(sessionStreamBuffer.getSnapshot(SID).blocks).toMatchObject([{ content: 'turn two' }])
+  })
+
   it('clearSoon still clears when NO new turn starts', () => {
     vi.useFakeTimers()
     sessionStreamBuffer.markStreaming(SID)

@@ -83,7 +83,8 @@ it('every surface that draws the first message knows it (saved row, live tail, a
   expect(src).toMatch(/const isInbound = .*!isOpeningPart\(part\)/)
   expect(src).toContain('&& m.queueId !== openingQueueId')
   // A read that failed, or a chat that goes on from an earlier session, names no first message.
-  expect(src).toMatch(/const heldFromStart = .*!olderUnavailable && chatEarlier\.length === 0;/)
+  expect(src).toMatch(/const historyFromStart = .*!olderUnavailable;/)
+  expect(src).toMatch(/const heldFromStart = historyFromStart && chatEarlier\.length === 0;/)
   expect(src).toContain('historyComplete && !error && !stale && !messages.some(isHistorySentRow)')
   expect(src).toContain('<SessionEnvelopeSegments segments={initialEnvelopes} opening />')
 })

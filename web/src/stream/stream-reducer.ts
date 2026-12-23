@@ -58,11 +58,13 @@ export interface StreamingTextBlock {
 }
 
 /**
- * A text or thinking block's birth: when its first delta arrived, on the Walnut server's clock. A
+ * A block's birth: when its first event arrived, on the Walnut server's clock. A
  * block this tab opened from a delta is stamped with the tab's estimate of that clock
  * (utils/server-clock.ts; the browser's own clock until the first host status frame); a block that
  * came in the server's snapshot takes the server's own time (takeSnapshotBirths). A history row
- * older than it (with a slack: promote-blocks.ts ROW_CLOCK_SLACK_MS) cannot be its twin by content.
+ * older than it (with a slack: promote-blocks.ts ROW_CLOCK_SLACK_MS) cannot be its twin by content,
+ * and a block born before the first loaded row has its place above it (render-filter.ts
+ * unloadedBlocks). Only text and thinking match by content; every kind has a place.
  *
  * Kept beside the block, not on it: it is a note about the block, not part of what the block is.
  * Two copies of one block (the chat's and the cache's, stamped a few ms apart; the server's) stay the
@@ -419,7 +421,7 @@ export function takeSnapshotBirths(blocks: readonly StreamingBlock[], snapshotBi
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     const at = snapshotBirths[i];
-    if ((b.type === 'text' || b.type === 'thinking') && typeof at === 'number' && Number.isFinite(at)) births.set(b, at);
+    if (typeof at === 'number' && Number.isFinite(at)) births.set(b, at);
   }
 }
 
@@ -572,19 +574,19 @@ export function appendToolCall(
     };
     if (Object.keys(fill).length === 0) return blocks as StreamingBlock[];
     const next = blocks.slice();
-    next[at] = { ...held, ...fill };
+    next[at] = noteBornAt({ ...held, ...fill }, births.get(held));
     return next;
   }
   return [
     ...blocks,
-    {
+    noteBornAt({
       type: 'tool_call', toolUseId, name: toolName, input, status: 'calling',
       ...(planContent ? { planContent } : {}),
       ...(parentToolUseId ? { parentToolUseId } : {}),
       ...(subagentType ? { subagentType } : {}),
       ...(taskDescription ? { taskDescription } : {}),
       ...(msgId ? { msgId } : {}),
-    },
+    }, serverClockNow()),
   ];
 }
 
@@ -600,7 +602,7 @@ export function backfillToolResult(
     const b = blocks[i];
     if (b.type === 'tool_call' && b.toolUseId === toolUseId && b.status === 'calling') {
       const updated = [...blocks];
-      updated[i] = { ...b, status: isError ? 'error' : 'done', result };
+      updated[i] = noteBornAt({ ...b, status: isError ? 'error' : 'done', result }, births.get(b));
       return updated;
     }
   }
@@ -619,12 +621,12 @@ export function appendSystemBlock(
   blocks: readonly StreamingBlock[],
   ev: { variant: 'compact' | 'error' | 'info'; message: string; detail?: string; progress?: boolean; uuid?: string; cliError?: true },
 ): StreamingBlock[] {
-  const row: StreamingSystemBlock = {
+  const row: StreamingSystemBlock = noteBornAt({
     type: 'system', variant: ev.variant, message: ev.message, detail: ev.detail,
     ...(ev.cliError ? { cliError: true as const } : {}),
     ...(ev.progress !== undefined ? { progress: ev.progress } : {}),
     ...(ev.uuid ? { uuid: ev.uuid } : {}),
-  };
+  }, serverClockNow());
   // A replayed notice is the one already up.
   if (ev.uuid && ev.variant !== 'compact' && blocks.some(b => b.type === 'system' && b.uuid === ev.uuid)) return blocks as StreamingBlock[];
   const placement = placeSystemRow(blocks, row);
@@ -661,7 +663,7 @@ export function closesKeptReply(blocks: readonly StreamingBlock[], index: number
  *  and the live event may both carry it). */
 export function appendUserLineBlock(blocks: readonly StreamingBlock[], uuid: string, rowIds?: readonly string[]): StreamingBlock[] {
   if (!uuid || blocks.some((b) => b.type === 'user_line' && b.uuid === uuid)) return blocks as StreamingBlock[];
-  return [...blocks, { type: 'user_line', uuid, ...(rowIds?.length ? { rowIds: [...rowIds] } : {}) }];
+  return [...blocks, noteBornAt({ type: 'user_line', uuid, ...(rowIds?.length ? { rowIds: [...rowIds] } : {}) }, serverClockNow())];
 }
 
 // ── Permission requests ─────────────────────────────────────────────────────
@@ -690,7 +692,7 @@ export function appendPermissionBlock(
   if (blocks.some((b) => b.type === 'permission' && b.requestId === ev.requestId)) {
     return blocks as StreamingBlock[];
   }
-  return [...blocks, {
+  return [...blocks, noteBornAt({
     type: 'permission',
     requestId: ev.requestId,
     toolName: ev.toolName,
@@ -698,7 +700,7 @@ export function appendPermissionBlock(
     reason: ev.reason,
     acpOptions: ev.acpOptions,
     ...(ev.toolUseId ? { toolUseId: ev.toolUseId } : {}),
-  }];
+  }, serverClockNow())];
 }
 
 /** Settle a permission card. Unknown request ids are a no-op. */
@@ -714,7 +716,7 @@ export function resolvePermissionBlock(
       return block;
     }
     changed = true;
-    return { ...block, status };
+    return noteBornAt({ ...block, status }, births.get(block));
   });
   return changed ? next : blocks as StreamingBlock[];
 }

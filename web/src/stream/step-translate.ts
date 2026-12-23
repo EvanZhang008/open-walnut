@@ -12,7 +12,7 @@ import { useSyncExternalStore } from 'react';
 import { apiPost } from '@/api/client';
 import { offLanguageStepIndices, stepMissesScript } from '../../../src/lib/reply-language-live';
 import type { Script } from '../../../src/lib/reply-language';
-import type { StreamingBlock } from '@/stream/stream-reducer';
+import { bornAtOf, noteBornAt, type StreamingBlock } from '@/stream/stream-reducer';
 
 const MAX_LINES = 60;
 const MAX_CHARS = 4_000;
@@ -101,7 +101,7 @@ export function withTranslatedSteps(blocks: StreamingBlock[], script: Script | n
     const zh = stepTranslation(b.content);
     if (!zh) continue;
     out ??= blocks.slice();
-    out[i] = { ...b, content: zh };
+    out[i] = noteBornAt({ ...b, content: zh }, bornAtOf(b));
   }
   return out ?? blocks;
 }
