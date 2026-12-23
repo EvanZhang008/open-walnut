@@ -68,6 +68,27 @@ const HIS_QUESTION = /\bquestion\b[^.;]{0,30}\b(the user|they|he|she) asks?\b|\b
 const KEEPS_IT = /\bsubagent\b|\byours to answer\b|\banswer (it|them) yourself\b/i
 const KEEPS_QUESTION = (s: string): boolean => /\b(never|not) (pass|hand|send|forward|give|route)\b[^.;]{0,30}\bquestions?\b[^.;]{0,30}\bto (a|the|your|any) (worker|subtask|task)\b/i.test(s)
   || (HIS_QUESTION.test(s) && KEEPS_IT.test(s) && !/\b(that|which) (owns?|did)\b|\bowns that work\b/i.test(s))
+/** A subagent sent to find something out. */
+const SENDS_SUBAGENT = /\b(ask|have|send|use|start|run|with|by|one|a) (one |a |an |your own |your )?(read-only |Explore |fresh )?subagent\b|\bsubagent_type Explore\b/i
+/** The task that owns the work named first, so a subagent is for what no task owns or for a second look at its answer. */
+const OWNER_FIRST = /\btask that owns\b|\bask that task\b|\bsubtask that (owns|did)\b|\bNone does\b|\bno (sub)?task (of yours )?owns\b/i
+const NO_OWNER = /\bno (sub)?task (of yours )?owns\b/i
+/** Read one by one: they send no subagent at what a task owns. */
+const NO_TASK_THERE = [
+  // Whose reading counts as a source, not who is to read.
+  'as fact only what',
+  // The user's own answer outside Walnut, before the reader asks the user again.
+  'read again where the answer would be',
+]
+/**
+ * The sentences that send a subagent to look with no word, there or in the sentence before, that the task owning the
+ * work is asked first. 2026-12-21, the user asked how a feature was built; its task was open, and the lead started a
+ * new helper to read the code.
+ */
+function skipsOwner(text: string): string[] {
+  const list = sentences(text)
+  return list.filter((s, i) => SENDS_SUBAGENT.test(s) && !NO_OWNER.test(s) && !NO_TASK_THERE.some((w) => s.includes(w)) && !OWNER_FIRST.test(s.slice(0, s.search(SENDS_SUBAGENT))) && !OWNER_FIRST.test(list[i - 1] ?? ''))
+}
 /** Words that say, in the same sentence, how a role that leads does it. */
 const SAYS_HOW = /\bnever you\b|\bif you lead\b|\b(from|by|with|have) (a|one|your|any) [^.;]{0,20}\b(sub)?agent\b|\bread-only subagent\b|\bthe task that owns it\b|\ba task of yours\b|\bthe opposite\b|\brare exception\b/i
 /** Sentences read one by one and found no work of the reader's: a part of the sentence, and why. */
@@ -171,6 +192,12 @@ describe.each(ROLES)('every text a %s receives has one meaning for it', (role) =
     expect(prompt).not.toMatch(/run no command of your own|at most 3 commands/)
   })
 
+  it('asks the task that owns the work before it sends a subagent to look', () => {
+    const hooks = hookWords(sessionSettingsHooks({}, { ...(role === 'leader' ? { pureLeader: true } : { orgRole: role }), prompt: OWN_READBACK_MARK, userName: 'Robin' }))
+    const texts = [defaultInstructions(TASK[role] as never), ...hintTexts(role).map(([, t]) => t), hooks, LEAD_AFTER_COMPACTION, GUIDANCE_FOR_LEADS]
+    expect(texts.flatMap(skipsOwner)).toEqual(NONE)
+  })
+
   it('nothing reminds it every few messages', () => {
     const hint = effectiveHints({ session: {} }).find((h) => h.kind === 'hand-on')!
     expect(hint.triggers).toEqual(['session_start'])
@@ -230,6 +257,13 @@ describe('the guard reads what it should', () => {
       'Do not hand their question to a subtask.',
     ]) expect(conflicts(s), s).not.toEqual([])
     expect(conflicts('A question he asks about it goes to the subtask that did the work, never to a subagent.')).toEqual([])
+  })
+
+  it('fails on a text that sends a subagent to read what a task owns', () => {
+    for (const s of ['When he asks how a feature works, have a read-only subagent read the code.', 'Look with your own read-only subagent (Agent tool, subagent_type Explore), else ask the task that owns it.']) {
+      expect(skipsOwner(s), s).not.toEqual([])
+    }
+    for (const s of [LEAD_ORDER, LEAD_ORDER_SHORT]) expect(skipsOwner(s)).toEqual([])
   })
 
   it('passes the same asks once they say how the role does it', () => {

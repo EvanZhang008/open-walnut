@@ -14,7 +14,7 @@ export const READBACK_LEAD_WORDS: ReadonlyArray<readonly [from: string, to: stri
   ['A success line is no proof: read it back now (', `A success line is no proof: h${HAVE} read it back (`],
   ['Read it once (git', `H${HAVE} read it (git`],
   ['a letter or card): read it now and', `a letter or card): h${HAVE} read it and`],
-  ['Look commands this turn used up are no reason: read it next turn.', 'That you look little yourself is no reason: a read-only subagent reads it.'],
+  ['Look commands this turn used up are no reason: read it next turn.', 'That you look little yourself is no reason: the task that owns it or a read-only subagent reads it.'],
   ['Read the source now (', `H${HAVE} read the source (`],
   ['Read it now (', `H${HAVE} read it (`],
   ['Read what it rests on now (', `H${HAVE} read what it rests on (`],
