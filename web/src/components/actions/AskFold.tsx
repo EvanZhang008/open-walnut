@@ -130,7 +130,7 @@ export const FOLD_WORDS = 'top-thread-line-title';
  * drawn beside the Show button, never inside a button (their links open on their own); a click
  * elsewhere on the line shows the card too.
  */
-export function AskFoldLine({ testId, showTestId, words, mark, lead, extra, title = 'Show it again', onShow, live, className = '' }: {
+export function AskFoldLine({ testId, showTestId, words, mark, lead, extra, title = 'Show it again', onShow, live, className = '', goesTo }: {
   /** Marks Show as a key that works on a greyed row (utils/stay-live.ts STAY_LIVE). */
   live?: object;
   testId: string;
@@ -144,6 +144,8 @@ export function AskFoldLine({ testId, showTestId, words, mark, lead, extra, titl
   title?: string;
   onShow: () => void;
   className?: string;
+  /** Show takes him somewhere else (a Tree row goes to its card in the List): its name for a screen reader, and it opens nothing here. */
+  goesTo?: string;
 }) {
   return (
     <div className={`top-thread-line ask-fold-line ${className}`.trim()} data-testid={testId}
@@ -152,7 +154,7 @@ export function AskFoldLine({ testId, showTestId, words, mark, lead, extra, titl
       {lead && <><span className="ask-fold-lead">{lead}</span><span aria-hidden="true">{' · '}</span></>}
       {words}
       {extra}
-      <button type="button" className="btn btn-link btn-sm ask-fold-show" data-testid={showTestId} aria-expanded={false} {...live}
+      <button type="button" className="btn btn-link btn-sm ask-fold-show" data-testid={showTestId} {...(goesTo ? { 'aria-label': goesTo } : { 'aria-expanded': false })} {...live}
         onClick={(e) => { e.stopPropagation(); onShow(); }} title={title}>Show</button>
     </div>
   );

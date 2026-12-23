@@ -4,28 +4,64 @@
  * opens the card in the List. The list's own components read this, so the Tree needs no row, group
  * or order of its own. None: the list is the List.
  */
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { threadOrigin } from './thread-origin';
 
-export interface TreeRow {
+/** What the Tree says of one row: one indent in, the named parent said above it, the row he came from. */
+export interface TreeRowLook { child: boolean; nameAbove?: string; current: boolean }
+
+/** What the rows of one Tree read, as it stands now (TreeFrame writes it on each draw of the list). */
+export interface TreeRowsNow {
   /** The node's name, for the hover of a row's task label. */
   name: string;
   /** Back to the List, at this thread's card; `row`: the row pressed (its place in the Tree is kept by it). */
   open: (t: OrgThread, row: Element | null) => void;
-  /** Drawn one indent in: a sub-thread under its parent. */
-  isChild: (t: OrgThread) => boolean;
-  /** The named parent said on a line above this row (the first of its sub-threads). */
-  nameAbove: (t: OrgThread) => string | undefined;
-  /** The row he went to a card from last: marked as the list's selected row. */
-  current: (t: OrgThread) => boolean;
+  look: (t: OrgThread) => TreeRowLook;
+}
+
+/**
+ * The one value every row of a Tree reads, the same object for as long as the Tree shows: a row is
+ * drawn again only when what the Tree says of IT changes (`useTreeRowLook`), never because another
+ * thread changed (a context value made new on every read of the node drew every row again).
+ */
+export interface TreeRow {
+  now: () => TreeRowsNow;
+  subscribe: (heard: () => void) => () => void;
+}
+
+/** The store behind a Tree's rows: `set` takes what the rows read now and tells them. */
+export function treeRowStore(first: TreeRowsNow): TreeRow & { set: (next: TreeRowsNow) => void } {
+  let at = first;
+  const heard = new Set<() => void>();
+  return {
+    now: () => at,
+    subscribe: (h) => { heard.add(h); return () => { heard.delete(h); }; },
+    set: (next) => { at = next; for (const h of [...heard]) h(); },
+  };
 }
 
 export const TreeRowContext = createContext<TreeRow | null>(null);
+/** The Tree this card is drawn in (none: the List). The same object while the Tree shows. */
 export const useTreeRow = (): TreeRow | null => useContext(TreeRowContext);
 
-/** Said to a screen reader and on hover for a row's Show in the Tree. */
+const NOT_IN_TREE = 'x';
+const noTree = (): (() => void) => () => {};
+/** One row's look as one string: the same string, no new draw. */
+const lookKey = (l: TreeRowLook): string => `${l.child ? 1 : 0}${l.current ? 1 : 0}${l.nameAbove === undefined ? '' : `:${l.nameAbove}`}`;
+
+/** What the Tree says of thread `t`'s row, read so that only a change of it draws the row again; null in the List. */
+export function useTreeRowLook(t: OrgThread): (TreeRowLook & { tree: TreeRow }) | null {
+  const tree = useTreeRow();
+  const key = useSyncExternalStore(tree?.subscribe ?? noTree, () => (tree ? lookKey(tree.now().look(t)) : NOT_IN_TREE));
+  if (!tree || key === NOT_IN_TREE) return null;
+  return { ...tree.now().look(t), tree };
+}
+
+/** Said on hover for a row's Show in the Tree. */
 export const TREE_ROW_TITLE = "Go to this thread's card in the list";
+/** What a row's Show is named to a screen reader in the Tree: where it goes, and for which thread. */
+export const treeRowLabel = (title: string): string => `Go to the card of ${title}`;
 
 /**
  * The task a row names, in the words its card says it in the List (thread-origin.ts): the task below

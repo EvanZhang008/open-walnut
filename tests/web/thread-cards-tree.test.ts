@@ -147,6 +147,45 @@ describe('the Tree is the List: the same groups in the same order', () => {
     expect(rowCard(alone)).toEqual({ id: 'th-cccccc000002' })
   })
 
+  it('a thread the List shows never goes under a fold: a family stands at its first member in a group that shows', () => {
+    // The parent is in a group he opened; its sub-thread is in an earlier group that is folded.
+    const parent = thread('th-aaaaaa000001', 'Plan the fair', 1, { state: 'answered' })
+    const sub = thread('th-aaaaaa000002', 'Pick the hall', 2, { state: 'working', ...under('th-aaaaaa000001') })
+    const all = [parent, sub]
+    const lists = listOf(all)
+    const where = (t: OrgThread) => THREAD_GROUPS.find((g) => lists[g].includes(t))!
+    expect(THREAD_GROUPS.indexOf(where(sub))).toBeLessThan(THREAD_GROUPS.indexOf(where(parent)))
+    const folded = inFamilies(lists, THREAD_GROUPS, parentsHere(all, true), (g) => g !== where(sub))
+    expect(folded.lists[where(parent)].map((t) => t.id)).toEqual(['th-aaaaaa000001', 'th-aaaaaa000002'])
+    expect(folded.lists[where(sub)]).toEqual([])
+    // Every group showing: the family stands at its first member in the List's order.
+    const open = inFamilies(lists, THREAD_GROUPS, parentsHere(all, true), () => true)
+    expect(open.lists[where(sub)].map((t) => t.id)).toEqual(['th-aaaaaa000001', 'th-aaaaaa000002'])
+    // No group showing any of them: nothing is lost.
+    const none = inFamilies(lists, THREAD_GROUPS, parentsHere(all, true), () => false)
+    expect(THREAD_GROUPS.flatMap((g) => none.lists[g]).map((t) => t.id).sort()).toEqual(['th-aaaaaa000001', 'th-aaaaaa000002'])
+  })
+
+  it('every record once, whatever the stored parents say: a ring of parents draws no row twice', () => {
+    const a = thread('th-aaaaaa000001', 'Plan the fair', 1)
+    const b = thread('th-aaaaaa000002', 'Pick the hall', 2)
+    const d = thread('th-aaaaaa000003', 'Print the flyers', 3)
+    const line = (id: string, title: string) => ({ id, title, named: false, held: true, siblings: [] })
+    const ring = new Map([[a.id, line(b.id, b.title)], [b.id, line(a.id, a.title)], [d.id, line(a.id, a.title)]]) as never
+    for (const order of [[b, a, d], [a, b, d], [d, b, a]]) {
+      const tree = inFamilies({ open: order }, ['open'], ring)
+      expect(tree.lists.open.map((t) => t.id).sort(), order.map((t) => t.id).join()).toEqual([a.id, b.id, d.id])
+    }
+  })
+
+  it('a record merged away is not drawn beside the live thread from below under its id', () => {
+    const merged = thread('th-cccccc000003', 'Sand the gate', 10, { mergedInto: { id: 'th-cccccc000009', title: 'Repaint the gate', at: at(11), by: 'agent' }, closed: { how: 'merged', at: at(11), by: 'agent' } })
+    const record = thread('th-cccccc000003', 'Sand the gate', 10, { ...from('task-gate', 'Gate paint'), state: 'needs' })
+    const tree = inFamilies({ open: [record], closed: [merged] }, ['open', 'closed'], new Map())
+    expect(tree.lists.open).toEqual([record])
+    expect(tree.lists.closed).toEqual([])
+  })
+
   it('the flat lists go the same way: a family stands in the first list one of its threads is in', () => {
     const parent = thread('th-aaaaaa000001', 'Plan the fair', 1)
     const sub = thread('th-aaaaaa000002', 'Pick the hall', 2, under('th-aaaaaa000001'))
@@ -181,6 +220,13 @@ describe('the Tree has no row, group or order of its own', () => {
 
   it('the retired view\'s tree is gone', () => {
     for (const f of ['request-view-tree.tsx', 'request-view-tree-model.ts']) expect(existsSync(join(dir, f)), f).toBe(false)
+  })
+  it('the rows read one store that stays the same object, and a card asks the Tree for its own row only', () => {
+    // A context value made new on each read of the node drew every row again for one thread's change.
+    expect(view).toMatch(/const \[store\] = useState\(/)
+    expect(view).toMatch(/<TreeRowContext\.Provider value=\{store\}>/)
+    expect(codeOf('thread-fold.tsx')).toMatch(/const row = useTreeRowLook\(t\);/)
+    expect(codeOf('thread-tree-row.ts')).toMatch(/useSyncExternalStore\(/)
   })
   it('the Tree draws no row of its own: no <li>, no button, no state dot, no count line, no number', () => {
     for (const own of ['<li', '<button', '<ul', 'GROUP_DOT', 'threadNo', 'threadLabel', 'pageCounts', 'DisclosureButton']) {

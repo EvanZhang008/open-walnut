@@ -2160,10 +2160,17 @@ decision scattered with no mark. Now there is one row, one grouping and one orde
   moved from) and carries no number of its own. Its Show goes to the card in the List.
 - A sub-thread stands under its parent with one more indent (`inFamilies`). A family stands where its
   FIRST member stands in the List's order: the parent's place, unless a sub-thread stands earlier (one
-  that needs him while its parent is at work), so nothing the List shows first is drawn lower, or
-  under a folded group, in the Tree. Sub-threads of a named parent stand together under its name.
+  that needs him while its parent is at work), so nothing the List shows first is drawn lower in the
+  Tree; and among the groups that show now (a folded group shows none), so a thread the List shows
+  never goes under a fold. Sub-threads of a named parent stand together under its name. A group's
+  count is of the rows drawn in it.
+- In the Tree no row waits behind the feed's dot and no "Moved to" line is left: both are placed by
+  the List's groups, and a family that changes its group takes every relative with it.
+- The rows read one store that stays the same object while the Tree shows (`thread-tree-row.ts`
+  `useTreeRowLook`): one thread's change draws its own row again, never every row. A row's Show is
+  named "Go to the card of <title>" for a screen reader.
 - One row per thread id: a thread moved to a task below is drawn as its record from below, not as the
-  pointer the move left here. Watching (copies) is not drawn in the Tree.
+  record a move or a merge left here. Watching (copies) is not drawn in the Tree.
 - Guards: `tests/web/thread-cards-tree.test.ts` (the Tree's lists are the List's for every state, and
   the Tree's files draw no row and sort nothing) and `tests/e2e/browser/thread-tree-is-list.spec.ts`
   (the two views read on one page and compared).

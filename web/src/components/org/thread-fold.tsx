@@ -46,7 +46,7 @@ import { CARD_ROWS } from './leave-motion-names';
 import { STAY_GREYED, STAY_LIVE } from '@/utils/stay-live';
 import { useAckStayAttrs } from './ack-stay-store';
 import { useCardIds } from './card-ids';
-import { TREE_ROW_TITLE, taskLabelOf, useTreeRow } from './thread-tree-row';
+import { TREE_ROW_TITLE, taskLabelOf, treeRowLabel, useTreeRow, useTreeRowLook } from './thread-tree-row';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -338,11 +338,11 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   const latest = shown.trim() ? shown : null;
   const title = ids(t.title);
   const stay = useAckStayAttrs(t.id);
-  const row = useTreeRow();
+  const row = useTreeRowLook(t);
   const li = useRef<HTMLLIElement>(null);
-  const child = !!row?.isChild(t);
-  const above = row?.nameAbove(t);
-  const from = row ? taskLabelOf(t, row.name) : null;
+  const child = !!row?.child;
+  const above = row?.nameAbove;
+  const from = row ? taskLabelOf(t, row.tree.now().name) : null;
   const words = latest
   ? (<span className="org-thread-folded-words" data-testid="org-thread-folded-words">
       <span className="org-thread-folded-subject" data-testid="org-thread-title">{title}</span>
@@ -353,9 +353,9 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   : <span className={FOLD_WORDS} data-testid="org-thread-title">{title}</span>;
   return (<>
     {above !== undefined && <li className="org-thread-tree-name" data-testid="org-thread-tree-name">{above}</li>}
-    <li ref={li} className={`org-thread-folded${child ? ' is-branch' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(read ? { ...stay, ...STAY_GREYED } : {})} {...(row ? { 'data-depth': child ? 1 : 0, 'aria-current': row.current(t) ? 'true' as const : undefined } : {})}>
+    <li ref={li} className={`org-thread-folded${child ? ' is-branch' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(read ? { ...stay, ...STAY_GREYED } : {})} {...(row ? { 'data-depth': child ? 1 : 0, 'aria-current': row.current ? 'true' as const : undefined } : {})}>
       <AtPressRoot scope={CARD_ROWS}>
-      <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"}
+      <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.tree.now().open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"} {...(row ? { goesTo: treeRowLabel(t.title) } : {})}
         mark={read ? <></> : <ThreadState badge={badge} threadId={t.id} />} words={words}
         {...(read ? { live: STAY_LIVE } : {})}
         extra={read ? <FoldedStayLabel threadId={t.id} /> : from || unread || writing || undecided(t) ? (<>

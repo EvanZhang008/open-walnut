@@ -49,6 +49,8 @@ export interface MoveSaid { word: string; name?: string }
 /** Where this is and why it is empty, in one line that never carries the node's long title. */
 export const THREADS_EMPTY_HINT = 'Each request you send becomes a thread here, one per subject.';
 
+const NO_MOVES: ThreadMove[] = [];
+
 /** One move of one card: a rename keeps it, a new move from another place is another line. */
 const moveKey = (m: ThreadMove) => `moved-${m.id}-${m.from}-${m.index}`;
 
@@ -135,7 +137,7 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay, movesSaid }: {
+export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay, movesSaid, noMoveLines = false }: {
   groups: Record<ThreadGroup, OrgThread[]>;
   /** The cards that still need him (thread-needs-him.ts): the heads of the two groups for him count theirs. None given: every head counts its cards. */
   needs?: ReadonlySet<string> | null;
@@ -168,10 +170,13 @@ export function OrgThreadsByState({ groups, needs, shown, foldsOn = false, newsO
   movesStay?: ((m: ThreadMove) => boolean) | undefined;
   /** What a one-card line says happened (thread-went.ts wentOf: "Snoozed until 4 PM"); none: "Moved to". A card his own stay let go has no line (b46159a8a1). */
   movesSaid?: ((m: ThreadMove) => MoveSaid | null) | undefined;
+  /** The Tree (thread-cards-tree.tsx): a family stands in one group, so a sub-thread that changes its group takes its relatives with it, and none of them leaves a "Moved to" line. */
+  noMoveLines?: boolean;
 }) {
   // A card his press holds greyed leaves no line when its stay lets it go (thread-moves.ts `stay`).
   const stays = useContext(AckStayContext);
-  const { moves, dismiss } = useThreadMoves(groups, shown, epoch, (id) => stayHold(stays, id));
+  const { moves: found, dismiss } = useThreadMoves(groups, shown, epoch, (id) => stayHold(stays, id));
+  const moves = noMoveLines ? NO_MOVES : found;
   const rootRef = useRef<HTMLDivElement>(null);
   // The focus was in these Threads (a card's button, its menu portalled out but still its child):
   // when the card it was on leaves, the focus would drop to the page (keepFocusHome).

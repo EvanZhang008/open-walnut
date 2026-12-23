@@ -7,8 +7,9 @@
  *   A family (a parent and its sub-threads, thread-layers-view.ts parentLines) stays together. It
  *   stands where its FIRST member stands in the List's order: the parent's place, unless a sub-thread
  *   stands earlier (one that needs him while its parent is at work), so nothing the List shows him
- *   first is ever drawn lower, or under a folded group, in the Tree. The parent leads, its sub-threads
- *   follow in the List's order, one indent in.
+ *   first is ever drawn lower in the Tree; and among the lists the List shows now (a folded group
+ *   shows none), so a thread the List shows never goes under a fold. The parent leads, its sub-threads
+ *   follow in the List's order, one indent in. A group's count is of the rows drawn in it.
  *   Sub-threads of a named parent (a name a session gave siblings, no thread of its own) stand
  *   together where the first of them stands, under that name.
  *   One row per thread id: a thread moved to a task below leaves a closed pointer here under the same
@@ -43,14 +44,16 @@ export interface Families<K extends string> {
   named: ReadonlyMap<OrgThread, string>;
 }
 
-/** The record from below stands for the pointer a move left here under its id. */
-const isPointer = (t: OrgThread, below: ReadonlySet<string>): boolean => !t.owner && !!t.movedTo && below.has(t.id);
+/** The record from below stands for the record a move or a merge left here under its id. */
+const isPointer = (t: OrgThread, below: ReadonlySet<string>): boolean => !t.owner && (!!t.movedTo || !!t.mergedInto) && below.has(t.id);
 
 /**
  * `lists` (the List's own, each in the List's order) with every family together, `order` being the
- * order the List draws them in. `parents`: each sub-thread's parent (parentsHere). Pure.
+ * order the List draws them in. `parents`: each sub-thread's parent (parentsHere). `shown`: the lists
+ * whose cards the List draws now (a folded group draws none): a family stands at its first member in
+ * a list that shows, so a thread the List shows never goes under a fold; left out, every list shows. Pure.
  */
-export function inFamilies<K extends string>(lists: Readonly<Record<K, readonly OrgThread[]>>, order: readonly K[], parents: ReadonlyMap<string, ParentLine>): Families<K> {
+export function inFamilies<K extends string>(lists: Readonly<Record<K, readonly OrgThread[]>>, order: readonly K[], parents: ReadonlyMap<string, ParentLine>, shown?: (list: K) => boolean): Families<K> {
   const drawn = order.flatMap((k) => lists[k].map((t) => ({ k, t })));
   const below = new Set(drawn.filter(({ t }) => !!t.owner).map(({ t }) => t.id));
   const rows = drawn.filter(({ t }) => !isPointer(t, below));
@@ -83,19 +86,31 @@ export function inFamilies<K extends string>(lists: Readonly<Record<K, readonly 
   const child = new Set<OrgThread>();
   const named = new Map<OrgThread, string>();
   const placed = new Set<OrgThread>();
+  // A family with a member in a list that shows waits for that member: it is placed there, not under a fold before it.
+  const showsLater = new Set<string>();
+  if (shown) for (const { k, t } of rows) { const f = familyOf(t); const key = f?.id ?? (own.get(t.id) === t ? t.id : null); if (key !== null && shown(k)) showsLater.add(key); }
   for (const { k, t } of rows) {
     if (placed.has(t)) continue;
     const f = familyOf(t);
     const key = f?.id ?? (own.get(t.id) === t ? t.id : null);
+    if (shown && key !== null && !shown(k) && showsLater.has(key)) continue;
     const subs = key === null ? [] : under.get(key) ?? [];
     // The family's head: the parent's own row (none for a named parent, and none for a thread alone but itself).
     const head = f ? (names.has(f.id) ? null : own.get(f.id)!) : t;
     for (const m of [...(head ? [head] : []), ...subs]) {
+      // Once each, whatever the stored parents say (a ring of parents in old data).
+      if (placed.has(m)) continue;
       placed.add(m);
       out[k].push(m);
       if (m !== head) child.add(m);
     }
     if (f && !head && subs[0]) named.set(subs[0], names.get(f.id)!);
+  }
+  // Whatever was left for a list that shows and never met there (none, by the rule above): its own place.
+  for (const { k, t } of rows) {
+    if (placed.has(t)) continue;
+    placed.add(t);
+    out[k].push(t);
   }
   return { lists: out, child, named };
 }
