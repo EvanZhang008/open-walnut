@@ -19,11 +19,11 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
-import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
+import { readJsonFile, updateJsonFile, writeTextFile } from '../../utils/fs.js';
 import { readJsonFileKept } from '../../utils/json-kept.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
-import { ensureLetterBridge, mirrorLetterReadState, mirrorLetterTitle } from '../notifications/letter-bridge.js';
+import { ensureLetterBridge, mirrorLetterReadState } from '../notifications/letter-bridge.js';
 import { previewSourceOf, truncatePreview } from './preview.js';
 import { keepMasked, type MaskedStore } from '../credential-originals.js';
 import { createLetterCheck } from './letter-check.js';
@@ -48,7 +48,6 @@ import { awaitsUserDecision } from './open-decision.js';
 import { INFO_NOT_INBOX_MESSAGE, passesInfoRule } from './info-letter-rule.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
 import { letterJoinedBy, matterLetterFor, noteJoinedOp, alertLettersAbout, adoptLetterInto } from './letter-fold.js';
-import { signInSubject } from './sign-in-round.js';
 import { credentialAskBeyond, credentialAskWithin, credentialFullNote } from './credential-full.js';
 import { foldKeepOf, readFoldKeep, restoreFold, restoreFolds, writeFoldKeep, type FoldKeep } from './fold-keep.js';
 import { walnutLetterLanguage, type LetterLang } from './walnut-letters/languages.js';
@@ -465,8 +464,8 @@ export async function statLetterBody(
  * which the sync's marker self-heal only repairs for JSON, so a markdown body
  * would keep them. Serving either as the document reads as a corrupt letter,
  * while relaying costs nothing but a round trip and returns the primary's clean
- * copy. Exact equality is safe because a body is WRITE-ONCE and `recordedBytes`
- * is the byte length of the source it was written from.
+ * copy. Exact equality is safe because a body is written once, or again at another
+ * size (rewriteOpenLetter), and `recordedBytes` is the length of its latest text.
  *
  * Unknown recorded size (a letter written before the stamp existed) counts as
  * complete: there is nothing to compare against, and a present file is the only
@@ -735,19 +734,43 @@ export async function findLetterByOp(opKey: string): Promise<LetterRecord | null
   return letter;
 }
 
-/** Names a machine as the user sees it, read before the write lock. */
-async function machineNames(): Promise<(host: string) => string> {
-  const { getConfig } = await import('../config-manager.js');
-  const hosts = (await getConfig().catch(() => null))?.hosts ?? {};
-  return (host) => hosts[host]?.label || host;
+/**
+ * Write an open letter's title and document again in place, as `make` says (null: leave it): no turn, no
+ * unread mark, no notice of its own. True when something changed.
+ */
+export async function rewriteOpenLetter(id: string, make: (letter: LetterRecord, read: (bodyFile?: string) => Promise<string>) => Promise<{ subject: string; body: string } | null>): Promise<boolean> {
+  return withWriteLock(async () => {
+    const letter = await readLetterRecord(id);
+    if (!letter || letter.archived) return false;
+    const file = `${id}.${bodyExt(letter.bodyFormat)}`;
+    const read = (name = file) => (BODY_FILE_RE.test(name) ? fsp.readFile(path.join(BODIES_DIR, name), 'utf-8') : Promise.resolve(''));
+    const [old, next] = [await read(), await make(letter, read)];
+    if (!next) return false;
+    // A box that holds a copy tells an old document by its size (serveLetterBody), so a new one never has the size of the one before.
+    const body = next.body !== old && Buffer.byteLength(next.body) === letter.bodyBytes ? `${next.body}\n` : next.body;
+    const bodyBytes = Buffer.byteLength(body);
+    if (body === old && next.subject === letter.subject && bodyBytes === letter.bodyBytes) return false;
+    assertBodySize(body, 'markdown');
+    const preview = previewSourceOf(letter.bodyFormat === 'html' ? { html: body } : { markdown: body });
+    // Put in place whole: a kill or a full disk mid-write never leaves half the letter's words.
+    if (body !== old) await writeTextFile(path.join(BODIES_DIR, file), body);
+    await withStore((store) => {
+      const kept = store.letters.find((l) => l.id === id);
+      if (!kept) return;
+      kept.subject = keepMasked({ kind: 'letter', key: id, field: 'subject' }, next.subject, 'letter-subject');
+      kept.bodyBytes = bodyBytes;
+      if (preview) kept.textPreview = keepMasked({ kind: 'letter', key: id, field: 'textPreview' }, preview.source, preview.how);
+    });
+    return true;
+  });
 }
 
-/** A sign-in letter of Walnut's own is titled by what it asks now, once that changed (sign-in-round.ts). */
-function retitleSignIn(kept: LetterRecord, lang: LetterLang, nameOf: (host: string) => string): boolean {
-  const kind = kindOfLetter(kept);
-  if (!kind || !('signIn' in kind.matter) || !kept.credentialAsk) return false;
-  kept.subject = signInSubject(lang, kept.credentialAsk, nameOf, Date.now());
-  return true;
+/** Walnut's own sign-in letter says what it asks now, once that changed (sign-in-refresh.ts): its title, or null. */
+async function refreshSignIn(id: string): Promise<string | null> {
+  return (await import('./sign-in-refresh.js')).refreshSignInLetter(id).catch((err) => {
+    log.notif.warn('human-inbox: a sign-in letter was not written again for what it asks now', { letterId: id, error: errMsg(err) });
+    return null;
+  });
 }
 
 /** How a letter with nothing left to ask closes: archived, or settled with a reason; null: it stays as it is. */
@@ -760,8 +783,6 @@ export type SignInClose = (letter: LetterRecord) => { archive: true } | { settle
  * written); `unchanged`: it asks none of it.
  */
 export async function narrowSignIn(id: string, done: RenewedSignIn | undefined, close: SignInClose): Promise<'narrowed' | 'unchanged' | 'archived' | 'settled' | 'kept' | 'gone'> {
-  const [lang, nameOf] = await Promise.all([walnutLetterLanguage().catch(() => 'en' as const), machineNames()]);
-  let retitled: LetterRecord | null = null;
   const did = await withWriteLock(() => withStore((store) => {
     const kept = store.letters.find((l) => l.id === id);
     if (!kept || kept.archived || !kept.credentialAsk) return 'gone' as const;
@@ -776,13 +797,10 @@ export async function narrowSignIn(id: string, done: RenewedSignIn | undefined, 
     }
     if (JSON.stringify(credentialScopes(left)) === JSON.stringify(credentialScopes(kept.credentialAsk))) return 'unchanged' as const;
     kept.credentialAsk = left;
-    if (retitleSignIn(kept, lang, nameOf)) retitled = { ...kept };
     return 'narrowed' as const;
   }));
   if (did === 'archived' || did === 'settled') announceSettled([id]);
-  // Assigned in the locked callback, so read back through a cast (TS keeps its `null` narrowing).
-  const now = retitled as LetterRecord | null;
-  if (now) void mirrorLetterTitle({ letterId: now.id, subject: now.subject, ...(now.origin ? { originKind: now.origin.kind, originName: now.origin.name } : {}) });
+  if (did === 'narrowed') await refreshSignIn(id);
   return did;
 }
 
@@ -953,7 +971,6 @@ export async function sendLetterOnce(
   await commitBodySource(`${id}.${bodyExt(bodyFormat)}`, bodySource);
   // The words Walnut adds itself (a moved alert's close, a full letter's pointer) are in the user's language.
   const lang = await walnutLetterLanguage().catch(() => 'en' as const);
-  const nameOf = await machineNames();
   // A letter that already names as many machines as it holds, told where this ask went instead.
   let fullLetter: LetterRecord | null = null;
   let first: LetterRecord | null = null;
@@ -1005,7 +1022,6 @@ export async function sendLetterOnce(
         // once under the lock and notifies, instead of silently swallowing them.
         if (credentialAsk && credentialLetter.credentialAsk && credentialFoldAddsTurn(credentialAsk, credentialLetter.credentialAsk)) {
           kept.credentialAsk = credentialAfterFold(credentialAsk, credentialLetter.credentialAsk);
-          retitleSignIn(kept, lang, nameOf);
           addTurn(kept);
         }
         noteJoinedOp(kept, opKey);
@@ -1050,6 +1066,7 @@ export async function sendLetterOnce(
   if (first) {
     const kept: LetterRecord = first;
     if (kept.id !== id && !turnAdded) await fsp.rm(bodyFile, { force: true }).catch(() => {});
+    if (turnAdded && kept.credentialAsk) kept.subject = await refreshSignIn(kept.id) ?? kept.subject;
     if (turnAdded) emitLetterEvent(kept, 'reply', record.textPreview, opts.quiet === true);
     // Assigned inside the locked callback, so read back through a cast (TS keeps its `null` narrowing).
     const into = joined as JoinedLetter | null;

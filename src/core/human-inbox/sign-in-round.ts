@@ -10,8 +10,8 @@
 import type { LetterRecord } from './types.js';
 import type { CredentialAsk, CredentialKind, CredentialScope } from './credential-ask.js';
 import { sameSender } from './joined-letter.js';
-import { certTimeWords } from './walnut-letters/cert-time.js';
-import type { ByLang, LetterLang } from './walnut-letters/languages.js';
+import { machineLabel, signInTitle, type LetterClock, type SignInMachine, type SignInStep } from './walnut-letters/sign-in-words.js';
+import type { LetterLang } from './walnut-letters/languages.js';
 import { isOwnMachineHost, yourMachine } from '../own-machine.js';
 
 /** An ask older than this is of an earlier round: about one short-lived certificate's life. */
@@ -46,28 +46,25 @@ export function inSignInRound(letter: Pick<LetterRecord, 'createdAt' | 'sender' 
   return !!scope && expiries(scope).some((e) => (!asked || e.kind === asked.kind) && (e.at > now || e.at === asked?.expiresAt));
 }
 
-const SUBJECT: ByLang<(machines: string[], at?: string) => string> = {
-  en: (m, at) => `Sign in again on ${m.length > 1 ? `${m.slice(0, -1).join(', ')} and ${m.at(-1)}` : m[0]}${at ? ` (${m.length > 1 ? 'the first runs out' : 'it runs out'} ${at})` : ''}`,
-  zh: (m, at) => `\u8bf7\u91cd\u65b0\u767b\u5f55\uff1a${m.join('\u3001')}${at ? `\uff08${m.length > 1 ? '\u6700\u65e9 ' : ''}${at} \u8fc7\u671f\uff09` : ''}`,
-};
-const OWN_MACHINE_ZH: Readonly<Record<string, string>> = { 'your Mac': '\u4f60\u7684 Mac', 'this computer': '\u672c\u673a' };
-
-/** The last time a Date holds: an expiry past it (a caller's nanoseconds) is named in no title. */
-const MAX_DATE_MS = 8.64e15;
-/** The most machines a title names; the rest are counted. */
-const NAMED_MAX = 3;
-
-/** The title of a sign-in letter of Walnut's own for the machines it asks for now, by the names the user sees. */
-export function signInSubject(lang: LetterLang, ask: CredentialAsk, nameOf: (host: string) => string, now: number): string {
-  const { also, ...own } = ask;
-  const scopes: CredentialScope[] = [own, ...(also ?? [])];
-  const names = scopes.map((s) => {
-    if (!isOwnMachineHost(s.host)) return nameOf(s.host);
-    const words = yourMachine();
-    return lang === 'zh' ? OWN_MACHINE_ZH[words] ?? words : words;
+/**
+ * The machines a sign-in letter asks for now, by the names the user sees, each with what runs out there
+ * and the step `stepOf` knows for it.
+ */
+export function signInMachines(lang: LetterLang, ask: CredentialAsk, nameOf: (host: string) => string, stepOf?: (host: string) => SignInStep | undefined): SignInMachine[] {
+  const { also, ...first } = ask;
+  return [first, ...(also ?? [])].map((s) => {
+    const own = isOwnMachineHost(s.host);
+    const step = stepOf?.(s.host);
+    return {
+      name: machineLabel(lang, own ? yourMachine() : nameOf(s.host)),
+      ...(own ? { own } : {}),
+      runsOut: [s, ...(s.folded ?? [])].map((k) => ({ kind: k.kind, ...(k.expiresAt !== undefined ? { at: k.expiresAt } : {}) })),
+      ...(step ? { step } : {}),
+    };
   });
-  const shown = names.length > NAMED_MAX ? [...names.slice(0, NAMED_MAX), `+${names.length - NAMED_MAX}`] : names;
-  // The time the first one runs out, unless one already has: then none is "the first" any more.
-  const first = Math.min(...scopes.flatMap(expiries).map((e) => e.at));
-  return SUBJECT[lang](shown, first > now && first < MAX_DATE_MS ? certTimeWords(first) : undefined);
+}
+
+/** The title of a sign-in letter of Walnut's own for the machines it asks for now. */
+export function signInSubject(lang: LetterLang, ask: CredentialAsk, nameOf: (host: string) => string, clock: LetterClock): string {
+  return signInTitle(lang, signInMachines(lang, ask, nameOf), clock);
 }

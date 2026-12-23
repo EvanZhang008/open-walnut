@@ -116,6 +116,7 @@ const CHOKE_LINES: Array<[file: string, line: RegExp]> = [
  * the rule protects, and why.
  */
 const NOT_A_MESSAGE_COPY: Record<string, string> = {
+  'src/core/human-inbox/walnut-letters/sign-in-words.ts': 'a sign-in letter\'s title is made of machine names and a time; a message is read only for a login command in backticks',
   'src/lib/tool-header-text.ts': 'a tool call header; tool previews pass logging/redact.ts (core/tool-summary.ts)',
   'src/providers/ssh-last-words.ts': 'an SSH command error excerpt for diagnostics',
   'src/providers/turn-snapshot-core.ts': 'a daemon turn snapshot of tool errors, read by the server only',

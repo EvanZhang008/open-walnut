@@ -1,11 +1,13 @@
 /**
  * "SSH sign-in to <hosts> failed": SSH refuses this machine's sign-in (hosts/host-auth-alert.ts).
- * The next step is the user's own words from config `ssh_login_hint`, inserted as given; the
+ * The next step is from config `ssh_login_hint` (sign-in-words.ts hintStep); the
  * generic step stands in when config names none.
  */
 import type { ByLang, LetterLang } from './languages.js';
 import { heldByAlert } from './alert-held.js';
 import { letterKind } from './kind.js';
+import { hintStep, machineLabel, stepClause } from './sign-in-words.js';
+import { yourMachine } from '../../own-machine.js';
 
 export interface HostSignInParams {
   hosts: Array<{ label: string; error?: string }>;
@@ -68,10 +70,10 @@ export function genericSignInStep(lang: LetterLang): string {
   return WORDS[lang].genericStep;
 }
 
-/** The step as a clause: trimmed, no trailing period (either script). */
-function stepOf(hint: string | undefined, generic: string): string {
-  const h = (hint ?? '').trim().replace(/[.。\s]+$/, '');
-  return h || generic;
+/** The step as a clause, on this machine: its login is what a refused sign-in needs. `code` marks the command. */
+function stepOf(lang: LetterLang, hint: string | undefined, code: boolean): string {
+  const step = hintStep(hint);
+  return step ? stepClause(lang, step, machineLabel(lang, yourMachine()), code) : WORDS[lang].genericStep;
 }
 
 /** Why its letter needs nobody any more: the sweep's words, and the alert's when it settles it (store.ts archiveAlertLetter). */
@@ -88,12 +90,12 @@ export const HOST_SIGN_IN = letterKind<HostSignInParams>({
   render: (lang, { hosts, hint, retries, key }) => {
     const w = WORDS[lang];
     const labels = hosts.map((h) => h.label);
-    const step = key ? (key.keyFile ? w.keyFileStep(key.keyFile) : w.keyStep) : stepOf(hint, w.genericStep);
+    const step = (code: boolean) => (key ? (key.keyFile ? w.keyFileStep(key.keyFile) : w.keyStep) : stepOf(lang, hint, code));
     const names = labels.length <= 1 ? (labels[0] ?? w.someHost) : w.names(labels);
-    const subject = w.subject(names, step);
+    const subject = w.subject(names, step(false));
     const bold = labels.map((l) => `**${l}**`);
     const named = bold.length > 1 ? w.list(bold) : (bold[0] ?? w.someHost);
-    const lines = [w.cannot(named, step), retries ? w.retrying : w.retryYourself];
+    const lines = [w.cannot(named, step(true)), retries ? w.retrying : w.retryYourself];
     const said = hosts.filter((h) => h.error).map((h) => `${h.label}: ${h.error!.replace(/\s+/g, ' ').slice(0, 300)}`);
     if (said.length) lines.push(`${w.sshSaid}\n\n~~~\n${said.join('\n').replace(/~~~/g, '~ ~ ~')}\n~~~`);
     return { subject: subject.length > 200 ? `${subject.slice(0, 199)}…` : subject, markdown: lines.join('\n\n') };

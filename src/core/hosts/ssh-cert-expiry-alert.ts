@@ -127,6 +127,8 @@ export interface CertExpiryAlertDeps {
    * drops an older expiry (sign-in-renewed.ts). Once per expiry and server run.
    */
   renewed?: (expiredBefore: number) => Promise<unknown>
+  /** Every check: the open sign-in letters say what holds now (sign-in-refresh.ts), a time that passed included. */
+  refreshLetters?: () => Promise<unknown>
   /** Explicit opt-out, or an owner's delivered expired sign-in letter. Never an ownership claim. */
   handedOff?: (phase: 'ahead' | 'expired') => Promise<boolean>
   /** An already delivered warning for this exact expiry: adopt its letter, never send a second one. */
@@ -278,7 +280,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     if (!ep || !letterId || ep.expiredTold) return
     await deps.addTurn(letterId, sshCertExpiredTurn(await lang(), {
       hosts: ep.labels.length ? ep.labels : ep.hosts, expiresAt: ep.expiresAt, ...(error ? { error } : {}), hint: await hint(),
-      owner: await deps.ownerLabel?.(),
+      owner: await deps.ownerLabel?.(), ...(deps.timeZone ? { timeZone: deps.timeZone() } : {}),
     }))
     ep.expiredTold = true
     await save()
@@ -305,7 +307,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     const ep = episode!
     const { subject, markdown } = SSH_CERT_EXPIRY.render(await lang(), {
       hosts: ep.labels.length ? ep.labels : ep.hosts, expiresAt: ep.expiresAt, now: now(), hint: await hint(),
-      owner: await deps.ownerLabel?.(),
+      owner: await deps.ownerLabel?.(), ...(deps.timeZone ? { timeZone: deps.timeZone() } : {}),
       ...(expired ? { expired: true, ...(expired.error ? { error: expired.error } : {}) } : {}),
     })
     const sent = await deps.send({ subject, markdown, opKey: ep.opKey, expiresAt: ep.expiresAt })
@@ -319,7 +321,13 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
 
   function check(): Promise<void> {
     const run = () => serial(async () => {
-      try { await checkOnce() } catch (err) {
+      try {
+        // Before the step: the message that it ran out goes out under a title that says so.
+        await deps.refreshLetters?.().catch((err) => {
+          log.session.warn('the open sign-in letters could not be written again', { error: err instanceof Error ? err.message : String(err) })
+        })
+        await checkOnce()
+      } catch (err) {
         // A step that failed (a store write, a config read) tries again soon: the clock never stops.
         arm(NEAR_EVERY_MS)
         throw err
@@ -576,6 +584,7 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
     }).then((r) => r !== 'narrowed' && r !== 'kept'),
     renewed: async (expiredBefore) => (await import('../human-inbox/sign-in-renewed.js'))
       .clearRenewedSignIns({ host: '__local__', kinds: ['ssh-certificate'], expiredBefore }),
+    refreshLetters: async () => (await import('../human-inbox/sign-in-refresh.js')).refreshSignInLetters(),
     joinedLetterOpen: async (letterId) => {
       const l = await getLetter(letterId, { deferBodies: true })
       return !!l && !l.settled && !(l.archived && l.archivedReason)

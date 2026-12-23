@@ -71,9 +71,9 @@ describe('the SSH certificate letter', () => {
     await alert.check()
     await alert.check()
     expect(sent).toHaveLength(1)
-    expect(sent[0]!.subject).toBe('SSH certificate for Dev box and Build host expires at 2026-11-04 15:52 UTC')
-    expect(sent[0]!.markdown).toContain('(in about 3 hours)')
-    expect(sent[0]!.markdown).toContain('run your login command before then')
+    expect(sent[0]!.subject).toMatch(/^Sign-in runs out .+ at .+: sign in again on /)
+    expect(sent[0]!.markdown).toContain('**Dev box**, **Build host**')
+    expect(sent[0]!.markdown).toContain('run your login command')
     expect(sent[0]!.markdown).not.toContain('GPU box')
     // Before the expiry nothing dials the host.
     expect(probes).toEqual([])
@@ -89,7 +89,7 @@ describe('the SSH certificate letter', () => {
     expect(sent).toHaveLength(1)
     expect(turns).toHaveLength(1)
     expect(turns[0]!.id).toBe('letter-1')
-    expect(turns[0]!.text).toContain('expired at 2026-11-04 15:52 UTC, and a fresh SSH sign-in to Dev box and Build host now fails')
+    expect(turns[0]!.text).toContain('ran out, and a new SSH sign-in to Dev box, Build host was just refused')
     // A thread turn reads as written: no markdown marks in it.
     expect(turns[0]!.text).not.toMatch(/\*\*|~~~/)
     expect(turns[0]!.text).toContain('Permission denied (publickey).')
@@ -99,6 +99,21 @@ describe('the SSH certificate letter', () => {
     await alert.check()
     expect(archived).toEqual([{ letterId: 'letter-1', opKey: sent[0]!.opKey }])
     expect(await alert.episode()).toBeNull()
+  })
+
+  it('every check writes the open letters again, before the turn that it ran out; one that fails stops nothing', async () => {
+    const steps: string[] = []
+    let fail = false
+    const alert = createCertExpiryAlert(deps({
+      refreshLetters: async () => { steps.push('refresh'); if (fail) throw new Error('store busy') },
+      addTurn: async () => { steps.push('turn') },
+    }))
+    clock = EXPIRES - HOUR
+    await alert.check()
+    clock = EXPIRES + 60_000
+    fail = true
+    await alert.check()
+    expect(steps).toEqual(['refresh', 'refresh', 'turn'])
   })
 
   it('each new expiry clears the older ones from the open letters once; unreadable or run-out certificates clear nothing', async () => {
@@ -148,7 +163,7 @@ describe('the SSH certificate letter', () => {
     await alert.check()
     await alert.check()
     expect(sent).toHaveLength(1)
-    expect(sent[0]!.subject).toBe('SSH certificate for Dev box and Build host expired at 2026-11-04 15:52 UTC')
+    expect(sent[0]!.subject).toMatch(/^Sign-in ran out: sign in again on /)
     expect(sent[0]!.markdown).toContain('Permission denied (publickey).')
     expect(turns).toHaveLength(0)
     expect((await alert.episode())?.expiredTold).toBe(true)
@@ -217,7 +232,7 @@ describe('the SSH certificate letter', () => {
     expect((await again.episode())?.labels).toEqual(['Cloud workstation'])
     expect(turns[0]!.text).toContain('Cloud workstation')
     expect(turns[0]!.text).not.toContain('Dev box')
-    expect(turns[0]!.text).toContain('Credential location: your Mac')
+    expect(turns[0]!.text).toContain('The SSH certificate on your Mac')
   })
 
   it('a restart neither sends it again nor forgets it', async () => {
@@ -290,17 +305,17 @@ describe('the SSH certificate letter', () => {
   })
 
   it('reads in Chinese for a Chinese letter language', () => {
-    const { subject } = SSH_CERT_EXPIRY.render('zh', { hosts: ['Dev box'], expiresAt: EXPIRES, now: EXPIRES - 2 * HOUR })
-    expect(subject).toBe('Dev box 的 SSH 证书将于 2026-11-04 15:52 UTC 过期')
-    expect(sshCertExpiredTurn('zh', { hosts: ['Dev box'], expiresAt: EXPIRES })).toContain('2026-11-04 15:52 UTC')
+    const { subject } = SSH_CERT_EXPIRY.render('zh', { hosts: ['Dev box'], owner: 'your Mac', expiresAt: EXPIRES, now: EXPIRES - 2 * HOUR, timeZone: 'America/Los_Angeles' })
+    expect(subject).toBe('\u4eca\u5929 7:52 \u767b\u5f55\u8fc7\u671f\uff0c\u8bf7\u5728\u4f60\u7684 Mac \u4e0a\u91cd\u65b0\u767b\u5f55\u4e00\u6b21')
+    expect(sshCertExpiredTurn('zh', { hosts: ['Dev box'], expiresAt: EXPIRES, timeZone: 'America/Los_Angeles' })).toContain('2026-11-04 07:52 PST')
   })
 
   it('a step in another script than the letter stands apart after a colon, and the generic step asks once', () => {
     // 2026-11-06 on prod: the user's English hint ran straight into the Chinese sentence.
     const withHint = SSH_CERT_EXPIRY.render('zh', { hosts: ['Dev box'], expiresAt: EXPIRES, now: EXPIRES - 2 * HOUR, hint: 'run your login command on this Mac.' }).markdown
-    expect(withHint).toContain('\u5b8c\u6210\uff1arun your login command on this Mac\u3002')
+    expect(withHint).toContain('**\uff1arun your login command on this Mac\uff08')
     const generic = SSH_CERT_EXPIRY.render('zh', { hosts: ['Dev box'], expiresAt: EXPIRES, now: EXPIRES - 2 * HOUR }).markdown
-    expect(generic).toContain('\uff1a\u91cd\u65b0\u767b\u5f55')
+    expect(generic).toContain('**\uff1a\u7eed\u671f')
     // "please" once, never "please ... please".
     expect(generic.split('\u8bf7').length - 1).toBe(1)
     expect(sshCertExpiredTurn('zh', { hosts: ['Dev box'], expiresAt: EXPIRES, hint: 'run your login command' })).toContain('\uff1arun your login command\u3002')

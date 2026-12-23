@@ -40,7 +40,7 @@ describe('certificate warning through the real inbox store', () => {
     expect(ep.openedAt).toBe(now)
     const first = await getLetter(ep.letterId)
     expect(first?.archived).toBe(false)
-    expect(first?.subject).toContain('expires at 2026-11-14 07:20 UTC')
+    expect(first?.subject).toMatch(/^Sign-in runs out .+: sign in again on /)
     expect(first?.body).toContain('Dev box')
     expect(first?.body).toContain('Build box')
     expect((await listLetters()).letters.map(l => l.id)).toEqual([ep.letterId])

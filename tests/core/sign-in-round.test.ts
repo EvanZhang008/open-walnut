@@ -15,7 +15,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
 import { sendLetterOnce, listLetters, getLetter, archiveAlertLetter } from '../../src/core/human-inbox/store.js'
 import { resolveCredentialAsk } from '../../src/core/human-inbox/credential-ask.js'
-import { inSignInRound, signInSubject, SIGN_IN_ROUND_MS } from '../../src/core/human-inbox/sign-in-round.js'
+import { inSignInRound, SIGN_IN_ROUND_MS } from '../../src/core/human-inbox/sign-in-round.js'
 import { readSignInPlaces } from '../../src/core/sign-in-places.js'
 import { openTaskSignInLetter } from '../../src/core/sign-in-ask.js'
 import type { CredentialKind } from '../../src/core/human-inbox/credential-ask.js'
@@ -115,24 +115,16 @@ describe('Walnut\'s own sign-in letter is titled by what it asks now', () => {
     const mac = await macWarning(soon)
     expect((await boxAsk(soon + HOUR, soon)).letter.id).toBe(mac.letter.id)
     const both = (await getLetter(mac.letter.id))!
-    expect(both.subject).toMatch(/^Sign in again on .+ and Cloud workstation \(the first runs out .+ UTC\)$/)
+    expect(both.subject).toMatch(/^Sign-in runs out as early as .+: sign in again on .+ and Cloud workstation(?: before bed)?$/)
     const d = done(soon)
     expect(await archiveAlertLetter({ letterId: mac.letter.id, opKey: d.ref }, d.opts)).toBe('narrowed')
     const left = (await getLetter(mac.letter.id))!
-    expect(left.subject).toMatch(/^Sign in again on Cloud workstation \(it runs out .+ UTC\)$/)
+    expect(left.subject).toMatch(/^Sign-in runs out .+: sign in again on Cloud workstation(?: before bed)?$/)
   })
   it('another sender\'s letter keeps the title its sender gave it', async () => {
     const recent = await oldLetter(Date.now() - HOUR)
     await macWarning(Date.now() + 3 * HOUR)
     expect((await getLetter(recent.letter.id))?.subject).toBe('Form 9: please run acmelogin on the Mac')
-  })
-  it('names an expiry only when it is ahead, in each letter language', () => {
-    const now = Date.UTC(2026, 11, 22, 16, 0)
-    const past = { host: 'cloudbox', kind: 'login' as const, expiresAt: now - HOUR }
-    expect(signInSubject('en', past, () => 'Cloud workstation', now)).toBe('Sign in again on Cloud workstation')
-    expect(signInSubject('en', { ...past, also: [{ host: 'boxb', kind: 'login', expiresAt: now + HOUR }] }, (h) => h, now)).toBe('Sign in again on cloudbox and boxb')
-    expect(signInSubject('en', { ...past, expiresAt: 1.8e18 }, () => 'Cloud workstation', now)).toBe('Sign in again on Cloud workstation')
-    expect(signInSubject('zh', { ...past, expiresAt: now + HOUR }, () => 'Cloud workstation', now)).toBe('\u8bf7\u91cd\u65b0\u767b\u5f55\uff1aCloud workstation\uff082026-12-22 17:00 UTC \u8fc7\u671f\uff09')
   })
 })
 

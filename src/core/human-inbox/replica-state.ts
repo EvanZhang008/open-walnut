@@ -522,7 +522,7 @@ async function mirrorSource(kind: 'inbox' | 'inbox-bodies'): Promise<{ dir: stri
  * bodies dir): the companion's copy once it holds the Mac's letter bodies, so the
  * folder git sync wrote is never read beside it; else this box's own (on the Mac and
  * a host replica that is the live inbox; on a companion before its first bodies
- * round, the files git sync wrote: a body is write-once, and the body route checks
+ * round, the files git sync wrote: a body is written once or again at another size, and the body route checks
  * its size against the one the Mac recorded).
  */
 export async function bodySourceDir(): Promise<string> {
