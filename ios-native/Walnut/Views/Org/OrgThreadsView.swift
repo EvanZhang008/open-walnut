@@ -1954,7 +1954,9 @@ struct OrgThreadCard: View {
                     }
                 }
             if keysBelow, let line = fieldLine {
-                Text(line).font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("org.thread.fieldLine")
+                // It may quote the agent: its question, or the first words of its reply.
+                Text(MarkdownParser.inline(line)).font(.caption).foregroundStyle(.secondary)
+                    .handlingFilePathLinks().accessibilityIdentifier("org.thread.fieldLine")
             }
         }
         Group { if keysBelow { lastRow } else { tools } }

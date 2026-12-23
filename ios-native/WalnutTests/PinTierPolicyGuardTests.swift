@@ -10,6 +10,8 @@ final class PinTierPolicyGuardTests: XCTestCase {
         let file: String
         let number: Int
         let text: String
+        /// On a `case` line, the line of the `switch` it belongs to.
+        var switchLine = ""
     }
 
     private var appRoot: URL {
@@ -28,13 +30,24 @@ final class PinTierPolicyGuardTests: XCTestCase {
             let rel = String(url.path.dropFirst(root.path.count + 1))
             if rel.hasPrefix("Demo/") || rel.hasSuffix("PinTierPolicy.swift") { continue }
             let source = try String(contentsOf: url, encoding: .utf8)
-            for (index, text) in source.components(separatedBy: "\n").enumerated() {
-                let trimmed = text.trimmingCharacters(in: .whitespaces)
-                if trimmed.hasPrefix("//") { continue }
-                lines.append(Line(file: rel, number: index + 1, text: text))
-            }
+            lines += codeLines(of: source, file: rel)
         }
         XCTAssertGreaterThan(lines.count, 1000, "the scan found the app sources")
+        return lines
+    }
+
+    private func codeLines(of source: String, file: String) -> [Line] {
+        // A case stands at the indent of its switch, so a nested switch never answers for the outer one.
+        var switches: [Int: String] = [:]
+        var lines: [Line] = []
+        for (index, text) in source.components(separatedBy: "\n").enumerated() {
+            let trimmed = text.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("//") { continue }
+            let indent = text.prefix { $0 == " " }.count
+            if text.contains("switch ") { switches[indent] = trimmed }
+            let isCase = trimmed.hasPrefix("case ")
+            lines.append(Line(file: file, number: index + 1, text: text, switchLine: isCase ? switches[indent] ?? "" : ""))
+        }
         return lines
     }
 
@@ -73,12 +86,35 @@ final class PinTierPolicyGuardTests: XCTestCase {
     /// A switch on a tier id that names Backlog or Wait is a second fold beside
     /// `PinTierPolicy.displayTier`, or a label the board no longer draws.
     func testNoCodeSwitchesOnARetiredTierOutsideThePolicy() throws {
-        let hits = offenders(try codeLines()) { text in
+        XCTAssertEqual(retiredTierCases(try codeLines()), [], "fold a retired tier with PinTierPolicy.displayTier")
+    }
+
+    private func retiredTierCases(_ lines: [Line]) -> [String] {
+        // The server's status of a thread (`status5`) has a "wait" of its own, which is no tier.
+        offenders(lines.filter { !$0.switchLine.contains(".status5") }) { text in
             // TaskPriority's own decode keeps its "backlog" priority.
             (text.contains("case \"wait\"") || text.contains("case \"backlog\""))
                 && !text.contains("self = .backlog")
         }
-        XCTAssertEqual(hits, [], "fold a retired tier with PinTierPolicy.displayTier")
+    }
+
+    func testAThreadStatusIsNoTierAndATierBesideItStillFails() {
+        let source = """
+        switch thread.status5?.thread {
+        case "wait": return .waiting
+        default: break
+        }
+        switch task.focusTier {
+        case "focus":
+            switch thread.status5?.thread {
+            case "wait": return 1
+            default: return 2
+            }
+        case "wait": return 3
+        default: return 4
+        }
+        """
+        XCTAssertEqual(retiredTierCases(codeLines(of: source, file: "New.swift")), ["New.swift:11: case \"wait\": return 3"])
     }
 
     /// Unpinning is a tap on the checked tier, never a token or an option of its own.

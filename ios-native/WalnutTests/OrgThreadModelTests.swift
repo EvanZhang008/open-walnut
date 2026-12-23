@@ -148,8 +148,8 @@ final class OrgThreadModelTests: XCTestCase {
     func testSectionsOrderNewestFirstWithWatchingBeside() throws {
         let threads = [
             // Placed by when it last had something new, never by its last write.
-            try t("old", state: "needs", updated: "2026-11-04T11:30:00Z", extra: #","changedAt":"2026-11-04T08:00:00Z"#),
-            try t("new", state: "answered", updated: "2026-11-04T11:00:00Z", extra: #","changedAt":"2026-11-04T11:00:00Z"#),
+            try t("old", state: "needs", updated: "2026-11-04T11:30:00Z", extra: #","changedAt":"2026-11-04T08:00:00Z""#),
+            try t("new", state: "answered", updated: "2026-11-04T11:00:00Z", extra: #","changedAt":"2026-11-04T11:00:00Z""#),
             // Watched (by an older server's `pinned` too): in Watching AND in its own section.
             try t("pin", state: "working", updated: "2026-11-04T07:00:00Z", extra: #","pinned":{"at":"2026-11-04T07:30:00Z"}"#),
             try t("eye", state: "answered", updated: "2026-11-04T10:00:00Z", extra: #","changedAt":"2026-11-04T10:00:00Z","watched":{"at":"2026-11-04T07:00:00Z","by":"human"}"#),
@@ -401,10 +401,10 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(OrgThreadModel.openGroups + folded, OrgThreadModel.Group.allCases, "each group open or folded, once, in order")
         // The open cards go under their head: Needs you first, the rest under Done, each in its own order.
         let list = [
-            try t("th-000041", state: "answered", updated: "2026-11-04T11:00:00Z", extra: #","changedAt":"2026-11-04T11:00:00Z"#),
-            try t("th-000042", state: "needs", updated: "2026-11-04T10:30:00Z", extra: #","changedAt":"2026-11-04T10:30:00Z"#),
-            try t("th-000043", state: "answered", updated: "2026-11-04T10:00:00Z", messages: answeredOnce, extra: #","changedAt":"2026-11-04T10:00:00Z"#),
-            try t("th-000044", state: "needs", updated: "2026-11-04T09:30:00Z", extra: #","changedAt":"2026-11-04T09:30:00Z"#),
+            try t("th-000041", state: "answered", updated: "2026-11-04T11:00:00Z", extra: #","changedAt":"2026-11-04T11:00:00Z""#),
+            try t("th-000042", state: "needs", updated: "2026-11-04T10:30:00Z", extra: #","changedAt":"2026-11-04T10:30:00Z""#),
+            try t("th-000043", state: "answered", updated: "2026-11-04T10:00:00Z", messages: answeredOnce, extra: #","changedAt":"2026-11-04T10:00:00Z""#),
+            try t("th-000044", state: "needs", updated: "2026-11-04T09:30:00Z", extra: #","changedAt":"2026-11-04T09:30:00Z""#),
         ]
         let s = OrgThreadModel.sections(list, now: Self.now), open = s.open
         XCTAssertEqual(OrgThreadModel.openCards(.needs, in: s, now: Self.now).map(\.id), ["th-000042", "th-000044"])

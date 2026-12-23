@@ -347,6 +347,8 @@ final class LetterAgentTextTests: XCTestCase {
             "Talk/TalkSetupView.swift|text": "the user's own unsent voice words (talk.outbox entry.text)",
             "Views/Org/OrgThreadBoxViews.swift|foot":
                 "a box's time line (OrgThreadBoxes.foot): its times and Walnut's own words, never the box's text",
+            "Views/Org/OrgKeysBelowViews.swift|time":
+                "that same time line beside a conversation's status, or Walnut's own \"Writing\"",
         ]
         let hits = AgentTextTaint().plainSites(try appSources())
         for hit in hits where allowed[hit.key] == nil {
