@@ -176,6 +176,7 @@ describe('no other way out of the chat (guard)', () => {
       'src/providers/claude-code-session.ts': 'the error text of a failed turn',
       'src/providers/session-server-client.ts': 'passes the event on',
       'src/web/session-event-sse.ts': 'a tool\'s result; the turn\'s end carries no text',
+      'src/core/sessions/delivery-ledger.ts': 'the error text of a failed turn',
       'src/core/sessions/endpoint-wait.ts': 'the error text of a failed turn',
       'src/core/sessions/context-full-recovery.ts': 'the error text of a failed turn',
       'src/core/session-auto-continue.ts': 'the error text of a failed turn',
