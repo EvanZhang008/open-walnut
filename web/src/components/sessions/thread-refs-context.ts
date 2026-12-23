@@ -7,6 +7,9 @@ import { createContext, type ReactNode } from 'react';
 /** Open a thread right here, under the message the click was in (ChatThreadRefs.tsx); null: no chat row takes it. */
 export const ThreadInPlaceContext = createContext<((threadId: string) => void) | null>(null);
 
+/** What the chat card around a decision drawn alone says already: its words, `asked` where they asked for a decision (`at`: when its turn ended, on the thread that asks now), and `onSays`, told whether the decision's box says them now in words written since. */
+export interface DecisionOnly { said: string; asked?: { at?: string }; onSays?: (says: boolean) => void }
+
 /** One thread's whole card drawn away from its own list (org/ThreadRefCard.tsx). */
 export interface ThreadRefCardProps {
   /** The task whose surface shows it ('': none known), and the task that owns the thread. */
@@ -21,7 +24,7 @@ export interface ThreadRefCardProps {
    * Its decision alone: the question, its choices and its field, as its card draws them, for a card in the
    * chat (sessions/chat-thread-card.tsx) that says the thread's name and `said` already. Nothing once it asks none.
    */
-  decisionOnly?: { said: string };
+  decisionOnly?: DecisionOnly;
   /** The place's own key, at the end of the line that names the task. */
   end?: ReactNode;
 }

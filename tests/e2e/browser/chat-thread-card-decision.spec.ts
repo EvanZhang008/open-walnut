@@ -30,13 +30,16 @@ const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOStrin
 const REPLY_AT = at(20)
 const FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
 const QUESTION = 'CD_Q From which day does the winter price start?'
+// The ask written again since the reply: the card says it once, as it stands now.
+const PRICE_NOW = 'CD_PNOW Last year it started on the first of November; two guests found that early, and one left.'
 const PRICE_WORDS = 'CD_PRICE Last year it started on the first of November, and two guests asked why so early.'
 const FENCE_WORDS = 'CD_FENCE The fence is painted; both gates close.'
 const ROOF_WORDS = 'CD_ROOF The roof leaks over the shed door.'
+const ROOF_NOW = 'CD_NOW The gutter hangs loose; a roofer can come on Monday.'
 const ROOF_Q = 'CD_ROOFQ Do we mend the roof or cover it?'
 const LIGHT = 'CD_LIGHT The price list is still being checked.'
 const CHOICES = ['1 November', '15 November', '1 December']
-const endOf = (id: string) => `<walnut-card thread="${id}" state="${id === FENCE ? 'answered' : 'needs'}" latest="Filed"/>`
+const endOf = (id: string) => `<walnut-card thread="${id}" state="${id === FENCE ? 'answered' : `needs" ask="${QUESTION}" options="1 November; 15 November`}" latest="Filed"/>`
 const PARTS: Array<[string, string]> = [[PRICE, PRICE_WORDS], [FENCE, FENCE_WORDS], [OLD, ROOF_WORDS]]
 const RAW = PARTS.map(([id, words]) => [cardOpenLine(id), words, endOf(id)].join('\n')).join('\n\n')
 // A newer row of the price's thread that only says the work goes on: one light line, which takes no decision off the card above it.
@@ -60,10 +63,10 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   const thread = (id: string, title: string, words: string, more: object) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', reply: words, replyAt: FILED_AT, createdAt: at(60), updatedAt: FILED_AT, messages: [{ id: `tm-${id.slice(3, -2)}${id.slice(-2)}`, at: at(60), text: 'CD_OLD a question from before', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(50), answer: { text: 'CD_OLD an answer from before', at: at(59), sid: MOCK_SESSION_ID } }], ...more })
   writeLeadThreads(walnutHome, lead.task, [
-    thread(PRICE, 'Winter price', PRICE_WORDS, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
+    thread(PRICE, 'Winter price', PRICE_NOW, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
     thread(FENCE, 'Fence', FENCE_WORDS, {}),
     thread(OLD, 'Old roof', ROOF_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
-    thread(ROOF, 'Roof', ROOF_WORDS, { state: 'needs', ask: ROOF_Q, askId: 'ak-00000000ce04', needsAt: FILED_AT, options: [{ id: 'o-0', label: 'Mend it' }, { id: 'o-1', label: 'Cover it' }] }),
+    thread(ROOF, 'Roof', ROOF_NOW, { state: 'needs', ask: ROOF_Q, askId: 'ak-00000000ce04', needsAt: FILED_AT, options: [{ id: 'o-0', label: 'Mend it' }, { id: 'o-1', label: 'Cover it' }] }),
   ])
 })
 
@@ -97,7 +100,8 @@ test('a card that waits on his decision asks it with its choices, and never an A
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: `${SHOTS}/1-asks.png` })
   // Its words once, its title once, and no key that would put the question away unanswered.
-  await expect(price.getByText(PRICE_WORDS).filter({ visible: true })).toHaveCount(1)
+  await expect(price.getByText(PRICE_NOW).filter({ visible: true })).toHaveCount(1)
+  await expect(price.getByText(PRICE_WORDS)).toHaveCount(0)
   await expect(price.getByText(QUESTION).filter({ visible: true })).toHaveCount(1)
   await expect(price.getByTestId('org-thread-description-add').filter({ visible: true })).toHaveCount(1)
   await expect(price.getByText(`Winter price ${STAMP}`).filter({ visible: true })).toHaveCount(1)
@@ -109,6 +113,9 @@ test('a card that waits on his decision asks it with its choices, and never an A
   // A card whose thread was merged asks what the thread it went into asks.
   await expect(roof.getByTestId('org-thread-decision-question')).toContainText(ROOF_Q)
   await expect(roof.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(2)
+  await expect(roof.getByText(ROOF_NOW).filter({ visible: true })).toHaveCount(1)
+  // Another ask than the card's: its own words stay.
+  await expect(roof.getByText(ROOF_WORDS).filter({ visible: true })).toHaveCount(1)
   // Nothing to decide: as before.
   await expect(fence.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(fence.getByTestId('org-answer-option')).toHaveCount(0)
@@ -121,6 +128,8 @@ test('a card that waits on his decision asks it with its choices, and never an A
   })
   await price.getByTestId('org-answer-option').filter({ hasText: '1 December' }).click()
   await expect(price).toContainText('Chose 1 December', { timeout: 20_000 })
+  // Chosen: the card's words are there again, or the thread's; never neither.
+  await expect.poll(() => price.getByText(/CD_PRICE|CD_PNOW/).filter({ visible: true }).count()).toBe(1)
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: `${SHOTS}/2-chose.png` })
   // One message went into this chat's session, on this thread, saying his choice.

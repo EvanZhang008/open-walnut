@@ -22,7 +22,7 @@ import { useTaskTitle } from '@/components/transfer/TransferLinks';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { STAY_LIVE } from '@/utils/stay-live';
-import type { ThreadRefCardProps } from '@/components/sessions/thread-refs-context';
+import type { DecisionOnly, ThreadRefCardProps } from '@/components/sessions/thread-refs-context';
 import { THREAD_LOADING, THREAD_NOT_LISTED, THREAD_NOT_READ } from '@/components/sessions/thread-refs-model';
 import { SessionCardStream } from './card-stream-provider';
 import { ThreadItem } from './OrgThreads';
@@ -46,18 +46,18 @@ function stayingState(listed: OrgThreadsState): OrgThreadsState {
 /** With the words the owner's session is writing on it now, as its own Threads list shows them. */
 export function ThreadRefCard(props: ThreadRefCardProps) {
   const owner = useStoreTask(props.node);
-  return <SessionCardStream sessionId={owner ? resolveTaskSessionId(owner) : null}>{props.decisionOnly ? <DecisionCard {...props} said={props.decisionOnly.said} /> : <RefCard {...props} />}</SessionCardStream>;
+  return <SessionCardStream sessionId={owner ? resolveTaskSessionId(owner) : null}>{props.decisionOnly ? <DecisionCard {...props} only={props.decisionOnly} /> : <RefCard {...props} />}</SessionCardStream>;
 }
 
 /** His choice greys it where it stands, saying what he chose, as in a list (useAckStay); then it is gone, and the chat card is the one it was. */
-function DecisionCard({ viewer, node, id, below, said }: ThreadRefCardProps & { said: string }) {
+function DecisionCard({ viewer, node, id, below, only }: ThreadRefCardProps & { only: DecisionOnly }) {
   const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node });
   const all = state.threads;
   const t = all?.find((x) => x.id === id && !x.owner);
   const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });
   if (!t) return state.error && !all ? <UnavailableState size="row" title={THREAD_NOT_READ} /> : null;
   if (!offersDecision(t) && !greyed.stays.has(t.id)) return null;
-  return provide(<ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={followUp} now={now} tasks={tasks} said={said} />);
+  return provide(<ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={followUp} now={now} tasks={tasks} {...only} />);
 }
 
 /** What a card of `node`'s thread `t` needs away from its list: its task, its tasks, and where his words go. */

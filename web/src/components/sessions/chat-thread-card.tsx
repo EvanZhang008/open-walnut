@@ -289,6 +289,10 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const asksIt = !!t && boxed && !!Decision && !light && !rowStreaming && !cardsDrawn.newer.some((c) => !c.light) && !(at.id !== piece.thread && rowCards?.split(' ').includes(at.id));
   const decides = asksIt && offersDecision(t) && !t.askedIn;
   const [decided, setDecided] = useState(false);
+  // Its decision's box says these words, as they were written again since.
+  const [boxSays, setBoxSays] = useState(false);
+  // An end line that does not read says no state: only the same question opening both tells then (same-ask.ts).
+  const asked = piece.tag && piece.tag.state !== 'needs' ? null : piece.tag && at.id === piece.thread ? { at: turnAt ?? rowAt } : {};
   if (decides && !decided) setDecided(true);
   // Nor under a light row of its thread while it asks, or says what he chose.
   const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing || (asksIt && (decides || decided)));
@@ -363,11 +367,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
         {said && <div className="org-thread-box-label" data-testid="chat-thread-card-conversation"><ConversationWord {...said} now={now} /></div>}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
-          {drawnWords && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
+          {drawnWords && !boxSays && <RichMarkdown text={drawnWords} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
         {t && host && <TaskChips t={t} state={state} node={host.chat} />}
         {reply.sent}
-        {decided && asksIt && t && Decision && host?.chat && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly={{ said: words }} />}
+        {decided && asksIt && t && Decision && host?.chat && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly={{ said: words, ...(asked ? { asked } : {}), onSays: setBoxSays }} />}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {(boxAck || grey?.seat === 'foot' || ((failed || markFailed) && !line) || (!line && replyKey)) && (
           <div className="org-thread-entry-meta chat-thread-card-foot">
