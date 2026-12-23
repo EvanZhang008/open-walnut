@@ -6146,20 +6146,23 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 /* ── "+" attach menu (Claude-style) ── */
+/* The key is the box's 28 px circle (input-box.css, "The keys"). Its group keeps the 34 px place
+   the key had, so the row under the text and the keys beside it stand where they stood. */
 .chat-plus-group {
   position: relative;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
 }
 .chat-plus-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
   background: transparent;
   border: none;
-  border-radius: 50%;
   color: var(--fg-secondary);
   cursor: pointer;
   transition: color 0.15s, background 0.15s;

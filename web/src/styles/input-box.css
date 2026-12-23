@@ -118,8 +118,10 @@
 
 /* ── The keys ── */
 /* The box's own keys only (its controls row, its tools, a key straight in it): never a mic in
-   a band the box holds, such as a session note's heading (globals.css .session-notes-heading-actions). */
-.wn-input :is(.chat-input-controls, .chat-input-compact-actions, .answer-box-tools) :is(.mic-btn, .picture-attach),
+   a band the box holds, such as a session note's heading (globals.css .session-notes-heading-actions).
+   The message box's "+" (its attach menu, .chat-plus-btn) is one of them: until 2026-12-23 it was a
+   34 px circle of its own beside the 28 px mic and send. */
+.wn-input :is(.chat-input-controls, .chat-input-compact-actions, .answer-box-tools) :is(.mic-btn, .picture-attach, .chat-plus-btn),
 .wn-input > :is(.mic-btn, .picture-attach),
 .wn-input > .box-mic .mic-btn,
 .wn-field > .box-mic .mic-btn,
@@ -131,7 +133,7 @@
   padding: 0;
   border-radius: var(--input-key-radius);
 }
-.wn-input :is(.chat-input-controls, .chat-input-compact-actions, .answer-box-tools) :is(.mic-btn, .picture-attach):hover:not(:disabled),
+.wn-input :is(.chat-input-controls, .chat-input-compact-actions, .answer-box-tools) :is(.mic-btn, .picture-attach, .chat-plus-btn):hover:not(:disabled),
 .wn-input > :is(.mic-btn, .picture-attach):hover:not(:disabled),
 .wn-input > .box-mic .mic-btn:hover:not(:disabled),
 .wn-field > .box-mic .mic-btn:hover:not(:disabled),
@@ -176,7 +178,7 @@
    so a key never fills the box from edge to edge; in the app shell and in a phone layer
    portalled out of it (2026-12-22: a letter's reply box in its reader drew 44 px circles). */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  :is(.app-shell-navigation, .is-phone-layer) .wn-input :is(.chat-input-controls, .chat-input-compact-actions, .answer-box-tools) :is(.mic-btn, .picture-attach),
+  :is(.app-shell-navigation, .is-phone-layer) .wn-input :is(.chat-input-controls, .chat-input-compact-actions, .answer-box-tools) :is(.mic-btn, .picture-attach, .chat-plus-btn),
   :is(.app-shell-navigation, .is-phone-layer) .wn-input > :is(.mic-btn, .picture-attach),
   :is(.app-shell-navigation, .is-phone-layer) .wn-input > .box-mic .mic-btn,
   :is(.app-shell-navigation, .is-phone-layer) .wn-field > .box-mic .mic-btn,
