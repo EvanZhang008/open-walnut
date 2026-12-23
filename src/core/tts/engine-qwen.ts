@@ -78,6 +78,8 @@ export interface QwenTtsConfig {
   deadlineMs?: (text: string) => number;
   firstAudioMs?: number;
   budgetMs?: number;
+  /** The clock the model's sleep is judged by. */
+  now?: () => number;
   startupTimeoutMs?: number;
   idleTtlMs?: number;
 }
@@ -163,6 +165,7 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
   let lost = false;
   // When the daemon last did something for this engine: its model may sleep once that is a while ago (0: not known, an adopted one).
   let usedAt = 0;
+  const now = cfg.now ?? Date.now;
   let waking: Promise<void> | null = null;
 
   /** Start (or join) the daemon in the background; the error is kept for the status line. */
@@ -181,10 +184,10 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
    * with the daemon shows on the piece itself.
    */
   function awake(port: number): Promise<void> {
-    if (Date.now() - usedAt < idleTtlMs / 2) return Promise.resolve();
+    if (now() - usedAt < idleTtlMs / 2) return Promise.resolve();
     waking ??= fetch(`http://127.0.0.1:${port}/wake`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(cfg.loadWaitMs ?? QWEN_LOAD_WAIT_MS),
-    }).then((res) => { if (res.ok) usedAt = Date.now(); void res.body?.cancel(); }, () => {}).finally(() => { waking = null; });
+    }).then((res) => { if (res.ok) usedAt = now(); void res.body?.cancel(); }, () => {}).finally(() => { waking = null; });
     return waking;
   }
 
@@ -293,7 +296,7 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
       if (!res.ok) throw await refusal(res);
       bytes = await res.arrayBuffer();
       lost = false;
-      usedAt = Date.now();
+      usedAt = now();
     } catch (err) {
       throw brokeOff(err, req, port);
     } finally {
@@ -372,7 +375,7 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
         clearTimeout(late);
       }
       lost = false;
-      usedAt = Date.now();
+      usedAt = now();
       if (req.signal?.aborted) throw new TtsError('The voice request was cancelled', 499, 'tts_failed');
       req.signal?.addEventListener('abort', gone, { once: true });
       const head = first;
