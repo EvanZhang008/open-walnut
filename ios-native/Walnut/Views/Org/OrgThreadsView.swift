@@ -506,7 +506,7 @@ struct OrgThreadsView: View {
         }
         .onChange(of: hides, initial: true) { _, hidden in
             if !hidden { cardsShown = true }
-            if hidden { leaves.clear(); ackStays.clear(); drawnOpen.clear(); ackFading = []; ackFadingBoxes = []; ackQuietBoxes = [] }
+            if hidden { leaves.clear(); ackStays.clear(); drawnOpen.startOver(); ackFading = []; ackFadingBoxes = []; ackQuietBoxes = [] }
         }
         // A card gone from an open group stands as a grey box for a moment (OrgLeaveGhost.swift).
         .onChange(of: leaveMotion ? leaveLists(sections, now: now) : [:], initial: true) { _, new in
@@ -546,6 +546,8 @@ struct OrgThreadsView: View {
             let late = Date().timeIntervalSince(end) > 1
             await releaseAckStays(animated: !late && !reduceMotion)
         }
+        // The phone's last copy may show as unread what he read elsewhere: the first read says what is.
+        .onChange(of: store.fromCache) { was, now in if was, !now { drawnOpen.startOver(keeping: Set(ackStays.stays.keys)) } }
         // R5: back in the app, the list is in its true order again (he was away).
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { feed.left() }
@@ -675,7 +677,8 @@ struct OrgThreadsView: View {
         // Drawn again only when what it shows changed (`OrgThreadCardEquality.swift`).
         .equatable()
         // Fading as the timer ends (greyed, its controls take no touch: `OrgAckStayHidden`).
-        .opacity(ackFading.contains(t.id) ? 0 : 1)
+        // A copy in Watching stays there when the timer ends: only its grey goes.
+        .opacity(ackFading.contains(t.id) && !compact ? 0 : 1)
         .modifier(ThreadsOnlyPlaceMark(places: flightPlaces, threadId: t.id))
         // Where it was laid out and the dot of new cards waiting beside it. A copy (Watching's) is a
         // row under its own key; a card's grey box is the card's row (a card is never drawn twice).
@@ -1678,6 +1681,9 @@ struct OrgThreadCard: View {
             }
         }
         .onChange(of: opensAt) { _, at in if at != nil { opened = nil } }
+        // It asks him again: his fold was of what it said before, and his next press folds nothing.
+        .onChange(of: folds(status)) { _, folds in if !folds, opened == false { opened = nil } }
+        .onChange(of: drawnOpen.cleared) { if drawnOpen.putAway.contains(t.id) { opened = nil } }
         // The card before it greyed whole after his Acknowledge: the reader's focus comes here.
         .onChange(of: focusCard) { _, key in if let key, key.hasPrefix("\(thread.id)#") { titleFocus = true } }
     }
@@ -1687,9 +1693,8 @@ struct OrgThreadCard: View {
     /// It is one line: it folds, he did not open it, no push or link asked for it, and it was not drawn
     /// whole here before (his press only greys it).
     private func isLine(_ status: OrgKeysBelow.Status?) -> Bool {
-        let own = opened ?? (startsOpen ? true : nil)
-        guard keysBelow, !compact else { return folds(status) && !(own ?? false) }
-        return drawnOpen.isLine(t.id, folds: folds(status), own: own)
+        guard keysBelow, !compact else { return folds(status) && !(opened ?? startsOpen) }
+        return drawnOpen.isLine(t.id, folds: folds(status), own: opened, asked: startsOpen)
     }
 
     /// It asks nothing of him.

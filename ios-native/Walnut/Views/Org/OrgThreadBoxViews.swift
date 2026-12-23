@@ -86,7 +86,7 @@ struct OrgThreadBoxStack: View {
             !stayed && !stayedBoxes.contains(OrgAckStay.stayKey(b))
                 && OrgKeysBelow.quiet(b, status: OrgKeysBelow.status(b, earlier: false, closed: below.closed, served: thread.status5?.boxes))
         }
-        return drawnOpen.draw(thread.id, open: boxes.open.map(\.key), earlier: boxes.earlier.map(\.key), newest: boxes.newestRead?.key, quiet: Set(quiet.map(\.key)))
+        return drawnOpen.draw(thread.id, open: ([boxes.decision].compactMap { $0 } + boxes.open).map(\.key), earlier: boxes.earlier.map(\.key), newest: boxes.newestRead?.key, quiet: Set(quiet.map(\.key)))
     }
 
     /// He pressed a box's Acknowledge: it turns grey, holds and leaves.
@@ -599,7 +599,8 @@ struct OrgThreadBoxRow: View {
     private func belowStatus(_ k: OrgBoxBelow, timed: Bool = true) -> some View {
         // His own words carry the time above them; the node's own words have it here.
         let time = timed && box.messages.isEmpty ? OrgThreadBoxes.foot(box, earlier: true, state: thread.state) { orgBoxClock($0, now: now) } : nil
-        if boxStayed || stayed {
+        // On a card greyed whole a question of his still at work says so.
+        if boxStayed || (stayed && status(k) != .wip) {
             // A decision he answered: his choice is marked among its choices; words he typed say "Replied".
             if box.kind == .decision {
                 let replied = choseWord == OrgAckStay.repliedWord

@@ -91,6 +91,10 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertTrue(d.isLine("th-1", folds: true, own: false), "his own fold does")
         XCTAssertTrue(d.isLine("th-1", folds: true, own: nil), "and is kept when the card is made again")
         XCTAssertTrue(d.isLine("th-2", folds: true, own: nil), "read before the page drew it")
+        XCTAssertFalse(d.isLine("th-2", folds: true, own: true), "his Show opens it")
+        XCTAssertTrue(d.isLine("th-2", folds: true, own: nil), "which only the card he pressed it on keeps")
+        XCTAssertFalse(d.isLine("th-4", folds: true, own: nil, asked: true), "a push asked for it")
+        XCTAssertFalse(d.isLine("th-4", folds: true, own: nil), "and it stays once that is spent")
 
         var b = d.draw("th-1", open: ["a", "b"], earlier: ["old"], newest: nil, quiet: ["b"])
         XCTAssertEqual(b, .init(lines: ["b"], shown: ["a", "b"]))
@@ -101,9 +105,13 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(d.draw("th-3", open: [], earlier: ["x", "y"], newest: "y", quiet: []).shown, ["y"], "nothing open: its newest")
 
         d.clear(["th-1"])
+        XCTAssertEqual(d.putAway, ["th-1"])
         XCTAssertTrue(d.isLine("th-1", folds: true, own: nil), "his Clear all folds it")
         XCTAssertEqual(d.draw("th-1", open: ["c"], earlier: ["a", "b"], newest: nil, quiet: []).shown, ["c"])
         XCTAssertEqual(d.draw("th-3", open: ["z"], earlier: ["x", "y"], newest: nil, quiet: []).shown, ["y", "z"], "no other card's")
+        d.startOver(keeping: ["th-3"])
+        XCTAssertTrue(d.isLine("th-4", folds: true, own: nil), "the page is drawn anew")
+        XCTAssertEqual(d.draw("th-3", open: ["z"], earlier: ["x", "y"], newest: nil, quiet: []).shown, ["y", "z"], "but for the one he acts on")
     }
 
     func testAReadConversationStandsWhereItsTimePutsIt() {

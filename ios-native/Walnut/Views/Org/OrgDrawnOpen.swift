@@ -14,14 +14,17 @@ final class OrgDrawnOpen {
 
     /// Moves when what was drawn is let go, so the cards kept from an earlier draw are drawn again.
     private(set) var cleared = 0
+    /// The cards his last Clear all put away: his own Show of one ends with it.
+    @ObservationIgnored private(set) var putAway: Set<String> = []
     @ObservationIgnored private var open: Set<String> = []
     @ObservationIgnored private var boxes: [String: Boxes] = [:]
 
-    /// Whether card `id` is one line now. `folds`: it asks nothing of him; `own`: he opened (true) or folded it.
-    func isLine(_ id: String, folds: Bool, own: Bool?) -> Bool {
+    /// Whether card `id` is one line now. `folds`: it asks nothing of him; `own`: he opened (true) or
+    /// folded it; `asked`: a push or a link brought him to it. His own Show is kept by the card, not here.
+    func isLine(_ id: String, folds: Bool, own: Bool?, asked: Bool = false) -> Bool {
         _ = cleared
-        let line = folds && !(own ?? open.contains(id))
-        if line { open.remove(id) } else { open.insert(id) }
+        let line = folds && !(own ?? (asked || open.contains(id)))
+        if line { open.remove(id) } else if own != true { open.insert(id) }
         return line
     }
 
@@ -48,16 +51,20 @@ final class OrgDrawnOpen {
         return out
     }
 
-    /// His Clear all, or the page drawn anew (`ids` nil: every card).
-    func clear(_ ids: Set<String>? = nil) {
-        guard !open.isEmpty || !boxes.isEmpty else { return }
-        if let ids {
-            open.subtract(ids)
-            for id in ids { boxes[id] = nil }
-        } else {
-            open = []
-            boxes = [:]
-        }
+    /// His Clear all put `ids` away.
+    func clear(_ ids: Set<String>) {
+        putAway = ids
+        open.subtract(ids)
+        for id in ids { boxes[id] = nil }
+        cleared += 1
+    }
+
+    /// The page is drawn anew, but for the cards he acts on now (`keeping`).
+    func startOver(keeping: Set<String> = []) {
+        guard !open.isSubset(of: keeping) || !boxes.keys.allSatisfy(keeping.contains) else { return }
+        putAway = []
+        open.formIntersection(keeping)
+        boxes = boxes.filter { keeping.contains($0.key) }
         cleared += 1
     }
 }

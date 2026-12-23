@@ -406,12 +406,18 @@ final class ThreadKeysBelowUITests: XCTestCase {
         fold.tap()
         XCTAssertTrue(line.waitForExistence(timeout: 8), "his own fold did not fold it")
         shot(app, "2-folded-by-him")
+        undo.tap()
+        XCTAssertTrue(poll { ack.exists }, "Undo on its line did not bring the card back")
+        XCTAssertTrue(bringIntoSight(app, ack), "Acknowledge is not in sight again")
+        ack.tap()
+        XCTAssertTrue(poll { !self.labels(app, Self.garden, "org.thread.acked").isEmpty }, "it does not say he acknowledged it again")
+        XCTAssertFalse(line.waitForExistence(timeout: 3), "the fold he took back came again with his press")
+        XCTAssertTrue(bringIntoSight(app, fold), "no way to fold it himself")
+        fold.tap()
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "his own fold did not fold it")
         line.tap()
         XCTAssertTrue(poll { !line.exists }, "Show did not open it")
-        XCTAssertTrue(bringIntoSight(app, undo), "no Undo in sight")
-        undo.tap()
-        XCTAssertTrue(poll { ack.exists }, "Undo did not bring the card back")
-        shot(app, "3-undone")
+        shot(app, "3-shown-by-him")
     }
 
     /// A card with no Description offers one; his words are saved under its name, folded, and open whole.
