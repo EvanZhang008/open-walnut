@@ -6789,7 +6789,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 .mic-history-alt-engine {
   flex-shrink: 0;
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -9364,10 +9364,6 @@ body.walnut-dragging {
   user-select: none;
 }
 
-.todo-pinned-sub-chevron {
-  font-size: 8px;
-}
-
 .todo-pinned-sublabel-icon {
   font-size: 9px;
   line-height: 1;
@@ -9379,12 +9375,6 @@ body.walnut-dragging {
   color: var(--fg-muted);
   text-transform: uppercase;
   letter-spacing: 0.03em;
-}
-
-.todo-pinned-sublabel-count {
-  font-size: 9px;
-  color: var(--fg-muted);
-  opacity: 0.7;
 }
 
 /* Tier header "+" → a draft session pinned to that tier (R8). Same control and
@@ -10466,7 +10456,7 @@ body.walnut-dragging {
 }
 
 .copyable-id-label {
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--fg-muted);
@@ -11986,12 +11976,6 @@ body.walnut-dragging {
 .tier-separator-sortable { touch-action: none; }
 
 
-.todo-group-arrow {
-  font-size: 9px;
-  width: 12px;
-  flex-shrink: 0;
-}
-
 .todo-group-count {
   flex-shrink: 0;
 }
@@ -13016,11 +13000,6 @@ html .task-kebab-section-label.wn-menu-heading {
   font-family: 'SF Mono', 'Fira Code', monospace;
   font-weight: 600;
   color: var(--accent);
-}
-
-.context-tool-toggle {
-  font-size: 9px;
-  color: var(--fg-muted);
 }
 
 .context-tool-desc {
@@ -14484,7 +14463,7 @@ html .task-kebab-section-label.wn-menu-heading {
 .sps-live .sps-path-cwd { opacity: 0.85; }
 
 .sps-host-hint {
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   color: var(--fg-muted);
   opacity: 0.5;
   margin-left: auto;
@@ -17041,7 +17020,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .dock-task-phase-badge {
-  font-size: 9px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.3px;

@@ -180,7 +180,7 @@ function TaskContextSection({ ctx, onSessionClick }: TaskContextSectionProps) {
             </span>
           )}
           {subtasksTotal > 0 && (
-            <span style={{ fontSize: 10, color: 'var(--fg-muted)' }}>{subtasksDone}/{subtasksTotal}</span>
+            <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--fg-muted)' }}>{subtasksDone}/{subtasksTotal}</span>
           )}
         </span>
       </button>

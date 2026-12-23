@@ -159,7 +159,7 @@
   padding: 0 5px;
   border: 1px solid var(--border-strong);
   border-radius: var(--label-radius);
-  font-size: 9.5px;
+  font-size: var(--font-size-xs);
   color: var(--fg-muted);
 }
 
