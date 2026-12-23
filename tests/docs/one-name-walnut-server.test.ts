@@ -164,7 +164,7 @@ const KEPT: Array<{ file: string; says: string; why: string }> = [
   { file: 'src/core/stt/mlx-daemon-script.ts', says: 'import json, os, sys, tempfile, threading, time', why: SPEECH },
   { file: 'src/core/tts/engine-qwen.ts', says: 'tts daemon', why: SPEECH },
   { file: 'src/core/tts/local-voice.ts', says: 'tts.qwen_port', why: SPEECH },
-  { file: 'src/core/tts/qwen-daemon-script.ts', says: 'import array, base64, io, json, os, sys, threading, time, wave', why: SPEECH },
+  { file: 'src/core/tts/qwen-daemon-script.ts', says: 'import array, base64, gc, io, json, os, sys, threading, time, wave', why: SPEECH },
 ];
 
 const excuse = (hit: string) => KEPT.find((k) => fileOf(hit) === k.file && textOf(hit).startsWith(k.says));

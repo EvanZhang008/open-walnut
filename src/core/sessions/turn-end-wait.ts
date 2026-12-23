@@ -235,9 +235,12 @@ export class TurnEndWait<T> {
       release?.();
       await look;
     }, () => {
-      // Its own disarm took it off first; a test's end did not: the wait is over with it.
-      if (!e.cancelLook) return;
-      this.drop(sessionId, e);
+      // Its own disarm did this already; a test's end did not. Only the look goes: the wait stays, and
+      // the session's next status change looks again, so tests that follow one wait through several
+      // steps still find it (org-v1.test.ts, a handover asked in one test and withdrawn in the next).
+      e.cancelLook = undefined;
+      e.release?.();
+      e.release = undefined;
     });
   }
 

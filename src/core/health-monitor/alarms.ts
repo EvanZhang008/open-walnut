@@ -101,7 +101,7 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     // broken PATH shows in each while its triggers run every few minutes (2026-12-22: 30 failures in 5 minutes).
     id: 'host.shell_broken',
     title: 'A host cannot run commands',
-    description: 'Trigger checks failed on this host, and so did the trivial command the daemon ran right after with the same environment ("env sh -c :"): nothing started by name runs there, whatever the script. Look at the daemon\'s own environment first (a broken PATH, no free process): its log line "trigger run" with fault host_shell carries the command\'s own error as controlError. The triggers stay armed, count none of these failures and run again every few minutes, so nothing in their scripts needs a change.',
+    description: 'Trigger checks failed on this host, and so did the trivial command its Walnut server ran right after with the same environment ("env sh -c :"): nothing started by name runs there, whatever the script. Look at that server\'s own environment first (a broken PATH, no free process): its log line "trigger run" with fault host_shell carries the command\'s own error as controlError. The triggers stay armed, count none of these failures and run again every few minutes, so nothing in their scripts needs a change.',
     metric: `${HOST_SHELL_BROKEN_METRIC}{host=*}`, kind: 'counter', stat: 'sum', periodMin: 5, comparison: '>=', threshold: 1,
     evaluationPeriods: 3, datapointsToAlarm: 2, missing: 'notBreaching',
     unit: 'failed checks per 5 min', action: { then: 'fix-task' },
