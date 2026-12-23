@@ -70,7 +70,7 @@ const UNNAMED: Record<string, [number, string]> = {
   'src/core/stt/setup-mlx.ts': [1, 'a package index, not Walnut'],
   'src/core/stt/setup.ts': [2, 'model downloads, not Walnut'],
   'src/core/tts/engine-elevenlabs.ts': [1, 'a voice service, not Walnut'],
-  'src/core/tts/engine-qwen.ts': [2, 'a local voice service, not Walnut'],
+  'src/core/tts/engine-qwen.ts': [1, 'a local voice service, not Walnut'],
   'src/core/usage/price-book.ts': [1, 'a public price list, not Walnut'],
   'src/host-server/alone-page.ts': [2, 'a page script run in a browser, logged as `browser`'],
   'src/host-server/proxy.ts': [1, "pipes a browser's request on as it came, its own name included; the log says `via: host-server`"],
