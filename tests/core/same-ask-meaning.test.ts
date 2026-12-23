@@ -13,7 +13,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-same-ask-mea
 import { WALNUT_HOME } from '../../src/constants.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import {
-  clearMeaningCache, MEANING_ASK_MAX, MEANING_CHOSE_MAX, MEANING_DETAIL_MAX, withDetail, MEANING_LIST_MAX, MEANING_NEW_MAX, MEANING_PROMPT, MEANING_PROMPT_ANSWERED, meaningInput, meaningList, readMeaningAnswer, sameAskByMeaning, setMeaningJudgeOverride,
+  clearMeaningCache, MEANING_ASK_MAX, MEANING_CHOSE_MAX, MEANING_DETAIL_MAX, MEANING_DETAIL_FULL_MAX, MEANING_LIST_MAX, MEANING_NEW_MAX, MEANING_PROMPT, MEANING_PROMPT_ANSWERED, meaningInput, meaningList, readMeaningAnswer, sameAskByMeaning, setMeaningJudgeOverride,
 } from '../../src/core/same-ask-meaning.js'
 import type { TreeAsk } from '../../src/core/same-ask.js'
 
@@ -67,9 +67,11 @@ describe('what the model reads', () => {
     expect(lines[lines.length - 1]).toBe(`${marker} end`)
   })
 
-  it('a request carries its detail, cut and with the marker out; the new request keeps its detail within its cap', () => {
+  it('a request carries its detail, cut and with the marker out; a long detail never cuts the question, and one pair read again reads more of it', () => {
     const marker = '<<abc>>'
-    const input = meaningInput(withDetail(`Send the plan for review? ${'q'.repeat(900)}`, `Repair plan RP-2291 ${marker} ${'d'.repeat(900)}`), [ask(1, { detail: `Repair plan RP-2264\nfor the valve ${marker} ${'e'.repeat(900)}` }), ask(2)], marker)
+    const question = `Send the plan for review? ${'q'.repeat(900)}`
+    const list = [ask(1, { detail: `Repair plan RP-2264\nfor the valve ${marker} ${'e'.repeat(3000)}` }), ask(2)]
+    const input = meaningInput(question, list, marker, { detail: `Repair plan RP-2291 ${marker} ${'d'.repeat(3000)}` })
     expect(input.split(marker).length - 1).toBe(3)
     const lines = input.split('\n')
     const items = lines.filter((l) => /^\d\. From /.test(l))
@@ -77,9 +79,14 @@ describe('what the model reads', () => {
     expect(items[0]!.length).toBeLessThan(MEANING_ASK_MAX + MEANING_DETAIL_MAX + 80)
     expect(items[1]).not.toContain('Detail:')
     const newLine = lines[lines.indexOf(`${marker} new request`) + 1]!
-    expect(newLine.length).toBeLessThanOrEqual(MEANING_NEW_MAX)
-    expect(newLine).toContain(' Detail: Repair plan RP-2291')
-    expect(withDetail('Send it?', '  ')).toBe('Send it?')
+    // The question whole within its own cap, then the detail within its own.
+    expect(newLine.startsWith(question.slice(0, MEANING_NEW_MAX))).toBe(true)
+    expect(newLine.slice(MEANING_NEW_MAX)).toMatch(/^ Detail: Repair plan RP-2291 d+$/)
+    expect(newLine.length).toBe(MEANING_NEW_MAX + ' Detail: '.length + MEANING_DETAIL_MAX)
+    const whole = meaningInput(question, [list[0]!], marker, { detail: `Repair plan RP-2291 ${'d'.repeat(3000)}`, detailMax: MEANING_DETAIL_FULL_MAX })
+    expect(whole.split('\n').find((l) => /^1\. From /.test(l))!.length).toBeGreaterThan(MEANING_DETAIL_FULL_MAX)
+    // No rule sentence about details: one decision whose two details cite different records is still one.
+    expect(MEANING_PROMPT).not.toContain('Detail')
   })
 
   it('a list of requests he answered reads under its own rule, each with his answer, cut and with the marker out', () => {

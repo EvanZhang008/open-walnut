@@ -119,11 +119,14 @@ function markJudged(key: string, now: number): void {
   judged.set(key, now);
   while (judged.size > JUDGED_MAX) judged.delete(judged.keys().next().value as string);
 }
+/** Pairs the model called one decision, read twice, in this process: kept so a pair found while telling is off is told once it is on. */
+const same = new Map<string, number>();
+registerMemoryHolder({ name: 'standing-asks.same', budgetBytes: JUDGED_MAX * (JUDGED_KEY_CHARS * 2 + 16), read: () => ({ entries: same.size, chars: same.size * JUDGED_KEY_CHARS }) });
 /** Pairs found while telling is off, logged once per process. */
 const seenOff = new Set<string>();
 registerMemoryHolder({ name: 'standing-asks.seenOff', budgetBytes: JUDGED_MAX * (JUDGED_KEY_CHARS * 2 + 16), read: () => ({ entries: seenOff.size, chars: seenOff.size * JUDGED_KEY_CHARS }) });
 /** Tests: forget what the model read and what was logged. */
-export function __resetStandingAsks(): void { judged.clear(); seenOff.clear(); endedOff.clear(); }
+export function __resetStandingAsks(): void { judged.clear(); same.clear(); seenOff.clear(); endedOff.clear(); }
 
 const tellFlag = experimentCache('asks_standing_tell');
 /** Whether a pair found is told (the experiment), read from the config now. */
@@ -169,9 +172,13 @@ async function sameAmong(
   }
   if (byWords) return byWords;
   const pair = (k: HisAnswer) => `${placeKey(gives)}|${placeKey(k)}`;
+  // A pair the model called one decision in this process is that still: found while telling was off,
+  // it is told once telling is on, with no second model call.
+  const known = fresh.find((k) => same.has(pair(k)));
+  if (known) return { keeps: known, level: 'meaning' };
   const unread = fresh.filter((k) => !judged.has(pair(k)));
   if (!unread.length || budget.calls >= JUDGED_PER_PASS) return null;
-  const { sameAskByMeaningJudged, MEANING_LIST_MAX, withDetail } = await import('../same-ask-meaning.js');
+  const { sameAskByMeaningJudged, MEANING_LIST_MAX, MEANING_DETAIL_FULL_MAX } = await import('../same-ask-meaning.js');
   const words = gives.threadId && !gives.byTitle ? `${gives.title}\n${gives.ask}` : gives.ask;
   // Those that share a word with it, at most MEANING_LIST_MAX a call: the rest are listed by a later pass, once these were judged.
   const listed = meaningCandidates([{ text: words }], unread, MEANING_LIST_MAX, nowMs, true);
@@ -184,22 +191,27 @@ async function sameAmong(
   }));
   // Counted before it is asked: a model that answers nothing still spends the pass's calls.
   budget.calls += 1;
-  const asked = withDetail(words, gives.more);
-  const read = await sameAskByMeaningJudged(gives.node, asked, list);
+  const read = await sameAskByMeaningJudged(gives.node, words, list, { detail: gives.more });
   if (!read.judged) return null;
   const at = read.hit ? listed.findIndex((a) => a.node === read.hit!.taskId && (a.threadId || undefined) === read.hit!.threadId) : -1;
-  if (at >= 0) {
-    // A SAME is read once more, that place alone, before anyone is told: one stray verdict of the
-    // model wakes nobody (2026-12-23: one of the first two pairs found was two decisions).
-    budget.calls += 1;
-    const again = await sameAskByMeaningJudged(gives.node, asked, [list[at]!], { again: true });
-    // Not judged: nothing is marked, so the whole list is read again by a later pass.
-    if (!again.judged) return null;
+  if (at < 0) {
     for (const k of listed) markJudged(pair(k), nowMs);
-    return again.hit ? { keeps: listed[at]!, level: 'meaning' } : null;
+    return null;
   }
-  for (const k of listed) markJudged(pair(k), nowMs);
-  return null;
+  // A SAME is read once more before anyone is told, that place alone and with both details whole
+  // (the first read cuts them): one stray verdict of the model wakes nobody (2026-12-23: one of the
+  // first two pairs found was two decisions). No call left this pass: nothing is marked, and the
+  // next pass comes back to it (the first verdict is kept for a while, same-ask-meaning.ts).
+  if (budget.calls >= JUDGED_PER_PASS) return null;
+  budget.calls += 1;
+  const again = await sameAskByMeaningJudged(gives.node, words, [list[at]!], { detail: gives.more, detailMax: MEANING_DETAIL_FULL_MAX, again: true });
+  if (!again.judged) return null;
+  // Only that pair has a verdict now: the model names one place a call, so the others it listed are read again.
+  markJudged(pair(listed[at]!), nowMs);
+  if (!again.hit) return null;
+  same.set(pair(listed[at]!), nowMs);
+  while (same.size > JUDGED_MAX) same.delete(same.keys().next().value as string);
+  return { keeps: listed[at]!, level: 'meaning' };
 }
 
 let inPass = false;

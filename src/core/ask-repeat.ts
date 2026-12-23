@@ -426,6 +426,8 @@ async function repeatByMeaning(read: Lookup, asks: readonly AskWords[], nowMs?: 
     const list: TreeAsk[] = listed.map((a) => ({
       taskId: a.node, title: read.byId.get(a.node)?.title ?? a.node, ask: a.ask, ...(a.threadId ? { where: 'thread' as const, threadId: a.threadId, threadTitle: a.title } : { where: 'status' as const }), at: a.at, relation: 'elsewhere',
       ...(open ? {} : { answered: a.chose }),
+      // What he reads under an open question names what it is about when its headline does not.
+      ...(a.more ? { detail: a.more } : {}),
     }));
     const hit = await sameAskByMeaning(read.writer.id, words, list);
     const answer = hit && listed.find((a) => a.node === hit.taskId && (a.threadId || undefined) === hit.threadId);

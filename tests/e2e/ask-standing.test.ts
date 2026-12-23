@@ -389,3 +389,67 @@ describe('two repair plans sent to one inspector (the 2026-12-23 false pair, on 
     expect(await pass()).toEqual([pump.id])
   })
 })
+
+describe('what the review of the second read found', () => {
+  let pump: { id: string; sid: string }
+  let a: { id: string; sid: string }
+  let b: { id: string; sid: string }
+  const Q = 'Send the repair plan to inspector Marlow for his review now, or keep it as a draft?'
+  beforeAll(async () => {
+    await clearCards()
+    a = await taskWithSession('Valve watcher', 'Orchard')
+    b = await taskWithSession('Pump twin', 'Meadow')
+    pump = await taskWithSession('Pump controller', 'Allotment')
+    await putCard(a.id, needsCard(a.id, 'th-aaaa0001', 'Valve plan', 5, { ask: 'Repair plan RP-2264: let inspector Marlow see it?', reply: 'RP-2264 valve' }))
+    await putCard(b.id, needsCard(b.id, 'th-bbbb0001', 'Pump plan', 4, { ask: 'Marlow gets the pump repair plan today, yes or no?', reply: 'RP-2291 pump' }))
+    await putCard(pump.id, needsCard(pump.id, 'th-cccc0001', 'Pump controller plan', 1, { ask: Q, reply: 'RP-2291 pump' }))
+  })
+  it('a first SAME the second read refuses does not hide a true duplicate in the same list: it is found by a later pass', async () => {
+    __resetStandingAsks()
+    setMeaningJudgeOverride(async (input) => {
+      judged.push(input)
+      const own = input.split('new request\n')[1]!.split('\n')[0]!
+      const rows = input.split('\n').map((l) => /^(\d+)\. From (.*)$/.exec(l)).filter(Boolean) as RegExpExecArray[]
+      if (!own.includes('RP-2291')) return 'NONE'
+      const valve = rows.find((r) => r[2]!.includes('Valve watcher'))
+      const twin = rows.find((r) => r[2]!.includes('Pump twin'))
+      if (valve && rows.length > 1) return `SAME: ${valve[1]}`
+      return twin ? `SAME: ${twin[1]}` : 'NONE'
+    })
+    const told: string[][] = []
+    for (let i = 0; i < 4; i++) told.push(await pass())
+    expect(told.flat()).toContain(pump.id)
+  })
+  it('a pair found while telling is off is told once it is on, with no restart', async () => {
+    await updateTaskRaw(pump.id, { standing_asks: [] } as never, { source: 'test' })
+    await setSwitches({ asks_standing_tell: false })
+    await vi.waitFor(async () => expect(await standingTellOn()).toBe(false), { timeout: 5000 })
+    __resetStandingAsks()
+    sameAs('Pump twin')
+    expect(await pass()).toEqual([])
+    await setSwitches({ asks_standing_tell: true })
+    await vi.waitFor(async () => expect(await standingTellOn()).toBe(true), { timeout: 5000 })
+    const told = [await pass(), await pass()]
+    expect(told.flat()).toContain(pump.id)
+  })
+  it('the pass never makes more than JUDGED_PER_PASS calls, second reads included', async () => {
+    await clearCards()
+    for (let i = 0; i < 9; i++) {
+      const t = await taskWithSession(`Bed ${i}`, `Plot ${i}`)
+      await putCard(t.id, needsCard(t.id, `th-dddd000${i}`, `Bed ${i} plan`, 9 - i, { ask: `Plan ${i}: ${['dig', 'sow', 'rake', 'hoe', 'mow', 'prune', 'mulch', 'weed', 'stake'][i]} with the inspector?`, reply: `Bed ${i}` }))
+    }
+    __resetStandingAsks()
+    const seen: number[] = []
+    // One NONE, then each place: SAME, and its second read NONE.
+    let last = ''
+    setMeaningJudgeOverride(async (input) => {
+      judged.push(input)
+      const own = input.split('new request\n')[1]!.split('\n')[0]!
+      const again = own === last
+      last = own
+      return judged.length === 1 || again ? 'NONE' : 'SAME: 1'
+    })
+    for (let i = 0; i < 5; i++) { await pass(); seen.push(judged.length) }
+    expect(Math.max(...seen)).toBeLessThanOrEqual(JUDGED_PER_PASS)
+  })
+})
