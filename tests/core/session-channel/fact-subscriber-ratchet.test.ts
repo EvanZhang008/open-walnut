@@ -48,6 +48,7 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/sessions/lane-turn.ts': "lane turns: wait for their own turn's forwarded result",
   'src/core/sessions/lane-turn-gate.ts': "lane turns: wait for their own turn's forwarded result",
   'src/core/sessions/launch-prompts.ts': "launch prompts: the leader's optimistic first bubble",
+  'src/core/sessions/tool-running.ts': "which tools a turn is inside: noted in the leader's memory for its held notes, a host's session too; a note it lets go is sent through sendMessageToSession, which reaches the host",
   'src/core/sessions/missing-walnut-tool.ts': 'a one-time hint: sent through session:send, which goes to the host',
   'src/core/sessions/turn-run.ts': "the turn record's readers: reads, never resends",
   'src/core/sessions/request-reached.ts': "the request ledger: the leader's",
@@ -181,6 +182,8 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/sessions/lane-turn-gate.ts': 'merges',
   'src/core/sessions/launch-prompts.ts': 'merges',
   'src/core/sessions/missing-walnut-tool.ts': 'skips',
+  // A late start is skipped; a late result still ends its tool.
+  'src/core/sessions/tool-running.ts': 'skips',
   'src/core/sessions/turn-run.ts': 'merges',
   'src/core/sessions/request-reached.ts': 'merges',
   'src/core/sessions/ack-on-person.ts': 'skips',

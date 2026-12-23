@@ -11,6 +11,7 @@
  * restart a session counts as in no tool until its next one starts.
  */
 import { bus, EventNames } from '../event-bus.js';
+import { drawnBefore } from './caught-up.js';
 
 export const JOIN_AFTER_MS = 2_000;
 
@@ -45,17 +46,18 @@ export function startToolRunning(onTool: (sid: string) => void): void {
   if (started) return;
   started = onTool;
   bus.subscribe('tool-running', (event) => {
-    const d = (event.data ?? {}) as { sessionId?: string; toolUseId?: string; parentToolUseId?: string; replayed?: boolean; lineAt?: number; process_status?: string };
+    const d = (event.data ?? {}) as { sessionId?: string; toolUseId?: string; parentToolUseId?: string; lineAt?: number; process_status?: string };
     const sid = d.sessionId;
     if (!sid) return;
     if (event.name === EventNames.SESSION_TOOL_USE) {
-      // A subagent's tools are no boundary of the turn; a replayed or late fact is of the past.
-      if (!d.toolUseId || d.parentToolUseId || d.replayed || event.late) return;
+      // A subagent's tools are no boundary of the turn; a start read again or told late is of the past.
+      if (!d.toolUseId || d.parentToolUseId || event.late || drawnBefore(event)) return;
       const at = Math.min(d.lineAt ?? Date.now(), Date.now());
       const tools = open.get(sid) ?? new Map<string, number>();
       open.set(sid, tools.set(d.toolUseId, at));
       if (wanting.has(sid)) lookAt(sid, at + JOIN_AFTER_MS);
     } else if (event.name === EventNames.SESSION_TOOL_RESULT) {
+      // Read again or late, a result still ends its tool: one missed would leave a tool running that is over.
       const tools = open.get(sid);
       if (d.toolUseId && tools?.delete(d.toolUseId) && !tools.size) open.delete(sid);
     } else if (event.name !== EventNames.SESSION_STATUS_CHANGED || (d.process_status && d.process_status !== 'running')) {

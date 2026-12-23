@@ -254,7 +254,15 @@ describe('which running turn a held note may join', () => {
     // A subagent's tool, or one read back from the past, is no boundary of this turn.
     bus.emit(EventNames.SESSION_TOOL_USE, { sessionId: sid, toolUseId: 'tu-4', parentToolUseId: 'tu-0', toolName: 'Bash', lineAt: 1 }, ['main-ai'], { source: 'session-runner' });
     bus.emit(EventNames.SESSION_TOOL_USE, { sessionId: sid, toolUseId: 'tu-5', replayed: true, toolName: 'Bash', lineAt: 1 }, ['main-ai'], { source: 'session-runner' });
+    bus.emit(EventNames.SESSION_TOOL_USE, { sessionId: sid, toolUseId: 'tu-6', toolName: 'Bash', lineAt: 1 }, ['main-ai'], { source: 'host-channel', late: true });
     expect(await joins(1)).toBe('at-next-tool');
+    // A result read again, or told late after a lost link, still ends the tool that ran.
+    for (const [id, how] of [['tu-7', { replayed: true }], ['tu-8', {}]] as const) {
+      tool(sid, 5_000, id);
+      expect(await joins(1)).toBe('now');
+      bus.emit(EventNames.SESSION_TOOL_RESULT, { sessionId: sid, toolUseId: id, result: '', ...how }, ['main-ai'], { source: 'host-channel', late: true });
+      expect(await joins(1)).toBe('at-next-tool');
+    }
   });
 
   it('never for a task held for the user, with a prompt open, in a quiet turn, or another engine\'s', async () => {
