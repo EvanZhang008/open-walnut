@@ -17,6 +17,7 @@ import { _resetServerRoleForTesting } from '../../../../src/core/server-role.js'
 import { runCopyRound, syncCopyKinds, type CopyKind } from '../../../../src/core/replication/kinds/copy-kind.js'
 import { REQUESTS_KIND, forwardRequest, _resetRequestsCopyForTesting } from '../../../../src/core/replication/kinds/requests.js'
 import { buildKindManifest } from '../../../../src/core/replication/kind-leader.js'
+import { hostManifest, hostPrivacyOf } from '../../../../src/core/replication/host-private.js'
 import { _resetReplicaStatusForTesting, forgetKindManifests } from '../../../../src/core/replication/replica-status.js'
 import type { SessionRequest } from '../../../../src/core/session-requests.js'
 import { MAX_REQUESTS, prunedByLeader, requestsWindowOf } from '../../../../src/core/session-request-retention.js'
@@ -168,6 +169,36 @@ describe('a copy that missed rounds while the Mac pruned past it', () => {
     expect(stepsSince(h.calls, from)).toEqual(['sync:requests']) // converged
   })
 
+  // 2026-12-19 to 12-22: the Mac's 500 rows named 363 to a host (137 of tasks kept local), so the
+  // copy read a full store as one under its cap: 467 of 467 rows refused, every round.
+  /** A round as a host takes it: without the rows of the tasks kept local. */
+  async function hostRound(keptTasks: string[]) {
+    const privacy = hostPrivacyOf(keptTasks.map((id) => ({ id, sync_hold: { state: 'private' } })), [])
+    const manifest = await hostManifest(kind, await buildKindManifest(kind, [...await kind.rows()]), privacy)
+    return runCopyRound(kind, manifest, h.target, { asOf: Date.now() })
+  }
+  const keptTasks = Array.from({ length: 137 }, (_, i) => `task-${i}`)
+
+  it('catches up on a host whose manifest leaves out the rows of tasks kept local', async () => {
+    leader = span('old', 467, 5 * DAY, 3 * DAY, 4)
+    expect(await hostRound([])).toMatchObject({ action: 'synced', sent: 467 })
+    leader = span('new', 500, 1.5 * DAY, 0, 10)
+    expect(await hostRound(keptTasks)).toMatchObject({ action: 'synced', entries: 363, sent: 363, removed: 467 })
+    expect((await copy()).every((r) => r.id.startsWith('rq-new-'))).toBe(true)
+  })
+
+  it('still refuses that host manifest when the rows gone are newer than the window, or the store is short of its cap', async () => {
+    leader = span('mid', 400, 1 * DAY, 0.5 * DAY)
+    await hostRound([])
+    // A full store that lost rows inside its window.
+    leader = span('new', 500, 1.5 * DAY, 0, 10)
+    await expect(hostRound(keptTasks)).rejects.toThrow(/manifest_removes_most_rows/)
+    // A store that lost most of its rows, some of what is left kept local: far under the cap.
+    leader = span('few', 200, 0.4 * DAY, 0)
+    await expect(hostRound(keptTasks)).rejects.toThrow(/manifest_removes_most_rows/)
+    expect((await copy()).length).toBe(400)
+  })
+
   it('still refuses a leader that lost its store: recent rows it no longer names count', async () => {
     leader = span('old', 120, 3 * DAY, 0)
     await round()
@@ -207,26 +238,26 @@ describe('prunedByLeader', () => {
   const window = { from: Date.parse('2026-10-26T19:35:00.000Z') }
 
   it('explains a settled row past the 7-day retention, on this side\'s clock', () => {
-    expect(prunedByLeader(at('2026-10-21T00:00:00.000Z'), { now, window: null, entries: 3 })).toBe(true)
-    expect(prunedByLeader(at('2026-10-23T00:00:00.000Z'), { now, window: null, entries: 3 })).toBe(false)
+    expect(prunedByLeader(at('2026-10-21T00:00:00.000Z'), { now, window: null, leaderRows: 3 })).toBe(true)
+    expect(prunedByLeader(at('2026-10-23T00:00:00.000Z'), { now, window: null, leaderRows: 3 })).toBe(false)
     // A leader clock a week ahead does not age rows here.
-    expect(prunedByLeader(at('2026-10-23T00:00:00.000Z'), { now, asOf: now + 7 * 86_400_000, window: null, entries: 3 })).toBe(false)
+    expect(prunedByLeader(at('2026-10-23T00:00:00.000Z'), { now, asOf: now + 7 * 86_400_000, window: null, leaderRows: 3 })).toBe(false)
   })
 
   it('explains a settled row older than a full window only', () => {
     const row = at('2026-10-24T10:00:00.000Z')
-    expect(prunedByLeader(row, { now, window, entries: MAX_REQUESTS + 1 })).toBe(true)
-    expect(prunedByLeader(row, { now, window, entries: MAX_REQUESTS - 1 })).toBe(false)
-    expect(prunedByLeader(at('2026-10-27T00:00:00.000Z'), { now, window, entries: MAX_REQUESTS })).toBe(false)
+    expect(prunedByLeader(row, { now, window, leaderRows: MAX_REQUESTS + 1 })).toBe(true)
+    expect(prunedByLeader(row, { now, window, leaderRows: MAX_REQUESTS - 1 })).toBe(false)
+    expect(prunedByLeader(at('2026-10-27T00:00:00.000Z'), { now, window, leaderRows: MAX_REQUESTS })).toBe(false)
   })
 
   it('explains a pending row only by a full window, never by age', () => {
     const pending = { status: 'pending', createdAt: '2026-10-01T00:00:00.000Z' }
-    expect(prunedByLeader(pending, { now, window: null, entries: 3 })).toBe(false)
-    expect(prunedByLeader(pending, { now, window, entries: MAX_REQUESTS - 1 })).toBe(false)
+    expect(prunedByLeader(pending, { now, window: null, leaderRows: 3 })).toBe(false)
+    expect(prunedByLeader(pending, { now, window, leaderRows: MAX_REQUESTS - 1 })).toBe(false)
     // Gone from a full store older than its window: settled there (a settle this copy missed) and evicted.
-    expect(prunedByLeader(pending, { now, window, entries: MAX_REQUESTS })).toBe(true)
-    expect(prunedByLeader({ status: 'pending', createdAt: '2026-10-27T00:00:00.000Z' }, { now, window, entries: MAX_REQUESTS })).toBe(false)
+    expect(prunedByLeader(pending, { now, window, leaderRows: MAX_REQUESTS })).toBe(true)
+    expect(prunedByLeader({ status: 'pending', createdAt: '2026-10-27T00:00:00.000Z' }, { now, window, leaderRows: MAX_REQUESTS })).toBe(false)
   })
 
   it('takes the window from where the cap stopped evicting, in store order', () => {

@@ -15,6 +15,12 @@
  * without counting toward the half rule; the rest still do, so a leader that
  * lost its store still cannot empty the copy.
  *
+ * "A full store" is counted in the leader's rows, not in the manifest's: a host's
+ * manifest leaves out the rows of tasks kept local (host-private.ts), so a full
+ * store of 500 named 363 to a host, the copy took it for a store under its cap
+ * and refused every round again (2026-12-19 to 12-22: 467 of 467 rows on a
+ * laptop that had been away).
+ *
  * No imports with side effects: the requests copy kind loads this on every
  * follower.
  */
@@ -62,14 +68,15 @@ export function windowOf(raw: unknown): RequestsWindow | null {
  *   - any row created before the start of a full window, pending ones too: the
  *     Mac never prunes a pending row, so one that is gone there was settled
  *     (a settle this copy missed) and then evicted by the cap.
- * A full window is one whose manifest names at least MAX_REQUESTS rows: a
- * leader that lost its store names far fewer and gets no say over the cap.
+ * A full window is one whose leader holds at least MAX_REQUESTS rows (`leaderRows`:
+ * named by the manifest or left out of it as kept local): a leader that lost its
+ * store holds far fewer and gets no say over the cap.
  * A pending row is never explained by age alone.
  */
 export function prunedByLeader(
-  row: RetainedRow, at: { now: number; asOf?: number; window: RequestsWindow | null; entries: number },
+  row: RetainedRow, at: { now: number; asOf?: number; window: RequestsWindow | null; leaderRows: number },
 ): boolean {
-  if (at.window && at.entries >= MAX_REQUESTS) {
+  if (at.window && at.leaderRows >= MAX_REQUESTS) {
     const created = Date.parse(row.createdAt)
     if (Number.isFinite(created) && created < at.window.from) return true
   }

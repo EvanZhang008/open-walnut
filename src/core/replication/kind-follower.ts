@@ -182,11 +182,14 @@ export interface RowSetSpec<Row> {
   purge?(): Promise<{ removed: number }>
   /**
    * Of the local rows a manifest would remove, the ones the leader's own
-   * retention explains (kind.ts `window`; the sync's `window`, `asOf` and entry
-   * count are passed on). They are removed without counting toward the half
-   * rule. None by default: every removal counts.
+   * retention explains (kind.ts `window`; the sync's `window` and `asOf` are
+   * passed on). They are removed without counting toward the half rule. None by
+   * default: every removal counts. `leaderRows` is how many rows the leader's
+   * store holds: the ones the manifest names and the ones it leaves out as kept
+   * local (`leftOut`). Never the entry count alone: a host's manifest is short
+   * of the store by every kept row.
    */
-  pruned?(removeIds: readonly string[], at: { window: unknown; asOf: number; entries: number }): Promise<ReadonlySet<string>>
+  pruned?(removeIds: readonly string[], at: { window: unknown; asOf: number; leaderRows: number }): Promise<ReadonlySet<string>>
 }
 
 /**
@@ -362,7 +365,7 @@ export function createRowSetFollower<Row>(spec: RowSetSpec<Row>): RowSetFollower
     // Rows of a task kept local are not a loss either: the leader named them (kind.ts leftOut).
     let pruned = 0
     if (removeIds.length > 0 && (spec.pruned || leftOut.size > 0)) {
-      const explained = spec.pruned ? await spec.pruned(removeIds, { window: body.window, asOf: Number(body.asOf) || 0, entries: entries.length }) : new Set<string>()
+      const explained = spec.pruned ? await spec.pruned(removeIds, { window: body.window, asOf: Number(body.asOf) || 0, leaderRows: entries.length + leftOut.size }) : new Set<string>()
       pruned = removeIds.filter((id) => explained.has(id) || leftOut.has(id)).length
     }
     if (local.length >= spec.removalFloor && removesMost(local.length - pruned, removeIds.length - pruned, 0)) {

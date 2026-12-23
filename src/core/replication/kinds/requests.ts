@@ -173,7 +173,7 @@ export function requestsFollower(): RowSetFollower {
       const now = Date.now()
       const out = new Set<string>()
       for (const r of await readStore()) {
-        if (ids.has(r.id) && prunedByLeader(r, { now, asOf: at.asOf, window, entries: at.entries })) out.add(r.id)
+        if (ids.has(r.id) && prunedByLeader(r, { now, asOf: at.asOf, window, leaderRows: at.leaderRows })) out.add(r.id)
       }
       return out
     },
