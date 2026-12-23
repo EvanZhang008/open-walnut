@@ -41,6 +41,7 @@ import { alikeNeedsThread, asksHim, asksOwn, needsThreadOf, openTaskAsk, putUpBy
 import { ownItemOf } from '../action-needed.js';
 import { answerContextOf, answerFor, answersOf } from '../same-ask.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
+import { mayPlaceAsk } from './ask-place-brake.js';
 import { askNotPlaced, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
@@ -247,8 +248,15 @@ export function placeOnThreads(
   // A place on a thread that is no longer open: one closed on his word keeps it (closedOnHisWord:
   // his close stands, the ask is not put on another thread); any other close, or a move, frees it,
   // so the standing ask gets a thread again (2026-12-01, a copy of real data: an agent's close held one).
-  const base = ask ? onePlace(freeClosedPlace(file, ask.id), ask.id) : file;
-  const takes = (t: OrgThread) => (!scope.markedOnly || !!t.askThread) && (!t.askThread || t.askThread.id === ask?.id);
+  // One Walnut opened for another decision takes it only when it holds its place and asks it by its
+  // words (a merge moved the place there), never while it waits on him for something else: no read
+  // shows the ask on a card in needs, so its own thread, which does, would close. Who keeps the place (onePlace) and who may take it (the
+  // pool) are one rule: judged by two, a place was taken off here and given back there on every
+  // look, for as long as the server ran (2026-12-23, ask-place-brake.ts).
+  const words = ask ? taskAskWords(ask) : null;
+  const takes = (t: OrgThread) => (!scope.markedOnly || !!t.askThread)
+    && (!t.askThread || t.askThread.id === ask?.id || (!!words && t.reportAsk?.id === words.id && (openNotWaiting(t) || closedOnHisWord(t)) && !askThreadOfAnother(t, words)));
+  const base = ask ? onePlace(freeClosedPlace(file, ask.id), ask.id, takes) : file;
   const pool: ThreadsFile = { ...base, threads: base.threads.filter(takes) };
   const asked = ask && !needsThreadOf(pool.threads, taskAskWords(ask)) ? ask : null;
   // Its own ask thread first, so the same decision (and the experiment turned on again) finds the same thread.
@@ -293,12 +301,14 @@ const placeFreed = (t: OrgThread, id: string): boolean => t.reportAsk?.id === id
  * of the task's own, the thread Walnut had opened stayed out of sight still holding it, and turned
  * on again both read as the ask's card): a thread Walnut did not open for it before the one it
  * opened, the first among equals; the others lose the place, and an ask thread left with nothing
- * closes (closeEndedAskThreads). The same file when at most one holds it. Pure.
+ * closes (closeEndedAskThreads). Only one that may take the ask (`takes`) keeps it. The same file
+ * when no other holds it. Pure.
  */
-function onePlace(file: ThreadsFile, id: string): ThreadsFile {
+function onePlace(file: ThreadsFile, id: string, takes: (t: OrgThread) => boolean): ThreadsFile {
   const holders = file.threads.filter((t) => t.reportAsk?.id === id);
-  if (holders.length < 2) return file;
-  const keep = holders.find((t) => !t.askThread) ?? holders[0];
+  const able = holders.filter(takes);
+  const keep = able.find((t) => !t.askThread) ?? able[0];
+  if (holders.every((t) => t === keep)) return file;
   return { ...file, threads: file.threads.map((t) => (t.reportAsk?.id === id && t !== keep ? withoutPlace(t) : t)) };
 }
 
@@ -448,17 +458,19 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     // One a thread in needs already carries keeps no place (needsThreadOf): it clears like none.
     const carried = ask ? needsThreadOf(await read(), taskAskWords(ask)) : null;
     const placed = ask && !carried ? ask : null;
+    const placeKey = task.status_report?.at ?? '';
     // ask_threads (ask-threads.ts): the same rule, run on the file as read, says whether anything moves.
     const scope = askScopeOf(task, task.status_report?.at);
     if (scope) {
       const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...(await read())] };
       const next = store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope);
-      const wrote = next === file ? false : await store.placeTaskAsk(task.id, placed, scope);
+      const wrote = next === file || !mayPlaceAsk(task.id, placeKey) ? false : await store.placeTaskAsk(task.id, placed, scope);
       if (placed) askNotPlaced(task.id, placeMissing(next.threads, placed.id));
       return wrote;
     }
     const cur = await read();
     if (placed ? cur.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed))) || !askThreadFor(cur, undefined, placed.since, taskAskWords(placed)) : !cur.some((t) => t.reportAsk)) return false;
+    if (!mayPlaceAsk(task.id, placeKey)) return false;
     return await store.placeTaskAsk(task.id, placed);
   } catch (err) {
     rethrowFrozenWrite(err);

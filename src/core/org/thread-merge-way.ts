@@ -309,8 +309,13 @@ export function carriedDecision(into: OrgThread, from: OrgThread, one: { certain
       ...(from.needsAt ? { needsAt: from.needsAt } : {}),
     };
   }
-  if (from.reportAsk && !into.reportAsk) next = { ...next, reportAsk: from.reportAsk };
   if (from.askThread && !into.askThread) next = { ...next, askThread: from.askThread };
+  if (from.reportAsk && !into.reportAsk) {
+    next = { ...next, reportAsk: from.reportAsk };
+    // The mark names the decision whose place is here: left on an older one, the task's question
+    // worded anew read as another's, and Walnut opened a second card for it (2026-12-23).
+    if (next.askThread && next.askThread.id !== from.reportAsk.id) next.askThread = { ...(from.askThread ?? next.askThread), id: from.reportAsk.id };
+  }
   return one.certain && waitingOn(from).length ? heldAsTaskAsk(next, one.stated) : next;
 }
 
