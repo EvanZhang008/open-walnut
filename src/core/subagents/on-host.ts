@@ -18,6 +18,7 @@
  * the session and its transcript are removed when it ends, however it ends.
  */
 import crypto from 'node:crypto'
+import { turnAnswer } from '../sessions/turn-answer.js'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
 import { engineCaps } from '../agents/engine-registry.js'
@@ -272,7 +273,7 @@ export class SubagentSession {
       const d = event.data as { sessionId?: string; result?: string; teamActive?: boolean; errorKind?: string; turnGen?: unknown }
       // A quiet turn of Walnut's own (an idle compaction) is not its answer.
       if (d?.sessionId !== sid || this.heard || isQuietTurn(sid, d.turnGen)) return
-      if (event.name === EventNames.SESSION_RESULT) { if (!d.teamActive) this.heard = { result: String(d.result ?? '').trim() } }
+      if (event.name === EventNames.SESSION_RESULT) { if (!d.teamActive) this.heard = { result: turnAnswer(d).trim() } }
       else if (d.errorKind !== 'delivery_failed') this.heard = { result: null }
     }, { global: true, interest: [EventNames.SESSION_RESULT, EventNames.SESSION_ERROR] })
   }
@@ -302,7 +303,7 @@ export class SubagentSession {
         const d = event.data as { sessionId?: string; result?: string; teamActive?: boolean; errorKind?: string; turnGen?: unknown }
         if (d?.sessionId !== sid || isQuietTurn(sid, d.turnGen)) return
         if (event.name === EventNames.SESSION_RESULT) {
-          if (!d.teamActive) finish(() => resolve(String(d.result ?? '').trim()))
+          if (!d.teamActive) finish(() => resolve(turnAnswer(d).trim()))
         } else if (d.errorKind !== 'delivery_failed') finish(() => resolve(null))
       }, { global: true, interest: [EventNames.SESSION_RESULT, EventNames.SESSION_ERROR] })
       const check = async () => {

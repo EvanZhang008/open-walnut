@@ -274,6 +274,9 @@ export interface SessionResultEvent {
   sessionId: string;
   taskId?: string;
   result: string;
+  /** The replies this turn had ended on before a Stop hook's note sent it on: with `result` below them they are
+   *  its answer (sessions/turn-answer.ts). Absent when no note did. */
+  answerBefore?: string[];
   isError?: boolean;
   /** True only for a terminal upstream retry-exhaustion signature. */
   retryExhausted?: boolean;

@@ -99,6 +99,23 @@ describe('a session says which reply the readback check held', () => {
     expect(held).toEqual([{ sessionId: SID, msgId: MSG, heldFor: 'one more update before the looking is done' }])
   })
 
+  // Review 2026-12-23: whoever keeps the turn's answer (the phone's chat, a request's notice) read the result alone.
+  it('the turn\'s result carries the reply it was sent on past; the next turn\'s carries none', () => {
+    const { session } = start('task-held-6')
+    const results: Array<Record<string, unknown>> = []
+    bus.subscribe('session-runner', (event) => { if (event.name === EventNames.SESSION_RESULT) results.push(event.data as Record<string, unknown>) })
+    const end = (text: string) => feed(session, { type: 'result', subtype: 'success', is_error: false, result: text, session_id: SID, duration_ms: 1, total_cost_usd: 0 })
+    reply(session, MSG, 'The gate fails because the hinge is rusted.')
+    feed(session, feedback(`${HELD_NOTE}Walnut readback: your reply gives a cause.`))
+    reply(session, 'msg_bdrk_added0001', 'Read the log: that holds.')
+    end('Read the log: that holds.')
+    feed(session, { type: 'system', subtype: 'init', session_id: SID, cwd: '/tmp', model: 'mock-model', tools: [], mcp_servers: [], permissionMode: 'default' })
+    reply(session, 'msg_bdrk_next00001', 'The latch is new.')
+    end('The latch is new.')
+    expect(results.map((r) => [r.result, r.answerBefore])).toEqual([
+      ['Read the log: that holds.', ['The gate fails because the hinge is rusted.']], ['The latch is new.', undefined]])
+  })
+
   // A session started before 2026-12-23 still asks for the whole reply: its thread cards take that one alone.
   it('says when the note asked for the whole reply again', () => {
     // From READBACK_KEPT_SINCE on such a reply stays; an older one is taken out as it was then.

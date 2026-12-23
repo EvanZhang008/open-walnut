@@ -41,7 +41,7 @@ export const EDGE_ROWS = 4;
 /** A message the CLI writes when he stops a turn: no message of his, it opens no turn. */
 export const INTERRUPT_MARKER = /^\[Request interrupted/;
 
-type Row = { role: string; text: string; kind?: string; opensTurn?: true; afterStop?: true };
+type Row = { role: string; text: string; kind?: string; opensTurn?: true; afterStop?: true; wholeAgain?: true };
 /** His message that opens a turn (not an interrupt marker). */
 export const opensTurnRow = (m: Row): boolean => m.role === 'user' && !INTERRUPT_MARKER.test(m.text.trim());
 /** A reply that said words (no tool or thinking row). */
@@ -49,20 +49,25 @@ export const saidRow = (m: Row): boolean => m.role === 'assistant' && !m.kind &&
 
 /**
  * What a turn's rows said at its end: its last message, after each reply it had ended on before a Stop hook's
- * note sent it on (`afterStop`): that reply stays the answer, and the last message only adds to it.
+ * note sent it on (`afterStop`): that reply stays the answer, and the last message only adds to it. An older note
+ * asked for the whole reply again (`wholeAgain`): the last message is the answer alone. A turn that said nothing
+ * more (a wake that only ran tools) leaves what was said before it.
  */
 export function saidAtEnd(rows: readonly Row[]): string[] {
-  const out: string[] = [];
+  let kept: string[] = [];
+  let earlier: string[] = [];
   let last = '';
   for (const m of rows) {
     if (m.opensTurn) {
-      if (m.afterStop && last) out.push(last);
-      else if (!m.afterStop) out.length = 0;
+      const said = last ? [...kept, last] : kept;
+      if (said.length) earlier = said;
+      kept = m.afterStop && !m.wholeAgain ? said : [];
       last = '';
     }
     if (saidRow(m)) last = m.text;
   }
-  return last ? [...out, last] : out;
+  const said = last ? [...kept, last] : kept;
+  return said.length ? said : earlier;
 }
 
 /**

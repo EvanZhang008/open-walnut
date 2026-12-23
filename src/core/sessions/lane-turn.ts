@@ -43,6 +43,7 @@ import { getOrCreateLaneSession, type LaneSession } from './personal-ai-lane.js'
 import { frameForSource } from './send-frame.js';
 import { createStallClock, type StallClock } from './lane-turn-liveness.js';
 import { lastSessionProgressAt } from './session-progress.js';
+import { turnAnswer } from './turn-answer.js';
 import { withCatchUpContext } from './lane-turn-catch-up.js';
 import {
   closeLaneGate, openLaneGate, drainLaneGate, laneGate, readLaneProcess, laneProcessDead, _closedLaneGatesForTesting,
@@ -401,10 +402,10 @@ export async function runLaneTurn(
       if (r.teamActive) return;
       const verdict = isOurs(r.turnGen);
       if (verdict === 'hold') {
-        if (heldResults.length < HELD_RESULTS_MAX) heldResults.push({ turnGen: r.turnGen!, text: r.result ?? '' });
+        if (heldResults.length < HELD_RESULTS_MAX) heldResults.push({ turnGen: r.turnGen!, text: turnAnswer(r) });
         return;
       }
-      if (verdict) takeResult(r.result ?? '', r.turnGen);
+      if (verdict) takeResult(turnAnswer(r), r.turnGen);
       return;
     }
     if (event.name === EventNames.SESSION_ERROR) {

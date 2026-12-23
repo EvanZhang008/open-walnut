@@ -167,6 +167,8 @@ export interface OnModeChangePayload extends SessionHookContext {
 /** onTurnComplete payload */
 export interface OnTurnCompletePayload extends SessionHookContext {
   result: string;
+  /** The replies the turn had ended on before a Stop hook's note sent it on (sessions/turn-answer.ts). */
+  answerBefore?: string[];
   /**
    * Every message of the turn the user saw in the chat (the main lane's text, by message id,
    * capped), the progress lines between tool calls included; `result` is only the last one.

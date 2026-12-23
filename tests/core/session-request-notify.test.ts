@@ -1452,7 +1452,7 @@ describe('sessionRequestWatchHook — a child that closes its own task', () => {
     await fire(turnPayload({ result: 'Built the menu page; tests pass.' }));
 
     expect(notifySpy).toHaveBeenCalledTimes(1);
-    expect(notifySpy.mock.calls[0][2]).toEqual({ phase: 'COMPLETE', lastMessage: 'Built the menu page; tests pass.' });
+    expect(notifySpy.mock.calls[0][2]).toEqual({ phase: 'COMPLETE', lastWords: { text: 'Built the menu page; tests pass.' } });
     expect(buildSessionTranscript).not.toHaveBeenCalled();
     const body = parseWalnutMessage(deliveredText())!.body;
     expect(body).toContain('It marked its task COMPLETE WITHOUT an explicit reply');

@@ -114,6 +114,9 @@ import { historyStepsFile, readHistoryFiles, removeHistoryFiles, writeHistoryFil
  * fixed the parse. A change to who a row is from moves the number like a new field does
  * (tests/core/history-cache-schema-fields.test.ts records the sender rules beside the fields).
  *
+ * 24 (2026-12-23): `afterStop` (with `wholeAgain`) on the row a Stop hook's note sent the turn on with. A
+ * version-23 parse lacks it, and a short answer such a turn had ended on kept folding into its steps.
+ *
  * The number itself lives in history-parse.ts, beside the parser it versions: the session
  * daemon's ready views (src/providers/history-ready-core.ts) carry it too.
  */

@@ -7265,9 +7265,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         recoverSessionErrors(sessionId, taskId, { taskMovedOn: !isLaneSession })
       }
       if (!isError && result && !willBeTriage && !isLaneSession && steps.notify) {
+        const { turnAnswer } = await import('../core/sessions/turn-answer.js')
+        const answer = stripInternalLines(turnAnswer(eventData<'session:result'>(event)))
         const content = taskRef
-          ? `**Session Result** (${taskRef}):\n\n${result}`
-          : `**Session Result**:\n\n${result}`
+          ? `**Session Result** (${taskRef}):\n\n${answer}`
+          : `**Session Result**:\n\n${answer}`
         const { getMainConversationId } = await import('../core/conversations.js')
         const conversationId = await getMainConversationId('general')
         await chatHistory.addNotification({

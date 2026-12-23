@@ -20,6 +20,7 @@
  */
 
 import { withoutCredentials } from '../credential-text.js';
+import { turnAnswer } from './turn-answer.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { turnUserUuid } from '../../providers/batch-uuid.js';
@@ -251,7 +252,7 @@ export async function handleThreadTakeawayResult(data: ResultData, turnUuid: str
   const record = await getSessionByClaudeId(sessionId);
   if (!record?.threadMeta?.length) return;
   const headId = turnUuid ? threadHeadForMsg(turnUuid, record.threadAnchors, record.threadMeta) : undefined;
-  if (headId && !data.isError && data.result) rememberAnswer(keyOf(sessionId, headId), stripInternalLines(data.result));
+  if (headId && !data.isError && data.result) rememberAnswer(keyOf(sessionId, headId), stripInternalLines(turnAnswer(data)));
   for (const [key, job] of parked) {
     if (job.sessionId !== sessionId) continue;
     parked.delete(key);
@@ -266,7 +267,7 @@ function onBusEvent(event: BusEvent): void {
   // Synchronous: the next delivery right after this result replaces the uuid.
   const turnUuid = data.userUuid ?? turnUserUuid(data.sessionId);
   lastResultUuid.set(data.sessionId, turnUuid);
-  if (turnUuid && !data.isError && data.result) lastResultText.set(data.sessionId, { uuid: turnUuid, text: boundedAnswer(stripInternalLines(data.result)) });
+  if (turnUuid && !data.isError && data.result) lastResultText.set(data.sessionId, { uuid: turnUuid, text: boundedAnswer(stripInternalLines(turnAnswer(data))) });
   else lastResultText.delete(data.sessionId);
   void handleThreadTakeawayResult(data, turnUuid).catch((err) => {
     log.session.warn('thread takeaway: result handler failed', {

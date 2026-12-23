@@ -34,6 +34,7 @@
  * deleted session's rows, and past MAX_SESSIONS sessions the oldest go. Leader only.
  */
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
+import { turnAnswer } from './turn-answer.js';
 import { eventData } from '../event-types.js';
 import { log } from '../../logging/index.js';
 import { readTurnMarker } from '../../lib/turn-end-marker.js';
@@ -272,7 +273,7 @@ export async function onAckOnPersonEvent(event: BusEvent, now = Date.now()): Pro
   const taken = takeTurnRows(d.sessionId, d.turnGen, now);
   // Stopped or failed: no answer is owed by this turn's words, and none is asked for.
   if (d.isError || d.interrupted || d.processDied || !taken.ids.length) return;
-  await judgeTurnEnd(d.sessionId, d.taskId, d.result, taken);
+  await judgeTurnEnd(d.sessionId, d.taskId, turnAnswer(d), taken);
 }
 
 export function startAckOnPersonWatch(): { stop: () => void } {

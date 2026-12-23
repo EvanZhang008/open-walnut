@@ -22,6 +22,7 @@
  */
 
 import { bus, EventNames, type BusEvent } from '../../core/event-bus.js'
+import { turnAnswer } from '../../core/sessions/turn-answer.js'
 import { toolDetail } from '../../core/tool-summary.js'
 import { isQuietTurn } from '../../core/sessions/quiet-turn.js'
 import { stripInternalLines } from '../../lib/internal-lines.js'
@@ -155,7 +156,7 @@ export function followMainReply(
         if (held) return
         // The turn ended without sending the held words back: they are its reply.
         say(hold.flush())
-        const result = typeof d.result === 'string' ? d.result : ''
+        const result = turnAnswer(d)
         // The streamed words when there were any (the result is only the turn's last message),
         // as a person reads them: no status report lines (internal-lines.ts).
         const last: FollowLine = { type: 'result', text: stripInternalLines(text.trim() ? text : result) }

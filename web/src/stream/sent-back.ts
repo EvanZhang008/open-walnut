@@ -163,7 +163,8 @@ export function heldReplies(blocks: readonly StreamingBlock[], isStreaming: bool
     let s = k + 1;
     while (s < main.length && blocks[main[s]!]!.type === 'user_line') s++;
     const step = s < main.length ? blocks[main[s]!]!.type : null;
-    if (b.type === 'text') {
+    // `stays`: the turn had ended on it, so it was read, whatever language it reads as.
+    if (b.type === 'text' && !b.stays) {
       const held = tail
         ? isStreaming && verdictOf(b.msgId, b.content, script) !== 'show'
         // A progress line (a tool follows it) in another language: never drawn (stepMissesScript).

@@ -497,6 +497,7 @@ export function deriveSessionHookPoints(
           hookPoint: 'onTurnComplete',
           extraPayload: {
             result: data.result as string ?? '',
+            ...(Array.isArray(data.answerBefore) ? { answerBefore: data.answerBefore as string[] } : {}),
             replies,
           ...(replyIds.length ? { replyIds } : {}),
             totalCost: data.totalCost as number | undefined,

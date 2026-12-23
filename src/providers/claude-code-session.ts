@@ -1204,6 +1204,8 @@ export class ClaudeCodeSession {
    * the reply before it, which the person should still read (2026-12-14 review).
    */
   private _lastReplyId: string | undefined
+  /** The replies this turn ended on that a Stop hook's note sent it on past (message id, words): they stay in the chat. */
+  private _keptReplies = new Map<string, string>()
   /** Dedup set for streaming text/tool events — prevents replay duplicates.
    *  Key format: `{message.id}:tool_use:{block.id}` or length-based text keys.
    *  Cleared on send()/writeMessage(). */
@@ -2437,6 +2439,7 @@ export class ClaudeCodeSession {
       if (source !== 'state-running' || this._turnResultEmitted) this._personLineWait.turnReset()
       this._turnTexts.clear()
       this._lastReplyId = undefined
+      this._keptReplies.clear()
       this._turnOpenLine = this._pendingOpenLine
       this._pendingOpenLine = undefined
       this._turnSeq++
@@ -2507,9 +2510,16 @@ export class ClaudeCodeSession {
     })
   }
 
+  /** The turn's kept replies as its result carries them (sessions/turn-answer.ts). */
+  private _answerBefore(): { answerBefore?: string[] } {
+    const texts = [...this._keptReplies.values()].filter((t) => t.trim())
+    return texts.length > 0 ? { answerBefore: texts } : {}
+  }
+
   /** The reply-language check sent these messages back: they leave this turn's window (_turnTexts). */
   dropSentBack(msgIds: unknown): void {
     dropSentBackReplies(this._turnTexts, msgIds)
+    dropSentBackReplies(this._keptReplies, msgIds)
   }
 
   /** Emit one text delta of this session, and keep a main-lane one for this turn's messages (_turnTexts). */
@@ -2669,6 +2679,7 @@ export class ClaudeCodeSession {
       // that summary IS the turn's real answer). Error: the stored error text is
       // the signal; fullText would be pre-error prose.
       result: outcome?.isError ? (outcome.resultText ?? this.fullText) : this.fullText,
+      ...(isError ? {} : this._answerBefore()),
       // The words its withheld result already said (announceOwnEnd 'withheld'): heard, not read again.
       ...(!isError && outcome?.saidText !== undefined && outcome.saidText === this.fullText ? { wordsSaid: true as const } : {}),
       isError,
@@ -3935,6 +3946,7 @@ export class ClaudeCodeSession {
     this.fullText = ''
     this._turnTexts.clear()
     this._lastReplyId = undefined
+    this._keptReplies.clear()
     this._emittedAssistantText = false  // Fresh process — nothing streamed yet
     this._failedLocalCommandThisTurn = false
     this._settledCommandFailure = false
@@ -10169,8 +10181,11 @@ export class ClaudeCodeSession {
         // A Stop hook's note (the readback check's runs on the session's own host and calls no server), so
         // its note in the stream, right after the reply, is the first this process hears of it. The reply
         // stays in every chat (lib/hidden-from-chat.ts KEPT_AFTER_READBACK); the server logs the hold.
-        if ((msg as unknown as { isSynthetic?: unknown }).isSynthetic === true && this.claudeSessionId && this._lastReplyId
+        if ((msg as unknown as { isSynthetic?: unknown }).isSynthetic === true && !msg.parent_tool_use_id && this.claudeSessionId && this._lastReplyId
             && !this._isHistoryLine() && stopHookNote(msg.message?.content) && !sentBackKind(msg.message?.content, new Date().toISOString())) {
+          // An older hook asked for the whole reply again: the turn's answer is that one alone.
+          if (asksWholeAgain(msg.message?.content)) this._keptReplies.clear()
+          else this._keptReplies.set(this._lastReplyId, this._turnTexts.get(this._lastReplyId) ?? '')
           bus.emit(EventNames.SESSION_REPLY_HELD, { sessionId: this.claudeSessionId, msgId: this._lastReplyId, ...(heldForReadback(msg.message?.content) ? { heldFor: readbackHoldKind(msg.message?.content) } : {}), ...(asksWholeAgain(msg.message?.content) ? { wholeAgain: true as const } : {}) },
             ['main-ai'], { source: 'session-runner', urgency: 'urgent' })
         }
@@ -11010,6 +11025,7 @@ export class ClaudeCodeSession {
             // (incident ed347bde — see _turnGen).
             turnGen: this._turnGen,
             result: resultText,
+            ...(effectiveIsError ? {} : this._answerBefore()),
             totalCost: result.total_cost_usd,
             costDelta,
             duration: result.duration_ms,

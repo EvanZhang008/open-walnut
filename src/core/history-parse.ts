@@ -16,7 +16,7 @@
  */
 
 import { endsInWords } from '../lib/turn-end-marker.js';
-import { hiddenFromChat, sentBackKind, stopHookNote, type SentBackKind } from '../lib/hidden-from-chat.js';
+import { hiddenFromChat, sentBackKind, stopHookNote, asksWholeAgain, type SentBackKind } from '../lib/hidden-from-chat.js';
 import { AI_ONLY_PLACEHOLDER, hasAiOnly, redactAiOnly } from '../lib/ai-only-envelope.js';
 import { hookContextText } from '../lib/walnut-added.js';
 import { NATIVE_PEER_TAGS, nonHumanLine, opensTurnLine, type LineSender } from '../lib/history-session-envelope.js';
@@ -45,7 +45,7 @@ import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions
  * view, a daemon's ready view) written under another number is dropped, never served. The bump
  * log lives beside HISTORY_CACHE_SCHEMA's re-export in history-disk-cache.ts.
  */
-export const HISTORY_CACHE_SCHEMA = 23;
+export const HISTORY_CACHE_SCHEMA = 24;
 
 /** One block of a transcript line's content array. */
 type ContentBlock = Extract<NonNullable<NonNullable<RawJsonlLine['message']>['content']>, unknown[]>[number];
@@ -304,6 +304,9 @@ export interface SessionHistoryMessage {
    *  a turn of its own below that reply (turn-end-marker.ts shownTurnStartsOf), which stays the answer it was
    *  read as. Still one turn for every reader of what answered whom. */
   afterStop?: true;
+  /** With `afterStop`: the note asked for the whole reply again (a hook from before 2026-12-23), so a reader that
+   *  sends the turn's answer on takes what follows alone. */
+  wholeAgain?: true;
 }
 
 export interface PaginationMeta {
@@ -1046,7 +1049,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   const sentBackIds = new Set<string>();
   const sentBackKinds = new Map<string, SentBackKind>();
   // Replies the turn ended on and a Stop hook's note sent it on past (`afterStop`), by msgId.
-  const stoppedReplies = new Set<string>();
+  // The value: the note asked for the whole reply again (`wholeAgain`).
+  const stoppedReplies = new Map<string, boolean>();
   let lastReplyId: string | undefined;
 
   // First pass: identify Pattern A enqueue entries — a mid-turn FIFO send that the CLI
@@ -1699,12 +1703,12 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       // The reply before a reply-language or threads-reminder note was sent back: the user reads what follows it.
       const kind = lastReplyId ? sentBackKind(raw.message.content, raw.timestamp) : null;
       if (lastReplyId && kind) { sentBackIds.add(lastReplyId); sentBackKinds.set(lastReplyId, kind); }
-      if (!kind && lastReplyId && !raw.parent_tool_use_id && stopHookNote(raw.message.content)) stoppedReplies.add(lastReplyId);
+      if (!kind && lastReplyId && !raw.parent_tool_use_id && stopHookNote(raw.message.content)) stoppedReplies.set(lastReplyId, asksWholeAgain(raw.message.content));
       // ...but for the raw read, which gives it to a chat that draws hidden parts.
       noteAside('walnut', 'note', asideTextOf(raw.message.content));
       continue;
     }
-    if (raw.message.role === 'user' && lastReplyId && !raw.parent_tool_use_id && isInjectedLine(raw) && stopHookNote(raw.message.content)) stoppedReplies.add(lastReplyId);
+    if (raw.message.role === 'user' && lastReplyId && !raw.parent_tool_use_id && isInjectedLine(raw) && stopHookNote(raw.message.content)) stoppedReplies.set(lastReplyId, asksWholeAgain(raw.message.content));
     parseHooks.noteBlockTypes(raw.message.content, raw, cliVersion);
 
     // Claude Code's own error reply ("Prompt is too long", "API Error: ..."): the model never answered,
@@ -1905,7 +1909,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // row says the turn opens there (`opensTurn`, lib/turn-end-marker.ts turnStartsOf).
   let hiddenTurnStart = false;
   // The turn went on past the reply it had ended on: the next main-lane reply row says so (`afterStop`).
-  let wentOn = false;
+  let wentOn: 'on' | 'again' | false = false;
   // Card lines of a turn begun before this parse's first row (headHiddenParses).
   let headHidden: CardOnlyGift | undefined;
 
@@ -2126,9 +2130,11 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     }
     const opensTurn = hiddenTurnStart && !msg.parentToolUseId;
     if (opensTurn) hiddenTurnStart = false;
-    const afterStop = wentOn && msg.role === 'assistant' && !msg.parentToolUseId;
+    const afterStop = !!wentOn && msg.role === 'assistant' && !msg.parentToolUseId;
+    const wholeAgain = afterStop && wentOn === 'again';
     if (!msg.parentToolUseId && msg.role !== 'system' && !(msg.role === 'user' && msg.injected)) {
-      wentOn = msg.role === 'assistant' && stoppedReplies.has(mapMsgId) && tools.length === 0 && endsInWords(text);
+      wentOn = msg.role === 'assistant' && stoppedReplies.has(mapMsgId) && tools.length === 0 && endsInWords(text)
+        ? (stoppedReplies.get(mapMsgId) ? 'again' : 'on') : false;
     }
     // The rewrite after a reply sent back carries that reply's words first in its fold.
     const heldBack = reply && reply.text && sentBackText && !msg.parentToolUseId ? sentBackText : undefined;
@@ -2159,7 +2165,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
       ...(msg.systemDetail ? { systemDetail: msg.systemDetail } : {}),
       ...(msg.cliError ? { cliError: true as const } : {}),
       ...(opensTurn ? { opensTurn: true as const } : {}),
-      ...(afterStop ? { afterStop: true as const } : {}),
+      ...(afterStop ? { afterStop: true as const, ...(wholeAgain ? { wholeAgain: true as const } : {}) } : {}),
       ...(hints.length ? { hints } : {}),
       // The raw view is a person's view too: an AI-only brief shows its fold (lib/ai-only-envelope.ts).
       ...(receivedText && receivedText !== text ? { rawText: redactAiOnly(receivedText) } : {}),

@@ -153,16 +153,14 @@ describe('a reply held while it streams', () => {
     expect(h.currentId).toBeUndefined()
   })
 
-  it('a reply that turns to another language part way is held from there', () => {
+  // 2026-12-23: a reply once shown is never taken back, so holding its rest left half an answer on the phone.
+  it('a reply that turns to another language part way goes on being shown', () => {
     const h = new LiveReplyHold()
-    const shown = stream(h, 'm1', ZH2)
-    expect(shown).toBe(ZH2)
-    // 30 Chinese characters: past about 120 English words the reply no longer reads in his language.
+    expect(stream(h, 'm1', ZH2)).toBe(ZH2)
+    // 30 Chinese characters: past about 120 English words the whole reply no longer reads in his language.
     const more = ` ${EN} ${EN} ${EN} ${EN} ${EN} ${EN} ${EN} ${EN} ${EN} ${EN}`
-    const out = stream(h, 'm1', more)
-    expect(out.length).toBeLessThan(more.length)
-    expect(h.holding).toBe(true)
-    expect(out + h.flush()).toBe(more)
+    expect(stream(h, 'm1', more)).toBe(more)
+    expect(h.holding).toBe(false)
   })
 
   it('with no script nothing is held', () => {

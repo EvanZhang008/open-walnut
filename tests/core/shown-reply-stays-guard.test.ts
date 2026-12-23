@@ -12,11 +12,15 @@
  * reply from the live chat, or a new note that sends one back, fails here until it keeps the rule.
  */
 import fs from 'node:fs'
+import { turnAnswer } from '../../src/core/sessions/turn-answer.js'
+import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
+import { saidAtEnd } from '../../src/core/sessions/turn-end-transcript.js'
+import { replyFromRows, type ReplyRow } from '../../src/core/topics/topic-replies.js'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { transcriptFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
-import { lastWordsOf } from '../../src/core/sessions/session-request-notify.js'
+import { lastWordsOf, noticeOfSaid } from '../../src/core/sessions/session-request-notify.js'
 import { replyLanguageKeptReason, replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
 import { READBACK_KEPT_SINCE, SENT_BACK_FOR_READBACK, HIDDEN_FROM_CHAT_MARK, sentBackReply } from '../../src/lib/hidden-from-chat.js'
 import { replyWasShown } from '../../src/lib/reply-language-live.js'
@@ -78,7 +82,8 @@ describe.each(Object.entries(NOTES))('a reply stays after a note of %s', (_name,
     expect(messages.map((m) => [m.kind ?? m.role, !!m.opensTurn, !!m.afterStop])).toEqual([
       ['user', false, false], ['assistant', false, false], ['tool', true, true], ['assistant', false, false]])
     // Whoever hears how the turn ended hears the reply, not only the line added to it.
-    expect(lastWordsOf(messages)?.text).toBe(`${REPLY}\n\n${ADDED}`)
+    // An older note asked for the whole reply again: that one alone.
+    expect(lastWordsOf(messages)?.text).toBe(reason.includes(SENT_BACK_FOR_READBACK) ? ADDED : `${REPLY}\n\n${ADDED}`)
   })
 })
 
@@ -113,6 +118,45 @@ function sources(dir: string, out: string[] = []): string[] {
   return out
 }
 
+const TOPIC = 'tp-aaaaaaaaaaaa'
+
+describe('whoever sends the turn\'s answer on sends all of it', () => {
+  it('the added line never takes the place of the reply', () => {
+    expect(turnAnswer({ result: ADDED, answerBefore: [REPLY] })).toBe(`${REPLY}\n\n${ADDED}`)
+    expect(turnAnswer({ result: '  as it is\n' })).toBe('  as it is\n')
+    expect(turnAnswer({ result: REPLY, answerBefore: [REPLY] })).toBe(REPLY)
+    expect(turnAnswer({})).toBe('')
+  })
+
+  it('a topic gets the reply with what was added, and only the rewrite where an older note asked for it whole', () => {
+    const at = '2026-12-24T10:00:00.000Z'
+    const rows = (wholeAgain: boolean): ReplyRow[] => [
+      { role: 'user', text: buildWalnutMessage({ kind: 'topic', attrs: { from: 'Topic: x', about: TOPIC, title: '1 new message' }, body: 'Robin: is it version two?' }), timestamp: at },
+      { role: 'assistant', text: REPLY, timestamp: at },
+      { role: 'assistant', text: 'Bash', kind: 'tool', timestamp: at, opensTurn: true, afterStop: true, ...(wholeAgain ? { wholeAgain: true as const } : {}) },
+      { role: 'assistant', text: ADDED, timestamp: at },
+    ]
+    expect(replyFromRows(rows(false), at, TOPIC).text).toBe(`${REPLY}\n\n${ADDED}`)
+    expect(replyFromRows(rows(true), at, TOPIC).text).toBe(ADDED)
+  })
+
+  it('a notice keeps the last words whole and cuts the reply before them; a refusal after an answer leaves the answer', () => {
+    const cut = noticeOfSaid(['The hinge is why. '.repeat(400), 'That was wrong: it is the latch.'])!
+    expect(cut.text.length).toBeLessThanOrEqual(4000)
+    expect(cut.text.endsWith('That was wrong: it is the latch.')).toBe(true)
+    expect(cut.clipped).toBe(true)
+    expect(noticeOfSaid([REPLY, 'Prompt is too long'])!.text.startsWith(REPLY)).toBe(true)
+    expect(noticeOfSaid([REPLY, NO_ACTION_TAG])!.text).toBe(REPLY)
+  })
+
+  it('a wake that only ran tools leaves what was said before it', () => {
+    expect(saidAtEnd([
+      { role: 'user', text: 'Go' }, { role: 'assistant', text: REPLY },
+      { role: 'assistant', text: 'Bash', kind: 'tool', opensTurn: true },
+    ])).toEqual([REPLY])
+  })
+})
+
 describe('no other way out of the chat (guard)', () => {
   const files = sources(path.join(ROOT, 'src')).map((p) => ({ rel: path.relative(ROOT, p).split(path.sep).join('/'), text: fs.readFileSync(p, 'utf8') }))
   const using = (re: RegExp) => files.filter((f) => re.test(f.text)).map((f) => f.rel).sort()
@@ -124,6 +168,24 @@ describe('no other way out of the chat (guard)', () => {
     const calls = files.find((f) => f.rel === 'src/web/routes/api-v1.ts')!.text.split('\n').filter((l) => l.includes('await sendReplyBackLive('))
     expect(calls.length).toBeGreaterThan(0)
     for (const l of calls) expect(l).toContain('!language.kept')
+  })
+
+  // 2026-12-23 review: the phone's chat put a turn's result, the added line alone, in the place of the answer.
+  it('every reader of a turn end\'s result takes the whole answer, or shows none', () => {
+    const NO_ANSWER: Record<string, string> = {
+      'src/providers/claude-code-session.ts': 'the error text of a failed turn',
+      'src/providers/session-server-client.ts': 'passes the event on',
+      'src/web/session-event-sse.ts': 'a tool\'s result; the turn\'s end carries no text',
+      'src/core/sessions/endpoint-wait.ts': 'the error text of a failed turn',
+      'src/core/sessions/context-full-recovery.ts': 'the error text of a failed turn',
+      'src/core/session-auto-continue.ts': 'the error text of a failed turn',
+      'src/core/session-channel/host-resend.ts': 'matches a host\'s event with its resend',
+      'src/core/session-hooks/derive/session.ts': 'gives both on (answerBefore beside result), with every message of the turn (replies)',
+      'src/core/triage/runs.ts': 'the error text of a failed turn',
+    }
+    const reads = files.filter((f) => /SESSION_RESULT|'session:result'|OnTurnCompletePayload/.test(f.text)
+      && /\b(?:d|r|e|data|payload|resultEvent|Payload>\))\.result\b|'session:result'>\(event\)\.result\b/.test(f.text) && !/\bturnAnswer(?:Parts)?\(/.test(f.text)).map((f) => f.rel).sort()
+    expect(reads, 'read the answer with turnAnswer (core/sessions/turn-answer.ts), or list the file with why it shows none').toEqual(Object.keys(NO_ANSWER).sort())
   })
 
   it('only the reply-language check writes a note that sends a reply back', () => {

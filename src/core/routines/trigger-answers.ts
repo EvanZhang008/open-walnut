@@ -27,6 +27,7 @@
  * Leader only, where fires are delivered and the stream buffer lives.
  */
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
+import { turnAnswer } from '../sessions/turn-answer.js';
 import { eventData } from '../event-types.js';
 import { log } from '../../logging/index.js';
 import { intermediateResult } from '../sessions/outliving-work.js';
@@ -155,8 +156,8 @@ export async function onTriggerAnswerEvent(event: BusEvent): Promise<void> {
   if (isQuietTurn(d.sessionId)) return;
   // Everything the turn wrote on its main lane, not only its last message: words to anyone, then the
   // ack line, is an answer in words.
-  const said = turn.text?.trim() ? turn.text : d.result;
-  const answer = isAckOnly(said) && isAckOnly(d.result) && !turn.changed ? 'ack' : 'words';
+  const said = turn.text?.trim() ? turn.text : turnAnswer(d);
+  const answer = isAckOnly(said) && isAckOnly(turnAnswer(d)) && !turn.changed ? 'ack' : 'words';
   for (const fire of turn.fires) {
     fireRows.forEach((r, id) => { if (r === fire) fireRows.delete(id); });
     await record(fire, answer, d.sessionId);

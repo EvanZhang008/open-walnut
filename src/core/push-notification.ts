@@ -26,6 +26,7 @@
  */
 
 import { bus, eventData, EventNames } from './event-bus.js'
+import { turnAnswer } from './sessions/turn-answer.js';
 import { isFollower } from './server-role.js'
 import { getConfig } from './config-manager.js'
 import { clientCount } from '../web/ws/handler.js'
@@ -128,7 +129,7 @@ export function initPushNotifications(): void {
             await maybePush(
               'Walnut',
               // The reply as a person reads it: no status report lines (internal-lines.ts).
-              data.result ? stripInternalLines(data.result).slice(0, 150) : 'New response',
+              data.result ? stripInternalLines(turnAnswer(data)).slice(0, 150) : 'New response',
               { type: 'session_result', sessionId, agentId: lane.agentId, conversationId: lane.conversationId },
               { taskId: data.taskId }
             )

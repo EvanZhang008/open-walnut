@@ -56,7 +56,7 @@ import { hookContextText, walnutAddedOf, type WalnutAddedItem } from '../../lib/
 import { settingChangeNotice, walnutCommandNotice } from './walnut-commands.js'
 import { cliErrorRowText } from './cli-error-reply.js'
 import { queuedCommandText, transformInjectedUserText } from '../history-parse.js'
-import { sentBackReply, stopHookNote } from '../../lib/hidden-from-chat.js'
+import { sentBackReply, stopHookNote, asksWholeAgain } from '../../lib/hidden-from-chat.js'
 import { sentFromOfHints, type SentFrom } from './sent-from.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
@@ -79,6 +79,7 @@ export type TranscriptRow = InjectedCarrier & {
   opensTurn?: true
   /** With `opensTurn`: a Stop hook's note sent the turn on past the reply above (session-projection.ts). */
   afterStop?: true
+  wholeAgain?: true
   /** A reply's row: the tasks its about line named (the line is off `text`), as the primary's row carries them. */
   about?: string[]
   aboutTagged?: true
@@ -220,6 +221,7 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
   let hiddenTurnStart = -1
   // The same for a turn a Stop hook's note sent on past a reply that stays (history-parse.ts `afterStop`).
   let wentOn = -1
+  let wentOnAgain = false
   // The assistant's lines as API messages (reply-messages.ts): a message's words are one row, at its first line of them.
   const replies = replyMessagesOf(lines, replyBlocks)
   // The API message of the assistant's last line, and each message's text row (a reply-language note drops it).
@@ -243,7 +245,7 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
   const stampWentOn = () => {
     if (wentOn < 0 || messages.length <= wentOn) return
     const row = messages[wentOn]!
-    if (row.role === 'assistant' && !row.opensTurn) { row.opensTurn = true; row.afterStop = true }
+    if (row.role === 'assistant' && !row.opensTurn) { row.opensTurn = true; row.afterStop = true; if (wentOnAgain) row.wholeAgain = true }
     wentOn = -1
   }
   // The texts queued so far and not yet run, in queue order: a line Claude Code drained from
@@ -303,12 +305,12 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
       if (sentBackReply(body, parsed.timestamp) && lastReply) {
         const said = textRow.get(lastReply)
         const at = said ? messages.indexOf(said) : -1
-        if (said && at >= 0) { messages.splice(at, 1); sentBack = { row: said, at } }
+        if (said && at >= 0) { messages.splice(at, 1); sentBack = { row: said, at }; wentOn = -1 }
         lastReply = undefined
       } else if (stopHookNote(body) && lastReply) {
         const said = textRow.get(lastReply)
         const last = messages[messages.length - 1]
-        if (said && said === last && endsInWords(writtenTextOf(lastReply))) wentOn = messages.length
+        if (said && said === last && endsInWords(writtenTextOf(lastReply))) { wentOn = messages.length; wentOnAgain = asksWholeAgain(body) }
       }
       for (const text of texts) {
         if (injected.take(text, messages) === 'message') messages.push(userRow(text.trim(), times.of(i), nonHumanLine(parsed)))
@@ -409,6 +411,7 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
   }
 
   stampTurnStart()
+  stampWentOn()
   injected.finish(messages)
   return times.settled(messages, o.cut === true)
 }

@@ -2561,7 +2561,7 @@ export const sessionRequestWatchHook: SessionHookDefinition = {
     let taskId: string | undefined = ctx.taskId;
     let task: Task | undefined = isPhaseEdge ? ctx.task : undefined;
     let phase: string | undefined = isPhaseEdge ? ctx.newPhase : undefined;
-    let lastMessage: string | undefined;
+    let lastMessage: import('../session-requests.js').NoticeLastMessage | undefined;
     let record = sessionId ? await getSessionByClaudeId(sessionId).catch(() => undefined) : undefined;
 
     if (!isPhaseEdge) {
@@ -2576,9 +2576,10 @@ export const sessionRequestWatchHook: SessionHookDefinition = {
       // (org/main-stays-active.ts), so its turn edge speaks for it.
       const { isMainAgentTask } = await import('../org/main-stays-active.js');
       if (phase !== 'COMPLETE' && !isMainAgentTask(task)) return;
-      lastMessage = (payload as unknown as Partial<OnTurnCompletePayload>).result || undefined;
-      // A "Prompt is too long" end answered nothing: the notice says so instead of quoting it.
-      if (lastMessage) lastMessage = (await import('../sessions/session-request-notify.js')).noticeText(lastMessage);
+      // The turn's whole answer, a reply it had ended on before a Stop hook's note included. A "Prompt is
+      // too long" end answered nothing: the notice says so instead of quoting it.
+      const { turnAnswerParts } = await import('../sessions/turn-answer.js');
+      lastMessage = (await import('../sessions/session-request-notify.js')).noticeOfSaid(turnAnswerParts(payload as unknown as Partial<OnTurnCompletePayload>));
     }
     if (!task && taskId) {
       const { listTasksByIds } = await import('../task-manager.js');
@@ -2791,9 +2792,9 @@ export const sessionRequestWatchHook: SessionHookDefinition = {
       : await notify.readLastTurn(sessionId ?? record?.claudeSessionId, { notBefore: readFloorAt });
     await judgeAfterReport(lastTurn?.words);
     // One message per asker, however many requests it has open to this task.
-    await notify.notifyRequesterGroup(speakNow, outcome, { phase, lastMessage, lastWords: lastTurn?.words });
+    await notify.notifyRequesterGroup(speakNow, outcome, { phase, lastWords: lastMessage ?? lastTurn?.words });
     // The turn's final text when the edge carried it (an agent-ack keeps its mark), else the read's words.
-    const edgeWords = undelivered ? undefined : lastMessage ? notify.noticeWordsOf(lastMessage) : lastTurn?.words;
+    const edgeWords = undelivered ? undefined : lastMessage ?? lastTurn?.words;
     const wordsUnread = undelivered || lastMessage ? undefined : lastTurn?.unread;
     if (orgHears && orgTask) {
       const { noteOrgEdge } = await import('../sessions/org-follow.js');

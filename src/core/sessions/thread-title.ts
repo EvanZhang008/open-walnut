@@ -21,6 +21,7 @@
  */
 
 import { withoutCredentials } from '../credential-text.js';
+import { turnAnswer } from './turn-answer.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { turnUserUuid } from '../../providers/batch-uuid.js';
@@ -238,7 +239,7 @@ export async function handleThreadTitleResult(data: ResultData, turnUuid: string
     if (!refineClaimed.has(key)) {
       refineClaimed.add(key);
       // The answer as a person reads it: Walnut's own lines (a status report, a thread's card line) are no words to name it from.
-      enqueue({ sessionId, headId: head.headId, kind: 'refine', answer: stripInternalLines(data.result ?? '') });
+      enqueue({ sessionId, headId: head.headId, kind: 'refine', answer: stripInternalLines(turnAnswer(data)) });
     }
   }
   const now = Date.now();

@@ -146,15 +146,19 @@ export function offLanguageStepTexts(rows: ReadonlyArray<{ role: string; text: s
   return [...stepRowIndices(rows, script)].map((i) => rows[i]!.text)
 }
 
-function stepRowIndices(rows: ReadonlyArray<{ role: string; text: string; kind?: string }>, script: Script | null | undefined): Set<number> {
+function stepRowIndices(rows: ReadonlyArray<{ role: string; text: string; kind?: string; afterStop?: boolean }>, script: Script | null | undefined): Set<number> {
   const out = new Set<number>()
   if (!script) return out
   let after: string | undefined
+  // The row below opens on a Stop hook's note: this one is a reply the turn had ended on, no step.
+  let stopped = false
   for (let i = rows.length - 1; i >= 0; i--) {
     const r = rows[i]!
-    if (r.kind === 'thinking') continue
-    if (r.role === 'assistant' && !r.kind && after === 'tool' && stepMissesScript(r.text, script)) out.add(i)
+    const wentOn = r.afterStop === true
+    if (r.kind === 'thinking') { stopped ||= wentOn; continue }
+    if (r.role === 'assistant' && !r.kind && after === 'tool' && !stopped && stepMissesScript(r.text, script)) out.add(i)
     after = r.role === 'assistant' ? r.kind ?? 'text' : r.role
+    stopped = wentOn
   }
   return out
 }
@@ -209,7 +213,8 @@ export class LiveReplyHold {
     const c = this.cur
     c.text += delta
     c.pending += delta
-    if (c.verdict === 'wait' || c.text.length >= judgeAgainAt(c.judgedLen)) {
+    // Once a word of it was shown it stays shown: nothing takes it back (replyWasShown).
+    if (c.verdict !== 'show' && (c.verdict === 'wait' || c.text.length >= judgeAgainAt(c.judgedLen))) {
       c.verdict = liveReplyVerdict(c.text, script)
       c.judgedLen = c.text.length
     }
