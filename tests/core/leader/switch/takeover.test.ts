@@ -274,12 +274,17 @@ describe('the takeover\'s grant (commit kind takeover)', () => {
 
   it('the old leader only cut from B and w1, still renewing at w2 and w3: B\'s takeover never acts, and the old leader keeps leading', async () => {
     const place = (id: string) => settings.witnesses.find((w) => w.id === id)
+    // A lease longer than the whole test: a process stalled past the 3 s one stops leading by design, and read here
+    // as B's doing (2026-12-22: 1 of 4 runs of unchanged code at host load 145 to 223). A refused renew still fails
+    // the wait below, and a record above A's own still ends its lease at once.
+    const long = { ...params, validMs: 60_000 }
+    settings.params = long
     // machine-a reaches w2 and w3 only, and leads there (a majority).
     const a = await start('machine-a', { net: { placeOf: (id) => (id === 'w1' ? undefined : place(id)) } })
     expect(a.mayAct()).toBe(true)
     const taken = (await a.readWitnesses()).standing!.number
     // A grant of machine-b stood at w1, which holds nothing of machine-a: the same split as above, by answers.
-    const part = openPermitClient('machine-b', settings.witnesses, params, undefined, { placeOf: (id) => (id === 'w1' ? place(id) : undefined) })
+    const part = openPermitClient('machine-b', settings.witnesses, long, undefined, { placeOf: (id) => (id === 'w1' ? place(id) : undefined) })
     await proposeAndWait(part, (c) => c.requestGrant(), 2_000)
     part.client.stop('split')
     const b = await start('machine-b', { commitHandover: taken, commitKind: 'takeover', net: { placeOf: (id) => (id === 'w3' ? undefined : place(id)) } })
@@ -294,7 +299,7 @@ describe('the takeover\'s grant (commit kind takeover)', () => {
       held = (await a.readWitnesses()).standing
       return !!held && held.holder === 'machine-a' && held.number >= taken + 3
     }, () => held)
-    expect({ bActed, aStopped }).toEqual({ bActed: false, aStopped: false })
+    expect({ bActed, aStopped }, JSON.stringify(readMayAct(home('machine-a')))).toEqual({ bActed: false, aStopped: false })
     expect(readMayAct(home('machine-b')).some((l) => l.mayAct)).toBe(false)
   }, 30_000)
 
