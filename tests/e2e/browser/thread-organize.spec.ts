@@ -1092,6 +1092,7 @@ async function walkHost(page: Page, root: Locator, name: string): Promise<void> 
   const k = root.getByTestId('thread-organize-key')
   await expect(k).toBeVisible()
   await k.focus()
+  // sweep-keys: the focused Organize key's own Enter, no swept card takes it.
   await page.keyboard.press('Enter')
   const menu = page.getByTestId('thread-organize-menu')
   await expect(menu).toBeVisible()
