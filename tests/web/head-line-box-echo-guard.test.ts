@@ -300,7 +300,10 @@ describe('the summary fallback never says what a box draws whole', () => {
     // Handed nothing, the row says the summary's first sentence, which the open card's box says inside its words.
     expect(headTldrOf(many, { drawn: drawnOnFoldedRow() })).toBe('The bark is delivered.')
     expect(read('web/src/components/org/thread-fold.tsx')).toContain('drawnOnFoldedRow(description, boxWords)')
-    expect(read('web/src/components/org/OrgThreads.tsx')).toMatch(/<ThreadFoldedItem t=\{t\}[^\n]*boxWords: headBoxWords/)
-    expect(read('web/src/components/org/PoppedThreadCard.tsx')).toMatch(/<ThreadFoldedItem t=\{t\}[^\n]*boxWords: everyBoxText\(boxes\)/)
+    for (const f of ['OrgThreads.tsx', 'PoppedThreadCard.tsx']) {
+      const card = read(`web/src/components/org/${f}`)
+      expect(card, f).toMatch(/<ThreadFoldedItem t=\{t\}[^\n]*boxWords: headBoxWords/)
+      expect(card, `${f}: its boxes' own words`).toMatch(/const headBoxWords = useMemo\(\(\) => everyBoxText\(/)
+    }
   })
 })
