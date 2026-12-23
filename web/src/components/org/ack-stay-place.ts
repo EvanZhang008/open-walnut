@@ -52,7 +52,7 @@ export function keepHeldFolds(opens: Map<string, () => void>, m: AckStays): void
 }
 
 /** The card `id` stands greyed by his Snooze (staySnoozed): its Undo puts back the snooze it had before. Pure. */
-/** His Acknowledge greyed the card whole: he read it, and wrote, chose, snoozed or folded nothing. Such a card is one line at once (thread-fold.tsx). Pure. */
+/** His Acknowledge greyed the card whole: he read it, and wrote, chose, snoozed or folded nothing. Such a card is one line once its stay is over (thread-fold.tsx). Pure. */
 export const readHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !s.word && !s.sent && !s.snoozed && !s.folded && !s.gone; };
 export const snoozeHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !!s.snoozed; };
 

@@ -472,7 +472,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The line its head draws (useHeadLine, held as CardHeadName holds it), the one its replies read: its latest line is not drawn again under it.
   const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld });
   useCardOpen(t.id, !fold.folded && !folded);
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} read={fold.readLine} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   // Nor its opening sentence again in the summary drawn under it (bodyWithoutHead); its boxes and conversation read it from CardHeadLine.
   const summaryDrawn = bodyWithoutHead(summaryShown, headLine);
   // Nor the title again: a latest that is its title word for word gave way on the head's line, and is not drawn under it either.
@@ -488,7 +488,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       {copy && <WatchGrip title={t.title} copy={copy} />}
-      {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" live={fold.peeked} />}
+      {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
       <div {...pressProps(onHead)} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
         <ThreadState badge={badge} threadId={t.id} />
@@ -821,7 +821,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const timeList = useRef<TimeListHandle>(null);
   // On the Tree no card is drawn open for him.
   // A card the node takes from where he reads it stays, saying where it went (threads_ack_stays with
-  // the close motion: leave-motion-stay.ts), in place of the "Moved to" line (thread-moves.ts).
+  // the close motion: leave-motion-stay.ts), in place of the "Moved to" line (thread-moves.ts). With threads_keys_below
+  // no copy is drawn (useLeaveMotion.ts), so the line says it.
   const staysOn = useExperimental('threads_ack_stays');
   const motionOn = useExperimental('threads_close_motion');
   const stays = staysOn && motionOn;
@@ -943,7 +944,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {time === 'conversation' && all !== null && byTime && <ConversationList key={origin.pick} threads={byTime} root={rootRef} handle={timeList} shared={shared} owner={owner} state={cardsState} onFollowUp={onFollowUp} tasks={tasks} now={clock} whole={(t) => card(t)} toCard={(t) => { cardsTree.toList(); if (owner) askThreadFocus(owner.id, t.id); }} />}
       {time !== 'conversation' && all !== null && inTree(cardsTree.tree ? { treeRef: cardsTree.treeRef, nav: cardsTree.nav, name, families: drawn.families, hint: all.length > 0 } : null, <>
       {!cardsTree.tree && !time && lifted.length > 0 && <ul className="org-thread-list" {...COVER_LIST_PROPS} data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
-      {drawn.groups && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} noMoveLines={cardsTree.tree} watching={cardsTree.tree ? null : watchingList} groups={drawn.groups} needs={needs} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
+      {drawn.groups && <OrgThreadsByState triage={triageGroup} movesStay={went && !keysBelow ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => moveLineSaid(went(m.id, m.from)) : undefined} noMoveLines={cardsTree.tree} watching={cardsTree.tree ? null : watchingList} groups={drawn.groups} needs={needs} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
         <OrgThreadsFlat folds={folds} name={name} card={card} feed={hold.feed} watching={cardsTree.tree || time ? null : watchingList} triage={time ? null : triageGroup} open={flatDrawn.open} hidden={flatDrawn.hidden} snoozed={flatDrawn.snoozed} closed={flatDrawn.closed}
           empty={!flatDrawn.open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />

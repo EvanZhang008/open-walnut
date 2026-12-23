@@ -93,7 +93,7 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
 }
 
 /** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the card draws the open decision in a box of its own, and whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`). */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; live?: true; decisionApart?: true; readKey?: boolean }
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; readKey?: boolean }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** The requests a box draws: his messages', or the first post's for the opener box. */
@@ -124,10 +124,14 @@ export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'de
   return boxStatusOf(c, { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) });
 }
 
-/** threads_keys_below: nothing in box `b` waits for him (acknowledged, WIP, put aside), so it is one line till he opens it, and no "Acknowledge n replies" counts it. Pure. */
+/**
+ * threads_keys_below: he is done with box `b` (acknowledged, put aside), so it is one line till he opens it. A
+ * question of his still waiting for its answer (WIP) is not: he looks for the answer there (2026-12-23, the user, of
+ * one that was folded: "it just collapsed, that is strange"). Pure.
+ */
 export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
   const s = c && !b.live ? cardBoxStatus(c, boxes, b, { earlier, below: true }) : null;
-  return !!s && s.status !== 'read' && s.status !== 'decide';
+  return !!s && s.status !== 'read' && s.status !== 'decide' && s.status !== 'wip';
 }
 
 /**
@@ -185,7 +189,8 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   if (best && !(b.readKey === false && best.status === 'read')) return said(best);
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
   if (!b.key) return null;
-  return { status: b.live || (his && works) ? 'wip' : 'acknowledged' };
+  // One that says "No answer yet" is WIP too: what he just sent is never Acknowledged (2026-12-23, the user).
+  return { status: b.live || (his && (works || (b.kind === 'waiting' && b.waits !== false && !t.closed))) ? 'wip' : 'acknowledged' };
 }
 
 /**

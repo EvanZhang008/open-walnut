@@ -25,7 +25,9 @@ import type { WentOf } from './leave-motion-stay';
 import { handOver, placeOf, type Link } from './leave-handover';
 
 export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, order: LeaveOrder, went?: WentOf | null, onIdle?: () => void): () => boolean {
-  const on = useExperimental('threads_close_motion');
+  // With threads_keys_below nothing fades or glides: a copy of a card that went lay over the words he reads (2026-12-23), and the page stays still.
+  const still = useExperimental('threads_keys_below');
+  const on = useExperimental('threads_close_motion') && !still;
   const engine = useRef<LeaveMotion | null>(null);
   // Read when a card goes, never at the attach: the latest one the surface drew.
   const wentNow = useRef(went);

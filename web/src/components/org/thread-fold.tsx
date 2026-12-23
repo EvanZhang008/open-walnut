@@ -12,6 +12,7 @@
 import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { keepAt, scrollerOf } from '@/hooks/scroll-jump';
+import { viewOf } from '@/utils/clip-ancestors';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
@@ -38,8 +39,8 @@ import { AckFoldContext } from './useAckStay';
 import { useWordsWritten } from './thread-words-held';
 import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld, readHeld } from './ack-stay';
-import { placeInView, useKeptUnder, useOpenAtPress } from './folded-at-ack';
 import { useKeysBelow } from './keys-below';
+import { cardFolds, useDrawnOpen } from './drawn-open';
 import type { HeadStatus } from './conversation-status';
 import { AtPressRoot, FoldedStayLabel } from './stay-label';
 import { CARD_ROWS } from './leave-motion-names';
@@ -119,8 +120,9 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
  * there reads that drawn line (2026-12-12 review G1: nothing let a held line go above a chat).
  *
  * With threads_keys_below one rule (2026-12-23, the user, of a card he had acknowledged: "if already acked,
- * why still show?"): a card with nothing for him to read or decide is one line, at his Acknowledge and after
- * a reload alike. `status`: what its own head says (useHeadStatus), so the line and the open card never
+ * why still show?"): a card with nothing for him to read or decide is one line once its stay is over. His
+ * Acknowledge itself only greys it, whole where it stands: no fold, no scroll (2026-12-23, the user: "this page
+ * must be static ... it just grays out"). `status`: what its own head says (useHeadStatus), so the line and the open card never
  * differ. Words of his in a Reply of it (`boxKeys`: its boxes) keep it open. In the stay his Show opens it and
  * its x folds it again; a link that brings him to it opens it too.
  */
@@ -154,18 +156,15 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const opens = answersHim(t, live) && !seen;
   const sticks = !!bound && bound !== sig && typedInCard(id);
   const held = !!id && byDefault && (opens || sticks || (holding ? !was : bound === '' || (bound !== undefined && bound === sig)));
-  // His Acknowledge of the whole card: its line at once, till his Show in the stay.
-  const mark = useRef<HTMLElement | null>(null);
+  // His Acknowledge of the whole card, in its stay: greyed whole here; his Show, or the link that opened it, no longer holds it open once the stay ends.
   const read = useAckStaysOf((m) => readHeld(m, t.id)) && below && !!id && !line && !place?.approval;
-  const openAt = useOpenAtPress(read, () => writing || typedInCard(id, boxKeys));
-  // His Show (true) or x (false) in the stay.
-  const [peek, setPeek] = useState<boolean | null>(null);
-  if (!read && peek !== null) setPeek(null);
-  useKeptUnder(read && !openAt, mark, (list) => cardIn(id, list));
   useEffect(() => { if (read) unshow(); }, [read]); // eslint-disable-line react-hooks/exhaustive-deps -- once, at his press
-  const readLine = read && !(peek ?? openAt) && !writing;
   const wrote = below && !!id && folded && byDefault && typedInCard(id, boxKeys);
-  const drawnFolded = readLine || (folded && !held && !wrote);
+  const byRule = folded && !held && !wrote;
+  // With threads_keys_below a card drawn open stays open whatever its word becomes: only he folds it (drawn-open.ts).
+  const still = below && !!id && !treeRow && !place?.approval;
+  useDrawnOpen(still ? id : '');
+  const drawnFolded = still ? cardFolds(id, byRule, !byDefault) : byRule;
   // Kept as it is drawn (as useStayHeld): from an effect the whole card was drawn once more for it, each time it folded.
   // One pass settles it: `drawnFolded` reads `was` only in a turn that does not open the card.
   if ((opens || !holding) && was !== drawnFolded) setWas(drawnFolded);
@@ -192,13 +191,12 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
     if (link.current === 'read') return;
     link.current = 'open';
     if (!drawnFolded) return;
-    if (read) setPeek(true);
     show();
   }, [focused, read, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
   const head = useHeadKept(t.id, drawnFolded);
-  const foldIt = useLeanCallback(() => { head.hold(); if (id) turnHolds.delete(id); setWas(true); if (read) { setPeek(false); unshow(); return; } fold.fold(); holdFold?.(t.id, show); }, [id, read, unshow]);
-  const showIt = useLeanCallback(() => { head.hold(); if (read) setPeek(true); show(); }, [show, read]);
+  const foldIt = useLeanCallback(() => { head.hold(); if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
+  const showIt = useLeanCallback(() => { head.hold(); show(); }, [show]);
   // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
   const running = useSessionRunning(sid);
   const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, running);
@@ -209,8 +207,15 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const nameHeld = inList && kept && !drawnFolded;
   const latestHeld = nameHeld && !had;
   const keptRef = useKeptHeight(roomNow, kept && !roomNow);
-  const cardRef = useLeanCallback((el: HTMLLIElement | null) => { keptRef.current = el; mark.current = el; }, [keptRef]);
-  return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded || !!treeRow, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef, readLine, peeked: read && !readLine };
+  const cardRef = useLeanCallback((el: HTMLLIElement | null) => { keptRef.current = el; }, [keptRef]);
+  return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded || !!treeRow, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef };
+}
+
+/** Where the top of card `el` shows: its own place, or, scrolled away, the first of his view it can show at. */
+function placeInView(el: HTMLElement): number {
+  const card = el.closest('.org-thread');
+  const over = viewOf(el).top + (card ? parseFloat(getComputedStyle(card).getPropertyValue('--head-top')) || 0 : 0);
+  return Math.max(over, el.getBoundingClientRect().top);
 }
 
 /** The card of thread `id`, open or one line, in the list his press is in (two panes may show the thread). */
@@ -232,7 +237,9 @@ function useHeadKept(id: string, folded: boolean): { hold: () => void } {
     if (el) keepAt(el, k.top);
   }, [id, folded]);
   return { hold: () => {
-    const from = typeof window === 'undefined' ? null : (window.event?.target as Partial<Element> | null | undefined);
+    // His own press only: a click a program makes is a redraw, and the card he points at keeps its place then (list-scroll-keeper).
+    const press = typeof window === 'undefined' || !window.event?.isTrusted ? null : window.event;
+    const from = press?.target as Partial<Element> | null | undefined;
     const card = from?.closest?.(`[data-thread-id="${CSS.escape(id)}"]`);
     const list = card && scrollerOf(card);
     const el = list && cardIn(id, list);
@@ -312,7 +319,6 @@ export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see t
  * it would be all that fits beside the subject; Show opens the card to read it whole.
  * `unread` (threads_fold_by_state): a reply he has not read waits on it, the one unread dot every
  * list uses (.task-unread-dot) before Show. `byDefault`: folded by its word's rule, not by him.
- * `read`: his Acknowledge folded it and its stay holds it: greyed, with "Acknowledged" and its Undo in the line.
  * In the Tree every card his press holds greyed in the List is greyed on its row, whatever the press
  * (Acknowledge, Snooze, a follow-up, an answer, its node's close), saying the card's own word with its
  * Undo: the row reads the store the card's grey reads (useAckStayAttrs), never a rule of its own.
@@ -329,7 +335,7 @@ export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see t
  * the List, a sub-thread is one indent in, the row he came from is marked, and it names the task the
  * card names in the List (the task below it came from, or the one it was moved from).
  */
-export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false, read = false }: { read?: boolean; t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
+export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false }: { t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
   const names = useCardNames();
   const oneLine = useKeysBelow();
   const descAt = desc?.at;
@@ -341,8 +347,8 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   const title = ids(t.title);
   const stay = useAckStayAttrs(t.id);
   const row = useTreeRowLook(t);
-  // Held greyed: his Acknowledge folded it (the List), or its card stands greyed whole (the Tree's row says what its card says).
-  const held = read || (!!row && 'data-ack-stay' in stay);
+  // Its card stands greyed whole: the Tree's row says what its card says.
+  const held = !!row && 'data-ack-stay' in stay;
   // Held by his Acknowledge alone: narrow, its check mark says so without the word (thread-keys-below.css); any other word is drawn.
   const acked = useAckStaysOf((m) => readHeld(m, t.id));
   const li = useRef<HTMLLIElement>(null);

@@ -277,7 +277,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const headBoxWords = useMemo(() => everyBoxText(boxed ? boxes : null), [boxed, boxes]);
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   useCardOpen(t.id, !fold.folded);
-  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} read={fold.readLine} />;
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
     <AnswerFieldsContext.Provider value={answers}>
@@ -290,7 +290,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       <AskCardFrame
         testId="org-thread-popped"
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
-        {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeLive: fold.peeked, closeStay: <FoldStayHead threadId={t.id} /> } : {})}
+        {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeStay: <FoldStayHead threadId={t.id} /> } : {})}
         title={(<>
           <ThreadState badge={badge} threadId={t.id} />
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of

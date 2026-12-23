@@ -110,13 +110,10 @@ describe('a row of the Tree says what its card says for every kind of stay', () 
     expect(row.hasAttribute('data-ack-stay-box')).toBe(false)
   })
 
-  it('in the List a folded card is greyed only by the fold his Acknowledge made (`read`)', () => {
-    const m = staySnoozed(NO_STAYS, ROW, NOW)
-    expect(within(m, false, foldedRow(ROW)).querySelector('li')!.hasAttribute('data-ack-stay-box')).toBe(false)
-    const acked = stayAcked(NO_STAYS, ROW, NOW)
-    const row = within(acked, false, foldedRow(ROW, { read: true })).querySelector('li')!
-    expect(row.hasAttribute('data-ack-stay-box')).toBe(true)
-    expect(said(row).word).toBe('Acknowledged')
+  it('in the List a folded card is greyed by no stay: his Acknowledge folds none, it greys the card whole', () => {
+    for (const m of [staySnoozed(NO_STAYS, ROW, NOW), stayAcked(NO_STAYS, ROW, NOW)]) {
+      expect(within(m, false, foldedRow(ROW)).querySelector('li')!.hasAttribute('data-ack-stay-box')).toBe(false)
+    }
   })
 })
 

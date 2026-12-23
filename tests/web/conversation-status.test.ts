@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { REQUEST_STATUSES, type RequestStatus, type ThreadReply } from '../../src/core/org/thread-requests';
-import { boxStatusOf, conversationsOf, headBadgeOf, mostUrgentOf, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
+import { boxStatusOf, conversationsOf, headBadgeOf, mostUrgentOf, quietBox, STATUS_LOOK, threadStatusOf, URGENCY } from '../../web/src/components/org/conversation-status';
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model';
 import { MESSAGE_STATUSES5, STATUS5_WORDS, status5Of, THREAD_STATUSES5, type MessageStatus5, type ThreadStatus5 } from '../../src/core/org/thread-status5';
 import type { OrgThread } from '../../web/src/api/org-threads';
@@ -184,6 +184,14 @@ describe('a box reads its message\'s served status', () => {
     expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.')]), { ...box, text: 'Netted.' })).toEqual({ status: 'read' });
     expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.', read)]), { ...box, text: 'Netted.' })).toEqual({ status: 'acknowledged' });
     expect(boxStatusOf(one([reply('A1', 50, 'answer', 'Netted.', { snoozed: { until: UNTIL, by: 'person', at: at(1) } } as Partial<ThreadReply>)]), { ...box, text: 'Netted.' })?.status, 'a reply written before ids: the rule reads it').toBe('read');
+  });
+
+  it('only what he is done with is one line: his question with no answer yet stays open, as do an answer to read and a decision', () => {
+    const quiet = (t: Parameters<typeof boxStatusOf>[0], b: object = {}) => quietBox(t, { decision: null, open: [] } as never, { ...box, ...b } as never);
+    expect(quiet(one([], { state: 'working' }))).toBe(false);
+    expect(quiet(one([reply('A1', 50, 'working', 'On it.')], { state: 'working' }))).toBe(false);
+    expect(quiet(one([reply('A1', 50, 'answer', 'Netted.')]), { text: 'Netted.', ack: {} })).toBe(false);
+    expect(quiet(one([reply('A1', 50, 'answer', 'Netted.', read)]), { text: 'Netted.' })).toBe(true);
   });
 
   it('a box with an Acknowledge asks him to read it, whatever its words were filed as', () => {

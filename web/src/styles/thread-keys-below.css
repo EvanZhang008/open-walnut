@@ -137,10 +137,7 @@
 
 /* --- a message with nothing for him: one grey line, lines in a row close together (thread-box-line.tsx) */
 .thread-folded { list-style: none; min-width: 0; display: flex; align-items: center; border-radius: var(--radius-md); }
-/* Its stay's label is in the line's own row, at its end. Clear all is on the message opened whole; here only its Undo. */
-.thread-folded[data-ack-stay-box] > .thread-ack-stay-label.is-slot.is-end { position: static; transform: none; flex: none; margin: 0 0 0 8px; }
 .org-thread-folded[data-ack-stay-box] .thread-ack-stay-label.is-slot.is-end { position: static; transform: none; flex: none; margin: 0; }
-.thread-folded .thread-ack-stay-key.is-clear { display: none; }
 .org-thread-folded { border-radius: var(--radius-md); container: card-line / inline-size; }
 /* Narrow, the title keeps the room: no Clear all (it is on the opened card), and the check mark alone says Acknowledged, its word still read aloud.
    Only Acknowledged ([data-stay-ack]): a row held by another press (the Tree: Snoozed, Followed up, what he chose) keeps its word, which no check mark says. */
@@ -148,10 +145,8 @@
   .thread-ack-stay-label .thread-ack-stay-key.is-clear { display: none; }
   .org-thread-folded[data-stay-ack] .thread-ack-stay-label .thread-ack-stay-said { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
 }
-/* Opened in its stay by his Show, it can be folded again. */
-.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-close, .ask-card-close)[data-stay-live] { visibility: visible; }
 /* No taller than the line it stands in. */
-:is(.thread-folded, .org-thread-folded)[data-ack-stay-box] :is(.thread-ack-stay-label .thread-ack-stay-label, .thread-ack-stay-key) { min-height: 0; height: 24px; padding-block: 0; margin-block: -4px; }
+.org-thread-folded[data-ack-stay-box] :is(.thread-ack-stay-label .thread-ack-stay-label, .thread-ack-stay-key) { min-height: 0; height: 24px; padding-block: 0; margin-block: -4px; }
 .thread-folded + .thread-folded { margin-top: -8px; }
 .thread-folded > .thread-folded-key { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; min-height: 32px; padding-inline: 6px 18px; color: var(--fg-muted); font-size: var(--font-size-sm); }
 .thread-folded-key .wn-disclosure-label { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
@@ -179,7 +174,7 @@
 .org-thread.is-keys-below.is-replying > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { justify-self: stretch; justify-content: flex-end; box-shadow: -4px 0 0 var(--thread-ground), 4px 0 0 var(--thread-ground); }
 .org-thread.is-keys-below.is-replying > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask)::before,
 .org-thread.is-keys-below > .org-thread-follow.is-card-field::before,
-.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer::before { content: ''; display: block; position: absolute; inset: auto 0 100%; height: 12px; background: linear-gradient(transparent, var(--thread-ground)); pointer-events: none; }
+.org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer::before { content: ''; display: block; position: absolute; left: 0; right: 0; bottom: 100%; height: 12px; background: linear-gradient(transparent, var(--thread-ground)); pointer-events: none; }
 /* The pinned row covers what goes on beside it too: a message's edge and shadow. */
 .org-thread.is-keys-below > .org-thread-follow.is-card-field,
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { box-shadow: -4px 0 0 var(--thread-ground), 4px 0 0 var(--thread-ground); }

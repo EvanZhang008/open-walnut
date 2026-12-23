@@ -86,6 +86,7 @@ import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, comp
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
 import { useKeysBelow, useKeysFoot } from './keys-below';
+import { firstDrawn, keepShown, useDrawnOpen, type FirstDrawn } from './drawn-open';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
@@ -398,13 +399,15 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     return s ? <ConversationWord {...s} now={now} /> : null;
   };
   const folds = below && !compact && !unfolded;
-  const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier);
+  useDrawnOpen(folds ? t.id : '');
+  let first: FirstDrawn | null = null;
+  const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier) && !!first?.lines.has(b.key);
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} reply={reply} now={now} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides, noKey: !!parts?.data?.['data-ask-id'] || !!(t.letter && t.owner) }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <BoxLine key={b.key} b={b} t={t} now={now} starts={b === newestRead} folds={folds} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
+    <BoxLine key={b.key} b={b} t={t} now={now} starts={b === newestRead} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];
@@ -428,7 +431,10 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   // The thread's own first post heads it either way, read or not (`head`, timeLineOf / foldLineOf); compact keeps its one box.
   const timeLine = formal ? timeLineOf(drawn, boxes.earlier) : compact ? { head: null, hidden: boxes.earlier, shown: drawn.map((b) => ({ b, earlier: false })) } : foldLineOf(drawn, boxes.earlier);
   // threads_keys_below: a card opened with everything read still shows its newest message, whole; Load earlier has only what came before it.
-  const { head, hidden, shown } = below && !compact ? withNewest(timeLine) : timeLine;
+  const ruled = below && !compact ? withNewest(timeLine) : timeLine;
+  // What he has in front of him stays as drawn: a message folds, or goes behind Load earlier, only as the card is first drawn (drawn-open.ts).
+  if (folds) first = firstDrawn(t.id, { open: drawn, earlier: boxes.earlier }, (b, earlier) => quietBox(conv, boxes, b, earlier), ruled.hidden.map((b) => b.key));
+  const { head, hidden, shown } = first ? keepShown(ruled, first.past) : ruled;
   const newestRead = shown.length === 1 && shown[0]!.earlier ? shown[0]!.b : null;
   // What Earlier holds that he has not read (the carried earlier note while its summary is unread).
   const fresh = earlierNew({ earlier: hidden });

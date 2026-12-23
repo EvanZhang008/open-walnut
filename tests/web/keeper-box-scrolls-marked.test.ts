@@ -47,7 +47,6 @@ type Role = 'marked' | 'told' | 'held' | 'kept still' | 'own box'
 const WRITES: Record<string, { role: Role; why: string; n?: number; within?: number }> = {
   'web/src/components/org/thread-card-boxes.tsx: if (k?.el?.isConnected) keepAt(k.el, k.top);': { role: 'told', why: 'a formal thread\'s Load earlier: the earlier conversations open above the open ones, the list kept still by what they pushed the first open one' },
   'web/src/components/org/thread-fold.tsx: if (el) keepAt(el, k.top);': { role: 'told', why: 'his fold or Show of a card: its line, or its head, stays where the one he pressed on stood' },
-  'web/src/components/org/folded-at-ack.ts: if (on && el?.isConnected) keepAt(el, k!.top);': { role: 'told', why: 'what he acknowledged folds to its one line: the next thing drawn under it stays where it was, or with that out of his view the line does' },
   'web/src/components/tasks/FilterBar.tsx: if (el && el.scrollTop > 0) { markProgrammaticScroll(el); el.scrollTop += delta; }': { role: 'marked', why: 'the list kept still as the filter row changes height' },
   'web/src/components/tasks/HomeBoardSheet.tsx: if (titleBox.top < top || titleBox.height > bottom - top) body.scrollTop += titleBox.top - top;': { role: 'own box', why: 'the board sheet\'s body brings its title into view' },
   'web/src/components/tasks/HomeBoardSheet.tsx: else if (titleBox.bottom > bottom) body.scrollTop += titleBox.bottom - bottom;': { role: 'own box', why: 'the board sheet\'s body brings its title into view' },
