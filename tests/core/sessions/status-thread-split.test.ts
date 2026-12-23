@@ -189,7 +189,7 @@ describe('reading the answer', () => {
     readThreadLines(`FOR_USER_THREAD_SPLIT: t1 | Hedge one | answered | ${words}\nFOR_USER_THREAD_SPLIT: t2 | Hedge two | answered | ${words}`, refs, { max: 40, cuts })
     expect(cuts).toHaveLength(2)
     const { refusal } = await import('../../../src/core/org/reply-card-told.js')
-    const keys = cuts.map((c) => refusal.cut(c.name, c.length, 40, c.thread).key)
+    const keys = cuts.map((c) => refusal.cut(c.name, c.length, 40).key)
     expect(new Set(keys).size).toBe(2)
   })
 

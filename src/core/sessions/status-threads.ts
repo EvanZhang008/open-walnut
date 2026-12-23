@@ -240,8 +240,8 @@ function stateWord(raw: string): ThreadLineState | null {
     : w.startsWith('answered') ? 'answered' : w.startsWith('done') ? 'done' : null;
 }
 
-/** A line's summary that lost its end to `max` (card-full.ts lineSummaryMax): its thread or new title, and its length. */
-export interface LineCut { name: string; thread?: string; length: number }
+/** A new thread's or a split's summary that lost its end to `max` (card-full.ts lineSummaryMax): its title, and its length. */
+export interface LineCut { name: string; length: number }
 
 /**
  * The thread lines of an answer, by the refs the question listed. Unknown refs and state words are
@@ -249,9 +249,9 @@ export interface LineCut { name: string; thread?: string; length: number }
  */
 export function readThreadLines(answer: string, refs: ThreadRefs, opts: { max?: number; cuts?: LineCut[] } = {}): Pick<StatusReport, ThreadReportKey> {
   const max = opts.max ?? PROGRESS_MAX;
-  const progressOf = (raw: string, name: string, thread?: string): string => {
+  const progressOf = (raw: string, name: string): string => {
     const p = oneLine(raw, max);
-    if (opts.cuts && p.length < flat(raw).length) opts.cuts.push({ name, ...(thread ? { thread } : {}), length: flat(raw).length });
+    if (opts.cuts && p.length < flat(raw).length) opts.cuts.push({ name, length: flat(raw).length });
     return p;
   };
   const named = refs.get(/^[*_`"'\s]*(t\d+)\b/i.exec(ASK_THREAD_RE.exec(answer)?.[1] ?? '')?.[1].toLowerCase() ?? '');
@@ -272,7 +272,8 @@ export function readThreadLines(answer: string, refs: ThreadRefs, opts: { max?: 
     const target = refs.get(refOf(parts[0] ?? ''));
     const state = stateWord(parts[1] ?? '');
     if (!target || !state || threads.has(target.id)) continue;
-    const progress = progressOf(parts.slice(2).join('|'), target.id, target.id);
+    // Its words are written nowhere (status-thread-line.ts stateOnlyLine), so no cut of them is told.
+    const progress = oneLine(parts.slice(2).join('|'), max);
     threads.set(target.id, { id: target.id, title: target.title, state, ...(progress ? { progress } : {}), ...(target.upTo !== undefined ? { upTo: target.upTo } : {}), ...(target.hisAt !== undefined ? { hisAt: target.hisAt } : {}) });
   }
   // A title for any thread the question named (2026-12-21: a rename is the session's to make), a reaction only where he wrote since an answer.

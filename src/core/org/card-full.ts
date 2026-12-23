@@ -63,10 +63,10 @@ export async function lineSummaryMax(): Promise<number | undefined> {
 }
 
 /** What status lines lost to that cap, told to the session that wrote them (its next message, its next question's row). */
-export async function tellLineCuts(input: { taskId: string; sessionId: string; cuts: ReadonlyArray<{ name: string; thread?: string; length: number }>; max: number }): Promise<void> {
+export async function tellLineCuts(input: { taskId: string; sessionId: string; cuts: ReadonlyArray<{ name: string; length: number }>; max: number }): Promise<void> {
   const { refusal, tellRefusals } = await import('./reply-card-told.js');
-  log.task.info('card full: status line summaries cut', { taskId: input.taskId, sessionId: input.sessionId, cuts: input.cuts.map((c) => ({ thread: c.thread, length: c.length })) });
-  await tellRefusals({ taskId: input.taskId, sessionId: input.sessionId, refusals: input.cuts.map((c) => refusal.cut(c.name, c.length, input.max, c.thread)), turnEnd: new Date().toISOString() });
+  log.task.info('card full: status line summaries cut', { taskId: input.taskId, sessionId: input.sessionId, cuts: input.cuts.map((c) => ({ name: c.name, length: c.length })) });
+  await tellRefusals({ taskId: input.taskId, sessionId: input.sessionId, refusals: input.cuts.map((c) => refusal.cut(c.name, c.length, input.max)), turnEnd: new Date().toISOString() });
 }
 
 /**
