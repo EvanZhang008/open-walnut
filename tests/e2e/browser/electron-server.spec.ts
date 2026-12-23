@@ -1,10 +1,10 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { clickMenu, electronBinary, launchElectron } from './electron-helpers'
+import { reservePort } from './fixture-port'
 
 /**
  * The Mac app on Chromium in the installed app's place (desktop/electron/src/server): the first
@@ -28,7 +28,6 @@ const others: ChildProcess[] = []
 
 const file = (name: string): string => path.join(dir, name)
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
-const freePort = (): Promise<number> => new Promise((resolve) => { const s = net.createServer().listen(0, 'localhost', () => { const p = (s.address() as net.AddressInfo).port; s.close(() => resolve(p)) }) })
 const world = (more: object = {}): void => fs.writeFileSync(file('world.json'), JSON.stringify({ dir: file('runtime'), carried: '1.0.0', asked: file('asked'), update: UPDATE, ...more }))
 const asked = (): string[] => fs.existsSync(file('asked')) ? fs.readFileSync(file('asked'), 'utf8').trim().split('\n') : []
 const logged = (): string => fs.existsSync(file('data/desktop.log')) ? fs.readFileSync(file('data/desktop.log'), 'utf8') : ''
@@ -66,7 +65,7 @@ async function runsAlready(how: object = {}): Promise<number> {
 
 test.beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-installed-'))
-  port = await freePort()
+  port = await reservePort()
   world()
 })
 test.afterEach(async () => {

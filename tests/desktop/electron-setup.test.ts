@@ -99,7 +99,8 @@ describe('which Walnut runs', () => {
     await setup.useExisting()
     expect(seen).toContain('stop-install')
     finish(DONE)
-    await new Promise((r) => setTimeout(r, 30))
+    // The install's answer goes through promises only: all of them have run by the next turn of the loop.
+    await new Promise((r) => setImmediate(r))
     expect(starts).toEqual([{ walnutHome: path.join(dir, '.open-walnut'), walnutSourceDir: '/src/walnut' }])
   })
 

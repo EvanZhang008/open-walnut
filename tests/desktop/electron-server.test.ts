@@ -58,7 +58,7 @@ interface World {
 
 function make(over: Partial<World> = {}, core: Partial<Core> = {}, clocks: Partial<typeof CLOCKS> = {}) {
   const world: World = { starts: [{}], holder: null, orphan: null, stale: false, replaceable: null, ...over }
-  const seen = { said: [] as string[], opened: [] as number[], failed: [] as string[], events: [] as string[], stopped: [] as string[], launched: [] as number[] }
+  const seen = { said: [] as string[], opened: [] as number[], failed: [] as string[], events: [] as string[], stopped: [] as string[], launched: [] as number[], looks: 0 }
   const store = new SetupStore(path.join(dir, 'support'))
   const setup: Setup = { walnutHome: home, walnutSourceDir: dir, runtimeDir: dir }
   const stop = async (what: string, pid: number | null): Promise<Stopped> => {
@@ -74,7 +74,7 @@ function make(over: Partial<World> = {}, core: Partial<Core> = {}, clocks: Parti
     store, ports, log: (event) => { seen.events.push(event) },
     core: {
       holder: async (_home, not) => (world.holder && !not.includes(world.holder.pid) && alive(world.holder.pid) ? world.holder : null),
-      isServer: async (pid) => alive(pid),
+      isServer: async (pid) => { seen.looks++; return alive(pid) },
       launch: async (_setup, port) => {
         const how = world.starts.length > 1 ? world.starts.shift() : world.starts[0]
         seen.launched.push(port)
@@ -91,6 +91,11 @@ function make(over: Partial<World> = {}, core: Partial<Core> = {}, clocks: Parti
   })
   keepers.push(keeper)
   return { keeper, world, seen, store, setup }
+}
+/** The keeper went on waiting for the one that runs: it looked at it `times` more. */
+async function moreLooks(seen: { looks: number }, times = 4): Promise<void> {
+  const from = seen.looks
+  await until('more looks at the one that runs', () => seen.looks >= from + times)
 }
 const childOf = (keeper: ServerKeeper): ChildProcess | null => (keeper as unknown as { child: ChildProcess | null }).child
 
@@ -120,8 +125,8 @@ describe('a server that runs already', () => {
     keeper.retry(setup)
     await until('the console again', () => seen.opened.length === 2)
     keeper.quit()
-    await wait(200)
-    expect(alive(other.pid)).toBe(true)
+    // A signal the quit sent is in by the second answer.
+    for (let i = 0; i < 2; i++) expect(await servedBy(ports[0])).toBe(other.pid)
     expect(seen.launched).toEqual([])
     expect(seen.stopped).toEqual([])
     expect(store.pid()).toBeNull()
@@ -132,7 +137,7 @@ describe('a server that runs already', () => {
     const { keeper, seen, setup } = make({ holder: { pid: slow.pid!, port: ports[1] } })
     keeper.start(setup)
     await until('the words', () => seen.said.includes(`Walnut is already running on port ${ports[1]} (pid ${slow.pid}). Waiting for it to answer...`))
-    await wait(300)
+    await moreLooks(seen)
     expect(seen.launched).toEqual([])
     // At last something answers on the port the lock names.
     await others(ports[1])
@@ -145,7 +150,7 @@ describe('a server that runs already', () => {
     const dying = await others(ports[1], { never: true })
     const { keeper, seen, setup } = make({ holder: { pid: dying.pid!, port: ports[1] } })
     keeper.start(setup)
-    await wait(150)
+    await moreLooks(seen, 2)
     expect(seen.launched).toEqual([])
     dying.kill('SIGKILL')
     await until('a server of our own', () => seen.opened.length)
@@ -181,11 +186,10 @@ describe('a server that runs already', () => {
     other.kill('SIGKILL')
     await until('its end', () => !alive(other.pid))
     keeper.again()
-    await wait(400)
-    expect(seen.said.at(-1)).toBe('Walnut does not answer. Waiting for it...')
-    expect(seen.launched).toEqual([])
+    await until('the words', () => seen.said.at(-1) === 'Walnut does not answer. Waiting for it...')
     await others(ports[0])
     await until('the console again', () => seen.opened.length === 2)
+    expect(seen.launched).toEqual([])
   })
 
   it('is not looked past when the look itself fails: no server is started on a guess', async () => {

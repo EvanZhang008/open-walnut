@@ -3,10 +3,10 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
+import { listen } from './electron-helpers'
 import { LOCAL } from '../../fixtures/old-app-store/made-up.js'
 
 /**
@@ -46,8 +46,7 @@ test.beforeEach(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-move-'))
   // `atOpen` is what the console's first script finds: the words have to be there by then.
   server = http.createServer((_q, r) => { r.setHeader('Content-Type', 'text/html'); r.end('<!doctype html><title>Walnut</title><script>window.atOpen = Object.entries(localStorage)</script>') })
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-  port = (server.address() as AddressInfo).port
+  port = await listen(server)
 })
 test.afterEach(async () => {
   await app?.close().catch(() => {})

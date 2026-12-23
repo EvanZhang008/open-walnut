@@ -2,10 +2,10 @@
 import { _electron, expect, type ElectronApplication, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import http from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
+import { reservePort } from './fixture-port'
 
 const APP = path.join(import.meta.dirname, '../../../desktop/electron')
 
@@ -49,9 +49,15 @@ export async function consolePage(a: ElectronApplication): Promise<Page> {
   return page
 }
 
+/** Starts `server` on a port no program is handed by chance, and says which. */
+export async function listen(server: http.Server): Promise<number> {
+  const port = await reservePort()
+  await new Promise<void>((r) => server.listen(port, '127.0.0.1', r))
+  return port
+}
+
 /** A server of one page, which the app takes for the console by its title. */
 export async function pageServer(answer: (url: string) => string): Promise<{ port: string; close(): void }> {
   const server = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(answer(q.url ?? '/')) })
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  return { port: String((server.address() as AddressInfo).port), close: () => { server.closeAllConnections(); server.close() } }
+  return { port: String(await listen(server)), close: () => { server.closeAllConnections(); server.close() } }
 }

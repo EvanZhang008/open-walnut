@@ -1,9 +1,8 @@
 import { expect, test, type ElectronApplication } from '@playwright/test'
 import fs from 'node:fs'
 import http from 'node:http'
-import type { AddressInfo } from 'node:net'
 import path from 'node:path'
-import { clickMenu, consolePage, electronBinary, launchElectron, opened, windows } from './electron-helpers'
+import { clickMenu, consolePage, electronBinary, launchElectron, listen, opened, windows } from './electron-helpers'
 
 /**
  * The Mac app on Chromium (desktop/electron): the real program, in a window nobody sees, on the
@@ -107,9 +106,9 @@ test('the console runs in the app: its handlers, its windows and its links', asy
 test('with no server the window waits, then opens the console by itself; another program on the port is not it', async () => {
   let title = 'Something else'
   const server = http.createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end(`<title>${title}</title><p id="here">${title}</p>`) })
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const port = await listen(server)
   try {
-    const a = await launch(String((server.address() as AddressInfo).port))
+    const a = await launch(String(port))
     const page = await a.firstWindow()
     await expect(page.getByText('Waiting for Walnut on this Mac')).toBeVisible()
     title = 'Walnut'
@@ -131,9 +130,9 @@ test('a file served from the console address is not the console; a link that dow
     return r.end(`<title>Walnut</title><p id="here">console</p><iframe src="/redirects"></iframe>
       <iframe id="letter" sandbox="allow-scripts" srcdoc="<a href='https://example.com/in-a-frame'>go</a>"></iframe>`)
   })
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const port = await listen(server)
   try {
-    const a = await launch(String((server.address() as AddressInfo).port))
+    const a = await launch(String(port))
     const page = await a.firstWindow()
     await expect(page.locator('#here')).toBeVisible()
     await a.evaluate(({ session, clipboard }, to) => {
@@ -164,9 +163,9 @@ test('unsaved work is asked about before a window closes or the app quits, and a
     r.setHeader('content-type', 'text/html')
     r.end('<title>Walnut</title><p id="here">console</p><script>window.__walnutDesktop = { hasUnsavedWork: () => !window.guarded }; addEventListener("beforeunload", (e) => { if (window.guarded) e.preventDefault() })</script>')
   })
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  const port = await listen(server)
   try {
-    const a = await launch(String((server.address() as AddressInfo).port))
+    const a = await launch(String(port))
     const page = await a.firstWindow()
     await expect(page.locator('#here')).toBeVisible()
     await a.evaluate(({ dialog }) => {
