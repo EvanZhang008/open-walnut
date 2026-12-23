@@ -23,6 +23,7 @@ import { drawnGroups, groupThreads, type ThreadGroup } from '@open-walnut/thread
 import { sharedAnswers } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useMinuteValue } from '@/utils/minute-clock';
 import { SWEEP_ID } from '../../../../src/core/org/thread-sweep';
 import type { AckStays } from './ack-stay';
 import { serverShows } from './thread-group-folds';
@@ -48,6 +49,9 @@ export function needsHimOfRows(rows: readonly OrgThread[], now: number): string[
   const groups = drawnGroups(groupThreads(rows.filter((t) => !triageIds.has(t.id)), now));
   return needsHim({ groups, rows, held: NOT_HELD, shown: (t) => serverShows(t, listedIds.has(t.id)), shared: sharedAnswers(rows), triage: triageIds }, now);
 }
+
+/** The count of `rows` at a minute, null with no rows. */
+const countAt = (rows: readonly OrgThread[] | null | undefined) => (now: number): number | null => (rows ? needsHimOfRows(rows, now).length : null);
 
 /** How many of `cards` are among the ones that still need him. Pure. */
 export const needsAmong = (cards: readonly { id: string }[], needs: ReadonlySet<string>): number => cards.reduce((n, t) => n + (needs.has(t.id) ? 1 : 0), 0);
@@ -101,7 +105,9 @@ export function useNeedsHimCount(node: string | undefined, rows: readonly OrgThr
   const on = useExperimental(SWEEP_ID);
   // A number, never the set: the same count said again (the list's minute) draws the node again for nothing.
   const drawn = useSyncExternalStore(subscribe, () => (node ? said.get(node)?.size : undefined));
-  const own = useMemo(() => (on && drawn === undefined && rows ? needsHimOfRows(rows, Date.now()).length : null), [on, drawn, rows]);
+  // The minute counts too: a card he put off needs him again when its time comes, with nothing else drawn.
+  const counted = on && drawn === undefined ? rows : null;
+  const own = useMinuteValue(useMemo(() => countAt(counted), [counted]), !!counted);
   if (!on) return null;
   return drawn ?? own;
 }

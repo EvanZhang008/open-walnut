@@ -672,8 +672,7 @@
   ],
   "styles/view-menu-choices.css": [
     ".tp-chip-icon svg",
-    ".vd-cat-icon svg",
-    ".vd-search-clear svg"
+    ".vd-cat-icon svg"
   ],
   "styles/voice-accuracy.css": [
     ".va-trend-line path",

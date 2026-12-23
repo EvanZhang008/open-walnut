@@ -489,7 +489,10 @@ describe('every kind of thread card folds through the one fold', () => {
     const count = read(`${ORG}/thread-needs-him.ts`)
     expect(count.match(/\bgroupThreads\(/g)).toHaveLength(1)
     expect(count).toMatch(/export function needsHimOfRows\(rows: readonly OrgThread\[\], now: number\): string\[\] \{(?:(?!\n\})[\s\S])*\bgroupThreads\(/)
-    expect(count).toMatch(/drawn === undefined && rows \? needsHimOfRows\(rows, Date\.now\(\)\)\.length : null/)
+    expect(count).toMatch(/const counted = on && drawn === undefined \? rows : null;/)
+    expect(count.match(/(?<!function )\bneedsHimOfRows\(/g)).toHaveLength(1)
+    expect(count).toMatch(/\(rows \? needsHimOfRows\(rows, now\)\.length : null\)/)
+    expect(count.match(/\bcountAt\((?!rows:)/g)).toEqual(['countAt('])
   })
 
   it('no file but thread-fold.tsx keeps a thread card\'s fold', () => {
