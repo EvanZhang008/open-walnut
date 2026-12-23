@@ -1,30 +1,47 @@
 /**
- * gzip of the server's answers, for every caller the bytes cross a network to; a caller on this
+ * Compression of the server's answers, for every caller the bytes cross a network to; a caller on this
  * machine gets them as they are.
  *
  * The big answers (/api/tasks, /api/sessions, a session's history) are megabytes of repetitive JSON,
- * and gzip cuts what a phone or a tunnel carries several times over. Over this machine's own loopback
- * there is nothing to save, and packing is most of the answer's time: a chat's open asks for its last
- * 400 rows, about 1.3 MB, and of a 90 ms answer from memory about 70 ms were gzip (reading and
- * building the JSON took the rest). It comes out in pieces of 16 KB, each one a job on the four
- * threads the file reads use too and a turn of this event loop, so a busy server waits its whole
- * queue once a piece. Plain, the same answer is one write.
+ * and packing them (brotli for a browser that offers it, else gzip) cuts what a phone or a tunnel
+ * carries several times over. Over this machine's own loopback there is nothing to save, and packing
+ * is at least half of the answer's time: a chat's open asks for its last 400 rows, and on a loaded test
+ * host 1.3 MB of them took 15 ms plain and 70 ms as brotli, 0.76 MB took 15 ms and 30 ms. It also
+ * comes out in pieces, each one a job on the four threads the file reads use too and a turn of this
+ * event loop, so a busy server makes the answer wait its queue once a piece. Plain, it is one write.
  *
- * "This machine" is the credential rule's own (local-trust.ts), so a tunnel, a proxy that names itself
- * and a host replica's ports keep gzip. So does a port forward to another local port
- * (`ssh -L 8080:localhost:3456`): it reads as local there, but its bytes cross a link, and the port its
- * Host names is not the one the request arrived on.
+ * "This machine" is where the bytes go, not who may act (local-trust.ts fromThisMachine), so a tunnel, a
+ * proxy that names itself and a host replica's ports keep compression. A port forward reads as local
+ * there though its bytes cross a link, so two things a forward often shows bring compression back: the
+ * Host names another port than the one the request arrived on (`ssh -L 8080:localhost:3456`), or the
+ * browser names another system than this server's (a Mac's browser on a Linux server).
+ *
+ * Limit: a forward that keeps the port number, between two machines of the same system, cannot be told
+ * from a local browser and gets its answers plain. The README's command carries `-C` for it: ssh then
+ * compresses the link itself.
  */
 import compression from 'compression'
 import type { Request, RequestHandler, Response } from 'express'
-import { classifyLocalRequest, hostHeaderPort, type RequestLike } from './local-trust.js'
+import { fromThisMachine, hostHeaderPort, type RequestLike } from './local-trust.js'
 
 /** Answers under this many bytes go out plain to everyone: packing them saves nothing. */
 const THRESHOLD_BYTES = 1024
 
-/** Whether the answer never leaves this machine: a local client that addressed the port it arrived on. */
-export function staysOnThisMachine(req: RequestLike): boolean {
-  return classifyLocalRequest(req).trusted && hostHeaderPort(req.headers.host ?? '') === req.socket?.localPort
+/** The system a browser's User-Agent names, as Node names it; undefined for none, or one not told apart here. */
+function platformOf(userAgent: string | undefined): NodeJS.Platform | undefined {
+  if (!userAgent) return undefined
+  if (/Windows NT/.test(userAgent)) return 'win32'
+  if (/Macintosh/.test(userAgent)) return 'darwin'
+  return /Linux/.test(userAgent) && !/Android/.test(userAgent) ? 'linux' : undefined
+}
+
+/** Whether the answer never leaves this machine, as far as the request shows (the limit is in the header). */
+export function staysOnThisMachine(req: RequestLike, platform: NodeJS.Platform = process.platform): boolean {
+  const { host, 'user-agent': userAgent } = req.headers
+  if (!host || !fromThisMachine(req)) return false
+  const addressed = hostHeaderPort(host)
+  if (addressed === undefined || addressed !== req.socket?.localPort) return false
+  return (platformOf(userAgent) ?? platform) === platform
 }
 
 export function responseCompression(): RequestHandler {

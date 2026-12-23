@@ -364,7 +364,7 @@ eşlikçi için [Bulut eşitleme](docs/reference/cloud-sync.md) belgelerine bak�
 - Temel uygulama verileri yerel olarak `~/.open-walnut/` altında saklanır.
 - Sunucu kimlik bilgisi olmadan yalnızca üzerinde çalıştığı makineye yanıt verir. Aynı Wi-Fi üzerindeki
   bir cihaz dahil başka herhangi bir cihaz, eşleştirilmiş bir cihaz belirteci gerektirir. Başka bir
-  bilgisayardan portu SSH üzerinden yönlendirin (`ssh -L 3456:localhost:3456 <host>`). Walnut önündeki
+  bilgisayardan portu SSH üzerinden yönlendirin (`ssh -C -L 3456:localhost:3456 <host>`). Walnut önündeki
   bir ters vekil sunucu `X-Forwarded-For` göndermelidir.
 - Open Walnut telemetri içermez veya Open Walnut hesabı gerektirmez.
 - Model istemleri yalnızca yapılandırdığınız sağlayıcıya gönderilir.

@@ -3,8 +3,8 @@
  *
  * Packing the answer (400 rows, over a megabyte) was most of its time, and over loopback it saves
  * nothing (src/web/middleware/response-compression.ts). Nothing here is timed: the answer either
- * went through gzip or it did not. A read whose bytes cross a link (a port forward) still comes
- * packed, and unpacks to the same bytes.
+ * went through compression or it did not. A read whose bytes cross a link (a port forward) still comes
+ * packed, and unpacks to the same bytes. The task list is read the same way: the rule is every answer's.
  *
  * Real: the Walnut server with every middleware it mounts, the history route, the transcript parse.
  */
@@ -39,10 +39,10 @@ function transcript(turns: number): string {
   return lines.map((l) => JSON.stringify(l)).join('\n') + '\n'
 }
 
-/** One read as a browser sends it (it takes gzip), addressed to `host`. */
-function read(host: string): Promise<{ headers: http.IncomingHttpHeaders; body: Buffer }> {
+/** One read with the encodings Chrome offers on localhost, addressed to `host`. */
+function read(host: string, route: string): Promise<{ headers: http.IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
-    http.get({ host: '127.0.0.1', port, path: OPEN_READ, headers: { host, 'accept-encoding': 'gzip, deflate' } }, (res) => {
+    http.get({ host: '127.0.0.1', port, path: route, headers: { host, 'accept-encoding': 'gzip, deflate, br, zstd' } }, (res) => {
       const parts: Buffer[] = []
       res.on('data', (d: Buffer) => parts.push(d))
       res.on('end', () => resolve({ headers: res.headers, body: Buffer.concat(parts) }))
@@ -65,22 +65,33 @@ describe("an open's full history read", () => {
     await fs.writeFile(file, transcript(230))
     const server = await startServer({ port: 0, dev: true })
     port = (server.address() as { port: number }).port
+    // A task list long enough to be packed (over the 1 KB under which no answer is).
+    for (let i = 0; i < 5; i++) {
+      const made = await fetch(`http://localhost:${port}/api/tasks`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: `Task ${i} of the list`, description: 'some words of a task '.repeat(20) }),
+      })
+      expect(made.ok, await made.text()).toBe(true)
+    }
   })
   afterAll(async () => {
     await stopServer()
     await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   })
 
-  it('goes out plain to a browser on this machine, and packed with the same bytes over a port forward', async () => {
-    const here = await read(`localhost:${port}`)
+  it.each([['the open', OPEN_READ], ['the task list', '/api/tasks']])('goes out plain to a browser on this machine, and packed with the same bytes over a port forward (%s)', async (_what, route) => {
+    const here = await read(`localhost:${port}`, route)
     expect(here.headers['content-encoding']).toBeUndefined()
     expect(Number(here.headers['content-length'])).toBe(here.body.length)
-    expect(JSON.parse(here.body.toString()).messages).toHaveLength(400)
 
     // `ssh -L <other port>:localhost:<port>`: local by its address, but the bytes cross a link.
-    const forwarded = await read(`localhost:${port === 65535 ? 1024 : port + 1}`)
-    expect(forwarded.headers['content-encoding']).toBe('gzip')
+    const forwarded = await read(`localhost:${port === 65535 ? 1024 : port + 1}`, route)
+    expect(forwarded.headers['content-encoding']).toBe('br')
     expect(forwarded.body.length).toBeLessThan(here.body.length / 2)
-    expect(zlib.gunzipSync(forwarded.body).equals(here.body)).toBe(true)
+    expect(zlib.brotliDecompressSync(forwarded.body).equals(here.body)).toBe(true)
+  })
+
+  it('holds the 400 rows the page asked for', async () => {
+    expect(JSON.parse((await read(`localhost:${port}`, OPEN_READ)).body.toString()).messages).toHaveLength(400)
   })
 })

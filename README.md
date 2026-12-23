@@ -367,7 +367,7 @@ switching works, and [Cloud sync](docs/reference/cloud-sync.md) for the companio
 - Core app data is stored locally under `~/.open-walnut/`.
 - The server answers without a credential only to the machine it runs on. Any other
   device, including one on the same Wi-Fi, needs a paired device token. From another
-  computer, forward the port over SSH (`ssh -L 3456:localhost:3456 <host>`). A reverse
+  computer, forward the port over SSH (`ssh -C -L 3456:localhost:3456 <host>`). A reverse
   proxy in front of Walnut must send `X-Forwarded-For`.
 - Open Walnut does not include telemetry or require an Open Walnut account.
 - Model prompts are sent only to the provider you configure.

@@ -268,7 +268,7 @@ bun packages/plugin-cli/dist/cli.js new my-plugin --dev --no-install
 ## 数据和隐私
 
 - 核心应用数据存放在本地的 `~/.open-walnut/` 下。
-- 服务只对它所在的那台机器免凭证响应。任何其他设备，包括同一个 Wi-Fi 下的设备，都需要已配对的设备 token。从另一台电脑访问时，用 SSH 转发端口（`ssh -L 3456:localhost:3456 <host>`）。放在 Walnut 前面的反向代理必须发送 `X-Forwarded-For`。
+- 服务只对它所在的那台机器免凭证响应。任何其他设备，包括同一个 Wi-Fi 下的设备，都需要已配对的设备 token。从另一台电脑访问时，用 SSH 转发端口（`ssh -C -L 3456:localhost:3456 <host>`）。放在 Walnut 前面的反向代理必须发送 `X-Forwarded-For`。
 - Open Walnut 没有遥测，也不需要 Open Walnut 账号。
 - 模型 prompt 只会发给你配置的 provider。
 - 远程 session 只连接你配置的主机。
