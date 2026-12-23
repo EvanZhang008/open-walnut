@@ -202,6 +202,8 @@
 //                               does (before / visible / since, `truncated`, `pageable`), from
 //                               WALNUT_STUB_WHALE_ROWS (a JSON array of rows) or 600 generated
 //                               rows; its older-page reads are listed in /__stub/state pageReads.
+//                               `&opening=1`: a short session another task's hand-over started
+//                               (peer-message-server.mjs `opening`), with a message received later.
 //   POST /__stub/session-short-tail?on=1[&hold=1][&ring=1] → a busy session read from its host while
 //                               the leader is away, as the replica answered before its tail
 //                               window grew (SessionLeaderAwayUITests; 2026-12-11, the owner's
@@ -305,6 +307,7 @@ import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { scenarios as peerScenarios, withSender } from './peer-message-server.mjs'
 
 const PROBE = process.argv.includes('--probe')
 const RECORD_PATH = process.env.WALNUT_STUB_RECORD
@@ -1036,7 +1039,8 @@ function answerSessionReplicaControl(p, req, res, url) {
       // A replica that has been up for a while: its ids are far from zero.
       seq: 40_000 + generation * 10_000, ring: [], attaches: [], posts: [], banked: [], delivered: [],
       blipOnAttachMs: null,
-      transcript: url.searchParams.get('whale') === '1' ? whaleRows() : replicaTranscriptRows(rows),
+      transcript: url.searchParams.get('whale') === '1' ? whaleRows()
+        : url.searchParams.get('opening') === '1' ? peerScenarios.opening.map(withSender) : replicaTranscriptRows(rows),
       // `&whale=1`: a long session whose transcript pages (whalePage).
       whale: url.searchParams.get('whale') === '1', pageReads: [],
     }

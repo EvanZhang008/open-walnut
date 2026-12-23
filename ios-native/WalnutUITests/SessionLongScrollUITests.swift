@@ -65,7 +65,61 @@ final class SessionLongScrollUITests: XCTestCase {
         XCTAssertFalse(loadEarlier.exists, "the Load earlier row is still there at the session's start")
     }
 
+    /// At the start stands the message that started the session, in its own words whoever sent it:
+    /// a dozen lines of them, and "Show more" opens the rest in place. One received later folds
+    /// with its work. 2026-12-22, the user: "why the initial message is not here?"
+    @MainActor
+    func testTheMessageThatStartedTheSessionShowsItsWords() async throws {
+        let stub = try await stubUnderTest()
+        try await stub.reset()
+        try await stub.call("POST", "__stub/work-session?on=1")
+        try await stub.call("POST", "__stub/session-replica?on=1&opening=1")
+        let app = try launchPaired()
+        try openSessionPage(app)
+
+        let words = app.textViews.matching(NSPredicate(format: "value CONTAINS 'why are the notes so long?'")).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 30), "the message that started the session does not show its words")
+        let head = element(app, "chat.peerMessage")
+        XCTAssertTrue(bringIntoSight(app, head, up: true), "the sender's line is not at the top")
+        XCTAssertEqual(head.label, "Docs lead: Tidy the release notes")
+        XCTAssertFalse((words.value as? String ?? "").contains("The last line of the hand-over."), "a long message is cut")
+        XCTAssertLessThan(words.frame.height, app.frame.height * 0.5, "a long message fills the screen")
+        let later = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Received 1 message' AND label CONTAINS 'Ran 1 tool'"))
+        XCTAssertTrue(later.firstMatch.waitForExistence(timeout: 10), "a message received later no longer folds")
+        XCTAssertEqual(later.count, 1)
+        attach(app, "opening-01-closed")
+
+        let more = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show more'")).firstMatch
+        XCTAssertTrue(bringIntoSight(app, more), "Show more cannot be tapped")
+        let top = words.frame.minY
+        more.tap()
+        let end = app.textViews.matching(NSPredicate(format: "value CONTAINS 'The last line of the hand-over.'")).firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 10), "Show more did not open the rest")
+        // The words stay where they were and grow down: the reader goes on from the line they were at.
+        waitStill(words)
+        XCTAssertEqual(words.frame.minY, top, accuracy: 2, "the words moved under the reader")
+        attach(app, "opening-02-open")
+
+        let less = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show less'")).firstMatch
+        XCTAssertTrue(bringIntoSight(app, less), "Show less cannot be tapped")
+        less.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "Show less did not close it")
+        XCTAssertFalse(app.debugDescription.contains("<walnut-message"), "the envelope shows")
+        attach(app, "opening-03-closed-again")
+    }
+
     // MARK: - Helpers (as SessionLeaderAwayUITests drives the app)
+
+    /// Scrolls the chat until `el` can be tapped: under the bar, and clear of the box.
+    @MainActor
+    private func bringIntoSight(_ app: XCUIApplication, _ el: XCUIElement, up: Bool = false) -> Bool {
+        let box = element(app, "chat.composer")
+        let band = { () -> ClosedRange<CGFloat> in
+            let list = listBand(app)
+            return list.lowerBound...max(list.lowerBound + 1, min(list.upperBound, box.frame.minY - boxClearance))
+        }
+        return scrollList(app, el, up: up, band: band) { distanceIntoBand($0, band()) } && el.isHittable
+    }
 
     private func state(_ stub: StormStub) async throws -> State {
         try JSONDecoder().decode(State.self, from: try await stub.call("GET", "__stub/session-state"))
