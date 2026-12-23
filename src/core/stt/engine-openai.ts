@@ -42,7 +42,7 @@ export function createOpenAiEngine(cfg: OpenAiSttConfig): SttEngine {
 
       // The original bytes, or the repaired WAV when the recording needed it
       // (wav-repair.ts) and it stays under the API's 25 MB upload limit.
-      const { audio: audioBuffer, format } = await audioForUpload(req.audio, req.format, OPENAI_UPLOAD_MAX_BYTES);
+      const { audio: audioBuffer, format, audioMs } = await audioForUpload(req.audio, req.format, OPENAI_UPLOAD_MAX_BYTES);
       const mimeType = `audio/${format}`;
 
       const blob = new Blob([new Uint8Array(audioBuffer)], { type: mimeType });
@@ -69,7 +69,7 @@ export function createOpenAiEngine(cfg: OpenAiSttConfig): SttEngine {
       }
 
       const data = await res.json() as { text: string };
-      return { text: (data.text ?? '').trim(), durationMs: Date.now() - t0 };
+      return { text: (data.text ?? '').trim(), durationMs: Date.now() - t0, audioMs };
     },
   };
 }

@@ -27,6 +27,8 @@ const LOUD = 0.3
 const QUIET = 0.0005
 /** Louder than the room, below what voice activity calls speech: a few soft words. */
 const SOFT = 0.012
+/** How long the engine says a clip is, where the test does not measure it: no take here is longer. */
+const ALL_OF_IT = 60_000
 
 /** A short silent WAV: decodable by Web Audio, so the server-voice path plays it (into the muted sink). */
 function silentWav(ms: number): Buffer {
@@ -810,7 +812,7 @@ export function registerVoiceConversationScenarios(): void {
     await page.route('**/api/stt/draft', (route) => {
       drafts.push(Date.now())
       // The hearing in the pause (hear-ahead.ts) is of the whole take.
-      return route.fulfill({ json: { text: route.request().postDataJSON().final ? 'What is on today?' : 'What is on', durationMs: 300 } })
+      return route.fulfill({ json: { text: route.request().postDataJSON().final ? 'What is on today?' : 'What is on', durationMs: 300, audioMs: ALL_OF_IT } })
     })
     const column = await openVoice(page)
     const box = column.locator('textarea').first()
@@ -832,7 +834,7 @@ export function registerVoiceConversationScenarios(): void {
     await takesTranscribeTo(page, said)
     const kept: Record<string, unknown>[] = []
     await page.route('**/api/stt/draft', (route) => (route.request().postDataJSON().final
-      ? route.fulfill({ json: { text: 'Is the build green?', durationMs: 640 } })
+      ? route.fulfill({ json: { text: 'Is the build green?', durationMs: 640, audioMs: ALL_OF_IT } })
       : route.fulfill({ json: { text: '', durationMs: 5 } })))
     await page.route('**/api/stt/save', (route) => { kept.push(route.request().postDataJSON()); return route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }) })
     await openVoice(page)
@@ -853,7 +855,9 @@ export function registerVoiceConversationScenarios(): void {
     await page.route('**/api/stt/draft', (route) => {
       const body = route.request().postDataJSON()
       if (body.final) clips.ahead ??= body
-      return route.fulfill({ json: { text: body.final ? 'All of it' : '', durationMs: 300 } })
+      // Believed whatever its length: the sounds in it are what is judged here. (A recorder that has just been
+      // made may begin up to 0.4 s late, 2 of 10 runs; both recordings lack that alike.)
+      return route.fulfill({ json: body.final ? { text: 'All of it', durationMs: 300, audioMs: ALL_OF_IT } : { text: '', durationMs: 300 } })
     })
     await page.route('**/api/stt/save', (route) => { clips.kept ??= route.request().postDataJSON(); return route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }) })
     await openVoice(page)
@@ -889,6 +893,20 @@ export function registerVoiceConversationScenarios(): void {
     expect(said.asked[0]!).toBeGreaterThan(1000)
   })
 
+  test('a recorder that hands over less than was said: the whole take is heard at its end, as before', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const said = { text: 'Heard whole at the end', asked: [] as number[] }
+    await takesTranscribeTo(page, said)
+    const finals: unknown[] = []
+    await page.route('**/api/stt/draft', (route) => { const { final } = route.request().postDataJSON(); if (final) finals.push(1); return route.fulfill({ json: { text: final ? 'Heard' : '', durationMs: 5, audioMs: 200 } }) })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    expect(JSON.stringify(await sends(page))).toContain('Heard whole at the end')
+    expect(finals).toHaveLength(1)
+    expect(said.asked).toHaveLength(1)
+  })
+
   test('someone who pauses and talks on is not cut in on: one message, with all of it', async ({ page }) => {
     await setup(page, { serverVoice: true })
     const finals: number[] = []
@@ -896,7 +914,7 @@ export function registerVoiceConversationScenarios(): void {
       const body = route.request().postDataJSON()
       if (!body.final) return route.fulfill({ json: { text: '', durationMs: 5 } })
       finals.push(String(body.audio).length)
-      return route.fulfill({ json: { text: finals.length === 1 ? 'Is the build' : 'Is the build green now?', durationMs: 300 } })
+      return route.fulfill({ json: { text: finals.length === 1 ? 'Is the build' : 'Is the build green now?', durationMs: 300, audioMs: ALL_OF_IT } })
     })
     await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }))
     await openVoice(page)

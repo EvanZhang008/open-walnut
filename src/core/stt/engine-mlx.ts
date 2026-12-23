@@ -29,7 +29,7 @@ import { stat } from 'node:fs/promises';
 import { log } from '../../logging/index.js';
 import { sttSpawnEnv } from './spawn-env.js';
 import { MLX_SERVER_PY, MLX_DAEMON_REV } from './mlx-daemon-script.js';
-import { convertToWav, cleanupTempFile } from './audio-convert.js';
+import { toHeardWav, cleanupTempFile } from './audio-convert.js';
 import { isDaemonConnectionLost } from './daemon-health.js';
 import { createPythonDaemon } from './python-daemon.js';
 import { voiceOffHere } from './voice-here.js';
@@ -186,7 +186,7 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
       // model: the daemon serves one generate at a time, so every orphan runs
       // ahead of the request the user is actually waiting for.
       req.signal?.throwIfAborted();
-      const wavPath = await convertToWav(req.audio, req.format);
+      const { path: wavPath, audioMs } = await toHeardWav(req.audio, req.format);
       inFlight++; // after convertToWav — a convert throw must not leak the counter
       lastUsedAt = Date.now();
       try {
@@ -218,7 +218,7 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
           }
           const json = await res.json() as { text?: string; loopGuard?: number | null; loopGuardOff?: string };
           noteLoopGuard(json);
-          return { text: (json.text ?? '').trim(), durationMs: Date.now() - t0 };
+          return { text: (json.text ?? '').trim(), durationMs: Date.now() - t0, audioMs };
         };
         try {
           return await post(port);

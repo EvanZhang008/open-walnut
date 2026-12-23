@@ -8,7 +8,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { log } from '../../logging/index.js';
-import { convertToWav, cleanupTempFile, isFfmpegAvailable } from './audio-convert.js';
+import { toHeardWav, cleanupTempFile, isFfmpegAvailable } from './audio-convert.js';
 import { assertVoiceHere, voiceOffHere } from './voice-here.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
 
@@ -171,7 +171,7 @@ export function createSherpaEngine(cfg: SherpaConfig): SttEngine {
       const t0 = Date.now();
 
       // Convert to WAV for sherpa-onnx
-      const wavPath = await convertToWav(req.audio, req.format);
+      const { path: wavPath, audioMs } = await toHeardWav(req.audio, req.format);
       try {
         const samples = await readWavSamples(wavPath);
         const recognizer = await getRecognizer(cfg) as any;
@@ -182,7 +182,7 @@ export function createSherpaEngine(cfg: SherpaConfig): SttEngine {
         // sherpa-onnx returns either a plain string or {text: string} depending on version
         const text = (typeof result === 'string' ? result : result?.text ?? '').trim();
 
-        return { text, durationMs: Date.now() - t0 };
+        return { text, durationMs: Date.now() - t0, audioMs };
       } finally {
         await cleanupTempFile(wavPath);
       }

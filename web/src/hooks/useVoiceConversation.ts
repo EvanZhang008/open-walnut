@@ -111,11 +111,11 @@ const VOICE_SURFACE = 'voice-conversation';
 const KEEP_AGAIN_MS = 10_000;
 
 /** The words of a take heard ahead of its end, by the pass that hears a finished one. */
-async function hearTake(clip: Take, signal: AbortSignal): Promise<Heard> {
-  if (clip.blob.size > AHEAD_MAX_BYTES) return { text: '', ms: 0 };
+async function hearTake(clip: Take, signal: AbortSignal): Promise<Heard | null> {
+  if (clip.blob.size > AHEAD_MAX_BYTES) return null;
   const deadline = deadlineSignal(finalPassTimeoutMs(clip.blob.size));
   const heard = await draftTranscribe(await blobToBase64(clip.blob, 'take audio'), clip.format, undefined, AbortSignal.any([signal, deadline]), true);
-  return { text: heard.text ?? '', ms: heard.durationMs };
+  return { text: heard.text ?? '', ms: heard.durationMs, audioMs: heard.audioMs };
 }
 
 async function keepTake(clip: Take, heard: Heard): Promise<void> {
@@ -208,6 +208,7 @@ export function useVoiceConversation(
   const ahead = () => (aheadRef.current ??= new HearAhead({
     soFar: () => { live().giveWay(); return micRef.current?.takeSoFar() ?? Promise.resolve(null); },
     hear: hearTake,
+    missed: (clip, audioMs) => log.info('voice', 'a take so far was not whole, its end is heard instead', { sessionId: sessionRef.current, format: clip.format, takeMs: Math.round(clip.ms), audioMs }),
     heard: (text) => {
       draftRef.current = text;
       setLiveText((prev) => (prev === text ? prev : text));

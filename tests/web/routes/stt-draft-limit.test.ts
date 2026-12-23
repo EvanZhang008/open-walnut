@@ -96,6 +96,12 @@ describe('POST /api/stt/draft — body bounds', () => {
     expect(transcribeAudio).toHaveBeenCalledTimes(1);
   });
 
+  it('says how much sound the clip held, where the engine does', async () => {
+    transcribeAudio.mockResolvedValueOnce({ text: 'hello there', durationMs: 12, audioMs: 1480 });
+    const res = await request(makeApp()).post('/api/stt/draft').send({ audio: 'AAAA', format: 'mp4', final: true });
+    expect(res.body).toEqual({ text: 'hello there', durationMs: 12, audioMs: 1480 });
+  });
+
   it('accepts a draft at the client cap (4MB of base64)', async () => {
     // The bound must never reject a legitimate draft: the client's own cap is
     // 4MB, and 6mb exists precisely to leave that room.

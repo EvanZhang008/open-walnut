@@ -212,6 +212,7 @@ const DRAFT_MAX_AUDIO_BASE64 = 5 * 1024 * 1024;
  * Body: { audio: string (base64), format: string, language?: string, final?: boolean }
  *   final: its text may be the message itself (voice mode hears a take while its pause is waited
  *   out, web/src/voice/hear-ahead.ts): every check of a finished take runs, none a preview skips.
+ * Answers { text, durationMs, audioMs? }; audioMs: how long the clip is once decoded.
  */
 sttRouter.post('/draft', express.json({ limit: DRAFT_BODY_LIMIT }), async (req: Request, res: Response, next: NextFunction) => {
   // The browser drops a draft the moment it is superseded (every stop aborts
@@ -241,7 +242,7 @@ sttRouter.post('/draft', express.json({ limit: DRAFT_BODY_LIMIT }), async (req: 
     const result = await transcribeAudio(config, {
       audio, format, language: language || config.stt?.language, signal: gone.signal, preview: final !== true,
     });
-    res.json({ text: result.text, durationMs: result.durationMs });
+    res.json({ text: result.text, durationMs: result.durationMs, ...(result.audioMs !== undefined ? { audioMs: result.audioMs } : {}) });
   } catch (err) {
     // Nobody is listening for this answer, so there is nothing to report.
     if (gone.signal.aborted) return;

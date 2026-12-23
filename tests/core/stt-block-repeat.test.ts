@@ -6,7 +6,7 @@
  * (src/core/stt/wav-repair.ts, called from convertToWav).
  */
 import { describe, it, expect } from 'vitest';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findBlockRepeat, removeBlockRepeat, blockRepeatLength, blockRepeatSamplesLookedAt, type BlockRepeat } from '../../src/lib/audio-block-repeat.js';
@@ -281,12 +281,45 @@ describe('repairWav', () => {
     expect(repairWav(Buffer.from('not a wav'))).toBeNull();
   });
 
+  it('says how long was recorded with the long silences it shortens, so a wait before talking is no missing sound', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'walnut-stt-repair-'));
+    try {
+      const path = join(dir, 'x.wav');
+      const spoken = speechLike(2, 8);
+      for (const [quietSec, changed] of [[0, false], [3, true], [10, true]] as const) {
+        const quiet = Math.round(quietSec * RATE);
+        const all = new Float32Array(quiet + spoken.length);
+        all.set(spoken, quiet);
+        await writeFile(path, wav(toPcm(all)));
+        const done = await repairWavFile(path);
+        expect(done.changed, String(quietSec)).toBe(changed);
+        expect(done.recordedMs / 1000, String(quietSec)).toBeCloseTo(quietSec + 2, 1);
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('every engine says how long the clip it heard is', async () => {
+    const dir = new URL('../../src/core/stt/', import.meta.url);
+    const engines = (await readdir(dir)).filter((name) => /^engine-.*\.ts$/.test(name) && name !== 'engine-qwen.ts');
+    expect(engines.length).toBeGreaterThan(4);
+    for (const name of engines) {
+      const answers = (await readFile(new URL(name, dir), 'utf8')).match(/return \{ text[^}]*durationMs[^}]*\}/g) ?? [];
+      expect(answers.length, name).toBeGreaterThan(0);
+      for (const answer of answers) expect(answer, name).toContain('audioMs');
+    }
+  });
+
   it('repairWavFile rewrites only the copy it is given', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'walnut-stt-repair-'));
     try {
       const path = join(dir, 'x.wav');
       await writeFile(path, wav(toPcm(repeated(speechLike(5, 8), 2))));
-      await repairWavFile(path);
+      // How long was recorded: each block once.
+      const done = await repairWavFile(path);
+      expect(done.changed).toBe(true);
+      expect(done.recordedMs / 1000).toBeCloseTo(5, 1);
       const after = await readFile(path);
       expect((after.length - 44) / 2 / RATE).toBeCloseTo(5, 1);
     } finally {

@@ -111,6 +111,9 @@ export async function convertToWav(audioBase64: string, inputFormat: string): Pr
   return (await toHeardWav(audioBase64, inputFormat)).path;
 }
 
+/** A WAV as the engines hear it: `repaired`, whether wav-repair.ts changed it; `audioMs`, how long the recording is, before its long silences were shortened. */
+export interface HeardWav { path: string; repaired: boolean; audioMs?: number }
+
 /** Bytes per second of the WAV the engines hear: 16 kHz, mono, 16-bit. */
 const HEARD_WAV_BYTES_PER_SEC = 16_000 * 2;
 
@@ -119,11 +122,11 @@ const HEARD_WAV_BYTES_PER_SEC = 16_000 * 2;
  * repair (wav-repair.ts) changed what the engine would hear, then that WAV.
  * A WAV over `maxBytes`, or no ffmpeg on this box, keeps the original.
  * `durationSec`: the length of what is uploaded, read from the heard WAV
- * (rounded up; absent when the audio could not be decoded here).
+ * (rounded up; absent when the audio could not be decoded here). `audioMs`: HeardWav's.
  */
 export async function audioForUpload(
   audioBase64: string, format: string, maxBytes: number,
-): Promise<{ audio: Buffer; format: string; durationSec?: number }> {
+): Promise<{ audio: Buffer; format: string; durationSec?: number; audioMs?: number }> {
   const original = { audio: Buffer.from(audioBase64, 'base64'), format };
   let path: string | null = null;
   try {
@@ -131,10 +134,11 @@ export async function audioForUpload(
     path = wav.path;
     // The header is counted as audio: the length errs long, never short.
     const durationSec = Math.ceil((await stat(wav.path)).size / HEARD_WAV_BYTES_PER_SEC);
-    if (!wav.repaired) return { ...original, durationSec };
+    const { audioMs } = wav;
+    if (!wav.repaired) return { ...original, durationSec, audioMs };
     const audio = await readFile(wav.path);
     // The original is longer than the repaired WAV (the repair shortens it): its length is unknown here.
-    return audio.length <= maxBytes ? { audio, format: 'wav', durationSec } : original;
+    return audio.length <= maxBytes ? { audio, format: 'wav', durationSec, audioMs } : { ...original, audioMs };
   } catch {
     return original;
   } finally {
@@ -219,7 +223,8 @@ async function decodeToWavFile(audio: Buffer, inputFormat: string, outputPath: s
   }
 }
 
-async function toHeardWav(audioBase64: string, inputFormat: string): Promise<{ path: string; repaired: boolean }> {
+/** convertToWav, with what is known of the recording. */
+export async function toHeardWav(audioBase64: string, inputFormat: string): Promise<HeardWav> {
   const outputPath = tempPath('wav');
   await decodeToWavFile(Buffer.from(audioBase64, 'base64'), inputFormat, outputPath);
   return heardOnce(outputPath);
@@ -230,9 +235,9 @@ async function toHeardWav(audioBase64: string, inputFormat: string): Promise<{ p
  * repeats each 10 ms is heard once and long silences are shortened. A repair
  * that fails leaves the audio as it was.
  */
-async function heardOnce(wavPath: string): Promise<{ path: string; repaired: boolean }> {
-  const repaired = await repairWavFile(wavPath).catch(() => false);
-  return { path: wavPath, repaired };
+async function heardOnce(wavPath: string): Promise<HeardWav> {
+  const done = await repairWavFile(wavPath).catch(() => null);
+  return { path: wavPath, repaired: done?.changed ?? false, ...(done ? { audioMs: done.recordedMs } : {}) };
 }
 
 /** Clean up a temp file */

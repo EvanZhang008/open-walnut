@@ -8,7 +8,7 @@ import { execFile } from '../../lib/spawn-off-thread.js';
 import { promisify } from 'node:util';
 import { stat } from 'node:fs/promises';
 import { log } from '../../logging/index.js';
-import { convertToWav, cleanupTempFile, isFfmpegAvailable } from './audio-convert.js';
+import { toHeardWav, cleanupTempFile, isFfmpegAvailable } from './audio-convert.js';
 import { sttSpawnEnv } from './spawn-env.js';
 import { assertVoiceHere, voiceOffHere } from './voice-here.js';
 import type { SttEngine, SttRequest, SttResult } from './types.js';
@@ -79,7 +79,7 @@ export function createWhisperCppEngine(cfg: WhisperCppConfig): SttEngine {
       assertVoiceHere();
       const t0 = Date.now();
 
-      const wavPath = await convertToWav(req.audio, req.format);
+      const { path: wavPath, audioMs } = await toHeardWav(req.audio, req.format);
       try {
         const args = [
           '-m', cfg.modelPath,
@@ -112,7 +112,7 @@ export function createWhisperCppEngine(cfg: WhisperCppConfig): SttEngine {
         });
 
         const text = stdout.trim();
-        return { text, durationMs: Date.now() - t0 };
+        return { text, durationMs: Date.now() - t0, audioMs };
       } finally {
         await cleanupTempFile(wavPath);
       }

@@ -22,6 +22,8 @@ export interface SttRequest {
 export interface SttResult {
   text: string;
   durationMs: number;
+  /** How long the clip is once decoded, its long silences included (audio-convert.ts). Left out when it could not be decoded here. */
+  audioMs?: number;
   /** The engine and model that made the text (recorded with each take). */
   engine?: string;
   model?: string;

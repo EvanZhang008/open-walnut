@@ -29,7 +29,7 @@ import { join } from 'node:path';
 import os from 'node:os';
 import { log } from '../../logging/index.js';
 import { sttSpawnEnv } from './spawn-env.js';
-import { convertToWav, cleanupTempFile } from './audio-convert.js';
+import { toHeardWav, cleanupTempFile } from './audio-convert.js';
 import { isDaemonConnectionLost } from './daemon-health.js';
 import { segmentBoundaries, wavPcm, pcmToWav, joinSegmentTexts, SAMPLE_RATE } from './wav-segment.js';
 import { llamaHome, llamaServerPath, llamaModelPaths, isLlamaInstalled } from './llama-runtime.js';
@@ -211,7 +211,7 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
     // Before the conversion too: on a server that runs no voice nothing of a take is done.
     assertVoiceHere();
     req.signal?.throwIfAborted();
-    const wavPath = await convertToWav(req.audio, req.format);
+    const { path: wavPath, audioMs } = await toHeardWav(req.audio, req.format);
     try {
       const pcm = wavPcm(await readFile(wavPath));
       const cuts = segmentBoundaries(pcm);
@@ -235,7 +235,7 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
           texts.push(await askSegment(wav, seconds, req.prompt, req.signal));
         }
       }
-      return { text: joinSegmentTexts(texts), durationMs: Date.now() - t0 };
+      return { text: joinSegmentTexts(texts), durationMs: Date.now() - t0, audioMs };
     } finally {
       await cleanupTempFile(wavPath);
     }

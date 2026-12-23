@@ -21,7 +21,7 @@ const body = (() => {
 })();
 
 /** A call that decodes, repairs or hears a whole clip. */
-const WHOLE = /\b(decodeToPcm|convertToWav|transcribeAudio|repairWav|repairWavFile|decodeToWavFile)\s*\(/g;
+const WHOLE = /\b(decodeToPcm|convertToWav|toHeardWav|transcribeAudio|repairWav|repairWavFile|decodeToWavFile)\s*\(/g;
 
 /** Each one allowed in finishTake, by the text it is written as, with why. */
 const ALLOWED: Record<string, string> = {

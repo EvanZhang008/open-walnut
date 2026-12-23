@@ -19,7 +19,7 @@ const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve()
 interface Said { until: number; text: string }
 
 /** A take fed one level per 50 ms. A clip is the moment it was cut; its words are that moment. */
-async function run(levels: number[], opts: { ahead?: boolean; hear?: (at: number) => Promise<string>; activity?: VoiceActivity; /** How long before each sample (50 ms by default). */ step?: (i: number) => number } = {}) {
+async function run(levels: number[], opts: { ahead?: boolean; hear?: (at: number) => Promise<string>; /** How long a clip cut at a moment is once decoded (all of it by default). */ holds?: (at: number) => number | undefined; activity?: VoiceActivity; /** How long before each sample (50 ms by default). */ step?: (i: number) => number } = {}) {
   const activity = opts.activity ?? new VoiceActivity(LISTEN_OPTIONS)
   activity.reset(LISTEN_OPTIONS)
   const asked: number[] = []
@@ -32,7 +32,7 @@ async function run(levels: number[], opts: { ahead?: boolean; hear?: (at: number
     hear: async (clip, signal) => {
       asked.push(clip.ms)
       signal.addEventListener('abort', () => aborted.push(clip.ms))
-      return { text: await (opts.hear ?? (async (at) => String(at)))(clip.ms), ms: 5 }
+      return { text: await (opts.hear ?? (async (at) => String(at)))(clip.ms), ms: 5, audioMs: (opts.holds ?? ((at) => at))(clip.ms) }
     },
     heard: (text) => { heard.push(text) },
   })
@@ -58,6 +58,45 @@ describe('a take heard ahead of its end', () => {
     expect(got.asked[0]).toBe(650 + AHEAD_AFTER_MS)
     expect(got.words?.until).toBe(got.asked[0])
     expect(got.heard).toEqual([String(got.asked[0])])
+  })
+
+  it('is used only when its clip held the take up to its last sound', async () => {
+    const said = [...of(LOUD, 600), ...of(QUIET, 1500)]
+    // What lacks is quiet, or the recorder's own start: every word is there. (MP4 may hold a little more than was recorded.)
+    for (const lacks of [-31, 0, 200, 300]) expect((await run(said, { holds: (at) => at - lacks })).words, String(lacks)).not.toBeNull()
+    // A recorder that packs its sound a second at a time: the last words may not be in it. Or nobody measured it.
+    for (const holds of [(at: number) => at - 301, (at: number) => at - 1000, () => 0, () => undefined]) {
+      const got = await run(said, { holds })
+      expect(got.asked, String(holds)).toHaveLength(1)
+      expect(got.words, String(holds)).toBeNull()
+      expect(got.heard, String(holds)).toEqual([])
+      expect(got.endedAt).toBe(650 + 1200)
+    }
+  })
+
+  it('is not asked for again in a conversation whose recorder hands over too little twice running', async () => {
+    const answers: (number | undefined | Error)[] = [900, undefined, 1000, 900, new Error('unreadable'), 1000, 1000]
+    const missed: (number | undefined)[] = []
+    let asked = 0
+    const ahead = new HearAhead({
+      soFar: async () => ({ blob: new Blob(['x']), format: 'mp4', ms: 1500 }),
+      hear: async () => { const audioMs = [1500, ...answers][asked++]; if (audioMs instanceof Error) throw audioMs; return { text: 'words', ms: 5, audioMs } },
+      heard: () => {},
+      missed: (_clip, audioMs) => { missed.push(audioMs) },
+    })
+    const still = async (take: number) => { ahead.tick(take, AHEAD_AFTER_MS); await settle(); ahead.tick(take, null) }
+    for (let take = 1; take <= 5; take++) await still(take)
+    // Whole, too little, not measured: that is two.
+    expect(asked).toBe(3)
+    expect(missed).toEqual([900, undefined])
+    ahead.close()
+    for (let take = 6; take <= 9; take++) await still(take)
+    expect(asked).toBe(5)
+    ahead.close()
+    // One that could not be heard at all counts too.
+    for (let take = 10; take <= 13; take++) await still(take)
+    expect(asked).toBe(7)
+    expect(missed).toHaveLength(6)
   })
 
   it('goes when they talk on: the next pause hears the whole take again', async () => {

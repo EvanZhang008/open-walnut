@@ -290,7 +290,7 @@ export async function draftTranscribe(
   signal?: AbortSignal,
   /** Its text may be what is sent (voice/hear-ahead.ts): heard with every check of a finished take. */
   final = false,
-): Promise<{ text: string; durationMs: number }> {
+): Promise<{ text: string; durationMs: number; /** How long the clip is once decoded, where the engine says. */ audioMs?: number }> {
   const res = await sttFetch('/api/stt/draft', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

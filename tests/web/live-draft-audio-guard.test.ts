@@ -104,7 +104,7 @@ describe('ratchet: Web Audio taps of the mic', () => {
     const returns = body.match(/return [^;]*;/g) ?? [];
     expect(returns.length).toBeGreaterThan(0);
     expect(returns.every((r) => /heardOnce\(outputPath\)/.test(r))).toBe(true);
-    // ...and every engine reads its audio through convertToWav or audioForUpload.
+    // ...and every engine reads its audio through convertToWav, toHeardWav or audioForUpload.
     const engines = readdirSync(join(ROOT, 'src/core/stt')).filter((f) => /^engine-.*\.ts$/.test(f));
     expect(engines.length).toBeGreaterThan(3);
     for (const f of engines) {
@@ -112,7 +112,7 @@ describe('ratchet: Web Audio taps of the mic', () => {
       // engine-qwen.ts only picks the MLX or llama engine; its own transcribe throws.
       const reads = (src.match(/async transcribe\([^)]*\)[^{]*\{[^\n]*/g) ?? []).filter((m) => !/\{ throw /.test(m));
       if (!reads.length) continue;
-      expect(/convertToWav\(|audioForUpload\(/.test(src), `${f} reads repaired audio`).toBe(true);
+      expect(/convertToWav\(|toHeardWav\(|audioForUpload\(/.test(src), `${f} reads repaired audio`).toBe(true);
     }
   });
 

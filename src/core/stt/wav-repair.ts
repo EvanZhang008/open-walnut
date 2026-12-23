@@ -12,7 +12,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { findBlockRepeat, removeBlockRepeat, type BlockRepeat, type BlockRepeatVerdict } from '../../lib/audio-block-repeat.js';
 import { shortenLongSilences } from './long-silence.js';
-import { wavPcm, pcmToWav, SAMPLE_RATE } from './wav-segment.js';
+import { wavDataRange, wavPcm, pcmToWav, SAMPLE_RATE } from './wav-segment.js';
 import { log } from '../../logging/index.js';
 
 export interface WavRepair {
@@ -56,15 +56,18 @@ export function repairWav(buf: Buffer): WavRepair | null {
   return { wav: pcmToWav(pcm), repeat, silenceSec: cut?.removedSec ?? 0, beforeSec, afterSec: pcm.length / SAMPLE_RATE };
 }
 
-/** Repairs the WAV file at `path` in place (repairWav); true when it changed. */
-export async function repairWavFile(path: string): Promise<boolean> {
+/** Repairs the WAV file at `path` in place (repairWav). `changed`: whether it did; `recordedMs`: how long was recorded, each block once and with the silences the repair shortens. */
+export async function repairWavFile(path: string): Promise<{ changed: boolean; recordedMs: number }> {
   const buf = await readFile(path);
   const fixed = repairWav(buf);
-  if (!fixed) return false;
+  if (!fixed) {
+    const { start, end } = wavDataRange(buf);
+    return { changed: false, recordedMs: Math.round((end - start) / 2 / SAMPLE_RATE * 1000) };
+  }
   await writeFile(path, fixed.wav);
   const said: string[] = [];
   if (fixed.repeat) said.push(`each 10 ms was recorded ${fixed.repeat.factor} times (a recorder fault), heard once`);
   if (fixed.silenceSec > 0) said.push(`${fixed.silenceSec.toFixed(1)}s of long silence shortened`);
   log.stt.info(`Audio for the engine: ${said.join('; ')}: ${fixed.beforeSec.toFixed(1)}s became ${fixed.afterSec.toFixed(1)}s`);
-  return true;
+  return { changed: true, recordedMs: Math.round((fixed.afterSec + fixed.silenceSec) * 1000) };
 }

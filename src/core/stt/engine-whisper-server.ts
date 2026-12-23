@@ -350,7 +350,7 @@ export function createWhisperServerEngine(cfg: WhisperServerConfig): SttEngine {
 
     // The original bytes, or the repaired WAV when the recording needed it
     // (wav-repair.ts: a recorder that wrote each 10 ms twice, long silences).
-    const { audio: audioBuffer, format } = await audioForUpload(req.audio, req.format, Number.POSITIVE_INFINITY);
+    const { audio: audioBuffer, format, audioMs } = await audioForUpload(req.audio, req.format, Number.POSITIVE_INFINITY);
     const blob = new Blob([new Uint8Array(audioBuffer)], { type: `audio/${format}` });
 
     const form = new FormData();
@@ -380,6 +380,6 @@ export function createWhisperServerEngine(cfg: WhisperServerConfig): SttEngine {
 
     const json = await res.json() as { text?: string };
     const text = (json.text ?? '').trim();
-    return { text, durationMs: Date.now() - t0 };
+    return { text, durationMs: Date.now() - t0, audioMs };
   }
 }
