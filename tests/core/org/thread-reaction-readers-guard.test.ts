@@ -111,6 +111,7 @@ const NODE_WIDE: Record<string, Record<string, string>> = {
   },
   lastReactionAt: {
     'src/core/org/thread-reacted.ts > reactedSince': 'the receipt time reactedSince reads',
+    'src/core/org/threads-model.ts > knownThrough': 'an answer said just before his last word is no receipt, and no earlier one is marked for it',
     'src/core/org/threads-model.ts > updateThread': 'the read time a node\'s known mark writes: a receipt',
   },
 }

@@ -1210,21 +1210,14 @@ function preserveReaction(t: OrgThread): OrgThread {
   // A message joined only for its timing is no reaction until the node checked it, nor one that reads nothing (thread-view.ts readsWhatCameBefore).
   const at = t.messages.reduce((last, m) => readsWhatCameBefore(m) && m.at > last ? m.at : last, t.reactedAt ?? '');
   let next = at ? recordReaction(t, at) : t;
-  if (oldMark(t)) next = { ...next, messages: receiptsOfOldMark(t, next.messages) };
+  // Legacy marks lack per-message receipts; new marks already carry their exact checked prefix.
+  // Holding words with real words (heldForHisAct) are never read by a mark, his own act on their box only.
+  if (t.known && !t.messages.some((m) => m.readAt) && !t.reactedAt) {
+    const through = t.messages.findIndex((m) => m.id === t.known!.through);
+    next = { ...next, messages: next.messages.map((m, i) => i <= through && m.answer && !heldForHisAct(m.answer)
+      && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: m.readAt && m.readAt > (t.known!.at ?? seenFrom(m.answer)) ? m.readAt : t.known!.at ?? seenFrom(m.answer) } : m) };
+  }
   return next;
-}
-
-/** A mark from before each answer kept its own receipt: it reads everything up to its message. */
-const oldMark = (t: OrgThread): boolean => !!t.known && !t.messages.some((m) => m.readAt) && !t.reactedAt;
-
-/**
- * `messages` with the receipts an old mark (oldMark) stands for: written before any new receipt, which would end its reading.
- * Holding words with real words (heldForHisAct) are never read by a mark, his own act on their box only.
- */
-function receiptsOfOldMark(t: OrgThread, messages: ThreadMessage[]): ThreadMessage[] {
-  const through = t.messages.findIndex((m) => m.id === t.known!.through);
-  return messages.map((m, i) => i <= through && m.answer && !heldForHisAct(m.answer)
-    && (!t.known!.at || seenFrom(m.answer) <= t.known!.at) ? { ...m, readAt: m.readAt && m.readAt > (t.known!.at ?? seenFrom(m.answer)) ? m.readAt : t.known!.at ?? seenFrom(m.answer) } : m);
 }
 
 /** A split source with no unanswered work and no unseen words is finished, not a fresh result. */
@@ -1335,9 +1328,9 @@ export function isAcknowledgement(text: string): boolean {
  * I had not acknowledged it ... you cannot remove it"). His last message may be that reaction
  * ("ok, thanks", the node replying to it is fine); a question of his the node is still answering,
  * or answered and he has not reacted to, is not, unless the node quotes his own words asking for
- * the close (`user_words`, closeAskOf). His own Acknowledge needs no check.
+ * the close (`user_words`, closeAskOf). His own Acknowledge needs no check. `marked`: the thread with this write's own marks.
  */
-function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: string): void {
+function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: string, marked: OrgThread = t): void {
   if (by === 'human') return;
   // His quoted words close it.
   if (closeAskOf(t, words)) return;
@@ -1358,12 +1351,8 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   }
   // He went on from the last answer: that one he read. An earlier one he never did stays his to read, so the card stays open
   // (2026-12-23, the user: "read is read, not read is not read").
-  const left = exchangesOf(t).slice(0, -1).find(unreadReplyOf);
-  if (left) {
-    const m = left.messages[left.messages.length - 1]!;
-    throw new ThreadError('not_reacted', 409, `Not closed: your answer to an earlier message of his in it ("${m.text.slice(0, cutEnd(m.text, 80))}", ${m.id}) is still his to read, and closing would take it from his sight. `
-      + `The thread stays open (answered) until he reads it. Only if his words plainly go on from that answer too, mark it (known: "${m.id}") and close again; if he asked you to close it, close it with user_words quoting him.`);
-  }
+  const left = exchangesOf(marked).slice(0, -1).find(unreadReplyOf);
+  if (left) throw notReacted('closed', { unread: left.messages[left.messages.length - 1]! }, words);
   if (last.answer && reactedSince(file, last.answer)) return;
   // His last message is a plain reaction to what the node said before it, sent after he could read
   // it (thread-view.ts readAfter: an "ok" a second after a long answer is not his reading of it).
@@ -1516,17 +1505,21 @@ function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadW
   throw notReacted('marked known', nodeWordAt(t, upTo));
 }
 
-function notReacted(what: string, at: string, words?: string): ThreadError {
+/** `at`: when the node last spoke in it; or `unread`: his earlier message whose answer is still his to read. */
+function notReacted(what: string, at: string | { unread: Pick<ThreadMessage, 'id' | 'text'> }, words?: string): ThreadError {
   const quoted = !!words?.trim();
-  // He has not written since (the time rule).
-  const why = `${at ? `the user has not written to you since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
+  // He has not written since (the time rule), or went on from a later answer only.
+  const why = (typeof at === 'string'
+    ? `${at ? `the user has not written to you since your last word in it (${at})` : 'there is no answer of yours in it he could have reacted to yet'}. `
       + 'An answer he has not reacted to is not known: the thread stays open (answered, your answer in full) until he replies, says ok or '
       + 'thanks, follows up, or acknowledges it. '
+    : `your answer to his earlier message ${at.unread.id} ("${at.unread.text.slice(0, cutEnd(at.unread.text, 80))}") is still his to read, and closing takes it from his sight: the thread stays open until he reads it. `
+      + `Only if his words plainly go on from that answer too, mark it (known: "${at.unread.id}") and close again. `)
       + (quoted
         ? 'The user_words you quoted are not in a message of his in this thread written after everything said in it: quote his words exactly, from his latest message (merge it into this thread first when it was filed elsewhere).'
         : 'If he asked you in his own words to close it, or said it is done or no longer wanted, close it with user_words quoting them.');
-  // threads_node_closes_finished: a close names the door that needs no reaction of his (thread-node-close.ts).
-  return new ThreadError('not_reacted', 409, `Not ${what}: ${why}${what === 'closed' && nodeClosesNow() ? ` ${FINISHED_DOOR}` : ''}`);
+  // threads_node_closes_finished: a close names the door that needs no reaction of his (thread-node-close.ts), never past an answer he has not read.
+  return new ThreadError('not_reacted', 409, `Not ${what}: ${why}${what === 'closed' && typeof at === 'string' && nodeClosesNow() ? ` ${FINISHED_DOOR}` : ''}`);
 }
 
 /** He watches it: a node's write may not end his watch (an unwatch, or a close that takes it out of Watching). */
@@ -1959,7 +1952,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     const readAt = by === 'human' ? at : lastReactionAt(file) ?? '';
     // The node's covers only what his last message could follow.
     // The node's mark never reads holding words with real words (heldForHisAct); his own Acknowledge of the card does.
-    next.messages = (oldMark(cur) ? receiptsOfOldMark(cur, next.messages) : next.messages).map((m, i) => reads(m, i) && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
+    // A mark from before each answer kept its own receipt gets them first: a new receipt would end its reading.
+    if (by !== 'human' && cur.known && !cur.reactedAt && !next.messages.some((m) => m.readAt)) next.messages = preserveReaction({ ...cur, messages: next.messages }).messages;
+    next.messages = next.messages.map((m, i) => reads(m, i) && m.answer && (by === 'human' ? seenFrom(m.answer) <= readAt : !heldForHisAct(m.answer) && readAfter(m.answer, readAt))
       ? { ...m, readAt: m.readAt && m.readAt > readAt ? m.readAt : readAt } : m);
   }
   // The node closes its own finished thread with its reason, no reaction of his (thread-node-close.ts):
@@ -1985,7 +1980,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
     // threads_branch_keeps_parent: a refusal says which open sub-card kept it (thread-settle.ts namingOpenSubCards).
     try {
-      if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, { ...cur, messages: next.messages, ...(next.known ? { known: next.known } : {}) }, by, patch.user_words);
+      if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, next);
     } catch (err) { throw namingOpenSubCards(file, cur, err); }
     // A close that rests on his word: his words it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
     const onHisWord = by !== 'human' && (ackCovers || (typeof patch.user_words === 'string' && !!patch.user_words.trim()));

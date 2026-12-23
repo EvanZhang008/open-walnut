@@ -470,7 +470,7 @@ describe('the node\'s answers, and what he already knows', () => {
     const [m1, m2] = f.threads[0].messages
     f = setAnswers(f, new Map([[m1.id, { ...answer(5), part: true }], [m2.id, { ...answer(12), part: true }]])).file
     f = fileMessage(f, { text: 'and the third?', via: 'chat', at: at(20) }).file
-    f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, messages: x.messages.map((m) => ({ ...m, joined: 'recent' as const })) } : x)) }
+    f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, reactedAt: undefined, messages: x.messages.map((m) => ({ ...m, joined: 'recent' as const })) } : x)) }
     const marked = updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(21))
     const from = splitThreadMessage(marked.file, t.id, m2.id, 'task:lead-1', at(22)).from
     expect(from.known).toBeUndefined()
@@ -488,7 +488,7 @@ describe('the node\'s answers, and what he already knows', () => {
     const [m1, m2, m3] = f.threads[0].messages
     f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)], [m3.id, answer(17)]])).file
     f = fileMessage(f, { text: 'and then?', via: 'chat', at: at(30) }).file
-    f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, known: { through: m2.id, by: 'task:lead-1' as const, at: at(14) } } : x)) }
+    f = { ...f, threads: f.threads.map((x) => (x.id === t.id ? { ...x, reactedAt: undefined, known: { through: m2.id, by: 'task:lead-1' as const, at: at(14) }, messages: x.messages.map((m) => ({ ...m, joined: 'recent' as const })) } : x)) }
     expect(updateThread(f, t.id, { known: 'all' }, 'task:lead-1', at(31)).thread.messages.map((m) => !!m.readAt)).toEqual([true, true, true])
   })
 })
