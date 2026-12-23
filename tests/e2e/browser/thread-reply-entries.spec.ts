@@ -345,7 +345,7 @@ test('a decision with an unread earlier answer: that answer is acknowledged alon
   // The question's own entry is answered by its choices, not acknowledged.
   await expect(entriesOf(card).nth(1).getByTestId('org-thread-entry-ack')).toHaveCount(0)
   // Its head says it asks him (phase 2b, point 4), never "update".
-  await expect(entriesOf(card).nth(1).getByTestId('org-thread-entry-head')).toHaveText(/ asks$/)
+  await expect(entriesOf(card).nth(1).getByTestId('org-thread-entry-head')).toHaveText('Asks you')
   await expect(card.getByRole('button', { name: /Repair now/ })).toBeVisible()
   await card.scrollIntoViewIfNeeded()
   await shot(card, 'decision-before')
