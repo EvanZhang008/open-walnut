@@ -518,8 +518,8 @@ struct OrgThreadsView: View {
                 if phase == .background { feed.left() }
                 if feedOn, phase == .active, feed.returned() { feedTick += 1 }
             }
-            // Done typing at the list's very top: what waited shows.
-            .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidEndEditingNotification)) { _ in
+            // Done typing or speaking at the list's very top: what waited shows.
+            .onReceive(feed.freed) { _ in
                 Task { @MainActor in if feedOn, feed.isDue { feedTick += 1 } }
             }
             .onChange(of: scenePhase) { _, phase in

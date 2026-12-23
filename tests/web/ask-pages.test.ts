@@ -263,8 +263,11 @@ describe('the phone\'s cards take the button family (2026-11-21, the user: "2 is
     const keys = body.search(/\n {12}(?:if !keysBelow \{ )?keys\b/);
     expect(keys).toBeGreaterThan(-1);
     expect(at('optionButtons')).toBeLessThan(keys);
-    expect(keys).toBeLessThan(at('followUpBox'));
-    expect(at('followUpBox')).toBeLessThan(body.search(/\n {12}(?:Group \{ if keysBelow \{ lastRow \} else \{ )?tools\b/));
+    // Its own field, then its tools, are one part (it stands at the list's bottom while the card is tall).
+    expect(keys).toBeLessThan(at('fieldAndKeys'));
+    const last = /private var fieldAndKeys: some View \{[\s\S]*?\n {4}\}\n/.exec(card)?.[0] ?? '';
+    expect(last.indexOf('followUpBox')).toBeGreaterThan(-1);
+    expect(last.indexOf('followUpBox')).toBeLessThan(last.search(/\n {8}(?:Group \{ if keysBelow \{ lastRow \} else \{ )?tools\b/));
     // The watch eye is a tool on the last line, never in the header.
     const header = /private var headerButtons: some View \{[\s\S]*?\n {4}\}\n/.exec(card)?.[0] ?? '';
     expect(header).not.toMatch(/org\.thread\.(watch|pin)/);

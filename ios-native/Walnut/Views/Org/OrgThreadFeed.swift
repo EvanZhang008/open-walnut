@@ -55,7 +55,7 @@ enum OrgThreadFeed {
     }
 
     /// Whether the list is drawn in its true order with every new card in it (2026-12-23): he is at its
-    /// very top and types in no card's field. Scrolled down or typing, nothing he sees moves (web's same rule). Pure.
+    /// very top and types or dictates in no card's field. Scrolled down or typing, nothing he sees moves (web's same rule). Pure.
     static func showsNewAtTop(atTop: Bool, typing: Bool) -> Bool { atTop && !typing }
 
     // MARK: - Where an entering card lands

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -58,6 +59,10 @@ final class OrgThreadFeedHold {
     let pins = OrgPinBand()
     /// The field of a card he last typed in (`OrgThreadFeedScrollProbe` tells it).
     weak var field: UIView?
+    /// The cards' boxes he speaks into now, till their words are in (`ReplyBox` tells it).
+    private var dictating: Set<ObjectIdentifier> = []
+    /// He stopped typing or speaking in a card: what waited may show (`isDue`).
+    let freed = PassthroughSubject<Void, Never>()
     /// The order drawn is not the list's true one (a card kept its place this visit).
     private var behind = false
     /// He left the app; back in it, the first news read soon after is drawn in its true order too.
@@ -69,7 +74,10 @@ final class OrgThreadFeedHold {
     private var showsNew: Bool {
         OrgThreadFeed.showsNewAtTop(atTop: (view?.lowerBound ?? .infinity) <= 1, typing: typing)
     }
-    private var typing: Bool { field?.isFirstResponder ?? false }
+    private var typing: Bool { field?.isFirstResponder == true || !dictating.isEmpty }
+    func dictates(_ box: AnyObject, _ on: Bool) {
+        if on { dictating.insert(ObjectIdentifier(box)) } else if dictating.remove(ObjectIdentifier(box)) != nil { freed.send() }
+    }
     /// The list should draw again: it shows new cards now, and does not yet.
     var isDue: Bool { showsNew && (behind || !waiting.isEmpty) }
 
@@ -442,9 +450,13 @@ struct OrgThreadFeedScrollProbe: UIViewRepresentable {
             super.init(frame: .zero)
             isUserInteractionEnabled = false
             isAccessibilityElement = false
-            for name in [UITextView.textDidBeginEditingNotification, UITextField.textDidBeginEditingNotification] {
-                NotificationCenter.default.addObserver(self, selector: #selector(began), name: name, object: nil)
+            for (name, does) in [(UITextView.textDidBeginEditingNotification, #selector(began)), (UITextField.textDidBeginEditingNotification, #selector(began)),
+                                 (UITextView.textDidEndEditingNotification, #selector(ended)), (UITextField.textDidEndEditingNotification, #selector(ended))] {
+                NotificationCenter.default.addObserver(self, selector: does, name: name, object: nil)
             }
+        }
+        @objc private func ended(_ note: Notification) {
+            if let field = note.object as? UIView, field === hold?.field { hold?.freed.send() }
         }
         @objc private func began(_ note: Notification) {
             guard let field = note.object as? UIView, let scroll = hold?.scroll, field.isDescendant(of: scroll) else { return }

@@ -368,7 +368,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(waitForValue(field, "Start with bed two"))
         shot(app, "4-typing-in-the-pinned-field")
         XCTAssertTrue(poll { field.frame.maxY < (keyboardTop(app) ?? 0) + 1 }, "the field is under the keyboard")
-        XCTAssertLessThan(abs(answer.frame.minY - words), app.keyboards.element.frame.height + 60, "the list ran off as he types")
+        XCTAssertLessThan(abs(answer.frame.minY - words), app.frame.maxY - (keyboardTop(app) ?? 0) + 60, "the list ran off as he types")
         ack.tap()
         XCTAssertTrue(poll { self.state.allAcked == ["tm-f40101"] }, "the pinned Acknowledge took no tap")
         shot(app, "5-acknowledged-from-the-pinned-row")

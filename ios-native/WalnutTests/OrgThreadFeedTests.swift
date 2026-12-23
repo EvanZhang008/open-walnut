@@ -210,6 +210,27 @@ final class OrgThreadFeedTests: XCTestCase {
         XCTAssertFalse(tall.fold("th-ccccc1\ntm-9"))
     }
 
+    func testSpeakingIntoACardIsTypingInIt() throws {
+        let c = try three()
+        let next = [(key: "read", cards: [c.new, c.a, c.b])]
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [c.a, c.b])], open: ["read"])
+        laidOut(hold, view: 0...600)
+        let box = NSObject()
+        var freed = 0
+        let watch = hold.freed.sink { freed += 1 }
+        defer { watch.cancel() }
+        hold.dictates(box, true)
+        XCTAssertEqual(arrange(hold, next, open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"])
+        XCTAssertEqual(hold.waiting.map(\.id), ["th-ccccc3"], "it waits behind the dot while he speaks")
+        XCTAssertFalse(hold.isDue)
+        hold.dictates(box, false)
+        hold.dictates(box, false)
+        XCTAssertEqual(freed, 1)
+        XCTAssertTrue(hold.isDue, "his words are in: it shows")
+        XCTAssertEqual(arrange(hold, next, open: ["read"])["read"]?.first, "th-ccccc3")
+    }
+
     func testTheFirstNewsAfterHisReturnIsDrawnInItsTrueOrderAndTheNextWaits() throws {
         let c = try three()
         let hold = OrgThreadFeedHold()

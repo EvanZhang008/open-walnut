@@ -66,6 +66,7 @@ struct ReplyBox: View {
     @State private var suggest = ComposerSuggestController()
     @State private var drafts = ComposerDrafts.shared
     @State private var gate = DictationSendGate()
+    @Environment(\.orgFeedHold) private var list
     @State private var focused = false
     @State private var sending = false
     @State private var failed = false
@@ -180,8 +181,18 @@ struct ReplyBox: View {
             suggest.scope = scope
             suggest.attach(draftKey: draftKey)
             joinAnswers(draftKey)
+            if gate.isDictating { list?.dictates(gate, true) }
         }
-        .onDisappear { answers?.remove(draftKey, owner: gate) }
+        .onDisappear { answers?.remove(draftKey, owner: gate); list?.dictates(gate, false) }
+        // Speaking into it is typing in it: a Threads list keeps still around it.
+        .onChange(of: gate.isDictating) { _, on in
+            guard !on else { list?.dictates(gate, true); return }
+            // His words are in: the field takes the keyboard back a moment later, and then he is typing.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                if !gate.isDictating { list?.dictates(gate, false) }
+            }
+        }
         .onChange(of: scope) { _, next in suggest.scope = next }
         .onChange(of: draftKey) { old, next in
             suggest.attach(draftKey: next)
