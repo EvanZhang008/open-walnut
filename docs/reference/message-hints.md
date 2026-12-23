@@ -26,8 +26,8 @@ keeps them out. An older config's override for that kind, or a session record's 
 Since 2026-11-23 (Main for the user: a reply to him with no Chinese must not go out, held by the
 product; option A, never the chat reply) one check runs BEFORE words reach him, never after: while
 the `reply_language_gate` experiment is on and the setting names a language, a session's op whose
-words the user reads (`src/lib/user-text-ops.ts`: a message to another task, a thread, a letter,
-the Board, the Brief, a report) is refused when its prose is not in that language
+words the user reads (`src/lib/user-text-ops.ts`: a thread, a letter, the Board, the Brief, a report; never a message
+another agent reads) is refused when its prose is not in that language
 (`src/ops/reply-language-gate.ts`, judged by `src/lib/reply-language.ts`), and an AskUserQuestion
 prompt is denied the same way (`src/providers/reply-language-hook.ts`). The session writes it again;
 nothing is noted on a send that went out. Since 2026-11-30 (Walnut VP for the user, after

@@ -44,7 +44,7 @@ const CLAIMS = 'It is pushed and merged. The pump stopped because the fuse blew.
 
 /** A call of `op` with every top-level text field it has carrying the claims, and a decision put to the user. */
 function callOf(op: string): Record<string, unknown> {
-  const args: Record<string, unknown> = { id: 'th-0a1b2c3d4e5f', to: 'mk7w2abc', state: 'needs', ask: 'Turn the pump timer on?', user_kind: 'irreversible', user_kind_why: 'a write to the garden controller' }
+  const args: Record<string, unknown> = { id: 'th-0a1b2c3d4e5f', to: 'mk7w2abc', text: CLAIMS, state: 'needs', ask: 'Turn the pump timer on?', user_kind: 'irreversible', user_kind_why: 'a write to the garden controller' }
   for (const f of USER_TEXT_OPS[op]!.fields) if (!f.includes('.')) args[f] = CLAIMS
   return args
 }

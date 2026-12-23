@@ -73,17 +73,25 @@ describe('the send gate', () => {
   afterEach(() => { _resetGateSettingCache(); delete process.env.WALNUT_REPLY_LANGUAGE_GATE })
   const han = async () => ({ rule: RULE, script: 'han' as const })
 
-  it('refuses a message to another task in English, saying why and what may stay as it is', async () => {
-    const r = await replyLanguageRefusal('task_send', { to: 'abc', title: 'Landed', text: EN }, han)
-    expect(r).toMatch(/^Your message \(task_send\), its text, was not sent: the user reads it, and his Reply language setting says "Talk to the user in Chinese\.", but only 0 of its \d+ words are in that language\. Write it again in that language and call task_send again\./)
+  it('refuses a reply to the user in English, saying why and what may stay as it is', async () => {
+    const r = await replyLanguageRefusal('human_inbox_reply', { letter: 'lt-abc', text: EN }, han)
+    expect(r).toMatch(/^Your reply in the letter \(human_inbox_reply\), its text, was not sent: the user reads it, and his Reply language setting says "Talk to the user in Chinese\.", but only 0 of its \d+ words are in that language\. Write it again in that language and call human_inbox_reply again\./)
     expect(r).toContain('code block')
+  })
+
+  // 2026-12-23: a message whose reader is another agent is never sent back for its language.
+  it('lets a message to another agent go in any language', async () => {
+    expect(await replyLanguageRefusal('task_send', { to: 'abc', title: 'Landed', text: EN, result: EN }, han)).toBeNull()
+    expect(await replyLanguageRefusal('org_send', { to: 'dev', text: EN }, han)).toBeNull()
+    expect(await replyLanguageRefusal('task_create', { title: 'x', message: EN }, han)).toBeNull()
+    expect(await replyLanguageRefusal('api', { method: 'POST', path: '/api/v1/messages', body: { to: 'abc', text: EN } }, han)).toBeNull()
   })
 
   it('lets Chinese, the user\'s own quoted words and an unlisted op go without asking', async () => {
     let asked = 0
     const read = async () => { asked++; return { rule: RULE, script: 'han' as const } }
-    expect(await replyLanguageRefusal('task_send', { to: 'abc', title: '\u5df2\u4e0a\u7ebf', text: CN_TECH }, read)).toBeNull()
-    expect(await replyLanguageRefusal('task_send', { to: 'abc', text: '\u597d', user_words: EN, answers_ask: true }, read)).toBeNull()
+    expect(await replyLanguageRefusal('human_inbox_reply', { letter: 'lt-abc', text: CN_TECH }, read)).toBeNull()
+    expect(await replyLanguageRefusal('thread_update', { id: 'th-1', reply: '\u597d', user_words: EN }, read)).toBeNull()
     expect(await replyLanguageRefusal('note_write', { path: 'a.md', content: EN }, read)).toBeNull()
     expect(await replyLanguageRefusal('thread_update', { id: 'th-1', state: 'done' }, read)).toBeNull()
     // Only a text with words enough to judge reads the setting.
@@ -97,14 +105,12 @@ describe('the send gate', () => {
   })
 
   it('judges each field on its own: a Chinese title never carries an English body', async () => {
-    expect(await replyLanguageRefusal('task_send', { to: 'abc', title: '\u8fd9\u4e00\u7248\u5df2\u7ecf\u4e0a\u7ebf\u751f\u4ea7\u73af\u5883\u5728\u8dd1\u65b0\u4ee3\u7801\u6df1\u5ea6\u6d4b\u8bd5\u4e5f\u662f\u7eff\u7684', text: EN }, han)).toMatch(/^Your message \(task_send\), its text, was not sent/)
     expect(await replyLanguageRefusal('human_inbox_send', { subject: '\u8981\u4f60\u51b3\u5b9a', type: 'action_required', markdown: CN_PLAIN, actions: [{ id: 'a', label: 'Ship it now and tell the whole team' }] }, han)).toMatch(/its actions\.label/)
     // Short English labels (Yes, Ship) beside a Chinese body are judged with it, and pass.
     expect(await replyLanguageRefusal('human_inbox_send', { subject: '\u8981\u4f60\u51b3\u5b9a', type: 'action_required', markdown: CN_PLAIN, actions: [{ id: 'a', label: 'Ship' }, { id: 'b', label: 'Wait' }] }, han)).toBeNull()
   })
 
   it('reads an api passthrough call as the bound op it is', async () => {
-    expect(await replyLanguageRefusal('api', { method: 'POST', path: '/api/v1/messages', body: { to: 'abc', text: EN } }, han)).toMatch(/^Your message \(task_send\)/)
     expect(await replyLanguageRefusal('api', { method: 'POST', path: '/api/v1/human-inbox/lt-abc/reply', body: { text: EN } }, han)).toMatch(/^Your reply in the letter/)
     // A handler op through a route it declares.
     expect(await replyLanguageRefusal('api', { method: 'PUT', path: '/api/v1/tasks/t-1/report', body: { report: { state: 'needs', ask: EN } } }, han)).toMatch(/^Your task report \(task_report_set\)/)
@@ -134,10 +140,10 @@ describe('the send gate', () => {
   })
 
   it('goes out when no gate is set, the server is away, or it is turned off', async () => {
-    expect(await replyLanguageRefusal('task_send', { to: 'abc', text: EN }, async () => null)).toBeNull()
-    expect(await replyLanguageRefusal('task_send', { to: 'abc', text: EN }, async () => { throw new Error('away') })).toBeNull()
+    expect(await replyLanguageRefusal('human_inbox_reply', { letter: 'lt-abc', text: EN }, async () => null)).toBeNull()
+    expect(await replyLanguageRefusal('human_inbox_reply', { letter: 'lt-abc', text: EN }, async () => { throw new Error('away') })).toBeNull()
     process.env.WALNUT_REPLY_LANGUAGE_GATE = '0'
-    expect(await replyLanguageRefusal('task_send', { to: 'abc', text: EN }, han)).toBeNull()
+    expect(await replyLanguageRefusal('human_inbox_reply', { letter: 'lt-abc', text: EN }, han)).toBeNull()
   })
 
   it('keeps what the server said for a while, and asks again after no answer', async () => {

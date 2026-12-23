@@ -29,6 +29,7 @@ export interface UserTextSpec {
 }
 
 const HIS_WORDS = 'the user\'s own words, quoted as he wrote them'
+const FOR_AGENT = 'a message another agent reads'
 const FOR_WALNUT = 'a reason Walnut checks or logs, not a message to the user'
 /** user_kind_why: Walnut judges it (org/user-kind.ts) and never shows it: a letter drops it (user-kind-letter.ts), no card reads it. */
 const KIND_WHY = 'why the ask is one of his kinds: Walnut checks it and never shows it to him'
@@ -39,24 +40,12 @@ const REPORT_OTHERS = {
 } as const
 
 export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
+  // not_done alone: a reply's not-done items show as Partial on the Board and in the Brief he reads.
+  // The message itself goes to another agent, and no language is asked of it (the owner, 2026-12-23).
   task_send: {
-    // not_done: a reply's not-done items show as Partial on the Board and in the Brief he reads.
-    fields: ['title', 'text', 'result', 'not_done'], what: 'Your message (task_send)',
-    others: { user_words: HIS_WORDS, reason: FOR_WALNUT },
+    fields: ['not_done'], what: 'Your reply (task_send)',
+    others: { title: FOR_AGENT, text: FOR_AGENT, result: FOR_AGENT, user_words: HIS_WORDS, reason: FOR_WALNUT },
   },
-  org_send: { fields: ['title', 'text'], what: 'Your message (org_send)' },
-  task_create: {
-    fields: ['message', 'start_message'], what: 'Your first message to the new task (task_create)',
-    others: {
-      title: 'a task title: it may sync to an outside tracker other people read',
-      description: 'a task description: it may sync to an outside tracker other people read',
-      user_request: HIS_WORDS, user_words: HIS_WORDS, project_reason: FOR_WALNUT, new_reason: FOR_WALNUT,
-    },
-  },
-  task_start: { fields: ['message'], what: 'Your message to the task you start (task_start)', others: { user_request: HIS_WORDS } },
-  task_transfer: { fields: ['message'], what: 'Your message to the moved task (task_transfer)' },
-  task_move: { fields: ['text'], what: 'Your message to the moved task (task_move)', others: { user_request: HIS_WORDS, reason: FOR_WALNUT } },
-  task_switch_engine: { fields: ['text'], what: 'Your message to the task on its new engine (task_switch_engine)', others: { reason: FOR_WALNUT } },
   // not_done: what is left shows on the task as Partial, on the Board and in the Brief he reads.
   task_complete: { fields: ['result', 'not_done'], what: 'Your result (task_complete)', others: { user_words: HIS_WORDS, reason: FOR_WALNUT } },
   // The working note is the sessions' own, but its open "You:" Progress lines ("[WAIT] You: ...")
@@ -169,6 +158,12 @@ export const USER_TEXT_EXEMPT: Readonly<Record<string, string>> = {
   trigger_update: 'a watch\'s prompt goes into a session, its name and description are labels',
   approval_consume: 'what was approved, as it goes out',
   browser: 'types into a web page: words for that site and the people on it',
+  org_send: 'a message an agent reads',
+  task_create: 'the first message is read by the new task; a title or description may sync to an outside tracker other people read',
+  task_start: 'a message an agent reads',
+  task_transfer: 'a message an agent reads',
+  task_move: 'a message an agent reads',
+  task_switch_engine: 'a message an agent reads',
   subagent_run: 'a prompt an agent reads',
   subagent_send: 'a message an agent reads',
   hint_set: 'a hint that rides messages to sessions',

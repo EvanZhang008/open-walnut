@@ -58,7 +58,7 @@ async function setting(rule: string | null, on: boolean): Promise<void> {
 /** A session agent's own tool call (its MCP tool): the only call the gate judges. */
 const AGENT = { callerSid: SID, forAgent: 'mcp' } as const
 const send = (text: string, opts: Record<string, unknown> = AGENT) =>
-  executeOp('task_send', { to: 'no-such-task-0000', title: 'x', text }, { origin: LOCAL_ORIGIN, apiBase: base, ...opts })
+  executeOp('human_inbox_reply', { letter: 'lt-no-such-0000', text }, { origin: LOCAL_ORIGIN, apiBase: base, ...opts })
 const refused = (r: { ok: boolean; message?: string }) => !r.ok && /was not sent: the user reads it/.test(r.message ?? '')
 
 describe('the route', () => {
@@ -85,9 +85,14 @@ describe('the executor', () => {
     expect(refused(cn), JSON.stringify(cn)).toBe(false)
   })
 
+  it('lets a message to another task go in English', async () => {
+    await setting(RULE, true)
+    expect(refused(await executeOp('task_send', { to: 'no-such-task-0000', text: EN }, { origin: LOCAL_ORIGIN, apiBase: base, ...AGENT }))).toBe(false)
+  })
+
   it('refuses the same words sent through the api passthrough', async () => {
     await setting(RULE, true)
-    const r = await executeOp('api', { method: 'POST', path: '/api/v1/messages', body: { to: 'no-such-task-0000', text: EN } }, { origin: LOCAL_ORIGIN, apiBase: base, ...AGENT })
+    const r = await executeOp('api', { method: 'POST', path: '/api/v1/human-inbox/lt-no-such-0000/reply', body: { text: EN } }, { origin: LOCAL_ORIGIN, apiBase: base, ...AGENT })
     expect(refused(r), JSON.stringify(r)).toBe(true)
   })
 
@@ -121,7 +126,7 @@ describe('the executor', () => {
     const saved = process.env.OPEN_WALNUT_API_URL
     process.env.OPEN_WALNUT_API_URL = base.replace(/\/api\/v1$/, '')
     try {
-      const call = (client: string) => handleGatewayCapability('tools.call', SID, { name: 'task_send', args: { to: 'no-such-task-0000', text: EN }, client }, '__local__', { throttle: new PeerThrottle(), cloudMode: false })
+      const call = (client: string) => handleGatewayCapability('tools.call', SID, { name: 'human_inbox_reply', args: { letter: 'lt-no-such-0000', text: EN }, client }, '__local__', { throttle: new PeerThrottle(), cloudMode: false })
       const viaGateway = (r: unknown) => /was not sent: the user reads it/.test(JSON.stringify(r))
       expect(viaGateway(await call('cli'))).toBe(true)
       expect(viaGateway(await call('program'))).toBe(false)
@@ -144,7 +149,7 @@ describe('the executor', () => {
   })
 
   it('lets the send go when no server answers the setting', async () => {
-    const r = await executeOp('task_send', { to: 'x', text: EN }, { origin: LOCAL_ORIGIN, apiBase: 'http://127.0.0.1:9/api/v1', ...AGENT })
+    const r = await executeOp('human_inbox_reply', { letter: 'lt-x', text: EN }, { origin: LOCAL_ORIGIN, apiBase: 'http://127.0.0.1:9/api/v1', ...AGENT })
     expect(refused(r)).toBe(false)
   })
 })
