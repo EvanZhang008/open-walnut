@@ -6,12 +6,15 @@
  *
  *  - keys standing side by side in one line read as one line: the List / Tree switch and the Organize
  *    key are drawn at one height, on one middle line, and each still takes a finger (44 px about its
- *    middle, reached by a real probe above and below it, never a neighbour's);
+ *    middle, reached by a real probe above and below it, never a neighbour's). The keys take no line
+ *    of their own: they stand at the right of the row's FIRST line, which is the decisions key's
+ *    while a decision is open (every open decision is said first, the count on the line under it)
+ *    and the count's with none; the row is the count's line, and one more only while a decision is open;
  *  - the Organize menu is never taller than the room the window gives it: its box is inside the
  *    window and under the phone's top bar, it scrolls inside itself when it must, its first and last
  *    rows can be reached, and Escape gives the focus back to the Organize key with no menu left.
  *
- * At 390 x 844, 359 x 640 and a phone held sideways (844 x 390, a touch screen). Made-up threads only
+ * At 390 x 844, 359 x 780, 359 x 640 and a phone held sideways (844 x 390, a touch screen). Made-up threads only
  * (thread-look-helpers.ts). Stills go to LOOK_SHOTS, named by LOOK_PHASE.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -29,6 +32,7 @@ test.afterAll(async ({ request }) => { await cleanLook(request, look) })
 
 const PHONES: Array<{ name: string; view: View }> = [
   { name: '390 x 844', view: { width: 390, height: 844, theme: 'light' } },
+  { name: '359 x 780', view: { width: 359, height: 780, theme: 'light' } },
   { name: '359 x 640', view: { width: 359, height: 640, theme: 'light' } },
 ]
 const SIDEWAYS: View = { width: 844, height: 390, theme: 'light' }
@@ -73,6 +77,23 @@ const keysOf = (page: Page) => page.evaluate((rail) => {
   const count = countKey?.getBoundingClientRect()
   const organize = line.querySelector<HTMLElement>('[data-testid="thread-organize-key"]')
   const shown = (el: Element | null | undefined) => !!el && el.getBoundingClientRect().width > 1
+  // The row's first line is the decisions key's while one is drawn, else the count key's: the key the keys stand beside.
+  const decisionsKey = bar.querySelector<HTMLElement>('[data-testid="thread-sweep-decisions"]')
+  const firstKey = decisionsKey ?? countKey
+  const first = firstKey?.getBoundingClientRect()
+  // Whether a key's words are cut in its own box, and whether two keys' boxes meet.
+  const pressed = [decisionsKey, countKey, ...Array.from(line.querySelectorAll<HTMLElement>('.wn-seg-item, .btn'))].filter((el): el is HTMLElement => !!el && el.getBoundingClientRect().width > 0)
+  const cut = pressed.filter((el) => el !== decisionsKey && el.scrollWidth > el.clientWidth + 1).map((el) => (el.textContent ?? '').trim())
+  const rowBox = bar.getBoundingClientRect()
+  const out = pressed.filter((el) => { const r = el.getBoundingClientRect(); return r.left < rowBox.left - 0.5 || r.right > rowBox.right + 0.5 }).map((el) => (el.textContent ?? '').trim())
+  const meet: string[] = []
+  for (let i = 0; i < pressed.length; i++) for (let j = i + 1; j < pressed.length; j++) {
+    const a = pressed[i]!, b = pressed[j]!
+    // The two segments of List / Tree are one control, drawn touching.
+    if (a.classList.contains('wn-seg-item') && b.classList.contains('wn-seg-item')) continue
+    const x = a.getBoundingClientRect(), y = b.getBoundingClientRect()
+    if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 0.5 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 0.5) meet.push(`${(a.textContent ?? '').trim()} / ${(b.textContent ?? '').trim()}`)
+  }
   // The row's lines: the middle lines of all it draws (the count key, the decisions key, each line under the count, the keys).
   const parts = [countKey, bar.querySelector('[data-testid="thread-sweep-decisions"]'), ...Array.from(bar.querySelectorAll('.thread-sweep > p')), line].filter((el): el is HTMLElement => !!el && el.getBoundingClientRect().height > 0)
   const lines = new Set(parts.map((el) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2) })).size
@@ -81,6 +102,7 @@ const keysOf = (page: Page) => page.evaluate((rail) => {
     bar: r1(bar.getBoundingClientRect().height), lines, decision: !!bar.querySelector('[data-testid="thread-sweep-decisions"]'), line: r1(line.getBoundingClientRect().height), drawn, taps,
     inner: r1(bar.getBoundingClientRect().width - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)),
     count: countKey && count ? { middle: r1(count.top + count.height / 2), right: r1(count.right), words: (countKey.textContent ?? '').trim(), name: countKey.getAttribute('aria-label') ?? '', arrow: shown(countKey.querySelector('.thread-sweep-go')), tap: probe(countKey) } : null,
+    first: firstKey && first ? { key: firstKey === decisionsKey ? 'decisions' : 'count', middle: r1(first.top + first.height / 2), right: r1(first.right) } : null, cut, out, meet,
     organize: organize ? { name: organize.getAttribute('aria-label') ?? (organize.textContent ?? '').trim(), word: shown(organize.querySelector('.btn-reserve')), icon: shown(organize.querySelector('.org-organize-icon')) } : null, keysLeft: r1(line.getBoundingClientRect().left),
     // The switch's own scroller never scrolls up and down (its targets fit inside it).
     stripScrolls: strip ? strip.scrollHeight - strip.clientHeight : 0,
@@ -88,48 +110,84 @@ const keysOf = (page: Page) => page.evaluate((rail) => {
   }
 }, RAIL)
 
+/** The decisions key taken out of the row, as the page draws a row with no decision open, and put back where it stood (the list is at rest: the page draws nothing meanwhile). */
+const decisionsDrawn = (page: Page, on: boolean) => page.evaluate(([rail, on]) => {
+  const w = window as unknown as { __barOpen?: { el: HTMLElement; into: HTMLElement; before: Node | null } }
+  if (!on) { const el = document.querySelector<HTMLElement>(`${rail} [data-testid="thread-sweep-open"]`); if (el) { w.__barOpen = { el, into: el.parentElement!, before: el.nextSibling }; el.remove() } return }
+  if (w.__barOpen) { w.__barOpen.into.insertBefore(w.__barOpen.el, w.__barOpen.before); w.__barOpen = undefined }
+}, [RAIL, on] as const)
+
+/**
+ * The row's rule on a phone, read from one drawing of it: every open decision is said first; the
+ * keys take no line of their own; a line is a finger tall. So the keys stand at the right of the
+ * row's first line: the decisions key's while a decision is open (the count is the line under it),
+ * the count's with none. `width`: the phone's.
+ */
+function rowHolds(at: Awaited<ReturnType<typeof keysOf>>, width: number, decision: boolean): void {
+  const what = decision ? 'a decision open' : 'no decision open'
+  expect(at.drawn.length, 'the switch and the Organize key stand in the line').toBeGreaterThanOrEqual(2)
+  expect.soft(at.decision, `${what}: the decisions key is drawn only while a decision is open`).toBe(decision)
+  const heights = at.drawn.map((d) => d.height)
+  expect.soft(Math.max(...heights) - Math.min(...heights), `the keys' drawn heights differ by (px): ${JSON.stringify(at.drawn)}`).toBeLessThanOrEqual(0.5)
+  const middles = at.drawn.map((d) => d.middle)
+  expect.soft(Math.max(...middles) - Math.min(...middles), 'the keys stand on one middle line').toBeLessThanOrEqual(0.5)
+  // No key's box (its drawing and the room of its targets) is taller than the line: the line does not grow for a key.
+  expect.soft(Math.max(...at.drawn.map((d) => d.box)), 'the tallest key\'s box against the line').toBeLessThanOrEqual(at.line + 0.5)
+  for (const t of at.taps) {
+    expect.soft([t.above, t.middle, t.below], `"${t.key}" takes a finger 44 px tall about its middle`).toEqual([true, true, true])
+    expect.soft(t.width, `"${t.key}" is a finger wide`).toBeGreaterThanOrEqual(44)
+  }
+  // Nothing he presses is cut, out of the row or over another key (the decisions key's words alone may give way with an ellipsis).
+  expect.soft(at.cut, `${what}: keys whose words are cut`).toEqual([])
+  expect.soft(at.out, `${what}: keys that run out of the row`).toEqual([])
+  expect.soft(at.meet, `${what}: keys whose boxes meet`).toEqual([])
+  // From the keys' threshold up (a phone at 390) the keys stand at the right of the row's first line, on
+  // its middle line and clear of its key; under it (a row narrower than a phone at 359) on the line under the count.
+  // The keys take no line of their own at either width (2026-12-23: at 359 they did, and the row with
+  // nothing but a count was 98 px, not 52): the row has the count's line, and one more only while a
+  // decision is open, never a third. Each line is a finger tall, 2 px apart, inside the row's 8 px of padding.
+  expect.soft(at.count, 'the fixture has cards to acknowledge: the count key is in the row').not.toBeNull()
+  expect.soft(at.inner, `a phone ${width} px wide holds the keys beside the row's first line`).toBeGreaterThanOrEqual(KEYS_BESIDE)
+  expect.soft(at.lines, `${what}: the row's lines: the count's${decision ? ', and the decisions key\'s above it, with the keys in it' : ' with the keys in it'}`).toBe(decision ? 2 : 1)
+  expect.soft(at.bar, `a row of ${at.lines} line(s) is this tall (px)`).toBe(8 + 44 * at.lines + 2 * (at.lines - 1))
+  // The first line is the decisions key's while a decision is open, else the count's.
+  expect.soft(at.first?.key, `${what}: the key of the row's first line`).toBe(decision ? 'decisions' : 'count')
+  if (at.count && at.first) {
+    // The count key shows that it goes somewhere: an arrow after its words, and a name that says what a press does.
+    expect.soft(at.count.arrow, 'the count key draws its arrow').toBe(true)
+    expect.soft(at.count.name, 'the count key\'s name starts with the words it shows').toContain(at.count.words)
+    expect.soft(at.count.name, 'the count key\'s name says where a press goes').toMatch(/go to the next card$/)
+    expect.soft([at.count.tap.above, at.count.tap.middle, at.count.tap.below], 'the count key takes a finger 44 px tall about its middle').toEqual([true, true, true])
+    // Organize keeps its name at every width; its word shows exactly where the count's line has room for it.
+    expect.soft(at.organize?.name, 'the Organize key keeps its name').toBe('Organize')
+    expect.soft(at.organize && [at.organize.word, at.organize.icon], `a row ${at.inner} px wide: Organize says its word from the word's threshold, and is its icon under it`).toEqual(at.inner >= ORGANIZE_WORD ? [true, false] : [false, true])
+    if (at.inner >= KEYS_BESIDE) {
+      expect.soft(Math.abs(at.first.middle - at.drawn[0]!.middle), `a row ${at.inner} px wide, ${what}: the keys share the middle line of the row's first line, the ${at.first.key} key's (px apart)`).toBeLessThanOrEqual(0.5)
+      expect.soft(at.keysLeft - at.first.right, `the keys start clear of the ${at.first.key} key (px)`).toBeGreaterThanOrEqual(8)
+      // The count is the line under the decisions key, a finger and the row's gap lower; with no decision it is the first line itself.
+      expect.soft(at.count.middle - at.first.middle, `${what}: the count key's middle line under the first line's (px)`).toBe(decision ? 46 : 0)
+    } else expect.soft(at.drawn[0]!.top - at.count.middle, `a row ${at.inner} px wide: the keys stand on the line under the count`).toBeGreaterThanOrEqual(22)
+  }
+  expect.soft(at.stripScrolls, 'the switch scrolls up and down by (px)').toBeLessThanOrEqual(0)
+  expect.soft(at.wraps, 'the keys\' line is cut sideways by (px)').toBeLessThanOrEqual(0)
+}
+
 for (const p of PHONES) {
   test(`the keys of one line are drawn at one height and each takes a finger: ${p.name}`, async ({ page }) => {
     await openLook(page, look!, p.view, true)
+    // As the page drew it: the fixture has a decision open.
     const at = await keysOf(page)
     note(`keys ${p.name}`, at)
-    await barShot(page, `bar-${p.view.width}`)
-    expect(at.drawn.length, 'the switch and the Organize key stand in the line').toBeGreaterThanOrEqual(2)
-    const heights = at.drawn.map((d) => d.height)
-    expect.soft(Math.max(...heights) - Math.min(...heights), `the keys' drawn heights differ by (px): ${JSON.stringify(at.drawn)}`).toBeLessThanOrEqual(0.5)
-    const middles = at.drawn.map((d) => d.middle)
-    expect.soft(Math.max(...middles) - Math.min(...middles), 'the keys stand on one middle line').toBeLessThanOrEqual(0.5)
-    // No key's box (its drawing and the room of its targets) is taller than the line: the line does not grow for a key.
-    expect.soft(Math.max(...at.drawn.map((d) => d.box)), 'the tallest key\'s box against the line').toBeLessThanOrEqual(at.line + 0.5)
-    for (const t of at.taps) {
-      expect.soft([t.above, t.middle, t.below], `"${t.key}" takes a finger 44 px tall about its middle`).toEqual([true, true, true])
-      expect.soft(t.width, `"${t.key}" is a finger wide`).toBeGreaterThanOrEqual(44)
-    }
-    // From the keys' threshold up (a phone at 390) the keys stand at the right of the count's line, on
-    // its middle line and clear of the count key; under it (a row narrower than a phone at 359) on the line under the count.
-    // The keys take no line of their own at either width (2026-12-23: at 359 they did, and the row with
-    // nothing but a count was 98 px, not 52): the row has the count's line, and one more only while a
-    // decision is open. Each line is a finger tall, 2 px apart, inside the row's 8 px of padding.
-    expect.soft(at.count, 'the fixture has cards to acknowledge: the count key is in the row').not.toBeNull()
-    expect.soft(at.inner, `a phone ${p.view.width} px wide holds the keys beside the count`).toBeGreaterThanOrEqual(KEYS_BESIDE)
-    expect.soft(at.lines, `the row's lines: the count's with the keys in it${at.decision ? ', and the decisions key\'s' : ''}`).toBe(at.decision ? 2 : 1)
-    expect.soft(at.bar, `a row of ${at.lines} line(s) is this tall (px)`).toBe(8 + 44 * at.lines + 2 * (at.lines - 1))
-    if (at.count) {
-      // The count key shows that it goes somewhere: an arrow after its words, and a name that says what a press does.
-      expect.soft(at.count.arrow, 'the count key draws its arrow').toBe(true)
-      expect.soft(at.count.name, 'the count key\'s name starts with the words it shows').toContain(at.count.words)
-      expect.soft(at.count.name, 'the count key\'s name says where a press goes').toMatch(/go to the next card$/)
-      expect.soft([at.count.tap.above, at.count.tap.middle, at.count.tap.below], 'the count key takes a finger 44 px tall about its middle').toEqual([true, true, true])
-      // Organize keeps its name at every width; its word shows exactly where the count's line has room for it.
-      expect.soft(at.organize?.name, 'the Organize key keeps its name').toBe('Organize')
-      expect.soft(at.organize && [at.organize.word, at.organize.icon], `a row ${at.inner} px wide: Organize says its word from the word's threshold, and is its icon under it`).toEqual(at.inner >= ORGANIZE_WORD ? [true, false] : [false, true])
-      if (at.inner >= KEYS_BESIDE) {
-        expect.soft(Math.abs(at.count.middle - at.drawn[0]!.middle), `a row ${at.inner} px wide: the keys share the count key's middle line (px apart)`).toBeLessThanOrEqual(0.5)
-        expect.soft(at.keysLeft - at.count.right, 'the keys start clear of the count key (px)').toBeGreaterThanOrEqual(8)
-      } else expect.soft(at.drawn[0]!.top - at.count.middle, `a row ${at.inner} px wide: the keys stand on the line under the count`).toBeGreaterThanOrEqual(22)
-    }
-    expect.soft(at.stripScrolls, 'the switch scrolls up and down by (px)').toBeLessThanOrEqual(0)
-    expect.soft(at.wraps, 'the keys\' line is cut sideways by (px)').toBeLessThanOrEqual(0)
+    await barShot(page, `bar-${p.view.width}x${p.view.height}-decision-open`)
+    rowHolds(at, p.view.width, true)
+    // With no decision open the row is the count's line alone, the keys at its right.
+    await decisionsDrawn(page, false)
+    const none = await keysOf(page)
+    note(`keys ${p.name}, no decision open`, none)
+    await barShot(page, `bar-${p.view.width}x${p.view.height}-no-decision`)
+    await decisionsDrawn(page, true)
+    rowHolds(none, p.view.width, false)
+    expect(test.info().errors, 'see the soft failures above').toEqual([])
   })
 }
 
