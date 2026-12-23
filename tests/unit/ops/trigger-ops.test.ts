@@ -370,15 +370,15 @@ describe('trigger_pause / trigger_resume', () => {
     expect(String(out.outcome)).toContain('stays on the task as Paused')
   })
 
-  it('pausing a paused trigger changes nothing, and a stopped one says why it is off', async () => {
+  it('pausing a paused trigger changes nothing, and one Walnut stopped becomes paused on purpose', async () => {
     const s = server(trigger(false, { pausedAtMs: 1 }))
     const out = await getOp('trigger_pause')!.handler!({ id: 't1' }, s.call) as Record<string, unknown>
     expect(s.calls.map((c) => c.method)).toEqual(['GET'])
     expect(out).toMatchObject({ state: 'paused', changed: false })
     const stoppedSrv = server(trigger(false, { consecutiveErrors: 5 }))
     const stoppedOut = await getOp('trigger_pause')!.handler!({ id: 't1' }, stoppedSrv.call) as Record<string, unknown>
-    expect(stoppedOut).toMatchObject({ state: 'stopped', changed: false })
-    expect(String(stoppedOut.outcome)).toContain('kept failing')
+    expect(stoppedSrv.calls[1]).toMatchObject({ method: 'PATCH', body: { enabled: false } })
+    expect(stoppedOut).toMatchObject({ state: 'paused', changed: true })
   })
 
   it('resume PATCHes enabled:true, and resuming a running trigger is a no-op', async () => {
