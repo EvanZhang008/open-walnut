@@ -62,7 +62,7 @@ const CROWD_TAGS: ReadonlySet<string> = new Set(['span', 'div', 'td', 'path', 's
  * CSS_CROWD_TAG_RECORD_ADD=1, which takes in every new selector the tree holds at that moment: a
  * rename leaves this number as it is, and an addition has to raise it here, where it is read.
  */
-const CROWD_TAG_SUBJECTS = 479
+const CROWD_TAG_SUBJECTS = 478
 
 /** The crowd tag a selector is filed under when a tag is the only key of its styled compound, else null. */
 function crowdTagOf(complex: string): string | null {

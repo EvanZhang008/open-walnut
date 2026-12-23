@@ -59,10 +59,11 @@
    counts, the property name on a chip. Icons keep --fg-muted. */
 .tp-pop,
 .fb-row,
-.fb-toolbar-scope { --tp-muted: #6E6E73; }
-:root[data-theme='dark'] :is(.tp-pop, .fb-row, .fb-toolbar-scope) { --tp-muted: #A1A1A6; }
+.fb-toolbar-scope,
+.task-filter-chips { --tp-muted: #6E6E73; }
+:root[data-theme='dark'] :is(.tp-pop, .fb-row, .fb-toolbar-scope, .task-filter-chips) { --tp-muted: #A1A1A6; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) :is(.tp-pop, .fb-row, .fb-toolbar-scope) { --tp-muted: #A1A1A6; }
+  :root:not([data-theme]) :is(.tp-pop, .fb-row, .fb-toolbar-scope, .task-filter-chips) { --tp-muted: #A1A1A6; }
 }
 
 /* Popover shell (Filter, Display, chip menus): a soft two-layer shadow, 10px corners. */

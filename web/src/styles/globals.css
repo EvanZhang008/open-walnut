@@ -15781,52 +15781,6 @@ html .model-picker-col-title.wn-menu-heading {
   font-variant-numeric: tabular-nums;
 }
 
-/* Active filter chips */
-.usage-filter-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 18px;
-}
-
-.usage-filter-chips-label {
-  font-size: var(--font-size-sm);
-  color: var(--fg-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-
-.usage-chip-dim {
-  font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--fg-muted);
-}
-
-.usage-chip-val {
-  font-weight: 600;
-}
-
-.usage-chip-x {
-  font-size: 14px;
-  line-height: 1;
-  opacity: 0.7;
-}
-
-/* Task surfaces reuse the usage chip visuals but sit in a DENSE toolbar area,
-   so they drop the usage dashboard's 18px section gap and shrink a step. */
-.usage-filter-chips.task-filter-chips {
-  gap: 6px;
-  margin: 0;
-  padding: 4px 10px 6px;
-  border-bottom: 1px solid var(--border);
-}
-
-.task-filter-chips .usage-filter-chips-label {
-  font-size: var(--font-size-xs);
-}
-
 /* Chart: gridlines, axis, interactive bars, tooltip */
 .usage-chart-svg {
   max-height: 240px;
@@ -17389,20 +17343,6 @@ a.tag-chip:hover .tag-chip-value,
 
 .provider-models-editor {
   padding: 4px 0 0 0;
-}
-
-.chip-remove {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--fg-muted);
-  font-size: 16px;
-  padding: 0 4px;
-  line-height: 1;
-}
-
-.chip-remove:hover {
-  color: var(--error);
 }
 
 /* ── Bedrock credential sections ── */

@@ -256,7 +256,7 @@ test('/tasks has one Status section in the status words, matching the home hit s
       (rows, own) => rows.map((r) => r.getAttribute('data-task-id')!).filter((id) => (own as string[]).includes(id)), ids);
     expect(tableHits).toEqual(visibleHome);
     // The chip strip's remove control is an icon, not a text glyph.
-    const chipX = page.locator('.task-filter-chips .usage-chip-x').first();
+    const chipX = page.locator('.task-filter-chips .fb-chip-x').first();
     await expect(chipX.locator('svg')).toHaveCount(1);
     expect(await page.locator('.task-filter-chips').innerText()).not.toContain('\u00d7');
   } finally {

@@ -214,12 +214,22 @@ export function toggleQueryValue<T>(values: readonly T[], value: T): T[] {
   return values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
 }
 
-/** Human label for the active time window (chips + panel summary). */
+/** Chip word for a time basis: `Either` reads as `Active` on a chip. */
+export function timeBasisWord(basis: TimeBasis): string {
+  if (basis === 'created_or_updated') return 'Active';
+  return TIME_BASIS_OPTIONS.find((o) => o.value === basis)?.label ?? String(basis);
+}
+
+/** A time window on a chip, the one text for both surfaces: `Updated in 24h`, `Created in 7d`, `Active in 30d`. */
+export function timeWindowText(basis: TimeBasis, win: { value: number; unit: 'hours' | 'days' }): string {
+  return `${timeBasisWord(basis)} in ${win.value}${win.unit === 'hours' ? 'h' : 'd'}`;
+}
+
+/** The /tasks chip of the active time window; null = no window. */
 export function timeWindowLabel(state: TaskQueryFilterState): string | null {
   const time = taskQueryTime(state);
   if (!time?.last) return null;
-  const basis = TIME_BASIS_OPTIONS.find((o) => o.value === state.timeBasis)?.label ?? state.timeBasis;
-  return `${basis} ≤ ${time.last.value}${time.last.unit === 'hours' ? 'h' : 'd'}`;
+  return timeWindowText(state.timeBasis, time.last);
 }
 
 // ── Filter sentence (Design "Receipt") ──

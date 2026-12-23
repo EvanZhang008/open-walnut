@@ -5,8 +5,14 @@
 .vd-cat-icon svg { width: 11px; height: 11px; }
 .vd-sc-x, .vd-search-clear { display: inline-flex; align-items: center; justify-content: center; }
 .vd-search-clear svg { width: 11px; height: 11px; }
-.task-filter-chips .usage-chip-x { display: inline-flex; align-items: center; }
-.task-filter-chips .usage-chip-x svg { width: 9px; height: 9px; }
+/* The applied filters under the /tasks toolbar: the filter row's chips (filter-bar-row.css
+   .fb-chip, drawn by StaticFilterChip), then Clear. They start on the toolbar's column
+   (tasks-page.css .tp-toolbar, 20 px), as the table's head does. */
+.task-filter-chips { display: flex; align-items: flex-start; gap: 6px; padding: 4px 20px 6px; border-bottom: 1px solid var(--border); }
+.task-filter-chips-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+/* The tail beside the chips, on their first line: Clear follows the last chip on one line and
+   keeps the right end when the chips wrap, never a line of its own. */
+.task-filter-chips-tail { flex: none; display: inline-flex; align-items: center; height: 24px; }
 .tp-chip-icon { display: inline-flex; align-items: center; }
 .tp-chip-icon svg { width: 11px; height: 11px; }
 /* The tab bar menu's section names are the shared .wn-menu-heading (overlay-family.css), which

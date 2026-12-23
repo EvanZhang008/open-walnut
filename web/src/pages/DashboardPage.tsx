@@ -488,7 +488,7 @@ export function DashboardPage() {
           </button>
         </div>
 
-        {/* Same chips component as the home panel: one removable chip per value. */}
+        {/* The home filter row's chip, one removable chip per value. */}
         <TaskFilterChips query={query} onQueryChange={handleQueryChange} />
 
         <TasksPageTable

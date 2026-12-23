@@ -10,8 +10,9 @@ import { projectOrInbox } from '../../../../src/core/inbox-project';
 import type { TaskPhase, TaskPriority } from '@open-walnut/core';
 import {
   QUERY_PRIORITY_OPTIONS,
-  TIME_BASIS_OPTIONS,
   TIME_PRESET_OPTIONS,
+  timeBasisWord,
+  timeWindowText,
   type TimePresetKey,
 } from './view-filter-model';
 import {
@@ -141,11 +142,8 @@ const TIME_PRESET_WINDOWS: Record<Exclude<TimePresetKey, 'custom'>, { value: num
   '30d': { value: 30, unit: 'days' },
 };
 
-/** Chip word for a time basis: `Either` reads as `Active` on a chip. */
-export function timeBasisWord(basis: FilterTime['basis']): string {
-  if (basis === 'created_or_updated') return 'Active';
-  return TIME_BASIS_OPTIONS.find((o) => o.value === basis)?.label ?? String(basis);
-}
+// One word list for both surfaces' time chips (view-filter-model.ts).
+export { timeBasisWord };
 
 /** `Updated in 24h`, `Created in 7d`, `Active in 30d`; null = no window. */
 export function timeChipText(time: FilterTime): string | null {
@@ -158,7 +156,7 @@ export function timeChipText(time: FilterTime): string | null {
   } else {
     win = TIME_PRESET_WINDOWS[time.preset];
   }
-  return `${timeBasisWord(time.basis)} in ${win.value}${win.unit === 'hours' ? 'h' : 'd'}`;
+  return timeWindowText(time.basis, win);
 }
 
 export interface DateFilterOption {

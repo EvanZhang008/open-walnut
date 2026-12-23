@@ -671,7 +671,6 @@
     ".usage-ec-tasks tr:hover td"
   ],
   "styles/view-menu-choices.css": [
-    ".task-filter-chips .usage-chip-x svg",
     ".tp-chip-icon svg",
     ".vd-cat-icon svg",
     ".vd-search-clear svg"

@@ -1,21 +1,23 @@
 /**
- * TaskFilterChips: compact "Filtered by" strip for the shared task query model.
+ * TaskFilterChips: the strip of applied filters under the /tasks toolbar, for the
+ * shared task query model.
  *
- * Interaction is modelled on `web/src/components/usage/UsageFilterChips.tsx`
- * (click a chip to remove that one condition, "Clear all" to reset), and it
- * reuses that component's `.usage-chip*` styling so the two surfaces read as one
- * system. Only the LOOK is shared: the props, chip keys, and labels stay in task
- * vocabulary, so this never becomes a generic chip widget both domains fight over.
+ * Each condition is the home filter row's chip (`StaticFilterChip`: `Status: To Do`,
+ * a divider, the cross that removes it), so an applied filter looks the same on
+ * both surfaces (tests/web/filter-chip-one-look.test.ts). The words are not a key
+ * here: /tasks changes a value in its View panel. Clear resets them all.
  *
  * One chip = ONE removable condition. A multi-value dimension gets one chip per
  * value, so a user can drop a single project without losing the rest of the OR
- * group. Tag chips render with `TagChip` since tags already have a pill look.
+ * group. A tag is a chip like the rest (`Tag: urgent`), as on the home row. A
+ * yes or no condition and a time window read alone, in the home row's words
+ * (`Not blocked`, `Updated in 24h`).
  */
 
 import type { TaskPhase, TaskPriority } from '@open-walnut/core';
 import type { TaskCompletion } from '@open-walnut/task-query';
-import { TagChip } from './TagChip';
-import { ICON_CLOSE } from '../common/Icons';
+import { useEffect, useRef } from 'react';
+import { StaticFilterChip } from './FilterOverflowMenu';
 import { projectDisplayName } from '../../utils/project-display';
 import '@/styles/view-menu-choices.css';
 import {
@@ -34,8 +36,8 @@ interface TaskFilterChip {
   label: string;
   /** Display value, e.g. "To Do". */
   value: string;
-  /** Rendered as a tag pill instead of a plain chip. */
-  isTag?: boolean;
+  /** The value reads alone (a time window, a yes or no condition), as on the home filter row. */
+  valueOnly?: boolean;
   onRemove: () => void;
 }
 
@@ -113,7 +115,6 @@ export function buildTaskFilterChips(
       key: `tag:${value}`,
       label: 'Tag',
       value,
-      isTag: true,
       onRemove: () => patch({ tagsAny: toggleQueryValue(query.tagsAny, value) }),
     });
   }
@@ -124,8 +125,9 @@ export function buildTaskFilterChips(
     chips.push({
       key: field,
       label,
-      // false is an ACTIVE condition ("not pinned"), not an absent one.
-      value: value ? 'Yes' : 'No',
+      // false is an ACTIVE condition ("not pinned"), not an absent one. The home row's words.
+      value: value ? label : `Not ${label.toLowerCase()}`,
+      valueOnly: true,
       onRemove: () => patch({ [field]: undefined } as Partial<TaskQueryFilterState>),
     });
   }
@@ -136,6 +138,7 @@ export function buildTaskFilterChips(
       key: 'time',
       label: 'Time',
       value: time,
+      valueOnly: true,
       onRemove: () => patch({ timePreset: null }),
     });
   }
@@ -145,6 +148,17 @@ export function buildTaskFilterChips(
 
 export function TaskFilterChips({ query, onQueryChange, onClearAll }: Props) {
   const chips = buildTaskFilterChips(query, onQueryChange);
+  const listRef = useRef<HTMLDivElement>(null);
+  // A chip removed by a key: focus goes to the cross that took its place (the next chip's, or
+  // the last one's), so a second Delete removes the next condition. The home row does the same.
+  const focusAt = useRef<number | null>(null);
+  useEffect(() => {
+    const at = focusAt.current;
+    if (at === null) return;
+    focusAt.current = null;
+    const crosses = listRef.current?.querySelectorAll<HTMLElement>('.fb-chip-x');
+    if (crosses?.length) crosses[Math.min(at, crosses.length - 1)].focus({ preventScroll: true });
+  });
   if (chips.length === 0) return null;
 
   const clearAll = () => {
@@ -155,30 +169,30 @@ export function TaskFilterChips({ query, onQueryChange, onClearAll }: Props) {
   };
 
   return (
-    <div className="usage-filter-chips task-filter-chips">
-      <span className="usage-filter-chips-label">Filtered by</span>
-      {chips.map((c) => (
-        c.isTag ? (
-          <TagChip key={c.key} tag={c.value} inline active onRemove={c.onRemove} />
-        ) : (
-          <button
+    <div className="task-filter-chips">
+      <div className="task-filter-chips-list" ref={listRef}>
+        {chips.map((c, i) => (
+          <StaticFilterChip
             key={c.key}
-            className="btn btn-sm usage-chip"
-            data-chip-key={c.key}
-            onClick={c.onRemove}
-            title={`Remove ${c.label} filter`}
-          >
-            <span className="usage-chip-dim">{c.label}</span>
-            <span className="usage-chip-val">{c.value}</span>
-            <span className="usage-chip-x" aria-hidden="true">{ICON_CLOSE}</span>
-          </button>
-        )
-      ))}
-      {/* Offered from the FIRST chip: with one condition set, "Clear all" is the
-          only control that also resets the surface's own view state (onClearAll),
-          so hiding it until a second chip appears made the single-condition case
-          need two different gestures for the same intent. */}
-      <button className="btn btn-sm btn-link" onClick={clearAll}>Clear all</button>
+            chipKey={c.key}
+            label={c.label}
+            value={c.value}
+            valueOnly={c.valueOnly}
+            onRemove={(how) => {
+              if (how === 'keyboard') focusAt.current = i;
+              c.onRemove();
+            }}
+          />
+        ))}
+      </div>
+      {/* The tail stands beside the chips, as on the home row, so Clear never wraps alone.
+          Offered from the FIRST chip: with one condition set, Clear is the only control that
+          also resets the surface's own view state (onClearAll), so hiding it until a second
+          chip appears made the single-condition case need two different gestures for the
+          same intent. The home row's word and name. */}
+      <span className="task-filter-chips-tail">
+        <button type="button" className="btn btn-link btn-sm" aria-label="Clear all filters" onClick={clearAll}>Clear</button>
+      </span>
     </div>
   );
 }

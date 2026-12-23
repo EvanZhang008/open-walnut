@@ -3,9 +3,12 @@
  * row and this menu) and the small portalled `.fb-overflow-menu` that lists
  * the chips the row's two lines could not hold (spec 5.4, G33). Every row in
  * the menu behaves like the row's chip: the body opens the chip menu, the x
- * removes the filter.
+ * removes the filter. `StaticFilterChip` is the same chip where no menu stands
+ * behind it (the /tasks strip): an applied filter has ONE look
+ * (tests/web/filter-chip-one-look.test.ts).
  */
 import { useRef, type KeyboardEvent, type RefObject } from 'react';
+import '@/styles/filter-bar-row.css';
 import { createPortal } from 'react-dom';
 import { ICON_CROSS } from '../common/Icons';
 import { MenuCaret } from '@/components/controls';
@@ -32,14 +35,65 @@ export interface FilterChipViewProps {
   onRemove(how: RemoveHow): void;
 }
 
-export function FilterChipView({ chip, menuOpen, onOpenMenu, onRemove }: FilterChipViewProps) {
-  const bodyRef = useRef<HTMLButtonElement>(null);
-  const onKey = (e: KeyboardEvent) => {
+/** Backspace or Delete on a chip removes its filter. */
+function removeKey(onRemove: (how: RemoveHow) => void) {
+  return (e: KeyboardEvent) => {
     if (e.key !== 'Backspace' && e.key !== 'Delete') return;
     e.preventDefault();
     e.stopPropagation();
     onRemove('keyboard');
   };
+}
+
+/**
+ * A chip's remove part, after its divider: the one piece every filter chip ends with. `name` is
+ * what it removes, enough to tell two chips apart: the property on the row (one chip a property),
+ * the property and the value on the /tasks strip (one chip a value).
+ */
+function ChipRemove({ name, onRemove }: { name: string; onRemove(how: RemoveHow): void }) {
+  return (
+    <button
+      type="button"
+      className="fb-chip-x"
+      tabIndex={0}
+      aria-label={`Remove ${name} filter`}
+      title="Remove"
+      onClick={(e) => onRemove(e.detail > 0 ? 'pointer' : 'keyboard')}
+      onKeyDown={removeKey(onRemove)}
+    >
+      {ICON_CROSS}
+    </button>
+  );
+}
+
+export interface StaticFilterChipProps {
+  chipKey: string;
+  label: string;
+  value: string;
+  /** The value says it all (a time window): the chip shows no name before it, as the row's does. */
+  valueOnly?: boolean;
+  onRemove(how: RemoveHow): void;
+}
+
+/**
+ * A filter chip with no menu behind it (the /tasks strip, whose values change in the View
+ * panel): the row chip's look, with words that are not a key and no caret.
+ */
+export function StaticFilterChip({ chipKey, label, value, valueOnly, onRemove }: StaticFilterChipProps) {
+  return (
+    <div className="fb-chip" data-chip-key={chipKey}>
+      <span className="fb-chip-text" title={`${label}: ${value}`}>
+        {!valueOnly && <span className="fb-chip-dim">{`${label}: `}</span>}
+        <span className="fb-chip-val">{value}</span>
+      </span>
+      <ChipRemove name={`${label}: ${value}`} onRemove={onRemove} />
+    </div>
+  );
+}
+
+export function FilterChipView({ chip, menuOpen, onOpenMenu, onRemove }: FilterChipViewProps) {
+  const bodyRef = useRef<HTMLButtonElement>(null);
+  const onKey = removeKey(onRemove);
   const full = chipFullText(chip);
   return (
     <div className="fb-chip" data-chip-dim={chip.dim}>
@@ -60,17 +114,7 @@ export function FilterChipView({ chip, menuOpen, onOpenMenu, onRemove }: FilterC
         <span className={`fb-chip-val${chip.missing ? ' is-missing' : ''}`} title={chip.title}>{chip.value}</span>
         <MenuCaret className="fb-chip-caret" />
       </button>
-      <button
-        type="button"
-        className="fb-chip-x"
-        tabIndex={0}
-        aria-label={`Remove ${chip.label} filter`}
-        title="Remove"
-        onClick={(e) => onRemove(e.detail > 0 ? 'pointer' : 'keyboard')}
-        onKeyDown={onKey}
-      >
-        {ICON_CROSS}
-      </button>
+      <ChipRemove name={chip.label} onRemove={onRemove} />
     </div>
   );
 }

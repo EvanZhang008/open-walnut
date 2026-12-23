@@ -150,7 +150,7 @@ async function setTimeWindow(panel: Locator, basis: 'created' | 'updated' | 'cre
   await panel.locator(`.vd-query .vd-cat[data-time-preset="${preset}"]`).click()
 }
 
-const tasksChip = (page: Page, key: string) => page.locator(`${TASKS_PAGE} .task-filter-chips .usage-chip[data-chip-key="${key}"]`)
+const tasksChip = (page: Page, key: string) => page.locator(`${TASKS_PAGE} .task-filter-chips .fb-chip[data-chip-key="${key}"]`)
 const tableRow = (page: Page, taskId: string) => page.locator(`[data-testid="tasks-table"] .tp-row[data-task-id="${taskId}"]`)
 const tableHits = (page: Page) => page.locator('[data-testid="tasks-table"] .tp-row[data-task-id^="pw-tq-"]')
   .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-task-id')).sort())
@@ -300,7 +300,7 @@ test('/tasks reached through the UI matches the homepage hit set', async ({ page
   await expect(tasksChip(page, 'phase:COMPLETE')).toContainText('Complete')
   // C50 on /tasks: the chip names the Status dim and the toolbar says Open and
   // Complete; no standalone Done (or Phase) word on the filter controls.
-  await expect(tasksChip(page, 'phase:COMPLETE').locator('.usage-chip-dim')).toHaveText('Status')
+  await expect(tasksChip(page, 'phase:COMPLETE').locator('.fb-chip-dim')).toHaveText('Status:')
   const controls = `${await page.locator(`${TASKS_PAGE} .tp-toolbar`).innerText()}\n${await page.locator(`${TASKS_PAGE} .task-filter-chips`).innerText()}`
   expect(controls).not.toMatch(/\b(Done|Doing|Phase)\b/)
   await expect(page.locator(`${TASKS_PAGE} .tp-toolbar .tp-chip`, { hasText: 'Complete' })).toHaveAttribute('aria-pressed', 'true')
@@ -383,7 +383,7 @@ test('a tag filters on both surfaces and its chip removes it', async ({ page }) 
     ids.push(((await res.json()) as { task: { id: string } }).task.id)
   }
   const [sev2, sev3] = ids
-  const tasksTagChip = (tag: string) => page.locator(`${TASKS_PAGE} .task-filter-chips .tag-chip[title="${tag}"]`)
+  const tasksTagChip = (tag: string) => tasksChip(page, `tag:${tag}`)
 
   try {
     await openHomePanel(page)
@@ -429,7 +429,7 @@ test('a tag filters on both surfaces and its chip removes it', async ({ page }) 
     await expect(tableRow(page, sev3)).toBeVisible({ timeout: 10_000 })
     await expect(tableRow(page, sev2)).toHaveCount(0)
     await expect(tasksTagChip(TAG3)).toBeVisible()
-    await tasksTagChip(TAG3).locator('.tag-chip-remove').click()
+    await tasksTagChip(TAG3).locator('.fb-chip-x').click()
     await expect(tasksTagChip(TAG3)).toHaveCount(0)
     await revealInTasksTable(page, tableRow(page, sev2))
     await expect(tableRow(page, sev2)).toBeVisible({ timeout: 10_000 })

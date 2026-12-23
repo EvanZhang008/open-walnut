@@ -69,7 +69,11 @@
   font-family: inherit;
   cursor: pointer;
 }
-.fb-chip-body { gap: 3px; min-width: 0; padding: 0 5px 0 8px; border-radius: var(--radius-full) 0 0 var(--radius-full); }
+.fb-chip-body,
+.fb-chip-text { gap: 3px; min-width: 0; padding: 0 5px 0 8px; border-radius: var(--radius-full) 0 0 var(--radius-full); }
+/* The words of a chip with no menu behind it (StaticFilterChip, the /tasks strip): not a key,
+   so no pointer and no hover fill, and the same room on both sides since no caret follows. */
+.fb-chip-text { display: inline-flex; align-items: center; padding-right: 8px; }
 .fb-chip-dim { flex: none; color: var(--tp-muted); }
 .fb-chip-val {
   min-width: 0;
