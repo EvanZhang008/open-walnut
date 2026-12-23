@@ -199,8 +199,6 @@
 /* Shared bits: dialogs and pickers */
 .topic-muted { margin: 0; color: var(--fg-muted); font-size: var(--font-size-sm); }
 .topic-error { margin: 6px 0 0; color: var(--error); font-size: var(--font-size-sm); }
-.topic-link-btn { border: none; background: transparent; padding: 4px 0; color: var(--accent); font: inherit; font-size: var(--font-size-md); cursor: pointer; text-align: left; }
-.topic-link-btn:hover { text-decoration: underline; }
 .app-modal.topic-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; }
 .topic-dialog .topic-muted:first-of-type { margin-top: 6px; }
 .topic-field-label { display: block; margin-top: 14px; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg-muted); }

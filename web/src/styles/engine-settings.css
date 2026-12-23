@@ -25,51 +25,6 @@
   margin-bottom: 14px;
 }
 
-.engine-settings-choice {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-secondary);
-  color: var(--fg-secondary);
-  font-size: var(--font-size-sm);
-  line-height: 1.3;
-  cursor: pointer;
-}
-
-.engine-settings-choice:hover {
-  background: var(--bg-hover);
-}
-
-.engine-settings-choice.is-active {
-  border-color: var(--accent);
-  color: var(--fg);
-  font-weight: 600;
-}
-
-.engine-settings-choice-name {
-  white-space: nowrap;
-}
-
-.engine-settings-choice-note {
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-  color: var(--fg-muted);
-  white-space: nowrap;
-}
-
-/* The dot carries the verdict; the sentence is in the button's tooltip, so the
-   text span StatusIndicator always renders must not reserve any width. */
-.engine-settings-choice .status-indicator {
-  gap: 0;
-}
-
-.engine-settings-choice .status-text:empty {
-  display: none;
-}
-
 /* ── Note, groups, rows ── */
 
 .engine-settings-note {

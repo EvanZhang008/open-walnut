@@ -3341,7 +3341,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   border-bottom: 1px solid var(--border);
 }
 .wf-phase-title { flex: 1; }
-.wf-phase-count { font-weight: 500; }
 .wf-agent-detail {
   display: flex;
   flex-direction: column;
@@ -4197,10 +4196,6 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   color: var(--fg-muted);
   flex-shrink: 0;
   margin-left: 12px;
-}
-
-.memory-cancel-btn:hover {
-  border-color: var(--fg-muted);
 }
 
 .memory-edit-error {
@@ -6143,11 +6138,6 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   box-shadow: none;
 }
 
-.chat-send-btn {
-  white-space: nowrap;
-}
-
-
 .chat-input-buttons {
   display: flex;
   gap: 6px;
@@ -6726,7 +6716,6 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 /* Sidebar Voice entry — transcribing pulse + failure dot */
-.sidebar-voice-btn { position: relative; }
 .voice-icon-transcribing {
   animation: voice-pulse 1.2s ease-in-out infinite;
   color: var(--accent);
@@ -7193,18 +7182,6 @@ html .mic-retry-header.wn-menu-heading {
 .stt-model-activated { color: var(--success); font-size: 0.8rem; font-weight: 500; }
 .stt-model-downloading { font-size: 0.8rem; color: var(--accent); }
 .stt-model-download-pct { font-weight: 500; }
-.stt-model-delete-btn {
-  width: 24px;
-  height: 24px;
-  padding: 0 !important;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1rem;
-  color: var(--fg-muted);
-  border-radius: var(--radius-full);
-}
-.stt-model-delete-btn:hover { color: var(--error); background: color-mix(in srgb, var(--error) 10%, transparent); }
 
 .stt-model-row-bottom {
   display: flex;
@@ -9492,32 +9469,6 @@ body.walnut-dragging {
 .focus-inline-add input {
   width: 100%;
   font-size: var(--font-size-md);
-}
-
-/* Promote / Demote tier button */
-
-.todo-tier-btn {
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  font-size: var(--font-size-sm);
-  line-height: 1;
-  padding: 0 2px;
-  opacity: 0;
-  transition: opacity 0.12s, color 0.12s;
-  flex-shrink: 0;
-  font-weight: bold;
-}
-
-.todo-pinned-card:hover .todo-tier-btn,
-.todo-focus-card:hover .todo-tier-btn {
-  opacity: 0.6;
-}
-
-.todo-tier-btn:hover {
-  opacity: 1 !important;
-  color: var(--fg);
 }
 
 /* ── Recent tasks (time-ago + pin button) ── */
@@ -12036,34 +11987,6 @@ body.walnut-dragging {
   overflow: hidden;
 }
 
-.sort-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  line-height: 1.3;
-  background: transparent;
-  color: var(--fg-muted);
-  border: none;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.sort-toggle-btn:not(:last-child) {
-  border-right: 1px solid var(--border);
-}
-
-.sort-toggle-btn:hover {
-  background: var(--bg-tertiary);
-  color: var(--fg-secondary);
-}
-
-.sort-toggle-btn.active {
-  background: var(--accent-subtle);
-  color: var(--accent-text);
-}
-
 /* Compact spacing for stacked filter bars */
 .todo-panel-filters .filter-bar:first-child {
   padding-top: 8px;
@@ -12996,14 +12919,6 @@ html .task-kebab-section-label.wn-menu-heading {
   color: var(--fg-muted);
 }
 
-.context-msg-user .context-msg-role {
-  color: var(--accent);
-}
-
-.context-msg-assistant .context-msg-role {
-  color: var(--success);
-}
-
 .context-msg-content {
   max-height: 200px;
   margin: 0;
@@ -13035,10 +12950,6 @@ html .task-kebab-section-label.wn-menu-heading {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.cron-job-status {
-  flex-shrink: 0;
 }
 
 .cron-status-dot {
@@ -13133,10 +13044,6 @@ html .task-kebab-section-label.wn-menu-heading {
   gap: 12px;
   margin-top: 4px;
   flex-wrap: wrap;
-}
-
-.cron-error-count {
-  color: var(--error);
 }
 
 .cron-job-error {
@@ -14181,22 +14088,7 @@ html .task-kebab-section-label.wn-menu-heading {
   gap: 6px;
   padding: 8px 10px;
 }
-/* The Sync field's two-way choice (SyncChoice.tsx); the detail fields are the button family (.qtc-field). */
-.qtc-chip {
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-}
-/* A picked option of a two-way choice (the Sync field: Local / the project's service). */
-.qtc-chip-on {
-  border-color: var(--accent);
-  background: var(--accent-subtle);
-  color: var(--fg);
-}
+/* The Sync field's two-way choice is the family's segmented control (SyncChoice.tsx); the detail fields are the button family (.qtc-field). */
 .qtc-date-picker {
   padding: 0 10px 10px;
 }
@@ -19897,28 +19789,13 @@ a.file-link:hover {
   min-width: 172px;
 }
 
-/* Download button — an <a> styled like the toolbar tabs */
-.fv-download-btn {
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-}
-
-/* Playback speed selector — a <select> styled like the toolbar tabs */
-
 /* Fullscreen button sits at the right end of the toolbar */
 .fv-fullscreen-btn {
   margin-left: auto;
 }
 
-/* Pop-out-to-window button — icon-only, sits at the toolbar's right edge.
-   When it's the ONLY control (plain code files), its toolbar right-aligns it. */
-.fv-popout-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 6px;
-}
+/* The pop-out-to-window key sits at the toolbar's right edge. When it is the ONLY control
+   (plain code files), its toolbar right-aligns it. */
 .fv-toolbar-popout-only {
   justify-content: flex-end;
 }
@@ -26277,7 +26154,6 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 /* Completed-results toggle chip: rides the right edge of the section-tab strip
    during search. Inherits .todo-section-tab visuals; label stays visible (the
    tab label-collapse rule keys off .todo-section-tab-label, which this avoids). */
-.todo-search-done-chip { margin-left: auto; flex-shrink: 0; }
 .todo-search-done-chip-label { white-space: nowrap; }
 /* Empty-state mirror of the chip when a query matched ONLY completed tasks. */
 .todo-search-done-reveal {

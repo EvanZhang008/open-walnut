@@ -83,7 +83,6 @@
 
 /* Status counts (glyph + number, muted, the Needs you one red): the By project folds. */
 .project-status-counts { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; font-size: var(--font-size-xs); font-weight: 500; color: var(--fg-muted); white-space: nowrap; }
-.project-status-count { display: inline-flex; align-items: center; gap: 2px; }
 .project-status-count-icon { display: inline-flex; }
 .project-status-count-icon svg { width: 10px; height: 10px; display: block; }
 .project-status-count-needs { color: var(--error); }

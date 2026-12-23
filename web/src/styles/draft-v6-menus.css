@@ -118,7 +118,6 @@
 /* A row's own small key (the family's btn-sm, DraftWhereMenu); this only lays it out. */
 .draft-v6-mini { flex: none; }
 /* The foot is the family's key-hint footer (wn-menu-foot, overlay-family.css). */
-.draft-v6-wm-count { margin-left: auto; }
 
 /* The packages of a code source, right under the Auto row. */
 .draft-v6-packages { display: flex; flex-direction: column; gap: 4px; padding: 2px 10px 6px 48px; }

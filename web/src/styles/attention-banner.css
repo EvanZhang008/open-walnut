@@ -49,9 +49,6 @@
 }
 .hpb-subhead-row { flex: none; display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .hpb-subhead-row > .hpb-subhead { margin-bottom: 0; }
-/* How many hosts need attention (shown, scrolled or behind 'and N more'). */
-.hpb-count { font-size: var(--font-size-xs); font-weight: 400; color: var(--fg-muted); white-space: nowrap; }
-.hpb-header .hpb-count { margin-left: auto; padding-left: 8px; }
 .hpb-scroll {
   flex: 1 1 auto;
   /* The scrollbar sits in the card's own padding, 8px clear of the x and Show

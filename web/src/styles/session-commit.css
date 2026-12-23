@@ -25,7 +25,6 @@
   padding-top: 10px;
 }
 
-.scd-status { padding: 28px 8px; text-align: center; color: var(--fg-muted); font-size: var(--font-size-md); display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .scd-status-error { color: var(--error); }
 .scd-banner {
   font-size: var(--font-size-sm);

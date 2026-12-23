@@ -43,7 +43,7 @@
 /* The board's keys are the button family (styles/buttons.css); its text actions are .btn-link. */
 .kanban-chip:focus-visible,
 .kanban-text-btn:focus-visible, .kanban-icon-btn:focus-visible,
-.kanban-lane-strip-item:focus-visible, .kanban-menu-row:focus-visible, .kanban-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.kanban-lane-strip-item:focus-visible, .kanban-menu-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ── Header: rollup, chips, search, lane strip (fixed above the lanes) ── */
 .kanban-header {

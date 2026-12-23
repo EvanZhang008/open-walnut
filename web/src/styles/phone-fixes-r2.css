@@ -247,7 +247,7 @@
     min-width: 44px;
     box-sizing: border-box;
   }
-  .notification-panel li.hpb-row :is(.hpb-count, .hpb-elapsed, .hpb-receipt, .hpb-subhead, .hpb-step, .hft-when, .hft-hint, .hft-more, .hft-details, .hpb-more) {
+  .notification-panel li.hpb-row :is(.hpb-elapsed, .hpb-receipt, .hpb-subhead, .hpb-step, .hft-when, .hft-hint, .hft-more, .hft-details, .hpb-more) {
     font-size: var(--font-size-sm);
   }
 }
