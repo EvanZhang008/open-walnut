@@ -105,6 +105,8 @@ const ONE = 7, TWO = 8, KEPT = 9
 const TALL = 0
 /** Two short answers, his words in the first one's Reply not sent. */
 const WORDS = 10
+/** Two short answers, the later one acknowledged first; and one long answer, read by the card's own key. */
+const LAST = 11, WHOLE = 12
 const tallCard = (w: Width) => ({
   ...base(threadId(w, TALL), `Bulb rows ${w}`), state: 'answered',
   messages: [message(msg(w, TALL, 'short'), 1, 30, 'How do the rows go in the south bed?', LONG), message(msg(w, TALL, 'long'), 2, 20, 'And in the north bed?', LONG)],
@@ -136,7 +138,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2)]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -768,6 +770,32 @@ for (const width of WIDTHS) {
       await page.screenshot({ path: `${STILLS}/words-kept-${folds ? 2 : 1}-${width}.png` })
       expect(Math.abs((await next.boundingBox())!.y - was), 'the card under it stays').toBeLessThanOrEqual(1)
     }
+  })
+  test(`${width}: a card's last message acknowledged first: the card's field and the card under it stay`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, LAST))
+    const one = boxOf(card, msg(width, LAST, 'long'))
+    const next = card.locator('xpath=following::*[@data-testid="org-thread"][1]')
+    const row = card.locator('.org-thread-actions, .ask-card-answer').first()
+    await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await afterRest(page)
+    const tops = async () => [Math.round((await row.boundingBox())!.y), Math.round((await next.boundingBox())!.y)]
+    const was = await tops()
+    await ackKey(one).click()
+    await expect(one).toHaveAttribute('data-folded', '')
+    await afterRest(page)
+    await page.screenshot({ path: `${STILLS}/last-first-${width}.png` })
+    expect(await tops(), 'the card\'s last row and the next card stay').toEqual(was)
+  })
+  test(`${width}: a card read whole in the middle of its one long answer is one line in his view, its Undo with it`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, WHOLE))
+    await card.evaluate((el) => { let s = el.parentElement!; while (!(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement!; s.scrollTop += 300 })
+    await afterRest(page)
+    await ackKey(card).click()
+    await expect(card.getByTestId('org-thread-folded')).toBeVisible()
+    await afterRest(page)
+    await page.screenshot({ path: `${STILLS}/whole-${width}.png` })
+    const undo = card.getByTestId('thread-ack-stay-undo')
+    expect(await undo.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }), 'his Undo is in sight').toBe(true)
   })
   test(`${width}: a long answer acknowledged before its end is one line in his view, its Undo with it`, async ({ page }) => {
     const card = await openCard(page, width, threadId(width, TALL))

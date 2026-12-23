@@ -21,15 +21,23 @@ function under(el: Element): Element | null {
   return null;
 }
 
-/** What to keep where, as `li` folds: what is under it, or with that out of his view the line `li` becomes (`el` null). */
-function placeOf(li: HTMLElement): { el: Element | null; top: number } {
+/** Where the top of `el` (a card, or a message of one under `head` px of its pinned head) shows: its own place, or, scrolled away, the first of his view it can show at. */
+export function placeInView(el: HTMLElement, head = 0): number {
+  const card = el.closest('.org-thread');
+  const over = viewOf(el).top + (card ? parseFloat(getComputedStyle(card).getPropertyValue('--head-top')) || 0 : 0) + head;
+  return Math.max(over, el.getBoundingClientRect().top);
+}
+
+/** What to keep where, as `li` folds: what is under it, or with that out of his view the line `li` becomes (`el` null, `list` the scroller it is in). */
+function placeOf(li: HTMLElement): { el: Element | null; top: number; list: Element | null } {
   const card = li.closest<HTMLElement>('.org-thread'), view = viewOf(li), own = card !== li;
   // Over a message its card's name and last rows stay pinned; a card takes its own away with it.
   const { head, foot } = card && own ? pinnedOf(card) : { head: 0, foot: Infinity };
-  const el = under(li), top = el?.getBoundingClientRect().top ?? Infinity;
-  if (el && top < Math.min(view.bottom, foot)) return { el, top };
-  const over = view.top + (card ? parseFloat(getComputedStyle(card).getPropertyValue('--head-top')) || 0 : 0) + head;
-  return { el: null, top: Math.max(over, li.getBoundingClientRect().top) };
+  // In his view by where `li` ends, never by its own place: the card's field is what is under its last message, and pinned it
+  // shows at the foot of the view however far down it belongs.
+  const el = under(li), at = li.getBoundingClientRect();
+  if (el && at.bottom < Math.min(view.bottom, foot) + 1) return { el, top: el.getBoundingClientRect().top, list: null };
+  return { el: null, top: placeInView(li, head), list: scrollerOf(li) };
 }
 
 /**
@@ -46,8 +54,9 @@ export function useOpenAtPress(on: boolean, now: () => boolean): boolean {
  * Keeps what is under the thing `on` folds where it is, or its line (placeOf). Its place is read in the render that folds it, while the
  * page still shows it whole, so his press draws the line at once: read after a first draw, every press drew the
  * card twice (2026-12-23, tests/web/threads-pane-press-draws.test.ts). `mark` is in what folds, or is it.
+ * `lineIn`: finds its line in the list, where the line is another component's row and `mark` is not in it (a whole card).
  */
-export function useKeptUnder(on: boolean, mark: { current: HTMLElement | null }): void {
+export function useKeptUnder(on: boolean, mark: { current: HTMLElement | null }, lineIn?: (list: Element) => Element | null): void {
   const drawn = useRef(on);
   const keep = useRef<ReturnType<typeof placeOf> | null>(null);
   if (on && !drawn.current && !keep.current) {
@@ -59,7 +68,7 @@ export function useKeptUnder(on: boolean, mark: { current: HTMLElement | null })
     const k = keep.current;
     keep.current = null;
     // The line is a row of its own, drawn in this render.
-    const el = k && (k.el ?? mark.current?.closest('li'));
+    const el = k && (k.el ?? (lineIn && k.list ? lineIn(k.list) : mark.current?.closest('li')));
     if (on && el?.isConnected) keepAt(el, k!.top);
-  }, [on]);
+  }, [on]); // eslint-disable-line react-hooks/exhaustive-deps -- once, as it folds
 }

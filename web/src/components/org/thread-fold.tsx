@@ -38,7 +38,7 @@ import { AckFoldContext } from './useAckStay';
 import { useWordsWritten } from './thread-words-held';
 import { useAckStaysOf } from './ack-stay-store';
 import { foldHeld, readHeld } from './ack-stay';
-import { useKeptUnder, useOpenAtPress } from './folded-at-ack';
+import { placeInView, useKeptUnder, useOpenAtPress } from './folded-at-ack';
 import { useKeysBelow } from './keys-below';
 import type { HeadStatus } from './conversation-status';
 import { AtPressRoot, FoldedStayLabel } from './stay-label';
@@ -161,7 +161,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // His Show (true) or x (false) in the stay.
   const [peek, setPeek] = useState<boolean | null>(null);
   if (!read && peek !== null) setPeek(null);
-  useKeptUnder(read && !openAt, mark);
+  useKeptUnder(read && !openAt, mark, (list) => cardIn(id, list));
   useEffect(() => { if (read) unshow(); }, [read]); // eslint-disable-line react-hooks/exhaustive-deps -- once, at his press
   const readLine = read && !(peek ?? openAt) && !writing;
   const wrote = below && !!id && folded && byDefault && typedInCard(id, boxKeys);
@@ -213,16 +213,14 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   return { ...fold, fold: foldIt, show: showIt, folded: drawnFolded || !!treeRow, byDefault: byDefault && !held, byState, room, latestHeld, nameHeld, cardRef, readLine, peeked: read && !readLine };
 }
 
-/** The part of thread `id` drawn at the top of its card now: its head, pinned or not, or its one line. In the list his press is in (two panes may show the thread). */
-function headIn(id: string, within: ParentNode): Element | null {
-  const card = within.querySelector(`[data-testid="org-thread"][data-thread-id="${CSS.escape(id)}"]`);
-  return card?.querySelector(':scope > .org-thread-head, :scope > .ask-card > .ask-card-question') ?? card;
-}
+/** The card of thread `id`, open or one line, in the list his press is in (two panes may show the thread). */
+const cardIn = (id: string, within: ParentNode) => within.querySelector<HTMLElement>(`[data-testid="org-thread"][data-thread-id="${CSS.escape(id)}"]`);
 
 /**
  * His fold, or his Show, of a card he is part way through: what he pressed stays where it was, its line in
- * the place of the head and the head in the place of the line (2026-12-23: folded from the middle, the line
- * went above the window and another card came under his pointer).
+ * the place of the card's top, or of its pinned head when that top is above his view (placeInView), and the card's
+ * top in the place of the line (2026-12-23: folded from the middle, the line went above the window and another
+ * card came under his pointer).
  */
 function useHeadKept(id: string, folded: boolean): { hold: () => void } {
   const kept = useRef<{ list: Element; top: number; folded: boolean } | null>(null);
@@ -230,15 +228,15 @@ function useHeadKept(id: string, folded: boolean): { hold: () => void } {
     const k = kept.current;
     if (!k || k.folded === folded) return;
     kept.current = null;
-    const el = headIn(id, k.list);
+    const el = cardIn(id, k.list);
     if (el) keepAt(el, k.top);
   }, [id, folded]);
   return { hold: () => {
     const from = typeof window === 'undefined' ? null : (window.event?.target as Partial<Element> | null | undefined);
     const card = from?.closest?.(`[data-thread-id="${CSS.escape(id)}"]`);
     const list = card && scrollerOf(card);
-    const el = list && headIn(id, list);
-    kept.current = el ? { list: list!, top: el.getBoundingClientRect().top, folded } : null;
+    const el = list && cardIn(id, list);
+    kept.current = el ? { list: list!, top: placeInView(el), folded } : null;
   } };
 }
 
@@ -333,6 +331,7 @@ export const UNDECIDED_TITLE = 'You asked about it before deciding. Ask to see t
  */
 export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onShow, latest: given, desc, description, boxWords, unread = false, byDefault = false, writing = false, read = false }: { read?: boolean; t: OrgThread; badge: ThreadBadge; onShow: () => void; latest?: string | null; desc?: { at?: string } | null; description?: string | null; boxWords?: readonly (string | null | undefined)[]; unread?: boolean; byDefault?: boolean; writing?: boolean }) {
   const names = useCardNames();
+  const oneLine = useKeysBelow();
   const descAt = desc?.at;
   const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [names, t, descAt, description, boxWords]);
   // Its ids out before the line is asked whether it says anything: a pointer-only line draws the title alone.
@@ -360,7 +359,7 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   : <span className={FOLD_WORDS} data-testid="org-thread-title">{title}</span>;
   return (<>
     {above !== undefined && <li className="org-thread-tree-name" data-testid="org-thread-tree-name">{above}</li>}
-    <li ref={li} className={`org-thread-folded${child ? ' is-branch' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(held ? { ...stay, ...STAY_GREYED, ...(acked ? { 'data-stay-ack': '' } : {}) } : {})} {...(row ? { 'data-depth': child ? 1 : 0, 'aria-current': row.current ? 'true' as const : undefined } : {})}>
+    <li ref={li} className={`org-thread-folded${oneLine || row ? ' is-one-line' : ''}${child ? ' is-branch' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-owner={t.owner?.task_id} data-state={t.closed ? 'closed' : t.state} data-group={badge.group} data-user-folded="true" data-fold-default={byDefault ? 'true' : undefined} data-unread={unread ? 'true' : undefined} data-writing={writing ? 'true' : undefined} {...(held ? { ...stay, ...STAY_GREYED, ...(acked ? { 'data-stay-ack': '' } : {}) } : {})} {...(row ? { 'data-depth': child ? 1 : 0, 'aria-current': row.current ? 'true' as const : undefined } : {})}>
       <AtPressRoot scope={CARD_ROWS}>
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.tree.now().open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"} {...(row ? { goesTo: treeRowLabel(title) } : {})}
         mark={held ? <></> : <ThreadState badge={badge} threadId={t.id} />} words={words}

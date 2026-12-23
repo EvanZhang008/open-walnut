@@ -36,10 +36,12 @@ describe('barKeptAtTop: the row is kept at the top of the list\'s view only whil
 
   it.each([
     ['List / Tree alone, 44 px of a phone\'s 690 px list', 44, 690, true],
-    ['the count over the keys, 90 px of it', 90, 690, true],
+    ['the count beside the keys, 52 px of it', 52, 690, true],
     ['the older cards\' line too, 130 px of it', 130, 690, false],
   ] as const)('a narrow list whose cards keep their name and keys in view: %s', (_name, row, view, kept) => {
     expect(barKeptAtTop(row, view, undefined, BAR_KEPT_SHARE_NARROW)).toBe(kept)
+    // Grown from the row it is before the threads load.
+    expect(barKeptAtTop(row, view, true, BAR_KEPT_SHARE_NARROW)).toBe(kept)
   })
 
   it.each([

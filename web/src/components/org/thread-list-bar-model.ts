@@ -31,9 +31,10 @@ export const BAR_KEPT_SHARE = 0.25;
  * The same in a narrow list whose cards keep their own name and a message's keys in his view
  * (threads_keys_below, up to its narrow layout's width, thread-keys-below.css): what else stays there comes out of
  * the words' room. The count or List / Tree alone stays; with the older cards' line too the row scrolls away
- * (2026-12-23, QA at 390 x 844: the words had 41 % of the window).
+ * (2026-12-23, QA at 390 x 844: the words had 41 % of the window). With the band on top it is still under what that line
+ * makes of the row (130 px of 690): the row is List / Tree alone until the threads load, and grows from there.
  */
-export const BAR_KEPT_SHARE_NARROW = 0.15;
+export const BAR_KEPT_SHARE_NARROW = 0.12;
 export const BAR_NARROW_PX = 640;
 /**
  * How far the row's own growth or shrinking may carry it past that share before it changes over: a
