@@ -44,7 +44,7 @@ const END_SLACK_MS = 1_000;
 export interface TurnFromTranscript { texts: string[]; ids: string[]; whole: boolean }
 
 /** A transcript row as the turn rule reads it (history-parse.ts SessionHistoryMessage). */
-export type TurnRow = Pick<SessionHistoryMessage, 'role' | 'text' | 'timestamp' | 'msgId' | 'cliError' | 'rawText' | 'rawTail' | 'injected' | 'queued' | 'opensTurn' | 'tools' | 'systemVariant'>;
+export type TurnRow = Pick<SessionHistoryMessage, 'role' | 'text' | 'timestamp' | 'msgId' | 'cliError' | 'rawText' | 'rawTail' | 'injected' | 'queued' | 'opensTurn' | 'tools' | 'systemVariant' | 'wholeAgain'>;
 
 /** What this end is known by: its chat messages the leader streamed, and its last words (the result's text). */
 export interface TurnEndKnown { ids?: readonly string[]; words?: string; sinceMs?: number; untilMs: number }
@@ -111,10 +111,14 @@ function turnSpan(rows: readonly TurnRow[], end: TurnEndKnown): TurnFromTranscri
   const streamed = new Set(end.ids ?? []);
   const first = rows.findIndex((r, i) => i < e.at && isReply(r) && !!r.msgId && streamed.has(r.msgId));
   if (from !== null && first >= 0 && first <= from) from = turnFrom(rows, first);
-  const texts: string[] = [];
-  const ids: string[] = [];
+  let texts: string[] = [];
+  let ids: string[] = [];
+  const read = new Set<string>();
   for (let i = (from ?? -1) + 1; i <= e.at; i++) {
     const r = rows[i]!;
+    // The answer is written again whole from here (a Codex retry, an older hold): what stands above it stays on
+    // screen and is no part of the turn's answer, as the live reader has it (BusEvent wholeAgain).
+    if (r.wholeAgain) { texts = []; ids = []; }
     if (!isReply(r)) continue;
     if (from === null) {
       const at = Date.parse(r.timestamp);
@@ -123,9 +127,9 @@ function turnSpan(rows: readonly TurnRow[], end: TurnEndKnown): TurnFromTranscri
     const text = textOf(r);
     if (!text.trim()) continue;
     texts.push(text);
-    if (r.msgId) ids.push(r.msgId);
+    if (r.msgId) { ids.push(r.msgId); read.add(r.msgId); }
   }
-  const streamedRead = (end.ids ?? []).every((id) => ids.includes(id));
+  const streamedRead = (end.ids ?? []).every((id) => read.has(id));
   return { texts, ids, whole: from !== null && !e.byTime && streamedRead, from };
 }
 

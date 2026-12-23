@@ -11,7 +11,7 @@ import { asksWholeAgain, sentBackKind, stopHookNote } from '../../lib/hidden-fro
 const READ_BYTES = 4 * 1024 * 1024;
 
 type Line = {
-  type?: string; isSynthetic?: unknown; parent_tool_use_id?: unknown; timestamp?: unknown;
+  type?: string; subtype?: string; isSynthetic?: unknown; parent_tool_use_id?: unknown; timestamp?: unknown;
   message?: { id?: string; content?: unknown };
 };
 
@@ -26,11 +26,15 @@ export function keptRepliesOf(streamText: string): string[] {
   let kept: string[] = [];
   let last: { id?: string; text: string } | null = null;
   const lines = streamText.split('\n').filter((l) => l.trim());
-  // The turn's own result ends the text: a result before it ended an earlier turn.
+  // The turn's own result ends the text: a result before it ended an earlier turn. An init line opens each turn, one
+  // after a process that died with no result too.
   lines.forEach((line, i) => {
-    if (line.includes('"type":"result"') && i < lines.length - 1) {
-      try { if ((JSON.parse(line) as Line).type === 'result') { kept = []; last = null; } } catch { /* a cut line */ }
-      return;
+    const init = line.includes('"subtype":"init"');
+    if (init || (line.includes('"type":"result"') && i < lines.length - 1)) {
+      try {
+        const o = JSON.parse(line) as Line;
+        if (o.type === 'result' || (o.type === 'system' && o.subtype === 'init')) { kept = []; last = null; return; }
+      } catch { return; /* a cut line */ }
     }
     const note = line.includes('Stop hook feedback:');
     if (!note && !line.includes('"type":"assistant"')) return;

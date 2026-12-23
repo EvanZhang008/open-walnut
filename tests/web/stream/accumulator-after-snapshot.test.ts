@@ -68,4 +68,13 @@ describe('accumulatorAfterSnapshot', () => {
     expect(accumulatorAfterSnapshot({ blocks: legacy, completedLen: 0, atSnapshot: { buffer: '' }, now: { buffer: 'd' }, cut: false }))
       .toEqual({ buffer: 'abcd', msgId: undefined });
   });
+
+  it('the first words of the answer below a reply the turn went on past are kept', () => {
+    const went: StreamingBlock[] = [{ type: 'text', content: 'The first half', msgId: 'm1', stays: true }];
+    expect(accumulatorAfterSnapshot({ blocks: went, completedLen: 0, atSnapshot: { buffer: '' }, now: { buffer: 'The first', msgId: 'm2' }, cut: false }))
+      .toBeNull();
+    // Nothing came after it: the next answer starts from nothing, never from the reply above.
+    expect(accumulatorAfterSnapshot({ blocks: went, completedLen: 0, atSnapshot: { buffer: '' }, now: { buffer: '' }, cut: false }))
+      .toEqual({ buffer: '', msgId: undefined });
+  });
 });

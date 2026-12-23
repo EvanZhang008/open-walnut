@@ -177,6 +177,25 @@ interface Current { id: string | undefined; text: string; pending: string; judge
 export class LiveReplyHold {
   private cur: Current | null = null
   private readonly sent: string[] = []
+  /** A reply the turn went on past stands above: the next words begin a paragraph of their own. */
+  private apart = false
+
+  /**
+   * The turn went on past the reply `id` (`session:reply-held`), which stays: its held words, to show now. A view
+   * that draws one run of text (the phone) gets the words that follow set apart from it.
+   */
+  stays(id: string | undefined): string {
+    if (this.isSentBack(id) || (this.cur?.id && id && this.cur.id !== id)) return ''
+    const out = this.next()
+    this.apart = true
+    return out
+  }
+
+  private setApart(out: string): string {
+    if (!out || !this.apart) return out
+    this.apart = false
+    return `\n\n${out}`
+  }
 
   /** Whether `id` is a reply the check sent back. */
   isSentBack(id: string | undefined): boolean {
@@ -218,10 +237,10 @@ export class LiveReplyHold {
       c.verdict = liveReplyVerdict(c.text, script)
       c.judgedLen = c.text.length
     }
-    if (c.verdict !== 'show') return out
+    if (c.verdict !== 'show') return this.setApart(out)
     out += c.pending
     c.pending = ''
-    return out
+    return this.setApart(out)
   }
 
   /**
@@ -259,9 +278,13 @@ export class LiveReplyHold {
       if (c.id) this.remember(c.id)
       this.cur = null
       this.droppedStep = c.text
+      this.apart = false
       return ''
     }
-    return this.flush()
+    const out = this.flush()
+    // The tool stands between the two.
+    this.apart = false
+    return out
   }
 
   private droppedStep: string | undefined
@@ -279,13 +302,14 @@ export class LiveReplyHold {
     if (!c) return ''
     const out = c.pending
     c.pending = ''
-    return out
+    return this.setApart(out)
   }
 
   /** A new turn: the words still held are shown first (returned), and the next reply starts afresh. */
   next(): string {
     const out = this.flush()
     this.cur = null
+    this.apart = false
     return out
   }
 

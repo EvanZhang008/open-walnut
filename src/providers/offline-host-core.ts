@@ -4471,8 +4471,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     const target = sessionOf(home, row.toSessionId)
     const task = row.toTaskId ? tasksWithOverlay(home).find((t) => t.id === row.toTaskId) : undefined
-    // The turn's whole answer: its result is only its last message. Read after the row settled above.
-    const whole = lastText && outcome === 'completed' ? await deps.quoteAnswer?.(row.toSessionId, lastText, v).catch(() => undefined) : undefined
+    // The turn's whole answer: its result is only its last message, or empty when that said nothing. Read after the row settled above.
+    const whole = outcome === 'completed' ? await deps.quoteAnswer?.(row.toSessionId, lastText ?? '', v).catch(() => undefined) : undefined
     const text = kit.buildRequestNotification(row, outcome, {
       title: target?.title ?? task?.title,
       sessionId: row.toSessionId,

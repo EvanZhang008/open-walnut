@@ -622,6 +622,12 @@ describe('offline host: messages between sessions on this host', () => {
     await h.host.onResult(B, JSON.stringify({ type: 'result', is_error: false, result: 'I read the log: the tests passed.' }), 4_000)
     expect(asked).toEqual([[B, 4_000]])
     expect(h.delivered[1].text).toContain('The page is built. The menu opens on a tap.\n\nI read the log: the tests passed.')
+    // A turn that added no words of its own still ends on the reply before it.
+    const h1 = harness(undefined, { quoteAnswer: async (_sid, last) => (last === '' ? { text: 'The page is built.' } : undefined) })
+    h1.host.configure(slice())
+    await call(h1, A, 'task_send', { to: B, text: 'q' })
+    await h1.host.onResult(B, JSON.stringify({ type: 'result', is_error: false, result: '' }), 10)
+    expect(h1.delivered[1].text).toContain('The page is built.')
     // A stream that cannot be read leaves the notice with the result's own words.
     const h2 = harness(undefined, { quoteAnswer: async () => { throw new Error('gone') } })
     h2.host.configure(slice())

@@ -154,7 +154,6 @@ export class AcpJournalProjector {
   private currentCommandId = 'legacy'
   private segmentOrdinal = 0
   private currentSegment: TextSegment | null = null
-  private lastContentType: 'text' | 'thinking' | 'tool' | null = null
   private tools = new Map<string, ToolIdentity>()
   private terminalOutput = new Map<string, string>()
   private turnHasError = false
@@ -357,7 +356,6 @@ export class AcpJournalProjector {
         const segment = this.ensureSegment(update.messageId ?? undefined)
         const type = update.sessionUpdate === 'agent_message_chunk' ? 'text' : 'thinking'
         segment[type] += text
-        this.lastContentType = type
         return [{
           type,
           ts: record.ts,
@@ -371,11 +369,10 @@ export class AcpJournalProjector {
         if (error?.willRetry !== true
           || !error.codexErrorInfo?.responseStreamDisconnected
           || typeof error.codexErrorInfo.responseStreamDisconnected !== 'object') return []
-        const segment = this.lastContentType === 'text' ? this.currentSegment : null
-        const cut = segment?.text ? segment : null
+        // The message being written, with words on screen, whatever it was at last (it may have gone on thinking).
+        const cut = this.currentSegment?.text ? this.currentSegment : null
         // A retry is a new attempt even when the provider reuses its message id.
         this.currentSegment = null
-        this.lastContentType = null
         return [
           // The half answer was on the person's screen (2026-12-23: a shown answer never goes).
           ...(cut ? [{ type: 'reply-cut' as const, ts: record.ts, commandId, msgId: this.segmentId(commandId, cut.ordinal) }] : []),
@@ -388,7 +385,6 @@ export class AcpJournalProjector {
       }
       case 'tool_call': {
         if (!update.toolCallId) return []
-        this.lastContentType = 'tool'
         const segment = this.allocateSegment()
         const identity = {
           msgId: this.segmentId(commandId, segment.ordinal),
@@ -415,7 +411,6 @@ export class AcpJournalProjector {
       }
       case 'tool_call_update': {
         if (!update.toolCallId) return []
-        this.lastContentType = 'tool'
         const delta = update._meta?.terminal_output?.data
         if (typeof delta === 'string') {
           this.terminalOutput.set(update.toolCallId, (this.terminalOutput.get(update.toolCallId) ?? '') + delta)
@@ -452,7 +447,6 @@ export class AcpJournalProjector {
     this.currentCommandId = commandId
     this.segmentOrdinal = 0
     this.currentSegment = null
-    this.lastContentType = null
     this.tools.clear()
     this.terminalOutput.clear()
     this.turnHasError = false
@@ -461,7 +455,6 @@ export class AcpJournalProjector {
 
   private finishTurn(): void {
     this.currentSegment = null
-    this.lastContentType = null
     this.tools.clear()
     this.terminalOutput.clear()
     this.turnHasError = false

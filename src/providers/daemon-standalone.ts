@@ -2969,6 +2969,7 @@ const hostJournal = createHostJournal({
     quoteAnswer: async (sid, last, v) => {
       const s = sessions.get(sid)
       const kept = s ? await readKeptReplies(s.jsonlPath, v) : []
+      if (!last.trim() && !kept.length) return undefined
       const clip = noticeKit.clipNoticeMessage
       return joinSaid([...kept.filter((t) => t.trim() !== last.trim()), last], { last: clip, before: clip, max: noticeKit.NOTICE_LAST_MESSAGE_MAX })
     },

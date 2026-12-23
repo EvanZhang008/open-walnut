@@ -13,6 +13,8 @@
  * written again. Its words go out once they read in his language, once a tool shows it was no
  * final reply, or at the turn's end; a reply sent back (`session:reply-sent-back`) never does, and a
  * phone that attaches part way through gets a snapshot without the words held (withoutHeldWords).
+ * A reply the turn went on past (`session:reply-held`) stays: the words after it start a paragraph of their own,
+ * as the phone draws one run of text until a tool.
  * A reply sent back after the phone drew its words is taken back with a frame of its own (takeBack).
  */
 import { emitSse } from './sse-channels.js'
@@ -43,7 +45,7 @@ function holdOf(sid: string): LiveReplyHold {
  * streams, is the reply being written; the words of it not known to stay are taken out and held,
  * to go out on the stream as the turn goes on (once, for every phone).
  */
-export function withoutHeldWords<T extends { blocks: Array<{ type: string; content?: string; msgId?: string; parentToolUseId?: string }>; isStreaming: boolean }>(sid: string, snapshot: T): T {
+export function withoutHeldWords<T extends { blocks: Array<{ type: string; content?: string; msgId?: string; parentToolUseId?: string; stays?: true }>; isStreaming: boolean }>(sid: string, snapshot: T): T {
   const script = liveHoldScript()
   // Progress lines in another language (a tool followed them) are no row of the phone's either.
   const steps = offLanguageStepIndices(snapshot.blocks, script)
@@ -60,6 +62,8 @@ export function withoutHeldWords<T extends { blocks: Array<{ type: string; conte
   while (i >= 0 && blocks[i]!.parentToolUseId) i--
   const b = blocks[i]
   if (!b || b.type !== 'text' || typeof b.content !== 'string') return snapshot
+  // One the turn went on past: what comes next is another message, set apart from it.
+  if (b.stays) { holdOf(sid).stays(b.msgId); return snapshot }
   const shown = holdOf(sid).adopt(b.msgId, b.content, script)
   if (shown === b.content) return snapshot
   const next = blocks.slice()
@@ -115,6 +119,11 @@ export async function emitSessionEventSse(sid: string, name: string, d: Record<s
     }
     case 'session:reply-sent-back': {
       takeBack(key, sid, Array.isArray(d.msgIds) ? d.msgIds : [])
+      return
+    }
+    case 'session:reply-held': {
+      const words = holdOf(sid).stays(typeof d.msgId === 'string' ? d.msgId : undefined)
+      if (words) emitSse(key, 'text-delta', { delta: words })
       return
     }
     case 'session:thinking-delta': {

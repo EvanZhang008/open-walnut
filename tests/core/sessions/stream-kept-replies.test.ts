@@ -37,6 +37,12 @@ describe('the replies a turn was sent on past, from the stream file', () => {
     expect(keptRepliesOf(stream(said('m1', 'Hi.'), line({ type: 'user', message: { role: 'user', content: 'Stop hook feedback: what is that?' } }), said('m2', 'A hook.'), result('A hook.')))).toEqual([])
   })
 
+  it('a turn whose process died with no result gives nothing to the next one', () => {
+    const init = line({ type: 'system', subtype: 'init', session_id: 's' })
+    expect(keptRepliesOf(stream(init, said('m1', 'Old.'), note(KEPT_AFTER_READBACK), init, said('m2', 'New.'), result('New.')))).toEqual([])
+    expect(keptRepliesOf(stream(init, said('m1', 'Kept.'), note(KEPT_AFTER_READBACK), tool('m2'), result('')))).toEqual(['Kept.'])
+  })
+
   it('a first line cut by the read window is skipped', () => {
     expect(keptRepliesOf(`"assistant","message":{"id":"m0"\n${stream(said('m1', 'Kept.'), note(KEPT_AFTER_READBACK), said('m2', 'More.'), result('More.'))}`)).toEqual(['Kept.'])
   })

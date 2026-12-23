@@ -79,7 +79,7 @@ import { computeRenderFilter, allBlocksAbsorbed, buildHistoryEvidence, withFirst
 import { heldReplies, useSentBackMsgIds, withHeldTailId, withoutSentBackRows } from '@/stream/sent-back';
 import { useReplyHoldScript } from '@/api/reply-language';
 import { askStepTranslations, stepLinesToAsk, useStepTranslations, withTranslatedSteps } from '@/stream/step-translate';
-import { isPendingPermissionBlock, type StreamingUserLineBlock } from '@/stream/stream-reducer';
+import { closesKeptReply, isPendingPermissionBlock, type StreamingUserLineBlock } from '@/stream/stream-reducer';
 import { bubbleIndexOf, cardLiveRounds, liveLineOwners, midTurnQuestionLines, splitQueuedTail, takenLinesOf, type TakenLines } from '@/stream/chat-order';
 import { getFinishedAgentIds, subscribeFinishedAgentIds } from '@/cache/finished-agents-store';
 import { groupStreamingBlocks, collectLanes, isLaneChild, isRunMemberBlock, trailingThinkingStart, type GroupedStreamItem } from '@/stream/group-blocks';
@@ -4518,8 +4518,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // A subagent it started: its chip is a step of the turn like any call.
       if (groupedByIndex.get(item.index)?.kind === 'task-group') return 'agent';
       // A line the runtime wrote is a step, as its saved row is; Claude Code's own error
-      // reply stands on its own row (context-full.ts).
-      if (item.block.type === 'system' && !item.block.cliError) return 'notice';
+      // reply stands on its own row (context-full.ts), as does one that says why a reply was gone on past.
+      if (item.block.type === 'system' && !item.block.cliError && !closesKeptReply(blocks, item.index)) return 'notice';
       // The session's own short words, folded when a step comes after them (settleWords),
       // as history folds them before its answer (fold-rows.ts narration).
       if (item.block.type === 'text' && !item.block.parentToolUseId && !groupedByIndex.has(item.index)) {
@@ -6251,6 +6251,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The replies the live turn had ended on once (`stays`): their saved rows are answers too, whatever the
   // stream goes on with.
   const stays = new Set(blocks.flatMap((b) => (b.type === 'text' && b.stays && b.msgId ? [b.msgId] : [])));
+  const isKept = (m: SessionHistoryMessage | undefined) => stays.has(m?.msgId?.split('~')[0] ?? '');
+  // The saved twin of closesKeptReply: a system line right below one of them.
+  const closesKept = (g: number) => {
+    if (stays.size === 0 || messages[g]?.role !== 'system') return false;
+    let i = g - 1;
+    while (messages[i]?.role === 'system') i--;
+    return isKept(messages[i]);
+  };
   const place = (item: Item) => {
     const g = headOf(item.part).globalIndex;
     const t = turnOfIndex.get(g);
@@ -6259,7 +6267,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       role: rowRoleOf(item),
       opening: isOpeningPart(item.part),
       labelled: isLabelledRow(item.part),
-      narration: isWordsPart(item.part) && !stays.has(rowsOf(item.part)[0]?.msgId?.split('~')[0] ?? '') && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
+      narration: isWordsPart(item.part) && !isKept(rowsOf(item.part)[0]) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
       forcedOpen: !!t && (askedTurns.has(t) || answerGoesOn(t)),
       personAt: t ? personAt.get(t) : undefined,
       // Only the turn running now has words on the way; a finished turn's last words show.
@@ -6272,7 +6280,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const lastG = item.part.kind === 'msg' ? g : item.part.members[item.part.members.length - 1].globalIndex;
     const endsOnError = !!t && t.kind !== 'answered' && lastG === lastRowOfTurn(t) && !(liveHere && t === newestTurn)
       && lastOfPart?.role === 'system' && lastOfPart.systemVariant === 'error';
-    if (quietRow && !endsOnError) pushQuiet(item);
+    if (quietRow && !endsOnError && !(item.part.kind === 'msg' && closesKept(g))) pushQuiet(item);
     else pushVisible(item);
   };
   {

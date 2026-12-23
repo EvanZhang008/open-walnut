@@ -86,6 +86,16 @@ describe('ACP explicit response retry display', () => {
     expect(projectAcpJournalHistory(RUNTIME, [retry(1), chunk(2, 'answer'), ended]).map(row => row.role)).toEqual(['system', 'assistant'])
   })
 
+  it('a half answer the model went on thinking after is cut off too', () => {
+    const records = [chunk(1, 'half '), chunk(2, 'a second look', 'message-a', true), retry(3), chunk(4, 'whole', 'message-b'), ended]
+    const history = projectAcpJournalHistory(RUNTIME, records)
+    expect(history.map(row => row.text)).toEqual(['half ', HEADLINE, 'whole'])
+    expect(history[2]).toMatchObject({ afterStop: true, wholeAgain: true })
+    const normalizer = new AcpStreamNormalizer(new AcpJournalProjector(RUNTIME))
+    const events = records.flatMap(record => normalizer.normalize(record))
+    expect(events.find(event => event.name === 'session:result')!.payload.result).toBe('whole')
+  })
+
   it('does not replace a prior text segment when the last content was a different thought segment', () => {
     const history = projectAcpJournalHistory(RUNTIME, [chunk(1, 'commentary'), chunk(2, 'new thought', 'message-b', true), retry(3), ended])
     expect(history[0]).toMatchObject({ role: 'assistant', text: 'commentary' })

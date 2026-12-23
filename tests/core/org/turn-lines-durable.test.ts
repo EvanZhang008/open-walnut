@@ -45,6 +45,18 @@ describe('a late turn\'s rows: from the row that opens it to its own end, never 
     expect(turn.whole).toBe(true)
   })
 
+  it('an answer written again whole is the turn\'s alone: the half above it files no line', () => {
+    const row = (id: string, text: string, when: string, extra = {}) => ({ role: 'assistant' as const, text, timestamp: when, msgId: id, ...extra })
+    const rows = [
+      { role: 'user' as const, text: 'and what soil goes in them?', timestamp: at(24) },
+      row('seg-0', `Loam, mi\n\n${LINE_A}`, at(26)),
+      { role: 'system' as const, text: 'Response interrupted.', timestamp: at(27) },
+      row('seg-1', `Loam, mixed with compost.\n\n${LINE_B}`, at(35), { afterStop: true, wholeAgain: true }),
+    ]
+    const turn = turnRows(rows, { ids: ['seg-0', 'seg-1'], words: 'Loam, mixed with compost.', untilMs: ms(35) })
+    expect(turn).toEqual({ texts: [expect.stringContaining(LINE_B)], ids: ['seg-1'], whole: true })
+  })
+
   it('the end\'s row is found by its words when no id is known; by its time only, the read is not whole', () => {
     const rows = parse([
       user('and what soil goes in them?', at(24)),

@@ -233,7 +233,13 @@ export function accumulatorAfterSnapshot(o: {
   const last = lastMainLaneText(o.blocks, o.completedLen);
   // An empty snapshot carries no information: the text the column received stands. One with
   // no live text (a finished turn) leaves nothing to append to.
-  if (!last) return o.blocks.length === 0 ? null : { buffer: '', msgId: undefined };
+  if (!last) {
+    // A message that began after the snapshot is the column's own text (a reply the turn went on past
+    // is the snapshot's last one, and the next answer's first words came before it was adopted).
+    const began = !!o.now.buffer && !!o.now.msgId && o.now.msgId !== o.atSnapshot.msgId
+      && !o.blocks.some((b) => b.type === 'text' && b.msgId === o.now.msgId);
+    return o.blocks.length === 0 || began ? null : { buffer: '', msgId: undefined };
+  }
   // Nothing came after the snapshot: its live text is the accumulator.
   if (o.now.buffer === o.atSnapshot.buffer && o.now.msgId === o.atSnapshot.msgId) {
     return { buffer: last.content, msgId: last.msgId };
@@ -635,6 +641,18 @@ export function appendSystemBlock(
 export function markReplyStays(blocks: readonly StreamingBlock[], msgId: string): StreamingBlock[] {
   if (!blocks.some((b) => b.type === 'text' && !b.parentToolUseId && b.msgId === msgId && !b.stays)) return blocks as StreamingBlock[];
   return blocks.map((b) => (b.type === 'text' && !b.parentToolUseId && b.msgId === msgId ? noteBornAt({ ...b, stays: true as const }, bornAtOf(b)) : b));
+}
+
+/** A system line that comes right below a reply the turn went on past (`stays`), as why it did: it ends what is above
+ *  it, as its saved row does below that answer, and is no step of the work after it. */
+export function closesKeptReply(blocks: readonly StreamingBlock[], index: number): boolean {
+  if (blocks[index]?.type !== 'system') return false;
+  for (let i = index - 1; i >= 0; i--) {
+    const b = blocks[i];
+    if (isLaneBlock(b) || b.type === 'system') continue;
+    return b.type === 'text' && !!b.stays;
+  }
+  return false;
 }
 
 // ── Taken user lines ────────────────────────────────────────────────────────

@@ -13,7 +13,7 @@ const LONG = 'The interrupted draft answer began checking the neutral workspace,
 // Short enough to read as a step's words: a half answer never folds into the steps either.
 const SHORT = 'Checking the neutral workspace first.';
 const FINAL = 'The recovered answer is complete and includes all three verified findings.';
-const SHOTS = '/tmp/walnut-codex-latency';
+const SHOTS = 'test-results/codex-stream-retry-shots';
 const BASE = [{ role: 'user', text: 'Check the neutral workspace', msgId: 'neutral-prompt', timestamp: '2026-01-01T00:00:00.000Z' }];
 const partialRow = (text: string, unsettled = false) => ({ role: 'assistant', text, msgId: OLD_ID, ...(unsettled ? { unsettled: true } : {}), timestamp: '2026-01-01T00:00:01.000Z' });
 const NOTICE_ROW = { role: 'system', text: NOTICE, msgId: NOTICE_ID, systemVariant: 'error', timestamp: '2026-01-01T00:00:02.000Z' };
@@ -107,6 +107,14 @@ async function expectHalfStays(page: Page, partial: string) {
   await expect(failedAnswer(page)).toBeVisible();
   expect(await failedAnswer(page).evaluate((n) => !!n.closest('.process-fold-body, .tool-run-body'))).toBe(false);
   await expect.poll(async () => ((await history(page).textContent()) ?? '').split(partial).length - 1).toBe(1);
+}
+
+/** The notice says why in its own words from the start, as it will once saved: never inside a fold that opens later. */
+async function expectNoticeInTheOpen(page: Page) {
+  const line = history(page).getByText(NOTICE, { exact: false });
+  await expect(line).toHaveCount(1);
+  await expect(line).toBeVisible();
+  expect(await line.evaluate((n) => !!n.closest('.process-fold-body, .tool-run-body'))).toBe(false);
 }
 
 /** The retry's answer, once, below the half. */
@@ -221,6 +229,7 @@ for (const scenario of ['live', 'persisted-prefix', 'short', 'offscreen'] as con
     await expectHalfStays(page, partial);
     await expect(finalAnswer(page)).toHaveCount(0);
     await screenshot(page, info, `stream-${scenario}-interrupted`);
+    await expectNoticeInTheOpen(page);
 
     for (const delta of FINAL.match(/.{1,16}/g)!) await inject(page, 'session:text-delta', { sessionId: SID, delta, msgId: FINAL_ID });
     await expectFinalBelow(page, partial);
@@ -232,7 +241,7 @@ for (const scenario of ['live', 'persisted-prefix', 'short', 'offscreen'] as con
     await page.waitForTimeout(1500);
     await expectFinalBelow(page, partial);
     await expectHalfStays(page, partial);
-    await expect(history(page).getByText(NOTICE, { exact: false })).toHaveCount(1);
+    await expectNoticeInTheOpen(page);
     const seen = await page.evaluate(() => (window as any).__half as { shown: number; missing: number });
     expect(seen.shown).toBeGreaterThan(20);
     // A column just opened again draws its first frames empty.
