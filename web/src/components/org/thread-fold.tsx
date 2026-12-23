@@ -200,7 +200,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
   const running = useSessionRunning(sid);
   const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, running);
-  const kept = useKeptRoom(t, roomNow, useLiveSwapped(t));
+  const kept = useKeptRoom(t, roomNow, useLiveSwapped(t), !below);
   const had = useLineAtStart(latest, kept, roomNow, !inList);
   const room = kept && had;
   // The stretch the head's lines are held in a Threads list: its latest line (latestHeld) and its TLDR line (nameHeld, thread-tldr.ts heldTldrOf).
@@ -278,11 +278,12 @@ function useKeptHeight(now: boolean, past: boolean) {
  * The head's latest line's room (useThreadFold `room`): on while `now`, then kept past it only when the
  * stored card took the live card's place (`swapped`): words that went with no stored write (an error,
  * his stop) take the room and the kept height with them. Kept until his next input in a Threads list
- * outside this card, or the node's next change of the card (nodeChanged; his own Acknowledge is no
+ * outside this card (`byInput`: never with threads_keys_below, where a press, a scroll or a return to the
+ * window moves nothing; 2026-12-23, a head line that came back at 390 moved the card 19.6 px), or the node's next change of the card (nodeChanged; his own Acknowledge is no
  * such change, so it greys the card in place at its height). '' while on, the card's keptMarkOf
  * once kept past it, null when let go.
  */
-function useKeptRoom(t: OrgThread, now: boolean, swapped: boolean): boolean {
+function useKeptRoom(t: OrgThread, now: boolean, swapped: boolean, byInput: boolean): boolean {
   const [kept, setKept] = useState<string | null>(null);
   // keptStep: the answer to his message that waited at the swap is the turn's own write, not the node's next change.
   const next = kept ? keptStep(kept, t) : kept;
@@ -290,7 +291,7 @@ function useKeptRoom(t: OrgThread, now: boolean, swapped: boolean): boolean {
   useEffect(() => {
     if (now) { if (kept !== '') setKept(''); } else if (kept === '') setKept(swapped ? mark : null); else if (next !== kept) setKept(next);
   }, [now, kept, swapped, mark, next]);
-  useLetGoOnInput(!now && !!kept, (inside) => { if (!inside.has(t.id)) setKept(null); });
+  useLetGoOnInput(byInput && !now && !!kept, (inside) => { if (!inside.has(t.id)) setKept(null); });
   return now || (kept === '' ? swapped : kept !== null);
 }
 
