@@ -120,8 +120,11 @@ describe('his writing lasts until the input that left the field has ended, and n
     expect(order).not.toMatch(/top\.free|back\.current|stale\.current|listTopOf|shows-new-at-top/)
     // No input of his and no return of his asks for the order: the hook listens to nothing and reads no page.
     expect(order).not.toMatch(/addEventListener|visibilitychange|requestAnimationFrame|scrollBoxOf|scrollTop|\bdocument\b|\bwindow\b|useEffect\(|useState/)
-    // The feed's R5 asks the same: his return lands nothing while he writes.
-    expect(read('useFeedHold.ts')).toContain("if (document.visibilityState === 'visible' && !listTopOf(rootRef.current).typing) land(")
+    // The feed lands nothing on his return either (its R5 is gone): it hears his scroll and a resize,
+    // which take a waiting card's place out of his view, and nothing of the page shown or focused again.
+    const feed = read('useFeedHold.ts')
+    expect(feed).not.toMatch(/visibilitychange|visibilityState|'focus'|'pageshow'|setTimeout|setInterval/)
+    expect([...feed.matchAll(/addEventListener\('([a-z]+)'/g)].map((m) => m[1]).sort()).toEqual(['resize', 'scroll'])
     const rule = read('shows-new-at-top.ts')
     // The repo's one mechanism for "never at a press's start" (let-go-input.ts), no second one; told of
     // his inputs anywhere on the page, and of none of the cards they were in.

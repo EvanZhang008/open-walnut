@@ -6,8 +6,11 @@
  * the same `free` path as a card he landed himself (web/src/components/org/useFeedHold.ts
  * waitingIn, orHisOwn):
  *
- *  - which threads a write names: in its address, in what it sends, every card for a list write
- *    that names none, nothing for a write that is no thread's;
+ *  - which threads a write names: in its address, in what it sends, in its answer for a write to a
+ *    Threads list (the server says which cards it moved), the card of the letter it is addressed
+ *    to; nothing for a write that is no thread's, and NEVER every card (2026-12-23: any list or
+ *    letter write the page made, a letter marked read as he scrolled, freed every card for 8 s, so
+ *    a card another task sent then was drawn among the cards he saw with no dot);
  *  - how long: from the write until OWN_MOVE_MS after its answer;
  *  - on a fake layout: the card he acted on lands at once at a place where someone else's waits;
  *  - a neighbour that moved in the same commit is not measured by (stayedIn): a card below the view
@@ -16,8 +19,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { OWN_MOVE_MS, forgetOwnWrites, noteOwnWrite, onOwnWrite, ownMove, threadsNamed } from '../../web/src/api/own-thread-writes'
-import { orHisOwn, placeIn, stayedIn, waitingIn, type FeedSections } from '../../web/src/components/org/useFeedHold'
+import fs from 'node:fs'
+import { OWN_MOVE_MS, answerNames, forgetOwnWrites, isListWrite, letterName, noteOwnWrite, onOwnWrite, ownMove, threadsNamed } from '../../web/src/api/own-thread-writes'
+import { letterIn, orHisOwn, placeIn, stayedIn, waitingIn, type FeedSections } from '../../web/src/components/org/useFeedHold'
 
 const A = 'th-aaaaaa01', B = 'th-bbbbbb02', N = 'th-cccccc03', Z = 'th-dddddd04'
 const card = (id: string): OrgThread => ({ id, title: `Row ${id}`, state: 'answered', createdAt: '2026-12-06T08:00:00.000Z', updatedAt: '2026-12-06T08:00:00.000Z', messages: [] }) as OrgThread
@@ -34,9 +38,25 @@ describe('the threads a write of his names (threadsNamed)', () => {
     expect(threadsNamed(`/api/v1/tasks/t-1/threads/${A}`, { merge_into: B }).sort()).toEqual([A, B])
     expect(threadsNamed('/api/v1/org/organize/reopen', { node: 't-1', thread: A, at: '2026-12-06T08:00:00.000Z' })).toEqual([A])
   })
-  it('a write to a Threads list or a letter that names none frees every card', () => {
-    expect(threadsNamed('/api/v1/org/threads-sweep/undo', { batch: 'b-1' })).toEqual(['*'])
-    expect(threadsNamed('/api/v1/human-inbox/hl-1/answer', { actionId: 'yes' })).toEqual(['*'])
+  it('a write to a Threads list that names none names no card as it is sent; a write to a letter names that letter\'s card only', () => {
+    expect(threadsNamed('/api/v1/org/threads-sweep/undo', { batch: 'b-1' })).toEqual([])
+    expect(threadsNamed('/api/v1/org/threads-sweep/start')).toEqual([])
+    expect(threadsNamed('/api/v1/tasks/t-1/threads', { text: 'Should the hedge be cut?' })).toEqual([])
+    expect(threadsNamed('/api/v1/human-inbox/hl-1/answer', { actionId: 'yes' })).toEqual([letterName('hl-1')])
+    expect(threadsNamed('/api/v1/human-inbox/hl-1/read', { read: true })).toEqual([letterName('hl-1')])
+    // Its answer is read for the cards it moved: only a write to a list or a letter is.
+    for (const p of ['/api/v1/org/threads-sweep/undo', '/api/v1/tasks/t-1/threads', '/api/v1/org/threads-compact/run', '/api/v1/human-inbox/hl-1/answer']) expect(isListWrite(p), p).toBe(true)
+    for (const p of ['/api/tasks/t-1', '/api/v1/sessions/s-1/send', '/api/sessions/s-1/side-threads/x/archive']) expect(isListWrite(p), p).toBe(false)
+  })
+  it('the threads an answer names: its thread, its threads, what it compacted or skipped; never a thread only mentioned in words', () => {
+    expect(answerNames({ thread: { id: A, messages: [{ text: `see ${B}` }] } })).toEqual([A])
+    expect(answerNames({ batch: 'sb-1', cards: 2, threads: [A, B] }).sort()).toEqual([A, B])
+    expect(answerNames({ compacted: [{ thread: A, title: 'Beds' }], skipped: [{ thread: B, why: 'busy' }] }).sort()).toEqual([A, B])
+    expect(answerNames({ thread: A })).toEqual([A])
+    expect(answerNames({ since: '2026-12-06T08:00:00.000Z' })).toEqual([])
+    expect(answerNames({ threads: ['not-a-thread', 7, null] })).toEqual([])
+    expect(answerNames(undefined)).toEqual([])
+    expect(answerNames('th-aaaaaa01')).toEqual([])
   })
   it('a write that is no thread\'s names nothing', () => {
     expect(threadsNamed('/api/tasks/t-1', { title: 'Beds' })).toEqual([])
@@ -56,12 +76,34 @@ describe('how long a card he acted on is his own move (ownMove)', () => {
     noteOwnWrite([A], 6_000)
     expect(ownMove(A, 6_000 + OWN_MOVE_MS - 1)).toBe(true)
   })
-  it('a list write that names none frees every card for that time; no write frees nothing', () => {
+  it('no write frees another card: not a list write that names none, not a write to another thread, not a letter\'s', () => {
+    // What the page noted before for a list write that names none: it frees nothing now.
     noteOwnWrite(['*'], 1_000)
-    expect(ownMove(B, 2_000)).toBe(true)
-    expect(ownMove(B, 1_000 + OWN_MOVE_MS)).toBe(false)
+    noteOwnWrite(threadsNamed('/api/v1/org/threads-sweep/start'), 1_000)
+    noteOwnWrite(threadsNamed('/api/v1/human-inbox/hl-1/read', { read: true }), 1_000)
+    noteOwnWrite([A], 1_000)
+    expect(ownMove(B, 1_000)).toBe(false)
+    expect(ownMove(B, 2_000)).toBe(false)
     noteOwnWrite([], 20_000)
     expect(ownMove(A, 20_000)).toBe(false)
+    const src = fs.readFileSync(`${process.cwd()}/web/src/api/own-thread-writes.ts`, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
+    expect(src, 'no name that stands for every card').not.toMatch(/'\*'|\bALL\b/)
+  })
+  it('a write to a letter frees the card that holds that letter, and no other', () => {
+    noteOwnWrite(threadsNamed('/api/v1/human-inbox/hl-1/answer', { actionId: 'yes' }), 1_000)
+    expect(ownMove(A, 2_000, 'hl-1')).toBe(true)
+    expect(ownMove(A, 2_000, 'hl-2')).toBe(false)
+    expect(ownMove(A, 2_000)).toBe(false)
+    expect(ownMove(A, 1_000 + OWN_MOVE_MS, 'hl-1')).toBe(false)
+    const lists = sections({ needs: [{ ...card(A), letter: { id: 'hl-1', task: 't-1', options: [] } } as OrgThread, card(B)] })
+    expect(letterIn(lists, A)).toBe('hl-1')
+    expect(letterIn(lists, B)).toBeUndefined()
+    expect(letterIn(null, A)).toBeUndefined()
+  })
+  it('a write to a list whose answer names the card it made frees that card (his own new thread, a sweep\'s Undo)', () => {
+    noteOwnWrite(answerNames({ thread: { id: N } }), 1_000)
+    expect(ownMove(N, 2_000)).toBe(true)
+    expect(ownMove(B, 2_000)).toBe(false)
   })
   it('each write is told (a card that already waits lands)', () => {
     let told = 0
@@ -124,6 +166,18 @@ describe('on a page: his own move lands at once, someone else\'s waits (waitingI
     const d = waitingIn(root(), after, drawn, orHisOwn(new Set()), scrolled)
     expect(d.waiting.size).toBe(0)
     expect(d.landed.get(N)).toBe('now')
+  })
+  it('the page marks card A read (a write of its own, no press of his), then another task\'s card arrives within the window: it waits behind its dot', () => {
+    // Every write the page makes by itself while he reads: a thread's read mark, a letter's read mark, the sweep's start.
+    noteOwnWrite(threadsNamed(`/api/v1/tasks/t-1/threads/${A}`, { ack_answers: [{ id: 'tm-1', at: '2026-12-06T08:00:00.000Z' }] }))
+    noteOwnWrite(threadsNamed('/api/v1/human-inbox/hl-9/read', { read: true }))
+    noteOwnWrite(threadsNamed('/api/v1/org/threads-sweep/start'))
+    noteOwnWrite(answerNames({ since: '2026-12-06T08:00:00.000Z' }))
+    const d = waitingIn(root(), after, drawn, orHisOwn(new Set(), undefined, (id) => letterIn(after, id)), scrolled)
+    expect([...d.waiting.keys()], 'the new card is not taken for his own move').toEqual([N])
+    expect(d.landed.size).toBe(0)
+    // At the very top with the list's own rule the same.
+    expect([...waitingIn(root(), after, drawn, orHisOwn(new Set())).waiting.keys()]).toEqual([N])
   })
   it('his write to another card frees only that one; a write long answered frees none', () => {
     noteOwnWrite([A])

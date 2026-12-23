@@ -24,8 +24,10 @@ describe('his writes to a thread are known in one place', () => {
     const start = client.indexOf('async function request<T>(')
     const body = client.slice(start, client.indexOf('\n}\n', start))
     expect(body).toContain('threadsNamed(path, body)')
-    expect(body.match(/noteOwnWrite\(own\)/g) ?? []).toHaveLength(2)
-    expect(body).toContain('finally')
+    // As it is sent: the threads it names. As it is answered: those, and for a list write the threads its answer names.
+    expect(body).toContain('noteOwnWrite(own);')
+    expect(body).toContain('finally { noteOwnWrite(list ? [...own, ...answerNames(answer)] : own); }')
+    expect(body).toContain('const list = his && isListWrite(path);')
   })
   it('every write helper of the client goes through it', () => {
     for (const [name, method] of [['apiPost', 'POST'], ['apiPatch', 'PATCH'], ['apiPut', 'PUT'], ['apiDelete', 'DELETE']] as const) {
@@ -51,7 +53,7 @@ describe('his writes to a thread are known in one place', () => {
   })
   it('the feed reads them in its one free path', () => {
     const feed = blankComments(read('components/org/useFeedHold.ts'))
-    expect(feed).toContain('waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free), atTop)')
-    expect(feed).toMatch(/orHisOwn = [^\n]*ownMove\(id, now\)/)
+    expect(feed).toContain('waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free, undefined, (id) => letterIn(sections, id)), atTop)')
+    expect(feed).toMatch(/orHisOwn = [^\n]*ownMove\(id, now, letterOf\?\.\(id\)\)/)
   })
 })

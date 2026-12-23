@@ -24,7 +24,7 @@ import { landingOf } from '../../web/src/components/org/useFeedHold'
 import { feedSections } from '../../web/src/components/org/useThreadsHold'
 import { feedItems } from '../../web/src/components/org/FeedDots'
 import fs from 'node:fs'
-import { keptOrder, orderNow } from '../../web/src/components/org/kept-order'
+import { keptOrder } from '../../web/src/components/org/kept-order'
 import { showsNewAtTop } from '../../web/src/components/org/shows-new-at-top'
 import type { FeedHold } from '../../web/src/components/org/useFeedHold'
 
@@ -107,15 +107,15 @@ describe('a card that stays in its section keeps its drawn place within a visit 
   })
 })
 
-describe('one rule for a new card and a card with new content, wherever he is: a drawn card keeps its place for the whole visit, the true order is a new visit\'s (keptOrder, orderNow)', () => {
+describe('one rule for a new card and a card with new content, wherever he is: a drawn card keeps its place for the whole visit, the true order is a new visit\'s (keptOrder)', () => {
   const c = (id: string, at: string) => ({ id, at })
   const ids = (l: readonly { id: string }[]) => l.map((t) => t.id)
   const drawn = ['a', 'b', 'c']
   // c got new content, and n is new: the list (newest first) leads with them.
   const list = [c('n', '5'), c('c', '4'), c('a', '3'), c('b', '2')]
   it('scrolled down or typing: nothing is placed again; new content keeps its card where it was drawn, a new card enters by the order', () => {
-    expect(ids(orderNow(list, drawn, false))).toEqual(['n', 'a', 'b', 'c'])
-    expect(ids(orderNow([c('c', '4'), c('a', '3'), c('b', '2')], drawn, false))).toEqual(['a', 'b', 'c'])
+    expect(ids(keptOrder(list, drawn))).toEqual(['n', 'a', 'b', 'c'])
+    expect(ids(keptOrder([c('c', '4'), c('a', '3'), c('b', '2')], drawn))).toEqual(['a', 'b', 'c'])
   })
   it('a new visit (the list mounted anew, nothing drawn yet): the true order, the card with new content at the top of its section', () => {
     expect(keptOrder(list, undefined)).toBe(list)
@@ -123,11 +123,14 @@ describe('one rule for a new card and a card with new content, wherever he is: a
     // Within the visit the same read moves nothing, at the very top and not typing too.
     expect(ids(keptOrder([c('c', '4'), c('a', '3'), c('b', '2')], drawn))).toEqual(['a', 'b', 'c'])
   })
-  it('wherever he is the shared rule gives the kept order: at the very top and not typing too, the card with new content stays', () => {
+  it('wherever he is the order is the kept one: the shared rule never frees it, and the order has no way to ask', () => {
     const at = [{ atTop: true, typing: false }, { atTop: true, typing: true }, { atTop: false, typing: false }, { atTop: false, typing: true }]
-    expect(at.map((a) => ids(orderNow(list, drawn, showsNewAtTop(a)))[0])).toEqual(['n', 'n', 'n', 'n'])
-    expect(at.map((a) => ids(orderNow(list, drawn, showsNewAtTop(a)))[1])).toEqual(['a', 'a', 'a', 'a'])
-    expect(at.map((a) => ids(orderNow(list, drawn, showsNewAtTop(a))))).toEqual(at.map(() => ['n', 'a', 'b', 'c']))
+    expect(at.map((a) => showsNewAtTop(a))).toEqual([false, false, false, false])
+    // One order whatever the place: keptOrder takes the list and what was drawn, nothing of where he is.
+    expect(keptOrder.length).toBe(2)
+    expect(ids(keptOrder(list, drawn))).toEqual(['n', 'a', 'b', 'c'])
+    const order = fs.readFileSync(`${process.cwd()}/web/src/components/org/kept-order.ts`, 'utf8')
+    expect(order, 'no second order function that could draw the true order within a visit').not.toMatch(/orderNow|free\b/)
   })
   it('the list keeps the order of the visit whoever asks, and keeps no content key of its own', () => {
     const order = fs.readFileSync(`${process.cwd()}/web/src/components/org/kept-order.ts`, 'utf8')

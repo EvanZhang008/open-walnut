@@ -19,8 +19,8 @@ export function fetchSweepOlder(node: string): Promise<SweepOlder> {
   return apiGet<SweepOlder>('/api/v1/org/threads-sweep/older', { node });
 }
 
-/** One batch of older cards marked seen: its id (for the Undo) and how many cards it read. */
-export interface SweepBatch { batch: string; cards: number; answers: number; partial?: boolean }
+/** One batch of older cards marked seen: its id (for the Undo), how many cards it read, and which (`threads`: his own moves, own-thread-writes.ts). */
+export interface SweepBatch { batch: string; cards: number; answers: number; partial?: boolean; threads?: string[] }
 
 export function ackSweepOlder(scope: 'node' | 'all', node: string): Promise<SweepBatch> {
   return apiPost<SweepBatch>('/api/v1/org/threads-sweep/ack-older', scope === 'node' ? { scope, node } : { scope });
@@ -31,7 +31,7 @@ export function ackSweepOlder(scope: 'node' | 'all', node: string): Promise<Swee
  * settled since and it opened again), and those it could not because he or a node closed them, or
  * they moved or merged away since (`gone`). A server that says neither: none.
  */
-export interface SweepUndone { cards: number; answers: number; gone?: number; reopened?: number }
+export interface SweepUndone { cards: number; answers: number; gone?: number; reopened?: number; /** The cards of the batch: his own moves (own-thread-writes.ts). */ threads?: string[] }
 
 /** Takes that batch back; refused once the server no longer keeps it (15 minutes; it is kept across a restart). */
 export function undoSweepOlder(batch: string): Promise<SweepUndone> {

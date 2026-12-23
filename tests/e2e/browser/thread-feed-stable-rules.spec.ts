@@ -27,9 +27,11 @@
  *  - a drawn card keeps its place for the whole visit: new content from another screen places no
  *    card again while he types, on his return to the window, between the press that leaves his
  *    field and its end, after that press has ended, nor at his scroll down and back to the top;
- *  - R5: his return to the window lands what waits (he scrolled down, typing in no field); while
- *    he types in a card's field his return lands nothing; the end of his typing lands nothing
- *    either (his click on each dot does);
+ *  - a waiting card stays behind its dot until his click, or until its place has left his view: his
+ *    return to the window (the page hidden then shown, the window blurred then focused) lands
+ *    nothing and moves nothing, typing or not; the end of his typing lands nothing either;
+ *  - while he is away the node answers a card he sees that waited on his decision: at his return
+ *    every card he sees stands where it stood and that card is still drawn in its place;
  *  - two cards waiting in two sections (the snoozed list and the in-progress list): two dots;
  *  - a waiting card closed from another screen before it lands: its dot goes, nothing moves;
  *  - a jump to a waiting card (a card's parent button to it): it lands and comes into view.
@@ -171,6 +173,26 @@ async function chatSpot(page: Page, sid: string, box: string): Promise<{ x: numb
   expect(spot, 'a plain spot of the chat beside the list').not.toBeNull()
   return spot!
 }
+/**
+ * He switches away and comes back: the page hidden and the window blurred, `between` (what happens
+ * while he is away), then the page shown and the window focused again.
+ */
+async function awayAndBack(page: Page, between: () => Promise<void> = async () => {}): Promise<void> {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('blur'))
+  })
+  await between()
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    delete (document as unknown as Record<string, unknown>).visibilityState
+    delete (document as unknown as Record<string, unknown>).hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('focus'))
+  })
+}
 async function still(page: Page, box: string, name: string): Promise<void> {
   if (!STILLS) return
   fs.mkdirSync(STILLS, { recursive: true })
@@ -306,7 +328,7 @@ test('R2: a card whose place is in view with nothing below it lands at once, no 
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
 })
 
-test('R5, two sections, a close elsewhere, a jump: what waits lands on his return, never while he types nor at the end of his typing; two dots; a closed one goes; a jump lands it in view', async ({ page, request }) => {
+test('two sections, a close elsewhere, a jump: what waits lands by his click only, never on his return (typing or not) nor at the end of his typing; two dots; a closed one goes; a jump lands it in view', async ({ page, request }) => {
   const node = await taskNode(request, 'Orchard rows')
   // Two open cards, one put aside, two in progress: the snoozed and the in-progress lists both start in view.
   await nodeThread(request, node, 'answered')
@@ -340,9 +362,16 @@ test('R5, two sections, a close elsewhere, a jump: what waits lands on his retur
   // nothing: the same rule, nothing moves while he types.
   const mine = openNow.find((id) => id !== a)!
   const field = page.locator(`${sel(box, mine)} [data-testid="reply-composer"] textarea`).first()
-  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+  // The words he had half typed when the two cards arrived behind their dots: the same words, in the
+  // same field, the caret still in it.
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('Check the stakes after the wind')
+  await page.keyboard.type(' today')
+  await expect(field).toHaveValue('Check the stakes after the wind today')
+  await awayAndBack(page)
   await settled(page, box)
   await expect(field).toBeFocused()
+  await expect(field).toHaveValue('Check the stakes after the wind today')
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(2)
   expect(await page.locator(sel(box, a)).count()).toBe(0)
   expect(await page.locator(sel(box, b)).count()).toBe(0)
@@ -366,8 +395,8 @@ test('R5, two sections, a close elsewhere, a jump: what waits lands on his retur
   await expect(page.locator(`${box} [data-show="hidden"] > [data-testid="org-thread"][data-thread-id="${b}"]`)).toHaveCount(1)
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
   await page.mouse.move(5, 5)
-  // R5: scrolled down and typing in no field, a card waits at its place; his return lands it. A
-  // shorter window, so the list scrolls: the in-progress list starts mid-view.
+  // Scrolled down and typing in no field, a card waits at its place; his return to the window lands
+  // nothing and moves nothing. A shorter window, so the list scrolls: the in-progress list starts mid-view.
   if (!DARK) await page.setViewportSize({ width: 1440, height: 600 })
   await settled(page, box)
   await page.locator(box).evaluate((el) => {
@@ -379,7 +408,20 @@ test('R5, two sections, a close elsewhere, a jump: what waits lands on his retur
   const c = await pending(request, node)
   await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${c}"]`)).toHaveCount(1, { timeout: 15_000 })
   expect(await page.locator(sel(box, c)).count()).toBe(0)
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await settled(page, box)
+  // He switches away and back: every card he sees stands where it stood (read every frame), the dot
+  // still waits and its card is not drawn.
+  const here = await cardIds(page, `${box} [data-testid="org-thread"]:not([data-copy])`)
+  const tops = await topsOf(page, box, here)
+  const away = worstMove(page, box, here, 3_000)
+  await awayAndBack(page)
+  expect(await away, 'his return to the window moves no card').toBeLessThanOrEqual(TOLERANCE)
+  await settled(page, box)
+  await expect(page.locator(`${box} ${HELD_DOT}[data-ids*="${c}"]`), 'the dot still waits after his return').toHaveCount(1)
+  expect(await page.locator(sel(box, c)).count(), 'his return draws no waiting card').toBe(0)
+  ;(await topsOf(page, box, here)).forEach((y, k) => expect(Math.abs(y - tops[k]!), `card ${here[k]} after his return`).toBeLessThanOrEqual(1))
+  // His click lands it.
+  await page.locator(`${box} ${HELD_DOT}[data-ids*="${c}"]`).click()
   await expect(page.locator(sel(box, c))).toHaveCount(1)
   await expect(page.locator(`${box} ${HELD_DOT}`)).toHaveCount(0)
   // The tall window again, and he types again in his card: the cases below have him typing.
@@ -749,6 +791,77 @@ test('after his Send in the card he wrote in, at the very top: the next new card
   needsMade.push(fresh)
   await still(page, box, 'after-own-send-new-card-top-dot')
 })
+
+// The tester's finding on the live build (2026-12-23): while he is away the node answers a card in
+// his view that waited on his decision, so it leaves Needs you; at his return the card vanished from
+// its place and the next card moved up into it. By the rule nothing he sees moves at his return and
+// the card stays drawn in its place (greyed, saying where it went) until he clears it.
+// OPEN (2026-12-23): red, so it does not run. Measured here mid-list: the card below went up 315 px,
+// and the same with the page never hidden (the pointer away from the list, no focus in it), so in
+// this setup the node's move leaves no greyed copy at all. Keeping a card another's write took out
+// of its group is the stays' work (leave-motion.ts, leave-motion-stay.ts, stay-clock.ts,
+// useAckStay.tsx), which another change owns; this case is its guard once that holds.
+for (const where of ['mid-list', 'at the very top'] as const) {
+  // skip: 2026-12-23 the answered card is not held in its place yet: that is the stays' fix (useAckStay.tsx, leave-motion.ts), in work
+  test.fixme(`while he is away the node answers a card he sees that waited on his decision, ${where}: at his return every card he sees stands where it stood and that card is still in its place`, async ({ page, request }) => {
+    for (const id of needsMade.splice(0)) await ackHim(request, lead, id)
+    // Two cards that wait on his decision (the newer one is drawn first): the lower one is answered
+    // while he is away, a card above it and cards below it in view.
+    // Cards below them, so the list is longer than its view whichever cases ran before.
+    for (let i = 0; i < 4; i++) await nodeThread(request, lead, 'answered')
+    const answered = await nodeThread(request, lead, 'needs')
+    const upper = await nodeThread(request, lead, 'needs')
+    needsMade.push(upper, answered)
+    await isolateUiPrefs(page)
+    await pinPageFlags(page, [...FLAGS, 'threads_ack_stays'])
+    await keepSocket(page)
+    await call(request, 'patch', `/api/tasks/${lead.task}`, { threads_only: true })
+    await seedColumns(page, [lead.sid])
+    await loadHome(page)
+    const box = '[data-testid="threads-only-view"]'
+    await expect(page.locator(sel(box, answered))).toBeVisible({ timeout: 30_000 })
+    await settled(page, box)
+    if (where === 'mid-list') {
+      // The answered card's head a little below the view's top: scrolled, cards above and below it in view.
+      await page.locator(box).evaluate((el, id) => {
+        const card = el.querySelector(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)!
+        el.scrollTop += card.getBoundingClientRect().top - (el.getBoundingClientRect().top + 60)
+      }, answered)
+      await settled(page, box)
+      expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeGreaterThan(1)
+    } else {
+      await page.locator(box).evaluate((el) => { el.scrollTop = 0 })
+      await settled(page, box)
+      expect(await page.locator(box).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+    }
+    await page.mouse.move(5, 5)
+    const shown = await inView(page, box)
+    expect(shown).toContain(answered)
+    expect(shown.length).toBeGreaterThan(1)
+    const before = await topsOf(page, box, shown)
+    // Any drawing of the card, its greyed copy included: where the thread's row stands.
+    const rowTop = () => page.evaluate(({ box, id }) => {
+      const rows = [...document.querySelectorAll(`${box} [data-thread-id="${id}"]`)].filter((e) => e.getClientRects().length > 0 && !e.closest('[data-group="read"], [data-group="working"], [data-group="waiting"], [data-group="done"]'))
+      return rows.length ? rows[0]!.getBoundingClientRect().top : null
+    }, { box, id: answered })
+    const top0 = await rowTop()
+    expect(top0).not.toBeNull()
+    await awayAndBack(page, async () => {
+      await call(request, 'patch', `/api/v1/tasks/${lead.task}/threads/${answered}`, { reply: longReply(77, 3), state: 'answered' }, lead.sid)
+      await page.waitForTimeout(1_500)
+    })
+    await settled(page, box)
+    const others = shown.filter((id) => id !== answered)
+    const after = await topsOf(page, box, others)
+    after.forEach((y, k) => expect(Math.abs(y - before[shown.indexOf(others[k]!)]!), `card ${others[k]} at his return`).toBeLessThanOrEqual(1))
+    const top1 = await rowTop()
+    expect(top1, 'the answered card is still drawn in its place').not.toBeNull()
+    expect(Math.abs(top1! - top0!)).toBeLessThanOrEqual(1)
+    needsMade.splice(needsMade.indexOf(answered), 1)
+    await ackHim(request, lead, answered).catch(() => undefined)
+    await still(page, box, `away-answered-${where === 'mid-list' ? 'mid' : 'top'}`)
+  })
+}
 
 test('R3, at the very top with the pointer on the second card: the first card growing as it is written moves nothing; a new card then moves nothing either and shows the top dot', async ({ page, request }) => {
   for (const id of needsMade.splice(0)) await ackHim(request, lead, id)

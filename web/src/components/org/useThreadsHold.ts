@@ -24,9 +24,9 @@
  * thread-view.ts orderedForHim) when the list is drawn anew (a new visit), and within a visit every card
  * keeps the place it was drawn at, new content or not (kept-order.ts); the scroll keeper holds the card he reads, else
  * the card at the top of the view, at the very top too and wherever the pointer is (useScrollAnchor
- * `still`), but that at the very top, typing in no field, a card that enters or is placed again
- * above is let in and drawn in view (shows-new-at-top.ts, useScrollAnchor `topFree`); and a card that would land among the cards in view waits at its place behind a dot
- * (useFeedHold.ts, FeedDots.tsx).
+ * `still`); the rule that let a card in at the very top (shows-new-at-top.ts, useScrollAnchor `topFree`)
+ * answers no since 2026-12-23, so nothing is let in; and a card that would land among the cards in view waits at its place behind a dot
+ * until his click (useFeedHold.ts, FeedDots.tsx).
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, type FocusEvent, type PointerEvent, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
@@ -266,9 +266,9 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   }, []);
   // A card folded by its × (or opened by Show) is drawn again in its own group: still his row.
   // A card he reads, cut by the list's top edge, holds the part of it he looks at (2026-12-13): THREAD_CARD_PARTS.
-  // With `stable`, at the very top with no field being typed in, the list may show new things at its
-  // top (shows-new-at-top.ts, the rule the feed reads too): the keeper lets in a card that entered or
-  // was placed again above the row it holds, and holds through every change of size as ever.
+  // With `stable` the keeper asks the list's one rule (shows-new-at-top.ts, which the feed reads too)
+  // whether a card that entered above the row it holds is let in: the rule answers no, so it holds
+  // through every change above, a card entering as a change of size.
   const topFree = feedOf?.never ? undefined : top.free;
   useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree);
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.

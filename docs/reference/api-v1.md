@@ -1475,7 +1475,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   every node ran past its 8 s (or the caller's `x-walnut-answer-by`): `all` counts what was read.
   `400 bad_request` with no `node`, `404` for an unknown task, `409 not_org_node` for a task that
   keeps no Threads.
-  `POST .../ack-older { scope: "node" | "all", node? }` answers `{ batch, cards, answers, by }`: it
+  `POST .../ack-older { scope: "node" | "all", node? }` answers `{ batch, cards, answers, by, threads }` (`threads`: the ids of the cards it read): it
   marks exactly those words read (each answer's read mark, each node entry's, as `ack_answers`
   names them) on the cards of that node's view (`node` required) or of every node. It closes no
   thread itself, changes no thread's state, never reads a word written at or after `since`, and
@@ -1486,7 +1486,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   that are his own to read. `cards` and `answers` count what it
   changed; `partial: true` when it stopped at its deadline with cards left. `409 sweep_off` with
   the experiment off or no moment recorded.
-  `POST .../undo { batch }` answers `{ cards, answers, gone, reopened, by }`: every mark of that batch
+  `POST .../undo { batch }` answers `{ cards, answers, gone, reopened, by, threads }` (`threads`: the ids of the batch's cards): every mark of that batch
   goes back where it still stands as the batch left it. A card of the batch that Walnut closed as
   settled since is opened again first and comes back unread with the rest: it is in `cards`, and
   `reopened` (additive, 2026-12-15) says how many of `cards` were. `gone` (additive, 2026-12-15):

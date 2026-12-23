@@ -4,8 +4,11 @@
  *
  *   POST /api/v1/org/threads-sweep/start                              -> { since: <ISO> | null }
  *   GET  /api/v1/org/threads-sweep/older?node=<task id>               -> { since, node, all, partial? }
- *   POST /api/v1/org/threads-sweep/ack-older  { scope: 'node' | 'all', node? } -> { batch, cards, answers, by, partial? }
- *   POST /api/v1/org/threads-sweep/undo       { batch }               -> { cards, answers, gone, reopened, by }
+ *   POST /api/v1/org/threads-sweep/ack-older  { scope: 'node' | 'all', node? } -> { batch, cards, answers, by, threads, partial? }
+ *   POST /api/v1/org/threads-sweep/undo       { batch }               -> { cards, answers, gone, reopened, by, threads }
+ *
+ * `threads`: the ids of the cards the write read or took back, so the page that sent it treats those
+ * moves, and no other card's, as its own (web/src/api/own-thread-writes.ts answerNames).
  *
  * The moment is kept in config.yaml beside the switch (`experimental_on.threads_sweep`) and follows
  * it (core/org/thread-sweep-moment.ts): recorded by the write that turns the switch on, taken off by
@@ -199,7 +202,8 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, r
   // Kept on disk before the answer goes: the Undo he is offered works across a restart.
   await keepSweepBatch({ id: batch, at: Date.now(), by, read })
   log.task.info('threads sweep: older cards acknowledged', { batch, scope: b.scope, ...(node ? { taskId: node } : {}), since, cards: read.length, answers, by, ...(partial ? { partial: true } : {}) })
-  res.json({ batch, cards: read.length, answers, by, ...(partial ? { partial: true } : {}) })
+  // `threads`: the cards this batch read, so the page that sent it knows which moves are its own.
+  res.json({ batch, cards: read.length, answers, by, threads: [...new Set(read.map((r) => r.thread))], ...(partial ? { partial: true } : {}) })
 }))
 
 orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) => {
@@ -208,7 +212,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
   primaryOnly()
   const { by } = await callerOf(req)
   const out = await oneSweepUndo(id.trim(), () => undoBatch(id.trim(), by))
-  log.task.info('threads sweep: older cards taken back', { batch: id.trim(), ...out })
+  log.task.info('threads sweep: older cards taken back', { batch: id.trim(), cards: out.cards, answers: out.answers, gone: out.gone, reopened: out.reopened, by: out.by })
   res.json(out)
 }))
 
@@ -217,7 +221,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
  * written (leaveSweepBatch), so a try cut off part way (a restart, a failed write) is finished by the
  * next one; a row tried twice changes nothing the second time.
  */
-async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['by']): Promise<{ cards: number; answers: number; gone: number; reopened: number; by: typeof by }> {
+async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['by']): Promise<{ cards: number; answers: number; gone: number; reopened: number; by: typeof by; threads: string[] }> {
   // A passing failure reading the kept batches (their lock held) is no 410: the Undo stays offered.
   const found = await findSweepBatch(id).catch((err: unknown) => {
     log.task.warn('threads sweep: the kept batches could not be read for an Undo', { batch: id, error: err instanceof Error ? err.message : String(err) })
@@ -252,6 +256,7 @@ async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['b
   // Taken out once, when the last node is written (also a batch that read no card): a try cut off before
   // here leaves it whole. Not taken out: a later Undo writes the rows again, which changes nothing of them.
   await leaveSweepBatch(batch.id, []).catch((e: unknown) => log.task.warn('threads sweep: a batch taken back could not be taken out of the kept ones', { batch: batch.id, error: e instanceof Error ? e.message : String(e) }))
-  return { cards, answers, gone, reopened, by }
+  // `threads`: the cards of the batch, so the page that sent the Undo knows which moves are its own.
+  return { cards, answers, gone, reopened, by, threads: [...new Set(batch.read.map((r) => r.thread))] }
 }
 

@@ -10,7 +10,7 @@
  *    moved 4 px; at the very top a new card pushed away the card he was talking to, and the card he
  *    had just written in went over the card above it when its answer was written, 261 px);
  *  - a card entering a section is placed after the last kept card the order puts before it, first
- *    when none is, and is held there by the feed's rules (useFeedHold.ts R1 to R5): behind a dot
+ *    when none is, and is held there by the feed's rules (useFeedHold.ts R1 to R4): behind a dot
  *    when it would land among the cards he sees, drawn at once when its place is out of his view.
  * The list's true order (newest change first, core/org/thread-view.ts orderedForHim) is what a new
  * visit draws: the list mounted again (the view opened again, another task, a reload).
@@ -36,14 +36,6 @@ export function keptOrder<T extends { id: string }>(list: readonly T[], drawn: r
   const out = [...(after.get(null) ?? [])];
   for (const k of kept) out.push(k, ...(after.get(k.id) ?? []));
   return out.every((t, i) => t === list[i]) ? list : out;
-}
-
-/**
- * The order a section is drawn in now: its true order while `free` (he is at the very top and not
- * typing, or he just came back), else the order this visit drew it in (keptOrder). Pure.
- */
-export function orderNow<T extends { id: string }>(list: readonly T[], drawn: readonly string[] | undefined, free: boolean): readonly T[] {
-  return free ? list : keptOrder(list, drawn);
 }
 
 /**
