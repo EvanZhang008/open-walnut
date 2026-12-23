@@ -343,11 +343,11 @@
     ".tdp .notes-editor .ProseMirror > :first-child"
   ],
   "styles/thread-ack-stay.css": [
-    ".org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
-    ".org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
+    ".org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *))",
+    ".org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *))",
     ":is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label *:not(.thread-ack-stay-key)",
-    "[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))",
-    "[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *))"
+    "[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *))",
+    "[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *))"
   ],
   "styles/thread-card-boxes.css": [
     ".org-thread-box .org-thread-summary .markdown-body > :first-child",
