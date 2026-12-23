@@ -106,7 +106,8 @@ const RULES: readonly PathRule[] = [
 
   // Triggers, scripts and instructions Walnut runs or hands to an agent.
   {
-    id: 'cron-home-places', stores: ['cron-jobs'], file: 'cron-jobs.json', root: 'home', rule: 'rewrite',
+    // The steps file is empty by then: the promotion puts what waits in it into cron-jobs.json first (promote.ts).
+    id: 'cron-home-places', stores: ['cron-jobs', 'cron-steps'], file: ['cron-jobs.json', 'cron-jobs.steps.jsonl'], root: 'home', rule: 'rewrite',
     why: `a trigger's check script or a routine's folder in the home: ${IN_HOME}; but a check that runs on another machine (a host's row) names that machine's own places, its old paths stay (check-hosts.ts)`,
     exceptObjects: { at: 'jobs[].check', test: (check) => !isLocalCheckHost(check.host) },
   },
@@ -116,8 +117,8 @@ const RULES: readonly PathRule[] = [
     root: 'home', rule: 'rewrite', why: `a script, a plugin's data or an agent's instructions: ${IN_HOME}`,
   },
   {
-    id: 'runnable-machine-places', stores: ['cron-jobs', 'triggers', 'hooks', 'actions', 'commands', 'skills', 'claude-md', 'ask-walnut-launch', 'plugins', 'plugin-data', 'plugin-files', 'plugin-registry'],
-    file: ['cron-jobs.json', 'triggers/**', 'hooks/**', 'actions/**', 'commands/**', 'skills/**', 'CLAUDE.md', 'ask-walnut-launch.json', 'plugins/**', 'plugin-data/**', 'plugin-files/**', 'plugin-registry.json'],
+    id: 'runnable-machine-places', stores: ['cron-jobs', 'cron-steps', 'triggers', 'hooks', 'actions', 'commands', 'skills', 'claude-md', 'ask-walnut-launch', 'plugins', 'plugin-data', 'plugin-files', 'plugin-registry'],
+    file: ['cron-jobs.json', 'cron-jobs.steps.jsonl', 'triggers/**', 'hooks/**', 'actions/**', 'commands/**', 'skills/**', 'CLAUDE.md', 'ask-walnut-launch.json', 'plugins/**', 'plugin-data/**', 'plugin-files/**', 'plugin-registry.json'],
     rule: 'keep', why: HOST_PLACE,
   },
 

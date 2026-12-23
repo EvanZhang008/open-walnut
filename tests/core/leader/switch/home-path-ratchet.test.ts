@@ -12,6 +12,7 @@
  *     store is red here until someone decides what its paths do.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -91,6 +92,9 @@ async function seed(): Promise<void> {
   recordApplied({ hostKey: 'host-x', home: `${A}/.open-walnut-former`, opId: 'op-2' }, { outcome: 'applied', status: 200, body: '{}' })
   // Triggers, scripts, plugins (in the writers' shapes: src/core/cron/store.ts persist(), agents' scripts).
   put('cron-jobs.json', JSON.stringify({ version: 1, jobs: [{ id: 'j1', name: 'watch', check: { run: `bash ${H}/triggers/t1/check.sh`, cwd: `${A}/code/proj` } }] }, null, 2))
+  // A trigger that waits beside it (cron/definition-steps.ts), as an old leader that died left it.
+  const cronBase = createHash('sha1').update(fs.readFileSync(path.join(H, 'cron-jobs.json'))).digest('hex')
+  put('cron-jobs.steps.jsonl', `${JSON.stringify({ v: 1, base: cronBase, n: 1, at: 1, del: [], set: [{ id: 'j2', name: 'waiting', check: { run: `bash ${H}/triggers/t2/check.sh`, cwd: `${A}/code/proj` } }] })}\n`)
   put('triggers/t1/check.sh', `#!/bin/sh\ncat ${H}/notes/watch.md\ncd ${A}/code/proj\n`)
   put('hooks/pre.sh', `#!/bin/sh\nexec ${H}/hooks/lib.sh\n`)
   put('actions/deploy.json', JSON.stringify({ run: `${H}/actions/deploy.sh` }))
@@ -199,6 +203,8 @@ describe('old-machine paths in a promoted home', () => {
     } finally { tdb.close() }
     const cron = JSON.parse(fs.readFileSync(path.join(newHome, 'cron-jobs.json'), 'utf8'))
     expect(cron.jobs[0].check).toEqual({ run: `bash ${newHome}/triggers/t1/check.sh`, cwd: `${OLD_ACCOUNT}/code/proj` })
+    expect(cron.jobs[1]).toEqual({ id: 'j2', name: 'waiting', check: { run: `bash ${newHome}/triggers/t2/check.sh`, cwd: `${OLD_ACCOUNT}/code/proj` } })
+    expect(fs.readFileSync(path.join(newHome, 'cron-jobs.steps.jsonl'), 'utf8')).toBe('')
     expect(fs.readFileSync(path.join(newHome, 'triggers/t1/check.sh'), 'utf8')).toBe(`#!/bin/sh\ncat ${newHome}/notes/watch.md\ncd ${OLD_ACCOUNT}/code/proj\n`)
     const ledger = new Database(path.join(newHome, 'cache', 'applied-ops.sqlite'), { readonly: true })
     try {

@@ -92,6 +92,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/conversation-bodies/` | rebuildable | no | A follower's copy of conversation bodies |
 | `~/.open-walnut/ask-walnut-launch.json` | leader-data | no | Model and effort last picked for an Ask Walnut session |
 | `~/.open-walnut/cron-jobs.json` | leader-data | no | Schedules and triggers: their definitions |
+| `~/.open-walnut/cron-jobs.steps.jsonl` | leader-data | no | Schedules and triggers: the changes not yet written into cron-jobs.json |
 | `~/.open-walnut/cron-state.json` | leader-data | no | Schedules and triggers: next run times and last results |
 | `~/.open-walnut/cron-audit.json` | leader-data | no | Triggers: the history of their recent checks and fires |
 | `~/.open-walnut/routine-state/` | leader-data | no | What each watcher already saw and acted on |

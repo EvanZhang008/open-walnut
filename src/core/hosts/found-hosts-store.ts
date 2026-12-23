@@ -19,6 +19,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { CRON_FILE, WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
+import { readCronDefinitions } from '../cron/definition-steps.js'
 import type { DiscoveredHost } from '../ssh-config-scanner.js'
 import {
   addFoundTarget, decideFoundHost, followScan, foundTargetTaken, isFoundHostAnswer, knownFoundTargets, recordScanIfSame, withFoundHostAnswer,
@@ -170,7 +171,7 @@ export async function readFoundHostFacts(): Promise<FoundHostFacts> {
  */
 async function routineHosts(): Promise<Set<string>> {
   let raw: unknown
-  try { raw = JSON.parse(await fs.readFile(CRON_FILE, 'utf8')) } catch (err) {
+  try { raw = await readCronDefinitions(CRON_FILE) } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return new Set()
     throw err
   }

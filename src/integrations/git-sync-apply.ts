@@ -62,6 +62,8 @@ export interface ApplyRequest {
   target: string;
   /** Machine-local paths (config.yaml, secrets/, ...): one on disk is never replaced or removed by a pull. */
   isMachineLocal?: (file: string) => boolean;
+  /** Paths whose store holds writes beside the file that are not in it yet: one is a write since the last commit. Synchronous, asked in the last look. */
+  hasWaitingWrites?: (file: string) => boolean;
 }
 
 export type ApplyOutcome =
@@ -354,7 +356,7 @@ async function applyHeld(git: ApplyGit, req: ApplyRequest, gitDir: string, lock:
     for (const op of plan.ops) {
       let below = false;
       for (let d = path.posix.dirname(op.path); !below && d !== '.'; d = path.posix.dirname(d)) below = planned.has(d);
-      if (!below && !planned.has(op.path) && !stateIs(at(op.path), op.before)) {
+      if (req.hasWaitingWrites?.(op.path) || (!below && !planned.has(op.path) && !stateIs(at(op.path), op.before))) {
         return { status: 'deferred', reason: 'dirty', files: [op.path] };
       }
       planned.add(op.path);

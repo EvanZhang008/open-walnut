@@ -29,6 +29,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { CRON_JOBS_FILE, readCronDefinitionsSync } from '../../cron/definition-steps-file.js'
 import type { OpEntry, PermitRecord } from '../permit/types.js'
 import { LEADER_SWITCH_MARKER_REL } from '../../../lib/leader-home-gate.js'
 import { writeDurableJson } from '../../../lib/durable-json.js'
@@ -461,8 +462,9 @@ export function leaderOpsView(home: string): { unresolvedOps: OpEntry[]; trigger
 
 /** The ids of this home's routines and triggers (cron-jobs.json), empty when it cannot be read. */
 function routineIdsIn(home: string): Set<string> {
-  const r = readJson<{ jobs?: Array<{ id?: unknown }> }>(path.join(home, 'cron-jobs.json'))
-  return new Set((Array.isArray(r?.jobs) ? r!.jobs : []).flatMap((j) => (typeof j?.id === 'string' ? [j.id] : [])))
+  let jobs: unknown
+  try { jobs = (readCronDefinitionsSync(path.join(home, CRON_JOBS_FILE)) as { jobs?: unknown } | null)?.jobs } catch { /* none, or unreadable */ }
+  return new Set((Array.isArray(jobs) ? jobs as Array<{ id?: unknown } | null> : []).flatMap((j) => (typeof j?.id === 'string' ? [j.id] : [])))
 }
 
 /** One line per outcome of the ops delivered again here (leaderOpsView), in words. */

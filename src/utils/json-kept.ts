@@ -21,7 +21,7 @@
  * readers are proven never to change what they get (org/threads-store.ts readThreads).
  */
 import fs from 'node:fs/promises';
-import { readJsonFile } from './fs.js';
+import { readJsonFile, readJsonFileAndText } from './fs.js';
 import { registerMemoryHolder } from '../core/observability/memory-ledger.js';
 
 interface Kept { stamp: string; value: unknown; chars: number; timer?: ReturnType<typeof setTimeout> }
@@ -74,7 +74,7 @@ export async function keptStampOf(filePath: string): Promise<string | null> {
 // round (core/host-slice-inputs.ts).
 const stampOf = keptStampOf;
 
-function deepFreeze<T>(v: T): T {
+export function deepFreeze<T>(v: T): T {
   if (v && typeof v === 'object' && !Object.isFrozen(v)) {
     Object.freeze(v);
     for (const k of Object.keys(v)) deepFreeze((v as Record<string, unknown>)[k]);
@@ -99,13 +99,14 @@ const shapedKept = new Map<string, Kept>();
  * readJsonFileKept for a store whose value is the file reshaped (`shape` on the parsed JSON, or on
  * `fallback` for a missing file), shared and NOT frozen: `shape` may change the parsed JSON in place,
  * and the store's own readers are proven never to change what they get (the store says how).
+ * `shape` also gets the text that was parsed: null for the fallback and for a self-healed copy.
  */
-export async function readJsonFileShaped<T>(filePath: string, fallback: unknown, shape: (raw: unknown) => T, options: KeptReadOptions = {}): Promise<T> {
+export async function readJsonFileShaped<T>(filePath: string, fallback: unknown, shape: (raw: unknown, text: string | null) => T, options: KeptReadOptions = {}): Promise<T> {
   return keptRead(shapedKept, filePath, fallback, shape, options);
 }
 
 async function keptRead<T>(
-  store: Map<string, Kept>, filePath: string, fallback: unknown, finish: (raw: unknown) => T, options: KeptReadOptions, finishFailed = finish,
+  store: Map<string, Kept>, filePath: string, fallback: unknown, finish: (raw: unknown, text: string | null) => T, options: KeptReadOptions, finishFailed = finish,
 ): Promise<T> {
   const stamp = await stampOf(filePath);
   const hit = store.get(filePath);
@@ -133,20 +134,20 @@ async function keptRead<T>(
 const inflight = new Map<Map<string, Kept>, Map<string, { stamp: string; read: Promise<{ value: unknown; kept: boolean }> }>>();
 
 async function parseKept<T>(
-  store: Map<string, Kept>, filePath: string, stamp: string | null, fallback: unknown, finish: (raw: unknown) => T, options: KeptReadOptions, finishFailed: (raw: unknown) => T,
+  store: Map<string, Kept>, filePath: string, stamp: string | null, fallback: unknown, finish: (raw: unknown, text: string | null) => T, options: KeptReadOptions, finishFailed: (raw: unknown, text: string | null) => T,
 ): Promise<{ value: T; kept: boolean }> {
-  let read: unknown;
+  let read: { value: unknown; text: string | null };
   try {
     // Throw on a failed read whatever the caller asked: a fallback for a file that exists and
     // could not be read is never kept (a missing file is still the fallback, kept as 'none').
-    read = await readJsonFile<unknown>(filePath, fallback, { readErrors: 'throw' });
+    read = await readJsonFileAndText<unknown>(filePath, fallback, { readErrors: 'throw' });
   } catch (err) {
     drop(store, filePath);
     if (options.readErrors === 'throw' || (err instanceof Error && err.message.startsWith('Failed to parse'))) throw err;
     // Logs it and answers the fallback, as before.
-    return { value: finishFailed(await readJsonFile<unknown>(filePath, fallback, { readErrors: options.readErrors })), kept: false };
+    return { value: finishFailed(await readJsonFile<unknown>(filePath, fallback, { readErrors: options.readErrors }), null), kept: false };
   }
-  const value = finish(read);
+  const value = finish(read.value, read.text);
   // Stamped before the read: a write during it changes the stamp, so the next read parses again.
   drop(store, filePath);
   if (stamp !== null) {

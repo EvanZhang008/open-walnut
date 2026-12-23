@@ -23,7 +23,8 @@
 import path from 'node:path'
 import { CRON_FILE } from '../../../constants.js'
 import { readJsonFileKept } from '../../../utils/json-kept.js'
-import type { CronJob, CronJobState, CronStateFile, CronStoreFile } from '../../cron/types.js'
+import { readCronDefinitionsKept } from '../../cron/definition-steps.js'
+import type { CronJob, CronJobState, CronStateFile } from '../../cron/types.js'
 import { sha12 } from '../kind.js'
 import { onStoreWrite } from '../store-writes.js'
 import { findSecrets, type SecretFinding } from '../config-allowlist.js'
@@ -79,7 +80,8 @@ let lastRows = new Map<string, { job: object; status: string; row: RoutineRow; f
 /** The Mac's routine rows from its two files (tests point it at a Mac dir of their own). */
 export async function readRoutineRows(jobsPath = CRON_FILE, statePath = stateFile()): Promise<RoutineRow[]> {
   // The definitions change a few times an hour: kept (frozen, shared) while the file is unchanged.
-  const store = await readJsonFileKept<CronStoreFile>(jobsPath, { version: 2, jobs: [] }, { readErrors: 'throw' })
+  // With what waits beside the file (cron/definition-steps.ts): this read follows each write at once.
+  const store = await readCronDefinitionsKept(jobsPath)
   if (!store || !Array.isArray(store.jobs)) throw new Error('cron-jobs.json has no jobs list')
   let states: Record<string, CronJobState> = {}
   try {

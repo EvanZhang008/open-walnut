@@ -287,7 +287,7 @@ export async function readJsonFile<T>(filePath: string, fallback: T, options: { 
 }
 
 /** readJsonFile, with the text it parsed: null when the value is the fallback or a self-healed copy. */
-async function readJsonFileAndText<T>(
+export async function readJsonFileAndText<T>(
   filePath: string, fallback: T, options: { readErrors?: 'fallback' | 'throw' } = {},
 ): Promise<{ value: T; text: string | null }> {
   let content: string;

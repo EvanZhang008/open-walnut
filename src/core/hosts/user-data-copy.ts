@@ -48,7 +48,7 @@ const DATA_HOST = '__local__'
 export const DATA_HOME_FILES: readonly string[] = [
   // The pre-SQLite session store of a data home (not a session daemon's registry of that name).
   'sessions.json', 'session-message-queue.json', 'session-saved-messages.json', 'session-requests.json',
-  'hint-registry-since.json', 'session-audit.jsonl', 'chat-history.json', 'notifications.json', 'cron-jobs.json',
+  'hint-registry-since.json', 'session-audit.jsonl', 'chat-history.json', 'notifications.json', 'cron-jobs.json', 'cron-jobs.steps.jsonl',
   'host-exec-grants.json', 'subagent-runs.json', 'subagents-open.json', 'subtask-notices-held.json',
   'source-task-claims.json', 'status-check-told.json', 'locked-notes-key-backup.json',
 ]

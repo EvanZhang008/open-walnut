@@ -6,6 +6,7 @@
  * routine write answers needs_leader. Real files, real route, real follower.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -129,6 +130,35 @@ describe('a host replica keeps the routines copy', () => {
     const from = h.calls.length
     expect(await round()).toMatchObject({ action: 'synced', sent: 0 })
     expect(stepsSince(h.calls, from)).toEqual(['sync:routines'])
+  })
+
+  it('a trigger the engine wrote beside the file (cron/definition-steps.ts) is copied at once, and so is its removal', async () => {
+    const big = Array.from({ length: 40 }, (_, i) => job(i, { payload: { kind: 'systemEvent', text: 'd'.repeat(3_000) } }))
+    await writeMac(big, Object.fromEntries(big.map((j, i) => [j.id, state(i)])))
+    setReplica(false)
+    const service = await macCronService(() => 50_000)
+    await service.list({ includeDisabled: true }) // the older file is written in today's shape
+    const trig = await service.add(TRIGGER as never)
+    expect(fs.readFileSync(path.join(macDir, 'cron-jobs.json'), 'utf8')).not.toContain(trig.id)
+    setReplica(true)
+    expect(await round()).toMatchObject({ action: 'synced', entries: 41 })
+    expect((await readRoutinesCopy({ includeDisabled: true }))!.map((j) => j.id)).toContain(trig.id)
+    setReplica(false)
+    await service.remove(trig.id)
+    setReplica(true)
+    expect(await round()).toMatchObject({ action: 'synced', entries: 40 })
+    expect((await readRoutinesCopy({ includeDisabled: true }))!.map((j) => j.id)).not.toContain(trig.id)
+  })
+
+  it('steps this home kept from when it led are read once and ended by the first round', async () => {
+    const raw = JSON.stringify({ version: 2, jobs: [job(1)] })
+    fs.writeFileSync(CRON_FILE, raw)
+    const steps = path.join(path.dirname(CRON_FILE), 'cron-jobs.steps.jsonl')
+    fs.writeFileSync(steps, `${JSON.stringify({ v: 1, base: createHash('sha1').update(raw).digest('hex'), n: 1, at: 1, del: [], set: [job(99)] })}\n`)
+    expect((await readRoutinesCopy({ includeDisabled: true }))!.map((j) => j.id).sort()).toEqual([job(1).id, job(99).id])
+    expect(await round()).toMatchObject({ action: 'synced', entries: 8 })
+    expect(fs.readFileSync(steps, 'utf8')).toBe('')
+    expect((await readRoutinesCopy({ includeDisabled: true }))!.map((j) => j.id).sort()).toEqual(Array.from({ length: 8 }, (_, i) => job(i).id))
   })
 
   it('a running mark or a last-check write moves no row; a finished run is one row', async () => {

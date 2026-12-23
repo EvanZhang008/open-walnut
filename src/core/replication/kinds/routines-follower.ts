@@ -13,6 +13,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { CRON_FILE } from '../../../constants.js'
 import { log } from '../../../logging/index.js'
+import { readCronDefinitions, removeCronDefinitions, replaceCronWhole } from '../../cron/definition-steps.js'
 import type { CronJob, CronJobState } from '../../cron/types.js'
 import { createRowSetFollower, serialChain, writeCopyFile, type RowSetFollower } from '../kind-follower.js'
 import { copyKindHeld, copyPath, copyRefusal, markCopyOff } from './gate.js'
@@ -25,7 +26,7 @@ const statesFile = () => copyPath(path.join(path.dirname(CRON_FILE), 'cron-state
 
 async function readJobs(): Promise<CopiedJob[]> {
   try {
-    const raw = JSON.parse(await fsp.readFile(jobsFile(), 'utf8')) as { jobs?: unknown }
+    const raw = await readCronDefinitions(jobsFile()) as { jobs?: unknown }
     return Array.isArray(raw?.jobs) ? raw.jobs.filter((j): j is CopiedJob => !!j && typeof j === 'object' && typeof (j as { id?: unknown }).id === 'string') : []
   } catch { return [] }
 }
@@ -86,7 +87,8 @@ export function routinesFollower(): RowSetFollower {
       }
       const kept: Record<string, Partial<CronJobState>> = {}
       for (const j of listed) kept[j.id] = states[j.id] ?? {}
-      await writeCopyFile(jobsFile(), { version: 2, jobs: listed })
+      // This home may have led before: the steps its engine left are in `listed` (readJobs) and end here.
+      await replaceCronWhole(jobsFile(), null, () => writeCopyFile(jobsFile(), { version: 2, jobs: listed }))
       await writeCopyFile(statesFile(), { version: 1, states: kept })
       return { skipped }
     },
@@ -94,7 +96,7 @@ export function routinesFollower(): RowSetFollower {
     changed: () => {},
     purge: async () => {
       const removed = (await readJobs()).length
-      await fsp.rm(jobsFile(), { force: true })
+      await removeCronDefinitions(jobsFile())
       await fsp.rm(statesFile(), { force: true })
       await markCopyOff('routines')
       io.reset()

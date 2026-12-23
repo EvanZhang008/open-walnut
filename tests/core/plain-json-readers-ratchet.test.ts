@@ -42,7 +42,7 @@ const PLAIN_READS: Record<string, number> = {
   'core/browser-control/sites.ts': 1,
   'core/chat-history.ts': 1,
   'core/conversations.ts': 5,
-  'core/cron/store.ts': 4,
+  'core/cron/store.ts': 2,
   'core/focus-spaces/active.ts': 1,
   'core/focus-spaces/store.ts': 1,
   'core/hosts/host-auth-alert.ts': 1,

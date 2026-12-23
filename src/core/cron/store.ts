@@ -2,14 +2,15 @@
  * Store persistence — adapted from moltbot/src/cron/service/store.ts
  * Simplified: no legacy migrations since this is a fresh implementation.
  *
- * Two files, split on purpose (2026-08-04 re-fire storm): cron-jobs.json holds
- * DEFINITIONS only and rides git-sync between machines; cron-state.json (same
+ * Two files, split on purpose (2026-08-04 re-fire storm): cron-jobs.json, with the steps
+ * waiting beside it (definition-steps-file.ts: a change of a few triggers is one line, not the
+ * 1.4 MB file again), holds DEFINITIONS only and rides git-sync between machines; cron-state.json (same
  * dir) holds per-job RUNTIME state and is machine-local + gitignored, so a
  * git-sync echo of another box's stale nextRunAtMs can never re-fire a job
  * here. Both files are written only inside locked() (timer.ts), which holds
  * the cross-process file lock on storePath — no separate sidecar lock. Reads
  * of a kept store (keepsStore below: quiet trigger checks, lists, clock
- * placements) skip the file lock and read only the two stamps.
+ * placements) skip the file lock and read only the files' stamps.
  *
  * A third file, cron-audit.json, holds each trigger's history of recent checks and fires
  * (checkLog, fireLog), which no run is decided by. In memory it is part of a job's state as
@@ -21,7 +22,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { CronAuditFile, CronJob, CronStoreFile, CronStateFile, CronJobState, CronServiceState, TriggerAuditEntry } from './types.js';
+import type { CronAuditFile, CronDefinitionTexts, CronJob, CronStoreFile, CronStateFile, CronJobState, CronServiceState, TriggerAuditEntry } from './types.js';
 import { jsonFileText, readJsonFile, writeJsonText } from '../../utils/fs.js';
 import { noteStoreWrite } from '../replication/store-writes.js';
 import { isHostReplicaProgram } from '../server-role.js';
@@ -29,6 +30,8 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { createSpacedWrites, type SpacedWrites } from '../../utils/spaced-writes.js';
 import { TRIGGER_CHECK_LOG_MAX, TRIGGER_FIRE_LOG_MAX, insertAuditByTime } from './trigger-audit.js';
 import { NeedsLeaderError } from '../replication/needs-leader.js';
+import { CronStepsUnreadableError, STEPS_MAX_AGE_MS, cronStepsPath, wholeSteps, type CronSteps } from './definition-steps-file.js';
+import { appendCronStep, foldCronSteps, readCronStore, replaceCronWhole, type CronChange } from './definition-steps.js';
 import { recomputeNextRuns } from './jobs.js';
 import { syncExecutorFields } from './executor-compat.js';
 import { createTriggerLabel } from '../routines/trigger-label.js';
@@ -260,11 +263,14 @@ async function fileStamp(p: string): Promise<string> {
   }
 }
 
-/** Both files' stamps, the jobs file's first. */
+/** The files' stamps: the jobs file's, the state file's, and the jobs file's steps'. */
 export async function diskStampOf(state: CronServiceState): Promise<string> {
-  const [jobs, sidecar] = await Promise.all([fileStamp(state.deps.storePath), fileStamp(cronStatePath(state.deps.storePath))]);
-  return `${jobs}|${sidecar}`;
+  const { storePath } = state.deps;
+  return (await Promise.all([storePath, cronStatePath(storePath), cronStepsPath(storePath)].map(fileStamp))).join('|');
 }
+
+/** The size in each stamp of diskStampOf (NaN: no such file). */
+const sizesOf = (stamp: string): number[] => stamp.split('|').map((one) => Number(one.split(':')[1]));
 
 /** The next forced reload reads the files (an op threw: memory may hold a change never written). */
 export function forgetDiskStamp(state: CronServiceState): void {
@@ -314,9 +320,12 @@ export async function ensureLoaded(
   state.routineWriteDue = false;
 
   let loaded: CronStoreFile;
+  let steps: CronSteps | null = null;
   try {
-    loaded = await readJsonFile<CronStoreFile>(state.deps.storePath, emptyStore());
+    ({ store: loaded, steps } = await readCronStore(state.deps.storePath, emptyStore()));
   } catch (err) {
+    // What waits in the steps is not in the whole file: never go on without it.
+    if (err instanceof CronStepsUnreadableError) throw err;
     // File exists but is corrupt — try to recover from backup
     const backupPath = state.deps.storePath.replace(/\.json$/, '.backup.json');
     state.deps.log.error('cron store corrupted, attempting backup recovery', {
@@ -407,14 +416,16 @@ export async function ensureLoaded(
   state.store = { version: 2, jobs: loaded.jobs ?? [] };
   state.keptAt = Date.now();
   if (dirty) {
-    state.disk = { stamp, readAt: Date.now() };
+    state.disk = { stamp, readAt: Date.now(), steps };
     await persist(state);
     // With the state file that no longer holds it: never a gap in which neither file does.
     if (historyMoves) await flushCronAudit(state);
   } else {
     // The texts this store writes as: a persist that changes nothing in a file leaves it as it is
     // (2026-11-22: without them, the first write after each 30 s reread rewrote cron-jobs.json).
-    state.disk = { stamp, readAt: Date.now(), ...storeTexts(state.store) };
+    const { defs, stateText } = storeTexts(state.store);
+    state.disk = { stamp, readAt: Date.now(), defs, stateText, steps };
+    armStepsTimer(state);
   }
 
   if (!opts?.skipRecompute) {
@@ -444,7 +455,8 @@ export function relabelTrigger(job: CronJob): boolean {
  * Persist the cron store to disk.
  *
  * Writes two files: cron-jobs.json with `state` STRIPPED from every job
- * (definitions only — this file git-syncs), and the cron-state.json sidecar
+ * (definitions only — this file git-syncs), or the change alone as a step beside it
+ * (writeDefinitions), and the cron-state.json sidecar
  * with the runtime state map (machine-local). States for job ids no longer in
  * the store are dropped, so the sidecar cannot grow without bound.
  *
@@ -470,10 +482,11 @@ export async function persist(state: CronServiceState): Promise<void> {
   // Before overwriting with 0 jobs, check if the on-disk file has jobs
   if (state.store.jobs.length === 0) {
     try {
-      const onDisk = await readJsonFile<CronStoreFile>(state.deps.storePath, emptyStore());
+      const { store: onDisk, steps } = await readCronStore(state.deps.storePath, emptyStore());
       if (onDisk.jobs && onDisk.jobs.length > 0) {
         const backupPath = state.deps.storePath.replace(/\.json$/, '.backup.json');
-        await fs.copyFile(state.deps.storePath, backupPath);
+        if (steps?.count) await writeJsonText(backupPath, jsonFileText(onDisk));
+        else await fs.copyFile(state.deps.storePath, backupPath);
         state.deps.log.warn('cron store going from non-empty to empty — backup saved', {
           previousJobCount: onDisk.jobs.length,
           backupPath,
@@ -492,14 +505,15 @@ export async function persist(state: CronServiceState): Promise<void> {
     const firedAt = job.state?.fireLog?.find((e) => e.outcome === 'fired')?.atMs;
     if (typeof firedAt === 'number' && firedAt > (job.state.lastFiredAtMs ?? -Infinity)) job.state.lastFiredAtMs = firedAt;
   }
-  const { jobsText, stateText } = storeTexts(state.store);
+  const { defs, jobs, stateText } = storeTexts(state.store);
   // A file whose text is what this process last read or wrote, and that nobody wrote since, is
   // left as it is: most writes change only the runtime state, and the jobs file rides git-sync.
   const prior = state.disk && await diskStampOf(state) === state.disk.stamp ? state.disk : undefined;
-  const writeJobs = prior?.jobsText !== jobsText;
+  const writeJobs = !prior?.defs || !sameDefinitions(prior.defs, defs);
   const writeState = prior?.stateText !== stateText;
+  let steps = prior?.steps ?? null;
   try {
-    if (writeJobs) await writeJsonText(state.deps.storePath, jobsText);
+    if (writeJobs) steps = await writeDefinitions(state, prior, defs, () => jsonFileText({ ...state.store, jobs }));
     if (writeState) await writeJsonText(cronStatePath(state.deps.storePath), stateText);
   } catch (err) {
     forgetDiskStamp(state);
@@ -509,9 +523,11 @@ export async function persist(state: CronServiceState): Promise<void> {
   // here whose size is not what was just written changed again in between (a writer outside the
   // lock): no stamp, so the next reload reads it.
   const stamp = await diskStampOf(state);
-  const sizes = stamp.split('|').map((one) => Number(one.split(':')[1]));
-  const sizesHold = (!writeJobs || sizes[0] === Buffer.byteLength(jobsText)) && (!writeState || sizes[1] === Buffer.byteLength(stateText));
-  state.disk = sizesHold ? { stamp, readAt: prior?.readAt ?? Date.now(), jobsText, stateText } : undefined;
+  const sizes = sizesOf(stamp);
+  const jobsHold = !writeJobs || (sizes[0] === steps?.wholeBytes && (sizes[2] || 0) === steps.bytes);
+  const sizesHold = jobsHold && (!writeState || sizes[1] === Buffer.byteLength(stateText));
+  state.disk = sizesHold ? { stamp, readAt: prior?.readAt ?? Date.now(), defs, stateText, steps } : undefined;
+  armStepsTimer(state);
   state.keptAt = Date.now();
   // The routines copy kind's watch (replication/store-writes.ts): this is the one write point. A
   // persist that wrote neither file changed nothing that kind copies.
@@ -520,10 +536,112 @@ export async function persist(state: CronServiceState): Promise<void> {
 }
 
 /**
- * The two files' texts for `store`: definitions only (indented, git-synced), and the runtime
- * states without each job's history (cron-audit.json holds it: writeAudit).
+ * Write the definitions: what changed since `prior` as one step beside cron-jobs.json, else the file
+ * whole, with the steps ended. What the files then hold.
  */
-function storeTexts(store: CronStoreFile): { jobsText: string; stateText: string } {
+async function writeDefinitions(
+  state: CronServiceState, prior: CronServiceState['disk'], defs: CronDefinitionTexts, wholeText: () => string,
+): Promise<CronSteps> {
+  const { storePath } = state.deps;
+  // A stopped engine has no later write to put its steps in the whole file, which an older Walnut reads alone.
+  const change = prior?.defs && prior.steps && !state.stopped ? definitionChange(prior.defs, defs) : null;
+  if (change) {
+    const next = await appendCronStep(storePath, prior!.steps!, change, async () => await diskStampOf(state) === prior!.stamp);
+    if (next) return next;
+  }
+  const text = wholeText();
+  // What `prior` says of the steps holds only while the files are still as it saw them.
+  const held = prior?.steps && await diskStampOf(state) === prior.stamp ? prior.steps : null;
+  await replaceCronWhole(storePath, held, () => writeJsonText(storePath, text));
+  return wholeSteps(text);
+}
+
+const sameDefinitions = (a: CronDefinitionTexts, b: CronDefinitionTexts): boolean =>
+  a.texts.length === b.texts.length && a.texts.every((t, i) => t === b.texts[i]);
+
+/**
+ * What turns the list `was` into `now` as one step, or null when only the whole file can say it: the order
+ * changed other than by removals and additions at the end, the list is empty, or ids do not name its rows.
+ * And when a routine (no check) changed: they change seldom, and one an older Walnut found back after a
+ * crash would run again (definition-steps-file.ts, "Going back").
+ */
+export function definitionChange(was: CronDefinitionTexts, now: CronDefinitionTexts): CronChange | null {
+  const at = new Map(now.ids.map((id, i) => [id, i]));
+  if (now.ids.length === 0 || at.size !== now.ids.length || new Set(was.ids).size !== was.ids.length || now.ids.includes('') || was.ids.includes('')) return null;
+  const change: CronChange = { set: [], del: [] };
+  let kept = 0;
+  for (const [i, id] of was.ids.entries()) {
+    const to = at.get(id);
+    if (to === undefined) {
+      if (!was.triggers[i]) return null;
+      change.del.push(id);
+      continue;
+    }
+    if (to !== kept) return null;
+    if (was.texts[i] !== now.texts[to]) {
+      if (!was.triggers[i] || !now.triggers[to]) return null;
+      change.set.push(now.texts[to]);
+    }
+    kept += 1;
+  }
+  for (let i = kept; i < now.ids.length; i += 1) {
+    if (!now.triggers[i]) return null;
+    change.set.push(now.texts[i]);
+  }
+  return change;
+}
+
+/** A failed write of the waiting steps into the whole file is tried again this much later. */
+const STEPS_RETRY_MS = 60_000;
+
+/** Have the whole file written once its first waiting step is STEPS_MAX_AGE_MS old (or `retryMs` from now), if no write does it sooner. */
+function armStepsTimer(state: CronServiceState, retryMs?: number): void {
+  const { disk } = state;
+  if (state.stopped || isHostReplicaProgram() || (retryMs === undefined && !disk?.steps?.count)) {
+    if (disk && state.stepsTimer) { clearTimeout(state.stepsTimer); state.stepsTimer = undefined; }
+    return;
+  }
+  if (state.stepsTimer) return;
+  state.stepsTimer = setTimeout(() => {
+    state.stepsTimer = undefined;
+    // A leader switch's stop began (lib/leader-clocks.ts): the engine's own stop writes them.
+    if (state.stopped || homeWritesStopped()) return;
+    void flushCronSteps(state);
+  }, retryMs ?? Math.max(0, disk!.steps!.firstAt + STEPS_MAX_AGE_MS - Date.now()));
+  state.stepsTimer.unref?.();
+}
+
+/**
+ * Write cron-jobs.json whole with the steps that wait beside it, under the store's lock (their timer, and
+ * the engine's stop: an older Walnut reads that file alone). Never throws: the steps stay as they are.
+ */
+export async function flushCronSteps(state: CronServiceState): Promise<void> {
+  if (state.stepsTimer) clearTimeout(state.stepsTimer);
+  state.stepsTimer = undefined;
+  if (isHostReplicaProgram()) return;
+  try {
+    if (!(await fs.stat(cronStepsPath(state.deps.storePath)).then((s) => s.size > 0, () => false))) return;
+    const { locked } = await import('./timer.js');
+    await locked(state, async () => {
+      const disk = state.disk && await diskStampOf(state) === state.disk.stamp ? state.disk : undefined;
+      const steps = await foldCronSteps(state.deps.storePath);
+      if (!steps) return;
+      // The files say what they said, in one: a store in memory that matched them still does.
+      const stamp = await diskStampOf(state);
+      const sizes = sizesOf(stamp);
+      state.disk = disk && sizes[0] === steps.wholeBytes && !sizes[2] ? { ...disk, stamp, steps } : undefined;
+    });
+  } catch (err) {
+    state.deps.log.warn('cron definitions: the waiting steps were not written into the whole file', { error: err instanceof Error ? err.message : String(err) });
+    armStepsTimer(state, STEPS_RETRY_MS);
+  }
+}
+
+/**
+ * What `store` writes: each definition (no state) as an object and as text, and the state file's text,
+ * the runtime states without each job's history (cron-audit.json holds it: writeAudit).
+ */
+function storeTexts(store: CronStoreFile): { defs: CronDefinitionTexts; jobs: Array<Omit<CronJob, 'state'>>; stateText: string } {
   const states: Record<string, CronJobState> = {};
   const jobsWithoutState = store.jobs.map((job) => {
     const { checkLog: _checkLog, fireLog: _fireLog, ...runtime } = job.state ?? {};
@@ -532,7 +650,12 @@ function storeTexts(store: CronStoreFile): { jobsText: string; stateText: string
     return definition;
   });
   return {
-    jobsText: jsonFileText({ ...store, jobs: jobsWithoutState }),
+    jobs: jobsWithoutState,
+    defs: {
+      ids: jobsWithoutState.map((j) => (typeof j.id === 'string' ? j.id : '')),
+      texts: jobsWithoutState.map((j) => JSON.stringify(j)),
+      triggers: jobsWithoutState.map((j) => !!j.check),
+    },
     // Compact: the sidecar is machine-local (never synced, never read by a person) and written on
     // every trigger check, about once a second on the Mac; indenting made it 40% larger.
     stateText: JSON.stringify({ version: 1, states } satisfies CronStateFile) + '\n',

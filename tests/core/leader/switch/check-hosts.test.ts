@@ -7,6 +7,7 @@
  * trial's scan does not call them leftovers).
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -62,6 +63,16 @@ describe('moveCheckHosts', () => {
     expect(text.endsWith('}\n')).toBe(true)
     expect(readJobs(home).find((j) => j.id === 'no-check')).toEqual(job('no-check', null))
     expect(checkHostsMarked(home, 's1')).toBe(true)
+  })
+
+  it('a check that waits beside the file (the old leader died before its stop) moves with the rest', () => {
+    const home = path.join(root, 'home')
+    writeJobs(home, FLEET)
+    const base = createHash('sha1').update(fs.readFileSync(path.join(home, 'cron-jobs.json'))).digest('hex')
+    fs.writeFileSync(path.join(home, 'cron-jobs.steps.jsonl'), `${JSON.stringify({ v: 1, base, n: 1, at: 1, del: ['own-unset'], set: [job('waiting', { run: 'w.sh', host: '__local__' })] })}\n`)
+    expect(moveCheckHosts(home, 's1', { oldMachine: 'machine-a', newMachine: 'machine-b' })).toMatchObject({ toOldMachine: 3, toOwnDaemon: 1 })
+    expect(hostsOf(home)).toEqual({ 'own-local': 'machine-a', 'own-empty': 'machine-a', 'on-b': '__local__', 'on-h': 'machine-h', waiting: 'machine-a' })
+    expect(fs.readFileSync(path.join(home, 'cron-jobs.steps.jsonl'), 'utf8')).toBe('')
   })
 
   it('the switch back is the same rule the other way, and each switch runs once', () => {

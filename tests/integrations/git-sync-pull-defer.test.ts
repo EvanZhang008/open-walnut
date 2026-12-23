@@ -26,6 +26,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-pull-defer'));
@@ -182,6 +183,25 @@ describe('a pull that cannot land cleanly changes nothing', () => {
     expect(sh(`git merge-base --is-ancestor ${remoteHead} HEAD && echo yes`, home)).toBe('yes');
     expect(sh('git status --porcelain', home)).toBe('');
     expect(gitCalls().filter(remoteWinsOrTreeWrite)).toEqual([]);
+  }, 60_000);
+
+  it('a trigger that waits beside cron-jobs.json (cron/definition-steps.ts) survives a pull of another version of that file', async () => {
+    const jobs = (...ids: string[]) => `${JSON.stringify({ version: 2, jobs: ids.map((id) => ({ id, name: `Watch ${id}`, enabled: true })) }, null, 2)}\n`;
+    const mine = jobs('a', 'b', 'c', 'd', 'e');
+    await base({ 'cron-jobs.json': mine });
+    await write(cloud, 'cron-jobs.json', mine.replace('Watch a', 'Renamed a'));
+    commit(cloud, 'cloud renames a trigger', 60);
+    sh('git push -q origin main', cloud);
+    const steps = path.join(home, 'cron-jobs.steps.jsonl');
+    await fsp.writeFile(steps, `${JSON.stringify({ v: 1, base: createHash('sha1').update(mine).digest('hex'), n: 1, at: Date.now(), del: [], set: [{ id: 'waiting', name: 'Waiting', enabled: true }] })}\n`);
+
+    for (let i = 0; i < 3 && !sh('git log --format=%s', home).includes('cloud renames'); i++) await sync();
+
+    const now = JSON.parse(await fsp.readFile(path.join(home, 'cron-jobs.json'), 'utf-8')) as { jobs: Array<{ id: string; name: string }> };
+    expect(now.jobs.map((j) => j.id)).toContain('waiting');
+    expect(await fsp.readFile(steps, 'utf-8')).toBe('');
+    expect(sh('git ls-files', home)).not.toContain('steps.jsonl');
+    expect(sh('git log --format=%s', home)).toContain('cloud renames a trigger');
   }, 60_000);
 
   it('a merge step that times out on the object-store path: no remote-wins, the tree and HEAD as they were', async () => {

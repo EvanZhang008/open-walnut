@@ -42,6 +42,7 @@ import { holdsMachineRuntime, isMachineRuntimePath } from '../../home-manifest/i
 import { readPromoted, writePromoted } from './records.js'
 import { pathRoots, rewriteHomePaths, type PathRoot, type RewriteDone } from './home-paths.js'
 import { homePathRules, LEDGER_RULE } from './home-path-rules.js'
+import { CRON_JOBS_FILE, foldCronStepsSync } from '../../cron/definition-steps-file.js'
 import { moveCheckHosts, type CheckHostsResult } from './check-hosts.js'
 import { moveTaskHosts, type TaskHostsResult } from './task-hosts.js'
 import { moveSessionHosts, type SessionHostsResult } from './session-hosts.js'
@@ -228,6 +229,9 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   }
   await makeWritable(o.home)
   await o.beforeRewrite?.(o.home)
+  // The changes that wait beside cron-jobs.json go into it before the steps below edit that file: they count only
+  // over the text they were written for (cron/definition-steps-file.ts).
+  foldCronStepsSync(path.join(o.home, CRON_JOBS_FILE))
   // Between machines the checks follow the machines first (check-hosts.ts): a check of the old leader's own daemon is the
   // old machine's now and keeps the paths it has there, so this goes before the rewrite, which leaves a host's checks alone.
   // The old machine is the row this config keeps for it, which may be under another name than its host key (machine-facts.ts).

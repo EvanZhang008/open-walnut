@@ -68,6 +68,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   lead('ask-walnut-launch', 'ask-walnut-launch.json', 'file', 'Model and effort last picked for an Ask Walnut session'),
   // Routines.
   lead('cron-jobs', 'cron-jobs.json', 'file', 'Schedules and triggers: their definitions'),
+  lead('cron-steps', 'cron-jobs.steps.jsonl', 'file', 'Schedules and triggers: the changes not yet written into cron-jobs.json'),
   lead('cron-state', 'cron-state.json', 'file', 'Schedules and triggers: next run times and last results'),
   lead('cron-audit', 'cron-audit.json', 'file', 'Triggers: the history of their recent checks and fires'),
   lead('routine-state', 'routine-state', 'dir', 'What each watcher already saw and acted on'),

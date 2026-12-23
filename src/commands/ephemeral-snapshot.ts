@@ -14,6 +14,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import yaml from 'js-yaml'
+import { CRON_JOBS_FILE, cronStepsPath, readCronDefinitionsSync, writeWholeSync } from '../core/cron/definition-steps-file.js'
 import { SNAPSHOT_SKIP_TOP_LEVEL, copySnapshotTree, type SnapshotCopyOptions, type SnapshotReport } from './ephemeral-snapshot-copy.js'
 import { snapshotStoreDatabases } from './ephemeral-snapshot-stores.js'
 
@@ -114,9 +115,6 @@ export function snapshotFilter(home: string): (src: string) => boolean {
   }
 }
 
-/** Cron store file name inside a data dir (CRON_FILE in constants.ts). */
-const CRON_STORE_FILE = 'cron-jobs.json'
-
 /**
  * Disable every enabled job in the snapshot's cron store. Returns how many were
  * paused. A missing or unreadable store pauses nothing and never throws: the
@@ -124,10 +122,10 @@ const CRON_STORE_FILE = 'cron-jobs.json'
  * will not run either.
  */
 export function pauseSnapshotCronJobs(snapshotDir: string): number {
-  const file = path.join(snapshotDir, CRON_STORE_FILE)
+  const file = path.join(snapshotDir, CRON_JOBS_FILE)
   let store: { jobs?: unknown }
   try {
-    store = JSON.parse(fs.readFileSync(file, 'utf-8'))
+    store = readCronDefinitionsSync(file) as { jobs?: unknown }
   } catch {
     return 0
   }
@@ -141,13 +139,12 @@ export function pauseSnapshotCronJobs(snapshotDir: string): number {
   }
   if (paused === 0) return 0
   try {
-    const tmp = `${file}.${process.pid}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(store, null, 2))
-    fs.renameSync(tmp, file)
+    writeWholeSync(file, JSON.stringify(store, null, 2))
   } catch {
     // Could not rewrite the copy: fail closed by removing it, so the test
     // server starts with no jobs rather than with the user's live ones.
     try { fs.rmSync(file, { force: true }) } catch { /* best-effort */ }
+    try { fs.rmSync(cronStepsPath(file), { force: true }) } catch { /* best-effort */ }
   }
   return paused
 }

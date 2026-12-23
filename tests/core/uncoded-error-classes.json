@@ -55,6 +55,7 @@
   "CopyStopped",
   "CorruptFile",
   "CronJobChangedError",
+  "CronStepsUnreadableError",
   "CwdMissingError",
   "DaemonArtifactError",
   "DaemonFrameTooLargeError",

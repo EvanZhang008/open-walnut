@@ -15,6 +15,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -43,6 +44,17 @@ describe('pauseSnapshotCronJobs', () => {
     expect(store.jobs.map((j: { enabled: boolean }) => j.enabled)).toEqual([false, false, false])
     expect(store.jobs[0].schedule).toEqual({ kind: 'every', everyMs: 60000 })
     expect(store.jobs[2].payload).toEqual({ message: 'hi' })
+  })
+
+  it('disables what waits beside the file too, and ends it', () => {
+    const raw = JSON.stringify({ version: 2, jobs: [{ id: 'a', enabled: false }, { id: 'b', enabled: true }] })
+    fs.writeFileSync(cronFile(), raw)
+    const base = createHash('sha1').update(raw).digest('hex')
+    const steps = path.join(dir, 'cron-jobs.steps.jsonl')
+    fs.writeFileSync(steps, `${JSON.stringify({ v: 1, base, n: 1, at: 1, del: ['b'], set: [{ id: 'c', enabled: true }] })}\n`)
+    expect(pauseSnapshotCronJobs(dir)).toBe(1)
+    expect(JSON.parse(fs.readFileSync(cronFile(), 'utf-8')).jobs).toEqual([{ id: 'a', enabled: false }, { id: 'c', enabled: false }])
+    expect(fs.readFileSync(steps, 'utf-8')).toBe('')
   })
 
   it('a job without an enabled field counts as enabled (the engine treats it so)', () => {

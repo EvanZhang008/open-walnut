@@ -9,6 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { CLOUD_MODE, WALNUT_HOME } from '../constants.js';
 import { NOTE_ATTACHMENT_DIR } from '../core/notes/attachment-dir.js';
+import { CRON_JOBS_FILE, cronStepsWaitSync } from '../core/cron/definition-steps-file.js';
+import { foldCronSteps } from '../core/cron/definition-steps.js';
 import { bus, EventNames } from '../core/event-bus.js';
 import { markCriticalSection } from '../core/event-loop-monitor.js';
 import { killChildGroup } from '../core/process-group-kill.js';
@@ -29,6 +31,7 @@ import { releasePrivateDataHolds } from './git-sync-private-data.js';
 import { carryLocalCommits, must, type CarryResult, type GitStatusRunner } from './git-sync-rewrite-carry.js';
 import { mergeRecords } from './git-sync-records.js';
 import { setWriteGateOverdueListener } from '../utils/write-gate.js';
+import { withFileLock } from '../utils/file-lock.js';
 import {
   applyInFlight, applyPending, applyTargetToWorktree, recoverInterruptedApply, type ApplyGit, type ApplyOutcome, type HeldPull,
 } from './git-sync-apply.js';
@@ -37,6 +40,7 @@ import {
 } from './git-sync-merge.js';
 import { accountDoorsGuarded, outwardDoorRefusal } from '../core/leader/switch/doors.js';
 import { bootPolicy } from '../core/boot-policy.js';
+import { isHostReplicaProgram } from '../core/server-role.js';
 import {
   addListed,
   addTimeoutFor,
@@ -865,6 +869,9 @@ session-saved-messages.json
 # stale due time back from the other box and re-fires jobs (2026-08-04 storm).
 # Job DEFINITIONS (cron-jobs.json) still sync.
 cron-state.json
+# What waits to go into cron-jobs.json (src/core/cron/definition-steps-file.ts): it counts only over this
+# machine's own copy of that file.
+cron-jobs.steps.jsonl
 # Each trigger's history of recent checks and fires, split from cron-state.json: this machine's record.
 cron-audit.json
 # Watcher routine memory (what each watcher already saw and already acted on).
@@ -1065,6 +1072,7 @@ export const GITIGNORE_CONTENT = withPluginFilesBlockLast(GITIGNORE_BODY);
  *    jobs (2026-08-04 storm). Pre-existing repos' .gitignore predates this
  *    file, so it needs both the append and the untrack self-heal.
  *  - cron-audit.json — the history part of that state (each trigger's recent checks and fires).
+ *  - cron-jobs.steps.jsonl — this machine's changes on their way into cron-jobs.json.
  *  - cloud-setup-job.json — in-flight cloud provisioning state, including the
  *    pairing code that doubles as the new instance's setup token. A live secret
  *    must never reach the sync history. Its write temp is a glob, so it is in
@@ -1100,7 +1108,7 @@ export const GITIGNORE_CONTENT = withPluginFilesBlockLast(GITIGNORE_BODY);
  * state — see that function for the incident this prevents.
  */
 const CRITICAL_IGNORE_FILES = [
-  'auth.json', 'auth.json.bak', 'cloud-setup-job.json', 'config.yaml', 'config.yaml.bak', 'cron-state.json', 'cron-audit.json',
+  'auth.json', 'auth.json.bak', 'cloud-setup-job.json', 'config.yaml', 'config.yaml.bak', 'cron-state.json', 'cron-audit.json', 'cron-jobs.steps.jsonl',
   'triage-state.json', 'session-requests.json', 'code-server/instance.json',
 ];
 /** Repo-relative dir prefixes: what the untrack pass matches `ls-files` output against. */
@@ -3090,6 +3098,7 @@ async function integrateRemote(branch: string, opts: { before: string | null; me
     await settled();
     return NOTHING_PULLED;
   }
+  await foldCronStepsForPull(localHead, remoteHead);
   if (await isAncestor(localHead, remoteHead)) {
     if (!(await moveWorktree(branch, localHead, remoteHead, 'fast-forward'))) return NOTHING_PULLED;
     await settled();
@@ -3119,6 +3128,18 @@ async function integrateRemote(branch: string, opts: { before: string | null; me
   await settled();
   await announceDivergence(merged, localHead, remoteHead);
   return { pulled: 1, conflicts: merged.files.length };
+}
+
+/**
+ * A pull that brings another cron-jobs.json replaces the one here, and the changes waiting beside it
+ * count only over that one (core/cron/definition-steps-file.ts). They go into the file first: then it is a
+ * write newer than the last commit like any other, so the pull waits a tick and both sides are merged.
+ */
+async function foldCronStepsForPull(localHead: string, remoteHead: string): Promise<void> {
+  const file = path.join(WALNUT_HOME, CRON_JOBS_FILE);
+  if (isHostReplicaProgram() || !cronStepsWaitSync(file)) return;
+  const same = await pullGit().run(['diff', '--quiet', localHead, remoteHead, '--', CRON_JOBS_FILE]);
+  if (same.code !== 0) await withFileLock(file, () => foldCronSteps(file));
 }
 
 /**
@@ -3237,6 +3258,8 @@ async function moveWorktree(branch: string, oldHead: string, target: string, wha
   try {
     outcome = await applyTargetToWorktree(pullGit(), {
       repoDir: WALNUT_HOME, branch, oldHead, target, isMachineLocal: (file) => criticalIgnoreTarget(file) !== null,
+      // A step written since foldCronStepsForPull: the next tick takes it in.
+      hasWaitingWrites: (file) => file === CRON_JOBS_FILE && cronStepsWaitSync(path.join(WALNUT_HOME, CRON_JOBS_FILE)),
     });
   } catch (error) {
     const detail = (error instanceof Error ? error.message : String(error)).slice(0, 400);

@@ -89,6 +89,17 @@ afterEach(() => {
 });
 
 describe('applyTargetToWorktree', () => {
+  it('a file whose store has writes waiting beside it is a write since the last commit: nothing lands', async () => {
+    const target = targetCommit(() => { put('keep.txt', 'keep v2\n'); put('dir/a.txt', 'b\n'); });
+    const head = sh('git rev-parse HEAD');
+    const req = { repoDir: repo, branch: 'main', oldHead: head, target };
+    const held = await applyTargetToWorktree(git(), { ...req, hasWaitingWrites: (f) => f === 'keep.txt' });
+    expect(held).toMatchObject({ status: 'deferred', reason: 'dirty', files: ['keep.txt'] });
+    expect([read('keep.txt'), read('dir/a.txt'), sh('git rev-parse HEAD')]).toEqual(['keep v1\n', 'a\n', head]);
+    expect(journalLeft()).toBe(false);
+    expect((await applyTargetToWorktree(git(), { ...req, hasWaitingWrites: () => false })).status).toBe('applied');
+  });
+
   it('lands every kind of change, keeps permissions, and leaves a clean index and no temp file', async () => {
     const target = targetCommit(() => {
       put('keep.txt', 'keep v2\n');

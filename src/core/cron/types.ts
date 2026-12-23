@@ -4,6 +4,7 @@
  */
 
 import type { SubsystemLogger } from '../../logging/index.js';
+import type { CronSteps } from './definition-steps-file.js';
 import type { MachineFaultKind, MachineRecord, TriggerFiredEvent } from '../../providers/trigger-check-core.js';
 import type { CheckDue } from '../../providers/trigger-due-core.js';
 
@@ -743,17 +744,23 @@ export type CronServiceDepsInternal = Omit<CronServiceDeps, 'nowMs'> & {
 
 // ── Internal state ──
 
+/** Each definition's JSON in store order, its id, and whether it is a trigger (it has a check). */
+export interface CronDefinitionTexts { ids: string[]; texts: string[]; triggers: boolean[] }
+
 export type CronServiceState = {
   deps: CronServiceDepsInternal;
   store: CronStoreFile | null;
   /** When `store` last matched the file (it was read or written then, under the lock); ops.listKept. */
   keptAt?: number;
   /**
-   * The two files as `store` last matched them (store.ts diskStampOf), and when they were last
+   * The files as `store` last matched them (store.ts diskStampOf), what they hold (each definition's
+   * text, the state file's text, and the steps beside the definitions), and when they were last
    * read: a forced reload whose files still carry this stamp keeps `store` instead of reading and
    * parsing them again. Cleared by an op that threw (timer.ts locked). Optional, like replayGuard.
    */
-  disk?: { stamp: string; readAt: number; jobsText?: string; stateText?: string };
+  disk?: { stamp: string; readAt: number; defs?: CronDefinitionTexts; stateText?: string; steps?: CronSteps | null };
+  /** Writes cron-jobs.json whole once its steps have waited long enough (store.ts). */
+  stepsTimer?: ReturnType<typeof setTimeout>;
   /**
    * A routine trigger check changed only what it records (trigger-apply.ts persistRoutineCheck):
    * `store` holds it, the files not yet. Cleared by every persist; dropped with `disk` when an op threw.

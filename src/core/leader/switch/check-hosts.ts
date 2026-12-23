@@ -32,11 +32,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { jsonFileText } from '../../../utils/fs.js'
+import { CRON_JOBS_FILE, foldCronStepsSync, writeWholeSync } from '../../cron/definition-steps-file.js'
 import { findRoots, writeAtomic, type PathRoot } from './home-paths.js'
 import { homeSpellings, relInHome } from './home-sessions.js'
 
 /** The store this step changes. */
-export const CHECK_HOSTS_FILE = 'cron-jobs.json'
+export const CHECK_HOSTS_FILE = CRON_JOBS_FILE
 const LOCAL = '__local__'
 
 export interface CheckHostsMove {
@@ -116,6 +117,8 @@ export function moveCheckHosts(home: string, switchId: string, move: CheckHostsM
   if (record?.done) return { ...none, cwdMissing: record.cwdMissing ?? [], alreadyDone: true }
   const file = path.join(home, CHECK_HOSTS_FILE)
   if (!fs.existsSync(file)) return none
+  // The steps the old leader's engine left beside it (it stopped without its own stop: a takeover) go in first.
+  foldCronStepsSync(file)
   let store: { jobs?: Job[] }
   try {
     const parsedStore = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown
@@ -154,7 +157,7 @@ export function moveCheckHosts(home: string, switchId: string, move: CheckHostsM
     const next = toOld.has(j.id) ? record.oldMachine : toLocal.has(j.id) ? LOCAL : undefined
     if (next !== undefined && j.check.host !== next) { j.check.host = next; changed = true }
   }
-  if (changed) writeAtomic(file, jsonFileText(store))
+  if (changed) writeWholeSync(file, jsonFileText(store))
   hooks.afterWrite?.()
   writeAtomic(recordFile, `${JSON.stringify({ ...record, done: true }, null, 2)}\n`)
   return { toOldMachine: record.toOld.length, toOwnDaemon: record.toLocal.length, cwdMissing: record.cwdMissing ?? [], alreadyDone: false }
