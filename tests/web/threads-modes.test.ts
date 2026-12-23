@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
 import { keepsThreads, threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
 import { threadsModeOf } from '../../web/src/components/sessions/session-threads-model.js'
-import { filedUnder, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
+import { dropOnlySend, filedUnder, noteOnlySend, onlySendsForTest, sendIsOver, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
 import { MERGED_SHOWN_MS, TRIAGE_LABEL, ackAwaitsPlace, awaitsTriage, inPendingTriage, noteInTriage, resetTriageMemoryForTest, triageMergeEnds } from '../../web/src/components/org/thread-triage.js'
 import fs from 'node:fs'
 import { threadBadge } from '../../web/src/components/org/thread-badge.js'
@@ -70,6 +70,24 @@ describe('the bottom box of Threads only', () => {
     expect(filedUnder({ ...second, text: 'booster' }, [mail])).toBeNull()
     const node = { id: 'th-n', opener: { text: 'x' }, messages: [{ text: 'Also a booster seat now', at: '2026-12-01T10:00:02Z', via: 'chat' }] }
     expect(filedUnder(second, [node])).toBeNull()
+  })
+
+  it('its card stays however long the filing takes: only a threads read that left after the server took it ends it', () => {
+    expect(sendIsOver({}, 1e9), 'not taken yet: no read ends it').toBe(false)
+    expect(sendIsOver({ takenAt: 500 }, null), 'no read drawn').toBe(false)
+    expect(sendIsOver({ takenAt: 500 }, 400), 'a read from before it was taken').toBe(false)
+    expect(sendIsOver({ takenAt: 500 }, 501)).toBe(true)
+    // No clock and no unmount ends it.
+    for (const f of ['ThreadsOnlyView.tsx', 'threads-only-sends.ts']) expect(fs.readFileSync(`web/src/components/sessions/${f}`, 'utf8'), f).not.toMatch(/setTimeout|setInterval|Date\.now\(\)/)
+  })
+
+  it('a send the server did not take leaves no card: its words are back in the box', async () => {
+    noteOnlySend({ sessionId: 's', text: 'Sow the peas', at: 0, from: null, known: new Set() }, Promise.resolve(false))
+    noteOnlySend({ sessionId: 's', text: 'Prune the vine', at: 0, from: null, known: new Set() }, Promise.resolve(true))
+    expect(onlySendsForTest().map((s) => [s.text, s.takenAt])).toEqual([['Sow the peas', undefined], ['Prune the vine', undefined]])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(onlySendsForTest().map((s) => [s.text, typeof s.takenAt])).toEqual([['Prune the vine', 'number']])
+    for (const s of onlySendsForTest()) dropOnlySend(s.id)
   })
 })
 

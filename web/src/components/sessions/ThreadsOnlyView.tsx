@@ -25,7 +25,7 @@
  * (`searchKeySlot`, the panel's slot for it) opens it; the hits over the list, the box under it
  * untouched.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { threadFollowUp } from '@/components/org/thread-follow-up-send';
@@ -39,10 +39,11 @@ import { useFoldMemory } from '@/components/org/thread-group-folds';
 import { TRIAGE_LABEL } from '@/components/org/thread-triage';
 import { ThreadState } from '@/components/org/ThreadState';
 import type { ThreadBadge } from '@/components/org/thread-badge';
-import { useOrgThreads } from '@/components/org/useOrgThreads';
+import { readThreadsAfter, subscribeOrgThreads, threadsReadKey, useOrgThreads } from '@/components/org/useOrgThreads';
+import { heldReadOf } from '@/components/org/card-live-hold';
 import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from '@/components/org/ThreadsViewSearch';
 import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
-import { dropOnlySend, filedUnder, onlySendsNow, useOnlySends } from './threads-only-sends';
+import { dropOnlySend, filedUnder, sendIsOver, useOnlySends } from './threads-only-sends';
 import { flyInto, flyMerged, markLanded, sentBubble } from './threads-only-motion';
 import '@/styles/org-threads.css';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
@@ -50,10 +51,6 @@ import '@/styles/threads-only.css';
 
 /** Below this width the shown chat takes the column and this view is only its way back. */
 const NARROW_PX = 560;
-/** An unfiled message's card goes after this long (the message itself is in the chat, Show chat). */
-const PENDING_MAX_MS = 60_000;
-/** How many of these views show each session now. */
-const mounted = new Map<string, number>();
 
 /** A thread's own card, never its copy in Watching (drawn first). */
 const cardOf = (root: HTMLElement | null, id: string): HTMLElement | null =>
@@ -126,40 +123,48 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
 
   // A sent message is a card in Pending triage at once (2026-12-01, the user: "when i type a chat, it
   // shoud immediately show up"): its words fly from the box into it, and it stays until Walnut has
-  // filed them. Then the thread takes its place there (a new subject, waiting for the agent to place
-  // it: thread-triage.ts), or the thread it joined lights up where it is.
+  // filed them (threads-only-sends.ts sendIsOver: the server's list, never a clock). Then the thread
+  // takes its place there (a new subject, waiting for the agent to place it: thread-triage.ts), or the
+  // thread it joined lights up where it is.
   const sends = useOnlySends();
   // Kept while the sends are the same: the Pending cards drawn from it go to the Threads list, which is memo.
   const mine = useMemo(() => sends.filter((s) => s.sessionId === sessionId), [sends, sessionId]);
-  const flown = useRef(new Set<number>());
+  // The threads read drawn now, only while a send waits for one.
+  const readKey = useSyncExternalStore(subscribeOrgThreads, () => (mine.length ? threadsReadKey(task.id) : null));
+  // Only a message sent while this view is up flies: one it finds waiting (another session, then back) stands there.
+  const flown = useRef<Set<number> | null>(null);
+  flown.current ??= new Set(mine.map((s) => s.id));
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     for (const s of mine) {
-      if (flown.current.has(s.id)) continue;
-      flown.current.add(s.id);
+      if (flown.current!.has(s.id)) continue;
+      flown.current!.add(s.id);
       // Pending triage stands below the cards for him (OrgThreads): its card is brought into view, so
       // it is where his eye goes, the list moving only as far as it must.
       const card = root.querySelector(`[data-pending-send="${s.id}"]`);
       if (card) jumpTo(card, { block: 'nearest' });
       if (s.from && card) void flyInto(sentBubble(root, s.text, s.from), card);
-      // Never filed where this view can see it (another view filed it, the list never came): the card goes.
-      window.setTimeout(() => dropOnlySend(s.id), PENDING_MAX_MS);
     }
   }, [mine]);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!all) return;
+    const seen = heldReadOf(readKey)?.seen ?? null;
     for (const s of mine) {
       const t = filedUnder(s, all);
-      if (!t) continue;
+      if (!t) {
+        if (sendIsOver(s, seen)) dropOnlySend(s.id);
+        else if (s.takenAt !== undefined) readThreadsAfter(task.id, s.takenAt);
+        continue;
+      }
       dropOnlySend(s.id);
       // Joined a thread he already had: that card lights up where it is (nothing scrolls under him).
       // A new subject goes into Pending triage: its card when that fold is open, else its line (the count).
       if (s.known.has(t.id)) markLanded(cardOf(root, t.id));
       else markLanded(cardOf(root, t.id) ?? root?.querySelector('[data-group="triage"] [data-testid="org-thread-group-head"]') ?? null);
     }
-  }, [all, mine]);
+  }, [all, mine, readKey, task.id]);
   const pending = useMemo(() => (mine.length ? mine.slice().reverse().map((s) => <PendingCard key={s.id} id={s.id} text={s.text} />) : undefined), [mine]);
 
   // A thread merged into another (the target lists it in `was`): a copy of its old card flies into that one.
@@ -200,19 +205,6 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
     return () => { cancelAnimationFrame(frame); root.removeEventListener('scroll', soon); root.removeEventListener('click', soon); };
     // The root is another element while the shown chat takes a narrow column (the bar alone).
   }, [chatShown, narrow]);
-  // Gone (another session, Threads only turned off): its unfiled sends go with it, so a view mounted
-  // again never shows the same message twice.
-  // Two surfaces may show one session (Home's two): only the last one to go drops them.
-  useEffect(() => {
-    mounted.set(sessionId, (mounted.get(sessionId) ?? 0) + 1);
-    return () => {
-      const left = (mounted.get(sessionId) ?? 1) - 1;
-      if (left > 0) { mounted.set(sessionId, left); return; }
-      mounted.delete(sessionId);
-      for (const s of onlySendsNow()) if (s.sessionId === sessionId) dropOnlySend(s.id);
-    };
-  }, [sessionId]);
-
   const followUp = useMemo(() => threadFollowUp(send, sessionId), [send, sessionId]);
 
   if (chatShown && narrow) {

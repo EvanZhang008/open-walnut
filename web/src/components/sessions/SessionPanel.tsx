@@ -2898,25 +2898,24 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Threads only: the box files by subject exactly as the chat's does, and the bubble flies to wherever
   // Walnut filed it. It never names a thread: a decision card is answered only by its own controls
   // (2026-11-20, the user: plain typing is never an answer to a thread; tests/web/thread-send-explicit-guard.test.ts).
-  const noteOnly = useLeanCallback((message: string) => {
+  const noteOnly = useLeanCallback(<R extends Promise<boolean> | void>(message: string, sent: R): R => {
     const box = composerWrapRef.current?.getBoundingClientRect();
     noteOnlySend({
       sessionId, text: message, at: Date.now(), known: new Set((orgThreadsNow(sessionTask?.id) ?? []).map((t) => t.id)),
       from: box ? { left: box.left, top: box.top, width: box.width } : null,
-    });
+    }, sent);
+    return sent;
   }, [sessionId, sessionTask?.id]);
   const sendFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
-    noteOnly(message);
-    return handleComposerSend(message, images, origin);
+    return noteOnly(message, handleComposerSend(message, images, origin));
   }, [noteOnly, handleComposerSend]);
   // A saved message goes as a plain send: never with the page's pending quotes (withComments).
   savedSendRef.current = (message: string, images: ImageAttachment[] | undefined, origin: DraftOrigin) => {
-    if (threadsOnly) noteOnly(message);
-    return handleSend(message, images, origin);
+    const sent = handleSend(message, images, origin);
+    return threadsOnly ? noteOnly(message, sent) : sent;
   };
   const interruptFromOnly = useLeanCallback((message: string, images?: ImageAttachment[], origin?: DraftOrigin) => {
-    noteOnly(message);
-    return handleInterruptSend(message, images, origin);
+    return noteOnly(message, handleInterruptSend(message, images, origin));
   }, [noteOnly, handleInterruptSend]);
   // A page left of the panel's own: the same rules into ITS question.
   const sideSend = useCallback((key: string, message: string, images?: ImageAttachment[], origin?: DraftOrigin) => (

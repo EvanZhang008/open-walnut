@@ -7,6 +7,7 @@
  * Pure but for the small store: the panel writes, the view reads.
  */
 import { useSyncExternalStore } from 'react';
+import { isAfter, pageNow } from '@/components/org/page-clock';
 
 export interface OnlySend {
   id: number;
@@ -18,6 +19,8 @@ export interface OnlySend {
   from: { left: number; top: number; width: number } | null;
   /** The threads that were there when it was sent: a thread not among them is a new one. */
   known: ReadonlySet<string>;
+  /** When the server took it (this page's clock): a threads read that left after it holds what the server holds of it. */
+  takenAt?: number;
 }
 
 let nextId = 1;
@@ -26,9 +29,16 @@ const listeners = new Set<() => void>();
 const emit = () => { for (const l of listeners) l(); };
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
-export function noteOnlySend(send: Omit<OnlySend, 'id'>): void {
-  sends = [...sends.filter((s) => Date.now() - s.at < 60_000), { ...send, id: nextId++ }];
+/**
+ * His message, sent now: `sent` answers whether the server took it. Not taken: his words are back in
+ * the box, so its card goes. No clock ends a send: see sendIsOver.
+ */
+export function noteOnlySend(send: Omit<OnlySend, 'id' | 'takenAt'>, sent: Promise<unknown> | void): void {
+  const id = nextId++;
+  sends = [...sends, { ...send, id }];
   emit();
+  const taken = () => { sends = sends.map((s) => (s.id === id ? { ...s, takenAt: pageNow() } : s)); emit(); };
+  void Promise.resolve(sent).then((ok) => (ok === false ? dropOnlySend(id) : taken()), () => dropOnlySend(id));
 }
 
 export function dropOnlySend(id: number): void {
@@ -37,10 +47,8 @@ export function dropOnlySend(id: number): void {
   emit();
 }
 
-/** The sends as they are now (outside React: a view's cleanup). */
-export function onlySendsNow(): readonly OnlySend[] {
-  return sends;
-}
+/** Tests only. */
+export const onlySendsForTest = (): readonly OnlySend[] => sends;
 
 export function useOnlySends(): readonly OnlySend[] {
   return useSyncExternalStore(subscribe, () => sends);
@@ -67,3 +75,11 @@ export function filedUnder<T extends { id: string; opener?: unknown; messages: r
   }
   return null;
 }
+
+/**
+ * Whether the page's own card of `send` is over with no thread seen holding it: the threads drawn now
+ * were read (`readSeen`, page clock) after the server took it. The server files his message before a
+ * read answers (core/org/thread-filings.ts), as a card in Pending triage while its turn runs
+ * (thread-chat-first.ts), so from then on the server's list alone says where his words are. Pure.
+ */
+export const sendIsOver = (send: Pick<OnlySend, 'takenAt'>, readSeen: number | null): boolean => send.takenAt !== undefined && isAfter(readSeen, send.takenAt);

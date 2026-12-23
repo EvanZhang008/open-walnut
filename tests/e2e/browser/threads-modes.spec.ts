@@ -408,6 +408,72 @@ test('Threads only: Pending triage stands after Needs you and before In progress
 })
 
 /*
+ * His words are always somewhere in Threads only until the turn that answers them ends (2026-12-23): on
+ * the page's own card until Walnut has them, a view closed and opened again included, then on Walnut's
+ * held thread in Pending triage (src/core/org/thread-chat-first.ts). A turn that ends with no thread
+ * taking them leaves them chat: they go from this view, and Show chat has them with their answer.
+ */
+test('Threads only: his words stay in Pending triage until a thread takes them or their turn ends as chat; Show chat then has the answer', async ({ page }) => {
+  test.setTimeout(300_000)
+  const engine = test.info().project.name
+  const stamp = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
+  await isolateUiPrefs(page)
+  await presetPanelView(page, { section: 'all', project: '' })
+  await openHome(page)
+  await openDraftOnCwd(page, `${fixtureRoot}/projects/walnut`, { engine: 'Claude' })
+  const { taskId, sessionId } = await quickStart(page, draftComposer(page), 'snapshot-clean-turn:Greenhouse plan ready')
+  const panel = page.locator(`${REAL_PANEL}[data-session-id="${sessionId}"]`)
+  await expect(panel.getByText('Greenhouse plan ready', { exact: true }).first()).toBeVisible({ timeout: 60_000 })
+  await api('PATCH', `/api/tasks/${taskId}`, { title: `${engine}-greenhouse ${stamp}`, threads_on: true, threads_only: true })
+  const view = panel.getByTestId('threads-only-view')
+  await expect(view).toBeVisible({ timeout: 15_000 })
+
+  // Sent, but not at Walnut yet: the page's own card, still there after the view was closed and opened again.
+  const ended = `${fixtureRoot}/threads-only-ended-${stamp}`
+  const words = `Stake the tomatoes ${stamp}`
+  const sends = await holdSends(page)
+  const composer = mainComposer(panel)
+  await composer.fill(`snapshot-long-turn:240000:${words} until:${ended}`)
+  await composer.press('Enter')
+  const triage = view.locator('[data-testid="org-thread-group"][data-group="triage"]')
+  const pending = triage.getByTestId('threads-only-pending')
+  await expect(pending).toContainText(words)
+  expect(await sends.held(), 'Walnut has not got it').toBe(1)
+  await api('PATCH', `/api/tasks/${taskId}`, { threads_only: false })
+  await expect(view).toHaveCount(0, { timeout: 15_000 })
+  await api('PATCH', `/api/tasks/${taskId}`, { threads_only: true })
+  await expect(view).toBeVisible({ timeout: 15_000 })
+  await expect(pending, 'one card of it, not two').toHaveCount(1)
+  await expect(pending).toContainText(words)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-10-pending-reopened.png` })
+
+  // Walnut has it: its held thread takes the card's place, for as long as the turn runs.
+  await sends.release()
+  await expect.poll(async () => (await threadsOf(taskId)).filter((t) => t.messages[0]?.text.includes(words)).length, { timeout: 30_000 }).toBe(1)
+  await expect(pending).toHaveCount(0, { timeout: 15_000 })
+  await expect(triage.getByTestId('org-thread-group-count')).toHaveText('1')
+  const head = triage.getByTestId('org-thread-group-head')
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+  await expect(triage.locator('.org-thread[data-thread-id]')).toContainText(words)
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-11-held.png` })
+
+  // The turn ends with no line: chat. It leaves this view, and Show chat has it with its answer.
+  await fs.writeFile(ended, '')
+  await expect(triage).toHaveCount(0, { timeout: 60_000 })
+  expect(await threadsOf(taskId)).toEqual([])
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-12-ended-as-chat.png` })
+  const row = await openKebabGroup(await openSessionKebab(panel), 'session-kebab-open')
+  await row.getByTestId('session-menu-show-chat').click()
+  const chat = panel.locator('.session-panel-body')
+  await expect(chat.getByText(words).first()).toBeVisible({ timeout: 15_000 })
+  await expect(chat.getByText(/Long turn \d+ ran to completion\./).last()).toBeVisible()
+  await page.screenshot({ path: `${SHOT_DIR}/${engine}-13-show-chat.png` })
+  expect(pageErrors).toEqual([])
+})
+
+/*
  * With every group folding (experiment threads_fold_by_state; web/src/components/org/thread-group-folds.ts):
  * the list is grouped by state as on the Org page (thread-list-place.ts), and Pending triage is the last group, folded. A message he sends opens it for this visit, his card in
  * view at once (his rule of 2026-12-01: what he types shows up immediately), and his kept choice of
