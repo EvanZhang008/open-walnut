@@ -39,11 +39,11 @@ import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { usePageViewOf } from '@/utils/view-memory';
 import { DisclosureButton, SegmentedControl } from '@/components/controls';
 import { LoadingState } from '@/components/common/EmptyState';
-import { Counts, RequestTree, RowLine, type TreeNav } from './request-view-tree';
+import { Counts, RequestTree, RowLine, Signal, type TreeNav } from './request-view-tree';
 import { threadLabel } from './request-view-tree-model';
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import { PLACED_ATTR } from './leave-scroll';
-import { NO_ROWS, cameFrom, cardCounts, cardsTreeRows, firstShown, openBelow, placesOf, restoredTop, rowCard, type BelowGroup, type CardsTreeRows, type RowCard, type ViewPlace, type ViewPlaces } from './thread-cards-tree-model';
+import { NO_ROWS, cameFrom, cardCounts, cardsTreeRows, firstShown, offersDecision, openBelow, placesOf, restoredTop, rowCard, type BelowGroup, type CardsTreeRows, type RowCard, type ViewPlace, type ViewPlaces } from './thread-cards-tree-model';
 import { CARD_HEAD, askThreadFocus, listBarOf, whileSettling } from './thread-focus';
 import { STAND_IN, cardKey, useSoon } from './cards-soon';
 // The tree's rows and counts (org-requests.css).
@@ -171,6 +171,7 @@ function ThreadRow({ t, nav, depth, counts }: { t: OrgThread; nav: TreeNav; dept
     <li className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={t.id} data-depth={depth}>
       <RowLine>
         <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" aria-current={nav.cameFrom === t.id ? 'true' : undefined} onClick={(e) => nav.open(t.id, e.currentTarget)}>
+          <Signal on={offersDecision(t)} />
           <span className="org-request-tree-title">{threadLabel(t)}</span>
           <Counts text={counts} testId="org-request-tree-counts" />
         </button>
@@ -231,7 +232,7 @@ export function TreeBody({ treeRef, all, failed, rows, nav, node }: { treeRef?: 
       {/* What a row does, said once above the rows: it leaves the Tree for the thread's card. */}
       {all !== null && all.length > 0 && <p className="org-request-note org-threads-tree-hint" data-testid="org-threads-tree-hint">{TREE_HINT}</p>}
       {/* The node's own tree; with none of its own, its "No threads yet" only when nothing else is drawn either. */}
-      {all === null ? !failed && <LoadingState size="section" title="Loading threads…" /> : (rows.tree.length > 0 || all.length === 0) && <RequestTree tree={rows.tree} nav={nav} node={node} noOpenLine={!openBelow(rows)} countsOf={cardCounts} />}
+      {all === null ? !failed && <LoadingState size="section" title="Loading threads…" /> : (rows.tree.length > 0 || all.length === 0) && <RequestTree tree={rows.tree} nav={nav} node={node} noOpenLine={!openBelow(rows)} countsOf={cardCounts} needsOf={offersDecision} />}
       {all !== null && (rows.below.length > 0 || rows.belowClosed.length > 0) && <BelowTasks groups={rows.below} closed={rows.belowClosed} nav={nav} node={node} />}
       {all !== null && rows.other.length > 0 && <TreePart heading={OTHER_HEADING} testId="org-threads-tree-other">{rows.other.map((t) => <ThreadRow key={t.id} t={t} nav={nav} depth={0} counts={t.closed ? 'Closed' : cardCounts(t)} />)}</TreePart>}
     </div>

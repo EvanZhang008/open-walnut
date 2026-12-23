@@ -4,7 +4,8 @@
  * default, at least all"). One row of chips, the standard filter over a list (standard.md, "Choice
  * controls"): All, This task, then each task below with a thread here, each with its count. It is
  * there only while a task below has a thread in the list; a node with its own threads alone shows no
- * row. The pick is kept per node (usePageViewOf); one no longer offered (that task's threads left)
+ * row. On a phone the row is one line that scrolls sideways (ChipGroup `strip`): a chip per task, each
+ * with a long name, stood one chip to a line and pushed the first card half a screen down. The pick is kept per node (usePageViewOf); one no longer offered (that task's threads left)
  * reads All until it is offered again.
  */
 import { useMemo } from 'react';
@@ -44,7 +45,7 @@ export function useThreadOrigin(node: string, threads: readonly OrgThread[] | nu
 
 export function ThreadOriginFilter({ choices, pick, onPick }: { choices: readonly OriginChoice[]; pick: string; onPick: (pick: string) => void }) {
   return (
-    <ChipGroup className="org-threads-origin" role="group" aria-label="Show the threads from" data-testid="org-threads-origin">
+    <ChipGroup strip className="org-threads-origin" role="group" aria-label="Show the threads from" data-testid="org-threads-origin">
       {choices.map((c) => (
         <Chip key={c.id} pressed={pick === c.id} count={c.count > 0 ? c.count : undefined} title={c.hover}
           data-testid="org-threads-origin-chip" data-origin={c.id} onClick={() => onPick(c.id)}>

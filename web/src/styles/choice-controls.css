@@ -1074,6 +1074,22 @@ fieldset.wn-group {
     transform: translateY(-50%);
     z-index: 1; /* above a neighbouring row that starts inside the 44 px */
   }
+  /* A ChipGroup `strip` (chips whose number and names are data: the Threads list's task filter) is
+     one line that scrolls sideways, as a tab strip does, and marks its edges the same way
+     (utils/strip-edges.ts, [data-strip-more] above): with a chip per task, each a long name, the
+     chips stood one to a line, 44 px each, and the first card started at 376 px of a 390 px phone.
+     The strip is 44 px tall, so the chips' targets are inside the box it clips and it never scrolls
+     up and down. */
+  :is(.app-shell-navigation, .is-phone-layer) .wn-chips.wn-chips-strip {
+    flex-wrap: nowrap;
+    min-height: 44px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  :is(.app-shell-navigation, .is-phone-layer) .wn-chips.wn-chips-strip::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* Tabs, segments, disclosures and switches on a phone take a finger too (C19: 44 px each way), each
