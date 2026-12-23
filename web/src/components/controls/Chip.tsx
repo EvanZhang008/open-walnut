@@ -3,7 +3,7 @@
  * corner (a rounded rectangle, not a pill), 12 px. Off is a grey fill; on is the accent tint with
  * accent text. The on state is aria-pressed (a toggle or a filter), or aria-checked when the chip is
  * a role=radio inside a role=radiogroup. Several chips sit in a `ChipGroup` (wraps, 4 px apart).
- * A `ChipGroup strip` is one line on a phone instead: it scrolls sideways as every choice strip does
+ * A `ChipGroup strip` is one line instead: it scrolls sideways as every choice strip does
  * (utils/strip-edges.ts: the chip in use is brought into view, an edge with more past it fades).
  */
 import { useRef, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode, type Ref } from 'react'
@@ -51,8 +51,8 @@ export function Chip({ pressed, count, leading, trailing, className, children, r
 const CHIP_IN_USE = '.wn-chip:is([aria-pressed="true"], [aria-checked="true"])'
 
 /**
- * `strip`: for chips whose number and names are data (one per task of a list): on a phone they stand
- * in one line that scrolls sideways, never one line per chip; wider than a phone they wrap as ever.
+ * `strip`: for chips whose number and names are data (one per task of a list): they stand in one
+ * line that scrolls sideways, never one line per chip.
  */
 export function ChipGroup({ className, children, strip = false, ...rest }: HTMLAttributes<HTMLDivElement> & { children: ReactNode; strip?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)

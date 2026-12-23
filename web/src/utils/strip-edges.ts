@@ -2,8 +2,8 @@
  * A choice strip that scrolls sideways (a TabList, a SegmentedControl, the bell panel's sections, a
  * menu's Pin to row) says so: the edge with more past it fades (`data-strip-more="left"`, `"right"`
  * or `"left right"` on the strip, drawn in choice-controls.css for any element that carries it),
- * and the picked item is brought into the strip's view when it changes, scrolling the strip only,
- * never the page. On a phone the Usage page's segments stopped at
+ * and the picked item is brought into the strip's view when it changes, as is the item the keyboard
+ * walks to, scrolling the strip only, never the page. On a phone the Usage page's segments stopped at
  * "Outside Walnut $0.0(" and "Toke" with nothing saying the row went on (2026-11-26 audit).
  *
  * The attribute is set on the element itself, not through React state, so a scroll never renders.
@@ -43,8 +43,7 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
       if (more) strip.setAttribute('data-strip-more', more);
       else strip.removeAttribute('data-strip-more');
     };
-    const showPicked = () => {
-      let item = strip.querySelector<HTMLElement>(pickedSelector);
+    const show = (item: HTMLElement | null) => {
       if (!item || strip.scrollWidth <= strip.clientWidth) return;
       while (item.parentElement && item.parentElement !== strip) item = item.parentElement;
       const left = item.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
@@ -53,6 +52,15 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
       ownUntil = performance.now() + 400;
       strip.scrollLeft = to;
     };
+    const showPicked = () => show(strip.querySelector<HTMLElement>(pickedSelector));
+    // The item the keyboard walks to is brought in whole too, clear of the fades (a browser's
+    // own scroll may stop with it under one), and from then the strip is where the person put it. A
+    // pointer's press is left alone: the item must not move under it before the release.
+    const onFocus = (e: FocusEvent) => {
+      if (!(e.target instanceof HTMLElement) || !e.target.matches(':focus-visible')) return;
+      show(e.target);
+      theirs = true;
+    };
     const onScroll = () => {
       if (performance.now() > ownUntil) theirs = true;
       read();
@@ -60,6 +68,7 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
     showPicked();
     read();
     strip.addEventListener('scroll', onScroll, { passive: true });
+    strip.addEventListener('focusin', onFocus);
     // The strip and each item: a strip that gets its width late (a hidden panel, a font) or an
     // item that widens shows the pick and marks its edges again.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
@@ -83,6 +92,7 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
     mo?.observe(strip, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-selected', 'aria-checked', 'aria-current', 'aria-pressed'] });
     return () => {
       strip.removeEventListener('scroll', onScroll);
+      strip.removeEventListener('focusin', onFocus);
       ro?.disconnect();
       mo?.disconnect();
       strip.removeAttribute('data-strip-more');

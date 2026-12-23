@@ -3,14 +3,14 @@
  * (web/src/components/org/ThreadOriginFilter.tsx, request-view-tree.tsx; a review of the list's
  * navigation at 390 and 359 px):
  *
- *  - the task filter on a phone is ONE line that scrolls sideways (ChipGroup `strip`,
+ *  - the task filter is ONE line that scrolls sideways (ChipGroup `strip`,
  *    web/src/styles/choice-controls.css), never a line per chip: with a chip per task below, each a
- *    long name, the chips took five lines and the first card started half a screen down. The chip in
- *    use is in view when the list opens and after it is chosen, clear of the strip's faded edges;
- *    every chip takes a finger (44 px about its middle); the strip marks an edge with more past it;
- *    the Tab key reaches every chip, each brought into the strip; the strip itself never scrolls up
- *    and down, and the list still scrolls under a pointer that starts on it. Wider than a phone the
- *    chips wrap as before.
+ *    long name, the chips took five lines and the first card started half a screen down, on a phone
+ *    and in a wide window's 388 px side pane alike. The chip in use is in view when the list opens
+ *    and after it is chosen, clear of the strip's faded edges; on a phone every chip takes a finger
+ *    (44 px about its middle); the strip marks an edge with more past it; the Tab key reaches every
+ *    chip, each brought into the strip; the strip itself never scrolls up and down, and the list
+ *    still scrolls under a pointer that starts on it.
  *  - a row of the Tree with something that needs him carries the dot a card's head draws for Needs
  *    you (same colour and size), exactly the rows whose counts say so, and every row's name starts in
  *    one column with or without it.
@@ -28,11 +28,11 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
 
-/** Three more tasks below, each with a long name; the first asks him, the others only tell him. */
+/** Three more tasks below, each with a long name and a thread that asks him (only such a thread comes up to the lead). */
 const BELOW = [
-  { title: `Water the beds before the heat ${STAMP}`, thread: 'th-0f91000000000', name: 'Which hose for the beds', needs: true },
-  { title: `Mend the shed roof and its gutter ${STAMP}`, thread: 'th-0f92000000000', name: 'Roof felt is on', needs: false },
-  { title: `Turn the compost heap twice a week ${STAMP}`, thread: 'th-0f93000000000', name: 'Compost is turned', needs: false },
+  { title: `Water the beds before the heat ${STAMP}`, thread: 'th-0f91000000000', name: 'Which hose for the beds' },
+  { title: `Mend the shed roof and its gutter ${STAMP}`, thread: 'th-0f92000000000', name: 'Which felt for the roof' },
+  { title: `Turn the compost heap twice a week ${STAMP}`, thread: 'th-0f93000000000', name: 'Which fork for the compost' },
 ]
 const CHIPS = `${RAIL} [data-testid="org-threads-origin"]`
 const CHIP = `${CHIPS} [data-testid="org-threads-origin-chip"]`
@@ -47,16 +47,18 @@ test.beforeAll(async ({ request }) => {
     look.made.push(id)
     await send(request, 'patch', `/api/tasks/${id}`, { threads_on: true })
     const t = parts!.thread(b.thread, b.name, [parts!.q(80 - i, `${b.name}?`, `${b.name}: said once.`)], 40 - i)
-    fs.writeFileSync(`${walnutHome}/org/threads/${id}.json`, JSON.stringify({ version: 1, taskId: id, threads: [b.needs ? { ...t, state: 'needs' } : t] }))
+    fs.writeFileSync(`${walnutHome}/org/threads/${id}.json`, JSON.stringify({ version: 1, taskId: id, threads: [{ ...t, state: 'needs' }] }))
   }
 })
 test.afterAll(async ({ request }) => { await cleanLook(request, look) })
 
-const PHONES: Array<{ name: string; view: View }> = [
-  { name: '390 x 844', view: { width: 390, height: 844, theme: 'light' } },
-  { name: '359 x 640', view: { width: 359, height: 640, theme: 'light' } },
-]
 const WIDE: View = { width: 1440, height: 900, theme: 'light' }
+const PHONE: View = { width: 390, height: 844, theme: 'light' }
+const VIEWS: Array<{ name: string; view: View; phone: boolean }> = [
+  { name: '390 x 844', view: PHONE, phone: true },
+  { name: '359 x 640', view: { width: 359, height: 640, theme: 'light' }, phone: true },
+  { name: '1440 x 900', view: WIDE, phone: false },
+]
 
 /** A still of the list's first look: the bar row, the chips and the first card, at most 1280 px wide. */
 async function firstLook(page: Page, name: string): Promise<void> {
@@ -114,9 +116,9 @@ const fingers = (page: Page) => page.evaluate((chips) => {
   return out
 }, CHIPS)
 
-for (const p of PHONES) {
-  test(`the task filter is one line that scrolls sideways on a phone: ${p.name}`, async ({ page }) => {
-    await openLook(page, look!, p.view, true)
+for (const p of VIEWS) {
+  test(`the task filter is one line that scrolls sideways: ${p.name}`, async ({ page }) => {
+    await openLook(page, look!, p.view, p.phone)
     await expect(page.locator(CHIP)).toHaveCount(2 + 1 + BELOW.length, { timeout: 30_000 })
     await expect.poll(async () => (await stripOf(page)).more, { message: 'the strip marks its right edge' }).toBe('right')
     const open = await stripOf(page)
@@ -132,7 +134,7 @@ for (const p of PHONES) {
     await firstLook(page, `list-${p.view.width}`)
 
     expect(open.lines, 'every chip stands in one line').toBe(1)
-    expect(open.height, 'the line is one finger tall').toBe(44)
+    expect(open.height, 'the line is one finger tall on a phone, one chip tall wider').toBe(p.phone ? 44 : 24)
     expect(open.scrollsSideways, 'more chips than the line holds').toBeGreaterThan(0)
     expect(open.scrollsUpDown, 'the strip never scrolls up and down').toBe(0)
     expect(open.fades, 'the edge with more past it fades').toBe(true)
@@ -140,7 +142,7 @@ for (const p of PHONES) {
     expect(open.inUse, 'All is in use and in view as the list opens').toEqual({ inside: true, faded: false })
     expect(open.firstCard, 'the first card starts higher than under wrapped chips').toBeLessThan(wrapped - 44)
 
-    const taps = await fingers(page)
+    const taps = p.phone ? await fingers(page) : []
     for (const t of taps) expect(t, `"${t.chip}" takes a finger`).toMatchObject({ above: true, middle: true, below: true })
     for (const t of taps) expect(t.width, `"${t.chip}" is a finger wide`).toBeGreaterThanOrEqual(44)
 
@@ -148,14 +150,20 @@ for (const p of PHONES) {
     await page.locator(CHIP).first().focus()
     for (let i = 0; i < open.chips; i++) {
       if (i) await page.keyboard.press('Tab')
-      const at = await page.evaluate((chips) => {
+      await expect.poll(() => page.evaluate((chips) => {
         const strip = document.querySelector<HTMLElement>(chips)!
         const el = document.activeElement as HTMLElement | null
         const box = strip.getBoundingClientRect(), r = el?.getBoundingClientRect()
         return { index: Array.from(strip.querySelectorAll('.wn-chip')).indexOf(el as Element), inside: !!r && r.left >= box.left - 0.5 && r.right <= box.right + 0.5 }
-      }, CHIPS)
-      expect(at, `Tab reaches chip ${i + 1} inside the strip`).toEqual({ index: i, inside: true })
+      }, CHIPS), { message: `Tab reaches chip ${i + 1} inside the strip` }).toEqual({ index: i, inside: true })
     }
+
+    // A pointer that starts on the strip still scrolls the list up and down.
+    const box = (await page.locator(CHIPS).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    const from = await scroller(page).evaluate((el) => el.scrollTop)
+    await page.mouse.wheel(0, 240)
+    await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop), { message: 'the list scrolled under the strip' }).toBeGreaterThan(from)
 
     // The last chip, chosen: it stays whole in view, clear of a faded edge, and the strip says more is to its left.
     await page.locator(CHIP).last().click()
@@ -169,28 +177,8 @@ for (const p of PHONES) {
     await expect(page.locator(CHIPS)).toBeVisible()
     await expect.poll(async () => (await stripOf(page)).inUse, { message: 'the chip in use is in view when the list opens' }).toEqual({ inside: true, faded: false })
     expect((await stripOf(page)).left, 'the strip opened scrolled to its chip').toBeGreaterThan(0)
-
-    // A pointer that starts on the strip still scrolls the list up and down.
-    await page.locator(CHIP).first().click()
-    await expect(page.locator(CHIP).first()).toHaveAttribute('aria-pressed', 'true')
-    const box = (await page.locator(CHIPS).boundingBox())!
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    const from = await scroller(page).evaluate((el) => el.scrollTop)
-    await page.mouse.wheel(0, 240)
-    await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop), { message: 'the list scrolled under the strip' }).toBeGreaterThan(from)
   })
 }
-
-test('wider than a phone the task filter wraps as before, with no strip', async ({ page }) => {
-  await openLook(page, look!, WIDE)
-  await expect(page.locator(CHIP)).toHaveCount(2 + 1 + BELOW.length, { timeout: 30_000 })
-  const at = await stripOf(page)
-  note('strip 1440', at)
-  await firstLook(page, 'list-1440')
-  expect(at.scrollsSideways, 'nothing to scroll').toBe(0)
-  expect(at.more, 'no edge mark').toBe('')
-  expect(await page.locator(CHIPS).evaluate((el) => getComputedStyle(el).flexWrap), 'the chips wrap').toBe('wrap')
-})
 
 /** Every row of the Tree: its counts, whether it carries the dot, and where its name starts inside its key. */
 const rowsOf = (page: Page) => page.evaluate((rail) => Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-threads-tree"] [data-testid="org-request-tree-open"]`)).map((key) => {
@@ -204,7 +192,7 @@ const rowsOf = (page: Page) => page.evaluate((rail) => Array.from(document.query
   }
 }), RAIL)
 
-for (const v of [{ name: '1440 x 900', view: WIDE, phone: false }, { name: '390 x 844', view: PHONES[0].view, phone: true }]) {
+for (const v of [VIEWS[2], VIEWS[0]]) {
   test(`a Tree row that needs him carries the card's Needs you dot, and names stay in one column: ${v.name}`, async ({ page }) => {
     await openLook(page, look!, v.view, v.phone)
     // The dot a card's head draws for Needs you, read off a card of the list.

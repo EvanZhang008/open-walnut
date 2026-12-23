@@ -4,8 +4,9 @@
  * default, at least all"). One row of chips, the standard filter over a list (standard.md, "Choice
  * controls"): All, This task, then each task below with a thread here, each with its count. It is
  * there only while a task below has a thread in the list; a node with its own threads alone shows no
- * row. On a phone the row is one line that scrolls sideways (ChipGroup `strip`): a chip per task, each
- * with a long name, stood one chip to a line and pushed the first card half a screen down. The pick is kept per node (usePageViewOf); one no longer offered (that task's threads left)
+ * row. The row is one line that scrolls sideways (ChipGroup `strip`): a chip per task, each with a
+ * long name, stood one chip to a line (the list is 388 px wide in a wide window too) and pushed the
+ * first card half a screen down. The pick is kept per node (usePageViewOf); one no longer offered (that task's threads left)
  * reads All until it is offered again.
  */
 import { useMemo } from 'react';
