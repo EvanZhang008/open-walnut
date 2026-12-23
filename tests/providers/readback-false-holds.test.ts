@@ -15,6 +15,12 @@
  *  - a cause in a markdown quote under a line that says whose words it is, and one in a sentence that passes on
  *    what a task said whose words carried a cause and reached the session, are theirs.
  *
+ * 2026-12-23, what was left, by the lead's ruling and a session's own state (the blocks at the end of this file):
+ *  - between tasks, the user's own words passed on as not checked, a message that asks the task it goes to to
+ *    check, and a cause said as not checked go as sent; what the user reads keeps the hold (13 false, 3 right);
+ *  - the ids a session read outlast its reads of code (a land read by git was forgotten within the hour);
+ *  - what a task's own message named is known in a message back to that task.
+ *
  * Next to each, the holds a review found lost in the first cut stay pinned: a done word and its commit in two
  * sentences, lines or fields; a callout of the session's own; an old report; a trigger's prompt; an echoed argument.
  *
@@ -24,11 +30,11 @@
 import { describe, it, expect, afterAll, afterEach } from 'vitest'
 import { removeReadbackRoot, session } from './readback-session.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
-import { OWN_RECORD_OPS, TASK_MESSAGE_OPS, USER_READ_OPS, THREAD_WRITE_OPS, READBACK_REPORT_OPS, OWN_READ_KINDS } from '../../src/lib/readback-report-ops.js'
+import { OWN_RECORD_OPS, TASK_MESSAGE_OPS, USER_READ_OPS, THREAD_WRITE_OPS, READBACK_REPORT_OPS, OWN_READ_KINDS, READ_IDS_KEPT_BYTES, READ_FLAGS_KEPT_BYTES } from '../../src/lib/readback-report-ops.js'
 import type { EnvelopeKind } from '../../src/core/peers/envelope-kit.js'
 import { OLD_REPORT_HOURS } from '../../src/lib/readback-old-report.js'
 import { REPORT_OPS } from '../../src/providers/readback-guard-hook.js'
-import { OPEN_WRITE_MINUTES } from '../../src/lib/readback-kinds.js'
+import { OPEN_WRITE_MINUTES, KNOWN_READ_HOURS } from '../../src/lib/readback-kinds.js'
 
 // Every hook run is a spawnSync: a macrotask between tests lets the worker answer vitest (readback-guard-hook.test.ts).
 afterEach(() => new Promise<void>((done) => setImmediate(done)))
@@ -407,5 +413,192 @@ describe('readback check: a cause that is someone\'s words, told as theirs', () 
     const bare = session()
     bare.ask(note('peer-note', CAUSE))
     expect(denied(bare.pre('mcp__walnut__task_report_set', { id: 'x', text: `About ${ID}: the pump stopped because the fuse blew.` }))).toMatch(/gives a cause/)
+  })
+})
+
+/**
+ * 2026-12-23, the lead's ruling on what was left of the false holds: between tasks, words passed on as not checked
+ * go as sent when they are the user's own or the message asks the task it goes to to check them, and a cause said
+ * as not checked is handed on as such; what the user reads keeps every hold, and so does a cause told as a fact.
+ */
+describe('readback check: between tasks, what is passed on as not checked (class guard)', () => {
+  const Q = 'where does it stand'
+  const RELAY = /says it did not check what it passes on/
+  // The last: "passing on the user's own words: the pump page is slow, not verified".
+  const USERS = ['The user said the pump page is slow since Monday, not checked.', 'According to the user the pump page is slow (not verified).', 'He said the pump page is slow, not verified.',
+    '\u8f6c\u8ff0\u7528\u6237\u7684\u539f\u8bdd\uff1a\u6cf5\u7684\u9875\u9762\u5f88\u6162\uff0c\u6ca1\u6838\u5b9e\u3002']
+  // A report of another task, passed on as news.
+  const PEERS = [`Task ${ID} said the pump page is slow, not checked.`, 'The worker reports the pump page is slow, unverified.']
+  // The same with the check handed to the task it goes to; the last: "passing on the worker's report: the pump page
+  // is slow, not verified. Please check it."
+  const HANDED = [`Task ${ID} said the pump page is slow, not checked. Please check it and fix what you find.`, 'The worker reports the pump page is slow, not checked. Can you verify it first?',
+    '\u8f6c\u8ff0\u5de5\u4eba\u7684\u62a5\u544a\uff1a\u6cf5\u7684\u9875\u9762\u5f88\u6162\uff0c\u6ca1\u6838\u5b9e\u3002\u8bf7\u4f60\u67e5\u4e00\u4e0b\u3002']
+
+  it.each(TASK_MESSAGE_OPS)('%s: the user\'s own words passed on as not checked go, by the tool and by the CLI', (op) => {
+    for (const text of USERS) {
+      const s = session()
+      s.ask(Q)
+      expect(s.pre(`mcp__walnut__${op}`, { to: 'x', text }), text).toBeUndefined()
+      const c = session()
+      c.ask(Q)
+      expect(c.pre('Bash', { command: `walnut tools call ${op} '${JSON.stringify({ to: 'x', text })}'` }), text).toBeUndefined()
+    }
+  })
+
+  it.each(USER_READ_OPS)('%s: the same words in what the user reads are held', (op) => {
+    const s = session()
+    s.ask(Q)
+    expect(denied(s.pre(`mcp__walnut__${op}`, { id: 'x', text: USERS[0] }))).toMatch(RELAY)
+  })
+
+  it.each([...USERS, ...HANDED])('held in the reply the user reads: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(s.stop(text)?.reason).toMatch(RELAY)
+  })
+
+  it.each(PEERS)('another task\'s report passed on as news is still one read from its source: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(denied(s.pre('mcp__walnut__task_send', { to: 'x', text }))).toMatch(RELAY)
+  })
+
+  it.each(HANDED)('a message that asks the task it goes to to check it goes: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(s.pre('mcp__walnut__task_send', { to: 'x', text })).toBeUndefined()
+    const t = session()
+    t.ask(Q)
+    expect(denied(t.pre('mcp__walnut__task_report_set', { id: 'x', text }))).toMatch(RELAY)
+  })
+
+  const MARKED = ['The pump stopped because the fuse blew, not checked.', 'The pump stopped because the fuse blew. Not checked.', 'The pump stopped because the fuse blew. I did not check that.', 'The pump stopped because the fuse blew.\n\nNot checked by me.']
+  it.each(MARKED)('a cause said as not checked is handed on between tasks, and held where the user reads it: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(s.pre('mcp__walnut__task_send', { to: 'x', text })).toBeUndefined()
+    const c = session()
+    c.ask(Q)
+    expect(c.pre('Bash', { command: `walnut tools call task_send '${JSON.stringify({ to: 'x', text })}'` })).toBeUndefined()
+    const t = session()
+    t.ask(Q)
+    expect(denied(t.pre('mcp__walnut__task_report_set', { id: 'x', text }))).toMatch(/gives a cause/)
+    const u = session()
+    u.ask(Q)
+    expect(u.stop(text)?.reason).toMatch(/gives a cause/)
+  })
+
+  // A cause told as a fact; one beside another that is marked; one whose "not checked" is about something else, in
+  // the next sentence or a paragraph below; one under a source line that names nobody the session heard from.
+  it.each([CAUSE, `The door is stuck because the hinge broke, not checked. ${CAUSE}`, `${CAUSE} The door is another matter. I did not check the door.`, `${CAUSE} The door I have not checked.`,
+    `${CAUSE}\n\nThe door I have not checked.`, `${CAUSE}\n\nSource: the worker; not checked by me.`])('a cause told as a fact between tasks is held: %s', (text) => {
+    const s = session()
+    s.ask(Q)
+    expect(denied(s.pre('mcp__walnut__task_send', { to: 'x', text }))).toMatch(/gives a cause/)
+  })
+})
+
+/**
+ * 2026-12-23, found on a session's own state: its land, read by git at 01:08, was held at 02:12 as a commit nothing
+ * had read in the last day. One budget kept the ids and the words of flags, and a read of code that mentions a flag
+ * writes up to 100 words, so six such reads pushed the commit out within the hour.
+ */
+describe('readback check: the ids a session read outlast its reads of code', () => {
+  const told = { to: 'x', text: `Commit ${COMMIT} is merged and live.` }
+  const code = (i: number) => `the flag ${Array.from({ length: 100 }, (_, j) => `flag_${i}_word_${j}`).join(' ')}`
+
+  it('a commit read before a run of reads that name flags is still known an hour later; one never read is held', () => {
+    const s = session()
+    s.at(T0)
+    s.ask('land it')
+    s.post('Bash', { command: 'git log -1', description: 'd' }, { stdout: `commit ${COMMIT}` })
+    for (let i = 0; i < 6; i++) s.post('Read', { file_path: `/x/${i}.ts` }, code(i))
+    expect(s.stop('Noted.')).toBeNull()
+    s.at(T0 + 3700)
+    s.ask('is it in')
+    expect(s.pre('mcp__walnut__task_send', told)).toBeUndefined()
+    expect(denied(s.pre('mcp__walnut__task_send', { to: 'x', text: `Commit ${OTHER} is merged and live.` }))).toMatch(/passes on or reports 77aa01bc2e as done/)
+  })
+
+  it('ids and the words of flags are kept on lines of their own, each id once, within their sizes', () => {
+    const s = session()
+    s.ask('look around')
+    for (let i = 0; i < 40; i++) s.post('Bash', { command: 'git log', description: 'd' }, { stdout: `${COMMIT} ${Array.from({ length: 60 }, (_, j) => `${(0x1000000 + i * 100 + j).toString(16)}a9`).join(' ')}` })
+    for (let i = 0; i < 6; i++) s.post('Read', { file_path: `/x/${i}.ts` }, code(i))
+    expect(s.stop('Noted.')).toBeNull()
+    const lines = s.state().split('\n').filter((l) => l.startsWith('r\t'))
+    const flags = lines.filter((l) => l.split('\t')[3] === 'f')
+    const ids = lines.filter((l) => l.split('\t')[3] !== 'f')
+    expect(flags.join('\n').length).toBeLessThan(READ_FLAGS_KEPT_BYTES)
+    expect(ids.join('\n').length).toBeLessThan(READ_IDS_KEPT_BYTES)
+    expect(flags.length).toBeGreaterThan(0)
+    for (const l of flags) expect(l.split('\t')[2]).toMatch(/^[a-z0-9_ ]+$/)
+    for (const l of ids) expect(l.split('\t')[2]).not.toMatch(/_/)
+    const all = ids.flatMap((l) => l.split('\t')[2]!.split(' '))
+    expect(new Set(all).size).toBe(all.length)
+    expect(all).toContain(COMMIT)
+  })
+
+  it('a flag read is still known in the turn after it, and one never read is held', () => {
+    const text = 'The worker says the experimental flag pump_glass_edges is on now.'
+    const s = session()
+    s.ask('is the flag on')
+    s.post('Bash', { command: 'grep pump_glass_edges settings.txt', description: 'd' }, { stdout: 'the flag pump_glass_edges: true' })
+    expect(s.stop('Noted.')).toBeNull()
+    s.ask('and now')
+    expect(s.pre('mcp__walnut__task_send', { to: 'x', text })).toBeUndefined()
+    const t = session()
+    t.ask('is the flag on')
+    expect(denied(t.pre('mcp__walnut__task_send', { to: 'x', text }))).toMatch(/passes on or reports pump_glass_edges as done/)
+  })
+})
+
+/**
+ * 2026-12-22: a reply to a worker about the commit that worker had just reported was held as a commit nothing read
+ * (three of that day's holds). Told back to the task it came from, an id is no report its reader takes as checked.
+ */
+describe('readback check: what a task\'s own message named, told back to that task', () => {
+  const FROM = `<walnut-message kind="reply" from="Pump worker [0a1b2c3d]" from-task="${ID}" request="rq-0a1b2c3d4e5f">I landed ${COMMIT}.</walnut-message>`
+  const text = `Commit ${COMMIT} is merged, go on with the next part.`
+  const HELD = /passes on or reports 3f9c2ab71d as done/
+
+  it.each(TASK_MESSAGE_OPS)('%s to the task that named the commit goes, by its id and by the request it sent', (op) => {
+    const s = session()
+    s.ask(FROM)
+    expect(s.pre(`mcp__walnut__${op}`, { to: ID, text })).toBeUndefined()
+    expect(s.pre('Bash', { command: `walnut tools call ${op} '${JSON.stringify({ to: ID, text })}'` })).toBeUndefined()
+    expect(s.pre(`mcp__walnut__${op}`, { in_reply_to: 'rq-0a1b2c3d4e5f', text })).toBeUndefined()
+    expect(s.pre(`mcp__walnut__${op}`, { in_reply_to: ['rq-ffffffffffff', 'rq-0a1b2c3d4e5f'], text })).toBeUndefined()
+  })
+
+  it('to another task, to nobody named, and in what the user reads, the same commit is held', () => {
+    const a = session()
+    a.ask(FROM)
+    expect(denied(a.pre('mcp__walnut__task_send', { to: 'zz9y8x7w-0001', text }))).toMatch(HELD)
+    const b = session()
+    b.ask(FROM)
+    expect(denied(b.pre('mcp__walnut__task_send', { text }))).toMatch(HELD)
+    const c = session()
+    c.ask(FROM)
+    expect(denied(c.pre('mcp__walnut__task_report_set', { id: 'x', text }))).toMatch(HELD)
+    const d = session()
+    d.ask(FROM)
+    expect(d.stop(text)?.reason).toMatch(HELD)
+    const e = session()
+    e.ask(FROM)
+    expect(denied(e.pre('mcp__walnut__task_send', { in_reply_to: 'rq-ffffffffffff', text }))).toMatch(HELD)
+  })
+
+  it('a commit that task did not name is held, and what it named is known for a day only', () => {
+    const s = session()
+    s.ask(FROM)
+    expect(denied(s.pre('mcp__walnut__task_send', { to: ID, text: `Commit ${OTHER} is merged and live.` }))).toMatch(/passes on or reports 77aa01bc2e as done/)
+    const t = session()
+    t.at(T0)
+    t.ask(FROM)
+    expect(t.stop('Noted.')).toBeNull()
+    t.at(T0 + KNOWN_READ_HOURS * 3600 + 600)
+    t.ask('go on')
+    expect(denied(t.pre('mcp__walnut__task_send', { to: ID, text }))).toMatch(HELD)
   })
 })

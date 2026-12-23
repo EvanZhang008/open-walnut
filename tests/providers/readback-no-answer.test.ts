@@ -368,9 +368,14 @@ describe('a cause with a bare "did not check" beside it is held once', () => {
     READ(s)
     expect(s.stop(`${CAUSE_EN} I did not check this myself.`)?.reason).toMatch(CAUSE)
     expect(s.stop(`${CAUSE_EN} I did not check this myself.`, { active: true })).toBeNull()
-    const send = (text: string) => s.pre('mcp__walnut__task_send', { to: 'mk7w2abc-d426', text })?.permissionDecisionReason
+    // (What the user reads: between tasks a cause said as not checked is handed on as such, readback-false-holds.test.ts.)
+    const send = (text: string) => s.pre('mcp__walnut__task_report_set', { id: 'mk7w2abc-d426', text })?.permissionDecisionReason
     expect(send(`${CAUSE_EN} I did not check this myself.`)).toMatch(CAUSE)
     expect(send(`${CAUSE_EN} I did not check this myself.`)).toBeUndefined()
+    const t = session()
+    t.ask(WHY)
+    READ(t)
+    expect(t.pre('mcp__walnut__task_send', { to: 'mk7w2abc-d426', text: `${CAUSE_EN} I did not check this myself.` })).toBeUndefined()
   })
 
   it('in a turn that read nothing the cause hold comes first, and its answer is not held as no answer', () => {

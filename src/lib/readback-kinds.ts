@@ -883,15 +883,15 @@ export const SOURCE_LINE_IDS_MAX = 100
  * away, and the first read showed the step would have failed as written. The rule to check before recommending
  * was in that team's guidance each time and did not hold.
  *
- * So such a text says what it rests on, in a line of its own: one that opens with "Checked:" (CHECKED_LABELS) and
- * names what was read, or one that opens with "Not checked:" (NOT_CHECKED_LABELS) with why it cannot be checked now
- * (CANT_CHECK, a failed read, NOTHING_TO_CHECK). It is held once a turn, and once a day for the same ask, when
- * - it has neither line;
- * - its "Checked:" line rests on no read: no source was read since the message that started the turn (a look at
- *   Walnut's own lists is none), and the line names no commit, link or file a read of this session showed;
- * - a "Not checked:" line gives no reason;
- * - outside a "Not checked:" line it names a thing one read checks (a commit, an approval, a switch), a link or an
- *   evidence file that this session has no read of on record for the last day.
+ * So what such a text names has been read: it is held once a turn, and once a day for the same ask, when
+ * - a line of it that opens with "Checked:" (CHECKED_LABELS) rests on no read: no source was read since the message
+ *   that started the turn (a look at Walnut's own lists is none), and the line names no commit, link or file a
+ *   read of this session showed;
+ * - outside a line that opens with "Not checked:" (NOT_CHECKED_LABELS) it names a thing one read checks (a commit,
+ *   an approval, a switch), a link or an evidence file that this session has no read of on record for the last day.
+ * Neither line is asked for (the lead's ruling of 2026-12-23): of 38 holds of one day, 15 were for a card with no
+ * "Checked:" line and 14 for a "Not checked:" line with no reason, and 5 named a thing nobody had read. A card
+ * that names nothing readable goes as sent; one that says a thing is not checked says so to the user.
  * A read is a call that reads a source, with what it asked for and what it showed; a write shows only what it made
  * (the file it wrote, the links in its answer); a message sent, a note written and another task's words (a reply,
  * a note, a relayed read) show nothing. Not held: an ask of a kind nothing readable shows (DECISION_FREE_KINDS), a
@@ -926,12 +926,9 @@ export const NOT_CHECKED_LABELS = ['not checked', 'not verified', 'unchecked', '
 const labelLine = (labels: readonly string[]): string => `(^|\n|\\\\n| n|":[ \\t]*")[ \\t>*_#|0-9.)-]*${alt(labels)}[ \\t*_]*(\\([^)\n]*\\))?[ \\t*_]*(:|\uff1a| - )`
 export const CHECKED_LINE = labelLine(CHECKED_LABELS)
 export const NOT_CHECKED_LINE = labelLine(NOT_CHECKED_LABELS)
-/** A "Not checked:" line's reason beside CANT_CHECK: nothing a read can show backs the ask. nothing to read / check / verify; mei you ke cha / du / he dui de, wu ke he dui. */
-export const NOTHING_TO_CHECK = alt(['nothing to (read|check|verify)', 'nothing (a|one) read (can|could) (check|show)', '\u6ca1(\u6709)?(\u4ec0\u4e48)?\u53ef(\u4ee5)?(\u67e5|\u8bfb|\u6838\u5bf9|\u9a8c\u8bc1)', '\u65e0\u53ef(\u67e5|\u6838\u5bf9|\u9a8c\u8bc1)'])
 /** What the hold asks for, around the site's own "write it again" words. */
 export const DECISION_ASK = 'Read what it rests on now (the page, recording or report it names, the resource in the environment it would change, the rule that covers it, the change\'s own test run) and '
-export const DECISION_ASK_END = '. Give it one line that opens with "Checked:" and names what you read (the link, the file, the command), and one that opens with "Not checked:" for what you could not read, with why it cannot be checked now. '
-  + 'If nothing a read can check backs it (his own preference), say so in the "Not checked:" line'
+export const DECISION_ASK_END = '. What you could not read goes in a line that opens with "Not checked:", so the user reads it as not checked'
 /** How much of an ask's own words names it for a day (bytes, spaces left out), and how many asks are kept. */
 export const DECISION_ASK_KEY_BYTES = 48
 export const DECISION_ASKS_KEPT = 30

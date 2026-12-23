@@ -8,9 +8,11 @@
  * were each one read away; the first read showed the step would have failed as written. The class: a text that
  * hands the user a decision (a thread card line that waits on him, a Walnut op that moves a report to
  * needs or carries one of his kinds, a message that decides a teammate's question in his place) is taken by him
- * as checked. So it says what it rests on in a line of its own, "Checked: ..." on a read, or "Not checked: ..."
- * with why it cannot be checked now, and names no commit, link or evidence file this session has no read of. A
- * read is a call that reads a source; a message sent, a note written and another task's words show nothing.
+ * as checked. So it names no commit, link or evidence file this session has no read of, outside a line that opens
+ * with "Not checked:", and a line of it that opens with "Checked:" rests on a read. A read is a call that reads a
+ * source; a message sent, a note written and another task's words show nothing. Neither line is asked for (the
+ * lead's ruling of 2026-12-23: 29 of the 38 holds of one day were for a missing line or a "Not checked:" line with
+ * no reason, 5 for a thing nobody had read): a card that names nothing readable goes as sent.
  *
  * Class guard: every kind of USER_KINDS is held but the ones of DECISION_FREE_KINDS (a new kind is held), every op
  * of USER_TEXT_OPS that carries one of his kinds has a call here that is held (a new one with no call fails), every
@@ -42,11 +44,11 @@ const ASK = 'Turn the ticket board on in prod?'
 const card = (o: { line?: string; kind?: string; state?: string; extra?: string; ask?: string } = {}) =>
   `The ticket board is ready on test${o.extra ?? ''}. I recommend turning it on in prod.${o.line ? `\n\n${o.line}` : ''}\n\n<walnut-card thread="th-1a2b3c4d5e6f" state="${o.state ?? 'needs'}" ask="${o.ask ?? ASK}" options="Turn it on; Keep it off" kind="${o.kind ?? 'irreversible'}" why="a write to prod" latest="waits on you"/>`
 const NAMES = ` (${LINK}, recording ${FILE})`
+/** The card with the test page and the recording named in it: what nobody read is held. */
+const named = (o: Parameters<typeof card>[0] = {}) => card({ extra: NAMES, ...o })
 const CHECKED = 'Checked: kubectl get ingressclass on prod shows the class alb.'
 const HELD = /puts a decision to the user/
-const NO_LINE = /it has no line on what was checked/
 const NO_READ = /its "Checked:" line rests on no read/
-const NO_WHY = /its "Not checked:" line does not say why that cannot be checked now/
 const NOT_ON_RECORD = /of which this session has no read on record for the last day/
 /** A read at a source that names nothing of the report. */
 const read = (s: S) => { s.post('Bash', { command: 'kubectl get ingressclass', description: 'd' }, { stdout: 'alb' }) }
@@ -64,28 +66,31 @@ const afterReport = (text: string, calls: (s: S) => void = () => {}): string | u
   return s.stop(text)?.reason
 }
 
-describe('readback check: a decision put to the user says what was checked', () => {
+describe('readback check: a decision put to the user names what was read', () => {
   it('the made-up twin: a lead recommends a write to prod on a worker\'s report it did not check', () => {
     const r = afterReport(card({ extra: NAMES }))
     expect(r).toMatch(HELD)
-    expect(r).toMatch(NO_LINE)
-    expect(r).toContain('it names test.example/apps/board, board.mp4, of which this session has no read on record for the last day')
+    expect(r).toContain(`${DECISION_PUTS}, and it names test.example/apps/board, board.mp4, of which this session has no read on record for the last day`)
     expect(r).toContain(`. ${DECISION_PUTS_READ} ${DECISION_ASK}answer from what you read${DECISION_ASK_END}. Asked once.`)
     // The lead opens the page and the recording and says so: the card goes.
     expect(afterReport(card({ extra: NAMES, line: 'Checked: the page opens and lists the tickets; the recording is there.' }), open)).toBeUndefined()
-    // It could not: said with why, the card goes with nothing read, and he reads that it is not checked.
+    // It could not: said in a "Not checked:" line, the card goes with nothing read, and he reads that it is not checked.
     expect(afterReport(card({ line: `Not checked: the test page ${LINK} and the recording ${FILE}, the test account is locked and I cannot sign in.` }))).toBeUndefined()
   })
 
-  it('no line on what was checked is held, read or not, in both kinds of turn', () => {
-    expect(afterReport(card())).toMatch(NO_LINE)
-    expect(afterReport(card(), read)).toMatch(NO_LINE)
+  it('neither line is asked for: a card that names nothing readable goes, read or not, in both kinds of turn', () => {
+    expect(afterReport(card())).toBeUndefined()
+    expect(afterReport(card(), read)).toBeUndefined()
     const p = session()
     p.ask('is the board ready?')
-    read(p)
-    expect(p.stop(card())?.reason).toMatch(NO_LINE)
-    // A source line that says "not checked by me" is no such line.
-    expect(afterReport(card({ line: 'Source: task mk7w2abc-d426; not checked by me.' }))).toMatch(NO_LINE)
+    expect(p.stop(card())).toBeNull()
+    // What it names is read first, with a read of something else or with none.
+    expect(afterReport(named())).toMatch(NOT_ON_RECORD)
+    expect(afterReport(named(), read)).toMatch(NOT_ON_RECORD)
+    const q = session()
+    q.ask('is the board ready?')
+    read(q)
+    expect(q.stop(named())?.reason).toMatch(NOT_ON_RECORD)
   })
 
   it('a "Checked:" line rests on a read of a source in this turn, or names what a read of the last day showed', () => {
@@ -110,14 +115,11 @@ describe('readback check: a decision put to the user says what was checked', () 
     expect(r).toMatch(NOT_ON_RECORD)
   })
 
-  it('a "Not checked:" line says why it cannot be checked now', () => {
-    expect(afterReport(card({ line: 'Not checked: the test page.' }))).toMatch(NO_WHY)
-    expect(afterReport(card({ line: `${CHECKED}\nNot checked: the prod ingress class.` }), read)).toMatch(NO_WHY)
-    expect(afterReport(card({ line: `${CHECKED}\nNot checked: the recording ${FILE}, the host it is on is offline.` }), read)).toBeUndefined()
-    // Nothing a read can show backs it.
-    const p = session()
-    p.ask('which one do you want me to drop?')
-    expect(p.stop(card({ kind: 'user_own', line: 'Not checked: nothing to read, it is his own preference.' }))).toBeNull()
+  it('a "Not checked:" line needs no reason: what it names is told as not checked, what stands outside it is read first', () => {
+    expect(afterReport(card({ line: 'Not checked: the test page.' }))).toBeUndefined()
+    expect(afterReport(card({ line: `${CHECKED}\nNot checked: the prod ingress class.` }), read)).toBeUndefined()
+    expect(afterReport(card({ line: `Not checked: the test page ${LINK} and the recording ${FILE}.` }))).toBeUndefined()
+    expect(afterReport(named({ line: 'Not checked: the prod ingress class.' }))).toMatch(NOT_ON_RECORD)
     // "not checked: the recording, because that machine is offline"
     expect(afterReport(card({ line: '\u672a\u6838\u5bf9\uff1a\u5f55\u5c4f\uff0c\u56e0\u4e3a\u90a3\u53f0\u673a\u5668\u79bb\u7ebf\u3002' }))).toBeUndefined()
   })
@@ -126,14 +128,16 @@ describe('readback check: a decision put to the user says what was checked', () 
     const up = label[0]!.toUpperCase() + label.slice(1)
     expect(afterReport(card({ line: `${up}: the class alb is on prod.` }), read)).toBeUndefined()
     expect(afterReport(card({ line: `- **${up}:** the class alb is on prod.` }), read)).toBeUndefined()
-    // The word inside a sentence opens no line.
-    expect(afterReport(card({ line: `I ${label} it: the class alb is on prod.` }), read)).toMatch(NO_LINE)
+    // With nothing read the line rests on nothing; the word inside a sentence opens no line, so nothing is asked of it.
+    expect(afterReport(card({ line: `${up}: the class alb is on prod.` }))).toMatch(NO_READ)
+    expect(afterReport(card({ line: `I ${label} it: the class alb is on prod.` }))).toBeUndefined()
   })
 
-  it.each([...NOT_CHECKED_LABELS])('a line that opens with "%s" is a line on what was not, and needs its why', (label) => {
+  it.each([...NOT_CHECKED_LABELS])('a line that opens with "%s" is a line on what was not: a file named in it is not held', (label) => {
     const up = label[0]!.toUpperCase() + label.slice(1)
-    expect(afterReport(card({ line: `${up}: the recording.` }))).toMatch(NO_WHY)
-    expect(afterReport(card({ line: `${up}: the recording, the host it is on is offline.` }))).toBeUndefined()
+    expect(afterReport(card({ line: `${up}: the recording ${FILE}.` }))).toBeUndefined()
+    // The word inside a sentence opens no line: the file is held.
+    expect(afterReport(card({ line: `The recording ${FILE} is ${label}.` }))).toMatch(NOT_ON_RECORD)
   })
 
   it('a read of something else does not cover a link or a file the card names', () => {
@@ -179,19 +183,19 @@ describe('readback check: a decision put to the user says what was checked', () 
   })
 
   it.each(USER_KINDS.filter((k) => !(DECISION_FREE_KINDS as readonly string[]).includes(k)))('a card of kind %s is held', (kind) => {
-    expect(afterReport(card({ kind }))).toMatch(HELD)
+    expect(afterReport(named({ kind }))).toMatch(HELD)
   })
 
   it.each([...DECISION_FREE_KINDS])('a card of kind %s rests on nothing a read shows and goes', (kind) => {
     expect(USER_KINDS as readonly string[]).toContain(kind)
-    expect(afterReport(card({ kind }))).toBeUndefined()
+    expect(afterReport(named({ kind }))).toBeUndefined()
     const s = session()
     s.ask(REPORT)
-    expect(s.pre('mcp__walnut__task_update', { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, user_kind: kind, user_kind_why: 'only he knows' } })?.permissionDecision).toBeUndefined()
+    expect(s.pre('mcp__walnut__task_update', { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, ask_more: `On test: ${LINK}`, user_kind: kind, user_kind_why: 'only he knows' } })?.permissionDecision).toBeUndefined()
   })
 
   it.each(['working', 'update', 'waiting', 'answered', 'done'])('a card line of state %s puts no decision to him', (state) => {
-    expect(afterReport(card({ state }))).toBeUndefined()
+    expect(afterReport(named({ state }))).toBeUndefined()
   })
 
   it('a card line quoted in code is no card', () => {
@@ -209,27 +213,27 @@ describe('readback check: a decision put to the user says what was checked', () 
   it('held once a turn, and once a day for the same ask', () => {
     const s = session()
     s.ask(REPORT)
-    expect(s.stop(card())?.reason).toMatch(HELD)
-    expect(s.stop(card(), { active: true })).toBeNull()
+    expect(s.stop(named())?.reason).toMatch(HELD)
+    expect(s.stop(named(), { active: true })).toBeNull()
     // The same turn's op with the same decision is not asked again.
     const t = session()
     t.ask(REPORT)
-    expect(t.stop(card())?.reason).toMatch(HELD)
-    expect(t.pre('mcp__walnut__task_update', { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, user_kind: 'irreversible', user_kind_why: 'a write to prod' } })?.permissionDecision).toBeUndefined()
+    expect(t.stop(named())?.reason).toMatch(HELD)
+    expect(t.pre('mcp__walnut__task_update', { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, ask_more: `On test: ${LINK}`, user_kind: 'irreversible', user_kind_why: 'a write to prod' } })?.permissionDecision).toBeUndefined()
     // The next turn states the same ask again: not asked. Another ask is.
     s.ask('what does keep it off mean?')
-    expect(s.stop(card())).toBeNull()
+    expect(s.stop(named())).toBeNull()
     s.ask('and the old data?')
-    expect(s.stop(card({ ask: 'Delete the old board data?' }))?.reason).toMatch(HELD)
+    expect(s.stop(named({ ask: 'Delete the old board data?' }))?.reason).toMatch(HELD)
     // A day later the same ask is asked again.
     const u = session()
     u.at(1_797_000_000)
     u.ask(REPORT)
-    expect(u.stop(card())?.reason).toMatch(HELD)
-    expect(u.stop(card(), { active: true })).toBeNull()
+    expect(u.stop(named())?.reason).toMatch(HELD)
+    expect(u.stop(named(), { active: true })).toBeNull()
     u.at(1_797_000_000 + KNOWN_READ_HOURS * 3600 + 60)
     u.ask(REPORT)
-    expect(u.stop(card())?.reason).toMatch(HELD)
+    expect(u.stop(named())?.reason).toMatch(HELD)
   })
 
   it('a read is kept past the turn for a day, and no longer; past a turn end another hook held, too', () => {
@@ -256,7 +260,7 @@ describe('readback check: a decision put to the user says what was checked', () 
     const asks = Array.from({ length: DECISION_ASKS_KEPT + 5 }, (_, i) => `Turn board ${i} on in prod?`)
     const s = session()
     for (let i = 0; i < asks.length; i += 5) {
-      const reply = asks.slice(i, i + 5).map((ask) => card({ ask })).join('\n\n')
+      const reply = asks.slice(i, i + 5).map((ask) => named({ ask })).join('\n\n')
       s.ask(REPORT)
       expect(s.stop(reply)?.reason, String(i)).toMatch(HELD)
       expect(s.stop(reply, { active: true }), String(i)).toBeNull()
@@ -269,7 +273,7 @@ describe('readback check: a decision put to the user says what was checked', () 
   it('what was held before is still held: a cause on a card, after the decision was asked about', () => {
     const s = session()
     s.ask(REPORT)
-    const text = card({ extra: '; the old board broke because the cache key changed' })
+    const text = card({ extra: `${NAMES}; the old board broke because the cache key changed` })
     expect(s.stop(text)?.reason).toMatch(HELD)
     expect(s.stop(text, { active: true })?.reason).toMatch(/gives a cause/)
   })
@@ -288,7 +292,7 @@ const PAST_THE_FIRST_VERSION: Array<[string, string, (s: S) => void, RegExp]> = 
   ['a link in a write\'s own arguments', card({ extra: ` (${LINK})`, line: CHECKED }), (s) => { s.bash(`gh pr comment 12 --body "see ${LINK}"`); read(s) }, NOT_ON_RECORD],
   ['a link in the text a tool wrote into a file', card({ extra: ' (https://other.example/a)', line: CHECKED }), (s) => { s.post('Write', { file_path: '/tmp/board/result.html', content: 'see https://other.example/a' }, 'ok'); read(s) }, NOT_ON_RECORD],
   ['the root of a site for a page below it', card({ extra: ` (${LINK})`, line: CHECKED }), (s) => { s.post('WebFetch', { url: 'https://test.example' }, 'page') }, NOT_ON_RECORD],
-  ['a > inside an attribute before the state', 'Ready.\n\n<walnut-card thread="th-1a2b3c4d5e6f" latest="a -> b" state="needs" ask="Turn it on?" options="On; Off" kind="irreversible" why="w"/>', read, NO_LINE],
+  ['a > inside an attribute before the state', `Ready, see ${LINK}.\n\n<walnut-card thread="th-1a2b3c4d5e6f" latest="a -> b" state="needs" ask="Turn it on?" options="On; Off" kind="irreversible" why="w"/>`, read, NOT_ON_RECORD],
 ]
 
 describe('readback check: a decision, what passed the first version (class guard)', () => {
@@ -306,18 +310,18 @@ describe('readback check: a decision, what passed the first version (class guard
   it('a new card after one already asked about is asked about', () => {
     const s = session()
     s.ask(REPORT)
-    expect(s.stop(card())?.reason).toMatch(HELD)
-    expect(s.stop(card(), { active: true })).toBeNull()
+    expect(s.stop(named())?.reason).toMatch(HELD)
+    expect(s.stop(named(), { active: true })).toBeNull()
     s.ask('and the data?')
-    const two = card().replace('\n\n<walnut-card', '\n\n<walnut-card thread="th-9z9z9z9z9z9z" state="needs" ask="Delete the old board data?" options="Delete; Keep" kind="cloud_delete" why="data" latest="waits"/>\n<walnut-card')
+    const two = named().replace('\n\n<walnut-card', '\n\n<walnut-card thread="th-9z9z9z9z9z9z" state="needs" ask="Delete the old board data?" options="Delete; Keep" kind="cloud_delete" why="data" latest="waits"/>\n<walnut-card')
     expect(s.stop(two)?.reason).toMatch(HELD)
     // The new one first, the old one second: the same.
     const t = session()
     t.ask(REPORT)
-    expect(t.stop(card())?.reason).toMatch(HELD)
-    expect(t.stop(card(), { active: true })).toBeNull()
+    expect(t.stop(named())?.reason).toMatch(HELD)
+    expect(t.stop(named(), { active: true })).toBeNull()
     t.ask('and the data?')
-    expect(t.stop(`${card({ ask: 'Delete the old board data?' })}\n${card().split('\n\n').pop()}`)?.reason).toMatch(HELD)
+    expect(t.stop(`${named({ ask: 'Delete the old board data?' })}\n${card().split('\n\n').pop()}`)?.reason).toMatch(HELD)
   })
 
   it('a file read early is not lost under later listings, and a turn of large answers keeps a bounded record', () => {
@@ -338,17 +342,19 @@ describe('readback check: a decision, what passed the first version (class guard
   })
 })
 
-/** A call of each op the hook reads that hands the user a decision (a thread write goes as sent: thread-write-hooks.test.ts). */
+/** A call of each op the hook reads that hands the user a decision, naming the test page (a thread write goes as sent: thread-write-hooks.test.ts). */
 const DECISION_CALLS: Record<string, Record<string, unknown>> = {
-  task_update: { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, user_kind: 'irreversible', user_kind_why: 'a write to prod' } },
-  task_report_set: { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, user_kind: 'irreversible', user_kind_why: 'a write to prod' } },
-  human_inbox_send: { type: 'action_required', subject: ASK, markdown: 'It is ready on test.', actions: [{ label: 'Turn it on' }], user_kind: 'irreversible', user_kind_why: 'a write to prod' },
+  task_update: { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, ask_more: `Ready on test: ${LINK}`, user_kind: 'irreversible', user_kind_why: 'a write to prod' } },
+  task_report_set: { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, ask_more: `Ready on test: ${LINK}`, user_kind: 'irreversible', user_kind_why: 'a write to prod' } },
+  human_inbox_send: { type: 'action_required', subject: ASK, markdown: `It is ready on test: ${LINK}`, actions: [{ label: 'Turn it on' }], user_kind: 'irreversible', user_kind_why: 'a write to prod' },
 }
-/** The same call with its line on what was checked, in the field the user reads. */
-const withLine = (op: string, args: Record<string, unknown>): Record<string, unknown> => {
-  if (op === 'human_inbox_send') return { ...args, markdown: `It is ready on test.\n\n${CHECKED}` }
-  return { ...args, report: { ...(args.report as Record<string, unknown>), ask_more: CHECKED } }
+/** The same call with a line on what was checked, or with nothing named, in the field the user reads. */
+const withText = (op: string, args: Record<string, unknown>, text: string): Record<string, unknown> => {
+  if (op === 'human_inbox_send') return { ...args, markdown: text }
+  return { ...args, report: { ...(args.report as Record<string, unknown>), ask_more: text } }
 }
+const withLine = (op: string, args: Record<string, unknown>): Record<string, unknown> => withText(op, args, `Ready on test: ${LINK}\n\n${CHECKED}`)
+const openLink = (s: S) => { s.post('WebFetch', { url: LINK }, 'page') }
 
 describe('readback check: a decision through a Walnut op (class guard)', () => {
   it('every op that carries one of his kinds has a call here', () => {
@@ -356,57 +362,73 @@ describe('readback check: a decision through a Walnut op (class guard)', () => {
     expect(carriers).toEqual(Object.keys(DECISION_CALLS).sort())
   })
 
-  it.each(Object.entries(DECISION_CALLS))('%s is refused once with no line on what was checked, by MCP and by the CLI, and goes with one on a read', (op, args) => {
+  it.each(Object.entries(DECISION_CALLS))('%s is refused once while it names what nobody read, by MCP and by the CLI, and goes after a read of it', (op, args) => {
     const s = session()
     s.ask(REPORT)
     const r = s.pre(`mcp__walnut__${op}`, args)
     expect(r?.permissionDecision).toBe('deny')
-    expect(r?.permissionDecisionReason).toContain(`Your ${op} message ${DECISION_PUTS}, and it has no line on what was checked. ${DECISION_PUTS_READ}`)
+    expect(r?.permissionDecisionReason).toContain(`Your ${op} message ${DECISION_PUTS}, and it names test.example/apps/board, of which this session has no read on record for the last day. ${DECISION_PUTS_READ}`)
     expect(r?.permissionDecisionReason).toContain(`then call ${op} again with what you read${DECISION_ASK_END}. Asked once.`)
     expect(s.pre(`mcp__walnut__${op}`, args)?.permissionDecision).toBeUndefined()
     const c = session()
     c.ask(REPORT)
     expect(c.pre('Bash', { command: `walnut tools call ${op} '${JSON.stringify(args)}'` })?.permissionDecision).toBe('deny')
-    // With the line: refused while it rests on no read, and goes after one.
+    // The page opened: it goes, with no line asked for.
+    const o = session()
+    o.ask(REPORT)
+    openLink(o)
+    expect(o.pre(`mcp__walnut__${op}`, args)?.permissionDecision).toBeUndefined()
+    // With nothing readable named it goes as sent.
+    const n = session()
+    n.ask(REPORT)
+    expect(n.pre(`mcp__walnut__${op}`, withText(op, args, 'It is ready on test.'))?.permissionDecision).toBeUndefined()
+    // With a "Checked:" line: refused while that rests on no read, and goes after one.
     const t = session()
     t.ask(REPORT)
-    expect(t.pre(`mcp__walnut__${op}`, withLine(op, args))?.permissionDecisionReason).toMatch(NO_READ)
+    expect(t.pre(`mcp__walnut__${op}`, withText(op, args, CHECKED))?.permissionDecisionReason).toMatch(NO_READ)
     const u = session()
     u.ask(REPORT)
     read(u)
+    openLink(u)
     expect(u.pre(`mcp__walnut__${op}`, withLine(op, args))?.permissionDecision).toBeUndefined()
     const v = session()
     v.ask(REPORT)
     read(v)
+    openLink(v)
     expect(v.pre('Bash', { command: `walnut tools call ${op} '${JSON.stringify(withLine(op, args))}'` })?.permissionDecision).toBeUndefined()
   })
 
   it('a message that decides a teammate\'s question in his place is held the same, and not with his own words quoted', () => {
-    const args = { to: 'mk7w2abc', text: 'Yes, ask the platform team for the quota.', answers_ask: true }
+    const RULES = '/home/u/rules/routing.md'
+    const args = { to: 'mk7w2abc', text: `Yes, ask the platform team for the quota: ${RULES} sends quota asks there.`, answers_ask: true }
     const s = session()
     s.ask(REPORT)
     const r = s.pre('mcp__walnut__task_send', args)?.permissionDecisionReason
-    expect(r).toContain(`Your task_send message ${DECISION_DECIDES}, and it has no line on what was checked. ${DECISION_DECIDES_READ}`)
+    expect(r).toContain(`Your task_send message ${DECISION_DECIDES}, and it names routing.md, of which this session has no read on record for the last day. ${DECISION_DECIDES_READ}`)
     expect(s.pre('mcp__walnut__task_send', args)?.permissionDecision).toBeUndefined()
-    // The rule read, and said: it goes.
+    // The rule read: it goes.
     const t = session()
     t.ask(REPORT)
-    t.post('Read', { file_path: '/home/u/rules/routing.md' }, 'rule 23')
-    expect(t.pre('mcp__walnut__task_send', { ...args, text: `${args.text}\nChecked: /home/u/rules/routing.md, rule 23 sends quota asks there.` })?.permissionDecision).toBeUndefined()
+    t.post('Read', { file_path: RULES }, 'rule 23')
+    expect(t.pre('mcp__walnut__task_send', args)?.permissionDecision).toBeUndefined()
     // He decided it himself: his words are quoted.
     const u = session()
     u.ask(REPORT)
     expect(u.pre('mcp__walnut__task_send', { ...args, user_words: 'yes go ask them' })?.permissionDecision).toBeUndefined()
+    // Naming nothing readable, it goes as sent.
+    const v = session()
+    v.ask(REPORT)
+    expect(v.pre('mcp__walnut__task_send', { ...args, text: 'Yes, ask the platform team for the quota.' })?.permissionDecision).toBeUndefined()
   })
 
-  it('a line in a CLI call\'s JSON ends with its field: a reason in another field is none', () => {
-    const args = { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, ask_more: 'Ready.\nNot checked: the recording.', user_kind: 'irreversible', user_kind_why: 'the host is offline so it cannot be undone' } }
+  it('a "Not checked:" line in a CLI call\'s JSON ends with its field: a file named in the next field is held', () => {
+    const args = { id: 'mk7w2abc', report: { state: 'needs', ask: ASK, ask_more: 'Ready.\nNot checked: the recording.', user_kind: 'irreversible', user_kind_why: `the recording ${FILE} shows the write cannot be undone` } }
     const s = session()
     s.ask(REPORT)
-    expect(s.pre('Bash', { command: `walnut tools call task_update '${JSON.stringify(args)}'` })?.permissionDecisionReason).toMatch(NO_WHY)
+    expect(s.pre('Bash', { command: `walnut tools call task_update '${JSON.stringify(args)}'` })?.permissionDecisionReason).toMatch(NOT_ON_RECORD)
     const t = session()
     t.ask(REPORT)
-    expect(t.pre('mcp__walnut__task_update', args)?.permissionDecisionReason).toMatch(NO_WHY)
+    expect(t.pre('mcp__walnut__task_update', args)?.permissionDecisionReason).toMatch(NOT_ON_RECORD)
   })
 
   it('an op that hands him nothing to decide goes', () => {
@@ -419,7 +441,7 @@ describe('readback check: a decision through a Walnut op (class guard)', () => {
 })
 
 describe('readback check: a decision put to the user, on every shell', () => {
-  it.each(SHELLS)('%s holds one with no line or with an unread link, and lets a checked one go', (shell) => {
+  it.each(SHELLS)('%s holds one that names an unread link, and lets a checked one go', (shell) => {
     const s = session(shell)
     s.ask(REPORT)
     expect(s.stop(card({ extra: NAMES }))?.reason).toContain('it names test.example/apps/board, board.mp4, of which')
@@ -434,6 +456,10 @@ describe('readback check: a decision put to the user, on every shell', () => {
     expect(u.stop(card({ line: '\u5df2\u6838\u5bf9\uff1aprod \u7684 ingressclass \u91cc\u6709 alb\u3002\n\u672a\u6838\u5bf9\uff1a\u5f55\u5c4f\uff0c\u56e0\u4e3a\u90a3\u53f0\u673a\u5668\u79bb\u7ebf\u3002' }), { ascii: true })).toBeNull()
     const v = session(shell)
     v.ask(REPORT)
-    expect(v.stop(card({ kind: DECISION_FREE_KINDS[0] }))).toBeNull()
+    expect(v.stop(named({ kind: DECISION_FREE_KINDS[0] }))).toBeNull()
+    // Neither line is asked for: a card that names nothing goes.
+    const w = session(shell)
+    w.ask(REPORT)
+    expect(w.stop(card())).toBeNull()
   })
 })

@@ -10,6 +10,7 @@
  * is put where its reader is, never left out.
  */
 import { USER_TEXT_OPS } from './user-text-ops.js'
+import { RULE_NAME } from './readback-his-rule.js'
 
 /** The session's own record: only some of its lines reach the user (`userLines`), and nobody reads it as a report. */
 export const OWN_RECORD_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).filter((op) => USER_TEXT_OPS[op]!.userLines).sort()
@@ -71,6 +72,30 @@ export const QUOTE_LEAD_OWN = '(^|[^a-z])(i|we|my|our|that|this|as|simply|what)(
  * fa xian, cha dao, cha le, kan dao, que ren, he shi, ren wei
  */
 export const OWN_FINDING = '(^|[^a-z])(i|we)(.ve| have)?( also| now| then| just)? (found|saw|see|read|checked|confirmed|verified|traced|determined|concluded|think|believe|suspect)([^a-z]|$)|(^|[^a-z])(my|our) (check|read|look|test|probe)|\u6211(\u4eec)?(\u4e5f|\u53c8|\u8fd8)?(\u53d1\u73b0|\u67e5\u5230|\u67e5\u4e86|\u770b\u5230|\u786e\u8ba4|\u6838\u5b9e|\u8ba4\u4e3a)'
+
+/**
+ * Between tasks (TASK_MESSAGE_OPS), words passed on with "not checked" go as sent in two shapes (the lead's ruling of
+ * 2026-12-23; of 13 such holds of one day all were false): the user's own words handed to the task that owns the
+ * matter (the sentence names him: the user, his name, he, his; yong hu, ta, yuan hua), and a message that asks the
+ * task it goes to to check it (please check, can you verify, your job to find out; qing (ni) cha, ma fan he shi, ni
+ * lai pai cha). A report of another task passed on as news is still one read from its source, and what the user
+ * reads keeps the hold.
+ */
+export const USER_SPEAKER = `(^|[^a-z])(the user|${RULE_NAME})(.s|\u2019s)?([^a-z]|$)|(^|[^a-z])(he|his)([^a-z]|$)|\u7528\u6237|\u4ed6|\u539f\u8bdd`
+export const CHECK_HANDOFF = '(^|[^a-z])(please|pls|can you|could you|would you|you should|need you to|want you to|ask you to|asking you to|for you to|your job (is )?to|yours to)( please| now| first| also)? (check|verify|confirm|investigate|look into|find out|trace|reproduce|research)([^a-z]|$)'
+  + '|(\u8bf7|\u9ebb\u70e6|\u5e2e\u5fd9|\u5e2e\u6211|\u4f60\u6765|\u7531\u4f60|\u4ea4\u7ed9\u4f60|\u9700\u8981\u4f60|\u8981\u4f60)(\u4f60|\u60a8)?(\u53bb|\u6765|\u5148)?(\u67e5|\u6838\u5b9e|\u6838\u5bf9|\u9a8c\u8bc1|\u786e\u8ba4|\u6392\u67e5|\u8c03\u67e5|\u770b\u4e00\u4e0b|\u770b\u770b)'
+
+/**
+ * What a session keeps of the checkable things its reads named, in bytes, past a turn's end: ids (commits,
+ * approvals, builds), each once, and apart from them the words of flags. One budget for both let a read of code
+ * that mentions a flag (100 snake_case words a call) push out the commits read an hour before (2026-12-23: a
+ * session's own land, read by git at 01:08, was held at 02:12 as a commit nothing had read in the last day).
+ */
+export const READ_IDS_KEPT_BYTES = 12000
+export const READ_FLAGS_KEPT_BYTES = 3000
+/** The ids a task's own message named, kept for a message to that task (PEER_NAMED_IDS_MAX a message). */
+export const PEER_NAMED_KEPT_BYTES = 3000
+export const PEER_NAMED_IDS_MAX = 40
 
 /** The ops the check refuses a claim on: every op whose words reach a reader, but a thread write. */
 export const READBACK_REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).filter((op) => !OWN_RECORD_OPS.includes(op) && !THREAD_WRITE_OPS.includes(op)).sort()
