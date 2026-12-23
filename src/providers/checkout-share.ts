@@ -8,9 +8,9 @@
  * objects only; the working files, nearly all of them byte for byte what the source checkout
  * holds, were full copies. APFS (and btrfs, XFS with reflinks) can store two equal files once.
  *
- * How: right after git wrote the checkout, each tracked file whose bytes equal the same path in a
- * source checkout is replaced by a copy-on-write clone of it. Editing either file later copies
- * only what changed, and deleting either leaves the other whole.
+ * How: right after git wrote the checkout, the files git says are the same in a source checkout are
+ * replaced by copy-on-write clones of them, whole directories at a time. Editing either file later
+ * copies only what changed, and deleting either leaves the other whole.
  *
  * When: git's own `post-checkout` hook, named in the environment every Walnut child gets
  * (checkoutShareEnv; no config file is written, and the repository's own hooks still run). git
@@ -18,13 +18,12 @@
  * and newer know hooks named in config; an older git ignores them, so workspace-core also calls
  * the program itself for the workspaces Walnut makes.
  *
- * What keeps it safe:
+ * What keeps it safe (checkout-share-run.ts has the steps):
  *  - only a new checkout, once (a record in its git dir; an old one is never touched);
- *  - the clone is made under a private name first and compared with the file it would replace, so a
- *    source edited meanwhile can never leak in; the swap is one rename;
- *  - a file that changed since it was read, a symlink, a hard link or an odd type is left alone;
- *  - a disk that cannot clone says so on the first file and nothing more is tried. The clone call
- *    never falls back to a copy (node's own flag does on macOS, so only bun's build is used there);
+ *  - a source edited meanwhile can never leak in, and anything already written in the new checkout
+ *    stays where it is;
+ *  - a disk that cannot clone says so on one probe and nothing more is tried. The clone call never
+ *    falls back to a copy (node's own flag does on macOS, so only bun's build is used there);
  *  - it always exits 0: a hook's failure would become the exit code of the user's git command.
  *
  * This file is what a host's Walnut server loads: the hook and the environment that names it. The program

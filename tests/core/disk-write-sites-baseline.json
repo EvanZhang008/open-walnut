@@ -279,7 +279,7 @@
   "src/providers/acp-worker/journal.ts": 4,
   "src/providers/attachment-copy-core.ts": 3,
   "src/providers/changes-checkpoint.ts": 1,
-  "src/providers/checkout-share-run.ts": 2,
+  "src/providers/checkout-share-run.ts": 3,
   "src/providers/claude-code-session.ts": 1,
   "src/providers/claude-outside-core.ts": 1,
   "src/providers/cli-argv-files-core.ts": 2,

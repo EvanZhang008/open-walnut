@@ -222,7 +222,7 @@ const PM_BASELINE: Record<string, number> = {
   'src/providers/acp-survive.ts': 1,
   'src/providers/acp-worker/worker.ts': 1,
   // `walnut share-checkout`: its own process (git's hook starts it), no server's loop to hold.
-  'src/providers/checkout-share-run.ts': 1,
+  'src/providers/checkout-share-run.ts': 2,
   'src/providers/codex-app-server/launch.ts': 1,
   'src/providers/codex-app-server/rpc.ts': 1,
   'src/providers/codex-model-probe.ts': 1,
@@ -268,6 +268,7 @@ const LONG_RT = 'a long-lived child (an agent CLI, an engine, a server, a termin
 const SHORT = 'a short child left on the loop: under 1% of its start time on 2026-12-15 (may move with offLoop)'
 const SYNC = 'a synchronous start (holds the loop until the child ended), listed when the counter learned them (2026-12-15)'
 const RUNTIME_SPAWN_BASELINE: Record<string, [number, string]> = {
+  'src/providers/checkout-share-run.ts': [1, '`walnut share-checkout` is its own process (git\'s hook starts it): no server\'s loop to hold, and it ends right after'],
   'src/providers/daemon-standalone.ts': [6, `${PASSES}, and the terminal's Bun.spawn`],
   'src/providers/daemon-host-transfer.ts': [1, PASSES],
   'src/providers/daemon-host-services.ts': [1, PASSES],

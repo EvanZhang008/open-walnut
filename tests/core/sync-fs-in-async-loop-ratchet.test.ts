@@ -41,7 +41,9 @@ import { SyncFsReach } from '../helpers/sync-fs-via-helpers.js'
 const ROOT = path.resolve(__dirname, '../..')
 
 /** Code that never shares the web server's event loop (same as event-loop-blocking-ratchet). */
-const EXEMPT = [/^src\/workers\//, /^src\/hooks\/on-stop\.ts$/, /^src\/core\/cloud-setup\/steps\.ts$/, /^src\/providers\/daemon-child-spawn\.ts$/]
+const EXEMPT = [/^src\/workers\//, /^src\/hooks\/on-stop\.ts$/, /^src\/core\/cloud-setup\/steps\.ts$/, /^src\/providers\/daemon-child-spawn\.ts$/,
+  // Always a process of its own (`walnut share-checkout`), and nothing else runs in it.
+  /^src\/providers\/checkout-share-run\.ts$/]
 
 /** Grandfathered sites per file (2026-12-01). DO NOT raise a number: await the fs/promises call instead. */
 const BASELINE: Record<string, number> = {
