@@ -106,6 +106,9 @@
 .org-thread.is-keys-below :is([data-ack-stay-box], [data-ack-stay] *) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
 .org-thread.is-keys-below .org-thread-box[data-ack-stay-box] .org-thread-bubble { background-color: transparent !important; }
 .org-thread.is-keys-below .org-thread-box[data-ack-stay-box] > .org-thread-entry-meta .org-conversation-status { visibility: hidden; }
+/* The whole card greyed: its head's status too gives way to "Acknowledged" at its keys. */
+.org-thread.is-keys-below[data-ack-stay] > .org-thread-head .org-thread-state,
+.org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-title > .org-thread-state { visibility: hidden; }
 /* What the keyboard reaches in a message scrolls clear of the pinned name and of the pinned last rows. */
 .org-thread.is-keys-below .org-thread-box .btn,
 .org-thread.is-keys-below .org-thread-box a[href],

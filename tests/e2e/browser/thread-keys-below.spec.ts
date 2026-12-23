@@ -48,7 +48,7 @@ const CHOICES = ['Saturday morning', 'Sunday morning', 'After the rain']
 /** Each width has threads of its own: a walk changes what it reads. Hex only, as the store makes ids. */
 const TAG: Record<Width, string> = { 1280: 'a', 390: 'b' }
 const threadId = (w: Width, n: number) => `th-0000000d${TAG[w]}0${n}0`
-const WALK = 1, REPLY = 2, BELOW = 3
+const WALK = 1, REPLY = 2, BELOW = 3, ASIDE = 4
 const msg = (w: Width, card: number, part: Part) => `tm-0000000d${TAG[w]}${card}0${PARTS.indexOf(part) + 1}`
 
 const made: string[] = []
@@ -84,6 +84,11 @@ const nodeCard = (w: Width, card: number, title: string) => ({
     message(msg(w, card, 'mine'), 5, 15, 'And who brings the watering can?', null),
   ],
 })
+/** A whole card he put aside: its tools say Snoozed and Unsnooze. */
+const asideCard = (w: Width) => ({
+  ...base(threadId(w, ASIDE), `Hedge clippings ${w}`), state: 'answered', snoozed: { until: new Date(now + 30 * 3_600_000).toISOString(), at: at(4), by: 'human' },
+  messages: [message(msg(w, ASIDE, 'short'), 2, 60, 'Where do the clippings go?', 'On the compost, chopped small.'), message(msg(w, ASIDE, 'long'), 4, 40, 'How do we chop them?', LONG)],
+})
 const belowCard = (w: Width) => ({
   ...base(threadId(w, BELOW), `Pear trees ${w}`), ...decision(`ask-0000000d${TAG[w]}${BELOW}`, 'Which day do we prune the pears?'), by: `task:${lead.below}`,
   messages: [
@@ -107,7 +112,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`)]))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w)]))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -432,6 +437,14 @@ for (const width of WIDTHS) {
     await still(page, card, '7-greyed-middle', width)
   })
 
+  test(`${width}: a card he put aside: its tools stand beside the field, with only its start in the list and whole`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, ASIDE))
+    await expect(card.getByTestId('org-thread-unsnooze')).toBeVisible()
+    if (width === 1280) await expect.poll(() => lastRowFaults(card), 'its middle in the list').toEqual([])
+    await card.evaluate((el) => { let box = el.parentElement!; while (box && !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement!; box.scrollTop -= box.getBoundingClientRect().bottom - el.getBoundingClientRect().top - 260 })
+    await still(page, card, '11-aside-start', width)
+    if (width === 1280) await expect.poll(() => lastRowFaults(card), 'its start alone in the list').toEqual([])
+  })
   test(`${width}: a card of a task below waiting on his decision: the same rows, field and Reply`, async ({ page, request }) => {
     const id = threadId(width, BELOW)
     const card = await openCard(page, width, id)
