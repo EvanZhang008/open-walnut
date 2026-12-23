@@ -200,11 +200,11 @@ describe.skipIf(!hasChromium)('devprod-render-check.mjs verdicts', () => {
 
   // 2026-12-23: each wait kept its own bound and they added up to 6 minutes, a ready build waiting behind.
   it('2: the whole run ends at --total-ms, whatever its waits still allow', async () => {
-    const from = Date.now();
-    const r = await run(`${base}/scroll-slow`, ['--timeout-ms', '60000', '--total-ms', '4000']);
+    // Its waits allow ten minutes, past this test's own limit: a run they still held would never end here.
+    const r = await run(`${base}/scroll-slow`, ['--timeout-ms', '600000', '--total-ms', '4000']);
     expect(r.out).toContain('not finished within 4000ms in all');
+    expect(r.out).not.toContain('moved but did not reach its end');
     expect(r.code).toBe(2);
-    expect(Date.now() - from).toBeLessThan(30_000);
   });
 
   it('2: something over the transcript is UNDETERMINED, naming it', async () => {

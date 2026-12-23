@@ -159,7 +159,7 @@ describe('a chat opened: its rows stop changing soon after its full read', () =>
     await until(() => shows(sid, 'ask-0'), 1_000)
     expect(shows(sid, 'ask-0'), 'its rows are all drawn').toBe(true)
     const waited = await until(() => rawReads(sid, from) > 0, 1_000)
-    expect(waited, 'ms of the page after its rows were drawn until the read went').toBeLessThanOrEqual(50)
+    expect(waited, 'ms of the page after its rows were drawn until the read went').toBeLessThanOrEqual(50) // wall-clock-ok: the page's own time, stepped a ms at a time by until()
     await rig.rest()
     expect(rawReads(sid, from), 'one read for the open').toBe(1)
     await rig.setColumns([])

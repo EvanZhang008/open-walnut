@@ -171,6 +171,7 @@ describe('source guard: every place that shows the number reads the one count', 
     expect(list).toMatch(/useThreadOrigin\(foldNode, all, needs \?\? forHimIds\)/)
     expect(list).toMatch(/<OrgThreadsByState [^\n]*\bneeds=\{needs\}/)
     // The bar reads the same rows, stays and groups through the same count (the filter's pick applied to the groups).
+    // The Time view draws no groups, so nothing holds them: the bar counts the same ones, unheld.
     expect(list).toMatch(/useThreadSweep\(\{ node: owner\?\.id, root: rootRef, rows: given\.threads, groups: time \? inGroups : hold\.groups, stays: greyed\.stays, listed: listedIds, triage: triageIds, shared, now: clock,/)
     // The Time view draws no groups; its count is still made of them (the filter's pick of the same allGroups).
     expect(list).toMatch(/const inGroups = useMemo\(\(\) => \(allGroups \? origin\.onlyGroups\(allGroups\) : null\)/)
