@@ -189,9 +189,9 @@ export async function owedToUser(task: Task, fields?: StructuredReply | null): P
     for (const t of await threadWaitItems(task, all, said.length > 0)) add('thread', t.text);
   } catch { /* unread: nothing */ }
   // A hold stays until it is settled (a forced close with a reason, the not-done settle, a person's
-  // close): what it named counts even after the line that named it changed.
-  // What it read from its own conclusion holds only while the conclusion still says it (above).
-  for (const t of held?.items ?? []) if (!held!.said?.includes(t)) add('held', t);
+  // close): what it named counts even after the line that named it changed, however an older Walnut
+  // found it (`said`: from the task's own conclusion): it is on his Needs you, so only a settle ends it.
+  for (const t of held?.items ?? []) add('held', t);
   return out;
 }
 

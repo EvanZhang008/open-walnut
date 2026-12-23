@@ -134,19 +134,18 @@ export function decisionItems(
 /**
  * Whether an open thread waiting on the user is about this task (pure): it was opened about it
  * (opener.ref) or names it as the task that asks it (askOwner); or it lists it among the tasks it went
- * to (tasks) and is a lead's above it (`chain`: the task's lead chain) and either goes to it alone or
- * the task's own conclusion says it waits on the user. A thread that only went to several tasks ("which
- * first?") holds none of them.
+ * to (tasks), is a lead's above it (`chain`: the task's lead chain), and every other task it lists is
+ * closed (`open`). A thread that went to several tasks ("which first?") holds the last one open, so
+ * one of them is there to act on his answer.
  */
 export function threadNamesTask(
   t: Pick<OrgThread, 'closed' | 'state' | 'tasks' | 'askOwner' | 'opener'>, taskId: string,
-  on?: { node: string; chain: ReadonlySet<string>; saysWaits: boolean },
+  on?: { node: string; chain: ReadonlySet<string>; open: (taskId: string) => boolean },
 ): boolean {
   if (t.closed || t.state !== 'needs') return false;
   if (t.askOwner?.task === taskId || t.opener?.ref === taskId) return true;
   const tasks = t.tasks ?? [];
-  if (!tasks.includes(taskId) || !on || !on.chain.has(on.node)) return false;
-  return tasks.length === 1 || on.saysWaits;
+  return tasks.includes(taskId) && !!on?.chain.has(on.node) && !tasks.some((id) => id !== taskId && on.open(id));
 }
 
 /** The item a thread waiting on the user is for a task: what it asks him, else its title. */
@@ -180,6 +179,7 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
     const { threadAskText } = await import('../org/thread-task-ask.js');
     const byId = tasksByIdOf(all ?? []);
     const chain = await leadChain(task, async (id) => byId.get(id) ?? null);
+    const open = (id: string): boolean => { const t = byId.get(id); return !!t && t.phase !== 'COMPLETE'; };
     const { keepsThreads, threadsOnNow } = await import('../org/keeps-threads.js');
     const { listTasksByIds } = await import('../task-manager.js');
     // Off as a whole: no thread waits on him, a node whose task is gone included.
@@ -190,7 +190,7 @@ export async function threadWaitItems(task: Pick<Task, 'id' | 'parent_task_id'>,
       const keeper = byId.get(node) ?? (await listTasksByIds([node]).catch(() => []))[0];
       if (keeper && !keepsThreads(keeper)) continue;
       const file = await readThreads(node).catch(() => null);
-      const mine = (file?.threads ?? []).filter((t) => threadNamesTask(t, task.id, { node, chain, saysWaits }));
+      const mine = (file?.threads ?? []).filter((t) => threadNamesTask(t, task.id, { node, chain, open }));
       if (!mine.length) continue;
       // His view of the node (its shared view): a thread in needs reads its pointer by itself and its tasks.
       const ids = new Set(mine.map((t) => t.id));

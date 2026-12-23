@@ -269,7 +269,7 @@ function deny(what) {
   printf "%s", jesc("Walnut refused this command: it starts a Codex model run (" what ") with no model provider override after the subcommand, so it would use the account default provider. " \
     "Walnut sessions must name the provider on every Codex run, after the subcommand: codex exec -c model_provider=<your provider> ... (the same for codex review). " \
     "Better still, run the work as a Walnut task on the Codex engine. " \
-    "session.codex_provider_guard in Walnut's config (or WALNUT_CODEX_PROVIDER_GUARD=0 on its server) turns this check off; that is for a person to decide, not a way around it.")
+    "session.codex_provider_guard: false in Walnut's config (or WALNUT_CODEX_PROVIDER_GUARD=0 on its server) turns this check off; that is for a person to decide, not a way around it.")
 }
 BEGIN { RS = "\001" }
 {

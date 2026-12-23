@@ -100,11 +100,11 @@ describe('the task\'s conclusion', () => {
 describe('a lead\'s thread waiting on the user for this task', () => {
   const base = { id: 'th-1', title: 'Print shop invoice', state: 'needs' as const, messages: [], createdAt: '', updatedAt: '', by: 'task:lead' }
   it('is about it by its ask owner or its opener\'s ref; by its tasks only from a lead above it, only while open and waiting on him', () => {
-    const on = (saysWaits: boolean, node = 'lead') => ({ node, chain: new Set(['lead']), saysWaits })
-    // A lead's thread above it that went to it alone, or whose decision its own conclusion names.
-    expect(threadNamesTask({ ...base, tasks: ['t1'] }, 't1', on(false))).toBe(true)
-    expect(threadNamesTask({ ...base, tasks: ['t1', 't2'] }, 't1', on(false))).toBe(false)
-    expect(threadNamesTask({ ...base, tasks: ['t1', 't2'] }, 't1', on(true))).toBe(true)
+    const on = (node = 'lead', openIds: string[] = ['t1', 't2']) => ({ node, chain: new Set(['lead']), open: (id: string) => openIds.includes(id) })
+    // A lead's thread above it that went to it alone; one that went to several holds the last one open.
+    expect(threadNamesTask({ ...base, tasks: ['t1'] }, 't1', on())).toBe(true)
+    expect(threadNamesTask({ ...base, tasks: ['t1', 't2'] }, 't1', on())).toBe(false)
+    expect(threadNamesTask({ ...base, tasks: ['t1', 't2'] }, 't1', on('lead', ['t1']))).toBe(true)
     // Not a node above it, nor a list alone.
     expect(threadNamesTask({ ...base, tasks: ['t1'] }, 't1', on(true, 'main'))).toBe(false)
     expect(threadNamesTask({ ...base, tasks: ['t1'] }, 't1')).toBe(false)

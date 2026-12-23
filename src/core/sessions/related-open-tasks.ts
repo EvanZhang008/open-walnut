@@ -57,7 +57,7 @@ export interface RelatedCandidate {
 }
 
 /** The one line a create's answer says beside the list. */
-export const RELATED_HINT = 'If one of these already owns this work, close the new task and send it there (task_send).';
+export const RELATED_HINT = 'If one of these already owns this work, send it there (task_send) and close the new task (task_complete with force:true and a reason), so it is not done twice.';
 
 type Lookup = (input: LookupInput, stop: { stopped: boolean }) => Promise<RelatedCandidate[]>;
 

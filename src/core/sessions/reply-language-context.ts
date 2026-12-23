@@ -49,9 +49,8 @@ export function refreshReplyLanguage(): Promise<string | null> {
       realUse = experimentalEnabled(config.experimental, 'real_use_watch')
       // A fallback config (the file unreadable) says nothing of the user's setting.
       const { isFallbackConfig } = await import('../config-manager.js')
-      if (!isFallbackConfig(config)) readOnce = true
+      if (!isFallbackConfig(config)) { readOnce = true; codexGuard = config.session?.codex_provider_guard === true }
       outward = outwardSettingOf(config.session?.outward_language)
-      codexGuard = config.session?.codex_provider_guard === true
       userName = typeof config.user?.name === 'string' && config.user.name.trim() ? config.user.name.trim() : null
       // A replica whose leader sends the user_languages row reads both settings whole (config-manager.ts replicaConfig).
       languagesRow = !!config.user_languages && typeof config.user_languages === 'object'

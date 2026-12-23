@@ -2016,6 +2016,9 @@ async function experimentSwitched(): Promise<boolean> {
     const { setPureLeaderSwitch } = await import('./org/pure-leader-switch.js');
     setPureLeaderSwitch(experimentalEnabled(flags, 'pure_leader'));
   }
+  // The settings a hook is built from (the Codex provider guard among them): read at boot, so a session
+  // resumed before any prompt is built gets them too.
+  await (await import('./sessions/reply-language-context.js')).refreshReplyLanguage();
   const every = experimentalEnabled(flags, 'task_threads');
   // Its own record of the value (from off at boot): a prompt build may have read the switch first (prompt-inputs.ts).
   const threadsMoved = (threadsSeen ?? false) !== every;

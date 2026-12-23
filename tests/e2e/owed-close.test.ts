@@ -572,13 +572,17 @@ describe('every way a task waits on the user holds a close', () => {
 })
 
 describe('what does not hold, and who settles', () => {
-  it('a thread that only went to several tasks ("which first?") holds none whose conclusion waits on nothing', async () => {
+  it('a thread that went to several tasks ("which first?") holds the last one open', async () => {
     const { task, sid } = await worker('Wide')
     const other = await worker('Wide')
     const lead = await threadsLead('Wide')
     await updateTask(task.id, { parent_task_id: lead.id })
+    await updateTask(other.task.id, { parent_task_id: lead.id })
     await openNodeThread(lead.id, { title: 'Order', text: 'Which goes first? The importer is ready to ship; the exporter still waits on review.', from: 'task', state: 'needs', options: choiceOptions('The importer', 'The exporter'), tasks: [task.id, other.task.id], ...KIND }, `task:${lead.id}`)
     expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Shipped the importer.' }, sid)).status).toBe(200)
+    const last = await json('POST', `/api/v1/tasks/${other.task.id}/complete`, { result: 'Shipped the exporter.' }, other.sid)
+    expect(last.status).toBe(409)
+    expect((await last.json() as { items: Array<{ source: string }> }).items.map((i) => i.source)).toEqual(['thread'])
   })
 
   it('a result that only describes work about waiting holds nothing', async () => {
@@ -587,15 +591,14 @@ describe('what does not hold, and who settles', () => {
     expect(res.status, await res.clone().text()).toBe(200)
   })
 
-  it('an item read from its own conclusion clears when the close no longer says it', async () => {
+  it('an item an older Walnut read from the conclusion (owed.said) still holds until it is settled: he has it on Needs you', async () => {
     const { task, sid } = await worker('Owed')
-    await SOURCES.decision(task, sid)
-    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
-    expect((await getTask(task.id)).result_report?.owed).toBeUndefined()
-    expect((await json('POST', `/api/v1/tasks/${task.id}/complete`, {}, sid)).status).toBe(409)
-    expect((await getTask(task.id)).phase).toBe('NEED_ACTION')
-    const res = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Reported the invoice; the lead decided not to pay.', not_done: [] }, sid)
-    expect(res.status, await res.clone().text()).toBe(200)
+    const items = ['Whether to renew is his decision', 'You: sign the form']
+    await updateTaskRaw(task.id, { result_report: { via: 'complete', at: new Date().toISOString(), by: 'human', result: 'An invoice.', not_done: items,
+      owed: { items, said: [items[0]], ask: `Left for you: ${items.join('; ')}`, at: new Date().toISOString(), by: 'human', told: [] } } } as never, { emitEvent: true })
+    const held = await json('POST', `/api/v1/tasks/${task.id}/complete`, { result: 'Reported the invoice.' }, sid)
+    expect(held.status).toBe(409)
+    expect((await held.json() as { items: Array<{ text: string }> }).items.map((i) => i.text)).toEqual(items)
   })
 
   it('the ask keeps another item of the user beside the thread\'s question', async () => {
