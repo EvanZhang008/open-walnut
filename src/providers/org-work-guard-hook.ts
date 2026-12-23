@@ -31,7 +31,7 @@
  * directory, Claude Code's per-project store (tool results, memory) and a Walnut tool answer kept in a file
  * (`<tmp>/walnut-tool-answers-<uid>/`, src/lib/tool-answer-fit.ts), web fetches, a subagent that may
  * change things (its start; the calls it makes inside are its own), and any other MCP server's tool. What
- * does not: a read-only subagent (Explore, Plan: how a lead answers the user's direct question itself,
+ * does not: a read-only subagent (Explore, Plan: how a lead has a fact no task owns looked up,
  * 2026-11-16), the calls inside any subagent, Walnut's own ops (the `walnut` CLI, `walnut-cloud
  * start|send`, every other mcp__walnut__ tool), reading back a command's output, a picture the user
  * sent, and Claude Code's bookkeeping tools (ToolSearch, Skill, todo and task lists, crons, wakeups,
@@ -156,7 +156,7 @@ function verdict(   tool, p, op, st) {
   tool = jstr(in_, "tool_name")
   # A subagent's own calls (the hook input names its agent_id): the Agent call that started it counted.
   if (jstr(in_, "agent_id") != "") return "free"
-  # A read-only subagent answers the user's direct question: looking, never counted.
+  # A read-only subagent looks up what no task owns: looking, never counted.
   if (tool == "Agent" || tool == "Task") { st = jstr(in_, "subagent_type"); if (ROLE == "leader" || st == "Explore" || st == "Plan") return "free" }
   if (tool ~ /^(ToolSearch|Skill|TodoWrite|TodoRead|TaskStop|TaskOutput|TaskCreate|TaskUpdate|TaskList|TaskGet|BashOutput|KillShell|KillBash|CronCreate|CronDelete|CronList|ScheduleWakeup|SendMessage|AskUserQuestion|EnterPlanMode|ExitPlanMode|ListMcpResourcesTool|ReadMcpResourceTool)$/) return "free"
   if (tool ~ /^mcp__walnut__/) { op = substr(tool, 14); return (op ~ /^(host_exec|host_exec_pinned|host_mcp_call|host_http)$/ || (ROLE == "leader" && op == "browser")) ? "count" : "free" }

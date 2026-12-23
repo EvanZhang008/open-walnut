@@ -119,7 +119,7 @@ export function stoppedTargetAnswerLine(st: (StoppedWords & {
           : st.userTold === false ? 'The user got no letter about it: the stop has just cleared, or the letter could not go out.'
             : 'Walnut is telling the user that this machine is stopped.');
     case 'sender_is_next':
-      return `${head} You are the nearest working task above it: your message stays in its queue for when it runs. If it cannot wait, do it yourself or pass it to a running task.`;
+      return `${head} You are the nearest working task above it: your message stays in its queue for when it runs. If it cannot wait: do it yourself, or if you lead, pass it to a running or a new task.`;
     default:
       return `${head}`;
   }

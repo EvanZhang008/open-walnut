@@ -58,6 +58,16 @@ const TELLS_READ: readonly RegExp[] = [
   /(^|[,:(] ?|\b(and|or|then|to|must|please|first) )(re-?read|read|check|verify|look at|open) (it|them|that|its source|the sources?|the original|what it rests on)\b[^.;]{0,40}\b(now|once|again|back|first|next turn|at the source|at its source)\b/i,
   new RegExp(`${START}(re-?read|read|check|verify|look at|open|run|inspect|grep|tail) (the|its|a|your|each|every) (?:[\\w-]+ ){0,2}${SOURCE}\\b`, 'i'),
 ]
+/**
+ * A question of the user's goes to the task that did the work, with their words; a subagent only when no task owns it.
+ * 2026-12-21, the user, after a lead had sent one to a new subagent (translated): "you have that subtask, why don't you
+ * go to that subtask? ... starting another agent to do this doesn't make sense". Its default then said "yours to
+ * answer: look with your own read-only subagent ... never pass the question to a worker". SAYS_HOW never excuses it.
+ */
+const HIS_QUESTION = /\bquestion\b[^.;]{0,30}\b(the user|they|he|she) asks?\b|\b(the user's|their|his|her|a direct) (direct )?questions?\b/i
+const KEEPS_IT = /\bsubagent\b|\byours to answer\b|\banswer (it|them) yourself\b/i
+const KEEPS_QUESTION = (s: string): boolean => /\b(never|not) (pass|hand|send|forward|give|route)\b[^.;]{0,30}\bquestions?\b[^.;]{0,30}\bto (a|the|your|any) (worker|subtask|task)\b/i.test(s)
+  || (HIS_QUESTION.test(s) && KEEPS_IT.test(s) && !/\b(that|which) (owns?|did)\b|\bowns that work\b/i.test(s))
 /** Words that say, in the same sentence, how a role that leads does it. */
 const SAYS_HOW = /\bnever you\b|\bif you lead\b|\b(from|by|with|have) (a|one|your|any) [^.;]{0,20}\b(sub)?agent\b|\bread-only subagent\b|\bthe task that owns it\b|\ba task of yours\b|\bthe opposite\b|\brare exception\b/i
 /** Sentences read one by one and found no work of the reader's: a part of the sentence, and why. */
@@ -78,7 +88,7 @@ const sentences = (text: string): string[] => text.split(/(?<=[.!?;])\s+|\n+/).m
 function conflicts(text: string, tells: readonly RegExp[] = [...TELLS_DO, ...TELLS_READ]): string[] {
   // A description of several roles says the leader's part in the sentence after the worker's.
   const list = sentences(text)
-  return list.filter((s, i) => tells.some((re) => re.test(s))
+  return list.filter((s, i) => KEEPS_QUESTION(s) || tells.some((re) => re.test(s))
     && !SAYS_HOW.test(s) && !/^(Main, a VP|Main and a VP)\b.*\bopposite\b/.test(list[i + 1] ?? '')
     && !READ_AND_FINE.some((f) => s.includes(f.has)))
 }
@@ -213,6 +223,15 @@ describe('the guard reads what it should', () => {
     ]) expect(conflicts(s), s).not.toEqual([])
   })
 
+  it('fails on a text that keeps the user\'s question from the task that did the work', () => {
+    for (const s of [
+      'A question the user asks you directly (explain, check, "are you sure?") is yours to answer: look with your own read-only subagent (Agent tool, subagent_type Explore), which does not count toward the limit, and never pass the question to a worker; only a change to a deliverable goes to its owner.',
+      'The user\'s direct questions go to a read-only subagent.',
+      'Do not hand their question to a subtask.',
+    ]) expect(conflicts(s), s).not.toEqual([])
+    expect(conflicts('A question he asks about it goes to the subtask that did the work, never to a subagent.')).toEqual([])
+  })
+
   it('passes the same asks once they say how the role does it', () => {
     for (const s of [GUIDANCE_FOR_LEADS, LEAD_ORDER, LEAD_ORDER_SHORT]) expect(conflicts(s)).toEqual([])
   })
@@ -263,7 +282,7 @@ describe('the strings no render reaches', () => {
   const found = ['src/core', 'src/ops', 'src/mcp', 'src/providers', 'src/lib', 'src/web'].flatMap((d) => walk(path.join(ROOT, d))).flatMap((f) => {
     const file = path.relative(ROOT, f)
     return fs.readFileSync(f, 'utf8').split('\n').map((line, i) => ({ file, at: `${file}:${i + 1}`, line: line.trim() }))
-      .filter(({ line }) => !/^(\*|\/\/|\/\*|#)/.test(line) && TELLS_DO.some((re) => re.test(line)) && !SAYS_HOW.test(line))
+      .filter(({ line }) => !/^(\*|\/\/|\/\*|#)/.test(line) && (KEEPS_QUESTION(line) || (TELLS_DO.some((re) => re.test(line)) && !SAYS_HOW.test(line))))
   })
 
   it('each says how a lead does it, or is listed with why it need not', () => {
