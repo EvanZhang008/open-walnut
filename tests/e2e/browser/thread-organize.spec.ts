@@ -74,7 +74,8 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { SEPARATE, STAMP, WHY, call } from './threads-hold-changes'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
+import { KEYS_BESIDE, firstLineOf, firstLineSays, keysBesideFirstLine } from './thread-clear-all-top-helpers'
+import { nodeOpens } from './thread-sweep-helpers'
 import { PROD, boxesOf, cardSel, holdReads, openCard, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { NONE_SEEN_WORDS, NO_AGENT_WORDS, OUTDATED_WORD, PARTIAL_NOTE, UNCOUNTED_WORDS, applyAllWords, eachChangeWords, previewWords, showAllWords, requestOf, requestToWords } from '../../../web/src/components/org/thread-organize-model'
 import { COMPACT_AGAIN_WORDS, REPLACE_TITLE } from '../../../web/src/components/org/thread-organize-undo'
@@ -1347,7 +1348,8 @@ test('the sweep on beside it: one bar row, the count at its left, the Organize k
 async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void> {
   const ALL = [...FLAGS, SWEEP_ID]
   // News on cards of this test's own, as the node files it, after the sweep came on: what the count counts.
-  const post = async (title: string, text: string) => { await send(request, 'post', `/api/v1/tasks/${lead.task}/threads/open`, { title: `${title} ${STAMP}`, text, from: 'node', state: 'answered', reply: `${text} All of it, as asked.` }) }
+  // Opened as the node's own session does (nodeOpens): the same write with no session is his own request, read from the start, and no news.
+  const post = async (title: string, text: string) => { await nodeOpens(request, lead.task, { title: `${title} ${STAMP}`, text, reply: `${text} All of it, as asked.` }) }
   await post('Bean poles', 'The bean poles are up along the south bed.')
   await post('Pea sticks', 'The pea sticks are cut and bundled.')
   await post('Onion sets', 'The onion sets are planted in two rows.')
@@ -1367,10 +1369,14 @@ async function oneRowWalk(page: Page, request: APIRequestContext): Promise<void>
     const b = (await bar.boundingBox())!
     const c = (await count.boundingBox())!
     const k = (await key(page).boundingBox())!
-    const mid = (r: { y: number; height: number }) => r.y + r.height / 2
-    // The keys beside the count from the keys' threshold up, on the line under it in a narrower row (thread-list-bar.css).
+    // The keys beside the row's first line from the keys' threshold up (the decisions key's while a decision is open, the
+    // count's with none: firstLineOf), on the line under the count in a narrower row (thread-list-bar.css).
     const inner = await bar.evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
-    if (inner >= KEYS_BESIDE) expect(Math.abs(mid(c) - mid(k)), `a row ${inner} px wide: the count and the Organize key are on one line`).toBeLessThanOrEqual(3)
+    const first = await firstLineOf(page, '[data-testid="org-threads"]')
+    if (inner >= KEYS_BESIDE) {
+      expect(keysBesideFirstLine(first), `a row ${inner} px wide has a first line the keys are read against`).toBe(true)
+      expect(first.apart, firstLineSays(first)).toBeLessThanOrEqual(3)
+    }
     else expect(k.y, `a row ${inner} px wide: the Organize key is on the line under the count's`).toBeGreaterThanOrEqual(c.y + c.height - 1)
     expect(c.x - b.x, 'the count is at the row\'s left').toBeLessThanOrEqual(12)
     if (inner >= KEYS_BESIDE) expect(c.x + c.width, 'the count ends before the Organize key').toBeLessThan(k.x)
