@@ -46,6 +46,10 @@ export const UNSNOOZE_WORD = 'Unsnooze';
 export const SHOW_WORD = 'Show';
 /** What such a card says while nothing says yet where it went. */
 export const GONE_WORD = 'No longer in this list';
+/** The one word a narrow row of the Tree says of a card another's write took (gone-stay.ts goneShort); the whole sentence is its label's hover and name. */
+export const MERGED_SHORT = 'Merged';
+export const MOVED_SHORT = 'Moved';
+export const GONE_SHORT = 'Gone';
 /** The ring's hover text on a group's greyed count says when they leave: timed from his last Acknowledge (each press starts the clock again), */
 export const RING_AFTER_ACK = 'after your last Acknowledge';
 /** or from his last action when a press of his other than Acknowledge is among them (the group's head says "handled": ThreadGroupHead.tsx groupStayed), */

@@ -24,7 +24,7 @@ import { ACK_STAY_MS, placeOnly, pressKey, readBase, rowOf, takenBy, type AckSta
 import { closedReason, whoDid, type Writers } from './closed-reason';
 import { STATUS_LOOK, cardHeadStatus, threadStatusOf, type ServedStatus5 } from './conversation-status';
 import { backAt } from './OrgThreadSnooze';
-import { GONE_WORD, MOVED_WORD, REOPEN_WORD, SHOW_WORD, SNOOZED_WORD, UNSNOOZE_WORD } from './stay-words';
+import { CLOSED_WORD, GONE_SHORT, GONE_WORD, MERGED_SHORT, MOVED_SHORT, MOVED_WORD, REOPEN_WORD, SHOW_WORD, SNOOZED_WORD, UNSNOOZE_WORD } from './stay-words';
 
 /**
  * The cards another's write took out of the list between two reads of it (`was`, `now`), each as [the row
@@ -81,6 +81,16 @@ export function goneWords(t: OrgThread, w: Writers, now: number): string {
   if (t.closed) return t.mergedInto || t.movedTo!.by === `task:${t.movedTo!.task}` ? closedReason(t, w) : `${closedReason(t, w)} by ${whoDid(t.movedTo!.by, w)}`;
   if (snoozedNow(t, now)) return `${SNOOZED_WORD} until ${backAt(t.snoozed!.until, now)} by ${whoDid(t.snoozed!.by, w)}`;
   return GONE_WORD;
+}
+
+/**
+ * The same in one word, for a row with one line and no room for the sentence (a narrow row of the Tree: its greyed row
+ * is as tall as it was, so nothing under it moves): "Closed", "Merged", "Moved", "Snoozed". Never who, why or where. Pure.
+ */
+export function goneShort(t: OrgThread, now: number): string {
+  if (closedHere(t)) return CLOSED_WORD;
+  if (t.closed) return t.mergedInto ? MERGED_SHORT : MOVED_SHORT;
+  return snoozedNow(t, now) ? SNOOZED_WORD : GONE_SHORT;
 }
 
 /** A gone card has no key to read a box with: its head is read as a card with none (cardHeadStatus). */

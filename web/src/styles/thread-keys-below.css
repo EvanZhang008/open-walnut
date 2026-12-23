@@ -156,13 +156,18 @@
 }
 /* No taller than the line it stands in. */
 .org-thread-folded[data-ack-stay-box] :is(.thread-ack-stay-label .thread-ack-stay-label, .thread-ack-stay-key, .top-thread-line > .thread-ack-stay-label:not(.is-slot)) { min-height: 0; height: 24px; padding-block: 0; margin-block: -4px; }
-/* Narrow, what another's write did to the card (closed, snoozed, merged, moved: a sentence) has a line of its own under
-   the title, inside the row, up to two lines of it: beside the title it left room for neither. */
+/* Narrow, a row another's write greyed is one line as every row is, exactly as tall as it was, so nothing under it moves
+   (the page stays still): its title, then the one word of what happened (Closed, Snoozed, Merged, Moved) in the place of
+   the sentence, its key (Reopen, Unsnooze) and the row's Show. The sentence (who, why, where) is the label's hover and
+   what a screen reader hears, and is on the card in the List, one press away. The word gives way first, with an
+   ellipsis; on a row with no room for it beside a key it is not drawn (the key says what happened), the key and Show always are. */
+.thread-ack-stay-short { display: none; }
 @container card-line (max-width: 600px) {
-  .org-thread-folded[data-ack-gone] > .top-thread-line { flex-wrap: wrap; row-gap: 4px; }
-  .org-thread-folded[data-ack-gone] > .top-thread-line > .thread-ack-stay-label { order: 1; flex: 1 1 100%; }
-  .org-thread-folded[data-ack-gone] .thread-ack-stay-label.is-went:not(.is-slot) { height: auto; min-height: 24px; margin-block: 0; padding-block: 2px; border-radius: var(--radius-md); }
-  .org-thread-folded[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+  .org-thread-folded[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { position: absolute; width: 1px; height: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+  .org-thread-folded[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-short { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@container card-line (max-width: 420px) {
+  .org-thread-folded[data-ack-gone] .thread-ack-stay-label.is-slot > .thread-ack-stay-label.is-went { position: absolute; width: 1px; height: 1px; padding: 0; overflow: clip; clip-path: inset(50%); }
 }
 .thread-folded + .thread-folded { margin-top: -8px; }
 .thread-folded > .thread-folded-key { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; min-height: 32px; padding-inline: 6px 18px; color: var(--fg-muted); font-size: var(--font-size-sm); }

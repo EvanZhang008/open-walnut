@@ -34,7 +34,7 @@ import { AckStaysStoreContext } from '../../web/src/components/org/ack-stay-stor
 import { AckUndoContext } from '../../web/src/components/org/useAckStay'
 import { AckStayLabel } from '../../web/src/components/org/stay-label'
 import { NO_STAYS, cardGreyed, stayAcked, stayBoxes, stayChose, staySnoozed, choiceWord, type AckStays } from '../../web/src/components/org/ack-stay'
-import { stayGone } from '../../web/src/components/org/gone-stay'
+import { goneShort, stayGone } from '../../web/src/components/org/gone-stay'
 import { CardIds } from '../../web/src/components/org/card-ids'
 import { TREE_FRAME_CLASS, inTreeFrame, treeRowLabel } from '../../web/src/components/org/thread-tree-row'
 import { sweepFoldedShowOf } from '../../web/src/components/org/thread-sweep-frame'
@@ -144,6 +144,24 @@ describe('a row of the Tree has one key named Show, its own', () => {
     const named = Array.from(row.querySelectorAll('button')).map((b) => (b.textContent ?? '').trim())
     expect(named.filter((n) => n === 'Show'), 'keys named Show on the row').toHaveLength(1)
     expect(row.querySelector('[data-testid="org-thread-show"]')!.textContent).toBe('Show')
+  })
+  it.each(WENT)('%s: the row holds the one word a narrow row draws beside the sentence, the card none', (how, gone) => {
+    const m = stayGone(NO_STAYS, [[ROW, gone]], Date.now())
+    const row = within(m, true, foldedRow(ROW)).querySelector(`li[data-thread-id="${ROW.id}"]`)!
+    const short = row.querySelector('.thread-ack-stay-short')!
+    expect(short.textContent).toBe(how[0]!.toUpperCase() + how.slice(1))
+    expect(goneShort(gone, Date.now())).toBe(short.textContent)
+    // The sentence stays the label's name: the one word is hidden from a screen reader, and the hover says the sentence.
+    expect(short.getAttribute('aria-hidden')).toBe('true')
+    const label = row.querySelector('[data-testid="thread-ack-stay-label"]')!
+    expect(label.getAttribute('title')).toBe(row.querySelector('.thread-ack-stay-word')!.textContent)
+    const card = within(m, false, createElement('li', { 'data-thread-id': ROW.id, className: 'org-thread' }, createElement(AckStayLabel, { m, threadId: ROW.id })))
+    expect(card.querySelector('.thread-ack-stay-short'), 'a card says the sentence alone').toBeNull()
+  })
+  it('a narrow greyed row is one line: no rule lets its line wrap, and the one word is drawn only there', () => {
+    const css = readFileSync(join(process.cwd(), 'web/src/styles/thread-keys-below.css'), 'utf8')
+    expect(css.split('\n').filter((l) => l.includes('.org-thread-folded') && /flex-wrap|line-clamp/.test(l))).toEqual([])
+    expect(css).toContain('.thread-ack-stay-short { display: none; }')
   })
   it('the ways played are every key a gone card can have', () => {
     expect(WENT.map(([, , k]) => k ?? 'Show').sort()).toEqual(['Reopen', 'Show', 'Show', 'Unsnooze'])

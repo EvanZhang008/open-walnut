@@ -12,7 +12,7 @@ import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } 
 import { useAckStaysFor, useAckStaysOf } from './ack-stay-store';
 import type { StayClear } from './ack-stay-release';
 import { typedOf } from './stay-sent';
-import { goneKey, goneWords } from './gone-stay';
+import { goneKey, goneShort, goneWords } from './gone-stay';
 import { useOpenThread } from './open-thread';
 import { openThreadHere } from '@/utils/thread-open-here';
 import { useOtherWriter } from './thread-opener-from';
@@ -214,7 +214,8 @@ function GoneLabel({ threadId, gone, place, wordsOnly = false }: { threadId: str
     const here = node === writers.node;
     if (node && (here || !openThreadHere(key.to.id, from))) openThread(node, key.to.id, here ? node : undefined);
   };
-  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now)} went clear={null} {...(key ? { act: { word: key.word, press } } : {})} />;
+  // A row of the Tree is one line at every width: narrow, it says the one word of what happened, the sentence being its label's hover and name.
+  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now)} {...(wordsOnly ? { short: goneShort(gone, now) } : {})} went clear={null} {...(key ? { act: { word: key.word, press } } : {})} />;
 }
 
 /** The same on a card with no label of its own for his press: an old card answered by a letter's or a choice's own keys (OrgThreads.tsx). Null for any other stay. */
@@ -275,7 +276,7 @@ const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
  * The label is one element whether its keys are drawn or not, and carries the focus it holds into the slot, so
  * the focus on it (ack-stay-focus.ts focusOwnLabel) is never dropped to the page by a redraw (review ov6 r2 M2).
  */
-export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, act, went = false, clear, final = false }: { on: boolean; scope: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; undo?: () => void; act?: { word: string; press: (from: HTMLElement) => void }; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
+export function StayLabel({ on, scope, roots, place, word = ACK_WORD, short, undo, act, went = false, clear, final = false }: { on: boolean; scope: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; /** `went`: the one word drawn in its place where a row has no room for the sentence (thread-keys-below.css); the sentence stays the label's name. */ short?: string; undo?: () => void; act?: { word: string; press: (from: HTMLElement) => void }; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const presses = useContext(StayKeysInViewContext);
   useLayoutEffect(() => {
@@ -356,7 +357,7 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, act,
   const draw = (r: Ref<HTMLSpanElement>, held: boolean): ReactNode => {
     const cls = `thread-ack-stay-label is-${place}${went ? ' is-went' : ''}`;
     // The word in its own element: a box's foot too narrow for word and keys draws the check mark alone (thread-ack-stay.css).
-    const words = went ? <span className="thread-ack-stay-word">{word}</span> : <>{ICON_CHECK}<span className="thread-ack-stay-said">{word}</span></>;
+    const words = went ? <><span className="thread-ack-stay-word">{word}</span>{short && <span className="thread-ack-stay-short" aria-hidden="true">{short}</span>}</> : <>{ICON_CHECK}<span className="thread-ack-stay-said">{word}</span></>;
     const marks = { ...(held ? AT_PRESS : {}), ...(rootless ? { 'data-stay-rootless': '' } : {}) };
     // Its word alone: the same element (a span here) as the slot of keys below, so when its Undo comes React keeps
     // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
