@@ -29,14 +29,16 @@ const script = fs.readFileSync(SCRIPT, 'utf-8')
 const BUN = process.versions.bun ? process.execPath : 'bun'
 
 const BLOCK_START = '# ── Pre-kill plugin load check'
-const BLOCK_END = '# Said before the kill'
+const SMOKE_START = '# ── Pre-kill smoke boot'
+const ANSWER_START = "# ── The plugin check's answer"
+const BLOCK_END = "# The launcher's copy of this version"
 
-function gateBlock(): string {
-  const start = script.indexOf(BLOCK_START)
-  const end = script.indexOf(BLOCK_END)
-  expect(start).toBeGreaterThan(-1)
-  expect(end).toBeGreaterThan(start)
-  return script.slice(start, end)
+/** The check's two halves, as the deploy runs them: started before the smoke boot, read after it. */
+function gateBlock(between = ''): string {
+  const at = [BLOCK_START, SMOKE_START, ANSWER_START, BLOCK_END].map((m) => script.indexOf(m))
+  expect(at[0]).toBeGreaterThan(-1)
+  expect([...at].sort((a, b) => a - b)).toEqual(at)
+  return `${script.slice(at[0], at[1])}\n${between}\n${script.slice(at[2], at[3])}`
 }
 
 function bash(body: string): Promise<{ status: number | null; out: string }> {
@@ -115,12 +117,12 @@ function shellFn(name: string): string {
   return m[0]
 }
 
-async function runGate(dataHome: string, states: Record<string, string> | null, extra: string[] = []) {
+async function runGate(dataHome: string, states: Record<string, string> | null, extra: string[] = [], between = '') {
   const prod = await prodServer(states)
   const tmp = fs.mkdtempSync(path.join(root, 'tmp-'))
   try {
     const r = await bash([
-      'smoke_cleanup() { :; }; scratch_cleanup() { :; }; stage_cleanup() { :; }; release_lock() { :; }',
+      'smoke_cleanup() { :; }; scratch_cleanup() { :; }; stage_cleanup() { :; }; release_lock() { :; }; step_took() { :; }',
       // The block runs the file under Walnut.app's session host when it can approve itself; this
       // stand-in cannot (exit 99), so it runs directly, as on a Mac without the app.
       shellFn('host_prefix_for'), shellFn('kill_with_children'),
@@ -131,7 +133,7 @@ async function runGate(dataHome: string, states: Record<string, string> | null, 
       `TMPDIR='${tmp}'`,
       'WALNUT_DEVPROD_PLUGIN_CHECK_SECS=90',
       ...extra,
-      gateBlock(),
+      gateBlock(between),
       'echo GATE_PASSED',
     ].join('\n'))
     // Its scratch dir is removed on every path.
@@ -219,6 +221,36 @@ describe('dev-prod.sh plugin load check: the gate, run for real', () => {
     expect(strict.status).toBe(1)
   }, 120_000)
 
+  // The smoke boot runs between the two halves and sets host_prefix again for its own run.
+  it('a check the session host refused runs directly, whatever the smoke boot did to host_prefix meanwhile', async () => {
+    const refuses = path.join(root, 'host-refuses')
+    fs.writeFileSync(refuses, '#!/bin/sh\nexit 125\n', { mode: 0o755 })
+    const h = home('refused', ['throws'])
+    const r = await runGate(h, { 'throws-fixture': 'active' },
+      [`host_prefix_for() { host_prefix=('${refuses}'); host_why=''; }`], 'host_prefix=()')
+    expect(r.out).toContain('refused the plugin check (exit 125); running it directly')
+    expect(r.out).toContain('Plugin check FAILED')
+    expect(r.out).not.toContain('GATE_PASSED')
+    expect(r.status).toBe(1)
+  }, 120_000)
+
+  it('a check that ended is never signalled by its old pid, which may be another process by then', async () => {
+    const other = spawn('sleep', ['60'], { stdio: 'ignore' })
+    try {
+      const r = await bash([
+        shellFn('plugin_check_running'), shellFn('plugin_check_cleanup'),
+        'kill_with_children() { echo "KILLED $2"; }',
+        `PLUGIN_CHECK_TMP=''; PLUGIN_CHECK_PID=${other.pid}; plugin_check_cleanup`,
+        'sleep 30 & PLUGIN_CHECK_PID=$!; own=$PLUGIN_CHECK_PID; plugin_check_cleanup; kill "$own"; echo "own $own"',
+      ].join('\n'))
+      expect(r.out).not.toContain(`KILLED ${other.pid}`)
+      const own = /own (\d+)/.exec(r.out)?.[1]
+      expect(r.out).toContain(`KILLED ${own}`)
+    } finally {
+      other.kill()
+    }
+  })
+
   it('is skipped when there is no plugins dir, or by the emergency knob', async () => {
     const none = await runGate(path.join(root, 'empty-home'), { x: 'active' })
     expect(none.out).not.toContain('Plugin check:')
@@ -230,16 +262,21 @@ describe('dev-prod.sh plugin load check: the gate, run for real', () => {
 })
 
 describe('dev-prod.sh plugin load check: placement and isolation', () => {
-  it('runs after the smoke boot and before the prod-server kill, and its failure exits', () => {
+  it('runs beside the smoke boot, is read after it and before the prod-server kill, and its failure exits', () => {
+    const smokeBoot = script.indexOf(SMOKE_START)
+    const started = script.lastIndexOf('\n  plugin_check_start\n', smokeBoot)
     const smokeOk = script.indexOf('Smoke boot OK')
-    const check = script.indexOf(BLOCK_START)
+    const answer = script.indexOf(ANSWER_START)
     const failed = script.indexOf('Plugin check FAILED')
     const kill = script.indexOf('kill -15 $existing_pids')
     expect(smokeOk).toBeGreaterThan(-1)
-    expect(check).toBeGreaterThan(smokeOk)
-    expect(failed).toBeGreaterThan(check)
+    expect(started).toBeGreaterThan(-1)
+    expect(answer).toBeGreaterThan(smokeOk)
+    expect(failed).toBeGreaterThan(answer)
     expect(kill).toBeGreaterThan(failed)
     expect(script.slice(failed, script.indexOf('elif', failed))).toMatch(/exit 1/)
+    // A deploy that ends at the smoke boot takes the check beside it along.
+    expect(script).toMatch(/\ntrap 'plugin_check_cleanup; smoke_cleanup; [^']*' EXIT/)
   })
 
   it('runs the new file with its own temp data home, daemon dir and runtime tree', () => {

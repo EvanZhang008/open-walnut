@@ -256,7 +256,7 @@ requires it to serve `/api/config` BEFORE touching the running server: a dist th
 module init (2026-08-22/23 outages) now fails the deploy while prod keeps serving. After a
 successful readiness check the dist is snapshotted as last-known-good; a post-kill readiness
 failure re-launches that snapshot instead of leaving :3456 dark. Knobs:
-`WALNUT_DEVPROD_SMOKE_SECS` (default 120), `WALNUT_DEVPROD_SKIP_SMOKE=1`,
+`WALNUT_DEVPROD_SMOKE_SECS` (default 180), `WALNUT_DEVPROD_SKIP_SMOKE=1`,
 `WALNUT_DEVPROD_LKG_DIR`. Ratchets: `tests/scripts/dev-prod-smoke-rollback.test.ts`.
 
 A rollback, or a launcher put-back, first asks the older build whether it reads the data
@@ -270,12 +270,12 @@ deploy of an older commit is not checked: once the strip has run (the `prompt-sp
 
 **Deploys also load the installed plugins before the kill.** The smoke boot's data home is
 empty, so it never loads an external plugin (2026-10-25: every one failed to bundle for almost
-two hours after a deploy). After it, `<new file> __plugin-check` (`src/core/plugins/plugin-load-check.ts`)
+two hours after a deploy). Beside it, `<new file> __plugin-check` (`src/core/plugins/plugin-load-check.ts`)
 loads each plugin in the server's `plugins/` dir that `:$PORT/api/plugin-runtime` reports
 `active`, with a temp data home, and never activates it, so nothing syncs, sends or posts. One
 that loads there and fails here aborts the deploy; one broken there too, no answer from the
 running server, or a check that runs out of time only warns. Knobs:
-`WALNUT_DEVPROD_SKIP_PLUGIN_CHECK=1`, `WALNUT_DEVPROD_PLUGIN_CHECK_SECS` (120),
+`WALNUT_DEVPROD_SKIP_PLUGIN_CHECK=1`, `WALNUT_DEVPROD_PLUGIN_CHECK_SECS` (180),
 `WALNUT_DEVPROD_PLUGIN_STRICT=1`. Ratchet: `tests/scripts/dev-prod-plugin-check.test.ts`.
 
 **Plugins load from the stage's own copy, never the checkout.** An external plugin is bundled

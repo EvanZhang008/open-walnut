@@ -551,6 +551,14 @@ release_lock() {
 acquire_lock
 trap release_lock EXIT
 
+# How long each part took, said in the log as it ends: a deploy of 12 minutes on 2026-12-23 was 4 of
+# build and 8 of checks, and only the files' times could tell.
+STEP_FROM=$SECONDS
+step_took() {
+  echo "Time: $1 took $(( SECONDS - STEP_FROM )) s."
+  STEP_FROM=$SECONDS
+}
+
 # Arm the attempt cooldown BEFORE anything destructive. Written here (not after a
 # successful deploy) so a run that dies mid-flight still rate-limits its retry.
 # A dry run deploys nothing, so it must not consume a real deploy's cooldown.
@@ -1395,6 +1403,7 @@ kill_with_children() {
 # on a fresh machine (SQLite on bun, the worker threads, the tokenizer, the
 # daemon source) and unpacks the runtime tree the server will run from, into
 # the stage, so the first boot does not write it. Isolated like the smoke boot.
+step_took "build"
 if [[ "${WALNUT_DEVPROD_SKIP_SELFTEST:-0}" != "1" ]]; then
   SELFTEST_TMP="$(mktemp -d "${TMPDIR:-/tmp}/walnut-selftest.XXXXXX")"
   mkdir -p "$SELFTEST_TMP/home" "$SELFTEST_TMP/daemon"
@@ -1425,9 +1434,88 @@ if [[ "${WALNUT_DEVPROD_SKIP_SELFTEST:-0}" != "1" ]]; then
   fi
   rm -rf "$SELFTEST_TMP" 2>/dev/null || true
   SELFTEST_TMP=""
+  step_took "self-test"
 fi
 # The stage is complete (the self-test unpacked its runtime tree), and may wait here for a quiet moment.
 spare_from_temp_cleaner "$STAGE_DIR"
+
+# ── Pre-kill plugin load check ──────────────────────────────────────────────
+# 2026-10-25: a deploy came up with every external plugin failing to bundle
+# ("build2 is not a function") for almost two hours; the smoke boot below runs on
+# an empty data home, so it never loads one. Here the new file loads each plugin
+# the running server has active, from the installed plugins dir, WITHOUT
+# activating it (nothing syncs, sends or posts: src/core/plugins/plugin-load-check.ts),
+# with its own temp data home, daemon dir and runtime tree; it reads plugin code
+# in place and none of the user's data. A plugin active on :$PORT that fails here
+# aborts the deploy; one that fails there too, or no answer from :$PORT, only
+# warns. It runs beside the smoke boot and is read after it. "Could not tell"
+# (its deadline) proceeds unless WALNUT_DEVPROD_PLUGIN_STRICT=1.
+PLUGIN_CHECK_TMP=""
+PLUGIN_CHECK_PID=""
+# Bash's own list of running jobs, never kill -0: the check may have ended minutes ago, during the
+# smoke boot, and its pid may be another process's by now.
+plugin_check_running() {
+  [[ -n "$PLUGIN_CHECK_PID" ]] || return 1
+  case $'\n'"$(jobs -rp)"$'\n' in *$'\n'"$PLUGIN_CHECK_PID"$'\n'*) return 0 ;; esac
+  return 1
+}
+plugin_check_cleanup() {
+  if plugin_check_running; then
+    kill_with_children 9 "$PLUGIN_CHECK_PID"
+  fi
+  PLUGIN_CHECK_PID=""
+  if [[ -n "$PLUGIN_CHECK_TMP" ]]; then
+    # Again after a moment: a process just killed can still write a last file.
+    rm -rf "$PLUGIN_CHECK_TMP" 2>/dev/null || { sleep 0.5; rm -rf "$PLUGIN_CHECK_TMP" 2>/dev/null || true; }
+  fi
+  PLUGIN_CHECK_TMP=""
+}
+trap 'plugin_check_cleanup; scratch_cleanup; stage_cleanup; release_lock' EXIT
+
+# The server's data home: a rehearsal's own, else the default the launch leaves
+# (OPEN_WALNUT_HOME is unset for it, so os.homedir()/.open-walnut).
+PLUGINS_DIR="${REHEARSAL_HOME:-$HOME/.open-walnut}/plugins"
+if [[ "${WALNUT_DEVPROD_SKIP_PLUGIN_CHECK:-0}" != "1" && -d "$PLUGINS_DIR" ]]; then
+  PLUGIN_CHECK_SECS="${WALNUT_DEVPROD_PLUGIN_CHECK_SECS:-180}"
+  PLUGIN_CHECK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/walnut-plugincheck.XXXXXX")"
+  mkdir -p "$PLUGIN_CHECK_TMP/home" "$PLUGIN_CHECK_TMP/daemon"
+  # Plugins import Walnut's own modules from the checkout the server is served as
+  # (src/core/plugins/plugin-source-tree.ts); the stage's marker names it, so this
+  # dir carries the same one (the file's walk up from its runtime tree finds it).
+  printf '%s\n' "$SERVE_ROOT" > "$PLUGIN_CHECK_TMP/.walnut-source-root"
+  # ...and the commit's own source the stage carries for them (stage_plugin_source).
+  if [[ -n "${STAGE_DIR:-}" && -f "$STAGE_DIR/.walnut-plugin-source" ]]; then
+    cp "$STAGE_DIR/.walnut-plugin-source" "$PLUGIN_CHECK_TMP/.walnut-plugin-source"
+  fi
+  plugin_prod_args=()
+  if curl -H 'x-walnut-caller: script:dev-prod' --connect-timeout 2 --max-time 10 -sf "http://localhost:$PORT/api/plugin-runtime" \
+    -o "$PLUGIN_CHECK_TMP/prod-plugins.json" 2>/dev/null; then
+    plugin_prod_args=(--prod "$PLUGIN_CHECK_TMP/prod-plugins.json")
+  else
+    echo "Plugin check: no answer from :$PORT/api/plugin-runtime, so a plugin that fails here only warns." >&2
+  fi
+  echo "Plugin check: loading the plugins in $PLUGINS_DIR with the new build (load only, nothing activated)."
+  plugin_check_args=(--dir "$PLUGINS_DIR" ${plugin_prod_args[@]+"${plugin_prod_args[@]}"}
+    --deadline-ms "$(( PLUGIN_CHECK_SECS * 1000 ))")
+  host_env=(WALNUT_RUNTIME_DIR="$PLUGIN_CHECK_TMP/runtime")
+  host_prefix_for --once "$SERVER_FILE" __plugin-check "${plugin_check_args[@]}"
+  # Kept apart: the smoke boot sets host_prefix again for its own run meanwhile.
+  plugin_hosted=${#host_prefix[@]}
+  plugin_check_start() {
+    env -u VITEST -u OPEN_WALNUT_EPHEMERAL -u WALNUT_STREAMS_DIR -u WALNUT_RUNTIME_DIR -u BUN_BE_BUN \
+      OPEN_WALNUT_HOME="$PLUGIN_CHECK_TMP/home" \
+      WALNUT_DAEMON_DIR="$PLUGIN_CHECK_TMP/daemon" \
+      WALNUT_RUNTIME_DIR="$PLUGIN_CHECK_TMP/runtime" \
+      WALNUT_DISABLE_SEARCH=1 \
+      ${host_prefix[@]+"${host_prefix[@]}"} \
+      "$SERVER_FILE" __plugin-check "${plugin_check_args[@]}" \
+      >"$PLUGIN_CHECK_TMP/out.log" 2>&1 &
+    PLUGIN_CHECK_PID=$!
+  }
+  plugin_check_from=$SECONDS
+  plugin_check_start
+  step_took "start of the plugin check"
+fi
 
 # ── Pre-kill smoke boot ─────────────────────────────────────────────────────
 # 2026-08-22/23 outages: a dist built from a broken working tree hangs in module
@@ -1444,7 +1532,7 @@ spare_from_temp_cleaner "$STAGE_DIR"
 #     to (or version-bump RESTARTS) the production local daemon.
 #   - the smoke server spawns a detached local daemon; reap it via daemon.pid
 #     (parent-liveness heartbeat is only a ≤30s backstop, tightened via env).
-SMOKE_SECS="${WALNUT_DEVPROD_SMOKE_SECS:-120}"
+SMOKE_SECS="${WALNUT_DEVPROD_SMOKE_SECS:-180}"
 SMOKE_LOG="${TMPDIR:-/tmp}/open-walnut-devprod-smoke.log"
 SMOKE_PID=""
 SMOKE_TMP=""
@@ -1487,7 +1575,7 @@ smoke_cleanup() {
   fi
   SMOKE_TMP=""
 }
-trap 'smoke_cleanup; scratch_cleanup; stage_cleanup; release_lock' EXIT
+trap 'plugin_check_cleanup; smoke_cleanup; scratch_cleanup; stage_cleanup; release_lock' EXIT
 
 # Distinct from listener_pids so that function's tested contract stays untouched.
 port_is_free() {
@@ -1576,7 +1664,7 @@ if [[ "${WALNUT_DEVPROD_SKIP_SMOKE:-0}" != "1" ]]; then
     if [[ "$smoke_ok" == "1" && "${WALNUT_DEVPROD_SKIP_RENDER:-0}" != "1" ]]; then
       RENDER_SECS="${WALNUT_DEVPROD_RENDER_SECS:-60}"
       "$JS_BIN" "$REPO_ROOT/scripts/devprod-render-check.mjs" \
-        "http://localhost:$smoke_port/" --timeout-ms "$(( RENDER_SECS * 1000 ))" \
+        "http://localhost:$smoke_port/" --timeout-ms "$(( RENDER_SECS * 1000 ))" --total-ms "$(( RENDER_SECS * 2000 ))" \
         || smoke_render_rc=$?
       if [[ "$smoke_render_rc" == "2" && "${WALNUT_DEVPROD_RENDER_STRICT:-0}" != "1" ]]; then
         echo "Smoke render UNDETERMINED — proceeding (WALNUT_DEVPROD_RENDER_STRICT=1 fails closed here)." >&2
@@ -1597,92 +1685,38 @@ if [[ "${WALNUT_DEVPROD_SKIP_SMOKE:-0}" != "1" ]]; then
       exit 1
     fi
     echo "Smoke boot OK: the fresh build binds, serves, and paints /."
+    step_took "smoke boot and render check"
   fi
 fi
 
-# ── Pre-kill plugin load check ──────────────────────────────────────────────
-# 2026-10-25: a deploy came up with every external plugin failing to bundle
-# ("build2 is not a function") for almost two hours; the smoke boot above runs on
-# an empty data home, so it never loads one. Here the new file loads each plugin
-# the running server has active, from the installed plugins dir, WITHOUT
-# activating it (nothing syncs, sends or posts: src/core/plugins/plugin-load-check.ts),
-# with its own temp data home, daemon dir and runtime tree; it reads plugin code
-# in place and none of the user's data. A plugin active on :$PORT that fails here
-# aborts the deploy; one that fails there too, or no answer from :$PORT, only
-# warns. "Could not tell" (its deadline) proceeds unless WALNUT_DEVPROD_PLUGIN_STRICT=1.
-PLUGIN_CHECK_TMP=""
-PLUGIN_CHECK_PID=""
-plugin_check_cleanup() {
-  if [[ -n "$PLUGIN_CHECK_PID" ]] && kill -0 "$PLUGIN_CHECK_PID" 2>/dev/null; then
-    kill_with_children 9 "$PLUGIN_CHECK_PID"
-  fi
-  PLUGIN_CHECK_PID=""
-  if [[ -n "$PLUGIN_CHECK_TMP" ]]; then
-    rm -rf "$PLUGIN_CHECK_TMP" 2>/dev/null || true
-  fi
-  PLUGIN_CHECK_TMP=""
-}
-trap 'plugin_check_cleanup; smoke_cleanup; scratch_cleanup; stage_cleanup; release_lock' EXIT
-
-# The server's data home: a rehearsal's own, else the default the launch leaves
-# (OPEN_WALNUT_HOME is unset for it, so os.homedir()/.open-walnut).
-PLUGINS_DIR="${REHEARSAL_HOME:-$HOME/.open-walnut}/plugins"
-if [[ "${WALNUT_DEVPROD_SKIP_PLUGIN_CHECK:-0}" != "1" && -d "$PLUGINS_DIR" ]]; then
-  PLUGIN_CHECK_SECS="${WALNUT_DEVPROD_PLUGIN_CHECK_SECS:-120}"
-  PLUGIN_CHECK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/walnut-plugincheck.XXXXXX")"
-  mkdir -p "$PLUGIN_CHECK_TMP/home" "$PLUGIN_CHECK_TMP/daemon"
-  # Plugins import Walnut's own modules from the checkout the server is served as
-  # (src/core/plugins/plugin-source-tree.ts); the stage's marker names it, so this
-  # dir carries the same one (the file's walk up from its runtime tree finds it).
-  printf '%s\n' "$SERVE_ROOT" > "$PLUGIN_CHECK_TMP/.walnut-source-root"
-  # ...and the commit's own source the stage carries for them (stage_plugin_source).
-  if [[ -n "${STAGE_DIR:-}" && -f "$STAGE_DIR/.walnut-plugin-source" ]]; then
-    cp "$STAGE_DIR/.walnut-plugin-source" "$PLUGIN_CHECK_TMP/.walnut-plugin-source"
-  fi
-  plugin_prod_args=()
-  if curl -H 'x-walnut-caller: script:dev-prod' --connect-timeout 2 --max-time 10 -sf "http://localhost:$PORT/api/plugin-runtime" \
-    -o "$PLUGIN_CHECK_TMP/prod-plugins.json" 2>/dev/null; then
-    plugin_prod_args=(--prod "$PLUGIN_CHECK_TMP/prod-plugins.json")
-  else
-    echo "Plugin check: no answer from :$PORT/api/plugin-runtime, so a plugin that fails here only warns." >&2
-  fi
-  echo "Plugin check: loading the plugins in $PLUGINS_DIR with the new build (load only, nothing activated)."
-  plugin_check_args=(--dir "$PLUGINS_DIR" ${plugin_prod_args[@]+"${plugin_prod_args[@]}"}
-    --deadline-ms "$(( PLUGIN_CHECK_SECS * 1000 ))")
-  host_env=(WALNUT_RUNTIME_DIR="$PLUGIN_CHECK_TMP/runtime")
-  host_prefix_for --once "$SERVER_FILE" __plugin-check "${plugin_check_args[@]}"
-  plugin_check_start() {
-    env -u VITEST -u OPEN_WALNUT_EPHEMERAL -u WALNUT_STREAMS_DIR -u WALNUT_RUNTIME_DIR -u BUN_BE_BUN \
-      OPEN_WALNUT_HOME="$PLUGIN_CHECK_TMP/home" \
-      WALNUT_DAEMON_DIR="$PLUGIN_CHECK_TMP/daemon" \
-      WALNUT_RUNTIME_DIR="$PLUGIN_CHECK_TMP/runtime" \
-      WALNUT_DISABLE_SEARCH=1 \
-      ${host_prefix[@]+"${host_prefix[@]}"} \
-      "$SERVER_FILE" __plugin-check "${plugin_check_args[@]}" \
-      >"$PLUGIN_CHECK_TMP/out.log" 2>&1 &
-    PLUGIN_CHECK_PID=$!
-  }
-  plugin_check_start
+# ── The plugin check's answer ────────────────────────────────────────────────
+# Started before the smoke boot, read here: both had to end before the switch anyway, and one after
+# the other they were 1 to 2 minutes of every deploy on a busy Mac (2026-12-23).
+if [[ -n "$PLUGIN_CHECK_TMP" ]]; then
   # Its own deadline answers 2; this bound (15 s past it) only catches a process
   # that never got as far as setting one.
   plugin_rc=124
-  for _ in $(seq 1 $(( (PLUGIN_CHECK_SECS + 15) * 2 ))); do
-    if ! kill -0 "$PLUGIN_CHECK_PID" 2>/dev/null; then
+  while :; do
+    if ! plugin_check_running; then
       plugin_rc=0
       wait "$PLUGIN_CHECK_PID" || plugin_rc=$?
       PLUGIN_CHECK_PID=""
-      if (( plugin_rc == 125 && ${#host_prefix[@]} > 0 )); then
+      if (( plugin_rc == 125 && plugin_hosted > 0 )); then
         echo "Walnut.app's session host refused the plugin check (exit 125); running it directly." >&2
         host_prefix=()
+        plugin_hosted=0
         plugin_rc=124
+        plugin_check_from=$SECONDS
         plugin_check_start
         continue
       fi
       break
     fi
+    (( SECONDS - plugin_check_from < PLUGIN_CHECK_SECS + 15 )) || break
     sleep 0.5
   done
   grep '^Plugin check' "$PLUGIN_CHECK_TMP/out.log" || true
+  step_took "wait for the plugin check after the smoke boot"
   if [[ "$plugin_rc" == "3" ]]; then
     echo "Plugin check FAILED: a plugin the running server loads does not load on the new build." >&2
     echo "Production server on :$PORT was NOT touched. The loader's own log:" >&2
@@ -2946,7 +2980,7 @@ live_render_rc=0
 if [[ "${WALNUT_DEVPROD_SKIP_RENDER:-0}" != "1" ]]; then
   RENDER_SECS="${WALNUT_DEVPROD_RENDER_SECS:-60}"
   "$JS_BIN" "$REPO_ROOT/scripts/devprod-render-check.mjs" \
-    "http://localhost:$PORT/" --timeout-ms "$(( RENDER_SECS * 1000 ))" \
+    "http://localhost:$PORT/" --timeout-ms "$(( RENDER_SECS * 1000 ))" --total-ms "$(( RENDER_SECS * 2000 ))" \
     || live_render_rc=$?
   if [[ "$live_render_rc" == "2" && "${WALNUT_DEVPROD_RENDER_STRICT:-0}" != "1" ]]; then
     echo "Live render UNDETERMINED — keeping the new server (WALNUT_DEVPROD_RENDER_STRICT=1 fails closed here)." >&2

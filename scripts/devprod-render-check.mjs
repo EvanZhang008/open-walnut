@@ -22,7 +22,9 @@
  *      the page closed or its renderer crashed before the app mounted
  *
  * Usage: bun scripts/devprod-render-check.mjs <url> [--browser chromium|webkit]
- *        [--timeout-ms N] [--strict]
+ *        [--timeout-ms N] [--total-ms N] [--strict]
+ * `--timeout-ms` bounds each wait, `--total-ms` the whole run (default: none): past it the
+ * answer is UNDETERMINED, which a deploy goes on with, as it does when one wait runs out.
  * `--strict` also treats any uncaught page exception as a crash (default: warn).
  */
 
@@ -39,6 +41,7 @@ const opt = (name, fallback) => {
 };
 const browserName = opt('--browser', 'chromium');
 const timeoutMs = Number(opt('--timeout-ms', '60000')) || 60000;
+const totalMs = Number(opt('--total-ms', '')) || 0;
 const strict = args.includes('--strict');
 /** The app's own boot-crash line (web/src/main.tsx) and still no shell this long after it: it died. */
 const DIED_AFTER_MS = 3000;
@@ -47,7 +50,7 @@ const ERRORED_AFTER_MS = 12000;
 const BOOT_CRASH_CONSOLE = /\[react\] uncaught render error|\[boot\] the app failed to load|Failed to load module script/;
 
 if (!url) {
-  console.error('usage: devprod-render-check.mjs <url> [--browser chromium|webkit] [--timeout-ms N] [--strict]');
+  console.error('usage: devprod-render-check.mjs <url> [--browser chromium|webkit] [--timeout-ms N] [--total-ms N] [--strict]');
   process.exit(2);
 }
 
@@ -80,9 +83,21 @@ const undetermined = (why) => {
 
 let browser;
 try {
-  browser = await browserType.launch({ headless: true });
+  browser = await browserType.launch({ headless: true, ...(totalMs > 0 ? { timeout: totalMs } : {}) });
 } catch (err) {
   undetermined(`could not launch ${browserName}: ${String(err?.message ?? err).split('\n')[0]}`);
+}
+
+// Every wait below has its own bound, and on a busy Mac they added up: 6 minutes before an
+// UNDETERMINED on 2026-12-23, with a ready build waiting behind it. Playwright ends its browser when
+// this process exits.
+if (totalMs > 0) {
+  setTimeout(() => {
+    if (verdict !== 1 && !boundaryHits.length) undetermined(`not finished within ${totalMs}ms in all (machine load)`);
+    // A crash seen before the time ran out stays a crash.
+    for (const h of boundaryHits.slice(0, 3)) console.error('render-check FAILED: React error boundary fired:', h);
+    process.exit(1);
+  }, totalMs).unref();
 }
 
 const boundaryHits = [];
