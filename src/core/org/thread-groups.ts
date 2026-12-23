@@ -22,7 +22,7 @@ import type { ThreadEntered } from './thread-entered.js';
 export { HELD_BY_THREAD, holderOf, type HoldingThread } from './thread-holds.js';
 export { ACK_DECIDING_LINE, ackCardLine, backFromKnown, inAcknowledged, isKnown, placedSinceAck, type AckPlaced, type AckWaits } from './thread-known.js';
 // The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
-export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, owesAnswer, setDoneKindRead } from './thread-done-kind.js';
+export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, neverReadsDone, setDoneKindRead } from './thread-done-kind.js';
 // A thread whose task is working is drawn in Working (experiment threads_working_by_task, thread-at-work.ts).
 export { atWork, backingNode, handedWorkOf, nodeWorks, setHandedWorkRead, setWorkingByTaskRead, threadTaskIds, withTasks, workingByTaskOn, workingTaskIds, type HandedWorkOf, type WorkingTasks } from './thread-at-work.js';
 // Threads under a parent (experiment threads_layers): the one rule of the line a card carries and of the menu's places (thread-layers-view.ts).

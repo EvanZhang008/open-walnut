@@ -47,9 +47,9 @@ enum OrgThreadDoneKind {
     }
 
     /// The node said done on it and nothing came since (no word of his, no newer summary), and no
-    /// question of his is held on holding words (server doneKind).
+    /// question of his is held on holding words, nor a decision of his set aside (server doneKind).
     static func doneKind(_ t: OrgThread) -> Bool {
-        guard let at = t.doneAt, t.closed == nil, t.state == "answered" else { return false }
+        guard let at = t.doneAt, t.closed == nil, t.state == "answered", t.askAfterAnswer == nil else { return false }
         if t.messages.contains(where: { $0.at > at || $0.answer?.interim == true }) { return false }
         return !(t.replyAt.map { $0 > at } ?? false)
     }
@@ -78,6 +78,9 @@ enum OrgThreadDoneKind {
     static func owesAnswer(_ t: OrgThread) -> Bool {
         t.messages.contains { $0.answer?.interim == true }
     }
+
+    /// Something on it is still open, an answer to him or a decision of his: its word is never Done (server neverReadsDone).
+    static func neverReadsDone(_ t: OrgThread) -> Bool { OrgThreadModel.undecided(t) || owesAnswer(t) }
 
     /// Where the Done fold's open or closed is kept outside Threads only (the web's
     /// `usePageView('org', 'threads.showDone')`): folded at first, his tap kept.

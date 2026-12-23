@@ -7,7 +7,7 @@
  * own lines under the head (Moved to, Asked in, the Acknowledged line). Pure.
  */
 import './reads-nothing-switch';
-import { FOR_INFO_LABEL, groupLabel, owesAnswer, threadGroupWhy, type GroupedThread, type StandsGroup, type ThreadGroup, type WorkingTasks } from '@open-walnut/thread-groups';
+import { FOR_INFO_LABEL, groupLabel, neverReadsDone, threadGroupWhy, type GroupedThread, type StandsGroup, type ThreadGroup, type WorkingTasks } from '@open-walnut/thread-groups';
 import './done-kind-switch';
 import './at-work-switch';
 import { TRIAGE_LABEL, awaitsTriage } from './thread-triage';
@@ -36,9 +36,10 @@ export function threadBadge(t: GroupedThread & { forNow?: string }, listed: bool
   if (why.stands) return { group, label: groupLabel(why.stands), dot: GROUP_DOT[why.stands], stands: why.stands };
   // Drawn under Pending triage (thread-triage.ts): that group's word, a quiet dot; still the agent's move (Working) for every count.
   if (group === 'working' && awaitsTriage(t, now)) return { group, label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
-  // A card that still owes him an answer (a question of his on holding words) never reads finished:
-  // with an answer for him to read it is the to-review kind, whatever Done's word is now (owesAnswer).
-  if (group === 'read' && owesAnswer(t)) return { group, label: FOR_INFO_LABEL, dot: GROUP_DOT[group] };
+  // A card that still owes him an answer (a question of his on holding words), or whose decision his
+  // question set aside ("Not decided yet"), never reads finished:
+  // with an answer for him to read it is the to-review kind, whatever Done's word is now (neverReadsDone).
+  if (group === 'read' && neverReadsDone(t)) return { group, label: FOR_INFO_LABEL, dot: GROUP_DOT[group] };
   return { group, label: groupLabel(group), dot: GROUP_DOT[group] };
 }
 
