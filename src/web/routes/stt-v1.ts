@@ -351,7 +351,7 @@ sttV1Router.post('/stt/transcribe', async (req: Request, res: Response, next: Ne
 const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
 
 /**
- * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage? } → { text, durationMs }
+ * POST /api/v1/stt/draft { audio, format, language?, configuredLanguage?, noContext? } → { text, durationMs }
  * The words of a take still being recorded, for the phone's voice mode to show
  * in its box while the person talks (the web's /api/stt/draft). A preview only:
  * nothing is kept, and the take's own /stt/transcribe is what gets sent. The
@@ -363,6 +363,8 @@ const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
  * relayed draft cannot be dropped once the Mac runs it, so the take's own words
  * may wait for the one draft still running there. The Mac's daemon comes from
  * the Mac server's own build, so its flag means that server reads it.
+ * `noContext` (the web's stop word: a clip of one short word) is honoured by this
+ * server's own engine; the relay does not carry it.
  */
 sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFunction) => {
   const gone = new AbortController()

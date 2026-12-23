@@ -379,7 +379,8 @@ export interface TranscribeOptions {
    */
   comparison?: boolean;
   /**
-   * The audio is heard with no vocabulary as context. For a clip that holds one short word
+   * The vocabulary is not added as context (a context the request names itself, or one an
+   * engine takes from its own settings, still applies). For a clip that holds one short word
    * (voice mode's stop word): given the vocabulary, the decoder writes nothing for a sound
    * that short. Measured 2026-12-23 on the real page: three clips of a lone "Stop." came back
    * empty with the context (343 characters of it) and as "Stop." without it.
