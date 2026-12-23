@@ -599,6 +599,42 @@ export function registerVoiceConversationScenarios(): void {
     await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
   })
 
+  test('an acknowledgement stopped before it sounded takes no piece of the answer with it', async ({ page }) => {
+    const ACK = 'Let me look at your day.'
+    const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: ACK } })
+    // Its audio never comes, and the audio of the first piece only when the test lets it. `asked`: every text as it is
+    // asked for (`captured.speaks` gets one only once it is let through).
+    const asked: string[] = []
+    let letPlay!: () => void
+    const play = new Promise<void>((resolve) => { letPlay = resolve })
+    // Long enough to show its language: a shorter first sentence waits for the next one (voice-answer.ts clearLanguage).
+    const first = 'Your first meeting is at ten.', second = 'The second one is at two.'
+    await page.route('**/api/v1/voice/speak', async (route) => {
+      const { text } = JSON.parse(route.request().postData() ?? '{}') as { text: string }
+      asked.push(text)
+      if (text === ACK) return
+      if (text === first) await play
+      await route.fallback()
+    })
+    const column = await openVoice(page)
+    const delta = (text: string) => injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: text, msgId: 'msg-voice-s', taskId: '' })
+    await talkAndPause(page)
+    await expect.poll(() => captured.acks.length, { timeout: 20_000 }).toBe(1)
+    await delivered(page)
+    await expect.poll(() => asked, { timeout: 10_000 }).toEqual([ACK])
+    await column.getByTestId('voice-orb').click()
+    // Nothing said into the take it opened: it waits for the answer again.
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 15_000 })
+    await delta(`${first} `)
+    await expect.poll(() => asked.at(-1), { timeout: 10_000 }).toBe(first)
+    await delta(`${second} `)
+    await answer(page, `${first} ${second}`)
+    letPlay()
+    await expect(page.getByTestId('voice-reading')).toContainText(first, { timeout: 10_000 })
+    await expect.poll(() => asked, { timeout: 20_000 }).toEqual([ACK, first, second])
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'listening', { timeout: 20_000 })
+  })
+
   // 2026-12-21, the user: "any time I start talking, it should start taking my message", while it works too.
   test('talking while the session works is heard: a take opens, and what is said is sent behind the running turn', async ({ page }, testInfo) => {
     const captured = await setup(page, { serverVoice: true })
