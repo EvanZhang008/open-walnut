@@ -1915,6 +1915,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // the whole tree, the second closes. The re-root no longer loses your place: the
   // explorer's memory is scope-keyed, so the same file stays open and the tree
   // expands to it under the new root (that loss WAS the reported bug).
+  /** Show all in the chat brought this panel to full screen for its Threads: their close takes it back. */
+  const sheetForThreads = useRef(false);
   const toggleView = useCallback((view: SessionSplitView) => {
     if (inset) {
       // A nested column has no split: a view (the kebab's Inbox / Code / Web) opens
@@ -1940,8 +1942,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // screen, back on the chat (2026-10-27, the user: "it should make this file
     // panel disappear but not exit the full screen"); X, Esc and the backdrop
     // still leave full screen.
-    if (next) { if (!isPhoneLayout()) enterFullscreen(); applyOpenCollapse(next); } else { collapseChat(false); }
-  }, [enterFullscreen, fileViewTarget, activeView, applyOpenCollapse, collapseChat, inset, session?.taskId, sessionId, locateOwnTask]);
+    if (next) { if (!isPhoneLayout()) enterFullscreen(); applyOpenCollapse(next); } else { collapseChat(false); if (view === 'threads' && sheetForThreads.current) exitFullscreen(); }
+    sheetForThreads.current = false;
+  }, [enterFullscreen, exitFullscreen, fileViewTarget, activeView, applyOpenCollapse, collapseChat, inset, session?.taskId, sessionId, locateOwnTask]);
   // Open a view, never close it: every way that asks for one rather than toggling its tab (a link
   // to one of this task's threads, the menu's turn-on, Threads On, the chat's own thread line, an App
   // a plugin opens, the Code view). A view this panel's place kept from an earlier visit reads as open
@@ -2085,7 +2088,14 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // dependency: one made again on each switch to Threads and back made a new host, and every bubble
   // of the chat drew again on the click (tests/web/reply-host-stable.test.ts).
   // A nested panel has no split view: its task opens in its own column, which takes the ask.
-  const showOwnThreads = useLeanCallback(() => { if (inset && ownId) askThreadsView(ownId); showThreadsView(); }, [inset, ownId]);
+  const showOwnThreads = useLeanCallback(() => {
+    if (inset && ownId) askThreadsView(ownId);
+    // Show all from a chat in its column: closed again, it is that column (2026-12-23). A view he opened by
+    // its own tab leaves full screen only by his X (toggleView).
+    const fromColumn = !inset && !isPhoneLayout() && fullscreenPlace() !== sheetAt;
+    showThreadsView();
+    sheetForThreads.current = fromColumn;
+  }, [inset, ownId, sheetAt]);
   const replyHost = useMemo<ReplyThreadHost | null>(() => {
     if (!ownId) return null;
     if (outerReplyHost?.chat === ownId) return outerReplyHost;

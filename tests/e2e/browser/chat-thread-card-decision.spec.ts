@@ -37,10 +37,12 @@ const FENCE_WORDS = 'CD_FENCE The fence is painted; both gates close.'
 const ROOF_WORDS = 'CD_ROOF The roof leaks over the shed door.'
 const ROOF_NOW = 'CD_NOW The gutter hangs loose; a roofer can come on Monday.'
 const ROOF_Q = 'CD_ROOFQ Do we mend the roof or cover it?'
+const OLD0 = 'th-00000000ce05'
+const GUTTER_WORDS = 'CD_GUTTER The gutter drips by the gate.'
 const LIGHT = 'CD_LIGHT The price list is still being checked.'
 const CHOICES = ['1 November', '15 November', '1 December']
 const endOf = (id: string) => `<walnut-card thread="${id}" state="${id === FENCE ? 'answered' : `needs" ask="${QUESTION}" options="1 November; 15 November`}" latest="Filed"/>`
-const PARTS: Array<[string, string]> = [[PRICE, PRICE_WORDS], [FENCE, FENCE_WORDS], [OLD, ROOF_WORDS]]
+const PARTS: Array<[string, string]> = [[PRICE, PRICE_WORDS], [FENCE, FENCE_WORDS], [OLD0, GUTTER_WORDS], [OLD, ROOF_WORDS]]
 const RAW = PARTS.map(([id, words]) => [cardOpenLine(id), words, endOf(id)].join('\n')).join('\n\n')
 // A newer row of the price's thread that only says the work goes on: one light line, which takes no decision off the card above it.
 const LIGHT_RAW = [cardOpenLine(PRICE), LIGHT, `<walnut-card thread="${PRICE}" state="working" latest="Checking"/>`].join('\n')
@@ -65,6 +67,7 @@ test.beforeAll(async ({ request }) => {
   writeLeadThreads(walnutHome, lead.task, [
     thread(PRICE, 'Winter price', PRICE_NOW, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
     thread(FENCE, 'Fence', FENCE_WORDS, {}),
+    thread(OLD0, 'Old gutter', GUTTER_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
     thread(OLD, 'Old roof', ROOF_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
     thread(ROOF, 'Roof', ROOF_NOW, { state: 'needs', ask: ROOF_Q, askId: 'ak-00000000ce04', needsAt: FILED_AT, options: [{ id: 'o-0', label: 'Mend it' }, { id: 'o-1', label: 'Cover it' }] }),
   ])
@@ -110,12 +113,16 @@ test('a card that waits on his decision asks it with its choices, and never an A
   await expect(card(PRICE), 'the light row is there, under it').toHaveCount(2)
   await expect(card(PRICE).last()).toContainText(LIGHT)
   await expect(card(PRICE).last().getByTestId('org-answer-option')).toHaveCount(0)
+  await expect(card(PRICE).last(), 'the thread waits on him').not.toContainText('No action needed')
   // A card whose thread was merged asks what the thread it went into asks.
   await expect(roof.getByTestId('org-thread-decision-question')).toContainText(ROOF_Q)
   await expect(roof.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(2)
   await expect(roof.getByText(ROOF_NOW).filter({ visible: true })).toHaveCount(1)
   // Another ask than the card's: its own words stay.
   await expect(roof.getByText(ROOF_WORDS).filter({ visible: true })).toHaveCount(1)
+  // Two cards merged into one thread: the last asks, once.
+  await expect(card(OLD0)).toContainText(GUTTER_WORDS)
+  await expect(card(OLD0).getByTestId('org-answer-option')).toHaveCount(0)
   // Nothing to decide: as before.
   await expect(fence.getByTestId('chat-thread-card-ack')).toBeVisible()
   await expect(fence.getByTestId('org-answer-option')).toHaveCount(0)
@@ -128,6 +135,7 @@ test('a card that waits on his decision asks it with its choices, and never an A
   })
   await price.getByTestId('org-answer-option').filter({ hasText: '1 December' }).click()
   await expect(price).toContainText('Chose 1 December', { timeout: 20_000 })
+  await expect(price.getByTestId('chat-thread-card-chose'), 'the head says it too').toHaveText('Chose')
   // Chosen: the card's words are there again, or the thread's; never neither.
   await expect.poll(() => price.getByText(/CD_PRICE|CD_PNOW/).filter({ visible: true }).count()).toBe(1)
   await page.evaluate(() => document.fonts.ready)

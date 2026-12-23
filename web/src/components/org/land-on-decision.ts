@@ -22,10 +22,17 @@ function fitWords(decision: Element, room: number): void {
   const words = decision.querySelector<HTMLElement>(DECISION_WORDS_BLOCK);
   if (!words) return;
   words.style.maxHeight = words.style.overflowY = '';
+  words.onscroll = null;
+  delete words.dataset.more;
   const over = endOf(decision) - decision.getBoundingClientRect().top - room;
   if (over <= 0) return;
   words.style.maxHeight = `${Math.max(WORDS_LEAST, words.offsetHeight - over)}px`;
   words.style.overflowY = 'auto';
+  // The keys scroll it too (WebKit takes no focus into a plain scroller), and it fades while more is below.
+  words.tabIndex = 0;
+  const mark = () => { if (words.scrollTop + words.clientHeight < words.scrollHeight - 1) words.dataset.more = ''; else delete words.dataset.more; };
+  words.onscroll = mark;
+  mark();
 }
 
 /** Where what he decides ends: its choices, or the box itself. */

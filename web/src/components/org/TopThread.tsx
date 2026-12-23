@@ -219,12 +219,14 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, decis
       {...(whole ? {} : { compact: { onShowAll: showAll } })} />
   );
   if (row) {
+    // The card he was moved on from, said while a card is open; an answer that was not sent, open or not.
+    const said = note && (popoverOpen || note.refused) && (note.refused || note.id !== t.id) && list.some((x) => x.id === note.id);
     return (
       <div ref={rootRef} className="top-thread is-row" data-testid="top-thread" data-threads-node={task.id} data-form="row" data-count={n} data-thread-id={t.id}>
         <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 ? counts : null}
           fit={`${i}/${n}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
-          onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
-          card={<>{onward}<ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul></>} />
+          {...(said ? { note: onward } : {})} onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
+          card={<ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul>} />
       </div>
     );
   }

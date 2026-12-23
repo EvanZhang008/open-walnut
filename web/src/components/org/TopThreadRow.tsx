@@ -16,9 +16,13 @@ import { decidesHere } from '@open-walnut/thread-view';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { installHoverTip } from '@/components/common/hover-tip';
 import type { OrgThread } from '@/api/org-threads';
-import { ThreadFloat } from './ThreadFloat';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { FLOAT_GAP, ThreadFloat } from './ThreadFloat';
 import { ROW_LEVELS, rowLevel } from './top-row-fit';
 import '@/styles/top-thread-row.css';
+
+/** The chat's composer, the box its field and keys are in (ChatInput.tsx). */
+const COMPOSER = '.chat-input-row';
 
 interface TopThreadRowProps {
   t: OrgThread;
@@ -28,6 +32,8 @@ interface TopThreadRowProps {
   counts: ReactNode;
   /** The key to a decision held on another thread, when there is one: drawn short when its words leave no room. */
   elsewhere?: (short: boolean) => ReactNode;
+  /** What he just answered on another card, or that it was not sent (top-onward.tsx): in the title's place. */
+  note?: ReactNode;
   /** What the row holds besides the title (its page, counts and the key's words): a change fits the row again. */
   fit: string;
   /** What the card's Show all opens today: the thread whole in the Threads view. */
@@ -39,18 +45,19 @@ interface TopThreadRowProps {
   card: ReactNode;
 }
 
-export function TopThreadRow({ t, pager, counts, elsewhere, fit, onShowAll, open, onOpen, card }: TopThreadRowProps) {
+export function TopThreadRow({ t, pager, counts, elsewhere, note, fit, onShowAll, open, onOpen, card }: TopThreadRowProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLButtonElement>(null);
   const floatId = useId();
-  const level = useRowFit(rowRef, `${fit}/${t.title}/${counts ? 1 : 0}`);
+  const level = useRowFit(rowRef, `${fit}/${t.title}/${counts ? 1 : 0}/${open}/${note ? 1 : 0}`);
   // A key that lost its words says them in the family's tooltip (hover-tip.ts), as its name does.
   useEffect(installHoverTip, []);
   // The parts a level hides are hidden by the CSS (data-fit); the level names the keys that lose their words.
-  const wordless = level >= ROW_LEVELS.indexOf('no-words');
+  // Open, the card right under it says the title: the row says it once more nowhere (2026-12-23, a reader who had not seen it).
+  const wordless = open || !!note || level >= ROW_LEVELS.indexOf('no-words');
   return (
     <>
-      <div className="top-thread-row" data-testid="top-thread-row" ref={rowRef} data-fit={ROW_LEVELS[level]}>
+      <div className="top-thread-row" data-testid="top-thread-row" ref={rowRef} data-fit={ROW_LEVELS[level]} {...(open || note ? { 'data-untitled': '' } : {})} {...(note ? { 'data-note': '' } : {})}>
         <span className="top-row-pager">{pager(level >= ROW_LEVELS.indexOf('no-pos'))}</span>
         {/* A disclosure (standard.md, Choice controls): the card it shows floats right under it. No
             aria-haspopup: that is a menu key's mark, whose open look is the accent pill. */}
@@ -59,6 +66,7 @@ export function TopThreadRow({ t, pager, counts, elsewhere, fit, onShowAll, open
           <i className={`top-thread-dot${decidesHere(t) ? ' is-needs' : ''}`} aria-hidden="true" />
           <span className="top-row-title-words">{t.title}</span>
         </DisclosureButton>
+        {note && <span className="top-row-note">{note}</span>}
         {/* What gives way as the row narrows, and in which order: top-row-fit.ts. */}
         {counts && <span className="top-row-counts">{counts}</span>}
         {elsewhere && <span className="top-row-key">{elsewhere(level >= ROW_LEVELS.indexOf('key-short'))}</span>}
@@ -109,15 +117,18 @@ function measureRow(row: HTMLElement): number {
   };
   const cs = getComputedStyle(row);
   const px = (v: string) => parseFloat(v) || 0;
-  const words = width('.top-row-title-words');
+  const titled = width('.top-row-title-words');
+  const gap = px(cs.columnGap);
+  const note = width('.top-row-note');
+  const words = note ? note + gap : titled;
   const key = width('.top-row-key:not(.top-row-whole)');
   const parts = {
     pad: px(cs.paddingLeft) + px(cs.paddingRight) + px(cs.borderLeftWidth) + px(cs.borderRightWidth),
-    gap: px(cs.columnGap),
+    gap,
     pager: width('.top-row-pager'),
     // The pager without its "1 / N" (no-pos): the arrows, its padding and its rule.
     pagerShort: Math.max(0, width('.top-row-pager') - width('.top-row-pager .top-thread-pos') - px(getComputedStyle(row.querySelector('.top-row-pager') ?? row).columnGap)),
-    chrome: Math.max(0, width('.top-row-title') - words - px(getComputedStyle(row.querySelector('.top-row-title > .wn-disclosure-label') ?? row).columnGap)),
+    chrome: Math.max(0, width('.top-row-title') - titled - (titled ? 1 : 0) * px(getComputedStyle(row.querySelector('.top-row-title > .wn-disclosure-label') ?? row).columnGap)),
     words,
     counts: width('.top-row-counts'),
     key,
@@ -136,19 +147,28 @@ function TopRowFloat({ id, rowRef, titleRef, threadId, title, onClose, children 
 }) {
   const panelRef = useRef<HTMLElement | null>(null);
   const [width, setWidth] = useState<number | null>(null);
+  const [room, setRoom] = useState(0);
+  const phone = usePhoneLayout();
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
     panelRef.current = row.closest<HTMLElement>('.session-panel');
-    const measure = () => setWidth(Math.round(row.getBoundingClientRect().width));
+    // It may run down to the composer, so no line of the chat stands cut under its end; on a phone over it,
+    // so the card's field is the one field in sight. In a low window, its share of the window as before.
+    const measure = () => {
+      const at = row.getBoundingClientRect(), panel = panelRef.current;
+      const end = (phone ? panel : panel?.querySelector(COMPOSER))?.getBoundingClientRect()[phone ? 'bottom' : 'top'];
+      setWidth(Math.round(at.width));
+      setRoom(end === undefined ? 0 : Math.floor(end - at.bottom - 2 * FLOAT_GAP));
+    };
     measure();
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     ro?.observe(row);
     return () => ro?.disconnect();
-  }, [rowRef]);
+  }, [rowRef, phone]);
   // The row is inside: a second click on the title toggles it shut, the pager pages it.
   return (
-    <ThreadFloat id={id} testId="top-thread-float" anchorRef={rowRef} boundsRef={panelRef} width={width} threadId={threadId} title={title}
+    <ThreadFloat id={id} testId="top-thread-float" anchorRef={rowRef} boundsRef={panelRef} width={width} room={room} threadId={threadId} title={title}
       onClose={(reason) => { onClose(); if (reason === 'escape') titleRef.current?.focus({ preventScroll: true }); }}>{children}</ThreadFloat>
   );
 }

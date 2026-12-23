@@ -67,6 +67,8 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
+import { stateWordOf } from '@/components/org/stay-words';
+import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
 import { useWordsEdit, WordsField, WordsPencil } from '@/components/org/thread-words-edit';
 import { useWordsWritten } from '@/components/org/thread-words-held';
@@ -286,11 +288,15 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const Decision = host?.refCard;
   const boxes = useExperimental('threads_card_boxes'), oneCard = useExperimental('threads_one_card');
   const boxed = boxes && oneCard;
-  const asksIt = !!t && boxed && !!Decision && !light && !rowStreaming && !cardsDrawn.newer.some((c) => !c.light) && !(at.id !== piece.thread && rowCards?.split(' ').includes(at.id));
+  // Merged into another thread: that thread's own card in this reply asks it, else the last one merged into it.
+  const cardsHere = rowCards?.split(' ') ?? [];
+  const asksLater = at.id !== piece.thread && (cardsHere.includes(at.id) || cardsHere.slice(cardsHere.lastIndexOf(piece.thread) + 1).some((id) => threadNow(id, threads).thread.id === at.id));
+  const asksIt = !!t && boxed && !!Decision && !light && !rowStreaming && !cardsDrawn.newer.some((c) => !c.light) && !asksLater;
   const decides = asksIt && offersDecision(t) && !t.askedIn;
   const [decided, setDecided] = useState(false);
   // Its decision's box says these words, as they were written again since.
-  const [boxSays, setBoxSays] = useState(false);
+  // What he chose, while that stands there: the head says it too, never still "Needs you".
+  const [{ says: boxSays, chose }, setBox] = useState<BoxSays>({ says: false });
   // An end line that does not read says no state: only the same question opening both tells then (same-ask.ts).
   const asked = piece.tag && piece.tag.state !== 'needs' ? null : piece.tag && at.id === piece.thread ? { at: turnAt ?? rowAt } : {};
   if (decides && !decided) setDecided(true);
@@ -341,7 +347,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
       data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
       {/* A folded card's row opens and closes its old words at a click anywhere on it; its title and Latest reply only go somewhere. */}
       <div className={`chat-thread-card-head${folded ? ' chat-thread-card-fold-row' : ''}`} data-testid={folded ? 'chat-thread-card-fold-row' : light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'} onClick={folded ? toggle : undefined}>
-        {asks.head && (badge ? <ThreadState badge={badge} threadId={at.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
+        {asks.head && (chose !== undefined ? <span className="org-thread-state" data-testid="chat-thread-card-chose" title={chose}>{stateWordOf(chose)}</span> : badge ? <ThreadState badge={badge} threadId={at.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>)}
         <span className="chat-thread-card-title">
           {rename.editing && t ? <WordsField t={t} state={state} what="title" onDone={rename.done}>{title}</WordsField> : <button type="button" className={`btn btn-link btn-link-inline${rowLook ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? THREAD_GONE_HINT : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>}
@@ -350,7 +356,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         {t && host && !rowLook && <WordsPencil what="title" edit={rename} />}
         {folded
           ? <LightRowTail words={UPDATED_WORDS} latest={latest} replyKey={null} fold={{ open: opened, onToggle: toggle }} />
-          : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled ? grey.word : undefined} />}
+          : light && <LightRowTail words={drawnWords} latest={latest} replyKey={replyKey} stay={grey?.seat === 'row' && grey.labelled ? stay : null} seenWord={grey?.seat === 'row' && !grey.labelled && !(t && offersDecision(t)) ? grey.word : undefined} />}
       </div>
       {/* Its thread's TLDR under the head, on every card whose thread is read, here or in the task that holds it (threads_conversation_status, amendment 1). */}
       {headOf && !askedBelow && <CardIdWordsOf id={headOf.id}><CardHeadName t={headOf} drawn={headDrawn} desc={headDesc} line={headLine} /></CardIdWordsOf>}
@@ -371,7 +377,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
         </div>
         {t && host && <TaskChips t={t} state={state} node={host.chat} />}
         {reply.sent}
-        {decided && asksIt && t && Decision && host?.chat && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly={{ said: words, ...(asked ? { asked } : {}), onSays: setBoxSays }} />}
+        {decided && asksIt && t && Decision && host?.chat && <Decision viewer={host.chat} node={t.owner?.task_id ?? host.chat} id={t.id} below={!!t.owner} decisionOnly={{ said: words, ...(asked ? { asked } : {}), onSays: setBox }} />}
         {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
         {(boxAck || grey?.seat === 'foot' || ((failed || markFailed) && !line) || (!line && replyKey)) && (
           <div className="org-thread-entry-meta chat-thread-card-foot">

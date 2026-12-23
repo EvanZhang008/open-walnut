@@ -25,6 +25,11 @@
   text-overflow: ellipsis; /* meta: one-line chrome above the chat, its least room fixed by the pager and Show all; the card it opens shows the whole title */
 }
 .top-row-title .top-thread-dot { flex: none; }
+/* The card open under it says the title; what he just answered stands in its place. */
+.top-thread-row[data-untitled] .top-row-title-words { display: none; }
+.top-row-note { flex: 0 1 auto; display: inline-flex; min-width: 0; margin-right: auto; }
+.top-row-note > .top-thread-answered { margin-left: 0; }
+.top-thread-row[data-note] > .wn-disclosure.top-row-title { margin-right: 0; }
 /* What comes after the title sits at the row's end: the title's own margin pushes it there, whichever
    of them a level hides (the next one's margin went with the counts, and from no-count the key and
    Show all stood against the title). With no title, Show all keeps the end. */
@@ -41,7 +46,7 @@
 .top-thread-row[data-fit="measure"] > * { flex: none; }
 .top-thread-row:not([data-fit="measure"], [data-fit="full"]) .top-thread-elsewhere-words,
 .top-thread-row:is([data-fit="no-count"], [data-fit="no-words"], [data-fit="no-pos"], [data-fit="no-key"], [data-fit="no-title"]) > .top-row-counts,
-.top-thread-row:is([data-fit="no-words"], [data-fit="no-pos"], [data-fit="no-key"], [data-fit="no-title"]) .top-row-title-words,
+.top-thread-row:is([data-fit="no-words"], [data-fit="no-pos"], [data-fit="no-key"], [data-fit="no-title"]) :is(.top-row-title-words, .top-row-note),
 .top-thread-row:is([data-fit="no-pos"], [data-fit="no-key"], [data-fit="no-title"]) > .top-row-pager > .top-thread-pos,
 .top-thread-row:is([data-fit="no-key"], [data-fit="no-title"]) > .top-row-key:not(.top-row-whole),
 .top-thread-row[data-fit="no-title"] > .top-row-title { display: none; }
@@ -55,8 +60,18 @@
 .top-row-float > .org-thread-list { margin: 0; padding: 0; }
 /* The card's pinned head and last rows rest on the float's own edges: no words show in its 6 px over or under them. */
 .top-row-float > .top-row-float-list { --head-top: -6px; --list-foot: 6px; }
+/* The head says it waits on him, right over the decision: its box says only when. */
+.top-row-float-list .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status[data-status="decide"] { display: none; }
+/* The decision's long words scroll in the room its choices leave (land-on-decision.ts), and fade where more is below. */
+.top-row-float [data-more] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.4em), transparent);
+}
 
 /* A phone: finger-sized controls. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .app-shell-navigation .top-thread-row { height: 44px; }
+  /* Its state on a line of its own, so a long title has the card's width. */
+  .top-row-float-list .org-thread.is-keys-below > .org-thread-head { padding-right: 38px; }
+  .top-row-float-list .org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 1; grid-row: 3; justify-self: start; }
 }

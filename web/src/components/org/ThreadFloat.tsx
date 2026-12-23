@@ -13,6 +13,8 @@ import '@/styles/top-thread-row.css';
 
 /** The most the floating card takes of the window's height: it never fills the screen (rule 8). */
 const FLOAT_SHARE = 0.7;
+/** Between it and what it stands beside (px). */
+export const FLOAT_GAP = 4;
 
 /** Focus is on a text field inside `root`. */
 function fieldIn(root: HTMLElement | null): boolean {
@@ -21,7 +23,7 @@ function fieldIn(root: HTMLElement | null): boolean {
     && el.matches('textarea, input, select, [contenteditable=""], [contenteditable="true"]');
 }
 
-export function ThreadFloat({ id, testId, anchorRef, boundsRef, width, threadId, title, onClose, children }: {
+export function ThreadFloat({ id, testId, anchorRef, boundsRef, width, room = 0, threadId, title, onClose, children }: {
   id?: string; testId: string;
   /** What it stands beside; a press in it is not outside the card. */
   anchorRef: RefObject<HTMLElement | null>;
@@ -29,13 +31,15 @@ export function ThreadFloat({ id, testId, anchorRef, boundsRef, width, threadId,
   boundsRef?: RefObject<HTMLElement | null>;
   /** Its width; null: not measured yet, so not placed. */
   width: number | null;
+  /** The height its place has for it, where that is more than its share of the window. */
+  room?: number;
   threadId: string; title: string; onClose: (reason: string) => void; children: ReactNode;
 }) {
   const floatRef = useRef<HTMLDivElement>(null);
   const phone = usePhoneLayout();
   const placement = useMenuPlacement(width !== null, anchorRef, floatRef, {
-    align: 'start', edgeOverflow: 'clamp', gap: 4, minHeight: 160, ...(boundsRef ? { boundsRef } : {}),
-    heightCap: Math.round(window.innerHeight * FLOAT_SHARE), anchorKey: `${threadId}:${width}`,
+    align: 'start', edgeOverflow: 'clamp', gap: FLOAT_GAP, minHeight: 160, ...(boundsRef ? { boundsRef } : {}),
+    heightCap: Math.max(room, Math.round(window.innerHeight * FLOAT_SHARE)), anchorKey: `${threadId}:${width}:${room}`,
     onAnchorLost: () => onClose('anchor'),
   });
   const placed = placement !== null;

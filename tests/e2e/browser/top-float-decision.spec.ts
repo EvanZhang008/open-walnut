@@ -99,6 +99,13 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     }
     await asked(ASK)
     await shot(page, `${width}-open`)
+    // The card says its title, so the row over it does not; its end stands on the composer, or over it on a phone.
+    await expect(top.locator('.top-row-title-words')).toBeHidden()
+    await expect(top.getByTestId('top-thread-row-title')).toHaveAttribute('aria-label', /Letter to the north pier/)
+    const end = await float.evaluate((el) => el.getBoundingClientRect().bottom)
+    const composer = (await panel.locator('.chat-input-row').boundingBox())!
+    if (width === 1440) expect(composer.y - end).toBeLessThanOrEqual(12)
+    if (width === 390) expect(end).toBeGreaterThan(height - 16)
     // There is old talk over it: without the landing this says nothing.
     expect(await float.evaluate((el) => el.scrollTop)).toBeGreaterThan(200)
     await onTop(choice)
@@ -116,5 +123,15 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     await expect.poll(() => float.evaluate((el) => el.scrollTop)).toBe(0)
     await page.setViewportSize({ width, height: height - 20 })
     await expect.poll(() => float.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1)
+    // Show all, then Close: his column again, as it was.
+    if (width === 390) return
+    await page.setViewportSize({ width, height })
+    const column = (await panel.boundingBox())!
+    await top.getByTestId('top-thread-whole').click()
+    const pane = panel.getByTestId('session-threads-pane')
+    await expect(pane).toBeVisible()
+    await pane.getByRole('button', { name: /^Close/ }).first().click()
+    await expect(pane).toHaveCount(0)
+    await expect.poll(async () => { const b = (await panel.boundingBox())!; return [b.x, b.width].map(Math.round) }).toEqual([column.x, column.width].map(Math.round))
   })
 }
