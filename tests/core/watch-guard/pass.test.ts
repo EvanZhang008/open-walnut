@@ -130,6 +130,43 @@ describe('the task above always hears of what stays broken', () => {
     expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
   });
 
+  it('a pass that could not see it is not a repair, however often that happens', async () => {
+    const w = world(T0);
+    const blind = { atMs: T0 + 1000 * HOUR, outcome: 'error', error: 'HTTP 500', unreadable: true } as never;
+    const fault = { atMs: T0 + 1000 * HOUR, outcome: 'error', error: 'no space left', fault: 'host_woke' } as never;
+    const job = trigger('a', { ...hourly, state: { unreadableSinceMs: T0 - HOUR, lastCheck: blind } });
+    w.jobs = [job];
+    for (let day = 0; day < 7; day++) {
+      job.state.lastCheck = fault;
+      await w.pass();
+      job.state.lastCheck = blind;
+      await w.runTo(w.now + 24 * HOUR);
+    }
+    expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
+  });
+
+  it('a stalled trigger goes up though a restart forgot the link of before', async () => {
+    const w = world(T0);
+    BROKEN['trigger-stalled'](w);
+    const restart = T0 + HOUR;
+    w.reads = { linkUp: (_h, from) => w.now < restart || from >= restart };
+    await w.runTo(T0 + 8 * HOUR);
+    expect(w.sent.map((s) => s.to)).toEqual(['owner', 'lead']);
+  });
+
+  it('the first record waits until hosts settled', async () => {
+    const w = world(T0);
+    w.ledger = null;
+    BROKEN['host-away'](w);
+    const away = w.reads;
+    w.reads = { ...away, settled: () => false };
+    await w.runTo(T0 + 10 * MIN);
+    expect(w.ledger).toBeNull();
+    w.reads = away;
+    await w.runTo(T0 + 2 * HOUR);
+    expect(w.sent).toEqual([]);
+  });
+
   it('the first pass ever repeats nothing to owners: what is long broken goes up, once', async () => {
     const w = world(T0);
     w.ledger = null;

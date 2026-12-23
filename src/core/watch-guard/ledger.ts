@@ -37,11 +37,16 @@ export interface FaultStep {
   told?: WatchTold;
 }
 
-/** It works again and then not: this break starts now, and who heard of the last one is kept (`counts`). */
-function reopen(row: FaultRow, now: number): void {
-  if (row.clearedMs === undefined) return;
+/**
+ * A fault that was not named for a while is named again. Since the same moment as before: it never
+ * worked in between, only nothing could be said of it (a restart, a check that failed another way),
+ * so it goes on. Since another moment: it broke anew, the time above it starts over, and who heard of
+ * the last break is kept (`counts`).
+ */
+function reopen(row: FaultRow, sinceMs: number, now: number): void {
+  if (row.clearedMs !== undefined && sinceMs !== row.sinceMs) row.seenMs = now;
   row.clearedMs = undefined;
-  row.seenMs = now;
+  row.sinceMs = sinceMs;
 }
 
 /** Whether a notice still counts: it was about this break, or about one less than a day ago. */
@@ -70,7 +75,7 @@ export function stepFaults(
       kind: fault.kind, sinceMs: fault.sinceMs, seenMs: now,
       ...(firstPass && rule.toldWhereItHappens && fault.taskId ? { owner: { to: 'owner' as const, taskId: fault.taskId, atMs: fault.sinceMs, before: true as const }, seenMs: fault.sinceMs } : {}),
     });
-    reopen(row, now);
+    reopen(row, fault.sinceMs, now);
     if (counts(row.up, row, now)) continue;
     if (!counts(row.owner, row, now)) {
       if (now - row.seenMs < (fault.tellAfterMs ?? 0)) continue;
@@ -89,7 +94,7 @@ export function stepFaults(
  */
 export function noteTold(ledger: FaultLedger, step: Pick<FaultStep, 'to'> & { key: string; kind: WatchKind; sinceMs: number }, told: WatchTold, now: number): void {
   const row = (ledger[step.key] ??= { kind: step.kind, sinceMs: step.sinceMs, seenMs: now });
-  reopen(row, now);
+  reopen(row, step.sinceMs, now);
   if (step.to === 'up') row.up = told;
   else if (!row.owner || row.owner.atMs < row.seenMs) row.owner = told;
 }

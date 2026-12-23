@@ -17,7 +17,7 @@ import { triggerRunState } from '../cron/trigger-run-state.js';
 import { MACHINE_FAULT_QUIET_MAX_MS, UNREADABLE_TELL_AFTER_MS } from '../cron/trigger-apply.js';
 import { MAX_CONSECUTIVE_CHECK_ERRORS } from '../../providers/trigger-check-core.js';
 import { SIGNED_OUT_WORDS } from '../../providers/trigger-sign-in-core.js';
-import { checkStallOf } from '../routines/check-stalls.js';
+import { CHECK_STALL_GRACE_MS, checkStallOf } from '../routines/check-stalls.js';
 import { hostAwayOf, type HostAwayClock } from '../routines/host-away.js';
 import { watchDueAt } from '../sessions/task-watch.js';
 import { askedHosts, missedDue, type AskedSignIn } from './due.js';
@@ -71,7 +71,8 @@ export interface WatchReads {
   /** The Board reminders whose time passed and that reached nobody. */
   lateReminders(now: number): Promise<Array<{ taskId: string; target: string; atMs: number; note?: string }>>;
   loops(now: number): LoopFault[];
-  blindMetrics(): BlindMetric[];
+  /** Null: the monitor just started, so none can be called blind yet. */
+  blindMetrics(): BlindMetric[] | null;
   mail(): Promise<MailWaiting[]>;
 }
 
@@ -157,10 +158,12 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
       async faults(now) {
         const out: WatchFault[] = [];
         for (const job of await triggers(true)) {
-          const stall = checkStallOf(job, now, r.linkUp);
+          // Its link over its last periods is enough: the time before may be out of this process's memory.
+          const recent = 2 * (job.schedule.kind === 'every' ? job.schedule.everyMs : 0) + CHECK_STALL_GRACE_MS;
+          const stall = checkStallOf(job, now, (host, from, to) => r.linkUp(host, Math.max(from, to - recent), to));
           if (!stall) continue;
           out.push(await fault(job, 'trigger-stalled', stall.lastMs,
-            `The trigger ${nameOf(job)} has reported no check since ${iso(stall.lastMs)}, more than two of its periods, while its host ${stall.host} stayed linked.`,
+            `The trigger ${nameOf(job)} has reported no check since ${iso(stall.lastMs)}, more than two of its periods, and its host ${stall.host} is linked.`,
             `run its line now with trigger_test (${show(job)}) and read its host's trigger log.`));
         }
         return out;
@@ -242,7 +245,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
           if (job.check || job.enabled || job.schedule.kind !== 'at' || job.state.lastStatus !== 'error' || job.state.pausedAtMs !== undefined || ran === undefined || now - ran > 24 * HOUR) continue;
           const f = await fault(job, 'clock-late', ran,
             `The one-time routine ${nameOf(job)} ran at ${iso(ran)} and failed: ${sentence(lastError(job))}`,
-            `do its work now, or run it again: walnut tools call api '{"method":"POST","path":"/api/routines/${job.id}/run","body":{}}'.`);
+            `run it again: walnut tools call api '{"method":"POST","path":"/api/routines/${job.id}/run","body":{}}'; or do its work and then set it aside: walnut tools call api '{"method":"PATCH","path":"/api/routines/${job.id}","body":{"enabled":false}}'.`);
           out.push({ ...f, key: `clock-late:failed:${job.id}` });
         }
         for (const { task, atMs } of await r.lateWaits(now)) {
@@ -330,7 +333,9 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
       watches: 'a health metric of the user\'s own whose command gives no number',
       upAfterMs: 12 * HOUR,
       async faults(now) {
-        return r.blindMetrics().filter((m) => now - m.sinceMs >= METRIC_BLIND_MS).map((m) => ({
+        const blind = r.blindMetrics();
+        if (!blind) return null;
+        return blind.filter((m) => now - m.sinceMs >= METRIC_BLIND_MS).map((m) => ({
           key: `health-metric-blind:${m.id}`, kind: 'health-metric-blind' as const, sinceMs: m.sinceMs, ...(m.taskId ? { taskId: m.taskId } : {}),
           problem: `The health metric "${m.title}" (${m.id}) has given no number for ${ago(now, m.sinceMs)}, so its alarm cannot ring: ${m.error}`,
           next: 'run its command by hand (config health_monitor.metrics) and fix it, or take the metric out.',

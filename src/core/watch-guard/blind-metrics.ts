@@ -4,7 +4,12 @@
  */
 import type { BlindMetric } from './sources.js';
 
-let read: (() => BlindMetric[]) | null = null;
+/** A metric is blind after an hour, and its history starts with the monitor: a little more than that before one is judged. */
+const JUDGED_AFTER_MS = 70 * 60_000;
 
-export function setBlindMetrics(fn: (() => BlindMetric[]) | null): void { read = fn; }
-export const blindMetricsNow = (): BlindMetric[] => read?.() ?? [];
+let read: (() => BlindMetric[]) | null = null;
+let sinceMs = 0;
+
+export function setBlindMetrics(fn: (() => BlindMetric[]) | null): void { read = fn; sinceMs = Date.now(); }
+/** Null while the monitor is too young to say. */
+export const blindMetricsNow = (): BlindMetric[] | null => (read && Date.now() - sinceMs >= JUDGED_AFTER_MS ? read() : null);

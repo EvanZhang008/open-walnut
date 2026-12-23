@@ -164,6 +164,8 @@ export class HealthMonitor {
     if (this.ticking) return
     this.ticking = true
     try {
+      // The clocks' alarm is behind this switch, and one of those clocks is what else reads it.
+      void guardOn.on().catch(() => {})
       const now = this.now()
       const t = Math.floor(now / MINUTE_MS) * MINUTE_MS - MINUTE_MS
       const { row, sigs } = await this.deps.collector.closeMinute(t, this.serverGauges(now))

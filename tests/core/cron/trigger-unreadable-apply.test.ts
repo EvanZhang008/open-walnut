@@ -220,7 +220,7 @@ describe('a pause of a trigger Walnut stopped', () => {
     expect(triggerRunState(await stored(state, job.id))).toBe('stopped')
     await ops.update(state, job.id, { name: 'Renamed', enabled: false })
     expect(triggerRunState(await stored(state, job.id))).toBe('stopped')
-    await ops.update(state, job.id, { enabled: false })
+    await ops.update(state, job.id, { enabled: false, checkActsFor: '' } as never)
     expect(triggerRunState(await stored(state, job.id))).toBe('paused')
   })
 })

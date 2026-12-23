@@ -921,7 +921,11 @@ export async function applyTriggerFired(
       if (newestEvent.atMs > (target.state.unreadableSinceMs ?? Infinity)) target.state.unreadableSinceMs = undefined;
       // Kept whether or not it owes anything yet: a check may fire before the quiet run that lists what is due.
       const ids = fresh.flatMap((e) => (e.items ?? []).map((it: { id: string }) => it.id));
-      if (ids.length) target.state.dueFired = Object.fromEntries([...Object.entries(target.state.dueFired ?? {}).filter(([id]) => !ids.includes(id)), ...ids.map((id): [string, number] => [id, newestEvent.atMs])].sort((a, b) => a[1] - b[1]).slice(-DUE_FIRED_MAX));
+      if (ids.length) {
+        const owed = new Set((target.state.due ?? []).map((d) => d.id));
+        const all = Object.entries({ ...target.state.dueFired, ...Object.fromEntries(ids.map((id) => [id, newestEvent.atMs])) }).sort((a, b) => a[1] - b[1]);
+        target.state.dueFired = Object.fromEntries(all.filter(([id], i) => owed.has(id) || i >= all.length - DUE_FIRED_MAX));
+      }
     }
     // A replayed backlog lands after the checks that ran since it was held, so
     // it replaces lastCheck only when it is not older than the one recorded.

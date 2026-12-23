@@ -5,7 +5,6 @@
  * persists, re-arms the timer, and emits events as needed.
  */
 
-import { triggerRunState } from './trigger-run-state.js';
 import type { CronJob, CronJobCreate, CronJobPatch, CronServiceState, CronStatusSummary, TriggerAuditEntry } from './types.js';
 import { auditDelivery, mergeRunOutcome, TRIGGER_FIRE_LOG_MAX } from './trigger-audit.js';
 import {
@@ -222,8 +221,10 @@ function applyUpdate(state: CronServiceState, id: string, patch: CronJobPatch, o
   const prevSchedule = job.schedule;
 
   applyJobPatch(job, patch);
-  // A pause of one Walnut stopped (the switch alone, never a form that saves what it showed) is a pause too.
-  const pausesStopped = patch.enabled === false && Object.keys(patch).length === 1 && triggerRunState(job) === 'stopped';
+  // Switching off one that Walnut switched off (its check failed, its one run failed) is a pause too:
+  // the switch alone, never a form that saves what it showed (checkActsFor is the server's own addition).
+  const pausesStopped = patch.enabled === false && !wasEnabled && job.state.pausedAtMs === undefined
+    && Object.keys(patch).every((k) => k === 'enabled' || k === 'checkActsFor');
   if (job.enabled !== wasEnabled || pausesStopped) markSwitched(job, now);
   // A form saves the schedule it showed even when only the name or the task changed:
   // the same schedule is no change, so its anchor and next run stay (2026-11-05, a

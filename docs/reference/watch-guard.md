@@ -22,7 +22,8 @@ Messages waiting for their session (held, queued, parked) have an alarm of their
    `check-stalls.ts`, `host-away.ts`), which record it with `noteWatchTold`; the pass tells only what
    those did not.
 2. Still broken after the kind's `upAfterMs` (2 hours for a stopped trigger), the task above hears once.
-3. Works again: the row is cleared. The same fault within 24 hours is not told again by the pass.
+3. Works again: the row is cleared. Broken again within 24 hours, nobody hears twice in that day. A
+   fault that was only not seen for a while (a restart, a wake) has the same `sinceMs` and goes on.
 
 An owner that is closed, has no session, or stands on an error its next turn meets again is passed
 over: the first task above it that can read hears instead, a live one before one that has to be woken
