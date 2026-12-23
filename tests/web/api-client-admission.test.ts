@@ -819,6 +819,54 @@ describe('fetch admission control', () => {
         await finish(...hold, normal, send, read);
       });
 
+      it('a cut read goes behind a send that waits', async () => {
+        const { hold, read } = await lend();
+        const send = apiPost('/api/chat/send', { text: 'hi' }).catch(() => {});
+        const owner = apiGet('/api/chat/owner', undefined, { lane: { interactive: true } }).catch(() => {});
+        await tick();
+        expect(urls().at(-1)).toBe('/api/chat/owner');
+        release('/api/slow0');
+        await tick();
+        expect(urls().at(-1)).toBe('/api/chat/send');
+        release('/api/slow1');
+        await tick();
+        expect(urls().at(-1)).toBe('/api/chat/full');
+        await finish(...hold, send, read, owner);
+      });
+
+      it('its limit on waiting for a connection runs over all its waits: not anew after a cut, and not while it is out', async () => {
+        vi.useFakeTimers();
+        const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+          // Only the line's own limit may end a read here.
+          const timeoutMs = 120_000;
+          const own = (n: number) => apiGet(`/api/chat/owner${n}`, undefined, { timeoutMs, lane: { interactive: true } }).catch(() => {});
+          const hold = Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/slow${i}`, undefined, { timeoutMs }).catch(() => {}));
+          const failed = vi.fn();
+          const read = apiGet('/api/chat/full', undefined, { timeoutMs, lane: { interactive: true, borrows: true } }).catch(failed);
+          await pass(5_000); // out
+          const first = own(1);
+          await pass(10_000); // waits
+          release('/api/chat/owner1');
+          await pass(3_000); // out again
+          expect(urls().at(-1)).toBe('/api/chat/full');
+          const second = own(2);
+          await pass(9_900); // 19.9 s of waiting in all
+          expect(failed).not.toHaveBeenCalled();
+          await pass(200);
+          expect(failed).toHaveBeenCalledTimes(1);
+          expect(failed.mock.calls[0][0]).toMatchObject({ name: 'TimeoutError' });
+          for (const p of pending.splice(0)) p.resolve(jsonResponse({}));
+          await pass(0);
+          await Promise.all([...hold, read, first, second]);
+          expect(getFetchQueueStats()).toEqual({ inFlight: 0, queued: 0 });
+        } finally {
+          quiet.mockRestore();
+          vi.useRealTimers();
+        }
+      });
+
       it('a cut read goes back to its own place: after what was asked before it, before what came later', async () => {
         const hold = Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/slow${i}`).catch(() => {}));
         const before = apiGet('/api/before').catch(() => {});

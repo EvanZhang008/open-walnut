@@ -25,6 +25,8 @@ const fake = vi.hoisted(() => ({
   /** The open said "sent", and no microtask has run since. */
   sending: false,
   sent: 0,
+  /** A full read's answer never comes; it only ends when it is cut. */
+  hang: false,
 }))
 vi.mock('@/cache/session-cache', () => ({ trackSession: () => {}, getHistoryCache: () => fake.memory ?? undefined, setHistoryCache: () => {} }))
 vi.mock('@/cache/history-idb', () => ({ idbGetHistory: () => Promise.resolve(fake.idb) }))
@@ -42,6 +44,7 @@ vi.mock('@/utils/session-open-latency', () => ({
     return Object.assign(() => {}, { drop: () => {} })
   },
   sessionOpenStageRecorder: () => () => {},
+  noteFullReadCut: () => {},
 }))
 
 const { useSessionHistory } = await import('../../web/src/hooks/useSessionHistory')
@@ -64,17 +67,18 @@ beforeAll(() => {
   Object.assign(globalThis, { window: dom.window, document: dom.document })
 })
 beforeEach(() => {
-  Object.assign(fake, { memory: null, idb: null, sending: false, sent: 0 })
+  Object.assign(fake, { memory: null, idb: null, sending: false, sent: 0, hang: false })
   fullReads = []
   held = []
   urls = []
   // The person clicked: what opens is his ask, not what the page load brings back.
   resetPressServedForTests()
   pressed()
-  vi.stubGlobal('fetch', vi.fn((url: string) => {
+  vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     urls.push(url)
     if (url.startsWith('/api/held/')) return new Promise<Response>((resolve) => { held.push(resolve) })
     if (isFullRead(url)) fullReads.push(fake.sending ? 'at once' : 'later')
+    if (isFullRead(url) && fake.hang) return new Promise<Response>((_, reject) => { init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')), { once: true }) })
     return Promise.resolve(answer({ messages: rows, total: rows.length, ...(isFullRead(url) ? { cursor: rows.length } : {}) }))
   }))
   root = createRoot(document.createElement('div'))
@@ -151,4 +155,29 @@ describe('a page load, before the person has pressed anything: its chats go out 
     openChat()
     await vi.waitFor(() => expect(urls.at(-1)).toContain('source=streams'))
   })
+})
+
+// 2026-12-23, review: the click's claim raised a waiting full read to the kept connection as if it
+// were a first screen, and no chat opened next could take the connection back.
+it("a click that joins a full read the page load left waiting has it on loan: the next chat's first screen goes at once", async () => {
+  resetPressServedForTests()
+  fake.memory = { messages: rows, msgCount: 2, baseOffset: 0 }
+  fake.hang = true
+  for (let i = 0; i < SHARED_FETCH_SLOTS; i++) void apiGet(`/api/held/${i}`).catch(() => {})
+  const show = (...ids: string[]) => { flushSync(() => { root!.render(ids.map((id, i) => createElement(Chat, { id, key: i }))) }) }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+  show('s-loaded')
+  await settled()
+  expect(fullReads, 'the page load\'s full read waits its turn').toEqual([])
+
+  pressed()
+  show('s-loaded', 's-loaded')
+  await settled()
+  expect(fullReads, 'one read for both, sent for the click').toHaveLength(1)
+
+  fake.memory = null
+  show('s-loaded', 's-loaded', 's-next')
+  await settled()
+  expect(urls.some((u) => u.includes('/s-next/') && u.includes('source=streams'))).toBe(true)
+  fake.hang = false
 })

@@ -419,11 +419,14 @@ async function fetchSessionHistoryOnce(
   );
 }
 
-/** A history read's claim to the kept connection, when the person waits on it: a first screen's
- *  outright, a full read's on loan (FetchLane.borrows). */
+/**
+ * A history read's claim to the kept connection, when the person waits on it: a first screen's
+ * outright, a full read's on loan (FetchLane.borrows). On loan whoever asks: a person's open may
+ * join a full read that already waits for no one, and only that open's claim is added then. With no
+ * one waiting on it, `borrows` says nothing.
+ */
 function historyLane(opts: Parameters<typeof fetchSessionHistory>[1]): FetchLane {
-  const waited = opts?.interactive === true;
-  return waited && !opts?.source ? { interactive: true, borrows: true } : { interactive: waited };
+  return { interactive: opts?.interactive === true, ...(opts?.source ? {} : { borrows: true }) };
 }
 
 async function fetchSessionHistoryRaw(
