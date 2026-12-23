@@ -59,6 +59,7 @@ const CLOCK_IN_LISTENER: Record<string, string> = {
   'tests/e2e/browser/notes-cc-session.spec.ts: clickedAt = performance.now()': 'attached to the report; only that the click was a real one is judged',
   'tests/e2e/browser/page-switch-working-draws.ts: at: performance.now()': 'which draws came between the click and the mount; the click\'s times are click-draws-page.ts\'s',
   'tests/e2e/browser/session-usage-limit.spec.ts: start = performance.now()': 'how long the frames are watched, at most',
+  'tests/e2e/browser/thread-cards-tree-press.spec.ts: rec.t0 = performance.now()': 'when each frame was read, printed; what is judged is what each frame shows and their order',
   'tests/e2e/browser/thread-close-motion.spec.ts: rec.t0 = performance.now()': 'only which of two later times came first is judged, both from this one start',
   'tests/e2e/browser/thread-leaves-at-once.spec.ts: rec.handler = performance.now()': 'how long the event waited, printed; the times start at the guard\'s t0, read above it',
 }
