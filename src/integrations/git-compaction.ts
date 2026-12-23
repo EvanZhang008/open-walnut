@@ -21,9 +21,7 @@ import {
 import { deliverCompactedChain } from './git-compaction-deliver.js';
 import { buildCompactedChain } from './git-compaction-chain.js';
 import { accountDoorsGuarded, outwardDoorRefusal } from '../core/leader/switch/doors.js';
-import { estimateLooseBytes } from './git-loose-space.js';
 import { noteGcWaiting } from './git-maintenance.js';
-import { packBytesToRewrite, reserveForRepack } from './git-repack-room.js';
 import { log } from '../logging/index.js';
 
 // ---------------------------------------------------------------------------
@@ -323,16 +321,17 @@ export async function compactGitHistory(repoDir = WALNUT_HOME): Promise<Compacti
       }
     }
 
-    // 8. Delete old backup branches BEFORE the gc below, so the chain they
-    // pinned is unreferenced when `--prune=now` runs. Only the one this run
-    // just made survives: every backup is a complete, disjoint pre-compaction
-    // chain, so a second one doubles what gc can never free. git-maintenance
-    // ages the survivor out after COMPACTION_BACKUP_MAX_AGE_DAYS.
+    // 8. Delete old backup branches. Only the one this run just made survives:
+    // every backup is a complete, disjoint pre-compaction chain, so a second one
+    // doubles what gc can never free. git-maintenance ages the survivor out after
+    // COMPACTION_BACKUP_MAX_AGE_DAYS.
     writeState(repoDir, { phase: 'cleaning', backup: backupName, startedAt: new Date().toISOString() });
-    deleteOldBackups(repoDir, 1);
 
-    // 9. Cleanup (non-fatal)
-    await gcAfterCompaction(repoDir);
+    // 9. What that unpinned goes with git-maintenance's gc, never one of our own:
+    // a gc here ran outside its checks, and git() kills only its direct child at
+    // the 30 s limit. On 2026-12-23 that left a `git repack -a -d` of the whole
+    // repo running on alone while auto-commits resumed beside it.
+    if (deleteOldBackups(repoDir, 1) > 0) noteGcWaiting(path.join(repoDir, '.git'), 'rewrite');
 
     removeState(repoDir);
     return { before: commits.length, after: selected.length };
@@ -355,37 +354,15 @@ export async function compactGitHistory(repoDir = WALNUT_HOME): Promise<Compacti
   }
 }
 
-/** The gc that drops the old chain, when the disk can hold the new pack beside the old ones; git-maintenance runs it later otherwise. */
-async function gcAfterCompaction(repoDir: string): Promise<void> {
-  const gitDir = path.join(repoDir, '.git');
-  const room = await reserveForRepack({
-    gitDir,
-    needBytes: packBytesToRewrite(gitDir) + await estimateLooseBytes(gitDir),
-    label: 'the repack after a history compaction',
-  });
-  if (!room.ok) {
-    log.git.warn('compaction: its gc waits for free disk space, git-maintenance runs it', { why: room.reason });
-    noteGcWaiting(gitDir, 'rewrite');
-    return;
-  }
-  try {
-    git('reflog expire --expire=now --all', { cwd: repoDir });
-    git('gc --prune=now', { cwd: repoDir });
-  } catch {
-    // gc failure is non-fatal
-  } finally {
-    await room.reservation.release();
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Cleanup old backup branches
 // ---------------------------------------------------------------------------
 
-function deleteOldBackups(repoDir: string, keepCount: number): void {
+/** Deletes all but the latest `keepCount`; answers how many went. */
+function deleteOldBackups(repoDir: string, keepCount: number): number {
   const opts = { cwd: repoDir };
   const branches = gitSafe('branch --list backup-*', opts);
-  if (!branches) return;
+  if (!branches) return 0;
 
   const backupBranches = branches
     .split('\n')
@@ -393,11 +370,8 @@ function deleteOldBackups(repoDir: string, keepCount: number): void {
     .filter((b) => b.startsWith('backup-'))
     .sort(); // chronological since names are date-based
 
-  // Delete all but the latest `keepCount`
   const toDelete = backupBranches.slice(0, -keepCount);
-  for (const b of toDelete) {
-    gitSafe(`branch -D ${b}`, opts);
-  }
+  return toDelete.filter((b) => gitSafe(`branch -D ${b}`, opts) !== null).length;
 }
 
 // ---------------------------------------------------------------------------

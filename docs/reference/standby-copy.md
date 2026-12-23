@@ -92,7 +92,7 @@ or kind with none):
 
 The git answers rest on git's own rule: it deletes an object file only once the object is in a
 pack, or once it is unreachable and older than the prune age (an hour in `git-maintenance.ts`).
-A history rewrite (`git-compaction.ts`, `gc --prune=now`) during a batch only fails its rounds:
+A history rewrite (`git-compaction.ts`, and the gc that git-maintenance runs after it) during a batch only fails its rounds:
 an object the batch saw at the moment and holds no copy of is never left out silently. What the
 argument does not cover: a ref moved away and its objects pruned within the seconds between one
 round's moment and its second walk. The ref check does not catch that case either: it reads a

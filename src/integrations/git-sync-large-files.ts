@@ -317,8 +317,7 @@ export async function runLargeFileLane(
       todo.push(file);
     }
   }
-  // An object a gc pruned since (compaction's --prune=now, or a staging that slipped
-  // past the weekly gc's hour) would make the stage add write it in the tick: back to
+  // An object a gc pruned since (a staging that slipped past the hour a gc keeps) would make the stage add write it in the tick: back to
   // the background instead.
   const gone = await missingObjects(git, ready.map((f) => prehashed.get(f.path)?.oid).filter((o): o is string => !!o));
   if (gone.size > 0) {

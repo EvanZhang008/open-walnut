@@ -24,6 +24,7 @@ import {
   COMPACTION_RETRY_HOURS,
   markCompactionDone,
 } from '../../src/integrations/git-compaction.js';
+import { maintainRepo, readLastRun } from '../../src/integrations/git-maintenance.js';
 import {
   commitIfDirty,
   setCompactionInProgress,
@@ -370,7 +371,7 @@ describe('git-compaction', () => {
     // a repo whose live history was a third of that, and the gc at the end of
     // compaction ran BEFORE the old backup was deleted, so nothing it pinned was
     // ever reclaimed by the run that unpinned it.
-    it('keeps only the backup it just made, and its own gc reclaims what the previous one pinned', async () => {
+    it('keeps only the backup it just made, repacks nothing itself, and maintenance reclaims what the previous one pinned', async () => {
       for (let day = 60; day >= 1; day--) {
         commitAt(repoDir, day, `content-${day}`);
       }
@@ -384,15 +385,27 @@ describe('git-compaction', () => {
       fs.rmSync(path.join(repoDir, 'pinned-only-by-old-backup.bin'), { force: true });
       execSync(`git cat-file -e ${pinnedBlob}`, { cwd: repoDir, stdio: 'pipe' });
 
+      const packDir = path.join(repoDir, '.git', 'objects', 'pack');
+      const packsBefore = fs.readdirSync(packDir);
       const result = await compactGitHistory(repoDir);
       expect(result.error).toBeUndefined();
       expect(result.skipped).toBeUndefined();
+      expect(fs.readdirSync(packDir)).toEqual(packsBefore);
+      expect(readLastRun(path.join(repoDir, '.git')).waiting?.reason).toBe('rewrite');
 
       const backups = execSync('git branch --list "backup-*"', { cwd: repoDir, encoding: 'utf-8' })
         .split('\n').map((b) => b.trim()).filter(Boolean);
       expect(backups).toHaveLength(1);
       expect(backups[0]).not.toBe('backup-20200101');
-      // The old backup is gone AND the blob only it held was pruned by this run.
+      // The old backup is gone AND the blob only it held goes with the gc that maintenance runs for it
+      // (objects older than the hour a gc keeps).
+      const old = new Date(Date.now() - 2 * 3600_000);
+      const objects = path.join(repoDir, '.git', 'objects');
+      for (const f of fs.readdirSync(objects, { recursive: true, encoding: 'utf-8' })) {
+        if (/^[0-9a-f]{2}\/[0-9a-f]{38}$/.test(f)) fs.utimesSync(path.join(objects, f), old, old);
+      }
+      for (const log of ['HEAD', 'refs/heads/backup-20200101']) fs.rmSync(path.join(repoDir, '.git', 'logs', log), { force: true });
+      expect(await maintainRepo(repoDir)).toMatchObject({ ran: true, reason: 'rewrite' });
       expect(() => execSync(`git cat-file -e ${pinnedBlob}`, { cwd: repoDir, stdio: 'pipe' })).toThrow();
     });
 

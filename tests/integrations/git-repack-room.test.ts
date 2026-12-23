@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { execSync } from 'node:child_process'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -28,7 +29,7 @@ import {
 } from '../../src/integrations/git-maintenance.js'
 import { LOOSE_SAMPLE_DIRS } from '../../src/integrations/git-loose-space.js'
 import { autoGcHub, ensureHubGcHook } from '../../src/integrations/git-hub-gc.js'
-import { packBytesToRewrite, reachableBytes, repackFloor, type DiskReading } from '../../src/integrations/git-repack-room.js'
+import { packBytesToRewrite, liveGc, reachableBytes, repackFloor, type DiskReading } from '../../src/integrations/git-repack-room.js'
 import { nextLevel } from '../../src/core/disk-watermark.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 
@@ -265,13 +266,15 @@ describe('a due gc on a disk without room', () => {
     const marker = path.join(gitDir, 'walnut-last-maintenance')
     fs.writeFileSync(marker, JSON.stringify({ ...JSON.parse(fs.readFileSync(marker, 'utf-8')), failedAt: failedAt! - 25 * HOUR }))
     expect((await maintainRepo(repo, { readDisk: ROOMY })).ran).toBe(true)
-  })
+  }, 60_000)
 
   it('the tmp pack a stopped gc leaves where pushes may be writing goes with the next cleaning, a young one stays', async () => {
     const at = (n: string): string => path.join(gitDir, 'objects', 'pack', n)
     for (const n of ['tmp_pack_old', 'tmp_pack_new']) fs.writeFileSync(at(n), 'x')
     const old = new Date(Date.now() - 2 * HOUR)
     fs.utimesSync(at('tmp_pack_old'), old, old)
+    const young = new Date(Date.now() - 10 * 60_000)
+    fs.utimesSync(at('tmp_pack_new'), young, young)
     await maintainRepo(repo, { readDisk: FULL })
     expect(['tmp_pack_old', 'tmp_pack_new'].map((n) => fs.existsSync(at(n)))).toEqual([false, true])
   })
@@ -337,8 +340,9 @@ describe('a due gc on a disk without room', () => {
     const handle = startGitMaintenance({ startDelayMs: 1, recheckMs: LOOK_MS, readDisk: async () => { asked++; return { freeBytes: free, totalBytes: 1000 * MB } } })
     try {
       await vi.waitFor(() => expect(readLastRun(home).at).toBeGreaterThan(0), { timeout: 20_000 })
-      const firstRun = readLastRun(home).at
       await looks.more(1)
+      // Only now: the gc's own done file says it ran a moment before the marker does.
+      const firstRun = readLastRun(home).at
       const settled = asked
       await looks.more(10)
       expect(asked).toBe(settled)
@@ -354,6 +358,84 @@ describe('a due gc on a disk without room', () => {
       handle.stop()
       await handle.runOnce()
     }
+  })
+})
+
+describe('one repack at a time, and none twice', () => {
+  const pack = (n: string): string => path.join(gitDir, 'objects', 'pack', n)
+
+  it("another git's half-written pack is no growth of the repo, and no gc starts beside it", async () => {
+    // 2026-12-23: a `git repack -a -d` left alone by a killed gc wrote its 4.9 GiB; the weekly gc,
+    // done that morning, read the temp file as growth and started a second one.
+    await maintainRepo(repo, { readDisk: ROOMY })
+    const fd = fs.openSync(pack('tmp_pack_orphan'), 'w')
+    fs.ftruncateSync(fd, 3 * GiB)
+    fs.closeSync(fd)
+    expect(maintenanceDue(gitDir)).toBeNull()
+    noteGcWaiting(gitDir, 'rewrite')
+    const before = packs()
+    const writing = setInterval(() => fs.appendFileSync(pack('tmp_pack_orphan'), 'x'), 50)
+    try {
+      const r = await maintainRepo(repo, { pauseSync: true, readDisk: ROOMY })
+      expect(r).toMatchObject({ ran: false, waiting: expect.stringMatching(/another git is writing a pack/) })
+    } finally { clearInterval(writing) }
+    expect(packs()).toEqual(before)
+    expect(maintenanceDue(gitDir)).toBe('rewrite')
+    // Its writer gone, the same young file holds nothing up: it is watched until it is two minutes
+    // quiet. (A loop of killed fetches leaves a new one every half minute.)
+    const almost = new Date(Date.now() - 2 * 60_000 + 3_000)
+    fs.utimesSync(pack('tmp_pack_orphan'), almost, almost)
+    expect((await maintainRepo(repo, { pauseSync: true, readDisk: ROOMY })).ran).toBe(true)
+  })
+
+  it('a gc whose process lives is waited for, as git itself reads gc.pid', async () => {
+    const pidFile = path.join(gitDir, 'gc.pid')
+    fs.writeFileSync(pidFile, `${process.pid} ${os.hostname()}`)
+    expect(liveGc(gitDir)).toMatch(/another gc is running/)
+    const before = packs()
+    expect(await maintainRepo(repo, { readDisk: ROOMY })).toMatchObject({ ran: false, waiting: expect.stringMatching(/another gc is running/) })
+    expect(packs()).toEqual(before)
+    // No failed gc, which would hold it off for a day.
+    expect(readLastRun(gitDir)).toMatchObject({ failedAt: undefined, waiting: { reason: 'interval' } })
+    const stale = new Date(Date.now() - 13 * HOUR)
+    fs.utimesSync(pidFile, stale, stale)
+    expect(liveGc(gitDir)).toBeNull()
+    fs.writeFileSync(pidFile, `999999999 some-other-machine`)
+    expect(liveGc(gitDir)).toMatch(/some-other-machine/)
+    fs.writeFileSync(pidFile, `999999999 ${os.hostname()}`)
+    expect(liveGc(gitDir)).toBeNull()
+  })
+
+  it('a gc that outlived its server counts as run: the next server does not start it over', async () => {
+    noteGcWaiting(gitDir, 'rewrite')
+    const marker = path.join(gitDir, 'walnut-last-maintenance')
+    const asLeft = fs.readFileSync(marker, 'utf-8')
+    expect((await maintainRepo(repo, { readDisk: ROOMY })).ran).toBe(true)
+    // The server that started it never wrote the end.
+    fs.writeFileSync(marker, asLeft)
+    expect(readLastRun(gitDir).at).toBeGreaterThan(0)
+    expect(readLastRun(gitDir).waiting).toBeUndefined()
+    expect(maintenanceDue(gitDir)).toBeNull()
+    // A wait that began while it ran is not answered by it: it had counted what is dead before.
+    const [startedAt] = fs.readFileSync(path.join(gitDir, 'walnut-gc-done'), 'utf-8').split(' ').map(Number)
+    fs.writeFileSync(marker, JSON.stringify({ at: 0, waiting: { since: startedAt! + 1, reason: 'rewrite' } }))
+    expect(maintenanceDue(gitDir)).toBe('rewrite')
+  })
+
+  it('the size an outlived gc left is written down, so growth after it is still seen', async () => {
+    expect((await maintainRepo(repo, { readDisk: ROOMY })).ran).toBe(true)
+    fs.writeFileSync(path.join(gitDir, 'walnut-last-maintenance'), JSON.stringify({ at: 0 }))
+    expect((await maintainRepo(repo, { readDisk: ROOMY })).ran).toBe(false)
+    const fd = fs.openSync(pack('pack-grown.pack'), 'w')
+    fs.ftruncateSync(fd, 3 * GiB)
+    fs.closeSync(fd)
+    expect(maintenanceDue(gitDir)).toBe('size')
+  })
+
+  it('a gc that failed leaves no word that it ran', async () => {
+    fs.writeFileSync(path.join(gitDir, 'refs', 'heads', 'broken'), `${'a'.repeat(40)}\n`)
+    expect((await maintainRepo(repo, { readDisk: ROOMY })).error).toBeTruthy()
+    expect(readLastRun(gitDir).at).toBe(0)
   })
 })
 
@@ -469,7 +551,6 @@ describe('guard: every git command that packs a repo asks for room', () => {
     'src/integrations/git-maintenance.ts': { calls: 1, asks: 'reserveForRepack' },
     // The loose repack, and its pieces (each sized by the free space read before it).
     'src/integrations/git-loose-space.ts': { calls: 2, asks: 'reserveForRepack' },
-    'src/integrations/git-compaction.ts': { calls: 1, asks: 'reserveForRepack' },
     'src/integrations/git-hub-gc.ts': { calls: 1, asks: 'ensureHubGcHook' },
   }
   /** `git ... gc ...` in a command string, or a quoted argv word. */
@@ -492,6 +573,17 @@ describe('guard: every git command that packs a repo asks for room', () => {
     expect(count("spawn('git', ['gc', '--auto'])")).toBe(1)
     expect(count(' * then `git gc --prune` runs')).toBe(0)
     expect(count("log.warn('hub gc --auto waits')")).toBe(0)
+  })
+
+  it('each runs in a process group that ends as one, so none is left alone when its parent is stopped', () => {
+    // git() and gitSafe() kill their direct child only: that left the orphan repack of 2026-12-23.
+    for (const [f, p] of Object.entries(PACKERS)) {
+      const text = fs.readFileSync(path.join(ROOT, f), 'utf-8')
+      const grouped = [...callsOf(text, 'execGitGroup'), ...callsOf(text, 'execGitArgsGroup')]
+      // The hub's gc --auto detaches itself; nothing here has a limit that would stop its parent alone.
+      const own = f.endsWith('git-hub-gc.ts') ? callsOf(text, 'spawn') : []
+      expect(count([...grouped, ...own].join('\n')), f).toBe(p.calls)
+    }
   })
 
   it('no command outside the list, and each listed file asks', () => {

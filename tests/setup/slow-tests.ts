@@ -132,7 +132,7 @@ export const SLOW_TEST_FILES = [
   // ~21s: a fake slow git on PATH (1s per step) and a step cut at its deadline.
   'tests/integrations/git-compaction-recovery-async.test.ts',
   // 13-19s per test at idle load: 5 real repos + a bare hub, ~480 real commits,
-  // a force-with-lease push, and `git gc --prune=now`. It sat in the quick tier
+  // a force-with-lease push, and a gc. It sat in the quick tier
   // straddling that tier's 15s timeout, so which of its tests failed shifted run
   // to run — a margin, not a logic bug. Measured, not guessed.
   'tests/integrations/git-compaction-remote.test.ts', // 13-19s

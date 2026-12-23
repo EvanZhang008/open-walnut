@@ -19,7 +19,9 @@
 
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { pidAlive } from '../core/self-update/install-lock.js';
 import { reserveDisk, startFloorBytes, type ReserveResult } from '../core/disk-reserve.js';
 import { CRITICAL_MIN_AVAIL_BYTES, CRITICAL_PCT, HYSTERESIS_AVAIL_BYTES, WARN_PCT } from '../core/disk-watermark.js';
 import { execGitArgsGroup } from './git-sync.js';
@@ -109,6 +111,65 @@ async function youngReflogTips(gitDir: string, droppedBranches: readonly string[
     }
   }
   return [...tips].filter((t) => !/^0+$/.test(t));
+}
+
+/** A git that writes a pack touches its temp file all the time; one quieter than this is not writing. */
+const PACK_WRITE_QUIET_MS = 2 * 60_000;
+const PACK_WRITE_POLL_MS = 1_000;
+/** git itself takes no notice of a gc.pid older than this. */
+const GC_PID_STALE_MS = 12 * 60 * 60_000;
+
+/**
+ * The gc that holds git's own gc.pid, or null: read as git reads it, so ours never starts only to be
+ * refused (which counts as a failed gc, a day's backoff). A pid file of another host name counts, a
+ * dead pid or one 12 hours old does not, so it holds nothing up for ever.
+ */
+export function liveGc(gitDir: string, now = Date.now()): string | null {
+  try {
+    const file = path.join(gitDir, 'gc.pid');
+    const [pid, host] = fs.readFileSync(file, 'utf-8').trim().split(/\s+/);
+    if (!host || now - fs.statSync(file).mtimeMs > GC_PID_STALE_MS) return null;
+    return host !== os.hostname() || pidAlive(Number(pid)) ? `another gc is running (pid ${pid} on ${host})` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The temp packs written to in the last two minutes, each with its state. */
+function freshTmpPacks(packDir: string): Map<string, string> {
+  const fresh = new Map<string, string>();
+  let names: string[] = [];
+  try { names = fs.readdirSync(packDir).filter((n) => n.startsWith('tmp_pack_')); } catch { /* no pack yet */ }
+  for (const n of names) {
+    try {
+      const st = fs.statSync(path.join(packDir, n));
+      if (Math.abs(Date.now() - st.mtimeMs) < PACK_WRITE_QUIET_MS) fresh.set(n, `${st.size} ${st.mtimeMs}`);
+    } catch { /* done meanwhile */ }
+  }
+  return fresh;
+}
+
+/**
+ * What another git is doing in this repo that a repack must not run beside, or null: a live gc, or a
+ * pack being written. The second one catches a `git repack` whose `git gc` was killed alone, which
+ * leaves no gc.pid: on 2026-12-23 the weekly gc started beside such an orphan, so one 4.9 GiB repo
+ * was written twice at once, and the second died when the first deleted the packs it was reading.
+ * (One that still counts its objects writes nothing yet and is not seen: seconds, not minutes.)
+ *
+ * Ask it with sync paused, right before the repack: our own fetches write temp packs here too. A
+ * fresh temp file alone proves nothing, a fetch killed a minute ago leaves one, and in a loop of
+ * those a gc would wait as long as the loop lasts; so it is watched until it moves or is quiet.
+ */
+export async function packWriterAt(gitDir: string): Promise<string | null> {
+  const packDir = path.join(gitDir, 'objects', 'pack');
+  const seen = freshTmpPacks(packDir);
+  for (let now = seen; ; now = freshTmpPacks(packDir)) {
+    const gc = liveGc(gitDir);
+    if (gc) return gc;
+    for (const [n, state] of now) if (seen.get(n) !== state) return `another git is writing a pack (${n})`;
+    if (now.size === 0) return null;
+    await new Promise<void>((resolve) => { setTimeout(resolve, PACK_WRITE_POLL_MS); });
+  }
 }
 
 /**

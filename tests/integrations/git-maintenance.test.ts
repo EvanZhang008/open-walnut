@@ -227,6 +227,7 @@ describe('maintenanceDue', () => {
 
     const marker = path.join(gitDir, 'walnut-last-maintenance');
     const now = Date.now();
+    await fsp.rm(path.join(gitDir, 'walnut-gc-done'));
     await fsp.writeFile(marker, JSON.stringify({ at: now - 60_000, failedAt: now - 60_000 }));
     expect(maintenanceDue(gitDir, now, { afterRewrite: true })).toBeNull();
   });

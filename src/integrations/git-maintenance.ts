@@ -60,7 +60,7 @@ import { hasCapability } from '../core/capabilities.js';
 import type { DiskReservation, ReserveResult } from '../core/disk-reserve.js';
 import { ensureHubGcHook } from './git-hub-gc.js';
 import { estimateLooseBytes, freeLooseSpace } from './git-loose-space.js';
-import { BRAKE_POLL_MS, GC_TIMEOUT_MS, packBytesToRewrite, reachableBytes, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
+import { BRAKE_POLL_MS, GC_TIMEOUT_MS, packBytesToRewrite, liveGc, packWriterAt, reachableBytes, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
 
 /** Run at most once per this many days (unless the size trigger fires). */
 export const MAINTENANCE_INTERVAL_DAYS = 7;
@@ -103,6 +103,8 @@ const PRUNE_AGE_MS = 60 * 60 * 1000;
 const MEASURED_MARGIN = 1.25;
 /** Marker file (inside the git dir — per-repo, machine-local, never synced). */
 const LAST_RUN_FILE = 'walnut-last-maintenance';
+/** `<start ms> <end s>`, written by the gc's own shell once it succeeded: a gc that outlived its server is known to have run. */
+const GC_DONE_FILE = 'walnut-gc-done';
 
 /**
  * Wait this long after a rewrite adoption before the gc pass, so the sync tick
@@ -261,6 +263,22 @@ export const FAILED_GC_BACKOFF_MS = 24 * 60 * 60 * 1000;
  * string, parses the JSON as NaN → "never ran" and does ONE extra gc. Accepted.)
  */
 export function readLastRun(gitDir: string): LastRun {
+  const last = readMarker(gitDir);
+  // A gc goes on when its server restarts, and that server never writes its end. Unknown, it was run
+  // again from the start by the next one, and by the one after a restart in the middle of that.
+  let done = [0, 0];
+  try { done = fs.readFileSync(path.join(gitDir, GC_DONE_FILE), 'utf-8').trim().split(' ').map(Number); } catch { /* none yet */ }
+  const [startedAt = 0, endedSec = 0] = done;
+  if (!(endedSec * 1000 > last.at)) return last;
+  return { at: endedSec * 1000, packBytesAfter: packBytesToRewrite(gitDir), waiting: waitingSince(last, startedAt) };
+}
+
+/** A wait noted after a gc started is not answered by it: it had already counted what is dead. */
+function waitingSince(last: LastRun, startedAt: number): WaitingGc | undefined {
+  return last.waiting && last.waiting.since > startedAt ? last.waiting : undefined;
+}
+
+function readMarker(gitDir: string): LastRun {
   try {
     const raw = fs.readFileSync(path.join(gitDir, LAST_RUN_FILE), 'utf-8').trim();
     if (raw.startsWith('{')) {
@@ -289,7 +307,7 @@ function readWaiting(raw: unknown): WaitingGc | undefined {
   return { since: w.since, reason, freedAt: num(w.freedAt), measuredAt: num(w.measuredAt), reachableBytes: num(w.reachableBytes), };
 }
 
-/** A gc someone else skipped for want of disk space (compaction's): the next pass takes it over. */
+/** A gc someone else has a reason for (a compaction dropped an old backup): the next pass runs it, with its checks. */
 export function noteGcWaiting(gitDir: string, reason: GcReason, now = Date.now()): void {
   const last = readLastRun(gitDir);
   // What was measured before the rewrite says nothing about the repo after it.
@@ -387,7 +405,9 @@ export function maintenanceDue(
   const last = readLastRun(gitDir);
   // Due until it ran, whatever made it due then.
   if (last.waiting) return last.waiting.reason;
-  const pack = packDirBytes(gitDir);
+  // Finished packs only: the temp file of another git's repack is no growth (2026-12-23: an orphan's
+  // read as 'size' and started a second gc beside it).
+  const pack = packBytesToRewrite(gitDir);
   const recentlyFailed = last.failedAt !== undefined && now - last.failedAt < FAILED_GC_BACKOFF_MS;
   if (pack >= SIZE_TRIGGER_BYTES && !recentlyFailed) {
     const floor = last.packBytesAfter;
@@ -425,14 +445,17 @@ function hasPackWithoutIndex(gitDir: string): boolean {
  *  - reflog expiry via config: unreachable reflog entries (the adopted-away
  *    pre-compaction chain) age out after a day instead of git's default 30/90.
  */
-async function runGc(repoDir: string, gitDir: string, read: ReadDisk | undefined, brakePollMs: number): Promise<void> {
+async function runGc(repoDir: string, gitDir: string, read: ReadDisk | undefined, brakePollMs: number, startedAt: number): Promise<void> {
+  const doneFile = path.resolve(gitDir, GC_DONE_FILE).replaceAll("'", `'\\''`);
   const ask = repackBrake(gitDir, await (read ?? readDisk)(gitDir), read);
   await execGitGroup(
     'nice -n 10 git '
     + `-c gc.autoDetach=false ${hasPackWithoutIndex(gitDir) ? '' : '-c gc.cruftPacks=true '}`
     + '-c pack.threads=1 -c pack.windowMemory=256m '
     + '-c gc.reflogExpire=7.days.ago -c gc.reflogExpireUnreachable=1.day.ago '
-    + 'gc --prune=1.hour.ago --quiet',
+    + 'gc --prune=1.hour.ago --quiet'
+    // The gc's own exit code is the answer; a done file a full disk refuses costs nothing.
+    + `; code=$?; [ $code -ne 0 ] || echo "${startedAt} $(date +%s)" > '${doneFile}'; exit $code`,
     { cwd: repoDir, timeout: GC_TIMEOUT_MS, stopWhen: { ask, everyMs: brakePollMs } },
   );
 }
@@ -591,6 +614,8 @@ export async function maintainRepo(
 
   const looseTrigger = opts.looseTriggerBytes ?? LOOSE_TRIGGER_BYTES;
   const last = readLastRun(gitDir);
+  // A gc that outlived its server is written down once: the size it left is the floor from here on.
+  if (last.at > readMarker(gitDir).at) writeLastRun(gitDir, last);
   let due: MaintenanceReason | null = opts.force ? 'forced' : maintenanceDue(gitDir, Date.now(), { afterRewrite: opts.afterRewrite });
   const looseBackoff = last.failedAt !== undefined && Date.now() - last.failedAt < FAILED_GC_BACKOFF_MS;
   if (!due && !looseBackoff && await estimateLooseBytes(gitDir) >= looseTrigger) due = 'loose';
@@ -603,6 +628,14 @@ export async function maintainRepo(
   // 2026-11-28) would hold the event loop; the weekly gc's sweep covers their tmp_obj_* debris. A gc
   // that waits skips them too, or it would walk them every hour.
   result.sweptFiles = sweepGitDebris(gitDir, Date.now(), { scanLoose: due !== 'loose' && !last.waiting });
+
+  // Before a measurement that can take minutes; the whole question is asked right before the repack.
+  const gc = liveGc(gitDir);
+  if (gc) {
+    waitForWriter(repoDir, gitDir, due, gc, result);
+    result.packBytesAfter = packDirBytes(gitDir);
+    return result;
+  }
 
   let room: DiskReservation | null = null;
   if (due !== 'loose') {
@@ -640,6 +673,16 @@ export async function maintainRepo(
   return result;
 }
 
+/** One repack at a time, whoever started the other: a due gc is looked at again in an hour, a loose pass the next day. */
+function waitForWriter(repoDir: string, gitDir: string, due: MaintenanceReason, writer: string, result: MaintenanceResult): void {
+  result.waiting = writer;
+  if (due !== 'loose') {
+    const last = readLastRun(gitDir);
+    writeLastRun(gitDir, { ...last, waiting: last.waiting ?? { since: Date.now(), reason: due === 'forced' ? 'interval' : due } });
+  }
+  log.git.info('git-maintenance waits: another git is repacking', { repo: repoDir, reason: due, why: writer });
+}
+
 /** The heavy half of maintainRepo, sync paused: the gc, or only the loose objects (a loose pass, a gc that waits). */
 async function maintainWithRoom(
   repoDir: string, gitDir: string, due: MaintenanceReason, opts: { pauseSync?: boolean; readDisk?: ReadDisk; brakePollMs?: number },
@@ -657,15 +700,22 @@ async function maintainWithRoom(
     setCompactionInProgress(true);
     await waitForSyncSettled();
   }
-  const tmpPacksBefore = tmpPackNames(gitDir);
   const gcStarts = due !== 'loose' && !result.waiting;
+  let tmpPacksBefore = tmpPackNames(gitDir);
   try {
+    const writer = await packWriterAt(gitDir);
+    if (writer) {
+      waitForWriter(repoDir, gitDir, due, writer, result);
+      return;
+    }
+    tmpPacksBefore = tmpPackNames(gitDir);
     if (gcStarts) {
       await expireBackupBranch(repoDir);
       await expireCompactionBackups(repoDir);
-      await runGc(repoDir, gitDir, opts.readDisk, opts.brakePollMs ?? BRAKE_POLL_MS);
+      const startedAt = Date.now();
+      await runGc(repoDir, gitDir, opts.readDisk, opts.brakePollMs ?? BRAKE_POLL_MS, startedAt);
       result.ran = true;
-      writeLastRun(gitDir, { at: Date.now(), packBytesAfter: packDirBytes(gitDir) });
+      writeLastRun(gitDir, { at: Date.now(), packBytesAfter: packBytesToRewrite(gitDir), waiting: waitingSince(readMarker(gitDir), startedAt) });
     } else {
       // Before the work, so one that fails or is cut short is not tried again every hour.
       const last = readLastRun(gitDir);
@@ -878,7 +928,7 @@ export function startGitMaintenance(
   };
   setRewriteAdoptedListener(onRewriteAdopted);
 
-  // A wait can begin outside this tick (a compaction's gc, an adoption, the size sentinel), so every
+  // A wait can begin outside this tick (a compaction's old backup, an adoption, the size sentinel), so every
   // hour the markers are looked at, and a pass runs when one waits or the day is over.
   const gcWaits = (): boolean => {
     const hub = hubRepoDir();
