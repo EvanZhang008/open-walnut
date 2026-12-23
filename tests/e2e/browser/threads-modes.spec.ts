@@ -297,6 +297,9 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   const okSends = sent.filter((f) => f.includes('session:send') && f.includes('"message":"ok"'))
   expect(okSends.length, 'the "ok" went over the socket').toBeGreaterThan(0)
   for (const f of okSends) expect(f, 'the box named no thread').not.toContain('"threadId"')
+  // His "ok" is chat, on no card, till the task takes it: it moves the thread on, as its own line does.
+  await api('PATCH', `/api/v1/tasks/${taskId}/threads/${thread.id}`, { state: 'working', latest: 'Booking the compact' }, { 'x-walnut-caller-sid': sessionId })
+  await expect(view.getByTestId('org-threads-hidden')).toBeVisible({ timeout: 15_000 })
 
   // ── 5. Show chat beside it, then hide it ──
   const showRow = await openKebabGroup(await openSessionKebab(panel), 'session-kebab-open')
@@ -319,7 +322,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
   // ── 6. Narrow: the same one column of cards, nothing wider than the column ──
   await page.setViewportSize({ width: 480, height: 900 })
   await expect(view).toHaveClass(/is-narrow/, { timeout: 10_000 })
-  // Answered by "ok", it is the agent's move again: In progress, folded as he left it.
+  // The task took his "ok", so it is the agent's move again: In progress, folded as he left it.
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
   await fold.click()
   await expect(cardOf(thread.id)).toBeVisible()
