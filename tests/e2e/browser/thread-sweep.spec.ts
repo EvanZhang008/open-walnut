@@ -1020,10 +1020,18 @@ test('Threads only: the bar stays below the header, the jump lands below the bar
 })
 
 test('a waiting place\'s dot never paints over the bar, and the dot at the view\'s top sits below it', async ({ page: p, request }) => {
-  // Cards in a group under the results (ones he acknowledged, in Done): a place at the results' end
-  // has cards he sees below it, so a card arriving there waits at its dot (useFeedHold.ts R1), never
-  // lands at once as at the list's very end (R2: it pushes nothing); and the list can scroll that
-  // place up to the bar.
+  // Every list is newest change first, so a card that is new is first of its group, under the group's
+  // head: no place a dot can be scrolled under the bar at (the card lands once the head has left the
+  // view). A card that comes back into the results by its age stands between two cards: it is made
+  // and put aside first, a newer card is made after it, and it is taken off the snooze from another
+  // screen. Its place, after the newer card, has cards he sees below it, so it waits at its dot
+  // (useFeedHold.ts R1). Cards in a group under the results (ones he acknowledged, in Done) give the
+  // list the room to scroll that place up to the bar.
+  // As the node does (nodeOpens): opened with no session it is his own request, read from the start, and never one of the results.
+  const open = (title: string, words: string) => nodeOpens(request, lead2.task, { title: `${title} ${STAMP}`, text: words, reply: words })
+  const slug = (await open('Slug traps', 'The slug traps are set along the lettuce row, six of them.')).thread.id
+  await send(request, 'patch', `/api/v1/tasks/${lead2.task}/threads/${slug}`, { snooze: new Date(Date.now() + 3 * 86_400_000).toISOString() })
+  const newer = (await open('Bean poles', 'The bean poles are up along the south bed, twelve of them, tied at the top.')).thread.id
   const belows: string[] = []
   for (const job of ['Compost turned', 'Leaves raked', 'Hose coiled', 'Seed trays washed', 'Cloches stacked']) {
     const id = (await nodeOpens(request, lead2.task, { title: `${job} ${STAMP}`, text: `${job}.`, reply: `${job}, and put away.` })).thread.id
@@ -1042,9 +1050,10 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
   }
   await expect(rail(p).locator(`[data-testid="org-thread-group"][data-group="done"] [data-thread-id="${below}"]`).first()).toBeVisible({ timeout: 30_000 })
   const body = p.locator(`${RAIL} .org-rail-body`)
-  // He reads at the end of the results: a card that arrives there waits behind a dot, in view.
-  const last = rail(p).locator('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])').last()
-  // Its end, where the card arriving goes, in the middle of what he sees below the bar (a card is taller
+  // He reads at the end of the newest card of the results: the card that comes back goes after it, in view.
+  const last = rail(p).locator(`[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"][data-thread-id="${newer}"]:not([data-copy])`)
+  await expect(last).toBeVisible({ timeout: 30_000 })
+  // Its end, where the card coming back goes, in the middle of what he sees below the bar (a card is taller
   // than this short view: centring the card would put its end, the place, below the view, R4).
   await last.evaluate((el) => {
     const box = el.closest('.org-rail-body')!
@@ -1054,9 +1063,19 @@ test('a waiting place\'s dot never paints over the bar, and the dot at the view\
   await framesDrawn(p, 6)
   // The pointer on the part of the card he sees, just above its end: its top stands under the bar.
   await last.hover({ position: { x: 30, y: Math.round((await last.boundingBox())!.height - 30) } })
-  await nodeOpens(request, lead2.task, { title: `Slug traps ${STAMP}`, text: 'The slug traps are set.', reply: 'The slug traps are set along the lettuce row, six of them.' })
+  await send(request, 'patch', `/api/v1/tasks/${lead2.task}/threads/${slug}`, { snooze: '' })
   const place = p.locator(`${RAIL} .thread-feed-dot:not(.is-top)`)
   await expect(place.first()).toBeVisible({ timeout: 30_000 })
+  // At its place: in the gap after the newer card, a card of the results below it, and the card itself not drawn.
+  const at = await place.first().evaluate((dot, id) => {
+    const r = dot.getBoundingClientRect()
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"][data-group="read"] [data-testid="org-thread"]:not([data-copy])')]
+    const k = cards.findIndex((c) => c.dataset.threadId === id)
+    return { mid: (r.top + r.bottom) / 2, aboveEnd: cards[k]?.getBoundingClientRect().bottom ?? NaN, belowTop: cards[k + 1]?.getBoundingClientRect().top ?? NaN }
+  }, newer)
+  expect(at.mid).toBeGreaterThanOrEqual(at.aboveEnd - 1.5)
+  expect(at.mid).toBeLessThanOrEqual(at.belowTop + 1.5)
+  expect(await rail(p).locator(`[data-testid="org-thread"][data-thread-id="${slug}"]:not([data-copy])`).count()).toBe(0)
   // Where each dot stands against the bar: what is drawn at the points they share, and whether it is clear of the bar.
   const dotsNow = () => p.evaluate((root) => {
     const br = document.querySelector(`${root} [data-testid="thread-list-bar"]`)!.getBoundingClientRect()
