@@ -4,7 +4,7 @@
  * to be on it already.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ACK_CAP_MS, ACK_SHAPES, parseVoiceAck, saysTooMuch, setVoiceAckModel, voiceAckAvailable, voiceAckInput, voiceAckSystem, writeVoiceAck } from '../../../src/core/sessions/voice-ack'
+import { ACK_CAP_MS, ACK_SHAPES, parseVoiceAck, plainAck, saysTooMuch, setVoiceAckModel, voiceAckAvailable, voiceAckInput, voiceAckSystem, writeVoiceAck } from '../../../src/core/sessions/voice-ack'
 import type { Config } from '../../../src/core/types'
 
 const config = {} as Config
@@ -20,7 +20,7 @@ describe('voice ack', () => {
     }
     // Thanks, and a sentence too long to be one: read well, nothing to say.
     expect(parseVoiceAck('{"kind":"none","say":"You are welcome."}')).toEqual({ kind: 'none', say: null })
-    expect(parseVoiceAck(`{"kind":"work","say":"${'a'.repeat(200)}"}`)).toEqual({ kind: 'work', say: null })
+    expect(parseVoiceAck(`{"kind":"work","say":"${'a'.repeat(200)}"}`)).toEqual({ kind: 'work', say: null, refused: expect.any(String) })
   })
 
   it('never says something is done, or that the action itself is under way', () => {
@@ -121,10 +121,60 @@ describe('voice ack', () => {
     expect(say('Let me run through the tests.')).toBe('Let me run through the tests.')
     // "Once done I send it" and "I go on to rename it", then "your trip to repair the car", which is the matter itself.
     expect(say('\u505a\u5b8c\u8fd9\u6b65\u63a5\u7740\u53d1\u3002')).toContain('\u63a5\u7740\u770b')
+    expect(say('\u8fd9\u4e8b\uff0c\u6211\u63a5\u4e0b\u6765\u5904\u7406\u3002')).toContain('\u63a5\u4e0b\u6765\u770b')
     expect(say('\u505a\u5b8c\u8fd9\u6b65\u63a5\u7740\u6539\u540d\u3002')).toContain('\u63a5\u7740\u770b')
     expect(say('\u4f60\u4e0a\u6b21\u53bb\u4fee\u90a3\u53f0\u8f66\u7684\u4e8b\uff0c\u8fd9\u6b65\u5b8c\u4e86\u770b')).toContain('\u53bb\u4fee\u90a3\u53f0')
     // "When this step is done I count them" and "that change" say no such thing and stay.
     for (const kept of ['\u5931\u8d25\u7684\u6d4b\u8bd5\uff0c\u8fd9\u6b65\u505a\u5b8c\u5c31\u53bb\u6570', '\u5c31\u6539\u52a8\u90a3\u5757\uff0c\u8fd9\u6b65\u5b8c\u4e86\u770b']) expect(say(kept)).toContain(kept)
+  })
+
+  it('a sentence that may not be said is replaced by a plain true one, so nobody is left in silence', async () => {
+    // "Not live yet, I'll run the tests again right away": a promise to do it.
+    setVoiceAckModel(async () => JSON.stringify({ kind: 'work', say: '\u5148\u522b\u4e0a\u7ebf\uff0c\u6211\u9a6c\u4e0a\u518d\u8dd1\u4e00\u904d\u6d4b\u8bd5' }))
+    const said: string[] = []
+    for (const busy of [false, true]) {
+      for (let i = 0; i < 2; i++) {
+        const { say, failed } = await writeVoiceAck(config, { words: 'x', busy, said })
+        expect(failed).toBeUndefined()
+        expect(say!.text).toMatch(/[\u770b\u60f3]/) // look, think
+        expect(saysTooMuch(say!.text, busy)).toBe(false)
+        said.push(say!.text)
+      }
+    }
+    // Never the one just heard, while another is left.
+    expect(new Set(said).size).toBe(4)
+    setVoiceAckModel(async () => '{"kind":"work","say":"I already sent it."}')
+    expect((await writeVoiceAck(config, { words: 'x' })).say?.text).toMatch(/look|think|see/)
+    // No plain sentence in this language (Japanese): nothing is said, as before.
+    setVoiceAckModel(async () => JSON.stringify({ kind: 'work', say: '\u5df2\u53d1\u9001\u3067\u3059' }))
+    expect((await writeVoiceAck(config, { words: 'x' })).say).toBeNull()
+  })
+
+  it('the plain sentence is in the language of the refused one, whatever name is in it', () => {
+    const cjk = /[\u4e00-\u9fff]/
+    // An English sentence with a Chinese name, and one with a Chinese title.
+    for (const say of ['I already sent it to \u5c0f\u660e.', 'I found the \u5468\u62a5 file.']) expect(plainAck(say, false), say).not.toMatch(cjk)
+    // Mostly Chinese, with English terms: "OK, that review of the PR, I sent it already".
+    expect(plainAck('\u597d\uff0cPR \u7684 review \u6211\u5df2\u7ecf\u53d1\u4e86', false)).toMatch(cjk)
+    expect(plainAck("I'll send it to Tom.", true)).toMatch(/after this step/i)
+    for (const say of ['Ich habe die Datei gesendet.', "T\u00f4i \u0111\u00e3 g\u1eedi r\u1ed3i.", 'Ho mandato il file.']) expect(plainAck(say, false), say).toBeNull()
+  })
+
+  it('what they do next, or a question about it, is the matter and stays', () => {
+    // "The article you write next, I look at it", "what to change next, I look", "whether to write that letter again, I look".
+    for (const say of ['\u4f60\u63a5\u4e0b\u6765\u5199\u7684\u90a3\u7bc7\u6587\u7ae0\uff0c\u6211\u770b\u770b', '\u63a5\u4e0b\u6765\u6539\u54ea\u91cc\uff0c\u6211\u770b\u770b', '\u90a3\u5c01\u4fe1\u8981\u4e0d\u8981\u518d\u5199\uff0c\u6211\u770b\u770b']) {
+      expect(parseVoiceAck(JSON.stringify({ kind: 'work', say })).say?.text, say).toContain(say)
+    }
+    // "I'll write the weekly report for you", "the report, I write it right away", "once this step is done I write it": promises.
+    for (const say of ['\u6211\u5e2e\u4f60\u5199\u5468\u62a5', '\u5468\u62a5\uff0c\u6211\u9a6c\u4e0a\u5199', '\u8fd9\u6b65\u5b8c\u4e86\u5c31\u5199\u5468\u62a5', 'Let me write it down.']) {
+      expect(parseVoiceAck(JSON.stringify({ kind: 'work', say }), true).say, say).toBeNull()
+    }
+  })
+
+  it('an "I" of the shape left before a Chinese sentence is not read aloud', () => {
+    // "I" and then "the page is slow to open, I look at it".
+    expect(parseVoiceAck(JSON.stringify({ kind: 'work', say: 'I \u9875\u9762\u6253\u5f00\u6162\uff0c\u6211\u770b\u770b' })).say?.text).toMatch(/^\u9875/)
+    expect(parseVoiceAck(JSON.stringify({ kind: 'work', say: 'I look at the page.' })).say?.text).toBe('I look at the page.')
   })
 
   it('a word taken out never hides what it claimed', () => {

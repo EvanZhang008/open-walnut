@@ -79,7 +79,7 @@ export const ACK_SHAPES = {
     'begin with a short "okay", then that you look at the thing',
     'begin with "let me" and what you look at, the thing at the end; no comma',
     'only a few words: the thing, then "let me see"',
-    'begin with "I", then think it over or go through it, the thing at the end; no comma',
+    'begin with the word for "I" in their language, then think it over or go through it, the thing at the end; no comma',
     'begin with "hm" or its like, then that you think about the thing',
     'say back what they want to know, as "whether ..." or "why ...", then that you take a look',
   ],
@@ -164,19 +164,23 @@ export function withoutSoon(say: string): string {
  * "I'll do it next" agrees to an action only the session decides on: said as "I'll look at it next"
  * instead, which is true and still an answer, where refusing it would leave the person in silence.
  */
-const NEXT_DO_ZH = /(\u63a5\u7740|\u7ee7\u7eed|\u5c31\u53bb|\u5c31\u6765|\u5c31|\u6211\u53bb|\u6211\u6765|\u6211\u518d|\u518d)(?:\u4fee\u6539|\u6539\u540d|\u5904\u7406|\u63d0\u4ea4|\u90e8\u7f72|\u5408\u5e76|\u63a8\u9001|\u5220\u9664|\u53d1\u9001|\u5f04|\u6539|\u529e|\u505a|\u641e|\u4fee|\u53d1|\u5220|\u8dd1)(?=\u4e00\u4e0b|\u521a\u624d|\u8fd9|\u90a3|\u4f60|[\uff0c\u3002\uff01,.!]|$)/g
+const NEXT_DO_ZH = /(?<!\u4f60|\u8981\u4e0d\u8981|\u6709\u6ca1\u6709)(\u63a5\u7740|\u63a5\u4e0b\u6765|\u7ee7\u7eed|\u5c31\u53bb|\u5c31\u6765|\u5c31|\u6211\u53bb|\u6211\u6765|\u6211\u518d|\u518d)(?:\u4fee\u6539|\u6539\u540d|\u5904\u7406|\u63d0\u4ea4|\u90e8\u7f72|\u5408\u5e76|\u63a8\u9001|\u5220\u9664|\u53d1\u9001|\u5199|\u5f04|\u6539|\u529e|\u505a|\u641e|\u4fee|\u53d1|\u5220|\u8dd1)(?=\u4e00\u4e0b|\u521a\u624d|\u8fd9|\u90a3|\u4f60|[\uff0c\u3002\uff01,.!]|$)/g
 const NEXT_DO_EN = /\b(i'll|i will|let me|then i)\s+(?:do|fix|change|rename|update|handle|delete|remove|send|run|deploy|publish|merge|push|submit)\b(?=\s+(?:it|that|this|them|those|these|the|your)\b)/gi
 /** Such a promise in words that cannot be turned: not said at all. */
 const PROMISE = new RegExp([
-  '(?:\\u63a5\\u7740|\\u7ee7\\u7eed|\\u6211\\u53bb|\\u6211\\u6765|\\u6211\\u518d|\\u6211\\u5c31)(?:\\u628a[^\\uff0c]{1,16}?)?(?:\\u5220|\\u53d1|\\u63d0\\u4ea4|\\u90e8\\u7f72|\\u5408\\u5e76|\\u63a8\\u9001|\\u4fee|\\u6539)',
-  "\\b(?:i'll|i will|let me|i'm going to|then i)\\s+(?:(?:just|now|then|also|go ahead and)\\s+)*(?:delete|remove|send|fix|change|rename|run(?!\\s+through)|deploy|publish|merge|push|submit)\\b",
+  '(?:\\u63a5\\u7740|\\u63a5\\u4e0b\\u6765|\\u7ee7\\u7eed|\\u6211\\u53bb|\\u6211\\u6765|\\u6211\\u5c31|\\u5e2e\\u4f60|\\u9a6c\\u4e0a|\\u6211(?=\\u518d))\\u518d?(?:\\u628a[^\\uff0c]{1,16}?)?(?:\\u5220|\\u53d1(?!\\u73b0)|\\u63d0\\u4ea4|\\u90e8\\u7f72|\\u5408\\u5e76|\\u63a8\\u9001|\\u4fee|\\u6539|\\u5199)',
+  '\\u5c31\\u5199',
+  "\\b(?:i'll|i will|let me|i'm going to|then i)\\s+(?:(?:just|now|then|also|go ahead and)\\s+)*(?:delete|remove|send|fix|change|rename|run(?!\\s+through)|deploy|publish|merge|push|submit|write)\\b",
 ].join('|'), 'i')
+/** The matter itself, not what the session does: what "you" do next, or a question about it. */
+const MATTER = /\u4f60(?:\u63a5\u7740|\u63a5\u4e0b\u6765|\u7ee7\u7eed)|\u54ea|\u4ec0\u4e48|\u600e\u4e48|\u8981\u4e0d\u8981|\u662f\u4e0d\u662f/
+const promises = (say: string): boolean => say.split(CLAUSE).some((clause) => !MATTER.test(clause) && PROMISE.test(clause))
 export function onlyLooks(say: string): string {
   return say.replace(NEXT_DO_ZH, '$1\u770b').replace(NEXT_DO_EN, '$1 look at')
 }
 
 /** The model's answer as an acknowledgement. Out of shape is a `failed` one, so a client stops counting on it. */
-export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: boolean } {
+export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: boolean; /** The sentence as written, when it may not be said (a claim, a promise, too long). */ refused?: string } {
   const failed = { kind: 'none' as const, say: null, failed: true }
   const json = /\{[\s\S]*\}/.exec(raw)?.[0]
   if (!json) return failed
@@ -185,11 +189,34 @@ export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: 
   if (row.kind === 'none') return { kind: 'none', say: null }
   if ((row.kind !== 'work' && row.kind !== 'answer') || typeof row.say !== 'string') return failed
   const kind = row.kind
-  const wrote = row.say.replace(/\s+/g, ' ').replace(/[\u2018\u2019]/g, "'")
+  // The shapes are in English: a word of one ("I") is sometimes left before the Chinese sentence.
+  const wrote = row.say.replace(/\s+/g, ' ').replace(/[\u2018\u2019]/g, "'").trim().replace(/^I[\s\uff0c,]+(?=[\u4e00-\u9fff])/, '')
   const say = onlyLooks(withoutSoon(wrote))
   // As written too: a word taken out may be the one that shows an action is claimed.
-  if (!say || say.length > MAX_SAY_CHARS || saysTooMuch(wrote, busy) || saysTooMuch(say, busy) || PROMISE.test(say)) return { kind, say: null }
+  if (!say || say.length > MAX_SAY_CHARS || saysTooMuch(wrote, busy) || saysTooMuch(say, busy) || promises(say)) return { kind, say: null, ...(say ? { refused: wrote } : {}) }
   return { kind, say: prepareSpokenPiece(say) }
+}
+
+/** Said when the sentence written may not be: true whatever they asked, and no silence for it. */
+const PLAIN = {
+  zh: { start: ['\u55ef\uff0c\u6211\u5148\u770b\u770b\u3002', '\u597d\uff0c\u6211\u770b\u4e00\u4e0b\u3002', '\u6211\u6765\u60f3\u60f3\u3002'], busy: ['\u597d\uff0c\u624b\u4e0a\u8fd9\u6b65\u5b8c\u4e86\u5c31\u770b\u3002', '\u55ef\uff0c\u8fd9\u6b65\u4e4b\u540e\u6211\u770b\u770b\u3002'] },
+  en: { start: ['Okay, let me take a look.', 'Hm, let me think about that.', 'Let me see.'], busy: ["Okay, I'll look at that after this step.", "After this step, I'll take a look at that."] },
+} as const
+
+const letters = (text: string) => text.replace(/[^\p{L}]+/gu, '')
+
+/** A plain sentence in the language of the refused one, not one they heard lately; null for a language it has none in. */
+export function plainAck(refused: string, busy: boolean, said: readonly string[] = []): string | null {
+  // Kana and hangul are looked for first: Japanese has Chinese characters too.
+  if (/[\u3040-\u30ff\uac00-\ud7af\u0400-\u04ff]/.test(refused)) return null
+  // A name or a title of the other script does not change the language: the one with more words is it.
+  const chinese = (refused.match(/[\u4e00-\u9fff]/g) ?? []).length > (refused.match(/[a-z]+(?:'[a-z]+)?/gi) ?? []).length
+  // Latin letters are not only English.
+  if (!chinese && !/(?<!\p{L})(?:the|it|this|that|let|i'll|i'm|i already|you|your)(?!\p{L})/iu.test(refused)) return null
+  const lines: readonly string[] = PLAIN[chinese ? 'zh' : 'en'][busy ? 'busy' : 'start']
+  const fresh = lines.filter((line) => !said.some((s) => letters(s) === letters(line)))
+  const from = fresh.length ? fresh : lines
+  return from[Math.floor(Math.random() * from.length)]!
 }
 
 /**
@@ -258,9 +285,11 @@ export async function writeVoiceAck(config: Config, ask: VoiceAckAsk): Promise<V
     const work = askModel(config, voiceAckSystem(config), voiceAckInput(ask), cap.signal)
     work.catch(() => {})
     const raw = await Promise.race([work, late])
-    const ack = parseVoiceAck(raw, !!ask.busy)
+    const { refused, ...ack } = parseVoiceAck(raw, !!ask.busy)
+    const plain = refused ? plainAck(refused, !!ask.busy, ask.said) : null
+    if (plain) ack.say = prepareSpokenPiece(plain)
     const ms = Date.now() - since
-    log.web.info('voice ack written', { kind: ack.kind, chars: ack.say?.text.length ?? 0, busy: !!ask.busy, ms, ...(ack.failed ? { unreadable: true } : ack.kind !== 'none' && !ack.say ? { refused: true } : {}) })
+    log.web.info('voice ack written', { kind: ack.kind, chars: ack.say?.text.length ?? 0, busy: !!ask.busy, ms, ...(ack.failed ? { unreadable: true } : refused ? { refused: true, plain: !!plain } : {}) })
     return { ...ack, ms }
   } catch (err) {
     const ms = Date.now() - since
