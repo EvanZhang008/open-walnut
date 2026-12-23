@@ -242,3 +242,31 @@
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { padding-top: 42px; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-title { padding-right: 0; }
 }
+
+/* --- on a phone: the name and its one line stay in sight, and what stands between them and the
+   messages, and under the messages, keeps no height it does not use (2026-12-23: at 359 x 780 a
+   decision card at the list's top showed 112 px of its messages). A key he presses is a finger tall
+   there (44 px: the id's link, a fold's line, the keys of the last rows), so the room that is left
+   to give back is the room between those keys: no key is smaller for it and no two targets meet.
+   By the phone layout, never by a width: one rule at every phone width.
+     - the thread's id (a developer's switch) takes no line of its own: it stands at the end of the
+       Description line, which is a finger tall as it is and empty there. The Description row comes
+       up onto the id's line (the id's own height, 44 px, less the 4 px both give back below); a
+       card with no Description row (a closed one) keeps the id on a line of its own;
+     - the Description line and "Load earlier" keep no gap of their own about the rule between
+       them: each is a finger tall, and they stand 3 px apart across it; the Description's words,
+       once open, keep their gap above the rule;
+     - the last rows (the field, then the card's keys) keep 4 px under the keys and none between
+       the field and the keys, whose targets are 15 px apart as they are. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below > .org-thread-id { position: relative; z-index: 1; justify-self: end; margin: 0 6px -4px; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below > .org-thread-id + .org-thread-description-row { margin-top: -40px; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below .org-thread-description-row { padding-bottom: 0; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below .org-thread-description-line { margin-bottom: -4px; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below .org-thread-description-row > .org-thread-description { margin-bottom: 10px; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below .org-thread-boxes-earlier-row.is-top { margin-block: -4px; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below > .org-thread-follow.is-card-field { padding-bottom: 0; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { padding-bottom: 4px; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below > .ask-card.org-thread-ask > .ask-card-answer { padding-block: 0; }
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { padding-bottom: 4px; }
+}
