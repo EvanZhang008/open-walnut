@@ -186,8 +186,8 @@ final class ThreadsAckStaysUITests: XCTestCase {
         let root: XCUIElementSnapshot
         func card(_ id: String) -> XCUIElementSnapshot? { root.first(id: "org.thread.\(id)") }
         func greyed(_ id: String) -> Bool { card(id)?.first(id: "org.thread.acked") != nil }
-        /// The To review head's words ("To review, 0, 1 acknowledged").
-        var acked: String? { root.first(id: "org.threads.group.read")?.label }
+        /// The Needs you head's words ("Needs you, 0, 1 acknowledged").
+        var acked: String? { root.first(id: "org.threads.group.needs")?.label }
     }
 
     private var app: XCUIApplication?
@@ -253,7 +253,7 @@ final class ThreadsAckStaysUITests: XCTestCase {
         shot(app, "2-two-greyed")
 
         // The head in sight: its count, "2 acknowledged" and the timer's pie (scrolling moves nothing out).
-        let head = element(app, "org.threads.group.read")
+        let head = element(app, "org.threads.group.needs")
         if bringIntoSight(app, head) { shot(app, "2b-head-with-pie") }
         let scrolled = try moment()
         XCTAssertTrue(scrolled.greyed(a) && scrolled.greyed(b), "scrolling took a greyed card away")

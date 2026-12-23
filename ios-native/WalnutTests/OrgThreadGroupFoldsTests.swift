@@ -35,6 +35,16 @@ final class OrgThreadGroupFoldsTests: XCTestCase {
         XCTAssertEqual(k, G.Kept(opened: [G.triage, G.read], closed: []))
     }
 
+    /// One group for him: a fold he kept on only one of the two it was made of hides nothing new; his
+    /// tap on the one speaks for both.
+    func testTheOneGroupIsFoldedOnlyWhenHeFoldedBothOfItsOldTwo() {
+        for one in [G.needs, G.read] { XCTAssertTrue(G.isOpen(G.needs, kept: G.Kept(closed: [one]), visit: [], oneForHim: true), one) }
+        XCTAssertFalse(G.isOpen(G.needs, kept: G.Kept(closed: [G.needs, G.read]), visit: [], oneForHim: true))
+        let folded = G.set(G.needs, open: false, kept: G.Kept(opened: [G.read]), oneForHim: true)
+        XCTAssertFalse(G.isOpen(G.needs, kept: folded, visit: [], oneForHim: true))
+        XCTAssertTrue(G.isOpen(G.needs, kept: G.set(G.needs, open: true, kept: folded, oneForHim: true), visit: [], oneForHim: true))
+    }
+
     func testNewsIsAnAnswerOrASummaryHeHasNotRead() throws {
         let unread = try JSONDecoder().decode(OrgThread.self, from: Data("""
         {"id":"th-1","title":"Seedling light","state":"answered","createdAt":"2026-12-04T09:00:00.000Z","updatedAt":"2026-12-04T09:01:00.000Z",

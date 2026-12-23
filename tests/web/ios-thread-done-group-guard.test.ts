@@ -8,19 +8,22 @@
  * Fails when:
  *  - a group of src/core/org/thread-groups.ts (THREAD_GROUPS, THREAD_GROUP_LABELS) is missing on
  *    the phone, in another order, or reads another word there;
- *  - FOR_INFO_LABEL (on the phone and in its UI test), the two experiment ids of the finished kind, the Done fold's kept-choice key
+ *  - the word on a card to read or to decide (STATUS5_WORDS, on the phone and in its UI test), the phone
+ *    draws a second group for him beside Needs you, or the two experiment ids of the finished kind, the Done fold's kept-choice key
  *    or the "Acknowledge all · N" words drift between the web and the phone;
  *  - an experiment id the phone reads is no longer in src/core/experimental.ts.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { THREAD_GROUPS, THREAD_GROUP_LABELS, FOR_INFO_LABEL } from '../../src/core/org/thread-groups.js'
+import { THREAD_GROUPS, THREAD_GROUP_LABELS } from '../../src/core/org/thread-groups.js'
+import { STATUS5_WORDS } from '../../src/core/org/thread-status5.js'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
 const MODEL = read('ios-native/Walnut/Views/Org/OrgThreadModel.swift')
 const DONE_KIND = read('ios-native/Walnut/Views/Org/OrgThreadDoneKind.swift')
+const KEYS = read('ios-native/Walnut/Views/Org/OrgKeysBelow.swift')
 const ENTRIES = read('ios-native/Walnut/Views/Org/OrgThreadEntries.swift')
 
 /** One `static let <name> = "<value>"` of a Swift source. */
@@ -39,11 +42,15 @@ describe('the phone reads the web\'s Threads groups and words', () => {
     for (const g of THREAD_GROUPS) expect(labels[g], `the phone's word for ${g}`).toBe(THREAD_GROUP_LABELS[g])
   })
 
-  it('Done reads For your information beside the finished kind\'s own Done, by the same switches', () => {
-    expect(swiftString(DONE_KIND, 'forInfoLabel')).toBe(FOR_INFO_LABEL)
+  it('one group for him, Needs you, whose cards say to read or to decide, by the web\'s switches', () => {
+    // The user, 2026-12-23: whatever needs him, a read too, is Needs you; no card changes group for it.
+    expect(MODEL).toContain('if s.oneForHim { return g == .needs ? open : [] }')
+    expect(MODEL).toContain('Sections(oneForHim: doneKinds.groupShown)')
+    for (const s of ['decide', 'read'] as const) expect(KEYS).toContain(`case .${s}: return "${STATUS5_WORDS[s]}"`)
+    expect(DONE_KIND).toContain('static let toReadLabel = OrgKeysBelow.Status.read.word')
     // The UI test's copy of the word (it cannot import the app) reads the same.
-    const ui = /enum OrgWord \{\s*static let forInfo = "([^"]*)"/.exec(read('ios-native/WalnutUITests/ThreadsDoneGroupUITests.swift'))
-    expect(ui?.[1], 'ThreadsDoneGroupUITests OrgWord.forInfo').toBe(FOR_INFO_LABEL)
+    const ui = /enum OrgWord \{[^}]*static let toRead = "([^"]*)"/.exec(read('ios-native/WalnutUITests/ThreadsDoneGroupUITests.swift'))
+    expect(ui?.[1], 'ThreadsDoneGroupUITests OrgWord.toRead').toBe(STATUS5_WORDS.read)
     // The web's reader of the two switches (done-kind-switch.ts) and the phone's read the same ids.
     const web = read('web/src/components/org/done-kind-switch.ts')
     const ids = { closeSettledID: 'threads_close_settled', doneGroupID: 'threads_done_group' }
@@ -53,7 +60,7 @@ describe('the phone reads the web\'s Threads groups and words', () => {
       expect(read('src/core/experimental.ts')).toContain(`id: '${id}'`)
     }
     // groupLabel: only Done changes its word, and only with both switches on (doneGroupShown).
-    expect(MODEL).toMatch(/self == \.read && doneKinds\.groupShown \? OrgThreadDoneKind\.forInfoLabel : label/)
+    expect(MODEL).toMatch(/self == \.read && doneKinds\.groupShown \? OrgThreadDoneKind\.toReadLabel : label/)
     expect(DONE_KIND).toMatch(/var groupShown: Bool \{ counts && group \}/)
   })
 

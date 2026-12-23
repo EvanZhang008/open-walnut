@@ -21,6 +21,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
     private static let entering = "th-f0000a03"
     private static let later = "th-f0000a04"
     private static let needsHim = "th-f0000a09"
+    /// The newest of the older cards.
+    private static let lamp = "th-f0000b01"
     private static let working = "th-f0000a05"
 
     /// One clock for the whole run: a card's `changedAt` never changes between reads, as the server's
@@ -65,7 +67,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
                         "messages": [["id": "tm-f0000a09aa", "at": Self.iso(1), "text": "Which tile colour?", "via": "chat",
                                       "answer": ["text": "Grey or sand for the patio tiles?", "at": Self.iso(0)]]],
                         "options": [["id": "grey", "label": "Grey"], ["id": "sand", "label": "Sand"]],
-                        "changedAt": Self.iso(0),
+                        "changedAt": Self.iso(-1),
                         "createdAt": Self.iso(1), "updatedAt": Self.iso(0), "shown": true, "counted": true])
         }
         out.append(["id": Self.working, "title": "Garden lights", "state": "working",
@@ -240,7 +242,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         XCTAssertFalse(try moment().has("org.threads.feedDot"), "the dot stayed at the very top")
         shot(app, "9-back-at-top")
 
-        // Needs you comes up above them all: at the very top it is in his sight, never above it.
+        // A decision, the newest, comes up above them all: at the very top it is in his sight, never above it.
         state.add(Self.needsHim)
         XCTAssertTrue(tellUntil { self.above(Self.needsHim, Self.later) && self.inSight(app, Self.needsHim) }, "the card for him is not in sight at the very top")
         XCTAssertFalse(try moment().has("org.threads.feedTopDot"), "a dot at the very top")
@@ -258,7 +260,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         } == true }, "the card with the newest words (the gate hinge) is not first")
 
         // The group's head in view, its first card under it: where a new card's place is.
-        let head = app.descendants(matching: .any)["org.threads.group.read"].firstMatch
+        let head = app.descendants(matching: .any)["org.threads.group.needs"].firstMatch
         XCTAssertTrue(scrollList(app, head, band: { listBand(app) }) { distanceIntoBand($0, listBand(app)) }, "the group's head is not in sight")
         try nudgeDown(app)
         let before = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
@@ -269,8 +271,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
         XCTAssertTrue(tellUntil { dot.exists }, "no dot where the new card waits")
         let rest = try moment()
         XCTAssertFalse(rest.has("org.thread.\(Self.entering)"), "the new card pushed in over what he sees")
-        let numbers = rest.label("org.threads.group.read").split { !$0.isNumber }
-        XCTAssertEqual(numbers, ["7"], "the head does not count the waiting card: \(rest.label("org.threads.group.read"))")
+        let numbers = rest.label("org.threads.group.needs").split { !$0.isNumber }
+        XCTAssertEqual(numbers, ["7"], "the head does not count the waiting card: \(rest.label("org.threads.group.needs"))")
         XCTAssertEqual(dot.label, "Show new card")
         XCTAssertEqual(try XCTUnwrap(rest.top(Self.first)), before, accuracy: 1, "the card he sees moved while the new one waits")
         shot(app, "2-dot-waiting")
@@ -302,16 +304,18 @@ final class ThreadsFeedStableUITests: XCTestCase {
         self.app = app
         XCTAssertTrue(app.descendants(matching: .any)["org.thread.\(Self.first)"].waitForExistence(timeout: 45), "no card for the gate hinge")
         XCTAssertNotNil(settledTop(Self.first), "the gate hinge never came to rest")
-        try nudgeDown(app)
-        // Where the gate hinge rests once the opening scroll has settled (two reads alike).
-        let held = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
+        // Past the newest card: the top of the group, where a new card goes, is above what he sees.
+        for _ in 0..<4 where inSight(app, Self.first) { app.swipeUp(velocity: .slow); _ = settledTop(Self.lamp) }
+        XCTAssertFalse(inSight(app, Self.first), "the list did not scroll past its newest card")
+        let seen = try XCTUnwrap(([Self.lamp] + (2...4).map { "th-f0000b0\($0)" }).first { inSight(app, $0) }, "no older card in sight")
+        let held = try XCTUnwrap(settledTop(seen), "the card he sees never came to rest")
         shot(app, "4-before-needs")
 
-        // A card for him enters Needs you, above every card he sees (the group did not exist yet).
+        // A decision enters Needs you, newest first: above every card he sees.
         state.add(Self.needsHim)
         let top = app.descendants(matching: .any)["org.threads.feedTopDot"].firstMatch
         XCTAssertTrue(tellUntil { top.exists }, "no dot at the list's top for the card that came in above")
-        let still = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest after the card came in")
+        let still = try XCTUnwrap(settledTop(seen), "the card he sees never came to rest after the card came in")
         XCTAssertEqual(still, held, accuracy: 1, "the card he sees was pushed down by the card above it")
         XCTAssertEqual(top.label, "Go to new card")
         shot(app, "5-held-still-top-dot")

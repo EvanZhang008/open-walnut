@@ -234,12 +234,12 @@ final class ThreadsBoxInputUITests: XCTestCase {
         let newField = element(app, "org.thread.boxFollowUp.\(Self.boxed).tm-e1f000.input")
         XCTAssertTrue(newField.waitForExistence(timeout: 8), "his new question has no live box with its own field")
         XCTAssertTrue(poll { self.hasFocus(newField) }, "the focus did not go to his new question's field")
-        // The server made it the node's turn: the card still stands in To review, Working has nothing.
+        // The server made it the node's turn: the card still stands in Needs you, Working has nothing.
         let held = try moment()
         XCTAssertEqual(held.pills, ["Followed up"], "the card greyed whole as the list read the server's move")
-        let readHead = try XCTUnwrap(held.root.first(id: "org.threads.group.read"), "the card left To review at his words")
+        let readHead = try XCTUnwrap(held.root.first(id: "org.threads.group.needs"), "the card left Needs you at his words")
         let card = try XCTUnwrap(held.card)
-        XCTAssertGreaterThan(card.frame.minY, readHead.frame.minY, "the card is not under To review's head")
+        XCTAssertGreaterThan(card.frame.minY, readHead.frame.minY, "the card is not under Needs you's head")
         XCTAssertNil(held.root.first(id: "org.threads.fold.working"), "the card went to Working before the timer")
         XCTAssertNil(held.root.first(id: "org.threads.fold.waiting"), "the card went to Waiting before the timer")
         XCTAssertFalse(held.root.allNodes.contains { $0.label.contains("Moved to") }, "a notice says the card moved while it stands in its place")

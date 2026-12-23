@@ -44,7 +44,7 @@ enum OrgThreadApprovalsModel {
         return out
     }
 
-    /// Each waiting approval whose card is in Needs you, To review or Pending triage, to that group's
+    /// Each waiting approval whose card is in Needs you (Done) or Pending triage, to that group's
     /// id (`OrgThreadGroupFolds`): since 2026-12-06 he can fold those too, and the group opens once
     /// for it, as a fold does (the web's threadsToReveal covers every card). Pure.
     static func groups(_ sections: OrgThreadModel.Sections, all: [OrgThread], approvals: [Approval], now: Date,

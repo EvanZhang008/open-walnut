@@ -3,7 +3,7 @@ import XCTest
 
 /// Holding words he can read get their own Acknowledge on the phone (experiment threads_holding_ack,
 /// `OrgHoldingAck`), as the server and the web read them (swift-holdack-1207.md rules 1 to 8).
-/// 2026-12-08, the user, paraphrased: whatever he is asked to do has a button. A box of a card in For your information with words of the node on it he has not
+/// 2026-12-08, the user, paraphrased: whatever he is asked to do has a button. A box of a card in Needs you with words of the node on it he has not
 /// read draws its Acknowledge, never "No answer yet" with nothing to press.
 final class OrgHoldingAckTests: XCTestCase {
     private static let now = WalnutTask.parseISO("2026-12-08T09:00:00Z")!

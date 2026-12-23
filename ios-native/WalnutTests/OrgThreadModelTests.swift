@@ -400,16 +400,22 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(folded, [.working, .waiting, .known, .finished, .done, .archived])
         XCTAssertEqual(OrgThreadModel.openGroups + folded, OrgThreadModel.Group.allCases, "each group open or folded, once, in order")
         // The open cards go under their head: Needs you first, the rest under Done, each in its own order.
-        let open = OrgThreadModel.sections([
-            try t("th-000041", state: "answered", updated: "2026-11-04T11:00:00Z"),
-            try t("th-000042", state: "needs", updated: "2026-11-04T10:30:00Z"),
-            try t("th-000043", state: "answered", updated: "2026-11-04T10:00:00Z", messages: answeredOnce),
-            try t("th-000044", state: "needs", updated: "2026-11-04T09:30:00Z"),
-        ], now: Self.now).open
-        XCTAssertEqual(OrgThreadModel.openCards(.needs, open, now: Self.now).map(\.id), ["th-000042", "th-000044"])
-        XCTAssertEqual(OrgThreadModel.openCards(.read, open, now: Self.now).map(\.id),
+        let list = [
+            try t("th-000041", state: "answered", updated: "2026-11-04T11:00:00Z", extra: #","changedAt":"2026-11-04T11:00:00Z"#),
+            try t("th-000042", state: "needs", updated: "2026-11-04T10:30:00Z", extra: #","changedAt":"2026-11-04T10:30:00Z"#),
+            try t("th-000043", state: "answered", updated: "2026-11-04T10:00:00Z", messages: answeredOnce, extra: #","changedAt":"2026-11-04T10:00:00Z"#),
+            try t("th-000044", state: "needs", updated: "2026-11-04T09:30:00Z", extra: #","changedAt":"2026-11-04T09:30:00Z"#),
+        ]
+        let s = OrgThreadModel.sections(list, now: Self.now), open = s.open
+        XCTAssertEqual(OrgThreadModel.openCards(.needs, in: s, now: Self.now).map(\.id), ["th-000042", "th-000044"])
+        XCTAssertEqual(OrgThreadModel.openCards(.read, in: s, now: Self.now).map(\.id),
                        open.map(\.id).filter { !["th-000042", "th-000044"].contains($0) })
-        for g in folded { XCTAssertTrue(OrgThreadModel.openCards(g, open, now: Self.now).isEmpty, "\(g): folded, no open card") }
+        for g in folded { XCTAssertTrue(OrgThreadModel.openCards(g, in: s, now: Self.now).isEmpty, "\(g): folded, no open card") }
+        // With the finished kind's own group: one group for him, newest first, a decision and a read
+        // side by side (2026-12-23, the user); a card keeps its place when it goes from one to the other.
+        let one = OrgThreadModel.sections(list, now: Self.now, doneKinds: .init(counts: true, group: true))
+        XCTAssertEqual(OrgThreadModel.openCards(.needs, in: one, now: Self.now).map(\.id), ["th-000041", "th-000042", "th-000043", "th-000044"])
+        for g in OrgThreadModel.Group.allCases where g != .needs { XCTAssertTrue(OrgThreadModel.openCards(g, in: one, now: Self.now).isEmpty, "\(g)") }
     }
 
     /// Every shape of thread is in exactly one group, and its card reads that group's word where the
@@ -468,8 +474,8 @@ final class OrgThreadModelTests: XCTestCase {
         let ran = try t("l", state: "needs", extra: #","shown":true,"snoozed":{"until":"2026-11-04T11:00:00Z","at":"2026-11-04T09:00:00Z"}"# + g("waiting"))
         let s = OrgThreadModel.sections([below, ran], now: Self.now)
         XCTAssertEqual(s.waiting.map(\.id), ["k"])
-        XCTAssertEqual(OrgThreadModel.openCards(.needs, s.open, now: Self.now).map(\.id), ["l"])
-        XCTAssertTrue(OrgThreadModel.openCards(.read, s.open, now: Self.now).isEmpty)
+        XCTAssertEqual(OrgThreadModel.openCards(.needs, in: s, now: Self.now).map(\.id), ["l"])
+        XCTAssertTrue(OrgThreadModel.openCards(.read, in: s, now: Self.now).isEmpty)
         // A finished result is drawn inside Done; his own move drops the server's word at once.
         let finished = try t("i", state: "answered", extra: #","shown":false,"group":"finished""#)
         XCTAssertTrue(OrgThreadModel.inView(finished, shared: [], now: Self.now))

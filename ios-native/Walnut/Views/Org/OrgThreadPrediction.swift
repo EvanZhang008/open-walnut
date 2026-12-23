@@ -117,8 +117,8 @@ extension OrgThreadModel {
     }
 
     /// Whether it still needs him, as the server says it: his to decide or to read by the status it serves
-    /// (`status5`, the web's one count, core/org/thread-sweep.ts `needs`), so the Threads tab and the heads
-    /// of Needs you and For your information say one number; before statuses were served, its `counted`. Pure.
+    /// (`status5`, the web's one count, core/org/thread-sweep.ts `needs`), so the Threads tab and the head
+    /// of Needs you say one number; before statuses were served, its `counted`. Pure.
     static func needsHim(_ t: OrgThread) -> Bool? {
         guard t.status5?.boxes != nil, let status = t.status5?.thread else { return t.counted }
         return status == "decide" || status == "read"

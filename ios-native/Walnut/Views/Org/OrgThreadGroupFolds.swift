@@ -1,14 +1,14 @@
 import Foundation
 
 /// Which groups of his Threads are open, the phone's side of the web's grouping of 2026-12-06 (the
-/// user: "the default is collapse", each group collapsible, Needs you and To review open, the rest,
-/// Pending triage among them, collapsed). Every group folds under its head: Needs you and To review
+/// user: "the default is collapse", each group collapsible, Needs you (and Done) open, the rest,
+/// Pending triage among them, collapsed). Every group folds under its head: Needs you (and Done)
 /// start open, every other one (Watching, the folds of `OrgThreadRevealModel.Fold`, Pending triage,
 /// drawn last) starts folded. His taps are kept (`Kept`); a card brought into view opens its group
 /// for that visit only. A folded head carries the one unread dot while a card inside has news for
 /// him (`hasNews`). Behind the web's switch `threads_fold_by_state` (2026-12-06, the lead: the web's
-/// groups use it too); off, the page as before: Pending triage first, Watching, Needs you and To
-/// review always open, only the folds below them fold. Pure.
+/// groups use it too); off, the page as before: Pending triage first, Watching, Needs you (and
+/// Done) always open, only the folds below them fold. Pure.
 enum OrgThreadGroupFolds {
     static let experimentID = "threads_fold_by_state"
 
@@ -30,16 +30,21 @@ enum OrgThreadGroupFolds {
     static let foldOnlyWhenOn: Set<String> = [needs, read, watching, triage]
 
     /// Open now: opened for this visit, opened by him, or open at first and not folded by him. `on`
-    /// false (the switch off): Needs you, To review, Watching and Pending triage are always open.
-    static func isOpen(_ id: String, kept: Kept, visit: Set<String>, on: Bool = true) -> Bool {
+    /// false (the switch off): Needs you (and Done), Watching and Pending triage are always open.
+    /// `oneForHim`: Needs you holds the results to read too (`OrgThreadModel.Sections`). A fold he kept
+    /// while they were two groups spoke for one of them, so it folds the one only when both were folded.
+    static func isOpen(_ id: String, kept: Kept, visit: Set<String>, on: Bool = true, oneForHim: Bool = false) -> Bool {
         if !on && foldOnlyWhenOn.contains(id) { return true }
-        return visit.contains(id) || kept.opened.contains(id) || (on && openAtFirst.contains(id) && !kept.closed.contains(id))
+        let folded = kept.closed.contains(id) && !(oneForHim && id == needs && !kept.closed.contains(read))
+        return visit.contains(id) || kept.opened.contains(id) || (on && openAtFirst.contains(id) && !folded)
     }
 
     /// His tap: the group opens or folds, and that is what is kept.
-    static func set(_ id: String, open: Bool, kept: Kept) -> Kept {
+    static func set(_ id: String, open: Bool, kept: Kept, oneForHim: Bool = false) -> Kept {
         var k = kept
-        if open { k.opened.insert(id); k.closed.remove(id) } else { k.opened.remove(id); k.closed.insert(id) }
+        for id in oneForHim && id == needs ? [needs, read] : [id] {
+            if open { k.opened.insert(id); k.closed.remove(id) } else { k.opened.remove(id); k.closed.insert(id) }
+        }
         return k
     }
 
@@ -54,11 +59,11 @@ enum OrgThreadGroupFolds {
         return replyIsCard && t.closed == nil && OrgThreadEntries.descriptionUnread(t)
     }
 
-    /// The group a card on the open part of the page is drawn in (Pending triage, Needs you, To
-    /// review), so bringing it into view opens that group. Nil: in a fold, or not on the page. Pure.
+    /// The group a card on the open part of the page is drawn in (Pending triage, Needs
+    /// you, Done), so bringing it into view opens that group. Nil: in a fold, or not on the page. Pure.
     static func openGroupOf(_ id: String, sections: OrgThreadModel.Sections, now: Date) -> String? {
         if sections.triage.contains(where: { $0.id == id }) { return triage }
-        for g in OrgThreadModel.openGroups where OrgThreadModel.openCards(g, sections.open, now: now).contains(where: { $0.id == id }) {
+        for g in OrgThreadModel.openGroups where OrgThreadModel.openCards(g, in: sections, now: now).contains(where: { $0.id == id }) {
             return g.rawValue
         }
         return nil

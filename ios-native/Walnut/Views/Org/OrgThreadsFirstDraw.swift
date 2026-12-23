@@ -104,9 +104,9 @@ struct OrgThreadsFirstDraw: Equatable {
 
 extension OrgThreadGroupFolds {
     /// The page's groups top to bottom, one list for every place that walks them (the stack, the
-    /// feed keeper, the first draw), so they never disagree. The switch on: Needs you, To review,
+    /// feed keeper, the first draw), so they never disagree. The switch on: Needs you (and Done),
     /// Watching, the folds, Pending triage last (2026-12-06). Off: Pending triage, Watching, Needs
-    /// you, To review, the folds.
+    /// you (and Done), the folds.
     static func drawOrder(on: Bool) -> [String] {
         let folds = OrgThreadRevealModel.Fold.allCases.map(\.rawValue)
         return on ? [needs, read, watching] + folds + [triage] : [triage, watching, needs, read] + folds

@@ -346,17 +346,13 @@ final class ThreadsListPerfUITests: XCTestCase {
         try startFixture()
         let app = try launch()
         let first = element(app, "org.thread.\(Self.firstDecision)")
-        let review = element(app, "org.thread.\(Self.id(4))")
 
         // The push left the list on the first decision, under its head: back to the top first.
         let needs = element(app, "org.threads.group.needs")
-        let read = element(app, "org.threads.group.read")
         XCTAssertTrue(needs.waitForExistence(timeout: 5), "no Needs you head")
         for _ in 0..<2 { fling(app, up: false) }
-        // Needs you folds its four decisions, To review (right under it then) its 28 cards; both open again.
+        // Needs you folds every card for him, its decisions and its results to read; then it opens again.
         tapHead(app, needs, first, shows: false, "fold Needs you")
-        tapHead(app, read, review, shows: false, "fold To review")
-        tapHead(app, read, review, shows: true, "open To review")
         tapHead(app, needs, first, shows: true, "open Needs you")
 
         // Two Acknowledge keys in sight: each greys its box where it is.

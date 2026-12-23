@@ -3,7 +3,7 @@ import XCTest
 
 /// The web's Threads parity on the phone: the finished kind of thread in its own folded Done
 /// (experiments threads_close_settled and threads_done_group, `OrgThreadDoneKind`), Done reading
-/// "To review" beside it, and the card's "Acknowledge all · N" (`ack_answers`). Each rule is the
+/// "Need you to read" beside it, and the card's "Acknowledge all · N" (`ack_answers`). Each rule is the
 /// server's or the web's (thread-done-kind.ts, thread-groups.ts drawnGroups and groupLabel,
 /// thread-badge.ts, OrgThreads.tsx ackPatch); both switches off, every thread reads as before.
 final class OrgThreadDoneKindTests: XCTestCase {
@@ -83,7 +83,7 @@ final class OrgThreadDoneKindTests: XCTestCase {
     func testSettledAloneDrawsTheDoneThreadUnderDone() throws {
         let s = OrgThreadModel.sections([try toReview(), try finished()], now: Self.now, doneKinds: Self.settled)
         XCTAssertEqual(s.open.map(\.id), ["th-r", "th-d"])
-        XCTAssertEqual(OrgThreadModel.openCards(.read, s.open, now: Self.now).map(\.id), ["th-r", "th-d"])
+        XCTAssertEqual(OrgThreadModel.openCards(.read, in: s, now: Self.now).map(\.id), ["th-r", "th-d"])
         XCTAssertTrue(s.finished.isEmpty)
         XCTAssertTrue(s.waiting.isEmpty)
         XCTAssertEqual(OrgThreadModel.group(try finished(), inView: true, now: Self.now, doneKinds: Self.settled), .finished)
@@ -92,16 +92,21 @@ final class OrgThreadDoneKindTests: XCTestCase {
         XCTAssertFalse(OrgThreadModel.countedForHim(try finished(), shared: [], now: Self.now))
     }
 
-    /// Both on: the done thread has its own fold above Closed, and Done reads "For your information".
+    /// Both on: the done thread has its own fold above Closed, and Done reads "Need you to read".
     func testBothOnGiveTheDoneFoldAndToReview() throws {
         let s = OrgThreadModel.sections([try toReview(), try finished()], now: Self.now, doneKinds: Self.both)
         XCTAssertEqual(s.open.map(\.id), ["th-r"])
         XCTAssertEqual(s.finished.map(\.id), ["th-d"])
+        XCTAssertEqual(OrgThreadModel.openCards(.needs, in: s, now: Self.now).map(\.id), ["th-r"], "a result to read is in Needs you")
+        XCTAssertTrue(OrgThreadModel.openCards(.read, in: s, now: Self.now).isEmpty, "no second group for him")
         XCTAssertEqual(OrgThreadRevealModel.Fold.finished.threads(in: s).map(\.id), ["th-d"])
         XCTAssertEqual(OrgThreadRevealModel.Fold.finished.group.label(Self.both), "Done")
-        XCTAssertEqual(OrgThreadModel.Group.read.label(Self.both), "For your information")
-        XCTAssertEqual(OrgThreadTriage.tagLabel(try toReview(), inView: true, now: Self.now, doneKinds: Self.both), "For your information")
+        XCTAssertEqual(OrgThreadModel.Group.read.label(Self.both), "Need you to read")
+        XCTAssertEqual(OrgThreadTriage.tagLabel(try toReview(), inView: true, now: Self.now, doneKinds: Self.both), "Need you to read")
         XCTAssertEqual(OrgThreadTriage.tagLabel(try finished(), inView: true, now: Self.now, doneKinds: Self.both), "Done")
+        // In the one group each card says which it asks: a decision or a read.
+        let ask = try thread("th-a", state: "needs", messages: "[]")
+        XCTAssertEqual(OrgThreadTriage.tagLabel(ask, inView: true, now: Self.now, doneKinds: Self.both), "Need you to decide")
         // Folded below Acknowledged and above Closed, as the web orders FOLDED_GROUPS.
         let folds = OrgThreadRevealModel.Fold.allCases.map(\.rawValue)
         XCTAssertEqual(Array(folds[folds.firstIndex(of: "known")!...folds.firstIndex(of: "closed")!]), ["known", "finished", "closed"])
@@ -197,13 +202,13 @@ final class OrgThreadDoneKindTests: XCTestCase {
         XCTAssertEqual(OrgThreadModel.sections([worded], now: Self.now, doneKinds: Self.off).open.map(\.id), ["th-w"])
     }
 
-    /// A card whose question still has only holding words reads "For your information", switches or not (web thread-badge.ts owesAnswer).
+    /// A card whose question still has only holding words reads "Need you to read", switches or not (web thread-badge.ts owesAnswer).
     func testACardThatOwesAnAnswerReadsToReview() throws {
         let messages = "[" + msg("tm-1", "2026-12-04T09:00:00Z", answer: ("a1", "2026-12-04T09:05:00Z")) + ","
             + msg("tm-2", "2026-12-04T09:30:00Z", answer: ("On it", "2026-12-04T09:31:00Z"), readsNothing: true, interim: true) + "]"
         let owes = try thread("th-o", messages: messages, extra: #","shown":true"#)
         XCTAssertTrue(OrgThreadDoneKind.owesAnswer(owes))
-        XCTAssertEqual(OrgThreadTriage.tagLabel(owes, inView: true, now: Self.now, doneKinds: Self.off), "For your information")
+        XCTAssertEqual(OrgThreadTriage.tagLabel(owes, inView: true, now: Self.now, doneKinds: Self.off), "Need you to read")
         XCTAssertFalse(OrgThreadDoneKind.owesAnswer(try toReview()))
     }
 

@@ -196,7 +196,7 @@ final class ThreadsAckStayBoxesUITests: XCTestCase {
             guard let c = card else { return false }
             return c.allNodes.contains { n in n.identifier.hasPrefix("org.thread.box.") && n.first(id: "org.thread.acked") != nil }
         }
-        var acked: String? { root.first(id: "org.threads.group.read")?.label }
+        var acked: String? { root.first(id: "org.threads.group.needs")?.label }
     }
     private func moment() throws -> Moment { Moment(root: try XCTUnwrap(app).snapshot()) }
 

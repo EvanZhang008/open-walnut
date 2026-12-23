@@ -178,7 +178,7 @@ final class ThreadsHoldingAckUITests: XCTestCase {
         }, "the short hand-off has no Acknowledge, or says No answer yet")
         let rest = try moment()
         XCTAssertTrue(rest.feet.contains { $0.hasPrefix("Still working") }, "the box's last line is not Still working: \(rest.feet)")
-        XCTAssertNotNil(rest.root.first(id: "org.threads.group.read"), "the card is not under For your information")
+        XCTAssertNotNil(rest.root.first(id: "org.threads.group.needs"), "the card is not under Needs you")
         shot(app, "1-holding-words-with-acknowledge")
 
         // His Acknowledge reads that box: `ack_answers` naming his message and the words' time.
@@ -195,12 +195,12 @@ final class ThreadsHoldingAckUITests: XCTestCase {
 
         // The question still owed: no Acknowledge left, and the card goes back with its work.
         XCTAssertTrue(poll { (try? self.moment()).map { $0.keys <= 0 } == true }, "the read box still draws its Acknowledge")
-        // Working starts folded: the card leaves For your information for its head, the pump card stays.
+        // Working starts folded: the card leaves Needs you for its head, the pump card stays.
         XCTAssertTrue(poll {
             guard let m = try? self.moment() else { return false }
             return m.card == nil && m.root.first(id: "org.threads.fold.working") != nil
                 && m.root.first(id: "org.thread.\(Self.handed)") != nil
-        }, "the read card stayed in For your information, or the pump card left with it")
+        }, "the read card stayed in Needs you, or the pump card left with it")
         shot(app, "2-read-back-with-its-work")
     }
 }

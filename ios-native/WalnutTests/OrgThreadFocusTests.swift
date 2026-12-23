@@ -249,7 +249,7 @@ final class OrgThreadFocusTests: XCTestCase {
         // Never "Done" beside it, whatever switches are on, nor when the node said done on it.
         let done = try thread("th-000001", state: "answered", extra: held + #","doneAt":"2026-12-22T19:00:00Z""#)
         for kinds in [OrgThreadDoneKind.Switches.off, .init(counts: true, group: false), .init(counts: true, group: true)] {
-            for x in [t, done] { XCTAssertEqual(OrgThreadTriage.tagLabel(x, inView: true, now: t0, doneKinds: kinds), OrgThreadDoneKind.forInfoLabel) }
+            for x in [t, done] { XCTAssertEqual(OrgThreadTriage.tagLabel(x, inView: true, now: t0, doneKinds: kinds), OrgThreadDoneKind.toReadLabel) }
         }
         // The page kept for the next open says the same.
         XCTAssertTrue(OrgThreadModel.undecided(try JSONDecoder().decode(OrgThread.self, from: JSONEncoder().encode(t))))

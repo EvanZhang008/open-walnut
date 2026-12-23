@@ -3,7 +3,7 @@ import Foundation
 /// The two kinds of finished thread, the phone's side of the server's `src/core/org/thread-done-kind.ts`
 /// (pure; pinned in `OrgThreadDoneKindTests`):
 ///
-///   answered  the result is in and he has something to read or verify: Done, or "For your information" once
+///   answered  the result is in and he has something to read or verify: Done, or "Need you to read" once
 ///             the finished kind has a group of its own;
 ///   done      finished, nothing for him to look at: the node's status line said done (`doneAt`),
 ///             stored as answered. With `threads_close_settled` on it counts for nothing and is drawn
@@ -17,17 +17,15 @@ enum OrgThreadDoneKind {
     static let closeSettledID = "threads_close_settled"
     static let doneGroupID = "threads_done_group"
 
-    /// Done's word once the finished kind has a group of its own: the result is his to review
-    /// (server thread-groups.ts TO_REVIEW_LABEL).
-    /// The word for what he has to read or verify (server thread-group-label.ts FOR_INFO_LABEL; it read
-    /// "To review" till 2026-12-07, when the user asked to rename it For your information).
-    static let forInfoLabel = "For your information"
+    /// The word on a card with something to read or verify, the status word itself: the one group
+    /// that holds it is Needs you (2026-12-23, the user; it read For your information till then).
+    static let toReadLabel = OrgKeysBelow.Status.read.word
 
     /// The finished kind's switches as the server's `doneKindCounts` and `doneGroupShown` read them.
     struct Switches: Equatable {
         /// `threads_close_settled`: a done thread is its own kind, out of every count.
         var counts = false
-        /// `threads_done_group`: the look, its folded group and Done's tag reading "For your information".
+        /// `threads_done_group`: the look, its folded group and Done's tag reading "Need you to read".
         var group = false
 
         static let off = Switches()
@@ -42,7 +40,7 @@ enum OrgThreadDoneKind {
             self.init(counts: isOn(OrgThreadDoneKind.closeSettledID), group: isOn(OrgThreadDoneKind.doneGroupID))
         }
 
-        /// The finished kind is drawn in its own folded group, and Done reads "For your information" (doneGroupShown).
+        /// The finished kind is drawn in its own folded group, and Done reads "Need you to read" (doneGroupShown).
         var groupShown: Bool { counts && group }
     }
 
@@ -74,7 +72,7 @@ enum OrgThreadDoneKind {
     }
 
     /// The card still owes him an answer: a question of his there holds only holding words. Such a
-    /// card never reads finished: drawn in Done it reads "For your information" (server owesAnswer, web thread-badge.ts).
+    /// card never reads finished: drawn in Done it reads "Need you to read" (server owesAnswer, web thread-badge.ts).
     static func owesAnswer(_ t: OrgThread) -> Bool {
         t.messages.contains { $0.answer?.interim == true }
     }

@@ -44,6 +44,10 @@ enum OrgThreadModel {
         var archived: [OrgThread] = []
         /// Waiting / Snoozed as one list drawn in the order this visit drew it (threads_feed_stable).
         var waitingFold: [OrgThread]? = nil
+        /// Every open card is in Needs you, to decide or to read, so none changes place when the one
+        /// becomes the other (2026-12-23, the user: whatever needs him, a read too, is Needs you).
+        /// Off while the finished kind has no group of its own: then Done holds cards that ask nothing.
+        var oneForHim = false
     }
 
     // MARK: - Exchanges
@@ -302,7 +306,7 @@ enum OrgThreadModel {
         OrgThreadsPerf.count(.sections)
         let shared = shared ?? sharedAnswers(threads)
         let threads = OrgThreadFeed.newestFirst(threads)
-        var s = Sections()
+        var s = Sections(oneForHim: doneKinds.groupShown)
         // On his cards unless the server drew it in Working or Waiting (a thread of a task below
         // whose reply is on its way is sent shown, yet waits): those fold with the rest.
         let shown = threads.filter { t in
@@ -362,10 +366,10 @@ enum OrgThreadModel {
             }
         }
 
-        /// The word its head and its cards' tag read now (server groupLabel): Done reads "For your information"
-        /// beside the finished kind's own folded Done.
+        /// The word its cards' tag reads now: a result to read says so beside the finished kind's own
+        /// folded Done (its cards stand in Needs you, `Sections.oneForHim`).
         func label(_ doneKinds: OrgThreadDoneKind.Switches) -> String {
-            self == .read && doneKinds.groupShown ? OrgThreadDoneKind.forInfoLabel : label
+            self == .read && doneKinds.groupShown ? OrgThreadDoneKind.toReadLabel : label
         }
     }
 
@@ -446,9 +450,11 @@ enum OrgThreadModel {
     /// fold too, on his tap (`OrgThreadGroupFolds`).
     static let openGroups: [Group] = [.needs, .read]
 
-    /// The open cards drawn under `g`, keeping their own order: Needs you's, then the rest under
-    /// Done (one listed for another reason with them); none under any other group.
-    static func openCards(_ g: Group, _ open: [OrgThread], now: Date) -> [OrgThread] {
+    /// The open cards drawn under `g`, keeping their own order: all under Needs you (`oneForHim`), else
+    /// Needs you's, then the rest under Done; none under any other group.
+    static func openCards(_ g: Group, in s: Sections, now: Date) -> [OrgThread] {
+        let open = s.open
+        if s.oneForHim { return g == .needs ? open : [] }
         // The finished kind is under Done here when it has no fold of its own (`sections` takes it out otherwise).
         switch g {
         case .needs: return open.filter { group($0, inView: true, now: now) == .needs }

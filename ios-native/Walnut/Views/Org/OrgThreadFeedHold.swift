@@ -109,7 +109,7 @@ final class OrgThreadFeedHold {
     func dot(underHead key: String) -> OrgThreadFeed.Dot? {
         dots.first { $0.place.section == key && $0.place.after == nil && $0.place.before == nil && rows[Self.headKey(key)] != nil }
     }
-    /// The dots of sections none of whose rows is drawn (Needs you or To review empty till now): each
+    /// The dots of sections none of whose rows is drawn (Needs you (or Done) empty till now): each
     /// at the height its section will start, in the content's space (web FeedDots' root layer).
     var layerDots: [(dot: OrgThreadFeed.Dot, y: CGFloat)] {
         dots.compactMap { d in

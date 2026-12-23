@@ -2,7 +2,7 @@ import XCTest
 
 /// The phone's Threads match the web's three ways (experiments threads_close_settled and
 /// threads_done_group, and threads_reply_is_card): a result he still has to look at reads
-/// "To review" under its head of the same word; a thread its agent marked done waits in its own
+/// "Need you to read" under Needs you, the one group for him; a thread its agent marked done waits in its own
 /// Done fold, folded until he opens it; and a card that draws several answers reads them all at
 /// once with "Acknowledge all · N", written as one `ack_answers` naming each answer as drawn.
 ///
@@ -101,7 +101,7 @@ final class ThreadsDoneGroupUITests: XCTestCase {
                     "threads_modes": true, "threads_close_settled": true, "threads_done_group": true,
                     // Every switch `OrgThreadEntries.inForce` needs.
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
-                    // Every group folds, Needs you and To review open at first (OrgThreadGroupFolds).
+                    // Every group folds, Needs you open at first (OrgThreadGroupFolds).
                     "threads_fold_by_state": true,
                 ]]])
             case ("GET", "/api/v1/tasks"):
@@ -154,9 +154,9 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         return scrollList(app, el, band: band) { distanceIntoBand($0, band()) } && el.isHittable
     }
 
-    /// A run that stopped mid-test may have kept To review folded on this simulator: open it first.
+    /// A run that stopped mid-test may have kept Needs you folded on this simulator: open it first.
     private func openToReview(_ app: XCUIApplication) {
-        let head = element(app, "org.threads.group.read")
+        let head = element(app, "org.threads.group.needs")
         guard head.waitForExistence(timeout: 45), head.value as? String == "Hidden" else { return }
         head.tap()
     }
@@ -177,13 +177,14 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         let review = element(app, "org.thread.\(Self.reviewID)")
         XCTAssertTrue(review.waitForExistence(timeout: 45), "no card for the result to review")
 
-        // 1. Done reads "To review" beside the finished kind's own Done: its head and its card's tag.
-        let head = element(app, "org.threads.group.read")
+        // 1. A result to read is in Needs you, the one group for him, and its card says it is to read.
+        let head = element(app, "org.threads.group.needs")
         XCTAssertTrue(head.exists, "no head over the results for him")
-        XCTAssertTrue(head.label.hasPrefix(OrgWord.forInfo), "the head reads \(head.label)")
-        let tag = review.descendants(matching: .any).matching(NSPredicate(format: "label == %@", OrgWord.forInfo)).firstMatch
-        XCTAssertTrue(tag.exists, "the result's card does not read To review")
-        shot(app, "1-to-review")
+        XCTAssertTrue(head.label.hasPrefix(OrgWord.needs), "the head reads \(head.label)")
+        let tag = review.descendants(matching: .any).matching(NSPredicate(format: "label == %@", OrgWord.toRead)).firstMatch
+        XCTAssertTrue(tag.exists, "the result's card does not say it is to read")
+        XCTAssertFalse(element(app, "org.threads.group.read").exists, "a second group for him")
+        shot(app, "1-needs-you")
 
         // 2. The done thread waits in its own Done fold, folded until he opens it.
         let fold = element(app, "org.threads.fold.finished")
@@ -217,7 +218,7 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         XCTAssertEqual(items, zip(Self.pairQuestions, Self.pairAnswerAts).map { ["id": $0, "at": $1] })
     }
 
-    /// Every group folds under its head (2026-12-06, the user: every group must collapse): To review
+    /// Every group folds under its head (2026-12-06, the user: every group must collapse): Needs you
     /// starts open; a tap folds it, its cards go and its head carries the one unread dot (its name
     /// says "unread") while a card inside has news for him; the choice is kept over a relaunch; a
     /// tap opens it again. The Done fold below starts folded.
@@ -227,9 +228,9 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         openToReview(app)
         let review = element(app, "org.thread.\(Self.reviewID)")
         XCTAssertTrue(review.waitForExistence(timeout: 45), "no card for the result to review")
-        let head = element(app, "org.threads.group.read")
+        let head = element(app, "org.threads.group.needs")
         XCTAssertTrue(head.exists, "no head over the results for him")
-        XCTAssertEqual(head.value as? String, "Shown", "To review is not open at first")
+        XCTAssertEqual(head.value as? String, "Shown", "Needs you is not open at first")
         XCTAssertFalse(head.label.contains("unread"), "an open head says unread: \(head.label)")
         let fold = element(app, "org.threads.fold.finished")
         XCTAssertTrue(bringIntoSight(app, fold), "the Done fold is not in sight")
@@ -238,33 +239,34 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         XCTAssertFalse(fold.label.contains("unread"), "the Done fold says unread for a card that is not his: \(fold.label)")
         shot(app, "g1-open-at-first")
 
-        XCTAssertTrue(bringIntoSight(app, head), "the To review head is not in sight")
+        XCTAssertTrue(bringIntoSight(app, head), "the Needs you head is not in sight")
         head.tap()
-        XCTAssertTrue(review.waitForNonExistence(timeout: 5), "To review did not fold")
+        XCTAssertTrue(review.waitForNonExistence(timeout: 5), "Needs you did not fold")
         XCTAssertFalse(element(app, "org.thread.\(Self.pairID)").exists, "a card of the folded group is still drawn")
         XCTAssertEqual(head.value as? String, "Hidden")
-        XCTAssertTrue(head.label.hasPrefix("\(OrgWord.forInfo), 2"), "the folded head lost its name or count: \(head.label)")
+        XCTAssertTrue(head.label.hasPrefix("\(OrgWord.needs), 2"), "the folded head lost its name or count: \(head.label)")
         XCTAssertTrue(head.label.hasSuffix(", unread"), "the folded head does not carry the unread dot: \(head.label)")
         shot(app, "g2-folded-with-dot")
 
-        // Kept: a relaunch shows it folded (a push to the Done card: one to a card of To review
-        // would open To review for that visit).
+        // Kept: a relaunch shows it folded (a push to the Done card: one to a card of Needs you
+        // would open Needs you for that visit).
         UITestLaunch.terminate()
         app = try launchPaired(thread: Self.doneID)
-        let again = element(app, "org.threads.group.read")
-        XCTAssertTrue(again.waitForExistence(timeout: 45), "no To review head after the relaunch")
+        let again = element(app, "org.threads.group.needs")
+        XCTAssertTrue(again.waitForExistence(timeout: 45), "no Needs you head after the relaunch")
         XCTAssertEqual(again.value as? String, "Hidden", "his fold was not kept")
         XCTAssertFalse(element(app, "org.thread.\(Self.reviewID)").exists, "the kept fold draws its cards")
 
         // Opened again (and kept so for the next test).
         again.tap()
-        XCTAssertTrue(element(app, "org.thread.\(Self.reviewID)").waitForExistence(timeout: 5), "To review did not open again")
+        XCTAssertTrue(element(app, "org.thread.\(Self.reviewID)").waitForExistence(timeout: 5), "Needs you did not open again")
         XCTAssertEqual(again.value as? String, "Shown")
         shot(app, "g3-open-again")
     }
 }
 
-/// The words the list reads for its groups (OrgThreadDoneKind.forInfoLabel, which a UI test cannot import).
+/// The words the list reads (OrgThreadModel.Group, OrgThreadDoneKind.toReadLabel, which a UI test cannot import).
 enum OrgWord {
-    static let forInfo = "For your information"
+    static let needs = "Needs you"
+    static let toRead = "Need you to read"
 }
