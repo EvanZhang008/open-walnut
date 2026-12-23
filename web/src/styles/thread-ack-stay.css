@@ -179,6 +179,9 @@
 }
 .thread-ack-stay-label.is-start { left: 0; top: 0; transform: none; }
 .thread-ack-stay-label.is-end { right: 0; }
+/* In a row that keeps its reply field it stands on the row's first line, where the key he pressed was, never in the row's
+   middle, which is the field (2026-12-23: his Undo lay under the composer once the card was scrolled away and back). */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-actions > .thread-ack-stay-label.is-start:has(~ .org-thread-follow) { top: 0; transform: none; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .thread-ack-stay-label *:not(.thread-ack-stay-key) { color: inherit !important; }
 
 /* With his Undo (stay-label.tsx StayLabel): the label is a slot placed as the label is, holding the

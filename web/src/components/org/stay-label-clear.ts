@@ -71,12 +71,15 @@ export function seenPart(f: Box, view: Box, cover: Box | null): Box | null {
  * at the list's edge and paints over it, is no field there to stand clear of. Counted whole, it moved the
  * label of a card taller than its list below the field, out of the list's view (2026-12-19,
  * thread-card-ack-all.spec.ts: "Acknowledged" drawn 13 to 47 px under the list's bottom edge after his press).
+ * A field in the label's own row scrolls with it, so it counts whole wherever the list stands: read by what he
+ * sees, a card out of view had no field, the label went back over it and took no press when he scrolled there
+ * (2026-12-23, thread-ack-stays.spec.ts: his Undo under the composer).
  */
 function fieldsIn(host: Element, slot: HTMLElement): Box[] {
   const row = slot.offsetParent;
   const stuck = row && getComputedStyle(row).position === 'sticky' ? row : null;
   return Array.from(host.querySelectorAll(LIVE_FIELD)).filter((f) => !slot.contains(f))
-    .map((f) => seenPart(drawnOf(f), viewOf(f), stuck && !stuck.contains(f) ? boxOf(stuck) : null))
+    .map((f) => (row?.contains(f) ? drawnOf(f) : seenPart(drawnOf(f), viewOf(f), stuck ? boxOf(stuck) : null)))
     .filter((b): b is Box => !!b);
 }
 
@@ -100,7 +103,8 @@ export function clearPlace(e: Box, fields: readonly Box[], room: Box): { top: nu
   ];
   for (const t of tries) {
     const at: Box = { top: t.top, bottom: t.top + h, left: t.left, right: t.left + w };
-    const inside = at.top >= room.top - 0.5 && at.bottom <= room.bottom + 0.5 && at.left >= room.left - 0.5 && at.right <= room.right + 0.5;
+    // One wider than the card's room stands at its left edge: over the field it would take no press at all.
+    const inside = at.top >= room.top - 0.5 && at.bottom <= room.bottom + 0.5 && at.left >= room.left - 0.5 && at.right <= Math.max(room.right, room.left + w) + 0.5;
     if (inside && !fields.some((b) => crosses(at, b))) return t;
   }
   return null;

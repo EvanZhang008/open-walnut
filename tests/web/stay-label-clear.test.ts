@@ -44,6 +44,11 @@ describe('the stay label stands clear of the live field', () => {
     expect([FIELD, other].some((f) => crosses(drawn, f))).toBe(false)
   })
 
+  it('a label wider than the card\'s room still leaves the field: at the room\'s left edge, above it', () => {
+    const room = box(962, 100, 291, 330)
+    expect(clearPlace(box(962, 375, 297, 42), [box(962, 375, 291, 34)], room)).toEqual({ top: 325, left: 962 })
+  })
+
   it('no place clear of the fields inside the card: none (left where it was)', () => {
     expect(clearPlace(LABEL, [box(27, 37, 336, 336)], ROOM)).toBeNull()
   })
