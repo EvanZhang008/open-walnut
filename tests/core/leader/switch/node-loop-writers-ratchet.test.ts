@@ -52,7 +52,11 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   'src/core/human-inbox/letter-threads.ts': [['short', 'syncAllLetterThreads: store writes of letters and threads']],
   'src/core/boards/choice-threads.ts': [['short', 'syncAllChoiceThreads: store writes of Board choices\' threads']],
   'src/core/sign-in-places.ts': [['short', 'readSignInPlaces: reads only']],
-  'src/core/ask-repeat.ts': [['short', 'lookup: reads each node\'s threads for the decisions he answered, a few nodes at a time, reads only (the model is asked after the loop, once)']],
+  'src/core/ask-repeat.ts': [
+    ['short', 'readPlaces: reads each node\'s threads for the decisions he answered and the ones waiting on him, a few nodes at a time, reads only'],
+    ['short', 'lookup: the writer\'s own open asks picked out of that read, in memory (the model is asked after the loop, once)'],
+    ['short', 'openAsksNow: the open asks picked out of that read, in memory (the pass of sessions/standing-asks.ts asks the model, at most JUDGED_PER_PASS calls)'],
+  ],
   'src/core/search/thread-index.ts': [
     ['short', 'syncThreadNodes: reads each named node\'s threads, writes only the thread index'],
     ['short', 'sweepThreadDocs: one sync a group of nodes, a yield between, thread index writes only'],

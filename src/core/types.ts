@@ -1282,6 +1282,9 @@ export interface Task {
   /** Other teams' news on the matter of its open asks already brought in (sessions/matter-news.ts),
    *  one entry per ask. */
   matter_news?: import('./sessions/matter-news.js').MatterNews[] | null;
+  /** Its asks of the user it was told another place asks already (sessions/standing-asks.ts), one
+   *  entry per pair. */
+  standing_asks?: import('./sessions/standing-asks.js').StandingAsk[] | null;
   /** Triggers its session armed to watch its ask of the user or one of its letters
    *  (trigger_create `watches`): the 4-hour re-checks skip what a live one watches
    *  (sessions/recheck-watch.ts). */

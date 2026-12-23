@@ -158,14 +158,23 @@ async function callJudge(input: string, taskId: string): Promise<string> {
  * `gave no answer` (not judged: `timedOut`, else the failure). `newAsk`: the ask with its detail (a report's ask_more, a letter's body, a card's summary).
  */
 export async function sameAskByMeaning(taskId: string, newAsk: string, asks: readonly TreeAsk[]): Promise<TreeAsk | null> {
-  if (!newAsk.trim()) return null;
+  return (await sameAskByMeaningJudged(taskId, newAsk, asks)).hit;
+}
+
+/**
+ * The same, saying whether the model judged at all (`judged`): a pass that reads a pair once
+ * (sessions/standing-asks.ts) reads it again after a timeout, no model or the experiment off.
+ */
+export async function sameAskByMeaningJudged(taskId: string, newAsk: string, asks: readonly TreeAsk[]): Promise<{ hit: TreeAsk | null; judged: boolean }> {
+  const unjudged = { hit: null, judged: false };
+  if (!newAsk.trim()) return unjudged;
   const list = meaningList(asks);
-  if (!list.length) return null;
+  if (!list.length) return unjudged;
   const started = Date.now();
   try {
-    if (!(await meaningCheckOn())) return null;
+    if (!(await meaningCheckOn())) return unjudged;
     const { ambientTestRun } = await import('./test-run.js');
-    if (ambientTestRun()) return null;
+    if (ambientTestRun()) return unjudged;
     const now = Date.now();
     const key = cacheKey(newAsk, list);
     let n = cached(key, now);
@@ -179,14 +188,14 @@ export async function sameAskByMeaning(taskId: string, newAsk: string, asks: rea
       const unread = read === null && (answer ?? '').trim() !== 'NONE';
       log.task.info('same-ask: meaning checked', { taskId, listed: list.length, same: n || null, bytes: Buffer.byteLength(input), ms: Date.now() - now, ...(unread ? { unread: true, answerChars: (answer ?? '').length } : {}) });
     }
-    return n ? { ...list[n - 1]!, byMeaning: true } : null;
+    return { hit: n ? { ...list[n - 1]!, byMeaning: true } : null, judged: true };
   } catch (err) {
     // At info: a day's log must tell "judged another decision" from "not judged" (a timeout, no model). No text of an ask.
     log.task.info('same-ask: meaning check gave no answer, the ask goes', {
       taskId, listed: list.length, timedOut: err instanceof Error && err.name === 'FastCallTimeoutError', ms: Date.now() - started,
       error: (err instanceof Error ? err.message : String(err)).slice(0, NO_ANSWER_ERROR_MAX),
     });
-    return null;
+    return unjudged;
   }
 }
 

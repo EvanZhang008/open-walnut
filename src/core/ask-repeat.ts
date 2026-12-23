@@ -125,6 +125,8 @@ export interface HisAnswer {
   open?: true;
   /** An open card with no question of its own, known by its title: read by the model only. */
   byTitle?: true;
+  /** A task's own question waiting on him: the decision id its report holds, so another decision asked there later is known apart (ask-standing.ts placeKey). */
+  askId?: string;
 }
 
 export type RepeatLevel = 'id' | 'words' | 'alike' | 'meaning';
@@ -199,9 +201,9 @@ export function repeatLevel(ask: AskWords, a: HisAnswer): Exclude<RepeatLevel, '
 }
 
 /** An answer of the last 7 days, or a decision waiting on him for at most OPEN_ASK_MAX_MS; never one dated ahead. */
-function inWindow(a: HisAnswer, nowMs: number): boolean {
+function inWindow(a: HisAnswer, nowMs: number, anyAge = false): boolean {
   const at = Date.parse(a.at);
-  return Number.isFinite(at) && at <= nowMs + 60_000 && nowMs - at <= (a.open ? OPEN_ASK_MAX_MS : ASK_ANSWER_HOLD_MS);
+  return Number.isFinite(at) && at <= nowMs + 60_000 && (anyAge || nowMs - at <= (a.open ? OPEN_ASK_MAX_MS : ASK_ANSWER_HOLD_MS));
 }
 
 /** The answer `ask` repeats, the surest first, then the newest; none older than ASK_ANSWER_HOLD_MS. Pure. */
@@ -217,7 +219,7 @@ export function repeatIn(ask: AskWords, answers: readonly HisAnswer[], nowMs = D
   return best;
 }
 
-type Projects = Record<string, Pick<ProjectRecord, 'source'>>;
+export type Projects = Record<string, Pick<ProjectRecord, 'source'>>;
 
 /** The project of `t` syncs to an outside service (or the task itself came from one). */
 function syncsOut(t: Pick<Task, 'source' | 'project'>, projects: Projects): boolean {
@@ -330,40 +332,74 @@ export async function repeatOf(
   }
 }
 
-async function lookup(writerId: string, opts: { everything?: readonly Task[] }): Promise<Lookup | null> {
-  const [{ taskStoreSnapshot, getStoreProjects }, { threadTaskIds, readThreads }] = await Promise.all([import('./task-manager.js'), import('./org/threads-store.js')]);
-  const everything = opts.everything ?? await taskStoreSnapshot();
-  const byId = new Map(everything.map((t) => [t.id, t] as const));
-  const writer = byId.get(writerId);
-  if (!writer) return null;
-  const projects = await getStoreProjects();
-  if (keptFromProviders(writer, projects)) return null;
+/**
+ * Every decision he answered on a card and every decision waiting on him now, as the thread records
+ * of every node and the store hold them: the one read both the lookup of a write and the pass over
+ * the asks already in front of him (ask-standing.ts) take, so a new kind of place joins both at once.
+ */
+async function readPlaces(everything: readonly Task[]): Promise<HisAnswer[]> {
+  const { threadTaskIds, readThreads } = await import('./org/threads-store.js');
   const nodes = await threadTaskIds();
   const found: HisAnswer[] = [];
-  const own: HisAnswer[] = [];
   // A few nodes at a time: a cold read of every node's file never opens them all at once.
   for (let i = 0; i < nodes.length; i += READ_BATCH) {
     const part = await Promise.all(nodes.slice(i, i + READ_BATCH).map((n) => readThreads(n).then((f) => [...answersOn(n, f.threads), ...openOn(n, f.threads)]).catch(() => [] as HisAnswer[])));
     found.push(...part.flat());
   }
   found.push(...openStatusAsks(everything));
+  return found;
+}
+
+/** An open ask counts while its task is at work. */
+const atWorkIn = (byId: ReadonlyMap<string, Task>) => (id: string): boolean => { const t = byId.get(id); return !!t && t.phase !== 'COMPLETE' && t.status !== 'done'; };
+
+async function lookup(writerId: string, opts: { everything?: readonly Task[] }): Promise<Lookup | null> {
+  const { taskStoreSnapshot, getStoreProjects } = await import('./task-manager.js');
+  const everything = opts.everything ?? await taskStoreSnapshot();
+  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const writer = byId.get(writerId);
+  if (!writer) return null;
+  const projects = await getStoreProjects();
+  if (keptFromProviders(writer, projects)) return null;
+  const found = await readPlaces(everything);
+  const own: HisAnswer[] = [];
   for (const a of found) if (a.open && a.node === writerId) own.push(a);
   // An open ask counts while its task is at work; never a card about the writer itself (its ask, retold
-  // above it); and a status question of the writer's own tree is same-ask-tree.ts's to refuse and fold.
+  // above it: the pass of ask-standing.ts has that card give way); and a status question of the writer's
+  // own tree is same-ask-tree.ts's to refuse and fold.
   const near = new Set(treeAround(writerId, everything).map((r) => r.task.id));
-  const atWork = (id: string) => { const t = byId.get(id); return !!t && t.phase !== 'COMPLETE' && t.status !== 'done'; };
+  const atWork = atWorkIn(byId);
   const counts = (a: HisAnswer) => !a.open || (atWork(a.node) && !a.tasks.includes(writerId) && (!!a.threadId || !near.has(a.node)));
   return { writer, answers: answersFor(writer, found.filter(counts), byId, projects), own, byId };
+}
+
+/** The decisions waiting on him now, everywhere, with what the pass over them reads (ask-standing.ts). */
+export interface OpenNow { open: HisAnswer[]; byId: ReadonlyMap<string, Task>; projects: Projects; everything: readonly Task[] }
+
+/**
+ * Every decision waiting on him now, of a task at work, or null while the experiment is off. Of any
+ * age: a card that has waited longer than OPEN_ASK_MAX_MS holds nothing against a new write, but he
+ * still sees it. No deadline: nothing waits on it (a pass on a clock, never a write).
+ */
+export async function openAsksNow(nowMs = Date.now()): Promise<OpenNow | null> {
+  if (!(await asksOnceOn())) return null;
+  const { taskStoreSnapshot, getStoreProjects } = await import('./task-manager.js');
+  const everything = await taskStoreSnapshot();
+  const byId = new Map(everything.map((t) => [t.id, t] as const));
+  const atWork = atWorkIn(byId);
+  const open = (await readPlaces(everything)).filter((a) => a.open && inWindow(a, nowMs, true) && atWork(a.node));
+  return { open, byId, projects: await getStoreProjects(), everything };
 }
 
 /**
  * The answers the model reads for `asks`: those of the last 7 days that share the most content words
  * with them (same-ask.ts askWords: CJK by pairs), then the newest, at most `max`. Pure.
+ * `anyAge`: of any age (the asks in front of him now, ask-standing.ts: an old card is still shown).
  */
-export function meaningCandidates(asks: readonly AskWords[], answers: readonly HisAnswer[], max: number, nowMs = Date.now()): HisAnswer[] {
+export function meaningCandidates(asks: readonly AskWords[], answers: readonly HisAnswer[], max: number, nowMs = Date.now(), anyAge = false): HisAnswer[] {
   const words = new Set(asks.flatMap((a) => askWords(a.text)));
   return answers
-    .filter((a) => inWindow(a, nowMs))
+    .filter((a) => inWindow(a, nowMs, anyAge))
     .map((a) => ({ a, shared: new Set(askWords(`${a.title}\n${a.ask}\n${a.chose}`).filter((w) => words.has(w))).size }))
     // No word in common: not listed, so an ask about something he answered nothing on costs no model call.
     .filter((x) => x.shared > 0)

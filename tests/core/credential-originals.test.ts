@@ -466,6 +466,7 @@ const MASKERS: Record<string, string> = {
   'src/core/handed-asks.ts': 'exit: an agent readback',
   'src/core/org/thread-return.ts': 'exit: an agent readback',
   'src/core/sessions/matter-news.ts': 'exit: an agent readback',
+  'src/core/sessions/standing-asks.ts': 'exit: an agent readback',
   'src/core/sessions/user-asks-model.ts': 'exit: an agent readback',
   'src/core/sessions/status-push.ts': 'exit: status words a follower hears',
   'src/core/task-deliverable.ts': 'exit: an agent readback',

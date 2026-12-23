@@ -254,6 +254,11 @@ export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
       void import('./matter-news.js').then((m) => m.runMatterNews())
         .catch((err) => log.task.warn('matter news not loaded', { error: err instanceof Error ? err.message : String(err) }));
     }
+    // Two places asking him one decision at once: the one that gives way is told (standing-asks.ts); never from a copy.
+    if (!ephemeral) {
+      void import('./standing-asks.js').then((m) => m.runStandingAsks())
+        .catch((err) => log.task.warn('standing asks not loaded', { error: err instanceof Error ? err.message : String(err) }));
+    }
   }, SCAN_MS);
   timer.unref?.();
 }

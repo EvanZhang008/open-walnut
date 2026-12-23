@@ -92,6 +92,7 @@ const CHOKE_LINES: Array<[file: string, line: RegExp]> = [
   ['src/core/team-reader.ts', /summary: withoutCredentials\(message\)/],
   ['src/providers/daemon-agent-subs.ts', /summary: withoutCredentials\(/],
   ['src/core/sessions/matter-news.ts', /withoutCredentials\(r\.said\)/],
+  ['src/core/sessions/standing-asks.ts', /withoutCredentials\(keeps\.ask\)/],
   ['src/providers/subagent-runner.ts', /withoutCredentials\(data\.task\)/],
   ['src/web/routes/sessions.ts', /reportSnippet = withoutCredentials\(message\)/],
   ['web/src/hooks/useChat.ts', /body: withoutCredentials\(firstQ\)/],

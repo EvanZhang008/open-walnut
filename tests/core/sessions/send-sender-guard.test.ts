@@ -124,6 +124,8 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/needs-recheck.ts': 1,
   // Another team's news on the matter of an open ask: one Walnut note, source wait-until like needs-recheck.
   'src/core/sessions/matter-news.ts': 1,
+  // Two places asking him one decision: one Walnut note to the one that gives way, source wait-until like matter-news.
+  'src/core/sessions/standing-asks.ts': 1,
   'src/core/sessions/promise-alarm.ts': 1,
   'src/core/sessions/session-request-notify.ts': 4, // and the 10-minute silent-target notice (remindSilent)
   'src/core/sessions/session-send-core.ts': 5,
