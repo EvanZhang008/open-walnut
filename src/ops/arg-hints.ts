@@ -53,13 +53,18 @@ function defOf(schema: unknown): { type?: string; [k: string]: unknown } | undef
   return (schema as { _zod?: { def?: { type?: string } } } | undefined)?._zod?.def
 }
 
+/** What a caller sends into a pipe: its `in`, or for a preprocess (a bare transform first) the schema after it. */
+function pipeInput(def: { [k: string]: unknown }): unknown {
+  return defOf(def.in)?.type === 'transform' ? def.out : def.in
+}
+
 /** Strip optional/default/pipe wrappers down to the schema that holds the shape. */
 function unwrap(schema: unknown): unknown {
   for (let i = 0; i < 16; i++) {
     const def = defOf(schema)
     if (!def) return schema
     if (def.type && WRAPPERS.has(def.type)) schema = def.innerType
-    else if (def.type === 'pipe') schema = def.in
+    else if (def.type === 'pipe') schema = pipeInput(def)
     else return schema
   }
   return schema
@@ -534,7 +539,7 @@ function descriptionOf(schema: unknown): string {
     if (typeof d === 'string' && d) return d
     const def = defOf(schema)
     if (def?.type && WRAPPERS.has(def.type)) schema = def.innerType
-    else if (def?.type === 'pipe') schema = def.in
+    else if (def?.type === 'pipe') schema = pipeInput(def)
     else return ''
   }
   return ''

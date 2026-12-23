@@ -129,4 +129,4 @@ export const RULE_DATE_HITS_MAX = 200
 export const RULE_HIS_ROW = 'role[^a-z]*user|(^|[^a-z])at[^a-z0-9]*[0-9]*$'
 
 /** The hold, after who and the words held. */
-export const RULE_ASK = 'The person takes a rule cited as his, its date and its words, as checked. Read where his rules are kept (memory_read memory/USER.md, the ORG rules and notes in this turn, task_history of the task where he said it, thread_get of his thread) and cite it as written there, with the date it carries; or say you have no record of it and leave the date and his words out.'
+export const RULE_ASK = 'The person takes a rule cited as his, its date and its words, as checked. Read where his rules are kept (memory_read {"doc":"user"}, the ORG rules and notes in this turn, task_history of the task where he said it, thread_get of his thread) and cite it as written there, with the date it carries; or say you have no record of it and leave the date and his words out.'

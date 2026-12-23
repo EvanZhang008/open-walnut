@@ -22,6 +22,7 @@ import { withTaskRouting } from './task-routing-rows.js'
 import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, clipText, pageOnce, pagedResult } from './doc-page.js'
 import { cutTextPath } from './answer.js'
 import { agentReadsFramed, frameApiAnswer } from './outside-api-routes.js'
+import { memoryDocName } from '../lib/memory-doc-name.js'
 import { OwnRefusalError, SHORTENED_TEXT_CODE, badInput } from './own-refusal.js'
 
 /** How long an agent's search waits for the meaning lane's query embedding. */
@@ -331,6 +332,10 @@ defineOp({
 
 // ── Curated additions: memory ────────────────────────────────────────────────
 
+// Read by its file name too (memory-doc-name.ts); any other file is refused and told the tool that reads it.
+const MEMORY_DOC_READ = z.preprocess(memoryDocName, z.enum(['global', 'user']))
+  .describe('"user" = memory/USER.md, "global" = memory/MEMORY.md. No other file: a vault note is note_read, your own memory folder agent_memory_read')
+
 defineOp({
   name: 'memory_read',
   title: 'Read Walnut memory (MEMORY.md / USER.md)',
@@ -340,9 +345,11 @@ defineOp({
     'updatedAt, ... } }: the text is memory.content, not a top-level field. To change a few lines, ' +
     'pass memory_write edits instead of rewriting the file from a script. A long one comes in pages (`page` says how to read on).',
   input: {
-    doc: z.enum(['global', 'user']).describe('Which memory document'),
+    doc: MEMORY_DOC_READ,
     ...DOC_PART_INPUT,
   },
+  // 2026-12-23: `{"path":"memory/USER.md"}`, 19 of 53 calls in a day.
+  renamedInput: [{ from: 'path', to: 'doc' }],
   bind: { method: 'GET', path: '/memory/:doc' },
   // Asked for a part: every caller gets that part (the route ignores offset and section).
   mapResult: ({ body, args, answer }) => {
@@ -374,6 +381,7 @@ defineOp({
     'what is left out; trim it then. A save that rewords two or more lines says so (`note`): each reworded line reaches ' +
     'every live session again, so make room by deleting an obsolete line rather than shortening many.',
   input: {
+    // Never by file name: a whole-file write to the wrong MEMORY.md would replace the user's (memory-doc-name.ts).
     doc: z.enum(['global', 'user']).describe('Which memory document'),
     content: z.string().optional().describe('The complete new document (whole-file replace); or pass edits'),
     edits: z.array(z.object({ old: z.string().min(1), new: z.string() })).min(1).max(40).optional()

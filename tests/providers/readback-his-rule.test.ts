@@ -147,7 +147,7 @@ describe('a rule cited as his is held unless something read this turn holds it',
     let first = ''
     for (let i = 0; i < 5 && !first; i++) { const r = s.stop(text, { active: i > 0 })?.reason ?? ''; if (HELD.test(r)) first = r }
     expect(first).toContain('the date 12-15 is on no rule read this turn')
-    expect(first).toContain('memory_read memory/USER.md')
+    expect(first).toContain('memory_read {"doc":"user"}')
     expect(first).toContain('leave the date and his words out')
     expect(s.stop(text, { active: true })?.reason ?? '').not.toMatch(HELD)
     s.ask('and the other one?')

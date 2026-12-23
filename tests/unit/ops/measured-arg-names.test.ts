@@ -29,6 +29,9 @@ const SEEN: [op: string, given: Record<string, unknown>, read: Record<string, un
   ['note_edit', { path: 'a.md', old_string: 'x', new_string: 'y' }, { path: 'a.md', old_str: 'x', new_str: 'y' }],
   ['task_note_write', { id: 'abc', note: 'x' }, { id: 'abc', content: 'x' }],
   ['thread_create', { title: 'T', text: 'The post', from: 'node', summary: 'The card' }, { title: 'T', text: 'The post', from: 'node', reply: 'The card' }],
+  // 2026-12-23: Walnut's words name the documents by their files (memory-doc-name.ts).
+  ['memory_read', { path: 'memory/USER.md' }, { doc: 'user' }],
+  ['memory_read', { path: '~/.open-walnut/memory/MEMORY.md' }, { doc: 'global' }],
 ]
 
 describe('a name agents really sent is read as the declared one', () => {
@@ -49,6 +52,24 @@ describe('a name agents really sent is read as the declared one', () => {
       }
     })
   }
+
+  it('memory_read takes only Walnut\'s own two files, and a refusal names the tools for the others', () => {
+    const op = getOp('memory_read')!
+    expect(parseOpArgs(op, { doc: 'USER.md' })).toMatchObject({ ok: true, args: { doc: 'user' } })
+    for (const file of ['MEMORY.md', '/tmp/backup/.open-walnut/memory/USER.md', '/home/me/.claude/projects/x/memory/MEMORY.md', '/home/me/.open-walnut/org/vp/memory/MEMORY.md', 'projects/x/notes/plan.md']) {
+      const r = parseOpArgs(op, { path: file })
+      expect(r.ok, file).toBe(false)
+      expect(!r.ok && r.message).toMatch(/note_read.*agent_memory_read/)
+    }
+    // A write is never read by a file name: the agent's own MEMORY.md would replace the user's whole.
+    for (const args of [{ file: 'MEMORY.md' }, { path: 'memory/MEMORY.md' }, { doc: 'MEMORY.md' }, { doc: 'memory/USER.md' }]) {
+      expect(parseOpArgs(getOp('memory_write')!, { ...args, content: 'x' }).ok, JSON.stringify(args)).toBe(false)
+    }
+    // The catalog still shows the two choices, and that one is needed.
+    const schema = opInputJsonSchema(op) as { properties: { doc: { enum?: string[] } }; required?: string[] }
+    expect(schema.properties.doc.enum).toEqual(['global', 'user'])
+    expect(schema.required).toContain('doc')
+  })
 
   it('a call that names both with the same value reads once; with different values it is refused', () => {
     expect(parseOpArgs(getOp('task_send')!, { to: 'abc', task_id: 'abc', text: 'same', message: 'same' }))

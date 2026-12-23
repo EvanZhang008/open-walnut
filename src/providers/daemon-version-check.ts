@@ -570,6 +570,7 @@ export const DAEMON_SOURCE_FILES = [
   // The offline search on a host: same rule.
   'src/providers/offline-search-core.ts',
   'src/providers/offline-board-core.ts',
+  'src/lib/memory-doc-name.ts',
   'src/providers/host-replica-core.ts',
   // The copy of the pictures in the notes (attachment-copy-v1): same rule.
   'src/providers/attachment-copy-core.ts',

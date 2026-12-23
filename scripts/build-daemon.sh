@@ -413,6 +413,7 @@ SOURCES=(
   src/providers/live-settings-core.ts
   src/providers/offline-search-core.ts
   src/providers/offline-board-core.ts
+  src/lib/memory-doc-name.ts
   src/providers/host-replica-core.ts
   src/providers/attachment-copy-core.ts
   src/providers/follower-reads-core.ts
