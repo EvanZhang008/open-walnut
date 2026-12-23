@@ -169,7 +169,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const rowWords = useRowWords(t, description?.text);
   const built = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || letter ? 'after' : true) : false, now, carriedAck);
   const boxes = useMemo(() => messageRowsOf(built, rowWords), [built, rowWords]);
-  const badge = useHeadBadge(listBadge, useHeadStatus(t, boxed ? boxes : null, !!carriedAck));
+  const footKey = cardAckKept(boxed, boxes) && !!carriedAck && saysToHim(built, rowWords);
+  const badge = useHeadBadge(listBadge, useHeadStatus(t, boxed ? boxes : null, footKey));
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
   // holds it; then forgotten, so a message split or moved away later never comes back from here.
   const [sent, setSent] = useState<OrgThreadMessage | null>(null);
@@ -330,7 +331,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           />
           {/* His words go to that task's session, not this node's: said before he sends (his words after, ThreadSentWords). */}
           {goesTo}
-          {boxed && cardAckKept(boxed, boxes) && carriedAck && saysToHim(built, rowWords) && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
+          {boxed && footKey && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
         </>)}</>}
         tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /><ThreadLayerMenu t={t} /></>}
       />

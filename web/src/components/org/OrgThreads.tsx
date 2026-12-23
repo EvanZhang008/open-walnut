@@ -362,8 +362,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const everyOn = useExperimental('threads_ack_every_card');
   const rowWords = useRowWords(t, description?.text);
   const boxes = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords), [everyOn, drawnBoxes, rowWords]);
-  const headStatus = useHeadStatus(t, boxed ? boxes : null);
-  const badge = useHeadBadge(listBadge, headLive ? null : headStatus);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
   const decides = !!decisionKind;
   // A boxed card never loses its only Acknowledge (review round 1, M2): with no box carrying one, the
@@ -371,6 +369,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // done card's quiet one), sending the same patch. With two or more boxes carrying their own, the card
   // adds "Acknowledge n replies" (CardAckAll); with one, that box's is the card's only one.
   const footAck = cardAckKept(boxed, boxes) && (!boxed || saysToHim(drawnBoxes, rowWords));
+  // (The gate of CardBoxFootAck below: with it drawn, a served read has its key.)
+  const headStatus = useHeadStatus(t, boxed ? boxes : null, footAck && cardAck && showsAcknowledge(t) && !!ackPatch);
+  const badge = useHeadBadge(listBadge, headLive ? null : headStatus);
   // threads_ack_every_card, a card drawn without boxes: an unread word it shows with no key of its own gets the card's
   // Acknowledge, reading exactly the unread words drawn (never a close, a state or a decision). None on the compact card (it draws one entry).
   const everySeen = everyOn && replyCard && !boxed && !compact && !live ? everyCardAckSeen(t, { entries, holding }, { ackEach: entryAcks(t, { entries: entries.length, holding: holding.length, needs }), decision: needs, cardAck: cardAck && showsAcknowledge(t) && !!ackPatch }) : null;

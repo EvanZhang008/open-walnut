@@ -66,7 +66,7 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
+import { CardHeadName, ConversationWord, useCardNames, useConversations, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
 import { boxStatusOf } from '@/components/org/conversation-status';
 import { CardIdWordsOf } from '@/components/org/card-id-words';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnChatCard } from '@/components/org/thread-tldr';
@@ -169,7 +169,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowStreaming, 
   // answers (its box; a decision or words on no box: the filed reply with these words) its own above the
   // words, as in the list; a light card keeps its part's word.
   const conv = useConversations(light ? undefined : t);
-  const badge = useHeadBadge(fullBadge, conv);
+  const badge = useHeadBadge(fullBadge, useNamedStatus(light ? undefined : t, shared, now));
   const said = conv && (answer || conv.of) ? boxStatusOf(conv, answer ? { key: answer.box, text: words, ack: answer.ack } : { key: '', text: words }) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two

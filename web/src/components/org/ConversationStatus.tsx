@@ -8,16 +8,17 @@ import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import { pointInTime } from '@/utils/time';
-import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, STATUS_LOOK, type HeadStatus, type ThreadConversations } from './conversation-status';
+import { boxStatusOf, cardHeadStatus, conversationsOf, headBadgeOf, STATUS_LOOK, type HeadStatus, type ServedStatus5, type ThreadConversations } from './conversation-status';
 import { placeOnly } from './ack-stay-place';
 import { useAckStaysOf } from './ack-stay-store';
 import type { ThreadBadge } from './thread-badge';
-import type { CardBoxes } from './thread-card-boxes-model';
+import { boxesOfCard, type CardBoxes } from './thread-card-boxes-model';
+import { everyBoxAck } from './thread-card-ack';
+import { cardView } from '@open-walnut/thread-view';
 import { headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
 import { useCardIds } from './card-ids';
-import { useKeysBelow } from './keys-below';
 
 /**
  * What a card draws of the parts this switch adds (its conversations' status words, its Description
@@ -61,15 +62,32 @@ export function useConversations(t: OrgThread | undefined): ThreadConversations 
 
 /**
  * The status a card's head says (cardHeadStatus), or null with none. `boxes`: the card's boxes as
- * drawn, null on a card that draws none; `cardReads`: the card's own Acknowledge reads them all, so no
- * box has one (thread-card-boxes-model.ts readByCard). Held while his stay greys the card, as its boxes.
+ * drawn, null on a card that draws none; `cardKey`: it draws an Acknowledge of its own beside them
+ * (CardBoxFootAck). Held while his stay greys the card, as its boxes.
  */
-export function useHeadStatus(t: OrgThread, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null, cardReads = false): { status: HeadStatus } | null {
+export function useHeadStatus(t: OrgThread | undefined, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null, cardKey = false): { status: HeadStatus } | null {
   const c = useConversations(t);
-  const below = useKeysBelow();
-  const now = useMemo(() => (c && below && c.of && boxes ? cardHeadStatus(c, boxes, { closed: !!t.closed, cardReads }) : c?.status ?? null), [c, below, boxes, t.closed, cardReads]);
-  const status = useStayHeld(t.id, now, { grey: true });
+  const below = useExperimental('threads_keys_below');
+  const closed = !!t?.closed;
+  const now = useMemo(() => (c && below && c.of && boxes ? cardHeadStatus(c, boxes, { closed, cardKey }) : c?.status ?? null), [c, below, boxes, closed, cardKey]);
+  const status = useStayHeld(t?.id ?? '', now, { grey: true });
   return useMemo(() => (status ? { status } : null), [status]);
+}
+
+/**
+ * useHeadStatus where a thread is named without its boxes (its line or its card in a chat): the status
+ * its own card's head says, from the boxes that card draws. An open thread keeps a served read: its card
+ * may draw an Acknowledge of its own, which only the card knows.
+ */
+export function useNamedStatus(t: OrgThread | undefined, shared: ReadonlySet<string>, now: number): { status: HeadStatus } | null {
+  const below = useExperimental('threads_keys_below') && !!(t as ServedStatus5 | undefined)?.status5;
+  const every = useExperimental('threads_ack_every_card');
+  const boxes = useMemo(() => {
+    if (!below || !t) return null;
+    const made = boxesOfCard(t, cardView(t, shared, { reply: true }), shared, t.state === 'needs' && !t.closed, now);
+    return every ? everyBoxAck(made) : made;
+  }, [below, every, t, shared, now]);
+  return useHeadStatus(t, boxes, !t?.closed);
 }
 
 /**

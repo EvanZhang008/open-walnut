@@ -89,6 +89,13 @@ const asideCard = (w: Width) => ({
   ...base(threadId(w, ASIDE), `Hedge clippings ${w}`), state: 'answered', snoozed: { until: new Date(now + 30 * 3_600_000).toISOString(), at: at(4), by: 'human' },
   messages: [message(msg(w, ASIDE, 'short'), 2, 60, 'Where do the clippings go?', 'On the compost, chopped small.'), message(msg(w, ASIDE, 'long'), 4, 40, 'How do we chop them?', LONG)],
 })
+/** Two short cards, one under the other in sight at once: he types in the lower, then presses in the upper. */
+const PAIR = [5, 6] as const
+const pairMsg = (card: number, n: 1 | 2 | 3) => `tm-0000000da${card}01${n}`
+const pairCard = (card: (typeof PAIR)[number]) => ({
+  ...base(threadId(1280, card), `Bulb order ${card}`), state: 'answered',
+  messages: ([1, 2, 3] as const).map((n) => message(pairMsg(card, n), n, 60 - n * 10, `How many bulbs for bed ${n}?`, `Forty for bed ${n}, ten kept back.`)),
+})
 const belowCard = (w: Width) => ({
   ...base(threadId(w, BELOW), `Pear trees ${w}`), ...decision(`ask-0000000d${TAG[w]}${BELOW}`, 'Which day do we prune the pears?'), by: `task:${lead.below}`,
   messages: [
@@ -112,7 +119,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w)]))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w)]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -308,6 +315,26 @@ test('the switch off: today\'s card, its status at the top and its count of ever
     await expect(decisionBox(below).getByTestId('org-thread-popped-input'), 'its decision has its own field').toBeVisible()
     await still(page, below, 'off-below', width)
   }
+})
+
+test('he types in one card, then presses in the one above it: the message under his hand stays where it is', async ({ page }) => {
+  const card = await openCard(page, 1280, threadId(1280, PAIR[0]))
+  await page.setViewportSize({ width: 1600, height: 1400 })
+  const other = page.locator(`.main-page-session-column [data-testid="org-thread"][data-thread-id="${threadId(1280, PAIR[1])}"]:not([data-copy])`)
+  const show = other.getByTestId('org-thread-show')
+  if (await show.count()) await show.first().click()
+  const y = (l: Locator) => l.evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  const [upper, lower, id] = (await y(card)) < (await y(other)) ? [card, other, PAIR[0]] as const : [other, card, PAIR[1]] as const
+  await upper.evaluate((el) => { el.scrollIntoView({ block: 'start' }); let s = el.parentElement!; while (!/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement!; s.scrollTop -= 60 })
+  await expect(cardField(lower), 'both cards are in sight').toBeInViewport({ ratio: 1 })
+  await cardField(lower).click()
+  await page.keyboard.type('Two crates')
+  await ackKey(boxOf(upper, pairMsg(id, 1))).click()
+  const under = boxOf(upper, pairMsg(id, 2))
+  const was = await y(under)
+  await replyKey(under).click()
+  await expect(replyField(under)).toBeFocused()
+  for (let i = 0; i < 12; i++) { expect(await y(under), `${i * 100} ms after his press`).toBe(was); await page.waitForTimeout(100) }
 })
 
 for (const width of WIDTHS) {

@@ -268,7 +268,7 @@ describe('every card and box offers what it must (generated threads)', () => {
     expect(rows).toMatch(/holdAckDrawn\(t, h, ackEach\)/)
     expect(rows).not.toMatch(/unreadReplyOf\(/)
     const popped = fs.readFileSync(path.join(ROOT, 'web/src/components/org/PoppedThreadCard.tsx'), 'utf8')
-    expect(popped).toMatch(/poppedCardAck\(t, group, badge\.stands\)/)
+    expect(popped).toMatch(/poppedCardAck\(t, group, listBadge\.stands\)/)
     expect(popped).not.toMatch(/carries && group === 'read'/)
   })
 

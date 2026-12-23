@@ -18,7 +18,7 @@ import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadBadge } from '@/components/org/thread-badge';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState } from '@/components/org/ThreadState';
-import { CardHeadName, useConversations, useHeadBadge, useHeadLine } from '@/components/org/ConversationStatus';
+import { CardHeadName, useHeadBadge, useHeadLine, useNamedStatus } from '@/components/org/ConversationStatus';
 import { drawnOnFoldedRow } from '@/components/org/thread-tldr';
 import { FROM_BELOW } from '@/components/org/thread-origin';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -52,7 +52,7 @@ export function ChatThreadRef({ chat, at, rowKey, rowMs, opensByItself, focus }:
   const working = useAtWork();
   // The state its open card says (OrgThreads.tsx ThreadCard), from the same inputs: folding never changes it.
   const shared = useMemo(() => sharedAnswers(state.threads ?? []), [state.threads]);
-  const badge = useHeadBadge(t ? threadBadge(t, true, now, working, backing, shared) : null, useConversations(t));
+  const badge = useHeadBadge(t ? threadBadge(t, true, now, working, backing, shared) : null, useNamedStatus(t, shared, now));
 
   // Not there, or the closed record a move or a merge left behind: where it lives now is looked up.
   const missing = !!state.threads && (!t || !!t.movedTo || !!t.mergedInto);
