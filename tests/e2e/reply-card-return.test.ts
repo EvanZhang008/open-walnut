@@ -8,8 +8,7 @@
  * and the line, which had no such attribute, was dropped with only a log row: the one send-back of
  * the turn was spent, and the decision reached him only through the status answer.
  *
- * Here: the send-back names, in the line's own attributes, what the line lacks (since); the line again with since and decision="same" is written (needs again, the card
- * starting from the decision and what was done since he wrote); a line with decision="new" leaves
+ * Here: the line goes up with no word on his message (the card says only what it says now) or with since (what was done about it stands there); a line with decision="new" leaves
  * his message answered on its thread and opens the new decision as its own card; and a decision
  * line that cannot be read at the turn's end is named by the next status question.
  */
@@ -24,7 +23,6 @@ vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 import { getTask } from '../../src/core/task-manager.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
-import { CARD_STOP_LINES, cardStopReason } from '../../src/core/org/reply-card-stop.js'
 import { ASKED_MARK, linesThatAsked } from '../../src/core/sessions/status-thread-asked.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { cardOf, cliTakes, filedUnder, flow, of, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
@@ -55,7 +53,6 @@ describe('a decision line after his words on its thread', () => {
   let basil = ''
   const POT = 'One big pot or three small ones for the basil?'
   const POT_LINE = (more = '') => `<walnut-card thread="${basil}" state="needs" ask="${POT}" summary="${PRICED}" options="One big pot (recommended); Three small pots" ${KIND}${more}/>`
-  const SINCE = 'Dropped the planter comparison, as he asked.'
 
   it('the first decision goes up on its thread', async () => {
     // The since line's rules, as they read with threads_answer_before_ask off (tests/e2e/reply-card-held-ask.test.ts: on).
@@ -70,31 +67,18 @@ describe('a decision line after his words on its thread', () => {
     expect(of(await threads(), basil)).toMatchObject({ state: 'needs', ask: 'Terracotta trough or self-watering planter for the basil?' })
   }, 60_000)
 
-  it('he writes on it; its line with no word on his message is sent back once, naming since in the line\'s own words', async () => {
+  it('he writes on it; its line with no word on his message goes up, and his words are not quoted back', async () => {
     await say('Actually forget the planter. Ask me instead whether I want one big pot or three small ones.', basil)
     const rows = await cliTakes()
     expect(filedUnder(rows[0])).toBe(basil)
     // His message took it off his Needs you.
     expect(of(await threads(), basil)?.state).not.toBe('needs')
-    const held = await stopHook(`One big pot dries out more slowly.\n\n${POT_LINE()}`)
-    expect(held.decision).toBe('block')
-    const want = cardStopReason([CARD_STOP_LINES.returned(basil, ['since'])])
-    expect(held.reason).toBe(want)
-    expect(held.reason).toContain('since="what you did about his message"')
-    expect(held.reason).not.toContain('decision=')
-    expect(held.reason).not.toMatch(/since_you_wrote|thread_update|walnut tools/)
-    // Not written, and named for the next status question in case the corrected line fails too.
-    expect(of(await threads(), basil)?.ask).toBe('Terracotta trough or self-watering planter for the basil?')
-    expect(linesThatAsked(flow.taskId).has(basil)).toBe(true)
-
-    // The line again, with what it lacked: the hook says nothing on a stop it caused, so the turn's end writes it.
-    const endedAt = await turnEnds(rows, POT_LINE(` since="${SINCE}" decision="same"`))
-    const q = await questionAfter(endedAt)
+    expect((await stopHook(`One big pot dries out more slowly.\n\n${POT_LINE()}`)).decision).toBeUndefined()
+    const q = await questionAfter(await turnEnds(rows, POT_LINE()))
     const t = of(await threads(), basil)!
     expect(t).toMatchObject({ state: 'needs', ask: POT })
     expect(t.options?.map((o) => o.label)).toEqual(['One big pot', 'Three small pots'])
-    // Under the question (the thread's ask) the card reads the decision's own summary, then what was done since he wrote: never the question again.
-    expect(t.reply).toMatch(new RegExp(`^${PRICED.replaceAll('.', '\\.')}\\n\\n\\*\\*Since your message at \\d\\d:\\d\\d UTC:\\*\\* Dropped the planter comparison, as he asked\\.$`))
+    expect(t.reply).toBe(PRICED)
     expect(linesThatAsked(flow.taskId).has(basil)).toBe(false)
     expect((await waitingOnHim()).map((x) => x.id)).toEqual([basil])
     expect(q.prompt).toContain(`"${POT}"`)

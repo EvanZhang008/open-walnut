@@ -311,7 +311,7 @@ const UPDATE_INPUT = {
   // threads_explicit_open: the thread's own one line and description (core/org/thread-explicit-open.ts); tldr is stored as `latest`.
   tldr: z.string().max(LATEST_MAX * 4).optional().describe(`The thread in one short line (${LATEST_MAX} characters): what it is, where it stands`),
   description: z.string().max(THREAD_DESCRIPTION_MAX).optional().describe(DESCRIPTION_FIELD),
-  since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message (409 returned_ask)'),
+  since_you_wrote: z.string().max(600).optional().describe('Back to needs after he wrote here: one line on what you did about his message'),
   decision: z.enum(['same', 'new']).optional().describe('Only over live buttons of a letter or Board choice: "same" asks it again, "new" is refused (thread_create it). With merge_into, "same": both cards ask him one decision'),
   supersedes: SUPERSEDES_ARG,
   separate_reason: SEPARATE_REASON_ARG,

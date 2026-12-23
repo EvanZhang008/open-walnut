@@ -24,8 +24,7 @@
  * task it was handed to, which asked him to pick; he answered on the VP's and the task's kept
  * waiting. While a linked task asks him on a thread of its own Threads, the node's result nearest
  * that thread's title waits behind it, and stays there once he answered it there, until the node
- * writes it again. Two asks never hide one another this way: handing him one while a task around
- * asks its subject is refused at the write (thread-same-subject.ts refuseSameSubjectAsk).
+ * writes it again. Two asks never hide one another this way: both show.
  * Either kind stays a quiet pointer (`answered`) once the decision was settled in that task and it
  * asks nothing now (settledThere: an answer given for him there, his withdrawal, or his own message
  * to the task after it last asked it), so the thread never asks again what he already answered

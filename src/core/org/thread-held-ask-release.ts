@@ -13,7 +13,6 @@
  */
 import { answerBeforeAskKnown, answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { decidedSince, owedSinceAsk, unfiledSinceAsk, wantsChoices, type HeldAsk } from './thread-held-ask.js';
-import { SINCE_MIN } from './thread-return.js';
 import { setAnswers } from './thread-answer-write.js';
 import { updateThread, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { log } from '../../logging/index.js';
@@ -66,7 +65,7 @@ function releaseOne(file: ThreadsFile, t: OrgThread, at: string, on: boolean): T
   }
   if (held.own) return put(base, putBack(base.threads.find((x) => x.id === t.id)!, held, at));
   try {
-    const r = updateThread(base, t.id, held.patch, held.by, at, held.source, { asSent: true, ...(on || (held.patch.since_you_wrote ?? '').trim().length < SINCE_MIN ? { answered: true } : {}), ...(held.line ? { line: true } : {}), ...(held.author ? { author: true } : {}) });
+    const r = updateThread(base, t.id, held.patch, held.by, at, held.source, { asSent: true, ...(on || !held.patch.since_you_wrote?.trim() ? { answered: true } : {}), ...(held.line ? { line: true } : {}), ...(held.author ? { author: true } : {}) });
     log.task.info('held decision written', { threadId: t.id, by: held.by, heldAt: held.at, for: held.for });
     return r.file;
   } catch (err) {

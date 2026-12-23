@@ -1,28 +1,23 @@
 /**
- * A thread he wrote in comes back to him only on a card that starts from his words (2026-11-21, the
- * user, of a thread whose card kept asking a decision after he had written back three times, each
- * time with a question: "I already replied, why is it still there?").
+ * A thread he wrote in that comes back to him (2026-11-21, the user, of a thread whose card kept
+ * asking a decision after he had written back three times, each time with a question: "I already
+ * replied, why is it still there?").
  *
  * His message takes a thread out of needs (threads-model.ts fileMessage). A node that puts it back
- * in needs after it (or rewrites its decision while it waits on him) must:
- *   - say what it did since his message (`since_you_wrote`): Walnut puts that line first on the card,
- *     after his own words, so the card opens with his question answered, then the decision;
+ * in needs after it may say what it did about his message (`since_you_wrote`): Walnut puts that line
+ * under the decision. Said nothing, the card says only what the node wrote, never his words again.
+ *
  * A question with its choices is put before him as it stands, asked before on this thread or not: the
- * newest one takes the place of the one before (2026-12-23, the user, of a decision dropped for a
- * missing `decision`: "there is a decision already so next decision need some flag?"). A letter or Board choice with
- * live buttons is the one exception, for they would sit under another question: a write there says
- * whether it asks that decision (`decision`: "same") or another ("new", its own card). Pure; threads-model.ts updateThread calls it. Guard tests: tests/core/org/thread-return.test.ts.
+ * newest one takes the place of the one before, under an id of its own (2026-12-23, the user, of a decision
+ * dropped for a missing `decision`: "there is a decision already so next decision need some flag?").
+ * Live buttons of a letter or a Board choice are the one exception, for they stay when the words over
+ * them change, and he would answer the other question: a write there that changes the summary or the
+ * choices says whether it still asks that decision (`decision`: "same") or another ("new", its own
+ * card). Read from the fields alone.
+ * Pure; threads-model.ts updateThread calls it.
  */
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
-import { withoutCredentials } from '../credential-text.js';
-import { sinceAnswered } from './thread-held-ask.js';
 import { liveHeld } from './held-marks.js';
-
-/** For a session whose tool list predates these fields: the CLI always takes them. */
-export const OLD_TOOLS = ' (Not in your tool list? walnut tools call thread_update \'{"id":"th-...","state":"needs","since_you_wrote":"...","decision":"same"}\'.)';
-
-/** A line of what the node did since his message, at least this long. */
-export const SINCE_MIN = 10;
 
 const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
 
@@ -36,9 +31,6 @@ export function lastHisMessage(t: Pick<OrgThread, 'messages'> & Partial<Pick<Org
   const m = words.reduce<typeof words[number] | undefined>((a, b) => (!a || ms(b.at) >= ms(a.at) ? b : a), undefined);
   return m ? { at: m.at, text: m.text } : null;
 }
-
-/** A decision letter or a Board choice whose own buttons are still on the thread. */
-const liveButtons = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => liveHeld(t, 'letter') || liveHeld(t, 'choice');
 
 /** The thread already asked him a decision: it waited on him before, or it holds a letter's choice. */
 function askedBefore(t: Pick<OrgThread, 'needsAt' | 'letter' | 'options'>): boolean {
@@ -54,68 +46,41 @@ export function wroteSinceNeeds(t: Pick<OrgThread, 'messages' | 'needsAt' | 'let
   return !!his && askedBefore(t) && (!t.needsAt || ms(his.at) > ms(t.needsAt));
 }
 
-const sameOptions = (a: ReadonlyArray<{ label: string }> | undefined, b: ReadonlyArray<{ label: string }> | undefined): boolean =>
-  (a ?? []).map((o) => o.label).join('\n') === (b ?? []).map((o) => o.label).join('\n');
+/** A decision letter or a Board choice whose own buttons are still on the thread. */
+const liveButtons = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => liveHeld(t, 'letter') || liveHeld(t, 'choice');
 
-/**
- * Which rule a write that puts the thread before him again meets first, or null: `since` (he wrote
- * since it last waited, and the write says nothing of it), `decision` (a letter's or Board choice's live
- * buttons are on it, and the write says not whether this is that decision), `new` (another decision: a card line's
- * opens its own card, an op's goes on this one but over live buttons: returnRefusal). `handsToUser`: the write moves it into needs; otherwise only a new set of
- * choices while it waits on him is judged. Pure; returnRefusal says it in the op's words, a card
- * line in its own (reply-card-decision.ts).
- */
-export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): ReturnLack | null {
-  if (by === 'human') return null;
-  // Choices replaced by others (taking them off, or adding them where there were none, keeps the decision).
-  const next = Array.isArray(patch.options) ? (patch.options as Array<{ label?: unknown } | string>).map((o) => ({ label: typeof o === 'string' ? o : String(o?.label ?? '') })) : [];
-  // A letter's card keeps the letter's buttons: a new summary there may ask another decision under them.
-  // Only a write that keeps it in needs: answering him (answered), stepping aside (pending) never asks.
-  const staysNeeds = patch.state === undefined || patch.state === 'needs';
-  const rewritesLetter = !handsToUser && staysNeeds && cur.state === 'needs' && !!cur.letter && !cur.letter.done && typeof patch.reply === 'string' && patch.reply.trim() !== (cur.reply ?? '').trim();
-  const rewritesChoice = rewritesLetter || (!handsToUser && staysNeeds && cur.state === 'needs' && next.length > 0 && !!cur.options?.length && !sameOptions(next, cur.options));
-  if (!handsToUser && !rewritesChoice) return null;
-  const asked = handsToUser ? wroteSinceNeeds(cur) : askedBefore(cur);
-  // threads_answer_before_ask: his words since have their answer, or the write is set aside for his question
-  // (thread-held-ask.ts sinceAnswered), or it is Walnut's write of a decision set aside: the answer under
-  // his message says what was done, so no line about it is asked for.
-  if (handsToUser && !answered && !sinceAnswered(cur, patch, by, handsToUser) && lastHisMessage(cur) && asked && (patch.since_you_wrote ?? '').trim().length < SINCE_MIN) return 'since';
-  if (!asked || patch.decision === 'same') return null;
-  // One his question set aside comes back on its own card with his answer, called new or not: opened as a second
-  // card it was refused for the one still set aside, and he saw no buttons (2026-12-23).
-  if (patch.decision === 'new') return cur.askAfterAnswer ? null : 'new';
-  return liveButtons(cur) ? 'decision' : null;
+/** Whether the write's choices are the card's, by id where it gives one and by label (their order is no change). */
+function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: string; label: string }>): boolean {
+  const labelOf = (o: unknown) => String((typeof o === 'string' ? o : (o as { label?: unknown } | null)?.label) ?? '').replace(/\s+/g, ' ').trim();
+  const idOf = (o: unknown) => (o as { id?: unknown } | null)?.id;
+  return next.length === cur.length && cur.every((c) => next.some((o) => labelOf(o) === c.label.trim() && (typeof idOf(o) !== 'string' || idOf(o) === c.id)));
 }
 
-export type ReturnLack = 'since' | 'decision' | 'new';
-
 /**
- * Every rule a write meets, in one go: each one in turn as if the ones before were met, so a writer
- * with one chance to fix it (a card line's one send-back) hears all of them. `new` ends the list. Pure.
+ * What a node's write that puts the card before him lacks, or null: `decision` (live buttons are on it, its
+ * summary or choices change, and the write says not whether it is still that decision), `new` (another
+ * decision than this card asked before: a card line's opens its own card, reply-card-decision.ts; an op's goes
+ * on this one, but over live buttons: returnRefusal). `handsToUser`: the write moves the card into needs. Pure.
  */
-export function returnLacks(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): ReturnLack[] {
-  const out: ReturnLack[] = [];
-  let p = patch;
-  for (let lack = returnLack(cur, p, by, handsToUser, answered); lack && !out.includes(lack); lack = returnLack(cur, p, by, handsToUser, answered)) {
-    out.push(lack);
-    if (lack === 'new') break;
-    p = lack === 'since' ? { ...p, since_you_wrote: '.'.repeat(SINCE_MIN) } : { ...p, decision: 'same' };
-  }
-  return out;
+export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): 'new' | 'decision' | null {
+  if (by === 'human' || patch.decision === 'same') return null;
+  // Only a write that keeps it in needs: answering him (answered), stepping aside (pending) never asks.
+  if (!handsToUser && !(cur.state === 'needs' && (patch.state === undefined || patch.state === 'needs'))) return null;
+  // Choices replaced by others (taking them off, or adding them where there were none, keeps the decision).
+  const choices = Array.isArray(patch.options) && patch.options.length > 0 && !!cur.options?.length && !sameOptions(patch.options, cur.options);
+  const changed = choices || (liveButtons(cur) && typeof patch.reply === 'string' && patch.reply.trim() !== (cur.reply ?? '').trim());
+  if (patch.decision !== 'new') return changed && liveButtons(cur) ? 'decision' : null;
+  // One his question set aside comes back on its own card with his answer, called new or not (2026-12-23).
+  if (cur.askAfterAnswer) return null;
+  return (handsToUser ? wroteSinceNeeds(cur) : changed && askedBefore(cur)) ? 'new' : null;
 }
 
 /** Why a node's write that puts the thread before him again is refused, or null (returnLack, in the op's words). */
-export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean, answered = false): string | null {
-  const lack = returnLack(cur, patch, by, handsToUser, answered);
-  if (lack === 'since') {
-    const his = lastHisMessage(cur)!;
-    return `Not handed to the user: they wrote in this thread since it last waited on them ("${withoutCredentials(his.text).replace(/\s+/g, ' ').slice(0, 80)}"). `
-      + 'Pass since_you_wrote: one line on what you did about their message (the answer to their question, what you checked or changed). '
-      + 'Walnut puts it first on the card, under their words, then your summary with the decision.' + OLD_TOOLS;
-  }
+export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter, handsToUser: boolean): string | null {
+  const lack = returnLack(cur, patch, by, handsToUser);
   if (lack === 'decision') {
-    return 'Not handed to the user: this thread holds a decision with its own live buttons. Pass decision "same" when it asks that decision again '
-      + '(in other words is fine), or "new" when it is another one.' + OLD_TOOLS;
+    return `Not written: this card holds the live buttons of ${liveHeld(cur, 'letter') ? `its letter (${cur.letter!.id})` : 'its Board choice'}, and its words or choices changed. `
+      + 'Say decision "same" when it still asks that decision, or "new" when it is another one, so what they press answers what they read.';
   }
   if (lack === 'new' && liveButtons(cur)) {
     return 'Not handed to the user: a new decision is its own card, never a rewrite of this one. Answer their message here '
@@ -127,9 +92,9 @@ export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
 
 /**
  * The card's summary when it comes back after his words: the decision first, then what was done
- * since he wrote. Never his words again (2026-11-23, the user, on a card that opened with his own
- * voice message quoted: "it repeats my question completely ... my words are sometimes messy, that
- * is not needed; summarize it, or just say the matter").
+ * since he wrote (`since`). Never his words again (2026-11-23, the user, on a card that opened with
+ * his own voice message quoted: "it repeats my question completely ... summarize it, or just say the
+ * matter").
  */
 export function returnedReply(cur: Pick<OrgThread, 'messages'>, since: string, reply: string): string {
   const his = lastHisMessage(cur);

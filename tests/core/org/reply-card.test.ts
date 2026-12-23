@@ -16,8 +16,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-car
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { cardLines, opWroteThisTurn, seenUpTo, tagsReplies, type ReplySaw } from '../../../src/core/org/reply-card.js'
-import { askedAlready, CardLineLacks, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, needsPatch, notOpenReason, summaryIsTheDecisions, upAlready } from '../../../src/core/org/reply-card-decision.js'
-import { CARD_STOP_LINES, cardStopReason, owedMessage } from '../../../src/core/org/reply-card-stop.js'
+import { askedAlready, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, needsPatch, notOpenReason, summaryIsTheDecisions, upAlready } from '../../../src/core/org/reply-card-decision.js'
+import { CARD_STOP_LINES, owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { listForQuestion, planThreadWrites, PROGRESS_MAX, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
 import { emptyThreads, fileMessage, mergeThreads, setAnswers, updateThread, ThreadError, THREAD_TITLE_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -413,23 +413,6 @@ describe('a decision line is the thread_update it stands for', () => {
     expect(upAlready([old, opened], { ...card, decision: 'new' })).toBe(true)
     expect(upAlready([old, opened], card)).toBe(false)
     expect(upAlready([old, opened], { ...card, decision: 'same' })).toBe(false)
-  })
-
-  // 2026-11-25, a live walk (turn d): the store's refusal named since_you_wrote and the op, the
-  // session wrote that into its line, and the line was dropped. The send-back names the line's own
-  // attributes, all it lacks at once: there is no second send-back.
-  it('a decision refused as a return is sent back in the line\'s own attributes, all at once', () => {
-    const both = cardStopReason([CARD_STOP_LINES.returned('th-aaaaaa02', ['since', 'decision'])])
-    expect(both).toBe('Walnut: the decision on th-aaaaaa02 was not put to him: he wrote on it since it last waited on him. '
-      + 'Its line again with since="what you did about his message" and decision="same" (this decision again) or "new" (another: it opens as its own card). '
-      + 'Write only this line now, and no other words about it: anything else you add is shown to him as chat.')
-    expect(CARD_STOP_LINES.returned('th-aaaaaa02', ['decision'])).toBe('the decision on th-aaaaaa02 was not put to him: it holds a decision with its own live buttons. '
-      + 'Its line again with decision="same" (this decision again) or "new" (another: it opens as its own card).')
-    expect(CARD_STOP_LINES.returned('th-aaaaaa02', ['since'])).toMatch(/he wrote on it .* with since="what you did about his message"\.$/)
-    // Every attribute it names is one a card line reads.
-    for (const attr of [...both.matchAll(/\b([a-z_]+)="/g)].map((m) => m[1])) expect(readCardTags(`<walnut-card thread="th-aaaaaa02" state="needs" ask="Which wood?" ${attr}="same"/>`).errors, attr).toEqual([])
-    expect(both).not.toMatch(/thread_update|thread_create|since_you_wrote|walnut tools/)
-    expect(new CardLineLacks('th-aaaaaa02', ['since', 'decision']).lacks).toEqual(['since', 'decision'])
   })
 })
 

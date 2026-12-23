@@ -14,7 +14,7 @@
  * A thread the question does not list (closed, moved, waiting on him, left out), a session that is
  * not asked, or a question that is off: the next message tells it.
  *
- * The one wake of its own: a decision for him (`needs`, `returned`) refused after the turn's status
+ * The one wake of its own: a decision for him (`needs`) refused after the turn's status
  * question went on without the write (`late`, sessions/status-thread-carded.ts queueCardWrite) is
  * sent to the session as ONE note now, in place of its riding item (2026-12-01, production: the
  * whole-card read answered after the question, the session waited idle on him, no next message
@@ -38,7 +38,7 @@ import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-tag.js';
 import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
-import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
+import { closeKey, needsKey } from './reply-card-decision.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
 import { describeCall } from './thread-label-check.js';
 import { cutToWidth, LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../../lib/thread-latest.js';
@@ -46,7 +46,7 @@ import type { DoneKind } from './done-has-result.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
-export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'latest' | 'newer' | 'turnunread' | 'said' | 'notapplied' | 'unchecked' | 'described';
+export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'latest' | 'newer' | 'turnunread' | 'said' | 'notapplied' | 'unchecked' | 'described';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -57,7 +57,6 @@ export interface LineRefusal {
   key: string;
   /** The store's or the reader's own reason (the log, and applyReplyCards' answer). */
   reason: string;
-  lacks?: readonly CardLack[];
   /** A line for a closed thread that carried a result: that result is on no card now. */
   lostResult?: boolean;
   /** A Done check verdict that came after the Stop check (done-read.ts): what the card shows him. */
@@ -109,9 +108,7 @@ export const refusal = {
   close: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
   needs: (c: CardTag, err: unknown, standing = false): LineRefusal => ({
-    ...(err instanceof CardLineLacks
-      ? { kind: 'returned' as const, thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err), lacks: err.lacks }
-      : { kind: 'needs' as const, thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err) }),
+    kind: 'needs', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err),
     ...(standing ? { standing: true as const } : {}),
   }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
@@ -257,7 +254,6 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'under': return L.under(t, r.reason);
     case 'close': return L.close(t, r.reason);
     case 'needs': return L.needs(t, r.reason);
-    case 'returned': return L.returned(t, r.lacks ?? []);
     case 'yielded': return r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
     case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${r.undone ? DONE_UNDONE_TAIL : r.done === 'handed' ? DONE_HANDED_LATE_TAIL : DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
@@ -348,7 +344,7 @@ export async function tellRefusals(input: { taskId: string; sessionId: string; r
       // A thread the question lists says it on its row instead (a closed or moved one is never listed).
       if (r.thread && r.kind !== 'gone' && r.kind !== 'unnamed') noteRefusedRow(taskId, r.thread, sessionId, { ride, text }, now);
       r.told = true;
-      if (r.thread && (r.kind === 'needs' || r.kind === 'returned')) decisions.push({ thread: r.thread, text, ride });
+      if (r.thread && r.kind === 'needs') decisions.push({ thread: r.thread, text, ride });
     }
     noteSaid(sessionId, out.filter((r) => r.told).map((r) => saidKey(r, turnEnd)), now);
     if (decisions.length && input.late?.()) await tellLateNow(taskId, sessionId, decisions, now);

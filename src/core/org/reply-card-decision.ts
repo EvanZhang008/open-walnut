@@ -10,14 +10,11 @@
  *    (state answered, the line's `since` words) and opening the new decision as its own thread
  *    through thread_create's own path (threads-store.ts openNodeThread, `supersedes` naming the old
  *    one), so no tool call is asked of a session whose one send-back a turn is a card line.
- * What the store would refuse because he wrote on the thread or it asked before is found here first,
- * with the store's own rule (thread-return.ts returnLacks), and named all at once (CardLineLacks), so
- * the one send-back says everything the line needs.
  */
 import { cutEnd } from '../text-cut.js';
 import type { CardRead, CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
-import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
+import { lastHisMessage, returnLack, wroteSinceNeeds } from './thread-return.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { askWaitsOn } from './thread-held-ask.js';
 import { onlyHoldsWork } from './thread-summary-content.js';
@@ -250,20 +247,9 @@ export async function applyCloseCard(taskId: string, sessionId: string, card: Ca
   await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...(card.summary?.trim() ? { reply: card.summary } : {}) }, `task:${taskId}`, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
 }
 
-/** What a decision line lacks to pass the store's rules for a thread he wrote on or that asked before, in the line's own attributes. */
-export type CardLack = Exclude<ReturnLack, 'new'>;
-
-/** A decision line the store would refuse as a return: everything it lacks, named at once. */
-export class CardLineLacks extends Error {
-  constructor(readonly thread: string, readonly lacks: readonly CardLack[]) {
-    super(`the decision on ${thread} lacks ${lacks.map((l) => (l === 'since' ? 'since="..."' : 'decision="same" or "new"')).join(' and ')}`);
-    this.name = 'CardLineLacks';
-  }
-}
-
 /**
  * Write one decision line the way thread_update does; a new decision opens its own thread. Throws
- * CardLineLacks for what the line lacks, else the store's own refusal (ThreadError). Answers the
+ * the store's own refusal (ThreadError). Answers the
  * thread Walnut opened, if any. `op`: the turn's bound (reply-card-op.ts): when the session's own
  * op wrote the thread this turn, nothing is written and it answers `yielded` (2026-12-02: a
  * decision line of the same turn would replace the op's summary, and its choices with their detail
@@ -286,13 +272,11 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const words = replyPartText(card.part);
   const withAnswer = answerBeforeAskNow() && !!words && !onlyHoldsWork(words);
   const waits = askWaitsOn(before, patch, by, patchHandsToUser(before, patch), withAnswer);
-  const lacks = waits ? [] : returnLacks(before, patch, by, patchHandsToUser(before, patch), withAnswer);
-  const missing = lacks.filter((l): l is CardLack => l !== 'new');
-  if (missing.length) throw new CardLineLacks(card.thread, missing);
+  const isNew = !waits && returnLack(before, patch, by, patchHandsToUser(before, patch)) === 'new';
   const [asks, cards] = await Promise.all([import('./thread-report-ask.js'), import('./card-decision.js')]);
   let target = card.thread;
   let opened: string | undefined;
-  if (lacks.includes('new')) {
+  if (isNew) {
     opened = await openNewDecision(taskId, before, card, patch, source, saidOut);
     target = opened;
   } else {

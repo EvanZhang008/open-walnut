@@ -188,8 +188,6 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'a taken ask still carried by a card', re: /needsThreadOf\(threads, takenWords\(taken\)\)/ },
     { what: 'a taken ask carried where the card went', re: /needsThreadOf\(there, takenWords\(taken\)\)/ },
   ],
-  'src/core/org/card-decision.ts': [
-  ],
 }
 
 function srcFiles(dir: string): string[] {

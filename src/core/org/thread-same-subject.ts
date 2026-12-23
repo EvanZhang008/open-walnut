@@ -3,21 +3,18 @@
  * threads in a row on his task tree: "one thread is one issue, why does it repeat"; "it should be
  * maintained by a single task ... so that it wouldn't cause a single thread to appear in all
  * different places, like in VP, in leaders, and in the subtask"). This file is the telling-word
- * index of the threads around a task (`sameSubjectCandidates`, `strongMatch`, `treeOpenThreads`), read by:
- *   - a thread_update that hands him a decision a task around already asks (`refuseSameSubjectAsk`,
- *     409 `same_subject` unless `separate_reason`): one decision, one card;
- *   - the thread check's candidate pairs (thread-audit-rules.ts).
- * thread_create is never refused for resembling another thread (2026-11-29, the user, paraphrased:
- * refusing by matching words feels wrong and keeps getting more complicated; let it in, then have a
- * small model look). On his threads the copy rule refused 20 and 9 wrongly, the title rule refused 17
- * with 2 wrong and missed most real repeats. Its answer lists the node's other open threads instead
- * (threads-held.ts createdAnswer).
+ * index of the threads around a task (`subjectIndex`, `candidatesIn`, `treeOpenThreads`): it picks which
+ * threads the readers look at (thread-audit-rules.ts, thread-subject-pairs.ts, the card check's model
+ * thread-one-matter-check.ts), and refuses nothing. No thread is refused for resembling another by its
+ * words, neither opened (2026-11-29, the user, paraphrased: refusing by matching words feels wrong and
+ * keeps getting more complicated; let it in, then have a small model look) nor put before him
+ * (2026-12-23). thread_create's answer lists the node's other open threads instead (threads-held.ts).
  */
 import type { Task } from '../types.js';
-import type { OrgThread, ThreadWriter } from './threads-model.js';
+import type { OrgThread } from './threads-model.js';
 
 /** `of`: the telling words of the new title; `theirs`: of the open thread's title. */
-export interface SubjectCandidate { id: string; title: string; taskId: string; taskTitle: string; shared: number; of: number; theirs: number; updatedAt: string; /** The two share only the words both open with (sharesOnlyOpening). */ openingOnly?: true }
+export interface SubjectCandidate { id: string; title: string; taskId: string; taskTitle: string; shared: number; of: number; theirs: number; updatedAt: string }
 /** `below`: a task under the one asking (its subtask, however deep). */
 export interface TreeThreads { task: Pick<Task, 'id' | 'title'>; threads: readonly OrgThread[]; below?: boolean }
 
@@ -37,7 +34,6 @@ const COMMON_PAIRS = new Set(['\u9700\u8981', '\u95ee\u9898', '\u4efb\u52a1', '\
  */
 function subjectPlaces(text: string): string[][] {
   const out: string[][] = [];
-  // One pass, so the places come in the order they stand in the title (sharesOnlyOpening reads it).
   for (const part of text.toLowerCase().match(/[a-z0-9][a-z0-9_\-.]*[a-z0-9]|[0-9]{2,}|[\u3400-\u9fff\uf900-\ufaff]+/g) ?? []) {
     if (/^[\u3400-\u9fff\uf900-\ufaff]/.test(part)) {
       const pairs: string[] = [];
@@ -74,17 +70,9 @@ function sharedCount(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
 /** A word in this many of the tree's open threads (or a sixth of them) says nothing about one subject there: a date, the product's name. */
 const EVERYWHERE_MIN = 4;
 
-/**
- * The open threads of the tree that share a telling word with `title`, most shared first, then the
- * newest. `of`: how many telling words the title has. Pure.
- */
-export function sameSubjectCandidates(title: string, tree: readonly TreeThreads[], now: number): SubjectCandidate[] {
-  return candidatesIn(subjectIndex(tree, now), title);
-}
-
 /** The open threads of a tree with their telling words, read once for many titles (candidatesIn). */
 export interface SubjectIndex {
-  rows: ReadonlyArray<{ t: OrgThread; task: TreeThreads['task']; places: string[][]; words: Set<string>; theirs: number; head: string[] }>;
+  rows: ReadonlyArray<{ t: OrgThread; task: TreeThreads['task']; words: Set<string>; theirs: number; head: string[] }>;
   seenIn: ReadonlyMap<string, number>;
   everywhere: number;
 }
@@ -99,15 +87,14 @@ export interface SubjectIndexOptions {
 
 export const openAndRecent = (t: OrgThread, now: number): boolean => !t.closed && now - Date.parse(t.updatedAt) <= RECENT_MS;
 
-/** The index sameSubjectCandidates reads, built once (a node comparing many titles with its own threads). Pure. */
+/** The index candidatesIn reads, built once (a node comparing many titles with its own threads). Pure. */
 export function subjectIndex(tree: readonly TreeThreads[], now: number, opts: SubjectIndexOptions = {}): SubjectIndex {
   const keep = opts.keep ?? openAndRecent;
-  const rows: Array<{ t: OrgThread; task: TreeThreads['task']; places: string[][]; words: Set<string> }> = [];
+  const rows: Array<{ t: OrgThread; task: TreeThreads['task']; words: Set<string> }> = [];
   for (const { task, threads } of tree) {
     for (const t of threads) {
       if (!keep(t, now)) continue;
-      const places = subjectPlaces(t.title);
-      rows.push({ t, task, places, words: new Set(places.flat()) });
+      rows.push({ t, task, words: subjectWords(t.title) });
     }
   }
   const seenIn = new Map<string, number>();
@@ -155,44 +142,13 @@ function otherHead(head: readonly string[], theirs: ReadonlySet<string>): boolea
   return head.length > 0 && !head.some((w) => theirs.has(w));
 }
 
-/** A title that goes on for this many places of its own after the shared opening names another thing there. */
-const OWN_PLACES_MIN = 2;
-
 /**
- * Both titles open with the words they share (the screen, the area) and each then goes on, for at
- * least as long, with words the other has none of: two matters in one place, however many words name
- * that place (2026-11-25, the thread monitor's [dup]: "<a list>: one row looks bad" and "<the same
- * list>: other rows' names are too long" shared the list's three words and read as one repeat). Still
- * a repeat: a title that only adds to the other, one that shares a word after a word of its own, and
- * two that share the larger part and differ only in where the matter stands (his data held one:
- * "<place> <stage>: <the switch> stays off, open it?" beside "<place> <stage> <the switch> (same
- * matter in <thread>)"). Never asked of two titles that name the same subject before their colon
- * (sameHead): there the opening is the subject, not a place. Pure.
+ * The open threads of the tree that share a telling word with `title`, most shared first, then the
+ * newest. `of`: how many telling words the title has. `head: false` for a text that is no title (his message: a colon there names no subject). Pure.
  */
-function sharesOnlyOpening(mine: readonly string[][], theirs: readonly string[][], telling: (w: string) => boolean): boolean {
-  const goesOn = (places: readonly string[][], other: ReadonlySet<string>): boolean => {
-    const shared = places.map((place) => place.some((w) => telling(w) && other.has(w)));
-    const opening = shared.indexOf(false);
-    return opening > 0 && !shared.includes(true, opening) && places.length - opening >= Math.max(OWN_PLACES_MIN, opening);
-  };
-  return goesOn(mine, new Set(theirs.flat())) && goesOn(theirs, new Set(mine.flat()));
-}
-
-/**
- * Both titles name their subject before a colon and each one's subject stands in the other title:
- * one subject by the titles' own form ("<subject>: <where it stands>"), whatever follows the colon
- * (review 2026-11-25: "<a screen> does not show: after a restart, still blank" and "<the same> does
- * not show: after a refresh, still nothing" shared only their opening and read as two matters). Pure.
- */
-function sameHead(mine: readonly string[], theirs: readonly string[], myWords: ReadonlySet<string>, theirWords: ReadonlySet<string>): boolean {
-  return mine.length > 0 && theirs.length > 0 && mine.every((w) => theirWords.has(w)) && theirs.every((w) => myWords.has(w));
-}
-
-/** sameSubjectCandidates over an index. `head: false` for a text that is no title (his message: a colon there names no subject). Pure. */
 export function candidatesIn(index: SubjectIndex, title: string, opts: { head?: boolean; only?: { has(id: string): boolean } } = {}): SubjectCandidate[] {
   const { rows, seenIn, everywhere } = index;
-  const places = subjectPlaces(title);
-  const all = new Set(places.flat());
+  const all = subjectWords(title);
   const telling = (w: string) => (seenIn.get(w) ?? 0) < everywhere;
   const mine = new Set([...all].filter(telling));
   const head = opts.head === false ? [] : headWords(title).filter((w) => mine.has(w));
@@ -202,23 +158,9 @@ export function candidatesIn(index: SubjectIndex, title: string, opts: { head?: 
     if (otherItems(all, r.words) || otherHead(head, r.words) || otherHead(r.head, all)) continue;
     const shared = sharedCount(mine, r.words);
     if (!shared) continue;
-    out.push({ id: r.t.id, title: r.t.title, taskId: r.task.id, taskTitle: r.task.title, shared, of: mine.size, theirs: r.theirs, updatedAt: r.t.updatedAt, ...(!sameHead(head, r.head, all, r.words) && sharesOnlyOpening(places, r.places, telling) ? { openingOnly: true as const } : {}) });
+    out.push({ id: r.t.id, title: r.t.title, taskId: r.task.id, taskTitle: r.task.title, shared, of: mine.size, theirs: r.theirs, updatedAt: r.t.updatedAt });
   }
   return out.sort((a, b) => b.shared - a.shared || b.updatedAt.localeCompare(a.updatedAt));
-}
-
-/** A title of this many telling words or fewer needs one more shared word: "Mac app build fails" is not "iOS app build fails". */
-const SHORT_TITLE = 5;
-
-/**
- * The open thread a new title clearly repeats: three telling words shared (four when either title is
- * short), and half of its own (review 2026-11-23: three shared words called "Mac app build icon
- * missing" the same as "Mac app build fails"). Not half of the other's too: that lost a true repeat in
- * one error told once by a place name and once by its short code in a longer title. Never one that
- * shares only the opening both titles have (sharesOnlyOpening). Pure.
- */
-export function strongMatch(candidates: readonly SubjectCandidate[]): SubjectCandidate | undefined {
-  return candidates.find((c) => !c.openingOnly && c.shared >= (Math.min(c.of, c.theirs) <= SHORT_TITLE ? 4 : 3) && c.shared * 2 >= c.of);
 }
 
 /**
@@ -256,33 +198,4 @@ export async function treeOpenThreads(taskId: string, named: readonly string[] =
     if (threads.some((t) => !t.closed)) out.push({ task: { id: task.id, title: task.title }, threads, ...(below ? { below } : {}) });
   }
   return out;
-}
-
-/** Why handing him a thread was refused: a task around already asks its subject. Pure. */
-export function sameSubjectAskRefusal(c: SubjectCandidate): string {
-  return `Not handed to the user: "${c.taskTitle}" (${c.taskId}) already asks him this subject on its thread ${c.id} "${c.title}", and he sees `
-    + 'that card on every node above it. One decision is asked in one place: write your thread without asking (state answered or working, '
-    + `with your own result), or have that task take its ask off (task_send ${c.taskId}). When yours replaces a card that names your task, `
-    + `send this again with supersedes ["${c.id}"]: it steps aside there. If yours is another decision, send it again with separate_reason `
-    + 'saying how it differs.';
-}
-
-/**
- * A node handing him a thread (thread_update to needs) while a task around it already asks him on a
- * thread of its own that this one clearly repeats (strongMatch): 409 `same_subject`, unless
- * `separate_reason` says how it differs. Two cards asking one decision are never hidden behind one
- * another at the read (a pointer could hide an ask he never answered); the second ask is refused at
- * the write, where its writer can say it is another one. The user's own writes are never asked.
- */
-export async function refuseSameSubjectAsk(taskId: string, title: string, tasks: readonly string[], by: ThreadWriter, input: { separate_reason?: unknown; supersedes?: readonly string[] }): Promise<void> {
-  if (by === 'human' || (typeof input.separate_reason === 'string' && input.separate_reason.trim().length >= 10)) return;
-  // A card it names as replaced steps aside with this write (thread-supersede.ts namedElsewhere), or the write is refused there.
-  const replaced = new Set(input.supersedes ?? []);
-  const asking = (await treeOpenThreads(taskId, tasks))
-    .filter((b) => b.task.id !== taskId)
-    .map((b) => ({ ...b, threads: b.threads.filter((t) => t.state === 'needs' && !replaced.has(t.id)) }));
-  const hit = strongMatch(sameSubjectCandidates(title, asking, Date.now()));
-  if (!hit) return;
-  const { ThreadError } = await import('./threads-model.js');
-  throw new ThreadError('same_subject', 409, sameSubjectAskRefusal(hit));
 }

@@ -20,7 +20,7 @@ import { owedQuestions, owedRefusal } from '../../../src/core/org/thread-owed.js
 import { waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
 import { askedOnThreads, asideOnThreads, needsThreadOf } from '../../../src/core/org/card-decision.js'
 import { ackOutcome } from '../../../src/core/org/thread-ack-outcome.js'
-import { closeReplaced, otherAsksRefusal, ownNeedsThreads } from '../../../src/core/org/thread-supersede.js'
+import { closeReplaced, otherAsksRefusal, otherAsksWords, ownNeedsThreads } from '../../../src/core/org/thread-supersede.js'
 import { namedVerdict } from '../../../src/core/org/thread-named-verdict.js'
 import { openOn } from '../../../src/core/ask-open.js'
 import { asidePart } from '../../../src/core/sessions/status-thread-asked.js'
@@ -88,6 +88,11 @@ describe('threads_answer_before_ask on', () => {
     expect(get(f, id).state).toBe('needs')
     expect(get(f, id).options?.map((o) => o.label)).toEqual(OPTIONS.map((o) => o.label))
     expect(get(f, id).askAfterAnswer).toBeUndefined()
+  })
+
+  it('the note on other open asks names no call that would be refused', () => {
+    expect(otherAsksWords('th-new', [{ id: 'th-a', kind: 'thread', title: 'Send the drafts?', aside: true }])).not.toContain('supersedes')
+    expect(otherAsksWords('th-new', [{ id: 'th-a', kind: 'thread', title: 'Send the drafts?', aside: true }, { id: 'th-b', kind: 'thread', title: 'Rent the van?' }])).toContain('"supersedes":["th-b"]')
   })
 
   it('the answer that says it still waits on him is written, and a thanks alone brings nothing back', () => {
@@ -175,6 +180,7 @@ describe('threads_answer_before_ask on', () => {
     expect(ownNeedsThreads(file, 'garden-7')).toMatchObject([{ id, aside: true }])
     const [held] = ownNeedsThreads(file, 'garden-7')
     expect(otherAsksRefusal([held!], {}, held!.asks!)).toContain('never asked on another card')
+    expect(otherAsksWords('th-new000001', [held!])).toContain('set aside while he asks about it')
     expect(openOn('garden-7', file.threads)).toHaveLength(1)
     expect(namedVerdict(get(file, id), 'garden-7', { own: true, below: false, node: 'garden-7' })).toEqual({ verdict: 'refuse', why: 'aside' })
     // The other asks named by a write on the card itself bring it back neither.
@@ -305,11 +311,11 @@ describe('threads_answer_before_ask on', () => {
 })
 
 describe('threads_answer_before_ask off', () => {
-  it('the write goes as before: the line on his message is asked for, and nothing is held', () => {
+  it('the write lands at once, with or without the line on his message, and nothing is held', () => {
     setAnswerBeforeAsk(false)
     const { file, id } = asked()
     const { since_you_wrote: _s, ...noLine } = againPatch
-    expect(() => updateThread(file, id, noLine, TASK, at(18, 37))).toThrow(/since_you_wrote/)
+    expect(updateThread(file, id, noLine, TASK, at(18, 37)).thread.state).toBe('needs')
     const t = updateThread(file, id, againPatch, TASK, at(18, 37, 29)).thread
     expect(t.state).toBe('needs')
     expect(t.askAfterAnswer).toBeUndefined()

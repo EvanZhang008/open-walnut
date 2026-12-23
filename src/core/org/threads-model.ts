@@ -1741,9 +1741,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (by !== 'human' && writesCard && cur.mergedInto && !cur.movedTo) {
     throw new ThreadError('thread_closed', 409, `Thread ${id} was merged into ${cur.mergedInto.id} (${cur.mergedInto.title}): write there.`);
   }
-  // Back before him after his words, or a new choice while it waits: it starts from his words (thread-return.ts).
+  // Another decision on a card that asked him before is its own card (thread-return.ts).
   const handing = patchHandsToUser(cur, patch);
-  const back = returnRefusal(cur, patch, by, handing, !!opts.answered);
+  const back = returnRefusal(cur, patch, by, handing);
   if (back) throw new ThreadError('returned_ask', 409, back);
   // The summary the decision stands on, before what was done since his words goes under it: that
   // note is no background for the question, so the card's checks below read the summary without it.

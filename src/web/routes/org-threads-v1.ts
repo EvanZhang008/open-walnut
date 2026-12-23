@@ -839,7 +839,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
   // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
   const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
   const toFix = described ? (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { title: thread.title, description: thread.description, latest: thread.latest, latestCut: thread.latestCut }) : null
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...(toFix ? { to_fix: toFix } : {}) })
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...(toFix ? { to_fix: toFix } : {}), ...(await otherAsks(task.id, by, true, thread, input)) })
 }))
 
 /** thread_create for his chat: `tldr` is stored as the thread's `latest` line. */
@@ -941,6 +941,12 @@ async function tldrToFix(by: ThreadWriter, patch: { latest?: unknown }, thread: 
   if (by === 'human' || patch.latest === undefined) return {}
   const note = (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { latest: thread.latest, latestCut: thread.latestCut }, false)
   return note ? { to_fix: note } : {}
+}
+
+/** What else the writer's task still asks him, beside the card this write put before him (core/org/thread-supersede.ts otherAsksNote). */
+async function otherAsks(nodeId: string, by: ThreadWriter, put: boolean, thread: OrgThread, input: { ref?: unknown; tasks?: unknown; add_tasks?: unknown }): Promise<{ other_asks?: string }> {
+  const note = put ? await (await import('../../core/org/thread-supersede.js')).otherAsksNote(nodeId, by, thread, input) : null
+  return note ? { other_asks: note } : {}
 }
 
 /** One thread just written, as the reads return it (with `askedIn` and `awaits`; `status5` by the one serializer), so a client's copy stays the same. */
@@ -1069,7 +1075,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch), snoozed: snoozes?.replies.length })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeThreadsView(task.id, { reader: 'web' })).carried.find((c) => c.thread.id === id)?.carries
-     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...(snoozeOnly ? {} : await cardRead(there.node, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)) })
+     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) }, ...(snoozeOnly ? {} : await cardRead(there.node, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)), ...(await otherAsks(there.node, by, patch.state === 'needs', thread, patch)) })
     return
   }
   if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(task.id, snoozes!)
@@ -1107,7 +1113,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, latest, description, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, snooze_replies, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task, snoozed: snoozes?.replies.length })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged || snoozeOnly ? {} : await cardRead(task.id, thread)), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}), ...(await tldrToFix(by, patch, thread)), ...(await otherAsks(task.id, by, patch.state === 'needs', thread, patch)) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {

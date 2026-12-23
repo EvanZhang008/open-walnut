@@ -11,9 +11,6 @@
  * Board's thread states and the VP's `user_status.threads`. While the task asks, only its card is
  * in his sight; once he answers there, nothing of the subject is, until the VP writes its card
  * again (news). A result of the VP on another subject stays in his sight throughout.
- * Two asks are never hidden behind one another: the VP handing him a thread while the task's
- * thread asks its subject is refused at the write (thread-same-subject.ts refuseSameSubjectAsk),
- * and so is the task's while the VP's asks.
  *
  * What's real: server, task store, threads store, status sync. Mocked: constants, the CLI.
  * Chinese test data is written with \u escapes (his titles of that day).
@@ -37,11 +34,9 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server
 let port: number
-const ids = { main: '', vp: '', ten: '', three: '', result: '', other: '', tenAsk: '', vpAsk: '', threeAsk: '' }
+const ids = { main: '', vp: '', ten: '', three: '', result: '', other: '', tenAsk: '' }
 const HIS_REQUEST = '\u65b0\u4efb\u52a1\u9762\u677f\u592a\u5c0f\uff0c\u8981 10 \u4e2a\u8bbe\u8ba1\u9009'
 const PICK_OF_TEN = '\u65b0\u5efa\u4efb\u52a1\u9762\u677f\uff1a10 \u4e2a\u65b9\u6848\uff0c\u8bf7\u6311\u4e00\u4e2a'
-const VP_ASKS = '\u65b0\u5efa\u4efb\u52a1\u9762\u677f\uff1a\u65b0\u4e00\u7248 3 \u4e2a\u65b9\u6848\uff0c\u8bf7\u6311\u4e00\u4e2a\uff08\u63a8\u8350 A\uff09'
-const TASK_ASKS = '\u65b0\u5efa\u4efb\u52a1\u9762\u677f\uff1a\u6309\u4f60\u7684\u56de\u7b54\u51fa\u65b0\u4e00\u7248 3 \u4e2a\u65b9\u6848\uff0c\u8bf7\u6311\u4e00\u4e2a'
 const KIND = { user_kind: 'user_own', user_kind_why: 'A look of his own screen that only he picks', design_review: 'sol: function 8/10, experience 8/10, interface 8/10; nothing to change' }
 // Each design says what it is in its own line (a card is refused when nothing on it says what A is).
 const PICKS = [
@@ -79,7 +74,6 @@ async function vpReads() {
   }
 }
 
-const refusal = async (p: Promise<unknown>) => p.then(() => null, (err: { code?: string; status?: number; message: string }) => err)
 
 beforeAll(async () => {
   process.env.WALNUT_THREAD_FOLLOW = '0'
@@ -155,33 +149,5 @@ describe('the 2026-11-24 VP: its result card beside the card of the task it was 
     const r = await vpReads()
     expect(r.inSight).toEqual([ids.result, ids.other].sort())
     expect(r.one).toMatchObject({ state: 'answered', shown: true, counted: true })
-  })
-})
-
-describe('two asks of one decision: the second is refused at the write, never hidden', () => {
-  it('the VP may not hand him a thread while the task\'s thread asks its subject', async () => {
-    // The VP's own thread about the new designs (a result so far), naming the task that makes them.
-    ids.vpAsk = (await openNodeThread(ids.vp, { title: VP_ASKS, text: 'Three new designs are being made.', from: 'node', state: 'answered', reply: 'Three new designs are being made for the panel.', tasks: [ids.three] }, `task:${ids.vp}`)).id
-    ids.threeAsk = (await openNodeThread(ids.three, {
-      title: TASK_ASKS, text: 'Three designs, one page.', from: 'node', state: 'needs',
-      reply: 'Pick one of the three designs; I recommend A. Page: /tmp/panel/three.html', options: PICKS, ...KIND,
-    }, `task:${ids.three}`)).id
-    const hand = { state: 'needs', reply: 'Three new designs are on one page; I recommend A, which keeps the host on the first row.', options: PICKS, ...KIND }
-    const err = await refusal(patchThread(ids.vp, ids.vpAsk, hand as never, `task:${ids.vp}`))
-    expect(err).toMatchObject({ code: 'same_subject', status: 409 })
-    expect(err?.message).toContain(ids.threeAsk)
-    expect(err?.message).toContain(ids.three)
-    expect((await readThreads(ids.vp)).threads.find((t) => t.id === ids.vpAsk)?.state).toBe('answered')
-    // Another decision, said so: it goes through. His own write is never asked.
-    const other = await refusal(patchThread(ids.vp, ids.vpAsk, { ...hand, separate_reason: 'The accent colour, not which design' } as never, `task:${ids.vp}`))
-    expect(other).toBeNull()
-  })
-
-  it('and the task may not hand him one while the VP\'s asks it', async () => {
-    // The task's ask is settled; the VP's (handed to him above) stands. The task asks the same again.
-    await patchThread(ids.three, ids.threeAsk, { state: 'working' }, `task:${ids.three}`)
-    const err = await refusal(patchThread(ids.three, ids.threeAsk, { state: 'needs', reply: 'Pick one of the three designs; I recommend A.', options: PICKS, ...KIND, since_you_wrote: 'Nothing new.', decision: 'same' } as never, `task:${ids.three}`))
-    expect(err).toMatchObject({ code: 'same_subject', status: 409 })
-    expect(err?.message).toContain(ids.vpAsk)
   })
 })

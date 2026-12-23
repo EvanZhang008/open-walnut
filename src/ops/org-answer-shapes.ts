@@ -41,8 +41,8 @@ export function cut(text: unknown, max: number): string {
 /** `text` on one line, cut to `max`: a row's short preview. */
 export const line = (text: unknown, max: number): string => cut(typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '', max)
 
-/** Top-level keys whose text says what happened or what to do next: a receipt always keeps them (`to_fix`: core/org/thread-label-check.ts). */
-const NOTE_KEYS = ['outcome', 'next', 'walnut_note', 'instruction', 'ref', 'hint', 'error', 'code', 'to_fix']
+/** Top-level keys whose text says what happened or what to do next: a receipt always keeps them (`to_fix`: core/org/thread-label-check.ts; `other_asks`: core/org/thread-supersede.ts). */
+const NOTE_KEYS = ['outcome', 'next', 'walnut_note', 'instruction', 'ref', 'hint', 'error', 'code', 'to_fix', 'other_asks']
 
 /**
  * The note keys of a result (outcome, next, walnut_note...) and its short top-level values

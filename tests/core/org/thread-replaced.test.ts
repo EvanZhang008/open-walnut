@@ -15,7 +15,7 @@
  * write is refused by name; never a fourth outcome.
  */
 import { describe, expect, it } from 'vitest'
-import { closeReplaced, namedRefusal, namedVerdict, otherAsksRefusal, ownNeedsThreads, setAsideNamed } from '../../../src/core/org/thread-supersede.js'
+import { closeReplaced, namedRefusal, namedVerdict, otherAsksRefusal, otherAsksWords, ownNeedsThreads, setAsideNamed } from '../../../src/core/org/thread-supersede.js'
 import { answerUnread, closeWhy, heldWhy, holdsHim, HOLDS, replacedBy, replacedLine } from '../../../src/core/org/thread-ended.js'
 import { THREAD_STATES, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -48,6 +48,7 @@ describe('a second card for one task\'s decision', () => {
     expect(others.map((o) => o.id)).toEqual(['th-his00001'])
     expect(otherAsksRefusal(others, {}, others[0]!.asks!)).toMatch(/th-his00001/)
     expect(otherAsksRefusal(others, { supersedes: ['th-his00001'] }, others[0]!.asks!)).toBeNull()
+    expect(otherAsksWords('th-new000001', others)).toContain('"supersedes":["th-his00001"]')
   })
 
   it('not for another task, a closed or moved card, a card not in needs, a writer from below, or a card a task below opened', () => {

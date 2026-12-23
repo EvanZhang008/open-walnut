@@ -6,9 +6,7 @@
  *
  * Read from the source: every literal 'same_subject' in quotes under src/ (comments left out), by the
  * function or type it is in, so a refusal built another way (a code in a variable, a helper, a
- * route's own answer) is caught too. Two stay, and why: the error code's type union, and
- * `refuseSameSubjectAsk`, a thread_update that hands the user a decision a task around already asks
- * on its own card (one decision, one card); it refuses an ask, never an open or a merge. And, with
+ * route's own answer) is caught too. What stays, and why: the error code's type union, and, with
  * threads_card_check on (2026-11-30), `refuseSameMatter`: an open refused only on the model's verdict
  * `same` (thread-one-matter-check.ts), never on words: its body reads no word match, and the words
  * there (candidatesIn, subjectIndex) only order which cards the model reads (matterCandidates).
@@ -24,7 +22,6 @@ const SRC = path.join(ROOT, 'src')
 /** The uses that stay, each with why it is no creation or merge refusal. */
 const STAYS: Record<string, string> = {
   'src/core/org/threads-model.ts ThreadErrorCode': 'the error codes\' type: names the code, refuses nothing',
-  'src/core/org/thread-same-subject.ts refuseSameSubjectAsk': 'thread_update handing him a decision a task around already asks on its own card: an ask, never an open or a merge',
   'src/core/org/thread-one-matter-check.ts refuseSameMatter': 'threads_card_check: refuses only on the thread check model\'s verdict same (never words, never unsure), with separate_reason to open it apart',
 }
 
@@ -45,7 +42,7 @@ function enclosing(text: string, at: number): string {
 }
 
 describe('no thread is refused for sharing words with another', () => {
-  it('every literal same_subject under src/ is named, and only the type and the ask refusal stay', () => {
+  it('every literal same_subject under src/ is named, and only the type and the model\'s verdict stay', () => {
     const found = new Set<string>()
     for (const file of files(SRC)) {
       const text = code(file)

@@ -31,7 +31,6 @@
   "CalendarHelperError",
   "CalendarServerElsewhere",
   "CancelNotAskableError",
-  "CardLineLacks",
   "ClaudeCliOutdatedError",
   "ClaudeCodeImportError",
   "ClaudeRuntimeMissingError",

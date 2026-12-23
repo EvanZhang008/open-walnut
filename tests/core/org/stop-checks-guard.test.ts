@@ -142,7 +142,6 @@ describe('the card line check sends back only lines to write', () => {
       close: CARD_STOP_LINES.close(t.id, 'The user_words you quoted are not in a message of his in this thread written after everything said in it'),
       needs: CARD_STOP_LINES.needs(t.id, 'A question reaches the user only when it is theirs: name its user_kind'),
       missing: CARD_STOP_LINES.missing(t),
-      returned: CARD_STOP_LINES.returned(t.id, ['since', 'decision']),
       nothing: CARD_STOP_LINES.nothing(t.id, 'handed'),
       said: CARD_STOP_LINES.said({ thread: t.id, what: 'continues', attr: 'continues="#9"', why: `#9 is no request of ${t.id}; its requests: #1, #2` }),
     }

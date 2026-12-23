@@ -1,5 +1,5 @@
 /**
- * A thread he wrote in comes back to him only starting from his words, and a new decision is its
+ * A thread he wrote in comes back to him with what was done about his words, and a new decision is its
  * own card (src/core/org/thread-return.ts; 2026-11-21, the user: "I already replied, why is it
  * still there?").
  *
@@ -12,9 +12,9 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { emptyThreads, fileMessage, openThread, updateThread, ThreadError, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { returnedReply, returnLack, returnLacks } from '../../../src/core/org/thread-return.js'
-import { otherAsksRefusal, ownNeedsThreads, supersededAsks } from '../../../src/core/org/thread-supersede.js'
+import { emptyThreads, fileMessage, openThread, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { returnedReply } from '../../../src/core/org/thread-return.js'
+import { otherAsksRefusal, otherAsksWords, ownNeedsThreads, supersededAsks } from '../../../src/core/org/thread-supersede.js'
 
 const at = (h: number, m: number) => new Date(Date.UTC(2026, 10, 21, h, m)).toISOString()
 const TASK = 'task:triage-1'
@@ -40,23 +40,19 @@ const refused = (fn: () => unknown): ThreadError => {
   throw new Error('not refused')
 }
 
-describe('his words take the card off Needs you, and it comes back only from them', () => {
+describe('his words take the card off Needs you, and it comes back after them', () => {
   it('his question moves it out of needs at once', () => {
     const { file, id } = letterThread()
     const r = fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) })
     expect(r.thread.state).toBe('working')
   })
 
-  it('back to needs with no word on his message, or no word on which decision, is refused', () => {
+  it('back to needs with no word on his message goes through, and never quotes him back', () => {
     const { file, id } = letterThread()
     const after = fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) }).file
-    // What the task did that day: the new decision on top, his answer below, no word on either.
-    const e = refused(() => updateThread(after, id, { state: 'needs', reply: NEW_DECISION, ...KIND }, TASK, at(20, 7)))
-    expect(e.code).toBe('returned_ask')
-    expect(e.status).toBe(409)
-    expect(e.message).toMatch(/they wrote in this thread since it last waited on them .*since_you_wrote/)
-    expect(refused(() => updateThread(after, id, { state: 'needs', reply: NEW_DECISION, since_you_wrote: 'It is a bug: the timer gave up after 2 minutes.', ...KIND }, TASK, at(20, 7))).message)
-      .toMatch(/Pass decision "same"/)
+    const t = updateThread(after, id, { state: 'needs', reply: 'Approve running it? I recommend it.', decision: 'same', ...KIND }, TASK, at(20, 7)).thread
+    expect(t.state).toBe('needs')
+    expect(t.reply).toBe('Approve running it? I recommend it.')
   })
 
   it('a new decision is never a rewrite of the card: it is refused, naming the letter to replace', () => {
@@ -81,17 +77,37 @@ describe('his words take the card off Needs you, and it comes back only from the
     expect(updateThread(t.state === 'needs' ? { ...after, threads: after.threads.map((x) => (x.id === id ? t : x)) } : after, id, { reply: t.reply! + ' ' }, TASK, at(20, 8)).thread.state).toBe('needs')
   })
 
-  it('a new summary on a letter\'s card, under the letter\'s buttons, says same or new', () => {
+  it('what he would press never comes to stand under another question unsaid: a new summary over a letter\'s buttons says same or new', () => {
     const { file, id } = letterThread()
-    expect(refused(() => updateThread(file, id, { reply: NEW_DECISION }, TASK, at(4, 0))).message).toMatch(/Pass decision "same"/)
-    expect(refused(() => updateThread(file, id, { reply: NEW_DECISION, decision: 'new' }, TASK, at(4, 0))).message).toMatch(/its own card/)
-    expect(updateThread(file, id, { reply: 'Approve running start_sprinkler with the shared garden key? The beds stay dry meanwhile.', decision: 'same' }, TASK, at(4, 0)).thread.state).toBe('needs')
+    const e = refused(() => updateThread(file, id, { reply: NEW_DECISION }, TASK, at(4, 0)))
+    expect(e.code).toBe('returned_ask')
+    expect(e.message).toMatch(/live buttons of its letter \(lt-abcd1234-000001\).*"same".*"new"/)
+    expect(updateThread(file, id, { reply: NEW_DECISION, decision: 'same' }, TASK, at(4, 0)).thread.reply).toBe(NEW_DECISION)
+    expect(refused(() => updateThread(file, id, { reply: NEW_DECISION, decision: 'new' }, TASK, at(4, 0))).message).toContain('its own card')
+    // The buttons stay when he wrote and it comes back to him: the same is asked of it.
+    const after = fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) }).file
+    expect(refused(() => updateThread(after, id, { state: 'needs', reply: NEW_DECISION, ...KIND }, TASK, at(20, 7))).code).toBe('returned_ask')
+    // The same summary, or a line that is no summary, says nothing new.
+    expect(updateThread(file, id, { state: 'needs', latest: 'Checked again.' }, TASK, at(4, 0)).thread.state).toBe('needs')
   })
 
-  it('new choices while it waits on him say same or new', () => {
-    const { file, id } = letterThread()
-    expect(refused(() => updateThread(file, id, { options: [{ label: 'Open it from the panel' }, { label: 'Leave it off' }] }, TASK, at(4, 0))).message).toMatch(/Pass decision "same"/)
-    expect(updateThread(file, id, { options: [{ label: 'Approve, run it now' }, { label: 'Do not run it' }], decision: 'same' }, TASK, at(4, 0)).thread.options).toHaveLength(2)
+  it('a newer question takes the place of the one on a plain card with no flag; over a Board choice\'s live buttons it says same or new', () => {
+    const A = { reply: 'Turn the sprinkler on with the shared garden key? I recommend it.', options: [{ label: 'Turn it on', recommended: true }, { label: 'Leave it off' }] }
+    const B = { reply: 'Give the neighbour a copy of the garden key? I recommend it.', options: [{ label: 'Give her a copy', recommended: true }, { label: 'Keep it to us' }] }
+    const r = openThread(emptyThreads('triage-1'), { title: 'Turn the sprinkler on?', text: A.reply, from: 'task', state: 'needs', ask: 'Turn the sprinkler on?', ...A, ...KIND }, TASK, at(3, 3))
+    const next = updateThread(r.file, r.thread.id, { state: 'needs', ...B, ...KIND }, TASK, at(4, 0)).thread
+    expect(next.options!.map((o) => o.label)).toEqual(['Give her a copy', 'Keep it to us'])
+    // The old question goes with its choices: nothing on the card asks it any more.
+    expect(next.ask ?? '').not.toContain('sprinkler')
+
+    const choice = { id: 'dc-1', options: r.thread.options, done: false } as unknown as OrgThread['choice']
+    const board = { ...r.file, threads: r.file.threads.map((t) => ({ ...t, choice })) }
+    const write = (patch: object) => updateThread(board, r.thread.id, { state: 'needs', ...patch }, TASK, at(4, 0)).thread
+    const ids = r.thread.options!.map((o) => o.id)
+    expect(refused(() => write({ ...B, ...KIND })).code).toBe('returned_ask')
+    // An id under another label: his press would mean another thing.
+    expect(refused(() => write({ options: [{ id: ids[0], label: 'Leave it off' }, { id: ids[1], label: 'Turn it on' }] })).code).toBe('returned_ask')
+    expect(write({ options: r.thread.options }).state).toBe('needs')
   })
 
   it('his own writes and a first ask with no words of his are never asked', () => {
@@ -109,46 +125,21 @@ describe('his words take the card off Needs you, and it comes back only from the
   })
 })
 
-// A card line has one send-back a turn: every rule it meets is named at once (reply-card-decision.ts).
-describe('every rule a write meets, in one go', () => {
-  const after = () => { const { file, id } = letterThread(); return { cur: fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) }).thread, id } }
-  const SINCE = 'It is a bug: the timer gave up after 2 minutes.'
-
-  it('back to needs after his words with nothing said: since and decision both, in that order', () => {
-    const { cur } = after()
-    expect(returnLacks(cur, { state: 'needs', reply: NEW_DECISION }, TASK, true)).toEqual(['since', 'decision'])
-    expect(returnLacks(cur, { state: 'needs', reply: NEW_DECISION, since_you_wrote: SINCE }, TASK, true)).toEqual(['decision'])
-    expect(returnLacks(cur, { state: 'needs', reply: NEW_DECISION, decision: 'same' }, TASK, true)).toEqual(['since'])
-    expect(returnLacks(cur, { state: 'needs', reply: NEW_DECISION, since_you_wrote: SINCE, decision: 'same' }, TASK, true)).toEqual([])
-    // A new decision is the rule's own answer, named last: its own card.
-    expect(returnLacks(cur, { state: 'needs', reply: NEW_DECISION, decision: 'new' }, TASK, true)).toEqual(['since', 'new'])
-    expect(returnLacks(cur, { state: 'needs', reply: NEW_DECISION, since_you_wrote: SINCE, decision: 'new' }, TASK, true)).toEqual(['new'])
-  })
-
-  it('the op refuses on exactly the first of them, in its own words', () => {
-    const { file, id } = letterThread()
-    const later = fileMessage(file, { text: HIS_QUESTION, via: 'follow-up', threadId: id, at: at(20, 6) })
-    for (const [patch, first] of [
-      [{ state: 'needs', reply: NEW_DECISION, ...KIND }, /since_you_wrote/],
-      [{ state: 'needs', reply: NEW_DECISION, since_you_wrote: SINCE, ...KIND }, /Pass decision "same"/],
-      [{ state: 'needs', reply: NEW_DECISION, since_you_wrote: SINCE, decision: 'new', ...KIND }, /its own card/],
-    ] as const) {
-      expect(returnLack(later.thread, patch, TASK, true)).toBe(returnLacks(later.thread, patch, TASK, true)[0])
-      expect(refused(() => updateThread(later.file, id, patch, TASK, at(20, 7))).message).toMatch(first)
-    }
-    expect(returnLacks(later.thread, { state: 'needs' }, 'human', true)).toEqual([])
-  })
-})
-
 describe('one matter is asked in one place', () => {
-  it('a second needs thread of the task names what it replaces, or why both stay', () => {
+  it('a second needs thread of the task is told of the first, and may name it as replaced', () => {
     const { file, id } = letterThread()
     const others = ownNeedsThreads(file, 'triage-1', 'th-new000001')
     expect(others.map((o) => o.id)).toEqual([id])
     const asks = others[0]!.asks!
     expect(asks.ask).toBeTruthy()
+    // The same question and choices is refused; anything else goes through with a note.
     expect(otherAsksRefusal(others, {}, asks)).toMatch(/your task still asks them this too: th-.* One matter is asked in one place\. Pass supersedes/)
     expect(otherAsksRefusal(others, { supersedes: [id] }, asks)).toBeNull()
+    expect(otherAsksRefusal(others, {}, { ask: 'Rent the van?', options: ['Rent it', 'Not yet'] })).toBeNull()
+    const words = otherAsksWords('th-new000001', others)!
+    expect(words).toContain(id)
+    expect(words).toContain(`"supersedes":["${id}"]`)
+    expect(otherAsksWords('th-new000001', [])).toBeNull()
     expect(supersededAsks(others, [id, 'th-notmine01'])).toEqual(others)
     expect(otherAsksRefusal(others, { separate_reason: 'short' }, asks)).not.toBeNull()
     expect(otherAsksRefusal(others, { separate_reason: 'That one is the prod approval; this is the test account' }, asks)).toBeNull()
@@ -167,7 +158,7 @@ describe('one matter is asked in one place', () => {
   })
 })
 
-describe('class guard: every way a thread is put before him runs both checks', () => {
+describe('class guard: every way a thread is put before him steps aside what it replaces', () => {
   const SRC = path.resolve(__dirname, '../../../src')
   const files = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name)
@@ -175,7 +166,7 @@ describe('class guard: every way a thread is put before him runs both checks', (
   })
   const all = files(SRC).map((f) => ({ f: path.relative(SRC, f).split(path.sep).join('/'), s: fs.readFileSync(f, 'utf8') }))
 
-  it('only the store (and his own Acknowledge) calls the model\'s open or update; the store runs the one-matter check on both', () => {
+  it('only the store (and his own Acknowledge) calls the model\'s open or update; the store settles what it replaces on both', () => {
     const direct = all.filter(({ f, s }) => f !== 'core/org/threads-model.ts' && /\b(?:openThread|updateThread)\(/.test(s)).map((a) => a.f).sort()
     // Organize's Reopen (threads_organize) takes back a close an Organize run made, in one write with
     // its check: `reopen` alone, no state. Organize never closes a card in needs, so none comes back before him in needs.
@@ -197,7 +188,7 @@ describe('class guard: every way a thread is put before him runs both checks', (
     expect(body('patchThread')).toMatch(/applySupersedes\(/)
     const model = all.find((a) => a.f === 'core/org/threads-model.ts')!.s
     const update = model.slice(model.indexOf('export function updateThread('), model.indexOf('\nexport ', model.indexOf('export function updateThread(') + 10))
-    expect(update).toMatch(/returnRefusal\(cur, patch, by, handing, !!opts\.answered\)/)
+    expect(update).toMatch(/returnRefusal\(cur, patch, by, handing\)/)
   })
 
   it('the thread ops take the new fields', async () => {
@@ -208,7 +199,7 @@ describe('class guard: every way a thread is put before him runs both checks', (
 })
 
 describe('review of 2026-11-21: ordinary writes still go', () => {
-  it('answering him or stepping aside on a letter\'s card never asks same or new', () => {
+  it('answering him or stepping aside on a letter\'s card is never refused', () => {
     const { file, id } = letterThread()
     expect(updateThread(file, id, { state: 'answered', reply: 'Done it myself: the switch is back on.' }, TASK, at(4, 0)).thread.state).toBe('answered')
     expect(updateThread(file, id, { state: 'pending', reply: 'Asked now in another thread.' }, TASK, at(4, 0)).thread.state).toBe('pending')

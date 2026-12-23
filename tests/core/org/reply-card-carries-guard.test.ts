@@ -2,7 +2,7 @@
  * Class guard: everything the store reads to refuse a write that puts a thread before him is
  * something a card line carries (experiment threads_reply_tag).
  *
- * 2026-11-25, a live walk: the store refused a decision line because he had written on its thread
+ * 2026-11-25, a live walk: the store refused, until 2026-12-23, a decision line because he had written on its thread
  * ("Pass since_you_wrote ..."), the session wrote since_you_wrote into its line, and the line had no
  * such attribute, so it was dropped and the decision never reached its card. A card line has one
  * send-back a turn, so a field the refusal reads and the line cannot carry is a decision that can
@@ -49,7 +49,7 @@ function readFields(): Map<string, string> {
   // The checks the branch hands the patch to, and the fields of the object type each takes.
   const callees = [...new Set([...branch.matchAll(/\.?\b([A-Za-z]+)\((?:[^()]|\([^()]*\))*\brest\b(?![.\w])/g)].map((m) => m[1]))]
   expect(callees.length).toBeGreaterThan(0)
-  const sources = ['threads-store.ts', 'thread-supersede.ts', 'thread-same-subject.ts', 'thread-held-ask.ts', 'threads-model.ts'].map((f) => [f, read(f)] as const)
+  const sources = ['threads-store.ts', 'thread-supersede.ts', 'thread-held-ask.ts', 'threads-model.ts'].map((f) => [f, read(f)] as const)
   for (const name of callees) {
     // The model's own update runs every rule of a write; its return rules are returnLack, read above.
     if (name === 'updateThread') continue
@@ -74,8 +74,8 @@ const FULL: CardTag = {
 
 /** Read by the refusal and not carried by a line, each with why. */
 const NOT_CARRIED: Record<string, string> = {
-  supersedes: 'a line names no other ask it replaces; a new decision names its old thread itself (reply-card-decision.ts openNewDecision)',
   separate_reason: 'a line opens no second ask beside the task\'s others: the refusal is sent back in the store\'s words',
+  supersedes: 'a line names no other ask it replaces; a new decision names its old thread itself (reply-card-decision.ts openNewDecision)',
   same_ask_reason: 'a line never asks what a teammate already asks: the refusal is sent back in the store\'s words',
   ref: 'a line points at nothing outside: the thread it names is the item',
   tasks: 'a line names no tasks: the thread keeps its own list',
@@ -90,7 +90,7 @@ describe('class guard: what the refusal of a return reads, a card line carries',
   const carried = new Set(Object.keys(needsPatch({ title: 'how tall should', state: 'working' }, FULL)))
 
   it('the source reads the fields this guard knows of (the walk found them)', () => {
-    for (const f of ['since_you_wrote', 'decision', 'options', 'state', 'supersedes']) expect(fields.has(f), f).toBe(true)
+    for (const f of ['decision', 'options', 'state', 'supersedes']) expect(fields.has(f), f).toBe(true)
   })
 
   it('every field read is carried by a decision line, or named with its reason', () => {

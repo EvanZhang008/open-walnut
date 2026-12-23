@@ -14,7 +14,6 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedText } from '../../../src/core/org/reply-card-told.js'
 import { readCardTurn } from '../../../src/lib/card-turn.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
-import { CardLineLacks } from '../../../src/core/org/reply-card-decision.js'
 import { clearRiding, pendingRiding, ridingKeys } from '../../../src/core/sessions/status-riding.js'
 import { markAsks, refusedMark, refusedRowsFor, REFUSED_RULE, resetLineAsks, toldOnRows } from '../../../src/core/sessions/status-thread-asked.js'
 import { threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
@@ -81,7 +80,6 @@ describe('a refusal reads as the Stop check says it', () => {
       .toBe(CARD_STOP_LINES.merge(FENCE, 'his own question'))
     expect(refusal.merge(card({ merge: SHED }), new Error('x')).key).toBe(`merge:${FENCE}:${SHED}`)
     expect(await refusalText(refusal.needs(needs, new Error('name its user_kind')))).toBe(CARD_STOP_LINES.needs(FENCE, 'name its user_kind'))
-    expect(await refusalText(refusal.needs(needs, new CardLineLacks(FENCE, ['since'])))).toBe(CARD_STOP_LINES.returned(FENCE, ['since']))
     expect(await refusalText(refusal.unread('state is not "finished"', FENCE))).toBe(CARD_STOP_LINES.unread('state is not "finished"'))
     expect(await refusalText(refusal.unnamed('none'))).toBe(CARD_STOP_LINES.unnamed('none'))
     expect(threadIn(`2 card lines name ${FENCE}: one line per thread`)).toBe(FENCE)

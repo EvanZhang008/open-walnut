@@ -13,9 +13,7 @@
  *  - a decision line (state needs) is refused by the store: it is written here, through the
  *    thread_update op's own write, so the refusal is the store's own text, and one that passes is
  *    not written a second time at the turn's end (reply-card.ts holdCards, reply-card-decision.ts
- *    upAlready). What the store would refuse because he wrote on the thread since it last waited, or
- *    it asked before, is named in the line's own attributes, all at once (`returned`): there is no
- *    second send-back to name the next one. A decision refused or not read here is also named by
+ *    upAlready). A decision refused or not read here is also named by
  *    the next status question (status-thread-asked.ts), in case the session's corrected line fails
  *    too;
  *  - a merge the task's own Threads refuse, and a line's under="..." (threads_layers) the store would refuse;
@@ -62,9 +60,8 @@ import { log } from '../../logging/index.js';
 import { holdCards, noteStopCheck, readBefore, replyTurnOf, noteStopWrite, stopCheckLive } from './reply-card.js';
 import { fenceTurn, queuedLines, queuedUnread } from './reply-queued.js';
 import { writtenByTurn } from './turn-wrote.js';
-import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { heldAskWords } from './thread-held-ask.js';
-import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, turnLinesNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
+import { applyCloseCard, applyNeedsCard, cardsNow, turnLinesNow, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
@@ -168,12 +165,6 @@ const endOf = (ms: number | undefined) => (ms === undefined ? undefined : new Da
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim();
 const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
-/** The attributes a returned decision lacks, as the session writes them. */
-const RETURN_ATTRIBUTES: Record<CardLack, string> = {
-  since: 'since="what you did about his message"',
-  decision: 'decision="same" (this decision again) or "new" (another: it opens as its own card)',
-};
-
 /**
  * Every text this check sends back, by what it names. `needs` passes the store's own refusal on
  * (threads-store.ts patchThread), which names thread_update only for what a line cannot carry
@@ -190,8 +181,6 @@ export const CARD_STOP_LINES = {
   /** A close on his words (state done with words) the store refused (reply-card-decision.ts applyCloseCard). */
   close: (thread: string, why: string) => `${thread} was not closed. ${period(why)}${/\buser_words\b/.test(why) ? ' In a card line user_words is words="...".' : ''} Give it a line with its own state, or its line again with words="..." quoting him exactly.`,
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''}${/\boptions \[/.test(why) ? ' In a card line they are options="first; second", 1 to 5, the one you recommend first.' : ''} Its card line again, with that fixed.`,
-  /** A decision the store would refuse because he wrote on the thread since it last waited, or it asked before (reply-card-decision.ts CardLineLacks): every attribute it lacks. */
-  returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it holds a decision with its own live buttons'}. ${answerBeforeAskNow() && lacks.includes('since') ? 'Answer him first, for a question put back before his answer reads as his being ignored; its' : 'Its'} line again with ${lacks.map((l) => RETURN_ATTRIBUTES[l]).join(' and ')}.`,
   /** His message went to a thread the reply gave no line. */
   missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
   /** A line's latest= that is no TL;DR of its thread (thread-tldr-check.ts): give the line again with one. */
@@ -385,9 +374,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
         // Named by the next status question too, until a line for it is written.
         noteLineAsks(taskId, [c.thread], []);
         refusedNeeds.set(needsKey(c), refusal.needs(c, err));
-        things.push(err instanceof CardLineLacks
-          ? { key: `needs:${needsKey(c)}`, kind: 'returned', thread: c.thread, line: CARD_STOP_LINES.returned(c.thread, err.lacks) }
-          : { key: `needs:${needsKey(c)}`, kind: 'needs', thread: c.thread, line: CARD_STOP_LINES.needs(c.thread, errorText(err)) });
+        things.push({ key: `needs:${needsKey(c)}`, kind: 'needs', thread: c.thread, line: CARD_STOP_LINES.needs(c.thread, errorText(err)) });
         continue;
       } finally { noteStopWrite(sid, turn, needsKey(c), false); }
     }

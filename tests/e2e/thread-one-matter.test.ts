@@ -28,6 +28,7 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { openNodeThread, readThreads } from '../../src/core/org/threads-store.js'
+import { otherOpenAsks } from '../../src/core/org/thread-supersede.js'
 import { getLetter } from '../../src/core/human-inbox/store.js'
 import { lettersAsThreadsNow } from '../../src/core/human-inbox/letter-threads.js'
 import { letterThreadId } from '../../src/core/org/letter-thread-model.js'
@@ -108,10 +109,7 @@ describe('the switch case, replayed', () => {
     expect((await statusOf())?.threads?.needs ?? 0).toBe(0)
   })
 
-  it('back in needs with a new decision on the old card is refused, every way it was tried', async () => {
-    const bare = await op('thread_update', { id: held, state: 'needs', reply: 'Open the valve fully from the garden panel so the timer turns the sprinkler on? I recommend it.', ...KIND })
-    expect(bare.ok).toBe(false)
-    expect((bare as { message: string }).message).toMatch(/they wrote in this thread since it last waited on them.*since_you_wrote/)
+  it('back in needs with a new decision on the old card is refused', async () => {
     const asNew = await op('thread_update', { id: held, state: 'needs', reply: 'Open the valve from the garden panel? I recommend it.', since_you_wrote: 'It is a bug: the timer waited 2 minutes, gave up and never retried.', decision: 'new', ...KIND })
     expect((asNew as { message: string }).message).toMatch(/a new decision is its own card.*supersedes.*lt-/)
     expect((await thread(held)).state).toBe('working')
@@ -125,9 +123,13 @@ describe('the switch case, replayed', () => {
       reply: PANEL_REPLY,
       options: choiceOptions('Open it from the panel (recommended)', 'Leave the sprinkler off'),
     }
-    const made = await op('thread_create', { ...draft, supersedes: [held] })
-    expect(made.ok).toBe(true)
-    const fresh = (made as { result: { thread: { id: string } } }).result.thread.id
+    // It opens, and the answer names the other ask with the call that takes it off (never a refusal, 2026-12-23).
+    const made = await op('thread_create', draft)
+    expect(made.ok, JSON.stringify(made)).toBe(true)
+    const { thread: { id: fresh }, other_asks: note } = (made as { result: { thread: { id: string }; other_asks?: string } }).result
+    expect(note).toContain(held)
+    expect(note).toContain(`thread_update {"id":"${fresh}","supersedes":["${held}"]}`)
+    expect((await op('thread_update', { id: fresh, supersedes: [held] })).ok).toBe(true)
     // Its answer to his question stays his to read; its letter, with the old buttons, is settled.
     expect((await thread(held))).toMatchObject({ state: 'answered' })
     expect((await thread(held)).reply).toMatch(/It is a bug, not a missing way back/)
@@ -154,7 +156,7 @@ describe('his request in needs, then a card of the node\'s own for the same task
   let his = ''
   const OTHER = { separate_reason: 'The sprinkler valve is another decision, about another task.' }
 
-  it('the second card for the same task\'s decision is refused until it names his card as replaced', async () => {
+  it('his card is one of the asks the node\'s own second card is told of', async () => {
     fence = (await addTask({ title: 'Orchard fence posts', project: 'Triage', parent_task_id: taskId })).task.id
     // Ten minutes before his last message above, so it opens its own thread (a message within 3 minutes joins his last one's).
     const at = new Date(Date.now() - 10 * 60_000).toISOString()

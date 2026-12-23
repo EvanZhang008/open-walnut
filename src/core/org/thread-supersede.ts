@@ -12,7 +12,8 @@
  * other_open_asks, naming them. Only for an ask of the SAME decision: the same question and choices, on the same thing
  * (sameDecision; 2026-12-23: a decision on one change was refused as the one another card held on another change).
  * One asked in other words is the session's to see: thread_create's answer lists its open threads. Shared words alone never refuse it here. Only a task's
- * own asks are read: his own threads and other teams' asks are same-ask.ts's.
+ * own asks are read: his own threads and other teams' asks are same-ask.ts's. A write that goes through is told of
+ * its other asks and the call that takes one off (`other_asks`, otherAsksNote).
  *
  * Every id `supersedes` names is acted on or refused, never dropped without a word (2026-11-25, the
  * user, of two cards asking one decision, a task's and its lead's, "two threads for the same thing"; the task
@@ -137,9 +138,36 @@ export async function refuseOtherOpenAsks(nodeTaskId: string, by: ThreadWriter, 
   const others = await otherOpenAsks(nodeTaskId, by, except, typeof input.ref === 'string' ? input.ref : undefined, input);
   const why = otherAsksRefusal(others, input, card ? askedOn(card) : {});
   if (why) throw new ThreadError('other_open_asks', 409, why);
-  const aside = supersededAsks(others, input.supersedes).find((o) => o.aside);
+  return namedAsks(others, input.supersedes);
+}
+
+/** The writer's own asks `supersedes` names; one set aside while he asks about it is refused by name. */
+function namedAsks(others: readonly OpenAsk[], supersedes: unknown): OpenAsk[] {
+  const named = supersededAsks(others, supersedes);
+  const aside = named.find((o) => o.aside);
   if (aside) throw new ThreadError('bad_input', 409, namedRefusal(aside.id, 'aside'));
-  return supersededAsks(others, input.supersedes);
+  return named;
+}
+
+/** The same for a card that waits on him already. */
+export async function ownSuperseded(nodeTaskId: string, by: ThreadWriter, input: { supersedes?: unknown; ref?: unknown; tasks?: unknown; add_tasks?: unknown }, id: string): Promise<OpenAsk[]> {
+  return namedAsks(await otherOpenAsks(nodeTaskId, by, id, typeof input.ref === 'string' ? input.ref : undefined, input), input.supersedes);
+}
+
+/** What the answer of a write that put card `id` before him says of the writer's other open asks. Pure. */
+export function otherAsksWords(id: string, others: readonly OpenAsk[]): string | null {
+  if (!others.length) return null;
+  // One set aside is never taken off by another card (namedAsks), so no call that would be refused is named.
+  const free = others.find((o) => !o.aside);
+  const list = others.slice(0, 5).map((o) => `${o.id} "${o.title.slice(0, 80)}"${o.aside ? ' (set aside while he asks about it)' : ''}`).join('; ');
+  return `Your task still asks him ${others.length === 1 ? 'this' : 'these'} too: ${list}${others.length > 5 ? `; and ${others.length - 5} more` : ''}.`
+    + (free ? ` If ${id} replaces one, take it off: thread_update {"id":"${id}","supersedes":["${free.id}"]}.` : '');
+}
+
+/** otherAsksWords for a card just written, or null: not waiting on him, his own write, or nothing else asked. Never throws. */
+export async function otherAsksNote(nodeTaskId: string, by: ThreadWriter, card: OrgThread, input: { ref?: unknown; tasks?: unknown; add_tasks?: unknown } = {}): Promise<string | null> {
+  if (by === 'human' || card.closed || card.state !== 'needs') return null;
+  return otherAsksWords(card.id, await otherOpenAsks(nodeTaskId, by, card.id, typeof input.ref === 'string' ? input.ref : undefined, input).catch(() => []));
 }
 
 /** A thread `supersedes` names that is no ask of the writer's own in the file it writes: where it lives. */

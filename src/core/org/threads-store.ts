@@ -884,7 +884,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text]);
   // A close-only ask on his cited words stands on words of his in the record (close-only-ask.ts).
   if (dry) await refuseCloseAskWords(taskId, input, input.title, input.ask);
-  // The task's other asks: named as replaced, or said to be other decisions (thread-supersede.ts).
+  // The task's other asks it names as replaced (thread-supersede.ts).
   const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: JudgedCard | undefined;
@@ -1037,8 +1037,6 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, { asSent: true, ...(door.author ? { author: true } : {}), ...(door.withAnswer ? { answered: true } : {}) }).thread;
       await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply]);
       await refuseCloseAskWords(taskId, rest, rest.title ?? cur.title, rest.ask ?? cur.ask);
-      // A task around already asks him this subject on a thread of its own: one decision, one card.
-      await (await import('./thread-same-subject.js')).refuseSameSubjectAsk(taskId, rest.title?.trim() || cur.title, [...(cur.tasks ?? []), ...(rest.add_tasks ?? [])], by, rest);
       // The card it makes, read by meaning (card-whole.ts), with the kind it names (card-kind-read.ts).
       judged = await refuseNotWhole(taskId, dry, door, false, rest, cur);
       replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id, dry);
@@ -1059,6 +1057,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       const waits = hands || (!cur.closed && !rest.close && (rest.state ?? cur.state) === 'needs');
       // Named on a write that leaves the thread asking nothing: refused, never ignored.
       if (!waits) throw new ThreadError('bad_input', 409, mod.namedRefusal(rest.supersedes[0]!, 'no_ask'));
+      if (!hands) replaced = await mod.ownSuperseded(taskId, by, rest, id);
       elsewhere = await mod.namedElsewhere(taskId, by, rest.supersedes, replaced, id);
     }
   }
