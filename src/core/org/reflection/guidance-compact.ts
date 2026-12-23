@@ -37,7 +37,7 @@ import { localDate, ownRecentLines, PUT_BACK_UNHELD_MS, readReflectionState, tea
 import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept, mostlyCjk, reflectionsOwn, rewritable, type MergeDeps } from './guidance-merge.js';
-import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX } from './guidance-budget.js';
+import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, lineMaxFor } from './guidance-budget.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
 import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
 
@@ -84,7 +84,7 @@ export const COMPACT_SYSTEM = [
   `Propose up to ${COMPACT_EDITS_MAX} edits, each line in at most one edit, never a line marked (kept as it is):`,
   `- lines on one subject (two or more, up to ${COMPACT_EDIT_LINES_MAX}) said as ONE general rule, or`,
   '- one long line said as the general rule it states.',
-  `A line states the general rule its cases share, in one sentence: drop the incident's detail, examples, dates, names and numbers unless the rule cannot be followed without them. Keep the rules that prevent the costliest or most repeated mistakes and let lesser ones go; never reverse what an old line tells a reader to do, and never join rules that share no subject. At most ${GUIDANCE_LINE_MAX} characters, no line breaks, clearly shorter than the old line(s), in the language the lines are written in. Edits listed under REFUSED BEFORE failed for the reason given: fix that or pick other lines.`,
+  `A line states the general rule its cases share, in one sentence: drop the incident's detail, examples, dates, names and numbers unless the rule cannot be followed without them. Keep the rules that prevent the costliest or most repeated mistakes and let lesser ones go; never reverse what an old line tells a reader to do, and never join rules that share no subject. At most ${GUIDANCE_LINE_MAX} characters (or as many as the longest line it replaces, when that one is longer), no line breaks, every limit ("never", "do not", "only") kept, clearly shorter than the old line(s), in the language the lines are written in. Edits listed under REFUSED BEFORE failed for the reason given: fix that or pick other lines.`,
   'Answer only JSON: {"edits": [{"lines": [<number>, ...], "text": "<the new line>"}]}',
 ].join('\n');
 
@@ -100,7 +100,8 @@ function editRefusal(nums: readonly number[], text: string, lines: readonly Guid
   if (!nums.length || nums.length > COMPACT_EDIT_LINES_MAX || new Set(nums).size !== nums.length || nums.some((n) => !lines[n - 1])) return `not 1 to ${COMPACT_EDIT_LINES_MAX} different lines of the list`;
   if (nums.some((n) => !targets.has(n))) return 'a line kept as it is: the user wrote it, it holds his words, or it was written lately';
   const old = nums.map((n) => lines[n - 1]!.text);
-  if (!text || text.length > GUIDANCE_LINE_MAX) return `no line, or one over ${GUIDANCE_LINE_MAX} characters`;
+  const max = lineMaxFor(old);
+  if (!text || text.length > max) return `no line, or one over ${max} characters`;
   if (text.length > old.reduce((s, l) => s + l.length, 0) - FREES_MIN) return 'the line frees no room';
   if (old.some((l) => SENTENCE_END_RE.test(l.trim())) && !SENTENCE_END_RE.test(text)) return 'the rewrite does not end as a sentence: it reads as cut off';
   for (const l of old) if (mostlyCjk(l) !== mostlyCjk(text)) return 'the lines are in another language than the rewrite';

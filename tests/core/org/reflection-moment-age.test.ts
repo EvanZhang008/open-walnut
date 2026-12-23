@@ -115,7 +115,8 @@ describe('every correction says when he wrote what it quotes', () => {
     expect(heldPoint({ correction: 'Fix it.', correct_action: 'Bring it back.', user_quote: 'used to show' }, '2026-11-23T01:16:49.840Z'))
       .toContain('The user said this at 2026-11-23 01:16 UTC: "used to show"')
     // A second finding for the task in one pass is held: the kept text carries the time too.
-    const second = [{ id: 'tm-aa0030', at: iso(8), text: 'The list under the card used to show.', sid: 'sess-vp', answer: { text: BEFORE, at: iso(7) } }]
+    const second = [{ id: 'tm-aa0030', at: iso(4), text: 'The list under the card used to show.', sid: 'sess-vp', answer: { text: BEFORE, at: iso(3) } }]
+    // Far enough apart to be two moments, not one burst (candidates.ts BURST_GAP_MS).
     const { d, sent } = deps(oneMoment(10, {}, second))
     await reflectForNode(vp, 'Marina VP', [vp], d)
     expect(sent).toHaveLength(1)

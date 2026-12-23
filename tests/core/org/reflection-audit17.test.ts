@@ -14,7 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflectio
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
-import { guidanceFileOf, renderGuidance } from '../../../src/core/org/reflection/records.js'
+import { readGuidance, guidanceFileOf, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
 import { markGuidanceSeen, outsideQuotes, quotesAreHis, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
@@ -45,7 +45,7 @@ describe('a line quoting the user that left the guidance', () => {
   // His rules hold both quotes word for word (invented).
   const userRules = async () => 'Fleet CRs he drives (e.g. ORCHARD) wait for his review; bot CRs go out with reviewers.\nfor every CR, list them and tag the owner'
 
-  it('is asked back whole when its quotes are his, even one an older step check named; never told to stay out', async () => {
+  it('goes back whole when its quotes are his, even one an older step check named; never told to stay out', async () => {
     await write([QUOTE_EG, QUOTE_TAG, PLAIN, OTHER])
     await markGuidanceSeen(vp.id, NOW)
     await updateReflectionState(vp.id, (s) => { s.linesHeldTold = [normalizeForQuote(QUOTE_EG), normalizeForQuote(QUOTE_TAG)] }, NOW)
@@ -56,11 +56,13 @@ describe('a line quoting the user that left the guidance', () => {
     const checkStep = async (text: string) => { checked.push(text); return { steps: [], why: '', by: 'model' as const } }
     expect(await tellLostGuidance(vp, { send, userRules, checkStep }, NOW + 60_000)).toBe(true)
     expect(checked).toEqual([outsideQuotes(QUOTE_EG), outsideQuotes(QUOTE_TAG)])
-    expect(sent[0]).toContain("lost lines that hold the user's own words:")
+    expect(sent[0]).toContain("lost lines of the user's own")
+    // In the file again, word for word (2026-12-23: before, the node was asked to put them back).
+    const texts = (await readGuidance(vp.id)).map((l) => l.text)
+    expect(texts).toEqual([PLAIN, OTHER, QUOTE_EG, QUOTE_TAG])
     // Whole: the quote is not cut at its "e.g.".
     expect(sent[0]).toContain(`- ${QUOTE_EG}`)
     expect(sent[0]).toContain(`- ${QUOTE_TAG}`)
-    expect(sent[0]).toContain('the quote word for word and whole')
     expect(sent[0]).not.toContain('stay out')
   })
 
@@ -74,7 +76,7 @@ describe('a line quoting the user that left the guidance', () => {
     const checkStep = async () => ({ steps: [], why: '', by: 'model' as const })
     expect(await tellLostGuidance(vp, { send, userRules, checkStep }, NOW + 60_000)).toBe(false)
     expect(sent).toEqual([])
-    // One it did not move is still asked back.
+    // One it did not move goes back.
     await write([QUOTE_EG, QUOTE_TAG, PLAIN, OTHER])
     await markGuidanceSeen(vp.id, NOW + 120_000)
     await fs.writeFile(orgRulesFileOf(vp.id), renderOrgRules('Marina VP', { rules: [{ text: QUOTE_EG }], memory: [] }))

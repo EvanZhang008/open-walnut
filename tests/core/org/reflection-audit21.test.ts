@@ -109,7 +109,8 @@ describe('a limit line the user deleted himself', () => {
   // Test data: "when explaining a mechanism, never use pronouns or bare ids; name each part".
   const LIMIT = '\u8bb2\u673a\u5236\u65f6\u4e0d\u7528\u4ee3\u8bcd\u6216\u88f8 id\uff0c\u7ec4\u4ef6\u5199\u540d\u5b57\u3002'
   const PLAIN = 'Rewrite a card so it reads alone, the recommendation first.'
-  const render = (lines: string[]) => renderGuidance('Marina VP', lines.map((text) => ({ text, from: 'x', date: '2026-12-15' })))
+  // The limit is his own line: no source note.
+  const render = (lines: string[]) => renderGuidance('Marina VP', lines.map((text) => (text === LIMIT ? { text } : { text, from: 'x', date: '2026-12-15' })))
   const write = async (lines: string[]) => {
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
     await fs.writeFile(guidanceFileOf(vp.id), render(lines))

@@ -86,6 +86,52 @@ export interface Candidate {
   evidence?: SpokenMessage[];
   /** wrong_language: the answer measured. */
   answer?: { text: string; at: string };
+  /** Keys of the other messages judged with this one, in one call (foldBursts). */
+  folded?: string[];
+}
+
+/** Messages of his in one place at most this far apart are one burst; at most BURST_MAX of them share a judge call. */
+export const BURST_GAP_MS = 5 * 60_000;
+export const BURST_MAX = 6;
+
+/** A moment of his own words (anything but an ask that waits on him unanswered): the day's calls go to these first. */
+export const hisWords = (c: Pick<Candidate, 'signal'>): boolean => c.signal !== 'needs_ask';
+
+/**
+ * His messages that wait together and came minutes apart in one task or thread, to one session, as one candidate: one
+ * mistake he said in several messages costs one judge call, not one each (2026-12-22: five angry messages in nine
+ * minutes waited for five). A message on its own, a card answer, a long talk and an ask stay as they are. Pure.
+ */
+export function foldBursts(candidates: readonly Candidate[]): Candidate[] {
+  const alone = (c: Candidate) => !/^t?msg:/.test(c.key) || c.messages.length !== 1 || !!parseCardAnswer(c.messages[0]!.text);
+  const place = (c: Candidate) => `${c.task.id}|${c.thread?.id ?? ''}|${c.sessionId}`;
+  const out: Candidate[] = [];
+  const open = new Map<string, Candidate[]>();
+  const close = (key: string) => {
+    const run = open.get(key) ?? [];
+    open.delete(key);
+    if (run.length < 2) { out.push(...run); return; }
+    const last = run[run.length - 1]!;
+    const all = [...new Set(run.flatMap((c) => [c.signal, ...(c.also ?? [])]))];
+    // A specific fault leads anger, as in one message (signals.ts messageSignals).
+    const signals = [...all.filter((s) => s !== 'frustration'), ...all.filter((s) => s === 'frustration')];
+    const turns = run.flatMap((c) => c.context ?? []);
+    const seen = new Set<string>();
+    const context = turns.sort((a, b) => a.at.localeCompare(b.at)).filter((t) => { const k = `${t.role}|${t.at}|${t.text}`; return !seen.has(k) && !!seen.add(k); });
+    out.push({
+      ...last, ...withAlso(signals), messages: run.flatMap((c) => c.messages), from: run[0]!.from, folded: run.slice(0, -1).map((c) => c.key),
+      ...(last.context ? { context } : {}), why: `${run.length} messages together: ${signals.join(', ')}${last.thread ? ' in a thread' : ''}`,
+    });
+  };
+  for (const c of [...candidates].sort((a, b) => a.to.localeCompare(b.to))) {
+    if (alone(c)) { out.push(c); continue; }
+    const key = place(c);
+    const run = open.get(key);
+    if (run && (run.length >= BURST_MAX || Date.parse(c.to) - Date.parse(run[run.length - 1]!.to) > BURST_GAP_MS)) close(key);
+    open.set(key, [...(open.get(key) ?? []), c]);
+  }
+  for (const key of [...open.keys()]) close(key);
+  return out;
 }
 
 export interface CandidateDeps {
@@ -118,7 +164,7 @@ async function sessionOfMessage(task: Task, m: { sid?: string; at: string }, dep
   return now().catch(() => '');
 }
 
-interface Pass { now: number; floor: string; seen: ReadonlySet<string>; lang: boolean; deps: CandidateDeps; out: Candidate[]; quiet: string[]; threadsOf: (taskId: string) => Promise<ReflectionThread[]> }
+interface Pass { now: number; floor: string; /** Moments left waiting for a judge call: read past the window, never lost to age. */ waiting: ReadonlySet<string>; seen: ReadonlySet<string>; lang: boolean; deps: CandidateDeps; out: Candidate[]; quiet: string[]; threadsOf: (taskId: string) => Promise<ReflectionThread[]> }
 /** What every candidate of one place shares: its task, session, thread. */
 type Place = Pick<Candidate, 'task' | 'sessionId' | 'thread' | 'hold'>;
 
@@ -153,8 +199,8 @@ function roundsStep(p: Pass, msgs: readonly SpokenMessage[], keyOf: (w: RoundsWi
   // tail made a new window that was judged days late as if new (2026-11-26: his 11-23 words, judged
   // on 11-26 by two nodes). A window that began at or before the floor was judged then, or is too old.
   for (const w of manyRoundWindows(msgs, p.now)) {
-    if (w.from <= p.floor) continue;
     const key = keyOf(w);
+    if (w.from <= p.floor && !p.waiting.has(key)) continue;
     if (has(p, key)) continue;
     const mine = msgs.filter((m) => w.ids.includes(m.id));
     p.out.push({ key, signal: 'many_rounds', ...place(w), messages: mine, from: w.from, to: w.to, why: `many_rounds (${mine.length} messages, ${w.followUps} follow-ups)` });
@@ -198,6 +244,7 @@ function answersToHim(turns: readonly TurnText[], since: string): Array<{ his: T
 async function taskCandidates(task: Task, p: Pass): Promise<void> {
   const every = [...await p.deps.readMessages(task.id)].sort((a, b) => a.at.localeCompare(b.at));
   const all = every.filter((m) => m.at > p.floor);
+  const old = every.filter((m) => m.at <= p.floor && p.waiting.has(`msg:${task.id}:${m.id}`));
   const cache = new Map<string, Promise<TurnText[]>>();
   const turns = (sid: string, from: string, to: string) => {
     if (!sid) return Promise.resolve([]);
@@ -208,8 +255,8 @@ async function taskCandidates(task: Task, p: Pass): Promise<void> {
   let nowSid: Promise<string> | undefined;
   const now = () => (nowSid ??= sessionNowOf(task, p.deps));
   const sidOf = new Map<string, string>();
-  for (const m of all) sidOf.set(m.id, await sessionOfMessage(task, m, p.deps, now));
-  for (const m of all) {
+  for (const m of [...old, ...all]) sidOf.set(m.id, await sessionOfMessage(task, m, p.deps, now));
+  for (const m of [...old, ...all]) {
     const sid = sidOf.get(m.id) ?? '';
     await signalStep(p, `msg:${task.id}:${m.id}`, m, { task, sessionId: sid }, async () => lastAssistantBefore(await turns(sid, m.at, m.at), m.at));
   }
@@ -237,7 +284,7 @@ async function threadCandidates(owner: Task, p: Pass): Promise<void> {
     // One message, one candidate: a message judged for its words is not checked for its answer's language too.
     const judged = new Set<string>();
     for (const [i, m] of msgs.entries()) {
-      if (m.at <= p.floor) continue;
+      if (m.at <= p.floor && !p.waiting.has(`tmsg:${m.id}`)) continue;
       // Keyed by the message alone (tm- ids are unique): a thread moved to another node (thread-follow.ts)
       // is not judged again. What the agent said just before: the thread's answer to his message before.
       const hit = await signalStep(p, `tmsg:${m.id}`, m, place(m.sid),
@@ -286,7 +333,7 @@ export const threadCardText = (th: ReflectionThread): string | null =>
 function cardJudgedNow(th: ReflectionThread, p: Pass): { key: string; at: string; evidence: Array<{ id: string; at: string; text: string; said: string }> } | null {
   if (th.state !== 'needs' || th.closed) return null;
   const at = th.replyAt ?? th.updatedAt ?? th.messages[th.messages.length - 1]?.at;
-  if (!at || at <= p.floor || p.now - Date.parse(at) < ANSWER_GRACE_MS) return null;
+  if (!at || p.now - Date.parse(at) < ANSWER_GRACE_MS) return null;
   // From before the card: a card judged days later still shows what he had said by then.
   const since = new Date(Math.min(p.now, Date.parse(at)) - EVIDENCE_MS).toISOString();
   const evidence = th.messages.filter((m) => m.at > since).slice(-EVIDENCE_MAX)
@@ -296,7 +343,7 @@ function cardJudgedNow(th: ReflectionThread, p: Pass): { key: string; at: string
   // was judged five times on the same words (2026-11-24 audit); with none of his, once per wording.
   const newest = evidence[evidence.length - 1]?.id;
   const key = `card:${th.id}:${th.askId ?? (newest ? `after:${newest}` : sha12(cardText('', th.reply ?? '', th.options)))}`;
-  return { key, at, evidence };
+  return at <= p.floor && !p.waiting.has(key) ? null : { key, at, evidence };
 }
 
 async function threadCardCandidates(owner: Task, p: Pass): Promise<void> {
@@ -330,9 +377,8 @@ async function needsAskCandidate(task: Task, node: Task, all: readonly Task[], p
   // The card as he reads it, buttons included; keyed by its words alone, so a key never moves.
   const form = r.askForm;
   const askAt = r.at ?? r.checkedAt;
-  if (askAt && askAt <= p.floor) return null;
   const key = decisionId ? `ask:${task.id}:${decisionId}` : `ask:${task.id}:${r.source}:${sha12(words)}`;
-  if (p.seen.has(key)) return null;
+  if (p.seen.has(key) || (askAt && askAt <= p.floor && !p.waiting.has(key))) return null;
   const since = new Date(Math.min(p.now, askAt ? Date.parse(askAt) : p.now) - EVIDENCE_MS).toISOString();
   const own = (await p.deps.readMessages(task.id)).filter((m) => m.at > since);
   const holders = [...new Set([(managerOf(task, all) ?? node).id, node.id])];
@@ -366,12 +412,12 @@ async function needsAskCandidate(task: Task, node: Task, all: readonly Task[], p
  * keys `seen`. `quiet` are keys a second look dropped, for the caller to mark seen. Reads only.
  */
 export async function collectCandidates(
-  node: Task, all: readonly Task[], since: string, seen: ReadonlySet<string>, deps: CandidateDeps,
+  node: Task, all: readonly Task[], since: string, seen: ReadonlySet<string>, deps: CandidateDeps, waiting: ReadonlySet<string> = new Set(),
 ): Promise<{ candidates: Candidate[]; quiet: string[] }> {
   const now = deps.nowMs();
   const threadsCache = new Map<string, Promise<ReflectionThread[]>>();
   const p: Pass = {
-    now, seen, deps, out: [], quiet: [],
+    now, seen, waiting, deps, out: [], quiet: [],
     floor: new Date(Math.max(Date.parse(since), now - MOMENT_MAX_AGE_MS)).toISOString(),
     lang: wantsChinese(await deps.replyLanguage().catch(() => null)),
     threadsOf: (id) => {

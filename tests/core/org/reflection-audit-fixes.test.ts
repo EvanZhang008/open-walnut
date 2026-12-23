@@ -125,11 +125,10 @@ describe('the judge budget', () => {
     expect(s.callsFrom).toBe(new Date(NOW).toISOString())
     // Yesterday's moment is not dropped: it waits for a later pass.
     expect(s.seen['msg:w-1:y']).toBeUndefined()
-    expect(s.day.budgetDropped).toBeUndefined()
     await reflectForNode(vp, 'Marina VP', [vp, worker], d)
     const md = await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')
-    expect(md.match(/> Note: Judge budget: the day's \d+ judge calls were spent/g)).toHaveLength(1)
-    expect(md).toContain('2 moments wait for a later pass')
+    expect(md.match(/> Note: Judge budget: 2 moments are not judged yet/g)).toHaveLength(1)
+    expect(md).toMatch(/All \d+ judge calls of today are spent; they wait for the next calls/)
     // The second pass keeps the node's start of its high days.
     expect((await readReflectionState(vp.id, NOW + 60_000)).callsFrom).toBe(new Date(NOW).toISOString())
     expect(nightlyText('Marina VP', 'f.md', { markdown: md, entries: [] })).toContain('- Judge budget:')

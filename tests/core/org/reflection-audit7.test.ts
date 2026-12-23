@@ -136,7 +136,7 @@ describe('what a team guidance lost between two passes', () => {
     expect(await tellLostGuidance(vp, d, NOW + 60_000)).toBe(true)
     expect(sent[0]).toContain('- So do audits he already read.')
     expect(sent[0]).not.toContain('recommendation first')
-    expect(sent[0]).toContain('put it back in')
+    expect(sent[0]).toContain('Your rewrite of the team guidance stands.')
     // Said once.
     expect(await tellLostGuidance(vp, d, NOW + 120_000)).toBe(false)
     expect(sent).toHaveLength(1)

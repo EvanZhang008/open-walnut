@@ -19,6 +19,18 @@ export const GUIDANCE_TEXT_ROOM = 1800;
 export const GUIDANCE_SKILLS_ROOM_MIN = 300;
 /** A line the reflection writes or rewrites is at most this long: one sentence of a general rule. */
 export const GUIDANCE_LINE_MAX = 160;
+/**
+ * The most characters a rewrite of `old` may take: GUIDANCE_LINE_MAX, or as many as the longest line it replaces when
+ * that one is longer already. A node's own lines run to 270 characters and more, and none of them can take a lesson in
+ * at 160 without losing a limit (2026-12-22: every merge of a full file failed so, and its lessons waited). A rewrite
+ * still never grows such a line. Pure.
+ */
+export const lineMaxFor = (old: readonly string[]): number => Math.max(GUIDANCE_LINE_MAX, ...old.map((t) => t.length));
+/**
+ * Characters of the hint the newest lessons waiting for a place have to themselves (guidance-waiting.ts), only while
+ * some wait: a lesson is read from the pass it was learned, not from the day a line can take it (2026-12-23).
+ */
+export const GUIDANCE_WAITING_ROOM = 320;
 /** Lines guidance.md holds: past it a new lesson is merged into the closest line instead of added. */
 export const GUIDANCE_LINES_MAX = 15;
 

@@ -141,13 +141,17 @@ export interface RewriteLeft {
   dropped: string[];
 }
 
-/** What a rewrite of `before` into `after` leaves out, the sentences listed at most DROPPED_LISTED_MAX. */
-export function rewriteLeft(before: string, after: string): RewriteLeft {
-  const all = leftAll(before, after);
+/**
+ * What a rewrite of `before` into `after` leaves out, the sentences listed at most DROPPED_LISTED_MAX. `whole`: every
+ * one, uncut, for a caller that keeps them (org/reflection/guidance-lost.ts).
+ */
+export function rewriteLeft(before: string, after: string, whole = false): RewriteLeft {
+  const all = leftAll(before, after, whole);
+  if (whole) return all;
   return { guarded: all.guarded, dropped: capped(all.dropped) };
 }
 
-function leftAll(before: string, after: string): RewriteLeft {
+function leftAll(before: string, after: string, whole = false): RewriteLeft {
   const now = linesOf(after).map((l) => ({ line: l.line, w: weigh(l.line) }));
   // Another writer's line is kept only by a line that still says whose it is, or that it holds his words.
   const marked = now.filter((l) => guardOf(l.line)).map((l) => l.w);
@@ -174,7 +178,7 @@ function leftAll(before: string, after: string): RewriteLeft {
       if (!held) guarded.push(line);
       continue;
     }
-    for (const s of sentences) if (!heldBy(s, all)) dropped.push(shownItem(s));
+    for (const s of sentences) if (!heldBy(s, all)) dropped.push(whole ? s : shownItem(s));
   }
   return { guarded: [...new Set(guarded)], dropped: [...new Set(dropped)] };
 }

@@ -32,7 +32,7 @@ import { keepsLimit, limitCoresOf, limitShownOf } from './guidance-limits.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
 import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
-import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, quotesSomeone } from './guidance-budget.js';
+import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, lineMaxFor, quotesSomeone } from './guidance-budget.js';
 import { BACKFILL_CARRIED_MAX, localDate, readReflectionState, teamKeptLines, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft, quotedRoomLeft } from './team-guidance-hint.js';
 import { contentTokens, kept } from './words.js';
@@ -102,17 +102,18 @@ export type MergeResult =
 export const MERGE_SYSTEM = [
   'You keep a team\'s guidance: a short list of general rules, one a line, that every session of the team reads. The list is full, and a new lesson arrived.',
   'When a numbered line already covers the lesson in general (the lesson is one more case of the rule it states), answer {"same": <its number>}: nothing changes.',
-  `Otherwise pick the ONE line closest in subject to the lesson and rewrite it as the general rule the line and the lesson share: one sentence, no line breaks, at most ${GUIDANCE_LINE_MAX} characters, in the language the reply-language line names. State the rule, not the incident: drop examples, dates, names and numbers unless the rule cannot be followed without them. Keep what the old line tells a reader to do, and never reverse it. Never rewrite a line marked (kept as it is).`,
+  `Otherwise pick the ONE line closest in subject to the lesson and rewrite it as the general rule the line and the lesson share: one sentence, no line breaks, at most ${GUIDANCE_LINE_MAX} characters (a line longer than that already may stay as long as it is, never longer), in the language the reply-language line names. Keep every limit the line sets (each "never", "do not", "only"). State the rule, not the incident: drop examples, dates, names and numbers unless the rule cannot be followed without them. Keep what the old line tells a reader to do, and never reverse it. Never rewrite a line marked (kept as it is).`,
   'Answer {"line": <number>, "text": "<the rewritten line>"}, or {"same": <number>}. One JSON object, nothing else.',
 ].join('\n');
 
-export function mergePrompt(lines: readonly GuidanceLine[], lesson: string, replyLanguage: string | null, ownLines: ReadonlySet<number> = new Set(), roomLeft?: number): string {
+export function mergePrompt(lines: readonly GuidanceLine[], lesson: string, replyLanguage: string | null, ownLines: ReadonlySet<number> = new Set(), roomLeft?: number, refused?: string): string {
   return [
     `REPLY LANGUAGE: ${replyLanguage ?? 'the language the lines are written in'}`,
     ...(roomLeft === 0 ? ['ROOM: the sessions read these lines in a hint that is full: the rewritten line may be no longer than the line it replaces; say the line and the lesson together more generally and more tightly.']
       : roomLeft !== undefined ? [`ROOM: the rewritten line may be at most ${roomLeft} characters longer than the line it replaces; when the lesson needs more, state the rule more generally.`] : []),
     '', 'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${ownLines.has(i + 1) ? ' (kept as it is)' : ''}`),
     '', 'THE NEW LESSON:', lesson,
+    ...(refused ? ['', `REFUSED BEFORE: your last answer was not taken: ${refused}. Fix that, or join the lesson to another line.`] : []),
   ].join('\n');
 }
 
@@ -162,7 +163,8 @@ export function readMerge(raw: string, lines: readonly GuidanceLine[], lesson: s
   if (Number.isInteger(a.same)) return { kind: 'same', line: n, text: old.text };
   if (targets && !targets.has(n)) return { kind: 'failed', why: `line ${n} is kept as it is` };
   const text = typeof a.text === 'string' ? a.text.replace(/\s+/g, ' ').trim() : '';
-  if (!text || text.length > GUIDANCE_LINE_MAX) return { kind: 'failed', why: `no rewritten line, or one over ${GUIDANCE_LINE_MAX} characters` };
+  const max = lineMaxFor([old.text]);
+  if (!text || text.length > max) return { kind: 'failed', why: `no rewritten line, or one over ${max} characters` };
   if (normalizeForQuote(text) === normalizeForQuote(old.text)) return { kind: 'failed', why: 'the rewrite adds nothing to the line' };
   if (mostlyCjk(old.text) !== mostlyCjk(text)) return { kind: 'failed', why: 'the rewrite is in another language than the line' };
   // A floor, not a word count: the rewrite is still about the old line's subject.
@@ -195,14 +197,30 @@ function mergedLineOf(s: ReflectionState, key: string, lines: readonly GuidanceL
 }
 
 /**
+ * Refusals of an answer that a second try, told why, can mend (2026-12-22 audit: five lessons waited after one try each,
+ * for a dropped limit or a few characters too many, and the next try a day later was told nothing of it).
+ */
+const MENDABLE_RE = /^(?:the rewrite (?!could not be checked|reads as)|no rewritten line|no line \d|line \d+ is kept|the hint is full and the rewrite)/;
+
+/** Merge one lesson, once more with the reason when the first answer was refused for one it can mend. */
+export async function mergeGuidance(
+  node: Task, nodeName: string, lesson: GuidanceLine, deps: MergeDeps, nowMs: number, budget = MERGE_CALLS_PER_DAY_MAX,
+): Promise<MergeResult> {
+  const first = await tryMerge(node, nodeName, lesson, deps, nowMs, budget);
+  if (first.kind !== 'failed' || !MENDABLE_RE.test(first.why)) return first;
+  const second = await tryMerge(node, nodeName, lesson, deps, nowMs, budget, first.why);
+  return second.kind === 'failed' ? first : second;
+}
+
+/**
  * Merge one lesson into the closest line the reflection wrote: one model call for the rewrite and one for
  * its meaning check (guidance-check.ts: the rewrite must not tell a reader to act against the old line;
  * 2026-11-30 review: "ask the user before you deploy" became "deploy yourself" past every rule check),
  * both counted in today's merge calls under `budget` (the backfill passes its smaller share, so fresh
  * lessons keep the rest). An unreadable check writes nothing.
  */
-export async function mergeGuidance(
-  node: Task, nodeName: string, lesson: GuidanceLine, deps: MergeDeps, nowMs: number, budget = MERGE_CALLS_PER_DAY_MAX,
+async function tryMerge(
+  node: Task, nodeName: string, lesson: GuidanceLine, deps: MergeDeps, nowMs: number, budget: number, refused?: string,
 ): Promise<MergeResult> {
   const lines = await readGuidance(node.id);
   if (!lines.length) return { kind: 'failed', why: NO_LINE };
@@ -239,7 +257,7 @@ export async function mergeGuidance(
     return true;
   }, nowMs);
   if (!took) return { kind: 'failed', why: MERGES_SPENT };
-  const raw = await deps.callModel(MERGE_SYSTEM, mergePrompt(lines, lesson.text, await deps.replyLanguage(), own, roomLeft), node.id).catch((err) => `${err}`);
+  const raw = await deps.callModel(MERGE_SYSTEM, mergePrompt(lines, lesson.text, await deps.replyLanguage(), own, roomLeft, refused), node.id).catch((err) => `${err}`);
   const r = readMerge(raw, lines, lesson.text, targets);
   if (r.kind !== 'merged') {
     // No check call is needed: it goes back to the day.
@@ -288,7 +306,7 @@ export async function mergeGuidance(
 
 // restart_cut: a lesson whose pass a restart cut after its verdict (pipeline.ts keepCutLessons, 2026-12-15 audit).
 const DROPPED_TEXT_RE = /^not added \((?:day_full|file_full|step_check_failed|step_check_held|restart_cut)\b/;
-const DROPPED_MD_RE = /^- Rule: none \(not added \((?:day_full|file_full)(?:; not merged: .*?)?\): (.+)\)\s*$/;
+const DROPPED_MD_RE = /^- Rule: none \(not added \((?:day_full|file_full)(?:; not merged: .*?)?\): (.+)\)(?: It waits for a place in [^)]*)?\s*$/;
 
 /**
  * The lessons a full day or file dropped: those of the last BACKFILL_DAYS days, and those holding his own

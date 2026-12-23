@@ -73,6 +73,14 @@ const FRUSTRATION_RE = new RegExp([
   '\\u4e0d\\u662f[^\\u3002]{0,8}\\u6211\\u7684\\u610f\\u601d(?!\\u5417)', // bu shi ... wo de yi si (no, no, what I mean)
   '\\u96be\\u9053(?:\\u4f60|\\u4e0d)', // nan dao ni, nan dao bu (can it be that you, can it be not)
   '\\u660e\\u660e(?!\\u767d)(?:\\u5199|\\u8bf4|\\u663e\\u793a|\\u6807)', // ming ming xie, shuo, xian shi, biao (it plainly says, shows)
+  // He was not understood, or told it to look at itself (2026-12-22 audit: of nine messages in 13 minutes, "please if u
+  // don't understand it, don't be like this come on" and "did u miss context?" carried no signal and were never judged).
+  '\\b(?:u|you|agent|it) (?:still |just |really )?(?:don\'?t|didn\'?t|do not|did not|never) (?:\\w+ )?(?:understand|undersatnd|udnerstand|get it)\\b',
+  '\\b(?:miss\\w*|los[et]\\w*) (?:\\w+ )?context\\b', '\\bcome on\\b', '\\bcan (?:u|you) (?:please |pls )?ref\\w{2,4}ct\\b',
+  '\u4f60[^\u3002\uff0c,\uff1f?]{0,6}\u6ca1(?:\u6709)?(?:\u7406\u89e3|\u660e\u767d|\u542c\u61c2|\u770b\u61c2|\u641e\u61c2)', // ni ... mei li jie / ming bai / ting dong (you did not understand)
+  '\u4f60[^\u3002\uff0c,\uff1f?]{0,4}\u4e0d\u7406\u89e3', // ni ... bu li jie (you do not understand)
+  '\u8111\u5b50\u6709', // nao zi you wen ti (is something wrong with your head)
+  '\u4e0d\u5bf9[\uff0c, ]*\u4e0d\u5bf9', // bu dui, bu dui (no, no)
 ].join('|'), 'im');
 
 /** Something that worked is broken now. */

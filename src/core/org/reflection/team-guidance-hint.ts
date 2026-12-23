@@ -24,14 +24,16 @@ import type { Task } from '../../types.js';
 import { screenDocumentForPrompt } from '../../memory-safety.js';
 import { isPureLeader } from '../pure-leader.js';
 import { GUIDANCE_FOR_LEADS } from '../source-check.js';
-import { guidanceFileOf, readGuidanceKept } from './records.js';
-import { GUIDANCE_QUOTED_ROOM as QUOTED_ROOM, GUIDANCE_SKILLS_ROOM_MIN as SKILLS_ROOM_MIN, GUIDANCE_TEXT_ROOM as TEXT_ROOM, quotesSomeone } from './guidance-budget.js';
+import { guidanceFileOf, readGuidanceKept, readWaitingKept } from './records.js';
+import { GUIDANCE_WAITING_ROOM as WAITING_ROOM, GUIDANCE_QUOTED_ROOM as QUOTED_ROOM, GUIDANCE_SKILLS_ROOM_MIN as SKILLS_ROOM_MIN, GUIDANCE_TEXT_ROOM as TEXT_ROOM, quotesSomeone } from './guidance-budget.js';
 
 export interface TeamGuidanceState {
   /** The managing node's lines; none when it has no manager or the manager wrote none. */
   node?: string;
   lines: string[];
   file?: string;
+  /** Lessons that wait for a place in the lines, newest first (guidance-waiting.ts): the newest are read already. */
+  waiting?: string[];
   /** The session leads others: its lines are read as a lead reads them (org/source-check.ts GUIDANCE_FOR_LEADS). */
   leads?: true;
   /** The org's skills, for a session that is no org node. */
@@ -62,11 +64,13 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
   // The file's text as last read while it is unchanged (records.ts readGuidanceKept): a send stats it.
   const lines = manager ? (await readGuidanceKept(manager.id)).map((l) => l.text) : [];
   const skills = isNode(task) || task.walnut_agent ? [] : await orgSkills(task.id);
+  const waiting = manager ? await readWaitingKept(manager.id).catch(() => []) : [];
   if (!lines.length && !skills.length) return null;
   return {
     lines,
     ...(manager && lines.length ? { node: orgDisplayTitle(manager), file: guidanceFileOf(manager.id) } : {}),
     ...(lines.length && (isNode(task) || isPureLeader(task)) ? { leads: true as const } : {}),
+    ...(lines.length && waiting.length ? { waiting } : {}),
     ...(skills.length ? { skills } : {}),
   };
 }
@@ -77,7 +81,7 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
  * within reach when its quoted lines got their own room, and its running sessions held three).
  */
 export function teamGuidanceIdentity(s: TeamGuidanceState): string {
-  return [...roleRow(s), ...shownLines(s), ...(s.skills ?? []).map(skillRow), ...quotedMark(s)].join('\n');
+  return [...roleRow(s), ...shownLines(s), ...waitingShown(s), ...(s.skills ?? []).map(skillRow), ...quotedMark(s)].join('\n');
 }
 
 /**
@@ -181,6 +185,19 @@ function guidancePart(s: TeamGuidanceState): { head: string; rows: string[]; mai
   return { head, rows: fitted.rows, mainUsed: fitted.mainUsed, shown: s.lines.filter((l) => shownRows.has(`- ${l}`)) };
 }
 
+const WAITING_HEAD = 'New lessons, not merged into the lines above yet; follow them too:';
+/** The newest waiting lessons that fit their own room (GUIDANCE_WAITING_ROOM), the head included. Pure. */
+export function waitingShown(s: Pick<TeamGuidanceState, 'waiting'>): string[] {
+  const out: string[] = [];
+  let left = WAITING_ROOM - WAITING_HEAD.length - 1;
+  for (const l of s.waiting ?? []) {
+    if (rowCost(l) > left) continue;
+    left -= rowCost(l);
+    out.push(l);
+  }
+  return out;
+}
+
 /** The guidance lines the hint shows, in file order. */
 const shownLines = (s: TeamGuidanceState): string[] => guidancePart(s)?.shown ?? [];
 
@@ -192,6 +209,8 @@ export function teamGuidanceText(s: TeamGuidanceState): string {
   if (part) {
     out.push(part.head, ...roleRow(s), ...part.rows);
     used = part.head.length + part.mainUsed;
+    const fresh = waitingShown(s);
+    if (fresh.length) out.push(WAITING_HEAD, ...fresh.map((l) => `- ${l}`));
   }
   if (s.skills?.length) {
     const head = 'Org skills: ways of working the org wrote down. Before work one covers, read it through: agent_skill_read name:"<name>".';
@@ -216,9 +235,9 @@ export function teamGuidanceChangeText(s: TeamGuidanceState, told: string): stri
   const whole = teamGuidanceText(s);
   const had = new Set(told.split('\n'));
   // Only lines the hint shows: one it leaves out reaches a running session no more than a new one.
-  const lines = [...roleRow(s), ...shownLines(s)].filter((l) => !had.has(l));
+  const lines = [...roleRow(s), ...shownLines(s), ...waitingShown(s)].filter((l) => !had.has(l));
   const skills = (s.skills ?? []).filter((k) => !had.has(skillRow(k)));
-  const now = new Set([...roleRow(s), ...s.lines, ...(s.skills ?? []).map(skillRow), ...quotedMark(s)]);
+  const now = new Set([...roleRow(s), ...s.lines, ...(s.waiting ?? []), ...(s.skills ?? []).map(skillRow), ...quotedMark(s)]);
   const gone = [...had].filter((row) => row && !now.has(row));
   if (!lines.length && !skills.length && !gone.length) return whole;
   const start = (row: string) => (row.length > GONE_SHOWN ? `${row.slice(0, GONE_SHOWN)}...` : row);

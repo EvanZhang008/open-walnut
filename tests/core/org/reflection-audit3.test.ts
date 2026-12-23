@@ -32,7 +32,8 @@ import { confirmSendCheck, judgeInputOf, reflectForNode, type ReflectDeps } from
 import { JUDGE_SYSTEM, judgePrompt } from '../../../src/core/org/reflection/judge.js'
 import { addGuidance, guidanceFileOf, readDayEntries, readGuidance, reflectionDayFileOf, renderGuidance } from '../../../src/core/org/reflection/records.js'
 import { CHAT_SEND_GAP_MS, localDate, readReflectionState, takeChatSend, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import { distinctWaiting, twinLines } from '../../../src/core/org/reflection/guidance-tidy.js'
+import { twinLines } from '../../../src/core/org/reflection/guidance-tidy.js'
+import { distinctWaiting } from '../../../src/core/org/reflection/guidance-waiting.js'
 import { collectCandidates, type Candidate } from '../../../src/core/org/reflection/candidates.js'
 import { currentSessionOfTask, sessionOfTaskAt } from '../../../src/core/sessions/session-send-core.js'
 

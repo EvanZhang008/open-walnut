@@ -22,15 +22,13 @@ export interface ReflectionState {
   /**
    * Today (the server's local date; the whole object resets when the date changes):
    * - `calls`: judge calls spent.
-   * - `budgetLeft`: keys of today's moments the spent budget left unjudged (at most BUDGET_LEFT_KEPT;
-   *   `budgetLeftCount` counts them all). They stay unseen: any later pass judges them, today or
-   *   tomorrow, while they are under MOMENT_MAX_AGE_MS old (candidates.ts).
-   * - `budgetDropped`: moments of an earlier date the budget left unjudged: marked seen
-   *   ('skipped_dropped'), so never judged.
+   * - `budgetLeft`: keys of the moments that wait for a judge call now (at most BUDGET_LEFT_KEPT; `budgetLeftCount`
+   *   counts them all, `leftSaid` is what the day's record says of them). They stay unseen until a pass judges them:
+   *   none is dropped for its age (2026-12-23; before, one past MOMENT_MAX_AGE_MS by the next day was).
    * - `chatSends`: on a Main or lead task's own state, the corrections sent to its chat today (the
    *   user's own chat), from any node's reflection: at most CHAT_SENDS_PER_DAY_MAX, one an hour.
    */
-  day: { date: string; calls: number; budgetLeft?: string[]; budgetLeftCount?: number; budgetDropped?: number; chatSends?: number };
+  day: { date: string; calls: number; budgetLeft?: string[]; budgetLeftCount?: number; leftSaid?: string; chatSends?: number };
   /** Guidance lines the reflection wrote (normalized text), to see which ones the user deleted since. */
   written: string[];
   /** Guidance lines someone removed: never written again (normalized text). */
@@ -95,7 +93,7 @@ export interface ReflectionState {
   askFirst?: Record<string, string>;
   /** Guidance lines the step check held that the node was told about (normalized), once each. */
   linesHeldTold?: string[];
-  /** When each moment the day's judge budget left first waited (by key): one waiting past LEFT_WAIT_MAX_MS is dropped. */
+  /** When each moment the day's judge budget left first waited (by key), until it is judged: never dropped (candidates.ts reads one past the window too). */
   leftAt?: Record<string, string>;
   /** Held lessons said in the day's record, by lesson and reason (hashed): each said once, a new gate version too. */
   heldNoted?: string[];
@@ -104,7 +102,8 @@ export interface ReflectionState {
   /** When a judge call last failed: the node judges nothing for JUDGE_PAUSE_MS after it. */
   judgeFailedAt?: string;
   /** The guidance as the reflection last saw it, its own writes applied (guidance-lost.ts): what else leaves it is named to the node. */
-  guidanceSeen?: { at: string; lines: string[] };
+  /** `his`: the lines (normalized) that were the user's own: no source note, or one that names him, kept with it. */
+  guidanceSeen?: { at: string; lines: string[]; his?: Array<{ key: string; from?: string; date?: string }> };
   /** Sentences the node was told its guidance lost (guidance-lost.ts), each named once more a day later if still gone (`again`). */
   lostTold?: Array<{ at: string; text: string; again?: boolean }>;
   /**
@@ -148,10 +147,12 @@ export interface ReflectionState {
    * were lost for good).
    */
   judgedFindings?: Record<string, JudgedFinding>;
-  /** Guidance lines (normalized) put back once for a limit a rewrite dropped (guidance-lost.ts): never twice. */
+  /** The user's guidance lines (normalized) put back once after a rewrite dropped them (guidance-lost.ts): never twice. */
   limitsRestored?: string[];
   /** Lines put back whose note to the node did not go (guidance-lost.ts): said on the next pass. */
   limitsToTell?: string[];
+  /** Lines and sentences a rewrite by the node took out of its guidance, word for word (guidance-waiting.ts), until a line says them again. */
+  setAside?: Array<{ at: string; text: string }>;
   /** Guidance lines (normalized) the user himself deleted in Walnut's editor (guidance-user-edit.ts): never put back. */
   userRemoved?: string[];
 }
@@ -203,8 +204,13 @@ export function dailyCallsMax(fromIso: string | undefined, nowMs: number): numbe
   if (days >= DAILY_CALLS_EASE_DAYS) return DAILY_CALLS_MAX;
   return Math.round(DAILY_CALLS_START - (DAILY_CALLS_START - DAILY_CALLS_MAX) * (days / DAILY_CALLS_EASE_DAYS));
 }
-/** Of those, the calls only the specific signals (asks, defects, not his to answer, overrules) may spend. */
-export const DAILY_CALLS_RESERVED = 15;
+/**
+ * Of those, the calls kept for his own words (anger, corrections, asks made again, defects he names): an ask waiting on
+ * him that he wrote nothing about never takes them. Turned around on 2026-12-23 (the user's lead, for the user: "spend
+ * the budget on where he is angry, corrects or repeats himself first"): the last 15 used to be kept FROM anger, and on
+ * 12-22 a lead's asks took 33 of its 64 calls while 27 moments waited, its angriest stretch of the day among them.
+ */
+export const DAILY_CALLS_RESERVED = 32;
 /**
  * The day's calls open by the hour, not all at midnight: by local hour h, the share (h + 1 + PACE_AHEAD_HOURS) / 24 of
  * them (2026-12-12 audit: one node spent its day's calls by 08:00 and judged nothing for 16 hours; the next day 13 of
@@ -232,10 +238,15 @@ export const CHAT_SEND_GAP_MS = 60 * 60_000;
 export const CARD_CORRECTION_GAP_MS = 6 * 3600_000;
 /** Corrections one card gets within the gap: the first, and one more when it was rewritten and still lacks it. */
 export const CARD_CORRECTIONS_MAX = 2;
-/** Keys of `budgetLeft` kept; past it a pass that meets one counts it again. */
+/** Lines kept that a rewrite took out of a guidance. */
+export const SET_ASIDE_MAX = 400;
+/** Waiting moments remembered (`leftAt`), oldest first to go: far past what a day leaves. */
+export const LEFT_KEPT = 2000;
+/** Keys of `budgetLeft` kept. */
 export const BUDGET_LEFT_KEPT = 200;
 /**
- * How long a moment the day's budget left may wait for a call: past it, it is dropped unjudged (2026-12-13 audit: of
+ * How long a moment the day's budget left may wait for a call and still get its correction: past it, anger or a long
+ * talk is judged for its lesson only (2026-12-13 audit: of
  * the ten one node judged 8 hours or more after they waited, nine were fixed already, each a call spent for nothing,
  * while newer moments waited behind them).
  */
@@ -309,6 +320,7 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     seen: r.seen && typeof r.seen === 'object' ? r.seen : {},
     ...(Array.isArray(r.limitsToTell) ? { limitsToTell: r.limitsToTell.filter((x): x is string => typeof x === 'string').slice(-50) } : {}),
     ...(Array.isArray(r.limitsRestored) ? { limitsRestored: r.limitsRestored.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
+    ...(Array.isArray(r.setAside) ? { setAside: r.setAside.filter((x: unknown): x is { at: string; text: string } => !!x && typeof (x as { at?: unknown }).at === 'string' && typeof (x as { text?: unknown }).text === 'string').slice(-SET_ASIDE_MAX) } : {}),
     ...(Array.isArray(r.userRemoved) ? { userRemoved: r.userRemoved.filter((x): x is string => typeof x === 'string').slice(-500) } : {}),
     ...(r.judgedFindings && typeof r.judgedFindings === 'object' ? { judgedFindings: Object.fromEntries(Object.entries(r.judgedFindings).filter(([, v]) => !!v && typeof v === 'object' && typeof (v as JudgedFinding).finding?.guidance === 'string' && typeof (v as JudgedFinding).task?.id === 'string')) as Record<string, JudgedFinding> } : {}),
     day: r.day?.date === today && Number.isFinite(r.day.calls) ? r.day : { date: today, calls: 0 },
@@ -340,13 +352,13 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(typeof r.linesChecked === 'string' ? { linesChecked: r.linesChecked } : {}),
     ...(Array.isArray(r.quotedCutTold) ? { quotedCutTold: r.quotedCutTold.filter((k: unknown): k is string => typeof k === 'string').slice(-200) } : {}),
     ...(typeof r.quotedCutAt === 'string' ? { quotedCutAt: r.quotedCutAt } : {}),
-    ...(r.guidanceSeen && typeof r.guidanceSeen.at === 'string' && Array.isArray(r.guidanceSeen.lines) ? { guidanceSeen: { at: r.guidanceSeen.at, lines: r.guidanceSeen.lines.filter((x: unknown): x is string => typeof x === 'string').slice(0, 200) } } : {}),
+    ...(r.guidanceSeen && typeof r.guidanceSeen.at === 'string' && Array.isArray(r.guidanceSeen.lines) ? { guidanceSeen: { at: r.guidanceSeen.at, lines: r.guidanceSeen.lines.filter((x: unknown): x is string => typeof x === 'string').slice(0, 200), ...(Array.isArray(r.guidanceSeen.his) ? { his: r.guidanceSeen.his.filter((x: unknown): x is { key: string; from?: string; date?: string } => !!x && typeof (x as { key?: unknown }).key === 'string').slice(0, 200) } : {}) } } : {}),
     ...(Array.isArray(r.teamWrote) ? { teamWrote: stampsOf(r.teamWrote) } : {}),
     ...(Array.isArray(r.ownWrote) ? { ownWrote: stampsOf(r.ownWrote) } : {}),
     ...(Array.isArray(r.lostTold) ? { lostTold: r.lostTold.filter((t: unknown): t is { at: string; text: string; again?: boolean } => !!t && typeof (t as { at?: unknown }).at === 'string' && typeof (t as { text?: unknown }).text === 'string').slice(-100) } : {}),
     ...(Array.isArray(r.linesHeldTold) ? { linesHeldTold: r.linesHeldTold.filter((s): s is string => typeof s === 'string').slice(-500) } : {}),
     ...(r.leftAt && typeof r.leftAt === 'object' ? { leftAt: Object.fromEntries(Object.entries(r.leftAt as Record<string, unknown>)
-      .filter((e): e is [string, string] => typeof e[1] === 'string' && nowMs - Date.parse(e[1]) < 2 * 24 * 3600_000).slice(-BUDGET_LEFT_KEPT)) } : {}),
+      .filter((e): e is [string, string] => typeof e[1] === 'string' && nowMs - Date.parse(e[1]) < SEEN_KEEP_MS).slice(-LEFT_KEPT)) } : {}),
     ...(r.judgeTries && typeof r.judgeTries === 'object' ? { judgeTries: Object.fromEntries(Object.entries(r.judgeTries as Record<string, unknown>)
       .filter((e): e is [string, number] => Number.isInteger(e[1])).slice(-BUDGET_LEFT_KEPT)) } : {}),
     ...(typeof r.judgeFailedAt === 'string' ? { judgeFailedAt: r.judgeFailedAt } : {}),
@@ -395,7 +407,7 @@ export async function updateReflectionState<T>(nodeId: string, fn: (s: Reflectio
  * again. 'seen' when another pass claimed it, 'budget' when today's calls are spent.
  */
 export async function claimCandidate(
-  nodeId: string, key: string, nowMs = Date.now(), max = DAILY_CALLS_MAX, opts: { free?: boolean; momentAt?: string } = {},
+  nodeId: string, key: string, nowMs = Date.now(), max = DAILY_CALLS_MAX, opts: { free?: boolean; momentAt?: string; folded?: readonly string[] } = {},
 ): Promise<'ok' | 'seen' | 'budget'> {
   return updateReflectionState(nodeId, (s) => {
     if (s.seen[key]) return 'seen';
@@ -405,36 +417,28 @@ export async function claimCandidate(
       s.day.calls++;
     }
     s.seen[key] = { at: new Date(nowMs).toISOString(), verdict: 'pending', ...(opts.momentAt ? { momentAt: opts.momentAt } : {}) };
-    if (s.leftAt?.[key]) delete s.leftAt[key];
+    // The messages judged with it in the same call are claimed with it.
+    for (const k of opts.folded ?? []) s.seen[k] ??= { ...s.seen[key]! };
+    // `leftAt` stays until the verdict is recorded: a call that fails or is cut gives the moment back as one that waits.
     return 'ok';
   }, nowMs);
 }
 
 /**
- * Record what the spent budget left unjudged this pass: today's moments in `budgetLeft` (unseen,
- * judged by a later pass while young enough), an earlier day's counted in `budgetDropped` and marked
- * seen. Answers today's left count.
+ * The moments this pass leaves unjudged for want of a call, as they stand now (`day.budgetLeft`): each stays unseen and
+ * keeps when it first waited (`leftAt`), so a later pass judges it, however old it gets. `said` is what the day's record
+ * says of them; answers whether that changed since it was last said today.
  */
-/** `first`: the first time today the budget left any (the day's record says it once). */
-export async function recordBudgetLeft(nodeId: string, left: readonly string[], dropped: readonly string[], nowMs = Date.now()): Promise<{ count: number; first: boolean }> {
-  if (!left.length && !dropped.length) return { count: 0, first: false };
+export async function recordBudgetLeft(nodeId: string, left: readonly string[], said: string, nowMs = Date.now()): Promise<boolean> {
+  const had = (await readReflectionState(nodeId, nowMs)).day;
+  if (!left.length && !had.budgetLeftCount && !had.leftSaid) return false;
   return updateReflectionState(nodeId, (s) => {
-    const first = s.day.budgetLeftCount === undefined && s.day.budgetDropped === undefined;
-    const kept = s.day.budgetLeft ?? [];
-    let count = s.day.budgetLeftCount ?? kept.length;
-    for (const k of left) {
-      if (kept.includes(k)) continue;
-      count++;
-      if (kept.length < BUDGET_LEFT_KEPT) kept.push(k);
-    }
-    s.day.budgetLeft = kept;
-    s.leftAt ??= {};
-    for (const k of left) s.leftAt[k] ??= new Date(nowMs).toISOString();
-    for (const k of dropped) delete s.leftAt[k];
-    s.day.budgetLeftCount = count;
-    if (dropped.length) s.day.budgetDropped = (s.day.budgetDropped ?? 0) + dropped.length;
-    for (const k of dropped) s.seen[k] ??= { at: new Date(nowMs).toISOString(), verdict: 'skipped_dropped' };
-    return { count, first };
+    s.day.budgetLeft = left.slice(0, BUDGET_LEFT_KEPT);
+    s.day.budgetLeftCount = left.length;
+    if (left.length) for (const k of left) (s.leftAt ??= {})[k] ??= new Date(nowMs).toISOString();
+    const changed = (s.day.leftSaid ?? '') !== said;
+    if (said) s.day.leftSaid = said; else delete s.day.leftSaid;
+    return changed;
   }, nowMs);
 }
 

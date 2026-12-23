@@ -40,7 +40,7 @@ const NOT_SENT_WHY: Record<NonNullable<DayEntry['notSent']>, string> = {
   card_corrected: 'the same ask or card got a correction a short while ago, and he wrote nothing about it since',
   handled_since: 'what it is about was done or answered since (his words were hours old, or the card he reads now has it)',
   restart_cut: 'a restart cut the pass after its verdict, before its record: it may have gone, so it is not sent again',
-  late: `judged late: it waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call, or was about to be dropped, so only its lesson was kept`,
+  late: `judged late: it waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call, or was over two days old, so only its lesson was kept`,
 };
 
 export interface GuidanceLine { text: string; from?: string; date?: string }
@@ -99,18 +99,22 @@ export function _resetGuidanceTextsForTest(): void {
  * same-size in-place edit that keeps the mtime is not seen until the next real edit (file-stamp.ts).
  */
 export async function readGuidanceKept(nodeId: string): Promise<GuidanceLine[]> {
-  const file = guidanceFileOf(nodeId);
+  return parseGuidance(await readTextKept(guidanceFileOf(nodeId)) ?? '');
+}
+
+/** One file of a node's guidance for the hint, its text kept as readGuidanceKept says; null when it cannot be read. */
+export async function readTextKept(file: string): Promise<string | null> {
   const readAt = Date.now();
   const stamp = await fileStamp(file);
   const kept = guidanceTextCache.get(file);
   guidanceTextCache.delete(file);
-  if (stamp === null) return parseGuidance('');
+  if (stamp === null) return null;
   if (kept && sameStamp(kept.stamp, stamp)) {
     guidanceTextCache.set(file, kept);
-    return parseGuidance(kept.text);
+    return kept.text;
   }
   const text = await fsp.readFile(file, 'utf-8').catch(() => null);
-  if (text === null) return parseGuidance('');
+  if (text === null) return null;
   if (stamp !== 'unreadable' && Buffer.byteLength(text, 'utf8') <= GUIDANCE_TEXT_KEPT_MAX_BYTES && stampSettled(stamp, readAt)) {
     guidanceTextCache.set(file, { stamp, text });
     for (const old of guidanceTextCache.keys()) {
@@ -118,8 +122,24 @@ export async function readGuidanceKept(nodeId: string): Promise<GuidanceLine[]> 
       guidanceTextCache.delete(old);
     }
   }
-  return parseGuidance(text);
+  return text;
 }
+
+/** What the guidance has no place for now (guidance-waiting.ts writes it; read here, as the hint loads no more than this file). */
+export const waitingFileOf = (nodeId: string): string => path.join(nodeArtifactsDir(nodeId), 'guidance-more.md');
+export const WAITING_HEAD = '## New lessons, waiting for a place in guidance.md';
+export const ASIDE_HEAD = '## Taken out of guidance.md by a rewrite, kept word for word';
+
+/** The waiting lessons of the file's text, newest first; what a rewrite took out is no lesson for a session. Pure. */
+export function parseWaiting(text: string): string[] {
+  const from = text.indexOf(WAITING_HEAD);
+  if (from < 0) return [];
+  const to = text.indexOf(ASIDE_HEAD, from);
+  return parseGuidance(text.slice(from, to < 0 ? undefined : to)).map((l) => l.text);
+}
+
+/** The waiting lessons for the hint a send shows, read from the kept text while the file is unchanged. */
+export const readWaitingKept = async (nodeId: string): Promise<string[]> => parseWaiting(await readTextKept(waitingFileOf(nodeId)) ?? '');
 
 /** The lines as the file holds them now, or null when it cannot be read (gone, a lock, a sync mid-write). */
 export async function readGuidanceStrict(nodeId: string): Promise<GuidanceLine[] | null> {
@@ -160,19 +180,20 @@ export async function addGuidance(
 }
 
 /**
- * Put lines back word for word, appended, past the file's size: a limit a rewrite dropped (guidance-lost.ts
- * restoreLostLimits). A line the file holds already is skipped. Answers the lines put back.
+ * Put the user's own lines back word for word, appended, past the file's size: a rewrite dropped them (guidance-lost.ts).
+ * Each with the source note it had, or none: without one it reads as his. One the file holds already is skipped.
+ * Answers the texts put back.
  */
-export async function restoreGuidanceLines(nodeId: string, nodeName: string, texts: readonly string[], nowMs = Date.now()): Promise<string[]> {
+export async function restoreGuidanceLines(nodeId: string, nodeName: string, lines: readonly GuidanceLine[], nowMs = Date.now()): Promise<string[]> {
   const file = guidanceFileOf(nodeId);
   return withFileLock(file, async () => {
     const had = await fsp.readFile(file, 'utf-8').catch(() => null);
     if (had === null) return [];
     const have = new Set(parseGuidance(had).map((l) => normalizeForQuote(l.text)));
-    const back = [...new Set(texts)].filter((t) => t.trim() && !have.has(normalizeForQuote(t)));
+    const put = lines.filter((l, i) => l.text.trim() && !have.has(normalizeForQuote(l.text)) && lines.findIndex((x) => x.text === l.text) === i);
+    const back = put.map((l) => l.text);
     if (!back.length) return [];
-    const date = new Date(nowMs).toISOString().slice(0, 10);
-    const rows = renderGuidance(nodeName, back.map((text) => ({ text, from: 'its limit put back', date }))).split('\n').filter((l) => l.startsWith('- ')).join('\n');
+    const rows = renderGuidance(nodeName, put).split('\n').filter((l) => l.startsWith('- ')).join('\n');
     await fsp.appendFile(file, `${had.endsWith('\n') || !had ? '' : '\n'}${rows}\n`, 'utf-8');
     await applyOwnGuidanceWrite(nodeId, [], back, nowMs).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
     return back;
@@ -269,6 +290,8 @@ export interface DayEntry {
   /** Sent to the task's session now, about a turn of an earlier one. */
   earlierSession?: boolean;
   rule: DayRule;
+  /** Messages of his judged together in the one call (candidates.ts foldBursts), this one included. */
+  together?: number;
   /**
    * The step check (step-gate.ts) held the finding's instruction back: it would have the session use the
    * user's browser, accounts or name, or write in production or a cloud account. The session got the
@@ -308,13 +331,15 @@ const SIGNAL_LABEL: Record<ReflectionSignal, string> = {
 };
 
 /** The rule as one line of text. Pure. */
+export const WAITS_NOTE = ' It waits for a place in guidance-more.md, which the team\'s sessions read too.';
 export function ruleLine(r: DayRule | undefined): string {
   if (!r) return 'none';
   switch (r.kind) {
     case 'guidance': return `guidance line ${r.line ?? '?'}${r.was ? ` (merged; was: ${r.was})` : ''}: ${r.text}`;
     case 'skill': return `skill ${r.name ?? '?'}${r.line ? ` and guidance line ${r.line}` : ''}: ${r.text}`;
     case 'existing': return `already listed (guidance line ${r.line ?? '?'})${r.text ? `: ${r.text}` : ''}`;
-    default: return `none${r.text ? ` (${r.text})` : ''}`;
+    // A full file keeps no lesson out: it waits beside it, and sessions read it there (guidance-waiting.ts).
+    default: return `none${r.text ? ` (${r.text})` : ''}${/^not added \((?:day_full|file_full)\b/.test(r.text) ? WAITS_NOTE : ''}`;
   }
 }
 
@@ -325,7 +350,7 @@ export function renderDayEntry(e: DayEntry): string {
   const f = e.finding;
   return [
     `## ${e.at.slice(11, 16)} ${e.task.title} (${e.task.id})`,
-    `- Why looked: ${SIGNAL_LABEL[e.signal] ?? e.signal}. Kind: ${f.kind}.`,
+    `- Why looked: ${SIGNAL_LABEL[e.signal] ?? e.signal}. Kind: ${f.kind}.${e.together ? ` ${e.together} messages of his, minutes apart, judged together.` : ''}`,
     ...(e.thread ? [`- Thread: ${e.thread.title} (${e.thread.id})`] : []),
     `- The session said: "${f.session_quote}"`,
     ...(f.user_quote ? [`- The user said${e.saidAt ? ` (at ${e.saidAt.slice(0, 16).replace('T', ' ')} UTC)` : ''}: "${f.user_quote}"`] : []),
@@ -406,6 +431,31 @@ export async function appendDayNote(nodeId: string, nodeName: string, date: stri
     if (had && (await readDayJson(nodeId, date)).state !== 'ok') return;
     await writeDayJson(nodeId, nodeName, date, (d) => { d.notes = [...(d.notes ?? []), { at: new Date(nowMs).toISOString(), text: line }]; });
   });
+}
+
+/**
+ * The day's one note that starts with `prefix`, kept current: the one there is replaced where it stands, else added.
+ * `text` starts with the prefix too.
+ */
+export async function setDayNote(nodeId: string, nodeName: string, date: string, prefix: string, text: string, nowMs = Date.now()): Promise<void> {
+  const file = reflectionDayFileOf(nodeId, date);
+  const line = text.replace(/\s+/g, ' ').trim();
+  const replaced = await withFileLock(file, async () => {
+    const rows = (await fsp.readFile(file, 'utf-8').catch(() => '')).split('\n');
+    const at = rows.findIndex((r) => r.startsWith(`> Note: ${prefix}`));
+    if (at < 0) return false;
+    rows[at] = `> Note: ${line}`;
+    const tmp = `${file}.${process.pid}.tmp`;
+    await fsp.writeFile(tmp, rows.join('\n'), 'utf-8');
+    await fsp.rename(tmp, file);
+    if ((await readDayJson(nodeId, date)).state === 'ok') await writeDayJson(nodeId, nodeName, date, (d) => {
+      const note = { at: new Date(nowMs).toISOString(), text: line };
+      const i = (d.notes ?? []).findIndex((x) => x.text.startsWith(prefix));
+      d.notes = i < 0 ? [...(d.notes ?? []), note] : d.notes!.map((x, k) => (k === i ? note : x));
+    });
+    return true;
+  });
+  if (!replaced) await appendDayNote(nodeId, nodeName, date, line, nowMs);
 }
 
 /** Whether the day's record already holds a note that starts with `prefix` (its Markdown, which every note goes to). */

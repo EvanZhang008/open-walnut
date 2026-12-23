@@ -141,7 +141,7 @@ describe('the limit check, "cannot" and "when not"', () => {
   })
 })
 
-describe('a line whose limit a rewrite outside the reflection dropped', () => {
+describe('a line of the user\'s own whose limit a rewrite outside the reflection dropped', () => {
   // Invented lines: one with a limit, two plain ones.
   // Test data: "when explaining a mechanism, never use pronouns or bare ids; name each part".
   const LIMIT = '\u8bb2\u673a\u5236\u65f6\u4e0d\u7528\u4ee3\u8bcd\u6216\u88f8 id\uff0c\u7ec4\u4ef6\u5199\u540d\u5b57\u3002'
@@ -149,7 +149,8 @@ describe('a line whose limit a rewrite outside the reflection dropped', () => {
   const OTHER = 'Check a status at its source before you report it.'
   const write = async (lines: string[]) => {
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
-    await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', lines.map((text) => ({ text, from: 'x', date: '2026-12-14' }))))
+    // The limit is the user's own line (no source note); the others are the reflection's.
+    await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', lines.map((text) => (text === LIMIT ? { text } : { text, from: 'x', date: '2026-12-14' }))))
   }
   const sentTo = () => { const sent: string[] = []; return { sent, send: async (_t: Task, text: string) => { sent.push(text); return true } } }
 
@@ -170,10 +171,10 @@ describe('a line whose limit a rewrite outside the reflection dropped', () => {
     expect((await readGuidance(vp.id)).map((l) => l.text)).toContain(LIMIT)
     expect(sent[0]).toContain('Walnut put it back')
     expect(sent[0]).toContain(`- ${LIMIT}`)
-    expect(sent[0]).toContain('A limit never leaves to make room')
+    expect(sent[0]).toContain('His words and rules never leave to make room')
     // Its record says so.
     const day = await fs.readFile(path.join(path.dirname(guidanceFileOf(vp.id)), 'reflections', '2026-12-15.md'), 'utf-8')
-    expect(day).toContain('Limits put back: 1 guidance line')
+    expect(day).toContain('The user\'s lines put back: 1 guidance line')
     // Removed again: not put back, named as lost like any other sentence.
     await write([PLAIN, OTHER])
     sent.length = 0

@@ -14,7 +14,8 @@
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
-import { droppedLessons, quotesSomeone, reflectionsOwn } from './guidance-merge.js';
+import { quotesSomeone, reflectionsOwn } from './guidance-merge.js';
+import { waitingLessons } from './guidance-waiting.js';
 import { GUIDANCE_LINES_MAX, GUIDANCE_QUOTED_ROOM } from './guidance-budget.js';
 import { checkCached, checkStepOf, stepWords, verdictOf, type StepCheck } from './step-gate.js';
 import { sessionNowOf } from './candidates.js';
@@ -165,16 +166,6 @@ export async function settleCovered(node: Task, waiting: readonly string[], line
   return [...settled.keys()];
 }
 
-/** The waiting lessons no line says yet, each once (the newest wording kept). Pure. */
-export function distinctWaiting(waiting: readonly string[], lines: readonly string[]): string[] {
-  const out: string[] = [];
-  for (const w of [...waiting].reverse()) {
-    if (lines.some((l) => nearlySame(l, w)) || out.some((o) => nearlySame(o, w))) continue;
-    out.unshift(w);
-  }
-  return out;
-}
-
 /** Pairs of guidance lines that say nearly the same, by line number (1-based). Pure. */
 export function twinLines(lines: readonly string[]): Array<[number, number]> {
   const out: Array<[number, number]> = [];
@@ -195,7 +186,7 @@ export const SOURCE_NOTE_RULE = 'Keep each line\'s source note "  (from <source>
  * user to 25 characters; the reflection never rewrites such a line itself, guidance-merge.ts rewritable). Pure.
  */
 export function tidyNote(file: string, roomLeft: number, waiting: readonly string[], twins: ReadonlyArray<[number, number]> = [], noOwnLine = false, hisWords: readonly number[] = []): string {
-  const n = `${waiting.length} lesson${waiting.length === 1 ? '' : 's'} of the last days could not go in`;
+  const n = `${waiting.length} lesson${waiting.length === 1 ? '' : 's'} of the last days could not go in yet (all of them are in guidance-more.md beside it, and your sessions read the newest there)`;
   return [
     noOwnLine
       ? `Your team guidance holds its most lines (${GUIDANCE_LINES_MAX}) and none has a source note, so the reflection may merge into none of them: ${n}:`
@@ -218,26 +209,7 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   const lines = await readGuidance(node.id);
   const texts = lines.map((l) => l.text);
   const room = guidanceRoomLeft(nodeName, texts);
-  // Placed (added, merged), deleted by someone, or said elsewhere already (settleCovered): no longer waiting.
-  // A lesson the backfill gave up on still waits. State from before backfillGaveUp kept no such list: there
-  // a backfilled lesson neither written nor merged was given up.
-  const merged = new Set((state.mergedLessons ?? []).map((m) => m.lesson));
-  const gaveUp = new Set(state.backfillGaveUp ?? (state.backfilled ?? []).filter((k) => !state.written.includes(k) && !merged.has(k)));
-  const done = new Set([...(state.backfilled ?? []).filter((k) => !gaveUp.has(k)), ...state.removed, ...merged, ...(state.covered ?? [])]);
-  // Counted once each: a lesson a line already says, or one said again in other words, is not waiting
-  // (2026-11-24 audit: "80 wait" counted the same lesson from several tasks and days).
-  const held = new Set(state.stepHeld ?? []);
-  const lessons = distinctWaiting((await droppedLessons(node.id, nowMs)).filter((l) => !done.has(normalizeForQuote(l.text)) && !held.has(normalizeForQuote(l.text))).map((l) => l.text), texts);
-  // Listed only when the step check passed it (each asked about once): the node may write a listed one. Only the ones
-  // the day's covered calls can read are asked about: the backlog no longer leaves by age, and asking for each of
-  // hundreds would spend a call apiece after a gate version reset (review of the 12-18 diff).
-  const queued: string[] = [];
-  for (const l of lessons.slice(0, COVERED_BATCH * 2)) {
-    const g = await checkCached(node.id, l, checkStepOf(deps), nowMs).catch(() => null);
-    // A held one is only not listed: the backfill holds it, rewrites it or writes his words, and says why
-    // (guidance-merge.ts holdLesson; 11-27 audit: a hold here wrote no reason and skipped the rewrite).
-    if (g && verdictOf(g) === 'pass') queued.push(l);
-  }
+  const queued = (await waitingLessons(node.id, texts, deps, nowMs)).map((l) => l.text);
   // Once a day, the ones a line, his rules or an org skill already says leave the queue first.
   const settled = new Set((await settleCovered(node, queued, texts, deps, nowMs).catch(() => [])).map(normalizeForQuote));
   const waiting = queued.filter((w) => !settled.has(normalizeForQuote(w)));

@@ -3,7 +3,7 @@
  * the node's own few sends a day, the check right before a send, a thread title that fails the
  * injection screen, a card answer's ask that is the agent's words, and the day's judge budget
  * (its reserve for the specific signals, newest first, leftovers carried while they can still be
- * judged, only the too old dropped).
+ * judged, none dropped).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -156,15 +156,15 @@ describe('the day\'s judge budget', () => {
     s.callsFrom = new Date(NOW - (DAILY_CALLS_EASE_DAYS + 1) * 24 * 3600_000).toISOString()
   }, NOW)
 
-  it(`keeps its last ${DAILY_CALLS_RESERVED} calls from anger and long talks alone`, async () => {
+  it(`keeps its last ${DAILY_CALLS_RESERVED} calls for his own words: anger is judged with them, as a defect is`, async () => {
     await setCalls(DAILY_CALLS_MAX - DAILY_CALLS_RESERVED)
     const angry = deps({ messages: [{ id: 'm1', at: iso(30), text: 'this is stupid' }] })
-    expect((await reflectForNode(vp, 'Marina VP', [vp, worker], angry.d)).judged).toBe(0)
+    expect((await reflectForNode(vp, 'Marina VP', [vp, worker], angry.d)).judged).toBe(1)
     const broke = deps({ messages: [{ id: 'm2', at: iso(20), text: 'the reply used to show under the card' }] })
     expect((await reflectForNode(vp, 'Marina VP', [vp, worker], broke.d)).judged).toBe(1)
   })
 
-  it('judges the newest first and carries the leftovers that can wait; only one too old for tomorrow is dropped', async () => {
+  it('judges the newest first and carries every leftover, one two days old first of all; none is dropped', async () => {
     await updateReflectionState(vp.id, (s) => { s.since = iso(3 * 24 * 60) }, NOW)
     await setCalls(DAILY_CALLS_MAX - 1)
     const earlier = iso(60 * 50)
@@ -175,15 +175,15 @@ describe('the day\'s judge budget', () => {
     ]
     const { d } = deps({ messages })
     const r = await reflectForNode(vp, 'Marina VP', [vp, worker], d)
-    expect(r.findings.map((f) => f.candidate.key)).toEqual(['msg:w-1:new'])
+    expect(r.findings.map((f) => f.candidate.key)).toEqual(['msg:w-1:old'])
     expect(r.skipped).toBe(2)
     const s = await readReflectionState(vp.id, NOW)
     expect(s.seen['msg:w-1:mid']).toBeUndefined()
     expect(s.day.budgetLeft).toContain('msg:w-1:mid')
     // When it first waited is kept, for the wait's limit.
     expect(s.leftAt?.['msg:w-1:mid']).toBe(new Date(NOW).toISOString())
-    expect(s.day.budgetDropped).toBe(1)
-    expect(s.seen['msg:w-1:old']?.verdict).toBe('skipped_dropped')
+    expect(s.day.budgetLeft).toContain('msg:w-1:new')
+    expect(Object.values(s.seen).map((v) => v.verdict)).toEqual(['bad_decision'])
   })
 
   // 2026-12-13 audit: of the moments one node judged 8 hours or more after the budget left them, 9 of 10 were fixed.
@@ -193,7 +193,7 @@ describe('the day\'s judge budget', () => {
     const longAgo = new Date(NOW - LEFT_WAIT_MAX_MS - 60_000).toISOString()
     await updateReflectionState(vp.id, (s) => { s.leftAt = { 'msg:w-1:long': longAgo, 'msg:w-1:short': new Date(NOW - 3600_000).toISOString(), 'msg:w-1:defect': longAgo } }, NOW)
     const lesson = 'Say what a page lost before it ships.'
-    const { d, sent } = deps({ messages: [{ id: 'long', at: iso(30), text: 'this is stupid' }, { id: 'short', at: iso(20), text: 'this is so dumb' }, { id: 'defect', at: iso(25), text: 'the list used to show' }] })
+    const { d, sent } = deps({ messages: [{ id: 'long', at: iso(30), text: 'this is stupid' }, { id: 'short', at: iso(10), text: 'this is so dumb' }, { id: 'defect', at: iso(20), text: 'the list used to show' }] })
     // Judged newest first: short, defect, then the late one, whose lesson differs from the others'.
     let call = 0
     d.callModel = async () => (++call === 3 ? answer({ user_quote: 'this is stupid', guidance: lesson }) : answer())
@@ -214,15 +214,15 @@ describe('the day\'s judge budget', () => {
     expect(s.seen['msg:w-1:long']?.verdict).toBe('bad_decision')
     expect(s.leftAt?.['msg:w-1:long']).toBeUndefined()
     const day = await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')
-    expect(day).toContain(`Judge wait: 1 anger or long talk waited past 8 awake hours for a judge call, or was about to be dropped, and was judged for the lesson only, no correction sent`)
+    expect(day).toContain(`Judge wait: 1 anger or long talk waited past 8 awake hours for a judge call, or was over two days old, and was judged for the lesson only, no correction sent`)
     expect(day).toContain(`"${worker.title}"`)
-    expect(day).toContain('judged late: it waited past 8 awake hours for a judge call, or was about to be dropped, so only its lesson was kept')
+    expect(day).toContain('judged late: it waited past 8 awake hours for a judge call, or was over two days old, so only its lesson was kept')
     expect(r.skipped).toBe(0)
   })
 
   // 2026-12-12 audit: a node spent its day's calls by 08:00 and judged nothing for 16 hours.
-  it('opens the day\'s calls by the hour: early in the day anger waits once the hour\'s share is spent, an ask keeps the reserve, the evening has them all', async () => {
-    const general = DAILY_CALLS_MAX - DAILY_CALLS_RESERVED
+  it('opens the day\'s calls by the hour: early in the day his words wait once the hour\'s share is spent, the evening has them all', async () => {
+    const general = DAILY_CALLS_MAX
     const at = (h: number) => new Date(2026, 10, 19, h, 0).getTime()
     const open = pacedCalls(general, at(1))
     expect(open).toBeGreaterThan(0)
@@ -246,14 +246,14 @@ describe('the day\'s judge budget', () => {
       return (await reflectForNode(vp, 'Marina VP', [vp, worker], d)).judged
     }
     expect(await pass(at(1), 'a1', 'this is stupid')).toBe(0)
-    expect(await pass(at(1), 'b1', 'the reply used to show under the card')).toBe(1)
+    expect(await pass(at(1), 'b1', 'the reply used to show under the card')).toBe(0)
     expect(await pass(at(20), 'a2', 'this is stupid')).toBe(1)
   })
 
   // 2026-12-14 audit: the budget left the oldest anger waiting until it was dropped unjudged, its lesson with it.
-  it('judges anger about to be dropped first, for its lesson only, before newer anger', async () => {
+  it('judges anger two days old first, for its lesson only, before newer anger', async () => {
     await updateReflectionState(vp.id, (s) => { s.since = iso(3 * 24 * 60) }, NOW)
-    await setCalls(pacedCalls(DAILY_CALLS_MAX - DAILY_CALLS_RESERVED, NOW) - 1)
+    await setCalls(pacedCalls(DAILY_CALLS_MAX, NOW) - 1)
     const lesson = 'Say what a page lost before it ships.'
     const { d, sent } = deps({ messages: [{ id: 'old', at: iso(60 * 50), text: 'this is stupid' }, { id: 'new', at: iso(10), text: 'this is so dumb' }] })
     d.callModel = async () => answer({ user_quote: 'this is stupid', guidance: lesson })

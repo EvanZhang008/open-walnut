@@ -242,9 +242,10 @@ describe('merges and their budget', () => {
   it('a lesson merged into a line that is merged again later is still known', async () => {
     await fullDay()
     const LESSON2 = 'Show him the proof video path in the reply itself.'
-    const m = md([JSON.stringify({ line: 1, text: MERGED }), JSON.stringify({ line: 1, text: `${MERGED} ${LESSON2}` })])
+    const MERGED2 = `${ASK} What he already agreed to is yours: do it, tell him, show the proof video path in it.`
+    const m = md([JSON.stringify({ line: 1, text: MERGED }), JSON.stringify({ line: 1, text: MERGED2 })])
     await mergeGuidance(vp, 'Marina VP', lesson, m.deps, NOW)
-    await mergeGuidance(vp, 'Marina VP', { ...lesson, text: LESSON2 }, m.deps, NOW)
+    expect(await mergeGuidance(vp, 'Marina VP', { ...lesson, text: LESSON2 }, m.deps, NOW)).toMatchObject({ kind: 'merged' })
     expect((await mergeGuidance(vp, 'Marina VP', lesson, m.deps, NOW)).kind).toBe('same')
     expect(m.calls).toHaveLength(2)
   })
@@ -448,14 +449,17 @@ describe('what the sessions read', () => {
         const m: MergeDeps = { callModel: async (system, user) => { asked.push({ system, user }); return system === EDIT_CHECK_SYSTEM ? answer : JSON.stringify({ line: 1, text: SWAP }) }, replyLanguage: async () => null }
         const r = await mergeGuidance(vp, 'Marina VP', { text: CASE2, from: 'w', date: DAY }, m, NOW)
         expect(r).toEqual({ kind: 'failed', why: answer === 'not json' ? 'the rewrite could not be checked' : 'the rewrite acts against the line: it loses it deploys without asking' })
-        expect(asked.map((a) => a.system)).toEqual([MERGE_SYSTEM, EDIT_CHECK_SYSTEM])
+        // Refused for its meaning, it is tried once more with the reason; an unreadable check is not.
+        const again = answer === 'not json' ? [] : [MERGE_SYSTEM, EDIT_CHECK_SYSTEM]
+        expect(asked.map((a) => a.system)).toEqual([MERGE_SYSTEM, EDIT_CHECK_SYSTEM, ...again])
+        if (again.length) expect(asked[2]!.user).toContain('REFUSED BEFORE: your last answer was not taken: the rewrite acts against the line')
         expect(asked[1].user).toBe(`EDIT 1:\nOLD: ${RULE}\nNEW: ${SWAP}`)
         expect((await readGuidance(vp.id)).map((l) => l.text)).toEqual([RULE])
         // Nothing written: the refused line is not the reflection's.
         expect((await readReflectionState(vp.id, NOW)).written).not.toContain(normalizeForQuote(SWAP))
       }
-      // Both calls count in the day's merges.
-      expect((await readReflectionState(vp.id, NOW)).merges?.count).toBe(4)
+      // Every call counts in the day's merges.
+      expect((await readReflectionState(vp.id, NOW)).merges?.count).toBe(6)
     })
 
     it('the prompt asks for the general rule, and for nothing when a line already covers the lesson', () => {
