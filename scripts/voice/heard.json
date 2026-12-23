@@ -1,0 +1,211 @@
+{
+  "rules": {
+    "voice-activity": {
+      "LISTEN_OPTIONS": "{ minSpeechRms: 0.012, floorFactor: 3, startMs: 150, endSilenceMs: 1200 }",
+      "BARGE_IN_OPTIONS": "{ minSpeechRms: 0.035, measuredMinRms: 0.02, floorFactor: 2.5, startMs: 350, endSilenceMs: 1200, blindMinRms: 0.08, quietCost: 2.5 }",
+      "CANCELLED_BARGE_IN_OPTIONS": "{ ...BARGE_IN_OPTIONS, minSpeechRms: 0.012, measuredMinRms: 0.006, startMs: 250, quietCost: 0.5 }",
+      "HELD_TAKE_OPTIONS": "{ ...LISTEN_OPTIONS, minSpeechRms: CANCELLED_BARGE_IN_OPTIONS.measuredMinRms!, quietCost: CANCELLED_BARGE_IN_OPTIONS.quietCost! }",
+      "WAITING_OPTIONS": "{ ...BARGE_IN_OPTIONS, cue: true }",
+      "CANCELLED_WAITING_OPTIONS": "{ ...CANCELLED_BARGE_IN_OPTIONS, cue: true, leastLeak: 1.6, startOverOutputMs: 400 }",
+      "ECHO_KEEP": "0.85",
+      "CUE_KEEP": "0.95",
+      "ECHO_MIN_RMS": "0.003",
+      "ECHO_LEARN_MS": "500",
+      "ECHO_MARGIN": "1.25",
+      "ROOM_NOISE_MARGIN": "1.5",
+      "MAX_LEAK": "1",
+      "ONSET_TALK_MS": "200",
+      "LEAK_JUMP": "2.5",
+      "LEAK_JUMP_MIN": "0.1",
+      "QUIET_ROOM_LEAK": "0.1",
+      "EARLIER_LEAK_MARGIN": "1.1",
+      "EARLIER_LEAK_MIN": "0.02",
+      "UNKNOWN_LEAK": "0.15",
+      "CANCELLED_ROOM_LEAK": "0.1",
+      "FIRST_LEAK_MAX": "0.6",
+      "CUT_TALK_MS": "1000",
+      "BODY_MIN_SAMPLES": "40",
+      "BODY_MAX_SAMPLES": "600",
+      "BODY_MIN_ECHO": "0.02",
+      "BODY_OVER_ROOM": "3",
+      "BODY_TO_MEASURE": "1.2",
+      "MAX_ECHO_THRESHOLD": "0.15",
+      "MAX_STEP_MS": "200",
+      "SOUND_FACTOR": "0.6",
+      "SOUND_MIN_SAMPLES": "6",
+      "STILL_MIN_RMS": "0.004",
+      "STILL_OVER_ROOM": "2",
+      "STILL_MAX_STEP_MS": "110",
+      "LOWEST_CLIMB": "1.003",
+      "LOWEST_FROM": "0.0005"
+    },
+    "answer-duck": {
+      "DUCK_LEAD_S": "0.005",
+      "DUCK_DOWN_S": "0.03",
+      "DUCK_UP_S": "0.2",
+      "DUCK_OPTIONS": "{ startMs: 0, depth: 0.2, holdMs: 600, windowMs: 10_000, freeDips: 2, strictMs: 40, maxDips: 3, followMs: 2000 }"
+    },
+    "echo-subtract": {
+      "SUBTRACT_RATE": "16_000",
+      "ECHO_SUBTRACT_OPTIONS": "{ taps: 512, maxLagMs: 600 }",
+      "LAG_WINDOW": "SUBTRACT_RATE * 1.5",
+      "LAG_FIRST_EVERY": "SUBTRACT_RATE / 4",
+      "LAG_FIRST_SAMPLES": "SUBTRACT_RATE * 0.75",
+      "LAG_EVERY": "SUBTRACT_RATE * 2",
+      "ABSENT_AFTER": "6",
+      "LAG_MIN_RMS": "0.005",
+      "LAG_MIN_FOLLOW": "0.1",
+      "LAG_MIN_OVER_REST": "6",
+      "LAG_NEAR": "160",
+      "LAG_GUARD": "32",
+      "MU_START": "0.2",
+      "MU": "0.1",
+      "STEADY_POWER": "1e-3",
+      "SETTLE_SAMPLES": "SUBTRACT_RATE * 1.5",
+      "SILENT_POWER": "1e-6"
+    },
+    "stop-word": {
+      "BLOCK": "SUBTRACT_RATE / 50",
+      "LOUD_OVER_EXPECTED": "3",
+      "LOUD_MIN_RMS": "0.004",
+      "BEGIN_BLOCKS": "2",
+      "END_BLOCKS": "10",
+      "MIN_BLOCKS": "3",
+      "MAX_BLOCKS": "70",
+      "LEAD_BLOCKS": "15",
+      "TAIL_BLOCKS": "10",
+      "RELEARN_BLOCKS": "150",
+      "ECHO_TAIL_FALL": "0.8",
+      "PLAYED_MIN_RMS": "0.002",
+      "START_LEAK": "0.5",
+      "RING": "SUBTRACT_RATE * 3",
+      "SOUND_VIEWS": "[{ under: 6, keepMs: 150 }, { under: 3, keepMs: 60 }]",
+      "VIEW_FADE": "BLOCK",
+      "VIEW_SILENCE": "SUBTRACT_RATE * 0.3",
+      "STOP_PHRASES": "new Set([ 'stop', 'stopstop', 'stopit', 'stopplease', 'pleasestop', 'okstop', 'okaystop', 'stoptalking', 'wait', 'waitwait', 'holdon', 'pause', 'shutup', 'bequiet', 'enough', 'thatsenough', 'stopp', '\\u30b9\\u30c8\\u30c3\\u30d7', '\\u505c', '\\u505c\\u505c', '\\u505c\\u505c\\u505c', '\\u505c\\u4e00\\u4e0b', '\\u505c\\u4e0b', '\\u505c\\u4e0b\\u6765', '\\u505c\\u4e0b\\u4f86', '\\u505c\\u6b62', '\\u6682\\u505c', '\\u66ab\\u505c', '\\u7b49\\u4e00\\u4e0b', '\\u7b49\\u7b49', '\\u7b49\\u4e00\\u7b49', '\\u7b49\\u4f1a', '\\u7b49\\u4f1a\\u513f', '\\u7b49\\u6703', '\\u7b49\\u6703\\u5152', '\\u522b\\u8bf4\\u4e86', '\\u5225\\u8aaa\\u4e86', '\\u4e0d\\u8981\\u8bf4\\u4e86', '\\u4e0d\\u8981\\u8aaa\\u4e86', '\\u522b\\u8bb2\\u4e86', '\\u5225\\u8b1b\\u4e86', '\\u4e0d\\u7528\\u8bf4\\u4e86', '\\u4e0d\\u7528\\u8aaa\\u4e86', '\\u591f\\u4e86', '\\u5920\\u4e86', '\\u95ed\\u5634', '\\u9589\\u5634', '\\u597d\\u4e86', '\\u597d\\u4e86\\u597d\\u4e86', '\\u884c\\u4e86', '\\u53ef\\u4ee5\\u4e86', ])",
+      "CJK": "/[\\u3040-\\u30ff\\u3400-\\u9fff]/",
+      "CJK_CHAR_S": "0.25",
+      "OTHER_CHAR_S": "0.07",
+      "NEAR_BEHIND_S": "3",
+      "NEAR_AHEAD_S": "1",
+      "READ_DEADLINE_MS": "3_000",
+      "CLIP_FRESH_MS": "1_500",
+      "FAILS_BEFORE_OFF": "3"
+    }
+  },
+  "runs": [
+    {
+      "what": "a lone \"Stop.\" as loud as the answer, over it",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 6,
+      "heard": 5,
+      "date": "2026-12-23",
+      "commit": "105ebad8a3"
+    },
+    {
+      "what": "the answer with nobody talking (124 clips read in all)",
+      "how": "simulated-room",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 6,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "105ebad8a3"
+    },
+    {
+      "what": "a sentence said near the microphone over the answer (the answer dips: voice_answer_dip on)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": true,
+      "takes": 5,
+      "heard": 5,
+      "date": "2026-12-23",
+      "commit": "2e0a382109"
+    },
+    {
+      "what": "the answer with nobody talking",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": false,
+      "takes": 5,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "2e0a382109"
+    },
+    {
+      "what": "keys typed near the microphone",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": false,
+      "takes": 5,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "2e0a382109"
+    },
+    {
+      "what": "a cough near the microphone (the answer paused and read on, in 5 of 5)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "voice-activity",
+        "answer-duck"
+      ],
+      "said": false,
+      "takes": 5,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "2e0a382109"
+    },
+    {
+      "what": "a lone \"Stop.\" near the microphone over the answer (3 quick, 2 slow; one slow one missed)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 5,
+      "heard": 4,
+      "date": "2026-12-23",
+      "commit": "2e0a382109"
+    },
+    {
+      "what": "the answer with nobody talking, a cough and keys, the stop word listening (7 takes while the speech engine read)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": false,
+      "takes": 7,
+      "heard": 0,
+      "date": "2026-12-23",
+      "commit": "2e0a382109"
+    }
+  ],
+  "notTested": [
+    "a real room and a real speaker (the rooms here are made of numbers)",
+    "a \"Stop.\" quieter than the answer is at the microphone",
+    "the talk-over rules (voice-activity.ts, answer-duck.ts): they hear the browser's echo-cancelled microphone, which this simulation does not make",
+    "a real room, a real speaker and a real voice (the sound card joins the page's speaker to its microphone with no room between)",
+    "a voice further than about a metre with the speaker on (3 m was heard in 0 of 12 takes on 2026-12-22, with the rules of that day)",
+    "a slow \"Stop.\" on the real page beyond two takes: the isolated server ended before the third",
+    "Chrome on Android, and Safari (they run the talk-over rules without the browser's own echo cancelling)"
+  ]
+}

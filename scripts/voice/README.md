@@ -25,3 +25,47 @@ A new engine is measured the same way, or gets a line in `NOT_MEASURED` that say
 ElevenLabs model or voice.
 
 What it does not measure: whether the words are right, and how alike two voices of the same pitch are.
+
+# What voice mode hears
+
+A change of what voice mode hears while it reads an answer aloud ships only after it was tried
+**a silent way**, with the runs on record. "What it hears" is every constant of
+`web/src/voice/voice-activity.ts` and `answer-duck.ts` (talking over the answer) and of
+`echo-subtract.ts` and `stop-word.ts` (a lone "stop"): a threshold, a time, a filter step, a stop
+phrase, a new rule. `tests/web/voice/heard-self-test-guard.test.ts` fails until the steps below are
+done for the changed rules. A comment or a moved line asks for nothing.
+
+Never ask the person to open a page and talk at it, and never use their microphone or speaker: on
+2026-12-22 a two-minute test of that kind was planned, and recordings and simulated rooms turned out
+to try the same. What a silent way cannot reach is written in the record (`notTested`), not left out.
+
+The silent ways (`SILENT_WAYS` in `hearing-rules.ts`):
+
+- **simulated-room**: made-up speech through rooms made of numbers. For the stop word this is one
+  command, below.
+- **recorded-sound-card**: takes recorded earlier on a virtual sound card, run through the modules.
+- **real-page-sound-card**: the real page in a headless browser with a profile of its own, whose
+  speaker and microphone are one virtual sound card (a loop device). The talk-over rules need this
+  one: they hear the browser's echo-cancelled microphone.
+
+Steps:
+
+1. Make the speech (any made-up voice, never a recording of a person), mono 16-bit WAV of 16 or
+   48 kHz, in one folder: `answer.wav` (20 s or more of an answer read aloud) and `stop.wav` (a voice
+   saying "Stop."). With an ffmpeg that has the flite voices:
+   `ffmpeg -f lavfi -i "flite=textfile=answer.txt:voice=slt" -ar 16000 -ac 1 answer.wav` and
+   `ffmpeg -f lavfi -i "flite=text='Stop.':voice=rms" -ar 16000 -ac 1 stop.wav`.
+2. The stop word: `bun scripts/voice/hear-check.ts --audio <folder> --walnut <url> > stop.json`, where
+   `<url>` is a Walnut with a speech engine of its own (an isolated one, or a running one: the route
+   it uses keeps nothing). It plays nothing and takes a few minutes.
+3. The talk-over rules, when they changed: the real page on a virtual sound card, with a voice file
+   played into it over an answer and, as controls, the answer alone and a short noise. Write the
+   counts as runs in the same form (`what`, `how`, `covers`, `said`, `takes`, `heard`, `date`,
+   `commit`) in a second file.
+4. `bun scripts/voice/record-heard.ts stop.json <the second file>` checks them and writes
+   `heard.json` with the rules as the checkout has them. It refuses runs made another way, a module
+   with no run in which a voice sounded or with no control, and a control in which the answer stopped.
+
+What it does not say: how well a real room, a real speaker or a real voice is heard. That is read
+after the change is live, from the numbers real use already logs (no new recording).
+
