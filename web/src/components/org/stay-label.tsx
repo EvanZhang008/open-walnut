@@ -23,6 +23,9 @@ import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
 import { LIVE_FIELD, clearOfFields } from './stay-label-clear';
 import { focusLabel, ownLabelIn } from './ack-stay-focus';
 
+/** The boxes drawn with no card around them (ThreadTimeList.tsx): what greys the card whole greys each of them, and each says so itself. */
+export const BoxAloneContext = createContext(false);
+
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
  * what its row carries (the look of a greyed card, thread-ack-stay.css), and its "Acknowledged"
@@ -34,7 +37,8 @@ import { focusLabel, ownLabelIn } from './ack-stay-focus';
  */
 export function useBoxStay(threadId: string, ackId: string | undefined, at?: string): { attrs: Partial<typeof STAY_GREYED> & { 'data-ack-until'?: string }; label: ReactNode; on: boolean; followed: boolean } {
   // Only a box the stay greys, or whose label is the card's, reads the stay: the others draw nothing as each press moves its end.
-  const mine = useAckStaysOf((all) => boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
+  const alone = useContext(BoxAloneContext) && !!ackId;
+  const mine = useAckStaysOf((all) => (alone && cardGreyed(all, threadId)) || boxGreyed(all, threadId, ackId, at) || (!!ackId && cardLabelBox(all, threadId) === ackId));
   const m = useAckStaysFor(mine ? threadId : '');
   const on = boxGreyed(m, threadId, ackId, at);
   // Read by his Follow up from its own field, not its Acknowledge: it says so.
@@ -42,6 +46,15 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const word = choseWordOf(m, threadId, ackId) ?? (followed ? FOLLOWED_WORD : ACK_WORD);
   const undo = useContext(AckUndoContext);
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
+  if (alone && cardGreyed(m, threadId)) {
+    // The card's Undo takes back the last press: only the box that press was on (or a press on the whole card) offers it.
+    const last = undoOf(m, threadId);
+    const card = !!undo && !!last && (!last.boxes.length || last.boxes.includes(ackId!));
+    return {
+      attrs: { ...STAY_GREYED, 'data-ack-until': String(m.deadline) }, on: true, followed,
+      label: <BoxStayLabel scope={ENTRY_ROWS} word={stayWordOf(m, threadId)} {...(card ? { undo: () => undo!(threadId) } : {})} />,
+    };
+  }
   if (!!ackId && cardLabelBox(m, threadId) === ackId) {
     const card = !!undo && !!undoOf(m, threadId);
     return { attrs: {}, label: <BoxStayLabel scope={CARD_ROWS} {...(card ? { undo: () => undo!(threadId) } : {})} />, on: false, followed };

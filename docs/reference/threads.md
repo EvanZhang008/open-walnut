@@ -2145,8 +2145,28 @@ clicked; the focus after Undo).
 2026-12-15, changed 2026-12-16 and 2026-12-22. A Threads list has one bar row as its first row, on both
 Threads screens (`web/src/components/org/ThreadListBar.tsx`, `thread-list-bar-model.ts`,
 `web/src/styles/thread-list-bar.css`). At its left, what the sweep says (`threads_sweep`:
-`ThreadSweepBar.tsx`). At its right, the list's keys: List / Tree (`threads_cards_tree`) and the
-Organize key (`threads_organize`, `ThreadOrganize.tsx`).
+`ThreadSweepBar.tsx`). At its right, the list's keys: List / Tree (`threads_cards_tree`), Time
+beside them (`threads_time_view`), and the Organize key (`threads_organize`, `ThreadOrganize.tsx`).
+
+**Time** (2026-12-23, `threads_time_view`, off by default; `ThreadTimeList.tsx`,
+`thread-time-model.ts`). The same threads in one plain list, the newest content first, with no group,
+no Watching and no fold line. A second switch, a line of the bar row, says what one item is, kept per
+node, By thread first; both are there so the user can feel which one works, and the other goes then.
+
+- By thread: the List's own cards, each thread once.
+- By conversation: one item per box of a card (his message with its reply, or words an agent wrote on
+  its own), each at its own time, so a thread shows once for each. An item is drawn by the card's own
+  parts, so its keys do what they do on the card. A thread of a task below stays its one card.
+- A read conversation is one grey line. One he opened stays open for that visit and is a line again the
+  next time he comes to the page. One he acknowledged or answered greys where it stands, with its Undo,
+  for as long as a card does (`threads_ack_stays`), then is a line.
+- Nothing he looks at moves, at the very top too (2026-12-23, the user: "you can add above, but this
+  page must stay fixed"). A new conversation goes in on top, the list's keeper holds what is in view
+  (`useThreadsHold.ts` `never`), and one red dot at the top says there is something new he has not had
+  in view; its press goes to the top, everything by its time again. One whose reply came stays where it is.
+- Words he sends from a conversation show at once under it and stay there: the server's copy has
+  another id than his own, and the reply comes later.
+- A snoozed thread and the pointer of a merged or moved one are left out; the List has them.
 
 **The Tree is the List** (2026-12-23; `thread-cards-tree.tsx`, `thread-cards-tree-model.ts`,
 `thread-tree-row.ts`). A first-use walk found the Tree still the retired view's tree: its own rows

@@ -8,6 +8,7 @@
 /* The stay's greys are named on every card, so a card greyed whole, a greyed box and the header of a
    card whose boxes are all greyed (its dot, below) read the same ones. */
 .org-thread,
+.thread-time-item,
 [data-ack-stay-box] {
   --ack-stay-mix: 9%;
   --ack-stay-ground: color-mix(in srgb, var(--fg) var(--ack-stay-mix), var(--bg));
@@ -23,9 +24,9 @@
 /* A card drawn as boxes paints its ground from --thread-ground (thread-card-boxes.css): greyed, that
    ground is the stay's, whichever sheet loads first (same specificity: the order once kept it light). */
 .org-thread:is(.is-boxed, .is-keys-below)[data-ack-stay] { --thread-ground: var(--ack-stay-ground); }
-:root[data-theme="dark"] :is(.org-thread, [data-ack-stay-box]) { --ack-stay-mix: 15%; }
+:root[data-theme="dark"] :is(.org-thread, .thread-time-item, [data-ack-stay-box]) { --ack-stay-mix: 15%; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) :is(.org-thread, [data-ack-stay-box]) { --ack-stay-mix: 15%; }
+  :root:not([data-theme]) :is(.org-thread, .thread-time-item, [data-ack-stay-box]) { --ack-stay-mix: 15%; }
 }
 /* A greyed box keeps its own outline's room: its ground is the grey, its line the faint one. */
 [data-ack-stay-box] {

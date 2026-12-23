@@ -1,0 +1,49 @@
+/* The Time view of a Threads list (components/org/ThreadTimeList.tsx; experiment threads_time_view).
+   One white box per conversation: its thread's name and time, his words, the reply, its keys. The box a
+   card draws inside its grey ground is that box here, so the ground and the inner edge go. */
+
+/* The switch of the two ways: the bar row's last line. */
+.thread-list-bar-line { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
+/* Under a decisions line the count's line has room for it at its right (thread-list-bar.css says from and to which width). */
+@container thread-list-bar (min-width: 304px) and (max-width: 427.98px) {
+  .thread-sweep.has-decisions ~ .thread-list-bar-line { grid-column: 2; grid-row: 1; align-self: end; }
+  .thread-list-bar.has-line .thread-sweep-top > .thread-sweep-open + .thread-sweep-count { grid-column: 1; }
+}
+
+.thread-time-list { display: flex; flex-direction: column; gap: 8px; }
+.thread-time-item { scroll-margin-block: calc(var(--list-bar, 0px) + 8px) 12px; list-style: none; min-width: 0; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
+.thread-time-item.is-line { padding: 0; border-color: transparent; background: none; }
+.thread-time-item.is-line + .thread-time-item.is-line { margin-top: -8px; }
+.thread-time-item.is-read { color: var(--fg-muted); }
+/* Greyed at his press: the whole item, never a grey block inside a white one. */
+.thread-time-item.is-greyed { background: var(--ack-stay-ground); border-color: transparent; color: var(--ack-stay-words); }
+.thread-time-item.is-focused { background: var(--bg-secondary); }
+
+.thread-time-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+.thread-time-head > .task-unread-dot { flex: none; align-self: center; margin-right: -4px; }
+.thread-time-name { flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--font-size-lg); font-weight: 600; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.thread-time-fold { flex: none; align-self: center; margin: 0 -10px 0 -8px; }
+.thread-time-item:not(.is-read) .thread-time-name { color: var(--fg); }
+.thread-time-name:hover { text-decoration: underline; text-underline-offset: 2px; }
+.thread-time-when { flex: none; color: var(--fg-muted); font-size: var(--font-size-xs); white-space: nowrap; }
+
+.thread-time-item .org-thread-boxes-ground, .thread-time-item .org-thread-boxes { margin: 0; padding: 0; border: 0; background: none; }
+.thread-time-item .org-thread-box { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.thread-time-item .org-thread-entry-by { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.thread-time-item .org-thread-box-less { display: none; }
+.thread-time-item .thread-decision-only { padding: 0; border: 0; background: none; }
+
+.thread-time-line { width: 100%; min-height: 32px; padding: 0 14px 0 6px; border-radius: var(--radius-md); color: var(--fg-muted); }
+.thread-time-line:hover { background: var(--bg-hover); }
+.thread-time-line .wn-disclosure-label { flex: 1 1 0; display: flex; gap: 8px; min-width: 0; overflow: hidden; text-align: start; }
+.thread-time-line-name { flex: 0 1 auto; max-width: 45%; font-weight: 500; }
+.thread-time-line-asked { flex: 0 1 auto; max-width: 40%; }
+.thread-time-line-said { flex: 1 1 0; }
+.thread-time-line-name, .thread-time-line-asked, .thread-time-line-said { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.thread-time-end { margin: 12px 0; text-align: center; color: var(--fg-muted); font-size: var(--font-size-sm); }
+
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  .thread-time-line { min-height: 44px; }
+  .thread-time-line-asked { display: none; }
+}

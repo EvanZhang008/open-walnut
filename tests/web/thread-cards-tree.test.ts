@@ -171,7 +171,7 @@ describe('the Tree is the List: the same groups in the same order', () => {
     it('the model is never told what is folded', () => {
       expect(inFamilies.length, 'inFamilies takes the lists, their order and the parents: no fold').toBe(3)
       const src = readFileSync(join(process.cwd(), 'web/src/components/org/OrgThreads.tsx'), 'utf8')
-      expect(src).toContain('const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, { snoozed, hidden, closed });')
+      expect(src).toContain('const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, byTime ? NO_LISTS : { snoozed, hidden, closed });')
       const view = readFileSync(join(process.cwd(), 'web/src/components/org/thread-cards-tree.tsx'), 'utf8')
       expect(view).toContain('const f = families(groups, order);')
       expect(view).toContain('const f = families(flat, FLAT_LISTS);')

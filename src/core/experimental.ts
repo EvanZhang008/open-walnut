@@ -629,6 +629,15 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_time_view',
+    name: 'Time on the Threads list',
+    description: 'The bar at the top of the Threads list gets a Time view beside List and Tree: every thread with no groups, the newest at the top. By thread shows one card per thread; By conversation shows what you said and its reply as one item, each at its own time, so a thread can show more than once. Read ones are one grey line. Off: no Time view, the list as before.',
+    summary: 'A Time view on the Threads list: newest first with no groups, by thread or by conversation.',
+    default: false,
+    inThreadsSet: true,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_followup_joins',
     name: 'Your follow-ups join the card they are about',
     description: 'With "Say which thread a thread belongs to" on, a chat message of yours that follows up on an open thread\'s matter becomes one more request on that card, never a sub-thread under it: when the agent would put the thread your message opened under an open thread, it joins that thread instead, and the agent is told once, with how to take it back out. Walnut\'s own reading never turns a sub-thread into a join: at most it hangs the thread under, which the agent\'s word that it is another matter takes back off. A sub-thread stays for a separate piece of work the agent names, under a card waiting on your decision (a join would read your words as your answer), and for cards you or an agent move later. Off: your follow-ups may hang under the card as sub-threads, as before.',

@@ -1,0 +1,97 @@
+/** The Time view of a Threads list (web/src/components/org/thread-time-model.ts): made-up threads only. */
+import { describe, expect, it } from 'vitest';
+import type { OrgThread } from '@/api/org-threads';
+import { byConversation, placed, threadsByTime, type CardFacts, type Conversation } from '@/components/org/thread-time-model';
+
+const NOW = Date.parse('2026-12-23T12:00:00.000Z');
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+const said = (id: string, min: number, text: string, answer?: string, read = false) => ({
+  id, at: ago(min), text, via: 'chat',
+  ...(answer ? { answer: { text: answer, at: ago(min - 1), part: true } } : {}), ...(read ? { readAt: ago(min - 2) } : {}),
+});
+const thread = (id: string, messages: unknown[], more: Record<string, unknown> = {}): OrgThread => ({ id, title: id, titled: true, state: 'answered', createdAt: ago(5000), updatedAt: ago(0), messages, ...more }) as unknown as OrgThread;
+const NONE: ReadonlySet<string> = new Set();
+const FACTS: CardFacts = { everyAck: true, decision: (t) => ({ stored: t, decides: t.state === 'needs' }) };
+
+const heat = thread('heat', [said('m1', 1500, 'Why the alarm?', 'Still looking into it, the line is lower tonight.', true), said('m2', 5, 'Fixed?', 'Fixed, the sensor was loose.')]);
+const quote = thread('quote', [said('m3', 60, 'Are the quotes in?', 'Both are in.')]);
+const water = thread('water', [said('m4', 20, 'Move the watering to six')], { state: 'working' });
+
+describe('by conversation', () => {
+  const list = byConversation([quote, heat, water], NONE, NOW, FACTS);
+
+  it('shows each conversation once, at its own time, newest first', () => {
+    expect(list.map((c) => c.t.id)).toEqual(['heat', 'water', 'quote', 'heat']);
+    expect([...list].sort((a, b) => b.at.localeCompare(a.at)).map((c) => c.id)).toEqual(list.map((c) => c.id));
+    expect(new Set(list.map((c) => c.id)).size).toBe(list.length);
+  });
+
+  it('knows what he read and what is his own word with no answer', () => {
+    expect(list.map((c) => c.read)).toEqual([false, false, false, true]);
+    expect(list.map((c) => c.his)).toEqual([false, true, false, false]);
+  });
+
+  it('gives an open decision its own item, at the time it was asked', () => {
+    const asks = thread('floor', [said('m7', 40, 'Which wood?', 'Larch or oak, larch is my pick.')], { state: 'needs', needsAt: ago(8), reply: 'Larch or oak, larch is my pick.', replyAt: ago(8) });
+    const items = byConversation([asks, quote], NONE, NOW, FACTS);
+    expect(items.filter((c) => c.b?.kind === 'decision').map((c) => c.t.id)).toEqual(['floor']);
+    expect(items[0]!.t.id).toBe('floor');
+    expect(items.find((c) => c.b?.kind === 'decision')!.read).toBe(false);
+  });
+
+  it('leaves out a thread put aside and the line of a merged one', () => {
+    const aside = thread('aside', [said('m5', 9, 'Later', 'Yes.')], { snoozed: { until: ago(-600), at: ago(0), by: 'human' } });
+    const merged = thread('merged', [said('m6', 9, 'Same', 'Yes.')], { closed: { how: 'dropped', at: ago(1), by: 'agent' }, mergedInto: { id: 'heat', title: 'heat', at: ago(1), by: 'agent' } });
+    expect(byConversation([aside, merged, quote], NONE, NOW, FACTS).map((c) => c.t.id)).toEqual(['quote']);
+  });
+});
+
+it('by thread shows each thread once, the newest content first', () => {
+  expect(threadsByTime([quote, heat, water], NOW).map((t) => t.id)).toEqual(['heat', 'water', 'quote']);
+});
+
+describe('where a conversation is drawn', () => {
+  const c = (id: string, t: string, his = false, min = 0) => ({ id, t: { id: t }, his, at: ago(min) }) as unknown as Conversation;
+  const was = { order: ['a', 'b', 'c'], added: 0 };
+  const list = [c('a', 'A', false, 10), c('b', 'B', false, 20), c('c', 'C', false, 30)];
+  const wrote = { under: 'b', thread: 'B', text: 'Check it again', at: NOW };
+  const mine = (id: string, his = true, min = 0) => ({ ...c(id, 'B', his, min), b: { messages: [{ id, text: 'Check it again', at: ago(min) }] } }) as unknown as Conversation;
+
+  it('is by time when the view opens', () => {
+    expect(placed(null, [c('n', 'N'), ...list])).toEqual({ order: ['n', 'a', 'b', 'c'], added: 0, shown: [] });
+  });
+
+  it('puts a new one on top and moves none he had among the others', () => {
+    expect(placed(was, [c('n', 'N'), c('c', 'C', false, 1), list[0]!, list[1]!])).toEqual({ order: ['n', 'a', 'b', 'c'], added: 1, shown: [] });
+  });
+
+  it('puts one that comes back at its own time', () => {
+    expect(placed(was, [list[0]!, c('m', 'M', false, 15), list[1]!, list[2]!]).order).toEqual(['a', 'm', 'b', 'c']);
+  });
+
+  it('shows the words he sent here at once, under the conversation he wrote them in', () => {
+    expect(placed(was, [mine('n'), ...list], [wrote])).toEqual({ order: ['a', 'b', 'n', 'c'], added: 1, shown: ['n'] });
+  });
+
+  it('keeps them there when the server files them under another id, and when their reply comes', () => {
+    expect(placed({ order: ['a', 'b', 'n', 'c'], added: 1 }, [mine('m'), ...list], [{ ...wrote, id: 'n' }])).toMatchObject({ order: ['a', 'b', 'm', 'c'], shown: ['m'] });
+    expect(placed({ order: ['a', 'b', 'm', 'c'], added: 1 }, [mine('m', false), ...list], [{ ...wrote, id: 'm' }]).order).toEqual(['a', 'b', 'm', 'c']);
+  });
+
+  it('shows them where that one stood when his words took it away', () => {
+    expect(placed(was, [mine('n'), list[0]!, list[2]!], [wrote]).order).toEqual(['a', 'n', 'c']);
+  });
+
+  it('takes words that joined the conversation he wrote in as shown, and never his older same words', () => {
+    expect(placed(was, [list[0]!, { ...mine('b'), at: ago(20) }, list[2]!], [wrote])).toEqual({ order: ['a', 'b', 'c'], added: 0, shown: ['b'] });
+    expect(placed(was, [...list, mine('old', false, 60)], [wrote]).shown).toEqual([undefined]);
+  });
+
+  it('puts words he sent in the chat beside it on top, as any new one', () => {
+    expect(placed(was, [c('n', 'A', true), ...list], [wrote])).toEqual({ order: ['n', 'a', 'b', 'c'], added: 1, shown: [undefined] });
+  });
+
+  it('drops one that is gone', () => {
+    expect(placed(was, [list[0]!, list[2]!]).order).toEqual(['a', 'c']);
+  });
+});

@@ -312,6 +312,8 @@ interface CardBoxesProps {
   description: ThreadDescription | null;
   /** The card around these boxes draws the description row itself (a chat card): none here, nor its Add key. */
   describedAbove?: true;
+  /** No box of it is one line: what stands around it folds it already (ThreadTimeList.tsx). */
+  unfolded?: boolean;
   /**
    * The card waits on his decision, as the card itself says it: the one value its own "Acknowledge n
    * replies" reads too (CardAckAll.tsx), so a combined box knows whether that key is drawn. Never
@@ -327,7 +329,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, reply = null }: CardBoxesProps) {
+function BoxesGround({ t, boxes: given, description: described, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, holds = false, node, decides, describedAbove, unfolded, reply = null }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -395,7 +397,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const s = conv && cardBoxStatus(conv, boxes, b, { earlier, below });
     return s ? <ConversationWord {...s} now={now} /> : null;
   };
-  const folds = below && !compact;
+  const folds = below && !compact && !unfolded;
   const quietOf = (b: Box, earlier: boolean): boolean => folds && quietBox(conv, boxes, b, earlier);
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} reply={reply} now={now} />

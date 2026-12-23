@@ -67,8 +67,9 @@ export function feedSections(open: readonly OrgThread[], groups: Readonly<Record
 
 /** The cards a person reads by: the anchor is the first one in view. A card not drawn yet (its title,
  *  cards-soon.tsx) is one too: it carries its card's thread and group, so the keeper follows it into
- *  the card, and holds his place while the cards above it draw. */
-export const THREAD_CARD_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"]';
+ *  the card, and holds his place while the cards above it draw. A conversation of the Time view
+ *  (ThreadTimeList.tsx) is a row of its own, its `data-group` the conversation. */
+export const THREAD_CARD_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="thread-time-item"]';
 /** The parts of a card he looks at (useScrollAnchor `parts`): its boxes and its fields. */
 export const THREAD_CARD_PARTS = '[data-testid="org-thread-entry"], [data-testid="reply-composer"]';
 
@@ -203,8 +204,10 @@ export interface ThreadsHoldHandlers {
  * nothing when the cards come back: he has seen its row (useFeedHold starts fresh when it comes on
  * again, and nothing waits on a first draw). Off rather than "land all at the switch": a hold that
  * still ran under the rows kept measuring places of cards that are not drawn (2026-12-23 review).
+ * `feedOf.never`: nothing new is ever drawn in view above what he looks at, at the very top too (the
+ * Time view's conversations: ThreadTimeList.tsx puts them on top and says so with its dot).
  */
-export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean } | null): {
+export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement | null>, open: readonly OrgThread[], groups: Readonly<Record<G, readonly OrgThread[]>> | null, feedOf?: { shown: ReadonlySet<string>; flat: FlatRest; forHim: (t: OrgThread) => boolean; rows?: boolean; never?: boolean } | null): {
   open: readonly OrgThread[];
   groups: Record<G, OrgThread[]> | null;
   /** The plain list's lists below its open cards, in the order they are drawn (with threads_feed_stable, kept-order.ts). */
@@ -266,7 +269,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // With `stable`, at the very top with no field being typed in, the list may show new things at its
   // top (shows-new-at-top.ts, the rule the feed reads too): the keeper lets in a card that entered or
   // was placed again above the row it holds, and holds through every change of size as ever.
-  const topFree = top.free;
+  const topFree = feedOf?.never ? undefined : top.free;
   useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree);
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {

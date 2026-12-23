@@ -1,0 +1,133 @@
+/**
+ * The Time view of a Threads list (experiment threads_time_view; web/src/components/org/ThreadTimeList.tsx),
+ * by thread and by conversation, in the side pane and at a phone's width. Made-up threads only
+ * (thread-look-helpers.ts). Held here: newest first and no groups; a read conversation is one line and
+ * folded again each time he comes back; what he sends while scrolled down is in sight at once and moves
+ * nothing else; Acknowledge greys it in place, with its Undo; the end of the list draws every one.
+ */
+import { expect, test, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { RAIL, openLead, preparePage } from './thread-leave-stay-helpers'
+import { send } from './thread-reply-card-helpers'
+import { FLAGS, T, barBottom, cleanLook, scroller, seedLook, setScroll, shot, type Look } from './thread-look-helpers'
+
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+let look: Look | undefined
+test.setTimeout(240_000)
+let release: RestoreServerFlags | undefined
+test.beforeAll(async ({ request }) => {
+  look = await seedLook(request, 'Time view', STAMP)
+  // The server keeps what an Acknowledge changed, so his Undo can name it.
+  release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { threads_ack_stays: true })
+})
+test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
+
+const at = (page: Page, id: string) => page.locator(`${RAIL} [data-testid="${id}"]`)
+const items = (page: Page) => at(page, 'thread-time-item')
+/** Whether `sel` is wholly inside the list's view, under its bar row. */
+const inView = (page: Page, words: string) => at(page, 'org-threads').getByText(words, { exact: true }).first().evaluate((el) => {
+  const box = el.closest('.org-rail-body')!, bar = box.querySelector('[data-thread-list-bar]')?.getBoundingClientRect().bottom ?? box.getBoundingClientRect().top
+  const r = el.getBoundingClientRect(); return r.top >= bar - 1 && r.bottom <= box.getBoundingClientRect().bottom + 1
+})
+
+for (const [name, view, phone] of [['the side pane', { width: 1440, height: 900, theme: 'light' as const }, false], ['a phone', { width: 390, height: 780, theme: 'light' as const }, true]] as const) {
+  test(`Time in ${name}: by thread, by conversation, his words at once, read ones folded`, async ({ page, request }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    await preparePage(page, phone ? { width: 1256, height: 775, theme: 'light' } : view, [...FLAGS, 'threads_time_view'])
+    await openLead(page, look!.project, T.pond)
+    if (phone) await page.setViewportSize({ width: view.width, height: view.height })
+    await framesDrawn(page, 8)
+    const tag = phone ? 'phone' : 'pane'
+
+    // By thread, the first pick: every thread one card in one plain list, the newest content first.
+    await at(page, 'org-threads-view-time').click()
+    await expect(at(page, 'org-threads-time-thread')).toHaveAttribute('aria-checked', 'true')
+    await expect(at(page, 'org-thread-group')).toHaveCount(0)
+    await framesDrawn(page, 8)
+    await shot(page, at(page, 'org-threads').first(), `${tag}-by-thread`)
+
+    // By conversation: each question with its reply is one item, a thread's two are two, the read one a line.
+    await at(page, 'org-threads-time-conversation').click()
+    await expect(at(page, 'thread-time-list')).toBeVisible()
+    await framesDrawn(page, 8)
+    await shot(page, at(page, 'org-threads').first(), `${tag}-by-conversation`)
+    await expect(at(page, 'thread-time-list').locator('> li')).toHaveCount(20)
+    // At the very top, the pointer away and then on the first item: what comes in goes above, and what he looks at stands still.
+    const top = at(page, 'thread-time-list').locator('> li').first()
+    const first = await top.getAttribute('data-thread-id')
+    const held = at(page, 'thread-time-list').locator(`> li[data-thread-id="${first}"]`).first()
+    for (const [n, away] of [[1, true], [2, false]] as const) {
+      const box = (await held.boundingBox())!
+      await page.mouse.move(...(away ? [4, 4] as const : [box.x + 60, box.y + 30] as const))
+      const y = box.y
+      const { thread } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${look!.lead}/threads`, { text: `Is the gate ${n} painted, ${tag}?` })
+      await expect(items(page).and(page.locator(`[data-thread-id="${thread.id}"]`))).toHaveCount(1, { timeout: 30_000 })
+      await framesDrawn(page, 10)
+      expect(Math.abs((await held.boundingBox())!.y - y), `a new one came in (${n}): his card stands still`).toBeLessThan(2)
+      await send(request, 'patch', `/api/v1/tasks/${look!.lead}/threads/${thread.id}`, { reply: `Gate ${n} is painted green.`, state: 'answered' })
+      await expect(at(page, 'thread-feed-top-dot')).toBeVisible({ timeout: 30_000 })
+      await framesDrawn(page, 10)
+      expect(Math.abs((await held.boundingBox())!.y - y), `its reply came (${n}): his card stands still`).toBeLessThan(2)
+      if (away) await shot(page, at(page, 'org-threads').first(), `${tag}-new-above`)
+      expect((await at(page, 'thread-feed-top-dot').boundingBox())!.y, 'the dot is under the bar row').toBeGreaterThanOrEqual(await barBottom(page) - 13)
+      await at(page, 'thread-feed-top-dot').click()
+      await expect(top).toHaveAttribute('data-thread-id', thread.id)
+      await framesDrawn(page, 6)
+      expect(await scroller(page).evaluate((el) => el.scrollTop), 'the dot goes to the very top').toBeLessThanOrEqual(1)
+      await expect(at(page, 'thread-feed-top-dot')).toHaveCount(0)
+    }
+    for (let i = 0; i < 12 && await at(page, 'thread-time-list').locator('xpath=following-sibling::p').count(); i++) { await setScroll(page, 1e6); await framesDrawn(page, 4) }
+    await expect(at(page, 'thread-time-list').locator('xpath=following-sibling::p')).toHaveCount(0)
+    await expect(items(page).and(page.locator(`[data-thread-id="${T.frame}"]`))).toHaveCount(2)
+    const read = items(page).and(page.locator(`[data-thread-id="${T.hedge}"]`))
+    await expect(read).toHaveClass(/is-line/)
+    await read.getByTestId('thread-time-line').click()
+    await expect(read).not.toHaveClass(/is-line/)
+    await expect(read.getByText('The hedge is cut.')).toBeVisible()
+    await shot(page, at(page, 'org-threads').first(), `${tag}-read-opened`)
+
+    // Reply while scrolled down: his words show at once, in sight.
+    const pond = items(page).and(page.locator(`[data-thread-id="${T.pond}"]`))
+    await pond.first().scrollIntoViewIfNeeded()
+    await pond.first().getByRole('button', { name: 'Reply', exact: true }).click()
+    await page.keyboard.type(`Check it again ${tag}`)
+    await shot(page, at(page, 'org-threads').first(), `${tag}-typing`)
+    await page.keyboard.press('Enter')
+    await expect(at(page, 'org-threads').getByText(`Check it again ${tag}`, { exact: true }).first()).toBeVisible({ timeout: 10_000 })
+    await framesDrawn(page, 4)
+    await shot(page, at(page, 'org-threads').first(), `${tag}-sent`)
+    expect(await inView(page, `Check it again ${tag}`), 'his words are in sight').toBe(true)
+    // The server's copy and the reply come: they stay where he sent them.
+    await expect(items(page).and(page.locator(`[data-thread-id="${T.pond}"]`))).toHaveCount(2)
+    await page.waitForTimeout(6_000)
+    await shot(page, at(page, 'org-threads').first(), `${tag}-sent-later`)
+    expect(await inView(page, `Check it again ${tag}`), 'his words are still in sight').toBe(true)
+
+    // Acknowledge greys it where it stands.
+    const bed = items(page).and(page.locator(`[data-thread-id="${T.beds[phone ? 6 : 5]!}"]`))
+    await bed.scrollIntoViewIfNeeded()
+    const before = (await bed.boundingBox())!.y
+    await bed.getByRole('button', { name: 'Acknowledge', exact: true }).click()
+    await expect(bed.getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
+    await framesDrawn(page, 8)
+    expect(Math.abs((await bed.boundingBox())!.y - before), 'it stays where he pressed').toBeLessThan(2)
+    await shot(page, at(page, 'org-threads').first(), `${tag}-acknowledged`)
+    await bed.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(bed.getByRole('button', { name: 'Acknowledge', exact: true })).toBeVisible()
+    await expect(bed.getByTestId('thread-time-unread')).toBeVisible()
+
+    // Away and back: what he had opened is a line again.
+    await at(page, 'org-threads-view-list').click()
+    await expect(at(page, 'thread-time-list')).toHaveCount(0)
+    await at(page, 'org-threads-view-time').click()
+    await expect(at(page, 'org-threads-time-conversation')).toHaveAttribute('aria-checked', 'true')
+    await expect(at(page, 'thread-time-list')).toBeVisible()
+    for (let i = 0; i < 12 && !(await read.count()); i++) { await setScroll(page, 1e6); await framesDrawn(page, 4) }
+    await expect(read).toHaveClass(/is-line/)
+    expect(await scroller(page).evaluate((el) => el.scrollWidth - el.clientWidth), 'nothing sideways').toBeLessThanOrEqual(1)
+    expect(errors).toEqual([])
+  })
+}

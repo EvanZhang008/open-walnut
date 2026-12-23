@@ -117,8 +117,8 @@ function DotInLayer({ root, sections, place, ids, onLand }: { root: RefObject<HT
   return <div ref={ref} className="thread-feed-dot"><DotButton label={feedDotLabel(ids.length)} testId="thread-feed-dot" ids={ids.join(',')} onClick={onLand} /></div>;
 }
 
-/** The dot at the top edge of the view, kept there while he scrolls (one write a frame). */
-function TopDot({ root, id, onSeen }: { root: RefObject<HTMLElement | null>; id: string; onSeen: (id: string) => void }) {
+/** The dot at the top edge of the view, kept there while he scrolls (one write a frame). `onGo`: where its press goes (the Time view's: its very top); else to the card `id`. */
+export function TopDot({ root, id, onSeen, onGo }: { root: RefObject<HTMLElement | null>; id: string; onSeen?: (id: string) => void; onGo?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const at = () => (root.current ? viewOf(root.current).top + DOT_BOX / 2 : null);
   usePlaced(ref, () => root.current, at);
@@ -131,7 +131,7 @@ function TopDot({ root, id, onSeen }: { root: RefObject<HTMLElement | null>; id:
     return () => { cancelAnimationFrame(frame); box.removeEventListener('scroll', move); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one box per mount
   }, []);
-  const go = () => { if (root.current) scrollCardToTop(root.current, id); onSeen(id); };
+  const go = () => { if (onGo) { onGo(); return; } if (root.current) scrollCardToTop(root.current, id); onSeen?.(id); };
   return <div ref={ref} className="thread-feed-dot is-top"><DotButton label={FEED_TOP_LABEL} testId="thread-feed-top-dot" ids={id} onClick={go} /></div>;
 }
 

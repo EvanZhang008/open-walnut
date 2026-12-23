@@ -96,7 +96,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
     }
   };
   return (
-    <div ref={barRef} className="thread-sweep" data-testid="thread-sweep">
+    <div ref={barRef} className={words.open ? 'thread-sweep has-decisions' : 'thread-sweep'} data-testid="thread-sweep">
       <div className="thread-sweep-top">
         {/* The decisions that are open: a key of their own and the first thing the row says, before
             the count key or the words that stand in its place. Always this one place in the row, so

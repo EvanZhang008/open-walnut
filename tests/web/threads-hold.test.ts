@@ -26,20 +26,20 @@ describe('the held order of a Threads list', () => {
     expect(inHeldOrder([t('c'), t('a')], own).map((x) => x.id)).toEqual(['c', 'a'])
   })
 
-  it('anchors on the cards themselves, and on a card not drawn yet (its title: cards-soon.tsx)', () => {
-    expect(THREAD_CARD_ROWS).toBe('[data-testid="org-thread"], [data-testid="org-thread-soon"]')
+  it('anchors on the cards themselves, and on a card not drawn yet (its title: cards-soon.tsx), and on the Time view\'s conversations', () => {
+    expect(THREAD_CARD_ROWS).toBe('[data-testid="org-thread"], [data-testid="org-thread-soon"], [data-testid="thread-time-item"]')
   })
 
   it('every list OrgThreads draws of open threads goes through the hold', () => {
     const src = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreads.tsx`, 'utf8')
     // With threads_feed_stable the same hold keeps the list still its one way (useThreadsHold's `feedOf`).
-    expect(src).toContain('const hold = useThreadsHold(rootRef, open, groups, stable ? {')
+    expect(src).toContain('const hold = useThreadsHold(rootRef, plain, groups, stable ? {')
     // The pointer and the focus both reach the hold: the root spreads every handler.
     expect(src).toContain('onClick={onEntityClick} {...hold.handlers}>')
     // What is drawn is derived from the hold in ONE place (thread-cards-tree.tsx useDrawnLists): the List
     // draws the held lists as they are, the Tree the same held lists with each family together, so
     // neither moves under his pointer. The list hands that place the hold itself, never a list of its own.
-    expect(src).toContain('const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, { snoozed, hidden, closed });')
+    expect(src).toContain('const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, byTime ? NO_LISTS : { snoozed, hidden, closed });')
     expect(src.split('useDrawnLists(').length - 1, 'one call').toBe(1)
     expect(src).toMatch(/<OrgThreadsByState [^\n]*groups=\{drawn\.groups\}/)
     expect(src).toContain('const flatDrawn = drawn.flat;')
