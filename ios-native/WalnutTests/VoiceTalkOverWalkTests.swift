@@ -196,7 +196,7 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         for talks in [false, true] {
             let w = await walk()
             w.room.syllables = true
-            w.room.echoDB = -34
+            w.room.echoDB = -31
             w.room.echoLate = 0.12
             if talks { w.room.talksOver = (0.9, SilentRoom.words(seconds: 1.5, db: -18)) }
             await toTheAcknowledgement(w)

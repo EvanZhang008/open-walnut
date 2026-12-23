@@ -230,6 +230,34 @@ final class VoiceDuplexTests: XCTestCase {
         XCTAssertTrue(BargeIn.onlyItself(heard: "\u{6211}\u{770B}\u{4E00}\u{4E0B}", said: "\u{597D}\u{FF0C}\u{6211}\u{770B}\u{4E00}\u{4E0B}\u{62A5}\u{4EF7}"))
     }
 
+    /// Nothing over the bar teaches, so a loud echo has to be learned in the reading's start.
+    func testALoudEchoDoesNotStopTheFirstReading() {
+        for (loud, soft) in [(Float(-25), Float(-25)), (-27, -53)] {
+            var b = BargeIn()
+            for i in 0..<40 { _ = feed(&b, -62, at: Double(i) * 0.05, playing: false) }
+            for i in 0..<70 {
+                let own: Float = loud == soft ? -12 : -8
+                let level = i % 8 < 6 ? loud : soft
+                XCTAssertFalse(b.feed(level: level, playing: true, own: own, at: t0.addingTimeInterval(2 + Double(i) * 0.05)), "\(loud) dB, reading \(i)")
+            }
+        }
+    }
+
+    /// An echo louder than the start may teach stops the voice once; the next reading knows better.
+    func testAVeryLoudEchoStopsItOnceAndNotAgain() {
+        var b = BargeIn(), stops: [Int] = []
+        for turn in 0..<4 {
+            let at = Double(turn) * 10
+            for i in 0..<40 { _ = feed(&b, -62, at: at + Double(i) * 0.05, playing: false) }
+            for i in 0..<70 where b.feed(level: -22, playing: true, own: -12, at: t0.addingTimeInterval(at + 2 + Double(i) * 0.05)) {
+                stops.append(turn)
+                b.forgetLeak(itself: true)
+                break
+            }
+        }
+        XCTAssertEqual(stops, [0])
+    }
+
     func testAnEchoUnderTheRoomTeachesNothing() {
         var b = BargeIn()
         for i in 0..<40 { _ = feed(&b, -45, at: Double(i) * 0.05, playing: false) }

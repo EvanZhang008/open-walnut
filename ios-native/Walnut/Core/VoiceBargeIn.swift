@@ -36,6 +36,14 @@ struct BargeIn {
     /// How fast what comes back is learned: up at its next loud syllable, down slowly.
     var leakRise: Float = 0.2
     var leakFall: Float = 0.03
+    /// How far over `usualCapDB` the start of the first reading may teach. Less, and a phone that
+    /// leaves more than that of its voice stops itself every time (what is over the bar teaches
+    /// nothing); more, and a person who talks in that very start passes for its echo.
+    var startOverDB: Float = 3
+    /// The same once the voice stopped itself: its bar in the start is then where it was before the
+    /// voice's own loudness was known (`usualCapDB + marginDB`), so it does so once and not every time.
+    var startOverAfterSelfDB: Float = 7
+    private var stoppedItself = false
     /// The voice's moments this much under its loudest teach nothing: what is heard then may be anyone.
     var ownSoftDB: Float = 12
     /// How much quieter the voice is in the microphone than as it is played.
@@ -107,7 +115,7 @@ struct BargeIn {
             forgetLoud()
             let cap = max(usualCapDB, roomDB ?? usualCapDB)
             usualDB = min(usualDB.map { $0 + (reading - $0) * 0.3 } ?? reading, cap)
-            if let own { noteStart(reading, of: own, atMost: cap) }
+            if let own { noteStart(reading, of: own, atMost: cap + (stoppedItself ? startOverAfterSelfDB : startOverDB)) }
             return false
         }
         let threshold = thresholdDB(over: own)
@@ -145,9 +153,10 @@ struct BargeIn {
     }
 
     /// What came back before says nothing now: the volume or the headset changed, or the voice
-    /// stopped itself (more of it comes back than was learned, and nothing over the bar teaches).
-    /// A reading that goes on keeps what it has, and the next one learns afresh.
-    mutating func forgetLeak() {
+    /// stopped itself (`itself`: more of it comes back than was learned, and nothing over the bar
+    /// teaches). A reading that goes on keeps what it has, and the next one learns afresh.
+    mutating func forgetLeak(itself: Bool = false) {
+        stoppedItself = itself
         if soundingSince != nil { leakIsOld = true } else { dropLeak() }
     }
 

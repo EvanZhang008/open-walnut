@@ -133,7 +133,7 @@ final class SilentRoom: DuplexStandIn {
         noteVoice(DuplexInput.dBFS(out) > -40, at: now)
         noteListening(input.writing)
         mic.frameLength = AVAudioFrameCount(count)
-        let echo = Self.amplitude(echoDB - Self.voiceDB)
+        let echo = pow(10, (echoDB - Self.voiceDB) / 20)
         let noise = Self.amplitude(noiseDB)
         let voice = out.floatChannelData![0]
         let heard = mic.floatChannelData![0]

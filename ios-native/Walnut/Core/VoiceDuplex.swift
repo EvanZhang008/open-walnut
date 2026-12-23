@@ -241,7 +241,7 @@ final class VoiceDuplex {
     /// The voice stopped itself: how much of it comes back is learned afresh.
     func stoppedItself() {
         selfStops += 1
-        bargeIn.forgetLeak()
+        bargeIn.forgetLeak(itself: true)
     }
     private(set) var selfStops = 0
 
