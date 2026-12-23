@@ -15,6 +15,7 @@ import * as words from '../../../src/core/sessions/user-words-readback.js'
 import type { UserAsk, UserAsksFile } from '../../../src/core/sessions/user-asks-model.js'
 import { ENGINE_REGISTRY } from '../../../src/core/agents/engine-registry.js'
 import { compactOpenItemsHooks } from '../../../src/providers/compact-open-items-hook.js'
+import { ifsOn } from '../../helpers/source-calls.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -93,6 +94,9 @@ describe('every engine gets his words back after a compaction', () => {
     expect([...kinds].sort()).toEqual(['acp', 'native'])
     expect(acp).toMatch(/isCompactionUpdate\(update\)[^\n]*noteCompaction/)
     expect(acp).toMatch(/saysCompacted\([^\n]*noteCompaction/)
-    expect(acp).toMatch(/contextFell\([\s\S]{0,160}noteCompaction/)
+    // Each fall of the context in use, whatever it is compared with, notes one.
+    const falls = ifsOn(acp, 'contextFell')
+    expect(falls).toHaveLength(2)
+    for (const then of falls) expect(then).toMatch(/this\.noteCompaction\(/)
   })
 })

@@ -837,7 +837,7 @@ async function compactionNet(sessionId: string, message: string): Promise<Prepar
     if ((await import('../server-role.js')).role() !== 'leader') return plain;
     const record = await (await import('../session-tracker.js')).getSessionByClaudeId(sessionId);
     if (!record?.taskId || !record.lastCompactUuid || record.profile?.areaId) return plain;
-    const config = await import('../config-kept.js').then((m) => m.getConfigKept()).catch(() => null);
+    const config = await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
     const task = (await (await import('../task-manager.js')).listTasksByIds([record.taskId]))[0];
     if (!task) return plain;
     // Whom the hint is for, as every send asks it (Settings may name some sessions only).

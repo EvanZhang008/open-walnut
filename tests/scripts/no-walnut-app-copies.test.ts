@@ -16,8 +16,8 @@ import path from 'node:path';
 
 const ROOT = path.resolve(__dirname, '../..');
 
-/** A name for a copy of the app: `Walnut.app.previous-…`, `Walnut.app.prev`, `Walnut-old.app`, `.app.bak`. */
-const COPY_NAME = /Walnut\.app[._-](prev|previous|old|bak|backup|orig|verified|save|copy)|Walnut[._ -](prev(?!iew)|previous|old|bak|backup|orig|copy)[^\s/"'`]*\.app\b|\.app\.(prev|previous|bak|backup|old)\b/i;
+/** A name for a copy of the app: `Walnut.app.previous-…`, `Walnut.app.prev`, `Walnut-old.app`, `.app.bak`. Walnut Preview is an app of its own (desktop/electron, its own bundle id), so its name is no copy; a copy of it is. */
+const COPY_NAME = /Walnut\.app[._-](prev|previous|old|bak|backup|orig|verified|save|copy)|Walnut(?: Preview)?[._ -](prev(?!iew)|previous|old|bak|backup|orig|copy)[^\s/"'`]*\.app\b|\.app\.(prev|previous|bak|backup|old)\b/i;
 /** An instruction to keep the old app around. */
 const KEEP_OLD_APP = /\b(back ?up|keep|save|stash)\b[^.\n]{0,40}\bold (Walnut\.)?app\b/i;
 
@@ -50,13 +50,14 @@ describe('no copy of Walnut.app beside it', () => {
       '~/Library/Application Support/Open Walnut/Walnut.app.prev-20261111',
       '/Applications/Walnut.app.verified-20260822-190339',
       'mv /Applications/Walnut.app /Applications/Walnut-old.app',
+      '/Applications/Walnut prev.app',
+      '/Applications/Walnut Preview-old.app',
+      '/Applications/Walnut Preview.app.previous-20261223',
     ]) expect(COPY_NAME.test(name), name).toBe(true);
     expect(KEEP_OLD_APP.test('Back up the old app to Application Support first')).toBe(true);
-    // Walnut Preview is another app, tried beside this one (desktop/electron).
-    expect(COPY_NAME.test('Walnut Preview.app')).toBe(false);
     // The rule itself says never.
     // Not copies: the app itself, the updater's staged new app, the names the app is found by.
-    for (const name of ['/Applications/Walnut.app/Contents/MacOS/Walnut', '.Walnut-1.2.0.app', '~/Applications/Walnut.app'])
+    for (const name of ['/Applications/Walnut.app/Contents/MacOS/Walnut', '.Walnut-1.2.0.app', '~/Applications/Walnut.app', '/Applications/Walnut Preview.app', 'Walnut Preview.app'])
       expect(COPY_NAME.test(name), name).toBe(false);
   });
 

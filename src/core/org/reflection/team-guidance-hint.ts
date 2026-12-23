@@ -64,13 +64,14 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
   // The file's text as last read while it is unchanged (records.ts readGuidanceKept): a send stats it.
   const lines = manager ? (await readGuidanceKept(manager.id)).map((l) => l.text) : [];
   const skills = isNode(task) || task.walnut_agent ? [] : await orgSkills(task.id);
-  const waiting = manager ? await readWaitingKept(manager.id).catch(() => []) : [];
+  // Shown beside the lines only: a manager with none costs a send no second look at the disk.
+  const waiting = manager && lines.length ? await readWaitingKept(manager.id).catch(() => []) : [];
   if (!lines.length && !skills.length) return null;
   return {
     lines,
     ...(manager && lines.length ? { node: orgDisplayTitle(manager), file: guidanceFileOf(manager.id) } : {}),
     ...(lines.length && (isNode(task) || isPureLeader(task)) ? { leads: true as const } : {}),
-    ...(lines.length && waiting.length ? { waiting } : {}),
+    ...(waiting.length ? { waiting } : {}),
     ...(skills.length ? { skills } : {}),
   };
 }

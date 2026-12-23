@@ -52,7 +52,6 @@ const SORTABLE: Record<string, string[][]> = {
  * took dnd-kit's inline style off in the same commit that put the class on.
  */
 const WITH_A_DRAW = [
-  // A card under a reply in the chat, in no sortable list.
   'web/src/styles/org-threads.css: .org-thread.is-focused { transition: box-shadow 0.3s ease }',
   'web/src/styles/status-sections.css: .status-section-card.is-limit-flash { transition: box-shadow 0.3s }',
 ]

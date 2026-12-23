@@ -19,7 +19,7 @@ A run in which `app-init.js` had to refuse something ends there and writes no re
   (BlackHole on macOS, for example). It must not be the system's default device. The Linux start of
   Chrome in `chrome.sh` has not been tried yet.
 - Google Chrome. On macOS it needs the microphone permission, or no device has a name.
-- Node 22 or newer (the harness uses its built-in WebSocket) and python3.
+- bun (the harness uses its built-in WebSocket) and python3.
 - For `make-speech.sh`: an ffmpeg with the flite voices (`ffmpeg -filters | grep flite`). Many builds for
   macOS have none. Then make the files on another machine and copy `www/audio` and `tts-cache` into the
   work folder.

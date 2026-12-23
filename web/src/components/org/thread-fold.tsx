@@ -163,10 +163,12 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const readLine = (readFolded || (read && press.open)) && !peek && !writing;
   const wrote = below && !!id && folded && byDefault && typedInCard(id, boxKeys);
   const drawnFolded = readLine || (folded && !held && !wrote);
+  // Kept as it is drawn (as useStayHeld): from an effect the whole card was drawn once more for it, each time it folded.
+  // One pass settles it: `drawnFolded` reads `was` only in a turn that does not open the card.
+  if ((opens || !holding) && was !== drawnFolded) setWas(drawnFolded);
   useEffect(() => {
-    if ((opens || !holding) && was !== drawnFolded) setWas(drawnFolded);
     if (opens) setSeen(true); else if (!holding && seen) setSeen(false);
-  }, [opens, holding, drawnFolded, was, seen]);
+  }, [opens, holding, seen]);
   // His press on it (its stay keeps it open till it ends) has read it.
   const pressed = !!place?.stay && pressHeld;
   // Only his fold, his press or a change of word ends a hold: a place that draws this thread folded, or open by

@@ -39,6 +39,7 @@ const KNOWN: KnownHide[] = [
   k('Views/Org/OrgThreadsView.swift', 'since clock', 'whether a read brought a change a minute after the list\'s clock (`clockBehind`): moves the cards\' times on, takes nothing away'),
   k('Views/Org/OrgThreadsView.swift', 'since minuteClock', 'how stale the list\'s minute clock is when the list comes back on screen: it moves the cards\' times on, takes nothing away'),
   k('Views/Org/OrgThreadFeedHold.swift', 'since at', 'which cards he acted on a moment ago, so the stable feed (threads_feed_stable) never holds them behind a dot: it lets a card be drawn, never takes one away'),
+  k('Views/Org/OrgThreadFeedHold.swift', 'backUntil', 'for how long after he is back in the app the first news read draws the list in its true order (10 s), every card in it; it takes no card away'),
   k('Views/Org/OrgThreadsView.swift', 'since end', 'whether the list\'s timer ran out while the app was away: decides only that the greyed cards go without a motion half run; their hold is 180 s (LONG), shortened in a UI test by -walnut.debugAckStaySeconds'),
   k('Views/Org/OrgCardStreamLive.swift', 'self.readTask = nil', 'a live card\'s read throttle forgets its own task; nothing on screen goes'),
   // Waits whose work takes something away.
@@ -73,6 +74,7 @@ const KNOWN: KnownHide[] = [
   k('Views/Inbox/InboxItemConfirmation.swift', 'store.expirePlan', 'a plan expires at the time the server gave it, minutes away'),
   k('Core/VoiceLiveUploader.swift', 'advanced = false', 'the live upload\'s own step flag, not shown'),
   k('Core/SilentVoiceTake.swift', 'failOnce = false', 'a debug dictation fixture'),
+  k('Core/SilentRoom.swift', 'since from', 'a debug room with no audio hardware: when its made-up person begins to talk over the voice; nothing shown goes'),
   k('Views/Org/OrgThreadTriage.swift', 'since mark', 'a forNow mark past its life (the web\'s FOR_NOW_MAX_MS) reads as placed, from the server\'s times; the thread stays in its group'),
   k('Views/Org/OrgThreadTriage.swift', 'since at', 'an Acknowledge nobody placed waits in Pending triage for the same life, from the server\'s ackedAt; the card stays in its group'),
   k('Views/Org/OrgThreadTriage.swift', 'since made', 'whether a merge came while the thread still waited to be placed, from the server\'s times; nothing shown goes'),
@@ -123,6 +125,7 @@ const KNOWN: KnownHide[] = [
   k('Stores/TasksStore.swift', 'since $0.createdAt', 'a just-created task the server never listed gives way to the server\'s list'),
   k('Stores/TasksStoreStatusPrediction.swift', 'since p.madeAt', 'a predicted status gives way to the server\'s'),
   k('Stores/VoiceModeController+Decision.swift', 'since since.at', 'how long voice mode waits for the final words before it speaks; nothing shown goes'),
+  k('Stores/VoiceModeController+QuickAck.swift', 'since since', 'an acknowledgement that came too late (8 s) is not said at all; nothing shown goes'),
   k('Core/DuplexSpeaker.swift', 'self.synthesizing = false', 'a watchdog that ends a voice piece whose synthesis never finished; nothing shown goes'),
   k('Core/SpeechOutput.swift', 'self.switchOff = nil', 'the audio session switching off a moment after the voice ran dry, so the next sentence does not wait to switch it on again; nothing shown goes'),
   k('Stores/PasswordsStore.swift', 'since at', 'Passwords lock after the app sat in the background; a lock, not a passing thing'),

@@ -236,7 +236,7 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
           {failure && <SweepFailure why={failure} testId="thread-sweep-scope-failure" className="thread-sweep-scope-failure" />}
           <p className="thread-sweep-scope-said">{OLDER_SCOPE_NOTE}</p>
           <div className="thread-sweep-scope-acts">
-            <button type="button" className="btn btn-sm" data-testid="thread-sweep-scope-cancel" onClick={shut}>Cancel</button>
+            <button type="button" className={`btn btn-sm${only ? ' btn-ghost' : ''}`} data-testid="thread-sweep-scope-cancel" onClick={shut}>Cancel</button>
             {/* The confirm's key is the family's primary; while its press is on its way it stays a key (never `disabled`, as the rows). */}
             {only && <button type="button" className="btn btn-sm btn-primary" data-testid="thread-sweep-scope-confirm" data-scope={only.scope} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void press(only.scope)}>{ackOlderKey(counts?.node ?? older)}</button>}
           </div>

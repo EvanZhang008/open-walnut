@@ -2,7 +2,7 @@
 # Starts one headless instance of the installed Google Chrome with a profile of its own, never in
 # front. On macOS through LaunchServices, so macOS asks for Chrome's own microphone grant, not this shell's.
 # usage: chrome.sh <name> <debug port> <work folder> [more Chrome switches]     The profile is <work folder>/profile-<name>.
-# It never opens a window; end it with `node end.mjs <port>` (Browser.close), never by a kill.
+# It never opens a window; end it with `bun end.mjs <port>` (Browser.close), never by a kill.
 NAME="$1"; PORT="$2"; WORK="$3"
 [ -n "$NAME" ] && [ -n "$PORT" ] && [ -n "$WORK" ] || { echo "usage: chrome.sh <name> <port> <work folder>"; exit 2; }
 mkdir -p "$WORK/profile-$NAME" || exit 2

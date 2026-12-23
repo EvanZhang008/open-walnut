@@ -17,6 +17,19 @@ import { apiPort, backendHeaders, fixtureServerCount, frontRoutes, frontRoutesSp
 
 const DIR = path.resolve(import.meta.dirname, '../e2e/browser')
 
+/**
+ * A server that answers the spec itself, so its port is never given away: made with a request handler
+ * and closed only in the `finally` after its use (electron-shell.spec's stand-in for another program).
+ */
+function servesTillFinally(lines: string[], listens: number, closes: number): boolean {
+  const name = /(\w+)\.listen\(0\b/.exec(lines[listens]!)?.[1]
+  if (!name || !new RegExp(`\\bfinally\\s*\\{\\s*${name}\\.close\\(`).test(lines[closes]!)) return false
+  // Used while it answers: something is awaited between the listen and the `finally`, so the number alone is not what it is for.
+  if (!lines.slice(listens + 1, closes).some((l) => /\bawait\b/.test(l))) return false
+  const handler = new RegExp(`\\b${name}\\s*=\\s*(?:\\w+\\.)?createServer\\(\\s*[^)\\s]`)
+  return lines.slice(Math.max(0, listens - 8), listens + 1).some((l) => handler.test(l))
+}
+
 /** `listen(0` whose server is closed within a few lines with its port read: a reserve-and-release. */
 function releasedPorts(text: string): number[] {
   const lines = text.split('\n')
@@ -25,7 +38,7 @@ function releasedPorts(text: string): number[] {
     if (!/\.listen\(0\b/.test(line)) return
     const window = lines.slice(i, i + 9)
     const at = window.findIndex((l) => /\.close\(/.test(l) && !/^\s*close:/.test(l))
-    if (at < 0) return
+    if (at < 0 || servesTillFinally(lines, i, i + at)) return
     if (window.slice(0, at + 3).some((l) => /\bport\b/.test(l) && !/^\s*\/\//.test(l))) hits.push(i + 1)
   })
   return hits
@@ -63,6 +76,20 @@ describe('browser specs take a fixture port from fixture-port.ts', () => {
     expect(releasedPorts(fn)).toEqual([3])
     expect(releasedPorts(inline)).toEqual([1])
     expect(releasedPorts(kept)).toEqual([])
+    // A server that answers the spec until the `finally` holds its port the whole time.
+    const used = (made: string, close: string) => [
+      `const server = http.createServer(${made})`,
+      "await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))",
+      'try {',
+      '  const a = await launch(String((server.address() as AddressInfo).port))',
+      close,
+    ].join('\n')
+    expect(releasedPorts(used('(_q, r) => { r.end(title) }', '} finally { server.close() }'))).toEqual([])
+    // One that reads its number and closes, handler or not, gives the number away.
+    expect(releasedPorts(used('(_q, r) => { r.end(title) }', '} finally { server.close() }').replace(/const a = await launch\((.*)\)$/m, 'port = $1'))).toEqual([2])
+    // Without a handler it only holds the number, and closed before the `finally` it gives it away.
+    expect(releasedPorts(used('', '} finally { server.close() }'))).toEqual([2])
+    expect(releasedPorts(used('(_q, r) => { r.end(title) }', '  server.close()'))).toEqual([2])
   })
 })
 

@@ -354,10 +354,10 @@
     ".org-thread-box .org-thread-summary .markdown-body > :last-child",
     ".org-thread-box .session-msg-user .markdown-body > :first-child",
     ".org-thread-box .session-msg-user .markdown-body > :last-child",
-    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"]) .top-thread-list .org-thread.is-popped .org-thread-box.is-decision > .org-thread-decision-question *",
-    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-box.is-decision > :not(.org-thread-box-choices)",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-box.is-decision > :not(.org-thread-box-choices, .org-thread-decision-question)",
     ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-boxes-ground.has-decision > .org-thread-boxes > :not(.is-decision)",
-    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-boxes-ground.has-decision > :not(.org-thread-boxes)"
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-boxes-ground.has-decision > :not(.org-thread-boxes)",
+    ".session-top:is([data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question *"
   ],
   "styles/thread-card.css": [
     ".thread-card-body .markdown-body > :first-child",
@@ -381,12 +381,11 @@
     ".top-thread-row[data-fit=\"measure\"] > *"
   ],
   "styles/top-thread.css": [
-    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question *",
     ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .ask-card > :not(.ask-card-answer)",
     ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread-head > :not(.org-thread-title)",
+    ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question *",
     ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list :is(.ask-card-tools, .org-thread-held-ask > :not(.ask-card))",
     ".session-top:is([data-room=\"lean\"], [data-room=\"min\"], [data-room=\"box\"]) .top-thread-list > .org-thread > :not(.ask-card, .org-thread-follow, .org-thread-held-ask, .org-thread-head, .org-thread-actions)",
-    ".session-top:is([data-room=\"min\"], [data-room=\"box\"]) :is(.top-thread-bar > :not(.top-thread-close, .top-thread-whole), .top-thread-list .org-answer-options)",
     ".top-thread-line > *",
     ".top-thread-list .org-thread .ask-card > *",
     ".top-thread-list .org-thread-held-ask > *",

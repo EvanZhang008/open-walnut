@@ -1,5 +1,5 @@
 // A minimal Chrome DevTools Protocol client (no dependency): one browser, sessions per page.
-// Node 22+ (built-in WebSocket and fetch).
+// Runs on bun (built-in WebSocket and fetch).
 export async function connect(port) {
   let info
   for (let i = 0; i < 100; i++) {

@@ -370,7 +370,7 @@ describe('the line of the older cards: its choice, and its Undo', () => {
 
   // 2026-12-23: one scope drawn as a single menu row read as a description, and Cancel was the only
   // thing in the choice that looked like a key.
-  it('with one scope the choice is a confirm: what it reads in words, and the act as the family\'s primary key beside Cancel; with two it keeps the rows', async () => {
+  it('with one scope the choice is a confirm: what it reads in words, and the act as the family\'s primary key beside a quiet Cancel; with two it keeps the rows', async () => {
     olderCount.mockResolvedValue({ since: SINCE, node: 3, all: 3 })
     ackOlder.mockResolvedValue({ batch: 'sb-3', cards: 3, answers: 3 })
     const list = await draw({ working: [old('w1'), old('w2'), old('w3')] })
@@ -380,7 +380,7 @@ describe('the line of the older cards: its choice, and its Undo', () => {
     expect(scope.querySelector('[data-testid="thread-sweep-scope-one"]')!.textContent).toBe('The 3 older cards in this viewMarks them seen. Decisions stay yours to decide.')
     const keys = [...scope.querySelectorAll('.thread-sweep-scope-acts > button')]
     expect(keys.map((k) => [k.getAttribute('data-testid'), k.textContent, k.className])).toEqual([
-      ['thread-sweep-scope-cancel', 'Cancel', 'btn btn-sm'],
+      ['thread-sweep-scope-cancel', 'Cancel', 'btn btn-sm btn-ghost'],
       ['thread-sweep-scope-confirm', 'Acknowledge 3', 'btn btn-sm btn-primary'],
     ])
     await click(keys[1])
@@ -393,7 +393,7 @@ describe('the line of the older cards: its choice, and its Undo', () => {
     const two = inPage('thread-sweep-scope')!
     expect([...two.querySelectorAll('[role="menu"] > [role="menuitem"]')].map((r) => r.getAttribute('data-scope'))).toEqual(['node', 'all'])
     expect(two.querySelector('[data-testid="thread-sweep-scope-one"]')).toBeNull()
-    expect([...two.querySelectorAll('.thread-sweep-scope-acts > button')].map((k) => k.textContent)).toEqual(['Cancel'])
+    expect([...two.querySelectorAll('.thread-sweep-scope-acts > button')].map((k) => [k.textContent, k.className])).toEqual([['Cancel', 'btn btn-sm']])
   })
 
   it('an Undo that reopened none and brought every card back says nothing more; one that could not bring a card back keeps its words', async () => {

@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
+import { clause } from '../../utils/format.js';
 import { writeJsonFile } from '../../utils/fs.js';
 import { readJsonFileKept } from '../../utils/json-kept.js';
 import type { Task } from '../types.js';
@@ -143,7 +144,7 @@ async function one(owed: OwedDelivery, store: RouterStore, home: string, now: ()
   for (const lead of await leads()) {
     try {
       const handed: RouterRoute = { ...route, taskId: lead.id, messageId: `qm-route-lead-${hash([route.key, route.messageId, lead.id])}`,
-        reason: `The router could not hand it to its owner: ${why}.${maybe} Settle it now: give it to a task that takes it, or deal with it yourself.` };
+        reason: `The router could not hand it to its owner: ${clause(why)}.${maybe} Settle it now: give it to a task that takes it, or deal with it yourself.` };
       await send(handed, routedText(item, handed, `Why the router chose its owner: ${route.reason}`, content));
     } catch (error) { last = error; continue; }
     const settled = await store.handedToLead(route.key, route.at, lead.id, `Handed to ${lead.id} instead: ${why}`.slice(0, 500), now());

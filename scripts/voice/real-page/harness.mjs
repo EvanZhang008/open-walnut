@@ -4,8 +4,8 @@
 // is the room: it plays the person's voice into the same loop device.
 //
 // usage (VOICE_LOOP_DEVICE names the loop device: its label or a part of it):
-//   node harness.mjs --calibrate                       measure the onset (call -> first loud sample at A's raw mic)
-//   node harness.mjs --walnut=<url> --out=<name> --scenarios=a,b --sets=off,on --reps=2 [--collect]
+//   bun harness.mjs --calibrate                       measure the onset (call -> first loud sample at A's raw mic)
+//   bun harness.mjs --walnut=<url> --out=<name> --scenarios=a,b --sets=off,on --reps=2 [--collect]
 //     --walnut=<url>         the isolated Walnut, on this machine's own address
 //     --work=<dir>           profiles, speech and results (default: walnut-voice-real-page in the temp folder)
 //     --sets=off,on          the experiment voice_answer_dip off, on, or both
@@ -21,7 +21,7 @@
 //     --bed                  the room's own noise (room-noise.wav, in a loop, gain 1) sounds in the room for the whole
 //                            take: from before the app's mic opens until after the take
 //   scenarios `r-<file stem>` play <work>/www/audio/<file stem>.wav (the person's voice as a room gives it) 3 s into the answer
-//   node harness.mjs --calibrate --files=a.wav,b.wav   the same measurement for other files, into out/onset-room.json
+//   bun harness.mjs --calibrate --files=a.wav,b.wav   the same measurement for other files, into out/onset-room.json
 // --collect: a text with no file in tts-cache/ is answered with half a second of silence and its
 // text is written to tts-cache/texts.json (to make the real files from). Without it such a text ends the run.
 import { connect } from './cdp.mjs'

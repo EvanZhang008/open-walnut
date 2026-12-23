@@ -10,7 +10,7 @@
  * names where the stills go.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page, type Response } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open as openSession, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
@@ -223,10 +223,16 @@ for (const s of SURFACES.slice(0, 2)) {
     const [was, title] = [await group(), (await stored(request, s.id)).title]
     await s.press(card, 'title')
     await field(card, 'title').fill('Half a tit')
-    const read = page.waitForResponse((r) => /\/api\/v1\/tasks\/[^/]+\/threads(\?|$)/.test(r.url()) && r.request().method() === 'GET')
-    await send(request, 'patch', `/api/v1/tasks/${nodeOf(s.id)}/threads/${s.id}`, { snooze: new Date(Date.now() + 86_400_000).toISOString(), title: `Renamed meanwhile ${STAMP}` })
-    // The page has the update and has drawn since: the field and the place are what it made of it.
-    await (await read).finished()
+    const renamed = `Renamed meanwhile ${STAMP}`
+    // The list's read that carries the update (a snoozed card of a task below leaves the lead's answer), and
+    // the frames drawn after it: the card had its chance to take his words and its place.
+    const carries = async (r: Response) => {
+      const rows = ((await r.json().catch(() => ({}))) as { threads?: Array<{ id: string; title: string }> }).threads
+      return !!rows && !rows.some((x) => x.id === s.id && x.title !== renamed)
+    }
+    const read = page.waitForResponse((r) => /\/api\/v1\/tasks\/[^/]+\/threads(\?|$)/.test(r.url()) && r.request().method() === 'GET' && carries(r))
+    await send(request, 'patch', `/api/v1/tasks/${nodeOf(s.id)}/threads/${s.id}`, { snooze: new Date(Date.now() + 86_400_000).toISOString(), title: renamed })
+    await read
     await framesDrawn(page, 30)
     await expect(field(card, 'title')).toBeFocused()
     await field(card, 'title').pressSequentially('le j k')
@@ -257,10 +263,9 @@ test('in Pending triage: the agent places the card while he writes, an Escape of
   await expect(field(card, 'title')).toHaveCount(0)
   await expect(card.getByTestId('org-thread-title')).toHaveText('Paint it blue')
   await field(card, 'description').fill('Half a thou')
-  const read = page.waitForResponse((r) => /\/api\/v1\/tasks\/[^/]+\/threads(\?|$)/.test(r.url()) && r.request().method() === 'GET')
-  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${T.fresh}`, { reply: 'Blue paint is on the shelf.', state: 'answered' })
-  await (await read).finished()
-  await framesDrawn(page, 30)
+  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${T.fresh}`, { reply: 'Blue paint is on the shelf.', state: 'answered', title: 'Paint it sky blue' })
+  // The title he is not writing is drawn as saved, so the update has reached this card.
+  await expect(card.getByTestId('org-thread-title')).toHaveText('Paint it sky blue', { timeout: 15_000 })
   await expect(field(card, 'description')).toBeFocused()
   await field(card, 'description').pressSequentially('ght')
   await expect(field(card, 'description')).toHaveValue('Half a thought')
@@ -269,7 +274,7 @@ test('in Pending triage: the agent places the card while he writes, an Escape of
   await card.screenshot({ path: `${SHOTS}/triage-placed-while-writing.png` })
   await field(card, 'description').press('ControlOrMeta+Enter')
   await expect.poll(async () => ((await card.count()) ? await group() : 'gone'), { timeout: 15_000 }).not.toBe('triage')
-  expect(await stored(request, T.fresh)).toMatchObject({ title: 'Paint it blue', description: 'Half a thought' })
+  expect(await stored(request, T.fresh)).toMatchObject({ title: 'Paint it sky blue', description: 'Half a thought' })
 })
 
 test('the pencil opens a folded Description, a link and a selection stay what they were, and keys reach the title', async ({ page }) => {

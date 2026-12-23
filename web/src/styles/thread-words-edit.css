@@ -11,8 +11,9 @@
 .thread-words .mic-field-mic { top: calc(100% + 6px); right: -4px; bottom: auto; background: var(--card-bg); border-radius: var(--radius-full); }
 .org-thread-description .thread-words .mic-field-mic { top: auto; bottom: calc(100% + 3px); }
 .thread-words > .org-thread-write-failed { grid-area: 2 / 1; position: relative; z-index: var(--over-foot, 1); margin: 0; font-weight: 400; line-height: 1.5; pointer-events: none; }
-/* A box that cuts its words shows them, and the mic under the field, while they are edited. */
-.ask-card-question:has(.thread-words) { overflow: visible; }
+/* A box that cuts its words shows them, and the mic under the field, while they are edited: the field
+   stands in the title (thread-words-edit.tsx ThreadTitle), which stands in the box. */
+.ask-card-question:has(> * > .thread-words) { overflow: visible; }
 /* The Description's pencil takes its row's room, never more height than the row; a chat card's stands in
    the card's corner, over room its head keeps for it. */
 .thread-words-pencil { margin-block: -6px; }

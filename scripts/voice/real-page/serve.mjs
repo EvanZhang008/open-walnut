@@ -1,5 +1,5 @@
 // A static file server on 127.0.0.1 for the harness's own pages and sound files.
-// usage: node serve.mjs <port> <root>
+// usage: bun serve.mjs <port> <root>
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'

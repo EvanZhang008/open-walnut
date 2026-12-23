@@ -292,7 +292,10 @@ describe('every surface draws the formal thread', () => {
     expect(control).toContain("{earlierOpen ? 'Hide earlier' : 'Load earlier'} {'\\u00b7'}")
     expect(boxes).toContain('setEarlierOpen(!earlierOpen);\n  };')
     // Its press either way holds the open boxes where they were.
-    expect(boxes).toContain('if (box && Math.abs(drift) >= 0.5) { tellKeepers(box); markProgrammaticScroll(box); box.scrollTop += drift; }')
+    expect(boxes).toMatch(/keep\.current = \{ el, top: el\?\.getBoundingClientRect\(\)\.top \?\? 0 \};/)
+    expect(boxes).toMatch(/if \(k\?\.el\?\.isConnected\) keepAt\(k\.el, k\.top\);\n\s*\}, \[earlierOpen\]\);/)
+    // keepAt scrolls the list by the drift, the keepers told first and the write marked.
+    expect(read('web/src/hooks/scroll-jump.ts')).toMatch(/export function keepAt\([^\n]*\n[^}]*if \(!box \|\| Math\.abs\(drift\) < 0\.5\) return;\s*tellKeepers\(box\);\s*markProgrammaticScroll\(box\);\s*box\.scrollTop \+= drift;\s*\}/)
     // ONE time line: Load earlier holds only its prefix, the rest drawn in time order (P1).
     expect(boxes).toContain('formal ? timeLineOf(drawn, boxes.earlier)')
     expect(ground).toContain('{hidden.map((b) => row(b, true))}')

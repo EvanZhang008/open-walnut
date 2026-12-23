@@ -32,7 +32,10 @@ async function open(engine: 'codex' | 'gemini' | 'pi', sid: string, before: Reco
   }
   const usage = (used: number) => update({ sessionUpdate: 'usage_update', used, size: 200_000 })
   const compact = async () => (await getSessionByClaudeId(sid))?.lastCompactUuid
-  return { update, usage, compact }
+  // What each report was taken for, decided as its line is read (the record's write comes after).
+  const note = vi.spyOn(session as unknown as { noteCompaction(id: string): void }, 'noteCompaction')
+  const noted = () => note.mock.calls.map(([id]) => id)
+  return { update, usage, compact, noted }
 }
 
 describe('an ACP engine compacts', () => {
@@ -55,6 +58,7 @@ describe('an ACP engine compacts', () => {
     s.usage(120_000)
     s.usage(150_000)
     s.usage(25_000)
+    expect(s.noted()).toEqual([expect.stringMatching(/^fall-/)])
     await vi.waitFor(async () => { expect(await s.compact()).toMatch(/^acp-fall-/) }, { timeout: 5_000, interval: 50 })
   })
 
@@ -81,8 +85,8 @@ describe('an ACP engine compacts', () => {
     s.usage(150_000)
     s.update({ sessionUpdate: 'tool_call_update', toolCallId: 'cc-1', status: 'completed', _meta: { contextCompaction: {} } })
     s.usage(25_000)
+    // Both reports are read by now: the fall was taken for no compaction of its own.
+    expect(s.noted()).toEqual(['cc-1'])
     await vi.waitFor(async () => { expect(await s.compact()).toBe('acp-cc-1') }, { timeout: 5_000, interval: 50 })
-    await new Promise((r) => setTimeout(r, 200))
-    expect(await s.compact()).toBe('acp-cc-1')
   })
 })

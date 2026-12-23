@@ -45,6 +45,7 @@ import { NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/tu
 import { hasWordsBeyondControl, withoutWalnutControl } from '../../src/lib/walnut-control-text.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
+import { sitesIn } from '../helpers/source-sites.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -471,7 +472,9 @@ describe('5. a subscriber that reads the turn\'s last words off the turn-end eve
       expect(read(file), `${file} no longer calls ${row.drops}`).toMatch(new RegExp(`\\b${row.drops}\\(`))
     }
     // noticeOfSaid is the notice's quote, cut by clipNoticeMessage, which part 3 holds to the card line.
-    expect(read('src/core/sessions/session-request-notify.ts')).toMatch(/export function noticeOfSaid\([\s\S]{0,400}clipNoticeMessage\(/)
+    const notify = 'src/core/sessions/session-request-notify.ts'
+    expect(read(notify)).toContain('export function noticeOfSaid(')
+    expect(sitesIn(notify, read(notify), (line) => line.includes('clipNoticeMessage(')).map((x) => x.key)).toContain(`${notify}#noticeOfSaid`)
   })
 
   it('the text each dropping file hands on has no card line: the title model\'s answer, a push, the quick answer', () => {

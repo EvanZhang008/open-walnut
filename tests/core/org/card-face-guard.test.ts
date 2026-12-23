@@ -53,6 +53,7 @@ const BUILT_IN = new Set(['length', 'slice', 'map', 'filter', 'some', 'every', '
 const CARRIED: Record<string, string> = {
   't.title': 'Title: ',
   't.ask': 'Question: ',
+  't.options': 'Buttons:',
   't.reply': 'Summary:',
   't.opener': 'Summary:',
   't.follows': 'Asks again about: ',
@@ -75,6 +76,9 @@ const CANNOT_EXPLAIN = new Set([
   // A thread of a task below (PoppedThreadCard, thread-fold): its ids and flags (`carries` is read by
   // thread-card-ack.ts poppedCardAck, the one rule of the card's Acknowledge, not by a component).
   't.ask_id', 't.can_answer_now',
+  // Who wrote last, as an id (`task:<id>`): its line is a fixed label with that task's title, and a task named by its
+  // title is never a gap (card-full-rules.ts OWN_PARTS).
+  't.by', 't.reply_by',
   // His pictures are paths (a message of only a picture reads "A picture" in the face); times; the send state.
   'm.id', 'm.via', 'm.images', 'm.at', 'm.delivery', 'justSent.id',
   // `e.ackId`: read by thread-card-ack.ts entryAckDrawn and ackSeenOfEntry, the one rule of the Acknowledge.
@@ -132,6 +136,7 @@ afterEach(() => inForce(false))
 const CASES: Record<string, () => { words: string; text: string }> = {
   't.title': () => ({ words: 'Mulberry hedge', text: cardFaceText(answeredFace(card({ title: 'Mulberry hedge' }))) }),
   't.ask': () => ({ words: 'Which bed goes first', text: cardFaceText(threadFace(card({ ask: 'Which bed goes first' }))) }),
+  't.options': () => ({ words: 'Front bed first', text: cardFaceText(threadFace(card({ ask: 'Which bed goes first', options: [{ id: 'a', label: 'Front bed first' }, { id: 'b', label: 'Back bed first' }] }))) }),
   't.reply': () => ({ words: 'Quince rows are done', text: cardFaceText(answeredFace(card({ reply: 'Quince rows are done' }))) }),
   't.opener': () => ({ words: 'Walnut seedlings arrived', text: cardFaceText(answeredFace(card({ reply: undefined, opener: { text: 'Walnut seedlings arrived', at: at(0), from: 'task' } }, []))) }),
   't.follows': () => {

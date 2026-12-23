@@ -37,6 +37,12 @@ const REFUSED: Record<string, string> = {
   of: 'a part number of a split answer',
   part: 'a part number of a split answer',
   parts: 'a part number of a split answer',
+  words_of: 'how many hooks carry the user\'s words after a compaction: they count as delivered once that many parts were served',
+  words_part: 'a part number of the user\'s words, one hook\'s share',
+  more_of: 'how many hooks carry what the compaction hook had no room for: the split is made for that many',
+  more_part: 'a part number of what the compaction hook had no room for, one hook\'s share',
+  more_parts: 'how many hooks carry what this one has no room for: the answer splits by it',
+  words_parts: 'how many hooks carry the user\'s words: the answer tells the session how many parts come beside it',
 }
 
 const bounded = listOps().flatMap((op) => Object.entries(op.input)

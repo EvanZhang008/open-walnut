@@ -88,6 +88,9 @@ describe('a question answer and its pictures are one message', () => {
   it('a relayed answer carries its pictures inline (the next box cannot read this one\'s uploads)', () => {
     const route = read('src/web/routes/session-lifecycle-v1.ts')
     expect(route).toMatch(/lead\.control\.permission\(lead\.target, \{ \.\.\.words, \.\.\.\(await relayedPictures\(body\)\) \}\)/)
-    expect(route).toMatch(/relayControlAction\(res, 'permission'[\s\S]{0,400}relayedPictures\(body\)/)
+    // The whole call, to the end of its body, so a field or a comment added to it moves nothing out of sight.
+    const calls = [...route.matchAll(/relayControlAction\(res, 'permission', sessionId, \{[\s\S]*?\n\s*\}, 200\)/g)].map((m) => m[0])
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain('...(await relayedPictures(body)),')
   })
 })

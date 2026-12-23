@@ -18,3 +18,15 @@ export function callsOf(source: string, callee: string, file = 'source.ts'): str
   walk(sf)
   return out
 }
+
+/** What each `if` whose condition is a call of `callee` does then, whole, without its comments. */
+export function ifsOn(source: string, callee: string, file = 'source.ts'): string[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
+  const out: string[] = []
+  const walk = (n: ts.Node): void => {
+    if (ts.isIfStatement(n) && ts.isCallExpression(n.expression) && n.expression.expression.getText(sf) === callee) out.push(printer.printNode(ts.EmitHint.Unspecified, n.thenStatement, sf))
+    ts.forEachChild(n, walk)
+  }
+  walk(sf)
+  return out
+}

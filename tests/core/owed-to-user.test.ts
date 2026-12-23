@@ -180,6 +180,7 @@ const SITES: Record<string, { closes: number; gates: number; why?: string }> = {
   'src/core/pull-requests/pr-watch.ts': { closes: 1, gates: 1 },
   'src/core/task-manager.ts': { closes: 3, gates: 0, why: 'the definitions every route above calls; the gate sits in the route, where the caller is known' },
   'src/core/user-status.ts': { closes: 2, gates: 0, why: 'reads a phase, writes none' },
+  'src/core/sessions/auto-recover-env.ts': { closes: 1, gates: 0, why: 'the phase restart recovery reads for a task the leader says is closed and this host\'s copy does not hold; writes none' },
   'src/core/sessions/session-send-core.ts': { closes: 1, gates: 0, why: 'an error detail naming a COMPLETE target, no write' },
   'src/providers/offline-host-core.ts': { closes: 5, gates: 0, why: 'the offline host reads whether a task is COMPLETE. A session\'s close of its own task is held whole (holdOwnClose) and run by the leader as the real op, through the gated route with every own-close check (offline-merge/held-close.ts); a close it queues is of another task, or for a leader that takes no held close, and replays through apply-v2.ts (gated, as replayed)' },
   'src/replica/write-port.ts': { closes: 1, gates: 0, why: 'queues a person\'s or a host caller\'s close for the leader, which replays it through apply-v2.ts (gated, as replayed); a session\'s own close never reaches it while the leader takes held closes: the gateway holds it first (held-close-ratchet.test.ts)' },

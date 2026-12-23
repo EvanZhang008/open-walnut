@@ -29,6 +29,8 @@ const BASELINE = path.join(__dirname, 'scroll-box-baseline.json');
  * come and go under the reader's wheel.
  */
 const ADDED: Record<string, string> = {
+  'styles/chat-thread-refs.css :: .chat-thread-ref > .thread-ref-card > .org-thread-list': 'never scrolled: nothing bounds its height, so it is as tall as the one card it holds and has nothing to scroll; it is a scroll box only so the card\'s name, keys and field pin to it and not to the chat around it',
+  'styles/choice-controls.css :: .wn-chips.wn-chips-strip': 'the row of task chips over a Threads list (ThreadOriginFilter.tsx, the one ChipGroup drawn as a strip): one element for as long as its list is drawn and a task below has a thread in it, a pick only draws its chips again; it goes with the list, never while he scrolls it, and scrolls sideways only, where the chips are wider than the list',
   'styles/thread-card-boxes.css :: .session-top[data-room="lean"][data-words] .top-thread-list .org-thread-box.is-decision > .org-thread-decision-words': 'the one element of a decision\'s words on the card above a chat: it is drawn with the card and stays through every room; only in this one does it scroll, and only where the words are longer than the room',
   'styles/input-box.css :: .mic-field.mic-field-area.mic-field-over > textarea': 'made per edit: the field over a thread\'s title or description (thread-words-edit.tsx) is there from his press until his save or Escape, and scrolls only while the words as typed are taller than as drawn',
   'styles/top-thread-row.css :: .top-row-float': 'a popover made per open and closed by Escape, a press outside or its title (TopThreadRow.tsx): it scrolls the one card it floats while it is up, never comes and goes while he scrolls it',

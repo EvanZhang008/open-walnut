@@ -440,12 +440,13 @@ describe('the forms the strict reader takes, each written out for the judges', (
  * `:where(:has(> .thread-ack-stay-label[data-at-press]))` of styles/thread-ack-stay.css, which names
  * the elements it is for now; 249 since the rule above a docked terminal and the two that gave a
  * panel's first flow child its margin under an open split left the sheets,
- * css-whole-subtree-names-ratchet.test.ts). It only goes down. A record run cannot raise the baseline, but a
+ * css-whole-subtree-names-ratchet.test.ts; 248 since the bar above a chat keeps its keys in the min room,
+ * which took one rule of styles/top-thread.css out). It only goes down. A record run cannot raise the baseline, but a
  * rule renamed or a sheet moved needs CSS_UNIVERSAL_RECORD_ADD=1, which takes in every new selector
  * the tree holds at that moment: a rename leaves this number as it is, and an addition has to raise
  * it here, where it is read.
  */
-const UNIVERSAL_SUBJECTS = 249
+const UNIVERSAL_SUBJECTS = 248
 
 describe('selectors the browser tries on every element', () => {
   // As the build ships them: a build that does not rewrite ships every list subject as written.

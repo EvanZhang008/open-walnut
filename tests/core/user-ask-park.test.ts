@@ -217,8 +217,21 @@ describe('every phase write goes through the rule', () => {
   })
 
   it('every row write in task-manager.ts is a known one', () => {
-    // items (board edits), the follower's replica copy, judgeRawRow (updateTaskRaw's and updateTasksRaw's), updateTasksBulk.
-    expect([...code(read('src/core/task-manager.ts')).matchAll(/UPDATE tasks SET \$\{/g)]).toHaveLength(4)
+    const tm = code(read('src/core/task-manager.ts'))
+    const writers = [...tm.matchAll(/UPDATE tasks SET \$\{/g)].map((m) => [...tm.slice(0, m.index).matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].at(-1)?.[1])
+    expect(writers).toEqual([
+      // The save of the whole store: a stored row's columns that differ (it was the upsert beside it). Each phase in
+      // it was written by an applyPhase the test above counts.
+      'writeStore',
+      // Board edits: project, folder and pins, never a phase.
+      'fileTasksLocked',
+      // The follower's copy of rows the leader already judged.
+      'writeReplicaRows',
+      // updateTaskRaw's and updateTasksRaw's, judged there.
+      'judgeRawRow',
+      'updateTasksBulk',
+    ])
+    expect(fnBody(tm, 'async function writeStore(')).toMatch(/if \(!stored\) upsertStmt\.run\(bound\);\s*else \{\s*const changes = rowChanges\(stored, bound\);/)
   })
 
   it('outside task-manager.ts only migrations and the session hook write the phase column, and the hook never parks', () => {

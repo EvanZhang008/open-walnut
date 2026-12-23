@@ -15,8 +15,8 @@
  * put in guidance.md, or deleted there.
  */
 import fsp from 'node:fs/promises';
-import path from 'node:path';
 import type { Task } from '../../types.js';
+import { writeTextFile } from '../../../utils/fs.js';
 import { readOrgRules } from '../org-rules-store.js';
 import { droppedLessons, type DroppedLesson } from './guidance-merge.js';
 import { normalizeForQuote } from './judge.js';
@@ -140,10 +140,7 @@ export async function writeWaitingFile(node: Task, nodeName: string, deps: { che
   }
   const text = renderWaiting(nodeName, waiting, aside, now.complete ? now.older : 0);
   if (text !== had) {
-    await fsp.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    await fsp.writeFile(tmp, text, 'utf-8');
-    await fsp.rename(tmp, file);
+    await writeTextFile(file, text);
   }
   return { waiting: waiting.length, aside: aside.length };
 }

@@ -484,7 +484,12 @@ describe('every kind of thread card folds through the one fold', () => {
     // with the places his stay holds kept inside them (holdStayPlaces).
     expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/const allGroups = useTurnGroups\(useMemo\(\(\) => \(byState \? (?:holdWritten\()?(?:holdStayPlaces\()?drawnGroups\(groupThreads\(/)
     // No other file groups threads (the top bar's Working count went with threads_each_question, 2026-12-19).
-    expect(web('web/src').filter((f) => /\bgroupThreads\(/.test(read(f)) && !/\buseTurnGroups\(/.test(read(f)))).toEqual([])
+    // But the count of the cards that need him, which draws none: its groups are read for a number alone, where no list of the node is drawn (needsHimOfRows).
+    expect(web('web/src').filter((f) => /\bgroupThreads\(/.test(read(f)) && !/\buseTurnGroups\(/.test(read(f)))).toEqual([`${ORG}/thread-needs-him.ts`])
+    const count = read(`${ORG}/thread-needs-him.ts`)
+    expect(count.match(/\bgroupThreads\(/g)).toHaveLength(1)
+    expect(count).toMatch(/export function needsHimOfRows\(rows: readonly OrgThread\[\], now: number\): string\[\] \{(?:(?!\n\})[\s\S])*\bgroupThreads\(/)
+    expect(count).toMatch(/drawn === undefined && rows \? needsHimOfRows\(rows, Date\.now\(\)\)\.length : null/)
   })
 
   it('no file but thread-fold.tsx keeps a thread card\'s fold', () => {

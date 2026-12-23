@@ -40,7 +40,8 @@ describe('a held reply box holds its height from the press', () => {
     const click = src.split('\n').find((l) => l.includes('onClickCapture=')) ?? ''
     expect(click).toContain('sendTestId')
     expect(click).toContain('pin()')
-    expect(src).toMatch(/onKeyDownCapture=\{\(e\) => \{ if \(e\.key === 'Enter'\) pin\(\); \}\}/)
+    // Enter first lets go of an option waiting for this field (answer-fields.tsx sends: it writes no style and reads no layout), then pins.
+    expect(src).toMatch(/onKeyDownCapture=\{\(e\) => \{ if \(e\.key === 'Enter'\) \{ answerField\.sends\(\); pin\(\); \} \}\}/)
     const pin = src.slice(src.indexOf('const pin = () => {'), src.indexOf('const send = async'))
     expect(pin).toContain('el.style.minHeight = `${pressed.current}px`')
     // Let go when nothing holds it: no send came, or the list holds no press.

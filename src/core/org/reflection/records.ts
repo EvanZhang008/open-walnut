@@ -24,6 +24,7 @@ import type { ReflectionSignal } from './signals.js';
 import { GUIDANCE_LINES_MAX } from './guidance-budget.js';
 import { applyOwnGuidanceWrite, LEFT_WAIT_MAX_MS } from './state.js';
 import { log } from '../../../logging/index.js';
+import { noteDiskAppend } from '../../observability/disk-writes.js';
 import { fileStamp, sameStamp, stampSettled, type FileStamp } from '../../file-stamp.js';
 
 /** New lines a day (a merge is none): more than a few a day churns what every session reads. */
@@ -202,7 +203,9 @@ export async function restoreGuidanceLines(nodeId: string, nodeName: string, lin
     const back = put.map((l) => l.text);
     if (!back.length) return [];
     const rows = renderGuidance(nodeName, put).split('\n').filter((l) => l.startsWith('- ')).join('\n');
-    await fsp.appendFile(file, `${had.endsWith('\n') || !had ? '' : '\n'}${rows}\n`, 'utf-8');
+    const added = `${had.endsWith('\n') || !had ? '' : '\n'}${rows}\n`;
+    await fsp.appendFile(file, added, 'utf-8');
+    noteDiskAppend(file, Buffer.byteLength(added));
     await applyOwnGuidanceWrite(nodeId, [], back, nowMs).catch((err) => log.task.warn('reflection: the guidance mark did not take an own write', { nodeId, error: String(err) }));
     return back;
   });

@@ -158,8 +158,8 @@ const SLOT = 'an empty slot or measuring box: it holds no painted words';
 const HEADER = 'a header or bar: no painter marks its words';
 /** Hides nothing a painter marks (thread marks, pins, comments, find), with why. */
 const NO_PAINTED_WORDS: Record<string, string> = {
-  // The status a greyed message had, a word of Walnut's own (threads_keys_below).
-  'web/src/styles/thread-keys-below.css :: .org-thread.is-keys-below .org-thread-box[data-ack-stay-box] > .org-thread-entry-meta .org-conversation-status': CONTROL,
+  // The status a greyed card or message had (ConversationStatus.tsx ConversationWord: a dot and a word of Walnut's own), its room kept.
+  'web/src/styles/thread-ack-stay.css :: :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-conversation-status': CONTROL,
   // The status in the head of a card greyed whole, the same.
   'web/src/styles/thread-keys-below.css :: .org-thread.is-keys-below[data-ack-stay] > .org-thread-head .org-thread-state, .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-title > .org-thread-state': CONTROL,
   // A card greyed in place after his Acknowledge (threads_ack_stays): its own controls, hidden with their room kept.
