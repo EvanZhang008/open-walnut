@@ -419,8 +419,8 @@ export async function admitSessionClose(
     const { admitShipWatch, gateDeps } = await import('../usage-watch/gate.js');
     const unwatched = await admitShipWatch(task, gateDeps).catch(() => null);
     if (unwatched) return unwatched;
-    // Its own work has ended: no land or test run of its session still runs, no trigger still
-    // watches for it, and its result says nothing still waits on a run or a deploy (own-work-open.ts).
+    // Its own work has ended: nothing of its session still runs, no subtask is open and no trigger
+    // still watches for it (own-work-open.ts).
     const { admitOwnWorkEnded } = await import('./own-work-open.js');
     const open = await admitOwnWorkEnded(task, closer.sessionId ?? callerSid, opts).catch(() => null);
     if (open) return open;
