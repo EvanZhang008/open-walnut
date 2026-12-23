@@ -470,9 +470,9 @@ enum OrgAckStay {
         t.snoozed = was.snoozed
         t.group = was.group
         t.stands = was.stands
-        t.entered = was.entered
-        // The phone reads the server's `shown` for his view and orders a group by `updatedAt` with
-        // the stable feed off: both move with his words (server and prediction), so both stay.
+        t.changedAt = was.changedAt
+        // The phone reads the server's `shown` for his view, which moves with his words (server and
+        // prediction): it stays, with the count and the time that go with it.
         t.shown = was.shown
         t.counted = was.counted
         t.updatedAt = was.updatedAt

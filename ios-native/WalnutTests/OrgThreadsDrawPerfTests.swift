@@ -59,7 +59,7 @@ final class OrgThreadsDrawPerfTests: XCTestCase {
     private static func draw(_ all: [OrgThread]) {
         let kinds = OrgThreadDoneKind.Switches { _ in true }
         let shared = OrgThreadModel.sharedAnswers(all)
-        let s = OrgThreadModel.sections(all, now: now, doneKinds: kinds, entry: true, shared: shared)
+        let s = OrgThreadModel.sections(all, now: now, doneKinds: kinds, shared: shared)
         _ = OrgThreadLayers.parentLines(all, walnutOn: true)
         for t in s.open { _ = OrgThreadModel.unread(t, shared: shared, replyIsCard: true) }
     }

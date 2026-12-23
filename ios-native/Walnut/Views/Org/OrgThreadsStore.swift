@@ -356,6 +356,14 @@ final class OrgThreadsStore {
         return list + found.values.filter { !ids.contains($0.id) }.sorted { $0.id < $1.id }
     }
 
+    /// `new` in the place of the list's row `old`: when it last had something new is the list read's own
+    /// field, kept until the next one, or the card would move with nothing new on it.
+    nonisolated static func replacing(_ old: OrgThread, _ new: OrgThread) -> OrgThread {
+        var t = new
+        t.changedAt = new.changedAt ?? old.changedAt
+        return t
+    }
+
     /// After a read by id brought `thread`: the newest read of it wins, so its copy replaces the
     /// one the page holds (an earlier read by id, or a list read older than this one), in place.
     /// `merged` keeps the list's own copy, which is right for a list read and wrong here: a
@@ -364,7 +372,7 @@ final class OrgThreadsStore {
     nonisolated static func afterFound(_ thread: OrgThread, threads: [OrgThread]?) -> [OrgThread] {
         var list = threads ?? []
         if let i = list.firstIndex(where: { $0.id == thread.id }) {
-            list[i] = thread
+            list[i] = replacing(list[i], thread)
         } else {
             list.append(thread)
         }
@@ -461,7 +469,7 @@ final class OrgThreadsStore {
               gen == generation,
               var list = readThreads, let i = list.firstIndex(where: { $0.id == threadId }),
               whole.updatedAt >= list[i].updatedAt else { return }
-        list[i] = whole
+        list[i] = Self.replacing(list[i], whole)
         readThreads = list
         redraw()
     }
@@ -510,7 +518,7 @@ final class OrgThreadsStore {
             let answer = try await write(threadId, .unack(at: at, boxes: boxes))
             if let t = answer.thread, var list = readThreads, let i = list.firstIndex(where: { $0.id == threadId }) {
                 // The fields a list read adds for his view, kept until the next read brings the server's own.
-                var drawn = t
+                var drawn = Self.replacing(list[i], t)
                 drawn.shown = t.shown ?? list[i].shown
                 drawn.counted = t.counted ?? list[i].counted
                 // A write's answer carries no `result_since` (the list read marks it, judged on the

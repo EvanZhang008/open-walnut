@@ -1,38 +1,79 @@
 import XCTest
 @testable import Walnut
 
-/// A Threads list that never jumps (threads_feed_stable; web thread-groups.ts inEntryOrder,
-/// kept-order.ts, useFeedHold.ts): the server's entry key orders each group, a visit keeps the order
-/// it drew, and a card entering where it would push what he sees waits behind one dot.
+/// The order of a Threads list, and how it never jumps (web orderedForHim, kept-order.ts,
+/// useFeedHold.ts): each group newest first by the server's `changedAt`, a visit keeps the order it
+/// drew but for a card with new content, and a card entering where it would push what he sees waits
+/// behind one dot.
 @MainActor
 final class OrgThreadFeedTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func thread(_ id: String, updated: String, entered: (String, String)?, state: String = "answered") throws -> OrgThread {
-        let e = entered.map { #","entered":{"group":"\#($0.0)","at":"\#($0.1)"}"# } ?? ""
+    private func thread(_ id: String, updated: String, changed: String?, state: String = "answered") throws -> OrgThread {
+        let e = changed.map { #","changedAt":"\#($0)""# } ?? ""
         return try JSONDecoder().decode(OrgThread.self, from: Data("""
         {"id":"\(id)","title":"Card \(id)","state":"\(state)","createdAt":"2026-12-01T09:00:00.000Z","updatedAt":"\(updated)","shown":true,"counted":true\(e),
          "messages":[{"id":"tm-\(id.dropFirst(3))aa","at":"2026-12-01T09:00:00.000Z","text":"How long?","via":"chat","answer":{"text":"Ten.","at":"2026-12-01T09:01:00.000Z"}}]}
         """.utf8))
     }
 
-    func testAGroupIsInTheOrderItsCardsEnteredItNeverByTheirNewestChange() throws {
-        let a = try thread("th-aaaaa1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let b = try thread("th-aaaaa2", updated: "2026-12-05T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
-        // New words on the last one in: the newest change of all, still last.
-        let c = try thread("th-aaaaa3", updated: "2026-12-06T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
-        let off = OrgThreadModel.sections([a, b, c], now: now).open.map(\.id)
-        XCTAssertEqual(off, ["th-aaaaa3", "th-aaaaa2", "th-aaaaa1"], "the switch off: newest change first, as today")
-        let on = OrgThreadModel.sections([a, b, c], now: now, entry: true).open.map(\.id)
-        XCTAssertEqual(on, ["th-aaaaa1", "th-aaaaa2", "th-aaaaa3"], "oldest entry first, a tie by thread id")
+    func testEveryGroupIsNewestFirstByItsNewContentNeverByAnotherChange() throws {
+        let old = try thread("th-aaaaa1", updated: "2026-12-09T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let mid = try thread("th-aaaaa2", updated: "2026-12-05T09:00:00.000Z", changed: "2026-12-03T09:00:00.000Z")
+        let same = try thread("th-aaaaa0", updated: "2026-12-08T09:00:00.000Z", changed: "2026-12-03T09:00:00.000Z")
+        let new = try thread("th-aaaaa3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
+        XCTAssertEqual(OrgThreadModel.sections([old, mid, same, new], now: now).open.map(\.id), ["th-aaaaa3", "th-aaaaa2", "th-aaaaa0", "th-aaaaa1"],
+                       "his Acknowledge or a rename (updatedAt) moves none; cards of one time stay as the server sent them")
+        // An older server names no time: the card's newest words (2026-12-01), never its last write.
+        let older = try thread("th-aaaaa4", updated: "2026-12-09T09:00:00.000Z", changed: nil)
+        XCTAssertEqual(OrgThreadModel.sections([older, mid], now: now).open.map(\.id), ["th-aaaaa2", "th-aaaaa4"])
     }
 
-    func testACardDrawnInAnotherGroupThanItsKeyGoesLastThere() throws {
-        let a = try thread("th-bbbbb1", updated: "2026-12-04T09:00:00.000Z", entered: ("working", "2026-12-01T09:00:00.000Z"))
-        let b = try thread("th-bbbbb2", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
-        let none = try thread("th-bbbbb0", updated: "2026-12-04T09:00:00.000Z", entered: nil)
-        XCTAssertEqual(OrgThreadModel.sections([a, b, none], now: now, entry: true).open.map(\.id), ["th-bbbbb2", "th-bbbbb0", "th-bbbbb1"],
-                       "a card the phone moved itself, and one with no key, after every served entry (ties by id)")
+    /// Two cards, the second's new words, and a card of its own, older than those words.
+    private func three() throws -> (a: OrgThread, b: OrgThread, again: OrgThread, new: OrgThread) {
+        (try thread("th-ccccc1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z"),
+         try thread("th-ccccc2", updated: "2026-12-03T09:00:00.000Z", changed: "2026-12-03T09:00:00.000Z"),
+         try thread("th-ccccc2", updated: "2026-12-06T09:00:00.000Z", changed: "2026-12-06T09:00:00.000Z"),
+         try thread("th-ccccc3", updated: "2026-12-05T09:00:00.000Z", changed: "2026-12-05T09:00:00.000Z"))
+    }
+
+    func testNewContentOnACardHeSeesNeverMovesIt() throws {
+        let c = try three()
+        let hold = OrgThreadFeedHold()
+        XCTAssertEqual(arrange(hold, [("read", [c.a, c.b])], open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"])
+        laidOut(hold)
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.a])], open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"], "he may be typing in it")
+        XCTAssertTrue(hold.waiting.isEmpty)
+        // A new card is placed by the ones that stand where the order has them: over the first, not under the one that stayed.
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc1", "th-ccccc2"])
+        XCTAssertNotNil(hold.dot(before: "th-ccccc1"))
+        // Out of his sight, above the view: it goes to the top.
+        _ = hold.scrolled(offset: 300, view: 300...900)
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc2", "th-ccccc3", "th-ccccc1"])
+        XCTAssertEqual(arrange(hold, [("read", [c.a, c.new, c.again])], open: ["read"])["read"], ["th-ccccc2", "th-ccccc3", "th-ccccc1"], "no new content: all stay")
+    }
+
+    func testNewContentOnACardOutOfHisSightEntersItsGroupAgainAndNeverPushesWhatHeSees() throws {
+        let c = try three()
+        let hold = OrgThreadFeedHold()
+        _ = arrange(hold, [("read", [c.a, c.b])], open: ["read"])
+        head(hold, "read", y: 0)
+        card(hold, "th-ccccc1", y: 42)
+        card(hold, "th-ccccc2", y: 900)
+        _ = hold.scrolled(offset: 0, view: 0...600)
+        // Its place is at the top, in view: it waits behind the dot, as a new card does, and so does the new one with it.
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc1"])
+        XCTAssertEqual(hold.waiting.map(\.id), ["th-ccccc2", "th-ccccc3"])
+        hold.landAll()
+        XCTAssertEqual(arrange(hold, [("read", [c.again, c.new, c.a])], open: ["read"])["read"], ["th-ccccc2", "th-ccccc3", "th-ccccc1"])
+        XCTAssertTrue(hold.waiting.isEmpty)
+    }
+
+    func testAThreadReadByItsIdKeepsTheTimeTheListReadGaveIt() throws {
+        let row = try thread("th-aaaaa1", updated: "2026-12-05T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
+        let whole = try thread("th-aaaaa1", updated: "2026-12-06T09:00:00.000Z", changed: nil)
+        XCTAssertEqual(OrgThreadsStore.afterFound(whole, threads: [row]).first?.changedAt, "2026-12-04T09:00:00.000Z")
+        XCTAssertEqual(OrgThreadsStore.replacing(whole, row).changedAt, "2026-12-04T09:00:00.000Z", "one it brings itself wins")
     }
 
     func testAVisitKeepsTheOrderItDrewAndANewCardGoesAfterTheNearestKeptOneBeforeIt() {
@@ -94,9 +135,9 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testANewCardWaitsBehindADotOnlyWhereItWouldPushWhatHeSees() throws {
-        let one = try thread("th-ccccc1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let two = try thread("th-ccccc2", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
-        let new = try thread("th-ccccc3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let one = try thread("th-ccccc1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let two = try thread("th-ccccc2", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-03T09:00:00.000Z")
+        let new = try thread("th-ccccc3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         let hold = OrgThreadFeedHold()
         // The first draw: nothing waits.
         XCTAssertEqual(arrange(hold, [("read", [one, two, new])], open: ["read"])["read"]?.count, 3)
@@ -114,9 +155,9 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testNothingWaitsOnADrawHeDoesNotSeeNorACardHeActedOn() throws {
-        let one = try thread("th-ccccd1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let two = try thread("th-ccccd2", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
-        let new = try thread("th-ccccd3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let one = try thread("th-ccccd1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let two = try thread("th-ccccd2", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-03T09:00:00.000Z")
+        let new = try thread("th-ccccd3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("read", [one])], open: ["read"])
         head(hold, "read", y: 0)
@@ -135,9 +176,9 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testAVisitKeepsItsOrderWhateverTheServerSaysNext() throws {
-        let a = try thread("th-cccce1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let b = try thread("th-cccce2", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-03T09:00:00.000Z"))
-        let n = try thread("th-cccce3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-01T09:00:00.000Z"))
+        let a = try thread("th-cccce1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let b = try thread("th-cccce2", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-03T09:00:00.000Z")
+        let n = try thread("th-cccce3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-01T09:00:00.000Z")
         let hold = OrgThreadFeedHold()
         XCTAssertEqual(arrange(hold, [("read", [a, b])], open: ["read"])["read"], ["th-cccce1", "th-cccce2"])
         // The next read keys them the other way round (a left and came back): the visit's order stays.
@@ -147,8 +188,8 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testAWaitingPlaceThatLeavesTheViewLandsAndAFoldedGroupNeverHolds() throws {
-        let one = try thread("th-ddddd1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let new = try thread("th-ddddd3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let one = try thread("th-ddddd1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let new = try thread("th-ddddd3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("read", [one])], open: ["read"])
         head(hold, "read", y: 0)
@@ -168,9 +209,9 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testACardForHimLandingAboveTheViewIsMarkedUntilItWasInViewAndNoOtherIs() throws {
-        let one = try thread("th-eeeee1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let needs = try thread("th-eeeee9", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-01T09:00:00.000Z"))
-        let below = try thread("th-eeeee5", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-05T09:00:00.000Z"))
+        let one = try thread("th-eeeee1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let needs = try thread("th-eeeee9", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-01T09:00:00.000Z")
+        let below = try thread("th-eeeee5", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-05T09:00:00.000Z")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("read", [one])], open: ["read"])
         head(hold, "read", y: 0)
@@ -197,8 +238,8 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testACardEnteringAGroupNotDrawnYetLandsAboveTheNextGroupAndIsMarked() throws {
-        let one = try thread("th-abcde1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let needs = try thread("th-abcde9", updated: "2026-12-04T09:00:00.000Z", entered: ("needs", "2026-12-04T09:00:00.000Z"), state: "needs")
+        let one = try thread("th-abcde1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let needs = try thread("th-abcde9", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z", state: "needs")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("needs", []), ("read", [one])], open: ["needs", "read"])
         // At the very top: To review's head is the first row he sees.
@@ -211,8 +252,8 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testAnEmptyGroupBetweenRowsHeSeesHoldsItsCardBehindADotWhereItWillStart() throws {
-        let need = try thread("th-abcdf1", updated: "2026-12-04T09:00:00.000Z", entered: ("needs", "2026-12-02T09:00:00.000Z"), state: "needs")
-        let new = try thread("th-abcdf3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let need = try thread("th-abcdf1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z", state: "needs")
+        let new = try thread("th-abcdf3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("needs", [need]), ("read", []), ("working", [])], open: ["needs", "read", "working"])
         head(hold, "needs", y: 0)
@@ -226,8 +267,8 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testAHeadNoLongerDrawnIsNoRowAndAFrameIsDroppedOnlyByTheViewThatReportedIt() throws {
-        let one = try thread("th-abcdg1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let needs = try thread("th-abcdg9", updated: "2026-12-04T09:00:00.000Z", entered: ("needs", "2026-12-04T09:00:00.000Z"), state: "needs")
+        let one = try thread("th-abcdg1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let needs = try thread("th-abcdg9", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z", state: "needs")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("needs", []), ("read", [one])], open: ["needs", "read"])
         // Needs you's head was drawn a moment ago (its last card left): gone with its view.
@@ -244,14 +285,14 @@ final class OrgThreadFeedTests: XCTestCase {
         hold.laidOut("th-abcdg1", by: UUID(), frame: CGRect(x: 0, y: 300, width: 360, height: 100))
         hold.gone("th-abcdg1", by: by("th-abcdg1"))
         head(hold, "working", y: 420)
-        let new = try thread("th-abcdg3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let new = try thread("th-abcdg3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         _ = arrange(hold, [("needs", [needs]), ("read", [one, new])], open: ["needs", "read"])
         XCTAssertNotNil(hold.dot(after: "th-abcdg1"), "the place under the card as it stands now")
     }
 
     func testACardAGreyBoxStillStandsForIsJudgedWhenTheBoxHasGone() throws {
-        let one = try thread("th-abcdh1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let moved = try thread("th-abcdh3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let one = try thread("th-abcdh1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let moved = try thread("th-abcdh3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("read", [one])], open: ["read"])
         head(hold, "read", y: 0)
@@ -269,8 +310,8 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testASectionStartsAboveTheNextHeadDrawnWatchingIncluded() throws {
-        let new = try thread("th-abcdi3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
-        let need = try thread("th-abcdi1", updated: "2026-12-04T09:00:00.000Z", entered: ("needs", "2026-12-02T09:00:00.000Z"), state: "needs")
+        let new = try thread("th-abcdi3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
+        let need = try thread("th-abcdi1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z", state: "needs")
         let hold = OrgThreadFeedHold()
         let order = ["needs", "read", "watching", "working"]
         _ = arrange(hold, [("needs", [need]), ("read", []), ("working", [])], open: ["needs", "read", "working"], order: order)
@@ -284,8 +325,8 @@ final class OrgThreadFeedTests: XCTestCase {
     }
 
     func testACardOpenedFromElsewhereLandsFirst() throws {
-        let one = try thread("th-fffff1", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-02T09:00:00.000Z"))
-        let new = try thread("th-fffff3", updated: "2026-12-04T09:00:00.000Z", entered: ("read", "2026-12-04T09:00:00.000Z"))
+        let one = try thread("th-fffff1", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-02T09:00:00.000Z")
+        let new = try thread("th-fffff3", updated: "2026-12-04T09:00:00.000Z", changed: "2026-12-04T09:00:00.000Z")
         let hold = OrgThreadFeedHold()
         _ = arrange(hold, [("read", [one])], open: ["read"])
         head(hold, "read", y: 0)

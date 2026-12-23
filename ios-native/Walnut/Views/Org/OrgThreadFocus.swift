@@ -107,10 +107,7 @@ enum OrgThreadRevealModel {
         func threads(in s: OrgThreadModel.Sections) -> [OrgThread] {
             switch self {
             case .working: return s.working
-            // By entry (threads_feed_stable) the snoozed ones are of Waiting as on the server.
-            case .waiting:
-                if let drawn = s.waitingFold { return drawn }
-                return s.entry ? OrgThreadFeed.inEntryOrder(s.waiting + s.snoozed) { _ in ["waiting"] } : s.waiting + s.snoozed
+            case .waiting: return s.waitingFold ?? s.waiting + s.snoozed
             case .known: return s.known
             case .finished: return s.finished
             case .closed: return s.closed

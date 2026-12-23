@@ -135,7 +135,7 @@ struct OrgThreadsView: View {
     /// Where the reader's focus goes after his Undo put a box back live: `"<thread id>\n<ack id>#<n>"`.
     @State private var ackRestoreFocus: String?
     @Environment(\.scenePhase) private var scenePhase
-    /// A list that never jumps (threads_feed_stable): each group by when its cards entered it, kept
+    /// A list that never jumps (threads_feed_stable): each group newest first, kept
     /// as drawn for the visit, a new card waiting behind a dot where it would push what he sees, and
     /// the screen held still (`OrgThreadFeed`, `OrgThreadFeedHold`).
     private var feedOn: Bool { ServerClientSettings.shared.isOn(OrgThreadFeed.flagID) }
@@ -268,7 +268,7 @@ struct OrgThreadsView: View {
         // Each greyed card as it stood at his press, in its group and place (`OrgAckStay`).
         let all = ackStaysOn ? ackStays.drawn(store.threads ?? []) : store.threads ?? []
         let shared = OrgThreadModel.sharedAnswers(all)
-        let byServer = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, entry: feedOn, shared: shared)
+        let byServer = OrgThreadModel.sections(all, now: now, doneKinds: doneKinds, shared: shared)
         // What the read brought, waiting cards included (threads_feed_stable holds some back from the draw).
         let broughtNone = OrgThreadRevealModel.broughtNone(
             threads: store.threads, sections: byServer, serverCount: store.shownCount, nodeCount: nodeShown)
@@ -1089,7 +1089,7 @@ struct OrgThreadsView: View {
 
     /// The section each card of `threads` is drawn in (`OrgAckStay.place`), read once.
     private func placeOf(_ threads: [OrgThread], shared: Set<String>? = nil) -> (String) -> String? {
-        let sections = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds, entry: feedOn, shared: shared)
+        let sections = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds, shared: shared)
         return { OrgAckStay.place($0, in: sections) }
     }
 
@@ -1149,7 +1149,7 @@ struct OrgThreadsView: View {
     /// His press greyed `t` whole (its controls hidden): the reader's focus goes to the next card of
     /// its group that is not greyed, as the web's does.
     private func focusAfter(_ t: OrgThread, in threads: [OrgThread]) {
-        let s = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds, entry: feedOn)
+        let s = OrgThreadModel.sections(threads, now: Date(), doneKinds: doneKinds)
         let groups = [s.triage, s.open, s.snoozed, s.working, s.waiting, s.known, s.finished, s.closed, s.archived].map { $0.map(\.id) }
         // The list with threads_feed_stable on: its group as drawn (this visit's order, Waiting and
         // Snoozed as one, the cards waiting behind a dot out).

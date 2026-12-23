@@ -549,6 +549,7 @@ enum OrgThreadEntries {
         let owesHim = owesHim(t, now: WalnutTask.parseISO(now) ?? Date())
         if t.state == "answered", t.closed == nil, left.isEmpty, !owesHim {
             t.closed = .init(how: "acked", at: now, by: "human")
+            t.changedAt = now
             t.updatedAt = now
             t.shown = false
             t.counted = false

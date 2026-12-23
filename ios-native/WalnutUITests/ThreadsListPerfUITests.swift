@@ -88,7 +88,7 @@ final class ThreadsListPerfUITests: XCTestCase {
             let msgs = messages(t, count: 2, read: 1, from: 30 + Double(t))
             out.append(["id": id(t), "title": topics[t] + " choice", "state": "needs", "one_card": true, "options": options,
                         "reply": "Which way for the \(topics[t].lowercased())? " + answer(t, 9), "replyAt": iso(28),
-                        "messages": msgs, "entered": ["group": "needs", "at": iso(28)],
+                        "messages": msgs, "changedAt": iso(28 + Double(t)),
                         "createdAt": iso(40), "updatedAt": iso(28), "shown": true, "counted": true])
         }
         // 28 answered, two to four boxes each; every fifth carries eight messages, five of them read (Earlier).
@@ -96,7 +96,7 @@ final class ThreadsListPerfUITests: XCTestCase {
             let long = t % 5 == 0
             var row: [String: Any] = ["id": id(t), "title": topics[t], "state": "answered",
                                       "messages": messages(t, count: long ? 8 : 2 + t % 3, read: long ? 5 : 0, from: 300 - Double(t) * 8),
-                                      "entered": ["group": "read", "at": iso(200 - Double(t) * 5)],
+                                      "changedAt": iso(60 + Double(t) * 5),
                                       "createdAt": iso(400), "updatedAt": iso(200 - Double(t) * 5), "shown": true, "counted": true]
             if t == 6 || t == 11 { row["watched"] = ["at": iso(500)] }
             if (29..<32).contains(t) {
@@ -108,7 +108,7 @@ final class ThreadsListPerfUITests: XCTestCase {
         for t in 32..<40 {
             out.append(["id": id(t), "title": topics[t], "state": "working",
                         "messages": messages(t, count: 2, read: 2, from: 600 - Double(t) * 4),
-                        "entered": ["group": "working", "at": iso(500)],
+                        "changedAt": iso(500 + Double(t)),
                         "createdAt": iso(700), "updatedAt": iso(500), "shown": false])
         }
         return out

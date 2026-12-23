@@ -58,6 +58,7 @@ extension OrgThreadModel {
             return next
         case .edit(.acknowledge):
             t.closed = .init(how: "acked", at: at, by: "human")
+            t.changedAt = at
             t.updatedAt = at
             t.shown = false
             t.counted = false

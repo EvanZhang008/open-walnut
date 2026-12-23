@@ -1,11 +1,11 @@
 import XCTest
 
-/// A Threads list that never jumps (experiment threads_feed_stable, 2026-12-06, the user: new ones
-/// go at the bottom, the ones on his screen stay where they are, a red dot for what waits). Each
-/// group is drawn in the order its cards entered it (the server's `entered`), never by their newest
-/// change; a card entering where it would push what he sees waits behind one plain red dot until he
-/// taps it; a card entering above what he sees lands with the screen held still, and a card for him
-/// there gets one dot at the list's top that takes him to it.
+/// A Threads list newest first that never jumps (experiment threads_feed_stable, 2026-12-06, the user:
+/// the ones on his screen stay where they are, a red dot for what waits; 2026-12-23: newest to
+/// oldest). Each group is ordered by when its cards last had new content (the server's `changedAt`),
+/// never by another change; a card entering where it would push what he sees waits behind one plain
+/// red dot until he taps it; a card entering above what he sees lands with the screen held still,
+/// and a card for him there gets one dot at the list's top that takes him to it.
 ///
 /// Paired to `ChatPlaceFixtureServer` (a loopback server this runner hosts: no Walnut, nobody's data).
 final class ThreadsFeedStableUITests: XCTestCase {
@@ -22,8 +22,8 @@ final class ThreadsFeedStableUITests: XCTestCase {
     private static let needsHim = "th-f0000a09"
     private static let working = "th-f0000a05"
 
-    /// One clock for the whole run: a card's `entered.at` never changes between reads, as the server's
-    /// never does while the card stays in its group (src/core/org/thread-entered.ts).
+    /// One clock for the whole run: a card's `changedAt` never changes between reads, as the server's
+    /// never does while it has nothing new.
     private static let base = Date()
     private static func iso(_ minutesAgo: Double) -> String {
         let f = ISO8601DateFormatter()
@@ -39,32 +39,32 @@ final class ThreadsFeedStableUITests: XCTestCase {
         func has(_ id: String) -> Bool { lock.lock(); defer { lock.unlock() }; return added.contains(id) }
     }
 
-    private func answered(_ id: String, _ title: String, entered: Double, updated: Double) -> [String: Any] {
+    private func answered(_ id: String, _ title: String, changed: Double, updated: Double, words: String = "settled") -> [String: Any] {
         ["id": id, "title": title, "state": "answered",
-         "messages": [["id": "tm-\(id.dropFirst(3))aa", "at": Self.iso(entered + 1), "text": "What about \(title.lowercased())?", "via": "chat",
-                       "answer": ["text": "\(title): settled.", "at": Self.iso(entered)]]],
-         "entered": ["group": "read", "at": Self.iso(entered)],
-         "createdAt": Self.iso(entered + 1), "updatedAt": Self.iso(updated), "shown": true, "counted": true]
+         "messages": [["id": "tm-\(id.dropFirst(3))aa", "at": Self.iso(changed + 1), "text": "What about \(title.lowercased())?", "via": "chat",
+                       "answer": ["text": "\(title): \(words).", "at": Self.iso(changed)]]],
+         "changedAt": Self.iso(changed),
+         "createdAt": Self.iso(changed + 1), "updatedAt": Self.iso(updated), "shown": true, "counted": true]
     }
 
     private func threads() -> [[String: Any]] {
-        // The first entered first, though the second changed last (the switch off draws the shed roof
-        // first): entry order, not newest change.
-        var out = [answered(Self.first, "Gate hinge", entered: 50, updated: 30),
-                   answered(Self.second, "Shed roof", entered: 40, updated: 5)]
-        if state.has(Self.entering) { out.append(answered(Self.entering, "Fence paint", entered: 0, updated: 0)) }
+        // The first has the newest words, though the second was written to last (his Acknowledge, a rename).
+        var out = [answered(Self.second, "Shed roof", changed: state.has(Self.second) ? -1 : 40, updated: 5,
+                            words: state.has(Self.second) ? "settled again" : "settled"),
+                   answered(Self.first, "Gate hinge", changed: 30, updated: 30)]
+        if state.has(Self.entering) { out.append(answered(Self.entering, "Fence paint", changed: 0, updated: 0)) }
         if state.has(Self.needsHim) {
             out.append(["id": Self.needsHim, "title": "Tile colour", "state": "needs",
                         "reply": "Grey or sand for the patio tiles?",
                         "messages": [["id": "tm-f0000a09aa", "at": Self.iso(1), "text": "Which tile colour?", "via": "chat",
                                       "answer": ["text": "Grey or sand for the patio tiles?", "at": Self.iso(0)]]],
                         "options": [["id": "grey", "label": "Grey"], ["id": "sand", "label": "Sand"]],
-                        "entered": ["group": "needs", "at": Self.iso(0)],
+                        "changedAt": Self.iso(0),
                         "createdAt": Self.iso(1), "updatedAt": Self.iso(0), "shown": true, "counted": true])
         }
         out.append(["id": Self.working, "title": "Garden lights", "state": "working",
                     "messages": [["id": "tm-f0000a05aa", "at": Self.iso(20), "text": "Order the garden lights.", "via": "chat"]],
-                    "entered": ["group": "working", "at": Self.iso(20)],
+                    "changedAt": Self.iso(20),
                     "createdAt": Self.iso(20), "updatedAt": Self.iso(20), "shown": false])
         return out
     }
@@ -176,7 +176,7 @@ final class ThreadsFeedStableUITests: XCTestCase {
         return rest
     }
 
-    func testAGroupKeepsItsEntryOrderAndANewCardWaitsBehindADotUntilHeTapsIt() throws {
+    func testAGroupIsNewestFirstAndANewCardWaitsBehindADotUntilHeTapsIt() throws {
         try startFixture()
         let app = try launchPaired()
         self.app = app
@@ -184,46 +184,43 @@ final class ThreadsFeedStableUITests: XCTestCase {
         XCTAssertTrue(poll { (try? self.moment()).map { m in
             guard let a = m.top(Self.first), let b = m.top(Self.second) else { return false }
             return a < b
-        } == true }, "To review is not in the order its cards entered it (the gate hinge first)")
-        shot(app, "1-entry-order")
+        } == true }, "the card with the newest words (the gate hinge) is not first")
 
-        // He reads on to the end of the list: the shed roof's foot in view, Working's head under it.
-        let working = app.descendants(matching: .any)["org.threads.fold.working"].firstMatch
-        // In sight means above the composer, which floats over the list's foot.
-        let composer = app.descendants(matching: .any)["chat.composer"].firstMatch
-        let band = { () -> ClosedRange<CGFloat> in
-            let list = listBand(app)
-            let top = composer.exists ? min(list.upperBound, composer.frame.minY - boxClearance) : list.upperBound
-            return list.lowerBound...max(list.lowerBound + 1, top)
-        }
-        XCTAssertTrue(scrollList(app, working, band: band) { distanceIntoBand($0, band()) }, "Working's head is not in sight under the cards")
+        // The group's head in view, its first card under it: where a new card's place is.
+        let head = app.descendants(matching: .any)["org.threads.group.read"].firstMatch
+        XCTAssertTrue(scrollList(app, head, band: { listBand(app) }) { distanceIntoBand($0, listBand(app)) }, "the group's head is not in sight")
+        let before = try XCTUnwrap(settledTop(Self.first), "the gate hinge never came to rest")
+        shot(app, "1-newest-first")
 
-        // A card enters To review last: its place is in view with Working's head below it, so it waits.
         state.add(Self.entering)
         let dot = app.descendants(matching: .any)["org.threads.feedDot"].firstMatch
         XCTAssertTrue(tellUntil { dot.exists }, "no dot where the new card waits")
         let rest = try moment()
-        XCTAssertFalse(rest.has("org.thread.\(Self.entering)"), "the new card pushed in under what he sees")
+        XCTAssertFalse(rest.has("org.thread.\(Self.entering)"), "the new card pushed in over what he sees")
         let numbers = rest.label("org.threads.group.read").split { !$0.isNumber }
         XCTAssertEqual(numbers, ["3"], "the head does not count the waiting card: \(rest.label("org.threads.group.read"))")
         XCTAssertEqual(dot.label, "Show new card")
-        let before = try XCTUnwrap(rest.top(Self.second))
-        let headBefore = try XCTUnwrap(rest.frame("org.threads.fold.working")).minY
+        XCTAssertEqual(try XCTUnwrap(rest.top(Self.first)), before, accuracy: 1, "the card he sees moved while the new one waits")
         shot(app, "2-dot-waiting")
 
         dot.tap()
         XCTAssertTrue(poll { (try? self.moment()).map { m in
-            guard let b = m.top(Self.second), let c = m.top(Self.entering) else { return false }
-            return c > b
-        } == true }, "his tap did not land the card after the shed roof")
-        let after = try moment()
-        XCTAssertEqual(try XCTUnwrap(after.top(Self.second)), before, accuracy: 1, "the cards he sees moved as it landed")
-        XCTAssertFalse(after.has("org.threads.feedDot"), "the dot stayed after it landed")
-        // It landed in its place: Working's head moved down by the new card, nothing above it moved.
-        let landed = try XCTUnwrap(after.frame("org.thread.\(Self.entering)"))
-        let headAfter = try XCTUnwrap(after.frame("org.threads.fold.working")).minY
-        XCTAssertEqual(headAfter - headBefore, landed.height + 12, accuracy: 2, "Working's head did not make room for the card exactly")
+            guard let a = m.top(Self.first), let c = m.top(Self.entering) else { return false }
+            return c < a
+        } == true }, "his tap did not land the card at the top of its group")
+        XCTAssertFalse(try moment().has("org.threads.feedDot"), "the dot stayed after it landed")
         shot(app, "3-landed")
+
+        // New words on a card he sees: it stays where it is (he may be typing in it), with no dot.
+        let last = app.descendants(matching: .any)["org.thread.\(Self.second)"].firstMatch
+        XCTAssertTrue(scrollList(app, last, band: { listBand(app) }) { distanceIntoBand($0, listBand(app)) }, "the shed roof is not in sight")
+        let held = try XCTUnwrap(settledTop(Self.second), "the shed roof never came to rest")
+        state.add(Self.second)
+        XCTAssertTrue(tellUntil { last.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "settled again")).firstMatch.exists },
+                      "the new words did not come")
+        XCTAssertEqual(try XCTUnwrap(settledTop(Self.second)), held, accuracy: 1, "the card he reads moved as its new words came")
+        XCTAssertFalse(try moment().has("org.threads.feedDot"), "a card he already had waits behind a dot")
+        shot(app, "4-new-words-in-place")
     }
 
     func testACardEnteringAboveWhatHeSeesKeepsTheScreenStillAndTheTopDotTakesHimToIt() throws {

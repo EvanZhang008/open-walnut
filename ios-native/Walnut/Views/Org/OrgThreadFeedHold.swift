@@ -17,6 +17,9 @@ final class OrgThreadFeedHold {
 
     /// The order this visit drew each section in (`keptOrder`), waiting cards included.
     private var kept: [String: [String]] = [:]
+    /// What each card was placed by (`OrgThreadFeed.placeKey`): new content makes it enter its group
+    /// again, once he does not see it (he may be reading it, or typing in it).
+    private var placed: [String: String] = [:]
     /// What the last live draw drew in each open section; nil before the first one he sees (the
     /// cards hidden, the phone's own copy before a read: nothing waits on the first draw).
     private var drawn: [String: Set<String>]?
@@ -106,7 +109,18 @@ final class OrgThreadFeedHold {
         if let focus { free.insert(focus) }
         readView()
         var out: [String: [OrgThread]] = [:]
-        for (key, list) in lists { out[key] = OrgThreadFeed.keptOrder(list, drawn: kept[key]) }
+        var now: [String: String] = [:]
+        var stays: Set<String> = []
+        for t in lists.flatMap(\.cards) {
+            let key = OrgThreadFeed.placeKey(t)
+            if let was = placed[t.id], was != key, inView(t.id) { now[t.id] = was; stays.insert(t.id) } else { now[t.id] = key }
+        }
+        for (key, list) in lists {
+            out[key] = OrgThreadFeed.keptOrder(list, drawn: kept[key]?.map { placed[$0] ?? $0 }, key: { now[$0.id] ?? $0.id }, held: stays)
+        }
+        let again = Set(now.filter { placed[$0.key] != nil && placed[$0.key] != $0.value }.keys)
+        drawn = drawn?.mapValues { $0.subtracting(again) }
+        placed = now
         kept = out.mapValues { $0.map(\.id) }
         sectionOrder = order ?? lists.map(\.key)
         self.open = open
@@ -175,6 +189,12 @@ final class OrgThreadFeedHold {
             }
         }
         return (waiting, landed)
+    }
+
+    /// He sees some of card `id`.
+    private func inView(_ id: String) -> Bool {
+        guard let view, let f = rows[id]?.frame else { return false }
+        return f.maxY > view.lowerBound + 1 && f.minY < view.upperBound - 1
     }
 
     /// A row he sees ends at or above `y` (web landingAt).

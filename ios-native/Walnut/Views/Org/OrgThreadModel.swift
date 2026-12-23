@@ -42,9 +42,6 @@ enum OrgThreadModel {
         var closed: [OrgThread] = []
         /// Closed a day ago or more: put away until he opens them.
         var archived: [OrgThread] = []
-        /// Each group by when its cards entered it (threads_feed_stable, `OrgThreadFeed`), not by
-        /// their newest change; Waiting / Snoozed then reads as one group.
-        var entry = false
         /// Waiting / Snoozed as one list drawn in the order this visit drew it (threads_feed_stable).
         var waitingFold: [OrgThread]? = nil
     }
@@ -300,15 +297,15 @@ enum OrgThreadModel {
     /// leaves the open cards for its own fold (`finished`); with only threads_close_settled on, it is
     /// drawn under Done (the web's drawnGroups). Off, as before.
     /// `shared`: `sharedAnswers(threads)` when the caller already has it (one draw works it out once).
-    static func sections(_ threads: [OrgThread], now: Date, doneKinds: OrgThreadDoneKind.Switches = .off, entry: Bool = false,
+    static func sections(_ threads: [OrgThread], now: Date, doneKinds: OrgThreadDoneKind.Switches = .off,
                          shared: Set<String>? = nil) -> Sections {
         OrgThreadsPerf.count(.sections)
         let shared = shared ?? sharedAnswers(threads)
+        let threads = OrgThreadFeed.newestFirst(threads)
         var s = Sections()
         // On his cards unless the server drew it in Working or Waiting (a thread of a task below
         // whose reply is on its way is sent shown, yet waits): those fold with the rest.
         let shown = threads.filter { inView($0, shared: shared, now: now, doneKinds: doneKinds) && !servedAway($0, now: now) }
-            .sorted { $0.updatedAt > $1.updatedAt }
         s.watching = watching(threads)
         s.open = shown
         if doneKinds.groupShown {
@@ -317,7 +314,6 @@ enum OrgThreadModel {
         }
         let shownIds = Set(shown.map(\.id))
         s.triage = threads.filter { !shownIds.contains($0.id) && !snoozedNow($0, now: now) && OrgThreadTriage.inPending($0, list: threads, now: now) }
-            .sorted { $0.updatedAt > $1.updatedAt }
         let triageIds = Set(s.triage.map(\.id))
         s.snoozed = threads.filter { !inView($0, shared: shared, now: now, doneKinds: doneKinds) && snoozedNow($0, now: now) }
             .sorted { ($0.snoozed?.until ?? "") < ($1.snoozed?.until ?? "") }
@@ -326,11 +322,10 @@ enum OrgThreadModel {
         s.known = rest.filter { group($0, inView: false, now: now) == .known }
         // A card the server keeps for him (`read`) that a stale `shown` left out folds nowhere: the next read lists it.
         s.waiting = rest.filter { let g = group($0, inView: false, now: now); return g != .working && g != .known && g != .read }
-        // Newest close first, and a closed row's time is its close (`shownAt`), so the list reads in order.
-        let closed = threads.filter { $0.closed != nil && !triageIds.contains($0.id) }.sorted { shownAt($0) > shownAt($1) }
+        let closed = threads.filter { $0.closed != nil && !triageIds.contains($0.id) }
         s.closed = closed.filter { !archivedNow($0, now: now) }
         s.archived = closed.filter { archivedNow($0, now: now) }
-        return entry ? inEntryOrder(s, now: now, doneKinds: doneKinds) : s
+        return s
     }
 
     /// The server shows him this card (web serverShows): a card that names its owner always; else one
@@ -338,27 +333,6 @@ enum OrgThreadModel {
     static func serverShows(_ t: OrgThread, doneKinds: OrgThreadDoneKind.Switches) -> Bool {
         if t.owner != nil { return true }
         return t.shown == true && !(doneKinds.counts && OrgThreadDoneKind.doneKind(t))
-    }
-
-    /// Every group of `s` by when its cards entered it (threads_feed_stable): the server's key, read
-    /// against the group the phone draws each card in (server groupThreads with `entry`, drawnGroups:
-    /// Done holds the finished kind when it has no fold of its own). Never by a newest change, so
-    /// new words never move a card. Pure.
-    static func inEntryOrder(_ s: Sections, now: Date, doneKinds: OrgThreadDoneKind.Switches) -> Sections {
-        var s = s
-        // Pending triage: by when each entered any group (web useThreadLists inEntryOrder(triage, null)).
-        s.triage = OrgThreadFeed.inEntryOrder(s.triage) { _ in nil }
-        let read: Set<String> = doneKinds.groupShown ? ["read"] : ["read", "finished"]
-        s.open = OrgThreadFeed.inEntryOrder(s.open) { group($0, inView: true, now: now) == .needs ? ["needs"] : read }
-        s.finished = OrgThreadFeed.inEntryOrder(s.finished) { _ in ["finished"] }
-        s.working = OrgThreadFeed.inEntryOrder(s.working) { _ in ["working"] }
-        s.waiting = OrgThreadFeed.inEntryOrder(s.waiting) { _ in ["waiting"] }
-        s.snoozed = OrgThreadFeed.inEntryOrder(s.snoozed) { _ in ["waiting"] }
-        s.known = OrgThreadFeed.inEntryOrder(s.known) { _ in ["known"] }
-        s.closed = OrgThreadFeed.inEntryOrder(s.closed) { _ in ["done"] }
-        s.archived = OrgThreadFeed.inEntryOrder(s.archived) { _ in ["archived"] }
-        s.entry = true
-        return s
     }
 
     // MARK: - Groups

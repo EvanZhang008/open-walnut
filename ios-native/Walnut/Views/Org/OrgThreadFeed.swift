@@ -1,52 +1,50 @@
 import CoreGraphics
 import Foundation
 
-/// A Threads list that never jumps (experiment `threads_feed_stable`, 2026-12-06, the user: new ones
-/// go at the bottom, the ones on his screen are anchors nothing pushes, a red dot for what waits).
-/// The phone's side of the web's `thread-groups.ts` `inEntryOrder`, `kept-order.ts` and
-/// `useFeedHold.ts` (`landingOf`, `placeIn`, the dots). Pure.
+/// The order of a Threads list, and how it never jumps (experiment `threads_feed_stable`, 2026-12-06,
+/// the user: the ones on his screen are anchors nothing pushes, a red dot for what waits). The
+/// phone's side of the web's `orderedForHim`, `kept-order.ts` and `useFeedHold.ts` (`landingOf`,
+/// `placeIn`, the dots). Pure.
 ///
-/// - Order: the server decides each card's group and when it entered it (`OrgThread.entered`); each
-///   group is drawn oldest entry first, ties by thread id. A card the phone draws in another group
-///   than its key's goes last there.
-/// - Within one visit a card that stays in its group keeps its place (`keptOrder`); only a card
-///   entering a group is placed by the key.
+/// - Order: every group newest first, by when a card's content last changed for him, as the server
+///   judges it (`OrgThread.changedAt`: words, answers, a close; never his Acknowledge) (2026-12-23).
+/// - Within one visit a card that stays in its group with no new content keeps its place
+///   (`keptOrder`), and so does one he sees; one entering a group is placed by the order, and one
+///   with new content out of his sight enters it again.
 /// - Where an entering card lands (R1 to R4, `landing`): it waits behind a red dot when its place is
 ///   in view with something he sees below it, else it lands at once.
 enum OrgThreadFeed {
     static let flagID = "threads_feed_stable"
 
-    /// The key of a card with no entry for the group it is drawn in: after every served entry.
-    static let last = "\u{FFFF}"
+    /// When card `t` last had something new for him; an older server does not say, so the phone reads it off the card.
+    static func changed(_ t: OrgThread) -> String { t.changedAt ?? max(OrgAckStay.changedAt(t), t.closed?.at ?? "") }
 
-    /// `list` by when each card entered the group it is drawn in: its key when `entered.group` is one
-    /// of `groupOf` (that group's server ids; nil: any group, Pending triage), else last; ties by
-    /// thread id, ascending, compared by UTF-16 code unit as JavaScript does (server inEntryOrder). Pure.
-    static func inEntryOrder(_ list: [OrgThread], groupOf: (OrgThread) -> Set<String>?) -> [OrgThread] {
-        func key(_ t: OrgThread) -> String {
-            guard let e = t.entered else { return last }
-            if let groups = groupOf(t), !groups.contains(e.group) { return last }
-            return e.at
-        }
-        func less(_ a: String, _ b: String) -> Bool { a.utf16.lexicographicallyPrecedes(b.utf16) }
-        return list.map { ($0, key($0)) }
-            .sorted { a, b in a.1.utf16.elementsEqual(b.1.utf16) ? less(a.0.id, b.0.id) : less(a.1, b.1) }
-            .map(\.0)
+    /// What a card keeps its drawn place by: new content places it again (web placeKey).
+    static func placeKey(_ t: OrgThread) -> String { "\(t.id) \(changed(t))" }
+
+    /// `list` newest first; cards changed at one time stay as the server sent them (web orderedForHim). Pure.
+    static func newestFirst(_ list: [OrgThread]) -> [OrgThread] {
+        let dated: [(at: String, i: Int)] = list.enumerated().map { i, t in (at: changed(t), i: i) }
+        let order = dated.sorted { a, b in a.at == b.at ? a.i < b.i : a.at > b.at }
+        return order.map { list[$0.i] }
     }
 
     /// `list` (in the key's order) with the cards of `drawn` (the order this visit drew the section
     /// in) kept in that order, each card new to it after the nearest kept card before it in `list`
-    /// (first when none is) (web keptOrder). Pure.
-    static func keptOrder<T: Identifiable>(_ list: [T], drawn: [T.ID]?) -> [T] where T.ID == String {
+    /// (first when none is) (web keptOrder). `key`: what a card is kept by; `held`: the kept cards that
+    /// do not stand where the order has them now, so no new one is placed by them. Pure.
+    static func keptOrder<T: Identifiable>(_ list: [T], drawn: [String]?, key: (T) -> String = { $0.id }, held: Set<String> = []) -> [T] where T.ID == String {
         guard let drawn, !drawn.isEmpty else { return list }
+        var at: [String: Int] = [:]
+        for (i, k) in drawn.enumerated() where at[k] == nil { at[k] = i }
         var pos: [String: Int] = [:]
-        for (i, id) in drawn.enumerated() where pos[id] == nil { pos[id] = i }
+        for t in list { pos[t.id] = at[key(t)] }
         let kept = list.filter { pos[$0.id] != nil }.sorted { pos[$0.id]! < pos[$1.id]! }
         var after: [String: [T]] = [:]
         var first: [T] = []
         var lastKept: String?
         for t in list {
-            if pos[t.id] != nil { lastKept = t.id; continue }
+            if pos[t.id] != nil { if !held.contains(t.id) { lastKept = t.id }; continue }
             if let k = lastKept { after[k, default: []].append(t) } else { first.append(t) }
         }
         var out = first
