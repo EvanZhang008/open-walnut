@@ -10,7 +10,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
   KILL_FOREIGN_MAX, KILL_GUARD_SCRIPT, KILL_MAX, KILL_REFUSED, KILL_REFUSED_EXIT, KILL_SHIM_COMMANDS, STOP_TREE,
   dropGuardVars, dropKillGuard, killGuardEnv, killGuardNodeEnv, removeKillGuard, withoutGuardVars, WITHOUT_KILL_GUARD_SH, killGuardFiles, killGuardNodePreload, killGuardPython, killGuardScript, killGuardShellFile, writeKillGuard,
@@ -18,6 +18,7 @@ import {
 import { killBypassRefusal } from '../../src/core/hosts/host-exec-kill.js'
 import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-guard-hook.js'
 import { withoutSessionIdentity } from '../../src/providers/session-env.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 /** Above Linux's highest pid_max (4194304) and macOS's (99999): no process has one. */
 const PID0 = 90_000_000
@@ -45,6 +46,25 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(61), 1, P(61), 'walnut web'],
   [P(62), P(61), P(62), 'node its-child.js'],
   [P(50), 1, P(50), 'python3 proxy.py'],
+  // Orphans whose environment nobody can read, as macOS's own bash is: a script of my folder with its
+  // sleep; the same script started by the other task (its child says so), and under its shell; and
+  // inline code that only names my folder.
+  [P(70), 1, P(70), '/bin/bash /h/open-walnut/tasks/task-mine/queue.sh'],
+  [P(71), P(70), P(70), 'sleep 120'],
+  [P(72), 1, P(72), '/bin/bash /h/open-walnut/tasks/task-mine/tool.sh'],
+  [P(73), P(72), P(72), 'node work.js', 'other'],
+  [P(74), P(31), P(74), '/bin/bash /h/open-walnut/tasks/task-mine/tool.sh'],
+  [P(75), 1, P(75), 'python3 -c x="/h/open-walnut/tasks/task-mine/log";run()'],
+  [P(76), 1, P(76), '/bin/bash /h/open-walnut/tasks/task-mine-2/queue.sh'],
+  // The same script where it is no orphan: in the person's terminal, in tmux, below another task's script.
+  [P(80), 1, P(80), '/Applications/Terminal.app/Contents/MacOS/Terminal'],
+  [P(81), P(80), P(81), 'login -pf me'],
+  [P(82), P(81), P(82), '-bash'],
+  [P(83), P(82), P(83), 'bash /h/open-walnut/tasks/task-mine/x.sh'],
+  [P(84), 1, P(84), 'tmux'],
+  [P(85), P(84), P(85), '/bin/bash /h/open-walnut/tasks/task-mine/x.sh'],
+  [P(86), 1, P(86), '/bin/bash /h/open-walnut/tasks/task-other/run.sh'],
+  [P(87), P(86), P(86), '/bin/bash /h/open-walnut/tasks/task-mine/tool.sh'],
   ...Array.from({ length: 200 }, (_, i): [number, number, number, string] => [P(1000 + i), 1, P(1000 + i), `svc-${i}`]),
 ]
 const ALL = ROWS.map((r) => r[0])
@@ -69,7 +89,7 @@ beforeAll(() => {
   const pick = (file: string) => `wk_pick '${file}'`
   guard = path.join(root, KILL_GUARD_SCRIPT)
   fs.writeFileSync(guard, killGuardScript({ table: `cat '${table}'`, envOf: pick(env), argsOf: pick(args), ownerOf: pick(owner), ceilOf: 'true', send: 'echo SENT', quick: false, graceSeconds: 0 })
-    .replace('export wk_key\n', `export wk_key\nwk_pick() { wk_from=$1; shift; for wk_x; do grep "^$wk_x\\( \\|$\\)" "$wk_from"; done; }\n`))
+    .replace('export wk_key wk_id\n', `export wk_key wk_id\nwk_pick() { wk_from=$1; shift; for wk_x; do grep "^$wk_x\\( \\|$\\)" "$wk_from"; done; }\n`))
   shellFile = path.join(root, 'shell.sh')
   fs.writeFileSync(shellFile, killGuardShellFile(root, { send: 'echo SENT' }))
   // The incident's own ps (two columns in one -o) reads the made-up table too; any other program named kill prints.
@@ -178,6 +198,52 @@ describe('what a kill may reach', () => {
     expect(r.text).toContain(STOP_TREE)
   })
 
+  it('knows its own by the task\'s id, however its folder is spelled', async () => {
+    // Real processes, read and never signalled: each ends when its stdin closes.
+    const text = killGuardScript()
+    const lib = text.slice(text.indexOf('if [ -n "${WALNUT_TASK_DIR-}" ]'), text.indexOf('wk_log() {'))
+    const dir = path.join(root, 'open-walnut', 'tasks', 'T-1')
+    fs.mkdirSync(dir, { recursive: true })
+    const script = path.join(dir, 'queue.sh')
+    fs.writeFileSync(script, 'read line\n')
+    const node = [process.execPath, '-e', 'process.stdin.resume().on("end", () => process.exit())']
+    const cases: Array<[name: string, own: boolean, argv: string[], env: Record<string, string>]> = [
+      ['the same spelling', true, node, { WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-1' }],
+      ['another spelling', true, node, { WALNUT_TASK_DIR: '/local/home/me/.local/state/open-walnut/tasks/T-1' }],
+      ['its id', true, node, { WALNUT_TASK_ID: 'T-1' }],
+      ['its id, in a folder that names no task', true, node, { WALNUT_TASK_ID: 'T-1', WALNUT_TASK_DIR: '/tmp/shots' }],
+      ['another task', false, node, { WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2' }],
+      ['a longer id', false, node, { WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-12', WALNUT_TASK_ID: 'T-12' }],
+      ['a folder below another task', false, node, { WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-1/x' }],
+      ['another task that inherited its id', false, node, { WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2', WALNUT_TASK_ID: 'T-1' }],
+      ['another task that runs its script', false, ['/bin/sh', script], { WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2' }],
+      ['a script in its folder, where the environment can be read and names nobody', false, ['/bin/sh', script], {}],
+    ]
+    const kids = cases.map(([, , [cmd, ...args], env]) => spawn(cmd, args, { env: { PATH: guardedPath([]), ...env }, stdio: ['pipe', 'ignore', 'ignore'] }))
+    try {
+      await Promise.all(kids.map((k) => new Promise((ok, bad) => { k.once('spawn', ok); k.once('error', bad) })))
+      const r = spawnSync('/bin/sh', ['-c', `${lib}\nwk_env_of ${kids.map((k) => k.pid).join(' ')}`], { env: { PATH: guardedPath([]), WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-1' }, encoding: 'utf8' })
+      const own = new Set(r.stdout.trim().split('\n').map(Number))
+      const owner = spawnSync('/bin/sh', ['-c', `${lib}\nwk_owner_of ${kids.map((k) => k.pid).join(' ')}`], { env: { PATH: guardedPath([]) }, encoding: 'utf8' }).stdout
+      const inherited = cases.findIndex((c) => c[0] === 'another task that inherited its id')
+      expect(owner).toContain(`${kids[inherited].pid} T-2\n`)
+      expect(cases.filter((_, i) => own.has(kids[i].pid!)).map((c) => c[0]), r.stderr).toEqual(cases.filter((c) => c[1]).map((c) => c[0]))
+    } finally { for (const k of kids) k.stdin!.end() }
+  })
+  it('macOS: an orphaned script of its own folder is its own, unless anything says otherwise', () => {
+    const mac = path.join(root, 'mac.sh')
+    const text = fs.readFileSync(guard, 'utf8')
+    fs.writeFileSync(mac, text.replace('then wk_near=; else', 'then wk_near=1; else'))
+    const linux = path.join(root, 'linux.sh')
+    fs.writeFileSync(linux, text.replace('else wk_near=1; fi', 'else wk_near=; fi'))
+    const ask = (file: string, ...pids: number[]) => spawnSync('/bin/sh', [file, 'check', String(P(21)), '-TERM', '--', ...pids.map(String)], { env: taskEnv({ WALNUT_TASK_DIR: '/h/open-walnut/tasks/task-mine' }), encoding: 'utf8' }).status
+    expect(fs.readFileSync(mac, 'utf8')).not.toBe(text.replace('else wk_near=1; fi', 'else wk_near=; fi'))
+    for (const n of [70, 71]) expect(ask(mac, P(n)), `P(${n})`).toBe(0)
+    for (const n of [72, 73, 74, 75, 76, 80, 83, 85, 86, 87, 50, 32]) expect(ask(mac, P(n)), `P(${n})`).toBe(KILL_REFUSED_EXIT)
+    expect(ask(mac, P(70), P(50))).toBe(KILL_REFUSED_EXIT)
+    // Where every environment can be read, one that names nobody is nobody's.
+    for (const n of [70, 71, 72]) expect(ask(linux, P(n)), `linux P(${n})`).toBe(KILL_REFUSED_EXIT)
+  })
   it('takes a reason for a few processes of others, never for a server, an engine or many', () => {
     const reason = { WALNUT_KILL_REASON: 'the user asked to stop it' }
     expect(ask([String(P(50))], reason).code).toBe(0)
@@ -266,7 +332,7 @@ describe('however it is written', () => {
     fs.mkdirSync(pg, { recursive: true })
     // The guard's own PATH starts at /usr/bin: the made-up pgrep is a function in its place.
     const g = path.join(root, 'pg-guard.sh')
-    fs.writeFileSync(g, fs.readFileSync(guard, 'utf8').replace('export wk_key\n', 'export wk_key\npgrep() { echo "$WK_FOUND"; }\n').replaceAll('[ -d /proc/self ] && [ ! -d "/proc/$wk_p" ]', 'false'))
+    fs.writeFileSync(g, fs.readFileSync(guard, 'utf8').replace('export wk_key wk_id\n', 'export wk_key\npgrep() { echo "$WK_FOUND"; }\n').replaceAll('[ -d /proc/self ] && [ ! -d "/proc/$wk_p" ]', 'false'))
     const run = (cmd: string, found: string, ...a: string[]) => spawnSync('/bin/sh', [g, cmd, ...a], { env: taskEnv({ WK_FOUND: found }), encoding: 'utf8' })
     for (const cmd of ['pkill', 'killall']) {
       expect(run(cmd, `${P(22)}\n${P(32)}`, '-9', 'node').status, cmd).toBe(KILL_REFUSED_EXIT)

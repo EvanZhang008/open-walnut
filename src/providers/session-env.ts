@@ -49,6 +49,8 @@ export const WALNUT_SESSION_KEYS = [
   'WALNUT_TERMINAL_SESSION_ID',
   // A host_exec run's (host-exec-core.ts): a server started in one is not that run.
   'WALNUT_HOST_EXEC_JOB',
+  // A setup script's or a tool's own word for its task (workspaces/scripts.ts): the same.
+  'WALNUT_TASK_ID',
 ] as const
 
 /**

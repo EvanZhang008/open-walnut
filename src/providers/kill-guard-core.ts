@@ -151,8 +151,9 @@ END {
     else if (mine(q)) print "M", q
     else {
       print "U", q
-      p = pp[q]
-      for (i = 0; i < 300 && p > 1 && (p in pp) && !(p in keep) && cm[p] !~ stop; i++) { print "A", q, p; p = pp[p] }
+      p = pp[q]; last = q
+      for (i = 0; i < 300 && p > 1 && (p in pp) && !(p in keep) && cm[p] !~ stop; i++) { print "A", q, p; last = p; p = pp[p] }
+      if (p <= 1) print "O", q, last
       # And the leader of its group, which started it or was started with it.
       if (pg[q] != q && (pg[q] in pp) && !(pg[q] in keep)) print "A", q, pg[q]
       near = 0
@@ -192,29 +193,59 @@ if [ -n "\${WALNUT_TASK_DIR-}" ]; then wk_key="WALNUT_TASK_DIR=$WALNUT_TASK_DIR"
 elif [ -n "\${WALNUT_SESSION_ID-}" ]; then wk_key="WALNUT_SESSION_ID=$WALNUT_SESSION_ID"
 elif [ -n "\${WALNUT_HOST_EXEC_JOB-}" ]; then wk_key="WALNUT_HOST_EXEC_JOB=$WALNUT_HOST_EXEC_JOB"
 else wk_key=; fi
-export wk_key
+# A task has one id and more than one spelling of its folder: /home and /local/home, a container's
+# mount, a tool that names it by id. All of them are this task.
+wk_id=
+case "\${WALNUT_TASK_DIR-}" in */open-walnut/tasks/*) wk_id=\${WALNUT_TASK_DIR%/}; wk_id=\${wk_id##*/} ;; esac
+case "$wk_id" in *[!A-Za-z0-9_-]*) wk_id= ;; esac
+export wk_key wk_id
 # macOS hides the environment of its own programs (bash, sleep): there what runs in the same group,
 # or right below one, speaks for it.
 if [ -r /proc/self/environ ]; then wk_near=; else wk_near=1; fi
 export wk_near
 wk_cli=\${CLAUDE_PID-}; case "$wk_cli" in *[!0-9]*) wk_cli= ;; esac
 wk_real_kill() { if [ -x /bin/kill ]; then /bin/kill "$@"; else /usr/bin/kill "$@"; fi; }
+# The folder names the task; the id alone counts only where no folder does, for a server passes an
+# id it inherited on to what it starts for others.
 wk_env_of() {
   [ -n "$wk_key" ] && [ $# -gt 0 ] || return 0
   if [ -r /proc/self/environ ]; then
     # In portions: one grep reads them all (its -z: the variables end in a NUL).
-    (cd /proc && for wk_p; do printf '%s\\n' "$wk_p/environ"; done | xargs grep -lzxF -e "$wk_key" 2>/dev/null | sed 's|/.*||')
+    wk_re=$(printf %s "$wk_key" | sed 's/[][\\.*^$+?(){}|]/\\\\&/g')
+    [ -z "$wk_id" ] || wk_re="$wk_re|WALNUT_TASK_DIR=.*/open-walnut/tasks/$wk_id/?"
+    wk_hit=$(cd /proc && for wk_p; do printf '%s\\n' "$wk_p/environ"; done | xargs grep -lzxE -e "$wk_re" 2>/dev/null | sed 's|/.*||')
+    [ -z "$wk_hit" ] || printf '%s\\n' "$wk_hit"
+    [ -n "$wk_id" ] || return 0
+    [ -n "$wk_hit" ] && [ "$(printf '%s\\n' "$wk_hit" | wc -l)" -ge $# ] && return 0
+    (cd /proc && for wk_p; do printf '%s\\n' "$wk_p/environ"; done | xargs grep -lzxF -e "WALNUT_TASK_ID=$wk_id" 2>/dev/null | xargs grep -LzxE -e 'WALNUT_TASK_DIR=.*/open-walnut/tasks/.*' /dev/null 2>/dev/null | sed -n 's|/environ$||p')
   else
-    ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ if (index($0 " ", " " ENVIRON["wk_key"] " ")) print $1 }'
+    ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ s = $0 " "; id = ENVIRON["wk_id"]; own = 0 }
+      index(s, " " ENVIRON["wk_key"] " ") { own = 1 }
+      !own && id != "" {
+        if (match(s, / WALNUT_TASK_DIR=[^ ]*\\/open-walnut\\/tasks\\/[^ ]*/)) { v = substr(s, RSTART, RLENGTH); sub(/\\/$/, "", v); sub(/.*\\/open-walnut\\/tasks\\//, "", v); own = v == id }
+        else own = index(s, " WALNUT_TASK_ID=" id " ")
+      }
+      own { print $1 }'
   fi
 }
+# Whose each is, by the same order: the folder of a task, then the id, then any other folder.
 wk_owner_of() {
   [ $# -gt 0 ] || return 0
   if [ -r /proc/self/environ ]; then
-    for wk_p; do tr '\\0' '\\n' 2>/dev/null < "/proc/$wk_p/environ" | awk -v p="$wk_p" '/^WALNUT_TASK_DIR=./ { sub(/.*\\//, ""); print p, $0; exit }'; done 2>/dev/null
+    for wk_p; do tr '\\0' '\\n' 2>/dev/null < "/proc/$wk_p/environ" | awk -v p="$wk_p" '/^WALNUT_TASK_DIR=./ { d = $0 } /^WALNUT_TASK_ID=./ { i = $0 }
+      END { v = i == "" || d ~ /\\/open-walnut\\/tasks\\// ? d : i; sub(/\\/$/, "", v); sub(/.*[\\/=]/, "", v); if (v != "") print p, v }'; done 2>/dev/null
   else
-    ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ p = $1; if (match($0, / WALNUT_TASK_DIR=[^ ]+/)) { v = substr($0, RSTART, RLENGTH); sub(/.*\\//, "", v); print p, v } }'
+    ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ d = ""; i = "" }
+      match($0, / WALNUT_TASK_DIR=[^ ]+/) { d = substr($0, RSTART, RLENGTH) } match($0, / WALNUT_TASK_ID=[^ ]+/) { i = substr($0, RSTART, RLENGTH) }
+      { v = i == "" || d ~ /\\/open-walnut\\/tasks\\// ? d : i; sub(/\\/$/, "", v); sub(/.*[\\/=]/, "", v); if (v != "") print $1, v }'
   fi
+}
+# Of these, what runs a script or a program in this task's folder; inline code that names it does not.
+wk_script_of() {
+  [ -n "$wk_id" ] && [ $# -gt 0 ] || return 0
+  ${o.argsOf} "$@" | awk 'BEGIN { d = "/open-walnut/tasks/" ENVIRON["wk_id"] "/" }
+    { b = $2; sub(/^-/, "", b); sub(/.*\\//, "", b) }
+    $2 ~ /^\\// && index($2, d) || b ~ /^((ba|z|da|k)?sh|node|bun|python[0-9.]*|perl|ruby)$/ && $3 ~ /^\\// && index($3, d) { print $1 }'
 }
 wk_ceil_of() {
   [ -r /proc/self/environ ] || return 0
@@ -225,15 +256,16 @@ wk_ceil_of() {
 }
 wk_args_of() { [ $# -gt 0 ] || return 0; ps -ww -o pid= -o args= -p "$(IFS=,; echo "$*")" 2>/dev/null; }
 wk_log() {
-  # verdict and counts only, for the refusal rate: never a command's text.
+  # Verdict, counts and, of a refusal, the programs' names and their tasks, to tell a wrong refusal
+  # from a right one: never a command's text.
   wk_f=\${0%/*}/log
   case "$0" in */${KILL_GUARD_DIRNAME}/*) ;; *) return 0 ;; esac
   [ "$(wc -c < "$wk_f" 2>/dev/null || echo 0)" -gt 1000000 ] && mv -f "$wk_f" "$wk_f.1"
-  printf '%s %s %s %s %s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$wk_mode" "$1" "\${2:-0}" "\${wk_key##*/}" >> "$wk_f"
+  printf '%s %s %s %s %s%s\\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$wk_mode" "$1" "\${2:-0}" "\${wk_key##*/}" "\${3:+ $3}" >> "$wk_f"
 } 2>/dev/null
 wk_how="To stop something this task started, with everything below it: ${STOP_TREE} <its pid> (-n only lists it)."
 wk_refuse() {
-  wk_log "refused:$1" "$2"
+  wk_log "refused:$1" "$2" "\${4-}"
   # An agent that hides kill's errors (2>/dev/null) still has to read why nothing happened.
   if [ /dev/stderr -ef /dev/null ]; then printf '%s\\n' "${KILL_REFUSED}$3 Nothing was signalled. $wk_how"
   else printf '%s\\n' "${KILL_REFUSED}$3 Nothing was signalled. $wk_how" >&2; fi
@@ -286,10 +318,23 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
     wk_env=$(${o.envOf} $(printf '%s\\n' "$wk_out" | awk '$1 == "U" && !s[$2]++ { print $2 } ($1 == "A" || $1 == "G" && ENVIRON["wk_near"]) && !s[$3]++ { print $3 }'))
     export wk_env
     wk_mine=" $(printf '%s\\n' "$wk_out" | awk 'BEGIN { n = split(ENVIRON["wk_env"], l, /[ \\n]+/); for (i = 1; i <= n; i++) h[l[i]] = 1 } $1 == "U" && ($2 in h) { print $2 } ($1 == "A" || $1 == "G" && ENVIRON["wk_near"]) && ($3 in h) { print $2 }' | tr '\\n' ' ')"
-    wk_foreign=
-    for wk_p in $wk_u; do
-      case "$wk_mine" in *" $wk_p "*) ;; *) wk_foreign="$wk_foreign $wk_p" ;; esac
-    done
+    wk_split() { wk_foreign=; for wk_p in $wk_u; do case "$wk_mine" in *" $wk_p "*) ;; *) wk_foreign="$wk_foreign $wk_p" ;; esac; done; }
+    wk_split
+    if [ -n "$wk_foreign" ] && [ -n "$wk_near" ] && [ -n "$wk_id" ]; then
+      # An orphaned bash of macOS hides whose it is: a script in this task's folder says so for itself
+      # and what is below it, when it is the orphan (init's own child, never below a terminal or another
+      # script), unless anything beside, above or below names another task.
+      wk_script=$(wk_script_of $(printf '%s\\n' "$wk_out" | awk '$1 == "O" { print $3 }' | sort -u))
+      if [ -n "$wk_script" ]; then
+        wk_other=$(${o.ownerOf} $(printf '%s\\n' "$wk_out" | awk '$1 == "O" { print $2 } $1 == "A" || $1 == "G" { print $3 }' | sort -u) | awk '$2 != ENVIRON["wk_id"] { print $1 }')
+        export wk_script wk_other
+        wk_mine="$wk_mine$(printf '%s\\n' "$wk_out" | awk 'BEGIN { n = split(ENVIRON["wk_script"], l, /[ \\n]+/); for (i = 1; i <= n; i++) s[l[i]] = 1; n = split(ENVIRON["wk_other"], l, /[ \\n]+/); for (i = 1; i <= n; i++) x[l[i]] = 1 }
+          $1 == "O" { if ($3 in s) y[$2] = 1; if ($2 in x) no[$2] = 1 }
+          ($1 == "A" || $1 == "G") && ($3 in x) { no[$2] = 1 }
+          END { for (q in y) if (!(q in no)) printf "%s ", q }') "
+        wk_split
+      fi
+    fi
     wk_args=$(${o.argsOf} $wk_u)
     wk_bad=$(printf '%s\\n' "$wk_args" | wk_never_of)
     [ -z "$wk_bad" ] || wk_refuse protected "$wk_n" "pid \${wk_bad% } is a Walnut server or an engine's session, which only Walnut stops."
@@ -303,7 +348,8 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
       if [ -n "$wk_named" ] && [ "\${#${KILL_REASON_ENV}}" -ge 10 ] && [ $wk_c -le ${KILL_FOREIGN_MAX} ]; then wk_log "reason" $wk_c
       else
         [ -z "$wk_tasks" ] || wk_first="\${wk_first%;}; started by task \${wk_tasks% }"
-        wk_refuse foreign $wk_c "$wk_c of its $wk_n processes were not started by this task (\${wk_first%;}): finding a process by its name does not make it yours. Only when the user asked for exactly this, name why on the line, with the id of the task that started it: ${KILL_REASON_ENV}='<why, 10+ characters>' kill <pid> (at most ${KILL_FOREIGN_MAX})."
+        wk_what=$(printf '%s\\n' "$wk_args" | awk -v l="$wk_foreign " 'index(l, " " $1 " ") && n++ < 3 { sub(/.*\\//, "", $2); printf "%s,", $2 }')
+        wk_refuse foreign $wk_c "$wk_c of its $wk_n processes were not started by this task (\${wk_first%;}): finding a process by its name does not make it yours. Only when the user asked for exactly this, name why on the line, with the id of the task that started it: ${KILL_REASON_ENV}='<why, 10+ characters>' kill <pid> (at most ${KILL_FOREIGN_MAX})." "of=$(printf %s "\${wk_tasks:-none}" | sed 's/ $//' | tr ' ' ,) ran=\${wk_what%,}"
       fi
     fi
   fi
