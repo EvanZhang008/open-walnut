@@ -24,7 +24,7 @@
  */
 import { askClarityRefusal, type CardShown, type ChoiceShape } from './ask-clarity.js';
 import { asksOnlyToClose, CLOSE_ASK_RULE, closeRuleReadsPast, HIS_WORDS_WAY, namesOtherThing } from './close-only-ask.js';
-import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
+import type { LetterLang } from '../human-inbox/walnut-letters/language-types.js';
 import { USER_KIND_LEAD_WORDS } from '../human-inbox/walnut-letters/thread-words.js';
 
 export const USER_KINDS = [

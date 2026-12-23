@@ -30,43 +30,8 @@ import { interruptedByShutdown } from '../server-stopping.js';
 import { copyNow, earlierPiece } from './move-resume.js';
 import { packAgainstTarget, setUpFrom } from './target-base.js';
 import { ownFiles } from './own-files.js';
-
-export interface WorkPiece {
-  kind: 'repo' | 'files' | 'checkout';
-  /** On the source host. */
-  source: string;
-  /** Under the task directory on the target ('' = the task directory itself). */
-  rel: string;
-}
-
-export interface MovedPiece {
-  kind: WorkPiece['kind'];
-  source: string;
-  dest: string;
-  /** Set up on the target by its daemon; false = the new session follows `steps`. */
-  applied: boolean;
-  branch?: string | null;
-  head?: string | null;
-  /** Commits that rode in the bundle. */
-  commits?: number;
-  /** Uncommitted tracked changes rode (a patch). */
-  changes?: boolean;
-  untracked?: number;
-  /** Files of a shared checkout that are not this task's and stayed. */
-  leftOut?: { count: number; sample: string[] };
-  bytes: number;
-  error?: string;
-  /** The new session's steps when the target did not set it up. */
-  steps?: string;
-  /** The source checkout's print when packed (transfer-pack-core.ts workPrint): with `head`, tells a rerun the pack is the same. */
-  print?: string;
-  /** Set up in the copy it left on the target (a move back), not in a new folder. */
-  into?: boolean;
-  /** `into`: the uncommitted files that copy still held from when the work left are kept in a git stash there. */
-  setAside?: boolean;
-  /** That copy was there but changed since the work left it: it stayed as it was, and the work went to `dest`. */
-  intoRefused?: { dest: string; why: string };
-}
+import type { WorkPiece, MovedPiece } from './carry-types.js';
+export type { WorkPiece, MovedPiece } from './carry-types.js';
 
 export interface MovedWork {
   /** The session's folder on the target. */

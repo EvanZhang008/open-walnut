@@ -18,7 +18,7 @@
  *
  * Browser-safe and pure. Additive fields only: an older build spreads them through untouched.
  */
-import type { ReadableVersion } from './thread-readable.js';
+import type { ReadableVersion } from './thread-message-types.js';
 import { exchangesOf, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf } from './thread-reply-view.js';
 import { REPLY_NAME } from './box-ref.js';

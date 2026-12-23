@@ -34,20 +34,10 @@ import { accountInfo, knownAccount } from '../lib/account.js';
 import { log } from '../logging/index.js';
 import { clause } from '../utils/format.js';
 import { readBattery as readSharedBattery } from './battery.js';
+import type { KeepAwakeConfig } from './keep-awake-types.js';
+export type { KeepAwakeConfig } from './keep-awake-types.js';
 
 const execFileAsync = promisify(execFileCb);
-
-export interface KeepAwakeConfig {
-  /** Master toggle. Default: false (advanced, opt-in). */
-  enabled?: boolean;
-  /** On battery power, release the hold at or below this charge. Default: 30. */
-  battery_floor_pct?: number;
-  /** Release the hold after this many minutes without internet. Default: 5. */
-  offline_grace_minutes?: number;
-  /** Keep holding this many minutes after the last running session ended, so
-   *  back-to-back turns don't flap the hold. Default: 5. */
-  linger_minutes?: number;
-}
 
 export const DEFAULT_BATTERY_FLOOR_PCT = 30;
 export const DEFAULT_OFFLINE_GRACE_MINUTES = 5;

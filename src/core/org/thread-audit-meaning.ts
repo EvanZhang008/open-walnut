@@ -17,6 +17,8 @@ import type { OrgThread } from './threads-model.js';
 import { cardText, clip, pairKey, pairSides, type RepeatSide } from './thread-audit-rules.js';
 import type { TreeThreads } from './thread-same-subject.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
+import type { MeaningProposal } from './thread-audit-types.js';
+export type { MeaningProposal } from './thread-audit-types.js';
 
 /** Cards one call reads, members of one group, and pairs one proposal makes. */
 export const MEANING_CARDS_MAX = 60;
@@ -30,9 +32,6 @@ export const MEANING_PAIRS_MAX = 20;
  */
 export const MEANING_READ_TOKENS = 6000;
 const TASK_TITLE_MAX = 60;
-
-/** The last proposal of a node: what its cards read as (`sig`), when, and the pairs it made (thread ids). */
-export interface MeaningProposal { sig: string; at: string; pairs: Array<[string, string]> }
 
 const updated = (t: OrgThread): number => Date.parse(t.updatedAt) || 0;
 

@@ -16,26 +16,14 @@
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import { heldThreadId, holdsHeld, liveHeld, openHeldThread, settleHeldThread, type HeldOutcome } from './held-thread-model.js';
+import type { ThreadLetter } from './thread-mark-types.js';
+export type { ThreadLetter } from './thread-mark-types.js';
 
 export const LETTER_THREAD_TITLE_MAX = 120;
 const ASK_MAX = 400;
 const REPLY_MAX = 2000;
 const TEXT_MAX = 16_000;
 const OPTIONS_MAX = 8;
-
-/** The letter a thread holds (OrgThread.letter). An older build keeps it unread (normalizeThread spreads unknown fields). */
-export interface ThreadLetter {
-  /** The letter's id (lt-...). */
-  id: string;
-  /** The task that sent it: its letter answer is found by it (web: openLetterFor). */
-  task: string;
-  /** The letter's buttons, as it had them when the thread opened. */
-  options: Array<{ id: string; label: string; description?: string; recommended?: true }>;
-  /** Closed by Walnut because the experiment went off: opened again when it comes back on. */
-  off?: true;
-  /** The letter ended (answered, settled, archived): the thread no longer holds it, whatever it asks later. */
-  done?: true;
-}
 
 /** The one thread id of a letter's thread. */
 export function letterThreadId(letterId: string): string {

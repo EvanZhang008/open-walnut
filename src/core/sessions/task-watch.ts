@@ -15,18 +15,7 @@
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { isAcpEngine } from '../agents/engine-registry.js';
-
-export interface TaskWatch {
-  /** The task whose session hears the answers. */
-  by: string;
-  by_name?: string;
-  every_ms: number;
-  set_at: string;
-  /** The last time the clock ran out (asked, or found nothing new). */
-  polled_at?: string;
-  /** Since when the watcher had no session to hear an answer (watch-guard/sources.ts). */
-  unheard_since?: string;
-}
+export type { TaskWatch } from './task-record-types.js';
 
 export const WATCH_MIN_MS = 10 * 60_000;
 export const WATCH_MAX_MS = 7 * 24 * 60 * 60_000;

@@ -10,7 +10,7 @@
  * every letter language, and fails on Walnut words written onto a letter from anywhere else.
  */
 import type { UserKind } from '../../org/user-kind.js';
-import type { ByLang } from './languages.js';
+import type { ByLang } from './language-types.js';
 
 /** A decision letter settled because its task completed with it unanswered. `when` is "YYYY-MM-DD HH:MM" (UTC) or absent. */
 export const COMPLETION_SETTLE_WORDS: ByLang<(title: string, when?: string) => string> = {

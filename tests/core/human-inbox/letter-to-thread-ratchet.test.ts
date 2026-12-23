@@ -22,7 +22,7 @@ const quoted = (s: string) => [...s.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).s
 
 describe('every letter type is routed', () => {
   it('the type union, the op and the store all list exactly the routed types', () => {
-    const union = /export type LetterType\s*=([^;]+);/.exec(read('src/core/human-inbox/types.ts'))?.[1] ?? ''
+    const union = /export type LetterType\s*=([^;]+);/.exec(read('src/core/human-inbox/letter-types.ts'))?.[1] ?? ''
     const op = /const LETTER_TYPE = z\.enum\(\[([^\]]+)\]\)/.exec(read('src/ops/human-inbox.ts'))?.[1] ?? ''
     const routed = Object.keys(LETTER_TYPE_ROUTES).sort()
     expect(quoted(union), 'a new LetterType: decide it in LETTER_TYPE_ROUTES (thread or letter, with why)').toEqual(routed)

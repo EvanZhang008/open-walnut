@@ -29,11 +29,12 @@
 import type { CardTag } from '../../lib/card-tag.js';
 import { stripTurnMarker } from '../../lib/turn-end-marker.js';
 import { cutEnd } from '../text-cut.js';
-import type { OrgThread, ThreadMessage } from './threads-model.js';
+import type { OrgThread } from './thread-types.js';
+import type { ThreadMessage } from './thread-message-types.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { asksAnswer, bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
 import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
-import type { StatusThreadLine } from '../sessions/status-thread-line.js';
+import type { StatusThreadLine } from '../sessions/status-thread-types.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
 export const REPLY_PART_MAX = THREAD_ANSWER_MAX;

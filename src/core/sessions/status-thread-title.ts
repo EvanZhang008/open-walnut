@@ -22,6 +22,8 @@ import { candidatesIn, subjectIndex, type SubjectIndex } from '../org/thread-sam
 import { markerRe } from './status-marker.js';
 import { walnutMayMerge } from '../org/thread-one-reply.js';
 import { hasHisMessage } from '../org/thread-agent-files.js';
+import type { MergeMark } from './status-thread-types.js';
+export type { MergeMark } from './status-thread-types.js';
 
 /** Held threads one question asks about at most. */
 export const MERGES_ASKED_MAX = 3;
@@ -29,8 +31,6 @@ const TITLE_SHOWN_MAX = 60;
 
 /** A listed thread holding a title, and the open thread it reads like; `own`: his question opened it (no merge is offered). */
 export interface HeldTitle { title: string; like: string; likeTitle: string }
-/** A merge the answer may make: its thread and the one it goes into, with each one's newest message when asked. */
-export interface MergeMark { id: string; into: string; upTo?: string; intoUpTo?: string }
 
 const clean = (s: string): string => {
   const t = s.replace(/\s+/g, ' ').trim();

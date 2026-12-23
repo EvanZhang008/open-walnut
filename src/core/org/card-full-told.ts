@@ -4,17 +4,8 @@
  * the count kept in memory and lost on each deploy). Written by Walnut alone, quietly: nothing he sees
  * changes, no change event. An older version keeps it unread (normalizeThread spreads unknown fields).
  */
-
-/**
- * How many tellings, the card signatures told (newest last), the gaps told in the model's words
- * (`gaps`, newest last; a record an older version wrote has none), and when the last one was.
- */
-export interface ThreadFullTold {
-  count: number;
-  sigs: string[];
-  gaps?: string[];
-  at: string;
-}
+import type { ThreadFullTold } from './thread-mark-types.js';
+export type { ThreadFullTold } from './thread-mark-types.js';
 
 /** A card's tellings count for this long after the last one (the window slides with each telling). */
 export const TOLD_WINDOW_MS = 24 * 3_600_000;

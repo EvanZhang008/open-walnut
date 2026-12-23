@@ -23,15 +23,12 @@
 import { log } from '../logging/index.js';
 import { setLoggedProblemTap } from '../logging/subsystem.js';
 import type { Task } from './types.js';
+import type { DeepReadonly } from './deep-readonly.js';
+export type { DeepReadonly } from './deep-readonly.js';
 
 /** A row's bound values in INSERT_COLS order (task-row-shadow.ts). */
 export type RowFingerprint = readonly unknown[];
 
-/** `T` with every array and object in it read only, nested too: what a frozen value is. */
-export type DeepReadonly<T> = T extends (...args: never[]) => unknown ? T
-  : T extends readonly (infer U)[] ? readonly DeepReadonly<U>[]
-  : T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
-  : T;
 /** A task object of the store's cache itself: frozen, top level and nested. Copy it to change it. */
 export type FrozenTask = DeepReadonly<Task>;
 

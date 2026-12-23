@@ -22,6 +22,8 @@ import { JOIN_CHECK_MS } from '../org/thread-view.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { markerRe } from './status-marker.js';
 import type { StatusThreadLine, ThreadLineState } from './status-threads.js';
+import type { JoinMark, StatusThreadSplit } from './status-thread-types.js';
+export type { JoinMark, StatusThreadSplit } from './status-thread-types.js';
 
 /** Messages one question asks about at most (one per thread, its first unchecked join). */
 export const JOINS_ASKED_MAX = 3;
@@ -32,10 +34,6 @@ const BEFORE_SHOWN_MAX = 60;
 
 /** The message of a listed thread the question asks about, with his message before it there. */
 export interface JoinedMessage { messageId: string; text: string; before: string }
-/** One message the question asked about: its thread, and that thread's newest message and his newest anywhere then. */
-export interface JoinMark { id: string; messageId: string; upTo?: string; hisAt?: string }
-/** A FOR_USER_THREAD_SPLIT line, its ref resolved. */
-export interface StatusThreadSplit extends JoinMark { title: string; state: ThreadLineState; progress?: string }
 
 const clean = (s: string, max: number): string => {
   const t = s.replace(/\s+/g, ' ').trim();

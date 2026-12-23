@@ -38,7 +38,8 @@
 // The value from the facts file, the model as types only: the page reads this rule by relative path,
 // and a value import of threads-model.ts would carry the whole server model into its bundle.
 import { HIDDEN_STATES } from './threads-model-facts.js';
-import type { OrgThread, ThreadPatch } from './threads-model.js';
+import type { OrgThread } from './thread-types.js';
+import type { ThreadPatch } from './thread-patch-types.js';
 import { bareHold } from './thread-answer-facts.js';
 
 export type ClosedBy = 'walnut' | 'him' | 'session' | 'gone';

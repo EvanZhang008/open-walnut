@@ -24,17 +24,8 @@
 import { askProjectFor } from '../sessions/ask-list.js';
 import { TRIAGE_AGENT_ID, TRIAGE_AGENT_NAME } from '../triage/types.js';
 import type { LetterRecord, LetterSender } from './types.js';
-
-export const LETTER_ORIGIN_KINDS = ['task', 'triage', 'session', 'walnut', 'plugin', 'script'] as const;
-export type LetterOriginKind = (typeof LETTER_ORIGIN_KINDS)[number];
-
-export interface LetterOrigin {
-  kind: LetterOriginKind;
-  /** What the user reads first: the task's or the run's name, "Walnut", the plugin's name. */
-  name: string;
-  /** The sending task, when one sent it (the surfaces link to it and show its live name). */
-  taskId?: string;
-}
+import type { LetterOrigin } from './letter-types.js';
+export { LETTER_ORIGIN_KINDS, type LetterOriginKind, type LetterOrigin } from './letter-types.js';
 
 /** The project an Inbox Triage run is filed under (bootstrap.ts TRIAGE_PROJECT). */
 const TRIAGE_PROJECT = askProjectFor({ id: TRIAGE_AGENT_ID, name: TRIAGE_AGENT_NAME });

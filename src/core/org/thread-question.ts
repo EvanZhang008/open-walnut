@@ -8,6 +8,8 @@
 import { parseCardAnswer } from '../user-status.js';
 import type { OrgThread, ThreadMessage, ThreadState } from './threads-model.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
+import type { ReplyTurn } from './thread-mark-types.js';
+export type { ReplyTurn } from './thread-mark-types.js';
 
 /** Words compared as he wrote them, case and spacing aside. */
 export const wordsKey = (s: string): string => s.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -126,30 +128,6 @@ export function ownQuestionOf(t: Pick<OrgThread, 'opener' | 'createdAt' | 'messa
 /** The states he does not see (thread-groups.ts folds them): his question there still waits for its answer. */
 const AWAITS_ANSWER: ReadonlySet<OrgThread['state']> = new Set(['new', 'working', 'pending']);
 
-/**
- * The reply ending a turn of session `sid` (reply-card.ts at the turn's end, reply-card-stop.ts at
- * its Stop hook): the messages of his it answers are the ones that session got after the last turn
- * that ended read its messages (`after`, reply-card.ts readBefore) and up to this turn's end
- * (`upTo`). With nothing known of an earlier turn, only the last REPLY_TURN_MS before `upTo` count.
- * `queued`: his messages in that window the turn never read, their lines still in the session's
- * queue when it ended (reply-queued.ts fenceTurn): never answered by this reply. `queuedAll`: more
- * of them than QUEUED_IDS_MAX, so none of his messages is answered by it (fenced whole, never a
- * list cut short: review 2026-12-05 round 2, R2-S1).
- */
-export interface ReplyTurn {
-  sid: string;
-  after?: string;
-  upTo: string;
-  /**
-   * A turn whose lines are its threads' words (one that opened them, threads_card_stream, or whose
-   * lines name threads with the reply as the card: turn-unpaired.ts unpairedOf): its text outside every
-   * part (lib/card-turn.ts turnTextOutsidePairs), handed in memory from its end to its answered check
-   * (reply-card.ts turnEndedWith). Never stored.
-   */
-  unpaired?: string;
-  queued?: readonly string[];
-  queuedAll?: true;
-}
 /** The most ids ReplyTurn.queued names (a stored join keeps it: thread-join-later.ts); past it, `queuedAll`. */
 export const QUEUED_IDS_MAX = 200;
 const REPLY_TURN_MS = 6 * 3600_000;

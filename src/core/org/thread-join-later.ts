@@ -15,26 +15,10 @@
  * This module is the part the model needs: the mark's shape and reader, and the refusal's payload.
  * Types only from the model, so the model can import it.
  */
-import { QUEUED_IDS_MAX, type ReplyTurn } from './thread-question.js';
+import { QUEUED_IDS_MAX } from './thread-question.js';
 import type { ThreadWriter } from './threads-model.js';
-
-/** On the moving thread: the join refused because `into` waited on his decision, made once it does not. */
-export interface ThreadJoinAfter {
-  /** The target, as the refused join named it (followed through later merges: threadIdNow). */
-  into: string;
-  /** When the join was first refused. */
-  at: string;
-  /** Who asked the join: the deferred merge is made as theirs, by the same rules. */
-  by: ThreadWriter;
-  /** The reply's turn that asked it, so his words of that turn read answered as in the reply's own join (thread-question.ts mergedState). */
-  turn?: ReplyTurn;
-  /**
-   * The node itself asked it (a refused join it made, thread-join-due.ts markJoinLater, or its decision's
-   * fold, thread-decision-fold.ts), with or without a reply turn: with threads_agent_files on, a mark with
-   * neither is given up (joinsDue `no_turn`; marks from before this field). An older release drops it on read.
-   */
-  asked?: true;
-}
+import type { ThreadJoinAfter } from './thread-mark-types.js';
+export type { ThreadJoinAfter } from './thread-mark-types.js';
 
 /** The join a refusal carries: the moving thread, its target, the writer and the turn. */
 export interface RefusedJoin extends Omit<ThreadJoinAfter, 'at'> { from: string }

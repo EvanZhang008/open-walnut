@@ -1,0 +1,43 @@
+/**
+ * What the settle and organize rules read beside the stored threads: the time, the linked tasks and
+ * what the node's view adds (thread-settle.ts, thread-ended.ts, organize/guards.ts).
+ */
+import type { Task } from '../types.js';
+import type { ViewThread } from './thread-view.js';
+
+export type EndedTask = Pick<Task, 'id' | 'phase'> & Partial<Pick<Task, 'completed_at' | 'updated_at' | 'org_role'>>;
+
+/** A linked task as the rule reads it: not complete, or asking him, keeps the thread. */
+export type SettleTask = EndedTask & Partial<Pick<Task, 'user_status'>>;
+/** What the node's view adds to a stored thread (threads-store.ts nodeView): a decision asked in a task, the node's own ask on it. */
+export type ThreadExtras = Pick<ViewThread, 'askedIn'> & { heldAsk?: unknown };
+
+export interface SettleOpts {
+  now: number;
+  /** The tasks by id: a listed task not complete, or asking him, keeps it open. Absent: not checked. */
+  tasks?: ReadonlyMap<string, SettleTask>;
+  /** Per thread id, what the node's view adds (nodeView): read with the stored thread. */
+  extras?: ReadonlyMap<string, ThreadExtras>;
+  awayMs?: number;
+  /**
+   * Only his messages up to this time count (the end of the turn being settled): a message he sent
+   * after it belongs to the next turn, which settles at its own end, after its reply joined it.
+   */
+  upTo?: string;
+  /**
+   * threads_reply_is_card in force (reply-is-card-switch.ts replyIsCardNow, read by the caller): only
+   * words typed in the chat's own composer count as typed in that chat (typedInChat).
+   */
+  replyIsCard?: boolean;
+}
+
+/** What the rules read beside the two files: the time, and what the node's view adds to its stored threads. */
+export interface GuardContext extends Pick<SettleOpts, 'now' | 'tasks'> {
+  extras?: ReadonlyMap<string, ThreadExtras>;
+  /**
+   * Threads whose messages this write takes out on purpose (a split back out of a merge): their own
+   * marks may be re-pointed by the store (a known mark through a message that left). Their messages'
+   * marks, and what he has not seen, are still held to rule 1.
+   */
+  reshaped?: ReadonlySet<string>;
+}

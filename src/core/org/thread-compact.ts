@@ -46,7 +46,7 @@
  * compactRefusalOf): the page hands in the boxes it drew, so a card's boxes are computed once per
  * draw. The entries that take a thread (compactDrawn, compactRefusal) work the boxes out themselves.
  */
-import type { ThreadWriter } from './threads-model.js';
+import type { ThreadWriter } from './thread-message-types.js';
 import { cardView, hasUnreadReply, type ViewThread } from './thread-view.js';
 import { boxesOfCard, boxesWithDecision, type BoxKind, type CardBox, type CardBoxes } from './thread-card-boxes.js';
 import { holdsHeld } from './held-marks.js';

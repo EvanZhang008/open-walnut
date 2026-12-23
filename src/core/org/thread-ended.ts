@@ -32,13 +32,14 @@ import { inAcknowledged } from './thread-known.js';
 import { summaryPointsElsewhere } from './thread-summary-content.js';
 import { ownResult } from './thread-words-over.js';
 import { answeredUpTo, heldOpen } from './thread-answer-facts.js';
+import type { EndedTask } from './thread-settle-types.js';
+export type { EndedTask } from './thread-settle-types.js';
 
 /** A task's work counts as ended this long after it completed. */
 export const ENDED_MS = 3 * 24 * 3600_000;
 /** A thread naming no task counts as ended after this long with nothing written on it. */
 export const QUIET_MS = 14 * 24 * 3600_000;
 
-export type EndedTask = Pick<Task, 'id' | 'phase'> & Partial<Pick<Task, 'completed_at' | 'updated_at' | 'org_role'>>;
 export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
 
 /**

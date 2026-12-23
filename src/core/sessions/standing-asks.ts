@@ -53,23 +53,8 @@ import { staysAside } from '../org/thread-held-ask.js';
 import { threadAskText } from '../org/thread-view.js';
 import { holdsDecisionId, shownAskId } from '../org/ask-id-words.js';
 import { askTakenOf } from '../org/ask-taken-report.js';
-
-export interface StandingAsk {
-  /** The task's own ask the note was about (ask-standing.ts placeKey); empty: a write the check refused. */
-  ask: string;
-  /** The place that keeps the decision. */
-  with: string;
-  at: string;
-  /** That place, followed until it stops asking: its node, its card (none: its status) and what it asked. */
-  node?: string;
-  threadId?: string;
-  said?: string;
-  /** The decision that place asked then (a card's id, a status ask's), and the key of its whole question: how it is known again in other words. */
-  decision?: string;
-  key?: string;
-  /** When the task was told that place stopped asking it: followed no more (the pair stays told). */
-  ended?: string;
-}
+import type { StandingAsk } from './task-record-types.js';
+export type { StandingAsk } from './task-record-types.js';
 
 /** At most this many model calls a pass: the rest wait for the next one. */
 export const JUDGED_PER_PASS = 4;

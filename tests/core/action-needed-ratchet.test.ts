@@ -85,7 +85,7 @@ describe('Action needed covers every kind of ask', () => {
     // placed here with where its item is made, or why it holds none. Found by its shape, so a new one fails.
     const KNOWN: Record<string, string> = {
       'src/core/approvals/types.ts': 'an approval: approvalItemsByTask (action-needed-facts.ts)',
-      'src/core/human-inbox/types.ts': 'a decision letter: letterItem (action-needed-facts.ts)',
+      'src/core/human-inbox/letter-types.ts': 'a decision letter: letterItem (action-needed-facts.ts)',
       'src/core/types.ts': "a session's pendingPermission: promptItem (action-needed-facts.ts)",
       'src/core/event-types.ts': 'event payloads, no store of their own',
     }

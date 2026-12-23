@@ -15,13 +15,8 @@ import { log } from '../../logging/index.js';
 import { statusDecision } from '../ask-decision.js';
 import { matterWords } from '../ask-matter.js';
 import { snoozedUntil } from '../snooze.js';
-
-export interface MatterNews {
-  /** The ask the notes were about: a status ask's decision id, or a letter id. */
-  ask: string;
-  /** The tasks whose news on it was already brought in (`<id>`, and `<id>:done` once it finished). */
-  told: string[];
-}
+import type { MatterNews } from './task-record-types.js';
+export type { MatterNews } from './task-record-types.js';
 
 /** The note the pass brings into the session. Pure. */
 export function matterNewsBody(ask: string, where: string, r: import('../same-ask-tree.js').MatterReport): string {

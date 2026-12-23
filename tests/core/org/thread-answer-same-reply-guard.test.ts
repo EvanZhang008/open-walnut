@@ -44,7 +44,7 @@ const SAME_OR_KEPT: Record<string, string> = {
 }
 
 function answerFields(): string[] {
-  const src = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-answer-write.ts'), 'utf8')
+  const src = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-message-types.ts'), 'utf8')
   const start = src.indexOf('export interface ThreadAnswer {')
   const body = src.slice(start, src.indexOf('\n}', start))
   return [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]!)

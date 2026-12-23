@@ -15,6 +15,7 @@
 import { expectedScript, ruleLanguage, readsOffScript } from '../../lib/reply-language.js';
 import type { ThreadMessage, ThreadsFile } from './threads-model.js';
 import { requestKey, type RequestFields } from './thread-requests.js';
+export type { ReadableVersion } from './thread-message-types.js';
 
 /** Words this long are rewritten whatever their script; shorter ones only when in another script. */
 export const READABLE_MIN_CHARS = 160;
@@ -24,17 +25,6 @@ export const READABLE_OFF_SCRIPT_MIN_CHARS = 20;
 export const READABLE_INPUT_MAX = 6_000;
 export const READABLE_TITLE_MAX = 90;
 export const READABLE_SUMMARY_MAX = 600;
-
-/** The readable version kept on a request's head (RequestFields.readable). */
-export interface ReadableVersion {
-  title: string;
-  summary: string;
-  /** The language it is written in, as the setting names it ("Chinese"), else "his own". */
-  lang: string;
-  at: string;
-  /** A mark of the words it was made from (thread-requests.ts answerMark's hash): new words of the request make it again. */
-  of: string;
-}
 
 /** A hash of his words, so the version is made again once the request's words change. */
 export function wordsMark(text: string): string {

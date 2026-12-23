@@ -38,50 +38,12 @@ import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
 import { answeredReadable, readableOn } from '../org/thread-answered-readable.js';
 import type { Described } from '../org/thread-reply-view.js';
+import type { ThreadLineState, StatusThreadLine, StatusThreadNew, ThreadMark } from './status-thread-types.js';
+export { THREAD_LINE_STATES, type ThreadLineState, type StatusThreadLine, type StatusThreadNew, type ThreadMark } from './status-thread-types.js';
 
 // The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
 export { lineWordsCurrentNow, setLineWordsCurrent } from '../org/thread-words-over.js';
 
-/** The states a status line names. */
-export const THREAD_LINE_STATES = ['working', 'waiting', 'answered', 'done'] as const;
-export type ThreadLineState = typeof THREAD_LINE_STATES[number];
-/**
- * One status line, its ref resolved to the thread it names. `upTo`: the thread's newest message
- * (its id, '' for none) when the question listed it: a thread he wrote in since is not written from
- * an answer that never saw his new words (planThreadWrites).
- */
-export interface StatusThreadLine {
-  id: string; title: string; state: ThreadLineState; progress?: string; upTo?: string; hisAt?: string;
-  /** threads_reply_is_card: `progress` is the session's chat reply itself, the description whole (org/reply-part.ts): never judged as a summary, never composed above a result. */
-  part?: true;
-  /** threads_reply_is_card: the card's one line of what is newest (org/thread-latest-write.ts). */
-  latest?: string;
-  /**
-   * A reply's card line with no words of its own whose turn answered a message of his there with the
-   * node's words, which the answers job files under that message after this write (org/thread-answers.ts):
-   * the line is not nothing_to_read (readablePlan). Set only by the card turn-end door (org/reply-card.ts cardLines,
-   * its `said`: a message of the turn has words beside its card lines, threads_reply_is_card off; on, a line's part
-   * is its words, filed by reply-part-answers.ts, and a line with none has none).
-   */
-  filed?: true;
-  /**
-   * The Done check read this line's words as only handing the work on or holding it (org/done-has-result.ts
-   * kind `handed`): its verdict wins, so the words are holding words (readablePlan), never the description
-   * (2026-12-12, QA: a line read `handed` was still written, "written as given"). Set by the card turn-end
-   * door (org/reply-card.ts cardLines) and by planThreadWrites from the read of the line's words.
-   */
-  doneHeld?: true;
-  /**
-   * The reply's card line said he saw the answer (seen="yes"), set by the card turn-end door (org/reply-card.ts
-   * cardLines, threads_settle_seen_own on). The plan no longer reads it: a done line closes a card for his reaction
-   * only on his act there (org/thread-settle.ts reactedOnItsCard).
-   */
-  seen?: true;
-}
-/** A new subject the task follows that no thread covers. */
-export interface StatusThreadNew { title: string; state: 'working' | 'waiting'; progress?: string }
-/** A title or a reaction for one listed thread, with its newest message then. */
-export interface ThreadMark { id: string; upTo?: string; hisAt?: string; title?: string; retitle?: boolean }
 /** What the answer said beside its lines (threads_kept_by_walnut): titles for untitled threads, the threads whose answer he reacted to. */
 export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly ThreadMark[] }
 

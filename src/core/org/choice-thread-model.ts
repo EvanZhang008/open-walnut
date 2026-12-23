@@ -15,27 +15,12 @@
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
 import { clipTo as clip } from './thread-answer-max.js';
 import { heldThreadId, holdsHeld, openHeldThread, settleHeldThread, type HeldOutcome } from './held-thread-model.js';
+import type { ThreadChoice } from './thread-mark-types.js';
+export type { ThreadChoice } from './thread-mark-types.js';
 
 const TITLE_MAX = 120;
 const OPTIONS_MAX = 8;
 const LABEL_MAX = 200;
-
-/** The Board choice a thread holds (OrgThread.choice). An older build keeps it unread (normalizeThread spreads unknown fields). */
-export interface ThreadChoice {
-  /** The Board's task (its owner): the answer is written there. */
-  board: string;
-  /** The choice's id on that Board. */
-  id: string;
-  /** The task the choice is about, when it names one other than the Board's own. */
-  task?: string;
-  /** The choice's options, as the Board had them when the thread opened. */
-  options: Array<{ value: string; label: string }>;
-  recommended?: string;
-  /** Closed by Walnut because the experiment went off: opened again when it comes back on. */
-  off?: true;
-  /** The choice ended (answered, removed from the Board): the thread no longer holds it. */
-  done?: true;
-}
 
 /** The one thread id of a Board choice's thread. */
 export function choiceThreadId(board: string, choiceId: string): string {

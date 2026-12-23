@@ -30,20 +30,8 @@
  */
 import type { OrgThread, ThreadApart, ThreadWriter } from './threads-model.js';
 import { normalizeTurnWrites } from './turn-write-mark.js';
-
-/** Who opened a merged thread: the node with its first post, or a message of his (`via`: chat, follow-up, letter). */
-export interface ThreadOpened { by: 'node' | 'him'; at: string; via?: string }
-
-/** Where a merged thread went: the thread (and its title then), who merged it, when; `task` when it is on another node. */
-export interface ThreadMerged {
-  id: string;
-  title: string;
-  at: string;
-  by: ThreadWriter;
-  /** Merged on another task of the tree (thread-tree-merge.ts): that task, and its name then. */
-  task?: string;
-  taskTitle?: string;
-}
+import type { ThreadMerged, ThreadOpened } from './thread-mark-types.js';
+export type { ThreadMerged, ThreadOpened } from './thread-mark-types.js';
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 

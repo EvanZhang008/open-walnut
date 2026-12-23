@@ -1,29 +1,9 @@
 import type { LetterRecord, NewLetter } from './types.js'
 import { loginCommandWords, notAStepNow, renewalStepLineOf, signInLineOf, subjectAsksSignIn } from '../sign-in-ask.js'
 import { inSignInRound } from './sign-in-round.js'
+import { CREDENTIAL_KINDS, type CredentialKind, type CredentialScope, type CredentialAsk } from './letter-types.js'
+export { CREDENTIAL_KINDS, type CredentialKind, type CredentialScope, type CredentialAsk } from './letter-types.js'
 
-/** One machine's part of a sign-in ask: the machine holding the credential, not the remote machine it signs in to. */
-export interface CredentialScope {
-  host: string
-  kind: CredentialKind
-  expiresAt?: number
-  /** Other parts of this machine's sign-in later asks folded into this letter as turns (credentialFoldAddsTurn). */
-  folded?: Array<{ kind: CredentialKind; expiresAt?: number }>
-}
-
-/**
- * A sign-in ask: its own machine (the scope itself) and the other machines the same letter asks
- * the user to renew in one sign-in round (`also`). 2026-12-20: one letter asked for clouddev's
- * sign-in and, in its next line, for the Mac's certificate, while the Mac certificate letter came
- * beside it; every night the user read two letters for one sign-in. An open letter takes every
- * later ask about any machine it names (findCredentialLetter).
- */
-export interface CredentialAsk extends CredentialScope {
-  also?: CredentialScope[]
-}
-
-export const CREDENTIAL_KINDS = ['ssh-certificate', 'login-cookie', 'login'] as const
-export type CredentialKind = typeof CREDENTIAL_KINDS[number]
 const isKind = (k: unknown): k is CredentialKind => (CREDENTIAL_KINDS as readonly unknown[]).includes(k)
 /** The most machines one send names besides its own (credential_ask.also; letter-check.ts says the same). */
 export const ALSO_MAX = 8

@@ -18,12 +18,8 @@ import type { Config } from '../../types.js';
 
 export { expectedScript, ruleLanguage, type Script } from '../../../lib/reply-language.js';
 import { expectedScript, ruleLanguage } from '../../../lib/reply-language.js';
-
-export const LETTER_LANGUAGES = ['en', 'zh'] as const;
-export type LetterLang = (typeof LETTER_LANGUAGES)[number];
-
-/** One value per letter language: a kind's text table. */
-export type ByLang<T> = Readonly<Record<LetterLang, T>>;
+import { LETTER_LANGUAGES, type LetterLang } from './language-types.js';
+export { LETTER_LANGUAGES, type LetterLang, type ByLang } from './language-types.js';
 
 export function isLetterLang(code: unknown): code is LetterLang {
   return typeof code === 'string' && (LETTER_LANGUAGES as readonly string[]).includes(code);

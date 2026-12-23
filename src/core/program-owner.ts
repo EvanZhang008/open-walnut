@@ -45,14 +45,8 @@ import { createRelayHold } from '../lib/relay-hold.js'
 import { hostOrigin, LOCAL_ORIGIN } from '../lib/caller-origin.js'
 import { senderKeyOf, senderLabel } from '../lib/cli-sender.js'
 import { log } from '../logging/index.js'
-
-/** The owner as a task stores it. `key_hash` is hex SHA-256 of the key; it proves nothing alone. */
-export interface ProgramOwner {
-  label: string
-  host: string
-  key_hash: string
-  at: string
-}
+import type { ProgramOwner } from './sessions/task-record-types.js'
+export type { ProgramOwner } from './sessions/task-record-types.js'
 
 /** A caller that presented a well-formed key: who it says it is, where it called from, its key's hash. */
 export interface ProgramCaller {

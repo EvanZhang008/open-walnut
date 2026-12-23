@@ -30,6 +30,8 @@ import { snoozeEndedMs } from '../snooze.js';
 import { itemSnoozeEndedMs } from '../action-needed.js';
 import { statusDecision } from '../ask-decision.js';
 import { wakeKey, wakeRowId } from './event-rows.js';
+import type { NeedsRecheck } from './task-record-types.js';
+export type { NeedsRecheck } from './task-record-types.js';
 
 /** A "needs you" checked longer ago than this is checked again (user-status.ts reads it as not
  *  verified a little later, once the re-check had its turn). */
@@ -40,18 +42,6 @@ export const RECHECK_AFTER_CAP_MS = 24 * 60 * 60_000;
 const SCAN_MS = Math.min(10 * 60_000, NEEDS_RECHECK_MS / 4);
 /** After boot, once the hosts had a moment to connect (the host checks read where tasks run). */
 const BOOT_SWEEP_DELAY_MS = 30_000;
-
-export interface NeedsRecheck {
-  /** When the last re-check note went in (ISO). */
-  at: string;
-  /** Notes sent in a row while the task kept asking the user (in any words: a session rewords
-   *  its ask at every turn). Cleared once its status no longer asks the user. */
-  count: number;
-  /** The ask the last note was about. */
-  ask: string;
-  /** Its decision (ask-decision.ts): another decision starts its own count; other words do not. */
-  decision?: string;
-}
 
 /** The count of the next note: on from the last while the task asks the same decision, in any words. */
 export function nextRecheckCount(prev: NeedsRecheck | null | undefined, decisionId: string | undefined): number {

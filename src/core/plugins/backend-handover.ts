@@ -13,7 +13,7 @@
  * than the spec that dropped the plugin, whose applied list (`pluginBackendsApplied`, replica/
  * plugin-backends.ts) no longer holds it and whose entry for it, if any, is not live.
  */
-import type { BackendHostView } from './backend-placement.js'
+import type { BackendHostView } from './backend-placement-types.js'
 import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEADER_LINK_CLOSE_MS } from '../../lib/plugin-backend-names.js'
 
 /**

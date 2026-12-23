@@ -4,7 +4,8 @@
  * what a door that sets them by id (routes/thread-items-v1.ts) is refused, read under the node's
  * lock on the file the write holds. Browser-safe and pure; additive fields only.
  */
-import type { OrgThread, ThreadWriter } from './threads-model.js';
+import type { OrgThread } from './thread-types.js';
+import type { ThreadWriter } from './thread-message-types.js';
 import type { ThreadReply } from './thread-requests.js';
 
 /** A message by its internal id (tm- his, rp- the node's or its first post) and the thread that held it when it was named. */

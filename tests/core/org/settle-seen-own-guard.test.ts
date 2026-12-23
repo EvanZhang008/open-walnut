@@ -80,7 +80,7 @@ const srcFiles = (): Array<[string, string]> => sources('src').map((rel) => [rel
 
 describe('every close Walnut makes by itself goes through its check', () => {
   it('every reason a close by Walnut carries is listed with what it rests on', () => {
-    const model = read('src/core/org/threads-model.ts')
+    const model = read('src/core/org/thread-types.ts')
     const union = /export type ThreadSettled = ([^;]+);/.exec(model)?.[1] ?? ''
     expect(union.match(/'(\w+)'/g)?.map((x) => x.slice(1, -1)).sort()).toEqual(Object.keys(REASONS).sort())
   })

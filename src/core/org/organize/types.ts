@@ -8,9 +8,10 @@
  * What every action may never do is code, not prompt: guards.ts, called inside each action's own
  * locked write. The prompt is only the model's instruction, and he can read and change it (prompts.ts).
  */
-import type { NodeAudit } from '../thread-audit-store.js';
-import type { ThreadsFile, ThreadWriter } from '../threads-model.js';
-import type { GuardContext } from './guards.js';
+import type { NodeAudit } from '../thread-audit-types.js';
+import type { ThreadsFile } from '../thread-types.js';
+import type { ThreadWriter } from '../thread-message-types.js';
+import type { GuardContext } from '../thread-settle-types.js';
 
 export const ORGANIZE_ID = 'threads_organize';
 

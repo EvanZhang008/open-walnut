@@ -1,0 +1,72 @@
+/**
+ * What an engine switch records of the work and the engine records it carried (task-work.ts,
+ * engine-records.ts), apart from the code that moves them.
+ */
+
+export interface WorkPiece {
+  kind: 'repo' | 'files' | 'checkout';
+  /** On the source host. */
+  source: string;
+  /** Under the task directory on the target ('' = the task directory itself). */
+  rel: string;
+}
+
+export interface MovedPiece {
+  kind: WorkPiece['kind'];
+  source: string;
+  dest: string;
+  /** Set up on the target by its daemon; false = the new session follows `steps`. */
+  applied: boolean;
+  branch?: string | null;
+  head?: string | null;
+  /** Commits that rode in the bundle. */
+  commits?: number;
+  /** Uncommitted tracked changes rode (a patch). */
+  changes?: boolean;
+  untracked?: number;
+  /** Files of a shared checkout that are not this task's and stayed. */
+  leftOut?: { count: number; sample: string[] };
+  bytes: number;
+  error?: string;
+  /** The new session's steps when the target did not set it up. */
+  steps?: string;
+  /** The source checkout's print when packed (transfer-pack-core.ts workPrint): with `head`, tells a rerun the pack is the same. */
+  print?: string;
+  /** Set up in the copy it left on the target (a move back), not in a new folder. */
+  into?: boolean;
+  /** `into`: the uncommitted files that copy still held from when the work left are kept in a git stash there. */
+  setAside?: boolean;
+  /** That copy was there but changed since the work left it: it stayed as it was, and the work went to `dest`. */
+  intoRefused?: { dest: string; why: string };
+}
+
+/** What a move carried of the engine's records (Task.engine_switch.records). */
+export interface EngineRecordsCarry {
+  /** The archive on the target: the raw transcript, its sidecar, the task list, pictures. */
+  archive?: string;
+  memory?: { dir: string; files: number; placed: number; same: number; setAside: string[]; verified: boolean };
+  transcript?: { path: string; bytes: number; sha256?: string };
+  /**
+   * The second tier: the copy of the transcript the new session forks, under the new folder's engine name; `asOf`, from a
+   * lost host's standby copy, is that copy's newest entry.
+   */
+  resumed?: { path: string; asOf?: string };
+  /** Why the second tier was asked for and did not happen (the move goes on as text). */
+  resumeRefused?: string;
+  sidecar?: { files: number; bytes: number };
+  tasks?: { files: number; open: string[] };
+  plans?: string[];
+  images?: Array<{ from: string; to: string }>;
+  crons?: { durable?: { from: string; to: string; carried: boolean }; session: string[] };
+  /** What did not come, in plain words. */
+  missed: string[];
+  /** The same pieces by kind (and name when one has it), for a reader that names them (Settings' agent move card,
+   *  org/agents-follow.ts). One sentence of `missed` may name two; absent on a record written before it. */
+  missedPieces?: MissedPiece[];
+}
+
+/** One piece of Claude Code's records that did not come. `rest`: the carry broke off, so the rest of them stayed. */
+export interface MissedPiece {
+  kind: 'memory' | 'transcript' | 'subagents' | 'tasks' | 'plan' | 'picture' | 'scheduled' | 'rest';
+  name?: string;
+}

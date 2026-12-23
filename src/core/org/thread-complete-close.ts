@@ -38,12 +38,7 @@ import { UNSEEN_STAYS, waitsOnHim, type SettleOpts, type SettleStay } from './th
 import { summaryAt } from './thread-reply-standing.js';
 import { holdsHisWords, type OrgThread, type ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
-
-/** What a thread records of such a close (OrgThread). It outlives a reopen: the close is never made again for the same completion. */
-export interface CompleteCloseFields {
-  /** The `completed_at` of its task when Walnut closed it by this rule. */
-  completeClosed?: string;
-}
+export type { CompleteCloseFields } from './thread-mark-types.js';
 
 /** A task counts once it has been complete this long. */
 export const COMPLETE_CLOSE_AFTER_MS = 24 * 3600_000;

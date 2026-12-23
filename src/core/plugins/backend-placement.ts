@@ -41,6 +41,8 @@
 import { validatePluginId } from './ids.js'
 import { handoverWords } from './backend-handover.js'
 import { HOST_SERVER_POLL_MS } from '../host-server/manager-types.js'
+import type { PlacedNow, BackendHostView } from './backend-placement-types.js'
+export type { PlacedNow, BackendHostView } from './backend-placement-types.js'
 
 export const LEADER_HOST = '__local__'
 
@@ -165,9 +167,6 @@ export function signedInHereWords(pluginName: string, host: string, o: { stays?:
     more: `That sign-in is older than the one on ${host}; if it no longer works, ${pluginName} asks you to sign in here. Nothing was copied.`,
   }
 }
-
-/** Where a plugin placed on another machine stands now, as its host's last report says it (backend-runner.ts). */
-export type PlacedNow = 'running' | 'starting' | 'away'
 
 /**
  * The receipt of a placement on the machine that led before, worded by where the plugin really stands
@@ -314,19 +313,6 @@ export function backendsPlacedOn(hostKey: string, o: Parameters<typeof placedIds
 /** The plugins `hostKey`'s replica runs in `own` mode: placed there by a pick, a machine other than the one that led before. */
 export function backendsOwnPlacedOn(hostKey: string, o: Parameters<typeof placedIdsOn>[2]): string[] {
   return placedIdsOn(hostKey, 'own', o)
-}
-
-/** What the leader reads of a host's replica (a host server view, manager-types.ts). */
-export interface BackendHostView {
-  phase: string
-  program?: string
-  server?: { pluginBackends?: unknown; installedPlugins?: unknown; pluginBackendsLeasesBuiltins?: unknown; pluginBackendsAsksPlacement?: unknown } | null
-  /** When its replica last reported (ms since the epoch). */
-  lastReportAt?: number
-  /** Its daemon's answer to the last status poll (host-server/manager.ts refreshStatus); absent when that poll got none. */
-  daemon?: unknown
-  /** The connection of the link that answer was asked on (host-server/manager.ts daemonEpoch). */
-  daemonEpoch?: number
 }
 
 /**

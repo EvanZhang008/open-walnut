@@ -15,16 +15,14 @@ import { firstSentence } from './ask-clarity.js';
 import { DUP_SOURCES, type DupSource } from './thread-dup-words.js';
 import { oneLayer } from './thread-under.js';
 import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from './thread-asks.js';
-
-export const AUDIT_KINDS = ['repeat', 'unasked', 'offcard', 'stale', 'thin'] as const;
-export type AuditKind = typeof AUDIT_KINDS[number];
+import type { AuditKind, AuditCard, PairVerdict } from './thread-audit-types.js';
+export { AUDIT_KINDS, type AuditKind, type AuditCard, type PairVerdict } from './thread-audit-types.js';
 
 /** What the model reads of one card. */
 const TITLE_MAX = 120;
 const ASK_MAX = 160;
 const SENTENCE_MAX = 200;
 
-export interface AuditCard { id: string; title: string; state: string; taskId: string; taskTitle?: string }
 export interface AuditFinding {
   kind: AuditKind;
   /** The kind and the thread ids. */
@@ -185,7 +183,6 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
 
 // the judge
 
-export type PairVerdict = 'same' | 'different' | 'unsure';
 /** A verdict of the judge asked with its fourth word (thread-for-now.ts, threads_layers): another question of one card's matter. */
 export type LayerVerdict = PairVerdict | 'branch';
 

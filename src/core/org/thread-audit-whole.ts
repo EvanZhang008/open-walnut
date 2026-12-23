@@ -7,9 +7,8 @@
 import type { OrgThread } from './threads-model.js';
 import { snoozedNow } from './thread-view.js';
 import { isOpen, notItsWords } from './thread-audit-rules.js';
-
-/** One card's kept verdict: its signature, when, and what it refers to that is not on it (none: whole). */
-export interface WholeMark { sig: string; at: string; missing?: string }
+import type { WholeMark } from './thread-audit-types.js';
+export type { WholeMark } from './thread-audit-types.js';
 
 /** A kept mark as read, or null when malformed. Pure. */
 export function normalizeWholeMark(raw: unknown): WholeMark | null {

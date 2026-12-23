@@ -35,11 +35,10 @@
 import { experimentCache } from '../experimental-cache.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { awayAfterMs } from './away-after.js';
-import { heldWhy, type EndedTask } from './thread-ended.js';
+import { heldWhy } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange, type ViewThread } from './thread-view.js';
-import type { Task } from '../types.js';
+import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange } from './thread-view.js';
 import { actMarked, answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { wordsOverOrigin } from './thread-words-over.js';
@@ -48,6 +47,8 @@ import { branchKeepsParentNow } from './thread-layers-switch.js';
 import { hasOpenSubCard, openSubCards } from './thread-layers-view.js';
 // threads_settle_seen_own: rule 3 reads only his words on or about the card.
 import { settleSeenOwnNow } from './settle-seen-switch.js';
+import type { SettleOpts } from './thread-settle-types.js';
+export type { SettleTask, ThreadExtras, SettleOpts } from './thread-settle-types.js';
 
 const flag = experimentCache('threads_close_settled');
 /** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
@@ -75,30 +76,6 @@ export type SettleStay = typeof SETTLE_STAYS[number];
 export const UNSEEN_STAYS: ReadonlySet<SettleStay> = new Set<SettleStay>(['shared_answer', 'proof_unseen']);
 
 export type SettleVerdict = { closes: true; seenAt: string } | { closes: false; why: SettleStay };
-
-/** A linked task as the rule reads it: not complete, or asking him, keeps the thread. */
-export type SettleTask = EndedTask & Partial<Pick<Task, 'user_status'>>;
-/** What the node's view adds to a stored thread (threads-store.ts nodeView): a decision asked in a task, the node's own ask on it. */
-export type ThreadExtras = Pick<ViewThread, 'askedIn'> & { heldAsk?: unknown };
-
-export interface SettleOpts {
-  now: number;
-  /** The tasks by id: a listed task not complete, or asking him, keeps it open. Absent: not checked. */
-  tasks?: ReadonlyMap<string, SettleTask>;
-  /** Per thread id, what the node's view adds (nodeView): read with the stored thread. */
-  extras?: ReadonlyMap<string, ThreadExtras>;
-  awayMs?: number;
-  /**
-   * Only his messages up to this time count (the end of the turn being settled): a message he sent
-   * after it belongs to the next turn, which settles at its own end, after its reply joined it.
-   */
-  upTo?: string;
-  /**
-   * threads_reply_is_card in force (reply-is-card-switch.ts replyIsCardNow, read by the caller): only
-   * words typed in the chat's own composer count as typed in that chat (typedInChat).
-   */
-  replyIsCard?: boolean;
-}
 
 /**
  * A message he typed into the node's chat (or its Follow up there): sent to a node session, never a

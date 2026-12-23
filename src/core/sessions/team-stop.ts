@@ -24,31 +24,8 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { TurnEndWait } from './turn-end-wait.js';
 import { refusedStop } from './stop-refusals.js';
-
-export interface TeamStopMember {
-  id: string;
-  title: string;
-  /** Routines and triggers this stop paused (resume turns them back on). */
-  triggers?: string[];
-  /** Asks of other members this stop withdrew (resume puts them back to pending). */
-  asks?: string[];
-  /** The wait clock this stop took off. */
-  wait_until?: string;
-  /** The follow-up alarm this stop took off. */
-  promise_alarm?: NonNullable<Task['promise_alarm']>;
-}
-
-export interface TeamStopRecord {
-  at: string;
-  /** "human" or "task:<id>". */
-  by: string;
-  when: 'now' | 'turn_end';
-  /** Only the wake sources were paused; the sessions kept running. */
-  keptSessions?: boolean;
-  members: TeamStopMember[];
-  /** Sessions a `turn_end` stop waits on, so a restart still stops them (resumeTeamStopWaits). */
-  at_turn_end?: { taskId: string; sessionId: string }[];
-}
+import type { TeamStopMember, TeamStopRecord } from './task-record-types.js';
+export type { TeamStopMember, TeamStopRecord } from './task-record-types.js';
 
 export interface TeamStopResult {
   root: { id: string; title: string };

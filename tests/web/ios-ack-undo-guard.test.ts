@@ -24,6 +24,7 @@ const STORE = read('ios-native/Walnut/Views/Org/OrgThreadsStore.swift')
 const API = read('ios-native/Walnut/API/WalnutAPIThreads.swift')
 const SERVER = read('src/core/org/threads-store.ts')
 const RECORDS = read('src/core/org/thread-ack-undo.ts')
+const RECORD_TYPES = read('src/core/org/thread-mark-types.ts')
 const WEB_HOOK = read('web/src/components/org/useAckStay.tsx')
 const WEB_FAILURE = read('web/src/components/org/thread-write-failure.tsx')
 
@@ -38,7 +39,7 @@ describe('the phone takes back his Acknowledge as the web and the server do', ()
   it('the same patch, alone, under the server\'s shape', () => {
     expect(API).toContain('case .unack(let at, let boxes): return ["unack": AnyEncodable(OrgThreadAckPress(at: at, boxes: boxes))]')
     expect(API).toMatch(/struct OrgThreadAckPress: Codable, Equatable \{\s+let at: String\s+let boxes: \[String\]\s+\}/)
-    expect(RECORDS).toContain('export interface AckUndoTarget { at: string; boxes?: readonly string[] }')
+    expect(RECORD_TYPES).toContain('export interface AckUndoTarget { at: string; boxes?: readonly string[] }')
     expect(SERVER).toContain("if (Object.keys(others).length) throw new ThreadError('bad_input', 400, `unack goes alone")
   })
 

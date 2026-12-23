@@ -1,5 +1,5 @@
 import type { Task, TaskPhase, TaskPriority } from './types.js';
-import type { DeepReadonly } from './task-cache-rows.js';
+import type { DeepReadonly } from './deep-readonly.js';
 import { PIN_TIER_POLICY, VALID_PRIORITIES, migrateFocusTier } from './types.js';
 import { effectiveTags, namesDerivedTag, normalizeTag } from './tag-model.js';
 import { projectOrInbox } from './inbox-project.js';

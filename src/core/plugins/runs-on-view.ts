@@ -17,7 +17,7 @@
  */
 import { clause } from '../../utils/format.js'
 import { missingRequires } from './plugin-requires.js'
-import type { PlacedNow } from './backend-placement.js'
+import type { PlacedNow } from './backend-placement-types.js'
 import { sendGateMenuWords, sendGateWords, type SendGateWhy } from './send-gate-words.js'
 import { AFTER_CLOSE_WORDS, LEASE_WORDS, goneWords, handoverWords, type SilenceHeld } from './backend-handover.js'
 import { ownSignInStep, placedLimits, placedMenuWords } from './own-sign-in.js'

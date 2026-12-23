@@ -39,26 +39,13 @@
  */
 import type { OrgThread } from './threads-model.js';
 import { mergedAway } from './thread-merged-record.js';
+import type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
+export type { AckUndoTarget, AckUndo, AckUndoField } from './thread-mark-types.js';
 
 /** How long a press can be taken back (ms): longer than the web's stay (ACK_STAY_MS), so its Undo never outlives its record. */
 export const ACK_UNDO_MS = 15 * 60_000;
 /** The most press records one thread keeps. */
 export const ACK_UNDO_MAX = 8;
-
-/** One field a press changed: its value before (`was`) and after (`now`); a key that is absent was absent. */
-export interface AckUndoField { was?: unknown; now?: unknown }
-
-/** One press of his, as recorded: its time, the boxes it named (none: the card's own), and what it changed. */
-export interface AckUndo {
-  at: string;
-  boxes: string[];
-  fields: Record<string, AckUndoField>;
-  /** Per message id: the message fields it changed (its read mark). */
-  messages?: Record<string, Record<string, AckUndoField>>;
-}
-
-/** What an Undo names: the press's time, and the boxes it named (left out: whichever press has that time). */
-export interface AckUndoTarget { at: string; boxes?: readonly string[] }
 
 /** Fields never recorded: the thread's identity, its messages (recorded one by one) and the records themselves. */
 const SKIP = new Set(['id', 'messages', 'ackUndo']);

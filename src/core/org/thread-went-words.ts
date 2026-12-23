@@ -9,7 +9,7 @@
  * `went` draws the record as before. Pure but for the read it is handed.
  */
 import { nothingLeft, withoutCredentials } from '../credential-text.js';
-import type { OrgThread } from './threads-model.js';
+import type { OrgThread } from './thread-types.js';
 import { summaryIsMessage, type Described } from './thread-reply-view.js';
 
 /** What the head line reads of the thread a record went into (each cut to WENT_MAX characters). */

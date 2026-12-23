@@ -13,7 +13,7 @@
  * not report (one older than host-caps-v1, or a host never probed) is listed in
  * `unknown`, never read as "no".
  */
-import type { HostFacts } from '../../providers/host-facts-core.js'
+import type { HostFacts } from '../../providers/host-facts-types.js'
 
 
 /** The tag of a host that stays up (declared, or seen up for a day): a portable clock and work leaving a host that sleeps go only to one. */

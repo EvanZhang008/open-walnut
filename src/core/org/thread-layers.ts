@@ -43,6 +43,8 @@ import { branchKeepsParentNow, threadsLayersFlag, threadsLayersNow, threadsLayer
 import { oneMatterOpenNow } from './thread-one-object-switch.js';
 import { sharedObject } from './thread-one-object.js';
 import { opensForLine, reopened, settledByWalnut } from './thread-closed-by.js';
+import type { ThreadBranchRefused } from './thread-mark-types.js';
+export type { ThreadBranchRefused } from './thread-mark-types.js';
 
 export { threadsLayersFlag, threadsLayersNow, threadsLayersOn };
 
@@ -72,9 +74,6 @@ export function branchFromOf(v: unknown): BranchFrom | undefined {
   if (typeof x.req !== 'number' || !Number.isSafeInteger(x.req) || x.req < 1) return undefined;
   return { req: x.req, ...(typeof x.name === 'string' && REPLY_NAME.test(x.name) ? { name: x.name } : {}) };
 }
-
-/** His no to a thread's parent (rule 10), as stored on the thread: when, and the threads it is kept apart from. */
-export interface ThreadBranchRefused { at: string; apart: string[] }
 
 /** `branchRefused` read from disk: kept only whole, else dropped. Pure. */
 export function normalizeBranchRefused(v: unknown): ThreadBranchRefused | undefined {

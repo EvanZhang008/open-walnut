@@ -14,131 +14,19 @@ import { handOffHold } from './thread-handed-on.js';
 import { handedFills, withResultOf } from './thread-handed-result.js';
 import type { HandOffLinks } from './thread-handed-result.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
+import type { ThreadAnswer, ThreadTextSource } from './thread-message-types.js';
+export type { ThreadAnswer, ThreadTextSource } from './thread-message-types.js';
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
 /** An answer kept whole up to this (thread-answer-max.ts: a module the web reads too). */
 export { THREAD_ANSWER_MAX };
 
-export interface ThreadAnswer {
-  /** The node's reply as its chat shows it (Markdown, its rich markup kept for the chat renderer). */
-  text: string;
-  at: string;
-  /** The tasks the reply is about (its `<walnut-about>` line, or the history parse). */
-  about?: string[];
-  clipped?: boolean;
-  /** Read from the letter's own thread (a letter note's answer, thread-answers.ts letterAnswerOf). */
-  from?: 'letter';
-  /**
-   * Put here by the answered check (removed 2026-12-19 with threads_each_question): a model judged this
-   * reply the answer to his question. Kept on old data and read as before; nothing writes it now. An
-   * older build keeps the field (normalizeMessage spreads it) and reads the answer as before.
-   */
-  judged?: true;
-  /**
-   * threads_reply_is_card: the words of the reply above this thread's line (its part), filed under
-   * each message of his its turn answered (reply-part-answers.ts), so each thread reads its own words,
-   * never the whole reply that spoke for several. A whole reply read from the chat never goes over it
-   * (fileAnswer). An older build keeps the field (normalizeMessage spreads it) and reads the answer
-   * as before.
-   */
-  part?: true;
-  /**
-   * Beside `part` only: the part of a line that held the work (working, waiting), not its result
-   * (thread-answer-facts.ts isInterim). Words that may fill it (mayFillHeld) take its place: a later
-   * part, a summary that answers the thread, the answered check's `replace`; the chat's whole reply
-   * never does. An older build keeps the field and reads the answer as before. Also on a whole reply
-   * (no `part`) whose turn handed his request on (thread-handed-on.ts handOffHold).
-   */
-  interim?: true;
-  /**
-   * threads_settle_seen_own: the answer under his act alone (ThreadMessage.act) that holds no new result
-   * for him, so it needs no reaction of his to be seen (thread-settle.ts actAnswered): a part a done,
-   * working or waiting line filed (reply-part-answers.ts partAnswer), or a whole reply with no line the
-   * Done check read as no result (act-reply-read.ts). An answered line's words never get it. An older
-   * build keeps the field unread.
-   */
-  forAct?: true;
-  /**
-   * Beside `interim` only: the reply handed his request on, to these tasks (thread-handed-on.ts;
-   * empty when none is known): his card says the result is with them. Gone with the holding words once a result fills them.
-   * An older build keeps the field unread.
-   */
-  handedTo?: string[];
-  /**
-   * Beside `handedTo` only: the reply requests the hand-off made (`rq-...`, session-requests.ts),
-   * when it made one (a send or a start that expects a reply). Read back when a result is filed:
-   * the request answered by that task, or settled by its completion, links the result to it
-   * (thread-handed-result.ts). An older build keeps the field unread.
-   */
-  handedAsks?: string[];
-  /**
-   * Beside `handedAsks` only: those requests were found in the request records for a row written
-   * before that field (thread-handed-settle.ts requestsOfRow), not recorded by the hand-off itself.
-   * A settle of a found request before the row was written answers nothing; a recorded one counts
-   * whenever (thread-answer-facts.ts recordedAsks). An older build keeps the field unread.
-   */
-  handedAsksFound?: true;
-  /**
-   * Beside `handedTo` only: when every reply request of the hand-off (`handedAsks`, recorded by the
-   * hand-off or found for an older row: `handedAsksFound`) was settled by the task it went to,
-   * answered or completed: the latest of those settles, read from the request records
-   * (thread-handed-settle.ts settleHandedHolds). Never earlier than the row for found requests. A
-   * result written at or after it, and after the row, answers the question (thread-answer-facts.ts
-   * resultOfHandOff). An older build keeps the field unread.
-   */
-  handedSettledAt?: string;
-  /**
-   * On a result only: the hand-off requests it is the result of, each answered by its task (or
-   * settled by its completion) within the turn that wrote it (thread-handed-result.ts withResultOf).
-   * Held words that made one of them are answered by it (thread-answer-facts.ts handedResultIn).
-   * Absent on every other answer. An older build keeps the field unread.
-   */
-  resultOfAsks?: string[];
-  /**
-   * The session whose words these are: the transcript they were read from, or the letter turn's
-   * recorded writer. Absent = not recorded (an answer kept before 2026-11-07, or a letter turn with
-   * no writer on it): a path in it opens nowhere until the user picks a machine.
-   */
-  sid?: string;
-  /** That session's host as Walnut read it then ('__local__' = the primary). */
-  host?: string;
-  /**
-   * When this leader filed it (its own clock; fileAnswer's `filedAt`): `at` is the transcript row's time
-   * on the node's host, which can be long before the answer reached his card (a late attach: a turn's
-   * words filed at its end, a host link that was down, a background read) or skewed. The time rule
-   * reads the later of the two (thread-view.ts readAfter), so a message of his sent before the answer
-   * was on his card never reads it (2026-12-05 review, S1). Kept when the same answer is filed again;
-   * a replacement gets its own. Absent (an answer filed before it, or by a pure caller that states no
-   * time): `at` alone, as before. An older build keeps the field unread (normalizeMessage spreads it).
-   */
-  filedAt?: string;
-  /**
-   * A whole reply read from the chat (thread-answers.ts): the id of the chat message it is (the
-   * transcript's message id, the one its text deltas carried), so a turn's end tells its own message
-   * from an earlier turn's (earlierTurnAnswer; review 2026-12-05, M2 round 2, R2-1). Absent on an
-   * answer filed before it, and on a part. An older build keeps the field unread (normalizeMessage
-   * spreads it).
-   */
-  msgId?: string;
-}
-
 /**
  * The turn whose part is filed now, as its end knows it: the ids of its own chat messages (a message
  * the reply-language check sent back included) and their words.
  */
 export interface TurnOwn { ids: readonly string[]; texts: readonly string[] }
-
-/**
- * Who wrote a piece of a thread (its summary, its first post), as Walnut verified it: the caller's
- * own session record behind `x-walnut-caller-sid`, never a sid or host from a request body
- * (2026-11-07: a summary's path opened on the node's current machine, not the writer's).
- */
-export interface ThreadTextSource {
-  sid: string;
-  /** '__local__' = the primary. */
-  host?: string;
-}
 
 /** A letter note whose answer was not read from its letter (filed before 2026-11-03, taken from the chat). */
 export function letterAnswerMissing(m: Pick<ThreadMessage, 'via' | 'answer'>): boolean {

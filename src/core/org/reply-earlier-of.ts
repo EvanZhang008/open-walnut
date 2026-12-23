@@ -9,7 +9,7 @@ import { descriptionOf, EARLIER_NOTE, flat } from './thread-reply-view.js';
 import { summaryUnread } from './thread-view.js';
 import { heldResult } from './thread-words-over.js';
 import { EARLIER_MAX, THREAD_REPLY_MAX } from './thread-answer-max.js';
-import type { OrgThread } from './threads-model.js';
+import type { OrgThread } from './thread-types.js';
 import { cutEnd } from '../text-cut.js';
 
 /** A summary without the earlier note a write left at its end. Pure. */

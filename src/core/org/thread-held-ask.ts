@@ -31,27 +31,10 @@ import { liveHeld } from './held-marks.js';
 import { asksAboutDecision, asksForChoices, decidesInWords, putsOff } from './thread-decision-words.js';
 import { isReactionOnly } from './thread-question.js';
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
-import type { ThreadTextSource } from './thread-answer-write.js';
+import type { HeldAsk } from './thread-mark-types.js';
+export type { HeldAsk } from './thread-mark-types.js';
 
 export { setAnswerBeforeAsk, answerBeforeAskNow, answerBeforeAskOn } from './answer-before-ask-switch.js';
-
-/** A decision set aside for his question: the card's own (`own`), or the one a node's write asked again meanwhile. */
-export interface HeldAsk {
-  /** The decision: the card's own fields (setAside), or the decision part of the node's write as it sent it (DECISION_KEYS). */
-  patch: ThreadPatch;
-  by: ThreadWriter;
-  at: string;
-  /** His question it was set aside for. */
-  for: string;
-  /** The writing session as Walnut verified it, and the door's options, for the write Walnut makes for it. */
-  source?: ThreadTextSource;
-  line?: true;
-  author?: true;
-  /** Taken off the card by his question (setAside), not a node's write: put back field by field. */
-  own?: true;
-  /** Its write was refused at a release (thread-held-ask-release.ts): logged once, tried again on later writes. */
-  failedAt?: string;
-}
 
 /**
  * The fields of a write that make the decision he reads: they wait with it. Everything else

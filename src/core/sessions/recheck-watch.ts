@@ -11,19 +11,8 @@
  * so the re-check comes back by itself.
  */
 import type { Task } from '../types.js';
-
-export interface RecheckWatch {
-  /** The trigger (routine id). */
-  trigger: string;
-  /** "ask" = the task's own ask of the user, whatever its words; else a letter id. */
-  watches: string;
-  /** When it was recorded (ISO). */
-  at: string;
-  /** With "ask": the ask it was armed for (same-ask.ts askKey). Its runs count as that ask's check
-   *  only (user-status-sync.ts askCheckedAtOf); a watch with none (an older one, or one armed
-   *  before the session asked) checks nothing and the re-check keeps its clock. */
-  key?: string;
-}
+import type { RecheckWatch } from './task-record-types.js';
+export type { RecheckWatch } from './task-record-types.js';
 
 /** The ids of the triggers polling now ("armed": present and enabled; a stopped one is disabled). */
 export async function liveTriggerIds(): Promise<Set<string>> {

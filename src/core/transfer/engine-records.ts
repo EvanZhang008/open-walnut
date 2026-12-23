@@ -41,37 +41,8 @@ import { errClause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
 import { transfersDir } from './workspace.js';
 import { forEachBounded } from '../../providers/fs-find-core.js';
-
-/** What a move carried of the engine's records (Task.engine_switch.records). */
-export interface EngineRecordsCarry {
-  /** The archive on the target: the raw transcript, its sidecar, the task list, pictures. */
-  archive?: string;
-  memory?: { dir: string; files: number; placed: number; same: number; setAside: string[]; verified: boolean };
-  transcript?: { path: string; bytes: number; sha256?: string };
-  /**
-   * The second tier: the copy of the transcript the new session forks, under the new folder's engine name; `asOf`, from a
-   * lost host's standby copy, is that copy's newest entry.
-   */
-  resumed?: { path: string; asOf?: string };
-  /** Why the second tier was asked for and did not happen (the move goes on as text). */
-  resumeRefused?: string;
-  sidecar?: { files: number; bytes: number };
-  tasks?: { files: number; open: string[] };
-  plans?: string[];
-  images?: Array<{ from: string; to: string }>;
-  crons?: { durable?: { from: string; to: string; carried: boolean }; session: string[] };
-  /** What did not come, in plain words. */
-  missed: string[];
-  /** The same pieces by kind (and name when one has it), for a reader that names them (Settings' agent move card,
-   *  org/agents-follow.ts). One sentence of `missed` may name two; absent on a record written before it. */
-  missedPieces?: MissedPiece[];
-}
-
-/** One piece of Claude Code's records that did not come. `rest`: the carry broke off, so the rest of them stayed. */
-export interface MissedPiece {
-  kind: 'memory' | 'transcript' | 'subagents' | 'tasks' | 'plan' | 'picture' | 'scheduled' | 'rest';
-  name?: string;
-}
+import type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
+export type { EngineRecordsCarry, MissedPiece } from './carry-types.js';
 
 /** A piece that did not come: said in words (the new session's context) and kept by kind. */
 function miss(out: EngineRecordsCarry, words: string, ...pieces: MissedPiece[]): void {

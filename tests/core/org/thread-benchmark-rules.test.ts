@@ -195,7 +195,7 @@ describe('who closed a thread', () => {
   // The class guard: every field a close can carry is either read by closeClass or named here as no closer.
   // A field added to ThreadClosed fails this until someone says which close class it means.
   it('knows every field of a stored close', () => {
-    const src = fs.readFileSync(path.join(process.cwd(), 'src/core/org/threads-model.ts'), 'utf8')
+    const src = fs.readFileSync(path.join(process.cwd(), 'src/core/org/thread-types.ts'), 'utf8')
     const body = /export interface ThreadClosed \{([\s\S]*?)\n\}/.exec(src)?.[1] ?? ''
     const fields = [...body.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]).sort()
     const KNOWN: Record<string, string> = {

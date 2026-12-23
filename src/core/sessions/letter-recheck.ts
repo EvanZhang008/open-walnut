@@ -28,15 +28,8 @@ import { MAX_RECHECKS } from './needs-recheck.js';
 import { snoozeEndedMs, snoozedUntil } from '../snooze.js';
 import { itemSnoozeEndedMs, snoozeOfItem } from '../action-needed.js';
 import { wakeKey, wakeRowId } from './event-rows.js';
-
-export interface LetterRecheck {
-  /** When the last note went in (ISO). */
-  at: string;
-  /** Notes sent in a row while the task kept decision letters open. */
-  count: number;
-  /** The letters the last note named. */
-  letters: string[];
-}
+import type { LetterRecheck } from './task-record-types.js';
+export type { LetterRecheck } from './task-record-types.js';
 
 /** The note the re-check brings into the session. Pure. */
 export function letterRecheckBody(letters: readonly LetterRecord[], nowMs: number, activityAt: (l: LetterRecord) => number): string {

@@ -30,6 +30,8 @@ import {
 } from '../types.js';
 import { isKnownEngine } from '../agents/engine-registry.js';
 import { checkWorkspaceSourceShape } from '../workspaces/project-source.js';
+import type { LaunchValueSource, LaunchSourceRecord } from './task-record-types.js';
+export type { LaunchValueSource, LaunchSourceRecord } from './task-record-types.js';
 
 /** The metadata keys, in the order the settings list them. */
 export const PROJECT_LAUNCH_DEFAULT_KEYS = ['default_engine', 'default_model', 'default_effort', 'default_mode'] as const;
@@ -43,21 +45,6 @@ export interface ProjectLaunchDefaults {
    *  engine pair: it tunes whatever Claude Code model runs, and every spawn applies it the same way
    *  (claude-launch-defaults.ts), beneath an effort the launch or the session chose. */
   effort?: SessionEffort;
-}
-
-/** Where one launch value came from. `fallback`: the default engine was out of usage. */
-export type LaunchValueSource = 'task' | 'project' | 'global' | 'fallback' | 'folder';
-
-/** Recorded on a session at its start (SessionRecord.launch_source): what decided each value. */
-export interface LaunchSourceRecord {
-  engine: LaunchValueSource;
-  model: LaunchValueSource;
-  mode: LaunchValueSource;
-  /** The project whose defaults applied, when any did. */
-  project?: string;
-  /** What the start ran on (model: the CLI's or the adapter's id; absent = the engine's default;
-   *  mode absent = the launch default): a later change in the session reads as its own pick. */
-  started?: { engine: SessionEngine; model?: string; mode?: SessionMode };
 }
 
 /** A refused settings write: the route answers it as a 400. */

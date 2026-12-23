@@ -17,14 +17,8 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { NoticeLastMessage } from '../session-requests.js';
 import { TURN_TO_READ } from '../user-status.js';
-
-export interface LastWords {
-  /** Its last message, as plain text and cut to the part a status line can show. */
-  text: string;
-  /** When Walnut read it: words read before the task's latest phase move describe an older turn. */
-  at: string;
-  session_id: string;
-}
+import type { LastWords } from './task-record-types.js';
+export type { LastWords } from './task-record-types.js';
 
 /** How much of the last message the ask shows: its end, where a turn puts its question. */
 export const LAST_WORDS_MAX = 240;

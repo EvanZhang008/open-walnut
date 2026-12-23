@@ -19,15 +19,8 @@ import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
-
-export interface PromiseAlarm {
-  /** When it fires (ISO). */
-  at: string;
-  /** What the session said it waits for or will do. */
-  words: string;
-  /** When it was set (ISO). */
-  set_at: string;
-}
+import type { PromiseAlarm } from './task-record-types.js';
+export type { PromiseAlarm } from './task-record-types.js';
 
 /** A day: a lead's follow-up runs on its own timescale, not a park's clock (DEFAULT_WAIT_MS). */
 export const PROMISE_ALARM_MS = 24 * 60 * 60_000;

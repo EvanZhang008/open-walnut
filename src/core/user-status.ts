@@ -45,9 +45,7 @@ import type { ThreadCounts } from './org/thread-view.js';
 import type { AskReadMark } from './org/ask-read-mark.js';
 import { outlivingLine, type OutlivingSource } from './sessions/outliving-work.js';
 import type { SameAskFold } from './same-ask.js';
-import type { StatusThreadLine, StatusThreadNew, ThreadMark } from './sessions/status-threads.js';
-import type { JoinMark, StatusThreadSplit } from './sessions/status-thread-split.js';
-import type { MergeMark } from './sessions/status-thread-title.js';
+import type { JoinMark, MergeMark, StatusThreadLine, StatusThreadNew, StatusThreadSplit, ThreadMark } from './sessions/status-thread-types.js';
 import { reportDecision, type AskMemory, type StatusDecision } from './ask-decision.js';
 import type { ActionItem } from './action-needed.js';
 // The web reads Action needed through this module's alias (@open-walnut/user-status).

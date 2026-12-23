@@ -26,12 +26,14 @@
  * action of the registry with a model that answers the worst thing.
  */
 import { sweepUnseen } from '../thread-sweep.js';
-import { waitsOnHim, type SettleOpts, type ThreadExtras } from '../thread-settle.js';
+import { waitsOnHim } from '../thread-settle.js';
 import { waitsOnHisDecision } from '../thread-one-matter.js';
 import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadReplyOf } from '../thread-view.js';
 import { withoutEarlier } from '../reply-earlier-of.js';
 import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { clause } from '../../../utils/format.js';
+import type { GuardContext } from '../thread-settle-types.js';
+export type { GuardContext } from '../thread-settle-types.js';
 
 export const ORGANIZE_RULES = ['seen', 'unseen_closed', 'decision_merged'] as const;
 export type OrganizeRule = typeof ORGANIZE_RULES[number];
@@ -60,17 +62,6 @@ export function titleSaid(t: { title?: string } | undefined): string {
   const title = oneLine(t?.title);
   if (!title) return 'this thread';
   return `"${title.length > TITLE_SAID_MAX ? `${title.slice(0, TITLE_SAID_MAX - 1).trimEnd()}…` : title}"`;
-}
-
-/** What the rules read beside the two files: the time, and what the node's view adds to its stored threads. */
-export interface GuardContext extends Pick<SettleOpts, 'now' | 'tasks'> {
-  extras?: ReadonlyMap<string, ThreadExtras>;
-  /**
-   * Threads whose messages this write takes out on purpose (a split back out of a merge): their own
-   * marks may be re-pointed by the store (a known mark through a message that left). Their messages'
-   * marks, and what he has not seen, are still held to rule 1.
-   */
-  reshaped?: ReadonlySet<string>;
 }
 
 type File = Pick<ThreadsFile, 'taskId' | 'threads'>;

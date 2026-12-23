@@ -932,7 +932,7 @@ export interface Task {
   /** Where its session's engine, model and permission mode came from at its last new start: the
    *  launch itself, its project's defaults, the global default or the fallback engine
    *  (sessions/project-launch-defaults.ts). Local-only, payload blob. */
-  launch_source?: import('./sessions/project-launch-defaults.js').LaunchSourceRecord | null;
+  launch_source?: import('./sessions/task-record-types.js').LaunchSourceRecord | null;
   /** The last launch Walnut itself asked for. NOT a substitute for the session's process state. */
   last_start?: {
     id: string;
@@ -1199,7 +1199,7 @@ export interface Task {
   /** The outside program that created this task with a sender key (core/program-owner.ts): its
    *  label, host and the key's hash. Its later messages into this task read as its instructions.
    *  Set only by a create; no update writes it. Payload blob, local-only; an older Walnut ignores it. */
-  program_owner?: import('./program-owner.js').ProgramOwner;
+  program_owner?: import('./sessions/task-record-types.js').ProgramOwner;
   /** Why a task in a project that syncs to an outside service is kept local
    *  (src/core/private-tasks/): the Walnut-side gate holds it while the small model judges it
    *  (`checking`), after it or the user's private words found it private (`private`), when the
@@ -1270,31 +1270,31 @@ export interface Task {
   /** Main's or a lead's follow-up Walnut set because its turn said it waits on someone or will
    *  follow up, with nothing set to bring it back (src/core/sessions/promise-alarm.ts). null once
    *  cleared or fired. Local-only, payload blob. */
-  promise_alarm?: import('./sessions/promise-alarm.js').PromiseAlarm | null;
+  promise_alarm?: import('./sessions/task-record-types.js').PromiseAlarm | null;
   /** What a team stop turned off under this task (sessions/team-stop.ts); team_resume turns it back on. */
-  team_stop?: import('./sessions/team-stop.js').TeamStopRecord | null;
+  team_stop?: import('./sessions/task-record-types.js').TeamStopRecord | null;
   /** The last re-check Walnut asked of a "needs you" nobody checks by script
    *  (sessions/needs-recheck.ts); null clears it. */
-  needs_recheck?: import('./sessions/needs-recheck.js').NeedsRecheck | null;
+  needs_recheck?: import('./sessions/task-record-types.js').NeedsRecheck | null;
   /** The last re-check Walnut asked of this task's open decision letters to the user
    *  (sessions/letter-recheck.ts); null clears it. */
-  letter_recheck?: import('./sessions/letter-recheck.js').LetterRecheck | null;
+  letter_recheck?: import('./sessions/task-record-types.js').LetterRecheck | null;
   /** Other teams' news on the matter of its open asks already brought in (sessions/matter-news.ts),
    *  one entry per ask. */
-  matter_news?: import('./sessions/matter-news.js').MatterNews[] | null;
+  matter_news?: import('./sessions/task-record-types.js').MatterNews[] | null;
   /** Its asks of the user it was told another place asks already (sessions/standing-asks.ts), one
    *  entry per pair. */
-  standing_asks?: import('./sessions/standing-asks.js').StandingAsk[] | null;
+  standing_asks?: import('./sessions/task-record-types.js').StandingAsk[] | null;
   /** Triggers its session armed to watch its ask of the user or one of its letters
    *  (trigger_create `watches`): the 4-hour re-checks skip what a live one watches
    *  (sessions/recheck-watch.ts). */
-  recheck_watch?: import('./sessions/recheck-watch.js').RecheckWatch[] | null;
+  recheck_watch?: import('./sessions/task-record-types.js').RecheckWatch[] | null;
   /** A watch on this task (task_watch): who hears where it stands, and how often at least
    *  (src/core/sessions/task-watch.ts). Every status it gives restarts the clock; a completion ends it. */
-  watch?: import('./sessions/task-watch.js').TaskWatch | null;
+  watch?: import('./sessions/task-record-types.js').TaskWatch | null;
   /** Walnut's read of where its last turn stopped, for a hand-back with no report of its own
    *  (src/core/sessions/last-words.ts): the status shows these words as its ask. Local-only. */
-  last_words?: import('./sessions/last-words.js').LastWords | null;
+  last_words?: import('./sessions/task-record-types.js').LastWords | null;
   /** When a person (a request with no caller session) set this task to NEED_ACTION: their own
    *  ask, which reads Needs you while that phase stands (src/core/sessions/person-needs.ts). */
   needs_marked_at?: string | null;
@@ -1736,7 +1736,7 @@ export interface Config {
   usage?: {
     proxy_log_dirs?: Record<string, string>;
     /** Your own per-model rates (USD per million tokens); they win over every other price source. */
-    prices?: Record<string, import('./usage/price-book.js').UserPriceRates>;
+    prices?: Record<string, import('./usage/price-resolve.js').UserPriceRates>;
   };
   agent?: AgentConfig;
   /** Private tasks: kept local in projects that sync to an outside service (PrivateTasksConfig). */
@@ -2264,7 +2264,7 @@ export interface Config {
   };
   /** Keep the Mac awake (lid closed included) while local sessions run.
    *  Advanced, opt-in, macOS console only — see src/core/keep-awake.ts. */
-  keep_awake?: import('./keep-awake.js').KeepAwakeConfig;
+  keep_awake?: import('./keep-awake-types.js').KeepAwakeConfig;
   /** Time tracking. The human/agent lanes are always on (they cost nothing but
    *  data Walnut already has); `outside` samples which OTHER Mac app you are in,
    *  so it is opt-in and defaults to DISABLED. See src/core/time-tracking/. */
@@ -4015,7 +4015,7 @@ export interface EngineSwitchState {
    *  as the task's session; absent: the old session was never touched (refused before its stop). */
   old_stopped?: boolean;
   /** What of those records it carried, and what it did not (done). */
-  records?: import('./transfer/engine-records.js').EngineRecordsCarry;
+  records?: import('./transfer/carry-types.js').EngineRecordsCarry;
   /** The user's words asking for it, when an agent passed them on (task_move user_request). */
   user_words?: string;
   /** The session that took over (done). */
@@ -4054,7 +4054,7 @@ export interface EngineSwitchInterrupted {
   cause: string;
   /** Pieces of the task's work the cut run set up on the target; the next run keeps each one
    *  only while this run's pack of it is the same, else sets the new pack up in it. */
-  applied?: import('./transfer/task-work.js').MovedPiece[];
+  applied?: import('./transfer/carry-types.js').MovedPiece[];
   /** Pieces whose set-up was under way when the stop came: done or not is unknown. */
   in_doubt?: Array<{ kind: string; source: string; dest: string }>;
   /** A new session whose start never confirmed: it is stopped through its owner before the next

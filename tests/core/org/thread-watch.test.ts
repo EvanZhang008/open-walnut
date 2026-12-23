@@ -196,7 +196,7 @@ describe('a watched thread', () => {
 describe('thread write fields', () => {
   const root = path.resolve(__dirname, '../../..')
   const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
-  const model = read('src/core/org/threads-model.ts')
+  const model = read('src/core/org/thread-patch-types.ts')
   const block = /export interface ThreadPatch \{([\s\S]*?)\n\}/.exec(model)![1]
   // `line_done` and `words_over` are the status line's own (updateThread writes them only with `line`), never a route's or an op's.
   // `reply_is` and `latest` (threads_reply_is_card) are written only from a session's reply: its card

@@ -26,10 +26,11 @@ const SEEN = /read|seen|known/i
 const NOT_SEEN = new Set(['readable'])
 const seenIn = (names: string[]) => [...new Set(names.filter((n) => SEEN.test(n) && !NOT_SEEN.has(n)))]
 
-const model = src('src/core/org/threads-model.ts')
+const stored = src('src/core/org/thread-types.ts')
+const message = src('src/core/org/thread-message-types.ts')
 const view = src('src/core/org/thread-view.ts')
-const THREAD_FIELDS = seenIn([...fieldsOf(model, 'OrgThread'), ...fieldsOf(view, 'ViewThread')])
-const MESSAGE_FIELDS = seenIn([...fieldsOf(model, 'ThreadMessage'), ...fieldsOf(view, 'ViewMessage')])
+const THREAD_FIELDS = seenIn([...fieldsOf(stored, 'OrgThread'), ...fieldsOf(view, 'ViewThread')])
+const MESSAGE_FIELDS = seenIn([...fieldsOf(message, 'ThreadMessage'), ...fieldsOf(view, 'ViewMessage')])
 
 const T0 = Date.parse('2026-12-21T08:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()

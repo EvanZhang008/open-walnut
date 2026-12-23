@@ -139,7 +139,7 @@ const NOT_THREADS = new Set([
   'src/core/cloud-chat-outbox.ts', 'src/core/hosts/exec-grants.ts', 'src/core/hosts/host-exec-grant.ts', 'src/core/human-inbox/replica-state.ts',
   'src/core/leader/switch/home-sessions.ts', 'src/core/offline-handover.ts', 'src/core/peers/envelope-kit.ts', 'src/core/plugin-jobs/manager.ts',
   'src/core/session-auto-recover.ts', 'src/core/sessions/engine-switch-watch.ts', 'src/core/sessions/engine-switch.ts', 'src/core/sessions/owed-waits.ts',
-  'src/core/sessions/session-stop.ts', 'src/core/task-lines.ts', 'src/core/types.ts', 'src/core/usage-watch/route.ts',
+  'src/core/sessions/session-stop.ts', 'src/core/sessions/status-thread-types.ts', 'src/core/task-lines.ts', 'src/core/types.ts', 'src/core/usage-watch/route.ts',
   'src/core/user-status.ts', 'src/core/worker-status.ts',
 ])
 
@@ -160,7 +160,7 @@ describe('every way a card is out of needs has a case', () => {
   })
 
   it('every field of ThreadClosed', () => {
-    const src = code(read('src/core/org/threads-model.ts'))
+    const src = code(read('src/core/org/thread-types.ts'))
     const body = /export interface ThreadClosed \{([\s\S]*?)\n\}/.exec(src)![1]
     const fields = [...body.matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]).sort()
     expect(fields).toEqual([...CLOSE_FIELDS].sort())

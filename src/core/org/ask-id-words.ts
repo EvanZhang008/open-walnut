@@ -21,7 +21,7 @@
  * `apart:<id>` (WORDS_APART), written from then on, holds nothing anywhere. The merge carries the
  * value as it is (thread-merge-way.ts carriedDecision), so the form rides with the id. Pure.
  */
-import type { OrgThread } from './threads-model.js';
+import type { OrgThread } from './thread-types.js';
 
 /** How a card's decision id was given: by likeness of words, or certain (minted for it, carried with it, named). */
 export type AskIdHow = 'words' | 'certain';

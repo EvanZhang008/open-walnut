@@ -13,7 +13,7 @@
  *
  * Pure, no node-only import: the web reads it by relative path, as it reads thread-compact.ts.
  */
-import type { ThreadWriter } from '../threads-model.js';
+import type { ThreadWriter } from '../thread-message-types.js';
 
 export const OUTDATED_WHY_MAX = 200;
 /** A flag and a close in one call are refused, by the thread's own write and by the flag's check alike: a closed thread carries no flag. */

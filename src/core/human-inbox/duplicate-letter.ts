@@ -15,7 +15,7 @@
  *    thread (away-thread.ts) are not a session repeating itself.
  * Pure functions; the callers read the store.
  */
-import type { LetterRecord, LetterSender } from './types.js';
+import type { LetterRecord, LetterSender } from './letter-types.js';
 import { awaitsUserDecision } from './open-decision.js';
 
 /** A repeat inside this window is a duplicate, not a new question. */
