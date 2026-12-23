@@ -65,7 +65,7 @@
   line-height: 1;
   cursor: pointer;
 }
-.ask-object-quote-drop:hover { color: var(--fg); background: var(--bg-secondary); }
+.ask-object-quote-drop:hover { color: var(--fg); background: var(--bg-hover); }
 .ask-object-quote-drop:focus-visible { outline: 2px solid var(--walnut-accent, var(--accent)); outline-offset: 1px; }
 
 /* Three lines of preview at most: the quote is a reminder of what Walnut is being

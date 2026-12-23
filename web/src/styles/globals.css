@@ -6006,9 +6006,10 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   flex-shrink: 0;
   transition: background 0.15s, color 0.15s;
 }
+/* The pill's remove answers the pointer as every chip's remove does: the hover grey under a darker cross. */
 .chat-input-task-pill .pill-close:hover {
-  color: var(--error);
-  background: var(--bg-secondary);
+  color: var(--fg);
+  background: var(--bg-hover);
 }
 .chat-input-task-pill .pill-title {
   font-size: var(--font-size-sm);
@@ -16890,7 +16891,7 @@ a.tag-chip:hover .tag-chip-value,
 }
 
 .dock-task-unpin:hover {
-  color: var(--error);
+  color: var(--fg);
 }
 
 /* ── Card session body ── */
@@ -20717,7 +20718,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 }
 .side-thread-chip-wrap:hover .side-thread-chip-archive,
 .side-thread-chip-archive:focus-visible { opacity: 1; }
-.side-thread-chip-archive:hover { color: var(--fg); background: var(--bg-secondary); }
+.side-thread-chip-archive:hover { color: var(--fg); background: var(--bg-hover); }
 .side-thread-chip-purge:hover { color: var(--error); }
 .side-thread-archived {
   display: flex;

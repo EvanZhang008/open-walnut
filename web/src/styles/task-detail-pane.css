@@ -278,6 +278,7 @@
   border: none;
   cursor: pointer;
 }
+.tdp-dep-remove:hover { color: var(--fg); }
 .tdp-dep-picker,
 .tdp-dependents {
   display: flex;

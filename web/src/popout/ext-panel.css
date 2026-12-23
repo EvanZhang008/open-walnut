@@ -182,7 +182,7 @@
 .ext-chip-kind { font-weight: 650; }
 .ext-chip-fav { flex: none; width: 14px; height: 14px; border-radius: var(--radius-xs); background: #2f6f8f; color: var(--on-accent); font-size: 8.5px; font-weight: 700; display: grid; place-items: center; }
 .ext-chip-x { flex: none; width: 16px; height: 16px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fg-muted); font-size: 14px; line-height: 1; cursor: pointer; }
-.ext-chip-x:hover { color: var(--fg); background: var(--bg-secondary); }
+.ext-chip-x:hover { color: var(--fg); background: var(--bg-hover); }
 .ext-chip-act { flex: none; }
 .ext-chip-x:focus-visible { outline: 2px solid var(--walnut-accent); outline-offset: 1px; }
 

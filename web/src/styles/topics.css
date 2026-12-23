@@ -167,7 +167,7 @@
   transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
 }
 .topic-member:hover .topic-member-remove, .topic-member-remove:focus-visible { opacity: 1; }
-.topic-member-remove:hover { background: var(--bg-secondary); color: var(--fg); }
+.topic-member-remove:hover { background: var(--bg-hover); color: var(--fg); }
 @media (hover: none) { .topic-member-remove { opacity: 1; } }
 .topic-add-row {
   display: flex; align-items: center; gap: 10px; min-height: 36px; margin: 0 -8px; padding: 4px 8px; border: none; border-radius: var(--radius-sm);
@@ -220,7 +220,7 @@
   border: none; background: transparent; color: var(--fg-muted); cursor: pointer; padding: 0 3px; font-size: var(--font-size-md); line-height: 1;
 }
 .topic-chip.is-host .topic-chip-host { color: var(--accent); }
-.topic-chip-x:hover { color: var(--error); }
+.topic-chip-x:hover { color: var(--fg); }
 .topic-candidates { list-style: none; margin: 0; padding: 2px 0; max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .topic-candidate {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: none; background: transparent;

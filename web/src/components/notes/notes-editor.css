@@ -715,7 +715,7 @@ html .notes-slash-group.wn-menu-heading {
   flex: 0 0 auto;
 }
 .notes-bookmark-row:hover .notes-bookmark-remove { opacity: 0.7; }
-.notes-bookmark-remove:hover { opacity: 1 !important; background: var(--bg-tertiary); color: var(--fg); }
+.notes-bookmark-remove:hover { opacity: 1 !important; background: var(--bg-hover); color: var(--fg); }
 
 /* ── Images (ResolvedImage node view, `![[embed]]` images) ─────────────── */
 /* Where a click opens the picture large (image-zoom.ts): reading, or a picture

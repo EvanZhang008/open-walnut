@@ -133,7 +133,9 @@ surface: `Name: value`, a divider and the cross that removes it (`FilterChipView
 `StaticFilterChip` where no menu stands behind the words; `tests/web/filter-chip-one-look.test.ts`,
 which lists what else may carry a remove part of its own).
 Other keys: a chip's, pill's or row's remove draws
-`ICON_CROSS` at the size of its text, a tab's close (a taskbar chip's too) belongs to the tab, and a
+`ICON_CROSS` at the size of its text and answers the pointer one way, the hover grey (`--bg-hover`)
+under it where the key has a fill and the cross in `--fg`, never red
+(`tests/web/remove-cross-hover.test.ts` lists the few with an answer of their own); a tab's close (a taskbar chip's too) belongs to the tab, and a
 close on a stage that is dark in every theme (the image viewer, the camera, the terminal) keeps that
 stage's look. No key draws a cross of a third kind. `tests/web/panel-close-key-guard.test.ts` holds it
 and lists every exception with why.
