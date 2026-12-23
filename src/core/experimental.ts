@@ -982,7 +982,7 @@ export const EXPERIMENTAL_FEATURES = [
     category: 'teams',
     name: 'Two places asking you one decision: one is told to stand down',
     summary: 'When two tasks already ask you the same decision, the one that should give way is told once where it is asked.',
-    description: 'Every ten minutes Walnut reads the decisions waiting on you against each other. When two places ask you one decision (a lead\'s card and the card of the task it handed the work to, or two teams), the task that should give way gets one note: where the decision is asked already, and to take its own ask off you or leave it when it is another decision. Nothing is hidden or closed by Walnut. Off: the pairs it finds are only written to the log, and no task is told. Needs "A decision is put to you once, in any team". It keeps its own switch: "Every experiment on" does not turn it on.',
+    description: 'Every ten minutes Walnut reads the decisions waiting on you against each other. When two places ask you one decision (a lead\'s card and the card of the task it handed the work to, or two teams), the task that should give way gets one note: where the decision is asked already, and to take its own ask off you or leave it when it is another decision. Nothing is hidden or closed by Walnut. A task told so, or told by the check at a write that its decision waits on you elsewhere, gets one more note when that place ends: you answered there, it asks another decision, or it was closed. Off: what it finds is only written to the log, and no task is told. Needs "A decision is put to you once, in any team". It keeps its own switch: "Every experiment on" does not turn it on.',
     default: false,
     ownSwitchOnly: true,
   },

@@ -33,7 +33,7 @@ import { treeAround } from './task-tree-index.js';
  * report holds (another decision asked in that status later is another place). Never the question's
  * words: reworded, it is the same place, told once.
  */
-export const placeKey = (a: Pick<HisAnswer, 'node' | 'threadId' | 'askId'>): string => `${a.node}:${a.threadId || `status${a.askId ? `:${a.askId}` : ''}`}`;
+export const placeKey = (a: Pick<HisAnswer, 'node' | 'threadId' | 'statusId'>): string => `${a.node}:${a.threadId || `status${a.statusId ? `:${a.statusId}` : ''}`}`;
 
 /** `x`'s card lists `y`'s task: it retells that task's ask from above. */
 export const retells = (x: Pick<HisAnswer, 'node' | 'tasks'>, y: Pick<HisAnswer, 'node'>): boolean => x.node !== y.node && x.tasks.includes(y.node);

@@ -255,8 +255,9 @@ export function startNeedsRecheck(opts: { ephemeral?: boolean } = {}): void {
       part('card owed reads', async () => (await import('../org/card-owed.js')).runOwedReads()),
       // Another team's news on the matter of an open ask (matter-news.ts); never from a copy of Walnut.
       part('matter news', async () => (await import('./matter-news.js')).runMatterNews()),
-      // Two places asking him one decision at once: the one that gives way is told (standing-asks.ts); never from a copy.
-      part('standing asks', async () => (await import('./standing-asks.js')).runStandingAsks()),
+      // Two places asking him one decision at once: the one that gives way is told, and told again when
+      // the place it left the decision to stops asking it (standing-asks.ts); never from a copy.
+      part('standing asks', async () => { const m = await import('./standing-asks.js'); await m.runStandingAsks(); await m.runStandingEnded(); }),
     ]),
   ])), SCAN_MS);
   timer.unref?.();

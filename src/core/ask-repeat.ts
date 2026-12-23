@@ -126,7 +126,7 @@ export interface HisAnswer {
   /** An open card with no question of its own, known by its title: read by the model only. */
   byTitle?: true;
   /** A task's own question waiting on him: the decision id its report holds, so another decision asked there later is known apart (ask-standing.ts placeKey). */
-  askId?: string;
+  statusId?: string;
 }
 
 export type RepeatLevel = 'id' | 'words' | 'alike' | 'meaning';
@@ -457,6 +457,8 @@ export async function refuseRepeat(
   const open = !!found.answer.open;
   if (!open && spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: found.answer.threadId, what }); return; }
   if (!open) spend(key);
+  // Told to leave the decision to that place: told again when that place stops asking it (sessions/standing-asks.ts).
+  else await followPlace(taskId, found.answer);
   log.task.info(open ? 'ask-repeat: refused, it waits on him elsewhere already' : 'ask-repeat: refused once, he answered it already', { taskId, node: found.answer.node, threadId: found.answer.threadId, level: found.level, what });
   const tail = open ? `To ask it all the same, send it again with same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying how your decision differs from that one.` : 'Sent again as it is, it goes through.';
   throw new SameAskError(`${outletVerb(what)}: ${repeatLine(found, found.nodeTitle)} ${tail}`, {
@@ -464,6 +466,15 @@ export async function refuseRepeat(
     ...(found.answer.threadId ? { where: 'thread' as const, threadId: found.answer.threadId, threadTitle: found.answer.title } : { where: 'status' as const }),
     ...(found.level === 'meaning' ? { byMeaning: true } : {}),
   });
+}
+
+/** The writer follows the place it was told asks its decision already (sessions/standing-asks.ts followed). Never throws. */
+async function followPlace(taskId: string, a: HisAnswer): Promise<void> {
+  try {
+    await (await import('./sessions/standing-asks.js')).followed(taskId, a);
+  } catch (err) {
+    log.task.debug('ask-repeat: the place the writer gave way to is not followed', { taskId, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /** The status question asked again after a new ask that repeats a decision he answered. */
@@ -553,6 +564,8 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     // It left the ask out: a native session heard that only in a side question, so it is told in its
     // conversation, once the report is stored (the turn that note starts reads the stored status).
     const tells = !stillAsks && !opts.inConversation;
+    // It left its ask to a place that asks it now: told again when that place stops asking it.
+    if (!stillAsks && found.answer.open) await followPlace(opts.taskId, found.answer);
     return { report: adopted, lines: again, ...(tells ? { after: async () => { await tellAnswered(opts.taskId, opts.sessionId, r.ask!, line, key, !!found.answer.open); } } : {}) };
   } catch (err) {
     log.session.debug('ask-repeat: the turn-end check failed, the answer is kept', { taskId: opts.taskId, error: err instanceof Error ? err.message : String(err) });

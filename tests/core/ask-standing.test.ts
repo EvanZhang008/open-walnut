@@ -67,9 +67,9 @@ describe('which place keeps a decision: one order over all of them', () => {
   it('a place is its card, or its status with the decision its report holds: never the words of its question', () => {
     expect(placeKey(open('a1'))).not.toBe(placeKey(open('a1', { threadId: '' })))
     expect(placeKey(open('a1'))).toBe(placeKey(open('a1', { ask: 'The same card, asked in other words after a turn?' })))
-    const status = open('a1', { threadId: '', askId: 'ask-11aa22' })
+    const status = open('a1', { threadId: '', statusId: 'ask-11aa22' })
     expect(placeKey(status)).toBe(placeKey({ ...status, ask: 'Reworded at the next turn end, the same decision?' }))
-    expect(placeKey(status)).not.toBe(placeKey({ ...status, askId: 'ask-33cc44' }))
+    expect(placeKey(status)).not.toBe(placeKey({ ...status, statusId: 'ask-33cc44' }))
   })
 })
 
@@ -173,11 +173,17 @@ describe('guard: the pass reads the places the write check reads', () => {
   })
 
   it('the pass takes its asks from openAsksNow and reads no thread record or status itself', () => {
-    for (const p of ['src/core/sessions/standing-asks.ts', 'src/core/ask-standing.ts']) {
-      const text = src(p)
-      expect(text, p).not.toMatch(/\breadThreads\(|\bopenOn\(|\bopenStatusAsks\(|user_status/)
+    const pass = src('src/core/sessions/standing-asks.ts')
+    // Which places ask him now: the one read, in both passes, and nowhere a list of the pass's own.
+    for (const [p, text] of [['src/core/sessions/standing-asks.ts', pass], ['src/core/ask-standing.ts', src('src/core/ask-standing.ts')]] as const) {
+      expect(text, p).not.toMatch(/\bopenOn\(|\bopenStatusAsks\(/)
     }
-    expect(src('src/core/sessions/standing-asks.ts')).toContain('await openAsksNow(nowMs)')
+    expect(pass.match(/await openAsksNow\(nowMs\)/g) ?? []).toHaveLength(2)
+    // The pass that finds two places reads no record at all; only what follows ONE place it already
+    // knows reads that place's own record (its card's id, and whether it ended: endedHow).
+    const finds = pass.slice(pass.indexOf('async function standingPass('), pass.indexOf('/** The mark\'s decision said again by'))
+    expect(finds.length).toBeGreaterThan(500)
+    expect(finds).not.toMatch(/\breadThreads\(|user_status|status_report/)
   })
 
   it('the pass runs on the re-check clock, never from a copy of Walnut', () => {
