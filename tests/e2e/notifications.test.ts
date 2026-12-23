@@ -34,7 +34,7 @@ const previousDisableSearch = process.env.WALNUT_DISABLE_SEARCH;
 /** Every notification:* frame this connection saw, in arrival order. */
 interface NotifFrame { name: string; data: FeedEntry }
 let ws: WebSocket;
-let notifFrames: NotifFrame[] = [];
+const notifFrames: NotifFrame[] = [];
 
 function apiUrl(path: string): string {
   return `http://localhost:${port}${path}`;
@@ -93,6 +93,17 @@ async function pollFeed(pred: (f: FeedResponse) => boolean, timeoutMs = 3000): P
   return last;
 }
 
+/**
+ * The frames of one card so far, once `pred` holds for them (or 3 s passed). The store answers a GET
+ * before the socket frame of the same write arrives, so a test never reads the frames at once, and
+ * never empties the list between two writes: the first one's frame can still be on its way.
+ */
+async function framesOf(dedupKey: string, pred: (frames: NotifFrame[]) => boolean): Promise<NotifFrame[]> {
+  const mine = () => notifFrames.filter((f) => f.data?.dedupKey === dedupKey);
+  for (const deadline = Date.now() + 3000; !pred(mine()) && Date.now() < deadline;) await delay(20);
+  return mine();
+}
+
 beforeAll(async () => {
   process.env.WALNUT_DISABLE_SEARCH = '1';
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
@@ -124,7 +135,6 @@ beforeAll(async () => {
   // Vitest deliberately blocks the production local-daemon directory. The
   // resulting startup safety alert is unrelated to notification routing.
   await dismissNotifications();
-  notifFrames = [];
 });
 
 afterAll(async () => {
@@ -161,10 +171,8 @@ describe('Notification feed API', () => {
     expect(perm?.body).toBe('ls -la /tmp');
     expect(body.unreadCount).toBeGreaterThanOrEqual(1);
 
-    // The insert is pushed live so the bell updates without a refresh. The frame can land a
-    // moment after the feed write the poll saw, so wait for it with a bound (as below).
-    for (const deadline = Date.now() + 3000; !notifFrames.some((f) => f.data?.dedupKey === 'perm:req-e2e-1') && Date.now() < deadline;) await delay(20);
-    const news = notifFrames.filter((f) => f.data?.dedupKey === 'perm:req-e2e-1');
+    // The insert is pushed live so the bell updates without a refresh.
+    const news = await framesOf('perm:req-e2e-1', (f) => f.length > 0);
     expect(news).toHaveLength(1);
     expect(news[0].name).toBe('notification:new');
   });
@@ -323,9 +331,8 @@ describe('Notification feed API', () => {
     expect(matches[0].dedupKey).toBe(scope);
     expect(matches[0].lastTimestamp).toBeGreaterThanOrEqual(matches[0].timestamp);
 
-    // First occurrence toasts; the fold patches the same card in place (its frame may trail the GET).
-    for (const deadline = Date.now() + 3000; notifFrames.filter((f) => f.data?.dedupKey === scope).length < 2 && Date.now() < deadline;) await delay(20);
-    const frames = notifFrames.filter((f) => f.data?.dedupKey === scope);
+    // First occurrence toasts; the fold patches the same card in place.
+    const frames = await framesOf(scope, (f) => f.length >= 2);
     expect(frames.map((f) => f.name)).toEqual(['notification:new', 'notification:updated']);
 
     // The session recovers, then the same cause comes back: that is a new
@@ -344,11 +351,7 @@ describe('Notification feed API', () => {
     expect(again[0].count).toBe(2);
     expect(again[0].resolved).toBeUndefined();
     expect(again[0].body).toContain('CLI exited with code 3');
-    // The store answers the GET before the socket frame of the same write arrives
-    // (2026-10-28 CI): wait for the frame instead of reading the last one at once.
-    const lastFrame = () => notifFrames.filter((f) => f.data?.dedupKey === scope).at(-1);
-    for (const deadline = Date.now() + 3000; lastFrame()?.data?.count !== 2 && Date.now() < deadline;) await delay(20);
-    const last = lastFrame()!;
+    const last = (await framesOf(scope, (f) => f.at(-1)?.data?.count === 2)).at(-1)!;
     expect(last.name).toBe('notification:updated');
     expect(last.data.count).toBe(2);
   });
@@ -377,7 +380,7 @@ describe('Notification feed API', () => {
       const matches = body.feed.filter((n) => n.dedupKey === scope);
       expect(matches).toHaveLength(1);
       expect(matches[0].count).toBeUndefined(); // absorbed repeats are not counted
-      const frames = notifFrames.filter((f) => f.data?.dedupKey === scope);
+      const frames = await framesOf(scope, (f) => f.length > 0);
       expect(frames.map((f) => f.name)).toEqual(['notification:new']);
     } finally {
       setErrorNotificationRepeatTtlMs(0);
@@ -455,7 +458,6 @@ describe('Notification feed API', () => {
     expect(rec.severity).toBe('error');
     expect(rec.resolved).toBeUndefined();
     const dedupKey = rec.dedupKey;
-    notifFrames = [];
 
     // The user runs the auth flow; the next sync tick succeeds and signals.
     const count = await publishRecovery(['plugin:plugin-a']);
@@ -470,9 +472,9 @@ describe('Notification feed API', () => {
 
     // Live tabs get the stamp pushed — the card gains its Recovered chip without
     // a refresh (the panel's F2 merge patches in place).
-    const frames = notifFrames.filter((f) => f.data?.dedupKey === dedupKey);
-    expect(frames.map((f) => f.name)).toEqual(['notification:updated']);
-    expect(frames[0].data.resolved).toBe('recovered');
+    const frames = await framesOf(dedupKey, (f) => f.length >= 2);
+    expect(frames.map((f) => f.name)).toEqual(['notification:new', 'notification:updated']);
+    expect(frames[1].data.resolved).toBe('recovered');
   });
 
   it('a recovery does NOT re-badge the bell (read is left alone)', async () => {
