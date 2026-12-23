@@ -55,6 +55,27 @@ function recorder(opts: { cancelled?: boolean; failFirst?: boolean } = {}) {
   return { takes, world }
 }
 
+describe('the take up to this moment, while it goes on', () => {
+  it('holds what the recorder had not handed over yet, and the take goes on', async () => {
+    const listeners: (() => void)[] = []
+    const made = {
+      state: 'inactive', mimeType: 'audio/webm', ondataavailable: null as ((e: { data: Blob }) => void) | null, onstop: null as (() => void) | null,
+      start() { this.state = 'recording' },
+      stop() { this.state = 'inactive'; this.hand('end'); this.onstop?.() },
+      hand(part: string) { this.ondataavailable?.({ data: new Blob([part]) }); for (const l of listeners.splice(0)) l() },
+      addEventListener(_type: string, l: () => void) { listeners.push(l) },
+      requestData() { this.hand('till now,') },
+    }
+    const takes = new TakeRecorder({} as MediaStream, () => false, () => made as unknown as MediaRecorder, () => 0)
+    expect(await takes.soFar()).toBeNull()
+    takes.start()
+    made.hand('first,')
+    expect(await (await takes.soFar())!.blob.text()).toBe('first,till now,')
+    expect(takes.recording).toBe(true)
+    expect(await (await takes.finish())!.blob.text()).toBe('first,till now,end')
+  })
+})
+
 describe('the recording of a take may begin before the take', () => {
   it('begins at the second sample in a row of loud time being counted, once, and is dropped when the count is spent', () => {
     const { takes, world } = recorder()

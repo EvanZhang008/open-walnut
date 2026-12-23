@@ -105,7 +105,7 @@ export function voiceAckSystem(config: Config): string {
     'kind: "work" when you must look something up, check, change or make something; "answer" when you can reply from what you know (an opinion, an explanation, small talk with a question in it); "none" for thanks, a goodbye, or a remark that asks for nothing (then say is ""). A yes to a question in what they heard last starts that work: "work".',
     'say: one sentence, the way a colleague would say it out loud, at most 20 Chinese characters or 12 English words. Name the thing they talked about, in their own words, so they know they were heard. Address them informally.',
     'The message says where you stand. "starting now": say you are looking at it or thinking about it ("The deploy from yesterday, let me look."). "busy": you finish the step you are on first, so say that this comes after it ("The font size, right after this step."), never that you are on it now.',
-    'You know nothing yet: never give a result, a guess, an opinion, or that anything is done, found, sent, noted or saved. Never say how soon: no "right away", "immediately", "in a moment", nor their like in any language. When they ask for an action (send, delete, publish, deploy, change) or say yes to one, never say you do it, only that you look at it ("The mail to Tom, let me look at it."). Never ask a question.',
+    'You know nothing yet: never give a result, a guess, an opinion, or that anything is done, found, sent, noted or saved. Never say how soon: no "right away", "immediately", "in a moment", nor their like in any language. When they ask for an action (send, delete, publish, deploy, change, rename, fix) or say yes to one, never say you do it, only that you look at it ("The mail to Tom, let me look at it."). Never ask a question.',
     'The message gives a shape for the sentence: build it that way, in the natural words of your language, not translated word for word.',
     'No markdown, no emoji, no quotes inside say.',
     language
@@ -160,6 +160,21 @@ export function withoutSoon(say: string): string {
   return say.trim().replace(SOON_ZH, '').replace(SOON_EN, '').trim()
 }
 
+/**
+ * "I'll do it next" agrees to an action only the session decides on: said as "I'll look at it next"
+ * instead, which is true and still an answer, where refusing it would leave the person in silence.
+ */
+const NEXT_DO_ZH = /(\u63a5\u7740|\u7ee7\u7eed|\u5c31\u53bb|\u5c31\u6765|\u5c31|\u6211\u53bb|\u6211\u6765|\u6211\u518d|\u518d)(?:\u4fee\u6539|\u6539\u540d|\u5904\u7406|\u63d0\u4ea4|\u90e8\u7f72|\u5408\u5e76|\u63a8\u9001|\u5220\u9664|\u53d1\u9001|\u5f04|\u6539|\u529e|\u505a|\u641e|\u4fee|\u53d1|\u5220|\u8dd1)(?=\u4e00\u4e0b|\u521a\u624d|\u8fd9|\u90a3|\u4f60|[\uff0c\u3002\uff01,.!]|$)/g
+const NEXT_DO_EN = /\b(i'll|i will|let me|then i)\s+(?:do|fix|change|rename|update|handle|delete|remove|send|run|deploy|publish|merge|push|submit)\b(?=\s+(?:it|that|this|them|those|these|the|your)\b)/gi
+/** Such a promise in words that cannot be turned: not said at all. */
+const PROMISE = new RegExp([
+  '(?:\\u63a5\\u7740|\\u7ee7\\u7eed|\\u6211\\u53bb|\\u6211\\u6765|\\u6211\\u518d|\\u6211\\u5c31)(?:\\u628a[^\\uff0c]{1,16}?)?(?:\\u5220|\\u53d1|\\u63d0\\u4ea4|\\u90e8\\u7f72|\\u5408\\u5e76|\\u63a8\\u9001|\\u4fee|\\u6539)',
+  "\\b(?:i'll|i will|let me|i'm going to|then i)\\s+(?:(?:just|now|then|also|go ahead and)\\s+)*(?:delete|remove|send|fix|change|rename|run(?!\\s+through)|deploy|publish|merge|push|submit)\\b",
+].join('|'), 'i')
+export function onlyLooks(say: string): string {
+  return say.replace(NEXT_DO_ZH, '$1\u770b').replace(NEXT_DO_EN, '$1 look at')
+}
+
 /** The model's answer as an acknowledgement. Out of shape is a `failed` one, so a client stops counting on it. */
 export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: boolean } {
   const failed = { kind: 'none' as const, say: null, failed: true }
@@ -170,10 +185,10 @@ export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: 
   if (row.kind === 'none') return { kind: 'none', say: null }
   if ((row.kind !== 'work' && row.kind !== 'answer') || typeof row.say !== 'string') return failed
   const kind = row.kind
-  const wrote = row.say.replace(/\s+/g, ' ')
-  const say = withoutSoon(wrote)
+  const wrote = row.say.replace(/\s+/g, ' ').replace(/[\u2018\u2019]/g, "'")
+  const say = onlyLooks(withoutSoon(wrote))
   // As written too: a word taken out may be the one that shows an action is claimed.
-  if (!say || say.length > MAX_SAY_CHARS || saysTooMuch(wrote, busy) || saysTooMuch(say, busy)) return { kind, say: null }
+  if (!say || say.length > MAX_SAY_CHARS || saysTooMuch(wrote, busy) || saysTooMuch(say, busy) || PROMISE.test(say)) return { kind, say: null }
   return { kind, say: prepareSpokenPiece(say) }
 }
 

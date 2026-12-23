@@ -209,7 +209,9 @@ const DRAFT_MAX_AUDIO_BASE64 = 5 * 1024 * 1024;
  * a grey preview while the user is still speaking. Deliberately lightweight:
  * no recording persisted, no shadow engine, no history entry — the final
  * /transcribe on mic release is the authoritative pass.
- * Body: { audio: string (base64), format: string, language?: string }
+ * Body: { audio: string (base64), format: string, language?: string, final?: boolean }
+ *   final: its text may be the message itself (voice mode hears a take while its pause is waited
+ *   out, web/src/voice/hear-ahead.ts): every check of a finished take runs, none a preview skips.
  */
 sttRouter.post('/draft', express.json({ limit: DRAFT_BODY_LIMIT }), async (req: Request, res: Response, next: NextFunction) => {
   // The browser drops a draft the moment it is superseded (every stop aborts
@@ -220,7 +222,7 @@ sttRouter.post('/draft', express.json({ limit: DRAFT_BODY_LIMIT }), async (req: 
   const drafted = noteLiveDraft();
   res.on('close', () => { if (!res.writableFinished) gone.abort(); });
   try {
-    const { audio, format, language } = req.body;
+    const { audio, format, language, final } = req.body;
     if (!audio || typeof audio !== 'string' || !format || !ALLOWED_FORMATS.has(format)) {
       res.status(400).json({ error: 'Missing/invalid audio or format' });
       return;
@@ -237,7 +239,7 @@ sttRouter.post('/draft', express.json({ limit: DRAFT_BODY_LIMIT }), async (req: 
     }
     const config = await getConfig();
     const result = await transcribeAudio(config, {
-      audio, format, language: language || config.stt?.language, signal: gone.signal, preview: true,
+      audio, format, language: language || config.stt?.language, signal: gone.signal, preview: final !== true,
     });
     res.json({ text: result.text, durationMs: result.durationMs });
   } catch (err) {
@@ -274,11 +276,12 @@ sttRouter.post('/warmup', async (_req: Request, res: Response, next: NextFunctio
  * client's text so the recordings list, Redo, and re-transcribe all still work.
  * Also stores a recording whose final pass FAILED (`error`), with whatever
  * text the user already had (possibly none), so the audio is never lost.
- * Body: { audio: string (base64), format: string, text: string, language?: string, error?: string }
+ * `surface` and `durationMs` are kept as /transcribe keeps them.
+ * Body: { audio: string (base64), format: string, text: string, language?: string, error?: string, surface?: string, durationMs?: number }
  */
 sttRouter.post('/save', express.json({ limit: '35mb' }), async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { audio, format, text, language, error } = req.body;
+    const { audio, format, text, language, error, surface, durationMs } = req.body;
     if (!audio || typeof audio !== 'string' || !format || !ALLOWED_FORMATS.has(format) || typeof text !== 'string'
       || (error !== undefined && typeof error !== 'string')) {
       res.status(400).json({ error: 'Missing/invalid audio, format, or text' });
@@ -297,7 +300,9 @@ sttRouter.post('/save', express.json({ limit: '35mb' }), async (req: Request, re
       engine: getOrCreateEngine(config)?.name,
       // A failure with no text is a failed row (the list offers Redo); a
       // failure after a draft keeps the draft as the row's text.
-      ...(text || !error ? { result: { text, durationMs: 0 } } : {}),
+      ...(text || !error ? { result: { text, durationMs: Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs) : 0 } } : {}),
+      ...(typeof surface === 'string' && surface ? { surface: surface.slice(0, 100) } : {}),
+      ...(req.get('user-agent') ? { userAgent: String(req.get('user-agent')).slice(0, 200) } : {}),
       ...(error ? { error: error.slice(0, 500) } : {}),
     });
     res.json({ recordingId: saved.id, debugAudioPath: saved.audioPath });

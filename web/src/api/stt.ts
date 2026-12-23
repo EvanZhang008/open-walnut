@@ -288,11 +288,13 @@ export async function draftTranscribe(
   format: string,
   language?: string,
   signal?: AbortSignal,
+  /** Its text may be what is sent (voice/hear-ahead.ts): heard with every check of a finished take. */
+  final = false,
 ): Promise<{ text: string; durationMs: number }> {
   const res = await sttFetch('/api/stt/draft', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audio: audioBase64, format, language }),
+    body: JSON.stringify({ audio: audioBase64, format, language, ...(final ? { final } : {}) }),
     signal: signal ?? deadlineSignal(20_000),
   });
   if (!res.ok) {
@@ -344,11 +346,13 @@ export async function saveRecording(
   language?: string,
   /** The final pass failed: stored beside the audio so history can say why. */
   error?: string,
+  /** The page it was said on, and what the engine took, kept with the recording. */
+  origin: { surface?: string; durationMs?: number } = {},
 ): Promise<{ recordingId: string; debugAudioPath: string }> {
   const res = await sttFetch('/api/stt/save', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audio: audioBase64, format, text, language, ...(error ? { error } : {}) }),
+    body: JSON.stringify({ audio: audioBase64, format, text, language, ...(error ? { error } : {}), ...origin }),
     signal: deadlineSignal(30_000),
   });
   if (!res.ok) throw new Error(`save recording failed: ${res.status}`);

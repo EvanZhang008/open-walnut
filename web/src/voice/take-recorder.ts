@@ -133,6 +133,24 @@ export class TakeRecorder {
     return { blob, format: recorderFormat().format, ms: this.now() - this.startedAt };
   }
 
+  /**
+   * The take up to this moment, while it goes on: the recorder is asked for what it has not handed
+   * over yet, where `peek` can be a second behind. Null with no take.
+   */
+  soFar(): Promise<Take | null> {
+    const recorder = this.recorder;
+    if (!recorder || recorder.state !== 'recording') return Promise.resolve(null);
+    const parts = this.parts;
+    const ms = this.now() - this.startedAt;
+    return new Promise((resolve) => {
+      // Heard after `ondataavailable`, so the part is in the list; a recorder that stops hands one over too.
+      recorder.addEventListener('dataavailable', () => {
+        resolve(parts.length ? { blob: new Blob(parts, { type: recorder.mimeType || 'audio/webm' }), format: recorderFormat().format, ms } : null);
+      }, { once: true });
+      recorder.requestData();
+    });
+  }
+
   /** The take so far, whole; null when no take is running. */
   finish(): Promise<Take | null> {
     const recorder = this.recorder;

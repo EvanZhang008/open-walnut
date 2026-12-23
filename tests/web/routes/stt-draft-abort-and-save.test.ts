@@ -108,6 +108,14 @@ describe('POST /api/stt/draft — the browser going away', () => {
     expect(seen?.aborted).toBe(false);
   });
 
+  it('a draft whose words may be the message is heard with every check of a finished take', async () => {
+    const seen: unknown[] = [];
+    transcribeAudio.mockImplementation(async (_cfg: unknown, req: { preview?: boolean }) => { seen.push(req.preview); return { text: 'hello', durationMs: 5 }; });
+    await request(makeApp()).post('/api/stt/draft').send({ audio: 'AAAA', format: 'wav' });
+    await request(makeApp()).post('/api/stt/draft').send({ audio: 'AAAA', format: 'wav', final: true });
+    expect(seen).toEqual([true, false]);
+  });
+
   it('still reports a real engine failure', async () => {
     transcribeAudio.mockRejectedValue(new Error('mlx daemon returned 500: boom'));
     const res = await request(makeApp()).post('/api/stt/draft').send({ audio: 'AAAA', format: 'wav' });
@@ -124,6 +132,13 @@ describe('POST /api/stt/save — a clip whose final pass failed', () => {
     const meta = (writeRecordingResult.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
     expect(meta.error).toBe('Transcription timed out');
     expect(meta).not.toHaveProperty('result');
+  });
+
+  it('keeps where a take was said and what the engine took, when told', async () => {
+    await request(makeApp()).post('/api/stt/save')
+      .send({ audio: 'AAAA', format: 'webm', text: 'hello', surface: 'voice-conversation', durationMs: 812.4 });
+    const meta = (writeRecordingResult.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
+    expect(meta).toMatchObject({ surface: 'voice-conversation', result: { text: 'hello', durationMs: 812 } });
   });
 
   it('keeps the words the user already had as the row text, beside the failure', async () => {

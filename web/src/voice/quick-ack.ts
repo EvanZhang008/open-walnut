@@ -101,7 +101,7 @@ export class QuickAck {
 
   /** The person stopped talking and these are their words so far as drafted: ask now, for a send that follows. */
   prepare(words: string, before: string | null, busy: boolean): void {
-    if (!this.on || (this.early && this.early.words === words)) return;
+    if (!this.on || (this.early && this.early.busy === busy && sameWords(this.early.words, words))) return;
     const early = { words, busy, asked: this.ask(words, before, busy) };
     this.early = early;
     // One that failed is asked for again with the send.

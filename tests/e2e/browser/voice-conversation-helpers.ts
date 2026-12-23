@@ -752,7 +752,11 @@ export function registerVoiceConversationScenarios(): void {
     // 2026-11-23, the user: what he says should show in the input box as he says it.
     await setup(page, { serverVoice: true })
     const drafts: number[] = []
-    await page.route('**/api/stt/draft', (route) => { drafts.push(Date.now()); return route.fulfill({ json: { text: 'What is on', durationMs: 300 } }) })
+    await page.route('**/api/stt/draft', (route) => {
+      drafts.push(Date.now())
+      // The hearing in the pause (hear-ahead.ts) is of the whole take.
+      return route.fulfill({ json: { text: route.request().postDataJSON().final ? 'What is on today?' : 'What is on', durationMs: 300 } })
+    })
     const column = await openVoice(page)
     const box = column.locator('textarea').first()
     await box.fill('kept draft')
@@ -765,6 +769,49 @@ export function registerVoiceConversationScenarios(): void {
     await expect(box).toHaveValue('kept draft')
     expect(drafts.length).toBeGreaterThan(0)
     expect(JSON.stringify((await sends(page))[0])).toContain('What is on today?')
+  })
+
+  test('a take is heard while its pause is waited out: its words go out as the pause ends, and its recording is kept', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const said = { text: 'never asked for', asked: [] as number[] }
+    await takesTranscribeTo(page, said)
+    const kept: Record<string, unknown>[] = []
+    await page.route('**/api/stt/draft', (route) => (route.request().postDataJSON().final
+      ? route.fulfill({ json: { text: 'Is the build green?', durationMs: 640 } })
+      : route.fulfill({ json: { text: '', durationMs: 5 } })))
+    await page.route('**/api/stt/save', (route) => { kept.push(route.request().postDataJSON()); return route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }) })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    expect(JSON.stringify(await sends(page))).toContain('Is the build green?')
+    expect(await sends(page)).toHaveLength(1)
+    expect(said.asked).toEqual([])
+    await expect.poll(() => kept.length).toBe(1)
+    expect(kept[0]).toMatchObject({ text: 'Is the build green?', surface: 'voice-conversation', durationMs: 640 })
+    expect(String(kept[0]!.audio).length).toBeGreaterThan(1000)
+  })
+
+  test('someone who pauses and talks on is not cut in on: one message, with all of it', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    const finals: number[] = []
+    await page.route('**/api/stt/draft', (route) => {
+      const body = route.request().postDataJSON()
+      if (!body.final) return route.fulfill({ json: { text: '', durationMs: 5 } })
+      finals.push(String(body.audio).length)
+      return route.fulfill({ json: { text: finals.length === 1 ? 'Is the build' : 'Is the build green now?', durationMs: 300 } })
+    })
+    await page.route('**/api/stt/save', (route) => route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }))
+    await openVoice(page)
+    await talkAndPause(page)
+    // They stop until the pause was heard ahead, not long enough for it to end the take, and go on.
+    await expect.poll(() => finals.length, { intervals: [20] }).toBe(1)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    expect(finals).toHaveLength(2)
+    expect(finals[1]!).toBeGreaterThan(finals[0]!)
+    const sent = await sends(page)
+    expect(sent).toHaveLength(1)
+    expect(JSON.stringify(sent[0])).toContain('Is the build green now?')
   })
 
   test('the local voice\'s streamed PCM (audio/L16) is played, each piece to its end, then it listens again', async ({ page }) => {

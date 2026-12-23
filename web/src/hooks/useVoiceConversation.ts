@@ -5,7 +5,8 @@
  * The decisions live in voice/conversation-machine.ts; this hook owns the
  * browser parts and runs the machine's effects: the mic and its voice activity
  * (voice/voice-mic.ts, voice/voice-activity.ts), the final transcription through
- * the same route dictation uses (/api/stt/transcribe), the send (with the
+ * the same route dictation uses (/api/stt/transcribe; voice/hear-ahead.ts begins it while the
+ * pause is still being waited out), the send (with the
  * `voice-reply` hint, so the session answers with a short spoken part first), the
  * answer read as it streams (voice/voice-answer.ts, fed the session's stream here),
  * and the speaker (voice/voice-speaker.ts, which asks /api/v1/voice for the speech
@@ -23,16 +24,20 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useLeanCallback } from './useLeanCallback';
-import { transcribeAudio, warmupStt } from '../api/stt';
+import { draftTranscribe, finalPassTimeoutMs, saveRecording, transcribeAudio, warmupStt } from '../api/stt';
 import { voiceCut, voiceStatus, warmUpVoice, type SpokenReply, type TtsEngineId, type VoiceStatus } from '../api/voice';
 import { openVoice, reduceVoice, type VoiceEffect, type VoiceEvent, type VoiceState } from '../voice/conversation-machine';
 import { CANCELLED_ROOM_LEAK, HELD_TAKE_OPTIONS, LISTEN_OPTIONS, talkOverOptions, VoiceActivity } from '../voice/voice-activity';
 import { VoiceMic } from '../voice/voice-mic';
 import { LiveWords } from '../voice/live-words';
+import { HearAhead, type Heard } from '../voice/hear-ahead';
+import type { Take } from '../voice/take-recorder';
 import { VoiceAnswer } from '../voice/voice-answer';
 import { QuickAck } from '../voice/quick-ack';
 import { AnswerDuck, DUCK_OPTIONS } from '../voice/answer-duck';
 import { VoiceSpeaker, type Reading, type SpeakOutcome } from '../voice/voice-speaker';
+import { blobToBase64 } from '../utils/blob-base64';
+import { deadlineSignal } from '../utils/deadline-signal';
 import { log } from '../utils/log';
 import { useEvent } from './useWebSocket';
 import { experimentalOn } from './useExperimental';
@@ -59,6 +64,10 @@ const HOLD_QUIET_MS = 1_500;
 const NOISE_HOLDS_MAX = 2;
 /** A send waits this long at most for a cut reported just before it, so the session reads the cut with that message. */
 const CUT_REPORT_WAIT_MS = 2_000;
+/** No live draft starts once it has been still this long: one in the engine would be ahead of the take's own hearing. */
+const DRAFTS_REST_MS = 100;
+/** A take larger than this is heard whole at its end only (the draft route takes 5 MB of base64). */
+const AHEAD_MAX_BYTES = 3_500_000;
 /** The local voice cannot go on with an answer it began: no other voice does. */
 const CUT_OFF_NOTE = 'The voice stopped answering. The rest of the answer is on screen.';
 
@@ -97,6 +106,24 @@ export interface VoiceConversation {
 }
 
 type Box<T> = { readonly current: T };
+
+const VOICE_SURFACE = 'voice-conversation';
+const KEEP_AGAIN_MS = 10_000;
+
+/** The words of a take heard ahead of its end, by the pass that hears a finished one. */
+async function hearTake(clip: Take, signal: AbortSignal): Promise<Heard> {
+  if (clip.blob.size > AHEAD_MAX_BYTES) return { text: '', ms: 0 };
+  const deadline = deadlineSignal(finalPassTimeoutMs(clip.blob.size));
+  const heard = await draftTranscribe(await blobToBase64(clip.blob, 'take audio'), clip.format, undefined, AbortSignal.any([signal, deadline]), true);
+  return { text: heard.text ?? '', ms: heard.durationMs };
+}
+
+async function keepTake(clip: Take, heard: Heard): Promise<void> {
+  const audio = await blobToBase64(clip.blob, 'take audio');
+  const save = () => saveRecording(audio, clip.format, heard.text, undefined, undefined, { surface: VOICE_SURFACE, durationMs: heard.ms });
+  // Once more a little later: a restart of the server takes seconds.
+  await save().catch(() => new Promise((resolve) => setTimeout(resolve, KEEP_AGAIN_MS)).then(save));
+}
 
 function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Box<number>, dispatch: (event: VoiceEvent) => void, began: () => void): VoiceAnswer {
   return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began });
@@ -170,10 +197,23 @@ export function useVoiceConversation(
     setLiveText((prev) => (prev === text ? prev : text));
   }));
   /** The take is over and its drafted words are here: the acknowledgement is asked for while it is transcribed (quick-ack.ts). */
-  const prepareAck = () => {
+  const prepareAck = (settled = false) => {
     const s = stateRef.current;
-    if (draftRef.current && s?.phase === 'transcribing' && !s.pauseIfEmpty) ackRef.current?.prepare(draftRef.current, answer().last()?.text ?? null, busyRef.current);
+    // The same for words heard ahead of the pause's end: the take is as good as over (a wrong guess is asked for again).
+    if (draftRef.current && (s?.phase === 'transcribing' || (settled && s?.phase === 'listening')) && !s.pauseIfEmpty) ackRef.current?.prepare(draftRef.current, answer().last()?.text ?? null, busyRef.current);
   };
+
+  const aheadRef = useRef<HearAhead | null>(null);
+  /** The take is transcribed while its pause is still being waited out (hear-ahead.ts). */
+  const ahead = () => (aheadRef.current ??= new HearAhead({
+    soFar: () => { live().giveWay(); return micRef.current?.takeSoFar() ?? Promise.resolve(null); },
+    hear: hearTake,
+    heard: (text) => {
+      draftRef.current = text;
+      setLiveText((prev) => (prev === text ? prev : text));
+      prepareAck(true);
+    },
+  }));
 
   // The soft cue while the turn works and nothing is said; any speech, a pause or a close stops it.
   // Not while an acknowledgement is likely to come soon (it would break into the cue): the cue's first
@@ -219,6 +259,8 @@ export function useVoiceConversation(
     if (event.type === 'tap' && current.phase === 'waiting' && current.streamed && step.state.listenFirst) reportCut();
     // The same for a stop word said while the voice waits for the rest of an answer it read part of.
     if (event.type === 'stop-word' && current.phase === 'waiting' && !!current.turn && !!current.streamed) reportCut();
+    // A tap can end a take in the middle of a word: that take is heard whole.
+    if (event.type === 'tap') ahead().drop();
     for (const effect of step.effects) runEffect(effect);
     // The acknowledgement is over, sounded or not (a voice that failed): the next sound is the answer's.
     if (current.acking && !stateRef.current?.acking && ackSaidRef.current) ackSaidRef.current.sounded = true;
@@ -226,6 +268,7 @@ export function useVoiceConversation(
     // The live words stay while the take is heard and sent; they leave once it is out (or dropped).
     const after = stateRef.current;
     if (!after || (after.phase !== 'listening' && after.phase !== 'transcribing') || after.take !== current.take) live().clear();
+    if (after?.phase !== 'listening' || after.take !== current.take) ahead().drop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -332,12 +375,27 @@ export function useVoiceConversation(
         return;
       case 'finish-take': {
         const take = effect.take;
+        const claimed = ahead().claim(take);
         void (async () => {
           try {
             const clip = await mic?.finishTake();
             if (genRef.current !== gen) return;
             if (!clip) { dispatch({ type: 'transcribed', take, text: '' }); return; }
-            const result = await transcribeAudio(clip.blob, clip.format, undefined, undefined, { surface: 'voice-conversation' });
+            const hearWhole = () => transcribeAudio(clip.blob, clip.format, undefined, undefined, { surface: VOICE_SURFACE });
+            const early = await claimed;
+            if (genRef.current !== gen) {
+              // Closed meanwhile: nothing is sent, and the recording is kept as one whose hearing had begun always was.
+              if (claimed) void hearWhole().catch(() => {});
+              return;
+            }
+            if (early) {
+              if (roundRef.current) roundRef.current.marks.aheadEngineMs = early.ms;
+              dispatch({ type: 'transcribed', take, text: early.text });
+              // Kept like any take: the pass that heard it keeps nothing.
+              void keepTake(clip, early).catch((err) => log.warn('voice', 'the recording of a take was not kept', { sessionId: sessionRef.current, error: err instanceof Error ? err.message : String(err) }));
+              return;
+            }
+            const result = await hearWhole();
             if (genRef.current !== gen) return;
             dispatch({ type: 'transcribed', take, text: result.text ?? '' });
           } catch (err) {
@@ -462,6 +520,7 @@ export function useVoiceConversation(
   const stop = useLeanCallback(() => {
     genRef.current++;
     live().clear();
+    aheadRef.current?.close();
     speakerRef.current?.stop();
     speakerRef.current = null;
     duckRef.current = null;
@@ -624,8 +683,12 @@ export function useVoiceConversation(
       setLevel((prev) => prev * 0.6 + Math.min(1, rms * 4) * 0.4);
       const now = performance.now();
       if (s.phase === 'listening') {
-        live().tick(mic, s, now);
         const ev = activityRef.current.push(rms, now);
+        const stillMs = activityRef.current.stillMs;
+        // Quiet: what is said is all there, so the engine is left to the pass that hears it whole.
+        if (stillMs === null || stillMs < DRAFTS_REST_MS) live().tick(mic, s, now);
+        // Before the pause is told: a sound in this very sample drops what was heard ahead of it.
+        if (s.heard) ahead().tick(s.take, stillMs);
         if (ev === 'speech-start') dispatch({ type: 'speech-start' });
         else if (ev === 'end-of-speech') dispatch({ type: 'end-of-speech' });
         else if (!s.heard && !activityRef.current.rising) {

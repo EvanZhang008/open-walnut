@@ -4,7 +4,7 @@
  * While a take hears speech, the audio so far (VoiceMic.peekTake) is drafted through the same
  * route dictation's live draft uses (/api/stt/draft), one request at a time, every
  * DRAFT_INTERVAL_MS. A draft only shows the words; the take's whole-clip transcription is still
- * what is sent. A draft that comes back after its take ended is dropped.
+ * what is sent (voice/hear-ahead.ts asks for it while the pause is waited out). A draft that comes back after its take ended is dropped.
  */
 
 import { draftTranscribe } from '../api/stt';
@@ -46,6 +46,13 @@ export class LiveWords {
         if (this.take === take && !abort.signal.aborted) this.onText(draft.text.trim() || null);
       }, () => { /* a draft is a preview: the take's own transcription still goes out */ })
       .finally(() => { if (this.abort === abort) { this.inFlight = false; this.abort = null; } });
+  }
+
+  /** The draft being written is dropped, the words shown stay: a fuller hearing of the take began (hear-ahead.ts). */
+  giveWay(): void {
+    this.abort?.abort();
+    this.abort = null;
+    this.inFlight = false;
   }
 
   /** The take's words leave the composer: it was sent, dropped, or a new one began. */

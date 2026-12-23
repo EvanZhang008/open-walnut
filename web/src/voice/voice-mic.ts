@@ -146,6 +146,11 @@ export class VoiceMic {
     return this.takes.peek();
   }
 
+  /** The take up to this moment, while it goes on (take-recorder.ts). Null with no take. */
+  takeSoFar(): Promise<Take | null> {
+    return this.takes.soFar();
+  }
+
   /** The take so far, whole; null when no take is running. */
   finishTake(): Promise<Take | null> {
     return this.takes.finish();

@@ -109,6 +109,24 @@ describe('voice ack', () => {
     }
   })
 
+  it('what comes next is looked at, never done: only the session decides on an action', () => {
+    const say = (words: string) => parseVoiceAck(JSON.stringify({ kind: 'work', say: words }), true).say?.text
+    // "The rename and the imports, I'll do it after this step" and "I'll go on with that thing from before": "look at".
+    expect(say('\u6539\u540d\u548c\u5bfc\u5165\uff0c\u7b49\u624b\u5934\u8fd9\u6b65\u5b8c\u4e86\u63a5\u7740\u5f04\u3002')).toContain('\u5b8c\u4e86\u63a5\u7740\u770b')
+    expect(say('\u597d\uff0c\u6211\u63a5\u7740\u5904\u7406\u521a\u624d\u90a3\u4ef6\u4e8b\u3002')).toContain('\u6211\u63a5\u7740\u770b\u521a\u624d')
+    expect(say("The file name, I'll change it after this step.")).toBe("The file name, I'll look at it after this step.")
+    for (const [wrote, says] of [['I\u2019ll delete it after this step.', "I'll look at it after this step."], ["I'll run it next.", "I'll look at it next."], ["I'll update you after this step.", "I'll update you after this step."]] as const) expect(say(wrote)).toBe(says)
+    // A promise in words that cannot be turned is not said: "after this I delete the old logs", "I'll go on and send the mail".
+    for (const promise of ["I'll go ahead and delete it.", "I'm going to delete it next.", 'Let me send Tom the mail.', '\u8fd9\u6b65\u5b8c\u4e86\u63a5\u7740\u5220\u65e7\u65e5\u5fd7', '\u597d\uff0c\u63a5\u7740\u628a\u5b83\u5220\u6389', '\u6211\u63a5\u7740\u53d1\u90ae\u4ef6']) expect(parseVoiceAck(JSON.stringify({ kind: 'work', say: promise }), true).say, promise).toBeNull()
+    expect(say('Let me run through the tests.')).toBe('Let me run through the tests.')
+    // "Once done I send it" and "I go on to rename it", then "your trip to repair the car", which is the matter itself.
+    expect(say('\u505a\u5b8c\u8fd9\u6b65\u63a5\u7740\u53d1\u3002')).toContain('\u63a5\u7740\u770b')
+    expect(say('\u505a\u5b8c\u8fd9\u6b65\u63a5\u7740\u6539\u540d\u3002')).toContain('\u63a5\u7740\u770b')
+    expect(say('\u4f60\u4e0a\u6b21\u53bb\u4fee\u90a3\u53f0\u8f66\u7684\u4e8b\uff0c\u8fd9\u6b65\u5b8c\u4e86\u770b')).toContain('\u53bb\u4fee\u90a3\u53f0')
+    // "When this step is done I count them" and "that change" say no such thing and stay.
+    for (const kept of ['\u5931\u8d25\u7684\u6d4b\u8bd5\uff0c\u8fd9\u6b65\u505a\u5b8c\u5c31\u53bb\u6570', '\u5c31\u6539\u52a8\u90a3\u5757\uff0c\u8fd9\u6b65\u5b8c\u4e86\u770b']) expect(say(kept)).toContain(kept)
+  })
+
   it('a word taken out never hides what it claimed', () => {
     // "I'll help you delete it right now": without "right now" the claim would read as an offer.
     expect(parseVoiceAck(JSON.stringify({ kind: 'work', say: '\u6211\u8fd9\u5c31\u5e2e\u4f60\u5220' })).say).toBeNull()

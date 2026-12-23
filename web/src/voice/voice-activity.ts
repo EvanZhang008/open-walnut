@@ -194,6 +194,15 @@ const SOUND_FACTOR = 0.6;
 /** That many such samples in a take (about 300 ms in all, not in a row) and it may hold words. */
 const SOUND_MIN_SAMPLES = 6;
 
+/** Still: no louder than this, or than the quietest of late times STILL_OVER_ROOM. Real rooms read 0.001 to 0.003. */
+const STILL_MIN_RMS = 0.004;
+const STILL_OVER_ROOM = 2;
+/** Two samples further apart than this (they come every 50 ms) may have a short word between them. */
+const STILL_MAX_STEP_MS = 110;
+/** The quietest of late climbs this much a sample, to twice as much in about 12 s: a louder room is learned, a sentence is not. */
+const LOWEST_CLIMB = 1.003;
+const LOWEST_FROM = 0.0005;
+
 export type ActivityEvent = 'speech-start' | 'end-of-speech' | null;
 
 export class VoiceActivity {
@@ -225,6 +234,13 @@ export class VoiceActivity {
   private echoFloor: number | null = null;
   /** Samples since the last reset that were louder than the room, speech or not. */
   private soundSamples = 0;
+  /** Since when no sample was a sound (see `stillMs`); null right after one. */
+  private stillSince: number | null = null;
+  /**
+   * The quietest the mic was of late, over every take: `stillMs` is judged by it. The floor above follows
+   * speech up (a take ended mid-word leaves it high), so words softer than the last ones would pass for the room.
+   */
+  private lowest = LOWEST_FROM * 4;
   /** Loud time counted toward a speech start, less what quiet samples took off; null with no loud sample to count from. */
   private loudMs: number | null = null;
   /** When the count in `loudMs` began: the time of its first loud sample. */
@@ -248,6 +264,14 @@ export class VoiceActivity {
    */
   get sound(): boolean {
     return this.soundSamples >= SOUND_MIN_SAMPLES;
+  }
+
+  /**
+   * How long nothing but the room was heard; null right after any sound. Stricter than the pause
+   * that ends a take: a voice trailing off under the level for speech is a sound here.
+   */
+  get stillMs(): number | null {
+    return this.stillSince === null || this.lastAt === null ? null : this.lastAt - this.stillSince;
   }
 
   get inSpeech(): boolean {
@@ -345,6 +369,11 @@ export class VoiceActivity {
     if (echo === undefined) this.floor = follow(this.floor ?? Math.min(rms, start));
     else this.echoFloor = follow(this.echoFloor ?? this.floor ?? Math.min(rms, start));
     if (rms > Math.max(this.opts.minSpeechRms, (this.floor ?? 0) * this.opts.floorFactor) * SOUND_FACTOR) this.soundSamples++;
+    if (echo === undefined) this.lowest = rms < this.lowest ? rms : Math.min(rms, Math.max(this.lowest, LOWEST_FROM) * LOWEST_CLIMB);
+    // Speech is never still, and neither is time nobody listened in (a page that was held up): the recording has it.
+    const unheard = this.lastAt !== null && nowMs - this.lastAt > STILL_MAX_STEP_MS;
+    if (loud || unheard || rms > Math.max(STILL_MIN_RMS, this.lowest * STILL_OVER_ROOM)) this.stillSince = null;
+    else this.stillSince ??= nowMs;
     const dt = this.lastAt === null ? 0 : Math.min(MAX_STEP_MS, nowMs - this.lastAt);
     this.lastAt = nowMs;
     if (!this.speaking) {
@@ -469,6 +498,7 @@ export class VoiceActivity {
     this.echoEnv = 0;
     this.echoFloor = null;
     this.soundSamples = 0;
+    this.stillSince = null;
   }
 }
 
