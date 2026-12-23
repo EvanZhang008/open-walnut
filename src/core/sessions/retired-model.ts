@@ -49,3 +49,32 @@ export function successorForRetiredModel(
   // row) is still allowed; only a different version is retired.
   return version && version !== want.version ? row.value : null
 }
+
+/** Whether version `a` ("5-10", "5") comes after `b`, by number. */
+function newer(a: string, b: string): boolean {
+  const [am = 0, an = 0] = a.split('-').map(Number)
+  const [bm = 0, bn = 0] = b.split('-').map(Number)
+  return am !== bm ? am > bm : an > bn
+}
+
+/**
+ * A session's menu as its host's: without the rows Claude Code added for the models this session itself
+ * was asked for. It lists any model it runs, so a session on a retired version wrote that version back into
+ * the host's menu, where it read as still offered: the session never moved on, and new tasks were offered
+ * the old model (2026-12-22). A row stays when the host's menu had it already (another session listed it:
+ * the host does offer it), or when the menu has no newer version of its family.
+ */
+export function withoutOwnRows(
+  models: SessionModelCatalogEntry[],
+  asked: ReadonlySet<string>,
+  hostRows: SessionModelCatalogEntry[],
+): SessionModelCatalogEntry[] {
+  return models.filter((row) => {
+    const own = asked.has(row.value) ? familyVersion(row.value) : null
+    if (!own || hostRows.some((r) => r.value === row.value)) return true
+    return !models.some((r) => {
+      const other = r === row ? null : familyVersion(r.resolvedModel) ?? familyVersion(r.value)
+      return other?.family === own.family && newer(other.version, own.version)
+    })
+  })
+}

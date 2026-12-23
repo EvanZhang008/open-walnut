@@ -3767,6 +3767,29 @@ describe('ClaudeCodeSession.getModelCatalog', () => {
     expect(writes).toHaveLength(1);
   });
 
+  it('the older model a session itself runs is a row of its own menu, never of its host\'s', async () => {
+    const { session, writes } = makeSessionWithStubTransport();
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    (session as any).claudeSessionId = 'sid-cat-own';
+    (session as any)._host = 'own-row-host';
+    (session as any)._cliModel = 'global.anthropic.claude-opus-5-5[1m]';
+    // Switched since: Claude Code goes on listing the first one.
+    (session as any)._cliModel = 'opus';
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+    const events: BusEvent[] = [];
+    bus.subscribe('main-ai', (e) => { if (e.name === EventNames.SESSION_MODEL_CATALOG) events.push(e); });
+    const menu = [
+      { value: 'opus', displayName: 'Opus 5.6', description: '', resolvedModel: 'claude-opus-5-6' },
+      { value: 'global.anthropic.claude-opus-5-5[1m]', displayName: 'Opus 5.5', description: '', resolvedModel: 'global.anthropic.claude-opus-5-5' },
+    ];
+    const own = await fetchWithReply(session, writes, menu);
+    await vi.waitFor(() => expect(events).toHaveLength(1), { timeout: 5_000, interval: 20 });
+    expect((events[0]!.data as { models: Array<{ value: string }> }).models.map((m) => m.value)).toEqual(['opus']);
+    const { getHostModelCatalog } = await import('../../src/core/host-model-catalog.js');
+    expect((await getHostModelCatalog('own-row-host'))?.models.map((m) => m.value)).toEqual(['opus']);
+    expect((own as { models: unknown[] }).models).toHaveLength(2);
+  });
+
   it('handleStreamLine init event triggers ONE deferred eager fetch (list_models write)', async () => {
     vi.useFakeTimers();
     try {

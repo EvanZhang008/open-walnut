@@ -1924,7 +1924,14 @@ export class ClaudeCodeSession {
   /** Full model string from system init (e.g. "global.anthropic.claude-opus-4-6-v1[1m]"). */
   private _initModel: string | undefined
   /** CLI model string passed to --model (e.g. "opus[1m]"). Preserved for resume. */
-  private _cliModel: string | undefined
+  private _cliModelNow: string | undefined
+  /** Every model this session was asked for: Claude Code lists what it runs as a row of its own menu (getModelCatalog). */
+  private readonly _askedModels = new Set<string>()
+  private get _cliModel(): string | undefined { return this._cliModelNow }
+  private set _cliModel(model: string | undefined) {
+    this._cliModelNow = model
+    if (model) this._askedModels.add(model)
+  }
   /** REQUESTED reasoning-effort passed to --effort (low/medium/high/xhigh/max). User intent;
    *  preserved for resume. NOT ground truth — see _effectiveEffort. */
   private _effort: import('../core/types.js').SessionEffort | undefined
@@ -12906,12 +12913,15 @@ export class ClaudeCodeSession {
         // client push are deliberately one decision: pushing what the store
         // rejected would poison every picker's cache with the degraded menu.
         const catSnapshot = this._modelCatalog
-        void sessionPort().launch.loadHostModelCatalog()
-          .then(({ saveHostModelCatalog }) => {
+        let hostRows = models
+        void Promise.all([sessionPort().launch.loadHostModelCatalog(), import('../core/sessions/retired-model.js')])
+          .then(async ([{ getHostModelCatalog, saveHostModelCatalog }, { withoutOwnRows }]) => {
+            // This session's own older model is a row of its menu, not of the host's.
+            hostRows = withoutOwnRows(models, this._askedModels, (await getHostModelCatalog(this._host))?.models ?? [])
             if (generation !== this._transportGeneration) return false
             return saveHostModelCatalog(
               this._host,
-              models,
+              hostRows,
               this._cwd ?? undefined,
               this._spawnTs || undefined,
               () => generation === this._transportGeneration,
@@ -12923,7 +12933,7 @@ export class ClaudeCodeSession {
               sessionId: this.claudeSessionId,
               taskId: this.taskId,
               ...(this._host ? { host: this._host } : {}),
-              models,
+              models: hostRows,
               fetchedAt: new Date(catSnapshot.fetchedAt).toISOString(),
               ...(this._spawnTs ? { sourceSpawnTs: this._spawnTs } : {}),
             }, ['main-ai'], { source: 'session-runner' })

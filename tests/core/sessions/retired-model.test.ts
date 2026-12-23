@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { successorForRetiredModel } from '../../../src/core/sessions/retired-model.js'
+import { successorForRetiredModel, withoutOwnRows } from '../../../src/core/sessions/retired-model.js'
 import type { SessionModelCatalogEntry } from '../../../src/core/types.js'
 
 // Rows exactly as the host CLI answered list_models after Fable 5, Opus 5 and
@@ -82,5 +82,39 @@ describe('successorForRetiredModel', () => {
       { value: 'global.anthropic.claude-fable-5-1[1m]', displayName: 'Fable', disabled: true },
     ]
     expect(successorForRetiredModel(disabled, 'global.anthropic.claude-fable-5[1m]')).toBeNull()
+  })
+})
+
+describe('withoutOwnRows', () => {
+  // The menu of a session started with the full Opus 5.5 id, on a host that offers 5.6 (2026-12-22).
+  const HOST: SessionModelCatalogEntry[] = [
+    { value: 'default', displayName: 'Default', resolvedModel: 'claude-opus-5-6' },
+    { value: 'opus', displayName: 'Opus 5.6', resolvedModel: 'claude-opus-5-6' },
+    { value: 'global.anthropic.claude-fable-5-2[1m]', displayName: 'Fable', resolvedModel: 'global.anthropic.claude-fable-5-2' },
+    { value: 'gpt-6-luna', displayName: 'GPT-6 Luna', resolvedModel: 'gpt-6-luna' },
+  ]
+  const PINNED = 'global.anthropic.claude-opus-5-5[1m]'
+  const OWN: SessionModelCatalogEntry = { value: PINNED, displayName: 'Opus 5.5', resolvedModel: 'global.anthropic.claude-opus-5-5' }
+
+  it('drops the older version the session itself runs, so the session moves on at its next start', () => {
+    expect(successorForRetiredModel([...HOST, OWN], PINNED)).toBeNull() // why: its own row read as an offer
+    const rows = withoutOwnRows([...HOST, OWN], new Set([PINNED]), HOST)
+    expect(rows).toEqual(HOST)
+    expect(successorForRetiredModel(rows, PINNED)).toBe('opus')
+  })
+
+  it('never drops the newest version, whatever the host listed before: a session on it would move down', () => {
+    const rows: SessionModelCatalogEntry[] = ['5-5', '5-10', '5'].map((v) => ({ value: `global.anthropic.claude-opus-${v}[1m]`, displayName: `Opus ${v}` }))
+    const [old, latest, first] = rows as [SessionModelCatalogEntry, SessionModelCatalogEntry, SessionModelCatalogEntry]
+    expect(withoutOwnRows([old, latest], new Set([latest.value]), [old])).toEqual([old, latest])
+    expect(withoutOwnRows(rows, new Set(rows.map((r) => r.value)), [])).toEqual([latest])
+    expect(withoutOwnRows([first, old], new Set([first.value]), [])).toEqual([old])
+  })
+
+  it('keeps what the host offers: a row listed before, another session\'s, an alias, the only version, another vendor', () => {
+    const all = [...HOST, OWN]
+    expect(withoutOwnRows(all, new Set([PINNED]), all)).toEqual(all)
+    expect(withoutOwnRows(all, new Set(['opus']), [])).toEqual(all)
+    expect(withoutOwnRows(HOST, new Set(HOST.map((r) => r.value)), [])).toEqual(HOST)
   })
 })
