@@ -60,6 +60,14 @@ describe('the thread a stand-in session writes on', () => {
     expect(posts).toEqual([])
   })
 
+  it('the list of the open threads that rides his chat names no thread of his message', async () => {
+    const held = `<system-reminder>\nWalnut (threads-held): Your 1 open thread:\n- th-0000c4a7beef "Pea net": up\n</system-reminder>`
+    const own = `<system-reminder>\nWalnut (threads): filed under thread ${ID} "Bed soil"\n</system-reminder>`
+    await walnut([{ status: 201, body: { thread: { id: ID }, took: [{ id: 'tm-1' }] } }])
+    expect((await say(`How deep is the bed?\n${held}`)).said).toBe(WORDS.replaceAll('{thread}', ID))
+    expect((await say(`and the peas?\n${held}\n${own}`)).said).toBe(WORDS.replaceAll('{thread}', ID))
+  })
+
   it('an open that fails, or takes none of his messages, is said in the reply: never a made-up id', async () => {
     await walnut([{ status: 400, body: { error: 'needs a title' } }])
     expect((await say('How deep is the bed?')).said).toMatch(/^MOCK SESSION: thread_create from chat failed: 400 .*needs a title/)

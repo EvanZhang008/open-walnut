@@ -15,8 +15,14 @@ import { randomUUID } from 'node:crypto';
 const TAKEN_MS = 30_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The thread `message`'s hint names, if any. */
-export const namedThread = (message) => /\bth-[0-9a-f]{6,32}\b/.exec(message)?.[0];
+/**
+ * The thread `message` was typed on, if any: named by its own hint (`Walnut (threads):`). Walnut's other
+ * notes name threads too (threads-held, the list of the node's open ones): the answer to a chat message
+ * that carried that list was written on the first card of it (2026-12-23, card-stream-stays-open.spec.ts).
+ */
+export const namedThread = (message) => /\bth-[0-9a-f]{6,32}\b/.exec(
+  message.replace(/<system-reminder>\s*Walnut \((?!threads(?: [^)]*)?\))[^)]*\):[\s\S]*?<\/system-reminder>/g, ''),
+)?.[0];
 
 /** The open's fields: the title its own card line gives, else his words cut, as a session names a subject. */
 export function openInput(said) {
