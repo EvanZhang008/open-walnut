@@ -161,7 +161,7 @@ import { createClockSchedule } from './clock-schedule-core.js'
 import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
-import { checkoutShareEnv } from './checkout-share.js'
+import { checkoutShareGitShim, dropCheckoutShareEnv } from './checkout-share.js'
 import { setRemoteReader, RemoteReadUnsupportedError, restoreForStart, archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, compileInPs, pruneCacheEntries, pruneXcodeCaches, xcodeCacheDirs, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
@@ -867,9 +867,8 @@ const bootPath = askedPath ?? hostRuntime.computeDaemonPath()
 // `ps` runs the rehearsal root's ps (the ps broker's client) and not the setuid /bin/ps its sandbox refuses.
 daemonEnv.PATH = psFolderFirst(withInstallHomeBin(bootPath.path, daemonEnv), daemonEnv)
 const INSTALL_HOME_BIN = installHomeBin(daemonEnv)
-// Every git a child of this server runs (a session, a host_exec command, a workspace) shares a new
-// checkout's files with the checkout it came from (checkout-share.ts).
-Object.assign(daemonEnv, checkoutShareEnv(daemonEnv, GATEWAY_SHIM_PATH))
+// A setting of ours an earlier Walnut put here: a session with it cannot push (checkout-share.ts).
+dropCheckoutShareEnv(daemonEnv)
 // 'hostfix-v1': the named, idempotent fixes host.fix runs (host-fix-core.ts).
 const hostFix = createHostFix({
   fs, execFile, env: daemonEnv, runtime: hostRuntime, claudeInstall: createClaudeInstall, claudeDownload: createClaudeDownload, dtachBuild: createDtachBuild,
@@ -6348,7 +6347,11 @@ function writeWalnutShim() {
   }
   // The editors' CLIs only where this host has them, found on this daemon's PATH (the user's login PATH).
   const hasCommand = (c: string) => commandOnPath(fs, daemonEnv.PATH, c, path.join, [LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR])
-  if (!writeLaunchShims(fs, LAUNCH_SHIM_DIR, [GATEWAY_SHIM_DIR], path.join, hasCommand)) logMsg('warn', 'launch shims write failed', { dir: LAUNCH_SHIM_DIR })
+  // A session's or a host_exec run's new checkout shares its files with its source (checkout-share.ts):
+  // on macOS, whose disk clones files; elsewhere every git command would pay for nothing.
+  const own: Record<string, string> = process.platform === 'darwin' && daemonEnv.WALNUT_CHECKOUT_SHARE !== '0'
+    ? { git: checkoutShareGitShim(GATEWAY_SHIM_PATH, LAUNCH_SHIM_DIRNAME) } : {}
+  if (!writeLaunchShims(fs, LAUNCH_SHIM_DIR, [GATEWAY_SHIM_DIR], path.join, hasCommand, own)) logMsg('warn', 'launch shims write failed', { dir: LAUNCH_SHIM_DIR })
   if (!killGuardOn) removeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR)
   else if (!writeKillGuard(fs, LAUNCH_SHIM_DIR, KILL_GUARD_DIR, options.noteDiskWrite)) logMsg('warn', 'kill guard write failed', { dir: KILL_GUARD_DIR })
   installUserWalnutShim()
@@ -6878,7 +6881,7 @@ const sessionChanges = createDaemonChanges<ServerWebSocket<WsData>>({ daemonEnv,
 const { computeChangesCached, releaseIdleChangesState, CHANGES_RELEASE_AFTER_MS } = sessionChanges
 
 // ── One-shot claude runs, workspace transfer, host facts (daemon-host-transfer.ts) ──
-const hostTransfer = createDaemonHostTransfer({ daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs: sharedPlacesOurs, SET_ID, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError })
+const hostTransfer = createDaemonHostTransfer({ daemonEnv, GATEWAY_SHIM_PATH, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs: sharedPlacesOurs, SET_ID, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError })
 const { oneShot, replyOneShot, transferCore, transferPack, desktopUpdate, hostFacts, hostVitals, uploadsOwnerlessRoot, uploadsRootFor, transferAnswer } = hostTransfer
 
 // ── Commands for tasks on other hosts (capability 'host-exec-v1') ──

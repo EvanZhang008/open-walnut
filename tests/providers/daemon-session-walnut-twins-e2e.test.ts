@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { guardedPath } from '../setup/exec-guard.js'
+import { PUSH_TARGET_VARS } from '../helpers/push-target-vars.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
 import { readTwinText } from '../helpers/standalone-twin-text.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
@@ -41,7 +42,7 @@ const fs = require('fs')
 const { spawnSync } = require('child_process')
 const out = process.argv[2]
 const walnut = spawnSync('/bin/sh', ['-c', 'command -v walnut'], { env: process.env, encoding: 'utf8' }).stdout.trim()
-fs.appendFileSync(out, JSON.stringify({ pid: process.pid, path: process.env.PATH, walnut, apiUrl: process.env.OPEN_WALNUT_API_URL ?? null }) + '\\n')
+fs.appendFileSync(out, JSON.stringify({ pid: process.pid, path: process.env.PATH, walnut, apiUrl: process.env.OPEN_WALNUT_API_URL ?? null, vars: Object.keys(process.env) }) + '\\n')
 process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'fake' }) + '\\n')
 setTimeout(() => process.exit(0), 60000).unref()
 process.on('SIGTERM', () => process.exit(0))
@@ -71,6 +72,9 @@ async function boot(otherBin: string): Promise<Daemon> {
     WALNUT_LEGACY_STREAMS_DIR: path.join(root, 'no-legacy-streams'),
     WALNUT_SPAWN_JOURNAL: path.join(root, 'home', '.open-walnut', 'local', 'spawn-journal.jsonl'),
   }
+  for (const k of PUSH_TARGET_VARS) delete env[k]
+  // Left by the Walnut that started this one, before 2026-12-23 (checkout-share.ts).
+  env.GIT_CONFIG_PARAMETERS = "'hook.walnut-share-checkout.event=post-checkout'"
   const [cmd, args] = command()
   const proc = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
   const port = await new Promise<number>((resolve, reject) => {
@@ -115,7 +119,7 @@ async function waitFor(check: () => boolean, ms = 15_000): Promise<boolean> {
   return check()
 }
 
-const recorded = (out: string): Array<{ pid: number; path: string; walnut: string; apiUrl: string | null }> =>
+const recorded = (out: string): Array<{ pid: number; path: string; walnut: string; apiUrl: string | null; vars: string[] }> =>
   fs.existsSync(out) ? fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []
 
 beforeAll(() => {
@@ -166,6 +170,8 @@ describe.skipIf(!BUN)('session walnut, standalone daemon (bun)', () => {
     expect(remote.walnut).toBe(shim)
     // First after the launch shims (`open` and the rest, session-env.ts), which never hold a `walnut`.
     expect(remote.path.split(':').slice(0, 2)).toEqual([path.join(path.dirname(path.dirname(shim)), 'launch-bin'), path.dirname(shim)])
+    // Nothing in it can move a push: a guard that judges pushes refuses them all with one of these set.
+    expect(remote.vars.filter((v) => PUSH_TARGET_VARS.includes(v))).toEqual([])
     // Its process env names no Walnut either: not the daemon's own, which is another server's.
     expect(remote.apiUrl).toBeNull()
 
@@ -203,7 +209,7 @@ describe('every use of the shim dir in the daemon is a known one', () => {
     // The dirs an app a session opens takes off its PATH (session-env.ts appLaunchEnv), and the launch shims' own upkeep.
     [/^return sessionPathDirsOf\(process\.env, \[LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR\]\);?$/, 'dirs an app drops'],
     [/^const hasCommand = \(c: string\) => commandOnPath\(fs, process\.env\.PATH, c, path\.join, \[LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR\]\)$/, 'the launch shims\' upkeep'],
-    [/^if \(!writeLaunchShims\(fs, LAUNCH_SHIM_DIR, \[GATEWAY_SHIM_DIR\], path\.join, hasCommand\)\) /, 'the launch shims\' upkeep'],
+    [/^if \(!writeLaunchShims\(fs, LAUNCH_SHIM_DIR, \[GATEWAY_SHIM_DIR\], path\.join, hasCommand, own\)\) /, 'the launch shims\' upkeep'],
     [/^\+ GATEWAY_SHIM_DIR \+ '"'$/, 'the fallback dirs, then the shim dir (spawnFallbackPath)'],
     // A plugin job is no session: it carries no OPEN_WALNUT_API_URL to judge by. A service set's
     // daemon puts the shim first, every other daemon appends it (own-walnut-first.ts, whose

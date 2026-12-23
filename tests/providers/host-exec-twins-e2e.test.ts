@@ -23,6 +23,8 @@ import os from 'node:os'
 import { guardedPath } from '../setup/exec-guard.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { PUSH_TARGET_VARS } from '../helpers/push-target-vars.js'
+import { checkoutShareHookLine } from '../../src/providers/checkout-share.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-host-exec-twins-')))
 afterAll(() => { if (root.includes('walnut-host-exec-twins-')) fs.rmSync(root, { recursive: true, force: true }) })
@@ -43,7 +45,7 @@ afterEach(async () => {
   proc = null
 })
 
-async function boot(dir: string): Promise<string> {
+async function boot(dir: string, more: Record<string, string> = {}): Promise<string> {
   const home = path.join(dir, 'home')
   fs.mkdirSync(home, { recursive: true })
   const env: Record<string, string | undefined> = {
@@ -53,7 +55,8 @@ async function boot(dir: string): Promise<string> {
     WALNUT_LEGACY_STREAMS_DIR: path.join(dir, 'no-legacy'), WALNUT_SPAWN_JOURNAL: path.join(dir, 'spawn-journal.jsonl'),
     WALNUT_TASK_DIR_ROOT: path.join(dir, 'state', 'tasks'),
   }
-  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[k]
+  for (const k of ['GIT_INDEX_FILE', ...PUSH_TARGET_VARS]) delete env[k]
+  Object.assign(env, more)
   proc = spawn(BUN!, [STANDALONE, '--start'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   const port = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('daemon spawn timeout')), 30_000)
@@ -111,25 +114,34 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     for (const d of execDirs) expect(fs.existsSync(d) ? fs.readdirSync(d).filter((n) => n.endsWith('.log')) : []).toEqual([])
   })
 
-  it('a child\'s git shares a new checkout\'s files with its source (checkout-share.ts)', async () => {
+  it('a command\'s environment holds nothing that can move a push, and a new checkout still shares its files (checkout-share.ts)', async () => {
     const dir = path.join(root, 'standalone-share')
-    await boot(dir)
+    // As a server that an earlier Walnut started: that one put its hook in this variable.
+    await boot(dir, { GIT_CONFIG_PARAMETERS: "'hook.walnut-share-checkout.event=post-checkout' 'hook.walnut-share-checkout.command=exit 1'" })
     // The hook's own line is run as git 2.54 runs it (an older git here ignores hooks named in
-    // config): the env every child gets, the shim, the program and its record are the real ones.
+    // config): the shim, the program and its record are the real ones.
     const command = [
+      'echo "vars: $(env | grep -oE "^GIT_[A-Z_]+" | tr "\\n" " ")"',
+      'command -v git',
       'git init -q src && cd src', 'i=0; while [ $i -lt 300 ]; do echo $i > file-with-a-long-name-$i.txt; i=$((i+1)); done',
       'git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm one && cd ..',
       'git clone -q --shared src co && cd co', '[ -e .git/walnut-share.json ] && echo by-git',
-      'hook=$(git config --get hook.walnut-share-checkout.command)',
-      '/bin/sh -c "$hook \\"\\$@\\"" hook 0000000000000000000000000000000000000000 1 1; echo "exit $?"',
+      `cat > ../hook.sh <<'WALNUT_HOOK'\n${checkoutShareHookLine('SHIM')} "$@"\nWALNUT_HOOK`,
+      // launch-bin is first on PATH; the `walnut` shim sits beside it.
+      'sed "s|\'SHIM\'|\'$(dirname "${PATH%%:*}")/bin/walnut\'|" ../hook.sh > ../hook2.sh',
+      '/bin/sh ../hook2.sh 0000000000000000000000000000000000000000 1 1; echo "exit $?"',
       'cat .git/walnut-share.json; git status --porcelain',
     ].join('\n')
     const r = await rpc({ cmd: 'exec.run', jobId: 'hx-twin-share', taskId: 'task-hx-share', command, cwd: '~' })
     const out = String(r.output)
+    const vars = /^vars: (.*)$/m.exec(out)?.[1]?.trim().split(' ') ?? ['no output']
+    expect(vars.filter((v) => PUSH_TARGET_VARS.includes(v))).toEqual([])
     expect(out).toContain('exit 0\n')
     // `shared` where this disk clones, `unsupported` where it does not; either way it ran.
     expect(out).toMatch(/"outcome":"(shared|unsupported)"/)
     expect(out).not.toContain(' M ')
+    // The `git` that names the hook is there on macOS only.
+    if (process.platform === 'darwin') expect(out).toContain('launch-bin/git')
   })
 
   it('runs a command for another host and keeps its log and audit', async () => {

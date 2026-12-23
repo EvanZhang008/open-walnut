@@ -46,6 +46,8 @@ export interface TransferPackDeps {
   /** child_process.spawn */
   spawn: (cmd: string, args: string[], opts: Record<string, unknown>) => PackChild
   env: Record<string, string | undefined>
+  /** Options for the git that writes a new clone's files, so they share disk blocks with their source (checkout-share.ts). */
+  checkoutArgs?: string[]
   /** What `~` means on this host (the daemon's HOME_DIR). */
   home: string
   now?: () => number
@@ -187,7 +189,7 @@ export function createTransferPack(deps: TransferPackDeps) {
       for (var i = 0; i < REDIRECT_VARS.length; i++) delete env[REDIRECT_VARS[i]]
       env.GIT_OPTIONAL_LOCKS = '0'
       env.GIT_TERMINAL_PROMPT = '0'
-      // Each step has its own short time limit; the checkout of a new clone, with a long one, turns this on (checkout-share.ts).
+      // Each step has its own short time limit; the checkout of a new clone, with a long one, turns this on (checkoutArgs).
       env.WALNUT_CHECKOUT_SHARE = '0'
     }
     // bsdtar on macOS would add AppleDouble `._` members for extended attributes.
@@ -971,9 +973,8 @@ export function createTransferPack(deps: TransferPackDeps) {
       if (!known && (await fetchOrigin())) known = (await git(dest, ['cat-file', '-e', headRef + '^{commit}'])).code === 0
       if (!known) throw fail('apply_failed', 'check out: commit ' + headRef + ' is not in the clone or its remote')
       var sharing = { timeoutMs: CLONE_MS, env: { WALNUT_CHECKOUT_SHARE: '1' } }
-      var co = meta.branch
-        ? await git(dest, ['checkout', '-q', '-f', '-B', meta.branch, headRef], sharing)
-        : await git(dest, ['checkout', '-q', '-f', '--detach', headRef], sharing)
+      var checkout = (deps.checkoutArgs || []).concat(['checkout', '-q', '-f'])
+      var co = await git(dest, checkout.concat(meta.branch ? ['-B', meta.branch, headRef] : ['--detach', headRef]), sharing)
       if (co.code !== 0) throw stepFail('check out', co, steps, dest)
       await git(dest, ['update-ref', '-d', 'refs/walnut-move/head'])
       steps.push('checked out ' + (meta.branch || headRef.slice(0, 12)) + ' at ' + headRef.slice(0, 12))

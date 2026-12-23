@@ -18,6 +18,7 @@ import https from 'node:https'
 import { createOneShotCore, type OneShotChild } from './oneshot-core.js'
 import { createTransferCore, type TransferCoreDeps } from './transfer-core.js'
 import { createTransferPack, type TransferPackDeps } from './transfer-pack-core.js'
+import { checkoutShareGitArgs } from './checkout-share.js'
 import { createHostFacts, type HostFactsDeps } from './host-facts-core.js'
 import { createHostVitals, type HostVitalsDeps } from './host-vitals-core.js'
 import { createDesktopUpdate } from './desktop-update-core.js'
@@ -31,6 +32,8 @@ import { daemonGitWriteRefusal, readOnlyGitEnv } from '../lib/leader-home-gate.j
 
 export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<W> {
   daemonEnv: DaemonEnv
+  /** The `walnut` shim: what a new clone's checkout runs to share its files with its source. */
+  GATEWAY_SHIM_PATH: string
   DAEMON_DIR: string
   HOME_DIR: string
   DAEMON_STATE_DIR: string | undefined
@@ -99,6 +102,7 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
   })
   const transferPack = createTransferPack({
     fs, path, crypto, spawn: spawn as unknown as TransferPackDeps['spawn'], env: daemonEnv, home: HOME_DIR,
+    checkoutArgs: daemonEnv.WALNUT_CHECKOUT_SHARE === '0' ? [] : checkoutShareGitArgs(deps.GATEWAY_SHIM_PATH),
     // No git write into a Walnut data home under a leader switch (lib/leader-home-gate.ts).
     gitWriteRefused: daemonGitWriteRefusal,
     gitReadEnv: readOnlyGitEnv,

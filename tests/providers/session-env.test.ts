@@ -178,6 +178,16 @@ describe('launch shims', () => {
     for (const c of OPTIONAL_LAUNCH_SHIM_COMMANDS) expect(launchShimScript(c, [])).toContain(`"$__walnut_d/${c}"`)
   })
 
+  it('another module\'s shim is written beside them, and goes when it is no longer named', () => {
+    const dir = path.join(root, 'own-bin')
+    expect(writeLaunchShims(fs, dir, [], path.join, undefined, { git: '#!/bin/sh\nexit 0\n' })).toBe(true)
+    expect(fs.readdirSync(dir).sort()).toEqual([...LAUNCH_SHIM_COMMANDS, 'git'].sort())
+    expect(fs.readFileSync(path.join(dir, 'git'), 'utf8')).toBe('#!/bin/sh\nexit 0\n')
+    expect(fs.statSync(path.join(dir, 'git')).mode & 0o777).toBe(0o755)
+    expect(writeLaunchShims(fs, dir, [], path.join)).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'git'))).toBe(false)
+  })
+
   it('the shims are rewritten only when their text changed', () => {
     const file = path.join(shimDir, 'open')
     const before = fs.statSync(file).mtimeMs

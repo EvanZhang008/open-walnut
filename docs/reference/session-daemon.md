@@ -1019,7 +1019,7 @@ window the user opened in it later too (2026-11-29: a terminal an agent opened w
 made the user's own `claude` say "Transcript saving is off: inherited
 CLAUDE_CODE_CHILD_SESSION marker"). One module owns the rule: `src/providers/session-env.ts`.
 
-- **Launch shims.** The daemon writes `open`, `osascript`, `xdg-open`, and the editors' CLIs
+- **Launch shims.** (On macOS `git` sits there too, for another reason: `src/providers/checkout-share.ts`.) The daemon writes `open`, `osascript`, `xdg-open`, and the editors' CLIs
   this host has (`code`, `cursor`, `subl`, `zed`: they start their app themselves), into
   `launch-bin` beside the gateway socket's `bin` and puts that dir first on every session's
   PATH (the native preamble, an ACP worker's PATH, host_exec runs). Each drops the session's

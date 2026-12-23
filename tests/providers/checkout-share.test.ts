@@ -3,12 +3,12 @@
  * (src/providers/checkout-share.ts). The disk here may not clone, so `clone` is a plain copy
  * where the swap itself is tested; everything else is real git on real files.
  */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHECKOUT_SHARE_KEYWORD, CHECKOUT_SHARE_RECORD, checkoutShareEnv, checkoutShareHookLine } from '../../src/providers/checkout-share.js'
+import { CHECKOUT_SHARE_KEYWORD, CHECKOUT_SHARE_RECORD, checkoutShareGitShim, checkoutShareHookLine, dropCheckoutShareEnv } from '../../src/providers/checkout-share.js'
 import { patchIndex, shareCheckout, shareSources } from '../../src/providers/checkout-share-run.js'
 
 let root = ''
@@ -492,23 +492,119 @@ describe('the hook', () => {
     expect(hook(checkoutShareHookLine(path.join(root, 'gone')), dst, ZERO, 'a'.repeat(40), '1')).toBe('')
   })
 
-  it('rides git\'s own variable beside what is there, once, and off by its switch', () => {
-    const own = { GIT_CONFIG_PARAMETERS: "'user.name=It'\\''s me' 'alias.x'='status'" }
-    const one = { ...base, ...own, ...checkoutShareEnv(own, shim()) }
-    // Replaced, not repeated, when a Walnut starts inside a session; the last shim is the one that runs.
-    const two = { ...one, ...checkoutShareEnv({ ...one, ...checkoutShareEnv(one, "/b/it's/walnut") }, shim()) }
-    expect(two.GIT_CONFIG_PARAMETERS).toBe(one.GIT_CONFIG_PARAMETERS)
-    expect(two.GIT_CONFIG_PARAMETERS!.startsWith(`${own.GIT_CONFIG_PARAMETERS} `)).toBe(true)
-    expect(git(src, ['config', '--get', 'user.name'], two)).toBe("It's me")
-    expect(git(src, ['config', '--get', 'alias.x'], two)).toBe('status')
-    expect(git(src, ['-c', 'user.name=Other', 'config', '--get', 'hook.walnut-share-checkout.event'], two)).toBe('post-checkout')
-    expect(git(src, ['config', '--get', 'hook.walnut-share-checkout.command'], two)).toBe(checkoutShareHookLine(shim()))
-    expect(checkoutShareEnv({ WALNUT_CHECKOUT_SHARE: '0' }, '/a')).toEqual({})
-    // One variable, and no name an engine's secret filter drops half of (*KEY*, *SECRET*, *TOKEN*).
-    expect(Object.keys(checkoutShareEnv({}, '/a'))).toEqual(['GIT_CONFIG_PARAMETERS'])
-    // git reads it: one that knows hooks named in config (2.54) runs it.
-    git(root, ['clone', '-q', '--shared', src, dst], two)
-    const [major, minor] = git(root, ['--version']).replace(/^\D+/, '').split('.').map(Number)
-    expect(calls()).toHaveLength(major! > 2 || minor! >= 54 ? 1 : 0)
+  describe('the `git` in launch-bin', () => {
+    /** Two Walnut servers' folders, then a git that writes down what it got, then the machine's. */
+    const setUp = () => {
+      const at = path.join(root, `path-${n}`)
+      const bins = ['a/launch-bin', 'b/launch-bin'].map((d) => path.join(at, d))
+      for (const d of [...bins, path.join(at, 'real')]) fs.mkdirSync(d, { recursive: true })
+      for (const d of bins) fs.writeFileSync(path.join(d, 'git'), checkoutShareGitShim(shim(), 'launch-bin'), { mode: 0o755 })
+      fs.writeFileSync(path.join(at, 'real/git'), `#!/bin/sh\nfor a; do printf '%s\\n' "$a"; done > '${at}/args'\nenv > '${at}/env'\ncat >> '${at}/stdin'\nexit 7\n`, { mode: 0o755 })
+      return { at, bins, real: path.join(at, 'real') }
+    }
+    const run = (args: string[], env: NodeJS.ProcessEnv) => spawnSync('git', args, { env, encoding: 'utf8', input: 'in' })
+    const HOOKED = ['-c', 'hook.walnut-share-checkout.event=post-checkout', '-c']
+
+    it('names the hook only for a command that can make a new checkout; everything else goes on as it is', () => {
+      const { at, bins, real } = setUp()
+      const env = { ...base, PATH: [...bins, '', real, '/usr/bin:/bin'].join(':'), KEEP: 'a b', IFS: ',' }
+      const got = (args: string[], more: NodeJS.ProcessEnv = {}) => {
+        const r = run(args, { ...env, ...more })
+        expect([r.status, r.stderr], args.join(' ')).toEqual([7, ''])
+        return fs.readFileSync(path.join(at, 'args'), 'utf8').split('\n').slice(0, -1)
+      }
+      const plain = [['push', 'origin', 'HEAD:main'], ['status'], ['--version'], [], ['commit', '-m', 'clone it'], ['-C', 'clone', 'fetch'], ['-c', 'a.b=worktree', 'log', "it's", '', '*'], ['--git-dir', 'checkout', 'branch']]
+      for (const args of plain) expect(got(args)).toEqual(args)
+      const line = checkoutShareHookLine(shim()).split('\n')
+      for (const args of [['clone', '-q', 'a b', "it's"], ['-C', '/x', 'worktree', 'add', 'w'], ['checkout', '-b', 'x'], ['--no-pager', 'switch', 'y']]) {
+        const seen = got(args)
+        expect(seen.slice(0, 3)).toEqual(HOOKED)
+        expect(seen.slice(3, 3 + line.length).join('\n')).toBe(`hook.walnut-share-checkout.command=${line.join('\n')}`)
+        expect(seen.slice(3 + line.length)).toEqual(args)
+        expect(got(args, { WALNUT_CHECKOUT_SHARE: '0' })).toEqual(args)
+      }
+      // The child gets the environment it would have had: nothing of ours, nothing that can move a push.
+      const names = fs.readFileSync(path.join(at, 'env'), 'utf8')
+      expect(names).not.toMatch(/__walnut|^GIT_CONFIG_PARAMETERS|^GIT_CONFIG_COUNT/m)
+      expect(names).toContain('KEEP=a b\n')
+      expect(fs.readFileSync(path.join(at, 'stdin'), 'utf8')).toMatch(/^(in)+$/)
+    })
+
+    it('another `git` wrapper on PATH never sends the two in circles, wherever it stands and however it finds the real one', () => {
+      const { at, bins, real } = setUp()
+      const wrap = path.join(at, 'wrap')
+      fs.mkdirSync(wrap)
+      const own = path.join(bins[0]!, 'git')
+      // Each counts its turns: more than a few is a circle, and it stops there.
+      const wrapper = (body: string) => fs.writeFileSync(path.join(wrap, 'git'),
+        `#!/bin/sh\nWRAPS=$((\${WRAPS:-0}+1)); export WRAPS\n[ $WRAPS -lt 5 ] || exit 99\n${body}\n`, { mode: 0o755 })
+      const firstOther = `for d in $(echo "$PATH" | tr ':' ' '); do [ "$d" = '${wrap}' ] || ! [ -x "$d/git" ] || exec "$d/git" "$@"; done`
+      const cases: Array<[string, string, string[]]> = [
+        ['in front, `command -v git` named this one', `exec '${own}' "$@"`, [wrap, bins[0]!, real]],
+        ['the same with no exec', `'${own}' "$@"; exit $?`, [wrap, bins[0]!, bins[1]!, real]],
+        ['this one by its path, its folder not on PATH', `exec '${own}' "$@"`, [wrap, real]],
+        ['behind, taking the first git that is not itself', firstOther, [bins[0]!, wrap, real]],
+        ['the last on PATH', firstOther, [real, bins[0]!, wrap]],
+        ['two folders written with a double slash', `exec '${own}' "$@"`, [`${bins[0]}//`, `${bins[1]}//`, wrap, real]],
+      ]
+      for (const [what, body, dirs] of cases) {
+        wrapper(body)
+        for (const start of [own, path.join(wrap, 'git')]) {
+          fs.rmSync(path.join(at, 'args'), { force: true })
+          const r = spawnSync(start, ['status', 'a b'], { env: { ...base, PATH: [...dirs, '/usr/bin:/bin'].join(':') }, encoding: 'utf8', input: '', timeout: 20_000 })
+          expect([r.status, r.stderr], `${what}, from ${path.basename(path.dirname(start))}`).toEqual([7, ''])
+          expect(fs.readFileSync(path.join(at, 'args'), 'utf8'), what).toBe('status\na b\n')
+        }
+      }
+    })
+
+    it('a wrapper and no real git: not found, no circle', () => {
+      const { at, bins } = setUp()
+      const wrap = path.join(at, 'wrap')
+      fs.mkdirSync(wrap)
+      const own = path.join(bins[0]!, 'git')
+      fs.writeFileSync(path.join(wrap, 'git'), `#!/bin/sh\nWRAPS=$((\${WRAPS:-0}+1)); export WRAPS\n[ $WRAPS -lt 5 ] || exit 99\nexec '${own}' "$@"\n`, { mode: 0o755 })
+      for (const dirs of [[wrap], [bins[0]!, wrap], [wrap, bins[0]!]]) {
+        const r = spawnSync(own, ['status'], { env: { PATH: dirs.join(':') }, encoding: 'utf8', timeout: 20_000 })
+        expect([r.status, r.stderr], dirs.join(':')).toEqual([127, 'git: command not found\n'])
+      }
+    })
+
+    it('called from inside a git command, it finds the same git again', () => {
+      const { at, bins, real } = setUp()
+      // The machine's git first (a program, no script), another after it that must not be taken.
+      const env = { ...base, PATH: [bins[0]!, ...base.PATH!.split(':'), real].join(':') }
+      const own = path.join(bins[0]!, 'git')
+      expect(git(src, ['-c', `alias.again=!'${own}' rev-parse --show-toplevel`, 'again'], env)).toBe(src)
+      expect(fs.existsSync(path.join(at, 'args'))).toBe(false)
+    })
+
+    it('no git but Walnut\'s own: not found, and no loop between two servers\' folders', () => {
+      const { bins } = setUp()
+      const r = spawnSync(path.join(bins[0]!, 'git'), ['status'], { env: { PATH: bins.join(':') }, encoding: 'utf8', timeout: 20_000 })
+      expect([r.status, r.stderr]).toEqual([127, 'git: command not found\n'])
+    })
+
+    it('the machine\'s git takes it: a clone works, reads the hook, and one that knows such hooks runs it', () => {
+      const { bins } = setUp()
+      const env = { ...base, PATH: `${bins[0]}:${base.PATH}` }
+      git(root, ['clone', '-q', '--shared', src, dst], env)
+      expect(git(dst, ['status', '--porcelain'], env)).toBe('')
+      // No setting stays behind in the clone.
+      expect(fs.readFileSync(path.join(dst, '.git/config'), 'utf8')).not.toContain('walnut')
+      const [major, minor] = git(root, ['--version']).replace(/^\D+/, '').split('.').map(Number)
+      expect(calls()).toHaveLength(major! > 2 || minor! >= 54 ? 1 : 0)
+    })
+  })
+
+  it('what an earlier Walnut left in GIT_CONFIG_PARAMETERS goes; the person\'s own settings there stay', () => {
+    const own = "'user.name=It'\\''s me' 'alias.x'='status'"
+    const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
+    const ours = ['event=post-checkout', `command=${checkoutShareHookLine("/b/it's/walnut")}`].map((s) => quote(`hook.walnut-share-checkout.${s}`)).join(' ')
+    for (const [was, left] of [[ours, undefined], [`${own} ${ours}`, own], [`${ours} ${own}`, own], [own, own], [undefined, undefined]] as const) {
+      const env: Record<string, string | undefined> = { KEEP: '1', ...(was === undefined ? {} : { GIT_CONFIG_PARAMETERS: was }) }
+      dropCheckoutShareEnv(env)
+      expect(env).toEqual({ KEEP: '1', ...(left === undefined ? {} : { GIT_CONFIG_PARAMETERS: left }) })
+    }
   })
 })

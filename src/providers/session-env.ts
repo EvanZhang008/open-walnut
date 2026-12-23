@@ -245,16 +245,17 @@ type ShimFs = Pick<typeof import('node:fs'), 'mkdirSync' | 'readFileSync' | 'wri
  * OPTIONAL_LAUNCH_SHIM_COMMANDS one `has` finds on this host; each only when its text changed, by
  * rename so a session never runs half a file; any other file there goes, but for the kill guard's
  * (kill-guard-core.ts writeKillGuard writes those). `dropDirs`: Walnut's
- * other dirs on a session's PATH (the gateway shim's). Answers whether every shim is in place;
+ * other dirs on a session's PATH (the gateway shim's). `own`: more shims for this dir, their text by
+ * name (checkout-share.ts's `git`). Answers whether every shim is in place;
  * never throws.
  */
-export function writeLaunchShims(fs: ShimFs, dir: string, dropDirs: string[], join: (...p: string[]) => string, has: (command: string) => boolean = () => false): boolean {
+export function writeLaunchShims(fs: ShimFs, dir: string, dropDirs: string[], join: (...p: string[]) => string, has: (command: string) => boolean = () => false, own: Record<string, string> = {}): boolean {
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const want = [...LAUNCH_SHIM_COMMANDS, ...OPTIONAL_LAUNCH_SHIM_COMMANDS.filter((c) => has(c))]
+    const want = [...LAUNCH_SHIM_COMMANDS, ...OPTIONAL_LAUNCH_SHIM_COMMANDS.filter((c) => has(c)), ...Object.keys(own)]
     for (const command of want) {
       const file = join(dir, command)
-      const text = launchShimScript(command, dropDirs)
+      const text = own[command] ?? launchShimScript(command, dropDirs)
       let have: string | null = null
       try { have = fs.readFileSync(file, 'utf8') } catch { /* none yet */ }
       if (have === text) continue
