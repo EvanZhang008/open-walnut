@@ -11,12 +11,13 @@
  * one of ACK_STAY_MS. Only a card he could see stays: drawn for him to read in the last read (open in the
  * List, its row in the Tree: useAckStay.tsx useCardOpen), not snoozed, not in a folded group. His own act stays by its own press, and a card still open for him in this list
  * (moved to a task below, its state changed) has not left it. The card is drawn as it stood before, in
- * the group it left; its state word is the one it has now (none for one that lives on elsewhere), and one key takes it back or goes there.
+ * the group it left; its state word is the one it has now (Merged or Moved for one that lives on elsewhere), and one key takes it back or goes there.
  *
  * When the stay ends the cards leave in one read, so each leaves its "Moved to Done" line and more
  * than MOVES_FOLD_OVER of them fold to one (thread-moves.ts). Reopen or Unsnooze takes the stay away: the
  * row back is news on it (settleStays), and the card is drawn live where its state puts it. Pure.
  */
+import { wentWord } from './went-word';
 import { closedAsFinished, doneGroupShown, groupLabel } from '@open-walnut/thread-groups';
 import { snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
@@ -98,11 +99,13 @@ const NO_BOXES = { decision: null, open: [], earlier: [] };
 /**
  * The state word a card that left the list has now (`t`, its row now; `row`, as it stood), as its head says it: the
  * status every card's head says (cardHeadStatus: a closed one is Done whatever it left unread), or its group's word
- * where none is served. None for one merged or moved, which lives on elsewhere (its line says where), nor while no
+ * where none is served. One merged or moved says that (wentWord: its line says where). None while no
  * row says where it is. Pure but for the Done switch.
  */
 export function goneState(row: OrgThread, t: OrgThread & ServedStatus5, now: number): string {
-  if (t === row || (t.closed && !closedHere(t))) return '';
+  if (t === row) return '';
+  const went = wentWord(t);
+  if (went) return went;
   const status = threadStatusOf(t, []);
   if (status) return STATUS_LOOK[cardHeadStatus({ requests: [], status }, NO_BOXES, { closed: !!t.closed, cardKey: false })].word;
   return t.closed ? groupLabel(goneGroup(t)) : snoozedNow(t, now) ? groupLabel('waiting') : '';

@@ -175,14 +175,14 @@ const GROWS = 20
  * the state word `state` (null: none), nothing in it asking to be read. No card in his sight above it or
  * under it moved (GROWS).
  */
-async function goneInPlace(view: Locator, w: Walk, c: Card, before: Record<string, number>, says: { words: RegExp; state: string | null; key: string }): Promise<void> {
+async function goneInPlace(view: Locator, w: Walk, c: Card, before: Record<string, number>, says: { words: RegExp; state: string; key: string }): Promise<void> {
   const it = card(view, w, c)
   await expect(it).toHaveAttribute('data-ack-gone', '', { timeout: 15_000 })
   await expect(it.getByTestId('thread-ack-stay-label')).toHaveText(says.words)
   await expect(it.getByTestId('thread-stay-gone-key')).toHaveText(says.key)
   const state = it.getByTestId('org-thread-state')
-  await expect(state, 'none for one that lives on elsewhere').toHaveText(says.state ?? '')
-  if (says.state) await expect(state).toBeVisible()
+  await expect(state, 'its state now; one that lives on elsewhere says Moved or Merged').toHaveText(says.state)
+  await expect(state).toBeVisible()
   await expect(it.getByTestId('org-conversation-status').filter({ visible: true })).toHaveCount(0)
   await expect(it.getByTestId('org-thread-entry-ack').filter({ visible: true })).toHaveCount(0)
   await expect(it.getByTestId('org-thread-box-reply').filter({ visible: true }), 'no Reply that looks pressable').toHaveCount(0)
@@ -211,7 +211,8 @@ for (const w of WALKS) {
     let it = await lookAt(page, view, w, 'read')
     await write(request, w, 'read', { title: 'Pear tree pruning day' })
     await expect(it.locator('.org-thread-title').first()).toHaveText('Pear tree pruning day')
-    if (wide) await expect(it.getByTestId('org-thread-writer')).toHaveText(`Updated by ${WRITER}`)
+    await expect(it.getByTestId('org-thread-writer')).toHaveText(`${wide ? 'Updated ' : ''}by ${WRITER}`, { useInnerText: true })
+    await expect(it.getByTestId('org-thread-writer')).toBeVisible()
     await write(request, w, 'read', { latest: 'Saturday it is, Sam brings the ladder' })
     await expect(it.getByTestId('org-thread-tldr')).toHaveText('Saturday it is, Sam brings the ladder')
     await write(request, w, 'read', { state: 'answered', reply: 'The ladder is booked for Saturday at nine.' })
@@ -230,13 +231,13 @@ for (const w of WALKS) {
     await still(view, 'decide')
 
     // 3. Each way out of the list: the card stays where it is. A press where its Acknowledge was reaches no other card.
-    const ways: Array<{ c: Card; data: Record<string, unknown>; tail?: string; words: RegExp; state: string | null; key: string }> = [
+    const ways: Array<{ c: Card; data: Record<string, unknown>; tail?: string; words: RegExp; state: string; key: string }> = [
       { c: 'snooze', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Wait', key: 'Unsnooze' },
       { c: 'decide', data: { snooze: '3d' }, words: plain(`Snoozed until <when> by ${by}`), state: 'Wait', key: 'Unsnooze' },
-      { c: 'move', data: { to: BESIDE, why: 'It is about the glass house' }, tail: '/move', words: plain(`Moved to <when> by ${by}`), state: null, key: 'Show' },
+      { c: 'move', data: { to: BESIDE, why: 'It is about the glass house' }, tail: '/move', words: plain(`Moved to <when> by ${by}`), state: 'Moved', key: 'Show' },
       { c: 'close', data: { close: 'acked', close_why: 'The tap is in and holds water; nothing is left to do here before spring.' }, words: plain(`Closed by ${by}: The tap is in and holds water; nothing is left to do here before spring. Moved to Done`), state: 'Done', key: 'Reopen' },
       { c: 'split', data: { message: msgId(w, 'split', 2) }, tail: '/split', words: plain(`Split by ${by}. Moved to Closed`), state: 'Done', key: 'Reopen' },
-      { c: 'merge', data: { merge_into: threadId(w, 'into') }, words: plain(`Merged into \u201cGravel and edging\u201d by ${by}`), state: null, key: 'Show' },
+      { c: 'merge', data: { merge_into: threadId(w, 'into') }, words: plain(`Merged into \u201cGravel and edging\u201d by ${by}`), state: 'Merged', key: 'Show' },
     ]
     for (const { c, data, tail, ...says } of ways) {
       it = await lookAt(page, view, w, c)

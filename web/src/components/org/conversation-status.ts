@@ -240,7 +240,7 @@ const standsNow = (status: HeadStatus, group: ThreadBadge['group']): HeadStatus 
 
 /** The card head's badge with the thread's own status (its word and dot); the group, and all it drives, stays the list's. Pure. */
 export function headBadgeOf(badge: ThreadBadge, c: { status: HeadStatus; was?: HeadStatus } | null): ThreadBadge {
-  if (!c) return badge;
+  if (!c || badge.went) return badge;
   const look = STATUS_LOOK[standsNow(c.status, badge.group)];
   const was = c.was && STATUS_LOOK[standsNow(c.was, badge.group)].word;
   return { ...badge, label: look.word, dot: look.dot, ...(was && was !== look.word ? { was } : {}) };

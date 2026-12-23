@@ -106,6 +106,7 @@ import { Answer, CardEarlierOpen, CardHeadLine, CardWords, titleOnly } from './t
 import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
 import { CardBoxFootAck, useCardBoxes } from './thread-card-boxes';
+import { KeepReading } from './keep-reading';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
 import { boxKeysOf } from './thread-box-draft';
 import { CardField } from './thread-card-field';
@@ -172,7 +173,7 @@ import { useNeedsHim } from './thread-needs-him';
 import { ThreadsFound } from './threads-found';
 import { sameItemProps } from './thread-item-same';
 import { useCardsState } from './cards-state';
-import { useAckStayAttrs } from './ack-stay-store';
+import { useAckStayAttrs, useAckStaysOf } from './ack-stay-store';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
@@ -230,6 +231,9 @@ export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerS
 
 /** A card drawn compact, its newest entry alone. `keysBelow`: with the list's own look (threads_keys_below), as a card under a chat reply is. */
 interface CompactCard { onShowAll: () => void; keysBelow?: boolean }
+
+/** Between two parts of a card's meta line; a part of its own, so a phone's head, which shows the writer alone, drops it. */
+const META_DOT = <span className="org-thread-meta-dot">{' \u00b7 '}</span>;
 
 function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused, listed, onReadWhole, copy, foldable, askSlot, compact, foldPlace, inList }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
@@ -392,6 +396,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxInputOn = useExperimental('threads_box_input') && boxed && !!onFollowUp;
   // Its messages' keys at their bottom, its name pinned, its field then its Acknowledge at the end (keys-below.ts); never in the bounded card above a chat (KeysBelowPlace).
   const below = useKeysBelow() && boxed;
+  const headRef = useRef<HTMLDivElement>(null);
   const boxInput = boxInputOn && takesBoxInput(t);
   // His Reply from any of its boxes, a closed card's too (thread-box-reply.tsx).
   const boxReply: BoxReplyTo | null = boxInputOn ? { owner, send: (b, text, images) => replyFromBox(leave, t, b, text, (ref) => onFollowUp!(t.id, text, images, ref)) } : null;
@@ -448,7 +453,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // A thread a task opened names that task, never its id (thread-opener-from.ts).
   const from = useOpenerFrom(t.opener);
   // Its last change was another task's (its title, its line, its state): the meta line names it.
-  const writer = useOtherWriter(t.by, owner?.id);
+  // A card another's write took (gone-stay.ts) names who wrote before that: what took it is its own label's, and its head wraps as it did.
+  const stoodBy = useAckStaysOf((m) => { const s = m.stays.get(t.id); return s?.gone ? s.row.by ?? '' : null; });
+  const writer = useOtherWriter(stoodBy ?? t.by, owner?.id);
   const lastAt = changedForHimAt(t) || (writer ? t.updatedAt : last?.at ?? t.updatedAt); // the time the list sorts by (newest first), so the heads read in order down the list
   // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
@@ -487,23 +494,24 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
     <li ref={copy ? copy.setNodeRef : fold.cardRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}${below ? ` ${KEYS_BELOW_CARD}${fieldSlot.away}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...stayAttrs} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
+      {below && inList && <KeepReading id={t.id} head={headRef} says={[t, headLine, writer, badge.label]} />}
       {copy && <WatchGrip title={t.title} copy={copy} />}
       {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
-      <div {...pressProps(onHead)} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
+      <div ref={headRef} {...pressProps(onHead)} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
         <ThreadState badge={badge} threadId={t.id} />
-        <span className="org-thread-meta">
+        <span className={`org-thread-meta${writer ? ' has-writer' : ''}`}>
           {/* Its own group's copy says it is also in Watching; the Watching copy needs no word for it. */}
           {watched && !copy && (<>
             <span className="org-thread-watch" data-testid="org-thread-watched" title={t.watched!.by === 'human' ? 'You watch this thread: it is also in Watching' : `${name} watches this thread: it is also in Watching`}>
               {ICON_EYE_FILLED}<span className="org-thread-watch-who">{t.watched!.by === 'human' ? 'Watching' : `Watched by ${name}`}</span>
-            </span>{' \u00b7 '}
+            </span>{META_DOT}
           </>)}
           {/* Where it came from, on every card: this task's own (his message, or its agent opened it), or a task below (thread-origin.ts). */}
-          {!movedLine && <><span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{' \u00b7 '}</>}
-          {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet{' \u00b7 '}</span>}
-          {back && <span className="org-thread-back" data-testid="org-thread-back-from-known" title="You acknowledged it while its work ran; it came back with something new">New since you acknowledged{' \u00b7 '}</span>}
-          {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}>Updated by {writer}</span>}{writer && ' \u00b7 '}
+          {!movedLine && <><span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>{origin.words}</span>{META_DOT}</>}
+          {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet{META_DOT}</span>}
+          {back && <span className="org-thread-back" data-testid="org-thread-back-from-known" title="You acknowledged it while its work ran; it came back with something new">New since you acknowledged{META_DOT}</span>}
+          {writer && <span className="org-thread-writer" data-testid="org-thread-writer" title={`${writer} wrote on this thread last`}><span className="org-thread-writer-lead">Updated </span>by {writer}</span>}{writer && META_DOT}
           {known
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>
             : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(lastAt)}>{timeAgo(lastAt, { now })}</span>}

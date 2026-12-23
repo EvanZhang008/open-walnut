@@ -257,8 +257,14 @@
   .org-thread:not(.top-row-float *).is-keys-below.is-keys-below.is-keys-below > :is(.org-thread-follow.is-card-field, .ask-card-answer, .ask-card.org-thread-ask)::before,
   .org-thread:not(.top-row-float *).is-keys-below.is-popped > .ask-card > .ask-card-answer.ask-card-answer::before { content: none; }
   .org-thread.is-keys-below > .org-thread-head { margin-inline: -8px; width: calc(100% + 16px); padding-inline: 14px 36px; }
-  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta { display: none; }
   .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-column: 1 / -1; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta:not(.has-writer) { display: none; }
+  /* Who wrote last on it, when that is another task, under its status: as wide as the longest status, so the name and its line wrap the same whichever it is. */
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.has-writer { width: 132px; max-width: none; text-align: end; }
+  .org-thread-meta.has-writer > :is(.org-thread-watch, .org-thread-from, .org-thread-undecided, .org-thread-back, .org-thread-time, .org-thread-meta-dot),
+  .org-thread-meta.has-writer .org-thread-writer-lead { display: none; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta > .org-thread-writer { display: block; font-size: var(--font-size-xs); line-height: 20px; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-meta.has-writer ~ .org-thread-tldr { grid-column: 1; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title::before { display: none; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-tldr { padding-right: 0; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { margin-inline: -8px; padding-inline: 14px; }
@@ -272,6 +278,8 @@
   /* Always two lines, its status and time over its keys, the first as tall with its time alone: wrapped by what the row held, it lost a
      line as a greyed card's keys and status went, and the cards under it moved (2026-12-23, QA: up to 36 px at 390). */
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > .org-thread-box-end { flex: 1 0 100%; justify-content: flex-end; }
+  /* What took a card stands in that keys' line, as tall as the keys, its words on one line or two (2026-12-23: 4 px less, and every card under it moved). */
+  .org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-box-end:has(> .thread-ack-stay-label.is-went) { min-height: 28px; }
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > :is(.org-conversation-status, .org-thread-entry-by) { min-height: 20px; line-height: 20px; }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field { padding-bottom: 4px; padding-inline-end: 0; }
   /* The floated card's field stands on the keys under it. */

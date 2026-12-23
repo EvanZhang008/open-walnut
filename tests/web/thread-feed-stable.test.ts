@@ -24,7 +24,7 @@ import { landingOf } from '../../web/src/components/org/useFeedHold'
 import { feedSections } from '../../web/src/components/org/useThreadsHold'
 import { feedItems } from '../../web/src/components/org/FeedDots'
 import fs from 'node:fs'
-import { keptOrder } from '../../web/src/components/org/kept-order'
+import { inDrawnSection, keptOrder } from '../../web/src/components/org/kept-order'
 import { showsNewAtTop } from '../../web/src/components/org/shows-new-at-top'
 import type { FeedHold } from '../../web/src/components/org/useFeedHold'
 
@@ -107,6 +107,31 @@ describe('a card that stays in its section keeps its drawn place within a visit 
   })
 })
 
+describe('a card he is in stays in the section it was drawn in (inDrawnSection)', () => {
+  const [a, b, c] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }]
+  const drawn = new Map([['read', ['a', 'b']], ['working', ['c']]])
+  it('a reply that makes a Working card one to read leaves it there while he is in it, and only then', () => {
+    const lists = { read: [c, a, b], working: [] as Array<{ id: string }> }
+    expect(inDrawnSection(lists, drawn, () => new Set<string>(['c']))).toEqual({ read: [a, b], working: [c] })
+    expect(inDrawnSection(lists, drawn, () => new Set<string>(['a']))).toBe(lists)
+    expect(inDrawnSection(lists, drawn, () => new Set<string>())).toBe(lists)
+  })
+  it('asks where he is, which measures the page, only when a drawn card changed its section', () => {
+    let asked = 0
+    const inside = () => { asked++; return new Set(['c']) }
+    const news = { id: 'n' }
+    const plain = { read: [news, b, a], working: [c] }
+    expect(inDrawnSection(plain, drawn, inside)).toBe(plain)
+    expect(asked).toBe(0)
+    inDrawnSection({ read: [c, a, b], working: [] }, drawn, inside)
+    expect(asked).toBe(1)
+  })
+  it('a section no longer drawn does not hold it', () => {
+    const lists = { read: [c, a, b] }
+    expect(inDrawnSection(lists, drawn, () => new Set<string>(['c']))).toBe(lists)
+  })
+})
+
 describe('one rule for a new card and a card with new content, wherever he is: a drawn card keeps its place for the whole visit, the true order is a new visit\'s (keptOrder)', () => {
   const c = (id: string, at: string) => ({ id, at })
   const ids = (l: readonly { id: string }[]) => l.map((t) => t.id)
@@ -138,7 +163,7 @@ describe('one rule for a new card and a card with new content, wherever he is: a
     expect(order).toContain('out[key] = keptOrder(list, drawn.current.get(key));')
     // The hook itself never draws the true order within a visit: no ask of his, no return, no rule.
     expect(order.slice(order.indexOf('export function useKeptOrder'))).not.toMatch(/orderNow|top\.free|back\.current|addEventListener/)
-    expect(hold).toContain('const kept = useKeptOrder(stable, lists);')
+    expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside);')
     expect(hold).not.toContain('changedForHimAt')
     expect(order).not.toContain('keyOf')
   })

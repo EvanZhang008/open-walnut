@@ -2004,7 +2004,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Only its ask in other words: the thread is the decision, so nothing moved (no news, no new
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
   // Nor its latest line alone, or its title and description in his words (thread-latest-write.ts): his list does not re-sort for it.
-  if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next) || onlyWordsMoved(cur, next, by)) { next.updatedAt = cur.updatedAt; next.by = cur.by; }
+  if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next) || onlyWordsMoved(cur, next, by)) {
+    next.updatedAt = cur.updatedAt;
+    // A task's latest line over a task's last write: the card's head names who wrote it (2026-12-23, two raters: another
+    // task's new line on a decision named nobody). Over his own last write `by` stays his: it says whose write that time was.
+    if (!(onlyLatestMoved(cur, next) && by.startsWith('task:') && cur.by?.startsWith('task:'))) next.by = cur.by;
+  }
   // The Outdated flag given with other changes is set after them; one already there ends with a close or the node's new words.
   if (patch.outdated !== undefined) setOutdated(next, patch.outdated, by, at);
   if (next.outdated && !outdatedHolds(next)) delete next.outdated;

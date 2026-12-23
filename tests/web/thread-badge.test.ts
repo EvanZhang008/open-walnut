@@ -4,7 +4,8 @@
  * a review on his data: a card in Working kept the orange needs dot and an Answer box, one in
  * Waiting read "Pending", one in Closed read "Moved").
  *
- *  - For every thread shape (tests/core/org/thread-shapes.ts), as the node's own and as a task's
+ *  - One merged or moved away says that in the Closed group: Done would say its work ended (2026-12-23).
+ *  - For every other thread shape (tests/core/org/thread-shapes.ts), as the node's own and as a task's
  *    below: the badge's word is THREAD_GROUP_LABELS[threadGroupOf(t)], its group is that group, and
  *    groupThreads draws it under that same group. Only Needs you has the needs colour.
  *  - The class: every web file that draws a thread card reads its state through threadBadge and
@@ -35,6 +36,14 @@ function everyShape(): Array<{ t: OrgThread; listed: boolean; name: string }> {
 const wordOf = (g: ThreadGroup): string => (g === 'read' ? STATUS5_WORDS.read : THREAD_GROUP_LABELS[g])
 
 describe('a card says the group it is drawn in', () => {
+  it('one closed because it lives on elsewhere says Merged or Moved, not Done', () => {
+    const at = '2026-12-01T00:00:00.000Z'
+    const closed = { how: 'dropped', at, by: 'task:shed' }
+    const shut = (more: object) => threadBadge({ ...threadShapes()[0]!.t, closed, ...more } as OrgThread, false, NOW)
+    expect(shut({ mergedInto: { id: 'th-2', title: 'Gravel', at, by: 'task:shed' } })).toMatchObject({ group: 'done', label: 'Merged', went: true })
+    expect(shut({ movedTo: { task: 'task-2', title: 'Glass house', at, by: 'task:shed' } })).toMatchObject({ group: 'done', label: 'Moved', went: true })
+  })
+
   it('the badge is THREAD_GROUP_LABELS[threadGroupOf(t)] for every thread shape, a card he has to read its own word', () => {
     const all = everyShape()
     expect(all.length).toBeGreaterThan(1000)

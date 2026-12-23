@@ -166,8 +166,8 @@ describe('its words, its state and its key', () => {
     expect(goneKey(snoozedBy(BEANS), now)).toEqual({ word: 'Unsnooze', back: { snooze: '' } })
   })
   it('the head says the state it has now, and nothing while no row says it', () => {
-    expect(goneState(BEANS, merged(BEANS), now), 'it lives on elsewhere: its line says where').toBe('')
-    expect(goneState(BEANS, moved(BEANS), now)).toBe('')
+    expect(goneState(BEANS, merged(BEANS), now), 'it lives on elsewhere: its line says where').toBe('Merged')
+    expect(goneState(BEANS, moved(BEANS), now)).toBe('Moved')
     expect(goneState(BEANS, BEANS, now)).toBe('')
     // The thread's one status, as the server serves it.
     const served = (t: OrgThread, thread: string) => ({ ...t, status5: { thread, messages: {} } }) as unknown as OrgThread

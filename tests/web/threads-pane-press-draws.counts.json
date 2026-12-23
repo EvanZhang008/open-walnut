@@ -60,7 +60,8 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 4
+        "Words": 4,
+        "KeepReading": 4
       },
       "others": {
         "AckStayLabel": 59,
@@ -155,7 +156,8 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 4
+        "Words": 4,
+        "KeepReading": 4
       },
       "others": {
         "AckStayLabel": 64,
@@ -270,7 +272,8 @@
         "ThreadTitle": 4,
         "ThreadTools": 4,
         "TopicThreadBadge": 4,
-        "Words": 15
+        "Words": 15,
+        "KeepReading": 4
       },
       "others": {
         "AckStayLabel": 59,
@@ -387,7 +390,8 @@
         "ThreadTitle": 1,
         "ThreadTools": 1,
         "TopicThreadBadge": 1,
-        "Words": 1
+        "Words": 1,
+        "KeepReading": 1
       },
       "others": {
         "ThreadLayerMenu": 59
@@ -1679,6 +1683,30 @@
       "from": 0,
       "to": 15,
       "why": "his Acknowledge no longer folds the message or the card to a line (2026-12-23, \"this page must be static\"): it stays drawn whole, greyed where it stands"
+    },
+    {
+      "at": "acknowledge a card's last box > card > KeepReading",
+      "from": 0,
+      "to": 4,
+      "why": "draws nothing: it reads where the box he reads stands before another task's write changes the card, and puts it back in the same commit"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > KeepReading",
+      "from": 0,
+      "to": 4,
+      "why": "draws nothing: it reads where the box he reads stands before another task's write changes the card, and puts it back in the same commit"
+    },
+    {
+      "at": "acknowledge all of a card > card > KeepReading",
+      "from": 0,
+      "to": 4,
+      "why": "draws nothing: it reads where the box he reads stands before another task's write changes the card, and puts it back in the same commit"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > KeepReading",
+      "from": 0,
+      "to": 1,
+      "why": "draws nothing: it reads where the box he reads stands before another task's write changes the card, and puts it back in the same commit"
     }
   ]
 }

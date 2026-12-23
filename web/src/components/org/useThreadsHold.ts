@@ -35,7 +35,9 @@ import { useKeysBelow } from './keys-below';
 import { useScrollAnchor } from '@/hooks/useScrollAnchor';
 import { SCROLL_REPICK_EVENT } from '@/hooks/scroll-anchor';
 import { usePointerHold } from './hold-order';
-import { useFeedHold, type FeedHold, type FeedSections } from './useFeedHold';
+import { useFeedHold, viewOf, type FeedHold, type FeedSections } from './useFeedHold';
+import { ownMove } from '@/api/own-thread-writes';
+import { snoozedNow } from '@open-walnut/thread-view';
 import { useKeptOrder } from './kept-order';
 import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
@@ -141,6 +143,26 @@ export function readCard(root: HTMLElement | null, pointer: { x: number; y: numb
 }
 
 /**
+ * The cards he is in: the one holding his focus or under his pointer, and the one across the middle of what he
+ * sees of the list (a phone has no pointer; a wheel leaves it behind). None he just acted on himself
+ * (ownMove): where that goes is his own doing.
+ */
+export function cardsHeIsIn(root: HTMLElement | null, pointer: { x: number; y: number } | null, doc: Pick<Document, 'activeElement' | 'body' | 'elementFromPoint'> = document): ReadonlySet<string> {
+  const out = new Set<string>();
+  if (!root) return out;
+  const add = (el: Element | null | undefined) => { const id = el?.closest(THREAD_CARD_ROWS)?.getAttribute('data-thread-id'); if (id && root.contains(el!) && !ownMove(id)) out.add(id); };
+  add(readFocus(root, doc));
+  if (pointer) add(doc.elementFromPoint(pointer.x, pointer.y));
+  const view = viewOf(root);
+  const middle = (view.top + view.bottom) / 2;
+  for (const el of root.querySelectorAll(THREAD_CARD_ROWS)) {
+    const r = el.getBoundingClientRect();
+    if (r.height > 0 && r.top <= middle && r.bottom >= middle) { add(el); break; }
+  }
+  return out;
+}
+
+/**
  * Something of the list is where he is: the focus he reads by, or a part of a row under the pointer
  * (a card, a group's head or list, a line, a gap with a row below it), never the list's bare box
  * past the top of its last row nor what lies outside it. Only then may the keeper make room at the
@@ -227,9 +249,18 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const { shown, flat: given } = feedOf ?? {};
   // Each list in the order this visit drew it, a new card entering by the true order (kept-order.ts).
   const lists = useMemo((): Readonly<Record<string, readonly OrgThread[]>> => groups ?? { open, hidden: given?.hidden ?? [], snoozed: given?.snoozed ?? [], closed: given?.closed ?? [] }, [groups, open, given?.hidden, given?.snoozed, given?.closed]);
+  // Where the pointer is over the list, and the card it was last over: a new card under it is a new
+  // card he reads, picked again at once (no scroll or commit would pick it).
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  // One closed or put aside left the open cards: another task's write of that is a stay (gone-stay.ts), his own on another screen takes it away.
+  const inside = useRef((moved: readonly OrgThread[]): ReadonlySet<string> => {
+    const open = moved.filter((t) => !t.closed && !snoozedNow(t, Date.now()));
+    const his = open.length ? cardsHeIsIn(rootRef.current, pointer.current) : null;
+    return new Set(his ? open.filter((t) => his.has(t.id)).map((t) => t.id) : []);
+  }).current;
   // The one rule of this list, read by its order, its feed and its keeper alike.
   const top = useShowsNewAtTop(stable, rootRef);
-  const kept = useKeptOrder(stable, lists);
+  const kept = useKeptOrder(stable, lists, inside);
   const keptOpen = groups ? open : kept.open!;
   const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);
   const sections = useMemo(() => (shown && flat ? feedSections(keptOpen, groups ? kept : null, shown, { hidden: flat.hidden, snoozed: flat.snoozed, closed: flat.closed, folds: { hidden: { open: flat.folds.hidden.open }, snoozed: { open: flat.folds.snoozed.open }, closed: { open: flat.folds.closed.open } } }) : null), [keptOpen, groups, kept, shown, flat?.hidden, flat?.snoozed, flat?.closed, flat?.folds.hidden.open, flat?.folds.snoozed.open, flat?.folds.closed.open]);
@@ -251,9 +282,6 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     rootSeen.current = rootRef.current;
     boxRef.current = scrollBoxOf(rootRef.current);
   });
-  // Where the pointer is over the list, and the card it was last over: a new card under it is a new
-  // card he reads, picked again at once (no scroll or commit would pick it).
-  const pointer = useRef<{ x: number; y: number } | null>(null);
   const over = useRef<Element | null>(null);
   // What was under the pointer at his last move (somethingUnder's `last`).
   const hit = useRef<Element | null>(null);

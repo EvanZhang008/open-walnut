@@ -152,7 +152,7 @@ describe('both walls of the Threads list read the one rule', () => {
     expect(feed).toContain('atTop: () => boolean = () => showsNewAtTopIn(root)')
     expect(hold).toContain('const top = useShowsNewAtTop(stable, rootRef);')
     // The order asks nothing of where he is: what this visit drew is kept (kept-order.ts).
-    expect(hold).toContain('const kept = useKeptOrder(stable, lists);')
+    expect(hold).toContain('const kept = useKeptOrder(stable, lists, inside);')
     // `feedOn`: the feed's hold runs on the List's cards only (feedHoldOn), and still reads the one rule.
     expect(hold).toMatch(/useFeedHold\(feedOn, rootRef, sections, [^\n]*, top\.free\);/)
     expect(hold).toContain('const topFree = feedOf?.never ? undefined : top.free;')

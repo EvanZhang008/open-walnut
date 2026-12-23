@@ -31,6 +31,7 @@ const never = (why: string): Kind => ({ never: why })
 const CARD: Record<string, Kind> = {
   WatchGrip: never('a Watching copy\'s grip: the top draws no copy'),
   'org-thread-close': never('the card\'s fold: the top draws it unfoldable (foldable false), and it sits out of the flow'),
+  KeepReading: never('draws nothing, and only in a Threads list: it keeps the box he reads in place'),
   FoldStayHead: never('the stay of the card\'s x: the top draws it unfoldable (foldable false), and it sits out of the flow'),
   'org-thread-head': as('plain'),
   ThreadIdMark: as('ids'),

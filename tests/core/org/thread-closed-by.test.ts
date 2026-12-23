@@ -55,6 +55,13 @@ describe('who closed a thread', () => {
     for (const c of [WALNUT, SESSION]) expect(closedByHim(bed('th-b3', c))).toBe(false)
   })
 
+  it('a new one-line summary keeps the time, and names the task that wrote it unless the last write was his', () => {
+    const at = '2026-12-11T09:00:00.000Z'
+    const write = (by: OrgThread['by']) => updateThread({ version: 1, taskId: 'garden', threads: [bed('th-f1', undefined, { by })] }, 'th-f1', { latest: 'Bed f1: dug two spades deep, ready to plant.' }, 'task:shed', at).thread
+    expect(write('task:garden')).toMatchObject({ by: 'task:shed', updatedAt: AT })
+    expect(write('user')).toMatchObject({ by: 'user', updatedAt: AT })
+  })
+
   it('one reopen write: the close, the done mark and the state mark go, a hidden state comes back answered unless named', () => {
     const t = bed('th-e1', { ...WALNUT, settled: 'day' }, { doneAt: AT, lineState: AT, state: 'working' })
     const open = reopened(t, '2026-12-11T09:00:00.000Z')

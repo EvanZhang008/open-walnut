@@ -12,6 +12,9 @@
  *  - a card entering a section is placed after the last kept card the order puts before it, first
  *    when none is, and is held there by the feed's rules (useFeedHold.ts R1 to R4): behind a dot
  *    when it would land among the cards he sees, drawn at once when its place is out of his view.
+ *  - a card he is in (`inside`) stays in the section it was drawn in as well: a decision a task takes back to work on, or a
+ *    Working card it answers, would go to another group from under his eyes. It goes at the next read after he left it.
+ *    One closed or put aside goes at once (a task's own such write is held by gone-stay.ts).
  * The list's true order (newest change first, core/org/thread-view.ts orderedForHim) is what a new
  * visit draws: the list mounted again (the view opened again, another task, a reload).
  */
@@ -39,22 +42,38 @@ export function keptOrder<T extends { id: string }>(list: readonly T[], drawn: r
 }
 
 /**
+ * `lists` with each card he is in (`inside`) in the section this visit drew it in, as the last of it (keptOrder
+ * gives it its drawn place); `lists` itself when each is there already. `inside` measures the page, so it is
+ * asked only once a drawn card is in another section than before. Pure but for that.
+ */
+export function inDrawnSection<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(lists: L, drawn: ReadonlyMap<string, readonly string[]>, inside: (moved: readonly T[]) => ReadonlySet<string>): L {
+  const from = new Map<string, string>();
+  for (const [key, ids] of drawn) if (key in lists) for (const id of ids) from.set(id, key);
+  const left = Object.entries(lists).flatMap(([key, list]) => list.filter((t) => from.has(t.id) && from.get(t.id) !== key));
+  if (!left.length) return lists;
+  const his = inside(left);
+  const back = left.filter((t) => his.has(t.id));
+  if (!back.length) return lists;
+  return Object.fromEntries(Object.entries(lists).map(([key, list]) => [key, [...list.filter((t) => !back.includes(t)), ...back.filter((t) => from.get(t.id) === key)]])) as unknown as L;
+}
+
+/**
  * Each section of `lists` in the order it is drawn in now (keptOrder), with `on`; `lists` as they
  * are with it off. The order drawn is read at each commit, so a card that left a section and comes
- * back enters it again.
+ * back enters it again. `inside`: of the cards that changed their section, those he is in now (useThreadsHold.ts).
  */
-export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L): L {
+export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L, inside: (moved: readonly T[]) => ReadonlySet<string>): L {
   const drawn = useRef<Map<string, readonly string[]>>(new Map());
   const kept = useMemo(() => {
     if (!on) return lists;
     let same = true;
     const out: Record<string, readonly T[]> = {};
-    for (const [key, list] of Object.entries(lists)) {
+    for (const [key, list] of Object.entries(inDrawnSection(lists, drawn.current, inside))) {
       out[key] = keptOrder(list, drawn.current.get(key));
-      if (out[key] !== list) same = false;
+      if (out[key] !== lists[key]) same = false;
     }
     return same ? lists : (out as L);
-  }, [on, lists]);
+  }, [on, lists, inside]);
   useLayoutEffect(() => {
     drawn.current = on ? new Map(Object.entries(kept).map(([key, list]) => [key, list.map((t) => t.id)] as const)) : new Map();
   }, [on, kept]);

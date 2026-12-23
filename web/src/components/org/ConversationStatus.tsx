@@ -130,8 +130,8 @@ export function useNamedStatus(t: OrgThread | undefined, shared: ReadonlySet<str
 export function useHeadBadge<B extends ThreadBadge | null>(badge: B, c: { status: HeadStatus; was?: HeadStatus } | null): B {
   const status = badge && c ? c.status : null;
   const was = c?.was;
-  const { group, label, dot, stands } = badge ?? {};
-  const made = useMemo(() => (status && group && label !== undefined && dot !== undefined ? headBadgeOf({ group, label, dot, ...(stands ? { stands } : {}) }, { status, ...(was ? { was } : {}) }) : null), [group, label, dot, stands, status, was]);
+  const { group, label, dot, stands, went } = badge ?? {};
+  const made = useMemo(() => (status && group && label !== undefined && dot !== undefined ? headBadgeOf({ group, label, dot, ...(stands ? { stands } : {}), ...(went ? { went } : {}) }, { status, ...(was ? { was } : {}) }) : null), [went, group, label, dot, stands, status, was]);
   return (made ?? badge) as B;
 }
 
