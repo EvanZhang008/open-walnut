@@ -17,6 +17,8 @@ export async function pruneCacheDir(dir: string, opts: {
   /** Which names are entries (others are left alone). */
   entry: (name: string) => boolean
   live?: (file: string) => boolean
+  /** A second file that is part of an entry: its size counts with it, the newer of the two is the entry's age, and it goes with it. */
+  beside?: (file: string) => string
   /** Told of each entry removed. */
   removed?: (file: string) => void
 }): Promise<PruneResult> {
@@ -36,7 +38,10 @@ export async function pruneCacheDir(dir: string, opts: {
     const file = path.join(dir, name)
     try {
       const st = await fsp.stat(file)
-      if (st.isFile()) entries.push({ file, mtimeMs: st.mtimeMs, size: st.size })
+      if (!st.isFile()) continue
+      const beside = opts.beside?.(file)
+      const more = beside ? await fsp.stat(beside).catch(() => null) : null
+      entries.push({ file, mtimeMs: Math.max(st.mtimeMs, more?.mtimeMs ?? 0), size: st.size + (more?.size ?? 0) })
     } catch { /* vanished between readdir and stat */ }
   }
   const victims = new Set<string>()
@@ -52,6 +57,7 @@ export async function pruneCacheDir(dir: string, opts: {
     if (!victims.has(e.file)) continue
     try {
       await fsp.unlink(e.file)
+      if (opts.beside) await fsp.rm(opts.beside(e.file), { force: true })
       opts.removed?.(e.file)
       out.removed++
       out.freedBytes += e.size

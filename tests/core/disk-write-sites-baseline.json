@@ -79,7 +79,6 @@
   "src/core/handed-over-console.ts": 1,
   "src/core/health-monitor/store.ts": 2,
   "src/core/helper-build.ts": 4,
-  "src/core/history-disk-cache.ts": 1,
   "src/core/history-remote/store.ts": 2,
   "src/core/history-tail-window-disk.ts": 1,
   "src/core/history-view-snapshot.ts": 1,

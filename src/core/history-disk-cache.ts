@@ -6,7 +6,8 @@
  * we can still show the user their conversation instead of "No history found".
  *
  * Files: ~/.open-walnut/cache/history/<sessionId>.json
- * Format: { schema: number, messages: SessionHistoryMessage[], cachedAt: ISO string }
+ * Format: { schema: number, messages: SessionHistoryMessage[], cachedAt: ISO string }, and beside
+ * it `<sessionId>.steps`, what each save since changed (history-disk-steps.ts).
  *
  * Writes are fire-and-forget and coalesced per session (see WRITE_COALESCE_MS).
  * Reads are awaited but fast (local disk). A missing, corrupt or out-of-date file returns
@@ -21,6 +22,7 @@ import { log } from '../logging/index.js';
 import type { SessionHistoryMessage } from './session-history.js';
 import { HISTORY_CACHE_SCHEMA } from './history-parse.js';
 import { pruneCacheDir } from './cache-dir-prune.js';
+import { historyStepsFile, readHistoryFiles, removeHistoryFiles, writeHistoryFiles } from './history-disk-steps.js';
 
 /**
  * Shape version of the cached parse. A file stamped with anything else is DROPPED
@@ -163,16 +165,6 @@ function isPersistedInc(x: unknown): x is PersistedHistoryInc {
     && (o.tailStartByte as number) <= (o.parsedBytes as number) && (o.lastLineStart as number) <= (o.parsedBytes as number);
 }
 
-let dirEnsured = false;
-
-async function ensureDir(): Promise<void> {
-  if (dirEnsured) return;
-  try {
-    await fsp.mkdir(HISTORY_CACHE_DIR, { recursive: true });
-    dirEnsured = true;
-  } catch { /* race-safe — mkdir recursive is idempotent */ }
-}
-
 function cachePath(sessionId: string): string {
   return path.join(HISTORY_CACHE_DIR, `${sessionId}.json`);
 }
@@ -213,11 +205,12 @@ export function writeHistoryCache(
 }
 
 /**
- * Writes are coalesced per session: the payload is one JSON.stringify of the
- * WHOLE parsed history (megabytes for a long session) on the event loop, and
- * the incremental read path asked for one after every turn of every tracked
- * session, so a busy board serialized the same histories many times a minute.
- * Only the newest arguments within the window are written.
+ * Writes are coalesced per session: each makes the JSON of the WHOLE parsed
+ * history (megabytes for a long session), and the incremental read path asked
+ * for one after every turn of every tracked session, so a busy board serialized
+ * the same histories many times a minute. Only the newest arguments within the
+ * window are written, and of them only what changed since the last write goes to
+ * the disk (history-disk-steps.ts).
  */
 const WRITE_COALESCE_MS = 2_000;
 
@@ -231,45 +224,57 @@ interface PendingWrite {
 }
 
 const pendingWrites = new Map<string, PendingWrite>();
+/** The write under way of each session, the newest entry until its files hold it. */
+const writing = new Map<string, PendingWrite>();
+/** One write or removal of a session's files at a time, in the order asked. */
+const chains = new Map<string, Promise<void>>();
+
+function onChain(sessionId: string, work: () => Promise<void>): Promise<void> {
+  const run = (chains.get(sessionId) ?? Promise.resolve()).then(work);
+  chains.set(sessionId, run);
+  void run.then(() => { if (chains.get(sessionId) === run) chains.delete(sessionId); });
+  return run;
+}
 
 function flushWrite(sessionId: string): void {
   const entry = pendingWrites.get(sessionId);
   pendingWrites.delete(sessionId);
   if (!entry) return;
-  const payload = JSON.stringify({
-    schema: HISTORY_CACHE_SCHEMA,
-    messages: entry.messages,
-    cachedAt: new Date().toISOString(),
-    ...(entry.mtimeMs !== undefined ? { mtimeMs: entry.mtimeMs } : {}),
-    // Additive: an older Walnut reads the file and ignores it, so no schema bump.
-    ...(entry.size !== undefined ? { size: entry.size } : {}),
-    // Orphan finished-agent ids (see session-history.ts getOrphanFinishedAgentIds):
-    // proof that lives OUTSIDE the messages array, so it must be persisted
-    // explicitly or a post-restart disk-cache hit silently drops it.
-    ...(entry.finishedAgentIds && entry.finishedAgentIds.length > 0 ? { finishedAgentIds: [...entry.finishedAgentIds] } : {}),
-    ...(entry.inc && entry.mtimeMs !== undefined ? { inc: entry.inc } : {}),
-  });
-  const write = () => ensureDir().then(() => fsp.writeFile(cachePath(sessionId), payload, 'utf-8'))
-  write()
-    // The folder went away after it was made (a cleanup, a test's fresh home): made again once, never failing for good.
-    .catch((err: NodeJS.ErrnoException) => {
-      if (err?.code !== 'ENOENT') throw err
-      dirEnsured = false
-      return write()
-    })
-    .catch((err) => {
-      log.session.debug('history disk cache write failed', {
-        sessionId, error: err instanceof Error ? err.message : String(err),
-      });
-    });
+  writing.set(sessionId, entry);
+  void onChain(sessionId, () => writeEntry(sessionId, entry));
 }
 
-/** Write every queued entry now (tests, and a shutdown that wants the cache complete). */
-export function flushHistoryCacheWrites(): void {
+async function writeEntry(sessionId: string, entry: PendingWrite): Promise<void> {
+  // A newer one was asked for, or the session's entry was deleted: this one is no longer it.
+  if (writing.get(sessionId) !== entry) return;
+  try {
+    await writeHistoryFiles(cachePath(sessionId), { schema: HISTORY_CACHE_SCHEMA }, entry.messages, {
+      cachedAt: new Date().toISOString(),
+      ...(entry.mtimeMs !== undefined ? { mtimeMs: entry.mtimeMs } : {}),
+      // Additive: an older Walnut reads the file and ignores it, so no schema bump.
+      ...(entry.size !== undefined ? { size: entry.size } : {}),
+      // Orphan finished-agent ids (see session-history.ts getOrphanFinishedAgentIds):
+      // proof that lives OUTSIDE the messages array, so it must be persisted
+      // explicitly or a post-restart disk-cache hit silently drops it.
+      ...(entry.finishedAgentIds && entry.finishedAgentIds.length > 0 ? { finishedAgentIds: [...entry.finishedAgentIds] } : {}),
+      ...(entry.inc && entry.mtimeMs !== undefined ? { inc: entry.inc } : {}),
+    });
+  } catch (err) {
+    log.session.debug('history disk cache write failed', {
+      sessionId, error: err instanceof Error ? err.message : String(err),
+    });
+  } finally {
+    if (writing.get(sessionId) === entry) writing.delete(sessionId);
+  }
+}
+
+/** Write every queued entry now (tests, and a shutdown that wants the cache complete), and wait for the writes under way. */
+export async function flushHistoryCacheWrites(): Promise<void> {
   for (const [sessionId, entry] of [...pendingWrites]) {
     clearTimeout(entry.timer);
     flushWrite(sessionId);
   }
+  await Promise.all(chains.values());
 }
 
 /**
@@ -283,9 +288,9 @@ export async function deleteHistoryCache(sessionId: string): Promise<void> {
     clearTimeout(queued.timer);
     pendingWrites.delete(sessionId);
   }
-  try {
-    await fsp.unlink(cachePath(sessionId));
-  } catch { /* missing file = already gone */ }
+  // After a write under way, whose rows are wrong now too: nothing reads them meanwhile.
+  writing.delete(sessionId);
+  await onChain(sessionId, () => removeHistoryFiles(cachePath(sessionId)));
 }
 
 /**
@@ -296,8 +301,8 @@ export async function deleteHistoryCache(sessionId: string): Promise<void> {
 export async function readHistoryCache(
   sessionId: string,
 ): Promise<{ messages: SessionHistoryMessage[]; cachedAt: string; mtimeMs?: number; size?: number; finishedAgentIds?: string[]; inc?: PersistedHistoryInc } | null> {
-  // A write still in its coalescing window is the newest entry there is.
-  const queued = pendingWrites.get(sessionId);
+  // A write still in its coalescing window, or under way, is the newest entry there is.
+  const queued = pendingWrites.get(sessionId) ?? writing.get(sessionId);
   if (queued) {
     return {
       messages: queued.messages,
@@ -309,8 +314,7 @@ export async function readHistoryCache(
     };
   }
   try {
-    const raw = await fsp.readFile(cachePath(sessionId), 'utf-8');
-    const parsed = JSON.parse(raw);
+    const parsed = await readHistoryFiles(cachePath(sessionId));
     if (parsed?.schema !== HISTORY_CACHE_SCHEMA) {
       // Not an error: an entry from before this version. Dropping it is the whole
       // mechanism — the re-parse that follows overwrites the file with today's shape.
@@ -324,8 +328,8 @@ export async function readHistoryCache(
     if (parsed.listHidden === true) return null;
     if (Array.isArray(parsed.messages) && parsed.messages.length > 0) {
       return {
-        messages: parsed.messages,
-        cachedAt: parsed.cachedAt ?? 'unknown',
+        messages: parsed.messages as SessionHistoryMessage[],
+        cachedAt: typeof parsed.cachedAt === 'string' ? parsed.cachedAt : 'unknown',
         ...(typeof parsed.mtimeMs === 'number' ? { mtimeMs: parsed.mtimeMs } : {}),
         ...(typeof parsed.size === 'number' ? { size: parsed.size } : {}),
         ...(Array.isArray(parsed.finishedAgentIds) && parsed.finishedAgentIds.length > 0
@@ -365,10 +369,22 @@ export async function pruneHistoryCache(opts: {
   const maxBytes = opts.maxBytes ?? HISTORY_CACHE_MAX_BYTES;
   const now = opts.now ?? Date.now();
   // A write still coalescing is live whatever its file's age says.
-  const live = new Set([...pendingWrites.keys()].map(cachePath));
+  const live = new Set([...pendingWrites.keys(), ...writing.keys()].map(cachePath));
   const out = await pruneCacheDir(HISTORY_CACHE_DIR, {
     maxAgeMs, maxBytes, now, entry: (name) => name.endsWith('.json'), live: (file) => live.has(file),
+    // A session's steps are part of its entry: their size counts, their age is its last write, and they go with it.
+    beside: historyStepsFile,
   });
+  // Steps left without their file (an older Walnut, which does not know them, pruned it).
+  const names = await fsp.readdir(HISTORY_CACHE_DIR).catch(() => [] as string[]);
+  const files = new Set(names);
+  for (const name of names) {
+    if (!name.endsWith('.steps') || files.has(name.replace(/\.steps$/, '.json'))) continue;
+    // Looked at again just before: an entry written since the listing keeps its steps.
+    const sid = name.slice(0, -'.steps'.length);
+    if (await fsp.access(cachePath(sid)).then(() => true, () => false)) continue;
+    await fsp.rm(path.join(HISTORY_CACHE_DIR, name), { force: true }).catch(() => {});
+  }
   if (out.removed > 0) {
     log.session.info('history disk cache pruned', { ...out, maxAgeMs, maxBytes });
   }
