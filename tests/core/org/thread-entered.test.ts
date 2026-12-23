@@ -48,8 +48,8 @@ describe('the order of a list (inEntryOrder, by the entry a read served)', () =>
     const b = { ...thread(20), ...entered('read', 20) }
     const a2 = { ...a, reply: 'Row netted twice.', replyAt: at(90), updatedAt: at(90) }
     const c = { ...thread(95), ...entered('read', 95) }
-    expect(ids(groupThreads([a2, b, c], NOW, undefined, undefined, true).read)).toEqual([a.id, b.id, c.id])
-    // Off: newest change first, as before.
+    expect(ids(inEntryOrder([a2, b, c], ['read']))).toEqual([a.id, b.id, c.id])
+    // The groups his Threads draw are newest change first (2026-12-23), whatever the entries say.
     expect(ids(groupThreads([a2, b, c], NOW).read)).toEqual([c.id, a.id, b.id])
   })
 
@@ -194,7 +194,7 @@ describe('the store stamps every write, the switch on', () => {
     const read = (await store.readThreads(NODE)).threads
     expect(read.every((t) => !!t.entered)).toBe(true)
     expect(read.find((t) => t.id === a.id)!.entered).toEqual({ group: 'read', at: legacyEnteredAt(a) })
-    expect(ids(groupThreads(read, Date.now(), undefined, undefined, true).read)).toEqual([b.id, a.id])
+    expect(ids(inEntryOrder(groupThreads(read, Date.now()).read, ['read']))).toEqual([b.id, a.id])
     // Moved to Waiting by the node: it entered Waiting now.
     const t0 = Date.now()
     await store.patchThread(NODE, b.id, { state: 'pending' }, 'node')

@@ -79,7 +79,7 @@ import { nodeThreadsView } from '../../core/org/node-view.js'
 import { opTurn, writtenByTurn } from '../../core/org/turn-wrote.js'
 import { resolveThreadAnswers } from '../../core/org/thread-answers.js'
 import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.js'
-import { cardHost, cardView, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
+import { cardHost, cardView, changedForHimAt, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim } from '../../core/org/thread-view.js'
 import { withResultSince } from '../../core/org/still-waits.js'
 import { drawnSummary, type Described } from '../../core/org/thread-reply-view.js'
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
@@ -457,7 +457,8 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const belowRead = poppedRead ? { rows: below, listed: (t: unknown) => listedSet!.has(t), owners: poppedRead.owners } : undefined
   const entries = feed ? await readEntries(task.id, now, { below: belowRead }) : null
   const fieldsOf = (t: OrgThread, isBelow = false) => {
-    const fields = groupOf ? groupOf(t, listedSet!.has(t), shared) : {}
+    // `changedAt`: when its content last changed for him (thread-view.ts changedForHimAt), the key every list orders by, newest first. Additive.
+    const fields = { ...(groupOf ? groupOf(t, listedSet!.has(t), shared) : {}), changedAt: changedForHimAt(t) }
     // The lists' records (enteredOn) stay on the server. Off: a stamp stored while it was on is not sent either.
     const kept = 'enteredOn' in t ? { enteredOn: undefined } : {}
     if (!entries) return 'entered' in t ? { ...fields, ...kept, entered: undefined } : { ...fields, ...kept }

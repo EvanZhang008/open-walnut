@@ -102,3 +102,16 @@ describe('a card that stays in its section keeps its drawn place within a visit 
     expect(ids(keptOrder([card('a'), card('c'), card('b')], ['a', 'c']))).toEqual(['a', 'c', 'b'])
   })
 })
+
+describe('a card with new content is placed again, newest first; any other card keeps its drawn place', () => {
+  const key = (t: { id: string; at: string }) => `${t.id} ${t.at}`
+  const c = (id: string, at: string) => ({ id, at })
+  const ids = (l: readonly { id: string }[]) => l.map((t) => t.id)
+  it('new content moves the card to where the list orders it, and a write that changes no content moves none', () => {
+    const drawn = [c('a', '3'), c('b', '2'), c('c', '1')].map(key)
+    // c got new content: the list (newest first) leads with it, and so does the page.
+    expect(ids(keptOrder([c('c', '4'), c('a', '3'), c('b', '2')], drawn, key))).toEqual(['c', 'a', 'b'])
+    // The list's order moved with no new content on any card: the page holds.
+    expect(ids(keptOrder([c('b', '2'), c('a', '3'), c('c', '1')], drawn, key))).toEqual(['a', 'b', 'c'])
+  })
+})

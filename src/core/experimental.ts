@@ -1041,9 +1041,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'threads_feed_stable',
-    name: 'Threads lists keep still, new cards go last',
-    summary: 'A card keeps its place in its group and a new one goes last; one that would push what you see waits at a dot.',
-    description: 'Inside each group of a Threads list a card keeps its place: a card that enters the group (a new thread, or one whose state moved it there) goes last, and new words or a new answer on a card never move it. The server keeps when each card entered its group on each list (a card of a task below too), and an update to the card never changes it, so the order is the same after a reload, after a restart and on every screen. Whatever changes above them, the cards you see stay where they are on screen, wherever your pointer is, at the very top of the list too, after a reconnect and on a touch screen; your own scroll is never held back. A card that would land among the cards you see waits behind a small red dot at its place, in the middle of the list; click the dot or press Enter on it to show it there. It also lands when its place scrolls out of view or you come back to the window. A new card for you that lands above what you see puts a red dot at the top edge of the list, which takes you to it. A card being written is no longer lifted to the top. Off: the newest change first, and the list holds still only while your pointer or focus is on it, as before.',
+    name: 'Threads lists keep still',
+    summary: 'What you see in a Threads list stays where it is; a card that would push it waits at a dot.',
+    description: 'Every group of a Threads list is newest first: the card whose content changed last leads, and your own Acknowledge moves none. Whatever changes above them, the cards you see stay where they are on screen, wherever your pointer is, at the very top of the list too, after a reconnect and on a touch screen; your own scroll is never held back. A card that would land among the cards you see waits behind a small red dot at its place, in the middle of the list; click the dot or press Enter on it to show it there. It also lands when its place scrolls out of view or you come back to the window. A new card for you that lands above what you see puts a red dot at the top edge of the list, which takes you to it. A card being written is no longer lifted to the top. Off: the list holds still only while your pointer or focus is on it, as before.',
     default: false,
     inThreadsSet: true,
     ownSwitchOnly: true,

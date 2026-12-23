@@ -1,15 +1,12 @@
 /**
  * The lists a node's Threads draw from its threads (OrgThreads): his open cards, the ones in
  * progress, the snoozed, Pending triage, and the ids each list and the header count by. Newest
- * change first, as the server sorts them; under top_thread the ones that need him lead. With
- * threads_feed_stable on (`stable`), every list in the order its cards came into it (thread-groups.ts
- * inEntryOrder, the one sort of every list, by the entry the server served): a new one last, an
- * update moving none.
+ * change first (thread-view.ts orderedForHim, the one sort of every list: the card whose content
+ * changed last leads, his Acknowledge is no content); under top_thread the ones that need him lead.
  */
 import { useMemo } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { forHimInList, listedForHim, orderedForHim, snoozedNow } from '@open-walnut/thread-view';
-import { inEntryOrder } from '@open-walnut/thread-groups';
 import { inPendingTriage, triageMergeEnds, wasInTriage } from './thread-triage';
 
 export interface ThreadLists {
@@ -43,14 +40,14 @@ export function listedNow(list: readonly OrgThread[], at: number, writing: Reado
   return list.filter((t) => listed.has(t) || (writing.has(t.id) && !t.closed && !snoozedNow(t, at) && !inPendingTriage(t, list, at)));
 }
 
-export function useThreadLists(all: readonly OrgThread[] | null, now: number, needsFirst: boolean, stable: boolean, tick: number, writingKey = ''): ThreadLists {
+export function useThreadLists(all: readonly OrgThread[] | null, now: number, needsFirst: boolean, tick: number, writingKey = ''): ThreadLists {
   // The page's clock ticks once a minute; the re-read at a snooze's end (useOrgThreads) must not wait for it.
-  return useMemo(() => threadLists(all ?? [], Math.max(now, Date.now()), needsFirst, stable, new Set(writingKey ? writingKey.split(' ') : [])), [all, now, needsFirst, stable, tick, writingKey]);
+  return useMemo(() => threadLists(all ?? [], Math.max(now, Date.now()), needsFirst, new Set(writingKey ? writingKey.split(' ') : [])), [all, now, needsFirst, tick, writingKey]);
 }
 
 /** The lists of `list` at time `at`, with `writing` the ids of the cards being written (listedNow). Pure but for Pending triage's merged records (thread-triage.ts wasInTriage). */
-export function threadLists(list: readonly OrgThread[], at: number, needsFirst: boolean, stable: boolean, writing: ReadonlySet<string>): ThreadLists {
-  const order = (l: OrgThread[], opts?: { needsFirst?: boolean }) => (stable ? inEntryOrder(l, null) : orderedForHim(l, opts));
+export function threadLists(list: readonly OrgThread[], at: number, needsFirst: boolean, writing: ReadonlySet<string>): ThreadLists {
+  const order = orderedForHim<OrgThread>;
   // The list the header and the tab count (thread-view.ts listedForHim), so they agree; with a card being written (listedNow).
   const listed = listedNow(list, at, writing);
   // A card from below listed only while his reply is on its way goes with the ones in progress (forHimInList).
@@ -64,7 +61,7 @@ export function threadLists(list: readonly OrgThread[], at: number, needsFirst: 
   const inTriage = new Set(triage);
   return {
     clock: at, triage, triageIds: new Set(triage.map((t) => t.id)), triageNext: mergedEnds.length ? Math.min(...mergedEnds) : null,
-    // A watch moves nothing here. Under top_thread (and not stable) the ones that need him lead the
+    // A watch moves nothing here. Under top_thread the ones that need him lead the
     // rest, the order the top of the chat steps in.
     open: order(forHim, { needsFirst }),
     listedIds: new Set(listed.map((t) => t.id)),

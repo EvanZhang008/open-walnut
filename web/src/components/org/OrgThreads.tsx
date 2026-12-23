@@ -56,7 +56,7 @@ import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { Task } from '@open-walnut/core';
-import { cardMessages, cardView, exchangesOf, hasUnreadReply, messagesOnEntries, overdueLine, plainLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
+import { cardMessages, cardView, exchangesOf, hasUnreadReply, messagesOnEntries, orderedForHim, overdueLine, plainLine, replyIsCardIn, threadDeadline, sharedAnswers, watchedNow, watchingOf, type SummaryLine } from '@open-walnut/thread-view';
 import { ICON_EYE, ICON_EYE_FILLED } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
@@ -114,7 +114,7 @@ import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, ownQuestionOf } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
-import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, inEntryOrder, isKnown } from '@open-walnut/thread-groups';
+import { backingNode, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, doneKindCounts, drawnGroups, groupThreads, handedWorkOf, inAcknowledged, isKnown } from '@open-walnut/thread-groups';
 import { ThreadParentLine } from './ThreadParentLine';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import { useDoneKindSwitches } from './done-kind-switch';
@@ -753,11 +753,11 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // Bumped when a merged record's minute in Pending triage ends (below), so the lists are made again.
   const [tick, setTick] = useState(0);
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
-  // Each list newest change first, or with threads_feed_stable in the order its cards came (useThreadLists.ts).
+  // Each list newest change first (useThreadLists.ts); threads_feed_stable holds what he sees still.
   const stable = useExperimental('threads_feed_stable');
   const keysBelow = useKeysBelow();
-  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, stable, tick, useLiveIdsKey(true));
-  const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return stable ? inEntryOrder(l, null) : l; }, [all, triageIds, stable]);
+  const { open: openAll, listedIds, forHimIds, hidden: hiddenAll, snoozed: snoozedAll, clock, triage: triageAll, triageIds, triageNext } = useThreadLists(all, now, needsFirst, tick, useLiveIdsKey(true));
+  const closedAll = useMemo(() => { const l = (all ?? []).filter((t) => !!t.closed && !triageIds.has(t.id)); return orderedForHim(l); }, [all, triageIds]);
   // What this page drew in Pending triage: a merged record keeps that place only for one that was there.
   useEffect(() => { noteInTriage(triageAll.filter((t) => !t.closed).map((t) => t.id)); }, [triageAll]);
   // A merged record leaves Pending triage at its minute's end, not at the page's next minute tick.
@@ -789,7 +789,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
   // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
   const drawnPlaces = useRef<DrawnPlaces | null>(null);
-  const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable, greyed.stays, writing]), all, placed);
+  const allGroups = useTurnGroups(useMemo(() => (byState ? holdWritten(holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing)), drawnPlaces.current, greyed.stays), drawnPlaces.current, writing) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, greyed.stays, writing]), all, placed);
   useLayoutEffect(() => { drawnPlaces.current = allGroups ? placesIn(allGroups) : null; }, [allGroups]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // On the Tree no card is drawn open for him.

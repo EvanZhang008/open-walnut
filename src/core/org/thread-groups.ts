@@ -228,18 +228,17 @@ export const threadGroupOf = (t: GroupedThread, listed: boolean, now: number = D
   threadGroupWhy(t, listed, now, working, node, shared).group;
 
 /**
- * Every thread in its group, each group in his Threads' order: newest change first, or with
- * `entry` (experiment threads_feed_stable) in the order they entered it (inEntryOrder). A watched
- * thread is in its group as well as in Watching (thread-view.ts watchingOf). Pure.
+ * Every thread in its group, each group in his Threads' order: newest change first (orderedForHim:
+ * the card whose content changed last leads; his Acknowledge is no content). A watched thread is
+ * in its group as well as in Watching (thread-view.ts watchingOf). Pure.
  */
-export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks, node?: string, entry = false): Record<ThreadGroup, T[]> {
+export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now(), working?: WorkingTasks, node?: string): Record<ThreadGroup, T[]> {
   // One read: the listing and the groups share each thread's view work (thread-view.ts inOneRead).
   return inOneRead(() => {
     const listed = new Set(listedForHim(threads, now));
     const shared = nodeShared(threads);
     const out: Record<ThreadGroup, T[]> = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] };
     for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now, working, node, shared)].push(t);
-    if (entry) for (const g of THREAD_GROUPS) out[g] = inEntryOrder(out[g], [g]);
     return out;
   });
 }
@@ -247,12 +246,12 @@ export function groupThreads<T extends GroupedThread & { id: string; updatedAt: 
 /**
  * The groups as his Threads draw them: the finished ones in a group of their own with
  * threads_done_group on, else inside Done in its order (the list looks as it did; they still count
- * for nothing); with `entry`, each by when it entered its own group. Pure but for the switch.
+ * for nothing). Pure but for the switch.
  */
-export function drawnGroups<T extends GroupedThread & { id: string; updatedAt: string }>(groups: Record<ThreadGroup, T[]>, entry = false): Record<ThreadGroup, T[]> {
+export function drawnGroups<T extends GroupedThread & { id: string; updatedAt: string }>(groups: Record<ThreadGroup, T[]>): Record<ThreadGroup, T[]> {
   if (doneGroupShown() || !groups.finished.length) return groups;
   const read = [...groups.read, ...groups.finished];
-  return { ...groups, read: entry ? inEntryOrder(read, ['read', 'finished']) : orderedForHim(read), finished: [] };
+  return { ...groups, read: orderedForHim(read), finished: [] };
 }
 
 /**
@@ -293,9 +292,10 @@ export function awaitsPlacing(t: { forNow?: string; closed?: unknown; state: str
 const ENTERED_LAST = '\uffff';
 
 /**
- * `list` oldest entry first, by the entry the read served (`entered`, never worked out again here):
- * the one rule every list of his Threads orders by with threads_feed_stable on, its groups and its
- * plain lists alike. `groups`: the groups `list` is drawn as (one, or Done's two with the finished
+ * `list` oldest entry first, by the entry the read served (`entered`, never worked out again here).
+ * No list of his Threads is drawn in this order any more (2026-12-23, his words: "in list view
+ * defualt from newst to oldest": every list is newest change first, orderedForHim); the entry is
+ * still stamped and served. `groups`: the groups `list` is drawn as (one, or Done's two with the finished
  * kind in it); a thread whose served entry names another group moved since the read (the page saw it
  * first: a task's state, the clock) and goes last, as an entry does. null: a plain list, each thread
  * by its own entry. Ties (two entries in one millisecond) by thread id, on every client. Pure.

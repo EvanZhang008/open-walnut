@@ -2080,6 +2080,12 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   { <session id>: [message id, ...] } } }` (the node's whole list, sent only when it changed), and
   lays it over the threads it holds without reading them again. Nothing else hears that event: it
   is no `org-threads:changed`, and the phone's `threads-changed` frame (below) is unchanged.
+  Each thread carries `changedAt` (additive, since 2026-12-23, under no experiment): when its
+  content last changed for the user (`src/core/org/thread-view.ts` `changedForHimAt`: its summary,
+  its hand-over to him, a message on its card, an answer, its first post, its close; never his
+  Acknowledge, a seen mark or a reworded title). Every list of threads is drawn newest `changedAt`
+  first inside each group; two equal times keep the order served. A client orders by this field
+  and works none out itself.
   With experiment `threads_feed_stable` on, each thread also carries `entered` (additive, since
   2026-12-06; absent with it off): `{ group, at }`, the group this read draws it in (a group id of
   `GET /api/v1/thread-states`: `needs`, `read`, `working`, `waiting`, `known`, `finished`, `done`,
