@@ -134,18 +134,19 @@ export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, '
  * The head's status of a card drawn with its keys below: "Need you to read" exactly when one of its
  * messages says so (cardBoxStatus), its decision's question in words among them, or `cardKey`: the card
  * draws an Acknowledge of its own for words no box shows (cardAckKept), which keeps a served read. The
- * served status goes by acts per reply, the keys by the old read marks, and the two differ on a thread
- * closed over words he never opened, on a reply a newer one replaced and on a note filed under no
- * request: the head asked him to read with nothing to press, or said Done over a message with its key.
- * A decision, and a snooze of the whole thread, stand. Pure.
+ * served status goes by acts per reply, the keys by the old read marks, and the two differ on a reply a
+ * newer one replaced and on a note filed under no request: the head asked him to read with nothing to
+ * press. A decision, and a snooze of the whole thread, stand. A closed thread is Done, as its status
+ * and its group say; a message in it he has not read says so itself, with its key. Pure.
  */
 export function cardHeadStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>, { closed, cardKey }: { closed: boolean; cardKey: boolean }): HeadStatus {
+  if (closed) return 'done';
   const says = (earlier: boolean) => (b: CardBoxes['open'][number]) => cardBoxStatus(c, boxes, b, { earlier, below: true })?.status;
   const said = new Set([...(boxes.decision ? [boxes.decision] : []), ...boxes.open].map(says(false)).concat(boxes.earlier.map(says(true))));
   // The thread put aside whole waits; one snoozed message of it is less urgent than one to read.
   if (said.has('read')) return c.status === 'decide' || (c.status === 'wait' && !!c.of?.snoozed) ? c.status : 'read';
   if (c.status !== 'read' || cardKey) return c.status;
-  return !closed ? 'wip' : said.has('wait') ? 'wait' : 'done';
+  return 'wip';
 }
 
 /**
