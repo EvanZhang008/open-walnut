@@ -37,6 +37,14 @@ export function sourceDisplayName(source: string, plugins?: ReadonlyArray<{ id: 
 }
 
 /**
+ * The words of the confirm before deleting a project a service holds, for both places that ask
+ * (the project's menu and its detail pane): the service by its name, never its id.
+ */
+export function claimedProjectDeleteMessage(source: string, plugins?: ReadonlyArray<{ id: string; name: string }>): string {
+  return `This project is synced with ${sourceDisplayName(source, plugins)}. Deleting it ALSO DELETES the remote container (e.g. the MS To-Do list) — this cannot be undone. Local tasks are kept and move to the Inbox.`;
+}
+
+/**
  * Would moving `taskSource` into `targetProject` take the task off its service (the
  * old remote twin renamed "[Moved] …" + marked complete)?
  *

@@ -24,7 +24,7 @@ import { DEFAULT_TASK_QUERY_FILTER_STATE, type TaskQueryFilterState } from './vi
 import { logTaskQueryChange } from './ViewDropdown';
 import { deriveSourceOptions, deriveSprintOptions, deriveTagOptions } from './task-query-state';
 import { sourceDisplayName } from './task-move-project';
-import { useIntegrations, getIntegrationMeta } from '@/hooks/useIntegrations';
+import { useIntegrations } from '@/hooks/useIntegrations';
 import { LS_TAB_KEY } from './task-tabs';
 import {
   type FilterLists,
@@ -222,7 +222,7 @@ export function useHomeFilters(opts: HomeFiltersOptions) {
     projects: orderFilterProjects(tasks, projectOrder),
     sources: deriveSourceOptions(tasks).map((id) => ({
       id,
-      label: id === 'local' ? 'Local' : (getIntegrationMeta(integrations, id)?.name ?? sourceDisplayName(id)),
+      label: sourceDisplayName(id, integrations),
     })),
     tags: deriveTagOptions(tasks, tagDisplay.shown),
     sprints: deriveSprintOptions(tasks),

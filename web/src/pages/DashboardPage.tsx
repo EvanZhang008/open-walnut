@@ -6,6 +6,9 @@ import { useOrdering } from '@/hooks/useOrdering';
 import { useProjectRegistry } from '@/hooks/useProjectRegistry';
 import { useFavorites } from '@/hooks/useFavorites';
 import { useShowPriority } from '@/hooks/useShowPriority';
+import { useIntegrations } from '@/hooks/useIntegrations';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { sourceDisplayName } from '@/components/tasks/task-move-project';
 import { createProject } from '@/api/projects';
 import { TasksPageRail, type RailProjectItem } from '@/components/tasks/TasksPageRail';
 import { TasksPageTable } from '@/components/tasks/TasksPageTable';
@@ -269,6 +272,9 @@ export function DashboardPage() {
     [railProjects],
   );
   const querySourceOptions = useMemo(() => deriveSourceOptions(tasks), [tasks]);
+  // A source by its name, as on Home: the plugin's own name once the list is in.
+  const integrations = useIntegrations();
+  const sourceName = useLeanCallback((id: string) => sourceDisplayName(id, integrations), [integrations]);
   const querySprintOptions = useMemo(() => deriveSprintOptions(tasks), [tasks]);
   const tagDisplay = useTagDisplay().compiled;
   const queryTagOptions = useMemo(() => deriveTagOptions(tasks, tagDisplay.shown), [tasks, tagDisplay]);
@@ -446,6 +452,7 @@ export function DashboardPage() {
             onQueryChange={handleQueryChange}
             queryProjectOptions={queryProjectOptions}
             querySourceOptions={querySourceOptions}
+            querySourceName={sourceName}
             querySprintOptions={querySprintOptions}
             queryTagOptions={queryTagOptions}
           />
@@ -489,7 +496,7 @@ export function DashboardPage() {
         </div>
 
         {/* The home filter row's chip, one removable chip per value. */}
-        <TaskFilterChips query={query} onQueryChange={handleQueryChange} />
+        <TaskFilterChips query={query} onQueryChange={handleQueryChange} sourceName={sourceName} />
 
         <TasksPageTable
           tasks={filtered}

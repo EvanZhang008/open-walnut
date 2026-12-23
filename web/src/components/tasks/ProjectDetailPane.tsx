@@ -32,6 +32,7 @@ import {
 } from '@/api/projects';
 import { ProjectTrackingBlock } from './ProjectTrackingBlock';
 import { projectDisplayName } from '@/utils/project-display';
+import { claimedProjectDeleteMessage } from './task-move-project';
 import { ProjectScriptsDialog, scriptRoles } from '@/components/workspaces/ProjectScriptsDialog';
 import type { ProjectScript } from '@/api/workspaces';
 import { AgentText } from '@/components/common/AgentText';
@@ -142,7 +143,7 @@ export function ProjectDetailPane({ project, tasks, onClose, style }: ProjectDet
     const ok = await confirm({
       title: `Delete project “${shownName}”?`,
       message: isClaimed
-        ? `This project is synced with ${source}. Deleting it ALSO DELETES the remote container (e.g. the MS To-Do list) — this cannot be undone. Local tasks are kept and move to the Inbox.`
+        ? claimedProjectDeleteMessage(source, integrations)
         : `Its ${counts.total} task${counts.total === 1 ? '' : 's'} move to the Inbox (nothing is deleted).`,
       confirmLabel: isClaimed ? 'Delete here + remote' : 'Delete project',
       danger: true,
@@ -185,7 +186,7 @@ export function ProjectDetailPane({ project, tasks, onClose, style }: ProjectDet
     } finally {
       setDeleting(false);
     }
-  }, [confirm, displayName, shownName, entryName, source, counts.total, onClose, tasksStore]);
+  }, [confirm, displayName, shownName, entryName, source, integrations, counts.total, onClose, tasksStore]);
 
   const saveEdit = useCallback(async (field: string) => {
     setEditingField(null);

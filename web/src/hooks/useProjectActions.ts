@@ -27,6 +27,8 @@ import { fetchProjectDetail, renameProject, deleteProject } from '@/api/projects
 import { renameProjectLocal, removeProjectLocal } from '@/hooks/useProjectRegistry';
 import { useTaskStoreLatest, type TasksContextValue } from '@/contexts/TasksContext';
 import { projectDisplayName } from '@/utils/project-display';
+import { useIntegrations } from '@/hooks/useIntegrations';
+import { claimedProjectDeleteMessage } from '@/components/tasks/task-move-project';
 
 /**
  * Move every loaded task of `from` onto `to` (`Inbox` for the Inbox) in the shared task
@@ -83,6 +85,7 @@ export function useProjectActions({ onChanged }: ProjectActionsOptions = {}): Pr
   const alert = useAlert();
   const prompt = usePrompt();
   const tasksStore = useTaskStoreLatest();
+  const integrations = useIntegrations();
   const [busy, setBusy] = useState(false);
 
   const applyRename = useCallback(async (project: string, target: string, failTitle: string) => {
@@ -165,7 +168,7 @@ export function useProjectActions({ onChanged }: ProjectActionsOptions = {}): Pr
     const ok = await confirm({
       title: `Delete project “${projectDisplayName(project)}”?`,
       message: isClaimed
-        ? `This project is synced with ${source}. Deleting it ALSO DELETES the remote container (e.g. the MS To-Do list) — this cannot be undone. Local tasks are kept and move to the Inbox.`
+        ? claimedProjectDeleteMessage(source, integrations)
         : `Its ${total} task${total === 1 ? '' : 's'} move to the Inbox (nothing is deleted).`,
       confirmLabel: isClaimed ? 'Delete here + remote' : 'Delete project',
       danger: true,
@@ -189,7 +192,7 @@ export function useProjectActions({ onChanged }: ProjectActionsOptions = {}): Pr
     } finally {
       setBusy(false);
     }
-  }, [confirm, alert, onChanged, tasksStore]);
+  }, [confirm, alert, onChanged, tasksStore, integrations]);
 
   return { busy, rename, mergeInto, remove };
 }

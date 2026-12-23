@@ -19,6 +19,7 @@ import type { TaskCompletion } from '@open-walnut/task-query';
 import { useEffect, useRef } from 'react';
 import { StaticFilterChip } from './FilterOverflowMenu';
 import { projectDisplayName } from '../../utils/project-display';
+import { sourceDisplayName } from './task-move-project';
 import '@/styles/view-menu-choices.css';
 import {
   COMPLETION_OPTIONS,
@@ -27,6 +28,7 @@ import {
   QUERY_PRIORITY_OPTIONS,
   timeWindowLabel,
   toggleQueryValue,
+  type SourceName,
   type TaskQueryFilterState,
 } from './ViewDropdown';
 
@@ -46,6 +48,8 @@ interface Props {
   onQueryChange: (next: TaskQueryFilterState) => void;
   /** Called after a Clear all, so a surface can also reset its own view state. */
   onClearAll?: () => void;
+  /** How a source is named (the surface knows the installed plugins); the built-in names when left out. */
+  sourceName?: SourceName;
 }
 
 function labelOf<T extends string>(options: { value: T; label: string }[], value: T): string {
@@ -56,6 +60,7 @@ function labelOf<T extends string>(options: { value: T; label: string }[], value
 export function buildTaskFilterChips(
   query: TaskQueryFilterState,
   onQueryChange: (next: TaskQueryFilterState) => void,
+  sourceName: SourceName = (id) => sourceDisplayName(id),
 ): TaskFilterChip[] {
   const chips: TaskFilterChip[] = [];
   const patch = (p: Partial<TaskQueryFilterState>) => onQueryChange({ ...query, ...p });
@@ -98,7 +103,7 @@ export function buildTaskFilterChips(
     chips.push({
       key: `source:${value}`,
       label: 'Source',
-      value,
+      value: sourceName(value),
       onRemove: () => patch({ sources: toggleQueryValue(query.sources, value) }),
     });
   }
@@ -146,8 +151,8 @@ export function buildTaskFilterChips(
   return chips;
 }
 
-export function TaskFilterChips({ query, onQueryChange, onClearAll }: Props) {
-  const chips = buildTaskFilterChips(query, onQueryChange);
+export function TaskFilterChips({ query, onQueryChange, onClearAll, sourceName }: Props) {
+  const chips = buildTaskFilterChips(query, onQueryChange, sourceName);
   const listRef = useRef<HTMLDivElement>(null);
   // A chip removed by a key: focus goes to the cross that took its place (the next chip's, or
   // the last one's), so a second Delete removes the next condition. The home row does the same.

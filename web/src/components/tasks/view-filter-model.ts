@@ -13,6 +13,7 @@
 // the test died at collection with zero assertions, invisible to the baseline gate.
 import { PHASE_LABELS } from '../../utils/session-status';
 import { projectDisplayName } from '../../utils/project-display';
+import { sourceDisplayName } from './task-move-project';
 import type { TaskPhase, TaskPriority } from '@open-walnut/core';
 import { COMPLETION_TO_PHASES, QUERY_TASK_PHASES } from '@open-walnut/task-query';
 import type {
@@ -22,6 +23,15 @@ import type {
   TaskQueryTime,
   TimeBasis,
 } from '@open-walnut/task-query';
+
+/**
+ * A task source's name as the person reads it ("Microsoft To-Do", never "ms-todo"). A surface
+ * passes one that knows the installed plugins (`sourceDisplayName(id, useIntegrations())`);
+ * with none passed the built-in names answer. A source is never shown by its id: every builder
+ * below that words a source takes one (tests/web/task-source-name.test.ts).
+ */
+export type SourceName = (id: string) => string;
+const builtInSourceName: SourceName = (id) => sourceDisplayName(id);
 
 // ── Canonical query filter state (shared by TodoPanel and DashboardPage) ──
 
@@ -295,7 +305,7 @@ function pushGroup(
  * Sort is NOT part of the sentence: it's a presentation default, not a filter
  * (the panel footer shows it separately).
  */
-export function buildFilterSentence(state: TaskQueryFilterState): SentenceToken[] {
+export function buildFilterSentence(state: TaskQueryFilterState, sourceName: SourceName = builtInSourceName): SentenceToken[] {
   const tokens: SentenceToken[] = [{ kind: 'word', text: 'Showing ' }];
 
   // ONE Status group: exact phases, or a completion list folded into phases.
@@ -307,7 +317,7 @@ export function buildFilterSentence(state: TaskQueryFilterState): SentenceToken[
   pushGroup(tokens, state, 'projects', state.projects,
     state.projects.map((v) => projectDisplayName(v)), 'in', 'or');
   pushGroup(tokens, state, 'tagsAny', state.tagsAny, state.tagsAny, 'tagged', 'or');
-  pushGroup(tokens, state, 'sources', state.sources, state.sources, 'from', 'or');
+  pushGroup(tokens, state, 'sources', state.sources, state.sources.map((v) => sourceName(v)), 'from', 'or');
   pushGroup(tokens, state, 'sprints', state.sprints, state.sprints, 'in sprint', 'or');
 
   if (state.pinned !== undefined) {
@@ -374,6 +384,8 @@ export interface FilterSearchGroup {
 export interface FilterSearchLists {
   projectOptions: string[];
   sourceOptions: string[];
+  /** How a source is named; the built-in names when left out. */
+  sourceName?: SourceName;
   sprintOptions: string[];
   /** Pickable tags, most frequent first. Optional: a surface without tags omits it. */
   tagOptions?: string[];
@@ -461,7 +473,7 @@ export function searchFilterOptions(
   arrayDim('q-tags', 'Tag', 'tagsAny',
     tagPickOptions(state.tagsAny, lists.tagOptions ?? []).map((t) => ({ value: t, label: t })));
   arrayDim('q-source', 'Source', 'sources',
-    lists.sourceOptions.map((s) => ({ value: s, label: s })));
+    lists.sourceOptions.map((s) => ({ value: s, label: (lists.sourceName ?? builtInSourceName)(s) })));
   arrayDim('q-sprint', 'Sprint', 'sprints',
     lists.sprintOptions.map((s) => ({ value: s, label: s })));
 

@@ -40,6 +40,7 @@ import { useShowPriority } from '@/hooks/useShowPriority';
 import { STATUS_OPTIONS } from './TaskStatusControl';
 import { STATUS_FILTER_ORDER, foldQueryStatus, statusChipLabel } from './filter-bar-model';
 import { projectDisplayName } from '@/utils/project-display';
+import { sourceDisplayName } from './task-move-project';
 import { MicInput } from '@/components/common/BoxMic';
 import { Chip, SegmentedControl } from '@/components/controls';
 import {
@@ -55,6 +56,7 @@ import {
   toggleQueryValue,
   withQueryStatus,
   type FilterSearchOption,
+  type SourceName,
   type TaskQueryFilterState,
   type TriState,
 } from './view-filter-model';
@@ -81,6 +83,8 @@ export interface ViewDropdownProps {
   /** Value lists for the query sections. */
   queryProjectOptions?: string[];
   querySourceOptions?: string[];
+  /** How a source is named (the surface knows the installed plugins); the built-in names when left out. */
+  querySourceName?: SourceName;
   querySprintOptions?: string[];
   /** Every pickable tag, most frequent first (the surface applies the display rules). */
   queryTagOptions?: string[];
@@ -126,7 +130,7 @@ interface RailSection {
 
 export function ViewDropdown({
   onClearAll, query, onQueryChange,
-  queryProjectOptions, querySourceOptions, querySprintOptions, queryTagOptions,
+  queryProjectOptions, querySourceOptions, querySourceName, querySprintOptions, queryTagOptions,
 }: ViewDropdownProps) {
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState<string | null>(null);
@@ -236,10 +240,10 @@ export function ViewDropdown({
   const patchQuery = (patch: Partial<TaskQueryFilterState>) => onQueryChange({ ...query, ...patch });
 
   const searchGroups = useMemo(() => {
-    const groups = searchFilterOptions(query, { projectOptions, sourceOptions, sprintOptions, tagOptions }, search);
+    const groups = searchFilterOptions(query, { projectOptions, sourceOptions, sourceName: querySourceName, sprintOptions, tagOptions }, search);
     // A hidden dimension has no rail section to land on.
     return showPriority ? groups : groups.filter((g) => g.options[0]?.section !== 'q-priority');
-  }, [query, projectOptions, sourceOptions, sprintOptions, tagOptions, search, showPriority]);
+  }, [query, projectOptions, sourceOptions, querySourceName, sprintOptions, tagOptions, search, showPriority]);
   const searchFlat = useMemo(() => searchGroups.flatMap((g) => g.options), [searchGroups]);
   const searching = search.trim().length > 0;
 
@@ -266,7 +270,7 @@ export function ViewDropdown({
     }
   };
 
-  const sentence = buildFilterSentence(query);
+  const sentence = buildFilterSentence(query, querySourceName);
 
   return (
     <div className="vd" ref={containerRef}>
@@ -363,7 +367,7 @@ export function ViewDropdown({
                   query={query} patchQuery={patchQuery} statusSet={statusSet}
                   onStatusChange={(set) => onQueryChange(withQueryStatus(query, set))}
                   projectOptions={projectOptions} sourceOptions={sourceOptions} sprintOptions={sprintOptions}
-                  tagOptions={tagOptions}
+                  tagOptions={tagOptions} sourceName={querySourceName ?? sourceDisplayName}
                 />
               )}
             </div>
@@ -390,6 +394,7 @@ function SectionDetail(props: {
   statusSet: TaskPhase[];
   onStatusChange: (set: TaskPhase[]) => void;
   projectOptions: string[]; sourceOptions: string[]; sprintOptions: string[]; tagOptions: string[];
+  sourceName: SourceName;
 }) {
   const { id, query, patchQuery } = props;
   // Query sections keep the .vd-query/.vd-field/data-filter-value markup the
@@ -413,7 +418,7 @@ function SectionDetail(props: {
           onToggle={(v) => patchQuery({ projects: toggleQueryValue(query.projects, v) })} />
       )}
       {id === 'q-source' && (
-        <ChipGroup label="Source" options={props.sourceOptions.map((s) => ({ value: s, label: s }))}
+        <ChipGroup label="Source" options={props.sourceOptions.map((s) => ({ value: s, label: props.sourceName(s) }))}
           selected={query.sources}
           onToggle={(v) => patchQuery({ sources: toggleQueryValue(query.sources, v) })} />
       )}
