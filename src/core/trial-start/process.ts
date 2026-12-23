@@ -43,16 +43,35 @@ export async function sameProcess(p: { pid: number; start: string | null }): Pro
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** SIGTERM, SIGKILL after `graceMs`; resolves once the process is gone. Never a pid <= 1. */
-export async function stopPid(pid: number, graceMs: number): Promise<{ killed: boolean }> {
+/** How long a process may take to leave after its SIGKILL. */
+const KILLED_GONE_MS = 30_000;
+
+/**
+ * SIGTERM, SIGKILL after `graceMs`; resolves once the process is gone. Never a pid <= 1. Throws when the signal is
+ * refused (another account's process, an agent session's kill guard) or the process outlives its SIGKILL: a stop that
+ * cannot happen is an error for the caller, never a wait without an end (2026-12-23: a rehearsal waited on one for good).
+ */
+export async function stopPid(pid: number, graceMs: number, goneMs = KILLED_GONE_MS): Promise<{ killed: boolean }> {
   if (!alive(pid)) return { killed: false };
-  try { process.kill(pid, 'SIGTERM'); } catch { /* gone already */ }
+  signalOrThrow(pid, 'SIGTERM');
   const deadline = Date.now() + graceMs;
   while (alive(pid) && Date.now() < deadline) await sleep(100);
   if (!alive(pid)) return { killed: false };
-  try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
-  while (alive(pid)) await sleep(50);
+  signalOrThrow(pid, 'SIGKILL');
+  const goneBy = Date.now() + goneMs;
+  while (alive(pid)) {
+    if (Date.now() >= goneBy) throw new Error(`process ${pid} is still there ${goneMs / 1000} s after its SIGKILL`);
+    await sleep(50);
+  }
   return { killed: true };
+}
+
+/** One signal; a process already gone is no error, a refusal is. */
+function signalOrThrow(pid: number, signal: 'SIGTERM' | 'SIGKILL'): void {
+  try { process.kill(pid, signal); } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ESRCH') return;
+    throw new Error(`process ${pid} could not be stopped (${signal}): ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /** The CLI entry of this Walnut: src/cli.ts in a checkout, the bundle's own in dist. */

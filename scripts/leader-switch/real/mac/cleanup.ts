@@ -17,6 +17,7 @@ import path from 'node:path'
 import { isUnder, platformProvider, type ProcProvider, type ProcRow } from '../../mac-proc.js'
 import { clearPrefDecoy, prefDecoyPlist, prefProbeRefusal } from './pref-probe.js'
 import { selfTestDecoys } from '../../mac-written.js'
+import { declareOwnKills } from '../../own-kills.js'
 
 export interface CleanupOptions {
   keepRoot?: boolean
@@ -149,6 +150,7 @@ function isZombie(pid: number): boolean {
 }
 
 if (import.meta.main) {
+  declareOwnKills()
   const args = process.argv.slice(2)
   const root = args.find((a) => !a.startsWith('--')) ?? ''
   // The only folder this ever removes is a run's root (the emergency script and prepare.sh check the same name).

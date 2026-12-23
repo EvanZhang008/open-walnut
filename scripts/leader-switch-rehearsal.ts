@@ -65,12 +65,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
+import { declareOwnKills } from './leader-switch/own-kills.js'
 import { rehearseConsole } from './leader-switch/console-rehearsal.js'
 import { rehearseLateWriter, rehearseLauncherRace, rehearseServerKilledInFinalBatch, rehearseSignalInFinalBatch, rehearseStopWait } from './leader-switch/stop-rehearsal.js'
 import { KILL_POINTS, TRIAL_FAILURES, rehearseCancel, rehearseCancelAfterCommit, rehearseFlagOff, rehearseHomePrefix, rehearseNoWitnesses, rehearseRestart, rehearseLedgerControl, rehearseKill, rehearseSwitchAndBack, rehearseTrialFailure, type Check } from './leader-switch/rehearsal.js'
 
 import { PICKED_MARGIN_BYTES, SOCKET_MAX_BYTES, longest, macRunSockets, pickWorkRoot, runStamp, socketRoomProblem, REMOTE_DIR } from './leader-switch/socket-room.js'
 
+declareOwnKills()
 const args = process.argv.slice(2)
 const flagOf = (f: string) => { const i = args.indexOf(f); return i >= 0 ? args[i + 1] : undefined }
 // A run with a Mac that dials in, its fake, or its S0: the work dir may be left out (the driver picks a short one), and every

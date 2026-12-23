@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { startKeyOf } from './mac-proc.js'
+import { declareOwnKills } from './own-kills.js'
 
 const AGENT_LINE = '\u0001RB '
 const argOf = (f: string) => { const i = process.argv.indexOf(f); return i >= 0 ? process.argv[i + 1] : undefined }
@@ -29,6 +30,7 @@ const send = (msg: unknown) => out.write(`${AGENT_LINE}${JSON.stringify(msg)}\n`
 // A module's own print goes to stderr: stdout carries only answers.
 for (const k of ['log', 'info', 'debug'] as const) console[k] = (...a: unknown[]) => console.error(...a)
 
+declareOwnKills()
 const root = process.env.WALNUT_REHEARSAL_ROOT ?? ''
 const inside = (p: string | undefined) => !!p && path.resolve(p).startsWith(`${path.resolve(root)}${path.sep}`)
 const places = ['HOME', 'TMPDIR', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'WALNUT_REHEARSAL_PIDS'] as const
