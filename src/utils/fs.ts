@@ -365,7 +365,8 @@ export async function updateJsonFile<T>(
   filePath: string,
   fallback: T,
   mutate: (current: T) => T | Promise<T> | undefined | Promise<undefined>,
-  options: Pick<WriteOptions, 'mode' | 'durable'> = {},
+  /** `onUnchanged`: told when the text was as read, so the file was not replaced (a reader's kept parse of it still holds). */
+  { onUnchanged, ...options }: Pick<WriteOptions, 'mode' | 'durable'> & { onUnchanged?: () => void } = {},
 ): Promise<T> {
   return withFileLock(filePath, async () => {
     const { value: current, text: before } = await readJsonFileAndText<T>(filePath, fallback);
@@ -377,7 +378,7 @@ export async function updateJsonFile<T>(
     const text = jsonFileText(next);
     // The text read under the lock decides, never what writeTextFile remembers of the file.
     if (text !== before) await writeJsonText(filePath, text, { ...options, always: true });
-    else await keepUnchanged(filePath, text, options);
+    else { await keepUnchanged(filePath, text, options); onUnchanged?.(); }
     return next;
   });
 }

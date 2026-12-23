@@ -374,11 +374,13 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // false: the experiment went off before the database write began, so the file takes it.
   if (!((await useThreadsDb()) && (await dbMutateThreads(taskId, step, threadsDbOnNow)))) {
     await jsonReady(taskId);
+    let same = false;
     try {
-      await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId, titleLang)));
+      await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId, titleLang)), { onUnchanged: () => { same = true; } });
     } finally {
-      // The shared read goes now, not at the next stamp check.
-      forgetKeptJson(file);
+      // The shared read goes now, not at the next stamp check. A write that changed no byte left the
+      // file as it was, so readers keep their one object, and every view of it stands (the sweep writes every node).
+      if (!same) forgetKeptJson(file);
     }
   }
   // And once they changed: a read while the write ran kept the copy from before it, and a kept view

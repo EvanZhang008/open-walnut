@@ -163,4 +163,16 @@ describe('updateJsonFile: an unchanged write keeps what its options promise', ()
     await updateJsonFile<{ v: number }>(file, { v: 0 }, () => undefined, { durable: true });
     expect((await fsp.stat(file)).ino).toBe(ino);
   });
+
+  it('says when it wrote nothing, and only then', async () => {
+    const file = path.join(tmpDir, 'told.json');
+    let told = 0;
+    const onUnchanged = () => { told++; };
+    await updateJsonFile<{ n: number }>(file, { n: 0 }, () => ({ n: 1 }), { onUnchanged });
+    expect(told, 'a write').toBe(0);
+    await updateJsonFile<{ n: number }>(file, { n: 0 }, (cur) => ({ ...cur }), { onUnchanged });
+    expect(told, 'the same bytes').toBe(1);
+    await expect(updateJsonFile(file, { n: 0 }, () => { throw new Error('refused'); }, { onUnchanged })).rejects.toThrow('refused');
+    expect(told, 'a refused mutation').toBe(1);
+  });
 });
