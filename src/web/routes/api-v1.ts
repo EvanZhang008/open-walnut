@@ -3562,8 +3562,8 @@ apiV1Router.patch('/tasks/:id', async (req: Request, res: Response, next: NextFu
         return
       }
     }
-    // A session moving a worker to a project that syncs outside needs the user's words naming
-    // it, as a create does (caller-placement.ts workerMoveRefusal).
+    // A session moving a worker into a project that syncs outside, or one that syncs itself, needs the
+    // user's words naming the project it goes to, as a create does (caller-placement.ts workerMoveRefusal).
     if (typeof project === 'string') {
       const rawSid = req.headers['x-walnut-caller-sid']
       const callerSid = (Array.isArray(rawSid) ? rawSid[0] : rawSid)?.trim()

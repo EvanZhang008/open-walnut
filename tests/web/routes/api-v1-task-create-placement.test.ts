@@ -26,7 +26,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-apiv1-tas
 // These projects send their tasks to an outside service; every other one stays on this computer.
 vi.mock('../../../src/core/task-manager.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/task-manager.js')>()),
-  projectSyncSourceOf: async (p: string | undefined) => (['acme', 'marina-repo', 'tide-pool'].includes((p ?? '').toLowerCase()) ? 'tracker' : null),
+  projectSyncTargetOf: async (p: string | undefined) => (['acme', 'marina-repo', 'tide-pool'].includes((p ?? '').toLowerCase()) ? 'tracker' : null),
 }))
 vi.mock('../../../src/core/fork-title.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/fork-title.js')>()),

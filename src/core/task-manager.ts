@@ -11799,6 +11799,16 @@ export async function projectSyncSourceOf(project: string | undefined): Promise<
   return projectSyncSource(await readStore(), project);
 }
 
+/**
+ * Where a task made in `project` would sync, or null when it stays here: the project's row, else, for
+ * a name with no row yet, the service the user set up to own it (the order addTask decides it in).
+ */
+export async function projectSyncTargetOf(project: string | undefined): Promise<TaskSource | null> {
+  const name = (project ?? '').trim();
+  const known = Object.keys((await readStore()).projects ?? {}).some((k) => k.toLowerCase() === name.toLowerCase());
+  return known ? projectSyncSourceOf(name) : (await registry.getNamedClaimFor(name))?.id ?? null;
+}
+
 /** The outside source a task's project syncs to, or null (Inbox, a local project). */
 function projectSyncSource(store: TaskStore, project: string | undefined): TaskSource | null {
   const name = (project ?? '').trim();

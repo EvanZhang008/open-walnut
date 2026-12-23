@@ -314,12 +314,15 @@ export function projectNamedIn(words: string, project: string): boolean {
   return parts.length > 1 && parts.every((p) => said.includes(p));
 }
 
-/** Does a task in `project` go to an outside service? A copy (a follower, the companion) holds no project registry, so there: maybe. */
+/**
+ * Does a task in `project` go to an outside service, a name no project has yet but a service was set
+ * up to own included? A copy (a follower, the companion) holds no project registry, so there: maybe.
+ */
 export async function projectSyncsOutside(project: string): Promise<boolean> {
   if (isInboxProject(project)) return false;
   if (isFollower()) return true;
-  const { projectSyncSourceOf } = await import('../task-manager.js');
-  return (await projectSyncSourceOf(project).catch(() => 'unknown')) !== null;
+  const { projectSyncTargetOf } = await import('../task-manager.js');
+  return (await projectSyncTargetOf(project).catch(() => 'unknown')) !== null;
 }
 
 /**
@@ -330,7 +333,7 @@ export async function projectSyncsOutside(project: string): Promise<boolean> {
  * are never asked.
  */
 export async function projectElsewhereRefusal(
-  req: { project?: string; user_words?: unknown },
+  req: { project?: string; user_words?: unknown; /** The service the create itself names for the task. */ source?: unknown },
   caller: CallerPlacement,
   syncsOutside: (project: string) => boolean | Promise<boolean> = projectSyncsOutside,
 ): Promise<string | null> {
@@ -339,11 +342,14 @@ export async function projectElsewhereRefusal(
   if (caller.task.orgLeads?.some((p) => sameProject(req.project!, p))) return null;
   const words = typeof req.user_words === 'string' ? req.user_words.replace(/\s+/g, ' ').trim() : '';
   if (words.length >= PROJECT_WORDS_MIN && projectNamedIn(words, req.project)) return null;
-  if (!await syncsOutside(req.project)) return null;
+  if (!isOutsideSource(req.source) && !await syncsOutside(req.project)) return null;
   return `Your task "${caller.task.title}" (${caller.task.id}) is in ${projectPlaceName(caller.task.project)}, and a task in `
     + `${projectPlaceName(req.project)} may go to an outside service. Omit project and the new task lands beside yours; `
     + `${wordsNeeded('file', req.project, words)}`;
 }
+
+/** A task's source that is an outside service. */
+const isOutsideSource = (source: unknown): boolean => typeof source === 'string' && !!source && source !== 'local';
 
 /** What a refusal of a synced project asks for, and what the words passed lacked. */
 function wordsNeeded(verb: 'file' | 'move', project: string, words: string): string {
@@ -370,11 +376,12 @@ async function taskPlace(id: string): Promise<{
 /**
  * A lead moving its own worker (a task with a parent) into a project other than the lead's,
  * or the worker moving itself there. The same rule as a create: into a project that sends tasks
- * to an outside service only with the user's words naming it (or one the lead leads). Only that session is asked: humans, plugins, other sessions and unknown
+ * to an outside service, or out of one (the move renames and completes the task's item there), only
+ * with the user's words naming the project it goes to (or one the lead leads). Only that session is asked: humans, plugins, other sessions and unknown
  * callers never are. Null = go ahead.
  */
 export async function workerMoveRefusal(input: {
-  task: { id: string; title: string; project?: string; parent_task_id?: string };
+  task: { id: string; title: string; project?: string; parent_task_id?: string; source?: string };
   /** The project the write sets. */
   project: string;
   /** The parent after the write: '' = released, undefined = the task's own. */
@@ -399,15 +406,17 @@ export async function workerMoveRefusal(input: {
   if (sameProject(input.project, parent.project)) return null;
   if (parent.org_role === 'lead' && parent.org_leads?.some((p) => sameProject(input.project, p))) return null;
   const words = typeof input.userWords === 'string' ? input.userWords.replace(/\s+/g, ' ').trim() : '';
-  if (words.length >= PROJECT_WORDS_MIN && projectNamedIn(words, input.project)) {
+  if (words.length >= PROJECT_WORDS_MIN && projectNamedIn(words, isInboxProject(input.project) ? 'Inbox' : input.project)) {
     log.session.info('worker moved to another project as the user asked', {
       taskId: input.task.id, parentId, project: input.project, callerSid: caller.session.id, userWords: words.slice(0, 300),
     });
     return null;
   }
-  if (!await projectSyncsOutside(input.project)) return null;
-  return `"${input.task.title}" (${input.task.id}) is a worker of "${parent.title}" (${parent.id}) in ${projectPlaceName(parent.project)}, and a task in `
-    + `${projectPlaceName(input.project)} may go to an outside service: ${wordsNeeded('move', input.project, words)}`;
+  const leaves = isOutsideSource(input.task.source);
+  if (!leaves && !await projectSyncsOutside(input.project)) return null;
+  return `"${input.task.title}" (${input.task.id}) is a worker of "${parent.title}" (${parent.id}) in ${projectPlaceName(parent.project)}, and `
+    + (leaves ? 'it is on an outside service, where a move renames and completes its item: ' : `a task in ${projectPlaceName(input.project)} may go to an outside service: `)
+    + wordsNeeded('move', input.project, words);
 }
 
 /**

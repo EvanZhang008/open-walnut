@@ -102,7 +102,7 @@ All v1 errors use one shape (plus optional endpoint-specific extras):
 | `own_lead` | 409 | Retired 2026-10-27, no longer sent: a session may stop or restart its lead's session, as a person may |
 | `main_session` | 409 | Retired 2026-10-27, no longer sent: a session may stop or restart Main's session, as a person may |
 | `session_exists` | 409 | `POST /tasks/:id/start` refused: the task already has a live session (`existing_session_id`); message it with `POST /messages` |
-| `project_elsewhere` | 409 | `POST /tasks` from a session: `project` names a project other than the caller task's own (and not one the caller leads) that sends its tasks to an outside service, and `user_words` does not quote the user naming it. Nothing is created; the body also carries `callerProject` and `requestedProject` |
+| `project_elsewhere` | 409 | `POST /tasks` from a session: `project` names a project other than the caller task's own (and not one the caller leads) that sends its tasks to an outside service (a name with no project yet counts when a plugin claims it), and `user_words` does not quote the user naming it. Nothing is created; the body also carries `callerProject` and `requestedProject` |
 | `task_snoozed` | 409 | `POST /human-inbox` from a session: the sender's task or a task in `task_refs` is snoozed (a start date still to come, its own or an ancestor's) and the body has no `snooze_reason` of 10+ characters. Nothing is sent; with a reason, the reason leads the letter. `user_asked: true` skips the check |
 | `info_not_inbox` | 409 | `POST /human-inbox` from a session (and the same letter through a replica's relay or a host's journal): an `info` letter without `user_asked: true`. An info letter is only for a report the user asked for; progress or an FYI goes in the task's thread or note. Nothing is sent. A task that keeps Threads still has the update filed to its thread first. A caller with no session gets a notice instead (`201 { outcome: "notice" }`, below) |
 | `user_kind` | 409 | `PUT /tasks/:id/report` with `state: needs` set by a task, `POST /human-inbox` (an `action_required` letter) from a task session, or `POST`/`PATCH /tasks/:id/threads/...` by an agent that opens a thread waiting on the user or moves one to `needs`: the body has no `user_kind` (`outward`, `spending`, `credentials`, `permissions`, `cloud_delete`, `irreversible`, `user_info` or `user_own`) with a `user_kind_why` of 10+ characters; or (an explicit call, not the turn-end line) the reason rests on the user's earlier words without `user_kind_words` and `user_kind_about`, or `user_kind_about` names an id the question does not. Nothing is sent or changed; with them, the kind leads the letter. Only an `action_required` letter from a task session is judged; a plugin's, a triage run's and a report letter are not |
@@ -1265,8 +1265,9 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
 - Worker moves (additive, 2026-10-29): when a session moves its own worker (a
   task whose parent is the caller's task), or a worker moves itself, to a
   `project` that sends its tasks to an outside service (and not one the parent
-  leads), the body must carry `user_words`: the user's own words naming that
-  project. Otherwise
+  leads), or the task itself is on one (a move there renames and completes its
+  item), the body must carry `user_words`: the user's own words naming the
+  project it goes to. Otherwise
   `409 project_elsewhere` and nothing is written. The same rule holds on
   `PATCH /api/tasks/:id` and a folder add with `move: true`. Humans, other
   sessions and workers of a Personal AI conversation are never asked.

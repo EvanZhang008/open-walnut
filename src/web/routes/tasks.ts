@@ -977,7 +977,7 @@ tasksRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
       const { resolveCallerPlacement, decidePlacement, projectElsewhereRefusal } = await import('../../core/sessions/caller-placement.js')
       const caller = await resolveCallerPlacement(sid).catch(() => ({ kind: 'unknown' as const }))
       const elsewhere = await projectElsewhereRefusal(
-        { ...(typeof req.body.project === 'string' ? { project: req.body.project } : {}), user_words: userWords }, caller)
+        { ...(typeof req.body.project === 'string' ? { project: req.body.project } : {}), user_words: userWords, source: req.body.source }, caller)
       if (elsewhere) { res.status(409).json({ error: { code: 'project_elsewhere', message: elsewhere } }); return }
       const { relatedOpenTasks } = await import('../../core/sessions/related-open-tasks.js')
       related = await relatedOpenTasks({
