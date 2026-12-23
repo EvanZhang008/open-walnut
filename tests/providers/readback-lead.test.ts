@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { READBACK_LEAD_WORDS, forLead } from '../../src/lib/readback-lead-words.js'
 import { READBACK_GUARD_COMMAND, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
 import { SHELLS, removeReadbackRoot, session } from './readback-session.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 afterAll(removeReadbackRoot)
 
@@ -38,7 +39,7 @@ describe('the words a lead reads', () => {
     const s = session(undefined, { leads })
     const dir = path.join(s.tmp, fs.readdirSync(s.tmp).find((d) => d.startsWith('walnut-readback-'))!)
     const program = path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('.awk'))!)
-    const r = spawnSync('awk', ['-f', program], { input: JSON.stringify({ session_id: 'p', hook_event_name: 'Stop', last_assistant_message: 'x' }), encoding: 'utf8', env: { PATH: '/usr/bin:/bin', WRB_DIR: dir } })
+    const r = spawnSync('awk', ['-f', program], { input: JSON.stringify({ session_id: 'p', hook_event_name: 'Stop', last_assistant_message: 'x' }), encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), WRB_DIR: dir } })
     expect([r.status, r.stderr]).toEqual([0, ''])
   })
 

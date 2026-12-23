@@ -63,7 +63,7 @@ const rows = [
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(180_000)
-test.use({ video: { mode: 'on', size: { width: 1280, height: 900 } }, viewport: { width: 1280, height: 900 } })
+test.use({ viewport: { width: 1280, height: 900 } })
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(180_000)

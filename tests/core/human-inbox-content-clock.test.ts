@@ -182,8 +182,10 @@ describe('a sweep that moves no letter', () => {
   it('leaves the index as it is, clock too; one that moves a letter writes it', async () => {
     const letter = await sendLetter(letterInput());
     const file = () => { const { ino, mtimeMs } = fs.statSync(humanInboxPaths.indexFile); return { ino, mtimeMs, text: fs.readFileSync(humanInboxPaths.indexFile, 'utf-8') }; };
+    // Written an hour ago, so any write shows in its time.
+    const old = new Date(Date.now() - 3_600_000);
+    fs.utimesSync(humanInboxPaths.indexFile, old, old);
     const before = file();
-    await tick();
     expect(await settleLettersWhere(() => null)).toEqual([]);
     expect(await archiveLettersWhere(() => false, 'task_completed')).toEqual([]);
     expect(file()).toEqual(before);

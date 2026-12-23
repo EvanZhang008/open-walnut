@@ -23,6 +23,7 @@ import {
 } from '../../src/providers/host-runtime-core.js'
 import { claudeMissingMessage, claudeNeedsNodeMessage } from '../../src/core/hosts/host-readiness-problems.js'
 import { spawnGateSentence } from '../../src/core/hosts/host-readiness.js'
+import { guardedPath } from '../setup/exec-guard.js'
 import { ELF, HOME, fakeHost, glibcFail, npmHostFiles } from '../helpers/fake-host-runtime.js'
 import { shellSetupStep } from '../../src/providers/session-shell.js'
 import { daemonStatements, twinText } from '../helpers/standalone-twin-text.js'
@@ -167,18 +168,18 @@ describe('computeDaemonPath: login-shell capture', () => {
   it.each([
     ['unset', undefined, 'en_US.UTF-8'], ['C (cron)', 'C', 'en_US.UTF-8'], ['POSIX', 'POSIX', 'en_US.UTF-8'], ['one of its own', 'de_DE.UTF-8', 'de_DE.UTF-8'],
   ])('LANG %s: every shell asked for its PATH gets a UTF-8 one', (_name, lang, want) => {
-    const { rt, syncCalls } = withSyncExec({ HOME, SHELL: '/bin/zsh', PATH: '/usr/bin', ...(lang ? { LANG: lang } : {}) }, () => 'no mark\n')
+    const { rt, syncCalls } = withSyncExec(usrBinEnv({ SHELL: '/bin/zsh', ...(lang ? { LANG: lang } : {}) }), () => 'no mark\n')
     rt.computeDaemonPath()
     expect(syncCalls.map((c) => c.args[0])).toEqual(expect.arrayContaining(['-lc', '-c']))
     for (const c of syncCalls) expect((c.opts.env as Record<string, string>).LANG, c.args.join(' ')).toBe(want)
   })
 
   it('a C locale set over LANG does not reach a shell asked for its PATH; one of the user\'s own does', () => {
-    const { rt, syncCalls } = withSyncExec({ HOME, SHELL: '/bin/zsh', PATH: '/usr/bin', LC_ALL: 'C', LC_CTYPE: 'POSIX' }, () => 'no mark\n')
+    const { rt, syncCalls } = withSyncExec(usrBinEnv({ SHELL: '/bin/zsh', LC_ALL: 'C', LC_CTYPE: 'POSIX' }), () => 'no mark\n')
     rt.computeDaemonPath()
     for (const c of syncCalls) expect(c.opts.env).not.toHaveProperty('LC_ALL')
     for (const c of syncCalls) expect(c.opts.env).not.toHaveProperty('LC_CTYPE')
-    const own = withSyncExec({ HOME, SHELL: '/bin/zsh', PATH: '/usr/bin', LC_ALL: 'de_DE.UTF-8' }, () => 'no mark\n')
+    const own = withSyncExec(usrBinEnv({ SHELL: '/bin/zsh', LC_ALL: 'de_DE.UTF-8' }), () => 'no mark\n')
     own.rt.computeDaemonPath()
     expect(own.syncCalls.filter((c) => c.args[0] === '-c').every((c) => (c.opts.env as Record<string, string>).LC_ALL === 'de_DE.UTF-8')).toBe(true)
   })
@@ -198,10 +199,10 @@ describe('computeDaemonPath: login-shell capture', () => {
     try {
       const rc = path.join(dir, '.bashrc')
       // The last entry holds a line break: a tool that warned before it printed its dir. It is dropped alone.
-      fs.writeFileSync(rc, 'echo "WARNING! set your LANG"; printf "\\tno newline"\nexport PATH="/from/rc/bin:$(echo WARNING; echo /tool/bin):/after/rc/bin:/usr/bin:/bin"\n')
+      fs.writeFileSync(rc, `echo "WARNING! set your LANG"; printf "\\tno newline"\nexport PATH="/from/rc/bin:$(echo WARNING; echo /tool/bin):${guardedPath(['/after/rc/bin'], '/usr/bin:/bin')}"\n`)
       // Both asks: the login shell, then (when it fails) the rc file sourced.
       for (const failLogin of [false, true]) {
-        const { deps } = fakeHost({ '/bin/bash': { content: ELF, exec: true }, [rc]: { content: '' } }, () => ({ code: 0 }), { HOME: dir, SHELL: '/bin/bash', PATH: '/usr/bin:/bin' })
+        const { deps } = fakeHost({ '/bin/bash': { content: ELF, exec: true }, [rc]: { content: '' } }, () => ({ code: 0 }), { HOME: dir, SHELL: '/bin/bash', PATH: guardedPath([], '/usr/bin:/bin') })
         deps.execFileSync = (file, args, opts) => {
           if (failLogin && args[0] === '-lc') throw new Error('timed out')
           return execFileSync(file, args, opts as Parameters<typeof execFileSync>[2]) as unknown as string
