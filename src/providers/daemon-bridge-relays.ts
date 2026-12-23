@@ -58,7 +58,7 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
   }>()
 
   function cmdSttRelay(ws: W, id: number, cmd: Record<string, unknown>) {
-    const { audio, format, language, preview } = cmd as { audio?: string; format?: string; language?: string; preview?: unknown }
+    const { audio, format, language, preview, noContext } = cmd as { audio?: string; format?: string; language?: string; preview?: unknown; noContext?: unknown }
     if (!audio || !format) {
       return sendError(ws, id, 'stt: missing audio or format')
     }
@@ -78,7 +78,8 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
     sttRelayPending.set(relayId, { ws, id, timer, home })
     logMsg('info', 'stt: relaying to transcription host', { relayId, format, audioB64Len: audio.length })
     // `preview`: a live draft of a take still recording ('stt-preview-v1'), never kept.
-    sendEvent(target, 'stt-request', { relayId, audio, format, language, ...(preview === true ? { preview: true } : {}) })
+    // `noContext`: a clip of one short word, to be heard without the vocabulary (the web's stop word).
+    sendEvent(target, 'stt-request', { relayId, audio, format, language, ...(preview === true ? { preview: true } : {}), ...(noContext === true ? { noContext: true } : {}) })
   }
 
   function cmdSttResult(ws: W, id: number, cmd: Record<string, unknown>) {

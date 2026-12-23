@@ -197,7 +197,7 @@ export function installingNotice(): string {
 interface SttInput { audio: string; format: string; language?: string }
 
 /** The take (or a draft of it) heard on the Mac's engine, relayed by its daemon over the bridge. */
-async function relayToMac(input: SttInput & { preview?: true }, timeoutMs: number): Promise<SttOutput> {
+async function relayToMac(input: SttInput & { preview?: true; noContext?: true }, timeoutMs: number): Promise<SttOutput> {
   let relayed: { ok?: unknown; text?: unknown; durationMs?: unknown; error?: unknown }
   try {
     const { bridgeRequest } = await import('../ws/bridge-registry.js')
@@ -364,7 +364,8 @@ const DRAFT_MAX_AUDIO_B64 = 3 * 1024 * 1024
  * may wait for the one draft still running there. The Mac's daemon comes from
  * the Mac server's own build, so its flag means that server reads it.
  * `noContext` (the web's stop word: a clip of one short word) is honoured by this
- * server's own engine; the relay does not carry it.
+ * server's own engine, and rides the relay to the Mac's (a Mac whose Walnut is older
+ * hears the clip with the vocabulary, as before).
  */
 sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFunction) => {
   const gone = new AbortController()
@@ -404,8 +405,8 @@ sttV1Router.post('/stt/draft', async (req: Request, res: Response, next: NextFun
       .map((engine) => ({
         ...engine,
         run: engine.id === 'bridge'
-          // The Mac's engine, told it is a draft (its daemon carries the flag).
-          ? (input: SttInput) => relayToMac({ ...input, preview: true }, BRIDGE_DRAFT_TIMEOUT_MS)
+          // The Mac's engine, told it is a draft, and to hear it without the vocabulary when asked (its daemon carries both).
+          ? (input: SttInput) => relayToMac({ ...input, preview: true, ...(noContext === true ? { noContext: true as const } : {}) }, BRIDGE_DRAFT_TIMEOUT_MS)
           // This server's own engine: a preview pass, dropped when the phone stops waiting.
           : async (input: SttInput) => {
               const { transcribeAudio } = await import('../../core/stt/index.js')

@@ -139,9 +139,19 @@ describe('POST /api/v1/stt/draft', () => {
     const [host, kind, payload, timeout] = bridgeRequest.mock.calls[0] as [string, string, Record<string, unknown>, number];
     expect([host, kind]).toEqual(['__local__', 'stt']);
     expect(payload).toMatchObject({ audio: 'aGVsbG8=', format: 'wav', language: 'en', preview: true });
+    expect(payload).not.toHaveProperty('noContext');
     expect(timeout).toBeLessThanOrEqual(15_000);
     expect(transcribeAudio).not.toHaveBeenCalled();
     expect(hostedTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('on the companion a clip of one short word asks the Mac to hear it without the vocabulary', async () => {
+    follower = true;
+    macCaps = ['stt-preview-v1'];
+    bridgeRequest.mockResolvedValue({ ok: true, text: 'Stop.', durationMs: 12 });
+    const res = await request(makeApp()).post('/api/v1/stt/draft').send({ audio: 'aGVsbG8=', format: 'wav', noContext: true });
+    expect(res.body).toEqual({ text: 'Stop.', durationMs: 12 });
+    expect((bridgeRequest.mock.calls[0] as [string, string, Record<string, unknown>])[2]).toMatchObject({ preview: true, noContext: true });
   });
 
   it('on the companion a draft never rides the relay to a Mac daemon without the draft flag', async () => {

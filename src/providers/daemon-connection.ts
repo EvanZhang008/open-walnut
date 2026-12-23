@@ -4570,7 +4570,8 @@ export class DaemonConnection {
         audio, format,
         language: typeof event.language === 'string' && event.language !== '' ? event.language : undefined,
         ...(preview ? { preview: true } : {}),
-      })
+        // A clip of one short word (the web's stop word): heard without the vocabulary, which left it empty.
+      }, event.noContext === true ? { noContext: true } : {})
       log.session.info('DaemonConnection: stt relay transcribed', {
         host: this.hostKey, relayId, chars: result.text.length, durationMs: result.durationMs, preview,
       })

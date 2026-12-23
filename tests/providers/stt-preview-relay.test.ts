@@ -60,6 +60,16 @@ describe('the daemon relays a draft flag to the Mac', () => {
     ])
     expect('preview' in events[1]!.data).toBe(false)
   })
+
+  it('carries noContext (a clip of one short word) only when it is true', () => {
+    const { r, events } = relays()
+    const bridge: Ws = { name: 'bridge' }
+    r.cmdSttRelay(bridge, 1, { audio: 'AAAA', format: 'wav', preview: true, noContext: true })
+    r.cmdSttRelay(bridge, 2, { audio: 'AAAA', format: 'wav', preview: true })
+    r.cmdSttRelay(bridge, 3, { audio: 'AAAA', format: 'wav', preview: true, noContext: 'yes' })
+    expect(events.map((e) => e.data.noContext)).toEqual([true, undefined, undefined])
+    expect('noContext' in events[1]!.data).toBe(false)
+  })
 })
 
 describe("the Mac's answer to a relayed request", () => {
@@ -79,6 +89,15 @@ describe("the Mac's answer to a relayed request", () => {
     expect(noteLiveDraft).toHaveBeenCalledTimes(1)
     expect(released).toHaveBeenCalledTimes(1)
     expect(sent).toEqual([{ cmd: 'stt-result', params: { relayId: 7, text: 'turn on the lights', durationMs: 9 } }])
+  })
+
+  it('hears a clip of one short word without the vocabulary when the relay asks, and with it otherwise', async () => {
+    transcribeAudio.mockClear()
+    const { handle } = conn()
+    await handle({ ev: 'stt-request', relayId: 12, audio: 'AAAA', format: 'wav', preview: true, noContext: true })
+    await handle({ ev: 'stt-request', relayId: 13, audio: 'AAAA', format: 'wav', preview: true })
+    expect(transcribeAudio.mock.calls[0]![2]).toEqual({ noContext: true })
+    expect(transcribeAudio.mock.calls[1]![2]).toEqual({})
   })
 
   it("runs the take's own transcription as before when the flag is absent", async () => {
