@@ -423,6 +423,7 @@ export const REARMING: Record<string, Clock[]> = {
     ['not-server', 'Gateway relay resend timer inside the host daemon process.'],
   ],
   'src/providers/acp-worker/worker.ts': [['not-server', 'FIFO read loop of the ACP worker child process.']],
+  'src/providers/daemon-process-groups.ts': [['not-server', 'The exit ladder of a session\'s process group in the host daemon (SIGINT, 5 s, SIGTERM, 2 s, SIGKILL): three steps at most, signals only.']],
   'src/providers/daemon-session-stop.ts': [['not-server', 'Stop-confirmation poll in the host daemon (25 to 35 checks at 200 ms).']],
   'src/web/preview-dom-state-script.ts': [['not-server', 'Script injected into a preview page in the browser; restores a scroll position.']],
   'src/web/terminal/terminal-manager.ts': [['none', 'Idle timer of a terminal pty: re-arms while a client is attached, else releases the pty; no data write.']],

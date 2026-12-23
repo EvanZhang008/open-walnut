@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { bus, EventNames } from '../../src/core/event-bus'
 import { TurnEndWait } from '../../src/core/sessions/turn-end-wait'
 import { endKeptWork } from '../helpers/end-kept-work'
 import { stripComments, teardownBlocks } from '../helpers/kept-work-scan'
@@ -53,19 +54,24 @@ describe('a wait for a turn\'s end', () => {
   afterEach(() => { vi.useRealTimers() })
 
   const waiter = (asked: () => Promise<{ askedAt: number } | null>, firstLookMs: number) => new TurnEndWait<object>({
-    name: `teardown-guard-${firstLookMs}`, limits: { maxMs: 60_000, backgroundMs: 60_000 } as never, queue: false, firstLookMs,
+    name: `teardown-guard-${firstLookMs}`, limits: { maxMs: 60_000, backgroundMs: 60_000 } as never, queue: false, firstLookMs, settleMs: 0,
     asked, act: async () => {},
   })
 
-  it('a look still due is cancelled by a test\'s end, and its wait with it', async () => {
+  it('a look still due is cancelled by a test\'s end; the wait stays, and the session\'s next change looks again', async () => {
     const asked = vi.fn(async () => null)
     const w = waiter(asked, 300)
     w.watch('sid-due', {})
     await vi.waitFor(() => expect(w.has('sid-due')).toBe(true))
     await endKeptWork()
-    expect(w.has('sid-due')).toBe(false)
     await w.settled()
     expect(asked).not.toHaveBeenCalled()
+    // Tests that follow one wait through several steps still find it (org-v1.test.ts).
+    expect(w.has('sid-due')).toBe(true)
+    bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: 'sid-due', process_status: 'idle' }, ['*'])
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled())
+    await w.settled()
+    expect(w.has('sid-due')).toBe(false)
   })
 
   it('a look that runs is waited out by a test\'s end', async () => {
