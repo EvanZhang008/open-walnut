@@ -31,6 +31,7 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { log } from '../../logging/index.js';
+import { awakeTimeoutSignal } from '../../lib/awake-deadline.js';
 import { createPythonDaemon, type PythonDaemon } from '../stt/python-daemon.js';
 import { isDaemonConnectionLost, probeDaemon, QUICK_PROBE_MS } from '../stt/daemon-health.js';
 import { voiceOffHere } from '../stt/voice-here.js';
@@ -190,7 +191,7 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
    */
   function awake(port: number): Promise<void> {
     if (now() - usedAt < idleTtlMs / 2) return Promise.resolve();
-    waking ??= askDaemon(port, 'wake', {}, AbortSignal.timeout(cfg.loadWaitMs ?? QWEN_LOAD_WAIT_MS)).then(async (res) => {
+    waking ??= askDaemon(port, 'wake', {}, awakeTimeoutSignal(cfg.loadWaitMs ?? QWEN_LOAD_WAIT_MS)).then(async (res) => {
       const said = await res.text();
       if (res.ok) usedAt = now();
       else log.stt.warn(`the local voice did not wake: HTTP ${res.status} ${said.slice(0, 300)}`);
@@ -236,12 +237,12 @@ export function createQwenTtsEngine(cfg: QwenTtsConfig, deps: { daemon?: PythonD
 
   /** The daemon keeps generating a piece it cannot see was dropped: tell it. */
   function cancelOnDaemon(port: number, id: string): void {
-    void askDaemon(port, 'cancel', { id }, AbortSignal.timeout(1_000)).catch(() => {});
+    void askDaemon(port, 'cancel', { id }, awakeTimeoutSignal(1_000)).catch(() => {});
   }
 
   /** POST /speak; `ms` is the daemon's deadline and this request's, its body included. */
   async function post(port: number, req: TtsRequest, id: string, ms: number, stream: boolean): Promise<Response> {
-    const deadline = AbortSignal.timeout(ms);
+    const deadline = awakeTimeoutSignal(ms);
     const signal = req.signal ? AbortSignal.any([deadline, req.signal]) : deadline;
     try {
       return await askDaemon(port, 'speak', {

@@ -106,7 +106,6 @@
   "src/core/tailnet.ts": 1,
   "src/core/time-tracking/calls-collector.ts": 1,
   "src/core/time-tracking/timeline/build.ts": 1,
-  "src/core/tts/engine-qwen.ts": 2,
   "src/core/tts/index.ts": 2,
   "src/core/usage/collection.ts": 1,
   "src/core/usage/cost-rollup.ts": 1,
