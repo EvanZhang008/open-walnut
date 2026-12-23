@@ -144,7 +144,7 @@ describe('POST /api/sessions/:sid/permission with answers', () => {
       body: JSON.stringify({ requestId: 'req-8', allow: true, answers: { 'Which store?': 'an agent said both' } }),
     });
     const kept = (await readUserAsks(taskId)).asks.slice(before);
-    expect(kept.map((a) => a.text)).toEqual(['Asked: Which store?\nHe answered: Only the first one, never both', 'Not before the review']);
+    expect(kept.map((a) => a.text)).toEqual(['Asked: Which store?\nHe answered:\nOnly the first one, never both', 'Not before the review']);
     expect(kept.every((a) => a.via === 'question' && a.state === 'closed')).toBe(true);
   });
 

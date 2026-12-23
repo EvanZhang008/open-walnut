@@ -139,9 +139,52 @@ export async function prepareUserAskCapture(input: {
   };
 }
 
-/** His answers to a prompt's questions as one text: each question, then what he picked or typed. Pure. */
+/** His answers to a prompt's questions as one text: each question, then what he picked or typed on lines of its own (a code alone on a line is hidden, credential-text.ts). Pure. */
 export function promptAnswerText(answers: Record<string, string>): string {
-  return Object.entries(answers).filter(([, a]) => a.trim()).map(([q, a]) => `Asked: ${q.trim()}\nHe answered: ${a.trim()}`).join('\n\n');
+  return Object.entries(answers).filter(([, a]) => a.trim()).map(([q, a]) => `Asked: ${q.trim()}\nHe answered:\n${a.trim()}`).join('\n\n');
+}
+
+/**
+ * Keep the words he started a session with (a new task's first message, a start with a message): they pass
+ * no chat send, and are often the longest he writes in the task (2026-12-23: a try of the readback found
+ * every message but the first). Only a person's own start. Never throws.
+ */
+export async function fileLaunchWords(input: { taskId: string; message: string; source: string; callerSid?: string; sid?: string;
+  /** The caller knows who typed it (a socket's own check, a rewind to his message). */ person?: boolean }): Promise<void> {
+  try {
+    const { isPersonSource } = await import('./send-sent-by.js');
+    if (!input.taskId || !input.message.trim() || input.callerSid?.trim() || !(input.person ?? isPersonSource(input.source))) return;
+    const { getTask } = await import('../task-manager.js');
+    const task = await getTask(input.taskId).catch(() => null);
+    await (await prepareUserAskCapture({ task, message: input.message, inChat: true, ...(input.sid ? { sid: input.sid } : {}) }))?.commit();
+  } catch (err) {
+    log.session.warn('user asks: first message not filed', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * A copy of a conversation (a fork, a rewind) lives in a new task: his words in it come along, or the
+ * copy's first compaction has nothing of them to read back. Closed: the task they were asked in owes
+ * them. `before`: a rewind to this message of his, which with all after it is no part of the copy. Never throws.
+ */
+export async function carryUserWords(fromTaskId: string | undefined, toTaskId: string | undefined, opts: { before?: string } = {}): Promise<void> {
+  if (!fromTaskId || !toTaskId || fromTaskId === toTaskId) return;
+  try {
+    const from = (await readUserAsks(fromTaskId)).asks;
+    const words = opts.before?.trim();
+    const at = words ? from.map((a) => a.text.trim()).lastIndexOf(words) : -1;
+    const kept = (at < 0 ? from : from.slice(0, at)).map((a): UserAsk => ({ ...a, state: 'closed', closedAt: a.closedAt ?? a.at }));
+    if (!kept.length) return;
+    await mutate(toTaskId, (cur) => {
+      const have = new Set(cur.asks.map((a) => a.id));
+      const asks = [...kept.filter((a) => !have.has(a.id)), ...cur.asks].sort((x, y) => x.at.localeCompare(y.at));
+      // Not filed here: the count of his messages is the other task's.
+      return { ...cur, asks, filed: cur.filed ?? cur.asks.length };
+    });
+    requeueTaskSearch(toTaskId);
+  } catch (err) {
+    log.session.warn('user asks: words not carried to the copy', { fromTaskId, toTaskId, error: err instanceof Error ? err.message : String(err) });
+  }
 }
 
 /** What the clients send when he only closes a prompt's questions: no words of his. */
@@ -158,7 +201,8 @@ export async function filePromptAnswer(input: { taskId?: string; sid: string; re
   try {
     const { getTask } = await import('../task-manager.js');
     const task = await getTask(input.taskId).catch(() => null);
-    if (!task || !filesUserAsks(task)) return;
+    // Main's and a lead's too, whatever their Threads do: a prompt's answer is no chat message, so no thread holds it.
+    if (!task || task.plugin_only) return;
     await mutate(task.id, (cur) => addAsk(cur, {
       id: `ua-${randomBytes(4).toString('hex')}`, at: new Date(input.now ?? Date.now()).toISOString(), text, via: 'question',
       sid: input.sid, key: `prompt:${input.requestId}`,
@@ -224,11 +268,11 @@ export async function owedReadbackFor(task: Pick<Task, 'id' | 'org_role' | 'plug
 
 /**
  * The record a session's readback of his words is made from (user-words-readback.ts); null when the
- * task keeps none or is complete. A record that cannot be read throws: the caller then leaves the
+ * task has none. A record that cannot be read throws: the caller then leaves the
  * readback due, never told.
  */
-export async function wordsRecordFor(task: Pick<Task, 'id' | 'org_role' | 'plugin_only' | 'phase'>): Promise<UserAsksFile | null> {
-  if (!filesUserAsks(task) || task.phase === 'COMPLETE') return null;
+export async function wordsRecordFor(task: Pick<Task, 'id' | 'plugin_only'>): Promise<UserAsksFile | null> {
+  if (task.plugin_only) return null;
   const file = await readUserAsks(task.id);
   return file.asks.length ? file : null;
 }

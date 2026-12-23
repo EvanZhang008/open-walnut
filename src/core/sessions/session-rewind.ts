@@ -90,6 +90,7 @@
  *   with no session at all; `keepSource` skips it).
  */
 
+import { keepStoreWork } from '../../lib/kept-work.js';
 import { withoutCredentials } from '../credential-text.js';
 import { randomUUID } from 'node:crypto';
 import { SessionControlError } from './session-controls.js';
@@ -608,6 +609,13 @@ export async function rewindSessionToMessage(
     forkedFromSessionId: sessionId,
     resumeSessionAtMessageUuid: resumeAnchorUuid,
   }, ['session-runner'], { source });
+  // The copy keeps his words up to the message it went back to, and that one as he sends it now.
+  if (rewoundTaskId) {
+    const [{ carryUserWords, fileLaunchWords }, { readsAsPerson }] = await Promise.all([import('./user-asks.js'), import('./send-frame.js')]);
+    const again = input.message?.trim() ?? '';
+    void keepStoreWork(carryUserWords(record.taskId, rewoundTaskId, { before: again })
+      .then(() => fileLaunchWords({ taskId: rewoundTaskId, message: again, source, sid: rewoundId, person: readsAsPerson(again) })));
+  }
 
   // ── 4. Archive the abandoned branch (best-effort, after the spawn) ──
   let sourceArchived = false;

@@ -34,6 +34,7 @@
  * result after our send.
  */
 
+import { keepStoreWork } from '../../lib/kept-work.js';
 import crypto from 'node:crypto';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
@@ -596,6 +597,8 @@ export async function runLaneTurn(
       : await getOrCreateLaneSession(agentId, conversationId, { firstMessage: startMessage });
     sessionId = lane.sessionId;
     laneCreated = lane.created;
+    // What he typed is his words in the conversation's own task (user-asks.ts); a lane's turn passes no chat send.
+    void keepStoreWork(fileLaneWords(lane.sessionId, message, opts.source));
 
     // A reused lane still busy with a stalled earlier turn: wait for it first.
     // Sending now would join that turn, and its single result would be claimed
@@ -779,4 +782,10 @@ async function getLaneRecord(sessionId: string): Promise<{ pid?: number | null; 
   } catch {
     return null;
   }
+}
+
+async function fileLaneWords(sessionId: string, message: string, source: string): Promise<void> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  const taskId = (await getSessionByClaudeId(sessionId).catch(() => null))?.taskId;
+  if (taskId) await (await import('./user-asks.js')).fileLaunchWords({ taskId, message, source, sid: sessionId });
 }

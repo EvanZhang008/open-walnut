@@ -37,6 +37,28 @@ describe('the user\'s words are kept for every task', () => {
     }
   })
 
+  // 2026-12-23: a new task's first message passed no chat send, so the readback had every message but it.
+  it('every path that starts a session with a message files the words he started it with', () => {
+    const starters = walk(SRC).filter((f) => {
+      const src = fs.readFileSync(f, 'utf8')
+      return /bus\.emit\(EventNames\.SESSION_START,|sessionRunner\.startSession\(/.test(src)
+    }).map((f) => path.relative(SRC, f)).sort()
+    expect(fs.readFileSync(path.join(SRC, 'core/sessions/lane-turn.ts'), 'utf8')).toMatch(/fileLaunchWords\(/)
+    // Starts with no words of his: name one here with its reason, or file them (user-asks.ts fileLaunchWords).
+    const NO_WORDS_OF_HIS: Record<string, string> = {
+      'core/ai/ai-agent.ts': 'a one-shot run of Walnut with no task',
+      'core/subagents/on-host.ts': 'another agent wrote it',
+      'core/sessions/cloud-chat-lane.ts': 'the companion\'s chat has no task',
+      'core/sessions/side-thread-fork.ts': 'a side question has no task and stays out of the chat',
+      'core/sessions/folder-gone.ts': 'rows that waited: each was filed when it was sent',
+      'core/sessions/session-lifecycle.ts': 'the first message again, filed at its first start',
+      'core/sessions/personal-ai-lane.ts': 'the lane\'s turn files it for a new and a reused lane (lane-turn.ts)',
+      'web/routes/sessions.ts': 'the plan runs as Walnut wrote it',
+    }
+    expect(starters.length).toBeGreaterThanOrEqual(2)
+    expect(starters.filter((f) => !NO_WORDS_OF_HIS[f] && !/fileLaunchWords\(|carryUserWords\(/.test(fs.readFileSync(path.join(SRC, f), 'utf8')))).toEqual([])
+  })
+
   it('the turn-end status question judges them, and the compaction readback reads them first', () => {
     const question = fs.readFileSync(path.join(SRC, 'core/sessions/status-question.ts'), 'utf8')
     expect(question).toMatch(/owedQuestionFor\(/)

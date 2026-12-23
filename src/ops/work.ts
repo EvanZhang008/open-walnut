@@ -706,6 +706,9 @@ defineOp({
       if (args.words_part !== undefined && (open.wordsPart as { part?: unknown } | undefined)?.part !== args.words_part) return {};
       return text ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } } : {};
     }
+    if (args.words !== undefined && open.words === undefined) {
+      return withOutcome({}, 'This Walnut server is older than the call: it gave no messages of the user\'s.', 'Read the conversation itself: task_history on your task, back with before.');
+    }
     if (args.words !== undefined) {
       return withOutcome({ text }, 'What the user said in this task, from Walnut\'s record.', 'Act on his words, not on a summary of them.');
     }

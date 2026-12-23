@@ -23,6 +23,7 @@ import type { SessionRecord, Task } from '../types.js';
 import { INSTRUCTION_HOOK_PARTS, instructionsInPartsLine, notePartServed } from './instruction-hook-parts.js';
 import { cutWords, noteWordsPartServed, readWords, WORDS_HOOK_PARTS, wordsForMainHook, wordsInPartsLine, wordsReadback, wordsReadbackText } from './user-words-readback.js';
 import { USER_WORDS_HINT } from '../hints/hint-origin.js';
+import { withoutCredentials } from '../credential-text.js';
 
 export type { OpenAsk, OpenBoard, OpenSubtask, OpenWait } from './open-items-text.js';
 
@@ -60,6 +61,8 @@ export function fitHookContext(text: string): string {
 export interface OpenItems extends OpenItemsInput {
   /** The answer to one hook of his words' own: which part, of how many there are (user-words-readback.ts). */
   wordsPart?: { part: number; of: number };
+  /** Call once the answer is out: only then is what it carries of his words recorded as told (api-v1.ts). A function, so no JSON holds it. */
+  delivered?: () => Promise<void>;
   /** The block the session reads; '' when nothing is open and there is no place to state. */
   text: string;
   /** The user's messages in this task's chat it has not answered yet (user-asks.ts), oldest first. */
@@ -85,17 +88,22 @@ async function instructionPart(record: SessionRecord, task: Task, sid: string, p
   return { ...EMPTY, text: split.parts[part - 1], instructionPart: { part, of: count } };
 }
 
-/** One compaction hook of his words' own: its part (user-words-readback.ts). Told only once every part was served. */
+async function wordsTold(sessionId: string): Promise<void> {
+  const { noteHintStatedByHook } = await import('../hints/hint-send.js');
+  await noteHintStatedByHook(sessionId, USER_WORDS_HINT);
+}
+
+/** One compaction hook of his words' own: its part (user-words-readback.ts). Told only once every part left the server in time (`delivered`). */
 async function wordsPartAnswer(record: SessionRecord, task: Task, sid: string, part: number, of: number, preview = false): Promise<OpenItems> {
   const { wordsRecordFor } = await import('./user-asks.js');
   const file = await wordsRecordFor(task);
   const parts = file ? wordsReadback(file, { maxParts: of }).parts : [];
   if (part > parts.length) return { ...EMPTY, wordsPart: { part, of: parts.length } };
-  if (!preview && noteWordsPartServed(sid, part, parts.length)) {
-    const { noteHintStatedByHook } = await import('../hints/hint-send.js');
-    await noteHintStatedByHook(record.claudeSessionId, USER_WORDS_HINT);
-  }
-  return { ...EMPTY, text: parts[part - 1], wordsPart: { part, of: parts.length } };
+  const snapshot = `${file!.asks.length}:${file!.asks[file!.asks.length - 1]?.id ?? ''}`;
+  const delivered = async (): Promise<void> => {
+    if (noteWordsPartServed(sid, part, parts.length, Date.now(), snapshot)) await wordsTold(record.claudeSessionId);
+  };
+  return { ...EMPTY, text: parts[part - 1], wordsPart: { part, of: parts.length }, ...(preview ? {} : { delivered }) };
 }
 
 /** One wording for the server and for a host answering from its copy. */
@@ -251,7 +259,7 @@ export async function collectOpenItems(
     const owed = await owedReadbackFor(task, now, !!opts.wordsParts || !!opts.full);
     if (owed) {
       const { openAsks } = await import('./user-asks-model.js');
-      items.owedUser = openAsks(await readUserAsks(task.id)).map((a) => ({ id: a.id, at: a.at, text: cutWords(a.text, OWED_ROW_MAX, a.id) }));
+      items.owedUser = openAsks(await readUserAsks(task.id)).map((a) => ({ id: a.id, at: a.at, text: cutWords(withoutCredentials(a.text), OWED_ROW_MAX, a.id) }));
       // Outside a compaction's restatement it leads here; that one puts it ahead of everything (head below).
       if (!opts.afterCompaction) items.text = [owed, items.text].filter(Boolean).join('\n\n');
     }
@@ -301,12 +309,13 @@ export async function collectOpenItems(
       // newest here, and what did not fit whole comes with its next message (the `user-words` hint).
       const words = await (await import('./user-asks.js')).wordsRecordFor(task).catch(() => null);
       let recent = '';
+      let recentWhole = false;
       if (words && opts.full) recent = wordsReadbackText(words);
       else if (words && opts.wordsParts) recent = wordsInPartsLine(wordsReadback(words, { maxParts: opts.wordsParts }).parts.length);
       else if (words) {
         const main = wordsForMainHook(words, Math.max(WORDS_MAIN_MIN, Math.min(WORDS_MAIN_MAX, WORDS_MAIN_WITH_OWED - owed.length)));
         recent = main.text;
-        if (main.whole && !opts.preview) await (await import('../hints/hint-send.js')).noteHintStatedByHook(sid, USER_WORDS_HINT);
+        recentWhole = main.whole && !opts.preview;
       }
       // What the task was set to do, word for word: a summary that narrowed the goal never stands alone
       // (scope-kept.ts). Only in the room the head leaves, so the rest of the restatement keeps its place.
@@ -339,6 +348,8 @@ export async function collectOpenItems(
       }
       // `full` (open_items full:true): the whole restatement, uncut, for a session whose hook copy was cut.
       if (!opts.full) items.text = fitHookContext(items.text);
+      // Told once it is out, and only when the cut to the hook's room left his words whole.
+      if (recentWhole && items.text.includes(recent)) items.delivered = () => wordsTold(sid);
     }
     return items;
   } catch (error) {

@@ -23,6 +23,7 @@ import { resolveDefaultEngine } from '../agents/default-engine.js';
 import type { FallbackDecision } from '../agents/fallback-engine.js';
 import type { LaunchSourceRecord } from './project-launch-defaults.js';
 import { buildAskProfilePrefix } from './ask-profile-prefix.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 import { isPersonSource, sendSourceOf } from './send-sent-by.js';
 import { heuristicShortTitle } from './task-title-brake.js';
 import { ownWordsOf } from './own-words.js';
@@ -962,6 +963,9 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     // ACP (codex) mints its own ids inside the adapter — only forward for native.
     ...(preassignedSessionId && !isAcpEngine(engine) ? { preassignedSessionId } : {}),
   }, ['session-runner'], { source });
+  // His first message is his words in the task like every later one (user-asks.ts).
+  const { fileLaunchWords } = await import('./user-asks.js');
+  void keepStoreWork(fileLaunchWords({ taskId: updatedTask.id, message: `${messagePrefix ?? ''}${message}`, source, callerSid: params.callerSid }));
 
   // TEXT-FIRST auto-title: the launch message rides SESSION_START, which the
   // hook dispatcher never maps to onMessageSend — without this kick the task

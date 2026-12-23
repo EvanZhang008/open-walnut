@@ -12,6 +12,7 @@
  *
  * His words are Walnut's own record: a task's chat (user-asks.ts), or an Org node's Threads.
  */
+import { cutQuote } from './user-words-readback.js';
 import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 
@@ -173,7 +174,7 @@ export function wordsAfterQuote(
 
 /** His words as one line each: `2026-11-07 16:10 UTC: "submit the cr"`. Pure. */
 export function quoteWords(words: readonly SpokenWord[]): string {
-  return words.map((w) => `${stamp(w.at)}: "${w.text.replace(/\s+/g, ' ').trim().slice(0, WORD_CHARS) || '(a picture)'}"`).join('; ');
+  return words.map((w) => `${stamp(w.at)}: "${cutQuote(w.text.replace(/\s+/g, ' ').trim(), WORD_CHARS) || '(a picture)'}"`).join('; ');
 }
 
 function stamp(at: string): string {
@@ -411,7 +412,7 @@ export async function verifyUsersWords(
   if (found.length) {
     return {
       ok: false,
-      refusal: `Not sent: the words you quote are the user's (${found[0].label}, ${stamp(found[0].w.at)}: "${found[0].w.text.replace(/\s+/g, ' ').slice(0, 200)}"), `
+      refusal: `Not sent: the words you quote are the user's (${found[0].label}, ${stamp(found[0].w.at)}: "${cutQuote(found[0].w.text.replace(/\s+/g, ' '), 200)}"), `
         + `but he wrote them before the ${where} was put to him${askSince ? ` (${stamp(askSince)})` : ''}, so they do not answer it. ${nextStep}`,
     };
   }
@@ -448,5 +449,5 @@ async function linkedThreadWords(nodeId: string, taskId: string): Promise<Spoken
 
 /** The line that hands the task the user's own words its answer stands on. Pure. */
 export function usersWordsLine(check: Extract<UsersWordsCheck, { ok: true }>): string {
-  return `The user's own words it stands on (${check.where}, ${stamp(check.word.at)}): "${check.word.text.replace(/\s+/g, ' ').trim().slice(0, WORD_CHARS)}".`;
+  return `The user's own words it stands on (${check.where}, ${stamp(check.word.at)}): "${cutQuote(check.word.text.replace(/\s+/g, ' ').trim(), WORD_CHARS)}".`;
 }

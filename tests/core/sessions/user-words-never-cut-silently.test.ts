@@ -68,8 +68,18 @@ describe('his words are never cut silently', () => {
     expect(readers.length).toBeGreaterThan(10)
     // The filing itself records what it left out (`cut`); search keeps a document of its own.
     const own = readers.filter((f) => !/user-asks-model\.ts$/.test(f))
-    const cuts = own.flatMap((f) => read(f).split('\n').filter((l) => /\b(a|ask|m)\.text(\)|\.trim\(\)|\.replace\([^)]*\))*\.slice\(0/.test(l)).map((l) => `${f}: ${l.trim()}`))
-    expect(cuts).toEqual([])
+    const cuts = own.flatMap((f) => read(f).split('\n').filter((l) => /\.text(\)|\.trim\(\)|\.replace\([^)]*\))*\.slice\(0/.test(l)).map((l) => `${f}: ${l.trim()}`))
+    // Not his words shown to a session: a comparison key, and a session's own reply.
+    const fine = [/user-spoke\.ts: const opening = /, /reflection\/pipeline\.ts: .*session_quote: answer\.text/]
+    expect(cuts.filter((c) => !fine.some((r) => r.test(c)))).toEqual([])
+  })
+})
+
+describe('a quote of his words with no record id', () => {
+  it('a hand-off to another engine carries a pasted design whole, and a longer one says what is missing', async () => {
+    const { owedLine } = await import('../../../src/core/sessions/engine-switch-context.js')
+    expect(await owedLine(LONG.slice(0, 2_050), false)).toContain(LONG.slice(0, 2_050))
+    expect(await owedLine(LONG, false)).toMatch(/Walnut left out the last \d+ characters of this message/)
   })
 })
 
@@ -82,6 +92,7 @@ describe('every engine gets his words back after a compaction', () => {
     // A third kind of runtime needs a path of its own: add it, and its test, here.
     expect([...kinds].sort()).toEqual(['acp', 'native'])
     expect(acp).toMatch(/isCompactionUpdate\(update\)[^\n]*noteCompaction/)
+    expect(acp).toMatch(/saysCompacted\([^\n]*noteCompaction/)
     expect(acp).toMatch(/contextFell\([\s\S]{0,160}noteCompaction/)
   })
 })

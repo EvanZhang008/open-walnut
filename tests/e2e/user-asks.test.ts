@@ -214,6 +214,16 @@ describe('the user asks a task owes', () => {
     expect(next.enqueueText).not.toContain(KEY_LINES[0])
   })
 
+  it('an answer that never left the server in time tells nothing: the words stay due', async () => {
+    const { collectOpenItems } = await import('../../src/core/sessions/open-items.js')
+    await updateSessionRecord(WORKER_SID, { lastCompactUuid: 'c-late', lastCompactAt: new Date().toISOString() } as never)
+    // The route gives up on a slow read and drops what it returns later: nothing calls `delivered`.
+    const late = await collectOpenItems(WORKER_SID, Date.now(), { afterCompaction: true, wordsPart: 1, wordsOf: 3 })
+    expect(late.text).toContain(KEY_LINES[0])
+    const next = await prepareHintedSend(WORKER_SID, await getSessionByClaudeId(WORKER_SID), 'go on', { sentBy: 'person' })
+    expect(next.enqueueText).toContain(KEY_LINES[0])
+  })
+
   it('no hook delivered it (an engine with none, a server that was away): the next message carries it whole, once', async () => {
     await updateSessionRecord(WORKER_SID, { lastCompactUuid: 'c-2', lastCompactAt: new Date().toISOString() } as never)
     const next = await prepareHintedSend(WORKER_SID, await getSessionByClaudeId(WORKER_SID), 'go on', { sentBy: 'person' })

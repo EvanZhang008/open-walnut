@@ -538,6 +538,8 @@ sessionLifecycleV1Router.post('/sessions/:id/permission', async (req: Request, r
         ...(body.message !== undefined ? { message: body.message } : {}),
         ...(body.optionId !== undefined ? { optionId: body.optionId } : {}),
         ...(body.answers !== undefined ? { answers: body.answers } : {}),
+        // Whose answer it is, judged here, where the caller is seen: only the user's own is kept as his words.
+        person: isPersonCaller(req),
         ...(await relayedPictures(body)),
       }, 200)
       return

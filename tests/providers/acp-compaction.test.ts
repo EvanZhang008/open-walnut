@@ -9,9 +9,9 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-acp-compaction'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js'
+import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { AcpSession } from '../../src/providers/acp-session.js'
-import { contextFell, isCompactionUpdate } from '../../src/providers/acp-compaction.js'
+import { contextFell, isCompactionUpdate, PI_COMPACTED, saysCompacted } from '../../src/providers/acp-compaction.js'
 
 beforeEach(async () => {
   _resetSessionTrackerForTesting()
@@ -19,8 +19,9 @@ beforeEach(async () => {
   await fs.mkdir(WALNUT_HOME, { recursive: true })
 })
 
-async function open(engine: 'codex' | 'gemini', sid: string) {
+async function open(engine: 'codex' | 'gemini' | 'pi', sid: string, before: Record<string, unknown> = {}) {
   await createSessionRecord(sid, 'task-c', 'Quick Start', '/tmp', { initialProcessStatus: 'running', messageCount: 0, engine, acpRuntimeId: `rt-${sid}` })
+  if (Object.keys(before).length) await updateSessionRecord(sid, before as never)
   const session = new AcpSession({ taskId: 'task-c', project: 'Quick Start', cwd: '/tmp', mode: 'default', engine, providerSessionId: sid, runtimeId: `rt-${sid}`, consumedOffset: 0 })
   ;(session as unknown as { _active: boolean })._active = true
   const consume = (session as unknown as { consumeJournalLine(line: string, offset: number): void }).consumeJournalLine.bind(session)
@@ -42,6 +43,9 @@ describe('an ACP engine compacts', () => {
     expect(contextFell(at(12_000), at(3_000))).toBe(false)
     expect(contextFell(null, at(3_000))).toBe(false)
     expect(contextFell(at(150_000), at(0))).toBe(false)
+    // A small window compacts below 20,000; another window is another model's count.
+    expect(contextFell({ used: 15_000, size: 16_000 }, { used: 2_000, size: 16_000 })).toBe(true)
+    expect(contextFell(at(150_000), { used: 60_000, size: 1_000_000 })).toBe(false)
     expect(isCompactionUpdate({ status: 'completed', _meta: { contextCompaction: {} } })).toBe(true)
     expect(isCompactionUpdate({ status: 'in_progress', _meta: { contextCompaction: {} } })).toBe(false)
   })
@@ -50,6 +54,22 @@ describe('an ACP engine compacts', () => {
     const s = await open('gemini', 'gem-c-1')
     s.usage(120_000)
     s.usage(150_000)
+    s.usage(25_000)
+    await vi.waitFor(async () => { expect(await s.compact()).toMatch(/^acp-fall-/) }, { timeout: 5_000, interval: 50 })
+  })
+
+  it('Pi says it in a line of its adapter, which the installed adapter still sends', async () => {
+    const adapter = await fs.readFile('node_modules/pi-acp/dist/index.js', 'utf8')
+    for (const line of PI_COMPACTED) expect(adapter).toContain(line)
+    expect(saysCompacted('gemini', PI_COMPACTED[0])).toBe(false)
+    const s = await open('pi', 'pi-c-1')
+    s.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Reading the plan.' } })
+    s.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Automatic compaction finished; context was summarized to continue the session.' } })
+    await vi.waitFor(async () => { expect(await s.compact()).toMatch(/^acp-said-/) }, { timeout: 5_000, interval: 50 })
+  })
+
+  it('a server that took the session over compares its first report with what the record held', async () => {
+    const s = await open('gemini', 'gem-c-2', { contextTokens: 150_000, modelMaxWindow: 200_000 })
     s.usage(25_000)
     await vi.waitFor(async () => { expect(await s.compact()).toMatch(/^acp-fall-/) }, { timeout: 5_000, interval: 50 })
   })

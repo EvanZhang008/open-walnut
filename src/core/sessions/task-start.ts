@@ -23,6 +23,7 @@ import { withInboxStartAuthorization } from '../human-inbox/item-ledger.js';
 import { ownerOf } from '../program-owner.js';
 import { deferTaskStart, requestTaskStartWorkspace, willDeferStart, workspaceCwdOf } from '../workspaces/launch.js';
 import { isLaunchReady } from '../workspaces/decisions.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 import { cliHostOf } from './session-row-owner.js';
 import { clause } from '../../utils/format.js';
 import { folderHostNow } from './folder-host.js';
@@ -848,6 +849,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
             ? [appState.briefs, firstMessage, appState.notes].filter(Boolean).join('\n\n')
             : `${appState.text}\n\n${firstMessage}`;
         }
+        // What he typed to start it is his words in the task like every later message (user-asks.ts).
+        if (params.message?.trim()) void keepStoreWork((await import('./user-asks.js')).fileLaunchWords({ taskId: task.id, message: params.message, source: params.source, callerSid: params.callerSid }));
         const starting = spawnStill = sessionRunner.startSession({ ...launch, ...(subagentModel ? { subagentModel } : {}), message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId } : {}) }).then(async (ready) => {
           appState?.markTold(ready.claudeSessionId);
           tellTeam(ready.claudeSessionId);

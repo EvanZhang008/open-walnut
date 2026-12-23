@@ -374,6 +374,8 @@ async function briefFor(task: Task | undefined | null, target: HintTarget, hints
   }
 }
 
+const WORDS_CLOCK_MARGIN_MS = 10 * 60_000;
+
 /**
  * His words in the task, when the session's last compaction was not followed by them yet: the
  * compaction's own hooks tell them (open-items.ts), and what they did not deliver rides the next
@@ -389,7 +391,8 @@ async function userWordsDue(task: Task | undefined | null, record: HintRecord | 
     if (!file) return null;
     const { wordsReadbackText } = await import('../sessions/user-words-readback.js');
     const at = Date.parse(record.lastCompactAt ?? '');
-    return wordsReadbackText(file, Number.isFinite(at) ? { upTo: at } : {}) || null;
+    // With a margin: the boundary's clock and the record's may be two machines', and a message twice costs less than his newest one missing.
+    return wordsReadbackText(file, Number.isFinite(at) ? { upTo: at + WORDS_CLOCK_MARGIN_MS } : {}) || null;
   } catch {
     return null;
   }

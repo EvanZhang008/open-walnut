@@ -1580,7 +1580,7 @@ export async function respondSessionPermission(
   const keepHisWords = async (): Promise<void> => {
     if (!pictures?.person) return;
     const { filePromptAnswer, promptAnswerText } = await import('./user-asks.js');
-    const text = allow ? promptAnswerText((answers ?? {}) as Record<string, string>) : (denyMessage as string | undefined) ?? '';
+    const text = allow ? promptAnswerText(answerPatch?.answers ?? {}) : (denyMessage as string | undefined) ?? '';
     await filePromptAnswer({ taskId: record?.taskId, sid: sessionId, requestId, text });
   };
   const acpSession = isAcpEngine(record?.engine)

@@ -98,12 +98,23 @@ describe('his words after a compaction', () => {
     expect(wordsReadback(emptyUserAsks('t1'))).toEqual({ parts: [], count: 0, left: 0 })
   })
 
+  it('a message with a long frame still fits its hook', () => {
+    const f = fileOf([`${'p'.repeat(ONE_MESSAGE_MAX)} end`])
+    f.asks[0].images = Array.from({ length: 8 }, (_, i) => `/data/${'d'.repeat(320)}/${i}.png`)
+    const r = wordsReadback(f)
+    for (const p of r.parts) expect(p.length).toBeLessThanOrEqual(WORDS_PART_MAX)
+    expect(r.parts.join('')).toContain(readWholeCall(id(0)))
+  })
+
   it('counts as delivered only when every part was served in one round, in any order', () => {
     expect(noteWordsPartServed('s1', 2, 3, 1_000)).toBe(false)
     expect(noteWordsPartServed('s1', 1, 3, 2_000)).toBe(false)
     expect(noteWordsPartServed('s1', 3, 3, 90_000)).toBe(false)
     expect(noteWordsPartServed('s1', 1, 3, 91_000)).toBe(false)
     expect(noteWordsPartServed('s1', 2, 3, 92_000)).toBe(true)
+    // Parts of two records (he wrote in between) are no set.
+    expect(noteWordsPartServed('s2', 1, 2, 1_000, '4:ua-1')).toBe(false)
+    expect(noteWordsPartServed('s2', 2, 2, 1_500, '5:ua-2')).toBe(false)
   })
 
   it('a part fits what Claude Code takes from one hook', () => { expect(WORDS_PART_MAX).toBeLessThanOrEqual(HOOK_CONTEXT_MAX) })

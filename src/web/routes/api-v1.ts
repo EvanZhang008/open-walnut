@@ -67,6 +67,7 @@ import {
 import { assertLockedNoteDelete } from '../../core/notes/locked-note-moves.js'
 import { LockedNoteError, assertFileNotLocked, assertNotLockedText, noteForReader } from '../../core/notes/locked-note.js'
 import { isPersonInOwnWindow, noSessionIsPerson } from './person-caller.js'
+import { keepStoreWork } from '../../lib/kept-work.js'
 import { callerSidOrOutside } from './changed-by.js'
 import { isNotesExtrasPath, noteRelOf, resolveNotePath } from '../../core/notes/note-paths.js'
 import { getNotesTree, invalidateNotesTree } from '../../core/notes-tree.js'
@@ -3928,7 +3929,8 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
     }
     const { collectOpenItems, readWordsForCaller } = await import('../../core/sessions/open-items.js')
     if (typeof req.query.words === 'string') {
-      res.json({ text: await readWordsForCaller(Array.isArray(rawSid) ? rawSid[0] : rawSid, req.query.words) })
+      // `words`: the caller tells this answer from an older server's, which knows no `words` and sends the open list.
+      res.json({ words: req.query.words, text: await readWordsForCaller(Array.isArray(rawSid) ? rawSid[0] : rawSid, req.query.words) })
       return
     }
     // `parts`: the session has compaction hooks of the instructions' own; `part`/`of`: one of them asks.
@@ -3943,6 +3945,9 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
           wordsParts: count(req.query.words_parts, WORDS_HOOK_PARTS_MAX), wordsPart: count(req.query.words_part, WORDS_HOOK_PARTS_MAX), wordsOf: count(req.query.words_of, WORDS_HOOK_PARTS_MAX) } : {}),
       }),
     }, OPEN_ITEMS_MS)
+    // What it carries of his words is told only once it is out: a late or broken answer leaves them due with the next message.
+    const delivered = open?.delivered
+    if (delivered) res.once('finish', () => { void keepStoreWork(delivered()).catch(() => {}) })
     // Late: an answer the caller can use before its own 10 s timeout, saying where the whole one is.
     res.json(open ?? { subtasks: [], moreSubtasks: 0, waitingOn: [], askedOfYou: [], late: true, text: openItemsLateText(req.query.full === 'true') })
   } catch (err) {

@@ -966,6 +966,10 @@ export async function forkSessionToTask(
     ...(resumeFile ? { resumeFile } : {}),
     ...(transferAttemptId ? { transferAttemptId } : {}),
   }, ['session-runner'], { source });
+  // His words in the conversation it copied, and the ones he forked it with (user-asks.ts).
+  const { carryUserWords, fileLaunchWords } = await import('./user-asks.js');
+  void keepStoreWork(carryUserWords(sourceRecord.taskId, task.id)
+    .then(() => fileLaunchWords({ taskId: task.id, message: `${imageContext ?? ''}${message ?? ''}`, source, sid: forkSessionId })));
 
   return {
     status: 'pending',
@@ -1345,7 +1349,7 @@ export async function handleSessionControlRelay(
         // `answers` = AskUserQuestion decision relayed from the cloud replica /
         // phone; validated (plain object of strings) inside respondSessionPermission.
         result = await respondSessionPermission(sessionId, p.requestId, p.allow, p.message, p.optionId, p.answers,
-          { images: p.images, imageRefs: p.imageRefs, person: true }) as unknown as Record<string, unknown>;
+          { images: p.images, imageRefs: p.imageRefs, person: p.person !== false }) as unknown as Record<string, unknown>;
         break;
       }
       case 'execute-continue': {

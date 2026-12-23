@@ -16,6 +16,7 @@
  * When it does not fit the target engine's window, the OLDEST turns after the
  * summary go first, and the text says how many (never a failed switch).
  */
+import { cutQuote } from './user-words-readback.js';
 import type { SessionHistoryMessage, SessionHistoryTool } from '../session-history.js';
 import type { SessionRecord } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
@@ -466,7 +467,8 @@ export function owedWordsOf(text: string): string | undefined {
  */
 export async function owedLine(words: string, carried: boolean, opts: { hostLost?: boolean } = {}): Promise<string> {
   const { frameAsWalnut } = await import('./send-frame.js');
-  const quoted = words.length > 600 ? `${words.slice(0, 600)}...` : words;
+  // Whole as far as a paste goes: with no conversation above, this line is all the new session has of it.
+  const quoted = cutQuote(words, 12_000, `walnut tools call open_items '{"words":"all"}' reads it whole`);
   const where = carried ? 'in the conversation above ' : '';
   // Off a host that could not be reached, the failed turn's earlier steps may have run there.
   const why = opts.hostLost

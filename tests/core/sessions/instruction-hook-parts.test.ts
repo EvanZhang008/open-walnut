@@ -291,6 +291,9 @@ describe('the hooks and the op agree', () => {
     expect(map({ text: 'the whole readback' }, { hook: 'compact', part: 2, of: 4 })).toEqual({});
     expect(map({ text: 'part two', instructionPart: { part: 2, of: 3 } }, { hook: 'compact', part: 2, of: 4 }))
       .toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'part two' } });
+    // A server from before them answers a read of his words with the open list: never passed on as his words.
+    expect(JSON.stringify(map({ text: 'the open list' }, { words: 'all' }))).not.toContain('the open list');
+    expect(JSON.stringify(map({ words: 'all', text: 'his words' }, { words: 'all' }))).toContain('his words');
     // So does a hook of the user's words, on a server from before them.
     expect(map({ text: 'the whole readback' }, { hook: 'compact', words_part: 1, words_of: 3 })).toEqual({});
     expect(map({ text: 'his words', wordsPart: { part: 1, of: 1 } }, { hook: 'compact', words_part: 1, words_of: 3 }))

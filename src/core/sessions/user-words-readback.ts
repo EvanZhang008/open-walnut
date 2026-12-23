@@ -51,6 +51,11 @@ export function cutWords(text: string, max: number, id: string): string {
   return `${text.slice(0, head).trimEnd()}${note(text.length - head - tail)}${text.slice(text.length - tail).trimStart()}`;
 }
 
+/** His words within `max` where no record id is at hand (a hand-off, a quote): what is left out is said, never a bare "...". */
+export function cutQuote(text: string, max: number, readIt = 'task_history has the message whole'): string {
+  return text.length <= max ? text : `${text.slice(0, max).trimEnd()} [Walnut left out the last ${text.length - max} characters of this message: ${readIt}]`;
+}
+
 /** His words with codes and passwords hidden, and what the record itself does not hold. */
 function wordsOf(a: UserAsk): { text: string; notes: string } {
   const cleaned = withoutCredentials(a.text).trim();
@@ -68,7 +73,7 @@ const stamp = (iso: string) => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
 export function wordsBlock(a: UserAsk, max = ONE_MESSAGE_MAX): string {
   const { text, notes } = wordsOf(a);
   const kind = [a.via === 'letter' ? `, answering your letter${a.about ? ` "${a.about}"` : ''}` : '',
-    a.via === 'question' ? ', answering a question you asked in a prompt' : '', a.state === 'open' ? ', not answered yet' : ''].join('');
+    a.via === 'question' ? ', answering a question you asked in a prompt' : '', a.state === 'open' && a.owedAt ? ', not answered yet' : ''].join('');
   const pics = a.images?.length ? `\n[his ${a.images.length === 1 ? 'picture' : 'pictures'}: ${a.images.join(', ')}]` : '';
   return `--- ${a.id}, ${stamp(a.at)}${kind}:${notes}\n${cutWords(text, max, a.id) || '(pictures only)'}${pics}`;
 }
@@ -107,8 +112,9 @@ export function wordsReadback(
   let used = 0;
   let count = 0;
   for (const a of asks) {
-    const block = wordsBlock(a, oneMax);
-    // A block's frame (a long letter subject, many picture paths) may still pass the room: its own part, never dropped silently.
+    let block = wordsBlock(a, oneMax);
+    // A long frame (many picture paths, a letter's subject) takes from the words' room, so a part always fits its hook.
+    if (block.length > room) block = wordsBlock(a, Math.max(400, oneMax - (block.length - room)));
     if (used && used + block.length + 2 > room) {
       if (bins.length === maxParts) break;
       bins.push([]);
@@ -157,26 +163,33 @@ export function wordsInPartsLine(count: number): string {
     + 'their own: where your summary says less, his words win.';
 }
 
+const unknownId = (id: string) => `No message ${id} of his is on record in this task: open_items {"words":"all"} lists them, task_history with before reads the conversation itself.`;
+
 /** `open_items {"words": q}`: one message whole (its id), the newest page (`all`), or the page before one (`before:<id>`). */
 export function readWords(file: UserAsksFile, q: string): string {
   const query = q.trim().toLowerCase();
   if (query === 'all' || query.startsWith('before:')) {
     const before = query.startsWith('before:') ? query.slice('before:'.length) : undefined;
     const r = wordsReadback(file, { maxParts: 1, partMax: WORDS_PAGE_MAX, ...(before ? { before } : {}) });
+    if (before && !file.asks.some((x) => x.id === before)) return unknownId(before);
     return r.parts[0] ?? (before ? 'No older message of his is on record here: task_history with before reads the conversation itself.' : 'He wrote nothing in this task\'s chat that Walnut still keeps.');
   }
   const a = file.asks.find((x) => x.id === query);
-  if (!a) return `No message ${q} of his is on record in this task: open_items {"words":"all"} lists them, task_history with before reads the conversation itself.`;
+  if (!a) return unknownId(q);
   return wordsBlock(a, Infinity);
 }
 
 const roundsServed = new Map<string, { parts: Set<number>; at: number }>();
-const ROUND_MS = 60_000;
+/** The hooks of one compaction run at once, each at most 20 s (compact-open-items-hook.ts). */
+const ROUND_MS = 30_000;
 
-/** Part `part` of `count` reached the session. True once per round of hooks: when this part completes the set. */
-export function noteWordsPartServed(sessionId: string, part: number, count: number, now = Date.now()): boolean {
+/**
+ * Part `part` of `count` reached the session. True once per round of hooks: when this part completes the
+ * set. `snapshot` names the messages the parts were cut from: parts of two different records are no set.
+ */
+export function noteWordsPartServed(sessionId: string, part: number, count: number, now = Date.now(), snapshot = ''): boolean {
   for (const [k, v] of roundsServed) if (now - v.at > ROUND_MS) roundsServed.delete(k);
-  const key = `${sessionId}:${count}`;
+  const key = `${sessionId}:${count}:${snapshot}`;
   const entry = roundsServed.get(key) ?? { parts: new Set<number>(), at: now };
   entry.parts.add(part);
   if (entry.parts.size < count) { roundsServed.set(key, entry); return false; }

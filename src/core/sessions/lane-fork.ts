@@ -17,6 +17,7 @@
  * seen and die with "No conversation found".
  */
 
+import { keepStoreWork } from '../../lib/kept-work.js';
 import crypto from 'node:crypto';
 import { bus, EventNames } from '../event-bus.js';
 import { getSessionByLane, createSessionRecord } from '../session-tracker.js';
@@ -114,6 +115,7 @@ export async function forkLaneConversation(
     preassignedSessionId: forkSessionId,
     forkedFromSessionId: resumeFromId,
   }, ['session-runner'], { source: 'lane-fork' });
+  void keepStoreWork(import('./user-asks.js').then((m) => m.carryUserWords(source.taskId, askTaskId)));
 
   log.session.info('lane fork: conversation forked', {
     agentId, conversationId, newConversationId: conversation.id,

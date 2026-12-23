@@ -6,6 +6,7 @@
  * SessionRunner (subscribed to the bus) handles the actual session management.
  */
 
+import { keepStoreWork } from '../../lib/kept-work.js'
 import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 import { registerMethod } from '../ws/handler.js'
 import { bus, EventNames } from '../../core/event-bus.js'
@@ -134,6 +135,10 @@ export function registerSessionChatRpc(): void {
       host: typeof data.host === 'string' ? data.host : undefined,
       engine: normalizeEngine(data.engine),
     }, ['session-runner'], { source: 'web-ui' })
+    if (typeof data.taskId === 'string') {
+      const { fileLaunchWords } = await import('../../core/sessions/user-asks.js')
+      void keepStoreWork(fileLaunchWords({ taskId: data.taskId, message: data.message, source: 'web-ui', person: rpcCallerIsPerson() }))
+    }
   })
 
   registerMethod('session:send', inSendTestRun((payload: unknown) => {

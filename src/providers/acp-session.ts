@@ -55,7 +55,7 @@ import { getLocalDaemonConnection } from './local-daemon-dial.js'
 import { AcpJournalProjector } from './acp-journal-projector.js'
 import { AcpStreamNormalizer } from './acp-stream-normalizer.js'
 import { AcpTurnSpeedMeter } from '../core/sessions/acp-turn-speed.js'
-import { contextFell, isCompactionUpdate } from './acp-compaction.js'
+import { contextFell, isCompactionUpdate, saysCompacted } from './acp-compaction.js'
 import { walnutApiEnvForSession } from '../lib/self-api-root.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
@@ -874,6 +874,8 @@ export class AcpSession {
   private _lastContext: { used: number; size: number } | null = null
   /** The engine named its compaction itself: the fall in its context use that follows is that one. */
   private _compactionNamed = false
+  /** The context use the record held when this server took the session over: what its first report is compared with. */
+  private _contextBefore: Promise<{ used: number; size: number } | null> | null = null
   /** The adapter `mode` preset this session chose (its record's acpConfig.mode, or a
    *  pick through the control): an asking one stands over the Walnut mode. */
   private _chosenMode: string | undefined
@@ -1325,11 +1327,19 @@ export class AcpSession {
    * compaction drops is due again with the next message, the user's own words first
    * (core/sessions/user-words-readback.ts). These engines run no hook of Walnut's after one.
    */
-  private noteCompaction(id: string, at: number): void {
+  private noteCompaction(id: string): void {
     const sid = this._providerSessionId
     if (!sid) return
     log.session.info('acp: the engine compacted its conversation', { sessionId: sid, id })
-    void keepStoreWork(import('../core/sessions/place-notice.js').then((m) => m.notePlaceCompaction(sid, `acp-${id}`, at))).catch(() => {})
+    void keepStoreWork(import('../core/sessions/place-notice.js').then((m) => m.notePlaceCompaction(sid, `acp-${id}`))).catch(() => {})
+  }
+
+  /** The record's own context use, read once, before this server's first turn end writes over it. */
+  private contextBefore(): Promise<{ used: number; size: number } | null> {
+    const sid = this._providerSessionId
+    this._contextBefore ??= !sid ? Promise.resolve(null) : getSessionByClaudeId(sid)
+      .then((r) => (r?.contextTokens ? { used: r.contextTokens, size: r.modelMaxWindow ?? 0 } : null)).catch(() => null)
+    return this._contextBefore
   }
 
   /** Feed one journal record to the turn speed meter; emit its readout. */
@@ -1365,6 +1375,7 @@ export class AcpSession {
       case 'agent_message_chunk':
       case 'agent_thought_chunk': {
         const content = update.content as { type?: unknown; text?: unknown } | undefined
+        if (content?.type === 'text' && typeof content.text === 'string' && saysCompacted(this.engine, content.text)) this.noteCompaction(`said-${record.ts}`)
         const chars = content?.type === 'text' && typeof content.text === 'string' ? content.text.length : 0
         this._speed.chunk(record.ts, chars)
         if (record.ts - this._speedEmitAt >= 400) this.emitTurnSpeed(record.ts, false)
@@ -1377,15 +1388,18 @@ export class AcpSession {
       case 'tool_call_update':
         if (typeof update.toolCallId === 'string' && (update.status === 'completed' || update.status === 'failed')) {
           this._speed.toolDone(record.ts, update.toolCallId)
-          if (isCompactionUpdate(update)) { this._compactionNamed = true; this.noteCompaction(update.toolCallId, record.ts) }
+          if (isCompactionUpdate(update)) { this._compactionNamed = true; this.noteCompaction(update.toolCallId) }
         }
         return
       case 'usage_update':
         this._speed.usage()
         if (typeof update.used === 'number' && typeof update.size === 'number') {
-          if (contextFell(this._lastContext, { used: update.used, size: update.size })) {
-            if (!this._compactionNamed) this.noteCompaction(`fall-${record.ts}`, record.ts)
+          const now = { used: update.used, size: update.size }
+          if (contextFell(this._lastContext, now)) {
+            if (!this._compactionNamed) this.noteCompaction(`fall-${record.ts}`)
             this._compactionNamed = false
+          } else if (!this._lastContext && !this._compactionNamed) {
+            void this.contextBefore().then((prev) => { if (contextFell(prev, now)) this.noteCompaction(`fall-${record.ts}`) })
           }
           this._lastContext = { used: update.used, size: update.size }
         }
