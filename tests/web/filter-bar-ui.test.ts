@@ -35,7 +35,7 @@ import { STATUS_OPTIONS } from '../../web/src/components/tasks/TaskStatusControl
 vi.mock('@/contexts/notifications', () => ({ useNotificationActions: () => ({ notify: () => {} }) }))
 
 const CHECK_POINTS = 'points="3 8.5 6.5 12 13 4.5"'
-const TWO_SOURCES = [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To Do' }]
+const TWO_SOURCES = [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To-Do' }]
 
 function lists(over: Partial<FilterLists> = {}): FilterLists {
   return {
@@ -600,7 +600,7 @@ describe('FilterSearchResults: the first page while the search box has text', ()
     for (const h of blocked) expect(h.querySelector('.fb-hit-dim')).toBeNull()
   })
 
-  it('C26b: "todo" puts Source Microsoft To Do first; Enter adds it and leaves Status alone; Enter on a selected hit is a no-op', () => {
+  it('C26b: "todo" puts Source Microsoft To-Do first; Enter adds it and leaves Status alone; Enter on a selected hit is a no-op', () => {
     const c = controller({ lists: two })
     const r = searchFilterDims('todo', c.state, c.lists)
     expect(r.hits[0]).toMatchObject({ dim: 'source', value: 'ms-todo' })

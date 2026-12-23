@@ -33,7 +33,7 @@ beforeEach(() => {
 const lists: FilterLists = {
   loading: false,
   projects: ['Walnut', 'iOS App', 'Garden'],
-  sources: [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To Do' }],
+  sources: [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To-Do' }],
   tags: ['label:urgent'],
   sprints: [],
   showPriority: false,
@@ -103,7 +103,7 @@ describe('Recent (4.7, G35)', () => {
   it('C68: labels are drawn from ids through the registry', () => {
     expect(recentEntryLabel({ dim: 'status', value: ['TODO', 'IN_PROGRESS', 'NEED_ACTION', 'COMPLETE'] }, lists)).toBe('Status: Open, Completed');
     expect(recentEntryLabel({ dim: 'date', value: 'this-week' }, lists)).toBe('Date: Starting within 7 days');
-    expect(recentEntryLabel({ dim: 'source', value: 'ms-todo' }, lists)).toBe('Source: Microsoft To Do');
+    expect(recentEntryLabel({ dim: 'source', value: 'ms-todo' }, lists)).toBe('Source: Microsoft To-Do');
     expect(recentEntryLabel({ dim: 'tags', value: 'label:urgent' }, lists)).toBe('Tags: urgent');
     expect(recentEntryLabel({ dim: 'blocked', value: 'false' }, lists)).toBe('Not blocked');
   });

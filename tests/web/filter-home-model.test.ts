@@ -36,7 +36,7 @@ function lists(over: Partial<FilterLists> = {}): FilterLists {
     ...over,
   };
 }
-const TWO_SOURCES = [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To Do' }];
+const TWO_SOURCES = [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To-Do' }];
 const st = (over: Partial<FilterState>): FilterState => ({ ...S0, ...over });
 const summaryOf = (dim: (typeof FILTER_DIMS)[number], s: FilterState, l = lists()) => dimSummary(dim, s, buildFilterChips(s, l));
 
@@ -65,7 +65,7 @@ describe('dimSummary: the value at the right of a property row', () => {
     expect(summaryOf('time', st({ time: { ...S0.time, preset: '24h' } })).text).toBe('Updated in 24h');
     const tagged = st({ tagsAny: ['label:urgent'] });
     expect(summaryOf('tags', tagged, lists({ tags: ['label:urgent'] }))).toEqual({ text: 'urgent', isDefault: false });
-    expect(summaryOf('source', st({ sources: ['ms-todo'] }), lists({ sources: TWO_SOURCES })).text).toBe('Microsoft To Do');
+    expect(summaryOf('source', st({ sources: ['ms-todo'] }), lists({ sources: TWO_SOURCES })).text).toBe('Microsoft To-Do');
   });
 
   it('a chip that no longer matches the state does not set the row (the state decides)', () => {

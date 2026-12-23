@@ -23,7 +23,7 @@ const S0: FilterState = DEFAULT_FILTER_STATE;
 const lists: FilterLists = {
   loading: false,
   projects: ['', 'Home', 'Garden'],
-  sources: [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To Do' }],
+  sources: [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To-Do' }],
   tags: ['label:urgent', 'area:yard'],
   sprints: ['S1'],
   showPriority: true,
@@ -163,7 +163,7 @@ describe('chip text (4.2, 4.4, 4.5)', () => {
     };
     const chips = buildFilterChips(s, lists);
     expect(chips.map((c) => c.dim)).toEqual(['status', 'project', 'date', 'source', 'blocked', 'tags', 'time']);
-    expect(chips.map((c) => c.value)).toEqual(['Completed', '3 projects', 'Starting within 7 days', 'Microsoft To Do', 'Not blocked', 'urgent', 'Updated in 24h']);
+    expect(chips.map((c) => c.value)).toEqual(['Completed', '3 projects', 'Starting within 7 days', 'Microsoft To-Do', 'Not blocked', 'urgent', 'Updated in 24h']);
     expect(chips[1].title).toBe('Garden, Home, Inbox');
     expect(chipSummary(chips.slice(0, 2))).toBe('Status: Completed, Project: 3 projects');
     expect(chipSummary([chips[4]])).toBe('Not blocked');
@@ -202,7 +202,7 @@ describe('popover values (4.1, G9)', () => {
     expect(proj[0].title).toBe('Tasks with no project');
     expect(proj[2].title).toBe('Tasks in Garden');
     const src = dimValues('source', S0, lists);
-    expect(src.map((o) => o.title)).toEqual(['Tasks that live only in Walnut', 'Tasks synced from Microsoft To Do']);
+    expect(src.map((o) => o.title)).toEqual(['Tasks that live only in Walnut', 'Tasks synced from Microsoft To-Do']);
     for (const o of [...dimValues('status', S0, lists), ...proj, ...src]) {
       expect(o.title).not.toMatch(/tier|focus|satellite|backlog|parked/i);
     }

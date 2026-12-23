@@ -56,10 +56,11 @@ const VIEW_WORDS: readonly { label: string; words: readonly string[] }[] = [
 ];
 
 function squash(text: string): string {
-  return text.toLowerCase().replace(/\s+/g, '');
+  const whole = text.toLowerCase().replace(/\s+/g, '');
+  return whole.replace(/[-_]+/g, '') || whole;
 }
 
-/** Case-insensitive substring match that also ignores spaces (`todo` finds `To Do`). */
+/** Case-insensitive substring match that also ignores spaces and hyphens (`todo` finds `To Do` and `To-Do`). */
 function hit(query: string, hay: string): boolean {
   const h = hay.toLowerCase();
   return h.includes(query) || squash(h).includes(squash(query));

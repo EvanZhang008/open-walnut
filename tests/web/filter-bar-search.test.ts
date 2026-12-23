@@ -11,7 +11,7 @@ const projects = ['', 'Walnut', 'iOS App', ...Array.from({ length: 28 }, (_, i) 
 const lists: FilterLists = {
   loading: false,
   projects,
-  sources: [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To Do' }],
+  sources: [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To-Do' }],
   tags: ['label:ios', 'label:urgent'],
   sprints: [],
   showPriority: false,
@@ -28,7 +28,13 @@ describe('searchFilterDims', () => {
     expect(rows('ios')).toEqual(['Project  iOS App', 'Tags  ios']);
   });
   it('C26b: "todo" puts the unselected Source first and the default Status after it', () => {
-    expect(rows('todo')).toEqual(['Source  Microsoft To Do', 'Status  Not started *']);
+    expect(rows('todo')).toEqual(['Source  Microsoft To-Do', 'Status  Not started *']);
+  });
+  it('a name reads the same with a space, a hyphen or neither; a hyphen alone is only itself', () => {
+    for (const q of ['todo', 'to do', 'to-do', 'TO_DO']) expect(rows(q)[0], q).toBe('Source  Microsoft To-Do');
+    const spaced = { ...lists, sources: [{ id: 'local', label: 'Local' }, { id: 'ms-todo', label: 'Microsoft To Do' }] };
+    expect(searchFilterDims('to-do', S0, spaced).hits.map((h) => h.valueLabel)).toContain('Microsoft To Do');
+    expect(rows('-')).toEqual(['Source  Microsoft To-Do']);
   });
   it('C26: "gard" finds nothing else; "doing" finds Working', () => {
     const garden = { ...lists, projects: [...lists.projects, 'Garden'] };
