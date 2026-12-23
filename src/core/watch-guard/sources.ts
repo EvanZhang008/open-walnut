@@ -291,7 +291,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
                 + (d.signIn ? `: no letter to the user asks for ${d.signIn.host}'s sign-in that runs out at ${iso(d.signIn.expiresMs)}.` : ': it fired nothing for it.'),
               d.signIn
                 ? 'ask the user for that sign-in now (a letter that names the host and the expiry), then find why the check stayed quiet.'
-                : `if it still holds, tell whoever needs it now; then have the check fire an item with the id "${d.id}", or drop it from "due", so it reads as told.`);
+                : `if it still holds, tell whoever needs it now; then have the check fire an item with the id "${d.id}", or drop it from "due", so it reads as told (its script: ${show(job)}).`);
             out.push({ ...f, key: `${f.key}:${d.id}:${d.atMs}` });
           }
         }

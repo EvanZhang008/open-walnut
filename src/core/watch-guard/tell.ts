@@ -49,7 +49,7 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 export function watchFaultMessage(role: 'owner' | 'lead', steps: readonly FaultStep[]): string {
   const lines = steps.slice(0, TELL_LIST_MAX).map(({ fault, to, told }) => {
     const why = role === 'owner' ? '' : to === 'up'
-      ? told!.before ? ` Its task (${fault.taskId}) was told when it broke, and it is still so.` : ` Its task (${fault.taskId}) heard this at ${iso(told!.atMs)} and it is still so.`
+      ? told!.before ? ` Its task (${fault.taskId}) was told when it broke, and it is still broken.` : ` Its task (${fault.taskId}) heard this at ${iso(told!.atMs)} and nothing changed since.`
       : fault.taskId ? ` Its task (${fault.taskId}) could not be told: it is closed, or its session cannot run.` : ' It belongs to no task.';
     return `- ${fault.problem}${why}\n  Next: ${fault.next}`;
   });
@@ -66,8 +66,8 @@ export function watchFaultMessage(role: 'owner' | 'lead', steps: readonly FaultS
       lines.join('\n'),
       ...(more > 0 ? [`And ${more} more, by id: ${steps.slice(TELL_LIST_MAX).map((s) => s.fault.key).join(', ')}`] : []),
       role === 'owner'
-        ? 'Do its Next, or, when nobody needs it any more, pause or delete it: a watch that is paused on purpose is never reported. Left as it is, the task above you hears of it once.'
-        : 'Have its task do its Next, or, when nobody needs it any more, pause or delete it. You hear of each once.',
+        ? 'Do the step after "Next", or, when nobody needs it any more, pause or delete it: a watch that is paused on purpose is never reported. Left as it is, the task above you hears of it once.'
+        : 'Have its task do the step after "Next", or, when nobody needs it any more, pause or delete it. You hear of each once.',
     ].join('\n\n'),
   });
 }

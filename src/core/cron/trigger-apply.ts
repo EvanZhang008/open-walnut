@@ -920,7 +920,7 @@ export async function applyTriggerFired(
       // A fire read its source: a run of checks that could not is over.
       if (newestEvent.atMs > (target.state.unreadableSinceMs ?? Infinity)) target.state.unreadableSinceMs = undefined;
       // Kept whether or not it owes anything yet: a check may fire before the quiet run that lists what is due.
-      const ids = fresh.flatMap((e) => (e.items ?? []).map((it: { id: string }) => it.id));
+      const ids: string[] = fresh.flatMap((e: { items?: Array<{ id: string }> }) => (e.items ?? []).map((it: { id: string }) => it.id));
       if (ids.length) {
         const owed = new Set((target.state.due ?? []).map((d) => d.id));
         const all = Object.entries({ ...target.state.dueFired, ...Object.fromEntries(ids.map((id) => [id, newestEvent.atMs])) }).sort((a, b) => a[1] - b[1]);

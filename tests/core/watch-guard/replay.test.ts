@@ -25,7 +25,7 @@ describe('a trigger that stopped on 12-20 12:36Z and was found 64 hours later', 
     await w.runTo(at('2026-12-23T04:44:00Z'));
     expect(w.sent.map((s) => [s.at, s.to])).toEqual([['2026-12-20T14:40:00.000Z', 'lead']]);
     expect(w.sent[0]!.text).toContain('timed out after 90s');
-    expect(w.sent[0]!.text).toContain('heard this at 2026-12-20T12:36:36.523Z and it is still so');
+    expect(w.sent[0]!.text).toContain('heard this at 2026-12-20T12:36:36.523Z and nothing changed since');
   });
 
   it('an owner that repairs it in the two hours is the end of it', async () => {
