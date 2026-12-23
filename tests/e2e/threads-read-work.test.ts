@@ -40,7 +40,7 @@ import type { Task } from '../../src/core/types.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTasksBulk, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
-import { writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { sweepClosedThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { treeAround } from '../../src/core/same-ask-tree.js'
 import { treeShapeRowsRead } from '../../src/core/task-tree-index.js'
@@ -174,6 +174,9 @@ beforeAll(async () => {
   port = (server.address() as { port: number }).port
   const res = await fetch(`http://127.0.0.1:${port}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_pop_up: true, threads_one_card: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_said: true } }) })
   expect(res.status).toBe(200)
+  // Each node's first write stamps what this seed left out (a summary's time, a decision's id), so the
+  // sweep 60 s after the start would change every file, and every view with it, amid the counts. It is made here.
+  await sweepClosedThreads()
   // The boot's status passes over the board, before anything is counted.
   await settleUserStatusSync()
 }, 600_000)
