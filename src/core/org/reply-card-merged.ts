@@ -142,16 +142,21 @@ export function withCarriers(lines: ReadonlyArray<{ c: CardTag; at: number }>, c
   return { cards: out.map((x) => x.c), dropped };
 }
 
+/** A decision a merge line carried, as `thread`'s own decision line. Pure. */
+const unridden = ({ rides: _r, ...c }: CardTag, thread: string): CardTag => ({ ...c, thread });
+
 /**
  * A card line's merge= with no words of his merges nothing (mergeLineRefused); merges are calls.
  * Its words go on its own thread, which stays, as that thread's answer (carrierOf, joined to the thread's own line of the
  * turn as a merge's are: withCarriers), and the session is told once where they went (QA 2026-12-18: a node merged two
  * threads by a line, unasked, and his next message there went unanswered; review 6dc082bae6 r1: the refusal alone filed
- * the turn's answer nowhere). Pure but for `refuse`.
+ * the turn's answer nowhere). A decision the line carried (`rides`) is its own thread's too: his message stays there, so
+ * he is asked there, never on the target he did not write in. Pure but for `refuse`.
  */
 export function mergesAsked(cards: CardTag[], refuse: (...rs: LineRefusal[]) => void): CardTag[] {
   if (!cards.some(mergeLineRefused)) return cards;
-  const rest = cards.flatMap((c, i) => (mergeLineRefused(c) ? [] : [{ c, at: i }]));
+  const refused = new Map(cards.filter(mergeLineRefused).map((c) => [c.thread, c.merge]));
+  const rest = cards.flatMap((c, i) => (mergeLineRefused(c) ? [] : [{ c: c.rides && refused.get(c.rides) === c.thread ? unridden(c, c.rides) : c, at: i }]));
   const carriers = cards.flatMap((c, i) => (mergeLineRefused(c) && replyPartText(c.part) ? [{ c: carrierOf(c, c.thread), at: i, from: c.thread }] : []));
   const joined = withCarriers(rest, carriers);
   for (const c of cards.filter(mergeLineRefused)) {
@@ -213,10 +218,11 @@ export const carrierOf = (c: CardTag, to: string): CardTag => ({
  * messages read: those reply-card-decision.ts mergeDoneAlready finds, left out of the lines as nothing to write) joined
  * in where mergeWordsLand says: the thread his message is on now (review answer-once r1, B M1: the session merged it
  * itself this turn, or an earlier turn did), each joined at its place in the turn (`reads`, its messages oldest first:
- * turnPlaces). (One done on another node lands there: mergeWordsLand names the thread it lives on.) Pure but
- * for `refuse`.
+ * turnPlaces). (One done on another node lands there: mergeWordsLand names the thread it lives on.) A decision such a line
+ * carried is the target's own decision line now. Pure but for `refuse`.
  */
-export function withDoneMerges(file: ThreadsFile, cards: readonly CardTag[], reads: ReadonlyArray<{ cards: readonly CardTag[] }>, refuse: (...rs: LineRefusal[]) => void): CardTag[] {
+export function withDoneMerges(file: ThreadsFile, given: readonly CardTag[], reads: ReadonlyArray<{ cards: readonly CardTag[] }>, refuse: (...rs: LineRefusal[]) => void): CardTag[] {
+  const cards = given.map((c) => (c.rides && mergeDoneAlready(file, { thread: c.rides, merge: c.thread }) ? unridden(c, c.thread) : c));
   const carriers = reads.flatMap((r, m) => r.cards.flatMap((c, j) => {
     const land = c.merge && mergeDoneAlready(file, c) ? mergeWordsLand(file, c, cards) : null;
     return land && 'to' in land ? [{ c: carrierOf(c, land.to), at: placeOf(m, j) + cards.length, from: c.thread }] : [];

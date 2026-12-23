@@ -54,6 +54,8 @@ export interface Case {
   name: string; kinds: Kind[]; msgs: (x: string, h: string, w: string, w2: string) => string[]; merges?: true; both?: true; oneLine?: true
   /** Run before the turn ends, after he asked (the session's own thread_update merging his thread mid-turn). */
   pre?: (x: string, h: string) => Promise<void>
+  /** Nothing merges his thread: his message is on it after the turn, and the line's target is as it was. */
+  stays?: true
   /** The merge target is a fresh thread of its own (a case that closes or holds it), not the home thread. */
   ownHome?: true
   /** The words may reach no card (a refused merge, two lines of one thread in one message): filed at most once, and when on none, the session's next message says so with this text, once. */
@@ -172,9 +174,10 @@ export const CASES: Case[] = [
   ...[false, true].map((pre): Case => ({ name: `two messages: words and merge${pre ? ' (merged mid-turn)' : ''}; then more words and the target's answered line`, kinds: ['merge', 'answered'], merges: true, both: true, inOrder: true, ...(pre ? { pre: mergeNow } : {}), msgs: (x, h, w, w2) => [`${w}\n\n${line('merge', x, h)}`, `${w2}\n\n${line('answered', h, h)}`] })),
   // A refused merge (no such thread) with words and no line of the target: filed nowhere, and its refusal says so (reply-card-merged.ts mergeWordsLand).
   { name: 'one message: words and a refused merge line', kinds: ['merge'], told: 'filed on no card', msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000001"`)}`] },
-  // The same with a decision riding the merge (lib/card-merge-line.ts): the decision is not put, and its words, which the
-  // merge line's are, are told filed on no card, never lost in silence (review r23a r1, A L2, B 3).
-  { name: 'one message: words and a refused merge line carrying a decision', kinds: ['merge', 'needs'], told: 'filed on no card', msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000002" state="needs" ${NEEDS}`)}`] },
+  // The same with a decision riding the merge (lib/card-merge-line.ts): nothing merged, so his message stays on its own
+  // thread and he is asked there, with the buttons (reply-card-merged.ts mergesAsked), never on a thread he did not write in.
+  { name: 'one message: words and a refused merge line carrying a decision', kinds: ['merge', 'needs'], decides: true, msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000002" state="needs" ${NEEDS}`)}`] },
+  { name: 'one message: words and a merge line carrying a decision, the merge never called', kinds: ['merge', 'needs'], decides: true, stays: true, msgs: (x, h, w) => [`${w}\n\n${tag(`thread="${x}" merge="${h}" state="needs" ${NEEDS}`)}`] },
   // QA r23 class 1, the shape real sessions join a follow-up with: his thread opened, words, a state line of his thread
   // carrying merge= (with the card's details: latest, title), then a plain merge line; and its neighbours: either order,
   // the state line alone, with or without the opening, the state line with latest and no state (lib/card-tag.ts MERGE_DETAILS).
@@ -244,6 +247,10 @@ async function runCase(c: Case, home: string): Promise<void> {
   const { t, m } = held[0]
   expect(t.mergedInto, `${c.name}: never on a thread merged away`).toBeUndefined()
   if (c.merges && !c.oneLine) expect(t.id, `${c.name}: on the merge's target`).toBe(home)
+  if (c.stays) {
+    expect(t.id, `${c.name}: on its own thread`).toBe(x)
+    expect((await readThreads(flow.taskId)).threads.find((y) => y.id === home)?.ask, `${c.name}: the target asks him nothing`).toBeUndefined()
+  }
   // With a merge, the turn's end files it (its part), whatever the chat's read after it does.
   if (c.merges && !c.oneLine) expect(m.answer?.part, `${c.name}: filed by the turn's end`).toBe(true)
   // No line at all: today's rule, the chat's read files the whole reply (thread-answers.ts), no part.

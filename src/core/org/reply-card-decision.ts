@@ -81,9 +81,11 @@ export function droppedWhy(d: { thread: string; under: string; crossed?: true })
 
 /**
  * A merge line whose two ends are one thread now (the session's own thread_update this turn, or an earlier turn):
- * nothing to write; its words still land where reply-card-merged.ts mergeWordsLand says (reply-card.ts). Pure.
+ * nothing to write; its words still land where reply-card-merged.ts mergeWordsLand says (reply-card.ts). A thread the call
+ * merged into one on another task (thread-tree-merge.ts) keeps a moved copy here that names it: done too. Pure.
  */
 export function mergeDoneAlready(file: ThreadsFile, c: Pick<CardTag, 'thread' | 'merge'>): boolean {
+  if (c.merge && file.threads.find((t) => t.id === c.thread)?.movedTo?.merged === c.merge) return true;
   const merge = c.merge ? threadIdNow(file, c.merge) : undefined;
   return !!merge && merge === threadIdNow(file, c.thread) && (merge !== c.merge || merge !== c.thread);
 }
