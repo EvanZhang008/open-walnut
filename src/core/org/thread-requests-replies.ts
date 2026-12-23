@@ -253,11 +253,12 @@ function sameWords(a: string, b: string): boolean {
  * filed (its id, its #n and its words): it is asked there, and the words stand once.
  */
 function askToItsQuestion(e: Edit, key: string, words: string, asked: string, write: string | undefined): void {
-  const to = e.head(key);
+  // Same words alone never move a reply: only its turn's own number names it.
+  const to = write ? e.head(key) : undefined;
   for (const k of to ? e.keys() : []) {
     const from = k === key ? null : e.head(k);
     const replies = from?.replies() ?? [];
-    const i = findLast(replies, (r) => r.kind === 'ask' && !r.acted && r.at >= asked && (!r.write || !write || r.write === write) && norm(r.text) === norm(words));
+    const i = findLast(replies, (r) => r.kind === 'ask' && !r.acted && r.at >= asked && r.write === write && norm(r.text) === norm(words));
     if (!to || !from || i < 0) continue;
     const { name: _n, ...ask } = replies[i]!;
     from.set({ replies: replies.filter((_, j) => j !== i) });
