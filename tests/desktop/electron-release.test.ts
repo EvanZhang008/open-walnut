@@ -42,7 +42,9 @@ function build(script: string, replaces: boolean, env: Record<string, string> = 
   tool('codesign', 'echo "codesign $*" >> "$CALLS"')
   tool('uname', 'echo arm64')
   tool('ditto', 'cp -R "$1" "$2"')
-  for (const t of ['swift', 'spctl', 'security']) tool(t, ':')
+  tool('swift', ':')
+  tool('security', 'printf "%s\\n" "$IDENTITIES"')
+  tool('spctl', 'case "$(tail -1 "$CALLS")" in *Revoked*) echo CSSMERR_TP_CERT_REVOKED ;; esac')
   const run = spawnSync('bash', [path.join(dir, 'desktop', script)], { encoding: 'utf8', env: { HOME: dir, PATH: guardedPath([path.join(dir, 'bin')], '/usr/bin:/bin'), CALLS: calls, ...env }, cwd: dir })
   const said = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').trim().split('\n').map((l) => l.replaceAll(`${dir}/desktop/`, '')) : []
   return { status: run.status, err: run.stderr, said }
@@ -76,11 +78,39 @@ describe('the release build of the app on Electron', () => {
   it('a local build has no feed, and its Demo is in before the app is signed', () => {
     const { status, said } = build('build.sh', true)
     expect(status).toBe(0)
-    expect(said).toEqual(['package arm64 1.0 feed=', 'build-demo.sh -', 'finish  keychain= timestamp='])
+    const made = ['package arm64 1.0 feed=', 'build-demo.sh -']
+    const signings = (lines: string[]): string[] => lines.filter((l) => !l.startsWith('codesign -dvvv'))
+    expect(signings(said)).toEqual([...made, 'finish - keychain= timestamp='])
+    // With no app installed here: the first certificate macOS takes, as for the Swift app.
+    const IDENTITIES = '  1) AA "Developer ID Application: Revoked"\n  2) BB "Apple Development: Someone"\n  3) CC "Apple Development: Another"'
+    expect(signings(build('build.sh', true, { IDENTITIES }).said)).toEqual([
+      ...made, 'finish Developer ID Application: Revoked keychain= timestamp=', 'finish Apple Development: Someone keychain= timestamp=',
+    ])
+  })
+
+  it('signs the Spotlight actions as a release asks: with a secure timestamp, from the release\'s keychain', () => {
+    const dir = temp()
+    const put = (name: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text, { mode: 0o755 }) }
+    // Its one tool with a fixed place is macOS's own.
+    put('native/build-intents-extension.sh', fs.readFileSync(path.join(ROOT, 'desktop/electron/native/build-intents-extension.sh'), 'utf8').replaceAll('/usr/libexec/PlistBuddy', 'PlistBuddy'))
+    put('desktop/app-intents.sh', 'app_intents_swift_flags() { :; }; app_intents_metadata() { mkdir -p "$1/Contents/Resources/Metadata.appintents"; }')
+    for (const t of ['xcrun', 'lipo', 'swiftc', 'PlistBuddy']) put(`bin/${t}`, '#!/bin/sh\necho x\n')
+    put('bin/codesign', '#!/bin/sh\necho "$*" >> "$CALLS"\n')
+    const sign = (env: Record<string, string>): string => {
+      const calls = path.join(temp(), 'calls')
+      const run = spawnSync('bash', [path.join(dir, 'native/build-intents-extension.sh'), path.join(dir, 'Walnut.app')], { encoding: 'utf8', env: { HOME: dir, PATH: `${dir}/bin:/usr/bin:/bin`, CALLS: calls, ...env } })
+      expect(run.stderr).toBe('')
+      return fs.readFileSync(calls, 'utf8').replaceAll(`${dir}/`, '').trim()
+    }
+    const what = '--entitlements native/intents-extension.entitlements'
+    const appex = 'Walnut.app/Contents/Extensions/Walnut Actions.appex'
+    expect(sign({ WALNUT_SIGN_IDENTITY: 'Dev', WALNUT_SIGN_KEYCHAIN: 'k', WALNUT_SIGN_TIMESTAMP: '1' })).toBe(`--force --sign Dev ${what} --options runtime --timestamp --keychain k ${appex}`)
+    expect(sign({ WALNUT_SIGN_IDENTITY: 'Dev' })).toBe(`--force --sign Dev ${what} --options runtime --timestamp=none ${appex}`)
+    expect(sign({})).toBe(`--force --sign - ${what} ${appex}`)
   })
 
   it.each(['build-release.sh', 'build.sh'])('%s still builds the Swift app while the app on Electron is the one beside it', (script) => {
-    expect(build(script, false).said).toEqual(['the Swift app is built'])
+    expect(build(script, false).said.filter((l) => !l.startsWith('codesign -dvvv'))).toEqual(['the Swift app is built'])
   })
 })
 

@@ -6,6 +6,8 @@
 # id, the team and the type names (AskWalnutIntent ...), so those stay as they are.
 #   build-intents-extension.sh <app>      run by finish-mac.sh, before the app itself is signed
 #   WALNUT_SIGN_IDENTITY   the app's identity ("-" or unset: ad-hoc)
+#   WALNUT_SIGN_KEYCHAIN   the keychain that identity is in
+#   WALNUT_SIGN_TIMESTAMP=1    a secure timestamp (the release: notarization asks for one on every program)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP="$HERE/../desktop"   # what package-mac.mjs copied from the repo's desktop/
@@ -83,6 +85,9 @@ rm -rf "$OBJ"
 
 ID="${WALNUT_SIGN_IDENTITY:--}"
 OPTIONS=(--force --sign "$ID" --entitlements "$HERE/intents-extension.entitlements")
-[ "$ID" = "-" ] || OPTIONS+=(--options runtime --timestamp=none)
+if [ "$ID" != "-" ]; then
+    if [ "${WALNUT_SIGN_TIMESTAMP:-}" = 1 ]; then OPTIONS+=(--options runtime --timestamp); else OPTIONS+=(--options runtime --timestamp=none); fi
+    [ -z "${WALNUT_SIGN_KEYCHAIN:-}" ] || OPTIONS+=(--keychain "$WALNUT_SIGN_KEYCHAIN")
+fi
 codesign "${OPTIONS[@]}" "$APPEX"
 echo "Spotlight actions: $APPEX ($APP_ID.intents)"

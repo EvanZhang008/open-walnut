@@ -16,14 +16,49 @@ ICON_SRC="$SCRIPT_DIR/../web/public/walnut-icon.png"
 
 echo "Building $APP_NAME.app..."
 
+# Sign with a real identity when one exists (Developer ID > Apple Development),
+# falling back to ad-hoc. This matters beyond Gatekeeper: macOS ties permission
+# grants (microphone TCC) to the signing identity. Ad-hoc identity = the binary
+# hash, so EVERY rebuild looked like a brand-new app and re-prompted for the
+# mic. A certificate identity is stable across rebuilds — grant once, keep it.
+# A REVOKED certificate is worse than no certificate: macOS refuses to launch
+# the app with a misleading "can't use this version of the application" alert
+# (and may quarantine it), so every candidate is signed then verified, and we
+# fall back to ad-hoc unless the result actually passes assessment.
+# (`|| true`: grep exits 1 on no-match, which set -euo pipefail would fatal.)
+CANDIDATES=$(security find-identity -v -p codesigning 2>/dev/null \
+    | { grep -o '"\(Developer ID Application\|Apple Development\)[^"]*"' || true; } | tr -d '"')
+# The identity that signed the installed app goes first: macOS keys the app's permission grants
+# (microphone, calendar, local network) on it, so another certificate would ask for each again.
+INSTALLED_ID=$(codesign -dvvv /Applications/Walnut.app 2>&1 | grep -E '^Authority=(Developer ID Application|Apple Development):' | head -1 | sed 's/^Authority=//' || true)
+if [ -n "$INSTALLED_ID" ] && grep -qxF -- "$INSTALLED_ID" <<<"$CANDIDATES"; then
+    CANDIDATES=$(printf '%s\n' "$INSTALLED_ID"; printf '%s\n' "$CANDIDATES" | grep -vxF "$INSTALLED_ID" || true)
+fi
+# Only CERTIFICATE TRUST failures (CSSMERR_*: revoked, expired) make an app
+# unlaunchable. A plain "rejected" is expected for an Apple Development
+# cert — that assesses *distribution*, and the app still runs locally with
+# a stable identity, which is all the TCC grant needs.
+opens_here() {
+    ASSESS=$(spctl -a -vv "$APP_BUNDLE" 2>&1 || true)
+    case "$ASSESS" in *CSSMERR*) echo "  Skipping unusable identity: $1 ($ASSESS)"; return 1 ;; esac
+    SIGNED_WITH="$1"
+    echo "Code signing with: $1"
+}
+SIGNED_WITH=""
+
 # The app on Chromium, once it has this one's place (desktop/electron/src/flavor.json). finish-mac.sh
-# signs it and all it holds, by the same certificate rule as below.
+# signs it and all it holds.
 source "$SCRIPT_DIR/electron/make-app.sh"
 if electron_replaces; then
     ELECTRON_ARCH=x64; [ "$(uname -m)" = arm64 ] && ELECTRON_ARCH=arm64
     WALNUT_APP_VERSION="${WALNUT_APP_VERSION:-1.0}" electron_app "$APP_BUNDLE" "$ELECTRON_ARCH"
     WALNUT_SIGN_IDENTITY=- bash "$SCRIPT_DIR/build-demo.sh" "$APP_BUNDLE" "$CONTENTS/Helpers/Walnut Demo.app" --uses-parent-release
-    bash "$FINISH" "$APP_BUNDLE"
+    while IFS= read -r ID; do
+        [ -n "$ID" ] || continue
+        WALNUT_SIGN_IDENTITY="$ID" bash "$FINISH" "$APP_BUNDLE" < /dev/null || { echo "  Skipping identity (signing failed): $ID"; continue; }
+        opens_here "$ID" && break
+    done <<< "$CANDIDATES"
+    [ -n "$SIGNED_WITH" ] || WALNUT_SIGN_IDENTITY=- bash "$FINISH" "$APP_BUNDLE"
     echo "Done! Built: $APP_BUNDLE"
     exit 0
 fi
@@ -163,48 +198,17 @@ else
     echo "  Warning: walnut-icon.png not found at $ICON_SRC, skipping icon."
 fi
 
-# Sign with a real identity when one exists (Developer ID > Apple Development),
-# falling back to ad-hoc. This matters beyond Gatekeeper: macOS ties permission
-# grants (microphone TCC) to the signing identity. Ad-hoc identity = the binary
-# hash, so EVERY rebuild looked like a brand-new app and re-prompted for the
-# mic. A certificate identity is stable across rebuilds — grant once, keep it.
-# A REVOKED certificate is worse than no certificate: macOS refuses to launch
-# the app with a misleading "can't use this version of the application" alert
-# (and may quarantine it), so every candidate is signed then verified, and we
-# fall back to ad-hoc unless the result actually passes assessment.
-# (`|| true`: grep exits 1 on no-match, which set -euo pipefail would fatal.)
-CANDIDATES=$(security find-identity -v -p codesigning 2>/dev/null \
-    | { grep -o '"\(Developer ID Application\|Apple Development\)[^"]*"' || true; } | tr -d '"')
-# The identity that signed the installed app goes first: macOS keys the app's permission grants
-# (microphone, calendar, local network) on it, so another certificate would ask for each again.
-INSTALLED_ID=$(codesign -dvvv /Applications/Walnut.app 2>&1 | grep -E '^Authority=(Developer ID Application|Apple Development):' | head -1 | sed 's/^Authority=//' || true)
-if [ -n "$INSTALLED_ID" ] && grep -qxF -- "$INSTALLED_ID" <<<"$CANDIDATES"; then
-    CANDIDATES=$(printf '%s\n' "$INSTALLED_ID"; printf '%s\n' "$CANDIDATES" | grep -vxF "$INSTALLED_ID" || true)
-fi
 
 # The hardened runtime, as release builds have it (build-release.sh): no other program
 # may load code into the app (DYLD_INSERT_LIBRARIES) or attach a debugger to it, so a
 # local build runs as the released app does.
-SIGNED_WITH=""
 while IFS= read -r ID; do
     [ -n "$ID" ] || continue
     if ! codesign --force --options runtime --entitlements "$SCRIPT_DIR/Walnut.entitlements" --sign "$ID" "$APP_BUNDLE" 2>/dev/null; then
         echo "  Skipping identity (codesign failed): $ID"
         continue
     fi
-    # Only CERTIFICATE TRUST failures (CSSMERR_*: revoked, expired) make an app
-    # unlaunchable. A plain "rejected" is expected for an Apple Development
-    # cert — that assesses *distribution*, and the app still runs locally with
-    # a stable identity, which is all the TCC grant needs.
-    ASSESS=$(spctl -a -vv "$APP_BUNDLE" 2>&1 || true)
-    case "$ASSESS" in
-        *CSSMERR*)
-            echo "  Skipping unusable identity: $ID ($ASSESS)" ;;
-        *)
-            SIGNED_WITH="$ID"
-            echo "Code signing with: $ID"
-            break ;;
-    esac
+    opens_here "$ID" && break
 done <<< "$CANDIDATES"
 
 if [ -z "$SIGNED_WITH" ]; then
