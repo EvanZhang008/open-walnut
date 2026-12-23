@@ -181,6 +181,10 @@ export async function handleHumanInboxRelayAction(
     }
     case 'settle': {
       const by = await answeredByCaller(typeof p.callerSid === 'string' ? p.callerSid : undefined);
+      if (p.renewed !== undefined) {
+        const { reportSignInRenewed } = await import('./sign-in-renewed.js');
+        return { ...await reportSignInRenewed(requireId(p), p.renewed, by ?? undefined) };
+      }
       return { letter: await settleLetter(requireId(p), { reason: str(p.reason), ...(by ? { by } : {}) }) };
     }
     case 'redact-credentials': {

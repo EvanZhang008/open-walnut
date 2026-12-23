@@ -100,6 +100,23 @@ describe('the SSH certificate letter', () => {
     expect(await alert.episode()).toBeNull()
   })
 
+  it('each new expiry clears the older ones from the open letters once; unreadable or run-out certificates clear nothing', async () => {
+    const cleared: number[] = []
+    let fail = true
+    const alert = createCertExpiryAlert(deps({ renewed: async (before) => { if (fail) throw new Error('store busy'); cleared.push(before) } }))
+    expiry = { dev: null, build: null, gpu: null }
+    await alert.check()
+    expiry = { dev: clock - HOUR, build: null, gpu: null }
+    await alert.check()
+    expect(cleared).toEqual([])
+    expiry = { dev: EXPIRES + 24 * HOUR, build: EXPIRES + 24 * HOUR, gpu: null }
+    await alert.check()
+    fail = false
+    await alert.check()
+    await alert.check()
+    expect(cleared).toEqual([EXPIRES + 24 * HOUR - 60_000])
+  })
+
   it('past the expiry, a fresh sign-in that still works archives the letter (the host needs no certificate); a host that does not answer is asked again', async () => {
     const alert = createCertExpiryAlert(deps())
     clock = EXPIRES - HOUR

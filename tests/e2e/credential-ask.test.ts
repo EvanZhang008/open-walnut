@@ -97,6 +97,27 @@ describe('credential identity through the real letter API', () => {
     for (const id of [core.letter.id, otherId]) await setArchived(id, true)
   })
 
+  // 2026-12-22: both machines of a round were signed in again and its letter stayed open: the sender
+  // whose ask had joined it could not say its machine was done.
+  it('a sender whose ask joined Walnut\'s letter reports its machine renewed through the op; the last part closes the letter', async () => {
+    const core = await sendLetterOnce({ subject: 'Certificate on this computer expires', type: 'review', markdown: 'Renew the local certificate.',
+      credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt: 6000, also: [{ host: 'other-box', kind: 'login' }] }, sender: { sessionId: 'external', host: 'local' } }, { opKey: 'ssh-cert-expiry:6000' })
+    const box = await newTask('Box check')
+    const call = async (op: string, body: unknown) => {
+      const r = await executeOp(op, body as never, { apiBase: root, callerSid: box.sid })
+      expect(r.ok, r.ok ? '' : r.message).toBe(true)
+      return (r as { result: Record<string, any> }).result
+    }
+    const joined = await call('human_inbox_send', { ...askAt('other-box', 'login'), credential_ask: { host: 'other-box', kind: 'login', expiresAt: 6000 } })
+    expect(joined.joinedLetter).toMatchObject({ id: core.letter.id, yours: false, machine: 'other-box' })
+    expect(joined.instruction).toContain('"renewed":{"host":"other-box"}')
+    const mark = (host: string) => call('human_inbox_mark', { id: core.letter.id, renewed: { host } })
+    const first = await mark('other-box')
+    expect(first).toMatchObject({ renewed: 'narrowed' })
+    expect(JSON.stringify(first)).toContain('It still asks for: __local__')
+    expect(await mark('__local__')).toMatchObject({ renewed: 'closed', letter: { archived: true } })
+  })
+
   // 2026-12-01: a check's sign-in ask joined another task's open letter for the same machine; the
   // op answered with that letter as `letterId` and "continue the thread with that letterId", and the
   // caller took the other task's letter for its own.

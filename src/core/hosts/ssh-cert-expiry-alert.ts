@@ -121,6 +121,11 @@ export interface CertExpiryAlertDeps {
    * (host-auth-alert.ts unjoin) is on its own again.
    */
   onLetterClosed?: (letterId: string, opts?: { renewed?: boolean }) => Promise<void>
+  /**
+   * No certificate in use runs out before `expiredBefore`: every open sign-in letter of Walnut's own
+   * drops an older expiry (sign-in-renewed.ts). Once per expiry and server run.
+   */
+  renewed?: (expiredBefore: number) => Promise<unknown>
   /** Explicit opt-out, or an owner's delivered expired sign-in letter. Never an ownership claim. */
   handedOff?: (phase: 'ahead' | 'expired') => Promise<boolean>
   /** An already delivered warning for this exact expiry: adopt its letter, never send a second one. */
@@ -176,6 +181,8 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   const clearTimer = deps.clearTimer ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>))
   let episode: CertExpiryEpisode | null = null
   let retired: string[] = []
+  /** The expiry the open letters were last cleared for (deps.renewed). */
+  let cleared: number | null = null
   let timer: unknown = null
   let stopped = false
   let chain: Promise<unknown> = Promise.resolve()
@@ -347,6 +354,12 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     if (!episode) {
       const soonest = Math.min(...[...expiry.values()].filter(Number.isFinite))
       if (!Number.isFinite(soonest)) { arm(CHECK_EVERY_MS); return }
+      if (soonest !== cleared && soonest > now()) {
+        // Not the letter this expiry closed only: one an earlier expiry opened can still ask for it.
+        await deps.renewed?.(soonest - SAME_CERT_MS).then(() => { cleared = soonest }).catch((err) => {
+          log.session.warn('ssh certificate renewed, but the open sign-in letters could not be cleared', { error: err instanceof Error ? err.message : String(err) })
+        })
+      }
       const time = warningTime(soonest)
       if (!certificateWarningDue(time)) { arm(certificateWarningCheckMs(time, CHECK_EVERY_MS)); return }
       if (now() >= soonest && await handedOff('expired')) { arm(CHECK_EVERY_MS); return }
@@ -555,6 +568,8 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
     archive: async ({ letterId, opKey }) => archiveAlertLetter({ ...(letterId ? { letterId } : {}), opKey }, {
       done: { host: '__local__', kinds: ['ssh-certificate'] }, reason: SSH_CERT_DONE[await walnutLetterLanguage()],
     }).then((r) => r !== 'narrowed' && r !== 'kept'),
+    renewed: async (expiredBefore) => (await import('../human-inbox/sign-in-renewed.js'))
+      .clearRenewedSignIns({ host: '__local__', kinds: ['ssh-certificate'], expiredBefore }),
     joinedLetterOpen: async (letterId) => {
       const l = await getLetter(letterId, { deferBodies: true })
       return !!l && !l.settled && !(l.archived && l.archivedReason)

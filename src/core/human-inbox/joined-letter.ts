@@ -35,6 +35,8 @@ export interface JoinedLetter {
    * session of the same task is `yours` without it.
    */
   answerHere: boolean;
+  /** A sign-in ask: the caller's own machine, by its key in Settings, to report it renewed with (sign-in-renewed.ts). */
+  machine?: string;
 }
 
 /** Proven the same sender: the same task or session, or the same plugin. A caller with no identity never is. */
@@ -55,11 +57,12 @@ export function senderWords(sender: LetterSender): string {
 }
 
 export function joinedLetterOf(kept: Pick<LetterRecord, 'id' | 'sender'>, caller: LetterSender, turnAdded: boolean,
-  why: JoinedLetter['why'] = 'same_sign_in'): JoinedLetter {
+  why: JoinedLetter['why'] = 'same_sign_in', machine?: string): JoinedLetter {
   return {
     id: kept.id, why, yours: sameSender(kept.sender, caller), sentBy: senderWords(kept.sender),
     ...(kept.sender.taskId ? { sentByTaskId: kept.sender.taskId } : {}), turnAdded,
     answerHere: !!caller.sessionId && caller.sessionId !== 'external' && kept.sender.sessionId === caller.sessionId,
+    ...(machine ? { machine } : {}),
   };
 }
 
@@ -78,5 +81,6 @@ export function joinedInstruction(j: JoinedLetter): string {
     + `so your ask joined it. ${added}`
     + `It is not your letter: do not treat ${j.id} as one you sent, and do not reply in it, archive it or settle it as yours. `
     + `The user's answer goes to its sender, not to this session; to know when ${j.why === 'same_matter' ? 'it is over, check the matter' : 'the sign-in is done, check the sign-in'} itself`
-    + (j.sentByTaskId ? ` or ask task ${j.sentByTaskId}.` : '.');
+    + (j.sentByTaskId ? ` or ask task ${j.sentByTaskId}.` : '.')
+    + (j.machine ? ` Once you checked that ${j.machine === '__local__' ? 'its' : `${j.machine}'s`} sign-in was renewed, say so: human_inbox_mark {"id":"${j.id}","renewed":{"host":"${j.machine}"}} (with "valid_until", the new expiry, while the old one is still ahead); the letter closes itself once every machine in it is renewed.` : '');
 }

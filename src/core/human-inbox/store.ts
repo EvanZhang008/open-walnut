@@ -52,7 +52,7 @@ import { signInSubject } from './sign-in-round.js';
 import { credentialAskBeyond, credentialAskWithin, credentialFullNote } from './credential-full.js';
 import { foldKeepOf, readFoldKeep, restoreFold, restoreFolds, writeFoldKeep, type FoldKeep } from './fold-keep.js';
 import { walnutLetterLanguage, type LetterLang } from './walnut-letters/languages.js';
-import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialAskLeft, type CredentialKind, credentialScopes, type CredentialAsk } from './credential-ask.js';
+import { resolveCredentialAsk, findCredentialLetter, storedCredentialAskOf, credentialAskContext, credentialFoldAddsTurn, credentialAfterFold, credentialAskLeft, type CredentialKind, type RenewedSignIn, credentialScopes, type CredentialAsk } from './credential-ask.js';
 import { isSignInAsk, loginCommandWords } from '../sign-in-ask.js';
 import { joinedLetterOf, type JoinedLetter } from './joined-letter.js';
 import { normalizeAskRead, type AskReadMark } from '../org/ask-read-mark.js';
@@ -750,6 +750,42 @@ function retitleSignIn(kept: LetterRecord, lang: LetterLang, nameOf: (host: stri
   return true;
 }
 
+/** How a letter with nothing left to ask closes: archived, or settled with a reason; null: it stays as it is. */
+export type SignInClose = (letter: LetterRecord) => { archive: true } | { settle: string; by?: LetterAnsweredBy } | null;
+
+/**
+ * Take what `done` renewed out of an open letter's sign-in ask (credentialAskLeft), and close the
+ * letter as `close` says when nothing is left: one write, so an ask that joins meanwhile is either in
+ * what is left or finds the letter closed. `kept`: nothing would be left and `close` keeps it (nothing
+ * written); `unchanged`: it asks none of it.
+ */
+export async function narrowSignIn(id: string, done: RenewedSignIn | undefined, close: SignInClose): Promise<'narrowed' | 'unchanged' | 'archived' | 'settled' | 'kept' | 'gone'> {
+  const [lang, nameOf] = await Promise.all([walnutLetterLanguage().catch(() => 'en' as const), machineNames()]);
+  let retitled: LetterRecord | null = null;
+  const did = await withWriteLock(() => withStore((store) => {
+    const kept = store.letters.find((l) => l.id === id);
+    if (!kept || kept.archived || !kept.credentialAsk) return 'gone' as const;
+    const left = credentialAskLeft(kept.credentialAsk, done);
+    if (!left) {
+      const how = close(kept);
+      if (!how) return 'kept' as const;
+      // An answered letter keeps its answer as the record (settleLetter).
+      if ('archive' in how || kept.answered) { setArchivedFlag(kept, true); return 'archived' as const; }
+      settleOne(kept, settleReason(how.settle), how.by);
+      return 'settled' as const;
+    }
+    if (JSON.stringify(credentialScopes(left)) === JSON.stringify(credentialScopes(kept.credentialAsk))) return 'unchanged' as const;
+    kept.credentialAsk = left;
+    if (retitleSignIn(kept, lang, nameOf)) retitled = { ...kept };
+    return 'narrowed' as const;
+  }));
+  if (did === 'archived' || did === 'settled') announceSettled([id]);
+  // Assigned in the locked callback, so read back through a cast (TS keeps its `null` narrowing).
+  const now = retitled as LetterRecord | null;
+  if (now) void mirrorLetterTitle({ letterId: now.id, subject: now.subject, ...(now.origin ? { originKind: now.origin.kind, originName: now.origin.name } : {}) });
+  return did;
+}
+
 /**
  * Close the letter an alert sent or joined once its matter is over (op `opKey`; `letterId` when the
  * alert holds one; `done`: the machine and credential kinds it saw renewed). Every alert closes its
@@ -788,23 +824,10 @@ export async function archiveAlertLetter(
     }
     return 'kept';
   }
-  const left = ask ? credentialAskLeft(ask, opts.done) : undefined;
-  if (left) {
-    const [lang, nameOf] = await Promise.all([walnutLetterLanguage().catch(() => 'en' as const), machineNames()]);
-    let retitled: LetterRecord | null = null;
-    const narrowed = await withWriteLock(() => withStore((store) => {
-      const kept = store.letters.find((l) => l.id === letter.id);
-      if (!kept || kept.archived || !kept.credentialAsk) return 'gone' as const;
-      const now = credentialAskLeft(kept.credentialAsk, opts.done);
-      if (!now) return 'empty' as const;
-      kept.credentialAsk = now;
-      if (retitleSignIn(kept, lang, nameOf)) retitled = { ...kept };
-      return 'narrowed' as const;
-    }));
-    // Assigned in the locked callback, so read back through a cast (TS keeps its `null` narrowing).
-    const now = retitled as LetterRecord | null;
-    if (now) void mirrorLetterTitle({ letterId: now.id, subject: now.subject, ...(now.origin ? { originKind: now.origin.kind, originName: now.origin.name } : {}) });
-    if (narrowed !== 'empty') return narrowed === 'narrowed' ? 'narrowed' : 'none';
+  if (ask) {
+    const did = await narrowSignIn(letter.id, opts.done, (l) => (own && !l.joinedOps?.length ? { archive: true } : { settle: opts.reason }));
+    if (did !== 'gone') return did === 'unchanged' ? 'narrowed' : did;
+    return 'none';
   }
   if ((own && !letter.joinedOps?.length) || letter.answered) {
     await setArchived(letter.id, true);
@@ -987,7 +1010,7 @@ export async function sendLetterOnce(
         }
         noteJoinedOp(kept, opKey);
         first = { ...kept };
-        joined = joinedLetterOf(kept, record.sender, turnAdded);
+        joined = joinedLetterOf(kept, record.sender, turnAdded, 'same_sign_in', credentialAsk?.host);
         return;
       }
       // A letter Walnut writes itself goes into an open letter about the same matter, from any

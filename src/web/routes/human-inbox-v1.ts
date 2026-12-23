@@ -460,9 +460,10 @@ humanInboxV1Router.post('/human-inbox/:id/archive', async (req: Request, res: Re
   })
 })
 
-// POST /api/v1/human-inbox/:id/settle { reason }
+// POST /api/v1/human-inbox/:id/settle { reason } | { renewed: { host, kinds? } }
 // A decision letter nobody needs to answer any more leaves the inbox with its one-line reason
 // (core/human-inbox/store.ts settleLetter). Recorded as the calling task's, like an answer.
+// `renewed` settles one machine's part of a sign-in letter (sign-in-renewed.ts); the last part closes it.
 humanInboxV1Router.post('/human-inbox/:id/settle', async (req: Request, res: Response, next: NextFunction) => {
   await guard(req, res, next, 'POST /human-inbox/:id/settle', async () => {
     const b = body(req)
@@ -476,6 +477,11 @@ humanInboxV1Router.post('/human-inbox/:id/settle', async (req: Request, res: Res
     const { answeredByCaller } = await import('../../core/human-inbox/letter-ops.js')
     const { settleLetter } = await import('../../core/human-inbox/store.js')
     const by = await answeredByCaller(sid)
+    if (b.renewed !== undefined) {
+      const { reportSignInRenewed } = await import('../../core/human-inbox/sign-in-renewed.js')
+      res.json(await reportSignInRenewed(id, b.renewed, by))
+      return
+    }
     res.json({ letter: await settleLetter(id, { reason: typeof b.reason === 'string' ? b.reason : '', ...(by ? { by } : {}) }) })
   })
 })

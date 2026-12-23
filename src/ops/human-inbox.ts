@@ -39,7 +39,7 @@ import { OUTSIDE_DATA_NOTE } from '../core/outside-content.js'
 import { agentReadsFramed } from './outside-api-routes.js'
 import { DEFERRED_READ_BYTES, compactEnvelope, envelope, readLetter, type LetterRow } from './letter-rows.js'
 import { joinedInstruction, type JoinedLetter } from '../core/human-inbox/joined-letter.js'
-import { ALSO_MAX } from '../core/human-inbox/credential-ask.js'
+import { ALSO_MAX, CREDENTIAL_KINDS } from '../core/human-inbox/credential-ask.js'
 
 /** The sender's open decision letter asking the same thing, from the send's answer (duplicate-letter.ts). */
 function openAskOf(body: unknown): { letterId: string; subject: string; sentAt: string; hint: string } | undefined {
@@ -58,6 +58,7 @@ function joinedOf(body: unknown): JoinedLetter | undefined {
     id: j.id, why: 'same_sign_in', yours: j.yours === true, sentBy: String(j.sentBy ?? 'another sender'),
     ...(typeof j.sentByTaskId === 'string' ? { sentByTaskId: j.sentByTaskId } : {}), turnAdded: j.turnAdded === true,
     answerHere: j.answerHere === true,
+    ...(typeof j.machine === 'string' ? { machine: j.machine } : {}),
   }
 }
 
@@ -348,6 +349,15 @@ defineOp({
   tags: { readonly: true, remote: 'allow' },
 })
 
+/** What a `renewed` report did, in words, with what the letter still asks. */
+function renewedWords(id: string, host: string, did: string, still: readonly string[]): string {
+  const rest = still.length ? ` It still asks for: ${still.join('; ')}.` : ''
+  if (did === 'closed') return `Letter ${id} asked for nothing else: it is closed.`
+  if (did === 'narrowed') return `Letter ${id} no longer asks for that part of ${host}'s sign-in; it stays open.${rest}`
+  if (did === 'kept') return `Letter ${id} says more than a sign-in, so it stays open for its sender to close; nothing changed.`
+  return `Nothing changed in letter ${id}: it is closed already, does not ask for ${host}'s sign-in, or names an expiry still ahead (then pass valid_until, the new expiry).${rest}`
+}
+
 defineOp({
   name: 'human_inbox_mark',
   title: 'Mark a letter read, pinned or archived',
@@ -358,6 +368,8 @@ defineOp({
     + '`settled` closes a decision letter nobody needs to answer any more (the thing it asked was done '
     + 'outside Walnut, the blocker cleared, the question is moot): it leaves the inbox with your one-line '
     + 'reason, which the user reads. Settle your own decision letter the moment its ask is moot. '
+    + '`renewed` says the sign-in a letter asks for was renewed on one machine (check it first), whoever '
+    + 'sent the letter: that part leaves it, and a letter only about signing in closes itself once nothing is left. '
     + '`redact_credentials` takes a credential out of a letter written before sending refused them: '
     + 'each line the sync\'s secret scan flags is replaced, so the file syncs again.',
   input: {
@@ -367,20 +379,33 @@ defineOp({
     archived: z.boolean().optional().describe('Archived (true) or back in the inbox (false)'),
     settled: z.string().min(3).max(200).optional().describe(
       'Settle an unanswered decision letter: one line saying why nobody needs to answer it now (e.g. "The agreement was accepted; build 140 uploaded")'),
+    renewed: z.object({
+      host: z.string().min(1).max(200).describe('The machine whose sign-in was renewed, by its key or name in Settings ("__local__" = the machine Walnut\'s own server runs on)'),
+      kinds: z.array(z.enum(CREDENTIAL_KINDS)).min(1).max(CREDENTIAL_KINDS.length).optional().describe('Only these parts of its sign-in; left out: all of it'),
+      valid_until: z.union([z.string().min(1).max(40), z.number().positive()]).optional().describe('When the renewed credential runs out (ISO time or epoch ms); needed while the expiry the letter names is still ahead'),
+    }).optional().describe('A machine of a sign-in letter whose sign-in you checked was renewed'),
     redact_credentials: z.boolean().optional().describe(
       'Take out each line that holds a credential (the sync\'s secret scan), in the body and the thread; the letter stays otherwise as it is'),
   },
-  handler: async ({ id, read, pinned, archived, settled, redact_credentials }, call, caller) => {
+  handler: async ({ id, read, pinned, archived, settled, renewed, redact_credentials }, call, caller) => {
     const framed = agentReadsFramed(caller)
     const sets = ([['read', read], ['pin', pinned], ['archive', archived]] as const).filter(([, v]) => typeof v === 'boolean')
     const reason = typeof settled === 'string' ? settled.trim() : ''
-    if (!sets.length && !reason && redact_credentials !== true) throw badInput('Name at least one of read, pinned, archived, settled, redact_credentials.')
+    if (!sets.length && !reason && !renewed && redact_credentials !== true) throw badInput('Name at least one of read, pinned, archived, settled, renewed, redact_credentials.')
     let letter: unknown
     let redacted: number | undefined
+    let part: string | undefined
+    let stillAsks: string[] = []
     if (redact_credentials === true) {
       const body = await call('POST', `/human-inbox/${encodeURIComponent(String(id))}/redact-credentials`, {}) as { letter?: LetterRow; lines?: number }
       letter = body?.letter ? envelope(body.letter, framed) : letter
       redacted = typeof body?.lines === 'number' ? body.lines : 0
+    }
+    if (renewed) {
+      const body = await call('POST', `/human-inbox/${encodeURIComponent(String(id))}/settle`, { renewed }) as { letter?: LetterRow; renewed?: string; still_asks?: string[] }
+      letter = body?.letter ? envelope(body.letter, framed) : letter
+      part = String(body?.renewed)
+      stillAsks = body?.still_asks ?? []
     }
     if (reason) {
       const body = await call('POST', `/human-inbox/${encodeURIComponent(String(id))}/settle`, { reason }) as { letter?: LetterRow }
@@ -392,11 +417,11 @@ defineOp({
       letter = body?.letter ? envelope(body.letter, framed) : letter
     }
     return withOutcome(
-      { letter, ...(redacted !== undefined ? { redactedLines: redacted } : {}) },
-      redacted === undefined ? `Letter ${id} updated.` : redacted > 0 ? `Letter ${id}: ${redacted} line(s) with a credential taken out.` : `Letter ${id} holds no credential; nothing changed.`,
+      { letter, ...(redacted !== undefined ? { redactedLines: redacted } : {}), ...(part ? { renewed: part, still_asks: stillAsks } : {}) },
+      part ? renewedWords(String(id), String((renewed as { host?: unknown }).host), part, stillAsks) : redacted === undefined ? `Letter ${id} updated.` : redacted > 0 ? `Letter ${id}: ${redacted} line(s) with a credential taken out.` : `Letter ${id} holds no credential; nothing changed.`,
       'human_inbox_list shows the inbox as the user sees it.')
   },
-  answer: { kind: 'receipt', shape: ({ result }) => ({ ...receiptBase(result), ...(objOf(result).letter ? { letter: compactEnvelope(objOf(result).letter) } : {}) }) },
+  answer: { kind: 'receipt', shape: ({ result }) => ({ ...receiptBase(result), ...(objOf(result).renewed ? { renewed: objOf(result).renewed, still_asks: objOf(result).still_asks } : {}), ...(objOf(result).letter ? { letter: compactEnvelope(objOf(result).letter) } : {}) }) },
   routes: [
     { method: 'POST', path: '/human-inbox/:id/redact-credentials' },
     { method: 'POST', path: '/human-inbox/:id/read' },

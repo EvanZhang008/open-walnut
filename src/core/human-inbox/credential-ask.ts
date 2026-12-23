@@ -277,20 +277,27 @@ export function asksMacSignIn(ask: CredentialAsk): boolean {
 }
 
 /**
- * What a letter's ask still asks once `done` is renewed: its machine `host` and, of it, the kinds
- * `kinds` (every kind when absent); with no `done.host`, the letter's own machine. Undefined: nothing
+ * A sign-in seen renewed: the machine (absent: the letter's own), its kinds (absent: every kind), and
+ * with `expiredBefore` only what runs out before that time. An expiry the letter does not know stays
+ * asked then, unless `unknownToo`.
+ */
+export interface RenewedSignIn { host?: string; kinds?: readonly CredentialKind[]; expiredBefore?: number; unknownToo?: boolean }
+
+/**
+ * What a letter's ask still asks once `done` is renewed. Undefined: nothing
  * is left. 2026-12-21 review: a renewal of the Mac's certificate archived a round letter whose other
  * machine still waited, and a letter asking for the Mac's login cookie that the certificate warning
  * had joined.
  */
-export function credentialAskLeft(ask: CredentialAsk, done: { host?: string; kinds?: readonly CredentialKind[] } = {}): CredentialAsk | undefined {
+export function credentialAskLeft(ask: CredentialAsk, done: RenewedSignIn = {}): CredentialAsk | undefined {
   const host = done.host ?? ask.host
+  const renewed = (k: { kind: CredentialKind; expiresAt?: number }) => (!done.kinds || done.kinds.includes(k.kind))
+    && (done.expiredBefore === undefined || (k.expiresAt === undefined ? done.unknownToo === true : k.expiresAt < done.expiredBefore))
   const left: CredentialScope[] = []
   for (const s of credentialScopes(ask)) {
     if (s.host !== host) { left.push(s); continue }
-    if (!done.kinds) continue
     const kinds = [{ kind: s.kind, ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}) }, ...(s.folded ?? [])]
-      .filter((k) => !done.kinds!.includes(k.kind))
+      .filter((k) => !renewed(k))
     if (!kinds.length) continue
     const [first, ...rest] = kinds
     left.push({ host: s.host, kind: first!.kind, ...(first!.expiresAt !== undefined ? { expiresAt: first!.expiresAt } : {}), ...(rest.length ? { folded: rest } : {}) })
