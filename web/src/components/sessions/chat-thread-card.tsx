@@ -45,8 +45,8 @@
  * come when the whole reply finished, in a seat the row kept, so neither its height nor its top moves
  * (chat-thread-card-light.spec.ts measures both).
  *
- * A card whose words a newer write of its thread replaced folds to one grey row once a newer card of the
- * thread with its end line is drawn below it (chat-card-fold.ts, 2026-12-15): the light row's look with
+ * A card folds to one grey row once a newer card of its thread that says the same again is drawn below it
+ * with its end line (chat-card-fold.ts, 2026-12-15 and 2026-12-23): the light row's look with
  * the title, "Updated" and Latest reply, no state head, no Reply, no Acknowledge; a click on the row
  * opens its old words below it, read only, and a second click closes them.
  */
@@ -109,6 +109,8 @@ export interface ChatWordsProps { cwd?: string | undefined; host?: string | unde
 /** The card's own frame: its greyed state is read by the stay's styles and its label's quiet scope. */
 export { CHAT_CARD_ROWS };
 const UNKNOWN_TITLE = 'A thread';
+/** A `kept` card with a newer one below: its line never says the thread's state now. */
+const PAST_LINE = { kind: 'line', words: UPDATED_WORDS, link: 'latest' } as const;
 
 export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
@@ -158,7 +160,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   );
   const key = pressKey(piece.thread, rowAt);
   // The thread's other cards in this chat (chat-card-fold.ts): it takes over the box of an older card with
-  // its very words, and it folds under a newer one when it holds nothing open or that card shows its words.
+  // its very words, and it folds under a newer one that says the same again.
   // What it puts in the store is the standing it draws, read from the cards above it only (no loop).
   const drawn = useContext(DrawnCardsContext);
   const drawnAt = drawnAtOf(rowAt, rowStreaming);
@@ -167,7 +169,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // A light card asks nothing of him: never an Acknowledge, whatever its standing, and greyed. Light from its own
   // end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
   const light = !!t && lightPartOf(piece, words);
-  usePutDrawnCard(drawn, key, t ? { thread: at.id, at: drawnAt, closed: piece.closed, words, standing, light } : null);
+  const question = piece.tag?.state === 'needs' ? piece.tag.ask : undefined;
+  usePutDrawnCard(drawn, key, t ? { thread: at.id, at: drawnAt, closed: piece.closed, words, standing, light, ...(question ? { asks: question } : {}) } : null);
   const answer = standing?.answer ?? null;
   const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
   const press = marks?.press;
@@ -183,7 +186,11 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // answers (its box; a decision or words on no box: the filed reply with these words) its own above the
   // words, as in the list; a light card keeps its part's word.
   const conv = useConversations(light ? undefined : t);
-  const badge = useHeadBadge(fullBadge, useNamedStatus(light ? undefined : headOf, t ? shared : thereShared, now));
+  // With a newer card of its thread below, its head says what it said then, never the thread's state and line
+  // now over older words (2026-12-23: a read answer read "Needs you" once the thread asked him something later).
+  const past = cardsDrawn.newer.some((c) => !c.light);
+  const badgeNow = useHeadBadge(fullBadge, useNamedStatus(light ? undefined : headOf, t ? shared : thereShared, now));
+  const badge = past && !light ? null : badgeNow;
   const said = conv && (answer || conv.of) ? boxStatusOf(conv, answer ? { key: answer.box, text: words, ack: answer.ack } : { key: '', text: words }) : null;
 
   // The card's seen mark (card-seen.ts): by ids, the thread the card names (as the reply named it, so two
@@ -276,7 +283,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
   const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread });
-  // Folded under a newer card of its thread drawn below when it holds nothing open or that card shows its words (chat-card-fold.ts):
+  // Folded under a newer card of its thread drawn below that says the same again (chat-card-fold.ts):
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.
   const cardRef = useRef<HTMLElement>(null);
   const replyStays = useReplyStay(reply.goingAt, cardRef);
@@ -301,7 +308,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const asked = piece.tag && piece.tag.state !== 'needs' ? null : piece.tag && at.id === piece.thread ? { at: turnAt ?? rowAt } : {};
   if (decides && !decided) setDecided(true);
   // Nor under a light row of its thread while it asks, or says what he chose.
-  const folded = cardFolds(foldsUnder({ standing, light, words }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing || (asksIt && (decides || decided)));
+  const folded = cardFolds(foldsUnder({ standing, light, words, ...(question ? { asks: question } : {}) }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing || (asksIt && (decides || decided)));
   const asks = cardAsksOf(folded, decides);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);
@@ -309,7 +316,9 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // Its words count only while drawn: a fold shut draws none, so its head keeps its line (review r1 of 2026-12-19, P2).
   const wordsDrawn = folded && !opened ? null : shown;
   const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null });
-  const ownLine = useHeadLine(headOf, { drawn: headDrawn, desc: headDesc });
+  const lineNow = useHeadLine(headOf, { drawn: headDrawn, desc: headDesc });
+  const lineThen = names && piece.tag?.latest && !sameWords(piece.tag.latest, shown) ? piece.tag.latest : null;
+  const ownLine = past ? lineThen : lineNow;
   // The question its decision box asks right below is not its head's line too.
   const askedBelow = decided && asksIt && sameWords(ownLine, t?.heldAsk?.ask ?? t?.ask);
   const headLine = askedBelow ? null : ownLine;
@@ -332,7 +341,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const away = !t && threads ? awayFootOf({ at: rowAt, streaming: rowStreaming }, { closed: piece.closed }, at) : null;
   // A box press that did not go leaves a line's card its line (review r2 M2: never a white card with
   // only Reply): the failure words stand in the line's own failure slot.
-  const line = decides ? null : away ? AWAY_FOOTS[away] : look?.kind === 'line' && grey?.seat !== 'foot' ? look : null;
+  const quiet = look?.kind === 'line' ? (past && standing?.foot === 'kept' ? PAST_LINE : look) : null;
+  const line = decides ? null : away ? AWAY_FOOTS[away] : grey?.seat !== 'foot' ? quiet : null;
   // A folded row always links to the newest card of its thread; a light row when newer words exist.
   const latest = folded || (light && look?.kind === 'line' && look.link === 'latest') ? { threadId: at.id, onOpen: () => open(at) } : null;
   // The white card's Acknowledge, its box's: only on a card that asks. Its one answer is AI words he has not

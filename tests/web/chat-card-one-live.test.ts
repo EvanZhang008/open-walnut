@@ -3,9 +3,9 @@
  * production: one decision drawn as two white "Needs you" cards, each with Acknowledge (a Stop hook refused
  * the reply, the session wrote it again in the same turn), and two cards of one thread from two replies,
  * the older one not greyed. Each is reproduced here on the rule that draws it (partStandingOf), then put
- * through the owner's rule (2026-12-16): an older card folds only when it holds nothing open for him, or a
- * newer card shows its very words (and takes its box over); an older card with an open box of other words
- * stays a live card with its own keys. A card's Acknowledge reads only what it shows.
+ * through the user's rule (2026-12-23): an older card folds only when a newer card says the same again (its
+ * very words, whose box that card takes over, or its decision asked again); any other older card stays
+ * where it is with its own words and keys. A card's Acknowledge reads only what it shows.
  *
  * The guard walks every way two cards of one thread can be drawn in one chat (each source of a chat card
  * row: a saved row, a streaming row, a rewrite in the same turn, a later turn, a merge, a light row, an
@@ -59,7 +59,7 @@ function thread(messages: Msg[], extra: Record<string, unknown> = {}): OrgThread
 const closed = (words: string) => ({ words, closed: true })
 
 /** A card as the chat draws it before the store: its own standing, its words, light or not. */
-interface Drawn { at: number; own: PartStanding | null; words: string; thread?: string; light?: boolean; done?: boolean }
+interface Drawn { at: number; own: PartStanding | null; words: string; thread?: string; light?: boolean; done?: boolean; asks?: string }
 /** What each card of one chat draws, as chat-thread-card.tsx reads the store: oldest first, each standing from the cards above it. */
 function chat(cards: Drawn[]) {
   const order = cards.map((c, i) => ({ c, i })).sort((a, b) => a.c.at - b.c.at)
@@ -69,15 +69,15 @@ function chat(cards: Drawn[]) {
     const me = { thread: c.thread ?? T_ID, at: c.at }
     const s = liveStandingOf(c.own, c.words, olderCardsOf(put, me))
     standing.set(i, s)
-    put.push({ thread: me.thread, at: c.at, closed: c.done ?? true, words: c.words, standing: s })
+    put.push({ thread: me.thread, at: c.at, closed: c.done ?? true, words: c.words, standing: s, ...(c.asks ? { asks: c.asks } : {}) })
   }
   return cards.map((c, i) => {
     const s = standing.get(i) ?? null
     const newer = newerCardsOf(put, { thread: c.thread ?? T_ID, at: c.at })
-    const folded = cardFolds(foldsUnder({ standing: s, light: !!c.light, words: c.words }, newer), false, false)
+    const folded = cardFolds(foldsUnder({ standing: s, light: !!c.light, words: c.words, ...(c.asks ? { asks: c.asks } : {}) }, newer), false, false)
     const asks = cardAsksOf(folded)
     const finished = c.done ?? true
-    return { folded, standing: s, keys: finished && (asks.reply || asks.ack), open: holdsOpen(s, !!c.light), newer, words: c.words, light: !!c.light }
+    return { folded, standing: s, keys: finished && (asks.reply || asks.ack), open: holdsOpen(s, !!c.light), newer, words: c.words, light: !!c.light, asks: c.asks }
   })
 }
 
@@ -165,10 +165,10 @@ describe('2: two cards of one thread from two replies, the older not greyed (QA 
     expect(b!.standing).toBe(newer)
   })
 
-  it('the older box replaced or read: it holds nothing open, so it folds', () => {
+  it('the older box replaced or read, the newer card with other words: it stays where it is (2026-12-23)', () => {
     for (const foot of ['replaced', 'read', 'updated', 'kept', 'missing'] as PartFoot[]) {
       const [a] = chat([{ at: 1, own: { answer: null, foot }, words: WORDS }, { at: 2, own: { answer: { box: 'b', ack: { id: 'b', at: at(1) } }, foot: 'ack' }, words: OTHER_WORDS }])
-      expect(a!.folded, foot).toBe(true)
+      expect(a!.folded, foot).toBe(false)
     }
   })
 })
@@ -187,6 +187,8 @@ describe('guard: in one chat, a decision is asked once and words he has not seen
     'a newer reply streamed, its end line come': (o, n) => [{ at: T0, own: st(o), words: WORDS }, { at: Number.POSITIVE_INFINITY, own: st(n), words: WORDS }],
     'a thread merged into this one since (its card follows it)': (o, n) => [{ at: T0, own: st(o, 'b1'), words: WORDS }, { at: T1, own: st(n, 'b2'), words: OTHER_WORDS }],
     'a light row then a full card': (o, n) => [{ at: T0, own: st(o), words: 'Working on it.', light: true }, { at: T1, own: st(n), words: WORDS }],
+    'one question asked twice in other words': (o, n) => [{ at: T0, own: st(o, 'b1'), words: WORDS, asks: 'Water it?' }, { at: T1, own: st(n, 'b2'), words: OTHER_WORDS, asks: 'Water it?' }],
+    'two questions on one thread': (o, n) => [{ at: T0, own: st(o, 'b1'), words: WORDS, asks: 'Water it?' }, { at: T1, own: st(n, 'b2'), words: OTHER_WORDS, asks: 'Which hose?' }],
     'three writes of one decision': (o, n) => [{ at: T0, own: st(o), words: WORDS }, { at: T0 + 5_000, own: st(o), words: WORDS }, { at: T1, own: st(n), words: WORDS }],
   }
   for (const [source, make] of Object.entries(SOURCES)) {
@@ -199,10 +201,8 @@ describe('guard: in one chat, a decision is asked once and words he has not seen
         const said = keyed.map((c) => c.words.replace(/\s+/g, ' ').trim())
         expect(new Set(said).size, why).toBe(said.length)
         for (const c of cards) {
-          // A folded card holds nothing open for him, or a newer card shows its very words.
-          if (c.folded) expect(!c.open || c.newer.some((n) => sameWords(n.words, c.words)), why).toBe(true)
-          // Words he has not seen keep their keys: an open box no newer card shows is on a live card.
-          if (c.open && !c.newer.some((n) => sameWords(n.words, c.words))) expect(c.folded, why).toBe(false)
+          // A card folds exactly when a newer card says it again: its very words, or its question once he read it.
+          expect(c.folded, why).toBe(c.newer.some((n) => sameWords(n.words, c.words) || (!c.open && sameWords(n.asks, c.asks))))
         }
         // The newest finished card is live.
         const last = cards.filter((_, i) => make(a, b)[i]!.done !== false).at(-1)!
@@ -276,8 +276,8 @@ describe('3: his Acknowledge\'s Undo, on a reload or not, only for a press on th
   })
 
   it('an older card he pressed, a newer card of its thread below: whole with its Undo while in reach, on a reload or not; folded after it (chat-thread-card-foot.spec.ts)', () => {
-    // His press read its box, so it holds nothing open: by the fold rule alone it would fold at once and lose its Undo.
-    const newer: DrawnCard[] = [{ thread: T_ID, at: NOW - 30_000, closed: true, words: OTHER_WORDS, standing: { answer: null, foot: 'missing' } }]
+    // The newer card says the same again: by the fold rule alone the older would fold at once and lose its Undo.
+    const newer: DrawnCard[] = [{ thread: T_ID, at: NOW - 30_000, closed: true, words: WORDS, standing: { answer: null, foot: 'missing' } }]
     const under = foldsUnder({ standing: readByPress, light: false, words: WORDS }, newer)
     expect(under).toBe(true)
     const press = { ack: { id: 'description', at: at(30) }, undoAt: PRESSED_AT }

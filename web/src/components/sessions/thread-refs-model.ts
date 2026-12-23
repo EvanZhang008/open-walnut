@@ -8,7 +8,7 @@
 import { THREAD_ID_SRC } from '../../../../src/lib/thread-id-shape';
 import type { OrgThread } from '@/api/org-threads';
 
-/** A reply naming at most this many threads of other tasks opens their cards; more are one row each. */
+/** A reply naming at most this many threads of other tasks opens the cards of those it wrote a line for; more, or a thread only mentioned, are one row each. */
 export const OPEN_AT_MOST = 2;
 /** Of a reply naming many, this many rows are drawn; the rest wait behind one "N more threads" row. */
 export const LIST_AT_MOST = 5;

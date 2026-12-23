@@ -92,7 +92,7 @@
 .chat-thread-card-seat-word { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; box-sizing: border-box; padding: 2px 10px; font-size: var(--font-size-sm); font-weight: 500; line-height: 16px; white-space: nowrap; }
 /* A light card nothing of his greyed: one quiet word at its row's end (chat-thread-card-grey.ts NOTHING_WORD). */
 .chat-thread-card-light-seen { flex: none; color: var(--fg-muted); white-space: nowrap; }
-/* A card a newer card of its thread replaced, folded (components/sessions/chat-card-fold.ts,
+/* A card whose words a newer card of its thread says again, folded (components/sessions/chat-card-fold.ts,
    [data-folded]): the light card's row and its rules above, greyed; a click anywhere on the row opens its
    old words below it, as its "Updated" disclosure does (controls/Disclosure.tsx). */
 .chat-thread-card-fold-row { cursor: pointer; }

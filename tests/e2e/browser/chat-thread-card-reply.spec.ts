@@ -11,8 +11,8 @@
  * card again, his words under it.
  * His Reply greys the card in place once the server took it (2026-12-14, chat-thread-card-grey.ts): the
  * list's word, its Acknowledge gone, its top where it was, a second Reply from the greyed card sent as
- * the first; the answer is a new card at full strength and the old one, nothing open on it any more, folds
- * to the grey row under it (chat-card-fold.ts foldsUnder), his words there once opened; a refused send
+ * the first; the answer is a new card at full strength and the old one stays greyed above it with its words
+ * and his (chat-card-fold.ts foldsUnder: only a duplicate folds, 2026-12-23); a refused send
  * greys nothing. Stills at 1280 px: before the Reply, greyed after it, after the answer, the refused send.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
@@ -33,7 +33,6 @@ import { sayDirective } from './card-stream-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { THREAD_BOX_CAP } from '../../../src/core/org/box-ref'
 import { REPLY_WORDS, WAITING_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
-import { UPDATED_WORDS } from '../../../web/src/components/sessions/chat-thread-card-model'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -625,7 +624,7 @@ for (const where of ['mid-history', 'live end', 'bottom edge', 'tall card'] as c
 }
 
 // Last, so a session that never answers costs no other walk its verdict (serial mode skips what follows a failure).
-test('the answer to his Reply arrives: the wait line goes, his words stay, the card he replied on folds greyed under the answer; the answer is a new card at full strength', async ({ page, request }) => {
+test('the answer to his Reply arrives: the wait line goes, his words stay, the card he replied on stays greyed above the answer with its words; the answer is a new card at full strength', async ({ page, request }) => {
   expect(held.gate, 'the 1280 walk sent the drip Reply').not.toBe('')
   GATES.open(held.gate)
   if (held.seed) GATES.open(held.seed)
@@ -646,18 +645,13 @@ test('the answer to his Reply arrives: the wait line goes, his words stay, the c
   const first = cards.first()
   const sent = first.getByTestId('chat-thread-card-sent')
   // The card he replied on holds nothing open for him now, and the answer's card of the thread is drawn
-  // below: it folds to the grey row (chat-card-fold.ts foldsUnder), "Updated", with no key; opened, its
-  // old words and his words sent from it, read only.
-  await expect(first).toHaveAttribute('data-folded', 'shut', { timeout: 30_000 })
-  await expect(first.getByTestId('chat-thread-card-fold-key')).toHaveText(UPDATED_WORDS)
-  for (const asks of ['chat-thread-card-ack', 'chat-thread-card-reply']) await expect(first.getByTestId(asks), asks).toHaveCount(0)
-  await first.getByTestId('chat-thread-card-fold-key').click()
-  await expect(first).toHaveAttribute('data-folded', 'open')
+  // below with other words: it keeps its own, and his words sent from it (chat-card-fold.ts foldsUnder).
+  await expect(cards).toHaveCount(2, { timeout: 30_000 })
+  await expect(first).not.toHaveAttribute('data-folded', /.+/)
   await expect(sent.getByTestId('org-thread-bubble').first()).toContainText('CR_REPLY', { timeout: 30_000 })
   await expect(sent.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
   // The card he replied on stays greyed; the answer is the thread's new card, at full strength.
   await expect(first).toHaveAttribute('data-ack-stay-box', '')
-  await expect(cards).toHaveCount(2, { timeout: 30_000 })
   const last = cards.last()
   await expect(last).toHaveAttribute('data-foot', /.+/, { timeout: 30_000 })
   await expect(last).not.toHaveAttribute('data-ack-stay-box', '')

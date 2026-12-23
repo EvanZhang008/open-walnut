@@ -10,7 +10,8 @@
  *    the server's accept (the Reply row leaves at the Enter, its words drawn under the card once);
  *  - when the answer arrives (a new card of the thread under the chat's later turns), the old card and
  *    the card under it do not move (within 2 px);
- *  - his next press outside the old card ends its stay, and then it folds under the answer's card;
+ *  - his next press outside the old card moves nothing either: the answer says something else, so the old
+ *    card keeps its words (chat-card-fold.ts, 2026-12-23);
  *  - a send the page refuses turns the card white again with its Acknowledge, his words back in the field.
  *
  * Stills (at most 1280 px wide) go to GREY_NOW_SHOTS (default test-results/chat-card-grey-now-shots/).
@@ -337,11 +338,12 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   expect(moved.nextSpread, 'nor the card under it').toBeLessThanOrEqual(2)
   // No foot line that takes room and says nothing.
   for (const l of foot.lines) expect(l.h === 0 || l.text.length > 0, `${l.cls}: an empty foot line`).toBe(true)
-  // His next press outside the card ends its stay: then it folds under the answer's card, as any older
-  // card of a thread folds (one live card per thread; chat-card-fold.ts useReplyStay).
+  // His next press outside the card: the answer's card says something else, so the old one keeps its
+  // words, greyed (2026-12-23; only a duplicate folds: chat-card-fold.ts foldsUnder).
   await hist.getByText('GN_AFTER answer 0', { exact: false }).first().click()
-  await expect(drip).toHaveAttribute('data-folded', 'shut', { timeout: 10_000 })
-  for (const asks of ['chat-thread-card-ack', 'chat-thread-card-reply']) await expect(drip.getByTestId(asks), asks).toHaveCount(0)
+  await page.waitForTimeout(500) // a real pause: nothing should happen
+  await expect(drip).not.toHaveAttribute('data-folded', /.+/)
+  await expect(drip).toHaveAttribute('data-ack-stay-box', '')
   await expect(hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${T.drip}"]`).last()).not.toHaveAttribute('data-folded', /.+/)
   expect(errors).toEqual([])
   endWithoutConclusion(test, reasons)

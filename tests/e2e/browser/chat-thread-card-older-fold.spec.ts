@@ -50,7 +50,7 @@ const NEW_AT = after(OLD_AT, 108_000)
 const ASK = `CG_ASK should the new bed get a drip line? ${STAMP}`
 const OLD = 'CG_OLD Decide: drip line or hand watering for the new raised bed. I suggest the drip line: the bed is far from the tap and the summer is long. The timer costs little and the hose is already cut to length.'
 const NEW = 'CG_NEW Decide: drip line or hand watering for the new raised bed. I suggest the drip line once the pressure valve arrives: without it the line bursts at the far end. The valve comes on Thursday.'
-const END = `<walnut-card thread="${T_ID}" state="needs" latest="Drip line or hand watering"/>`
+const END = `<walnut-card thread="${T_ID}" state="needs" ask="Drip line or hand watering?" options="Drip line; Hand watering" kind="user_own" why="it is his garden" latest="Drip line or hand watering"/>`
 const written = (words: string) => [cardOpenLine(T_ID), words, END].join('\n')
 const replyRow = (words: string, timestamp: string, msgId: string) => ({ role: 'assistant', text: words, hidden: `${cardOpenLine(T_ID)}\n${END}`, timestamp, msgId })
 const ROWS = [

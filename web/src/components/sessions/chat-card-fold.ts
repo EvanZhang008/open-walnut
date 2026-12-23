@@ -1,6 +1,6 @@
 /**
- * In one chat, an older card of a thread folds under a newer card of the same thread drawn below it, when
- * it holds nothing open for him or a newer card shows its very words (experiment threads_chat_cards;
+ * In one chat, an older card of a thread folds under a newer card of the same thread drawn below it when
+ * the newer one says the same again (experiment threads_chat_cards;
  * chat-thread-card.tsx). 2026-12-14/15, the user, paraphrased: why is the same card there twice. A session
  * wrote one decision's summary twice (in two turns, or again in the same turn after a Stop hook refused its
  * first reply); the chat drew a whole card at each, both headed "Needs you", both with Reply and
@@ -10,14 +10,15 @@
  * Acknowledge. A click on the row opens its old words below it, read only and greyed; a second click
  * closes them.
  *
- * The owner's rule (2026-12-16): an older card folds only when (a) it holds nothing open for him (no box
- * he has not read: its standing is not `ack`, or it is a light row, which asks nothing), or (b) its open
- * box has the very same words as a newer card's: a true duplicate, and the newer card takes that box over
- * (liveStandingOf; the store filed the reply once, at the first row's time, so the rewrite's row reads it
- * as filed before it). An older card with an open box of other words stays a live card with its own keys:
- * he has not seen those words, and a decision is still asked once, on the card that shows it. A card's
- * Acknowledge reads only what that card shows (its own box, or the identical one it took over), never a
- * folded card's box.
+ * The user's rule (2026-12-23): an older card folds only as a duplicate; a new reply on the same thread
+ * never folds the one before it, read or not (he looked back at what he had asked, and the answer under it
+ * was one grey row since a later update of the thread landed). A duplicate is (a) a card whose very words a
+ * newer card shows: the newer one takes its open box over (liveStandingOf; the store filed the reply once,
+ * at the first row's time, so the rewrite's row reads it as filed before it); or (b) the same question asked
+ * again in a newer card, once the older holds nothing open for him (no box he has not read: its standing is not
+ * `ack`). Every other older card stays where it is with its own words and keys, grey once he read it. A
+ * card's Acknowledge reads only what that card shows (its own box, or the identical one it took over),
+ * never a folded card's box.
  *
  * "A newer card drawn below" is read from the cards the chat draws (DrawnCards, one store per chat history),
  * never from the rows that wrote the thread (cardTimesOf counts a turn that wrote it with no card), and
@@ -37,7 +38,7 @@ import type { PartStanding } from './chat-thread-card-model';
  * still streaming is the chat's newest), whether its end line came, its words as drawn, and its standing
  * on the thread as it draws it (after any take-over, liveStandingOf; null: none yet).
  */
-export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean }
+export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean; /** The question its part asks him to decide (its end line's `ask`). */ asks?: string }
 
 /** The time a card's row stands at among the chat's cards: a row still streaming is below every saved one. Pure. */
 export function drawnAtOf(rowAt: string, streaming: boolean): number {
@@ -75,13 +76,14 @@ export function holdsOpen(standing: PartStanding | null | undefined, light: bool
 }
 
 /**
- * Whether a card folds under a newer card of its thread drawn below (`newer`): it holds nothing open for
- * him, or one of them shows its very words (that card took its box over). The owner's rule (2026-12-16). Pure.
+ * Whether a card folds under a newer card of its thread drawn below (`newer`): only as a duplicate, never
+ * for being older. One of them shows its very words (that card took its box over), or it asks a decision a
+ * newer one asks again in the same words (`asks`) and holds nothing open for him: another question on the
+ * thread is no duplicate. The user's rule (2026-12-23). Pure.
  */
-export function foldsUnder(own: { standing: PartStanding | null | undefined; light: boolean; words: string }, newer: readonly DrawnCard[]): boolean {
-  if (!newer.length) return false;
-  if (!holdsOpen(own.standing, own.light)) return true;
-  return newer.some((n) => sameWords(n.words, own.words));
+export function foldsUnder(own: { standing: PartStanding | null | undefined; light: boolean; words: string; asks?: string }, newer: readonly DrawnCard[]): boolean {
+  if (newer.some((n) => sameWords(n.words, own.words))) return true;
+  return !holdsOpen(own.standing, own.light) && newer.some((n) => sameWords(n.asks, own.asks));
 }
 
 /**
@@ -101,7 +103,7 @@ export function pressHolds(press: { undoAt?: string } | undefined, undo: object 
  * whether his next press outside the card ended it. The owner's rule (2026-12-18): a press never moves
  * anything, so a card he replied on keeps its place and its whole greyed look, "Replied" showing, while
  * the answer's card of its thread lands below; only his next press or key outside the card ends the stay,
- * as in the Threads list, and then it folds as an older card folds. Nothing of it is stored: a reload
+ * as in the Threads list, and then it folds if the answer's card says the same again (foldsUnder). Nothing of it is stored: a reload
  * draws the card as any older card (chat-thread-card-grey-now.spec.ts; chat-thread-card-reply.spec.ts).
  */
 export interface ReplyStay { from: string | null; over: boolean }
@@ -175,7 +177,7 @@ export function cardAsksOf(folded: boolean, decides = false): CardAsks {
 function sigOf(c: DrawnCard): string {
   const s = c.standing;
   const a = s?.answer;
-  return [c.thread, c.at, c.closed, !!c.light, flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
+  return [c.thread, c.at, c.closed, !!c.light, flat(c.asks), flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
 }
 
 /**
@@ -268,11 +270,12 @@ export function usePutDrawnCard(store: DrawnCards | null, key: string, card: Dra
   const words = card?.words;
   const standing = card?.standing;
   const light = !!card?.light;
+  const asks = card?.asks;
   useLayoutEffect(() => {
     if (!store) return undefined;
-    store.set(key, thread ? { thread, at, closed, words, standing, light } : null);
+    store.set(key, thread ? { thread, at, closed, words, standing, light, ...(asks ? { asks } : {}) } : null);
     return undefined;
-  }, [store, key, thread, at, closed, words, standing, light]);
+  }, [store, key, thread, at, closed, words, standing, light, asks]);
   useLayoutEffect(() => () => { store?.set(key, null); }, [store, key]);
 }
 

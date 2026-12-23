@@ -1,8 +1,8 @@
 /**
- * An older chat card of a thread folds to one grey row once a newer card of the thread is drawn below it
- * with its end line, whatever its standing (web/src/components/sessions/chat-card-fold.ts; 2026-12-15, the
+ * An older chat card of a thread folds to one grey row once a newer card of the thread that says the same
+ * again is drawn below it with its end line (web/src/components/sessions/chat-card-fold.ts; 2026-12-15, the
  * user, paraphrased: why is the same card there twice; he answered on the older of two whole cards of one
- * decision). Only the newest card of a thread asks him anything. A guard fails
+ * decision). A new reply that says something else folds nothing (2026-12-23). A guard fails
  * when a card that is not its thread's newest would draw a state head, a Reply or an Acknowledge; the
  * hook is mounted for real (linkedom and the web app's own React), so the order cards register in, a
  * newer card still streaming and one leaving are read as the chat reads them. Invented garden data.
@@ -14,8 +14,8 @@ import { parseHTML } from 'linkedom'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
-import { cardAsksOf, cardFolds, drawnAtOf, drawnCardsStore, newerCardDrawn, useNewerCardDrawn, type DrawnCard, type DrawnCards } from '../../web/src/components/sessions/chat-card-fold'
-import { UPDATED_WORDS } from '../../web/src/components/sessions/chat-thread-card-model'
+import { foldsUnder, cardAsksOf, cardFolds, drawnAtOf, drawnCardsStore, newerCardDrawn, useNewerCardDrawn, type DrawnCard, type DrawnCards } from '../../web/src/components/sessions/chat-card-fold'
+import { UPDATED_WORDS, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
 
 const { LightRowTail } = await import('../../web/src/components/sessions/chat-thread-card-light')
 
@@ -26,7 +26,7 @@ const HEDGE = 'th-00000000fd02'
 const T0 = Date.parse('2026-12-15T19:10:36.000Z')
 const T1 = Date.parse('2026-12-15T19:12:24.000Z')
 
-describe('a card folds under a newer card of its thread (the owner\'s rule, 2026-12-16)', () => {
+describe('a card folds under a newer card of its thread', () => {
   it('folds only with a newer card drawn, no Reply row of his open on it and no press of his holding it', () => {
     expect(cardFolds(false, false, false), 'nothing newer').toBe(false)
     expect(cardFolds(true, true, false), 'his Reply row open').toBe(false)
@@ -36,8 +36,32 @@ describe('a card folds under a newer card of its thread (the owner\'s rule, 2026
 
   it('the card folds through foldsUnder alone, with the standing it draws (2026-12-16: two white cards of one decision, both `ack`)', () => {
     const src = read('chat-thread-card.tsx')
-    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\) \|\| replyStays \|\| writing \|\| \(asksIt && \(decides \|\| decided\)\)\);/)
+    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words, \.\.\.\(question \? \{ asks: question \} : \{\}\) \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\) \|\| replyStays \|\| writing \|\| \(asksIt && \(decides \|\| decided\)\)\);/)
     expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
+  })
+})
+
+describe('an older card folds only as a duplicate (the user\'s rule, 2026-12-23: he looked back at his question and its answer was gone)', () => {
+  const FIRST = 'The bed was watered twice.'
+  const FEET: PartFoot[] = ['ack', 'read', 'replaced', 'updated', 'kept', 'missing']
+  const newer = (words: string, more: Partial<DrawnCard> = {}): DrawnCard => ({ thread: BED, at: T1, closed: true, words, ...more })
+  const folds = (foot: PartFoot, below: DrawnCard[], more: { asks?: string; light?: boolean } = {}) =>
+    foldsUnder({ standing: { answer: null, foot }, light: false, words: FIRST, ...more }, below)
+
+  it('a new reply on the thread never folds it, read or not, a one-line progress card neither', () => {
+    for (const foot of FEET) for (const light of [false, true]) {
+      expect(folds(foot, [newer('One timer is off now.')], { light }), `${foot} ${light}`).toBe(false)
+      expect(folds(foot, [newer('One timer is off now.', { asks: 'Which timer goes?' })], { light }), `${foot} ${light}: a decision below`).toBe(false)
+    }
+  })
+
+  it('the same words again fold it, and the same question asked again once he read or answered the first; another question never does', () => {
+    for (const foot of FEET) expect(folds(foot, [newer(`${FIRST} `)]), foot).toBe(true)
+    for (const foot of FEET) {
+      expect(folds(foot, [newer('Asked again with the price.', { asks: 'Which  timer goes?' })], { asks: 'Which timer goes?' }), foot).toBe(foot !== 'ack')
+      expect(folds(foot, [newer('Where does the timer hang?', { asks: 'Where does the timer hang?' })], { asks: 'Which timer goes?' }), `${foot}: another question`).toBe(false)
+    }
+    expect(folds('read', [newer('One timer is off now.')], { asks: 'Which timer goes?' }), 'answered below, not asked again').toBe(false)
   })
 })
 

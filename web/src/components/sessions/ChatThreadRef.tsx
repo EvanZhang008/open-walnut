@@ -36,7 +36,7 @@ export function ChatThreadRef({ chat, at, rowKey, rowMs, opensByItself, focus }:
   /** The reply row: its own key and time (ms). */
   rowKey: string;
   rowMs: number;
-  /** The reply names few enough threads for their cards to open by themselves. */
+  /** The reply wrote a line for this thread, and names few enough for their cards to open by themselves. */
   opensByItself: boolean;
   /** A click on its id asked for it: opened whole and brought into view, once per `n`. */
   focus: { id: string; n: number } | null;
@@ -59,7 +59,8 @@ export function ChatThreadRef({ chat, at, rowKey, rowMs, opensByItself, focus }:
   useEffect(() => { if (missing) relookThreadRef(chat, at.asked); }, [missing, chat, at.asked]);
 
   // Every row of the commit is noted before any row asks (layout effects first), so the newest is known.
-  useLayoutEffect(() => putRefRow(chat, id, rowKey, rowMs), [chat, id, rowKey, rowMs]);
+  // Only a row that may open: a later mention of the thread never keeps its card shut.
+  useLayoutEffect(() => (opensByItself ? putRefRow(chat, id, rowKey, rowMs) : undefined), [opensByItself, chat, id, rowKey, rowMs]);
   const [newest, setNewest] = useState(false);
   useEffect(() => { if (opensByItself && isNewestRefRow(chat, id, rowMs)) setNewest(true); }, [opensByItself, chat, id, rowMs]);
   // His own choice on this row wins over how it opens by itself.

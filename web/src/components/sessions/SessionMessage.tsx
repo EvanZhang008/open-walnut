@@ -1646,7 +1646,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   const cardPieces = useChatCardPieces(message, written, bodyText, plainReply && !laterPart);
   const cardIds = useCardThreadIds(cardPieces, rowThreadsOf(message));
   // Threads of other tasks the reply names, as reference cards under it; a thread link opens here (experiment threads_ref_cards).
-  const refs = useChatThreadRefs({ role, text: bodyText, streaming: message.rawText !== undefined, lineThreads: useMemo(() => [lineThread, ...(wroteLines ?? [])].filter((t) => !!t), [lineThread, wroteLines]), cardIds, rowId: message.msgId ?? message.walnutMessageId, rowAt: timestamp, sessionId, contentRef });
+  const refs = useChatThreadRefs({ role, text: bodyText, streaming: message.rawText !== undefined, lineThreads: useMemo(() => [message.thread ?? replyThread, ...(message.wrote ?? [])].filter((t) => !!t), [message.thread, message.wrote, replyThread]), cardIds, rowId: message.msgId ?? message.walnutMessageId, rowAt: timestamp, sessionId, contentRef });
   // Every hidden line not drawn in place goes after the words, once: the row is no plain reply
   // (a suggest card, a search answer, no words at all), no written reply places it yet, or a later
   // message's card lines joined the row since it was read. Walnut's own lines among them go into the

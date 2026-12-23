@@ -10,8 +10,8 @@
  *  - Seed tray (read): an answer he read already: greyed "Read", no key.
  *  - Rain barrel (replaced, a later card of it below): a newer update replaced the part 20 seconds later
  *    (the older words kept as the earlier note behind Earlier) and the later reply's card of the same
- *    thread is drawn below, so it folds to one grey row that asks nothing (chat-card-fold.ts):
- *    "Updated", and Latest reply, which goes to that later card.
+ *    thread is drawn below; its words differ, so it stays whole (chat-card-fold.ts, 2026-12-23):
+ *    "Updated · Latest reply", which goes to that later card.
  *  - Grape vine (replaced, no later card of it in this chat): the same newer update, its card whole:
  *    "Updated · Latest reply", which opens the thread.
  *  - Pond (updated): no box holds the words, a newer summary does, and no later card of it is in this
@@ -204,13 +204,12 @@ async function quietFootsShown(hist: Locator): Promise<void> {
   await expect(vine).toHaveAttribute('data-foot', 'replaced', { timeout: 30_000 })
   await expect(vine).not.toHaveAttribute('data-ack-stay-box', '')
   await expect(lineOf(vine)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
-  // The rain barrel's replaced card, a later card of its thread drawn below: one grey row that asks nothing (chat-card-fold.ts).
+  // The rain barrel's replaced card, a later card of its thread with other words drawn below: whole, its words where he read them (chat-card-fold.ts).
   await expect(rain).toHaveAttribute('data-foot', 'replaced')
-  await expect(rain).toHaveAttribute('data-folded', 'shut')
-  await expect(rain).toHaveAttribute('data-ack-stay-box', '')
-  await expect(rain.getByTestId('chat-thread-card-fold-key')).toHaveText(UPDATED_WORDS)
-  await expect(rain.getByTestId('chat-thread-card-line-link')).toHaveText(LATEST_WORDS)
-  for (const asks of ['org-thread-state', 'chat-thread-card-ack', 'chat-thread-card-reply']) await expect(rain.getByTestId(asks), asks).toHaveCount(0)
+  await expect(rain).not.toHaveAttribute('data-folded', /.+/)
+  await expect(rain).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(rain.getByTestId('chat-thread-card-words')).toContainText('CF_RAIN ')
+  await expect(lineOf(rain)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
   await expect(pond).toHaveAttribute('data-foot', 'updated')
   await expect(lineOf(pond)).toHaveText(`${UPDATED_WORDS} · ${LATEST_WORDS}`)
   await expect(compost).toHaveAttribute('data-foot', 'kept')

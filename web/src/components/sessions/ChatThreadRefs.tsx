@@ -2,7 +2,9 @@
  * The reference cards under one chat row (experiment threads_ref_cards; 2026-12-16, the user: a
  * reply that answers on another task's card shows that card in the chat as a reference; 2026-12-22: a
  * click on a thread in a leader's chat opens it there, not in the subtask). A reply's thread ids, and
- * its thread lines, that name a thread of another task are drawn under it (ChatThreadRef.tsx); a
+ * its thread lines, that name a thread of another task are drawn under it (ChatThreadRef.tsx): one row
+ * each, and the whole card only for a thread the reply wrote a line for (2026-12-23, the user,
+ * paraphrased: a Source line named a thread and its whole decision card stood in his chat); a
  * click on any thread link in the row opens that thread here. Off, or in a chat whose host gives no
  * card (its task keeps no Threads), this draws nothing and takes no click.
  */
@@ -72,6 +74,8 @@ export function useChatThreadRefs(p: {
     };
   }, [chat, ids, named, picked, p.cardIds, stamp]); // eslint-disable-line react-hooks/exhaustive-deps -- the stamp is the store's change
 
+  // By the id a merged thread has now too: the words and the line may name it by two ids.
+  const lined = useMemo(() => new Set((lineKey ? lineKey.split(' ') : []).flatMap((id) => [id, ...(chat ? [threadRefOf(chat, id)?.thread_id ?? id] : [])])), [lineKey, chat, stamp]); // eslint-disable-line react-hooks/exhaustive-deps -- the stamp is the store's change
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const open = useLeanCallback((threadId: string, anchor?: HTMLElement) => {
     if (!chat) return;
@@ -115,7 +119,7 @@ export function useChatThreadRefs(p: {
   const rowMs = Date.parse(p.rowAt ?? '') || 0;
   const list = !chat || !refs.length ? null : (
     <div className="chat-thread-refs" data-testid="chat-thread-refs">
-      {shown.map((r) => <ChatThreadRef key={r.id} chat={chat} at={r} rowKey={rowKey} rowMs={rowMs} opensByItself={!r.clicked && autoRefs.length <= OPEN_AT_MOST} focus={focus} />)}
+      {shown.map((r) => <ChatThreadRef key={r.id} chat={chat} at={r} rowKey={rowKey} rowMs={rowMs} opensByItself={!r.clicked && autoRefs.length <= OPEN_AT_MOST && (lined.has(r.asked) || lined.has(r.id))} focus={focus} />)}
       {many && (
         <span className="chat-thread-refs-more">
           <DisclosureButton expanded={showAll} inline data-testid="chat-thread-refs-more" onClick={() => setShowAll(!showAll)}>

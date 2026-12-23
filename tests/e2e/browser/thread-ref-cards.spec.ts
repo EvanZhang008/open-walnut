@@ -52,13 +52,14 @@ const OLDER = `REF_OLDER I handed it to the subtask; it answers on card ${A}.`
 const NEWER = `REF_NEWER The subtask answered on card ${A} ([open the card](thread:${A})), and it asks about the seeds on ${B}.\n\nNothing else changed.`
 const DECIDES = `REF_DECIDES It waits on you: ${C}.`
 
+// A and C: the reply wrote a line for them, so their cards open; B is only mentioned (as in a Source line): one row.
 const rows = [
   { role: 'user', text: 'REF_ASK1 Can you review the bed plan?', timestamp: at(50), msgId: 'ref-u1' },
   { role: 'assistant', text: OLDER, timestamp: at(49), msgId: 'ref-a1' },
   { role: 'user', text: 'REF_ASK2 What did the review find?', timestamp: at(30), msgId: 'ref-u2' },
-  { role: 'assistant', text: NEWER, timestamp: at(20), msgId: 'ref-a2' },
+  { role: 'assistant', text: NEWER, timestamp: at(20), msgId: 'ref-a2', get wrote() { return [{ id: A, node: ids.child }] } },
   { role: 'user', text: 'REF_ASK3 Anything for me?', timestamp: at(12), msgId: 'ref-u3' },
-  { role: 'assistant', text: DECIDES, timestamp: at(10), msgId: 'ref-a3' },
+  { role: 'assistant', text: DECIDES, timestamp: at(10), msgId: 'ref-a3', get wrote() { return [{ id: C, node: ids.child }] } },
 ]
 
 test.describe.configure({ mode: 'default' })
@@ -158,8 +159,12 @@ test('a written reply shows the subtask thread as its card, and every act on it 
   await expect(card).toContainText(`Bed plan review ${STAMP}`)
   await expect(card.getByTestId('thread-ref-from')).toContainText(CHILD)
   await expect(card).toContainText('REFANSWER')
-  // Nobody answered this one yet: what he asked is on it.
-  await expect(cardOf(refOf(newer, B))).toContainText('When do the seeds arrive?')
+  // Only mentioned: one row with its title and the task it is from, never its whole card (2026-12-23, his chat).
+  const mentioned = refOf(newer, B)
+  await expect(mentioned).toHaveAttribute('data-open', 'false')
+  await expect(mentioned.getByTestId('chat-thread-ref-row')).toContainText(`Seed order ${STAMP}`)
+  await expect(mentioned.getByTestId('chat-thread-ref-from')).toContainText(CHILD)
+  await expect(cardOf(mentioned)).toHaveCount(0)
   const older = refOf(reply(hist, 'REF_OLDER'), A)
   await expect(older).toHaveAttribute('data-open', 'false')
   // Folded or open, one thread says one state.
@@ -193,6 +198,12 @@ test('a written reply shows the subtask thread as its card, and every act on it 
   expect(asked.filter((p) => p.endsWith('/holder'))).toEqual([])
   await expect(page.locator(PANEL)).toBeVisible()
   await look(page)
+
+  // Nobody answered this one yet: opened by his click, what he asked is on it.
+  await mentioned.getByTestId('chat-thread-ref-row').click()
+  await expect(cardOf(mentioned)).toContainText('When do the seeds arrive?')
+  await mentioned.getByTestId('chat-thread-ref-fold').click()
+  await expect(mentioned).toHaveAttribute('data-open', 'false')
 
   await older.getByTestId('chat-thread-ref-row').click()
   await expect(cardOf(older)).toContainText('REFANSWER')
