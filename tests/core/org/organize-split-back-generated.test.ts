@@ -2,10 +2,13 @@
  * Organize's Split back on generated pairs (review round 2, B1: a fuzz of guarded merges ended in a
  * 409 for more than a third of them, every one a merged thread whose own words he had read).
  *
- * Many pairs of threads, each made from a seed: a summary or none, read by his own mark or not, with
- * or without an earlier note, one or two messages of his, each answer read or not, tasks or none. Each
- * pair goes through the guarded path: Apply (which Organize may refuse: that pair is skipped), then
- * Split back. Then, for every merged pair:
+ * Many pairs of threads, each made from a seed: a summary or none, of one to three paragraphs, newer or
+ * older than the newest answer (review round 3: an older unread summary is drawn under that answer, and
+ * one of two paragraphs was refused), read by his own mark or not, with or without an earlier note, a
+ * first post or none (some longer than one card holds whole, some read), one or two messages of his,
+ * each answer read or not, tasks or none. Each pair goes through the guarded path: Apply (which Organize
+ * may refuse: that pair is skipped), for some a message of his written on the kept thread, then Split
+ * back. Then, for every merged pair:
  *   - Split back is never refused: nothing he has not seen is lost by it;
  *   - both threads are back under their own ids with the messages and the summary they had;
  *   - nothing he had not seen reads as seen (what Acknowledge named before is named after);
@@ -36,7 +39,7 @@ import { applyMerge, splitBack } from '../../../src/core/org/organize/merge.acti
 const MOMENT = '2026-12-01T00:00:00.000Z'
 const NOW = Date.now()
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
-const PAIRS = 90
+const PAIRS = 200
 
 /** A small generator with a seed (mulberry32): the same pairs on every run. */
 function seeded(seed: number): () => number {
@@ -45,6 +48,7 @@ function seeded(seed: number): () => number {
 }
 
 const SUBJECTS = ['greenhouse heater', 'rain barrel', 'compost bin', 'tool shed lock', 'pond pump', 'apple press']
+const MORE = ['The frost did it no harm.', 'A spare part is in the shed, on the top shelf.', 'Nobody has to come by for it before spring.']
 const SAID = ['was checked on Monday', 'needs a new part', 'works again since Friday', 'is ordered and comes next week', 'was cleaned and oiled']
 
 /** One thread of pair `n`, side `side`, from the generator: what it holds and what he has read of it. */
@@ -62,16 +66,24 @@ function made(rand: () => number, n: number, side: 'a' | 'b', subject: string): 
     }
   })
   const summary = rand() < 0.75
-  const summaryAt = base - count * 20
+  // Newer than every answer, or older than them all: an older one he has not read is drawn under the newest answer.
+  const summaryAt = rand() < 0.4 ? base + 30 : base - count * 20
+  const more = MORE.slice(0, Math.floor(rand() * 3)).map((w) => `\n\n${w} (${side})`).join('')
+  const first = rand() < 0.6
+  // Some first posts are longer than one card holds whole (2,000 characters), in several paragraphs.
+  const long = first && rand() < 0.5
+  const firstText = `The ${subject} ${pick(SAID)}, the ${side === 'a' ? 'second' : 'first'} gardener wrote.${long ? Array.from({ length: 14 }, (_x, i) => `\n\nRow ${i + 1} (${side}): ${`the ${subject} stood dry and the beds beside it were weeded and watered. `.repeat(2)}`).join('') : ''}`
+  const firstRead = first && rand() < 0.6
   const note = summary && rand() < 0.3 ? `\n\n**Earlier on this card:** The ${subject} was looked at in the autumn (${side}).` : ''
   // His own mark on the summary box: read on this card, before any merge.
   const summaryRead = summary && rand() < 0.5
   return {
     id, title: `${subject[0]!.toUpperCase()}${subject.slice(1)} ${side === 'a' ? 'again' : 'at night'}`, titled: true, state: 'answered',
     createdAt: ago(base + 600), updatedAt: ago(summaryAt), by: 'task:node', messages,
-    ...(summary ? { reply: `The ${subject} ${pick(SAID)}, as the ${side === 'a' ? 'second' : 'first'} card says.${note}`, replyAt: ago(summaryAt) } : {}),
+    ...(summary ? { reply: `The ${subject} ${pick(SAID)}, as the ${side === 'a' ? 'second' : 'first'} card says.${more}${note}`, replyAt: ago(summaryAt) } : {}),
     // The mark of a box he read is the time of the words he read (thread-answer-ack.ts NodeEntriesRead).
-    ...(summaryRead ? { entriesRead: { description: ago(summaryAt) } } : {}),
+    ...(first ? { opener: { text: firstText, at: ago(base + 100), from: 'node', by: 'task:node' } } : {}),
+    ...(summaryRead || firstRead ? { entriesRead: { ...(summaryRead ? { description: ago(summaryAt) } : {}), ...(firstRead ? { opener: ago(base + 100) } : {}) } } : {}),
     ...(rand() < 0.3 ? { tasks: [`task-${side}${n}`] } : {}),
   } as unknown as OrgThread
 }
@@ -81,6 +93,7 @@ const wordsOf = (f: ThreadsFile): string[] => f.threads.flatMap((t) => [
   ...t.messages.flatMap((m) => [m.text, m.answer?.text ?? '']),
   ...(t.reply ?? '').replace(/\*\*Earlier on this card:\*\* /g, '').split(/\n\s*\n/),
   ...(t.replyEarlier ?? '').split(/\n\s*\n/),
+  ...(t.opener?.text ?? '').split(/\n\s*\n/),
 ]).map((w) => w.replace(/\s+/g, ' ').trim()).filter(Boolean)
 const unseenOf = (f: ThreadsFile, id: string): string[] => unseenWordsOf(f.threads.find((t) => t.id === id)!, NOW, sharedAnswers(f.threads)).map((u) => u.id).sort()
 
@@ -110,6 +123,7 @@ describe('generated pairs through Apply and Split back', () => {
       await fsp.mkdir(dir, { recursive: true })
       let merged = 0
       let readMoving = 0
+      let [olderUnread, longFirst, written] = [0, 0, 0]
       const refusedBack: string[] = []
       for (let n = 1; n <= PAIRS; n++) {
         const node = `node-generated-${seed}-${n}`
@@ -121,25 +135,37 @@ describe('generated pairs through Apply and Split back', () => {
         try { await applyMerge(node, a.id, b.id, 'human') } catch { continue }
         merged++
         if (!unseenOf(before, a.id).includes('description') && a.reply) readMoving++
+        if ([a, b].some((t) => t.reply && t.reply.replace(/\n\n\*\*Earlier[^]*/, '').includes('\n\n') && t.replyAt! < t.messages[0]!.answer!.at && unseenOf(before, t.id).includes('description'))) olderUnread++
+        if ([a, b].some((t) => (t.opener?.text.length ?? 0) > 2000)) longFirst++
         const mid = await store.readThreads(node)
+        // For some, he writes on the kept thread between the two steps: what happened since stays where it is.
+        const since = rand() < 0.35 ? `tm-${n.toString(16).padStart(6, '0')}c0000` : ''
+        if (since) {
+          await store.writeThreadsFor(node, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === b.id ? { ...t, messages: [...t.messages, { id: since, at: new Date().toISOString(), text: `Did the ${subject} hold this week?`, via: 'chat', readsNothing: true }] } as OrgThread : t)) }, out: null }))
+          written++
+        }
         try { await splitBack(node, b.id, a.id, 'human') } catch (err) { refusedBack.push(`pair ${n}: ${(err as Error).message}`); continue }
         const after = await store.readThreads(node)
         const label = `seed ${seed} pair ${n}`
         expect(after.threads.map((t) => [t.id, !!t.closed, !!t.mergedInto]).sort(), label).toEqual([[a.id, false, false], [b.id, false, false]].sort())
         for (const t of before.threads) {
           const now = after.threads.find((x) => x.id === t.id)!
-          expect([now.messages.map((m) => [m.id, m.text, m.answer?.text]), now.reply, now.replyAt, now.tasks], `${label} ${t.id}`).toEqual([t.messages.map((m) => [m.id, m.text, m.answer?.text]), t.reply, t.replyAt, t.tasks])
+          expect([now.messages.filter((m) => m.id !== since).map((m) => [m.id, m.text, m.answer?.text]), now.reply, now.replyAt, now.tasks, now.opener?.text], `${label} ${t.id}`).toEqual([t.messages.map((m) => [m.id, m.text, m.answer?.text]), t.reply, t.replyAt, t.tasks, t.opener?.text])
           // What he had not seen is still unseen (the merge moved no mark either: Apply holds it to the same rule).
           for (const u of unseenOf(before, t.id)) expect(unseenOf(after, t.id), `${label} ${t.id} ${u}`).toContain(u)
         }
         // No words gone, from before the merge or from the merged file.
         const have = new Set(wordsOf(after))
-        for (const w of [...wordsOf(before), ...wordsOf(mid)]) expect(have.has(w), `${label}: ${w}`).toBe(true)
+        for (const w of wordsOf(before)) expect(have.has(w), `${label}: ${w}`).toBe(true)
+        // What the merged box held is there too: whole, or (a first post the box cut at its limit) as the beginning of the whole words.
+        for (const w of wordsOf(mid)) expect(have.has(w) || [...have].some((h) => h.length > w.length && h.startsWith(w.replace(/\u2026$/, '').trimEnd())), `${label}: ${w}`).toBe(true)
       }
       expect(refusedBack).toEqual([])
       // The run did merge, and did meet the case the review found: a moving thread whose own summary he had read.
       expect(merged).toBeGreaterThan(PAIRS / 4)
       expect(readMoving).toBeGreaterThan(3)
+      // And the cases of round three: an unread summary of several paragraphs older than an answer, a first post longer than a card holds, a write in between.
+      expect([olderUnread > 2, longFirst > 2, written > 3], `${olderUnread} ${longFirst} ${written}`).toEqual([true, true, true])
     }, 240_000)
   }
 })

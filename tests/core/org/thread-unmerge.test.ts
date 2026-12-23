@@ -442,6 +442,17 @@ describe('Organize\'s rule 1 holds the write: nothing he has not seen reads as s
     expect(() => guardWrite(merged, lost, ctx(A, B))).toThrow(/you have not seen would read as seen, or be gone/)
   })
 
+  it('a cut mark standing alone on another card is no words: it stands for none that would be gone', () => {
+    const short = { ...heaterAgain(), reply: 'Work done.', replyAt: at(31) } as OrgThread
+    // An unrelated card he has not read whose summary ends in a paragraph that is only the mark of a cut.
+    const other = thread(A2, 'Shed roof', [q(A2_1, 40, 'Is the shed roof patched?', 'The roof is patched.')], { reply: 'The shed roof is patched and dry.\n\n\u2026', replyAt: at(41), reply_by: BY, reactedAt: at(40) })
+    const merged = merge(roundTrip(file(short, other, heaterNight())), A, B, 100)
+    const back = unmergeThread(merged, B, A, 'human', at(110))!.file
+    expect(() => guardWrite(merged, back, ctx(A, B))).not.toThrow()
+    const lost = { ...back, threads: back.threads.map((t) => { if (t.id !== A) return t; const { reply: _r, replyAt: _a, latest: _l, latest_at: _t, ...rest } = t; return rest as OrgThread }) }
+    expect(() => guardWrite(merged, lost, ctx(A, B))).toThrow(/you have not seen would read as seen, or be gone/)
+  })
+
   it('refused when the merged thread\'s unseen summary would be gone', () => {
     const merged = merge(roundTrip(file(heaterAgain(), heaterNight())), A, B, 100)
     const back = unmergeThread(merged, B, A, 'human', at(110))!.file

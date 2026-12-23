@@ -2369,6 +2369,8 @@ record stayed in Closed, two cards of one title):
   and text), wherever it hangs (under a message, under the kept thread's own first post) and
   whether or not it had an id at the merge. A reply new words were written into since is a reply
   of its own: it stays, with his mark and its id, and the first post takes a new id.
+  One reply comes off at most: the one with the first post's id, or, when no reply holds that id,
+  the first by its words, so another merged thread that opened with the same words keeps its own.
 - A merge of a merge keeps each hop of where a message was (`was.was`), so each split back gives
   it the number it had on that thread.
 - A message that comes home takes the number it had there back (`thread-message-numbers.ts`).
@@ -2383,6 +2385,9 @@ record stayed in Closed, two cards of one title):
   kept them: a summary he had read on its own card before the merge reads as read again). Until a
   later merge into the same thread is split back too, the kept thread's box still holds, as its
   note, the summary of the thread that already came back.
+  An older unread summary drawn under a newer answer is read by its paragraphs too. A paragraph the
+  box cut at its limit (`UnseenWords.cutAt`, with a mark or with none) is the beginning of the
+  words it was cut from; a cut's mark standing alone is no words.
 
 Only pairs on the node's
 own threads are proposed: a pair across two nodes moves a thread before the merge, under two locks.

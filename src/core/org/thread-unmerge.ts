@@ -97,26 +97,28 @@ export function isFiledFirstPost(r: Reply, post: FirstPost): boolean {
   return r.from === 'summary' && r.at === post.at && r.text === post.text.slice(0, THREAD_ANSWER_MAX);
 }
 
-/** The replies without the first post the merge filed among them, and what was taken: its ids, and his act on it. */
-function withoutFirstPost(replies: readonly Reply[] | undefined, post: FirstPost, took: { ids: string[]; acted?: unknown }): Reply[] | undefined {
-  if (!replies?.some((r) => isFiledFirstPost(r, post))) return replies as Reply[] | undefined;
-  return replies.filter((r) => {
-    if (!isFiledFirstPost(r, post)) return true;
-    if (r.id) took.ids.push(r.id);
-    took.acted ??= r.acted;
-    return false;
-  });
-}
-
-/** `t` with that first post off every place a reply hangs: under a message, under its own first post. */
+/**
+ * `t` with that first post off the ONE place the merge filed it (under a message, or under its own
+ * first post), and what was taken: its id, and his act on it. One reply at most: two merged threads
+ * may open with the same words at the same time, and the other's filed post is not this merge's.
+ * The reply that holds the first post's id is the one; it stays when it holds other words by now
+ * (isFiledFirstPost), and then none is taken. Only when no reply holds that id, the first by its words.
+ */
 function threadWithoutFirstPost(t: OrgThread, post: FirstPost, took: { ids: string[]; acted?: unknown }): OrgThread {
+  const opener = t.opener as (OrgThread['opener'] & WithReplies) | undefined;
+  const all = [...t.messages.map((m) => (m as unknown as WithReplies).replies), opener?.replies].flatMap((rs) => rs ?? []);
+  const own = post.id ? all.find((r) => r.id === post.id) : undefined;
+  const one = own ? (isFiledFirstPost(own, post) ? own : undefined) : all.find((r) => isFiledFirstPost(r, post));
+  if (!one) return t;
+  if (one.id) took.ids.push(one.id);
+  took.acted = one.acted;
+  const without = (rs: Reply[] | undefined): Reply[] | undefined => (rs?.includes(one) ? rs.filter((r) => r !== one) : rs);
   const messages = t.messages.map((m) => {
     const replies = (m as unknown as WithReplies).replies;
-    const left = withoutFirstPost(replies, post, took);
+    const left = without(replies);
     return left === replies ? m : { ...m, replies: left } as unknown as ThreadMessage;
   });
-  const opener = t.opener as (OrgThread['opener'] & WithReplies) | undefined;
-  const under = withoutFirstPost(opener?.replies, post, took);
+  const under = without(opener?.replies);
   return { ...t, messages, ...(opener && under !== opener.replies ? { opener: { ...opener, replies: under } as OrgThread['opener'] } : {}) };
 }
 

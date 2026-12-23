@@ -260,6 +260,31 @@ describe('a merge Organize applied, taken back with the requests layer on', () =
     expect((after.find((t) => t.id === FROM)!.opener as { text: string }).text).toBe(FIRST)
   }, 60_000)
 
+  it('two merged threads opened with the same words at the same time: splitting one back takes its own filed post and leaves the other\'s', async () => {
+    const node = 'node-split-back-same-first-post'
+    const OTHER = 'th-0000000000c3'
+    await seedOpened(node, [opened(node, FROM, 'Greenhouse heater tripped again', FIRST, 5), opened(node, OTHER, 'Greenhouse heater tripped once more', FIRST, 5), opened(node, INTO, 'Greenhouse heater trips at night', 'The greenhouse heater trips at night.', 4)])
+    const firstId = ((await threads(node)).find((t) => t.id === FROM)!.opener as { id?: string }).id
+    await store.mergeThread(node, FROM, INTO, `task:${node}`, { carry: true, undo: true })
+    await store.mergeThread(node, OTHER, INTO, `task:${node}`, { carry: true, undo: true })
+    const filed = everyReply(await threads(node)).filter(([, , text]) => text === FIRST)
+    expect(filed.map(([tid]) => tid)).toEqual([INTO, INTO])
+    await splitBack(node, INTO, FROM, `task:${node}`)
+    const after = await threads(node)
+    // The other merged thread's post is still filed on the kept thread, under its own id; this one's is at home, once.
+    const left = everyReply(after).filter(([, , text]) => text === FIRST)
+    expect(left.map(([tid]) => tid)).toEqual([INTO])
+    if (firstId) expect(left.map(([, id]) => id)).not.toContain(firstId)
+    expect(filed.map(([, id]) => id)).toContain(left[0]![1])
+    expect((after.find((t) => t.id === FROM)!.opener as { text: string }).text).toBe(FIRST)
+    expect(after.find((t) => t.id === OTHER)!.mergedInto?.id).toBe(INTO)
+    // And the other comes back too, with its post, leaving none filed.
+    await splitBack(node, INTO, OTHER, `task:${node}`)
+    const last = await threads(node)
+    expect(everyReply(last).filter(([, , text]) => text === FIRST)).toEqual([])
+    expect((last.find((t) => t.id === OTHER)!.opener as { text: string }).text).toBe(FIRST)
+  }, 60_000)
+
   it('new words written into the reply the merge filed (the same id) are a reply of their own: the split back never deletes it', async () => {
     const node = 'node-split-back-rewritten'
     const [from, into] = seedOf(node)

@@ -32,6 +32,7 @@ import { cardMessages, cardView, exchangesOf, inOneRead, sharedAnswers, unreadRe
 import { withoutEarlier } from '../reply-earlier-of.js';
 import { EARLIER_HEADS } from '../thread-reply-view.js';
 import { isFiledFirstPost } from '../thread-unmerge.js';
+import { THREAD_REPLY_MAX } from '../thread-answer-max.js';
 import type { OrgThread, ThreadsFile } from '../threads-model.js';
 import { clause } from '../../../utils/format.js';
 import type { GuardContext } from '../thread-settle-types.js';
@@ -90,16 +91,31 @@ export function decisionHold(t: OrgThread, file: File, ctx: GuardContext): strin
 }
 
 /** One piece of words on a card he has not seen, as its Acknowledge names it, with the words its box draws. */
-export interface UnseenWords { id: string; at: string; words: string; /** The entry's own words and its earlier note, paragraph by paragraph (a note may hold two cards' words, joined by a merge). */ parts?: string[] }
+export interface UnseenWords { id: string; at: string; words: string; /** The entry's own words and its earlier note, paragraph by paragraph (a note may hold two cards' words, joined by a merge). */ parts?: string[]; /** Those of `parts` that end a text the box holds up to its limit (THREAD_REPLY_MAX): the store cut it there, with a mark or with none. */ cutAt?: string[] }
 
-/** The paragraphs of a box's words, each on one line: an earlier note's head and the mark of a cut are no words of a card. */
+/** The paragraphs of a box's words, each on one line: an earlier note's head is no words of a card, nor is a cut's mark standing alone. */
 function paragraphs(text: string | undefined): string[] {
-  return (text ?? '').replace(EARLIER_HEADS, '\n\n').split(/\n\s*\n/).map(oneLine).filter(Boolean);
+  return (text ?? '').replace(EARLIER_HEADS, '\n\n').split(/\n\s*\n/).map(oneLine).filter((p) => p && p !== '\u2026');
 }
-/** One paragraph is the other, whole; or the one that was cut (its mark at the end) is the other's beginning. */
+/** One paragraph is the other, whole; or the one that was cut (its mark at the end, after words) is the other's beginning. */
 function sameParagraph(a: string, b: string): boolean {
-  const cut = (x: string, y: string) => x.endsWith('\u2026') && y.startsWith(x.slice(0, -1).trimEnd());
+  const cut = (x: string, y: string) => { const head = x.endsWith('\u2026') ? x.slice(0, -1).trimEnd() : ''; return !!head && y.startsWith(head); };
   return a === b || cut(a, b) || cut(b, a);
+}
+
+/** Room a box's own marks take beside its words: the earlier note's head and the lines between. */
+const BOX_MARKS = 40;
+/**
+ * The paragraphs where the store cut a box's words at its limit (clipTo's mark, or a bare slice of
+ * a note: thread-merge-carry.ts): the last of each text that fills the limit alone, and the last of
+ * the box when its texts fill it together.
+ */
+function cutParagraphs(...texts: Array<string | undefined>): { cutAt?: string[] } {
+  const said = texts.map((x) => (x ?? '').trim()).filter(Boolean);
+  const full = said.filter((x) => x.length >= THREAD_REPLY_MAX - 2);
+  const together = said.reduce((n, x) => n + x.length, 0) >= THREAD_REPLY_MAX - BOX_MARKS ? said.slice(-1) : [];
+  const cut = [...new Set([...full, ...together].flatMap((x) => paragraphs(x).slice(-1)))];
+  return cut.length ? { cutAt: cut } : {};
 }
 
 const NODE_WORDS: ReadonlySet<string> = new Set(['opener', 'description']);
@@ -119,9 +135,10 @@ export function unseenWordsOf(t: OrgThread, now: number, shared: ReadonlySet<str
     const entries = cardView(live === open.messages ? open : { ...open, messages: live }, shared, { reply: true }).entries ?? [];
     return named.map((u) => {
       const e = entries.find((x) => (x.ackId ?? x.kind) === u.id && x.at === u.at);
-      if (e) return { id: u.id, at: u.at, words: oneLine(`${e.text} ${e.earlier ?? ''}`), parts: [...paragraphs(e.text), ...paragraphs(e.earlier)] };
+      if (e) return { id: u.id, at: u.at, words: oneLine(`${e.text} ${e.earlier ?? ''}`), parts: [...paragraphs(e.text), ...paragraphs(e.earlier)], ...cutParagraphs(e.text, e.earlier) };
       const under = u.id === 'description' ? entries.find((x) => x.previous?.at === u.at) : undefined;
-      return { id: u.id, at: u.at, words: oneLine(under?.previous?.text) };
+      // An older summary drawn under a newer answer: its own words, paragraph by paragraph as a box of its own would give them.
+      return { id: u.id, at: u.at, words: oneLine(under?.previous?.text), ...(under?.previous ? { parts: paragraphs(under.previous.text), ...cutParagraphs(under.previous.text) } : {}) };
     });
   });
 }
@@ -292,9 +309,14 @@ function keptAmong(u: UnseenWords, cards: readonly OrgThread[], reshaped: Readon
   const named = homes.flatMap((t) => namedOn(t).flatMap((a) => a.parts ?? [a.words]));
   // A reshaped card's own words, under the read marks it had: the kept card's as it stood before the write, the
   // returning card's as its record kept them at the merge (he read them on that card, before they were one box).
-  const held = reshaped.filter(({ before, after }) => !after.closed && ownMarks((before.mergeKept?.from ?? before) as OrgThread) === ownMarks(after))
-    .flatMap(({ after }) => [after.reply, after.replyWhole, after.replyEarlier, after.opener?.text].flatMap(paragraphs));
-  return (u.parts ?? paragraphs(withoutEarlier(u.words))).every((p) => named.some((w) => sameParagraph(w, p)) || held.some((w) => sameParagraph(w, p)));
+  const texts = reshaped.filter(({ before, after }) => !after.closed && ownMarks((before.mergeKept?.from ?? before) as OrgThread) === ownMarks(after))
+    .flatMap(({ after }) => [after.reply, after.replyWhole, after.replyEarlier, after.opener?.text]);
+  const held = texts.flatMap(paragraphs);
+  // A paragraph the box cut at its limit is the beginning of the words it was cut from, with a mark or with none:
+  // by the limit itself (UnseenWords.cutAt), never by a beginning two cards happen to share.
+  const cutOf = (p: string, w: string): boolean => !!u.cutAt?.includes(p) && w.startsWith(p.endsWith('\u2026') ? p.slice(0, -1).trimEnd() : p);
+  const same = (w: string, p: string): boolean => sameParagraph(w, p) || cutOf(p, w);
+  return (u.parts ?? paragraphs(withoutEarlier(u.words))).every((p) => named.some((w) => same(w, p)) || held.some((w) => same(w, p)));
 }
 
 /** What an action's write hands back, as threads-store.ts writeThreadsFor takes it. */
