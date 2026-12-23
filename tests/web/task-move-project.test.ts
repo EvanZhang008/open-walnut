@@ -130,14 +130,14 @@ describe('inferTierDropProject', () => {
 
 describe('sourceDisplayName', () => {
   it('maps known provider ids to human names and passes unknowns through', () => {
-    expect(sourceDisplayName('ms-todo')).toBe('Microsoft To Do');
+    expect(sourceDisplayName('ms-todo')).toBe('Microsoft To-Do');
     expect(sourceDisplayName('local')).toBe('Local');
     expect(sourceDisplayName('some-plugin')).toBe('some-plugin');
   });
 
   it('prefers the plugin\'s own name when the integrations list is known', () => {
     expect(sourceDisplayName('some-plugin', [{ id: 'some-plugin', name: 'Team Tracker' }])).toBe('Team Tracker');
-    expect(sourceDisplayName('ms-todo', [{ id: 'other', name: 'Other' }])).toBe('Microsoft To Do');
+    expect(sourceDisplayName('ms-todo', [{ id: 'other', name: 'Other' }])).toBe('Microsoft To-Do');
   });
 });
 

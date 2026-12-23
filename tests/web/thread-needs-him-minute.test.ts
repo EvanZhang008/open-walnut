@@ -3,7 +3,7 @@
  * put off again when its time comes, with nothing else on the page drawn: the number was read by the
  * wall clock at a draw, so it stood until something else drew the tab (2026-12-23).
  */
-import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
@@ -11,14 +11,11 @@ import type { OrgThread } from '../../web/src/api/org-threads'
 
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({ threads_sweep: true }), useExperimental: () => true, experimentalOn: () => false }))
 
-let mod: typeof import('../../web/src/components/org/thread-needs-him')
-let doc: Document
-beforeAll(async () => {
-  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
-  Object.assign(globalThis, { window: dom.window, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true })
-  doc = dom.document as unknown as Document
-  mod = await import('../../web/src/components/org/thread-needs-him')
-})
+const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+Object.assign(globalThis, { window: dom.window, document: dom.document, IS_REACT_ACT_ENVIRONMENT: true })
+const doc = dom.document as unknown as Document
+// Loaded while the file is collected, where no hook limit applies (before-all-cold-import-ratchet.test.ts).
+const mod = await import('../../web/src/components/org/thread-needs-him')
 afterEach(() => { vi.useRealTimers() })
 
 const NOW = Date.UTC(2026, 11, 23, 10, 0, 30)

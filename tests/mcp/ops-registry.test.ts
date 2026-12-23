@@ -280,6 +280,8 @@ function matchStack(stack: Array<Record<string, unknown>>, method: string, probe
   return false
 }
 
+interface ProbeDef { type?: string; entries?: Record<string, string>; out?: { def?: ProbeDef } }
+
 /**
  * Build a concrete probe path for a binding, filling `:params` with a VALID
  * value from the op's own input schema (an enum's first entry when the param
@@ -292,8 +294,9 @@ function probePathFor(op: { bind?: { path: string }; input: Record<string, unkno
   // absolute (task_list → GET /api/tasks); everything else is /api/v1-relative.
   const prefix = bindPath.startsWith('/api/') ? '' : '/api/v1'
   return `${prefix}${bindPath.replace(/:([A-Za-z_][A-Za-z0-9_]*)/g, (_, name: string) => {
-    const schema = op.input[name] as { def?: { type?: string; entries?: Record<string, string> } } | undefined
-    const def = schema?.def
+    let def = (op.input[name] as { def?: ProbeDef } | undefined)?.def
+    // z.preprocess (memory_read's `doc`): the values are those of the schema it hands on to.
+    while (def?.type === 'pipe') def = def.out?.def
     if (def?.type === 'enum' && def.entries) return Object.values(def.entries)[0]
     return 'probe'
   })}`

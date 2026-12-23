@@ -607,9 +607,11 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
  * 2026-12-22: the three switches of Settings the chat history reads (web/src/hooks/ui-flag.ts:
  * Walnut's additions always shown, the hidden parts' engine and its unseen mark) are stores now,
  * where each was a state set from an effect: one value for every chat, changed in Settings.
+ * 2026-12-23: whether a thread card floats over this chat (web/src/components/org/card-over-chat.ts),
+ * asked by this panel's own session id: a card over another chat gives this one the same answer.
  */
 const BODY_STORES: Record<string, number> = {
-  '(body)': 24,
+  '(body)': 25,
   'useBoardTab': 1,
   'useChatCardsView>useView': 1,
   'useEngineSettingsEntry': 2,

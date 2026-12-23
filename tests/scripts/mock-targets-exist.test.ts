@@ -33,10 +33,23 @@ function testFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
+/**
+ * A path into the node_modules of an app of its own (desktop/electron), which only the machine that
+ * builds it installs: while it is not installed, the package the app declares is taken as there.
+ */
+function ownAppDeclares(base: string): boolean {
+  const m = /^(.*)\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(base.split(path.sep).join('/'))
+  // Installed: the file itself is looked for, as for any path.
+  if (!m || fs.existsSync(path.join(m[1]!, 'node_modules', m[2]!)) || !fs.existsSync(path.join(m[1]!, 'package.json'))) return false
+  const pkg = JSON.parse(fs.readFileSync(path.join(m[1]!, 'package.json'), 'utf8')) as Record<string, Record<string, string> | undefined>
+  return Boolean(pkg.dependencies?.[m[2]!] ?? pkg.devDependencies?.[m[2]!])
+}
+
 function resolves(spec: string, fromFile: string): boolean {
   const base = spec.startsWith('@/')
     ? path.join(ROOT, 'web', 'src', spec.slice(2))
     : path.resolve(path.dirname(fromFile), spec)
+  if (ownAppDeclares(base)) return true
   const stem = base.replace(/\.(js|mjs|cjs)$/, '')
   return [base, stem].some((b) => EXTS.some((x) => fs.existsSync(b + x)))
 }
@@ -58,6 +71,14 @@ describe('mocked modules exist', () => {
       }
     }
     expect(missing).toEqual([])
+  })
+
+  it('takes a package an app of its own declares, and no other path there', () => {
+    const at = path.join(ROOT, 'tests', 'desktop', 'x.test.ts')
+    expect(resolves('../../desktop/electron/node_modules/electron/index.js', at)).toBe(true)
+    expect(resolves('../../desktop/electron/node_modules/no-such-package/index.js', at)).toBe(false)
+    expect(resolves('../../desktop/electron/src/no-such-file.js', at)).toBe(false)
+    expect(resolves('../../node_modules/vitest/no-such-file.js', at), 'an installed package is read').toBe(false)
   })
 
   it('reads a mock that opens a line, and not one quoted inside a string', () => {

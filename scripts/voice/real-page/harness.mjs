@@ -523,7 +523,7 @@ async function takeOne(mic, set, sc, rep) {
   const bed = BED ? await bedStart() : null
   const run = await setup(mic, !!sc.noWords, duckSet(set), sc.stt ?? null)
   const page = run.page
-  const filmed = args.video ? await film(page, takeCount === 1 ? args.video : args.video.replace(/(\.mp4)?$/, `-${sc.id}-${set}-${rep}.mp4`)) : null
+  const filmed = args.video ? await film(page, takeCount === 1 ? args.video : args.video.replace(/(\.mp4)?$/, () => `-${sc.id}-${set}-${rep}.mp4`)) : null
   const { ev, until, phase: phaseNow, reach, leave, phases, event: injectEvent } = pageTools(page)
   const sendsNow = async () => (await ev('window.__voiceSends?.length ?? 0')) ?? 0
   const logsReady = () => Promise.allSettled(run.pending)

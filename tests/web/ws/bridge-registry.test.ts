@@ -23,7 +23,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-bridge-te
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
-import { createDevice, revokeDevice, notifyRevoked, verifyDeviceToken, _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
+import { createDevice, revokeDevice, notifyRevoked, setCompanionOwner, verifyDeviceToken, _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
 import { _resetAuthRateLimitForTesting } from '../../../src/web/middleware/auth-rate-limit.js'
 import { OFFLINE_ANNOUNCE_DELAY_MS } from '../../../src/web/ws/bridge-presence.js'
 import { watchTimers } from '../../helpers/wall-clock-cures.js'
@@ -182,7 +182,7 @@ beforeAll(async () => {
   if (!addr || typeof addr === 'string') throw new Error('no port')
   port = addr.port
   ;({ token: deviceToken } = await createDevice('phone'))
-  await import('../../../src/core/device-auth.js').then(async ({ setCompanionOwner }) => setCompanionOwner('phone'))
+  await setCompanionOwner('phone')
   ;({ token: machineToken } = await createDevice(`bridge-${HOST}`, { kind: 'machine' }))
 
   // Session projection file: the cloud endpoints look up session→host here.

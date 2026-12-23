@@ -143,7 +143,10 @@ export function unmergeThread(cur: ThreadsFile, intoRaw: string, fromId: string,
   // Only out of the thread its record says it went into: one merged on since has its messages elsewhere.
   if (record && record.mergedInto!.id !== intoId) {
     const went = cur.threads.find((t) => t.id === record.mergedInto!.id);
-    const title = (t: { title?: string } | undefined) => JSON.stringify((t?.title ?? '').replace(/\s+/g, ' ').trim() || 'another thread');
+    const title = (t: { title?: string } | undefined) => {
+      const words = (t?.title ?? '').replace(/\s+/g, ' ').trim();
+      return words ? JSON.stringify(words) : 'another thread';
+    };
     throw new ThreadError('bad_input', 409, went && mergedAway(went)
       ? `That thread went into ${title(went)}, which was merged into ${title(cur.threads.find((t) => t.id === threadIdNow(cur, went.id)))} since: split that merge back first.`
       : `That thread was not merged into this one: it went into ${title(went ?? record.mergedInto)}.`);

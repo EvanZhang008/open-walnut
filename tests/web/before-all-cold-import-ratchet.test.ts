@@ -13,8 +13,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const ROOT = path.join(__dirname)
-/** Files that still import cold in a beforeAll (2026-12-21). Lower it when one moves; never raise it. */
-const MAX = 61
+/** Files that still import cold in a beforeAll (2026-12-23). Lower it when one moves; never raise it. */
+const MAX = 60
 
 function testFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

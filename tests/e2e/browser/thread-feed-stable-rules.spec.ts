@@ -623,7 +623,7 @@ test('leaving a field: every drawn card keeps its place while he types, on his r
   const order = await cardIds(page, cards)
   // Nothing he sees moves and the order is the one drawn, read every frame for `ms`.
   const stays = async (ms: number, why: string) => {
-    expect(await worstMove(page, box, [mine, other], ms), why).toBeLessThanOrEqual(TOLERANCE)
+    expect(await worstMove(page, box, [mine, other], ms), why).toBeLessThanOrEqual(TOLERANCE) // wall-clock-ok: how far a card moved, in px; `ms` is only how long it is watched
     expect(await cardIds(page, cards), why).toEqual(order)
   }
   // A card below gets new content from another screen: the true order puts it first, above his field.

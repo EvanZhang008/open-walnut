@@ -127,7 +127,7 @@ start() {
   up || { note "the sound server did not start:"; tail -n 5 "$DIR/pulse.log" "$DIR/pulse.out" >&2; exit 3; }
   pactl list short modules | awk '$2 == "module-loopback" { print $1 }' > "$DIR/first"
   {
-    echo "# Written by linux-loop.sh start: the loop's own sound server and the names of its devices."
+    echo "# Written by linux-loop.sh start: the loop's own sound server and the names of its inputs and outputs."
     echo "export PULSE_SERVER='unix:$SOCKET' XDG_RUNTIME_DIR='$RUN'"
     echo "export VOICE_LOOP_DEVICE=VoiceLoopPage VOICE_LOOP_ROOM_DEVICE=$([ "$delay" -gt 0 ] && echo VoiceLoopRoom || echo VoiceLoopPage)"
     # The microphone as this sound server names it: a video of a take (--video) gets what it heard as its sound.

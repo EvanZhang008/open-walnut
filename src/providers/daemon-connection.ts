@@ -5458,7 +5458,7 @@ export class DaemonConnection {
     // network machine's session socket has no such relay: there it goes on that socket.
     // So does one whose lane went down with the last link and is not set up on this one yet: the
     // link names its Walnut before the lane is back, and every waiting copy would take it at once.
-    if ((lane || (this.laneWanted && this.canKeepLane())) && purpose && PACED_STREAM_PURPOSES.has(purpose) && !this.isNetHost) {
+    if ((lane || (this.laneWanted && this.laneWay())) && purpose && PACED_STREAM_PURPOSES.has(purpose) && !this.isNetHost) {
       this.ensureLane() // set up again here too: the host server's setup may have failed before it asked
       throw new Error(`the stream lane to ${this.hostKey} is not up; a background copy waits for it`)
     }
@@ -5533,25 +5533,29 @@ export class DaemonConnection {
     return this.lane?.ready === true
   }
 
-  /** Whether this link can have a lane at all: a daemon that takes one, and a way to dial it. */
-  private canKeepLane(): boolean {
-    if (!this.hasCapability('stream-lane-v1')) return false
-    if (laneForwardForTesting()) return true
-    if (this.isNetHost) return this.netSessionPort() !== null
-    return !this.noSsh && !!this.sshTarget && !this._dialledDirect && !!this.remotePort
+  /**
+   * How this link's lane is dialled: a host network machine's by its walnut-net port with no SSH
+   * (buildSshArgs throws for one), any other's by SSH. Null: this link can have no lane (its daemon
+   * takes none, or there is no way to dial one).
+   */
+  private laneWay(): 'test' | 'net' | 'ssh' | null {
+    if (!this.hasCapability('stream-lane-v1')) return null
+    if (laneForwardForTesting()) return 'test'
+    if (this.isNetHost) return this.netSessionPort() !== null ? 'net' : null
+    return !this.noSsh && !!this.sshTarget && !this._dialledDirect && !!this.remotePort ? 'ssh' : null
   }
 
   private ensureLane(): void {
     // The lane is a link of its own, kept for every later stream: it carries no person mark.
     if (inCallerContext()) return outsidePersonCall(() => this.ensureLane())
-    if (!this.laneWanted || this.lane || !this._connected || this._destroyed || !this.canKeepLane()) return
+    if (!this.laneWanted || this.lane || !this._connected || this._destroyed) return
+    const way = this.laneWay()
+    if (!way) return
     const testForward = laneForwardForTesting()
-    // A host network machine: its walnut-net port, no SSH (buildSshArgs throws for one).
-    const onNet = !testForward && this.isNetHost
     const remotePort = this.remotePort
-    const sshArgs = testForward || onNet ? [] : this.buildSshArgs({ useControlMaster: false })
-    const sshHost = testForward || onNet ? '' : this.sshHostString
-    const laneOpts = testForward || onNet ? {} : this.laneForwardOpts()
+    const sshArgs = way === 'ssh' ? this.buildSshArgs({ useControlMaster: false }) : []
+    const sshHost = way === 'ssh' ? this.sshHostString : ''
+    const laneOpts = way === 'ssh' ? this.laneForwardOpts() : {}
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const conn = this
     this.lane = new StreamLane({
@@ -5559,7 +5563,7 @@ export class DaemonConnection {
       home: WALNUT_HOME,
       walnutId: async () => (await import('../core/device-auth.js')).getInstanceId(),
       daemonInstanceId: () => conn._daemonInstanceId,
-      forward: () => (testForward ? testForward(conn.hostKey) : onNet ? conn.netLaneForward() : sshLaneForward(sshArgs, sshHost, remotePort!, laneOpts)),
+      forward: () => (testForward ? testForward(conn.hostKey) : way === 'net' ? conn.netLaneForward() : sshLaneForward(sshArgs, sshHost, remotePort!, laneOpts)),
       accept: (info) => (info.from === 'follower' ? conn.followerStreamPlug(info.purpose) : null),
       // An open on the lane waits as one on the session socket does (streamEndpoint): its window
       // follows the link's round trip, and more while the lane is busy bringing other bytes.

@@ -36,6 +36,8 @@ const ALLOWED: Record<string, { lines: number; why: string }> = {
   'scripts/leader-switch/real/mac/pref-probe.ts': { lines: 1, why: 'a drill script: the preferences of its own HOME' },
   // Who cleared a flaky test's entry: a label in a log row, nothing is judged by it.
   'scripts/flaky-log.mjs': { lines: 1, why: 'a label for a log row' },
+  // Wraps the call to give the account's name (USER) to code that asks bun for it: passes every other field on, reads none.
+  'src/lib/account-env.ts': { lines: 3, why: 'gives os.userInfo() the username the service was started for; its home is never read' },
   // Scans test files for this very read.
   'tests/setup/exec-guard-ratchet.test.ts': { lines: 1, why: 'a ratchet whose pattern names it' },
 }
