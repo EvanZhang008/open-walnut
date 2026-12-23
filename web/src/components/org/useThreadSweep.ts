@@ -46,7 +46,7 @@ import type { AckStays } from './ack-stay';
 import { listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
 import { SWEEP_LIST, inViewNow, markSweepFrame, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame } from './thread-sweep-frame';
-import { NOTHING_TO_ACK, NO_FRESH, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, freshCount, nextSweepCard, pageSweep, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepFresh, type SweepPress, type SweepRun } from './thread-sweep-page-model';
+import { NOTHING_TO_ACK, NO_FRESH, NO_SWEEP, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, freshCount, heldBy, nextSweepCard, pageSweep, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepFresh, type SweepPress, type SweepRun } from './thread-sweep-page-model';
 import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
 
@@ -166,8 +166,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   const since = useSweepSince(on, switchOn);
   const sweep = useMemo(() => {
     if (!on || !rows || !groups) return NO_SWEEP;
-    const held = (id: string) => { const s = stays.get(id); return s ? (s.whole ? 'whole' as const : 'part' as const) : null; };
-    return pageSweep({ groups, rows, held, shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, since, now);
+    return pageSweep({ groups, rows, held: heldBy(stays), shown: (t) => serverShows(t, listed.has(t.id)), shared, triage }, since, now);
   }, [on, rows, groups, stays, listed, triage, shared, since, now]);
   // Which of the counted are new in this visit (stepFresh reads the same keys to the same state, so a second render changes nothing).
   const fresh = useRef<{ node: string | undefined; s: SweepFresh }>({ node, s: NO_FRESH });

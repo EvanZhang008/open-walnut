@@ -86,7 +86,7 @@ describe('the cards in drawn order', () => {
   it('splits what is unseen at the moment the switch came on, and counts a seen decision as open', () => {
     const d = drawn({ needs: [decision('n1')], read: [old('r1'), fresh('r2')], working: [read('w1'), old('w2')] })
     const s = pageSweep(d, SINCE, NOW)
-    expect(s.count).toEqual({ recent: ['r2'], older: ['r1', 'w2'], decisions: ['n1'] })
+    expect(s.count).toMatchObject({ recent: ['r2'], older: ['r1', 'w2'], decisions: ['n1'] })
     // No moment known yet: everything unseen is recent.
     expect(pageSweep(d, undefined, NOW).count.recent).toEqual(['r1', 'r2', 'w2'])
   })
@@ -122,9 +122,9 @@ describe('a card his press holds in place is counted by the node\'s own row', ()
 
   it('a decision he acknowledged is still a decision open; one he answered is not', () => {
     const waits = drawn({ needs: [fresh('n1', 'needs')] }, { rows: [read('n1', 'needs')], held: heldAs({ n1: 'whole' }) })
-    expect(pageSweep(waits, SINCE, NOW).count).toEqual({ recent: [], older: [], decisions: ['n1'] })
+    expect(pageSweep(waits, SINCE, NOW).count).toMatchObject({ recent: [], older: [], decisions: ['n1'] })
     const answered = drawn({ needs: [fresh('n1', 'needs')] }, { rows: [read('n1', 'working')], held: heldAs({ n1: 'whole' }) })
-    expect(pageSweep(answered, SINCE, NOW).count).toEqual({ recent: [], older: [], decisions: [] })
+    expect(pageSweep(answered, SINCE, NOW).count).toMatchObject({ recent: [], older: [], decisions: [] })
   })
 
   it('held with its row gone from the node\'s list, it is not counted at all', () => {
@@ -269,7 +269,7 @@ describe('the card a key of the bar goes to next', () => {
     expect(runCards(list.count, 'decisions')).toEqual(['c', 'f'])
     const d = drawn({ needs: [decision('n1'), asking('n2')], read: [fresh('r1')], working: [read('w1')] })
     const s = pageSweep(d, SINCE, NOW)
-    expect(s.count).toEqual({ recent: ['n2', 'r1'], older: [], decisions: ['n1'] })
+    expect(s.count).toMatchObject({ recent: ['n2', 'r1'], older: [], decisions: ['n1'] })
     expect(nextSweepCard(s, 'decisions', null)).toBe('n1')
     expect(nextSweepCard(s, 'decisions', 'n1')).toBe('n1')
     expect(nextSweepCard(s, 'count', 'n1')).toBe('n2')

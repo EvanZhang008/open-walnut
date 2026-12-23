@@ -127,6 +127,9 @@ export function unseenAt(t: SweepThread, now: number, shared: ReadonlySet<string
 /** The served status of a thread that waits on his decision (thread-status5.ts THREAD_STATUSES5: Need you to decide). */
 export const SWEEP_DECIDE = 'decide';
 
+/** The served statuses of a thread that still needs him: his to decide, or words for him he has not acknowledged (thread-status5.ts). */
+export const SWEEP_FOR_HIM: ReadonlySet<string> = new Set([SWEEP_DECIDE, 'read']);
+
 /** One card as the list draws it: the thread, the group it is drawn in, whether the server shows it to him; `shared` as sweepUnseen. */
 export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean; shared?: ReadonlySet<string> }
 
@@ -134,8 +137,16 @@ export interface SweepCard { t: SweepThread; group: ThreadGroup; shown: boolean;
  * Each a list of ids in the given order. recent: unseen since the switch came on; older: unseen from
  * before it; decisions: the cards that wait on his decision, counted on their own: a decision that
  * came with an answer he has not read is in `decisions` and in `recent` (or `older`) too.
+ *
+ * needs: the cards that still need him, each ONCE: every card of the three lists above, and every
+ * shown, open card the server serves as his to decide or to read (`status5.thread`, SWEEP_FOR_HIM:
+ * a thread he has seen or that is finished is served done, one handed on or snoozed wait). This is the
+ * one number of "still needs him" (2026-12-23: the tab read 20, the filter 21 and the bar 15 on one
+ * screen): the Threads tab, the filter's chips and the heads of the two groups for him read its
+ * length, and the bar's own words are its parts, each named ("2 decisions open", "3 to acknowledge").
+ * No surface counts such cards another way (tests/web/threads-one-number-guard.test.ts).
  */
-export interface SweepCount { recent: string[]; older: string[]; decisions: string[] }
+export interface SweepCount { recent: string[]; older: string[]; decisions: string[]; needs: string[] }
 
 /**
  * `cards` in drawn order. A card counts when the server shows it (`shown`), it is not closed, and it is
@@ -155,7 +166,7 @@ export interface SweepCount { recent: string[]; older: string[]; decisions: stri
  */
 export function sweepCount(cards: readonly SweepCard[], since: string | undefined, now: number): SweepCount {
   return inOneRead(() => {
-    const out: SweepCount = { recent: [], older: [], decisions: [] };
+    const out: SweepCount = { recent: [], older: [], decisions: [], needs: [] };
     const met = new Set<string>();
     for (const c of cards) {
       if (!c.shown || c.t.closed || met.has(c.t.id)) continue;
@@ -164,7 +175,9 @@ export function sweepCount(cards: readonly SweepCard[], since: string | undefine
       const at = newestAt(card.unseen);
       const counted = at !== null || (c.group === 'read' && !(card.holding && !c.t.owner));
       const served = c.t.status5?.thread;
-      if (served === undefined ? !counted && c.group === 'needs' : served === SWEEP_DECIDE) out.decisions.push(c.t.id);
+      const decides = served === undefined ? !counted && c.group === 'needs' : served === SWEEP_DECIDE;
+      if (decides) out.decisions.push(c.t.id);
+      if (decides || counted || (served !== undefined && SWEEP_FOR_HIM.has(served))) out.needs.push(c.t.id);
       if (!counted) continue;
       if (at !== null && since !== undefined && isBefore(at, since)) out.older.push(c.t.id);
       else out.recent.push(c.t.id);

@@ -72,10 +72,13 @@ export function drawnSweepCards(d: SweepDrawn): { cards: SweepCard[]; whole: Set
 /** What the page reads of one list: the count, every drawn id in order, and each recent card's key for the "new" rule. */
 export interface PageSweep { count: SweepCount; order: string[]; keys: string[] }
 
-export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: [] }, order: [], keys: [] };
+export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: [], needs: [] }, order: [], keys: [] };
+
+/** How his press holds each card, as the count reads it (`stays`: useAckStay's `greyed.stays`). Pure. */
+export const heldBy = (stays: ReadonlyMap<string, { whole?: boolean }>) => (id: string): SweepHeld | null => { const s = stays.get(id); return s ? (s.whole ? 'whole' : 'part') : null; };
 
 /**
- * The count of one list. A card greyed whole is never among the unseen. `keys`: one per recent card,
+ * The count of one list. A card greyed whole is never among the unseen, nor among the ones that still need him unless it waits on his decision. `keys`: one per recent card,
  * its id with the time of its newest unseen words, so words written later on a card he already
  * acknowledged read as new while an Undo of his own does not.
  */
@@ -86,7 +89,9 @@ export function pageSweep(d: SweepDrawn, since: string | undefined, now: number)
   // a recent card asks for it again inside the same read.
   return inOneRead(() => {
     const all = sweepCount(cards, since, now);
-    const count: SweepCount = { recent: all.recent.filter((id) => !whole.has(id)), older: all.older.filter((id) => !whole.has(id)), decisions: all.decisions };
+    // A card greyed whole still needs him only while it waits on his decision.
+    const decides = new Set(all.decisions);
+    const count: SweepCount = { recent: all.recent.filter((id) => !whole.has(id)), older: all.older.filter((id) => !whole.has(id)), decisions: all.decisions, needs: all.needs.filter((id) => !whole.has(id) || decides.has(id)) };
     const recent = new Set(count.recent);
     const keys = cards.filter((c) => recent.has(c.t.id)).map((c) => `${c.t.id}\n${unseenAt(c.t, now, c.shared) ?? ''}`);
     return { count, order: [...new Set(cards.map((c) => c.t.id))], keys };
