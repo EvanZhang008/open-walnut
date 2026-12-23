@@ -199,7 +199,7 @@ const mb = (bytes: number) => Math.round((bytes / MB) * 10) / 10;
  * and the WAL checkpointer named of it (`all`), what the helpers left out because the file already
  * held it (`same`), and the top kinds. `kernel` well above `all` is writes nothing names yet.
  */
-export function diskTopNote(limit = 8): string {
+export function diskTopNote(limit = 14): string {
   const rows = diskWritesSince(marked);
   marked = diskWritesTotals();
   const all = rows.reduce((n, r) => n + r.bytes, 0);

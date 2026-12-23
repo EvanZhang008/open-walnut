@@ -79,6 +79,34 @@ describe('what a working session\'s saves cost', () => {
     expect(await readAfresh()).toEqual({ rows, mtime: 61, size: 60, inc: inc(60) })
   })
 
+  it('a start that saves before it reads adds a step to the files it finds, not a whole file', async () => {
+    let rows = Array.from({ length: 1_500 }, (_, i) => row(`old ${i}`))
+    await save({ rows, mtime: 1, inc: inc(1, ['cut-a', 'cut-b']) })
+    const whole = await size(base())
+    const ino = (await fs.stat(base())).ino
+    _resetDiskWritesForTesting()
+    for (let start = 1; start <= 12; start++) {
+      _forgetHistoryFilesForTesting()
+      rows = [...rows, ...Array.from({ length: 20 }, (_, i) => row(`start ${start}.${i}`))]
+      await save({ rows, mtime: 1 + start, size: start, inc: inc(start, ['cut-a', 'cut-b']) })
+    }
+    expect((await fs.stat(base())).ino).toBe(ino)
+    expect(noted()).toBeLessThan(whole)
+    expect(await readAfresh()).toEqual({ rows, mtime: 13, size: 12, inc: inc(12, ['cut-a', 'cut-b']) })
+    // A step cut short is found by that start too: the save is whole, and right.
+    await fs.truncate(steps(), await size(steps()) - 5)
+    _forgetHistoryFilesForTesting()
+    rows = [...rows, row('after the crash')]
+    await save({ rows, mtime: 20, size: 20 })
+    expect((await fs.stat(base())).ino).not.toBe(ino)
+    expect((await readAfresh())!.rows).toEqual(rows)
+    // And so is a whole file cut short, which no step can mend.
+    await fs.truncate(base(), await size(base()) - 1_000)
+    _forgetHistoryFilesForTesting()
+    await save({ rows, mtime: 21, size: 21 })
+    expect((await readAfresh())!.rows).toEqual(rows)
+  })
+
   it('a small history is written whole: a step would cost the disk as much', async () => {
     await save({ rows: [row('a')], mtime: 1 })
     await save({ rows: [row('a'), row('b')], mtime: 2 })
@@ -207,11 +235,12 @@ describe('a crash, and another Walnut', () => {
   it('the steps of the file before a whole write never count over the new one', async () => {
     await threeSaves()
     const old = await fs.readFile(steps(), 'utf-8')
-    _forgetHistoryFilesForTesting()
-    await save({ rows: rows.slice(0, 250), mtime: 9 })
+    // No row of the file before it: a step would be longer than the whole file is worth.
+    const others = Array.from({ length: 250 }, (_, i) => row(`other ${i}`))
+    await save({ rows: others, mtime: 9 })
     expect(await size(steps())).toBe(0)
     await fs.writeFile(steps(), old) // the crash came before they were removed
-    expect(await readAfresh()).toEqual({ rows: rows.slice(0, 250), mtime: 9 })
+    expect(await readAfresh()).toEqual({ rows: others, mtime: 9 })
   })
 
   it('an older Walnut reads the last whole file by itself, and a file it writes is read without the steps', async () => {

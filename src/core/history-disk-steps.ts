@@ -18,6 +18,7 @@ import crypto from 'node:crypto'
 import fsp from 'node:fs/promises'
 import { writeTextFile } from '../utils/fs.js'
 import { registerMemoryHolder } from './observability/memory-ledger.js'
+import { ROW_HASH_WORDS } from './sessions/host-history-delta.js'
 import { HeldRowFiles, appendRowStep, packHashes, readRowSteps, rowLinesOf, unpackHashes, type HeldRows } from './row-steps.js'
 
 /** Row hashes kept in memory for the files a step may be appended to (8 bytes a row). */
@@ -49,11 +50,60 @@ async function stillHeld(file: string, h: Held): Promise<boolean> {
   return base?.id === h.file && (h.steps === 0 || steps?.bytes === h.stepsBytes)
 }
 
+const ROWS_START = ',"messages":['
+const HEAD_READ_BYTES = 256 * 1024
+
+/**
+ * What the files on disk hold, for a process that has not read them: from the fields before the rows
+ * (the hashes are among them) and the steps, never the rows themselves. Null: an older Walnut's file,
+ * or none.
+ *
+ * Why (2026-12-23): a session's first save after a start wrote its whole file again, about 2 MB, when
+ * nothing had read it from disk first: 277 such writes, 560 MB, in ten hours with 39 starts.
+ */
+async function heldByFiles(file: string): Promise<Held | null> {
+  let handle: fsp.FileHandle | undefined
+  try {
+    handle = await fsp.open(file, 'r')
+    const st = await handle.stat()
+    // Cut short, its rows cannot be read: the save writes it whole.
+    const tail = Buffer.alloc(2)
+    await handle.read(tail, 0, 2, Math.max(0, st.size - 2))
+    if (tail.toString() !== ']}') return null
+    const parts: Buffer[] = []
+    let head = Buffer.alloc(0)
+    let end = -1
+    for (let at = 0; end < 0 && at < st.size; at += parts.at(-1)!.length) {
+      const chunk = Buffer.alloc(Math.min(HEAD_READ_BYTES, st.size - at))
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, at)
+      if (bytesRead === 0) return null
+      parts.push(chunk.subarray(0, bytesRead))
+      head = Buffer.concat(parts)
+      end = head.indexOf(ROWS_START, Math.max(0, at - ROWS_START.length))
+    }
+    if (end < 0) return null
+    // A `messages` inside another field ends the text early: not JSON, so not taken.
+    const { schema, id, h, inc } = JSON.parse(`${head.toString('utf-8', 0, end)}}`) as Record<string, unknown>
+    if (typeof id !== 'string' || typeof h !== 'string') return null
+    const rows = Buffer.from(h, 'base64').length / (ROW_HASH_WORDS * 4)
+    const hashes = Number.isInteger(rows) ? unpackHashes(h, rows) : null
+    const got = hashes && await readRowSteps(historyStepsFile(file), id, new Array(rows).fill(null), hashes)
+    if (!got?.clean || !got.hashes) return null
+    let last = inc as Record<string, unknown> | undefined
+    for (const rest of got.rests) last = incOf(rest, last)
+    return { schema, base: id, file: `${st.ino}:${st.size}`, bytes: st.size, steps: got.rests.length, stepsBytes: got.stepsBytes, hashes: got.hashes, heavy: heavyOf(last) }
+  } catch {
+    return null
+  } finally {
+    await handle?.close().catch(() => {})
+  }
+}
+
 /** Save `rows` and `meta` to the session's files, `head` being what the whole file starts with. */
 export async function writeHistoryFiles(file: string, head: { schema: number }, rows: readonly unknown[], meta: SavedMeta): Promise<void> {
   const now = await rowLinesOf(rows)
   const heavy = heavyOf(meta.inc)
-  const h = held.get(file)
+  const h = held.get(file) ?? await heldByFiles(file)
   // A whole file of another schema is written anew: after a step it would keep its own, and every reader would drop the entry.
   if (h && h.schema === head.schema && await stillHeld(file, h)) {
     const { inc, ...stamps } = meta

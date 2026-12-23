@@ -10,7 +10,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { bundlePluginForJobs } from '../../src/core/integration-loader.js'
+import { bundlePluginForJobs, bundlePluginJobText } from '../../src/core/integration-loader.js'
+import { createJobBundler } from '../../src/core/plugin-jobs/bundle.js'
 import { bundleEsm } from '../../src/lib/transpile.js'
 
 const dirs: string[] = []
@@ -18,7 +19,7 @@ afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true
 
 /** A plugin dir under the OS temp dir: no node_modules anywhere above it. */
 function pluginDir(files: Record<string, string>): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'job-bundle-pkg-'))
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'job-bundle-pkg-')))
   dirs.push(dir)
   for (const [name, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
@@ -62,6 +63,82 @@ describe('plugin job bundles find the packages Walnut carries', () => {
     const dir = pluginDir({ 'index.ts': "import x from 'no-such-package-walnut-test'\nexport const jobs = { worker: async () => x }" })
     const result = await bundlePluginForJobs(dir, path.join(dir, 'index.ts'), path.join(dir, 'out', 'job.mjs'))
     expect(result.error).toMatch(/no-such-package-walnut-test/)
+  })
+})
+
+describe('a job bundle holds the jobs, not the server half beside them', () => {
+  const HALF = [
+    "import { work } from './worker'",
+    "import { relay } from './relay'",
+    'export const jobs = { worker: work }',
+    "export async function activate() { const { getConfig } = await import('../../core/config-manager.js'); const { big } = await import('./big'); return [relay, getConfig, big] }",
+  ].join('\n')
+  const files = { 'index.ts': HALF, 'worker.ts': "export const work = async () => 'worked'", 'relay.ts': "export const relay = 'relay text'", 'big.ts': "export const big = 'big text'" }
+  /** The bundler as the server has it, over a plugin dir: what the job runs, and the file it is in. */
+  function bundlerOf(dir: string) {
+    const bundler = createJobBundler({ cacheDir: path.join(dir, 'cache'), bundle: bundlePluginJobText, now: (() => { let t = 0; return () => (t += 60_000) })() })
+    return async (): Promise<{ file: string; said: string }> => {
+      // As an install leaves them: older than the build (one just written has no known source).
+      for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.ts'))) fs.utimesSync(path.join(dir, f), 1_000_000, 1_000_000)
+      const r = await bundler.bundle({ id: 'acme', dir, entry: path.join(dir, 'index.ts') })
+      if ('error' in r) throw new Error(r.error)
+      return { file: r.file, said: await (await import(r.file) as { jobs: { worker(): Promise<string> } }).jobs.worker() }
+    }
+  }
+
+  it('leaves out what only activate uses: Walnut\'s own code and the plugin\'s, and the job runs', async () => {
+    const dir = pluginDir(files)
+    const out = path.join(dir, 'out', 'job.mjs')
+    expect((await bundlePluginForJobs(dir, path.join(dir, 'index.ts'), out)).error).toBeUndefined()
+    const text = fs.readFileSync(out, 'utf8')
+    expect(text).not.toMatch(/big text|relay text|getConfig/)
+    expect(text.length).toBeLessThan(5_000)
+    const mod = await import(out) as { jobs: { worker(): Promise<string> } }
+    expect(await mod.jobs.worker()).toBe('worked')
+  })
+
+  it('is the same file when only the server half changed: nothing is written, and the job is not started again', async () => {
+    const dir = pluginDir(files)
+    const bundle = bundlerOf(dir)
+    const first = await bundle()
+    const ino = fs.statSync(first.file).ino
+    fs.writeFileSync(path.join(dir, 'big.ts'), "export const big = 'another text'")
+    expect(await bundle()).toEqual(first)
+    expect(fs.statSync(first.file).ino).toBe(ino)
+  })
+
+  it.each([
+    ['its own code', { 'index.ts': "import { v } from './v'\nexport const jobs = { worker: async () => v }", 'v.ts': "export const v = 'one'" }, { 'v.ts': "export const v = 'two'" }],
+    ['an enum it reads, which Bun writes in as a number', { 'index.ts': "import { E } from './v'\nexport const jobs = { worker: async () => E.v === 1 ? 'one' : 'two' }", 'v.ts': 'export enum E { v = 1 }' }, { 'v.ts': 'export enum E { v = 2 }' }],
+    ['which module it comes from', { 'index.ts': "export { one as jobs } from './v'", 'v.ts': "export const one = { worker: async () => 'one' }\nexport const two = { worker: async () => 'two' }" }, { 'index.ts': "export { two as jobs } from './v'" }],
+  ])('is another bundle when the job changed: %s', async (_what, before, after) => {
+    const dir = pluginDir(before)
+    const bundle = bundlerOf(dir)
+    expect((await bundle()).said).toBe('one')
+    for (const [name, text] of Object.entries(after)) fs.writeFileSync(path.join(dir, name), text)
+    expect((await bundle()).said).toBe('two')
+  })
+
+  it.each([
+    ["every export of one of Node's modules beside it", "export * from 'node:path'\nexport const jobs = { worker: async () => 'ran' }"],
+    ['every export of its own module', "export * from './all'"],
+    ['a default export that holds the job, beside other jobs', "export const jobs = { other: async () => 'other' }\nexport default { jobs: { worker: async () => 'ran' } }"],
+  ])('runs the job of an entry with %s', async (_what, entry) => {
+    const dir = pluginDir({ 'index.ts': entry, 'all.ts': "export const jobs = { worker: async () => 'ran' }" })
+    const out = path.join(dir, 'out', 'job.mjs')
+    expect((await bundlePluginForJobs(dir, path.join(dir, 'index.ts'), out)).error).toBeUndefined()
+    type Jobs = { worker?(): Promise<string> }
+    const mod = await import(out) as { jobs?: Jobs; default?: { jobs?: Jobs } }
+    expect(await (mod.jobs?.worker ?? mod.default?.jobs?.worker)?.()).toBe('ran')
+  })
+
+  it('takes the jobs of a default export, and a module with none still gives a bundle for the job to say so', async () => {
+    const dir = pluginDir({ 'index.ts': "export default { activate() {}, jobs: { worker: async () => 'default' } }", 'none.ts': 'export function activate() {}' })
+    const out = path.join(dir, 'out', 'job.mjs'), none = path.join(dir, 'out', 'none.mjs')
+    expect((await bundlePluginForJobs(dir, path.join(dir, 'index.ts'), out)).error).toBeUndefined()
+    expect(await (await import(out) as { default: { jobs: { worker(): Promise<string> } } }).default.jobs.worker()).toBe('default')
+    expect((await bundlePluginForJobs(dir, path.join(dir, 'none.ts'), none)).error).toBeUndefined()
+    expect((await import(none) as { jobs?: unknown }).jobs).toBeUndefined()
   })
 })
 

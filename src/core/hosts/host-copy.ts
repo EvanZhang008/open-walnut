@@ -37,6 +37,7 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
+import { noteDiskWrite } from '../observability/disk-writes.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
 import { HostExecError, hostAwayError, hostLostError, budgetLeft, callerOf, grantFor, hostName, type Caller } from './host-exec.js'
 import { checkPath, macPlace, macSide, planTarget, probe, refuseMacPlace, refuseProtected, sourceSize, trimSlashes, withHostPrefixes, type MacSide } from './host-copy-paths.js'
@@ -378,6 +379,8 @@ async function runCopy(job: CopyJob, mine: { from: boolean; to: boolean }, grant
       copyId: job.id, running: false, from_host: job.fromHost, to_host: job.toHost, from: job.from, to: job.to,
       bytes: r.bytes, sha256: r.sha256, ms: Date.now() - job.startedAt, chunks: r.chunks, retries: r.retries, replaced: plan.replaced,
     }
+    // This process writes what it receives (2026-12-23: 5 GB in ten hours that no line named).
+    if (job.toHost === LOCAL) noteDiskWrite('host-copy/received', r.bytes)
     log.session.info('host copy', {
       copyId: job.id, taskId: job.taskId, fromHost: job.fromHost, toHost: job.toHost, from: job.from, to: job.to,
       bytes: r.bytes, ms: job.answer.ms, chunks: r.chunks, retries: r.retries, replaced: plan.replaced,

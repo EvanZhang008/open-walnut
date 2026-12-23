@@ -966,6 +966,7 @@ export async function bundlePluginJobText(pluginDir: string, entryFile: string):
       banner: PLUGIN_BUNDLE_BANNER,
       resolveParent: pluginParentResolver(pluginDir, tree.srcIntegrationsDir ?? BUILTIN_DIR),
       selfContained: true,
+      only: 'jobs',
       // The packages the server load gets from Walnut at run time (express, say).
       fallbackPackageRoot: tree.nodeModulesRoot,
       labels: pluginBundleLabels(tree, pluginDir),

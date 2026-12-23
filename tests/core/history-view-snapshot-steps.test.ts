@@ -20,7 +20,7 @@ import {
   _resetHistoryViewsForTesting, deleteHistoryView, flushHistoryViews, pruneHistoryViews, readHistoryView, readHistoryViewMeta, saveHistoryView,
 } from '../../src/core/history-view-snapshot.js';
 import type { SessionHistoryMessage } from '../../src/core/session-history.js';
-import { _resetDiskWritesForTesting, diskWritesSince } from '../../src/core/observability/disk-writes.js';
+import { VM_PAGE_BYTES, _resetDiskWritesForTesting, diskWritesSince } from '../../src/core/observability/disk-writes.js';
 
 const viewsDir = path.join(HISTORY_CACHE_DIR as string, 'views');
 const at = (sid: string, ext: string) => path.join(viewsDir, `${sid}.${ext}`);
@@ -63,7 +63,9 @@ describe('a changed view appends what changed', () => {
     for (let s = 0; s < SESSIONS; s++) save(`s${s}`, rows(2, 103));
     await flushHistoryViews();
     expect(bytesWritten()).toBeGreaterThan(0);
-    expect(bytesWritten()).toBeLessThan(whole * 0.06);
+    // One append each: the disk writes a memory page for it, 16 KB on Apple silicon and 4 KB elsewhere.
+    expect(bytesWritten()).toBeLessThan(Math.max(whole * 0.06, SESSIONS * VM_PAGE_BYTES * 1.1));
+    expect(bytesWritten()).toBeLessThan(whole * 0.1);
     restart();
     for (const s of [0, 50, 99]) expect((await readHistoryView(`s${s}`))?.messages).toEqual(rows(2, 103));
   });

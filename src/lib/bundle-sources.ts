@@ -17,6 +17,9 @@ import { createHash } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 
+/** The made-up module a bundle of one export starts at (transpile.ts `only`): its name and its namespace. */
+export const ONE_EXPORT_ENTRY = 'walnut-one-export'
+
 export interface BundleMetafile {
   inputs: Record<string, { imports?: Array<{ path: string; kind?: string; original?: string }> }>
 }
@@ -49,7 +52,8 @@ const TIME_GRAIN_MS = 2_000
  */
 export async function bundleSources(meta: BundleMetafile, o: { since: number; name(file: string): string; seed: string; cwd?: string }): Promise<string | undefined> {
   const cwd = o.cwd ?? process.cwd()
-  const inputs = Object.keys(meta.inputs)
+  // The module a bundle of one export starts at (transpile.ts `only`) is no file; the seed says it.
+  const inputs = Object.keys(meta.inputs).filter((i) => !i.startsWith(`${ONE_EXPORT_ENTRY}:`))
   if (inputs.length === 0) return undefined
   const settings = new Map<string, Promise<string[]>>()
   const exists = (file: string): Promise<string[]> => fsp.access(file).then(() => [file], () => [])

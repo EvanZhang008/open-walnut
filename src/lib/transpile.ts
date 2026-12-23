@@ -17,7 +17,7 @@ import fs from 'node:fs/promises'
 import { isBuiltin } from 'node:module'
 import path from 'node:path'
 import { chunkNamer, pathLabeler, renameChunks, type BundleLabel } from './bundle-names.js'
-import { bundleSources, placesWritten, type BundleMetafile } from './bundle-sources.js'
+import { ONE_EXPORT_ENTRY, bundleSources, placesWritten, type BundleMetafile } from './bundle-sources.js'
 import { ON_BUN, bunGlobal } from './runtime.js'
 
 export interface BundleRequest {
@@ -42,6 +42,15 @@ export interface BundleRequest {
   fallbackPackageRoot?: string
   /** Folders whose paths differ from build to build: what the output's `// <path>` lines call them (bundle-names.ts). */
   labels?: readonly BundleLabel[]
+  /**
+   * Keep only this export of `entry` and what it uses; the rest of the module, and all that only
+   * the rest imports, is left out. For an entry that names the export itself and has no default
+   * export (exportsOnlyByName); any other is bundled whole, since its export may come another way.
+   * A plugin's server module exports its jobs beside the server half (2026-12-23: a job of five
+   * small files was a 33 MB bundle, 24 MB of it Walnut's own code the server half imports, so every
+   * update of Walnut changed it: written again and the job started again at each of 80 starts a day).
+   */
+  only?: string
   /**
    * Split the code at every dynamic import: `outfile` holds the entry, and each chunk is a
    * file beside it named `<outfile's stem>-<key>.mjs`, imported only when its import runs.
@@ -80,8 +89,24 @@ interface BunBuildOutput {
 interface BunBuildPluginBuilder {
   onResolve(
     options: { filter: RegExp },
-    callback: (args: { path: string; importer: string }) => { path: string } | undefined,
+    callback: (args: { path: string; importer: string }) => { path: string; namespace?: string } | undefined,
   ): void
+  onLoad(options: { filter: RegExp; namespace: string }, callback: () => { contents: string; loader: 'js' }): void
+}
+
+const SCAN_MAX_BYTES = 1024 * 1024
+/** Whether the module at `file` says `export ... name` in its own text and has no default export. */
+async function exportsOnlyByName(file: string, name: string): Promise<boolean> {
+  try {
+    // A module this long is a plugin's own build, one file already: little to leave out, and the scan holds the loop.
+    if ((await fs.stat(file)).size > SCAN_MAX_BYTES) return false
+    const code = await fs.readFile(file, 'utf8')
+    // `export * from 'node:path'` in a module that is not the entry: Bun 1.4.4 leaves the name it reads unbound.
+    if (/\bexport\s*\*/.test(code)) return false
+    const loader = /\.tsx$/.test(file) ? 'tsx' : /\.[cm]?ts$/.test(file) ? 'ts' : 'js'
+    const { exports } = new (bunGlobal<{ Transpiler: new (o: { loader: string }) => { scan(code: string): { exports: string[] } } }>().Transpiler)({ loader }).scan(code)
+    return exports.includes(name) && !exports.includes('default')
+  } catch { return false /* the build itself says what is wrong with it */ }
 }
 
 interface BunBuildConfig {
@@ -133,7 +158,7 @@ export async function bundleEsmText(req: Omit<BundleRequest, 'outfile' | 'split'
     at = end
     await new Promise<void>((resolve) => setImmediate(resolve))
   }
-  const seed = JSON.stringify([process.versions.bun, req.banner, req.selfContained === true, places])
+  const seed = JSON.stringify([process.versions.bun, req.banner, req.selfContained === true, places, ...(req.only ? [req.only] : [])])
   const sources = metafile && await bundleSources(metafile, { since, seed, name: (file) => label(`// ${file}`) })
   return { code: parts.join(''), ...(sources ? { sources } : {}) }
 }
@@ -145,12 +170,13 @@ const LABEL_SLICE = 2 * 1024 * 1024
 async function buildOutputs(req: BundleRequest, meta = false): Promise<Pick<BunBuildOutput, 'outputs' | 'metafile'>> {
   if (!ON_BUN) throw new Error(`bundling a plugin needs bun's bundler, and this process runs on Node ${process.version}`)
   const stem = path.basename(req.outfile).replace(/\.m?js$/, '')
+  const only = req.only && await exportsOnlyByName(req.entry, req.only) ? req.only : undefined
   const result = await bunGlobal<{ build(config: BunBuildConfig): Promise<BunBuildOutput> }>().build({
     // Split: every output is named after outfile and written beside it (the caller gives each
     // bundle a folder of its own), so every chunk's import.meta.url names the entry's folder:
     // src/constants.ts and others find Walnut's files by walking up from there.
     ...(req.split ? { splitting: true, naming: { entry: path.basename(req.outfile), chunk: `${stem}-[hash].mjs`, asset: `${stem}-[name]-[hash].[ext]` } } : {}),
-    entrypoints: [req.entry],
+    entrypoints: [only ? ONE_EXPORT_ENTRY : req.entry],
     target: req.selfContained ? 'node' : 'bun',
     format: 'esm',
     packages: req.selfContained ? 'bundle' : 'external',
@@ -160,6 +186,10 @@ async function buildOutputs(req: BundleRequest, meta = false): Promise<Pick<BunB
     plugins: [{
       name: 'rebase-open-walnut-imports',
       setup(b) {
+        if (only) {
+          b.onResolve({ filter: new RegExp(`^${ONE_EXPORT_ENTRY}$`) }, () => ({ path: ONE_EXPORT_ENTRY, namespace: ONE_EXPORT_ENTRY }))
+          b.onLoad({ filter: /./, namespace: ONE_EXPORT_ENTRY }, () => ({ contents: `export { ${only} } from ${JSON.stringify(req.entry)}\n`, loader: 'js' }))
+        }
         b.onResolve({ filter: /^\.\.\// }, (args) => {
           const file = req.resolveParent(args.path, args.importer)
           return file ? { path: file } : undefined
