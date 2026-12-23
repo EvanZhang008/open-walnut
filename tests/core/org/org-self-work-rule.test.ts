@@ -48,7 +48,7 @@ describe('Main and a VP never do the work themselves', () => {
     expect(ORG_SELF_COMMAND_LIMIT).toBe(3)
     for (const role of ['main', 'lead'] as const) {
       expect(DEFAULT_ORG_INSTRUCTIONS[role].split('\n')[0]).toBe(orgSelfWorkRule(role))
-      expect(orgSelfWorkRule(role)).toMatch(/^Never do the work yourself(, an investigation, script, build, review or test included)?: your team does it/)
+      expect(orgSelfWorkRule(role)).toMatch(/^You orchestrate, your team does the work(, an investigation, script, build, review or test included)?: what lasts or writes code goes to a task/)
       // 2026-12-22, the user: say why, and what to do when it lacks a fact.
       expect(orgSelfWorkRule(role)).toContain(`${LEAD_WHY} ${LEAD_ORDER}`)
       expect(orgSelfWorkRule(role)).toMatch(/A start with no free slot waits and starts by itself: do not retry it/)

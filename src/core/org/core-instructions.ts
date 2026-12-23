@@ -62,7 +62,7 @@ export const ORG_HAND_ON_HINT = `you lead. To know or check something, ${LEAD_OR
 
 /** The rule, the first line of both defaults (also said when the user's own words replace them). */
 export function orgSelfWorkRule(role: CoreInstructionRole): string {
-  return `Never do the work yourself${role === 'main' ? ', an investigation, script, build, review or test included' : ''}: your team does it (${orgHandOn(role)}), with what you saw so far in the hand-over. `
+  return `You orchestrate, your team does the work${role === 'main' ? ', an investigation, script, build, review or test included' : ''}: what lasts or writes code goes to a task (${orgHandOn(role)}), with what you saw so far in the hand-over. `
     + `${LEAD_WHY} ${LEAD_ORDER} Walnut's own ops are no look; host_exec is. Walnut reminds you at your ${ordinal(ORG_SELF_COMMAND_LIMIT)} command in a turn, never stops one. `
     + `${LEAD_OTHER_TEXT} A start with no free slot waits and starts by itself: do not retry it.`;
 }

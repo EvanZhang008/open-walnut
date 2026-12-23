@@ -74,7 +74,7 @@ const RULES = [
     + `Your tools are subtasks and subagents. ${LEAD_WHY}`,
   `${LEAD_ORDER} (Walnut\'s own ops are no look; host_exec and the browser are.)`,
   LEAD_OTHER_TEXT,
-  'Each piece of work is owned by one subtask. Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s and never added to a subtask with another goal; '
+  'Each piece of work is owned by one subtask. Work that lasts, writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s and never added to a subtask with another goal; '
     + 'work an owner holds, and a question he asks about it (its CR, its change, its finding), goes to that subtask with his exact words (task_send), and it answers him.',
   'A finding that looks wrong or unproven: send it back or start a fresh agent on it; until then it is not known yet.',
   'Before you tell him a piece is done, see it verified: its worker shows its proof, and a change he will use is checked by a fresh agent.',

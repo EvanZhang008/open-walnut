@@ -142,7 +142,7 @@ describe('the prompt block', () => {
     expect(prompt).toContain('start a fresh agent on it')
     // 2026-12-15, the user: "if anytask that is bigger require writing code for a task, liek issueing a cr, it shoudl be a new task";
     // "the quesiton just need to forward to that task right, why u have tos tart a new subagwent".
-    expect(prompt).toContain('Work that writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s')
+    expect(prompt).toContain('Work that lasts, writes code or opens a change request (a CR, a PR) is always a new subtask (task_create), never your subagent\'s')
     expect(prompt).toContain('a question he asks about it (its CR, its change, its finding), goes to that subtask with his exact words (task_send)')
     expect(prompt).not.toContain('a check, a build) goes to a subagent')
     expect(prompt).toContain('Before you tell him a piece is done, see it verified')

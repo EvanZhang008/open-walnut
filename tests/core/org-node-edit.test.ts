@@ -320,7 +320,7 @@ describe('Walnut\'s default core instructions for the CEO and a VP', () => {
     expect(v).toBeTruthy();
     expect(blockLines(mainPrompt, v!)).toEqual(DEFAULT_ORG_INSTRUCTIONS.main.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()));
     // The hand-on rule leads both defaults (core-instructions.ts orgSelfWorkRule).
-    expect(DEFAULT_ORG_INSTRUCTIONS.main.split('\n')[0]).toMatch(/^Never do the work yourself, an investigation, script, build, review or test included: your team does it/);
+    expect(DEFAULT_ORG_INSTRUCTIONS.main.split('\n')[0]).toMatch(/^You orchestrate, your team does the work, an investigation, script, build, review or test included: what lasts or writes code goes to a task/);
     expect(first('main')).toMatch(/^Your job: who does what, a clear hand-over/);
     for (const line of DEFAULT_ORG_INSTRUCTIONS.lead.split('\n')) expect(defaultInstructions(lead)).toContain(line);
     expect(defaultInstructions(lead)).not.toContain(first('main'));

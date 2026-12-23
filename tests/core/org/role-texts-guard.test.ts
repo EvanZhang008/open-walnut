@@ -95,7 +95,6 @@ const SAYS_HOW = /\bnever you\b|\bif you lead\b|\b(from|by|with|have) (a|one|you
 const READ_AND_FINE: ReadonlyArray<{ has: string; why: string }> = [
   { has: 'is written for whoever does the work', why: 'the rule quoting those texts to say they are not for it' },
   { has: LEAD_WHY.slice(LEAD_WHY.indexOf('Each log')), why: 'the reason not to' },
-  { has: 'Never do the work yourself', why: 'it forbids it' },
   { has: 'never do it yourself', why: 'it forbids it' },
   { has: 'pick the way you would defend yourself', why: 'a choice, which is a lead\'s own' },
   { has: 'the screen gate goes with the line', why: 'the refusal of a command its reader was already running' },
@@ -294,7 +293,6 @@ describe('the guard reads what it should', () => {
 const YOURSELF_AND_FINE: ReadonlyArray<{ file: string; has: string; why: string }> = [
   { file: 'src/core/org/source-check.ts', has: '', why: 'the definition itself' },
   { file: 'src/core/team-charter.ts', has: 'finishes the work itself', why: 'the worker\'s charter and the words a lead has in its place' },
-  { file: 'src/core/org/core-instructions.ts', has: 'Never do the work yourself', why: 'it forbids it' },
   { file: 'src/core/sessions/session-context.ts', has: 'never do it yourself', why: 'it forbids it' },
   { file: 'src/core/sessions/session-context.ts', has: 'yours to do here, now', why: 'the worker\'s branch: the prompt of each role is rendered above' },
   { file: 'src/core/sessions/session-context.ts', has: 'with your own tools', why: 'the worker\'s branch: the prompt of each role is rendered above' },

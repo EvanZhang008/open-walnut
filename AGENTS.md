@@ -110,7 +110,8 @@ says "Walnut server", never `daemon` (`tests/docs/one-name-walnut-server.test.ts
 ### Rules that hold everywhere
 
 - **Parse harness-owned data the harness's official way**; Walnut-invented bookkeeping only in Walnut-owned formats.
-- **Server brakes, never prompt-only**: a limit that matters is enforced by the server, not by words in a prompt.
+- **How deep subtasks go and how many run at once is held by the server** (`src/core/sessions/subtask-limits.ts`): a runaway chain spends money before anyone reads a prompt.
+- **How an AI talks and asks is said once in the prompt, with the reason**; no code scans its words to send them back: such lists misread, and each fix adds more. Safety gates (secrets, privacy, the user's consent, deletes, stopping processes) stay in code.
 - **Every human action is an agent action too**: no route refuses a session caller for being one. Ratchet: `tests/core/agent-parity-ratchet.test.ts`.
 - **Text Walnut adds to every message or prompt costs every session on every turn**: a hint is defined in the one registry (`src/core/hints/`), an always-loaded block in `src/core/sessions/prompt-blocks.ts` with a cap; measure it in bytes before landing.
 - **Host-local work runs on that host's own Walnut server, not on the leader**: what touches one host's files or processes runs in that host's process manager; only the small result crosses the tunnel. Capability-gate new commands to it (`daemon-capabilities.ts`).
