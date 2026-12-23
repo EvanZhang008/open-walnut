@@ -265,12 +265,14 @@ struct OrgAckStayHidden: ViewModifier {
 /// greyed card coming back live is the field he left. Its send is refused too while the card stands
 /// greyed (`OrgThreadsView`'s `onFollowUp`).
 struct OrgAckStayInert: ViewModifier {
+    /// It holds words he has not sent: they stay in his sight, greyed, never an empty gap.
+    var holdsWords = false
     @Environment(\.orgAckStayed) private var stayed
     func body(content: Content) -> some View {
         content
-            .opacity(stayed ? 0 : 1)
+            .opacity(stayed ? (holdsWords ? 0.5 : 0) : 1)
             .allowsHitTesting(!stayed)
             .disabled(stayed)
-            .accessibilityHidden(stayed)
+            .accessibilityHidden(stayed && !holdsWords)
     }
 }

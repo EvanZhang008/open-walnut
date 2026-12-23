@@ -192,15 +192,16 @@ final class ThreadsFeedStableUITests: XCTestCase {
         let top = try XCTUnwrap(settledTop(Self.first, still: 2), "the list never came to rest at its top")
         // The touch slop takes some of the first drag.
         var moved = drag(app, by: -28, from: top)
-        if moved < 8 { moved = drag(app, by: -10, from: top) }
-        XCTAssertGreaterThanOrEqual(moved, 8, "the list did not move off its top")
-        XCTAssertLessThan(moved, 27, "the list glided on")
+        // On a slow machine the list glides past the finger (a 28 pt drag went 144 pt, GitHub 2026-12-23):
+        // what is tested starts from this place, so it is brought there.
+        for _ in 0..<4 where !(8..<27).contains(moved) { moved = drag(app, by: moved < 8 ? -10 : moved - 17, from: top) }
+        XCTAssertTrue((8..<27).contains(moved), "the list stands \(moved) pt off its top, not a finger's width")
     }
 
     /// One slow drag; how far the list stands from `top` then.
     private func drag(_ app: XCUIApplication, by dy: CGFloat, from top: CGFloat) -> CGFloat {
         let at = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        at.press(forDuration: 0.05, thenDragTo: at.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        at.press(forDuration: 0.05, thenDragTo: at.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: .slow, thenHoldForDuration: 1)
         return top - (settledTop(Self.first) ?? top)
     }
 

@@ -1947,7 +1947,7 @@ struct OrgThreadCard: View {
         // Each live box has its own field instead (threads_box_input): the card draws none of its own.
         // A card waiting on his decision: this field is the decision's, inert while his choice holds.
         if canFollowUp, !closed, !boxFieldsOn {
-            followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, ackStayed || choiceHeld)
+            followUpBox.modifier(OrgAckStayInert(holdsWords: holdsWords)).environment(\.orgAckStayed, ackStayed || choiceHeld)
                 .background {
                     if keysBelow {
                         OrgDraftWatch(keys: [followUpKey], onChange: fieldHolds)
