@@ -48,6 +48,8 @@ const [out] = await packager({
     // Read by the launcher (native/launcher/main.swift), and signed with the app.
     WalnutServerModes: replacesInstalledApp || !!testId,
     WalnutTestCopy: !!testId,
+    // The Dock puts a test copy that shows itself on macOS's list of apps.
+    ...(testId ? { LSUIElement: true } : {}),
     CFBundleIconFile: 'AppIcon.icns',
     // Where the app looks for its own updates (AppUpdater.swift); a build made to try has none.
     ...(process.env.WALNUT_APP_UPDATE_FEED ? { WalnutUpdateFeed: process.env.WALNUT_APP_UPDATE_FEED } : {}),

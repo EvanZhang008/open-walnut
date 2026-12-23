@@ -237,6 +237,7 @@ describe('the two sides agree', () => {
     expect(launcher).toContain('says("WalnutTestCopy") ? CommandLine.argc : 1')
     expect(pack).toContain('WalnutServerModes: replacesInstalledApp || !!testId')
     expect(pack).toContain('WalnutTestCopy: !!testId')
+    expect(pack).toContain('...(testId ? { LSUIElement: true } : {})')
     for (const off of ['RunAsNode', 'EnableNodeOptionsEnvironmentVariable', 'EnableNodeCliInspectArguments']) expect(pack).toContain(`FuseV1Options.${off}]: false`)
     for (const on of ['OnlyLoadAppFromAsar', 'EnableEmbeddedAsarIntegrityValidation']) expect(pack).toContain(`FuseV1Options.${on}]: true`)
   })

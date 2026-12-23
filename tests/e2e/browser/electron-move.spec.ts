@@ -287,16 +287,16 @@ exit "$CODE"
     fs.writeFileSync(path.join(dir, 'localstorage.sqlite3'), exportText(lines, `old-${++saves}`))
   }
   /** Walnut is installed and its server runs already, so this app starts none (electron-server.spec.ts has the rest). */
-  function installedWalnut(): Record<string, string> {
+  function installedWalnut(server?: object): Record<string, string> {
     const dir = path.join(homeDir(), 'runtime')
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'walnut'), '')
     const world = path.join(homeDir(), 'world.json')
     const update = { enabled: false, status: 'disabled', currentVersion: '1.0.0', hostArch: 'arm64', appArch: 'arm64', runningUnderArm64Translation: false, availableVersion: null, downloadedVersion: null, downloadPercent: null, checkedAt: null, message: null, errorContext: null, canRetry: false, disabledReason: null }
-    fs.writeFileSync(world, JSON.stringify({ dir, carried: '1.0.0', asked: path.join(homeDir(), 'asked'), update }))
+    fs.writeFileSync(world, JSON.stringify({ dir, carried: '1.0.0', asked: path.join(homeDir(), 'asked'), update, server }))
     return { WALNUT_DESKTOP_CORE: path.join(import.meta.dirname, '../../fixtures/standin-app-core.cjs'), WALNUT_DESKTOP_CORE_NODE: process.execPath, CORE_WORLD: world }
   }
-  const env = (hook = ''): Record<string, string> => ({ HOME: homeDir(), MOVE_RES: res(), MOVE_HOOK: hook, ...installedWalnut() })
+  const env = (hook = '', server?: object): Record<string, string> => ({ HOME: homeDir(), MOVE_RES: res(), MOVE_HOOK: hook, ...installedWalnut(server) })
   /** A start that ends by itself, before the console. */
   async function toItsEnd(hook: string): Promise<void> {
     const { executablePath, args, env: vars } = launch(path.join(place, 'app'), env(hook))
@@ -418,10 +418,11 @@ exit "$CODE"
   test('the app is quit while it waits for a server: the next start asks before its console loads', async () => {
     oldAppHolds([entry('draft:a', 'only here'), meta({ 'draft:a': 100 })])
     drafts = { 'draft:a': { v: null, ts: 200 } }
-    app = await _electron.launch(launch(path.join(place, 'app'), { ...env(), WALNUT_DESKTOP_PORTS: '1' }))
-    await expect.poll(() => (fs.existsSync(path.join(data, 'desktop.log')) ? events('server_waited_for').length : 0), { timeout: 60_000 }).toBe(1)
+    // One that starts would outlive the quit, and hold the output Playwright waits for.
+    app = await _electron.launch(launch(path.join(place, 'app'), { ...env('', { exit: 3 }), WALNUT_DESKTOP_PORTS: '1' }))
+    await expect.poll(() => (fs.existsSync(path.join(data, 'desktop.log')) ? [events('drafts_moved').length, events('server_discovery_started').length] : []), { timeout: 60_000 }).toEqual([1, 1])
     await quit()
-    expect(others()).toEqual([])
+    expect([others(), events('console_opened').length]).toEqual([[], 0])
     await start()
     expect(others()).toEqual(['only here'])
     expect(events('drafts_moved')).toHaveLength(1)
