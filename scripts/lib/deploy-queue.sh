@@ -678,6 +678,17 @@ dq_put() {
 
 dq_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || printf '0'; }
 
+# $1 = the folder, $2 = a tree: its web app is there, whole or as a part whose base is (web-prebuilt.sh).
+dq_web_built() {
+  local f base
+  [[ -f "$1/$2.tgz" ]] && return 0
+  for f in "$1/$2.from."*.part.tgz; do
+    base="${f##*.from.}"
+    [[ -f "$f" && -f "$1/${base%.part.tgz}.tgz" ]] && return 0
+  done
+  return 1
+}
+
 # The newest commit after the one production serves (arg 2), up to `head` (arg 1), that another machine has
 # already type-checked (tsc-done.sh) and built the web app of (web-prebuilt.sh), when it holds `oldest` (arg 3),
 # the commit that waited longest; else nothing. 2026-12-23: a commit reached main every two minutes and that
@@ -691,7 +702,7 @@ dq_ready() {
   tsc="${WALNUT_TSC_DONE_DIR:-$cache/tsc-done}"; web="${WALNUT_WEB_PREBUILT_DIR:-$cache/web-bundles}"
   [[ "${WALNUT_DEPLOY_READY:-1}" == "1" && -n "$served" && -n "$oldest" && -d "$tsc" && -d "$web" ]] || return 0
   while read -r c t; do
-    if [[ ! -f "$tsc/$c" || ! -f "$web/$t.tgz" ]]; then
+    if [[ ! -f "$tsc/$c" ]] || ! dq_web_built "$web" "$t"; then
       git -C "$SERVE_ROOT" log -1 --format=%B "$c" 2>/dev/null | grep -c '^This reverts commit ' > /dev/null && return 0
       continue
     fi

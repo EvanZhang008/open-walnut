@@ -72,6 +72,51 @@ describe('web-prebuilt', () => {
     expect(existsSync(join(out(), '.walnut-web-prebuilt'))).toBe(false);
   });
 
+  const BASE = 'b'.repeat(40);
+  /** The bundle of this tree as what changed since BASE: this module's own maker, as the build host runs it. */
+  function part(whole: Record<string, string>, base: Record<string, string>) {
+    pack(base, `tree ${BASE}\nbun 1.4.4\n`, BASE);
+    pack(whole, `tree ${tree()}\nbun 1.4.4\n`);
+    const to = join(cache, `${tree()}.from.${BASE}.part.tgz`);
+    execFileSync('bash', ['-c', `. "${LIB}"; walnut_web_part_make "$1" "$2" "$3"`, '_', join(cache, `${tree()}.tgz`), join(cache, `${BASE}.tgz`), to]);
+    rmSync(join(cache, `${tree()}.tgz`));
+    return to;
+  }
+  const WHOLE = { 'index.html': '<p>built</p>', 'assets/a.js': 'a', 'assets/kept.js': 'k'.repeat(50), 'fonts/f f.woff': 'f' };
+  const OLDER = { 'index.html': '<p>older</p>', 'assets/old.js': 'o', 'assets/kept.js': 'k'.repeat(50), 'gone/x.js': 'x', 'fonts/f f.woff': 'f' };
+  const all = () => execFileSync('bash', ['-c', `cd "$1" && find . | LC_ALL=C sort`, '_', out()], { encoding: 'utf8' }).trim().split('\n');
+
+  it('takes a bundle that holds only what changed since another whole one, and gets the whole build', () => {
+    const p = part(WHOLE, OLDER);
+    expect(execFileSync('tar', ['-tzf', p], { encoding: 'utf8' }).trim().split('\n').sort())
+      .toEqual(['./.walnut-web-files', './.walnut-web-prebuilt', './assets/a.js', './index.html']);
+    const r = take();
+    expect(r.ok, r.out).toBe(true);
+    expect(all()).toEqual(['.', './assets', './assets/a.js', './assets/kept.js', './fonts', './fonts/f f.woff', './index.html']);
+    for (const [f, body] of Object.entries(WHOLE)) expect(readFileSync(join(out(), f), 'utf8')).toBe(body);
+  });
+
+  it('builds when the base of such a part is gone, is another build, or the part holds a link', () => {
+    const p = part(WHOLE, OLDER);
+    pack({ ...OLDER, 'assets/kept.js': 'another' }, `tree ${BASE}\nbun 1.4.4\n`, BASE);
+    let r = take();
+    expect(r.ok).toBe(false);
+    expect(r.out).toContain('did not make the whole build');
+    expect(served()).toBe('<p>old</p>');
+    expect(existsSync(join(out(), 'stale.js'))).toBe(true);
+    // Both go, so the next fetch brings a whole one: a bad base kept would fail every part told from it.
+    expect([existsSync(p), existsSync(join(cache, `${BASE}.tgz`))]).toEqual([false, false]);
+    part(WHOLE, OLDER);
+    pack({ ...OLDER }, `tree ${BASE}\nbun 1.4.4\n`, BASE, (d) => symlinkSync('/etc/hosts', join(d, 'l')));
+    r = take();
+    expect(r.ok).toBe(false);
+    expect(r.out).toContain('not a file or folder');
+    part(WHOLE, OLDER);
+    rmSync(join(cache, `${BASE}.tgz`));
+    expect(take().ok).toBe(false);
+    expect(served()).toBe('<p>old</p>');
+  });
+
   it('builds when there is no bundle of this tree', () => {
     pack({ 'index.html': 'x' }, `tree ${'0'.repeat(40)}\nbun 1.4.4\n`, '0'.repeat(40));
     expect(take().ok).toBe(false);

@@ -547,6 +547,12 @@ describe.concurrent('the deploy queue', () => {
       { encoding: 'utf8', cwd: f.repo, env: { ...gitChildEnv(), SERVE_ROOT: f.repo, WALNUT_TSC_DONE_DIR: tsc, WALNUT_WEB_PREBUILT_DIR: web } }).stdout.trim()
     expect(ready(c, `${a}~1`, a)).toBe(b)
     expect(ready(c, a, c)).toBe('')
+    // Its web app there as a part (web-prebuilt.sh): only while the whole build it is told from is.
+    const treeOfB = git(f.repo, 'rev-parse', `${b}^{tree}`)
+    fs.renameSync(path.join(web, `${treeOfB}.tgz`), path.join(web, `${treeOfB}.from.${'d'.repeat(40)}.part.tgz`))
+    expect(ready(c, `${a}~1`, a)).toBe('')
+    fs.writeFileSync(path.join(web, `${'d'.repeat(40)}.tgz`), '')
+    expect(ready(c, `${a}~1`, a)).toBe(b)
     // A revert among what would wait goes now, so the newest commit does.
     git(f.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'revert', '--no-edit', a)
     expect(ready(git(f.repo, 'rev-parse', 'HEAD'), `${a}~1`, a)).toBe('')
