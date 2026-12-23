@@ -87,7 +87,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
 }) {
   // Not sent: true, or the words that say why (thread-follow-up-send.ts FollowUpRefused).
   const [failed, setFailed] = useState<boolean | string>(false);
-  const goesTo = cardOwner && cardOwner.task_id !== owner?.id ? cardOwner : undefined;
+  const goesTo = otherOwner(cardOwner, owner);
   const [sentTo, setSentTo] = useState<string | false>(false);
   // Greyed in place after his send: the box keeps the height it had, so nothing below it moves (ReplyComposer holdHeight).
   const cardHeld = useCardGreyed(threadId);
@@ -128,11 +128,16 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
 
 /**
  * Where his words in a card's box go when the card is another task's (OrgThread.owner): that task's
- * session, never the node's he types in. Said under the box before he sends, and "Sent to" after.
+ * session, never the node's he types in. Said under the box before he sends, and "Sent to" after. In a
+ * decision it is a line of the answer row itself, beside the held field and never in it: the row lays it
+ * out the same before his send and on the greyed card (org-threads.css), so neither moves the card.
  */
 export function GoesTo({ to, sent = false }: { to: { task_id: string; title: string }; sent?: boolean }) {
   return <span className="org-answer-note org-thread-goes-to" data-testid="org-thread-goes-to" data-task-id={to.task_id} data-sent={sent || undefined}>{sent ? `Sent to ${to.title}` : `Goes to ${to.title}`}</span>;
 }
+
+/** The task a card's box sends to when it is not the one whose Threads it is in. */
+const otherOwner = (cardOwner: OrgThread['owner'], owner: Task | undefined) => (cardOwner && cardOwner.task_id !== owner?.id ? cardOwner : undefined);
 
 /**
  * Where a card's reply place would be while its task has no session to take his words (no chat yet: a
@@ -307,16 +312,18 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
     return ok;
   };
   const carded = useDecisionSend(field && onFollowUp ? { send: typed, placeholder: DECISION_FIELD, id: decisionDraftKey(t.id) } : null);
+  const goesTo = otherOwner(t.owner, field?.owner);
   if (!onFollowUp) return field ? <NoSessionReply owner={field.owner} /> : null;
   // The decision box's answer (thread-decision-box.tsx, actions/ask-card.css): one row per option, the recommended one blue, then its own field.
   return (
     <>
       <ThreadOptions thread={t} onAnswer={choice.answer} />
-      {field && !carded && (
+      {field && !carded && (<>
         <HeldField threadId={t.id} field={
-          <FollowUp threadId={t.id} title={t.title} owner={field.owner} cardOwner={t.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={typed} />
+          <FollowUp threadId={t.id} title={t.title} owner={field.owner} failure={leave.failure} placeholder={DECISION_FIELD} draft={decisionDraftKey(t.id)} held={choiceHeld} onSend={typed} />
         } />
-      )}
+        {goesTo && <GoesTo to={goesTo} />}
+      </>)}
       <ChoiceStatus c={choice} />
     </>
   );

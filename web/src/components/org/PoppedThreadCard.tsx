@@ -226,10 +226,11 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves.
   const cardHeld = useCardGreyed(t.id);
   const mayHold = useHoldsPresses();
-  // Where his words go: that task's session, not this node's (both of the card's boxes say it).
+  // Where his words go: that task's session, not this node's (both of the card's boxes say it). Beside the
+  // decision's held field, never in it: the field keeps only its own room (stay-said.tsx HeldField).
   const goesTo = <GoesTo to={{ task_id: owner.task_id, title: below.title }} />;
   // The card's one field, in its decision box when it waits on his decision: the same words and send.
-  const field = <><ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />{goesTo}</>;
+  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />;
   // Every whole text the card draws besides its title (its question row only while it decides nothing): its line says none again whole (thread-tldr.ts).
   // Its body drawn without boxes is its entries (thread-reply-body.tsx), each its own row, its detail not drawn then.
   const replyBody = !boxed && replyCard && !!card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole);
@@ -252,7 +253,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const decision: DecisionParts | undefined = decides ? {
     ...(names && questionSaysTitle(question, t.title) ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={question} shortLinks testId="org-thread-popped-ask" /> }),
     ...(heldWords?.detail?.trim() ? { description: heldWords.detail } : {}),
-    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} />{!keysBelow && <HeldField threadId={t.id} field={field} />}</>,
+    controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={reply('choice')} />{!keysBelow && <><HeldField threadId={t.id} field={field} />{goesTo}</>}</>,
     // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
     ...(letter ? {} : { stayInField: true as const }),
   } : undefined;
@@ -308,6 +309,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           <CardWriteFailure failure={compactFailed} />
           {decision ? (keysBelow && !letter && (<>
             <HeldField threadId={t.id} field={field} />
+            {goesTo}
             <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />
           </>)) : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>
           <ThreadOptions thread={t} onAnswer={reply('choice')} />

@@ -154,8 +154,8 @@
   .org-thread.is-keys-below > .org-thread-follow.is-card-field { bottom: var(--keys-row, 52px); padding-bottom: 4px; padding-inline-end: 0; }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 61; justify-self: stretch; min-height: 44px; padding: 0 0 8px; }
   .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { padding: 0 0 8px; }
-  /* The field says whom it goes to; the line under it comes back to say it went. */
+  /* The field says whom it goes to: no line under it. */
   .org-thread.is-keys-below.is-popped { --keys-foot: 98px; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { flex-basis: 100%; }
-  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-thread-goes-to:not([data-sent]) { display: none; }
+  .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-thread-goes-to { display: none; }
 }

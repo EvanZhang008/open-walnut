@@ -81,6 +81,10 @@ const REPLY_LINE = 'e1'
 /** The three-line reply walked under the grouped list. */
 const REPLY_GROUPED = 'a7'
 const CHOICE = 'c1'
+/** The one-line reply walked at each window width, under a task with a long name: a card for each, filed by its own test so the walks above keep their list. */
+const WIDTHS = [{ width: 1440, k: 'b4' }, { width: 1100, k: 'b5' }, { width: 800, k: 'b6' }, { width: 390, k: 'b7' }] as const
+const BELOW = `Mulch the beds ${STAMP}`
+const BELOW_LONG = `Mulch the beds along the south wall, then the rose border by the gate and the two raised beds behind the greenhouse ${STAMP}`
 /** Cards the guard walks the other kinds of stay on: two answers unread (each its own box), one answer unread (ids are hex). */
 const TWO_BOXES = 'f2'
 const ONE_BOX = 'f3'
@@ -138,7 +142,7 @@ test.beforeAll(async ({ request }) => {
     messages: [{ id: mid(FILLER, 1), at: at(40), text: 'Is the lavender trimmed?', via: 'chat', readsNothing: true, answer: { text: 'Trimmed after flowering.', at: at(30) } }],
   }
   fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [filler] }))
-  ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Mulch the beds ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
+  ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: BELOW, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(ids.below)
   await send(request, 'patch', `/api/tasks/${ids.below}`, { threads_on: true })
   const below = [...[REPLY_LIGHT, REPLY_DARK, REPLY_LINE, CHOICE, REPLY_GROUPED].map(decisionCard), resultCard(TWO_BOXES, 2), resultCard(ONE_BOX, 1)]
@@ -474,15 +478,15 @@ function labelCovers(card: Locator): Promise<string[]> {
  * says that one and stays live in its place, never hidden with its room left (2026-12-11: a 57 px blank
  * above the card's answer row; then, drawn off, it still said "Acknowledge 2 replies").
  */
-async function oneBoxHeld(card: Locator, box: Locator): Promise<void> {
+async function oneBoxHeld(card: Locator, box: Locator, keyMid: number): Promise<void> {
   const place = await box.evaluate((el) => {
-    const key = el.querySelector('[data-testid="org-thread-entry-ack"]')!.getBoundingClientRect()
+    const top = el.getBoundingClientRect().top
     const end = el.querySelector('.org-thread-box-end')!.getBoundingClientRect()
     const label = el.querySelector('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]')!.getBoundingClientRect()
-    return { endRight: end.right, keyMid: key.top + key.height / 2, labelRight: label.right, labelTop: label.top, labelBottom: label.bottom }
+    return { endRight: end.right, labelRight: label.right, labelTop: label.top - top, labelBottom: label.bottom - top }
   })
   expect(Math.abs(place.labelRight - place.endRight), '"Acknowledged" ends where the box\'s keys ended').toBeLessThanOrEqual(1)
-  expect(place.labelTop <= place.keyMid && place.labelBottom >= place.keyMid, '"Acknowledged" is in the row of his Acknowledge').toBe(true)
+  expect(place.labelTop <= keyMid && place.labelBottom >= keyMid, `"Acknowledged" is in the row his Acknowledge had (the key's middle ${keyMid} px down its box, the label ${place.labelTop} to ${place.labelBottom})`).toBe(true)
   const all = card.getByTestId('org-thread-ack-all')
   await expect(all, 'the card\'s Acknowledge all is drawn live in its place').toBeVisible()
   await expect(all).toBeEnabled()
@@ -515,7 +519,9 @@ for (const theme of ['light', 'dark'] as const) {
     const firstAck = boxOf(two, mid(TWO_BOXES, 1)).getByTestId('org-thread-entry-ack')
     await expect(firstAck).toBeVisible({ timeout: 30_000 })
     const box = two.locator(`[data-ack-stay-box][data-ack-id="${mid(TWO_BOXES, 1)}"]`)
-    await walkKind(page, two, firstAck, box, firstAck, `one box ${theme}`, () => oneBoxHeld(two, box))
+    // Where the key stands in its box at his press: greyed, the key gives its room in the row to the label (thread-card-boxes.css).
+    const keyMid = await firstAck.evaluate((el) => { const k = el.getBoundingClientRect(); return k.top + k.height / 2 - el.closest('[data-testid="org-thread-entry"]')!.getBoundingClientRect().top })
+    await walkKind(page, two, firstAck, box, firstAck, `one box ${theme}`, () => oneBoxHeld(two, box, keyMid))
   })
 }
 
@@ -561,5 +567,61 @@ for (const theme of ['light', 'dark'] as const) {
     const onlyAck = box.getByTestId('org-thread-entry-ack')
     await expect(onlyAck).toBeVisible({ timeout: 30_000 })
     await walkKind(page, one, onlyAck, page.locator(`${cardSel(tid(ONE_BOX))}[data-ack-stay]`), onlyAck, `the card's Acknowledge ${theme}`, () => oneBoxCardHeld(one, box))
+  })
+}
+
+/** The line under a field saying whose session his words go to (thread-card-answer.tsx GoesTo): each one drawn and its place in the card. */
+const goesToLines = (card: Locator) => card.getByTestId('org-thread-goes-to').evaluateAll((els) => els.filter((el) => el.getClientRects().length > 0).map((el) => {
+  const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect()
+  const r = el.getBoundingClientRect()
+  return { top: r.top - c.top, height: r.height, seen: getComputedStyle(el).visibility === 'visible', text: el.textContent }
+}))
+
+/** The Threads pane with that line in its middle. */
+async function lineShot(card: Locator, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await card.getByTestId('org-thread-goes-to').last().evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(card.page(), 2)
+  await card.page().getByTestId('org-rail').screenshot({ path: `${SHOTS}/${name}.png` })
+}
+
+for (const { width, k } of WIDTHS) {
+  test(`at ${width} px, a card of a task with a long name: the line saying where his words go keeps its place, and the card its height, when his reply greys the card`, async ({ page, request }) => {
+    const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: unknown[] }
+    fs.writeFileSync(file, JSON.stringify({ ...doc, threads: [...doc.threads, decisionCard(k)] }))
+    await expect.poll(() => leadLists(request, tid(k)), { timeout: 30_000 }).toBe(true)
+    await send(request, 'patch', `/api/tasks/${ids.below}`, { title: BELOW_LONG })
+    try {
+      // A phone's Org page opens behind its Menu key: opened wide there, then narrowed.
+      const view: View = { width: Math.max(width, 800), height: 1000, theme: 'light' }
+      await preparePage(page, view, PAGE_FLAGS)
+      const card = await openCard(page, view, tid(k))
+      await page.setViewportSize({ width, height: view.height })
+      await resting(page, page.getByTestId('org-rail'))
+      const input = card.getByTestId('org-thread-popped-input')
+      await input.click()
+      await page.keyboard.type(TYPED_LINE, { delay: 2 })
+      await framesDrawn(page, 4)
+      const height = (await card.boundingBox())!.height
+      const lines = await goesToLines(card)
+      expect(lines.map((l) => l.text), 'the line under his field').toEqual([`Goes to ${BELOW_LONG}`])
+      expect(lines.every((l) => l.seen), 'it is drawn').toBe(true)
+      await lineShot(card, `long-name-${width}-1-before`)
+      await card.getByTestId('org-thread-popped-send').click()
+      await expect(card, 'greyed whole in place').toHaveAttribute('data-ack-stay', '')
+      await framesDrawn(page, 4)
+      await lineShot(card, `long-name-${width}-2-after-reply`)
+      const after = await goesToLines(card)
+      expect(after.map((l) => [l.text, l.seen]), 'the same line, drawn on the greyed card').toEqual(lines.map((l) => [l.text, true]))
+      for (const [i, l] of after.entries()) {
+        expect(Math.abs(l.top - lines[i]!.top), `the line keeps its place (${lines[i]!.top} px, now ${l.top} px)`).toBeLessThanOrEqual(1)
+        expect(Math.abs(l.height - lines[i]!.height), 'the line keeps its height').toBeLessThanOrEqual(1)
+      }
+      const now = (await card.boundingBox())!.height
+      expect(Math.abs(now - height), `the card's height as at his press (${height} px, now ${now} px)`).toBeLessThanOrEqual(1)
+    } finally {
+      await send(request, 'patch', `/api/tasks/${ids.below}`, { title: BELOW })
+    }
   })
 }

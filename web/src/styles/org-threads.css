@@ -221,6 +221,8 @@
    (the row itself is, thread-ack-stay.css), and a :has() before a last compound that names no element
    makes one inserted element restyle the page (tests/web/css-has-invalidation-ratchet.test.ts). */
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :not(.thread-ack-stay-label) { visibility: hidden; }
+/* Where his words go (thread-card-answer.tsx GoesTo) is words, no key: drawn greyed in its place, never a blank line. */
+.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .org-thread-goes-to { visibility: visible; }
 .org-thread-snoozed { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 /* A watched thread (OrgThreadsWatching): the eye beside the time in its own group, a quiet accent
    edge, and in Watching a grip at its left to drag it into his order. */
