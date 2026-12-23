@@ -147,7 +147,11 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     // The chat's composer says whose it is while the card's own field is there, and steps back.
     if (width > 390) {
       await expect(panel.locator('.session-panel-input textarea').first()).toHaveAttribute('placeholder', 'Message the chat')
-      expect(await panel.locator('.session-panel-input').evaluate((el) => Number(getComputedStyle(el).opacity))).toBeLessThan(0.7)
+      // What is in it is faded, its ground is solid: no words of the chat show through (2026-12-23).
+      const ground = await panel.locator('.session-panel-input').evaluate((el) => ({ own: getComputedStyle(el).opacity, inside: Number(getComputedStyle(el.firstElementChild!).opacity), color: getComputedStyle(el).backgroundColor }))
+      expect(ground.inside).toBeLessThan(0.7)
+      expect(ground.own).toBe('1')
+      expect(ground.color, 'no see-through colour').toMatch(/^rgb\(/)
     }
     await top.getByTestId('top-thread-next').click()
     await asked(ASK2)

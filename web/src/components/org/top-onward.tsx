@@ -18,7 +18,7 @@ import type { TopCursor } from './TopThread';
 import { nextToAnswer } from './top-thread-model';
 
 /** What the bar says of an answer of his: the thread it is on, and the words. */
-export interface OnwardNote { id: string; word: string; refused?: true }
+export interface OnwardNote { id: string; word: string; refused?: true; /** It counts several of his answers: no one card's name says which. */ several?: true }
 export const NOT_SENT_NOTE = 'Your answer was not sent';
 
 /** `refused`: his answers the server did not take, in order (useAckStay). */
@@ -49,7 +49,7 @@ export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCur
     heard.current = refused.length;
     const id = back[0];
     if (id === undefined) return;
-    setNote({ id, word: back.length > 1 ? `${back.length} of your answers were not sent` : NOT_SENT_NOTE, refused: true });
+    setNote({ id, word: back.length > 1 ? `${back.length} of your answers were not sent` : NOT_SENT_NOTE, refused: true, ...(back.length > 1 ? { several: true } : {}) });
     if (!t || !cardsWriting([t.id]).size) cursor.show(id);
   }, [refused]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each refusal, on the card on show then
   return { note, clear: () => setNote((n) => (unread(n) ? n : null)) };
@@ -75,5 +75,7 @@ export function OnwardNoteKey({ note, list, shown, onGo }: { note: OnwardNote | 
   const at = note ? list.findIndex((x) => x.id === note.id) : -1;
   if (!note || at < 0) return null;
   if (note.id === shown) return note.refused ? <span className="top-thread-answered" data-refused="" role="alert" data-testid="top-thread-answered">{note.word}</span> : null;
-  return <button type="button" className="btn btn-link btn-link-inline top-thread-answered" {...(note.refused ? { 'data-refused': '' } : {})} data-testid="top-thread-answered" title="Go back to it" onClick={() => onGo(at)}>{note.word}</button>;
+  // Said over another card: which one it is about, or it reads as said of the card he sees.
+  const word = note.refused && !note.several ? `${note.word}: ${list[at]!.title}` : note.word;
+  return <button type="button" className="btn btn-link btn-link-inline top-thread-answered" {...(note.refused ? { 'data-refused': '' } : {})} data-testid="top-thread-answered" title="Go back to it" onClick={() => onGo(at)}>{word}</button>;
 }

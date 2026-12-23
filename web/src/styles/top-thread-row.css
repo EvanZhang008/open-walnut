@@ -71,8 +71,10 @@ html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh
 .top-undelivered-said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top-undelivered .session-msg-failed-badge { text-align: left; font-size: var(--font-size-sm); }
 .top-undelivered .session-msg-queued-actions { flex: none; margin: 0; padding: 0; }
-/* The chat's own composer steps back while a card is over the chat, till he goes to it (card-over-chat.ts). */
-.session-panel-input[data-card-over]:not(:focus-within, :hover) { opacity: .5; }
+/* The chat's own composer steps back while a card is over the chat, till he goes to it (card-over-chat.ts):
+   what is in it, never its ground, which stays solid: no words of the chat show through or in the gap over it. */
+.session-panel-input[data-card-over] { background: var(--bg); }
+.session-panel-input[data-card-over]:not(:focus-within, :hover) > * { opacity: .5; }
 .top-row-float > .org-thread-list { margin: 0; padding: 0; }
 /* The card's pinned head and last rows rest on the float's own edges: no words show in its 6 px over or under them. */
 .top-row-float > .top-row-float-list { --head-top: -6px; --list-foot: 6px; }

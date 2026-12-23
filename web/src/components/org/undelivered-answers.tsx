@@ -67,7 +67,7 @@ export function undeliveredNote(all: readonly UndeliveredAnswer[], list: readonl
   const undelivered = all.filter((u) => list.some((t) => t.id === u.threadId));
   const last = undelivered.find((u) => u.threadId === shown) ?? undelivered[undelivered.length - 1];
   if (!last) return null;
-  return { id: last.threadId, word: undelivered.length > 1 ? `${undelivered.length} answers not delivered` : 'Answer not delivered', refused: true };
+  return { id: last.threadId, word: undelivered.length > 1 ? `${undelivered.length} answers not delivered` : 'Answer not delivered', refused: true, ...(undelivered.length > 1 ? { several: true } : {}) };
 }
 
 /** On the card itself, over everything else it says; come while its card floats, that starts at it. */
