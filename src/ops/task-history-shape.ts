@@ -285,7 +285,7 @@ export function agentHistory(result: unknown, args: Record<string, unknown>, max
 }
 
 /** Room a fitted window keeps under the cap for what it adds (`older`, `shown`) and the cutter's own note. */
-const WINDOW_ROOM = 900
+const WINDOW_ROOM = 1_050
 
 /**
  * A window the caller named (limit, since, compact) held to the answer's cap by leaving out its
@@ -336,6 +336,9 @@ function fitWindow(r: Row, rows: Row[], args: Record<string, unknown>, max?: num
   const notes = [
     `The newest ${shownRows} rows of this window fit the answer`,
     ...(before ? [`${cut.dropped.length} older rows were left out, and older.how reads on from them${args.compact === true ? '' : ' (compact:true fits more in one answer)'}`] : []),
+    // A script that paged a day this way had each page built whole and all but its newest rows thrown
+    // away: about 440 pages where a few whole ones hold it (2026-12-23).
+    ...(before ? [`a script reads all ${rows.filter((m) => !isSessionHeader(m)).length} rows of this page in one call with "_full": true (add it to each older.how call too), instead of paging`] : []),
     ...(compacted ? ['the newest rows were folded to the compact form to fit'] : []),
     ...(overflow ? ['they still did not fit whole, so their longest texts are cut: "_full": true reads them whole'] : []),
   ]

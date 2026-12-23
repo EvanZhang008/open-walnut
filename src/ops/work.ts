@@ -389,8 +389,11 @@ defineOp({
       if (!h || !Array.isArray(h.messages)) throw new Error('Transcript response is incomplete; retry task_history.');
       return h;
     };
-    // Earlier sessions an engine switch replaced (an older server has no such route: none).
-    const list = await call('GET', `/tasks/${encodeURIComponent(String(task.id))}/sessions`).catch(() => null) as
+    // Earlier sessions an engine switch replaced (an older server has no such route: none). A page
+    // read on from another answer (before_id) does not ask again: that answer listed them, and a
+    // reader paging through a day sent this once per page (2026-12-23: 1,798 in 12 minutes). A bare
+    // `before` can be the first call, whose rows an earlier session may hold: it still lists them.
+    const list = before && before_id && !all ? null : await call('GET', `/tasks/${encodeURIComponent(String(task.id))}/sessions`).catch(() => null) as
       { sessions?: Array<{ session_id: string; engine: string; model?: string | null; active?: boolean; started_at?: string | null }> } | null;
     const sessions = (list?.sessions ?? []).map((r) => ({ session_id: r.session_id, engine: r.engine, model: r.model ?? null, active: r.active === true, started_at: r.started_at ?? null }));
     if (all && sessions.length > 1) {

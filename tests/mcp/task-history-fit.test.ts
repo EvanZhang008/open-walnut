@@ -302,3 +302,36 @@ describe('the row ids task_history pages by cost the reader nothing', () => {
     expect((whole.messages as Row[]).some((m) => 'msgId' in m)).toBe(false)
   })
 })
+
+/**
+ * 2026-12-23: a script read a day of a busy conversation by following older.how. Every page was built
+ * whole and cut to its newest rows, so the day took about 440 pages, each with three requests.
+ */
+describe('a script reading a long window is not made to page through it', () => {
+  it('a cut window names the one call that reads the whole page, and that call returns every row of it', async () => {
+    const args = { id: 't-1', since: at(1, 0, 1), limit: 60 }
+    for (const surface of ANSWER_SURFACE_NAMES) {
+      const cut = await read(args, surface)
+      expect(cut.older).toBeDefined()
+      const said = String(cut.shown).match(/a script reads all (\d+) rows of this page in one call with "_full": true \(add it to each older\.how call too\)/)
+      const paths: string[] = []
+      const result = await (op().handler as (i: Record<string, unknown>, c: Call) => Promise<unknown>)({ ...args }, route(paths))
+      const whole = agentAnswer(op(), { ...args }, result, true, surface) as Row
+      expect(Number(said?.[1])).toBe((whole.messages as Row[]).length)
+      expect((whole.messages as Row[]).length).toBeGreaterThan((cut.messages as Row[]).length)
+    }
+  })
+
+  it('a page read on from another answer does not list the task\'s sessions again; a first call and all:true do', async () => {
+    const asks = async (args: Record<string, unknown>) => {
+      const paths: string[] = []
+      await (op().handler as (i: Record<string, unknown>, c: Call) => Promise<unknown>)(args, route(paths))
+      return paths.filter((p) => p === '/tasks/t-1/sessions').length
+    }
+    expect(await asks({ id: 't-1', limit: 14 })).toBe(1)
+    // A time the reader knows, not a page it was handed: an earlier session may hold those rows.
+    expect(await asks({ id: 't-1', limit: 14, before: at(1, 6, 0) })).toBe(1)
+    expect(await asks({ id: 't-1', limit: 14, before: at(1, 6, 0), before_id: 'm-40' })).toBe(0)
+    expect(await asks({ id: 't-1', limit: 14, before: at(1, 6, 0), before_id: 'm-40', all: true })).toBe(1)
+  })
+})
