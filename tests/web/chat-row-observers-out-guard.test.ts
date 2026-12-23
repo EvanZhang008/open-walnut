@@ -220,7 +220,7 @@ const OBSERVERS: Record<string, Entry> = {
   'utils/reading-place.ts': { kinds: ['not in a chat row'], note: 'the file viewer', users: ['components/common/FileContentView.tsx', 'components/common/FileThreadLayer.tsx', 'utils/reading-line-dom.ts'] },
   'utils/row-fit.ts': { kinds: ['not in a chat row'], note: 'the todo panel', users: ['components/tasks/TodoPanel.tsx'] },
   'utils/session-open-latency.ts': { kinds: ['not in a chat row'], note: 'the panel', users: ['components/chat/AskWalnutSlot.tsx', 'components/sessions/SessionChatHistory.tsx', 'components/sessions/SessionPanel.tsx', 'hooks/useSessionHistory.ts', 'pages/MainPage.tsx', 'pages/OrgPage.tsx'] },
-  'utils/strip-edges.ts': { kinds: ['not in a chat row'], note: 'tabs and strips, none drawn inside rows', users: ['components/common/NotificationPanel.tsx', 'components/controls/Tabs.tsx', 'components/settings/inputs/SegmentedControl.tsx', 'components/tasks/PinShortcutChoices.tsx'] },
+  'utils/strip-edges.ts': { kinds: ['not in a chat row'], note: 'tabs and strips, none drawn inside rows (a ChipGroup only as a strip: the filter over the Threads list)', users: ['components/common/NotificationPanel.tsx', 'components/controls/Chip.tsx', 'components/controls/Tabs.tsx', 'components/settings/inputs/SegmentedControl.tsx', 'components/tasks/PinShortcutChoices.tsx'] },
 };
 
 describe('size and sight observers while a chat row is out', () => {
