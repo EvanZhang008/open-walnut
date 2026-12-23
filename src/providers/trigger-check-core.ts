@@ -1320,7 +1320,7 @@ export function createCheckCallers(token: () => string = () => randomBytes(18).t
       const run = typeof sid === 'string' ? live.get(sid) : undefined;
       if (!run) return;
       if (fault === null) delete run.fault;
-      else if (isMachineFaultKind(fault) && !isStrainFault(fault)) run.fault = fault;
+      else if (isMachineFaultKind(fault) && !isHostReadFault(fault)) run.fault = fault;
     },
     noteCall(sid) {
       const run = typeof sid === 'string' ? live.get(sid) : undefined;
@@ -1347,7 +1347,7 @@ export function createCheckCallers(token: () => string = () => randomBytes(18).t
 // back reports them. A run that failed with no such answer (a non-zero exit, output that breaks
 // the contract, its own time limit) is the script's, and goes to its owner as before.
 
-/** Every fault of the machine a check's failure can be put down to. A new one needs its source: machineFaultOf (a call's answer) or checkStrainOf (the machine's own record). */
+/** Every fault of the machine a check's failure can be put down to. A new one needs its source: machineFaultOf (a call's answer), checkStrainOf (the machine's own record) or hostShellFailure (a control command run beside it). */
 export const MACHINE_FAULT_KINDS = [
   /** Walnut's API answered 507: its data disk is critically full and writes are paused (disk-guard.ts). */
   'disk_full',
@@ -1367,6 +1367,11 @@ export const MACHINE_FAULT_KINDS = [
    * kept as episodes in the same ledger; measured, never guessed from a load number.
    */
   'host_starved',
+  /**
+   * The host cannot run a trivial command: the daemon ran HOST_SHELL_CONTROL right after the failed
+   * check, with the same env and the same spawn, and it failed too (hostShellFailure).
+   */
+  'host_shell',
 ] as const;
 export type MachineFaultKind = (typeof MACHINE_FAULT_KINDS)[number];
 
@@ -1483,6 +1488,8 @@ export const CHECK_FAULT_OP = 'trigger_check_fault';
 /** The machine faults read off a machine's own record (checkStrainOf): one excuse per run of failures (trigger-apply.ts). */
 export const STRAIN_FAULT_KINDS: readonly MachineFaultKind[] = ['host_woke', 'host_starved'];
 export const isStrainFault = (k: unknown): boolean => (STRAIN_FAULT_KINDS as readonly unknown[]).includes(k);
+/** The faults the daemon reads off its own host: a check's `walnut` never reports one (noteFault, checkGatewayCall). */
+export const isHostReadFault = (k: unknown): boolean => isStrainFault(k) || k === 'host_shell';
 
 /** How long after a wake a failed check is still the wake's: the latest of 2026-12-21 came 3 min 5 s after it. */
 export const HOST_WAKE_SETTLE_MS = 5 * 60_000;
@@ -1548,9 +1555,38 @@ export function strainRecheckMs(nowMs: number, strain: CheckStrain): number {
 /** A re-run comes this long after the wake's window ends. */
 export const STRAIN_RECHECK_MARGIN_MS = 15_000;
 
-/** When a check runs next after a failed run: one cadence on, or a run the machine failed by sleeping or starving sooner (strainRecheckMs). */
-export function nextRunAfterError(nowMs: number, cadenceMs: number, strain: CheckStrain | null): number {
-  return nowMs + (strain ? Math.min(cadenceMs, strainRecheckMs(nowMs, strain)) : cadenceMs);
+/**
+ * When a check runs next after a failed run: one cadence on, or sooner when the machine failed it by
+ * sleeping or starving (strainRecheckMs) or by running no command at all (`hostShell`: STRAIN_RECHECK_MS).
+ */
+export function nextRunAfterError(nowMs: number, cadenceMs: number, strain: CheckStrain | null, hostShell = false): number {
+  const soon = hostShell ? STRAIN_RECHECK_MS : strain ? strainRecheckMs(nowMs, strain) : cadenceMs;
+  return nowMs + Math.min(cadenceMs, soon);
+}
+
+// ── A host that can run no command: every check on it fails, whatever its script ──
+//
+// 2026-12-22 22:38Z: a shell theme's 360-character warning got into the PATH of a dev host's daemon.
+// `env` stops at a PATH entry it cannot stat (ENAMETOOLONG), so every script that starts with
+// `#!/usr/bin/env bash` exited 126: 30 failures of 22 triggers in five minutes, each counted as its
+// script's, and one trigger switched off. The exit code proves nothing by itself (a script with no
+// execute bit exits 126 too), nor does the error's text. So after a failed run the daemon runs one
+// trivial command itself, with the same env and the same spawn: when that fails too, the host is what
+// is broken. `env` looks `sh` up in PATH the way a script's first line does; the shell's own lookup
+// skips a bad entry and would have passed.
+
+/** The control: it can fail only when the host cannot start a program by name. */
+export const HOST_SHELL_CONTROL = 'env sh -c :';
+/** Awake seconds the control gets. One that runs out of them proves nothing: a loaded host is slow, not broken (host_starved has its own record). */
+export const HOST_SHELL_CONTROL_TIMEOUT_S = 10;
+
+/** Why the control says the host runs no command, or null: it passed, or it never ran to its end (a stop, the spawn pool, its time limit), which proves nothing. */
+export function hostShellFailure(control: CheckProcessResult): string | null {
+  if (control.notRun || control.timedOut) return null;
+  if (control.spawnError) return control.spawnError;
+  // Ended by a signal: something stopped it.
+  if (control.exitCode === null || control.exitCode === 0) return null;
+  return [`exit ${control.exitCode}`, control.stderrTail.trim().slice(0, 200)].filter(Boolean).join(': ');
 }
 
 /** The host's 1-minute load and CPU count (TriggerCheckedEvent.load), or undefined if the OS says nothing usable. */
@@ -1596,8 +1632,8 @@ export function checkGatewayCall(
   if (isCardRecordCall(op, rest)) return { local: true };
   if (op === 'tools.call' && rest.name === CHECK_FAULT_OP) {
     const kind = rest.args && typeof rest.args === 'object' ? (rest.args as { kind?: unknown }).kind : undefined;
-    // A fault of the machine's own record (host_woke, host_starved) is the daemon's to read, never a script's to claim.
-    return { local: true, ...(isMachineFaultKind(kind) && !isStrainFault(kind) ? { fault: kind } : kind === null ? { fault: null } : {}) };
+    // A fault the daemon reads off its own host (host_woke, host_starved, host_shell) is never a script's to claim.
+    return { local: true, ...(isMachineFaultKind(kind) && !isHostReadFault(kind) ? { fault: kind } : kind === null ? { fault: null } : {}) };
   }
   const report = op === 'tools.call' && rest.name === CHECK_CALL_REFUSED_OP ? { report: true as const } : {};
   if (op !== 'tools.call' || !caller) return { local: false, args: rest, ...report };

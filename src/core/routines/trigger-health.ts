@@ -25,7 +25,8 @@
  * MACHINE_FAULT_QUIET_MAX_MS): the machine's own alarm owns it. Past that the owner, or its lead,
  * hears it once for the run, so a trigger never stays broken in silence. A failure the machines' own
  * record puts down to a sleep, a fresh wake or a starved machine (trigger-check-core.ts checkStrainOf) is
- * such a fault too, and runs again in a few minutes. Every failure notice says what the machines
+ * such a fault too, and runs again in a few minutes. So is one on a host that can run no command at all
+ * (host_shell), which Walnut Health's `host.shell_broken` alarm hears of, once for the host. Every failure notice says what the machines
  * recorded when it failed (machineFacts: the wake, the starving, the load, the other checks that failed
  * with it), so its reader sees the machine before changing a script.
  * A check that ran and could not read its source (an expired sign-in: trigger-unreadable-core.ts)
@@ -255,6 +256,7 @@ export const MACHINE_FAULT_WORDS: Readonly<Record<MachineFaultKind, string>> = {
   host_offline: 'the host its calls need is offline',
   host_woke: 'the machine was asleep or had just woken',
   host_starved: 'the machine could not give its programs time',
+  host_shell: 'the machine could not run even a trivial command',
 };
 
 /** What the owner (or its lead) reads once the machine has failed a trigger's checks for hours. */

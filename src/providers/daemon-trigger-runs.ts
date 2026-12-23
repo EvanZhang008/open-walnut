@@ -143,7 +143,7 @@ export function slowTickReport(t: TickTimes, steps: Record<'start' | 'deliver' |
 
 export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg, machineRecord, noteMachineClocks, hostLoad } = deps
-  const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, unreadableOfRun, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkStrainOf, nextRunAfterError, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
+  const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, unreadableOfRun, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkStrainOf, nextRunAfterError, HOST_SHELL_CONTROL, HOST_SHELL_CONTROL_TIMEOUT_S, hostShellFailure, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
   const { TRIGGER_TICK_MS, armedTriggers, hostDeliveriesInFlight, fireBeingSaved, markFireSaving, triggerChecksRunning, triggerKey, heldTrigger, fireHolders, readTriggerState, persistTriggerState, sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain } = triggerStore
 
   // The clock: startTriggers (Main) sets it, stopTriggers (cleanup) clears it.
@@ -197,6 +197,20 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     if (def.takesUnreadable !== true || !def.signIns?.length) return undefined
     const s = await signIns.signedOut(def).catch(() => undefined)
     return s?.name
+  }
+
+  /** The control in flight: the checks that fail together ask one. */
+  let shellControl: Promise<string | null> | null = null
+  /** Why this host can run no command right now, asked of a control beside a failed check (hostShellFailure), or null. */
+  function hostShellBroken(): Promise<string | null> {
+    // A stopping Demo starts nothing: no answer, and the run it was asked for is discarded.
+    if (demoQuiesce.fenced || triggerChecksEnded) return Promise.resolve(null)
+    shellControl ??= (async () => {
+      const proc = await runCheckProcess({ run: HOST_SHELL_CONTROL, timeoutSeconds: HOST_SHELL_CONTROL_TIMEOUT_S }, '{}', { ...checkRunFence() })
+      // A stop refuses or ends the control: that says nothing about the host.
+      return demoQuiesce.fenced || triggerChecksEnded ? null : hostShellFailure(proc)
+    })().catch(() => null).finally(() => { shellControl = null })
+    return shellControl
   }
 
   // The armed checks whose start still waits on the spawn pool's thread (startDueChecks' limit), and
@@ -396,15 +410,19 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       // A failure the machine caused is no strike against the script: one of the run's calls said so, or
       // this host slept through the run or had just woken (its own record, checkStrainOf, below).
       const callFault = error ? caller.fault() : undefined
+      const endedAt = Date.now()
+      // Can this host run any command at all? Asked first: on a broken one a sign-in's probe fails too, and
+      // its answer outranks the one excuse a sleep gives.
+      const shellBroken = error && !callFault ? await hostShellBroken() : null
       // A run that did not fire, of a check that reads through a sign-in the host says is out
       // (trigger-sign-in-core.ts): it could not read, whatever it printed. Asked before `now` is read,
       // as the probe may take a while; a script error with no sign-in out stays a script error.
       const ranQuiet = !error && parsed.ok && !parsed.output.fire && !unreadableOfRun(entry.def, parsed.output, proc)
-      const signedOut = (error && !callFault) || ranQuiet ? await signedOutOf(entry.def) : undefined
+      const signedOut = (error && !callFault && !shellBroken) || ranQuiet ? await signedOutOf(entry.def) : undefined
       const now = Date.now()
       // A signed-out sign-in is told as could not read (below), never as the machine's.
-      const strain = error && !callFault && !signedOut ? checkStrainOf(startedAt, now, machineRecord(startedAt, now)) : null
-      const fault = callFault ?? strain?.kind
+      const strain = error && !callFault && !signedOut && !shellBroken ? checkStrainOf(startedAt, endedAt, machineRecord(startedAt, endedAt)) : null
+      const fault = callFault ?? (shellBroken ? 'host_shell' as const : strain?.kind)
       // A stopping Demo writes no state and sends no event for a run its stop ended.
       if (demoQuiesce.fenced || triggerChecksEnded) {
         logMsg('info', triggerChecksEnded ? 'trigger run discarded: the daemon is stopping' : 'trigger run discarded: Demo is stopping', { id: entry.def.id })
@@ -436,13 +454,13 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         // One excuse for a sleep or a wake per run of failures, as on the server: the next one is a strike
         // here too (the backoff after five), still reported with its wake for the notice.
         const excused = strain !== null && !entry.strainExcused
-        if (callFault || excused) applyMachineFault(entry.state, now)
+        if (callFault || shellBroken || excused) applyMachineFault(entry.state, now)
         else applyCheckError(entry.state, now)
         if (excused) entry.strainExcused = true
         // A run the machine failed by sleeping runs again once the wake's window is over (strainRecheckMs).
-        entry.nextRunAtMs = nextRunAfterError(now, triggerCadenceMs(entry), excused ? strain : null)
+        entry.nextRunAtMs = nextRunAfterError(now, triggerCadenceMs(entry), excused ? strain : null, shellBroken !== null)
         entry.state.lastCheck = {
-          type: 'trigger.checked', id: entry.def.id, atMs: now, outcome: 'error', error, durationMs: proc.durationMs,
+          type: 'trigger.checked', id: entry.def.id, atMs: endedAt, outcome: 'error', error, durationMs: proc.durationMs,
           nextRunAtMs: entry.nextRunAtMs, consecutiveErrors: entry.state.consecutiveErrors,
         }
         // Kept until a server is known to have read it (reportCheck), written with the run.
@@ -454,6 +472,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
           consecutiveErrors: entry.state.consecutiveErrors, nextRunAtMs: entry.nextRunAtMs,
           ...(fault ? { fault } : {}), ...(strain?.kind === 'host_woke' ? { wokeAtMs: strain.woke.atMs, sleptMs: strain.woke.sleptMs } : {}),
           ...(strain?.kind === 'host_starved' ? { starvedFrom: strain.starved.start, starvedTo: strain.starved.end } : {}),
+          ...(shellBroken ? { control: HOST_SHELL_CONTROL, controlError: shellBroken } : {}),
         })
         // `fault`, `woke`, `starved` and `load` ride the event only, never the state file (TriggerCheckedEvent.fault).
         const load = hostLoad()

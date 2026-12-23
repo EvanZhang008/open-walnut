@@ -21,6 +21,7 @@ import { seriesKeyOf } from './evaluate.js'
 import { signatureKey } from './signature.js'
 import { USAGE_COUNTERS } from '../usage-watch/counters.js'
 import { HOST_BUSY_METRIC, HOST_BUSY_PACED_METRIC } from '../hosts/busy-count.js'
+import { HOST_SHELL_BROKEN_METRIC } from '../hosts/shell-broken-count.js'
 import type { MinuteRow } from './types.js'
 import { STALL_MACHINE_METRIC, STALL_OWN_METRIC } from '../stall-cause.js'
 import { lastDiskReadingWasFirst, processDiskBytesWrittenSinceLast } from '../observability/disk-writes.js'
@@ -42,7 +43,7 @@ export const DISK_WRITTEN_METRIC = 'process.disk_written_mb'
 export const DISK_WRITTEN_DAY_METRIC = 'process.disk_written_gb_24h'
 
 /** Registry counters kept as `<name>{labels}` sums (the real-use recorder's too: usage-watch/record.ts). */
-const COUNTERS = new Set(['host.link.lost', HOST_BUSY_METRIC, HOST_BUSY_PACED_METRIC, ...USAGE_COUNTERS])
+const COUNTERS = new Set(['host.link.lost', HOST_BUSY_METRIC, HOST_BUSY_PACED_METRIC, HOST_SHELL_BROKEN_METRIC, ...USAGE_COUNTERS])
 
 /** Registry latencies kept as a minute max, under the health key their labels map to. */
 function maxKeyOf(name: string, labels: Record<string, string> | undefined): string | null {

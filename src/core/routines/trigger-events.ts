@@ -50,6 +50,7 @@ import { findTriggerDaemon } from './trigger-daemon.js';
 import { promptOf } from './trigger-push.js';
 import { HOST_TRIGGER_ID_RE } from './host-trigger-id.js';
 import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
+import { countHostShellBroken } from '../hosts/shell-broken-count.js';
 
 export { promptOf };
 
@@ -210,6 +211,8 @@ export async function handleTriggerChecked(host: string, event: TriggerCheckedEv
     consecutiveErrors: applied.consecutiveErrors ?? 0,
     disabled: applied.disabled,
   });
+  // Every check on that host fails with it: one alarm for the host, not a notice per trigger.
+  if (applied.fault === 'host_shell' && !event.replay) countHostShellBroken(applied.host ?? host);
   if (applied.recheckInMs) {
     // Spread over a minute by id: the checks a wake failed together are not all run again at one instant.
     const delay = applied.recheckInMs + recheckJitterMs(event.id);

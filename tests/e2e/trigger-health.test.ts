@@ -27,6 +27,8 @@ import { handleTriggerChecked, handleTriggerFired, _fireStrainRechecksForTest, _
 import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../src/lib/sleep-ledger.js'
 import { listNotifications } from '../../src/core/notifications/store.js'
 import { listLetters } from '../../src/core/human-inbox/store.js'
+import { HOST_SHELL_BROKEN_METRIC } from '../../src/core/hosts/shell-broken-count.js'
+import { snapshot } from '../../src/core/observability/metrics.js'
 import { MAX_CONSECUTIVE_CHECK_ERRORS, type TriggerCheckedEvent } from '../../src/providers/trigger-check-core.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
@@ -400,6 +402,27 @@ describe('who hears when the owner cannot', () => {
     await settle()
     expect(notices(id, 'trigger_disabled')).toHaveLength(0)
     await userHeardNothing(id, 'lonely watch')
+  })
+})
+
+describe('a check that failed on a host that can run no command (2026-12-22)', () => {
+  it('wakes no session, counts no strike, says nothing to the user, and is counted for the host\'s own alarm', async () => {
+    const taskId = await newTask('shell watch target')
+    await newSession(taskId, 'th-session-shell', 'stopped')
+    const id = await newTrigger('shell watch', taskId)
+    const counted = () => snapshot().series.find((s) => s.name === HOST_SHELL_BROKEN_METRIC && s.labels?.host === '__local__')?.count ?? 0
+    const before = counted()
+    const t0 = Date.now()
+    for (let i = 0; i < 7; i++) {
+      await checked(id, t0 + i * MIN, 'error', { error: 'exit 126: /usr/bin/env: bash: File name too long', fault: 'host_shell' })
+    }
+    await settle()
+    expect(textsToSessions().filter((c) => c.text.includes(`(${id})`))).toEqual([])
+    const job = await jobState(id)
+    expect(job.state.consecutiveErrors ?? 0).toBe(0)
+    expect(job.enabled).toBe(true)
+    await userHeardNothing(id, 'shell watch')
+    expect(counted() - before).toBe(7)
   })
 })
 

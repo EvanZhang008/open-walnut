@@ -13,8 +13,11 @@
  *   wake is reported with fault host_woke, the wake and the load, no strike, a re-run 3 minutes out,
  *   and nothing new in the state file; a failure while the host starved the daemon is host_starved with
  *   its span; the same failure with neither counts as before.
+ * - a host that can run no command (2026-12-22, a shell theme's warning in the daemon's PATH: every
+ *   `#!/usr/bin/env bash` script exited 126 and a trigger was switched off): host_shell, no strike however
+ *   long it lasts, a re-run in 3 minutes; on a host that runs commands the same exit code is the script's.
  *
- * MACHINE SAFETY: temp dirs only; the checks are /bin/sh builtins.
+ * MACHINE SAFETY: temp dirs only; the checks are /bin/sh builtins and small scripts of this test's own.
  */
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import * as cp from 'node:child_process'
@@ -137,7 +140,8 @@ const HOME = '/fixture/walnut-home'
 let n = 0
 let looks = 0
 
-function rig(record: (from: number, to: number) => MachineRecord) {
+function rig(record: (from: number, to: number) => MachineRecord, opts: { PATH?: () => string; spawn?: typeof cp.spawn } = {}) {
+  const env = { get PATH() { return opts.PATH?.() ?? guardedPath([], '/usr/bin:/bin') } }
   const dir = path.join(root, `case-${++n}`)
   fs.mkdirSync(dir)
   const stateDir = path.join(dir, 'state')
@@ -154,7 +158,7 @@ function rig(record: (from: number, to: number) => MachineRecord) {
   })
   const runs = createDaemonTriggerRuns({
     judge, daemonEnv: {} as never, triggerStore: store, demoQuiesce: { fenced: false },
-    childUse: { spawn: cp.spawn, env: { PATH: guardedPath([], '/usr/bin:/bin'), HOME: dir } } as never,
+    childUse: { spawn: opts.spawn ?? cp.spawn, env: Object.defineProperty({ HOME: dir }, 'PATH', { enumerable: true, get: () => env.PATH }) } as never,
     checkCallers: triggerCheck.createCheckCallers(), GATEWAY_SOCK_PATH: '/fixture/sock', GATEWAY_SHIM_DIR: '/fixture/shim',
     followerTriggers: { deliver: async () => ({ ok: false, reason: 'no session' }) } as never,
     clockHostStart: { start: async () => ({ ok: false }) } as never,
@@ -173,7 +177,7 @@ function rig(record: (from: number, to: number) => MachineRecord) {
     const file = fs.readdirSync(stateDir, { recursive: true }).map(String).find((f) => f.endsWith(triggerStateFileName(id)))
     return file ? fs.readFileSync(path.join(stateDir, file), 'utf8') : ''
   }
-  return { runs, arm, sent, stateFile }
+  return { runs, arm, sent, stateFile, dir }
 }
 
 describe('the daemon\'s runs (daemon-trigger-runs.ts)', () => {
@@ -248,5 +252,86 @@ describe('the daemon\'s runs (daemon-trigger-runs.ts)', () => {
     await r.runs.runTrigger(entry)
     expect(r.sent.find((e) => e.ev === 'trigger.checked')).toMatchObject({ outcome: 'quiet' })
     expect(asked).toBe(0)
+  })
+})
+
+describe('a host that can run no command (host_shell)', () => {
+  const HEALTHY = () => guardedPath([], '/usr/bin:/bin')
+  // What the incident's PATH was: the theme's warning, glued to the first dir. `env` stops there on Linux
+  // (ENAMETOOLONG); macOS skips such an entry, so there the PATH names no dir with a program at all.
+  const BROKEN = () => (process.platform === 'linux' ? `${'warning '.repeat(45)}/usr/local/bin:/usr/bin:/bin` : '/fixture/no-such-dir')
+  /** An executable script with the incident's first line. */
+  function script(dir: string, body: string, mode = 0o755): string {
+    const file = path.join(dir, `check-${++n}.sh`)
+    fs.writeFileSync(file, `#!/usr/bin/env bash\n${body}\n`, { mode })
+    return file
+  }
+  // Each run's own report: one no server acked goes out again with the next (replay), its fault not kept.
+  const checkedOf = (r: ReturnType<typeof rig>) => r.sent.filter((e) => e.ev === 'trigger.checked' && !e.replay)
+
+  it('every failure there is the machine\'s, past five in a row: no strike, and it runs again in 3 minutes', async () => {
+    const r = rig(() => ({ sleeps: [] }), { PATH: BROKEN })
+    const entry = r.arm('trg-shell', script(r.dir, 'echo \'{"fire": false}\''))
+    for (let i = 0; i < 7; i++) {
+      const before = Date.now()
+      expect(await r.runs.runTrigger(entry)).toMatchObject({ outcome: 'error' })
+      expect(checkedOf(r).at(-1)).toMatchObject({ outcome: 'error', fault: 'host_shell', consecutiveErrors: 0 })
+      expect(checkedOf(r).at(-1)!.error).toMatch(/^exit 12[67]/)
+      expect(entry.nextRunAtMs).toBeGreaterThanOrEqual(before + STRAIN_RECHECK_MS)
+      expect(entry.nextRunAtMs).toBeLessThan(before + STRAIN_RECHECK_MS + 60_000)
+    }
+    expect(entry.state.consecutiveErrors).toBe(0)
+    expect(r.stateFile('trg-shell')).not.toContain('host_shell')
+  })
+
+  it('it outranks a wake, whose one excuse would be spent on it', async () => {
+    const r = rig((_from, to) => ({ sleeps: [{ start: to - 100_000, end: to - 40_000 }] }), { PATH: BROKEN })
+    const entry = r.arm('trg-shell-woke', script(r.dir, 'exit 0'))
+    for (let i = 0; i < 2; i++) await r.runs.runTrigger(entry)
+    expect(checkedOf(r).map((e) => e.fault)).toEqual(['host_shell', 'host_shell'])
+    expect(entry.state.consecutiveErrors).toBe(0)
+  })
+
+  it('exit 126 on a host that runs commands is the script\'s (no execute bit): it counts', async () => {
+    const r = rig(() => ({ sleeps: [] }), { PATH: HEALTHY })
+    const entry = r.arm('trg-noexec', script(r.dir, 'exit 0', 0o644))
+    const before = Date.now()
+    await r.runs.runTrigger(entry)
+    const ev = checkedOf(r)[0]
+    expect(ev).toMatchObject({ outcome: 'error', consecutiveErrors: 1 })
+    expect(ev.error).toMatch(/^exit 126/)
+    expect(ev.fault).toBeUndefined()
+    expect(entry.nextRunAtMs).toBeGreaterThanOrEqual(before + 3_600_000)
+  })
+
+  it('once the host runs commands again, the next failure is the script\'s', async () => {
+    let broken = true
+    const r = rig(() => ({ sleeps: [] }), { PATH: () => (broken ? BROKEN() : HEALTHY()) })
+    const entry = r.arm('trg-healed', script(r.dir, 'exit 3'))
+    await r.runs.runTrigger(entry)
+    broken = false
+    await r.runs.runTrigger(entry)
+    expect(checkedOf(r).map((e) => [e.fault, e.consecutiveErrors])).toEqual([['host_shell', 0], [undefined, 1]])
+  })
+
+  it('checks that fail together ask one control, and a good run asks none', async () => {
+    const lines: string[] = []
+    let failing = 0
+    // The control stays open until both checks have ended, so the second failure finds the first's still running.
+    const open = path.join(root, `open-${n}`)
+    const spawn = ((file: string, args: string[], o: cp.SpawnOptions) => {
+      const line = args[1]
+      lines.push(line)
+      if (line === triggerCheck.HOST_SHELL_CONTROL) return cp.spawn(file, ['-c', `while [ ! -e ${open} ]; do /bin/sleep 0.02; done; ${line}`], o)
+      const child = cp.spawn(file, args, o)
+      if (line.startsWith('exit 1')) child.on('close', () => { if (++failing === 2) setImmediate(() => fs.writeFileSync(open, '')) })
+      return child
+    }) as unknown as typeof cp.spawn
+    const r = rig(() => ({ sleeps: [] }), { PATH: BROKEN, spawn })
+    await r.runs.runTrigger(r.arm('trg-ok', 'echo \'{"fire": false}\''))
+    expect(lines).not.toContain(triggerCheck.HOST_SHELL_CONTROL)
+    await Promise.all(['trg-a', 'trg-b'].map((id) => r.runs.runTrigger(r.arm(id, 'exit 1'))))
+    expect(checkedOf(r).filter((e) => e.outcome === 'error').map((e) => e.fault)).toEqual(['host_shell', 'host_shell'])
+    expect(lines.filter((l) => l === triggerCheck.HOST_SHELL_CONTROL)).toHaveLength(1)
   })
 })

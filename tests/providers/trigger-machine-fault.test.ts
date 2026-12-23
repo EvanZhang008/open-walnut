@@ -27,8 +27,8 @@ vi.mock('../../src/core/disk-watermark.js', () => ({
 
 import {
   API_CODE_FAULT, CHECK_FAULT_OP, GATEWAY_CODE_FAULT, MACHINE_FAULT_KINDS, applyCheckError, applyCheckOutcome, applyMachineFault,
-  apiAnswerFault, checkGatewayCall, checkStrainOf, createCheckCallers, decideCheck, emptyHostState, isMachineFaultKind, machineFaultOf, opOutcomeFault,
-  type MachineFaultKind, type MachineRecord, type TriggerDef,
+  apiAnswerFault, checkGatewayCall, checkStrainOf, createCheckCallers, decideCheck, emptyHostState, hostShellFailure, isMachineFaultKind, machineFaultOf, opOutcomeFault,
+  type CheckProcessResult, type MachineFaultKind, type MachineRecord, type TriggerDef,
 } from '../../src/providers/trigger-check-core.js'
 import { gatewayApiAnswerOf, gatewayErrorReplyFields, type GatewayResponse } from '../../src/providers/gateway-core.js'
 import { handleGatewayCapability } from '../../src/core/peers/capability-router.js'
@@ -44,10 +44,12 @@ const fail = (code: string, api?: { status: number; code?: string }): GatewayRes
 const T = Date.UTC(2026, 11, 21, 4, 16, 3)
 /**
  * What each kind comes from: answers a run's calls got (machineFaultOf), or the machine's own record
- * around the run (checkStrainOf: [run start, run end, record]). A new kind fails the guard below until
+ * around the run (checkStrainOf: [run start, run end, record]), or a control command run beside it (hostShellFailure). A new kind fails the guard below until
  * it has one.
  */
-const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?: Array<[number, number, MachineRecord]> }> = {
+const control = (r: Partial<CheckProcessResult>): CheckProcessResult =>
+  ({ exitCode: null, signal: null, stdout: '', stderrTail: '', timedOut: false, stdoutOverflow: false, durationMs: 4, ...r })
+const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?: Array<[number, number, MachineRecord]>; controls?: CheckProcessResult[] }> = {
   disk_full: { answers: [fail('internal', { status: 507, code: 'disk_full' }), fail('internal', { status: 507 })] },
   server_away: { answers: [fail('hub_unreachable'), fail('internal', { status: 503, code: 'needs_leader' }), fail('internal', { status: 503, code: 'primary_unreachable' })] },
   host_offline: {
@@ -67,6 +69,13 @@ const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?
     ],
   },
   host_starved: { records: [[T + 3_000, T + 33_000, { sleeps: [], starved: [{ start: T + 4_000, end: T + 6_000 }] }]] },
+  // What the trivial command run beside the failed check answered (hostShellFailure).
+  host_shell: {
+    controls: [
+      control({ exitCode: 126, stderrTail: 'env: sh: File name too long' }), control({ exitCode: 127, stderrTail: 'env: sh: No such file or directory' }),
+      control({ spawnError: 'could not start check: spawn EAGAIN' }),
+    ],
+  },
 }
 
 /** The script's own trouble: never a machine fault. */
@@ -90,12 +99,22 @@ describe('machine fault kinds (class guard)', () => {
   it('every kind has a source that produces it, and every source produces its kind', () => {
     for (const kind of MACHINE_FAULT_KINDS) {
       const p = PRODUCES[kind]
-      expect(p, `nothing produces "${kind}": add its source to machineFaultOf or checkStrainOf and a case here`).toBeDefined()
-      expect((p.answers?.length ?? 0) + (p.records?.length ?? 0)).toBeGreaterThan(0)
+      expect(p, `nothing produces "${kind}": add its source to machineFaultOf, checkStrainOf or hostShellFailure and a case here`).toBeDefined()
+      expect((p.answers?.length ?? 0) + (p.records?.length ?? 0) + (p.controls?.length ?? 0)).toBeGreaterThan(0)
       for (const resp of p.answers ?? []) expect(machineFaultOf(resp), JSON.stringify(resp)).toBe(kind)
       for (const [from, to, record] of p.records ?? []) expect(checkStrainOf(from, to, record)?.kind, JSON.stringify(record)).toBe(kind)
+      for (const c of p.controls ?? []) expect(hostShellFailure(c), JSON.stringify(c)).toBeTruthy()
     }
     expect(Object.keys(PRODUCES).sort()).toEqual([...MACHINE_FAULT_KINDS].sort())
+  })
+
+  it('a control that passed, or never ran, says nothing about the host', () => {
+    expect(hostShellFailure(control({ exitCode: 0 }))).toBeNull()
+    // The spawn pool never started it, or a stop ended it.
+    expect(hostShellFailure(control({ notRun: true, spawnError: 'check not started: its start did not come in time' }))).toBeNull()
+    expect(hostShellFailure(control({ signal: 'SIGKILL' }))).toBeNull()
+    // Slow is not broken: a loaded host may need more than the control's limit.
+    expect(hostShellFailure(control({ timedOut: true, signal: 'SIGKILL' }))).toBeNull()
   })
 
   it('every mapping names a known kind', () => {
@@ -239,8 +258,10 @@ describe('a fault the check\'s own CLI met over HTTP', () => {
     const caller = { kind: 'armed' as const, id: 'trg-a' }
     expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind: 'disk_full' } }, caller)).toEqual({ local: true, fault: 'disk_full' })
     expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind: 'nonsense' } }, caller)).toEqual({ local: true })
-    // The machine's own record is the daemon's to read: a script cannot claim it slept.
-    expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind: 'host_woke' } }, caller)).toEqual({ local: true })
+    // What the daemon reads off its own host is never a script's to claim: that it slept, or runs no command.
+    for (const kind of MACHINE_FAULT_KINDS.filter((k) => !PRODUCES[k].answers)) {
+      expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind } }, caller), kind).toEqual({ local: true })
+    }
     expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP, args: { kind: null } }, caller)).toEqual({ local: true, fault: null })
     expect(checkGatewayCall('tools.call', { name: CHECK_FAULT_OP }, null)).toEqual({ local: true })
     // A check's report of a refused call: relayed as the check's, marked so its answer never clears a fault.
@@ -251,6 +272,7 @@ describe('a fault the check\'s own CLI met over HTTP', () => {
     const run = callers.mint(caller)
     callers.noteFault(run.sid, 'host_offline')
     expect(run.fault()).toBe('host_offline')
+    callers.noteFault(run.sid, 'host_shell')
     callers.noteFault(run.sid, 'bogus' as never)
     expect(run.fault()).toBe('host_offline')
     // A later HTTP call that got a real answer clears it.

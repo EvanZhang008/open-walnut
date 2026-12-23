@@ -493,10 +493,10 @@ describe('demo.quiesce background wiring in the daemon', () => {
         sites++
       }
     }
-    // runTrigger, runTriggerTest (checks), runSignInProbe (a sign-in's probe, trigger-sign-in-core.ts), deliverFireOwn
+    // runTrigger, runTriggerTest (checks), runSignInProbe (a sign-in's probe, trigger-sign-in-core.ts), hostShellBroken (the control beside a failed check), deliverFireOwn
     // (delivery: deliverUnclaimedFires hands the fire to it, through the follower core), startUnclaimedRun (routine).
     // The journal sweep is the host journal's (host-journal-core.ts sweepTick, checked below): the daemon hands it the fence.
-    expect(sites).toBe(5)
+    expect(sites).toBe(6)
     expect(src).toMatch(/fenced: (\(\) => |function \(\) \{ return )demoQuiesce\.fenced/)
   })
 
@@ -578,7 +578,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
     const off = offPath(['applyMachineFault', 'buildScheduledMessage', 'buildTriggerMessage', 'checkIdleOf', 'followerTriggers', 'heldTrigger', 'hostBatch',
       'keepUnsentCheck', 'markFireSaving', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'sendFireOnceSaved', 'triggerChecksEnded',
       // A failed run's machine record and load (machine-record.ts): these checks all succeed.
-      'checkStrainOf', 'nextRunAfterError', 'machineRecord', 'hostLoad'])
+      'checkStrainOf', 'nextRunAfterError', 'machineRecord', 'hostLoad', 'hostShellBroken', 'HOST_SHELL_CONTROL'])
     const env: Record<string, unknown> = {
       demoQuiesce: fence, armedTriggers, triggerKey: (h: string, id: string) => `${h}\n${id}`,
       // The bun binary's checkRunFence hands its runtime's child-process use to the check.

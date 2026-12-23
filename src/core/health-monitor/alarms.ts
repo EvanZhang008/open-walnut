@@ -19,6 +19,7 @@ import { DISK_FULL_METRIC } from '../replication/disk-full.js'
 import { DISK_WRITTEN_DAY_METRIC } from './collect.js'
 import { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE } from '../sessions/delivery-stuck-names.js'
 import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
+import { HOST_SHELL_BROKEN_METRIC } from '../hosts/shell-broken-count.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -94,6 +95,16 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     metric: `${HOST_BUSY_METRIC}{cap=*,host=*}`, kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>=', threshold: 30,
     evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
     unit: 'refused calls per hour', action: { then: 'fix-task' },
+  },
+  {
+    // Two of three periods: one failed start (a full process table for a second) files no task, and a
+    // broken PATH shows in each while its triggers run every few minutes (2026-12-22: 30 failures in 5 minutes).
+    id: 'host.shell_broken',
+    title: 'A host cannot run commands',
+    description: 'Trigger checks failed on this host, and so did the trivial command the daemon ran right after with the same environment ("env sh -c :"): nothing started by name runs there, whatever the script. Look at the daemon\'s own environment first (a broken PATH, no free process): its log line "trigger run" with fault host_shell carries the command\'s own error as controlError. The triggers stay armed, count none of these failures and run again every few minutes, so nothing in their scripts needs a change.',
+    metric: `${HOST_SHELL_BROKEN_METRIC}{host=*}`, kind: 'counter', stat: 'sum', periodMin: 5, comparison: '>=', threshold: 1,
+    evaluationPeriods: 3, datapointsToAlarm: 2, missing: 'notBreaching',
+    unit: 'failed checks per 5 min', action: { then: 'fix-task' },
   },
   {
     id: 'eventloop.stall',
