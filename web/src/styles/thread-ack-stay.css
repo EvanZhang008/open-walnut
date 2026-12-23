@@ -45,16 +45,24 @@
    win by order, and no list of names in it reads as a rule that paints a key (overlays-opaque.test.ts reads
    each selector's last class, split at its commas). */
 .org-thread[data-ack-stay],
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)),
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)),
 [data-ack-stay-box],
-[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)) {
+[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)) {
   color: var(--ack-stay-words) !important;
 }
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)),
-[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)) {
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)),
+[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)):not(:where([data-stay-live] .chat-input-container, [data-stay-live] .chat-input-container *)) {
   background-color: transparent !important;
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
+}
+/* The field he can still type in keeps its own look whole: its ground, its words, its mic and send. The grey took
+   the grounds in it too, so the box melted into the card and the mic's level bars, drawn as grounds, were gone while
+   it recorded (2026-12-23, the user). On the grey it takes the ground a field on a grey card has (input-box.css). */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) [data-stay-live] .chat-input-container {
+  --input-fill: var(--input-fill-on-ground);
+  --input-edge: var(--input-edge-shown);
+  color: var(--fg);
 }
 /* A key the stay turned off wears the off look at his press, with no fade of its own (buttons.css .btn fades 0.12 s):
    the card greys at once, and a key still fading beside it looks like one he could press (2026-12-23, Add description). */
