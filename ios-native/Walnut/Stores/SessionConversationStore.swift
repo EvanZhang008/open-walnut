@@ -379,6 +379,8 @@ final class SessionConversationStore {
     @ObservationIgnored private var paintedFromCopy = false
     /// What the last copy kept held (`keepPageCopy`).
     @ObservationIgnored private var keptCopyMark = ""
+    /// `open()` has begun for this store: a page shown again over it is not a new open.
+    @ObservationIgnored private(set) var openBegan = false
 
     private static let pollSeconds: Double = 5
     /// Stream-driven transcript reads wait this long so a burst of triggers
@@ -469,12 +471,27 @@ final class SessionConversationStore {
         self.hostLabel = session.isLocal ? "Mac" : session.host
         self.processStatus = session.processStatus
         self.cardStream = OrgCardStreamLive(sessionId: session.id)
+        // The copy held in memory (`SessionPageCopy.held`) is the page's rows from its first
+        // frame: an assignment, so a store SwiftUI builds and throws away costs nothing.
+        if SessionPageCopy.isOn, let server = AppConfig.serverURL?.absoluteString,
+           let copy = SessionPageCopy.held(server: server, sessionId: session.id) {
+            historyMessages = copy.messages
+            olderExists = copy.olderExists
+            paintedFromCopy = true
+        }
     }
 
     /// The page's last copy on this device (`SessionPageCopy`), as its rows until the server
     /// answers: only into a page with nothing yet, never over rows a read brought meanwhile.
     /// True when the page now shows it.
-    private func adoptPageCopy() async -> Bool {
+    private func adoptPageCopy(firstOpen: Bool) async -> Bool {
+        // Drawn from the first frame already (init took the held copy): its rows are the first
+        // read. Only on the first open: a page opened again before any read answered asks the
+        // server the quick way too.
+        if firstOpen, paintedFromCopy, !loadedOnce, !historyMessages.isEmpty {
+            SessionOpenClock.shared.reached(.firstRead, sessionId)
+            return true
+        }
         guard SessionPageCopy.isOn, historyMessages.isEmpty, !loadedOnce,
               let server = AppConfig.serverURL?.absoluteString else { return false }
         guard let copy = await SessionPageCopy.load(server: server, sessionId: sessionId) else { return false }
@@ -485,6 +502,9 @@ final class SessionConversationStore {
         historyMessages = Self.assignStableIDs(copy.messages)
         paintedFromCopy = true
         setOlderExists(copy.olderExists)
+        // The next page of this session draws it from its first frame.
+        SessionPageCopy.hold(SessionPageCopy(messages: historyMessages, olderExists: copy.olderExists),
+                             server: server, sessionId: sessionId)
         scrollToBottomSignal += 1
         SessionOpenClock.shared.reached(.firstRead, sessionId)
         return true
@@ -505,6 +525,7 @@ final class SessionConversationStore {
         guard SessionPageCopy.isOn, loadedOnce, let server = AppConfig.serverURL?.absoluteString else { return }
         let settled = historyMessages.filter { !Self.isProvisional($0) }
         guard let copy = SessionPageCopy.of(settled, olderExists: olderExists) else { return }
+        SessionPageCopy.hold(copy, server: server, sessionId: sessionId)
         // Unchanged since the last one kept: nothing to write.
         let mark = "\(copy.messages.count)|\(copy.messages.last?.id ?? "")|\(copy.olderExists)"
         guard mark != keptCopyMark else { return }
@@ -571,6 +592,8 @@ final class SessionConversationStore {
     @discardableResult
     func open() async -> Bool {
         guard !Task.isCancelled else { return false }
+        let firstOpen = !openBegan
+        openBegan = true
         // A foreground page can register before the app's hub has resumed.
         // Keep its initial window demand through the hub's synchronous suspend.
         refreshVisible = max(refreshVisible ?? 0, Self.openVisibleRows)
@@ -602,7 +625,7 @@ final class SessionConversationStore {
         // the fresh read below reconciles over it as over rows a page kept (`SessionPageCopy`).
         // With it on screen the quick slim read adds nothing: its rows would only stand in
         // for the copy's richer ones until the fresh read put them back.
-        if !(await adoptPageCopy()), await loadTranscript(fresh: false, rich: false) {
+        if !(await adoptPageCopy(firstOpen: firstOpen)), await loadTranscript(fresh: false, rich: false) {
             SessionOpenClock.shared.reached(.firstRead, sessionId)
         }
         // Drawn with the history, not before it: alone on an empty page they
@@ -1511,7 +1534,8 @@ final class SessionConversationStore {
     /// Derive a stable id per row from its content so re-fetches don't churn
     /// identities. Same (role, timestamp, kind, text) → same id across loads; a
     /// per-key occurrence suffix disambiguates true duplicates.
-    private static func assignStableIDs(_ rows: [ChatMessage]) -> [ChatMessage] {
+    /// Pure: `SessionPageCopy.holdRecent` gives a copy its ids off the main thread.
+    nonisolated static func assignStableIDs(_ rows: [ChatMessage]) -> [ChatMessage] {
         var counts: [String: Int] = [:]
         return rows.map { m in
             // The PAYLOAD rides the digest, not just `text`. A tool row appears

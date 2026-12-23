@@ -37,6 +37,7 @@ final class TimelineCollectionController: UIViewController {
     var onRefresh: (() async -> Void)?
     /// The session page whose open ends when this timeline first shows rows (`SessionOpenClock`).
     var openClockSession: String?
+    private var toldOpenClock = false
     private var refreshControl: UIRefreshControl?
 
     private(set) var rows: [TimelineRow] = []
@@ -247,7 +248,9 @@ final class TimelineCollectionController: UIViewController {
                 self.collectionView.reloadData()
                 self.layout.invalidateLayout()
                 self.followOrRestore(anchor: anchor, holdsRow: holdsRow, gestureRow: gestureRow)
-                if isFinal, let session = self.openClockSession {
+                // The list's first rows only: an open ends with them, and a later fill is no open.
+                if isFinal, !self.toldOpenClock, !self.rows.isEmpty, let session = self.openClockSession {
+                    self.toldOpenClock = true
                     SessionOpenClock.shared.rowsApplied(session, count: self.rows.count)
                 }
             }

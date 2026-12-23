@@ -34,6 +34,41 @@ final class SessionOpenClockTests: XCTestCase {
         XCTAssertEqual(line?["rows"], "77")
     }
 
+    /// A held copy (`SessionPageCopy.held`) draws in the page's first frame, which can be before
+    /// its onAppear runs: those rows are the open's, not lost.
+    func testRowsAHeldCopyDrewBeforeThePageAppearedCountForItsOpen() {
+        let (clock, reports) = clock()
+        clock.fingerLifted(at: 100.0)
+        clock.rowsDrawn("s1", count: 40, at: 100.15)
+        clock.pageAppeared("s1", at: 100.18)
+        clock.reached(.rows, "s1", rows: 99, at: 100.4)
+        clock.reached(.fresh, "s1", at: 100.6)
+        XCTAssertEqual(reports().first?["from"], "tap")
+        XCTAssertEqual(reports().first?["ms"], "150")
+        XCTAssertEqual(reports().first?["rows"], "40")
+    }
+
+    func testRowsDrawnBeforeTheTapAreNotTheOpensRows() {
+        let (clock, reports) = clock()
+        // An earlier visit drew rows and never became an open (the app went away meanwhile).
+        clock.rowsDrawn("s1", count: 40, at: 90.0)
+        clock.fingerLifted(at: 100.0)
+        clock.rowsDrawn("s1", count: 41, at: 100.12)
+        clock.pageAppeared("s1", at: 100.2)
+        clock.reached(.fresh, "s1", at: 100.6)
+        clock.reached(.rows, "s1", rows: 41, at: 100.7)
+        XCTAssertEqual(reports().first?["ms"], "120", "the open took rows drawn before its tap")
+    }
+
+    func testRowsDrawnJustBeforeAPageWithNoTapCountAtItsStart() {
+        let (clock, reports) = clock()
+        clock.rowsDrawn("s1", count: 5, at: 200.0)
+        clock.pageAppeared("s1", at: 200.05)
+        clock.reached(.fresh, "s1", at: 200.5)
+        XCTAssertEqual(reports().first?["from"], "page")
+        XCTAssertEqual(reports().first?["ms"], "0")
+    }
+
     func testAPageASlowDeviceTakesSecondsToPutUpIsStillTimedFromItsTap() {
         let (clock, reports) = clock()
         clock.fingerLifted(at: 100.0)

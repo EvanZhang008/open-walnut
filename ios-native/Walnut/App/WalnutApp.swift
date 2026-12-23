@@ -234,6 +234,8 @@ struct RootView: View {
             TimeHeartbeatReporter.shared.setActive(phase == .active)
             if phase == .active {
                 LifecycleHub.shared.resumeAll()
+                // The pages he may open next draw from their first frame (`SessionPageCopy.held`).
+                if let server = AppConfig.serverURL?.absoluteString { SessionPageCopy.holdRecent(server: server) }
                 Task { await connection.refreshStatus() }
                 ShareOutboxSender.sendKept()
                 // The tag rules are read before any task is opened, so a first open
@@ -277,6 +279,7 @@ struct RootView: View {
         TimeHeartbeatReporter.shared.setActive(true)
         WorkCardController.shared.appBecameActive()
         ShareOutboxSender.sendKept()
+        if let server = AppConfig.serverURL?.absoluteString { SessionPageCopy.holdRecent(server: server) }
     }
 }
 

@@ -52,6 +52,10 @@ final class SessionOpenClock {
 
     private var lastLift: TimeInterval?
     private var opens: [String: Open] = [:]
+    /// Rows drawn before their page's onAppear (`rowsDrawn`): when, and how many.
+    private var drawnBeforePage: [String: (time: TimeInterval, count: Int)] = [:]
+    /// With no tap, how long before its onAppear a page's first rows may have drawn.
+    static let drawnBeforePageWindow: TimeInterval = 1.0
     /// Each report's fields as they go to the log (tests read them here).
     var onReport: (([String: String]) -> Void)?
     /// Whether the app runs in the background now (tests set it).
@@ -81,6 +85,13 @@ final class SessionOpenClock {
         lastLift = nil
         var open = Open(start: lift ?? now, fromTap: lift != nil)
         open.at[.page] = Self.ms(now - open.start)
+        // Rows a held copy drew before this onAppear ran (`SessionPageCopy.held`) are this open's.
+        // With no tap the open starts here, just after them: they count as drawn at its start.
+        if let drawn = drawnBeforePage.removeValue(forKey: session),
+           drawn.time >= open.start - (lift == nil ? Self.drawnBeforePageWindow : 0) {
+            open.at[.rows] = Self.ms(max(0, drawn.time - open.start))
+            open.rows = drawn.count
+        }
         opens[session] = open
         let start = open.start
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.reportAfter) { [weak self] in
@@ -90,12 +101,16 @@ final class SessionOpenClock {
 
     /// The page went away: an open it had not finished ends with it, unreported (a page that
     /// comes back starts a new open).
-    func pageLeft(_ session: String) { opens[session] = nil }
+    func pageLeft(_ session: String) {
+        opens[session] = nil
+        drawnBeforePage[session] = nil
+    }
 
     /// The app went to the background: every open still running ends unreported, and a tap
     /// before it opens nothing after it.
     func appEnteredBackground() {
         opens.removeAll()
+        drawnBeforePage.removeAll()
         lastLift = nil
     }
 
@@ -111,10 +126,22 @@ final class SessionOpenClock {
     /// The timeline applied `count` rows of `session`. What a run-loop turn changes is drawn as
     /// that turn ends, so the rows count as on screen at the start of the next turn.
     func rowsApplied(_ session: String, count: Int) {
-        guard count > 0, let open = opens[session], open.at[.rows] == nil else { return }
+        guard count > 0, opens[session]?.at[.rows] == nil else { return }
         RunLoop.main.perform(inModes: [.common]) { [weak self] in
-            MainActor.assumeIsolated { self?.reached(.rows, session, rows: count) }
+            MainActor.assumeIsolated { self?.rowsDrawn(session, count: count) }
         }
+    }
+
+    /// Rows of `session` are on screen. Before its page's onAppear ran (a held copy draws in the
+    /// page's first frame) they wait for it: the first drawn since the last tap. Rows drawn before
+    /// the open's tap are not its rows.
+    func rowsDrawn(_ session: String, count: Int, at now: TimeInterval = SessionOpenClock.now()) {
+        if opens[session] != nil {
+            reached(.rows, session, rows: count, at: now)
+            return
+        }
+        if let kept = drawnBeforePage[session], kept.time >= (lastLift ?? now - Self.drawnBeforePageWindow) { return }
+        drawnBeforePage[session] = (now, count)
     }
 
     /// The line an open leaves: every step, `-` for one it never reached.

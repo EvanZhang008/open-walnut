@@ -498,9 +498,10 @@ struct SessionConversationView: View {
         // `.task` below: a task re-arms whenever its subtree is re-evaluated, and each
         // arm would be another write.
         .onAppear {
-            // An open starts on a page with no rows yet: one coming back from a page above it
-            // (its rows still there) is not opening.
-            if store.messages.isEmpty { SessionOpenClock.shared.pageAppeared(session.id) }
+            // An open starts on a page whose store has not opened: one coming back from a page
+            // above it is not opening. Not "has no rows": a held copy is on screen from the first
+            // frame (`SessionPageCopy.held`).
+            if !store.openBegan { SessionOpenClock.shared.pageAppeared(session.id) }
             pageOperations.setActive(scenePhase != .background)
             pageOperations.appear()
             if recordsOpen { tasksStore?.recents.recordSession(session) }

@@ -49,10 +49,10 @@ describe('a transcript field reaches the timeline row', () => {
   const chatFields = storedProps(block(MODELS, 'struct ChatMessage: Codable, Identifiable, Equatable {', ''), '    ')
   const copies: [string, string[]][] = [
     ['static func row(from m: SessionTranscript.Message', carried],
-    ['private static func assignStableIDs(', carried.filter((f) => chatFields.includes(f))],
+    ['static func assignStableIDs(', carried.filter((f) => chatFields.includes(f))],
   ]
   for (const [fn, need] of copies) {
-    it(`${fn.split('(')[0].replace('private static func ', '')} copies every one`, () => {
+    it(`${fn.split('(')[0].replace('static func ', '')} copies every one`, () => {
       const body = block(STORE, fn, '    ')
       const missing = need.filter((f) => !body.includes(`m.${f}`))
       expect(missing, fn).toEqual([])

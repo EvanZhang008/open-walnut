@@ -77,6 +77,35 @@ enum DiskCache {
         }
     }
 
+    /// The keys starting with `prefix` and not in `except`, newest written first: at most `count`,
+    /// and no more than `maxBytes` of files together. Reads the directory: call it off the main thread.
+    static func newestKeys(prefix: String, except: Set<String>, count: Int, maxBytes: Int) -> [String] {
+        let safe = prefix.replacingOccurrences(of: "/", with: "_")
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: keys) else { return [] }
+        let files = urls.filter { $0.lastPathComponent.hasPrefix(safe) && $0.pathExtension == "json" }
+            .map { url -> (String, Date, Int) in
+                let values = try? url.resourceValues(forKeys: Set(keys))
+                return (url.deletingPathExtension().lastPathComponent,
+                        values?.contentModificationDate ?? .distantPast, values?.fileSize ?? 0)
+            }.sorted { $0.1 > $1.1 }
+        var picked: [String] = []
+        var total = 0
+        for (name, _, size) in files where !except.contains(name) && picked.count < count && total + size <= maxBytes {
+            total += size
+            picked.append(name)
+        }
+        return picked
+    }
+
+    /// Read + decode on the calling thread, for work already off the main thread (a detached
+    /// task's batch). Not counted as a synchronous load: none of it can hold a frame.
+    static func readOffMain<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        return decode(type, key: key)
+    }
+
     /// Off-main read + decode for what a person waits on right now (a page opening): at the
     /// caller's priority and outside `ioQueue`, so it never waits behind queued writes and a
     /// directory trim. Safe beside them: every write lands whole (`.atomic`).

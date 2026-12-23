@@ -233,6 +233,7 @@ enum LocalDataReset {
         // 2. Stores with their own IO queues, cleared on those queues.
         DurableStore.eraseAll()
         DiskCache.clearAll()
+        SessionPageCopy.forgetAll()
         AppLog.shared.discardLocalLogs()
 
         // 3. Everything else on disk that is ours.
