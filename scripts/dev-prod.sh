@@ -754,33 +754,19 @@ sweep_build_clones
 # own `#!/usr/bin/env node` line would need a node): the same check peaked at 8.3 GB
 # under bun and 3.7 GB under node (scripts/lib/tsc-runtime.sh). A commit whose web/ another tool
 # already type-checked, unchanged here, is not checked twice (scripts/lib/tsc-done.sh).
-TSC_DONE=0
-if [[ "${WALNUT_DEVPROD_SKIP_TSC:-0}" != "1" ]] && [[ -f "$REPO_ROOT/scripts/lib/tsc-done.sh" ]]; then
-  # shellcheck source=lib/tsc-done.sh
-  . "$REPO_ROOT/scripts/lib/tsc-done.sh"
-  if walnut_tsc_done "$REPO_ROOT" || walnut_tsc_wait "$REPO_ROOT"; then
-    TSC_DONE=1
-    echo "web/ type-check skipped: commit $(git -C "$REPO_ROOT" rev-parse --short HEAD) passed it already ($(walnut_tsc_done_dir))."
-  fi
-fi
-if [[ "${WALNUT_DEVPROD_SKIP_TSC:-0}" != "1" ]] && [[ "$TSC_DONE" != "1" ]]; then
-  WEB_TSC="$REPO_ROOT/web/node_modules/.bin/tsc"
-  [[ -x "$WEB_TSC" ]] || WEB_TSC="$REPO_ROOT/node_modules/.bin/tsc"
-  # shellcheck source=lib/tsc-runtime.sh
-  . "$REPO_ROOT/scripts/lib/tsc-runtime.sh"
-  walnut_tsc_runtime "$JS_BIN"
-  if [[ -x "$WEB_TSC" ]]; then
-    echo "Type-checking web/ before the build (WALNUT_DEVPROD_SKIP_TSC=1 skips)."
-    if ! (cd "$REPO_ROOT/web" && "${BUILD_LOW[@]}" "$TSC_RUNTIME" "$WEB_TSC" --noEmit -p tsconfig.json); then
-      echo "web/ type-check FAILED — deploy aborted, production server on :$PORT untouched." >&2
-      echo "A half-edited component ships as a first-paint crash; fix (or wait for the" >&2
-      echo "author of) the errors above, or WALNUT_DEVPROD_SKIP_TSC=1 if provably unrelated." >&2
-      exit 1
-    fi
-  else
-    echo "web/ type-check skipped: no tsc binary found under web/ or the repo root." >&2
-  fi
-fi
+# While that other check still runs, a build in a clone of its own (deploy-committed.sh's) goes on beside it, and
+# its result is read before the smoke boot. A build in the checkout that serves writes the live dist, which the
+# CLI and the Mac app read, so it waits for the result first.
+# shellcheck source=lib/tsc-done.sh
+. "$REPO_ROOT/scripts/lib/tsc-done.sh"
+web_typecheck() { # $1 = before | early | after
+  walnut_web_typecheck "$1" "$REPO_ROOT" "$JS_BIN" "${BUILD_LOW[@]}" && return 0
+  echo "web/ type-check FAILED — deploy aborted, production server on :$PORT untouched." >&2
+  echo "A half-edited component ships as a first-paint crash; fix (or wait for the" >&2
+  echo "author of) the errors above, or WALNUT_DEVPROD_SKIP_TSC=1 if provably unrelated." >&2
+  exit 1
+}
+if [[ "$REPO_ROOT" != "$SERVE_ROOT" ]]; then web_typecheck early; else web_typecheck before; fi
 
 # ── Build ───────────────────────────────────────────────────────────────────
 # The dist first: the server bundle, web assets, data files and daemon
@@ -838,6 +824,8 @@ else
   echo "Building the compiled file failed: deploy aborted, production server on :$PORT untouched." >&2
   exit 1
 fi
+
+web_typecheck after
 
 # ── Stage the build on the temp volume before ANY boot ──────────────────────
 # 2026-08-27: four consecutive deploys burned their whole readiness window and

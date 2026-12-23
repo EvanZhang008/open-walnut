@@ -24,7 +24,7 @@ const code = SCRIPTS.flatMap((file) => fs.readFileSync(path.join(ROOT, file), 'u
 const where = (l: { file: string; line: number; text: string }) => `${l.file}:${l.line}: ${l.text.trim()}`
 
 /** A line that starts a build: a type check, vite, the compiled files, a bun build script. */
-const BUILDS = /"\$WEB_TSC" --noEmit|"\$VITE" build|run web:build|scripts\/build-[a-z-]+\.(?:mjs|sh)"?(?:\s|$)|\bbun(?:x)? (?:x )?(?:vite|tsc)\b/
+const BUILDS = /"\$WEB_TSC" --noEmit|\bwalnut_web_typecheck |"\$VITE" build|run web:build|scripts\/build-[a-z-]+\.(?:mjs|sh)"?(?:\s|$)|\bbun(?:x)? (?:x )?(?:vite|tsc)\b/
 
 describe('a deploy build runs below the production server', () => {
   it('walnut_build_low sets the clamp on macOS and nice elsewhere, and refuses a clamp it does not know', () => {

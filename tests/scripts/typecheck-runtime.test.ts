@@ -37,7 +37,7 @@ describe('type checks in scripts run under a working node when there is one', ()
 
   it('finds the deploy\'s web/ check and the committed-bundle check (the class is not empty)', () => {
     const files = new Set(lines.map((l) => l.file))
-    expect(files.has('scripts/dev-prod.sh')).toBe(true)
+    expect(files.has('scripts/lib/tsc-done.sh')).toBe(true)
     expect(files.has('scripts/check-committed-bundle.sh')).toBe(true)
   })
 

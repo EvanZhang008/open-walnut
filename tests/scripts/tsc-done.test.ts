@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -93,4 +93,63 @@ describe('tsc-done', () => {
     expect(waits({ WALNUT_TSC_PENDING_MAX_SECS: '0' }).out).toBe('')
     rmSync(join(done, 'pending', head))
   }, 60_000)
+
+  // One deploy: the check before the build, the build, the check after it, then the boot.
+  const deploy = (env: Record<string, string> = {}, build = ':') => {
+    const r = spawnSync('bash', ['-c', `set -euo pipefail; . "${LIB}"; c() { walnut_web_typecheck "$1" "$2" bun nice -n 1 || { echo STOPPED; exit 1; }; }
+      c "$WHEN" "$1"; echo BUILT; ${build}; c after "$1"; echo BOOTED`, '_', repo], {
+      env: { ...process.env, WALNUT_TSC_DONE_DIR: done, WALNUT_TSC_DONE_POLL_SECS: '1', WALNUT_DEVPROD_SKIP_TSC: '', WHEN: 'early', ...env }, encoding: 'utf8',
+    })
+    return r.stdout.split('\n').filter(Boolean).map((l) => (/skipped/.test(l) ? 'skipped' : /the build starts now/.test(l) ? 'later' : /waiting for its result/.test(l) ? 'waits' : /^Type-checking/.test(l) ? 'checks here' : /gave no pass|no result for/.test(l) ? 'no pass' : l))
+  }
+  const tsc = (code: number) => {
+    const bin = join(repo, 'web', 'node_modules', '.bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'tsc'), `process.exit(${code})\n`, { mode: 0o755 })
+  }
+  it('builds while another machine checks, and boots nothing before that result', () => {
+    const head = git('rev-parse', 'HEAD')
+    const pend = join(done, 'pending', head)
+    tsc(1)
+    // Its pass comes during the build.
+    writeFileSync(pend, '')
+    expect(deploy({}, `: > "${join(done, head)}"`)).toEqual(['later', 'BUILT', 'skipped', 'BOOTED'])
+    // Passed before the deploy began.
+    expect(deploy()).toEqual(['skipped', 'BUILT', 'BOOTED'])
+    rmSync(join(done, head))
+    // The other check failed (its mark goes): checked here, and the failure stops the deploy.
+    expect(deploy({}, `rm -f "${pend}"`)).toEqual(['later', 'BUILT', 'checks here', 'STOPPED'])
+    writeFileSync(pend, '')
+    expect(deploy({ WALNUT_TSC_DONE_WAIT_SECS: '1' })).toEqual(['later', 'BUILT', 'waits', 'no pass', 'checks here', 'STOPPED'])
+    tsc(0)
+    expect(deploy({ WALNUT_TSC_DONE_WAIT_SECS: '1' })).toEqual(['later', 'BUILT', 'waits', 'no pass', 'checks here', 'BOOTED'])
+    // A build in the checkout that serves waits for the result first.
+    expect(deploy({ WHEN: 'before', WALNUT_TSC_DONE_WAIT_SECS: '1' })).toEqual(['waits', 'no pass', 'checks here', 'BUILT', 'BOOTED'])
+    // An edit in web/ is not that commit: never built early, though it may be gone by the time the build ends.
+    const file = join(repo, 'web', 'a.ts')
+    const was = readFileSync(file, 'utf8')
+    writeFileSync(file, 'export const a = 3;\n')
+    tsc(1)
+    expect(deploy({ WALNUT_TSC_DONE_WAIT_SECS: '1' })).toEqual(['waits', 'no pass', 'checks here', 'STOPPED'])
+    writeFileSync(file, was)
+    // The clone moved to another commit during the build: that commit's pass says nothing of this build.
+    expect(deploy({}, `git -C "${repo}" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m moved; : > "${done}/$(git -C "${repo}" rev-parse HEAD)"`)).toEqual(['later', 'BUILT', 'STOPPED'])
+    rmSync(join(done, git('rev-parse', 'HEAD')))
+    // Nothing pending: checked here before the build, once.
+    tsc(0)
+    rmSync(pend)
+    expect(deploy()).toEqual(['checks here', 'BUILT', 'BOOTED'])
+    tsc(1)
+    expect(deploy()).toEqual(['checks here', 'STOPPED'])
+  }, 60_000)
+  it('both deploy scripts read the result before the build is used', () => {
+    for (const [file, use] of [['dev-prod.sh', 'Stage the build on the temp volume before ANY boot'], ['deploy-web.sh', 'swap --from "$REPO_ROOT/dist/web/static"']] as const) {
+      const text = readFileSync(resolve(__dirname, '../../scripts', file), 'utf8')
+      const [before, after, used] = ['web_typecheck early', '\nweb_typecheck after\n', use].map((x) => text.indexOf(x))
+      expect(before, file).toBeGreaterThan(0)
+      expect(after, file).toBeGreaterThan(before)
+      expect(used, file).toBeGreaterThan(after)
+      expect(used - after, `${file}: nothing runs between the check and the use`).toBeLessThan(200)
+    }
+  })
 });

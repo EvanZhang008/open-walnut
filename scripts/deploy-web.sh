@@ -52,29 +52,13 @@ swap --check
 
 # The same type check dev-prod.sh runs before a build (a half-edited component ships as a
 # first-paint crash), skipped when this commit passed it already.
-TSC_DONE=0
-if [[ "${WALNUT_DEVPROD_SKIP_TSC:-0}" != "1" ]] && [[ -f "$REPO_ROOT/scripts/lib/tsc-done.sh" ]]; then
-  . "$REPO_ROOT/scripts/lib/tsc-done.sh"
-  if walnut_tsc_done "$REPO_ROOT" || walnut_tsc_wait "$REPO_ROOT"; then
-    TSC_DONE=1
-    echo "web/ type-check skipped: commit $(git -C "$REPO_ROOT" rev-parse --short HEAD) passed it already."
-  fi
-fi
-if [[ "${WALNUT_DEVPROD_SKIP_TSC:-0}" != "1" && "$TSC_DONE" != "1" ]]; then
-  WEB_TSC="$REPO_ROOT/web/node_modules/.bin/tsc"
-  [[ -x "$WEB_TSC" ]] || WEB_TSC="$REPO_ROOT/node_modules/.bin/tsc"
-  . "$REPO_ROOT/scripts/lib/tsc-runtime.sh"
-  walnut_tsc_runtime "$BUN_BIN"
-  if [[ -x "$WEB_TSC" ]]; then
-    echo "Type-checking web/ before the build (WALNUT_DEVPROD_SKIP_TSC=1 skips)."
-    if ! (cd "$REPO_ROOT/web" && "${BUILD_LOW[@]}" "$TSC_RUNTIME" "$WEB_TSC" --noEmit -p tsconfig.json); then
-      echo "web/ type-check FAILED: nothing was swapped, production untouched." >&2
-      exit 1
-    fi
-  else
-    echo "web/ type-check skipped: no tsc binary found under web/ or the repo root." >&2
-  fi
-fi
+. "$REPO_ROOT/scripts/lib/tsc-done.sh"
+web_typecheck() { # $1 = early | after: this script builds in deploy-committed.sh's clone
+  walnut_web_typecheck "$1" "$REPO_ROOT" "$BUN_BIN" "${BUILD_LOW[@]}" && return 0
+  echo "web/ type-check FAILED: nothing was swapped, production untouched." >&2
+  exit 1
+}
+web_typecheck early
 
 # Only the web app's own build (web:build's vite step): the server, the daemon, the plugins and the
 # extension are the build production already runs.
@@ -82,5 +66,6 @@ VITE="$REPO_ROOT/web/node_modules/.bin/vite"
 [[ -x "$VITE" ]] || VITE="$REPO_ROOT/node_modules/.bin/vite"
 (cd "$REPO_ROOT/web" && PATH="$(dirname "$BUN_BIN"):$PATH" "${BUILD_LOW[@]}" "$VITE" build)
 
+web_typecheck after
 swap --from "$REPO_ROOT/dist/web/static" --web-commit "$WEB_COMMIT" \
   --out "$REPO_ROOT/.walnut-web-swap-bundle" --wait "${WALNUT_WEB_SWAP_WAIT_SECS:-150}"

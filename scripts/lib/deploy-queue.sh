@@ -594,7 +594,7 @@ dq_last_planned_stop() {
   local ms
   # A queue of a test's own (WALNUT_DEPLOY_QUEUE_DIR) reads no production record unless it names one.
   if [[ -n "${WALNUT_DEPLOY_QUEUE_DIR:-}" && -z "${WALNUT_DEPLOY_DATA_DIR_TEST:-}" ]]; then printf '0'; return 0; fi
-  ms="$(sed -n 's/.*"takenAt":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$(dq_data_dir)/local/last-planned-stop.json" 2>/dev/null | head -1)"
+  ms="$(sed -n 's/.*"takenAt":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$(dq_data_dir)/local/last-planned-stop.json" 2>/dev/null | sed -n 1p)"
   [[ "$ms" =~ ^[0-9]{10,16}$ ]] && printf '%s' "$(( ms / 1000 ))" || printf '0'
 }
 # When the server listening on production's port now started, in epoch seconds (its age from ps), or
@@ -609,9 +609,9 @@ dq_server_started() {
   if [[ -n "${WALNUT_DEPLOY_QUEUE_DIR:-}${WALNUT_DEPLOY_DATA_DIR_TEST:-}" ]]; then port="${WALNUT_DEPLOY_PORT_TEST:-}"
   else port="${WALNUT_DEVPROD_PORT:-3456}"; fi
   [[ "$port" =~ ^[0-9]+$ ]] || { printf '0'; return 0; }
-  if declare -F listener_pids >/dev/null && [[ "${PORT:-}" == "$port" ]]; then pid="$(listener_pids | sort -n | head -1)"
-  elif command -v lsof >/dev/null 2>&1; then pid="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null | sort -n | head -1)"
-  elif command -v ss >/dev/null 2>&1; then pid="$(ss -ltnp "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -n | head -1)"
+  if declare -F listener_pids >/dev/null && [[ "${PORT:-}" == "$port" ]]; then pid="$(listener_pids | sort -n | sed -n 1p)"
+  elif command -v lsof >/dev/null 2>&1; then pid="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null | sort -n | sed -n 1p)"
+  elif command -v ss >/dev/null 2>&1; then pid="$(ss -ltnp "sport = :$port" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -n | sed -n 1p)"
   fi
   [[ "$pid" =~ ^[0-9]+$ ]] || { printf '0'; return 0; }
   etime="$(ps -o etime= -p "$pid" 2>/dev/null | tr -d '[:space:]')"

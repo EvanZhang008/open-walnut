@@ -322,7 +322,11 @@ describe('dev-prod.sh wires the render check into the smoke block', () => {
 
   it('type-checks web/ BEFORE the build, with a named escape hatch', () => {
     expect(idx('WALNUT_DEVPROD_SKIP_TSC')).toBeLessThan(idx('--bun run web:build'));
-    expect(script).toMatch(/WEB_TSC" --noEmit -p tsconfig\.json/);
+    expect(idx('then web_typecheck early; else web_typecheck before; fi')).toBeLessThan(idx('--bun run web:build'));
+    // A build beside another machine's check reads its result before any boot (tsc-done.test.ts runs it).
+    expect(idx('\nweb_typecheck after\n')).toBeLessThan(idx('Stage the build on the temp volume before ANY boot'));
+    const lib = require('node:fs').readFileSync(`${require('node:path').dirname(DEV_PROD)}/lib/tsc-done.sh`, 'utf8') as string;
+    expect(lib).toMatch(/WEB_TSC" --noEmit -p tsconfig\.json/);
     expect(script).toContain('web/ type-check FAILED');
   });
 
