@@ -28,6 +28,14 @@ export const barRow = (sweep: boolean, keys: number): BarRowState => (sweep || k
  */
 export const BAR_KEPT_SHARE = 0.25;
 /**
+ * The same in a narrow list whose cards keep their own name and a message's keys in his view
+ * (threads_keys_below, up to its narrow layout's width, thread-keys-below.css): what else stays there comes out of
+ * the words' room. The count or List / Tree alone stays; with the older cards' line too the row scrolls away
+ * (2026-12-23, QA at 390 x 844: the words had 41 % of the window).
+ */
+export const BAR_KEPT_SHARE_NARROW = 0.15;
+export const BAR_NARROW_PX = 640;
+/**
  * How far the row's own growth or shrinking may carry it past that share before it changes over: a
  * line that comes under its count or leaves while he reads (the row's height follows its lines, never
  * its keys or their words: thread-list-bar.css) never sends the row and the key he is about to press
@@ -38,11 +46,11 @@ export const BAR_KEPT_BAND = 0.05;
 /**
  * The row, `rowPx` tall, is kept at the top of a list's view `viewPx` tall (one not laid out yet:
  * kept, as before). `was`: whether it is kept now, when only the row changed size since (the view is
- * the same); then it changes over only past the band. Pure.
+ * the same); then it changes over only past the band. `most`: its share. Pure.
  */
-export function barKeptAtTop(rowPx: number, viewPx: number, was?: boolean): boolean {
+export function barKeptAtTop(rowPx: number, viewPx: number, was?: boolean, most = BAR_KEPT_SHARE): boolean {
   if (viewPx <= 0) return true;
-  const share = was === undefined ? BAR_KEPT_SHARE : was ? BAR_KEPT_SHARE + BAR_KEPT_BAND : BAR_KEPT_SHARE - BAR_KEPT_BAND;
+  const share = was === undefined ? most : was ? most + BAR_KEPT_BAND : most - BAR_KEPT_BAND;
   return rowPx <= viewPx * share;
 }
 

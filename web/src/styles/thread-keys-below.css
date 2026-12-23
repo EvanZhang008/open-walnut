@@ -250,6 +250,12 @@
   .org-thread.is-keys-below .org-thread-box { padding-inline: 14px; }
   .thread-folded-when { display: none; }
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta { margin-inline: -14px; padding-inline: 14px 8px; gap: 6px; flex-wrap: wrap; }
+  /* Always two lines, its status and time over its keys: wrapped by what the row held, it lost a line as its keys went, and the cards
+     under it moved (2026-12-23, QA: up to 36 px at 390). Greyed, the hidden status keeps the first line's height, the time before it. */
+  .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta > .org-thread-box-end { flex: 1 0 100%; justify-content: flex-end; }
+  .org-thread.is-keys-below .org-thread-entry-meta.org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status,
+  .org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-entry-meta.org-thread-entry-meta > .org-conversation-status { display: inline-flex; visibility: hidden; }
+  .org-thread.is-keys-below :is([data-ack-stay-box], [data-ack-stay] .org-thread-box) > .org-thread-entry-meta > .org-thread-entry-by { order: -1; }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field { padding-bottom: 4px; padding-inline-end: 0; }
   /* The floated card's field stands on the keys under it. */
   .top-row-float .org-thread.is-keys-below { --keys-foot: 98px; }

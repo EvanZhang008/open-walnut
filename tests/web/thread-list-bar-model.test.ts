@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { barRow, barKeptAtTop, listRowOf } = await import('../../web/src/components/org/thread-list-bar-model')
+const { BAR_KEPT_SHARE_NARROW, barRow, barKeptAtTop, listRowOf } = await import('../../web/src/components/org/thread-list-bar-model')
 
 describe('barRow: how the row is drawn', () => {
   it.each([
@@ -32,6 +32,14 @@ describe('barKeptAtTop: the row is kept at the top of the list\'s view only whil
     ['a view not laid out yet: kept, as before', 48, 0, true],
   ] as const)('%s', (_name, row, view, kept) => {
     expect(barKeptAtTop(row, view)).toBe(kept)
+  })
+
+  it.each([
+    ['List / Tree alone, 44 px of a phone\'s 690 px list', 44, 690, true],
+    ['the count over the keys, 90 px of it', 90, 690, true],
+    ['the older cards\' line too, 130 px of it', 130, 690, false],
+  ] as const)('a narrow list whose cards keep their name and keys in view: %s', (_name, row, view, kept) => {
+    expect(barKeptAtTop(row, view, undefined, BAR_KEPT_SHARE_NARROW)).toBe(kept)
   })
 
   it.each([

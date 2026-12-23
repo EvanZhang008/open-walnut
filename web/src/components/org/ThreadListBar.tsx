@@ -24,7 +24,7 @@
 import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { LIST_BAR } from './thread-focus';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { BAR_ROW, barKeptAtTop, barRow, keepTabFocusBelowBar } from './thread-list-bar-model';
+import { BAR_KEPT_SHARE, BAR_KEPT_SHARE_NARROW, BAR_NARROW_PX, BAR_ROW, barKeptAtTop, barRow, keepTabFocusBelowBar } from './thread-list-bar-model';
 import { useBarStuck } from './thread-sweep-stuck';
 import { useKeysBelow } from './keys-below';
 import { frameLater } from '@/utils/frame-later';
@@ -52,6 +52,7 @@ export function ThreadListBar({ sweep, children }: ThreadListBarProps) {
   // the view change size; sticky or not, the row stands in the same place, so the reading moves nothing.
   // Only the row's own change of height keeps to the band (barKeptAtTop `was`); a new view size or row width decides afresh.
   const [atTop, setAtTop] = useState(true);
+  const keysBelow = useKeysBelow();
   useLayoutEffect(() => {
     const el = rowRef.current;
     // A document with no styles to read (a unit test's) has no box: the row stays at the top, as before.
@@ -64,7 +65,7 @@ export function ThreadListBar({ sweep, children }: ThreadListBarProps) {
     const read = () => {
       const h = view.clientHeight;
       const w = el.offsetWidth;
-      const kept = barKeptAtTop(el.offsetHeight, h, h === seen.view && w === seen.width ? seen.kept : undefined);
+      const kept = barKeptAtTop(el.offsetHeight, h, h === seen.view && w === seen.width ? seen.kept : undefined, keysBelow && w <= BAR_NARROW_PX ? BAR_KEPT_SHARE_NARROW : BAR_KEPT_SHARE);
       seen = { view: h, width: w, kept };
       setAtTop(kept);
     };
@@ -74,10 +75,10 @@ export function ThreadListBar({ sweep, children }: ThreadListBarProps) {
     ro.observe(el);
     ro.observe(view);
     return () => ro.disconnect();
-  }, [row]);
+  }, [row, keysBelow]);
   const keptAtTop = row === 'bar' && atTop;
   // threads_keys_below: a card's name stays at the top of the list under this row, however many lines the row has (--list-bar, thread-keys-below.css).
-  const below = useKeysBelow() && keptAtTop;
+  const below = keysBelow && keptAtTop;
   useLayoutEffect(() => {
     const el = rowRef.current;
     const list = below ? el?.parentElement : null;

@@ -101,6 +101,14 @@ const pairCard = (card: (typeof PAIR)[number]) => ({
 })
 /** Cards with nothing left for him once he presses: one message, and two. */
 const ONE = 7, TWO = 8, KEPT = 9
+/** Two answers, each longer than the list. */
+const TALL = 0
+/** Two short answers, his words in the first one's Reply not sent. */
+const WORDS = 10
+const tallCard = (w: Width) => ({
+  ...base(threadId(w, TALL), `Bulb rows ${w}`), state: 'answered',
+  messages: [message(msg(w, TALL, 'short'), 1, 30, 'How do the rows go in the south bed?', LONG), message(msg(w, TALL, 'long'), 2, 20, 'And in the north bed?', LONG)],
+})
 const readCard = (w: Width, card: number, title: string, n: 1 | 2 = 1) => ({
   ...base(threadId(w, card), `${title} ${w}`), state: 'answered',
   messages: [message(msg(w, card, 'short'), 1, 30, 'Is the pond net in place?', 'It is, pegged at the four corners.'), ...(n === 2 ? [message(msg(w, card, 'long'), 2, 20, 'And the pump?', 'Lifted out and dried.')] : [])],
@@ -128,7 +136,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2)]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2)]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -665,8 +673,7 @@ for (const width of WIDTHS) {
         await afterRest(page)
         const after = await tops()
         expect(after[0], 'the message stands where it was').toBe(before[0])
-        // On a phone its keys went from two lines to one.
-        expect(Math.abs(before[1]! - after[1]!), 'and the one under it').toBeLessThanOrEqual(width === 390 ? 20 : 0)
+        expect(after[1], 'and the one under it').toBe(before[1])
         await card.getByTestId('thread-ack-stay-undo').first().click()
         await replyField(box).fill('')
         await page.keyboard.press('Escape')
@@ -742,5 +749,69 @@ for (const width of WIDTHS) {
     await expect(cardField(card)).toHaveValue('Kept for later')
     await expect(card.getByTestId('thread-ack-stay-undo'), 'his last press can be taken back').toBeVisible()
     await page.screenshot({ path: `${STILLS}/kept-open-${width}.png` })
+  })
+  test(`${width}: words of his in a message's Reply keep it open as the card is read whole, and the card under it stays`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, WORDS))
+    const box = boxOf(card, msg(width, WORDS, 'short')), other = boxOf(card, msg(width, WORDS, 'long'))
+    const next = card.locator('xpath=following::*[@data-testid="org-thread"][1]')
+    await replyKey(box).click()
+    await replyField(box).fill('Not sent yet')
+    await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    for (const [one, folds] of [[box, false], [other, true]] as const) {
+      await afterRest(page)
+      const was = (await next.boundingBox())!.y
+      await ackKey(one).click()
+      if (folds) await expect(one, 'one line').toHaveAttribute('data-folded', '')
+      else await expect(one.getByTestId('thread-ack-stay-label').first()).toBeVisible()
+      await expect(replyField(box)).toHaveValue('Not sent yet')
+      await afterRest(page)
+      await page.screenshot({ path: `${STILLS}/words-kept-${folds ? 2 : 1}-${width}.png` })
+      expect(Math.abs((await next.boundingBox())!.y - was), 'the card under it stays').toBeLessThanOrEqual(1)
+    }
+  })
+  test(`${width}: a long answer acknowledged before its end is one line in his view, its Undo with it`, async ({ page }) => {
+    const card = await openCard(page, width, threadId(width, TALL))
+    const first = boxOf(card, msg(width, TALL, 'short'))
+    const scrollBy = (px: number) => first.evaluate((el, by) => { let s = el.parentElement!; while (!(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement!; s.scrollTop += by }, px)
+    /** Where a row stands from its list's top, and whether its Undo is what a press there would reach. */
+    const seen = (row: Locator) => row.evaluate((el) => {
+      let s = el.parentElement!
+      while (!(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement!
+      const key = el.querySelector('[data-testid="thread-ack-stay-undo"]'), k = key?.getBoundingClientRect()
+      return { top: Math.round(el.getBoundingClientRect().top - s.getBoundingClientRect().top), room: s.clientHeight, undo: !!k && !!key!.contains(document.elementFromPoint(k.x + k.width / 2, k.y + k.height / 2)) }
+    })
+    const top = (row: Locator) => seen(row).then((x) => x.top)
+    for (const from of ['start', 'middle'] as const) {
+      await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+      if (from === 'middle') await scrollBy(300)
+      await afterRest(page)
+      const was = await top(first)
+      await ackKey(first).click()
+      await expect(first).toHaveAttribute('data-folded', '')
+      await afterRest(page)
+      await page.screenshot({ path: `${STILLS}/tall-${from}-${width}.png` })
+      const now = await seen(first)
+      if (from === 'start') expect(Math.abs(now.top - was), 'from its start: the line stands where its top was').toBeLessThanOrEqual(1)
+      else expect(now.top, 'from its middle: the line is at the top of his view').toBeLessThan(180)
+      expect(now.top).toBeGreaterThanOrEqual(0)
+      expect(now.undo, `${from}: his Undo is in sight`).toBe(true)
+      await card.getByTestId('thread-ack-stay-undo').click()
+      await expect(ackKey(first)).toBeVisible()
+    }
+    // The whole card, from the middle of its last answer.
+    const last = boxOf(card, msg(width, TALL, 'long'))
+    await ackKey(first).click()
+    await expect(first).toHaveAttribute('data-folded', '')
+    await last.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await scrollBy(300)
+    await afterRest(page)
+    await ackKey(last).click()
+    await expect(card.getByTestId('org-thread-folded')).toBeVisible()
+    await afterRest(page)
+    await page.screenshot({ path: `${STILLS}/tall-card-${width}.png` })
+    const line = await seen(card)
+    expect(line.top, 'the card\'s line is in his view').toBeGreaterThanOrEqual(0)
+    expect(line.top).toBeLessThan(line.room - 30)
+    expect(line.undo, 'its Undo too').toBe(true)
   })
 }
