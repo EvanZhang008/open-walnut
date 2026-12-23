@@ -439,10 +439,11 @@ describe('the node\'s answers, and what he already knows', () => {
     f = fileMessage(f, { text: 'second', via: 'follow-up', threadId: t.id, at: at(10) }).file
     const [m1, m2] = f.threads[0].messages
     f = setAnswers(f, new Map([[m1.id, answer(5)], [m2.id, answer(12)]])).file
-    f = fileMessage(f, { text: 'and the third?', via: 'follow-up', threadId: t.id, at: at(20) }).file
+    // He wrote on, elsewhere: the node says it goes on from the second answer.
+    f = fileMessage(f, { text: 'and the third?', via: 'chat', at: at(20) }).file
     const read = (by: 'human' | 'task:lead-1') => updateThread(f, t.id, { known: 'all' }, by, at(21)).thread.messages.map((m) => !!m.readAt)
-    expect(read('task:lead-1')).toEqual([false, true, false])
-    expect(read('human')).toEqual([true, true, false])
+    expect(read('task:lead-1')).toEqual([false, true])
+    expect(read('human')).toEqual([true, true])
   })
 })
 
