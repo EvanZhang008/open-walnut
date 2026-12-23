@@ -2152,7 +2152,10 @@ decision scattered with no mark. Now there is one row, one grouping and one orde
 
 - The Tree draws the List's own lists (the groups by state, or the flat lists) with the List's own
   components (`OrgThreadsByState`, `OrgThreadsFlat`), in the same order, with the same folds: a group
-  he opened is open in both views.
+  he opened is open in both views. Both views draw the lists the hold hands out, derived in one
+  place (`thread-cards-tree.tsx` `useDrawnLists`): the List as they are, the Tree with each family
+  together, so the order held while he reads is held in the Tree too
+  (`tests/web/threads-hold.test.ts`).
 - Every thread is the one folded line the List draws for a folded card (`thread-fold.tsx`
   `ThreadFoldedItem`): its state's dot and word (from `status5.thread` with
   `threads_conversation_status`), its title, its line. A row that needs him is red because its card

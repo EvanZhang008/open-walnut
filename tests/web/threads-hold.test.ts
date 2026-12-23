@@ -36,15 +36,34 @@ describe('the held order of a Threads list', () => {
     expect(src).toContain('const hold = useThreadsHold(rootRef, open, groups, stable ? {')
     // The pointer and the focus both reach the hold: the root spreads every handler.
     expect(src).toContain('onClick={onEntityClick} {...hold.handlers}>')
-    expect(src).toMatch(/groups=\{hold\.groups\}/)
+    // What is drawn is derived from the hold in ONE place (thread-cards-tree.tsx useDrawnLists): the List
+    // draws the held lists as they are, the Tree the same held lists with each family together, so
+    // neither moves under his pointer. The list hands that place the hold itself, never a list of its own.
+    expect(src).toContain('const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, { snoozed, hidden, closed });')
+    expect(src.split('useDrawnLists(').length - 1, 'one call').toBe(1)
+    expect(src).toMatch(/<OrgThreadsByState [^\n]*groups=\{drawn\.groups\}/)
+    expect(src).toContain('const flatDrawn = drawn.flat;')
     // The open list is drawn from the held order: the flat layout (OrgThreadsFlat.tsx) is handed it.
-    expect(src).toMatch(/<OrgThreadsFlat [^\n]*open=\{hold\.open\}/)
+    expect(src).toMatch(/<OrgThreadsFlat [^\n]*open=\{flatDrawn\.open\} hidden=\{flatDrawn\.hidden\} snoozed=\{flatDrawn\.snoozed\} closed=\{flatDrawn\.closed\}/)
+    // The one place reads the groups and the open cards from the hold alone, and where the hold keeps the
+    // plain list's other lists (threads_feed_stable: `rest`) those too; the Tree's lists are made of these.
+    const tree = fs.readFileSync(`${process.cwd()}/web/src/components/org/thread-cards-tree.tsx`, 'utf8')
+    const place = tree.slice(tree.indexOf('export function useDrawnLists'), tree.indexOf('/**\n * `node`: what the choice is kept by'))
+    expect(place).toContain('const { groups, open, rest } = hold;')
+    expect(place).toContain('const flat = { open, snoozed: rest?.snoozed ?? below.snoozed, hidden: rest?.hidden ?? below.hidden, closed: rest?.closed ?? below.closed };')
+    expect(place).toContain('if (!on) return { groups, flat, families: null };')
+    expect(place).toContain('const f = families(groups, order); return { groups: f.lists, flat, families: f };')
+    expect(place).toContain('const f = families(flat, FLAT_LISTS);')
+    // Nothing else in it makes a list: no filter, no sort, no map.
+    for (const own of ['.filter(', '.sort(', '.map(']) expect(place.replace(/\/\*[\s\S]*?\*\//g, '').includes(own), `${own} in useDrawnLists`).toBe(false)
     const flat = fs.readFileSync(`${process.cwd()}/web/src/components/org/OrgThreadsFlat.tsx`, 'utf8')
     expect(flat).toMatch(/\{feedItems\(open, feed, \(t\) => card\(t\)\)\}/)
     // The open list and the groups are never drawn from the unheld arrays.
     expect(src).not.toMatch(/\{open\.map\(\(t\) => card\(t\)\)\}/)
     expect(src).not.toMatch(/open=\{open\}/)
     expect(src).not.toMatch(/groups=\{groups\}/)
+    // Nor from the hold past the one place: a second reader of the held lists would be a second derivation.
+    expect(src).not.toMatch(/(?:groups|open|hidden|snoozed|closed)=\{[^}]*hold\./)
   })
 
   it('the boxes that scroll a Threads list leave Chromium\'s own anchoring off (one keeper in both engines)', () => {

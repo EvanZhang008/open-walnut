@@ -171,8 +171,10 @@ describe('the Tree is the List: the same groups in the same order', () => {
     it('the model is never told what is folded', () => {
       expect(inFamilies.length, 'inFamilies takes the lists, their order and the parents: no fold').toBe(3)
       const src = readFileSync(join(process.cwd(), 'web/src/components/org/OrgThreads.tsx'), 'utf8')
-      expect(src).toMatch(/cardsTree\.families\(hold\.groups, THREAD_GROUPS\)/)
-      expect(src).toMatch(/\}, FLAT_LISTS\);/)
+      expect(src).toContain('const drawn = useDrawnLists(cardsTree, hold, THREAD_GROUPS, { snoozed, hidden, closed });')
+      const view = readFileSync(join(process.cwd(), 'web/src/components/org/thread-cards-tree.tsx'), 'utf8')
+      expect(view).toContain('const f = families(groups, order);')
+      expect(view).toContain('const f = families(flat, FLAT_LISTS);')
     })
 
     it('the List\'s order puts what is for him first and what is over last: the rule below stands on it', () => {
@@ -284,7 +286,7 @@ describe('the Tree has no row, group or order of its own', () => {
     // One draw of each list component: the Tree is a frame around them (inTree), never a second draw.
     for (const part of ['<OrgThreadsByState', '<OrgThreadsFlat']) expect(list.split(part).length - 1, part).toBe(1)
     expect(list).toMatch(/inTree\(cardsTree\.tree \? \{/)
-    expect(list).toMatch(/groups=\{treeLists\?\.groups \?\? hold\.groups\}/)
+    expect(list).toMatch(/groups=\{drawn\.groups\}/)
     expect(view).toMatch(/return frame \? <TreeFrame \{\.\.\.frame\}>\{lists\}<\/TreeFrame> : lists;/)
     // The row is the folded card's own line, told it is in the Tree by the one context.
     const fold = codeOf('thread-fold.tsx')

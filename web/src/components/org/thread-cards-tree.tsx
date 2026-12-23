@@ -238,6 +238,37 @@ export interface CardsTree {
   toList: () => void;
 }
 
+/** The flat list's lists, in the order it draws them (OrgThreadsFlat). */
+const FLAT_LISTS = ['open', 'snoozed', 'hidden', 'closed'] as const;
+type Below = Record<'snoozed' | 'hidden' | 'closed', readonly OrgThread[]>;
+
+/** What the list's hold hands out (useThreadsHold.ts): the lists in the order held while he reads. */
+export interface HeldLists<G extends string> { groups: Record<G, OrgThread[]> | null; open: readonly OrgThread[]; rest: Below | null }
+
+/** The lists as the view draws them: the groups (null: the plain list), the plain list's lists, and in the Tree which rows are indented. */
+export interface DrawnLists<G extends string> { groups: Record<G, OrgThread[]> | null; flat: Record<(typeof FLAT_LISTS)[number], readonly OrgThread[]>; families: Pick<Families<string>, 'child' | 'named'> | null }
+
+/**
+ * The lists the view draws, the ONE place that derives them, and only from the hold (`hold`: what
+ * useThreadsHold handed out): the List draws the held lists as they are, the Tree the same held lists
+ * with each family together (inFamilies keeps the held order inside a family and between families).
+ * So whatever holds the List still while he reads holds the Tree: a list made beside the hold would
+ * move under his pointer again (tests/web/threads-hold.test.ts). `below`: the plain list's lists
+ * under its open cards as the list made them, drawn where the hold keeps none of its own (`rest`).
+ */
+export function useDrawnLists<G extends string>(tree: Pick<CardsTree, 'tree' | 'families'>, hold: HeldLists<G>, order: readonly G[], below: Below): DrawnLists<G> {
+  const { groups, open, rest } = hold;
+  const on = tree.tree;
+  const families = tree.families;
+  return useMemo(() => {
+    const flat = { open, snoozed: rest?.snoozed ?? below.snoozed, hidden: rest?.hidden ?? below.hidden, closed: rest?.closed ?? below.closed };
+    if (!on) return { groups, flat, families: null };
+    if (groups) { const f = families(groups, order); return { groups: f.lists, flat, families: f }; }
+    const f = families(flat, FLAT_LISTS);
+    return { groups: null, flat: f.lists, families: f };
+  }, [on, families, groups, open, rest, order, below.snoozed, below.hidden, below.closed]);
+}
+
 /**
  * `node`: what the choice is kept by (the list's fold node); `owner`: the task
  * whose cards a row brings into view (none: no switch); `all`: the node's threads (null: not read
