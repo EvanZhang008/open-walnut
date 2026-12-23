@@ -6081,6 +6081,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     void broadcastDaemonStatus()
   }
 
+  // Before a host is dialled: its service asks for the current prompt of the sessions it runs.
+  if (!isFollower()) (await import('../core/sessions/leader-prompt-door.js')).installHostPromptAsk()
+
   // -- Remote host connect status: live push + startup warmup (primary only) --
   // Two halves of one behaviour. The PUSH turns every connect step into a
   // `host:status` event, so a two-minute first connect reads as progress in the
@@ -7730,9 +7733,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   publishMailCalendarCredentials()
   publishFeatureNodes()
   installCalendarEventForwarder()
-
-  // A host's service asks for the current prompt of the sessions it runs, plugins loaded or not.
-  if (!isFollower()) (await import('../core/sessions/leader-prompt-door.js')).installHostPromptAsk()
 
   // -- Load integration plugins --
   try {

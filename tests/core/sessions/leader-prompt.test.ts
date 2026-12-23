@@ -86,9 +86,17 @@ describe('asking the leader', () => {
     expect(users.sort()).toEqual(['core/session-channel/host-boot.ts', 'core/session-channel/host-port.ts'])
   })
 
+  it('the server wires the link\'s client on every host, with the door\'s own purpose, and opens the door before it dials a host', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../../src/web/server.ts'), 'utf8')
+    expect(src).toMatch(/setHostLeaderClient\(createBackendLeaderClient\(\{\s*open: \(\) => front\.link\.openStream\('primary', PLUGIN_BACKEND_PURPOSE\)/)
+    expect(src.indexOf('setHostLeaderClient(')).toBeLessThan(src.indexOf("if (hasCapability('host-local-calls')) {"))
+    expect(src.indexOf('installHostPromptAsk()')).toBeGreaterThan(0)
+    expect(src.indexOf('installHostPromptAsk()')).toBeLessThan(src.indexOf('hostWarmup.start()'))
+  })
+
   it('has nothing to ask for a session with no prompt, no task, or a lane', async () => {
     for (const r of [rec(''), { ...rec('p'), taskId: undefined }, { ...rec('p'), lane: 'x' }]) {
-      expect(await askLeaderPrompt(async () => null, r as never, undefined, { answers: () => true })).toEqual(NO_PROMPT_MOVE)
+      expect(await askLeaderPrompt(async () => null, r as never, undefined, { answers: () => true })).toEqual({ ...NO_PROMPT_MOVE, open: true })
     }
   })
 })

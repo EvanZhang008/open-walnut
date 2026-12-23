@@ -5629,7 +5629,8 @@ export class DaemonConnection {
    * A stream this host's own service opened for a plugin backend placed on it (the experiment
    * plugin_backend_on_host, lib/plugin-backend-names.ts): the leader's backend door, told who it came
    * from by this connection itself. The door takes a call for a plugin only from the host that plugin
-   * runs on now; with the experiment off none does, and every call is refused there.
+   * runs on now, so with the experiment off none; what the host asks about its own sessions
+   * (core/sessions/leader-prompt-door.ts) is answered either way.
    */
   private async plugPluginBackendStream(stream: Duplex): Promise<void> {
     const revoked = this.revokedReach('stream:follower')

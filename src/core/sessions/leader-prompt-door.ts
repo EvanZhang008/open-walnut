@@ -7,6 +7,7 @@
  * and never forwards one (replica/dispatch.ts selfCall), so all 101 asks of a day came back 503 and no session moved.
  */
 import { HOST_CURRENT_PROMPT_ASK } from '../../lib/plugin-backend-names.js';
+import { oneDaemonNow } from '../session-channel/revoked-hosts.js';
 import { registerBackendLeaderRoute, type BackendLeaderAnswer } from '../plugins/backend-leader-door.js';
 import { answerLeaderPrompt, NO_PROMPT_MOVE, type LeaderPromptAsk } from './leader-prompt.js';
 
@@ -15,7 +16,8 @@ export async function answerHostPromptAsk(hostKey: string, body: Record<string, 
   if (typeof sessionId !== 'string' || !sessionId || typeof ask.prompt !== 'string' || !ask.prompt) return { status: 400, json: { error: 'sessionId and prompt are required' } };
   const [{ getSessionByClaudeId }, { listTasksByIds }] = await Promise.all([import('../session-tracker.js'), import('../task-manager.js')]);
   const row = await getSessionByClaudeId(sessionId);
-  if (row && row.host !== hostKey) return { status: 403, json: { error: `the session does not run on ${hostKey}` } };
+  // One machine may be linked under two names: only the tie this leader's own links prove (revoked-hosts.ts).
+  if (row && !(row.host && oneDaemonNow(hostKey, row.host))) return { status: 403, json: { error: `the session does not run on ${hostKey}` } };
   const [task] = row?.taskId ? await listTasksByIds([row.taskId]) : [];
   return { status: 200, json: row && task ? await answerLeaderPrompt(row, task, ask as LeaderPromptAsk) : NO_PROMPT_MOVE };
 }

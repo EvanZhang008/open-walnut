@@ -326,12 +326,12 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
         return h
       }
       // The prompt it decided on rides along, so the leader is asked once; with none built the runner is told so, and no CLI is stopped for it.
-      const role = await run({ fresh: 'the leader prompt', debtBytes: 900, otherRole: true })
+      const role = await run({ fresh: 'the leader prompt', debtBytes: 900, otherRole: true, open: true })
       expect(role.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: false, prompt: 'the leader prompt' })
       expect(role.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: 900 })
-      const stale = await run({ fresh: null, debtBytes: MIN_REFRESH_DEBT_BYTES, otherRole: false })
+      const stale = await run({ fresh: null, debtBytes: MIN_REFRESH_DEBT_BYTES, otherRole: false, open: true })
       expect(stale.deps.respawn).toHaveBeenCalledWith(SID, expect.any(Function), { folder: false, hooks: false, prompt: null })
-      const current = await run({ fresh: null, debtBytes: 0, otherRole: false })
+      const current = await run({ fresh: null, debtBytes: 0, otherRole: false, open: true })
       expect(current.deps.respawn).not.toHaveBeenCalled()
       expect(current.get()!.promptRefresh).toMatchObject({ outcome: 'current' })
       // The leader away: nothing is decided, so the next quiet turn end asks again.
@@ -346,6 +346,10 @@ describe('a CLI on an older build\'s hooks (2026-12-04: a VP ran a day on hooks 
         const h = await run({ ...move, open }, { getTask: async () => null })
         expect(h.deps.respawn).not.toHaveBeenCalled()
       }
+      // A leader that answered without judging (starting, older, the org off) decides nothing: the next quiet end asks again.
+      const unjudged = await run({ fresh: null, debtBytes: 0, otherRole: false })
+      expect(unjudged.deps.respawn).not.toHaveBeenCalled()
+      expect(unjudged.get()!.promptRefresh).toBeUndefined()
     } finally { delete process.env.WALNUT_HOST_SERVER }
   })
 

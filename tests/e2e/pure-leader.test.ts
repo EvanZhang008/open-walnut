@@ -113,8 +113,8 @@ describe('Pure leader on a task', () => {
   })
 
   it('a host that runs the session asks for its prompt: a worker\'s prompt on a Pure leader comes back as the leader\'s', async () => {
-    // The host's own client over a byte stream into the leader's real door: no part of the way is faked (2026-12-23: the
-    // unit tests faked the call, and on a real host every ask was answered 503 by the host itself).
+    // The host's own client over a byte stream into the leader's real door; only the relay between the machines is not here
+    // (2026-12-23: the unit tests faked the whole call, and on a real host every ask was answered 503 by the host itself).
     await updateSessionRecord(SID, { host: 'devbox' })
     const linkFrom = (hostKey: string) => createBackendLeaderClient({
       linked: () => true,

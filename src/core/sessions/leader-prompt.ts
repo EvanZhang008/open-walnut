@@ -37,11 +37,15 @@ export interface LeaderPromptAnswer {
   debtBytes: number;
   /** The process started as another role than the task has now (hooksOfOtherRole). */
   otherRole: boolean;
-  /** The task is still open: a host's copy may not hold it (2026-12-23: a lead's did not, which read as completed). */
+  /**
+   * The leader judged it, and whether the task is still open (a host's copy may not hold it: 2026-12-23, a lead's did
+   * not, which read as completed). Absent: not judged (an older leader, one still starting, no row there, the org off),
+   * so nothing is decided and a later quiet turn end asks again.
+   */
   open?: boolean;
 }
 
-/** Nothing to move to: also what the 404 of a leader older than the ask reads as. */
+/** Nothing to move to, and not judged: what the 404 of a leader without the ask reads as. */
 export const NO_PROMPT_MOVE: LeaderPromptAnswer = { fresh: null, debtBytes: 0, otherRole: false };
 
 /**
@@ -59,7 +63,7 @@ export async function answerLeaderPrompt(row: SessionRecord, task: Task, ask: Le
     ...row, appliedAppendSystemPrompt: ask.prompt, promptCache: ask.promptCache,
     lastCompactUuid: ask.lastCompactUuid, promptRefresh: ask.promptRefresh,
   } as SessionRecord;
-  if (!promptRefreshable(record as RefreshRecord)) return NO_PROMPT_MOVE;
+  if (!promptRefreshable(record as RefreshRecord)) return { ...NO_PROMPT_MOVE, open: task.phase !== 'COMPLETE' };
   const { isOrgEnabled, isOrgNode } = await import('../org/org-enabled.js');
   if (isOrgNode(task) && !(await isOrgEnabled())) return NO_PROMPT_MOVE;
   await (await import('./prompt-inputs.js')).refreshPromptInputs();
@@ -87,7 +91,7 @@ export async function askLeaderPrompt(
   opts: { decided?: boolean; answers?: () => boolean } = {},
 ): Promise<LeaderPromptAnswer | null> {
   const stored = record.appliedAppendSystemPrompt;
-  if (!stored || !record.taskId || record.lane) return NO_PROMPT_MOVE;
+  if (!stored || !record.taskId || record.lane) return { ...NO_PROMPT_MOVE, open: true };
   const answers = opts.answers ?? (await import('../server-role.js')).leaderAnswers;
   if (!answers()) return null;
   const ask = {
@@ -101,7 +105,7 @@ export async function askLeaderPrompt(
   const res = await Promise.race([leader(ask).catch(() => null), late])
     .finally(() => clearTimeout(timer));
   if (!res) { missed('no answer'); return null; }
-  // A leader older than this ask.
+  // A leader older than this ask, or one still starting.
   if (res.status === 404) return NO_PROMPT_MOVE;
   const b = res.body as Partial<LeaderPromptAnswer> | null;
   if (res.status !== 200 || !b || typeof b.debtBytes !== 'number') { missed(res.status); return null; }

@@ -8,6 +8,7 @@
  * The one rule every route keeps: a call for plugin P is taken only from the host P runs on now, by
  * the leader's runner (backend-elsewhere.ts pluginBackendHeldOn: placed there, reported live, so held
  * here). Any other caller, a plugin held on no host, or the experiment off gets 403 and nothing runs.
+ * An `ofHost` route is about no plugin and is answered to any linked host (registerBackendLeaderRoute).
  * One exception: a route that only settles what that host began (`settles`: a send's report, a
  * send's or a write's status) is also taken from the host the leader's record says P ran on
  * (backend-record.ts), after P moved back or the experiment was turned off (backend-runner.ts keeps
