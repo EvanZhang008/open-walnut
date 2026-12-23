@@ -53,17 +53,20 @@ const LAG_MIN_RMS = 0.005;
 const LAG_MIN_FOLLOW = 0.1;
 /**
  * So much of the mic follows the played sound at one delay that it is the echo whatever the other
- * delays say, once the stretch compared is this long. A voice that holds one note follows itself
- * at many delays: its plain echo, the mic an exact copy, stood only three or four times over the
- * rest (LAG_MIN_OVER_REST asks six), and was found in 5 of 40 simulated answers within 8 s
- * (2026-12-23, a made-up voice). No chance likeness got this far in 60 takes of a mic that hears
- * none of the answer (noise, and other speech in the same voice: 1 of 30, as before).
+ * delays say, once the stretch compared is as long as a full window gives (it may hold pauses).
+ * A voice that holds one note follows itself at many delays: its plain echo, the mic an exact
+ * copy, stood only three or four times over the rest (LAG_MIN_OVER_REST asks six), and was found
+ * in 5 of 40 simulated answers within 8 s (2026-12-23, a made-up voice). A mic that hears none of
+ * the answer was given a delay in none of 30 takes of noise and in 2 of 30 of other speech in the
+ * same made-up voice (1 of 30 without this rule).
  */
 const LAG_SURE_FOLLOW = 0.6;
 const LAG_SURE_SAMPLES = SUBTRACT_RATE * 0.9;
+/** A coarse peak this near the best one is looked at sample by sample too. */
+const LAG_PEAK_NEAR_BEST = 0.8;
 /**
- * And the place found must stand this far over what the mic follows at every other delay (the
- * root mean square of the coarse pass, the place's own neighbourhood left out). A mic that hears
+ * Short of that, the place found must stand this far over what the mic follows at every other
+ * delay (the root mean square of the coarse pass, the place's own neighbourhood left out). A mic that hears
  * none of the answer (headphones) still follows it a little somewhere by chance: over the 2400
  * delays looked through, the best of such chances is about four times their usual size, and a
  * filter put there would add the answer to the mic instead of taking it out.
@@ -288,13 +291,25 @@ export class EchoSubtractor {
       const micPower = micUpTo[lag + end]! - micUpTo[lag]!;
       return micPower <= 0 ? 0 : Math.abs(v) * step / Math.sqrt(refPower * micPower);
     };
-    let best = 0;
-    let bestV = -Infinity;
     const coarse = new Float32Array(Math.floor(maxLag / 4) + 1);
+    let coarseBest = 0;
     for (let lag = 0; lag <= maxLag; lag += 4) {
       const v = follow(lag, 4);
       coarse[lag / 4] = v;
-      if (v > bestV) { bestV = v; best = lag; }
+      if (v > coarseBest) coarseBest = v;
+    }
+    // Sample by sample around every coarse peak near the best, and the highest of those wins: a
+    // voice's echo is nearly as like it one period of its note later, and every 4th sample cannot
+    // tell the two apart. A filter put a period late does not reach the echo at all.
+    let best = 0;
+    let bestV = -Infinity;
+    for (let at = 0; coarseBest > 0 && at < coarse.length; at++) {
+      const v = coarse[at]!;
+      if (v < LAG_PEAK_NEAR_BEST * coarseBest || v < (coarse[at - 1] ?? 0) || v < (coarse[at + 1] ?? 0)) continue;
+      for (let lag = Math.max(0, at * 4 - 3); lag <= Math.min(maxLag, at * 4 + 3); lag++) {
+        const fine = follow(lag, 1);
+        if (fine > bestV) { bestV = fine; best = lag; }
+      }
     }
     // What the mic follows elsewhere, by chance or because the answer repeats itself.
     let rest = 0;
@@ -305,13 +320,9 @@ export class EchoSubtractor {
       others++;
     }
     rest = Math.sqrt(rest / Math.max(1, others));
-    for (let lag = Math.max(0, best - 4); lag <= Math.min(maxLag, best + 4); lag++) {
-      const v = follow(lag, 1);
-      if (v > bestV) { bestV = v; best = lag; }
-    }
     // The mic must really carry the played sound there (a correlation of noise says nothing):
-    // well over what it follows anywhere else, or most of it over a long stretch. And not at the
-    // very end of what was looked through (the real place may lie beyond it).
+    // well over what it follows anywhere else, or most of it once the whole window is compared.
+    // And not at the very end of what was looked through (the real place may lie beyond it).
     const stands = bestV >= LAG_MIN_OVER_REST * rest || (bestV >= LAG_SURE_FOLLOW && end >= LAG_SURE_SAMPLES);
     const found = bestV >= LAG_MIN_FOLLOW && stands && best < this.maxLag - 4;
     if (!found) {

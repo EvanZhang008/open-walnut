@@ -37,20 +37,20 @@ export function speechLike(r: () => number, seconds: number, level: number): Flo
  * A voice as a made-up one is: each syllable one steady note (the same pulse again and again,
  * 160 to 200 Hz, with a little breath) through a mouth of its own (three resonances). A syllable
  * is like itself at every multiple of its pulse's period, so the voice's echo stands little over
- * the other delays.
+ * the other delays. `oneNote`: every syllable on the same note, the hardest voice to place.
  */
-export function steadyNoteVoice(r: () => number, seconds: number, level: number): Float32Array {
+export function steadyNoteVoice(r: () => number, seconds: number, level: number, oneNote = false): Float32Array {
   const x = new Float32Array(Math.round(seconds * RATE));
   const syllable = Math.round(RATE / 4);
   const RADIUS = 0.93;
-  let period = 89;
+  let period = 88;
   let sincePulse = 0;
   const a1 = [0, 0, 0];
   const y1 = [0, 0, 0];
   const y2 = [0, 0, 0];
   for (let i = 0; i < x.length; i++) {
     if (i % syllable === 0) {
-      period = 80 + Math.floor(r() * 20);
+      if (!oneNote) period = 80 + Math.floor(r() * 20);
       [300 + r() * 500, 900 + r() * 1300, 2400 + r() * 800].forEach((hz, f) => { a1[f] = 2 * RADIUS * Math.cos(2 * Math.PI * hz / RATE); });
     }
     const pulse = ++sincePulse >= period;
