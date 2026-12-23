@@ -8,7 +8,9 @@
  *
  * With the switch on, every card in view stays within 2 px, but where the card a change acts on
  * was on screen and the change is that card's own move to another group, its own growth (measured
- * only: the cards below it move with it) or a close (the close motion's own run). With it off
+ * only: the cards below it move with it) or a close (the close motion's own run), and but a card
+ * that enters above what he sees while the list is at its very top and he types in no field: it is
+ * drawn there, in view (web/src/components/org/shows-new-at-top.ts), which that cell checks. With it off
  * (FEED_STABLE=0) the cells are written and nothing is judged: the table before.
  *
  * Env: FEED_VIEW = w1440 | w800 | touch; FEED_SURFACES = only,pane,org; FEED_FULL=1 every presence
@@ -224,6 +226,14 @@ async function runCell(page: Page, request: APIRequestContext, surface: 'only' |
   cell.frames = s.frames
   cell.scrollTop = `${startTop}->${await page.evaluate((b) => document.querySelector<HTMLElement>(b)!.scrollTop, box)}`
   cell.exempt = cell.targetOnScreen ? ch.onScreen : undefined
+  // At the very top, typing in no field, a card that enters above what he sees is drawn there, in
+  // view (shows-new-at-top.ts): the cell checks that, and what he saw going down by it is the rule's.
+  if (ch.entersAbove && pos === 'top' && presence !== 'focus') {
+    const shown = run.shown
+    const at = shown ? await page.evaluate(({ b, s }) => { const el = document.querySelector(s); const v = document.querySelector<HTMLElement>(b)!; const r = el?.getBoundingClientRect(); const vr = v.getBoundingClientRect(); return { inView: !!r && r.top >= vr.top - 1 && r.top < vr.bottom, scrollTop: v.scrollTop } }, { b: box, s: sel(box, shown) }) : null
+    cell.exempt = 'shows-at-top'
+    if (!at?.inView || at.scrollTop > 1 || cell.held) cell.note = `error: the new card is not drawn in view at the very top (${JSON.stringify(at)}${cell.held ? ', a dot holds it' : ''})`
+  }
   cell.judged = STABLE && !cell.exempt
   if (run.note) cell.changedBy = run.note()
   await away()

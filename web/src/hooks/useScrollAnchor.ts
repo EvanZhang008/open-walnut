@@ -24,7 +24,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, carriedTop, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
@@ -104,6 +104,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   stillRef.current = still;
   const topFreeRef = useRef(topFree);
   topFreeRef.current = topFree;
+  // The scroll event being handled is of this hook's own write: the row is read again at its place (carriedTop).
+  const ownScroll = useRef(false);
   // `parts` (a selector inside a row, with `reading`): the row being read cut by the top edge holds the
   // part of it he looks at (lookedPart, cutReadTop), the part his last press was on (`pressed`, read as
   // he presses: what he pressed may be drawn again in its part) while it is in view.
@@ -260,6 +262,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const next = held ? { el: held.next, top: held.nextTop, ok: drawn(held.next) } : null;
     const near = !held || !readingRef.current ? [] : held.read ? [prev!, next!] : drawn(held.el) ? [] : [next!, prev!];
     const place = held ? heldPlace([{ el: held.el, top: held.top, ok: drawn(held.el) && stillInOrder(held) }, ...near]) : null;
+    // Where this keep means to put the held row (its mark, less his own scroll since): carriedTop below.
+    let wanted: number | null = null;
     if (held && place) {
       const top = place.el.getBoundingClientRect().top - box.getBoundingClientRect().top;
       const max = box.scrollHeight - box.clientHeight;
@@ -279,6 +283,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
         : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisStill(held), partSeen(held)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
+      wanted = mark.top - (box.scrollTop - mark.scrollTop);
       if (readingRef.current) {
         // A box with `reading`: what no scroll can do, room does, at the top for the row being read
         // and at the bottom for any held row (the top of the view too, while he is away).
@@ -317,6 +322,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const kept = from === 'commit' || from === 'mark' || from === 'putback';
     const still = !!held && !!place && (kept || (from === 'repick' && place.el !== held.el)) && ((held.read ? readNow(box) !== null : stand) || (kept && copyHeld(held, place)));
     anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);
+    // The same row, put back by a whole-pixel scroll: held at its place, not a part of a pixel off it.
+    // So is it at the scroll event of this hook's own write, which reads the row again (ownScroll).
+    if ((kept || ownScroll.current) && wanted !== null && anchor.current && anchor.current.el === place!.el) anchor.current.top = carriedTop(wanted, anchor.current.top);
     seen.current = { scrollTop: box.scrollTop, at: performance.now() };
     if (attached.current?.box === box) attached.current.kept();
   }
@@ -391,7 +399,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // bottom shrinks as he scrolls up out of it (it never holds him there).
       if (!mine && anchor.current) anchor.current.stand = false;
       if (!mine) trimBelow(box);
-      keep(box);
+      ownScroll.current = mine;
+      try { keep(box); } finally { ownScroll.current = false; }
     };
     // Picked again because the keeper let go: no neighbour stands in.
     const pickAgain = () => {

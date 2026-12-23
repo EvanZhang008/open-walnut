@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest'
 import { inHeldOrder, readCard, somethingUnder, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
 import { LIST_BAR } from '../../web/src/components/org/thread-focus'
 import { stepHold } from '../../web/src/components/org/hold-order'
-import { anchoredScrollTop, endClamp, enginePull, putBackPull, quietSinceRender, heldPlace, holdsRows, moreRoom, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
+import { anchoredScrollTop, carriedTop, endClamp, enginePull, putBackPull, quietSinceRender, heldPlace, holdsRows, moreRoom, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
 import { THREAD_GROUPS } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -570,5 +570,27 @@ describe('the engine clamp at the end is no scroll of his', () => {
   it('is put back from the mark, in a box with reading only', () => {
     const hook = fs.readFileSync(`${process.cwd()}/web/src/hooks/useScrollAnchor.ts`, 'utf8')
     expect(hook).toContain("if (!mine && held && readingRef.current && endClamp(held, box.scrollTop, box.scrollHeight - box.clientHeight, input.current)) return keep(box, 'mark');")
+  })
+})
+
+describe('a row put back by a whole-pixel scroll is held at its place (carriedTop)', () => {
+  it('a part of a pixel off its place is the scroll\'s rounding: the place is kept, and ten such steps never add up', () => {
+    expect(carriedTop(277.1, 276.7)).toBe(277.1)
+    expect(carriedTop(277.1, 277.6)).toBe(277.1)
+    // Ten steps of 23.4 px above the row, each scrolled 23: held from where it stood, 4 px in all.
+    let held = 277.1, top = 277.1, drifted = 277.1
+    for (let i = 0; i < 10; i++) {
+      top -= 23.4
+      const to = Math.round(held - top)
+      top += to
+      held = carriedTop(held, top)
+      drifted += Math.round(23.4) - 23.4
+    }
+    expect(Math.abs(top - 277.1)).toBeLessThan(1)
+    expect(Math.abs(drifted - 277.1)).toBeGreaterThan(3.9)
+  })
+  it('a pixel or more off is where the row stands now (the scroll could not hold it)', () => {
+    expect(carriedTop(277.1, 276.1)).toBe(276.1)
+    expect(carriedTop(277.1, 240)).toBe(240)
   })
 })

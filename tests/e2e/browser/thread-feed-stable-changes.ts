@@ -14,7 +14,8 @@ import { expect, type Page } from '@playwright/test'
 import { NEEDS, NET_ASK, STAMP, call, longReply, nodeThread, patchThread, sel, type Ctx, type Node } from './threads-hold-changes'
 
 export interface Pick { id: string; group: string | null; top: number; height: number; above: string | null; aboveGroup: string | null; above2: string | null; open: string | null; openGroup: string | null; offMid: number }
-export interface Run { done: () => Promise<boolean>; cleanup?: () => Promise<void>; note?: () => string }
+/** `shown`: the card the change brought in (the probe checks where it is drawn: entersAbove). */
+export interface Run { done: () => Promise<boolean>; cleanup?: () => Promise<void>; note?: () => string; shown?: string }
 export type Kind = 'filed' | 'opened' | 'updated' | 'merged' | 'split' | 'answered' | 'swept' | 'moved' | 'below' | 'cards-read' | 'marked'
 /** A change's context: the node read, and the other node of the probe's project (a move comes from it). */
 export type FeedCtx = Ctx & { other: Node }
@@ -27,6 +28,13 @@ export interface Change {
   onScreen?: 'own-move' | 'growth' | 'close'
   /** Where the view stands for it (default: the usual top and middle). */
   at?: 'boundary' | 'top'
+  /**
+   * Its card enters above every row he sees. At the very top, typing in no field, that card is drawn
+   * there, in view, and what he sees goes down by it (web/src/components/org/shows-new-at-top.ts):
+   * that cell checks the card is in view at the top, and its move is the rule's (not judged). Typing,
+   * the cell is judged as every other: nothing moves.
+   */
+  entersAbove?: true
   prepare?: (c: FeedCtx) => Promise<void>
   run: (c: FeedCtx, p: Pick, surface: string) => Promise<Run | null>
 }
@@ -287,9 +295,10 @@ export const CHANGES: Change[] = [
     },
   },
   {
-    // The place is above every row he sees: the group that is drawn first is new. The keeper holds the
-    // very top too (useScrollAnchor `still`); with the pointer outside, nothing else holds it.
-    name: 'the first Needs you card arrives at the very top (the group was empty)', drives: ['opened', 'updated'], on: ['only', 'org'], who: 'any', at: 'top',
+    // The place is above every row he sees: the group that is drawn first is new. At the very top,
+    // typing in no field, the card is drawn there in view (entersAbove); typing, the keeper holds the
+    // very top too (useScrollAnchor `still`) and nothing moves.
+    name: 'the first Needs you card arrives at the very top (the group was empty)', drives: ['opened', 'updated'], on: ['only', 'org'], who: 'any', at: 'top', entersAbove: true,
     prepare: async (c) => {
       lastNeeds = await needsOf(c)
       for (const id of lastNeeds) await patchThread(c, id, { state: 'answered', reply: longReply(2) })
@@ -297,7 +306,7 @@ export const CHANGES: Change[] = [
     },
     run: async (c) => {
       const id = await nodeThread(c.request, c.node, 'needs')
-      return { done: arrived(c, id), cleanup: async () => {
+      return { done: arrived(c, id), shown: id, cleanup: async () => {
         await ackHim(c, id)
         for (const n of lastNeeds) await patchThread(c, n, { ...NEEDS, reply: NET_ASK })
         await releaseHeld(c.page, c.box)

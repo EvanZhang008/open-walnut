@@ -43,6 +43,18 @@ export function anchoredScrollTop(mark: AnchorMark, top: number, scrollTop: numb
 }
 
 /**
+ * The top a held row is held at after a keep: `wanted` (where the keep meant to put it) when the row
+ * stands within a pixel of it, else where it stands (`now`). A scroll is written in whole pixels, so
+ * a keep can leave the row a part of a pixel off its place; held from there, each keep gave that part
+ * away for good (2026-12-23, the feed probe: a card above shrank 234 px in ten steps of 23.4, the
+ * list went 23 each time, and the row he read ended 4 px up). Held at its place, the parts never add
+ * up: the next keep takes them in. Pure.
+ */
+export function carriedTop(wanted: number, now: number): number {
+  return Math.abs(now - wanted) < 1 ? wanted : now;
+}
+
+/**
  * Where a held copy of a card that left (no row: the close motion's, leave-motion-stay.ts) stands once
  * it shrank to its one line: `top` as held, `was` its height then, `now` its height. Cut by the top
  * edge (`top` < 0), holding its top hid the line above the view and left the view empty (2026-12-11,
