@@ -24,7 +24,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express, { Router } from 'express'
 import cors from 'cors'
-import compression from 'compression'
+import { responseCompression } from './middleware/response-compression.js'
 import { bus, EventNames, eventData } from '../core/event-bus.js'
 import { emitConfigChanged } from '../core/config-broadcast.js'
 import { attachWss, broadcastEvent, sendStreamEvent, closeWss } from './ws/handler.js'
@@ -2569,15 +2569,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (bootPolicy('companion-ingest-routes')) app.use(BRIDGE_WITNESS_SETUP_PATH, createBridgeWitnessSetupRouter())
   }
 
-  // gzip JSON/text responses. The list payloads (/api/tasks, /api/sessions,
-  // /api/sessions/:id/history) are 2-8MB of highly-repetitive JSON and dominate
-  // how long each response holds one of the browser's ~5 HTTP/1.1 lanes — the
-  // lane-hold that drives the NS_BINDING_ABORTED abort cascade under the home
-  // fan-out. compression cuts them ~8-12x on the wire. The 1KB threshold lets
-  // trivial responses (/api/config, /api/system/health) skip compression so
-  // they never pay encode CPU. Env-gated for instant revert.
+  // gzip JSON/text responses that cross a network. The list payloads (/api/tasks, /api/sessions,
+  // /api/sessions/:id/history) are 2-8MB of highly-repetitive JSON, and gzip cuts them ~8-12x on
+  // the wire. A caller on this machine gets them plain: there gzip only holds the browser's lane
+  // longer (middleware/response-compression.ts). Env-gated for instant revert.
   if (process.env.WALNUT_HTTP_COMPRESS !== '0') {
-    app.use(compression({ threshold: 1024 }))
+    app.use(responseCompression())
   }
   // STT uploads get a higher body cap BEFORE the global parser (express.json
   // skips an already-parsed body, so first mount wins): voice recordings have

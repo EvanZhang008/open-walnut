@@ -66,7 +66,7 @@ function hostHeaderName(host: string): string {
 }
 
 /** Port part of a Host header; a bare name means the http default. */
-function hostHeaderPort(host: string): number | undefined {
+export function hostHeaderPort(host: string): number | undefined {
   const rest = host.slice(hostHeaderName(host).length)
   if (rest === '') return 80
   const port = Number(rest.slice(1))

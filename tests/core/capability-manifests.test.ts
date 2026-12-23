@@ -67,7 +67,7 @@ const MOUNTED_NOT_A_CAPABILITY: Record<string, string> = {
   '(req, res, next) => front.middleware(req, res, next)': "a host replica's front, which forwards to the Mac",
   'cors({ origin: corsOriginAllowed })': 'CORS for every route',
   "(await import('./middleware/op-id.js')).stampArrival()": 'stamps the arrival time of each request',
-  'compression({ threshold: 1024 })': 'gzip of responses',
+  'responseCompression()': 'gzip of responses that leave this machine',
   "express.json({ limit: '15mb' })": 'the JSON body parser',
   "(await import('../core/companion-forward.js')).companionUnkeptKindReads": "the companion's reads of a copy it does not keep, forwarded to the Mac",
   'staticFailureLog()': 'one log line for each static file the server did not hand over',
