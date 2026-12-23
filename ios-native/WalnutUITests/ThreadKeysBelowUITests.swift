@@ -374,6 +374,34 @@ final class ThreadKeysBelowUITests: XCTestCase {
         shot(app, "5-acknowledged-from-the-pinned-row")
     }
 
+    /// His Acknowledge of the last answer on a card makes the card one line at once, with its Undo; Show
+    /// opens it whole, and its Reply still works.
+    func testTheLastAcknowledgeMakesTheCardOneLine() throws {
+        long = true
+        let app = try launch(at: Self.garden)
+        let card = element(app, "org.thread.\(Self.garden)")
+        let ack = card.buttons["org.thread.box.ack"].firstMatch
+        XCTAssertTrue(bringIntoSight(app, ack), "Acknowledge is not in sight")
+        ack.tap()
+        let line = card.buttons["org.thread.row"].firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "the card did not fold to its line")
+        XCTAssertLessThan(card.frame.height, 70, "it is not one line")
+        XCTAssertTrue(poll { self.labels(app, Self.garden, "org.thread.acked") == ["Acknowledged"] }, "its line does not say he acknowledged it")
+        XCTAssertTrue(card.buttons["org.thread.ackUndo"].exists, "no Undo on its line")
+        XCTAssertTrue(bringIntoSight(app, line), "its line went out of his sight")
+        shot(app, "1-one-line")
+        line.tap()
+        XCTAssertTrue(poll { self.labels(app, Self.garden, "org.thread.box.reply").count == 1 }, "Show did not open it whole")
+        shot(app, "2-shown")
+        let fold = card.buttons["org.thread.fold"].firstMatch
+        XCTAssertTrue(bringIntoSight(app, fold), "no way back to its line")
+        fold.tap()
+        XCTAssertTrue(line.waitForExistence(timeout: 8), "it did not fold again")
+        card.buttons["org.thread.ackUndo"].firstMatch.tap()
+        XCTAssertTrue(poll { ack.exists }, "Undo did not bring the card back")
+        shot(app, "3-undone")
+    }
+
     /// He looks at the chat and comes back: the list is where he left it.
     func testTheListComesBackToTheCardHeLeft() throws {
         let app = try launch(at: Self.fence)

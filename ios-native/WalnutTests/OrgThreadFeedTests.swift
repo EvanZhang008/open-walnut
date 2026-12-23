@@ -203,6 +203,11 @@ final class OrgThreadFeedTests: XCTestCase {
         XCTAssertFalse(hold.fold("th-ccccc1\ntm-2"), "the first took the room")
         part("th-ccccc1\ntm-1", 400, 40)
         XCTAssertTrue(hold.fold("th-ccccc1\ntm-2"), "the first is its line now: judged anew")
+        // A whole card folds anyway, at the list's start too.
+        let short = OrgThreadFeedHold()
+        laidOut(short, view: 0...600)
+        XCTAssertFalse(short.fold("th-ccccc1"))
+        XCTAssertTrue(short.fold("th-ccccc1", always: true))
         // Its start above what he sees and its end below: his place would be lost without the room.
         let tall = OrgThreadFeedHold()
         tall.laidOut("th-ccccc1\ntm-9", by: by("tall"), frame: CGRect(x: 0, y: 40, width: 360, height: 1500), part: true)

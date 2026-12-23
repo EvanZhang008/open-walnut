@@ -72,6 +72,14 @@ enum OrgKeysBelow {
     /// collapsed?") (web quietOf). Pure.
     static func quiet(_ b: OrgThreadBoxes.Box, status: Status) -> Bool { b.kind != .decision && !status.asksHim }
 
+    /// A card that asks nothing of him is one line, whatever it holds and in every group (2026-12-23, web
+    /// thread-fold). `status`: the card's own. Never one he just answered (`answered`: its choice is
+    /// marked on it for a while) nor one being written now. Pure.
+    static func lineCard(_ status: Status?, answered: Bool, writing: Bool) -> Bool {
+        guard let status, !answered, !writing else { return false }
+        return !status.asksHim
+    }
+
     // MARK: - Acknowledge n replies
 
     /// The card has the key only from this many conversations with an Acknowledge of their own (web ACK_ALL_MIN).

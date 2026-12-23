@@ -1544,6 +1544,9 @@ struct OrgThreadCard: View {
     /// The session's live cards, where the surface holds its chat (threads_card_stream, OrgCardStreamLive.swift).
     @Environment(\.orgCardStream) private var cardStream
     @State private var expanded = false
+    /// He just acknowledged the last of it: its line until he opens it or takes it back.
+    @State private var foldedAtAck = false
+    @Environment(\.orgFeedHold) private var feedHold
     /// Its boxes and entries, worked out once per thread as drawn (`OrgThreadCardMemo`).
     @State private var memo = OrgThreadCardMemo()
     @State private var pickedKey: String? = nil
@@ -1623,11 +1626,60 @@ struct OrgThreadCard: View {
         // (`OrgThreadCardEquality.swift`) draws again when they move.
         let _ = ServerClientSettings.shared.holdingAckSince
         let _ = ServerClientSettings.shared.heldReadFrom
-        if compact && !expanded && !startsOpen {
-            compactRow
-        } else {
-            card
+        Group {
+            if !lineCard {
+                card
+            } else if keysBelow {
+                OrgThreadLine(title: t.title, latest: latestLine, status: cardStatus, note: lineNote, greyed: ackStayed,
+                              onUndo: ackStayed && ackUndoCard ? { onAckUndo(nil) } : nil) { show() }
+                    .background { if canFollowUp, !closed { wordsLeft } }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("org.thread.\(t.id)")
+            } else {
+                compactRow
+            }
         }
+        // His Acknowledge of the last of it: its line at once; what is under it stays where he sees it.
+        .onChange(of: ackStayed) { _, on in
+            guard keysBelow else { return }
+            if !on { foldedAtAck = false } else if !choiceHeld, !holdsWords { feedHold?.fold(t.id, always: true); foldedAtAck = true }
+        }
+    }
+
+    /// It is drawn as its one line.
+    private var lineCard: Bool {
+        if foldedAtAck { return true }
+        if expanded || startsOpen { return false }
+        return compact || (keysBelow && OrgKeysBelow.lineCard(cardStatus, answered: choiceHeld, writing: live != nil))
+    }
+
+    private func show() {
+        OrgThreadsPerf.tapped()
+        withAnimation(.snappy) { expanded = true; foldedAtAck = false }
+    }
+
+    /// The card's status: the server's, agreeing with its conversations. Nil when the server serves none.
+    private var cardStatus: OrgKeysBelow.Status? {
+        OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: closed, snoozed: snoozed, cardKey: cardAckDrawn,
+                                decided: keysBelow && choiceHeld, whole: t.status5?.boxes != nil)
+    }
+
+    /// Where its line says more than its status: when a snoozed one comes back, or an older server's word.
+    private var lineNote: String? {
+        if snoozed, let s = t.snoozed { return "Snoozed until \(OrgThreadModel.backAt(s.until, now: now))" }
+        return cardStatus == nil ? OrgThreadTriage.tagLabel(t, inView: inView, now: now, doneKinds: doneKinds) : nil
+    }
+
+    /// Every field of the card he may have left words in.
+    private var wordKeys: [String] {
+        [followUpKey] + ((boxes?.open ?? []) + (boxes?.earlier ?? [])).map { OrgThreadFollowUpDraft.boxKey(card: followUpKey, box: $0.key) }
+    }
+    private var holdsWords: Bool {
+        wordKeys.contains { !ComposerDrafts.shared.draft($0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !ComposerDrafts.shared.images($0).isEmpty }
+    }
+    /// Words he left unsent keep the card open.
+    private var wordsLeft: some View {
+        ForEach(wordKeys, id: \.self) { key in OrgDraftWatch(key: key) { if $0 { expanded = true; foldedAtAck = false } } }
     }
 
     /// A folded row's second line: when a snoozed thread comes back, else its state and age.
@@ -1915,8 +1967,7 @@ struct OrgThreadCard: View {
     private var headState: some View {
         HStack(spacing: 4) {
             if watched { Image(systemName: "eye.fill").font(.caption2).foregroundStyle(Theme.secondaryOnCard).accessibilityLabel("Watching") }
-            if let s = OrgKeysBelow.headStatus(served: t.status5?.thread, boxes: boxes, closed: closed, snoozed: snoozed, cardKey: cardAckDrawn,
-                                                      decided: keysBelow && choiceHeld, whole: t.status5?.boxes != nil) {
+            if let s = cardStatus {
                 // Greyed whole: "Acknowledged" at its keys says it, in place of the status it had.
                 OrgConversationStatus(status: s).modifier(OrgAckStayHidden()).accessibilityIdentifier("org.thread.status")
             } else {
@@ -2085,8 +2136,8 @@ struct OrgThreadCard: View {
 
     @ViewBuilder
     private var headerButtons: some View {
-        if compact && expanded {
-            Button { withAnimation(.snappy) { expanded = false } } label: {
+        if expanded, compact || ackStayed || (keysBelow && OrgKeysBelow.lineCard(cardStatus, answered: choiceHeld, writing: live != nil)) {
+            Button { withAnimation(.snappy) { expanded = false; foldedAtAck = ackStayed && keysBelow && !choiceHeld } } label: {
                 Image(systemName: "chevron.down")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.secondary)

@@ -297,6 +297,12 @@ final class OrgThreadFeedHold {
             return
         }
         rows[key] = Row(by: by, frame: frame)
+        if isFolding, let f = folding, f.key == key, f.by == by, abs(frame.maxY - f.end) > 0.5 {
+            folding = nil
+            if anchor?.key == key { anchor = (key, by, frame.minY) }
+            shift(by: frame.maxY - f.end)
+            return
+        }
         guard let a = anchor else { if view != nil { pickAnchor() }; return }
         guard a.key == key else { return }
         // Another view reports the held row's key (the card drawn again in another group): that is
@@ -347,14 +353,16 @@ final class OrgThreadFeedHold {
 
     /// He acknowledged conversation `key` and it becomes one line: whether it folds now. What is under it
     /// stays where he sees it, so the list scrolls by the height it gives up; with less than that above
-    /// (the list's start) it stays whole for now (web useFoldedAtAck).
-    func fold(_ key: String) -> Bool {
-        guard let r = parts[key], let view else { return true }
+    /// (the list's start) it stays whole for now (web useFoldedAtAck). `always`: a whole card, which folds
+    /// anyway: what is under it then moves up by what is missing.
+    @discardableResult
+    func fold(_ key: String, always: Bool = false) -> Bool {
+        guard let r = parts[key] ?? rows[key], let view else { return true }
         // Its start in his sight and nothing under it: nothing he sees moves.
         if r.frame.minY >= view.lowerBound - 1, r.frame.maxY >= view.upperBound { return true }
         let now = isFolding ? folding : nil
         let room = (now?.room ?? 0) + r.frame.height
-        guard view.lowerBound >= room else { return false }
+        guard always || view.lowerBound >= room else { return false }
         if let now, now.end > r.frame.maxY { folding?.room = room } else { folding = (key, r.by, r.frame.maxY, room, Date().addingTimeInterval(0.5)) }
         return true
     }
