@@ -93,7 +93,7 @@ describe('his follow-up joins the card the turn wrote, wherever its line stands'
 
   it('(d) a question answered in two pieces of one turn: both stand under that question, none under the one before', async () => {
     // state="update" and a reply kept per message: what production runs.
-    await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true, threads_card_stream: true })
+    await setTag(true, { threads_kept_by_walnut: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_reply_said: true, threads_card_stream: true, reply_thread_line: true, reply_turn_threads: true })
     await vi.waitFor(() => { expect(replySaidNow()).toBe(true); expect(threadsRequestsNow()).toBe(true) }, { timeout: 5000 })
     const q = await asks('Is it too wet when it smells?')
     expect(q.id).not.toBe(compost)

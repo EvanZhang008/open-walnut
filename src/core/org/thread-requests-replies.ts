@@ -129,7 +129,7 @@ export function fileReplies(e: Edit, before: OrgThread | undefined, madeHere: bo
   // Answer slots not filed yet, grouped by the answer: one answer on several requests is one reply.
   const byAnswer = new Map<string, { keys: string[]; at: number[]; ev: Filing; placed?: true }>();
   for (const m of [...e.msgs]) {
-    if (t.state === 'needs' && m.req !== undefined && m.answer?.text?.trim() && m.answerFiled !== answerMark(m.answer)) askToItsQuestion(e, requestKey(m.req, m.reqNode), m.answer.text, m.at, { at: m.answer.at, msgId: m.answer.msgId, write: wrote.write });
+    if (t.state === 'needs' && m.req !== undefined && m.answer?.text?.trim() && wroteSlot(m) && m.answerFiled !== answerMark(m.answer)) askToItsQuestion(e, requestKey(m.req, m.reqNode), m.answer.text, m.at, { at: m.answer.at, msgId: m.answer.msgId, write: wrote.write });
   }
   const known = repliesByRequest(e);
   e.msgs.forEach((m, i) => {
