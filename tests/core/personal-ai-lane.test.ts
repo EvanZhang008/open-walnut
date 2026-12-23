@@ -20,6 +20,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fsp from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { endKeptWork, keptWorkIdle } from '../helpers/end-kept-work.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
 
@@ -55,6 +56,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  // A lane still waiting for its record is ended before its home goes.
+  await endKeptWork()
   bus.clear()
   delete process.env.WALNUT_PROMPT_CAPS
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
@@ -154,7 +157,12 @@ describe('getOrCreateLaneSession', () => {
       expect(start?.message.startsWith(ASK_PROFILE_BANNER_OPEN)).toBe(true)
       expect(start?.message).toContain(ASK_PROFILE_BANNER_CLOSE)
       expect(start?.message.trimEnd().endsWith('hello there')).toBe(true)
-      void pending
+
+      // Its end ends the wait: nothing of it reads the store in the tests after this one.
+      expect(keptWorkIdle()).toBe(false)
+      expect(await endKeptWork()).toBeGreaterThanOrEqual(1)
+      expect(await pending).toBeUndefined()
+      expect(keptWorkIdle()).toBe(true)
     })
 
     it('a default engine this machine cannot run falls back to claude instead of breaking chat', async () => {

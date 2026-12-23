@@ -41,6 +41,7 @@ import { pendingVoiceCut, settleVoiceCut, type VoiceCut } from '../sessions/voic
 import { hearsAway, keepsThreads } from '../org/keeps-threads.js';
 import { reserveFiling } from '../org/thread-filings.js';
 import { withReadScope } from '../read-scope.js';
+import { keepStoreWork } from '../../lib/kept-work.js';
 
 type HintRecord = Pick<SessionRecord, 'output_mode' | 'output_mode_injected' | 'hintState' | 'lastCompactUuid' | 'lastCompactAt'>
   & Partial<Pick<SessionRecord, 'claudeSessionId' | 'taskId' | 'threadMeta' | 'asksSent' | 'profile'>>;
@@ -636,7 +637,7 @@ async function hintedSendInScope(
         }
         opts.clock?.mark('commit.thread');
         // Not awaited: the send's own bookkeeping goes first; the ask's write is locked and deduped.
-        if (userAsk) void userAsk.commit();
+        if (userAsk) void keepStoreWork(userAsk.commit());
         // An Ask here question is kept for the Stop hook (sessions/ask-unanswered.ts) under the
         // name its hint gave it, which a follow-up in its thread repeats.
         const ask = plan.carried.find((h) => h.kind === 'question' && h.arg);

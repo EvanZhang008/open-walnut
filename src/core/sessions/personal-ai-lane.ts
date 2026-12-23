@@ -42,6 +42,7 @@ import { resolveDefaultEngine } from '../agents/default-engine.js';
 import { buildAskProfilePrefix } from './ask-profile-prefix.js';
 import { log } from '../../logging/index.js';
 import { execHostOf } from './session-row-owner.js';
+import { armWait, keepStoreWork, storeWork } from '../../lib/kept-work.js';
 
 /** The lane key a Personal AI conversation's session is bound to. */
 export function personalAiLaneKey(agentId: string, conversationId: string): string {
@@ -712,16 +713,25 @@ export async function refreshWalnutSessionProfile(sessionId: string): Promise<vo
  * own session id at provider `session/new` — there is no preassigned id to seed
  * a record with, so the lane binding rides the SESSION_START event and the
  * record appears when the worker establishes (see AcpSession.adoptSessionResponse).
+ *
+ * Kept work (lib/kept-work.ts): a test's end ends the wait. 2026-12-22: one a test left behind read the
+ * store every 300 ms through the tests after it, and opened it while a later one removed its home.
  */
 export async function waitForLaneRecord(lane: string, timeoutMs: number, engineLabel: string): Promise<string> {
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const record = await getSessionByLane(lane);
-    if (record) return record.claudeSessionId;
-    if (Date.now() >= deadline) {
-      throw new Error(`${engineLabel} session did not start in time — check that the ${engineLabel} CLI is installed and try again`);
+  const wait = armWait(storeWork());
+  try {
+    for (;;) {
+      const record = await keepStoreWork(getSessionByLane(lane));
+      if (record) return record.claudeSessionId;
+      if (Date.now() >= deadline) {
+        throw new Error(`${engineLabel} session did not start in time — check that the ${engineLabel} CLI is installed and try again`);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      if (!wait.pending()) throw new Error(`the wait for the ${engineLabel} session's record was ended`);
     }
-    await new Promise((r) => setTimeout(r, 300));
+  } finally {
+    wait.drop();
   }
 }
 

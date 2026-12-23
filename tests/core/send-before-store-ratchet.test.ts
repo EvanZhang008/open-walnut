@@ -128,6 +128,7 @@ import { createSessionRecord, getSessionByClaudeId, listSessions } from '../../s
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { allFilingsSettled, unusedFilingReservations } from '../../src/core/org/thread-filings.js'
+import { storeWork } from '../../src/lib/kept-work.js'
 import { noteTeamAsk, pendingTeamAsks } from '../../src/core/org/team-asks.js'
 import { _orgTreeBuildsForTest } from '../../src/core/org/org-tree.js'
 import { setSqliteCallObserver } from '../../src/lib/sqlite.js'
@@ -263,8 +264,10 @@ async function personSend(kind: Kind, text: string): Promise<Counted> {
   } finally { stop() }
   const counted = { io: { ...io.state.counts, ...sql.counts }, reads: board.state.reads, copies: board.state.copies, trees }
   expect(row?.message, `${kind}: the row holds the words sent`).toContain(text)
-  // What the send leaves running: its filing, and the worker's ask its lead's next note lists (team-asks.ts noteTeamAsk).
+  // What the send leaves running: its filing, the user's ask it keeps (hint-send.ts; its file lock's release lists the
+  // folder, which counted in the next send), and the worker's ask its lead's next note lists (team-asks.ts noteTeamAsk).
   await allFilingsSettled()
+  await Promise.allSettled([...storeWork().running])
   const id = row!.id
   if (kind === 'worker') await vi.waitFor(async () => { expect((await pendingTeamAsks(taskOf.lead)).some((a) => a.messageId === id || a.messageIds?.includes(id))).toBe(true) }, { timeout: 20_000, interval: 20 })
   return counted

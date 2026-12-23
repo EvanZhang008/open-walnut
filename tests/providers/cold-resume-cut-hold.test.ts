@@ -783,6 +783,7 @@ describe('every cancellation return waits for durable deletion', () => {
     const runner = new SessionRunner('/bin/true')
     vi.spyOn(runner as unknown as { isSessionStillAlive(record: unknown): Promise<boolean> }, 'isSessionStillAlive').mockResolvedValue(true)
     const attach = vi.spyOn(ClaudeCodeSession, 'attachToExisting')
+    const deliveries = vi.spyOn(runner as unknown as { processNext(sid: string): Promise<void> }, 'processNext')
     const record = (await getSessionByClaudeId(SID))!
     let first: Promise<unknown>
     if (path === 'startup and strict Retry') { runner.init([{ ...record, pid: 4848 }]); first = Promise.resolve() }
@@ -824,7 +825,13 @@ describe('every cancellation return waits for durable deletion', () => {
       expect(await settledLineUuid(stopped.batch[0].id)).toBe(stopped.uuid)
       expect(daemon.sent.filter((s) => s.cmd === 'start' || s.cmd === 'send')).toEqual([])
       expect(stopped.cancelled).toEqual([])
-    } finally { release(); runner.destroyAndKill() }
+    } finally {
+      release()
+      runner.destroyAndKill()
+      // The Retry's own send may be in delivery already: its queue write, ended after this case, set the
+      // queue's cache under the next case, which uses the same message ids. The stopped runner starts no other.
+      await Promise.allSettled(deliveries.mock.results.map((r) => r.value))
+    }
   })
 
   it('every native attach entry shares the constructor instead of registering a competing output consumer', async () => {
