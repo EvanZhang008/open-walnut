@@ -67,16 +67,15 @@ export const stayUndoable = (m: AckStays, threadId: string): boolean => !!undoOf
 /**
  * A greyed card drawn as its one line (thread-fold.tsx ThreadFoldedItem: his Acknowledge folded it, or
  * the Tree draws every card as its line): what its card says of the stay, in that line. The word and
- * the Undo are the card's own (stayWordOf, stayUndoable, as AckStayLabel reads them; a card its node
- * closed says who and why, with Reopen), so a row never says less than the card it stands for
+ * the Undo are the card's own (stayWordOf, stayUndoable, as AckStayLabel reads them; a card another's
+ * write took says who did what, with its one key: GoneLabel), so a row never says less than the card it stands for
  * (2026-12-23 review: a card he snoozed in the List was a plain "Needs you" row in the Tree).
  */
-export function FoldedStayLabel({ threadId, writers }: { threadId: string; writers?: Writers }) {
+export function FoldedStayLabel({ threadId }: { threadId: string }) {
   const m = useAckStaysFor(threadId);
   const undo = useContext(AckUndoContext);
-  const reopen = useContext(AckReopenContext);
-  const closer = m.stays.get(threadId)?.closer;
-  if (closer) return <StayLabel on scope={CARD_ROWS} place="end" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={null} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
+  const gone = m.stays.get(threadId)?.gone;
+  if (gone) return <GoneLabel threadId={threadId} gone={gone} place="end" />;
   const can = !!undo && stayUndoable(m, threadId);
   return <BoxStayLabel scope={CARD_ROWS} word={stayWordOf(m, threadId)} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }

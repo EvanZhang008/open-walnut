@@ -365,7 +365,7 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
       <AskFoldLine testId="org-thread-folded" showTestId="org-thread-show" onShow={row ? () => row.tree.now().open(t, li.current) : onShow} title={row ? TREE_ROW_TITLE : "Show this thread's card"} {...(row ? { goesTo: treeRowLabel(title) } : {})}
         mark={held ? <></> : <ThreadState badge={badge} threadId={t.id} />} words={words}
         {...(held ? { live: STAY_LIVE } : {})}
-        extra={held ? <FoldedStayLabel threadId={t.id} {...(row ? { writers: { name: row.tree.now().name } } : {})} /> : from || unread || writing || undecided(t) ? (<>
+        extra={held ? <FoldedStayLabel threadId={t.id} /> : from || unread || writing || undecided(t) ? (<>
           {from && <span className="org-thread-from org-thread-folded-from" data-testid="org-thread-from" data-origin={from.from} title={from.hover}>{from.words}</span>}
           {undecided(t) && <span className="org-thread-undecided" data-testid="org-thread-undecided" title={UNDECIDED_TITLE}>Not decided yet</span>}
           {writing && <span className="session-working-label org-thread-folded-writing" data-testid="org-thread-folded-writing">Writing</span>}

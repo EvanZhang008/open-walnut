@@ -21,14 +21,15 @@ import { describe, it, expect } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, type ReactNode } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
+import { MemoryRouter } from '../../web/node_modules/react-router-dom'
 import { TreeFrame } from '../../web/src/components/org/thread-cards-tree'
 import { ThreadFoldedItem } from '../../web/src/components/org/thread-fold'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { AckStaysStoreContext } from '../../web/src/components/org/ack-stay-store'
-import { AckUndoContext, AckReopenContext } from '../../web/src/components/org/useAckStay'
+import { AckUndoContext } from '../../web/src/components/org/useAckStay'
 import { AckStayLabel } from '../../web/src/components/org/stay-label'
 import { NO_STAYS, cardGreyed, stayAcked, stayBoxes, stayChose, staySnoozed, choiceWord, type AckStays } from '../../web/src/components/org/ack-stay'
-import { stayNodeClosed } from '../../web/src/components/org/node-close-stay'
+import { stayGone } from '../../web/src/components/org/gone-stay'
 import { CardIds } from '../../web/src/components/org/card-ids'
 import { TREE_FRAME_CLASS, inTreeFrame, treeRowLabel } from '../../web/src/components/org/thread-tree-row'
 import { sweepFoldedShowOf } from '../../web/src/components/org/thread-sweep-frame'
@@ -51,7 +52,7 @@ const WHOLE_STAYS: Array<[string, AckStays]> = [
   ['his follow-up', stayChose(NO_STAYS, ROW, NOW, choiceWord(ROW, 'follow-up', 'And the back cover?'), false, 'And the back cover?')],
   ['his answer in words', stayChose(NO_STAYS, ROW, NOW, choiceWord(ROW, 'answer', 'Neither, reshoot it'), false, 'Neither, reshoot it')],
   ['his choice of an option', stayChose(NO_STAYS, ROW, NOW, choiceWord(ROW, 'choice', 'The lake'), false, 'The lake')],
-  ['its node\'s close', stayNodeClosed(NO_STAYS, [[ROW, CLOSED]], NOW)],
+  ['another\'s write that took it (its node closed it)', stayGone(NO_STAYS, [[ROW, CLOSED]], NOW)],
 ]
 
 const storeOf = (m: AckStays) => ({ get: () => m, subscribe: () => () => {} })
@@ -60,15 +61,15 @@ const within = (m: AckStays, tree: boolean, ...rows: ReactNode[]): Document => {
   const list = createElement('ul', null, ...rows)
   const page = createElement(AckStaysStoreContext.Provider, { value: storeOf(m) },
     createElement(AckUndoContext.Provider, { value: () => {} },
-      createElement(AckReopenContext.Provider, { value: () => {} },
-        tree ? createElement(TreeFrame, { treeRef: { current: null }, nav: NAV, name: 'Lead', families: null, hint: false }, list) : list)))
-  return parseHTML(`<html><body>${renderToStaticMarkup(page)}</body></html>`).document as unknown as Document
+      tree ? createElement(TreeFrame, { treeRef: { current: null }, nav: NAV, name: 'Lead', families: null, hint: false }, list) : list))
+  // A router: the label of a card another's write took opens its thread through one (open-thread.ts).
+  return parseHTML(`<html><body>${renderToStaticMarkup(createElement(MemoryRouter, null, page))}</body></html>`).document as unknown as Document
 }
 const foldedRow = (t: OrgThread, extra: Record<string, unknown> = {}) => createElement(ThreadFoldedItem, { key: t.id, t, badge: threadBadge(t, true, NOW), onShow: () => {}, ...extra })
 /** What a stay's label says and offers: its word, and its keys by name. */
 const said = (root: Element | null) => ({
   word: root?.querySelector('.thread-ack-stay-word, .thread-ack-stay-said')?.textContent ?? null,
-  keys: Array.from(root?.querySelectorAll('.thread-ack-stay-label button') ?? []).map((b) => (b.textContent ?? '').trim()).filter((k) => k === 'Undo' || k === 'Reopen'),
+  keys: Array.from(root?.querySelectorAll('.thread-ack-stay-label button') ?? []).map((b) => (b.textContent ?? '').trim()).filter(Boolean),
 })
 
 describe('a row of the Tree says what its card says for every kind of stay', () => {
@@ -89,7 +90,7 @@ describe('a row of the Tree says what its card says for every kind of stay', () 
     // No state word of a live thread beside the stay's.
     expect(row.querySelector('[data-testid="org-thread-state"]'), 'a held row draws no "Needs you"').toBeNull()
     // The word and the key are the card's own label's.
-    const card = within(m, false, createElement('li', { 'data-thread-id': ROW.id, className: 'org-thread' }, createElement(AckStayLabel, { m, threadId: ROW.id, writers: { name: 'Lead' } })))
+    const card = within(m, false, createElement('li', { 'data-thread-id': ROW.id, className: 'org-thread' }, createElement(AckStayLabel, { m, threadId: ROW.id })))
     const cardSays = said(card.querySelector('li'))
     const rowSays = said(row)
     expect(cardSays.word, 'the card says a word').toBeTruthy()
