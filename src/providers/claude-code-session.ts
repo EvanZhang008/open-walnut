@@ -218,7 +218,7 @@ import { hasRunningLightSubagents } from '../core/subagents/registry.js'
 import { buildClaudeArgv } from './claude-session-argv.js'
 import { buildSessionSettings, sessionHooksVersion, subagentModelEnv } from './claude-session-settings.js'
 import { CLI_VALUE_RE } from './host-start-core.js'
-import { currentOutwardLanguage } from '../core/sessions/reply-language-context.js'
+import { currentCodexProviderGuard, currentOutwardLanguage } from '../core/sessions/reply-language-context.js'
 import { orgRoleOfPrompt } from '../core/org/org-prompt-role.js'
 import { pureLeaderOfPrompt } from '../core/org/pure-leader.js'
 import type { AutoPermissionDenial, SessionRecord, SessionMode, ProcessStatus, TaskPhase, SessionModelCatalogEntry, SessionEffort, StatusReason, StatusChangedBy, SessionErrorKind, SessionTurnSpeed } from '../core/types.js'
@@ -3893,7 +3893,7 @@ export class ClaudeCodeSession {
       env: process.env, slim, overrides: slimOverrides ? JSON.parse(slimOverrides) as Record<string, unknown> : undefined,
       sessionEnv: { ...slimEnv, ...walnutEnv, ...tagEnv, ...subagentModelEnv(this._subagentModel) },
       // The outward hook (lib/outward-language.ts) watches the steps the user listed as ones others read.
-      hooks: { orgRole: orgRoleOfPrompt(hookPrompt), pureLeader: pureLeaderOfPrompt(hookPrompt), prompt: hookPrompt, subagent: isSubagentLane(this._lane), outward: currentOutwardLanguage() },
+      hooks: { orgRole: orgRoleOfPrompt(hookPrompt), pureLeader: pureLeaderOfPrompt(hookPrompt), prompt: hookPrompt, subagent: isSubagentLane(this._lane), outward: currentOutwardLanguage(), codexProvider: currentCodexProviderGuard() },
     })
     // A slim lane gets no hooks and is never respawned for them (prompt-refresh.ts promptRefreshable).
     this._spawnHooksVersion = slim ? undefined : sessionHooksVersion()

@@ -96,7 +96,7 @@ describe('every content flag in an argv reaches the CLI as a file', () => {
     // hook-files-v1 gets each long hook script as its own string (hook-files.ts), so the
     // settings stay small and the budget is per script.
     for (const role of [undefined, 'lead', 'main'] as const) {
-      const settings = JSON.stringify({ env: { OPEN_WALNUT_API_URL: 'http://127.0.0.1:3456' }, hooks: sessionSettingsHooks({}, { orgRole: role, prompt: '' }) })
+      const settings = JSON.stringify({ env: { OPEN_WALNUT_API_URL: 'http://127.0.0.1:3456' }, hooks: sessionSettingsHooks({}, { orgRole: role, prompt: '', codexProvider: true }) })
       const argv = compactHookArgs(['claude', '--settings', settings]) as string[]
       expect(argv[2].length, 'the settings carry a long hook inline: hook-files.ts moves commands from HOOK_FILE_MIN_CHARS on').toBeLessThan(16 * 1024)
       for (let i = 3; i < argv.length; i += 2) {

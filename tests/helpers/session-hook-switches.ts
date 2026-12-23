@@ -1,5 +1,6 @@
 /**
- * Every environment switch that turns one of a Claude Code session's hooks off (`WALNUT_X=0`),
+ * Every environment switch that turns one of a Claude Code session's hooks off (`WALNUT_X=0`; the
+ * Codex provider guard is off already unless `=1` or its setting turns it on),
  * in one list for the tests that turn them all off and expect no `--settings` at all
  * (session-walnut-api-env.test.ts, spawn-template-parity.test.ts). A hand-kept list in each of
  * them missed the readback check on 2026-12-04; tests/providers/session-hook-switches.test.ts

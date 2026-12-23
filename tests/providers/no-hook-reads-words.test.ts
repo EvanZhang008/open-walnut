@@ -32,7 +32,7 @@ afterEach(() => new Promise<void>((done) => setImmediate(done)))
 afterAll(() => fs.rmSync(TMP, { recursive: true, force: true }))
 
 type Group = { matcher?: string; hooks: Array<{ type: string; command: string }> }
-const HOOKS = sessionSettingsHooks({}, { orgRole: 'main', prompt: OWN_READBACK_MARK }) as Record<string, Group[]>
+const HOOKS = sessionSettingsHooks({}, { orgRole: 'main', prompt: OWN_READBACK_MARK, codexProvider: true }) as Record<string, Group[]>
 const SID = '11111111-2222-4333-8444-5555555555aa'
 
 /** As Claude Code reads a matcher: none or `*` takes every tool, else the tool's name matches it whole. */

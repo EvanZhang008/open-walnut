@@ -210,6 +210,7 @@ export const CONFIG_COPY_DROPPED_FIELDS: Readonly<Record<string, Readonly<Record
     // the whole session row); a replica's config read folds it back in (config-manager.ts replicaConfig).
     reply_language: 'the reply language every session\'s prompt carries, copied as its own row user_languages',
     outward_language: 'the language of words for other people, a line and a hook every session gets, copied as its own row user_languages',
+    codex_provider_guard: 'a hook of the sessions the leader starts; a host gets it inside the spawn template the leader pushes (providers/spawn-template.ts)',
     idle_compaction: 'the idle compaction runs on the Mac only (sessions/idle-compaction.ts)',
     local_idle_exit_minutes: 'the idle exit of the Mac\'s own sessions, sized for that machine (sessions/live-sessions.ts)',
     local_live_limit: 'the live session limit of the Mac\'s own machine (sessions/live-sessions.ts)',

@@ -32,7 +32,7 @@ import { guardedPath } from '../setup/exec-guard.js'
 type Hook = { type: string; command: string; timeout?: number }
 type Groups = Array<{ matcher?: string; hooks: Hook[] }>
 
-const SETTINGS = JSON.stringify({ env: { OPEN_WALNUT_API_URL: 'http://127.0.0.1:1' }, hooks: sessionSettingsHooks({}, { orgRole: 'lead', prompt: '' }) })
+const SETTINGS = JSON.stringify({ env: { OPEN_WALNUT_API_URL: 'http://127.0.0.1:1' }, hooks: sessionSettingsHooks({}, { orgRole: 'lead', prompt: '', codexProvider: true }) })
 const ARGS = ['claude', '-p', '--settings', SETTINGS, '--input-format', 'stream-json']
 const dirs: string[] = []
 const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); dirs.push(d); return d }

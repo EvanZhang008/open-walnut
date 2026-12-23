@@ -9,12 +9,17 @@
  * MACHINE SAFETY: nothing here runs codex; the hook only reads its stdin, and
  * the commands below are data in that JSON.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
+import { createMockConstants } from '../helpers/mock-constants.js'
 import { HOOK_SHELLS, asSh } from '../helpers/hook-shells.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-codex-provider-guard'))
+
 import { CODEX_PROVIDER_GUARD_COMMAND, codexProviderGuardHooks } from '../../src/providers/codex-provider-guard-hook.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
+import { buildHostSpawnTemplate } from '../../src/providers/spawn-template.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 
 const SHELLS = HOOK_SHELLS
@@ -262,17 +267,33 @@ describe.each(SHELLS)('codex provider guard under %s', (shell) => {
 })
 
 describe('codexProviderGuardHooks', () => {
-  it('is a PreToolUse Bash hook, off with WALNUT_CODEX_PROVIDER_GUARD=0', () => {
-    expect(codexProviderGuardHooks({})).toEqual({
-      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: CODEX_PROVIDER_GUARD_COMMAND, timeout: 10 }] }],
-    })
-    expect(codexProviderGuardHooks({ WALNUT_CODEX_PROVIDER_GUARD: '0' })).toBeNull()
+  it('is a PreToolUse Bash hook only when the setting or the environment turns it on; the environment wins', () => {
+    const on = { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: CODEX_PROVIDER_GUARD_COMMAND, timeout: 10 }] }] }
+    expect(codexProviderGuardHooks({})).toBeNull()
+    expect(codexProviderGuardHooks({}, true)).toEqual(on)
+    expect(codexProviderGuardHooks({ WALNUT_CODEX_PROVIDER_GUARD: '1' })).toEqual(on)
+    expect(codexProviderGuardHooks({ WALNUT_CODEX_PROVIDER_GUARD: '0' }, true)).toBeNull()
   })
 
-  it('rides every Claude Code session\'s settings, and leaves them when turned off', () => {
-    const groups = (env: NodeJS.ProcessEnv) => ((sessionSettingsHooks(env) as { PreToolUse: Array<{ hooks: Array<{ command: string }> }> }).PreToolUse)
-      .flatMap((g) => g.hooks.map((h) => h.command))
-    expect(groups({})).toContain(CODEX_PROVIDER_GUARD_COMMAND)
-    expect(groups({ WALNUT_CODEX_PROVIDER_GUARD: '0' })).not.toContain(CODEX_PROVIDER_GUARD_COMMAND)
+  it('rides a Claude Code session\'s settings, and a host\'s spawn template, only when on', () => {
+    const commands = (hooks: unknown) => (hooks as { PreToolUse: Array<{ hooks: Array<{ command: string }> }> }).PreToolUse.flatMap((g) => g.hooks.map((h) => h.command))
+    expect(commands(sessionSettingsHooks({}))).not.toContain(CODEX_PROVIDER_GUARD_COMMAND)
+    expect(commands(sessionSettingsHooks({}, { codexProvider: true }))).toContain(CODEX_PROVIDER_GUARD_COMMAND)
+    const template = (codexProviderGuard?: boolean) => {
+      const argv = buildHostSpawnTemplate({ home: '/h', hostKey: 'marina', cwd: '/c', env: {}, codexProviderGuard }).argv
+      return commands((JSON.parse(argv[argv.indexOf('--settings') + 1] as string) as { hooks: unknown }).hooks)
+    }
+    expect(template()).not.toContain(CODEX_PROVIDER_GUARD_COMMAND)
+    expect(template(true)).toContain(CODEX_PROVIDER_GUARD_COMMAND)
+  })
+
+  it('the setting is read from config.session.codex_provider_guard', async () => {
+    const { currentCodexProviderGuard, refreshReplyLanguage } = await import('../../src/core/sessions/reply-language-context.js')
+    const { updateConfig } = await import('../../src/core/config-manager.js')
+    for (const on of [true, false]) {
+      await updateConfig({ session: { codex_provider_guard: on } } as never)
+      await refreshReplyLanguage()
+      expect(currentCodexProviderGuard()).toBe(on)
+    }
   })
 })

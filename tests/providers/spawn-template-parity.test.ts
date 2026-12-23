@@ -90,6 +90,7 @@ const CASES: Case[] = [
   { name: 'debug off, compact hook, /tmp git guard, /tmp write note, clone identity, shell dollar guard, pattern kill guard, sound guard, codex provider guard, type check guard, stop reminder, subagent wait, link note and reply-language gate off (no --settings at all)', sid: '11111111-2222-4333-8444-555555555554', model: 'sonnet-1m', env: { WALNUT_CLAUDE_DEBUG: '0', ...ALL_SESSION_HOOKS_OFF } },
   { name: 'the /tmp write note alone (compact hook and git guard off)', sid: '11111111-2222-4333-8444-55555555555b', env: { WALNUT_COMPACT_OPEN_ITEMS: '0', WALNUT_TMP_GIT_GUARD: '0' } },
   { name: 'the /tmp git guard alone (compact hook off)', sid: '11111111-2222-4333-8444-55555555555a', env: { WALNUT_COMPACT_OPEN_ITEMS: '0' } },
+  { name: 'the Codex provider guard on (off by default)', sid: '11111111-2222-4333-8444-55555555555c', env: { WALNUT_CODEX_PROVIDER_GUARD: '1' } },
   { name: 'no partial messages, no permission prompt tool', sid: '11111111-2222-4333-8444-555555555555', env: {}, streamPartial: false, permissionPrompt: false },
   { name: 'bypass allowed for this Walnut', sid: '11111111-2222-4333-8444-555555555556', mode: 'bypass', model: 'fable-1m', effort: 'max', env: {}, bypassAllowed: true },
   { name: 'a host catalog model value outside the picker, with an effort', sid: '11111111-2222-4333-8444-555555555557', model: 'global.anthropic.claude-fable-5[1m]', effort: 'high', env: {} },
@@ -162,7 +163,7 @@ describe('a filled template equals what claude-code-session.ts builds', () => {
         expect(settings.hooks?.PreToolUse?.map((g) => g.matcher)).toEqual([
           ...(c.env.WALNUT_TMP_GIT_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_APPROVALS_GUARD === '0' ? [] : ['Bash|Write|Edit|MultiEdit|NotebookEdit']), ...(c.env.WALNUT_CLONE_IDENTITY === '0' ? [] : ['Bash']),
           ...(c.env.WALNUT_SHELL_DOLLAR_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_PATTERN_KILL_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_SOUND_GUARD === '0' ? [] : ['Bash']),
-          ...(c.env.WALNUT_TYPECHECK_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_CODEX_PROVIDER_GUARD === '0' ? [] : ['Bash']),
+          ...(c.env.WALNUT_TYPECHECK_GUARD === '0' ? [] : ['Bash']), ...(c.env.WALNUT_CODEX_PROVIDER_GUARD === '1' ? ['Bash'] : []),
           ...(c.env.WALNUT_LINK_NOTE === '0' ? [] : ['AskUserQuestion']), ...(c.env.WALNUT_REPLY_LANGUAGE_GATE === '0' ? [] : ['AskUserQuestion']),
           // The transcript read guard (transcript-read-guard-hook.ts) on every tool that can read or copy a file.
           ...(c.env.WALNUT_TRANSCRIPT_READ_GUARD === '0' ? [] : [TRANSCRIPT_READ_GUARD_MATCHER]),

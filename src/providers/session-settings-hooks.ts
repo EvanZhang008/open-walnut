@@ -36,16 +36,17 @@ import type { OutwardSetting } from '../lib/outward-language.js'
  * the one that reads back what it keeps across conversations (own-readback-hook.ts), when `prompt`,
  * its own, says so.
  * The host spawn template starts asks only, never an org node, so it passes none.
+ * `codexProvider`: the user turned the Codex provider guard on (config `session.codex_provider_guard`).
  * `subagent`: the session is a subagent's (its lane), which reads no open items of its own.
  */
-export function sessionSettingsHooks(env: NodeJS.ProcessEnv = process.env, opts: { orgRole?: OrgRole; pureLeader?: boolean; prompt?: string; subagent?: boolean; outward?: OutwardSetting | null } = {}): Record<string, unknown> | null {
+export function sessionSettingsHooks(env: NodeJS.ProcessEnv = process.env, opts: { orgRole?: OrgRole; pureLeader?: boolean; prompt?: string; subagent?: boolean; outward?: OutwardSetting | null; codexProvider?: boolean } = {}): Record<string, unknown> | null {
   const hooks: Record<string, unknown[]> = {}
   // A subagent's session (subagent_run host, core/subagents/on-host.ts) acts as its caller: what is
   // open "for it" (open_items) is its caller's, so the hooks that read that are not its own. Its
   // guards (git, /tmp, sound, approvals, ...) are the same as every session's.
   const own = !opts.subagent
   // Concatenate per event, so two sources on the same event never drop one.
-  for (const part of [own ? compactOpenItemsHooks(env) : null, compactSummaryHooks(env), gitTmpGuardHooks(env), approvalsGuardHooks(env), tmpWriteNoteHooks(env), cloneIdentityHooks(env), shellDollarGuardHooks(env), patternSignalGuardHooks(env), soundGuardHooks(env), typecheckGuardHooks(env), codexProviderGuardHooks(env), own ? stopUnansweredHooks(env) : null, subagentWaitHooks(env), askLinksHooks(env), replyLanguageHooks(env, opts.outward ?? null), orgWorkGuardHooks(opts.orgRole === 'router' ? undefined : opts.orgRole ?? (opts.pureLeader ? 'leader' : undefined), env), ownReadbackHooks(opts.orgRole, opts.prompt ?? '', env), transcriptReadGuardHooks(env), userDataExportGuardHooks(env)]) {
+  for (const part of [own ? compactOpenItemsHooks(env) : null, compactSummaryHooks(env), gitTmpGuardHooks(env), approvalsGuardHooks(env), tmpWriteNoteHooks(env), cloneIdentityHooks(env), shellDollarGuardHooks(env), patternSignalGuardHooks(env), soundGuardHooks(env), typecheckGuardHooks(env), codexProviderGuardHooks(env, opts.codexProvider), own ? stopUnansweredHooks(env) : null, subagentWaitHooks(env), askLinksHooks(env), replyLanguageHooks(env, opts.outward ?? null), orgWorkGuardHooks(opts.orgRole === 'router' ? undefined : opts.orgRole ?? (opts.pureLeader ? 'leader' : undefined), env), ownReadbackHooks(opts.orgRole, opts.prompt ?? '', env), transcriptReadGuardHooks(env), userDataExportGuardHooks(env)]) {
     for (const [event, groups] of Object.entries(part ?? {})) hooks[event] = [...(hooks[event] ?? []), ...(groups as unknown[])]
   }
   return Object.keys(hooks).length > 0 ? hooks : null
@@ -62,7 +63,7 @@ let hooksVersion: string | undefined
 export function sessionHooksVersion(): string {
   if (hooksVersion) return hooksVersion
   const sets = ([undefined, 'main', 'lead', 'router'] as Array<OrgRole | undefined>).flatMap((orgRole) =>
-    [false, true].map((subagent) => sessionSettingsHooks({}, { orgRole, subagent, prompt: OWN_READBACK_MARK })))
+    [false, true].map((subagent) => sessionSettingsHooks({}, { orgRole, subagent, codexProvider: true, prompt: OWN_READBACK_MARK })))
   // A Pure leader's (core/org/pure-leader.ts): the work reminder in its own words.
   sets.push(sessionSettingsHooks({}, { pureLeader: true, prompt: OWN_READBACK_MARK }))
   hooksVersion = createHash('sha256').update(JSON.stringify(sets)).digest('hex').slice(0, 16)

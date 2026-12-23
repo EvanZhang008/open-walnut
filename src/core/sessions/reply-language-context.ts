@@ -26,6 +26,8 @@ let realUse = false
 let outward: OutwardSetting | null = null
 /** The user's own name (config.user.name), read with them: the hooks and matchers that know him by name. */
 let userName: string | null = null
+/** The Codex provider guard's switch (config.session.codex_provider_guard), read with them: a hook only while on. */
+let codexGuard = false
 let checkedAt = 0
 /** A read of the config succeeded at least once (block-sources.ts: before that the language is unknown, not gone). */
 let readOnce = false
@@ -49,6 +51,7 @@ export function refreshReplyLanguage(): Promise<string | null> {
       const { isFallbackConfig } = await import('../config-manager.js')
       if (!isFallbackConfig(config)) readOnce = true
       outward = outwardSettingOf(config.session?.outward_language)
+      codexGuard = config.session?.codex_provider_guard === true
       userName = typeof config.user?.name === 'string' && config.user.name.trim() ? config.user.name.trim() : null
       // A replica whose leader sends the user_languages row reads both settings whole (config-manager.ts replicaConfig).
       languagesRow = !!config.user_languages && typeof config.user_languages === 'object'
@@ -153,6 +156,12 @@ export function currentUserName(): string | null {
   return userName
 }
 
+/** Whether the user turned the Codex provider guard on (codex-provider-guard-hook.ts), as last read; false until one is read. */
+export function currentCodexProviderGuard(): boolean {
+  if (Date.now() - checkedAt > SYNC_STALE_MS) void refreshReplyLanguage()
+  return codexGuard
+}
+
 export function currentOutwardLanguage(): OutwardSetting | null {
   if (Date.now() - checkedAt > SYNC_STALE_MS) void refreshReplyLanguage()
   return outward
@@ -180,6 +189,7 @@ export function _resetReplyLanguageForTesting(value: string | null = null, outwa
   userName = null
   askMe = true
   realUse = false
+  codexGuard = false
   checkedAt = value === null ? 0 : Date.now()
   if (value !== null) readOnce = true
   inflight = null

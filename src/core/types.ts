@@ -2124,6 +2124,11 @@ export interface Config {
      *  are in another language. Unset = nothing said or held. */
     outward_language?: OutwardLanguageSetting;
 
+    /** `true`: a hook refuses a session's Codex model run (`codex exec`, `codex review`) that names no
+     *  `-c model_provider=<name>` (src/providers/codex-provider-guard-hook.ts), for someone whose
+     *  default Codex account is not the one sessions should spend. Unset = off. */
+    codex_provider_guard?: boolean;
+
     /** Message hints (src/core/hints/): per kind, the user's or an agent's change to a
      *  built-in hint (question, rich-output, voice-reply, ...), or a whole
      *  custom hint (a kind that is not built in, with `text`). Read and written through

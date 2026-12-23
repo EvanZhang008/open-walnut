@@ -32,8 +32,11 @@
  * POSIX sh + awk (BSD awk, gawk, mawk, busybox). A command over 100,000
  * characters is not parsed: it is refused when it names `codex exec`, `review`
  * or `resume` (options between allowed) and never says `model_provider`. Input that is not a well formed hook
- * payload is never refused. WALNUT_CODEX_PROVIDER_GUARD=0 on the server turns
- * it off.
+ * payload is never refused.
+ *
+ * Off unless the user turns it on (config `session.codex_provider_guard: true`): whose Codex login is
+ * already the right provider needs no name on each run. WALNUT_CODEX_PROVIDER_GUARD on the server
+ * wins over the setting: 1 is on, 0 is off.
  */
 import { TMP_PATH_AWK, shQuoteAwk } from './tmp-path-awk.js'
 
@@ -266,7 +269,7 @@ function deny(what) {
   printf "%s", jesc("Walnut refused this command: it starts a Codex model run (" what ") with no model provider override after the subcommand, so it would use the account default provider. " \
     "Walnut sessions must name the provider on every Codex run, after the subcommand: codex exec -c model_provider=<your provider> ... (the same for codex review). " \
     "Better still, run the work as a Walnut task on the Codex engine. " \
-    "WALNUT_CODEX_PROVIDER_GUARD=0 on the Walnut server turns this check off; that is for a person to decide, not a way around it.")
+    "session.codex_provider_guard in Walnut's config (or WALNUT_CODEX_PROVIDER_GUARD=0 on its server) turns this check off; that is for a person to decide, not a way around it.")
 }
 BEGIN { RS = "\001" }
 {
@@ -301,8 +304,9 @@ export const CODEX_PROVIDER_GUARD_COMMAND = [
 
 const HOOK_TIMEOUT_SECS = 10
 
-export function codexProviderGuardHooks(env: NodeJS.ProcessEnv = process.env): Record<string, unknown> | null {
-  if (env.WALNUT_CODEX_PROVIDER_GUARD === '0') return null
+/** `on`: the user's setting (config `session.codex_provider_guard`); the environment wins over it. */
+export function codexProviderGuardHooks(env: NodeJS.ProcessEnv = process.env, on = false): Record<string, unknown> | null {
+  if (env.WALNUT_CODEX_PROVIDER_GUARD === '0' || (!on && env.WALNUT_CODEX_PROVIDER_GUARD !== '1')) return null
   return {
     PreToolUse: [{
       matcher: 'Bash',

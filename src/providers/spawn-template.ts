@@ -41,6 +41,8 @@ export interface SpawnTemplateInputs {
   streamPartialMessages?: boolean
   /** config.session.permission_prompt (default on). */
   permissionPrompt?: boolean
+  /** config.session.codex_provider_guard (default off): the hook a session of this Mac gets too. */
+  codexProviderGuard?: boolean
   /** The user let asks on this host start in bypassPermissions. */
   bypassAllowed?: boolean
   /** Effective Claude setting on this host/folder, resolved before publishing. */
@@ -123,7 +125,7 @@ export function buildHostSpawnTemplate(i: SpawnTemplateInputs): SpawnTemplate {
   const argv: SpawnTemplate['argv'] = buildClaudeArgv<{ slot: SpawnSlot }>({
     command: i.cliCommand ?? 'claude', env, streamPartialMessages: i.streamPartialMessages, permissionPrompt: i.permissionPrompt,
     session: [{ slot: 'mode' }, { slot: 'model' }, { slot: 'effort' }, { slot: 'sid' }, { slot: 'persona' }, { slot: 'tools' }],
-    settings: buildSessionSettings({ env, sessionEnv: walnutEnv }),
+    settings: buildSessionSettings({ env, sessionEnv: walnutEnv, hooks: { codexProvider: i.codexProviderGuard } }),
   })
   const models: SpawnTemplate['models'] = {}
   for (const m of SESSION_MODELS) models[m.id] = { cli: m.cliModel, effort: modelSupportsEffort(m.cliModel) }
@@ -238,6 +240,7 @@ export async function pushRoutineSpawnTemplate(
   const template = buildRoutineSpawnTemplate({
     defaultMode, ...implicitMode(choice), home: o.home, hostKey: o.hostKey,
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
+    codexProviderGuard: config.session?.codex_provider_guard === true,
   })
   // Long hook scripts ride strings of their own beside the settings (hook-files.ts); the hash covers that form.
   template.argv = compactHookArgs(template.argv)
@@ -272,6 +275,7 @@ export async function pushHostSpawnTemplate(
     defaultMode, ...(choice.mode === 'bypass' && o.bypassAllowed !== true ? { implicitModeCli: 'default' } : implicitMode(choice)),
     home: o.home, hostKey: o.hostKey, cwd: o.cwd, bypassAllowed: o.bypassAllowed,
     streamPartialMessages: config.session?.stream_partial_messages, permissionPrompt: config.session?.permission_prompt,
+    codexProviderGuard: config.session?.codex_provider_guard === true,
     agents: await hostAgentTools(),
   })
   // Long hook scripts ride strings of their own beside the settings (hook-files.ts); the hash covers that form.

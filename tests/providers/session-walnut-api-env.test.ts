@@ -39,7 +39,6 @@ import { STOP_UNANSWERED_HOOK_COMMAND } from '../../src/providers/stop-unanswere
 import { SHELL_DOLLAR_GUARD_COMMAND } from '../../src/providers/shell-dollar-guard-hook.js'
 import { PATTERN_KILL_GUARD_COMMAND } from '../../src/providers/pattern-kill-guard-hook.js'
 import { SOUND_GUARD_COMMAND, screenGateEndCommand } from '../../src/providers/sound-guard-hook.js'
-import { CODEX_PROVIDER_GUARD_COMMAND } from '../../src/providers/codex-provider-guard-hook.js'
 import { TYPECHECK_GUARD_COMMAND } from '../../src/providers/typecheck-guard-hook.js'
 import { compactSummaryHooks } from '../../src/providers/compact-summary-hook.js'
 import { transcriptReadGuardHooks } from '../../src/providers/transcript-read-guard-hook.js'
@@ -106,8 +105,6 @@ const SOUND_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: SOUND
 const SCREEN_END = { matcher: 'Bash', hooks: [{ type: 'command', command: screenGateEndCommand({ away: 300 }), timeout: 10 }] }
 // Then the guard refusing a second type check of the session's own, or one past the machine's count (typecheck-guard-hook.ts).
 const TYPECHECK_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: TYPECHECK_GUARD_COMMAND, timeout: 10 }] }
-// Then the guard refusing a Codex model run with no provider override (codex-provider-guard-hook.ts).
-const CODEX_GUARD = { matcher: 'Bash', hooks: [{ type: 'command', command: CODEX_PROVIDER_GUARD_COMMAND, timeout: 10 }] }
 // And the Stop hook that names a request the session has not answered (stop-unanswered-hook.ts).
 const STOP = { Stop: [{ hooks: [{ type: 'command', command: STOP_UNANSWERED_HOOK_COMMAND, timeout: 5 }] }] }
 // And the SubagentStop hook that keeps a background subagent waiting for its own commands (subagent-wait-hook.ts).
@@ -121,7 +118,7 @@ const TRANSCRIPT_GUARD = (transcriptReadGuardHooks({}) as { PreToolUse: unknown[
 const EXPORT_GUARD = (userDataExportGuardHooks({}) as { PreToolUse: unknown[] }).PreToolUse
 // And what every compaction is asked for (compact-summary-hook.ts).
 const SUMMARY_RULE = compactSummaryHooks({}) as { PreCompact: unknown[] }
-const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, CODEX_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT, ...SUMMARY_RULE }
+const TOOL_HOOKS = { PreToolUse: [GUARD, APPROVALS_GUARD, CLONE_IDENTITY, DOLLAR_GUARD, KILL_GUARD, SOUND_GUARD, TYPECHECK_GUARD, ASK_LINKS, REPLY_LANGUAGE, ...TRANSCRIPT_GUARD, ...EXPORT_GUARD], PostToolUse: [WRITE_NOTE, CLONE_SETTLE, SCREEN_END], PostToolUseFailure: [SCREEN_END], ...STOP, ...SUBAGENT_WAIT, ...SUMMARY_RULE }
 
 const SESSION_HOOKS = { ...COMPACT_HOOK, ...TOOL_HOOKS }
 
