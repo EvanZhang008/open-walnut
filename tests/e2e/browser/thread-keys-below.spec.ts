@@ -39,7 +39,7 @@ const STILLS = process.env.KEYS_BELOW_STILLS ?? 'test-results/keys-below'
 const SWITCH = 'threads_keys_below'
 /** The page's switches as production has them. */
 const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once']
-const SERVER_ON = { threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true }
+const SERVER_ON = { threads_kept_by_walnut: true, threads_card_stream: true, threads_reply_is_card: true, threads_reply_tag: true, threads_one_matter: true, threads_box_input: true, threads_card_boxes: true, threads_conversation_status: true, threads_requests: true, threads_pop_up: true, threads_ack_stays: true }
 const WIDTHS = [1280, 390] as const
 type Width = (typeof WIDTHS)[number]
 // His newest ask is WIP though the store files the open decision under it: the decision's own message asks him.
@@ -113,6 +113,8 @@ const SENT = 13
 const ALL = 14, ASKED = 15, SHORT = 16
 /** Two long answers, the first one acknowledged and cleared with the second in view. */
 const CLEARED = 17
+/** A long answer and a short one; one more question from the card's field and one from a message's Reply, each answered by the session. */
+const ASKS = [18, 19] as const
 const tallCard = (w: Width) => ({
   ...base(threadId(w, TALL), `Bulb rows ${w}`), state: 'answered',
   messages: [message(msg(w, TALL, 'short'), 1, 30, 'How do the rows go in the south bed?', LONG), message(msg(w, TALL, 'long'), 2, 20, 'And in the north bed?', LONG)],
@@ -144,7 +146,7 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   lead.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the pears ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead.task })).task.id
   made.push(lead.below)
-  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
+  writeLeadThreads(walnutHome, lead.task, WIDTHS.flatMap((w) => [nodeCard(w, WALK, `Planting day ${w}`), nodeCard(w, REPLY, `Watering plan ${w}`), asideCard(w), readCard(w, ONE, 'Pond net'), readCard(w, TWO, 'Pond pump', 2), readCard(w, KEPT, 'Pond fence', 2), tallCard(w), readCard(w, WORDS, 'Pond heater', 2), readCard(w, LAST, 'Pond light', 2), readCard(w, SENT, 'Pond cover', 2), ...[ALL, ASKED, CLEARED].map((n) => ({ ...tallCard(w), ...base(threadId(w, n), `Bulb rows ${n} ${w}`), messages: tallCard(w).messages.map((m, i) => ({ ...m, id: msg(w, n, i ? 'long' : 'short') })) })), readCard(w, SHORT, 'Pond gate', 2), ...ASKS.map((n) => { const c = readCard(w, n, `Pond pipe ${n}`, 2); return { ...c, messages: [message(msg(w, n, 'short'), 1, 30, 'Is the pond net in place?', LONG), c.messages[1]!] } }), { ...tallCard(w), ...base(threadId(w, WHOLE), `Bulb order whole ${w}`), messages: [message(msg(w, WHOLE, 'short'), 1, 30, 'How do the rows go by the wall?', LONG)] }]).concat(PAIR.map(pairCard)))
   writeLeadThreads(walnutHome, lead.below, WIDTHS.map(belowCard))
   await send(request, 'patch', `/api/tasks/${lead.below}`, { threads_on: true })
   // The lead's own session, on the stand-in CLI: where his replies go.
@@ -871,6 +873,44 @@ for (const width of WIDTHS) {
       }, come)
       await afterRest(page)
       expect(Math.abs(await top() - was), come ? 'as it comes' : 'as it goes').toBeLessThanOrEqual(1)
+    }
+  })
+  // 2026-12-23, QA: his send and then its answer moved what stood in the card up to 192 px.
+  test(`${width}: his question and the answer the session writes move no message already on the card`, async ({ page, request }) => {
+    const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+    for (const from of ['card', 'message'] as const) {
+      const id = threadId(width, ASKS[from === 'card' ? 0 : 1]), card = await openCard(page, width, id)
+      const said = `${fixtureRoot}/pipe-${from}-${width}-${STAMP}.txt`, answer = `The ${from} pipe runs under the path.`
+      fs.writeFileSync(said, [`<walnut-card open="${id}"/>`, answer, 'It is a hand deep, and drains to the ditch.', `<walnut-card thread="${id}" state="answered" latest="Under the path"/>`].join('\n'))
+      const box = boxOf(card, msg(width, ASKS[from === 'card' ? 0 : 1], 'short'))
+      if (from === 'message') await replyKey(box).click()
+      const field = from === 'card' ? cardField(card) : replyField(box)
+      await field.fill(`chunk-delay:40 stream-partial-sayfile:${said}`)
+      await field.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+      await afterRest(page)
+      await page.screenshot({ path: `${STILLS}/ask-${from}-${width}.png` })
+      await page.evaluate((of) => {
+        const at = `.main-page-session-column [data-testid="org-thread"][data-thread-id="${of}"]`
+        const card = document.querySelector(at)!, rows = [...card.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"]')].map((el) => el.dataset.entry!)
+        // Each message, and the last words of its answer: words that come in above those move nothing either.
+        const tops = () => rows.flatMap((k) => { const el = document.querySelector(`${at} [data-entry="${k}"]`); return [el, [...el?.querySelectorAll('p') ?? []].find((p) => /Row 34|Lifted/.test(p.textContent!))] }).map((el) => el?.getBoundingClientRect().top ?? -9999)
+        const was = tops(), steps: string[] = []
+        Object.assign(window, { steps })
+        const step = () => {
+          const now = tops()
+          if (now.some((y, i) => Math.abs(y - was[i]!) > 1) && steps.length < 5) steps.push(`${was.map(Math.round)} to ${now.map(Math.round)}`)
+          requestAnimationFrame(step)
+        }
+        requestAnimationFrame(step)
+      }, id)
+      await field.focus()
+      await page.keyboard.press('Enter')
+      await expect(card.getByText(answer).first()).toBeAttached({ timeout: 60_000 })
+      await expect.poll(async () => JSON.stringify(await stored(request, lead.task, id)).includes(answer), { timeout: 60_000 }).toBe(true)
+      await page.waitForTimeout(3_000)
+      await page.screenshot({ path: `${STILLS}/answer-${from}-${width}.png` })
+      expect.soft(await page.evaluate(() => (window as never as { steps: string[] }).steps), `sent from the ${from}`).toEqual([])
+      expect.soft(await card.getByText(answer).count(), 'the answer stands once').toBe(1)
     }
   })
   test(`${width}: words of his in a message's Reply stay as the card is read whole, and nothing moves`, async ({ page }) => {
