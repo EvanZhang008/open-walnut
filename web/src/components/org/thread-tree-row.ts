@@ -53,7 +53,8 @@ const lookKey = (l: TreeRowLook): string => `${l.child ? 1 : 0}${l.current ? 1 :
 /** What the Tree says of thread `t`'s row, read so that only a change of it draws the row again; null in the List. */
 export function useTreeRowLook(t: OrgThread): (TreeRowLook & { tree: TreeRow }) | null {
   const tree = useTreeRow();
-  const key = useSyncExternalStore(tree?.subscribe ?? noTree, () => (tree ? lookKey(tree.now().look(t)) : NOT_IN_TREE));
+  const read = (): string => (tree ? lookKey(tree.now().look(t)) : NOT_IN_TREE);
+  const key = useSyncExternalStore(tree?.subscribe ?? noTree, read, read); // the third: a render with no browser (a test's static markup) reads the same look
   if (!tree || key === NOT_IN_TREE) return null;
   return { ...tree.now().look(t), tree };
 }
