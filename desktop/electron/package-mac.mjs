@@ -3,6 +3,7 @@
 //   node package-mac.mjs [arm64|x64]
 import { flipFuses, FuseV1Options, FuseVersion } from '@electron/fuses'
 import { packager } from '@electron/packager'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -24,7 +25,8 @@ const [out] = await packager({
   platform: 'darwin',
   arch,
   name: 'Walnut Preview',
-  appBundleId: testId ?? 'dev.openwalnut.walnut-preview',
+  // As BUNDLE_ID in src/flavor.ts. The extensions' ids, the user's quick keys and macOS's permissions hang on it.
+  appBundleId: testId ?? (replacesInstalledApp ? 'com.local.walnut-desktop' : 'dev.openwalnut.walnut-preview'),
   appVersion: process.env.WALNUT_APP_VERSION ?? '0.1.0',
   appCategoryType: 'public.app-category.productivity',
   icon: icns,
@@ -64,4 +66,13 @@ for (const dir of ['..', '../../src/data']) {
   for (const f of fs.readdirSync(path.join(here, dir))) if (f.endsWith('.swift')) fs.cpSync(path.join(here, dir, f), path.join(swift, f))
 }
 for (const f of ['finish-mac.sh', 'entitlements.plist', 'launcher.entitlements']) fs.cpSync(path.join(here, f), path.join(out, 'finish', f))
+fs.cpSync(path.join(here, 'src', 'flavor.json'), path.join(out, 'finish', 'flavor.json'))
+if (replacesInstalledApp) {
+  // The two extensions are built on the Mac from today's app's own files; Safari's pages are made here.
+  const desktop = path.join(out, 'finish', 'desktop')
+  for (const f of ['WalnutIntents.swift', 'app-intents.sh', 'build-safari-extension.sh', 'safari-extension']) fs.cpSync(path.join(here, '..', f), path.join(desktop, f), { recursive: true })
+  const pages = path.join(here, 'dist', 'extension')
+  execFileSync('bun', [path.join(here, '..', '..', 'scripts', 'build-extension.mjs'), '--out', pages, '--no-zip'], { stdio: 'inherit' })
+  fs.cpSync(path.join(pages, 'safari'), path.join(desktop, 'safari-pages'), { recursive: true })
+}
 console.log(out)

@@ -176,7 +176,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         quickBar = QuickBarPanel(portProvider: { [weak self] in self?.serverPort },
                                  openLink: { [weak self] url in self?.application(NSApp, open: [url]) })
         // Spotlight and Shortcuts actions run in this process (WalnutIntents.swift).
-        WalnutIntentsPort.provider = { [weak self] in self?.serverPort }
+        WalnutIntentsHost.portProvider = { [weak self] in self?.serverPort }
 
         let windowRect = NSRect(x: 0, y: 0, width: 1200, height: 800)
         window = QuietKeyWindow(

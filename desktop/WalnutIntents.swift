@@ -10,6 +10,10 @@
  * The system runs an intent inside this app (launching it when it is not running), so the port is
  * the one the app's server is on; while that server is still starting, a call waits for it.
  *
+ * The Electron app has no Swift program for the system to run: there this same file is compiled with
+ * WALNUT_INTENTS_EXTENSION into an App Intents extension inside the app, and what differs in a
+ * separate, sandboxed process is WalnutIntentsHost, in desktop/electron/native/IntentsExtension.swift.
+ *
  * The release still runs on macOS 12, where these types do not exist: hence @available, and the
  * framework is weak-linked.
  *
@@ -21,15 +25,23 @@ import AppIntents
 import Foundation
 import Cocoa
 
-/// Set by the AppDelegate: the port its server answers on, nil while it is starting.
-enum WalnutIntentsPort {
-    @MainActor static var provider: (() -> Int?)?
+#if !WALNUT_INTENTS_EXTENSION
+/// What the actions need from the program they run in: here the app itself.
+enum WalnutIntentsHost {
+    /// Set by the AppDelegate: the port its server answers on, nil while it is starting.
+    @MainActor static var portProvider: (() -> Int?)?
+
+    @MainActor static func port() -> Int? { portProvider?() }
+    /// Nothing listens on the port: this app is running, and starts its server itself.
+    @MainActor static func serverRefused() async {}
+    @MainActor static func open(_ link: URL) async throws { NSWorkspace.shared.open(link) }
 }
+#endif
 
 @available(macOS 13.0, *)
 enum WalnutIntentsServer {
     @MainActor static func base() -> URL {
-        let port = WalnutIntentsPort.provider?() ?? 3456
+        let port = WalnutIntentsHost.port() ?? 3456
         return URL(string: "http://127.0.0.1:\(port)")!
     }
 
@@ -38,6 +50,7 @@ enum WalnutIntentsServer {
     static func request(_ path: String, method: String = "GET", body: [String: Any]? = nil,
                         timeout: TimeInterval = 15, startupWait: TimeInterval = 25) async throws -> (Data, Int) {
         let deadline = Date().addingTimeInterval(startupWait)
+        var refused = false
         while true {
             let base = await base()
             // Relative to the base, so a path's own query stays a query (appendingPathComponent
@@ -57,6 +70,8 @@ enum WalnutIntentsServer {
                 // A dropped connection may have carried a POST through already: only a refused
                 // connect is safe to send again.
                 if Date() >= deadline { throw WalnutIntentError.notRunning }
+                if !refused { await WalnutIntentsHost.serverRefused() }
+                refused = true
                 try await Task.sleep(nanoseconds: 700_000_000)
             }
         }
@@ -195,7 +210,12 @@ struct WalnutTaskQuery: EntityStringQuery {
 struct OpenWalnutTaskIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Walnut Task"
     static let description = IntentDescription("Find a task by its words and open it in Walnut.")
+#if WALNUT_INTENTS_EXTENSION
+    // The link itself starts the app and brings it to the front.
+    static let openAppWhenRun = false
+#else
     static let openAppWhenRun = true
+#endif
 
     @Parameter(title: "Task")
     var task: WalnutTaskEntity
@@ -206,7 +226,7 @@ struct OpenWalnutTaskIntent: AppIntent {
     func perform() async throws -> some IntentResult {
         var link = URLComponents(string: "open-walnut://open")!
         link.queryItems = [URLQueryItem(name: "to", value: "/tasks/\(task.id)")]
-        if let url = link.url { NSWorkspace.shared.open(url) }
+        if let url = link.url { try await WalnutIntentsHost.open(url) }
         return .result()
     }
 }

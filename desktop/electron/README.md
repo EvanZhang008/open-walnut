@@ -18,7 +18,9 @@ that app's own update is not shown here.
 |---|---|
 | `src/policy.ts` | plain rules, tested in `tests/desktop/electron-policy.test.ts`: links, colours, zoom, window place |
 | `src/quickbar.ts`, `src/quickbar-rules.ts`, `src/quickbar-preload.ts` | the quick bar's panel over any app, its system-wide key, its screenshots |
-| `src/app-link.ts`, `src/flavor.json` | `open-walnut://` links; the one switch that makes this app macOS's own for them |
+| `src/app-link.ts` | `open-walnut://` links |
+| `src/flavor.json` | the one switch for the app that takes the installed one's place: its bundle id, its links, its two extensions |
+| `native/IntentsExtension.swift`, `native/build-intents-extension.sh` | Shortcuts and Spotlight actions: `desktop/WalnutIntents.swift` in an App Intents extension |
 | `src/page-care.ts`, `src/page-rules.ts`, `src/notice-card.ts` | a page that stays open for days: a newer build, too much memory, the card that asks |
 | `src/glass.ts`, `src/demo.ts` | View > Reduce Transparency; Open Demo and Reset Demo |
 | `src/main.ts` | windows, links, permissions, a page process that dies, waiting for the server |
@@ -57,10 +59,21 @@ the lines the two exchange.
 |---|---|
 | The app's own update, installing Walnut on a new Mac, starting the server | after the preview |
 | A server using this app for its session hosts and calendar | the server looks for `Walnut.app` only (`src/providers/session-host-core.ts`), so once this app has that name |
-| The Safari extension | the extension of `desktop/` |
-| Shortcuts and Spotlight actions | to be checked: an App Intents extension inside the app |
 | The console from its cache while a slow server starts | not found in Electron yet |
 | Unsent drafts kept by the installed app | moved over before it is ever replaced |
+
+## The two extensions
+
+Built by `finish-mac.sh`, only when `replacesInstalledApp` is true: macOS lists an app's actions and
+Safari its extension by bundle id, so the version tried beside the installed app would show a second
+set of both.
+
+- **Shortcuts and Spotlight** (`Contents/Extensions/Walnut Actions.appex`). The system runs it without
+  the app. It reads the server's port from the server's own lock file (`~/.open-walnut/server.lock.json`,
+  the one file its sandbox may read; 3456 without it), starts the app out of sight when nothing listens
+  there, and opens a task with the app's own `open-walnut://` link.
+- **Safari** (`Contents/PlugIns/Walnut Safari Extension.appex`), by `desktop/build-safari-extension.sh`
+  as today's app has it; `package-mac.mjs` makes its pages.
 
 ## Build
 

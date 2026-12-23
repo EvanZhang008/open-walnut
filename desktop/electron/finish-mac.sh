@@ -1,5 +1,8 @@
 #!/bin/bash
-# The macOS half of the packaging: builds the native parts (native/build-native.sh) and signs "Walnut Preview.app".
+# The macOS half of the packaging: builds the native parts (native/build-native.sh) and signs "Walnut Preview.app". The
+# app that takes the installed one's place (src/flavor.json) also gets its two extensions: the
+# Spotlight and Shortcuts actions, and the one for Safari. The version beside it must not add a
+# second set of either.
 #   finish-mac.sh <path to Walnut Preview.app>
 # Signs for this Mac only, with the certificate the installed Walnut.app has (desktop/build.sh's
 # rule: macOS keys the microphone permission on it), else ad-hoc. Never notarizes or installs.
@@ -17,6 +20,13 @@ ID="${WALNUT_SIGN_IDENTITY:-${INSTALLED:--}}"
 OPTIONS=(--force --sign "$ID")
 # Ad-hoc code has no team, so the hardened runtime would refuse Electron's own framework.
 [ "$ID" = "-" ] || OPTIONS+=(--options runtime --timestamp=none)
+
+if [ "$(plutil -extract replacesInstalledApp raw -o - "$HERE/flavor.json")" = true ]; then
+    # Each signs what it makes; the app is signed after them, below.
+    WALNUT_SIGN_IDENTITY="$ID" bash "$HERE/native/build-intents-extension.sh" "$APP"
+    WALNUT_SIGN_IDENTITY="$ID" WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SAFARI_EXTENSION_DIR="$HERE/desktop/safari-pages" \
+        bash "$HERE/desktop/build-safari-extension.sh" "$APP"
+fi
 
 # Inside out: each program and library before what holds it.
 while IFS= read -r file; do codesign "${OPTIONS[@]}" "$file"; done < <(find "$APP/Contents/Frameworks" "$APP/Contents/Resources" -type f \( -name '*.dylib' -o -name '*.node' -o -name chrome_crashpad_handler -o -name ShipIt \))

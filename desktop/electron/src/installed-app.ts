@@ -45,9 +45,10 @@ export function watchInstalledApp(): void {
   try { ({ pids } = createRequire(__filename)(path.join(process.resourcesPath, 'workspace.node')) as { pids: typeof pids }) }
   catch (err) { return log('installed_app_unknown', { error: (err as Error).message }) }
   setInstalledAppSource((tell) => {
+    // The app that takes the installed one's place has its bundle id: this process is never the other one.
     // An app that just ended may still be in macOS's list for a moment: its pid says it is gone.
-    const look = (ended?: number): void => tell(pids(INSTALLED_APP_ID).some((pid) => pid !== ended))
-    const mine = (info: Record<string, unknown>): boolean => info.NSApplicationBundleIdentifier === INSTALLED_APP_ID
+    const look = (ended?: number): void => tell(pids(INSTALLED_APP_ID).some((pid) => pid !== ended && pid !== process.pid))
+    const mine = (info: Record<string, unknown>): boolean => info.NSApplicationBundleIdentifier === INSTALLED_APP_ID && Number(info.NSApplicationProcessIdentifier) !== process.pid
     // One that is about to start has the keys from now on, whatever the list says yet; one that then
     // did not start gives them back.
     systemPreferences.subscribeWorkspaceNotification('NSWorkspaceWillLaunchApplicationNotification', (_e, info) => { if (mine(info)) { tell(true); setTimeout(look, 20_000) } })

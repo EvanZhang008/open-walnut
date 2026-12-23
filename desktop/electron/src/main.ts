@@ -9,7 +9,7 @@ import path from 'node:path'
 import { CONSOLE_PERMISSIONS } from '../../../desktop-windows/src/model'
 import { acceptsLink, LINK_SCHEME, LinkQueue } from './app-link'
 import { sendToDemo } from './demo'
-import { REPLACES_INSTALLED_APP } from './flavor'
+import { BUNDLE_ID, REPLACES_INSTALLED_APP } from './flavor'
 import { dressPage, setGlass } from './glass'
 import { dictationMenu, setDictationPort, startDictation } from './dictation'
 import { watchInstalledApp } from './installed-app'
@@ -22,7 +22,6 @@ import { BACKGROUND, log, PORTS, readState, saveState } from './shell-state'
 import { nativeWindow } from './titlebar'
 
 const NAME = 'Walnut Preview'
-const BUNDLE_ID = 'dev.openwalnut.walnut-preview'
 const LOADING = path.join(__dirname, '..', 'ui', 'loading.html')
 
 app.setName(NAME)
