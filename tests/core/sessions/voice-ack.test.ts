@@ -90,7 +90,7 @@ describe('voice ack', () => {
   })
 
   it('asks for another build of the sentence each time, one that fits where the session stands', () => {
-    const shapes = (busy: boolean) => new Set(Array.from({ length: 200 }, () => /Shape of say: (.*)/.exec(voiceAckInput({ words: 'check it', busy }))![1]))
+    const shapes = (busy: boolean) => new Set(Array.from({ length: 200 }, () => /Shape of say [^:]*: (.*)/.exec(voiceAckInput({ words: 'check it', busy }))![1]))
     for (const [busy, all] of [[false, ACK_SHAPES.start], [true, ACK_SHAPES.busy]] as const) {
       const used = shapes(busy)
       expect(used.size).toBeGreaterThan(1)
@@ -175,6 +175,12 @@ describe('voice ack', () => {
     // "I" and then "the page is slow to open, I look at it".
     expect(parseVoiceAck(JSON.stringify({ kind: 'work', say: 'I \u9875\u9762\u6253\u5f00\u6162\uff0c\u6211\u770b\u770b' })).say?.text).toMatch(/^\u9875/)
     expect(parseVoiceAck(JSON.stringify({ kind: 'work', say: 'I look at the page.' })).say?.text).toBe('I look at the page.')
+    // "let me" and then "look at the tests", read as "I look at the tests"; the others only go.
+    const say = (words: string) => parseVoiceAck(JSON.stringify({ kind: 'work', say: words })).say?.text
+    expect(say('let me \u770b\u4e00\u4e0b\u6d4b\u8bd5\u3002')).toMatch(/^\u6211\u770b\u4e00\u4e0b/)
+    for (const word of ['Okay, ', 'hm\uff0c', 'After this step, ']) expect(say(`${word}\u6211\u770b\u770b\u6d4b\u8bd5\u3002`), word).toMatch(/^\u6211\u770b\u770b/)
+    // Their own matter in English letters stays.
+    expect(say('Okta \u7684\u767b\u5f55\uff0c\u6211\u770b\u770b')).toMatch(/^Okta/)
   })
 
   it('a word taken out never hides what it claimed', () => {

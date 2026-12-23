@@ -121,7 +121,7 @@ export function voiceAckInput(ask: VoiceAckAsk, shape = shapeFor(!!ask.busy)): s
     ...(before ? [`What they heard last, for context only:\n${before}`] : []),
     ...(said.length ? [`Said lately; open and word this one differently:\n${said.map((s) => `- ${s}`).join('\n')}`] : []),
     `Where you stand: ${ask.busy ? 'busy, this comes after the step you are on' : 'starting now'}`,
-    `Shape of say: ${shape}`,
+    `Shape of say (its English words describe it, none of them is said in another language): ${shape}`,
     `They just said:\n${ask.words.trim().slice(0, MAX_WORDS_CHARS)}`,
   ].join('\n\n')
 }
@@ -179,6 +179,9 @@ export function onlyLooks(say: string): string {
   return say.replace(NEXT_DO_ZH, '$1\u770b').replace(NEXT_DO_EN, '$1 look at')
 }
 
+/** The shapes are in English, and their opening words are sometimes left before a Chinese sentence ("let me" there is its "I"). */
+const SHAPE_WORDS = /^(I|let me|let me see|okay|ok|hm+|after this step|first)(?![a-z'])[\s\uff0c,\u2026.]*(?=[\u4e00-\u9fff])/i
+
 /** The model's answer as an acknowledgement. Out of shape is a `failed` one, so a client stops counting on it. */
 export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: boolean; /** The sentence as written, when it may not be said (a claim, a promise, too long). */ refused?: string } {
   const failed = { kind: 'none' as const, say: null, failed: true }
@@ -189,8 +192,8 @@ export function parseVoiceAck(raw: string, busy = false): VoiceAck & { failed?: 
   if (row.kind === 'none') return { kind: 'none', say: null }
   if ((row.kind !== 'work' && row.kind !== 'answer') || typeof row.say !== 'string') return failed
   const kind = row.kind
-  // The shapes are in English: a word of one ("I") is sometimes left before the Chinese sentence.
-  const wrote = row.say.replace(/\s+/g, ' ').replace(/[\u2018\u2019]/g, "'").trim().replace(/^I[\s\uff0c,]+(?=[\u4e00-\u9fff])/, '')
+  const wrote = row.say.replace(/\s+/g, ' ').replace(/[\u2018\u2019]/g, "'").trim()
+    .replace(SHAPE_WORDS, (_all, word: string) => (/^let me$/i.test(word) ? '\u6211' : ''))
   const say = onlyLooks(withoutSoon(wrote))
   // As written too: a word taken out may be the one that shows an action is claimed.
   if (!say || say.length > MAX_SAY_CHARS || saysTooMuch(wrote, busy) || saysTooMuch(say, busy) || promises(say)) return { kind, say: null, ...(say ? { refused: wrote } : {}) }
