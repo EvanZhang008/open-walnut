@@ -1028,6 +1028,37 @@ for (const name of ['clear', 'clear-dark']) {
   })
 }
 
+// The page stays still (the user, 2026-12-23): with the Clear all key no clock takes a greyed card away.
+test('with Clear all on, a greyed card stays past its timer, same place and height, and leaves only at his Clear all', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const release = await holdServerFlags(request, walnutHomeOfRun, { threads_ack_stays: true })
+  try {
+    const c = CASES[0]!
+    const ids = nodes.get(c.name)!.ids
+    const rail = await openLead(page, c)
+    const [a, b] = [ids[1]!, ids[3]!]
+    await pins.get(page)!.set({ threads_ack_clear: true })
+    for (const id of [a, b]) await acknowledge(page, id)
+    await expect(rail.locator('[data-ack-stay]')).toHaveCount(2)
+    await expect(page.locator(cardSel(a)).getByTestId('thread-ack-stay-clear')).toHaveCount(1)
+    const was = await places(page)
+    const height = (await page.locator(cardSel(a)).boundingBox())!.height
+    expect(await endTimer(page), 'the list still carries one end').toBe(1)
+    await framesDrawn(page, 30)
+    await expect(rail.locator('[data-ack-stay]'), 'both stay greyed past the end').toHaveCount(2)
+    await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0)
+    const now = await places(page)
+    for (const id of Object.keys(was)) expect(now[id]!, `card ${id} did not move`).toBeCloseTo(was[id]!, 0)
+    expect((await page.locator(cardSel(a)).boundingBox())!.height, 'the greyed card keeps its height').toBeCloseTo(height, 0)
+    await page.locator(cardSel(a)).getByTestId('thread-ack-stay-clear').click()
+    for (const id of [a, b]) await expect(page.locator(cardSel(id))).toHaveCount(0)
+    expect(errors).toEqual([])
+  } finally {
+    await release(request)
+  }
+})
+
 // Clear all while a write is out (2026-12-11 review item 1, ack-stay-draw.ts clearPast): his Undo held on its way.
 test('Clear all while his Undo is on its way: that card never plays a leave and is live in place once answered; the others leave in one close', async ({ page, request }) => {
   const errors: string[] = []

@@ -212,11 +212,13 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     noteReleased(go.ids);
     setHeld((h) => ({ key: h.key, m: letPlacesGo(h.m, inside).next }));
   });
+  // The page stays still (the user, 2026-12-23): where he has the Clear all key (threads_ack_clear), a
+  // greyed card leaves only at his Clear, never at a clock; without the key the timer is its only way out.
   useEffect(() => {
-    if (m.deadline === null) return;
+    if (m.deadline === null || clearOn) return;
     const deadline = m.deadline;
     return armDeadline(deadline, (late) => letGo(deadline, late));
-  }, [m.deadline]);
+  }, [m.deadline, clearOn]);
   // His writes still on their way to the server, by card (his press, his choice, his Undo, his Reopen):
   // Clear all keeps their stays, so none leaves and comes back when the answer is in (clearPast).
   const out = useRef(new Map<string, number>());
