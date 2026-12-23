@@ -204,8 +204,8 @@ describe('readback check: a run of updates before the looking is done (class gua
     expect(r).toMatch(/after 1 in a row.*Held 1 of 2\.$/)
     expect(r.startsWith(QUIET_NOTE)).toBe(true)
     // What is finished or needs its reader comes first; the quiet line only when all it says is that work goes on.
-    expect(r.indexOf('write only that, whole')).toBeGreaterThan(0)
-    expect(r.indexOf('write only that, whole')).toBeLessThan(r.indexOf(`${OWN_WAIT_TURN_END} (that line is ${NO_ACTION_TAG})`))
+    expect(r.indexOf('write only that below it')).toBeGreaterThan(0)
+    expect(r.indexOf('write only that below it')).toBeLessThan(r.indexOf(`${OWN_WAIT_TURN_END} (that line is ${NO_ACTION_TAG})`))
     expect(s.state()).toMatch(/^i\t1$/m)
     expect(s.state()).not.toMatch(/^l\t/m)
     expect(held(s.stop(LOOKING[1]!, { active: true }))).toMatch(/Held 2 of 2\.$/)
@@ -223,11 +223,12 @@ describe('readback check: a run of updates before the looking is done (class gua
   })
 
   // split per example: each hook run costs a shell and awk start; tests/providers/readback-session.ts HOOK_RUNS_PER_TEST
-  it.each([...CORRECTIONS, ...ZH_CORRECTS])('every correction of what was told before is held as one more, and asked for the state now, with no quiet end: %s', (text) => {
+  it.each([...CORRECTIONS, ...ZH_CORRECTS])('every correction of what was told before is held as one more, and asked only for what holds now when it does not say it: %s', (text) => {
     const r = held(afterOne().stop(text))
     expect(r, text).toMatch(CORRECTS_HOLD)
-    expect(r, text).toContain('Write it once as the state now, whole and latest first')
-    expect(r, text).not.toContain(NO_ACTION_TAG)
+    expect(r, text).toContain('If it does not say plainly what holds now, write that below it in one line')
+    // The correction stays in the chat, so one that says it all ends quietly.
+    expect(r, text).toContain(NO_ACTION_TAG)
     expect(readbackHoldKind(`Stop hook feedback:\n${r}`), text).toBe('one more correction of what was told before')
   })
 

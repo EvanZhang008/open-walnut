@@ -161,6 +161,8 @@ const NOT_A_READER: Record<string, string> = {
   'reply-parts.ts hiddenLinesOf': 'gives the lines a strip took out, for the developer\'s fold: the card line belongs there',
   'reply-parts.ts replyPartsOf': 'cuts a reply where a strip took lines out, for a chat that draws them in place (experiment chat_hidden_parts): the card line is one of those runs',
   'turn-end-marker.ts turnStartsOf': 'reads rows through readTurnMarker',
+  'turn-end-marker.ts shownTurnStartsOf': 'reads rows through readTurnMarker (turnStartsOf)',
+  'turn-end-marker.ts endsInWords': 'answers yes or no, through readTurnMarker',
   'turn-end-marker.ts noActionRows': 'reads rows through readTurnMarker',
   'turn-end-marker.ts lastWordRow': 'reads row roles and kinds, never their words',
   'turn-end-marker.ts spanEndsInAnswer': 'reads row roles and tool calls, never their words',

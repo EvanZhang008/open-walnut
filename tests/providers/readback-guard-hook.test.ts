@@ -699,14 +699,14 @@ describe('readback check: a cause told with nothing read stays on the turn until
     // A look before his next message is no source for the answer to it.
     s.post('mcp__walnut__host_exec', { host: 'devbox', command: 'uptime; pgrep -fa walnut | head -8' })
     s.ask('bro...')
-    expect(s.stop(ZH_1211)?.reason).toMatch(/gives a cause \("\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765"\).*since the person's last message.*write your reply again, whole/)
+    expect(s.stop(ZH_1211)?.reason).toMatch(/gives a cause \("\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765"\).*since the person's last message.*write below your reply whether that cause holds/)
     // 17:50:34Z, the real session: one thread line. The cause was still his answer; it is asked again.
     const again = s.stop(CARD_LINE, { active: true })
     expect(again?.decision).toBe('block')
-    expect(again?.reason).toMatch(/the words "\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765" of an earlier reply.*That reply is not shown to the person.*Nothing was read at the source since.*Held 2 of 3/)
+    expect(again?.reason).toMatch(/the words "\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765" of an earlier reply.*and the person still reads it as checked.*Nothing was read at the source since.*Held 2 of 3/)
     // A read alone, with only a thread line after it, writes nothing again.
     s.post('mcp__walnut__host_get', { host: 'devbox' }, { host: { daemon: { startedAt: 1797004066572 } } })
-    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/is not that one written again: write your reply again, whole.*Held 3 of 3/)
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/does not say what you read about it: write in a line or two whether that cause holds.*Held 3 of 3/)
     expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
     // The next turn starts clean.
     s.ask('ok')
@@ -732,7 +732,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
     s.ask('why can it not connect?')
     expect(s.stop(ZH_1211)?.decision).toBe('block')
     s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
-    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/is not that one written again: write your reply again, whole.*Held 2 of 3/)
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/does not say what you read about it: write in a line or two whether that cause holds.*Held 2 of 3/)
     expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
   })
 
@@ -788,9 +788,9 @@ describe('readback check: a cause told with nothing read stays on the turn until
     // A task that works for another: asked why, it answers with a cause and read nothing.
     const s = session()
     s.ask(note('The build is red. Why?'))
-    expect(s.stop('The root cause is the expired certificate.')?.reason).toMatch(/gives a cause \("root cause is the expired certificate"\).*since the message that started this turn\. Whoever reads it takes it as checked.*write your reply again, whole/)
+    expect(s.stop('The root cause is the expired certificate.')?.reason).toMatch(/gives a cause \("root cause is the expired certificate"\).*since the message that started this turn\. Whoever reads it takes it as checked.*write below your reply whether that cause holds/)
     // It stays on the turn like one told to the person: a thread line settles nothing, a read and the reply again do.
-    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/of an earlier reply.*That reply is not shown to whoever reads this, who reads only the reply you write next.*Held 2 of 3/)
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/of an earlier reply.*and whoever reads this still reads it as checked.*Held 2 of 3/)
     s.bash('openssl x509 -enddate -noout -in /etc/ssl/site.pem')
     expect(s.stop('I read the certificate: it expired on 12-10, and the build fails at the TLS step. That is the root cause.', { active: true })).toBeNull()
     // A lead that passes a report on, with the reporter named or the cause denied, read nothing either: "the three

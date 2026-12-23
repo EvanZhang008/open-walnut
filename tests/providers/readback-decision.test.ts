@@ -71,7 +71,7 @@ describe('readback check: a decision put to the user names what was read', () =>
     const r = afterReport(card({ extra: NAMES }))
     expect(r).toMatch(HELD)
     expect(r).toContain(`${DECISION_PUTS}, and it names test.example/apps/board, board.mp4, of which this session has no read on record for the last day`)
-    expect(r).toContain(`. ${DECISION_PUTS_READ} ${DECISION_ASK}answer from what you read${DECISION_ASK_END}. Asked once.`)
+    expect(r).toContain(`. ${DECISION_PUTS_READ} ${DECISION_ASK}write below your reply what you read${DECISION_ASK_END}. Asked once.`)
     // The lead opens the page and the recording and says so: the card goes.
     expect(afterReport(card({ extra: NAMES, line: 'Checked: the page opens and lists the tickets; the recording is there.' }), open)).toBeUndefined()
     // It could not: said in a "Not checked:" line, the card goes with nothing read, and he reads that it is not checked.

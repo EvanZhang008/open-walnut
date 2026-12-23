@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, afterAll, afterEach } from 'vitest'
 import { removeReadbackRoot, session } from './readback-session.js'
-import { OLD_REPORT_HOURS, REPORT_TIME_KEYS, REPORT_LIVE_KINDS, REPORT_TIME_SLACK_SECS, PRESENT_STATE_EN, PRESENT_STATE_ZH, OLD_REPORT_ASK, OLD_REPORT_UNTIL } from '../../src/lib/readback-old-report.js'
+import { OLD_REPORT_HOURS, REPORT_TIME_KEYS, REPORT_LIVE_KINDS, REPORT_TIME_SLACK_SECS, PRESENT_STATE_EN, PRESENT_STATE_ZH, OLD_REPORT_ASK, OLD_REPORT_BELOW } from '../../src/lib/readback-old-report.js'
 import { SOURCE_LINE_KINDS, SOURCE_LINE_ASK } from '../../src/lib/readback-kinds.js'
 import { routingView } from '../../src/core/task-deliverable.js'
 import { shapeHistory } from '../../src/ops/task-history-shape.js'
@@ -93,8 +93,8 @@ describe('readback check: a source line names a task whose newest report was mad
     expect(reason).toMatch(OLD)
     expect(reason).toContain('is 6 h old.')
     expect(reason).toContain(OLD_REPORT_ASK)
-    expect(reason).toContain(OLD_REPORT_UNTIL)
-    expect(OLD_REPORT_UNTIL).toContain('the rest of your reply again')
+    expect(reason).toContain(OLD_REPORT_BELOW)
+    expect(OLD_REPORT_BELOW).toContain('write below your reply only that it is not known yet')
     expect(reason).toMatch(/Asked once\.$/)
     // Asked once: the same reply again goes, and so does one after a turn end another Stop hook sent back.
     expect(s.stop(TEXT, { active: true })).toBeNull()

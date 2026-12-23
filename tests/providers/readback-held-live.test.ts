@@ -19,7 +19,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { HELD_NOTE, QUIET_NOTE } from '../../src/providers/readback-guard-hook.js'
 import { replyLanguageStopReason } from '../../src/core/sessions/reply-language-stop.js'
-import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_READBACK } from '../../src/lib/hidden-from-chat.js'
+import { HIDDEN_FROM_CHAT_MARK, READBACK_KEPT_SINCE, SENT_BACK_FOR_READBACK } from '../../src/lib/hidden-from-chat.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
 
 const SID = '94876682-adb2-4c98-88aa-6e42d497901b'
@@ -61,6 +61,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   await endKeptWork()
   bus.clear()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {})
@@ -100,6 +101,8 @@ describe('a session says which reply the readback check held', () => {
 
   // A session started before 2026-12-23 still asks for the whole reply: its thread cards take that one alone.
   it('says when the note asked for the whole reply again', () => {
+    // From READBACK_KEPT_SINCE on such a reply stays; an older one is taken out as it was then.
+    vi.useFakeTimers({ toFake: ['Date'], now: READBACK_KEPT_SINCE + 1000 })
     const { session, held } = start('task-held-5')
     reply(session, MSG, 'The gate fails because the hinge is rusted.')
     feed(session, feedback(`${HIDDEN_FROM_CHAT_MARK} The reply you just wrote ${SENT_BACK_FOR_READBACK}, so the user does not see it. Walnut readback: your reply gives a cause.`))
