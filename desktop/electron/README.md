@@ -135,7 +135,9 @@ set of both.
   the one file its sandbox may read; 3456 without it), starts the app out of sight when nothing listens
   there, and opens a task with the app's own `open-walnut://` link.
 - **Safari** (`Contents/PlugIns/Walnut Safari Extension.appex`), by `desktop/build-safari-extension.sh`
-  as today's app has it; `package-mac.mjs` makes its pages.
+  as today's app has it; `package-mac.mjs` makes its pages. A test copy (`WALNUT_APP_BUNDLE_ID`) gets
+  none unless `WALNUT_TEST_SAFARI_EXTENSION=1`: when a copy goes while Safari is open, Safari shows a
+  dialog and opens no new page until it is closed.
 
 ## Unsent drafts of the installed app
 

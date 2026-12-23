@@ -14,6 +14,7 @@ import { startCore, type Core, type Setup, type Stopped } from '../../desktop/el
 import { ServerKeeper, type CLOCKS } from '../../desktop/electron/src/server/keeper'
 import { endedSessionProblems, exitWords, RestartPolicy, timeoutWords } from '../../desktop/electron/src/server/rules'
 import { SetupStore } from '../../desktop/electron/src/server/store'
+import { reservePort } from '../e2e/browser/fixture-port'
 
 /** What runs as the app quits. */
 const { quits, electron } = vi.hoisted(() => {
@@ -30,15 +31,14 @@ let dir = ''
 let home = ''
 let ports: number[] = []
 let keepers: ServerKeeper[] = []
+/** What the last keeper said and did: a wait that ran out names it, or a red run on another machine tells nothing. */
+let told: object | null = null
 
-const freePort = (): Promise<number> => new Promise((resolve) => {
-  const s = net.createServer().listen(0, 'localhost', () => { const { port } = s.address() as net.AddressInfo; s.close(() => resolve(port)) })
-})
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const alive = (pid: number | undefined): boolean => { try { process.kill(pid!, 0); return true } catch { return false } }
 async function until<T>(what: string, look: () => T | Promise<T>, ms = 8000): Promise<NonNullable<T>> {
   for (const end = Date.now() + ms; Date.now() < end; await wait(25)) { const v = await look(); if (v) return v as NonNullable<T> }
-  throw new Error(`not in time: ${what}`)
+  throw new Error(`not in time: ${what}; the keeper: ${JSON.stringify(told)}`)
 }
 async function servedBy(port: number): Promise<number | null> {
   try { return Number(/pid (\d+)/.exec(await (await fetch(`http://localhost:${port}/`)).text())?.[1]) } catch { return null }
@@ -77,6 +77,7 @@ interface World {
 function make(over: Partial<World> = {}, core: Partial<Core> = {}, clocks: Partial<typeof CLOCKS> = {}) {
   const world: World = { starts: [{}], holder: null, orphan: null, stale: false, replaceable: null, ...over }
   const seen = { said: [] as string[], opened: [] as number[], failed: [] as string[], events: [] as string[], stopped: [] as string[], launched: [] as number[], looks: 0 }
+  told = seen
   const store = new SetupStore(path.join(dir, 'support'))
   const setup: Setup = { walnutHome: home, walnutSourceDir: dir, runtimeDir: dir }
   const stop = async (what: string, pid: number | null): Promise<Stopped> => {
@@ -121,10 +122,11 @@ beforeEach(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-server-'))
   home = path.join(dir, 'home')
   fs.mkdirSync(home)
-  ports = [await freePort(), await freePort()]
+  ports = [await reservePort(), await reservePort()]
 })
 afterEach(async () => {
   vi.restoreAllMocks()
+  told = null
   for (const k of keepers.splice(0)) { const child = childOf(k); if (child) started.add(child); k.quit() }
   // By the handles of children this file spawned, never by a pid from anywhere else.
   const runs = (c: ChildProcess): boolean => !!c.pid && c.exitCode === null && c.signalCode === null
@@ -418,7 +420,7 @@ describe('a server of our own', () => {
   })
 
   it('refused because another owns the data folder becomes a wait for that one', async () => {
-    const elsewhere = await freePort()
+    const elsewhere = await reservePort()
     const other = await others(elsewhere)
     // The holder is seen only once ours was refused.
     let looks = 0

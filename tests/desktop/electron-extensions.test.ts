@@ -26,6 +26,14 @@ describe('the extensions of the Electron app', () => {
     expect(block!.index).toBeLessThan(finish.lastIndexOf('codesign "${OPTIONS[@]}"'))
   })
 
+  it('leave the Safari one out of a test copy: Safari shows a dialog that blocks it when a copy goes', () => {
+    const at = finish.indexOf('build-safari-extension.sh"')
+    const asked = finish.lastIndexOf('if [ "$(plutil -extract WalnutTestCopy raw -o - "$APP/Contents/Info.plist")" != true ] || [ "${WALNUT_TEST_SAFARI_EXTENSION:-}" = 1 ]; then', at)
+    expect(asked).toBeGreaterThan(0)
+    expect(finish.slice(asked, at)).not.toMatch(/^ *fi$/m)
+    expect(pack).toContain('WalnutTestCopy: !!testId')
+  })
+
   it('have what they are built from beside finish-mac.sh', () => {
     const listed = /for \(const f of (\[[^\]]*'WalnutIntents\.swift'[^\]]*\])\)/.exec(pack)?.[1]
     expect(listed).toBeTruthy()

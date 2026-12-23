@@ -32,8 +32,12 @@ fi
 if [ "$(plutil -extract replacesInstalledApp raw -o - "$HERE/flavor.json")" = true ]; then
     # Each signs what it makes; the app is signed after them, below.
     WALNUT_SIGN_IDENTITY="$ID" bash "$HERE/native/build-intents-extension.sh" "$APP"
-    WALNUT_SIGN_IDENTITY="$ID" WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SAFARI_EXTENSION_DIR="$HERE/desktop/safari-pages" \
-        bash "$HERE/desktop/build-safari-extension.sh" "$APP"
+    # A test copy goes again, and macOS then drops its extension: an open Safari shows a dialog for it, and
+    # opens no new page until someone closes that. So only a test of the extension itself asks for one.
+    if [ "$(plutil -extract WalnutTestCopy raw -o - "$APP/Contents/Info.plist")" != true ] || [ "${WALNUT_TEST_SAFARI_EXTENSION:-}" = 1 ]; then
+        WALNUT_SIGN_IDENTITY="$ID" WALNUT_SAFARI_UNIVERSAL=1 WALNUT_SAFARI_EXTENSION_DIR="$HERE/desktop/safari-pages" \
+            bash "$HERE/desktop/build-safari-extension.sh" "$APP"
+    fi
 fi
 
 # Inside out: each program and library before what holds it.
