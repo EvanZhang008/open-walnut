@@ -106,9 +106,8 @@ describe('a program\'s run that asks nothing is never the user\'s to read', () =
       }
     }
     expect(wrong).toEqual([])
-    // Words that name the user are an ask of theirs under any kind.
-    expect(deriveUserStatus(run({ report: rep({ state: 'waiting', waiting_on: 'You, to say whether to page the owner' }) }), NOW))
-      .toMatchObject({ state: 'needs', ask: 'You, to say whether to page the owner' })
+    // The "you:" prefix is an ask of theirs under any kind.
+    expect(deriveUserStatus(run({ report: rep({ state: 'waiting', waiting_on: 'You: say whether to page the owner' }) }), NOW).state).toBe('needs')
     // A regular task on NEED_ACTION keeps the old rule: any wait it names is the user's.
     expect(deriveUserStatus(run({ programRun: false, report: rep({ state: 'waiting', waiting_on: 'The next check at 21:00' }) }), NOW))
       .toMatchObject({ state: 'needs', ask: 'The next check at 21:00' })

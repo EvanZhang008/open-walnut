@@ -83,17 +83,9 @@ export function storedUserState(s: Pick<UserStatus, 'state' | 'toRead' | 'snooze
  *  `own` too, its own work that wakes it, which may park it on a trigger and reads Working. */
 export const OUTSIDE_WAIT_KINDS: ReadonlySet<WaitKind> = new Set<WaitKind>(['task', 'lead', 'machine', 'outside', 'own']);
 
-/** The words a wait on the user starts with: "you: ...", "the user to paste ...", "your call". */
-const ON_USER_RE = /^\s*(?:(?:waiting\s+)?(?:on|for)\s+)?(?:you|your|user|the user)(?:'s)?(?![\w-])/i;
-/** The kind prefix alone ("you: ...", "user: ..."): what overrides a kind that names an outside wait. */
-const ON_USER_PREFIX_RE = /^\s*(?:you|user|the user)\s*[:\uff1a]/i;
-
-/**
- * Whether wait words say the wait is on the user. Pure. `strict`: only the "you:" / "user:"
- * prefix counts, for words under a kind that names an outside wait ("outside: your PR's CI run").
- */
-export function waitWordsNameUser(words: string | null | undefined, strict = false): boolean {
-  return (strict ? ON_USER_PREFIX_RE : ON_USER_RE).test(words ?? '');
+/** Whether wait words carry the fixed prefix of a wait on the user ("you: ...", "user: ..."); no other word is read. Pure. */
+export function waitWordsNameUser(words: string | null | undefined): boolean {
+  return /^\s*(?:you|user|the user)\s*[:\uff1a]/i.test(words ?? '');
 }
 
 /** Someone other than the user is above it: its leader, or for Main and a lead their teams' side. */
@@ -105,7 +97,7 @@ export function hasAbove(input: Pick<UserStatusInput, 'hasLeader' | 'isMain' | '
  *  wait on its lead by a task with none is the user's too (they are the one above it). */
 /**
  * A waiting report that waits on the user in any phase: it names them as the kind ('you', or 'lead'
- * with no lead above), or its words name them (strictly for an outside kind). The phase rule of a
+ * with no lead above), or its words start with "you:". The phase rule of a
  * report (sessions/report-phase.ts onUser) reads it the same way. A wait on a clock, a check or
  * anything else ("next check at 21:00") is no ask of theirs.
  */
@@ -113,7 +105,7 @@ export function reportWaitsOnUser(report: StatusReport, hasLeader: boolean): boo
   if (report.state !== 'waiting' || report.kindless_ask) return false;
   const kind = report.waiting_kind;
   if (kind === 'you' || (kind === 'lead' && !hasLeader)) return true;
-  return waitWordsNameUser(report.waiting_on, !!kind && OUTSIDE_WAIT_KINDS.has(kind));
+  return waitWordsNameUser(report.waiting_on);
 }
 
 function waitIsUsers(report: StatusReport | null | undefined, hasLeader: boolean): boolean {
@@ -122,7 +114,7 @@ function waitIsUsers(report: StatusReport | null | undefined, hasLeader: boolean
   if (report.kindless_ask) return false;
   const kind = report.waiting_kind;
   if (kind === 'lead' && !hasLeader) return true;
-  if (kind && OUTSIDE_WAIT_KINDS.has(kind)) return waitWordsNameUser(report.waiting_on, true);
+  if (kind && OUTSIDE_WAIT_KINDS.has(kind)) return waitWordsNameUser(report.waiting_on);
   return true;
 }
 

@@ -204,6 +204,7 @@ describe('the gates', () => {
     expect(reportNamesOutsideWait({ state: 'waiting', waiting_kind: 'lead' }, { parent_task_id: 'l' })).toBe(true)
     expect(waitWordsNameUser('you: paste the meeting notes')).toBe(true)
     expect(waitWordsNameUser('User\uff1a a decision')).toBe(true)
-    expect(waitWordsNameUser('the user-facing deploy')).toBe(false)
+    // Only the fixed prefix is read; a sentence about the user is no ask.
+    expect(waitWordsNameUser('the user to paste the notes')).toBe(false)
   })
 })

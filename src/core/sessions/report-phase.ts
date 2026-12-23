@@ -37,7 +37,7 @@ import { log } from '../../logging/index.js';
 import type { Task, TaskPhase } from '../types.js';
 import { reportAsksUser, type StatusReport } from '../user-status.js';
 import { openOwed } from '../peers/structured-reply.js';
-import { OUTSIDE_WAIT_KINDS, outsideWaitEvidence, parksOnlyOnTrigger, reportNamesOutsideWait, waitWordsNameUser } from './outside-wait.js';
+import { outsideWaitEvidence, parksOnlyOnTrigger, reportNamesOutsideWait, waitWordsNameUser } from './outside-wait.js';
 
 /** Clock slack between the turn's end (this process) and the phase write (the same process, later). */
 const SLACK_MS = 5_000;
@@ -55,7 +55,7 @@ export function phaseForReport(
   armed: boolean | 'unknown' = false,
 ): TaskPhase | null {
   const onUser = report.state === 'needs' || (report.state === 'waiting' && (report.waiting_kind === 'you'
-    || waitWordsNameUser(report.waiting_on, !!report.waiting_kind && OUTSIDE_WAIT_KINDS.has(report.waiting_kind))));
+    || waitWordsNameUser(report.waiting_on)));
   // Needs you is only ever an individual task (2026-10-31, the user): Main or a lead whose turn asks
   // the user something keeps its question in its chat and waits on its teams; it never moves to
   // NEED_ACTION. Main's turn ends on the user's next message as a rule: nothing else moves it.

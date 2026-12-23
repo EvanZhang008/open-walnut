@@ -25,7 +25,7 @@ export function reportNamesOutsideWait(
 ): boolean {
   if (report.state !== 'waiting' || !report.waiting_kind || !OUTSIDE_WAIT_KINDS.has(report.waiting_kind)) return false;
   if (report.waiting_kind === 'lead' && !task.parent_task_id) return false;
-  return !waitWordsNameUser(report.waiting_on, true);
+  return !waitWordsNameUser(report.waiting_on);
 }
 
 /**
@@ -128,7 +128,7 @@ export async function admitSessionPark(
   const { isMainAgentTask } = await import('../org/main-stays-active.js');
   if (isMainAgentTask(task)) return { ok: true };
   const words = typeof waitingOn === 'string' ? waitingOn.trim() : '';
-  if (words && waitWordsNameUser(words)) return { ok: false, code: 'wait_on_user', message: `waiting_on names the user: that is phase=NEED_ACTION, not WAITING. ${WAIT_ON_USER_MESSAGE}` };
+  if (waitWordsNameUser(words)) return { ok: false, code: 'wait_on_user', message: `waiting_on names the user: that is phase=NEED_ACTION, not WAITING. ${WAIT_ON_USER_MESSAGE}` };
   const evidence = await outsideWaitEvidence(task, {
     ...(caller.record.taskId ? { callerTaskId: caller.record.taskId } : {}),
     ...(caller.record.taskId === task.id ? { sessionIds: [caller.record.claudeSessionId] } : {}),
