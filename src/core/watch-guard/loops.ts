@@ -12,6 +12,10 @@
  *
  * A pass that catches its own errors says each one with `loopFailed(id, err)`.
  *
+ * A clock that something else may also run, and that sets its timer anew after each run, beats inside
+ * the run (`beat.pass` in its check), never in the timer: 2026-12-23 the user's presence ran the SSH
+ * sign-in check every minute, the timer it kept moving never rang, and a check that worked read as stopped.
+ *
  * `loopFaults` says which are down. Walnut Health reads it every minute (the `watch.loop_down`
  * alarm, one per loop); the health monitor's own is read by the watch pass (sources.ts), so each of
  * the two is watched by the other. A new clock in the server either joins here or is listed with the

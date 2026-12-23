@@ -259,7 +259,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
   function arm(ms: number): void {
     if (stopped) return
     if (timer) clearTimer(timer)
-    const t = setTimer(() => { timer = null; if (beat) beat.tick(check); else void check() }, ms)
+    const t = setTimer(() => { timer = null; void check() }, ms)
     t.unref?.()
     timer = t
   }
@@ -474,11 +474,13 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
   }
 
   function check(): Promise<BatteryLevel | 'ok' | 'ac' | 'off' | null> {
-    const run = chain.then(step).catch((err) => {
-      loopFailed('battery', err)
+    const one = (): ReturnType<typeof check> => chain.then(step).catch((err) => {
+      loopFailed('battery', err, now())
       log.web.warn('battery check step failed', { error: err instanceof Error ? err.message : String(err) })
       return null
     })
+    // Every check beats, whoever asked for it: each one sets the timer anew (loops.ts).
+    const run = beat ? beat.pass(one) : one()
     chain = run
     // On power at the low level too: the power may not keep up, and that takes two readings a minute apart.
     void run.then(() => arm(episode || (prev && (!prev.onAc || prev.pct <= LOW_PCT)) ? ON_BATTERY_EVERY_MS : ON_AC_EVERY_MS))
@@ -486,7 +488,7 @@ export function createBatteryAlert(deps: BatteryAlertDeps): BatteryAlert {
   }
 
   return {
-    start: () => { beat ??= watchLoop('battery', ON_AC_EVERY_MS); if (!timer) arm(FIRST_CHECK_MS) },
+    start: () => { beat ??= watchLoop('battery', ON_AC_EVERY_MS, { now }); if (!timer) arm(FIRST_CHECK_MS) },
     check,
     episode: async () => { await loaded; await chain; return episode ? { ...episode, pushed: { ...episode.pushed }, tries: { ...episode.tries } } : null },
     holdsLetter: async (ref) => {

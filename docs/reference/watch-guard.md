@@ -47,6 +47,8 @@ for that host up to that expiry), never by what the check believes it told.
   whose input sets a time and that no kind covers.
 - A new repeating clock: an id in `WATCH_LOOPS`, `watchLoop(id, everyMs)` where it starts, `beat.tick(...)`
   for each pass, `beat.stop()` where it stops, `loopFailed(id, err)` where a pass catches its own error.
+  A clock whose run sets its timer anew and that something else may run too beats inside the run
+  (`beat.pass` in its check), never in the timer, which may never ring while the check works.
   `tests/core/watch-guard/watch-loops-guard.test.ts` fails on a `setInterval` that neither joins nor is
   listed there with the reason it tells nobody anything.
 

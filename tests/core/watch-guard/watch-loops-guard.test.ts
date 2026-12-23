@@ -96,6 +96,15 @@ describe('every clock has a heartbeat or a reason', () => {
     expect(missing).toEqual([]);
   });
 
+  it('a timer that is moved while it waits never carries the heartbeat', () => {
+    // Moved by every run, it may never ring while the runs go on (2026-12-23, the SSH sign-in check).
+    const moved = /clearTime(?:r|out)\([^\n]*\n(?:[^\n]*\n){0,3}?[^\n]*\b(?:setTimeout|setTimer)\((?:(?!\n\s*\}\n)[\s\S]){0,300}?[bB]eat\b[?!]?\.(?:tick|pass)\(/;
+    const old = 'if (timer) clearTimer(timer)\nconst t = setTimer(() => { timer = null; if (beat) beat.tick(check); else void check() }, ms)\n';
+    expect(moved.test(old)).toBe(true);
+    const wrong = all.filter(({ text }) => joins(text) && moved.test(text)).map((f) => f.file);
+    expect(wrong, 'beat inside the check itself (beat.pass), so a run started by something else counts').toEqual([]);
+  });
+
   it('the lists name only files that still have a clock and did not join', () => {
     const by = new Map(all.map((f) => [f.file, f.text]));
     const stale = (lists: Record<string, readonly string[]>, re: RegExp): string[] => listed(lists).filter((f) => !by.has(f) || !re.test(by.get(f)!) || joins(by.get(f)!));

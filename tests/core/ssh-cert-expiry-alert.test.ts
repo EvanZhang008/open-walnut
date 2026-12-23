@@ -13,6 +13,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { certSignInArgs, createCertExpiryAlert, WARN_AHEAD_MS, type CertExpiryAlertDeps } from '../../src/core/hosts/ssh-cert-expiry-alert.js'
+import { loopFaults, resetWatchLoopsForTest } from '../../src/core/watch-guard/loops.js'
 import { createHostAuthAlert } from '../../src/core/hosts/host-auth-alert.js'
 import { SSH_CERT_EXPIRY, sshCertExpiredTurn } from '../../src/core/human-inbox/walnut-letters/ssh-cert-expiry.js'
 import { sshCertificateExpiry, type RunResult } from '../../src/providers/ssh-credential-evidence.js'
@@ -555,5 +556,37 @@ describe('a letter another sender sent about this machine (one round of sign-in,
     expect((await again.episode())?.joinedLetter).toBe(true)
     await again.check()
     expect(sent).toHaveLength(1)
+  })
+})
+
+describe('its heartbeat', () => {
+  afterEach(() => resetWatchLoopsForTest())
+  const down = () => loopFaults(clock, () => 0).map((f) => `${f.id}:${f.kind}`)
+
+  it('2026-12-23: checks the user\'s presence starts each minute keep it beating, though its timer never rings', async () => {
+    const alert = createCertExpiryAlert(deps())
+    alert.start()
+    for (let i = 0; i < 45; i++) { clock += 60_000; await alert.check(); expect(down()).toEqual([]) }
+    // Nothing checks any more: that is a fault.
+    clock += 31 * 60_000
+    expect(down()).toEqual(['ssh-login-expiry:stopped'])
+    alert.stop()
+    expect(down()).toEqual([])
+  })
+
+  it('a check that hangs is seen, whoever started it', async () => {
+    const alert = createCertExpiryAlert(deps({ hosts: () => new Promise(() => {}) }))
+    alert.start()
+    for (let i = 0; i < 31; i++) { void alert.check(); clock += 60_000 }
+    expect(down()).toEqual(['ssh-login-expiry:hung'])
+    alert.stop()
+  })
+
+  it('checks that fail every time are seen', async () => {
+    const alert = createCertExpiryAlert(deps({ hosts: async () => { throw new Error('no config') } }))
+    alert.start()
+    for (let i = 0; i < 18; i++) { await alert.check(); clock += 60_000 }
+    expect(down()).toEqual(['ssh-login-expiry:failing'])
+    alert.stop()
   })
 })

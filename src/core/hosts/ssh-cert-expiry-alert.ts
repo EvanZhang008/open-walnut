@@ -190,7 +190,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   let chain: Promise<unknown> = Promise.resolve()
   const serial = <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
     const next = chain.then(fn).catch((err) => {
-      loopFailed('ssh-login-expiry', err)
+      loopFailed('ssh-login-expiry', err, now())
       log.session.warn('ssh certificate check step failed', { error: err instanceof Error ? err.message : String(err) })
       return fallback
     })
@@ -226,7 +226,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   function arm(ms: number): void {
     if (stopped) return
     if (timer) clearTimer(timer)
-    const t = setTimer(() => { timer = null; if (beat) beat.tick(check); else void check() }, ms)
+    const t = setTimer(() => { timer = null; void check() }, ms)
     t.unref?.()
     timer = t
   }
@@ -318,13 +318,16 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   }
 
   function check(): Promise<void> {
-    return serial(async () => {
+    const run = () => serial(async () => {
       try { await checkOnce() } catch (err) {
         // A step that failed (a store write, a config read) tries again soon: the clock never stops.
         arm(NEAR_EVERY_MS)
         throw err
       }
     }, undefined)
+    // The heartbeat is of every check, not of the timer: the user's presence checks once a minute and
+    // sets the timer anew each time, so while they are at the machine the timer itself never rings.
+    return beat ? beat.pass(run) : run()
   }
 
   async function checkOnce(): Promise<void> {
@@ -442,7 +445,7 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
   }
 
   return {
-    start: () => { beat ??= watchLoop('ssh-login-expiry', CHECK_EVERY_MS); arm(FIRST_CHECK_MS) },
+    start: () => { beat ??= watchLoop('ssh-login-expiry', CHECK_EVERY_MS, { now }); arm(FIRST_CHECK_MS) },
     check,
     episode: async () => { await chain; await loaded; return episode },
     holdsLetter: async (ref) => {

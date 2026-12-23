@@ -10,6 +10,7 @@
  * The battery, the clock, the letter and the push are injected: nothing here touches pmset or a phone.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { loopFaults } from '../../src/core/watch-guard/loops.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -113,6 +114,17 @@ describe('createBatteryAlert', () => {
     setTimer: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return {} },
     clearTimer: () => { const t = timers.at(-1); if (t) t.cleared = true },
     ...over,
+  })
+
+  it('a check started by something else than its timer beats too', async () => {
+    const alert = make()
+    alert.start()
+    for (let i = 0; i < 45; i++) { clock += 60_000; await alert.check() }
+    expect(loopFaults(clock, () => 0)).toEqual([])
+    clock += 60 * 60_000
+    expect(loopFaults(clock, () => 0).map((f) => f.kind)).toEqual(['stopped'])
+    alert.stop()
+    expect(loopFaults(clock, () => 0)).toEqual([])
   })
 
   it('replays 2026-12-17: 100% to 1% over 3 h 39 min sends one letter and both notifications, the last well before 1%', async () => {
