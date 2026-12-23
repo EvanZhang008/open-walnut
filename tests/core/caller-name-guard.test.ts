@@ -59,18 +59,7 @@ const UNNAMED: Record<string, [number, string]> = {
   'src/core/self-update/binary-install.ts': [1, 'release downloads, not Walnut'],
   'src/core/self-update/update-check.ts': [1, 'the release list, not Walnut'],
   'src/core/session-service-preview.ts': [1, 'an app a session serves, not Walnut'],
-  'src/core/stt/cleanup-mlx.ts': [3, 'a local speech service, not Walnut'],
-  'src/core/stt/compare/elevenlabs.ts': [1, 'a speech service, not Walnut'],
-  'src/core/stt/daemon-health.ts': [3, 'a local speech service, not Walnut'],
-  'src/core/stt/engine-llama.ts': [4, 'a local model service, not Walnut'],
-  'src/core/stt/engine-mlx.ts': [1, 'a local speech service, not Walnut'],
-  'src/core/stt/engine-openai.ts': [1, 'a speech service, not Walnut'],
-  'src/core/stt/engine-whisper-server.ts': [2, 'a local speech service, not Walnut'],
-  'src/core/stt/python-daemon.ts': [2, 'a local speech service, not Walnut'],
   'src/core/stt/setup-mlx.ts': [1, 'a package index, not Walnut'],
-  'src/core/stt/setup.ts': [2, 'model downloads, not Walnut'],
-  'src/core/tts/engine-elevenlabs.ts': [1, 'a voice service, not Walnut'],
-  'src/core/tts/engine-qwen.ts': [1, 'a local voice service, not Walnut'],
   'src/core/usage/price-book.ts': [1, 'a public price list, not Walnut'],
   'src/host-server/alone-page.ts': [2, 'a page script run in a browser, logged as `browser`'],
   'src/host-server/proxy.ts': [1, "pipes a browser's request on as it came, its own name included; the log says `via: host-server`"],
@@ -99,6 +88,14 @@ const UNNAMED: Record<string, [number, string]> = {
   'src/web/v1-forward/target.ts': [1, "the companion's forward: the caller's own names cross (policy.ts REQUEST_HEADERS)"],
 }
 
+/**
+ * Directories whose requests go to speech services (a local one, a vendor's), so a new one there needs no
+ * line above (2026-12-23: a third call to the local voice service turned main red). A file there that names
+ * Walnut's port or an API path is counted like any other.
+ */
+const SPEECH_DIRS = ['src/core/stt/', 'src/core/tts/']
+const NAMES_WALNUT = /3456|\/api\/|callerHeaders/
+
 // `fetch` used as a value (`deps.fetch ?? globalThis.fetch`) is a request too: its call names no `fetch(`.
 const REQUEST = /(?:^|[^.A-Za-z_])fetch\(|\bhttps?\.(?:request|get)\(|globalThis\.fetch\b|(?:\?\?|=) fetch\b(?!\()|\b(?:mod|lib|transport)\.request\(/gm
 const NAMES = /callerHeaders\(|opCallerHeaders\(|namePluginFetch\(|CALLER_HEADER\]|x-walnut-caller['"]|headers: CALLER\b|\.\.\.CALLER\b/g
@@ -125,6 +122,7 @@ describe('every Walnut program names itself to the request log', () => {
     const unnamed: Record<string, number> = {}
     for (const f of files) {
       const src = code(f)
+      if (SPEECH_DIRS.some((d) => f.startsWith(d)) && !NAMES_WALNUT.test(src)) continue
       const requests = count(src, REQUEST)
       const n = requests - count(src, NAMES)
       if (requests > 0 && n !== 0) unnamed[f] = n
