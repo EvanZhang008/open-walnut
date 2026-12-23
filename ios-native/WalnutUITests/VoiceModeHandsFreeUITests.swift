@@ -172,7 +172,8 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
         XCTAssertTrue(reading.waitForExistence(timeout: 60), "nothing was said while the session worked")
         XCTAssertEqual(reading.label, "Saying it heard you", "something else was said first")
         attach(app, "talk-over-acknowledged")
-        let bubbles = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "counter quotes"))
+        // A bubble is a text view; the page's title is a static text with the same words.
+        let bubbles = app.textViews.matching(NSPredicate(format: "label CONTAINS[c] %@", "counter quotes"))
         let before = bubbles.count
         XCTAssertNotNil(waitForLabel(status, containing: ["Listening"], timeout: 15),
                         "his voice did not stop the acknowledgement: \(status.label)")
