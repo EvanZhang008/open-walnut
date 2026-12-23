@@ -147,15 +147,16 @@ final class OrgThreadModelTests: XCTestCase {
 
     func testSectionsOrderNewestFirstWithWatchingBeside() throws {
         let threads = [
-            try t("old", state: "needs", updated: "2026-11-04T08:00:00Z"),
-            try t("new", state: "answered", updated: "2026-11-04T11:00:00Z"),
+            // Placed by when it last had something new, never by its last write.
+            try t("old", state: "needs", updated: "2026-11-04T11:30:00Z", extra: #","changedAt":"2026-11-04T08:00:00Z"#),
+            try t("new", state: "answered", updated: "2026-11-04T11:00:00Z", extra: #","changedAt":"2026-11-04T11:00:00Z"#),
             // Watched (by an older server's `pinned` too): in Watching AND in its own section.
             try t("pin", state: "working", updated: "2026-11-04T07:00:00Z", extra: #","pinned":{"at":"2026-11-04T07:30:00Z"}"#),
-            try t("eye", state: "answered", updated: "2026-11-04T10:00:00Z", extra: #","watched":{"at":"2026-11-04T07:00:00Z","by":"human"}"#),
+            try t("eye", state: "answered", updated: "2026-11-04T10:00:00Z", extra: #","changedAt":"2026-11-04T10:00:00Z","watched":{"at":"2026-11-04T07:00:00Z","by":"human"}"#),
             try t("busy", state: "working"),
             try t("zz", state: "needs", extra: #","snoozed":{"until":"2026-11-06T09:00:00Z","at":"2026-11-04T11:00:00Z"}"#),
             try t("done", state: "answered", extra: #","closed":{"how":"acked","at":"2026-11-04T11:00:00Z","by":"human"}"#),
-            // Closed earlier but its last message is the newest: a closed row reads its close time.
+            // Closed earlier, but his last message on it is the newest: it leads, and its row reads its close time.
             try t("done2", state: "answered", messages: #"[{"id":"m9","at":"2026-11-04T11:30:00Z","text":"x","via":"chat"}]"#,
                   extra: #","closed":{"how":"acked","at":"2026-11-04T10:00:00Z","by":"human"}"#),
         ]
@@ -164,7 +165,7 @@ final class OrgThreadModelTests: XCTestCase {
         XCTAssertEqual(s.open.map(\.id), ["new", "eye", "old"])
         XCTAssertEqual(s.snoozed.map(\.id), ["zz"])
         XCTAssertEqual(Set(s.working.map(\.id)), ["busy", "pin"])
-        XCTAssertEqual(s.closed.map(\.id), ["done", "done2"])
+        XCTAssertEqual(s.closed.map(\.id), ["done2", "done"])
         XCTAssertEqual(OrgThreadModel.shownAt(threads[7]), "2026-11-04T10:00:00Z")
         XCTAssertEqual(OrgThreadModel.shownAt(threads[1]), "2026-11-04T11:00:00Z")
     }

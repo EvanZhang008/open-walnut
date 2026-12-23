@@ -82,7 +82,9 @@ final class ThreadIdLinkUITests: XCTestCase {
         link.tap()
         let card = app.descendants(matching: .any)["org.thread.\(Self.known)"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the tap did not show the thread's card")
-        XCTAssertTrue(app.descendants(matching: .any)["org.node.page"].firstMatch.waitForExistence(timeout: 20), "the card is not on its task's page")
+        // A plain task's Threads are on its session's page, under the task's name (a lead's have a page of their own).
+        let title = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "session.title", "Plan the vegetable garden")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 20), "the card is not on its task's page")
         shot(app, "2-the-card")
     }
 
