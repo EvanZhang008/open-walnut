@@ -155,10 +155,6 @@
   font-size: var(--font-size-xs);
 }
 
-/* A row that can be on (a thread's "+ Task"): its check at the right, its room kept while off. */
-.adopt-worker-row.has-check { position: relative; padding-right: 28px; }
-.adopt-worker-row-check { position: absolute; top: 7px; right: 8px; color: var(--accent-text); }
-
 .adopt-worker-more {
   padding: 6px;
   color: var(--fg-muted);

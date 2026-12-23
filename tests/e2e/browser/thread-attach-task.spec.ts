@@ -189,7 +189,7 @@ for (const [id, name, open] of [
     let same = 0
     await expect.poll(async () => { const last = String(at0); at0 = await box(picker); return (same = String(at0) === last ? same + 1 : 0) }, { intervals: [200] }).toBeGreaterThan(1)
     await row.click()
-    await expect(row).toHaveAttribute('data-picked', 'true')
+    await expect(row).toHaveAttribute('aria-pressed', 'true')
     await expect(chip()).toHaveText(TASK)
     await expect.poll(async () => (await stored(request, id)).tasks).toEqual([ids.task])
     await shot(page, `${name}-2-attached`)
@@ -211,7 +211,7 @@ for (const [id, name, open] of [
     // The task whose thread it is is never offered.
     await expect(picker.locator(`[data-task-id="${nodeOf(id)}"]`)).toHaveCount(0)
     await row.click()
-    await expect(row).not.toHaveAttribute('data-picked', 'true')
+    await expect(row).not.toHaveAttribute('aria-pressed', 'true')
     await expect(chip()).toHaveCount(0)
     await expect.poll(async () => (await stored(request, id)).tasks ?? []).toEqual([])
     expect(await untouched(request, id)).toEqual(was)

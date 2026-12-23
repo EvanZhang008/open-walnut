@@ -11,7 +11,6 @@ import { adoptCandidates, adoptPicks, resolveParent, type TaskPicks } from './ad
 import '@/styles/subtask-pill.css';
 import '@/styles/pick-and-nav.css';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
-import { ICON_CHECK } from '@/components/common/Icons';
 import { MicInput } from '@/components/common/BoxMic';
 
 /** Rows drawn at once; the filter narrows a longer list (the store can hold thousands). */
@@ -112,7 +111,7 @@ export function TaskPickFlyout({ open, anchorRef, anchorPoint, align, onClose, t
   rowHint: (t: Task) => string;
   /** A word after the row's project. */
   rowNote?: (t: Task) => string;
-  /** The rows already picked, each with a check: a press takes one off. None given: no row has one. */
+  /** The rows already picked, each in the picked colour: a press takes one off. None given: a press picks and closes. */
   picked?: ReadonlySet<string>;
   /** What went wrong with a pick, over the rows (it carries its own alert role). */
   error: ReactNode;
@@ -184,9 +183,9 @@ export function TaskPickFlyout({ open, anchorRef, anchorPoint, align, onClose, t
             <li key={t.id} role="option" aria-selected={picked ? !!on : i === active}>
               <button
                 type="button"
-                className={`adopt-worker-row wn-pick-row${picked ? ' has-check' : ''}`}
+                className="adopt-worker-row wn-pick-row"
+                aria-pressed={picked ? !!on : undefined}
                 data-active={i === active ? 'true' : undefined}
-                data-picked={on ? 'true' : undefined}
                 data-testid={`${testId}-row`}
                 data-peek-row="" data-task-id={t.id}
                 title={rowHint(t)}
@@ -198,7 +197,6 @@ export function TaskPickFlyout({ open, anchorRef, anchorPoint, align, onClose, t
                   {projectDisplayName(t.project)}
                   {note ? ` · ${note}` : ''}
                 </span>
-                {on && <span className="adopt-worker-row-check" aria-hidden="true">{ICON_CHECK}</span>}
               </button>
             </li>
           );
