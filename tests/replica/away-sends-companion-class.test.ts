@@ -107,11 +107,11 @@ const REPLIES_NOT_HERE: Record<string, Outcome> = {
   'why': { via: 'companion', how: 'an asker stopped on this host is started with the answer (STOPPED_HERE_HELD names each reason it is not); the asker runs on another host: relayed through the companion by the daemon (follower-peer-relay-v1, followerRelayReply), settled here once; held for the Mac only when it cannot be relayed (not_relayed)' },
 }
 
-/** The routeSend needsPrimary() reasons, as written. */
+/** The routeSend needsPrimary() reasons, by code (core/leader/not-taken-why.ts). */
 const ROUTE_SEND_NEEDS_PRIMARY: Record<string, Outcome> = {
-  '\'Answering a request this host does not hold\'': { via: 'held', why: 'an answer is relayed by the host that holds the request (followerRelayReply, opReply); one that reaches here was held by no host, and the host holds the call for the Mac' },
-  '`A message with ${forPrimary.join(\', \')}`': { via: 'held', why: 'a field the plain note would drop (SEND_FIELDS_FOR_PRIMARY, when its value changes the message; a quiet wake:false note too): held whole for the Mac, never delivered without it' },
-  '`"${to}" has no running session; starting one`': { via: 'held', why: 'this box runs no sessions: a send to a task with nothing running waits for the Mac to start one' },
+  '\'answer_not_held\'': { via: 'held', why: 'an answer is relayed by the host that holds the request (followerRelayReply, opReply); one that reaches here was held by no host, and the host holds the call for the Mac' },
+  '\'primary_fields\'': { via: 'held', why: 'a field the plain note would drop (SEND_FIELDS_FOR_PRIMARY, when its value changes the message; a quiet wake:false note too): held whole for the Mac, never delivered without it' },
+  '\'no_running_session\'': { via: 'held', why: 'this box runs no sessions: a send to a task with nothing running waits for the Mac to start one' },
 }
 
 /** task_send inputs the plain peer note goes without, and why that is right. */

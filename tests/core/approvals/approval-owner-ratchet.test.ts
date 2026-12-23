@@ -647,7 +647,8 @@ describe('every approvals op is the gateway\'s by the same rule', () => {
         const g = gateway(without)
         const r = await g.answer(g.frame(op, { id: MAC_ID, token: 't' }))
         expect(r.errorCode, `${op} ${JSON.stringify(without)}`).toBe('hub_unreachable')
-        expect(r.detail).toBeUndefined()
+        // Why it was not taken, for the logs (not-taken-why.ts), and no word of asking again.
+        expect(r.detail).toEqual({ why: 'led_ask' })
         expect(g.ran).toEqual([])
       }
       const bare = gateway()
@@ -668,7 +669,7 @@ describe('every approvals op is the gateway\'s by the same rule', () => {
         expect(kept.ran.map((x) => x.name)).toEqual([op])
         const mac = await kept.answer(kept.frame(op, { id: MAC_ID, token: 't' }))
         expect(mac.errorCode, op).toBe('hub_unreachable')
-        expect(mac.detail).toBeUndefined()
+        expect(mac.detail).toEqual({ why: leads ? 'led_ask' : 'not_leading' })
         expect(kept.ran).toHaveLength(1)
       }
     }

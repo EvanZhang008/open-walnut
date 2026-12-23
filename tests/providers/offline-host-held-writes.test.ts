@@ -129,7 +129,7 @@ describe('the held write path stays wired end to end', () => {
     const src = read('src/providers/daemon-standalone.ts')
     expect(src).toMatch(/offlineHost\.holdWrite\(home, callerSid, capability, payload\)/)
     // Its last answer and the companion's both go through it.
-    expect(src).toMatch(/heldOr\(r as GatewayResponse\)/)
+    expect(src).toMatch(/heldOr\(r as GatewayResponse, true\)/)
     expect(src).toMatch(/forwardToBackup\(home, capability, callerSid, payload, \(b\) => \{ if \(unreachable\(b\) && waitHere\(\)\) return; heldOr\(b\)/)
   })
 })

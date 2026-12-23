@@ -101,6 +101,26 @@ export function saysAskAgain(r: { ok: boolean; error?: { code: string; detail?: 
  */
 export type HoldAbout = 'kept_local' | 'nobody_leads'
 
+/** Why the companion took nothing of a call, for the daemon's own log line (takenNotOf). */
+export interface TakenNot { takenNot: string; takenNotFields?: string[] }
+
+/**
+ * The companion's reason for taking nothing (`detail.why`, core/leader/not-taken-why.ts), as a log
+ * line may carry it: codes and argument names alone, so any other text is left out. An older
+ * companion gives none, and the line says that (`not_said`). A call its API refused for want of the
+ * Mac says so by the API's own code (`api_needs_leader`).
+ */
+export function takenNotOf(r: { error?: { code?: string; detail?: unknown; api?: unknown } }): TakenNot {
+  const detail = r.error?.detail && typeof r.error.detail === 'object' ? r.error.detail as { why?: unknown; fields?: unknown } : {}
+  const isCode = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z_]{1,39}$/.test(v)
+  const fields = Array.isArray(detail.fields) ? detail.fields.filter(isCode).slice(0, 20) : []
+  const api = r.error?.api && typeof r.error.api === 'object' ? (r.error.api as { code?: unknown }).code : undefined
+  return {
+    takenNot: isCode(detail.why) ? detail.why : api === 'needs_leader' ? 'api_needs_leader' : 'not_said',
+    ...(fields.length ? { takenNotFields: fields } : {}),
+  }
+}
+
 /** The options of offlineHost.holdWrite for a hold asked `about` (both daemon twins pass these); none: nothing took it. */
 export function holdOptionsOf(about?: HoldAbout): { when: HoldAbout | 'nothing_took' } {
   return { when: about ?? 'nothing_took' }
@@ -446,9 +466,10 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
    */
   function askElsewhere(relayId: number, e: Pending, refused: FollowerGatewayResponse): void {
     const op = typeof e.call.payload.name === 'string' ? e.call.payload.name : undefined
-    const stand = (why: 'not_taken' | 'no_link' | 'no_time') => {
-      if (holdFor(relayId, e, undefined, why)) return
-      deps.log('info', 'gateway: this host\'s Walnut server\'s refusal stands', { relayId, op, why })
+    const stand = (why: 'not_taken' | 'no_link' | 'no_time', said?: FollowerGatewayResponse) => {
+      const cause = said ? takenNotOf(said) : undefined
+      if (holdFor(relayId, e, undefined, why, cause)) return
+      deps.log('info', 'gateway: this host\'s Walnut server\'s refusal stands', { relayId, op, why, ...cause })
       e.respond(refused)
     }
     // The companion gets what is left of the call's deadline, never a whole hub wait of its own on
@@ -460,7 +481,7 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     // "Ask again" for a wait is the companion's own word to the caller, passed as it is: never
     // read as "took nothing", so never this host's refusal in its place and never the hold.
     const askAgain = (r: FollowerGatewayResponse) => op === 'approval_wait' && saysAskAgain(r)
-    const sent = deps.relayElsewhere?.(e.call, (r) => (!askAgain(r) && notTaken(r) ? stand('not_taken') : e.respond(r)), timeoutMs) === true
+    const sent = deps.relayElsewhere?.(e.call, (r) => (!askAgain(r) && notTaken(r) ? stand('not_taken', r) : e.respond(r)), timeoutMs) === true
     if (sent) deps.log('info', 'gateway: this host\'s Walnut server needs a leader for the call; asked of the cloud companion, which leads', { relayId, op, timeoutMs })
     else stand('no_link')
   }
@@ -470,11 +491,11 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
    * a hold that failed (a full journal, a brake: logged as what it was). False: it is no call the
    * daemon holds, and the caller still waits for its answer.
    */
-  function holdFor(relayId: number, e: Pending, about?: HoldAbout, why?: string): boolean {
+  function holdFor(relayId: number, e: Pending, about?: HoldAbout, why?: string, cause?: TakenNot): boolean {
     const held = deps.holdForLeader?.(e.call, about) ?? null
     if (!held) return false
     const op = typeof e.call.payload.name === 'string' ? e.call.payload.name : undefined
-    const at = { relayId, op, ...(why ? { why } : {}), ...(about ? { about } : {}) }
+    const at = { relayId, op, ...(why ? { why } : {}), ...cause, ...(about ? { about } : {}) }
     if (held.ok) deps.log('info', 'gateway: a call nobody leading takes now is held for the Mac', at)
     else deps.log('warn', 'gateway: a call nobody leading takes now could not be held for the Mac', { ...at, code: held.error?.code })
     e.respond(held)

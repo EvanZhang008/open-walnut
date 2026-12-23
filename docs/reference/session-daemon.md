@@ -705,6 +705,10 @@ its asker reads one, whether it runs, is started, or came up meanwhile; a person
 being started waits for that one start. Every reason a stopped session is held after all is listed
 with why in `tests/replica/away-sends-companion-class.test.ts` (`STOPPED_HERE_HELD`, `NOT_STARTED_WHEN`).
 
+**Why the companion took nothing of a call is a code** (`src/core/leader/not-taken-why.ts`), in its
+answer's `detail.why`, on its own "answered a host" line, and as `takenNot` on the host's "held for the
+Mac" and "refusal stands" lines (`not_said`: an older companion). Codes and argument names only.
+
 **A close made while the Mac is away calls off its kept start and carries its report** (2026-12-16:
 four tasks made and closed through the companion were started when the Mac came back, and their
 closes' reports never reached it). A close on the companion (a complete, a batch, a PATCH of the phase

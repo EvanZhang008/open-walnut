@@ -77,7 +77,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { memoryLiveLimit } from '../lib/memory-live-limit.js'
-import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, takenNotOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
@@ -4992,7 +4992,15 @@ function sendGatewayRequest(
     // message or a memory write is held here for the server, and the caller hears "queued"
     // (offline-host-core.ts holdWrite). Any other answer goes back as it is.
     const unreachable = (r: GatewayResponse) => !r.ok && r.error.code === 'hub_unreachable' && !target
-    const heldOr = (r: GatewayResponse) => respond(unreachable(r) ? (offlineHost.holdWrite(home, callerSid, capability, payload) as GatewayResponse | null) ?? r : r)
+    // `own`: this host's own answer, the companion not asked; else the companion's, whose reason the line says.
+    const heldOr = (r: GatewayResponse, own = false) => {
+      const held = unreachable(r) ? offlineHost.holdWrite(home, callerSid, capability, payload) as GatewayResponse | null : null
+      if (!own && unreachable(r)) {
+        const at = { op: payload.name, callerSid, why: 'not_taken', ...takenNotOf(r as FollowerGatewayResponse) }
+        logMsg('info', held?.ok ? 'gateway: a call nobody leading takes now is held for the Mac' : 'gateway: the cloud companion took nothing of a call this host does not hold', at)
+      }
+      respond(held ?? r)
+    }
     noteOwn()
     void offlineHost.handle(home, callerSid, capability, payload).then((r) => {
       // What this host cannot answer itself goes to the companion while it
@@ -5011,7 +5019,7 @@ function sendGatewayRequest(
         && forwardToBackup(home, capability, callerSid, payload, (b) => { if (unreachable(b) && waitHere()) return; heldOr(b) })) return
       // Not this host's to answer, and no server now: wait for one while the call has time.
       if (unreachable(r as GatewayResponse) && waitHere()) return
-      heldOr(r as GatewayResponse)
+      heldOr(r as GatewayResponse, true)
     })
     return
   }

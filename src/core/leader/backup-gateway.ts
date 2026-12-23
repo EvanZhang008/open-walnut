@@ -28,7 +28,7 @@
  *     this box's own store while it leads the asking host, and waited on, spent and withdrawn here;
  *   - a task's watch and a node's Brief (task_watch, brief_write: companion-field-calls.ts), on this
  *     box's copy, while the primary said it merges them (offline-merge/companion-task-fields.ts).
- * Everything else needs the primary and says so.
+ * Everything else needs the primary and says so, with a code for why (not-taken-why.ts).
  */
 
 import { log } from '../../logging/index.js'
@@ -45,6 +45,7 @@ import { closesOfCall } from '../../ops/close-call.js'
 import { askAgainRefusal, isLedAskOp, ledAskNotTaken, ownsLedAskCall, planLedAsk, type LedAskDeps } from './led-asks-gateway.js'
 import { COMPANION_FIELD_OPS } from '../offline-merge/companion-task-fields.js'
 import { planCompanionFieldCall } from './companion-field-calls.js'
+import { notTakenForLog, type NotTakenWhy } from './not-taken-why.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -215,11 +216,18 @@ export function bridgeAliasOf(host: string): string {
   return !host || host === 'local' ? '__local__' : host
 }
 
-function needsPrimary(what: string): Outcome {
-  return {
-    ok: false, code: 'hub_unreachable',
-    message: `${what} needs the Walnut server, which is away. The cloud companion leads meanwhile and answers: messages to sessions on other hosts, ${LEADER_OPS.join(', ')}.`,
-  }
+/** Nothing of the call was taken (`hub_unreachable`), and the listed code for why. */
+function notTaken(why: NotTakenWhy, message: string, fields?: readonly string[]): Outcome {
+  return { ok: false, code: 'hub_unreachable', message, detail: { why, ...(fields ? { fields: [...fields] } : {}) } }
+}
+
+/** `fields`: the names of the arguments that need the primary, never a value. */
+function needsPrimary(why: NotTakenWhy, what: string, fields?: readonly string[]): Outcome {
+  return notTaken(
+    why,
+    `${what} needs the Walnut server, which is away. The cloud companion leads meanwhile and answers: messages to sessions on other hosts, ${LEADER_OPS.join(', ')}.`,
+    fields,
+  )
 }
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -231,7 +239,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   function leadOf(host: string, frame: GatewayRequestFrame): { walnutId: string; epoch: number } | Outcome {
     const lead = deps.leader.leadFor(host)
     if (!lead || lead.walnutId !== frame.walnutId || lead.epoch !== frame.epoch) {
-      return { ok: false, code: 'hub_unreachable', message: 'the cloud companion does not lead this host right now; retry in a minute' }
+      return notTaken('not_leading', 'the cloud companion does not lead this host right now; retry in a minute')
     }
     return lead
   }
@@ -239,14 +247,14 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   async function deliver(targetAlias: string, delivery: Record<string, unknown>): Promise<Outcome> {
     const lead = deps.leader.leadFor(targetAlias)
     if (!lead) {
-      return { ok: false, code: 'hub_unreachable', message: `the host ${targetAlias === '__local__' ? 'of the Walnut server' : targetAlias} is not reachable while the Walnut server is away` }
+      return notTaken('target_host_unreachable', `the host ${targetAlias === '__local__' ? 'of the Walnut server' : targetAlias} is not reachable while the Walnut server is away`)
     }
     // A session its host judges takes its messages through that host, never leader.deliver behind it
     // (session-channel/host-judged-direct.ts): the sender is told to retry, nothing is lost.
     const toSid = typeof delivery.to === 'string' ? delivery.to : typeof delivery.toSid === 'string' ? delivery.toSid : ''
     const { directToDaemonAllowed } = await import('../session-channel/host-judged-direct.js')
     if (toSid && !(await directToDaemonAllowed(toSid, 'leader.deliver'))) {
-      return { ok: false, code: 'hub_unreachable', message: 'that session is run by its own host, which is not reachable through the cloud companion right now; retry in a minute' }
+      return notTaken('target_host_judged', 'that session is run by its own host, which is not reachable through the cloud companion right now; retry in a minute')
     }
     let reply: Record<string, unknown>
     try {
@@ -258,20 +266,23 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
         log.leader.warn('backup leader: a delivery got no answer; it may have been written', { host: targetAlias, error: err.message })
         return { ok: false, code: 'hub_timeout', message: deliverMayHaveRunWords(targetAlias) }
       }
-      return { ok: false, code: 'hub_unreachable', message: `could not reach ${targetAlias}: ${err instanceof Error ? err.message : String(err)}` }
+      return notTaken('target_host_unreachable', `could not reach ${targetAlias}: ${err instanceof Error ? err.message : String(err)}`)
     }
     if (reply.ok === true) return { ok: true, result: asRecord(reply.result) }
     const kind = String(reply.errorKind ?? 'internal')
-    if (kind === 'stale_epoch' || kind === 'not_leader') deps.leader.lostHost(targetAlias, kind)
-    return { ok: false, code: kind === 'stale_epoch' || kind === 'not_leader' ? 'hub_unreachable' : kind, message: String(reply.error ?? 'delivery refused'), ...(reply.detail !== undefined ? { detail: reply.detail } : {}) }
+    if (kind === 'stale_epoch' || kind === 'not_leader') {
+      deps.leader.lostHost(targetAlias, kind)
+      return notTaken('target_lead_lost', String(reply.error ?? 'delivery refused'))
+    }
+    return { ok: false, code: kind, message: String(reply.error ?? 'delivery refused'), ...(reply.detail !== undefined ? { detail: reply.detail } : {}) }
   }
 
   /** task_send from a session on `host` to a session that does not run there. */
   async function routeSend(host: string, frame: GatewayRequestFrame, args: Record<string, unknown>): Promise<Outcome> {
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
-    if (args.in_reply_to !== undefined) return needsPrimary('Answering a request this host does not hold')
+    if (args.in_reply_to !== undefined) return needsPrimary('answer_not_held', 'Answering a request this host does not hold')
     const forPrimary = sendFieldsForPrimary(args)
-    if (forPrimary.length) return needsPrimary(`A message with ${forPrimary.join(', ')}`)
+    if (forPrimary.length) return needsPrimary('primary_fields', `A message with ${forPrimary.join(', ')}`, forPrimary)
     const to = typeof args.to === 'string' ? args.to.trim() : ''
     const text = typeof args.text === 'string' ? args.text.trim() : ''
     if (!to) return { ok: false, code: 'bad_request', message: '`to` is required (or pass in_reply_to)' }
@@ -299,7 +310,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       .sort((a, b) => (b.last_active_at ?? '').localeCompare(a.last_active_at ?? ''))
     // As the server picks (session-send-core.ts): the task's current session, else the newest.
     const target = live.find((s) => s.id === current) ?? live[0]
-    if (!target) return needsPrimary(`"${to}" has no running session; starting one`)
+    if (!target) return needsPrimary('no_running_session', `"${to}" has no running session; starting one`)
     if (target.id === callerSid) return { ok: false, code: 'self_send', message: 'target resolves to the calling session itself' }
     const caller = asRecord(frame.caller)
     const alias = bridgeAliasOf(target.host)
@@ -351,7 +362,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   async function startWhileAway(host: string, frame: GatewayRequestFrame, args: Record<string, unknown>): Promise<Outcome> {
     const ref = typeof args.id === 'string' ? args.id.trim() : ''
     const task = ref ? await deps.findTask(ref) : null
-    if (!task || 'ambiguous' in task || !deps.madeWhileAway || !(await deps.madeWhileAway(task.id))) return needsPrimary('"task_start"')
+    if (!task || 'ambiguous' in task || !deps.madeWhileAway || !(await deps.madeWhileAway(task.id))) return needsPrimary('start', '"task_start"')
     // A session's start is kept for the primary, which starts it when it is back (2026-12-03: a
     // caller told to start it then never did): accepted, not started, and not to be started again.
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
@@ -396,7 +407,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
         if (!found || !('id' in found) || found.id !== own) continue
       }
       log.leader.info('backup leader: a session\'s close of its own task is not taken; its host did not hold it', { op: name, callerSid, taskId: own })
-      return { ok: false, code: 'hub_unreachable', message: ownCloseNotTakenWords(name, own) }
+      return notTaken('own_close', ownCloseNotTakenWords(name, own))
     }
     return null
   }
@@ -427,10 +438,10 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
         ...(typeof payload.fromSessionId === 'string' ? { fromSessionId: payload.fromSessionId } : {}),
       })
     }
-    if (frame.capability !== 'tools.call') return needsPrimary(`"${String(frame.capability)}"`)
+    if (frame.capability !== 'tools.call') return needsPrimary('capability', `"${String(frame.capability)}"`)
     const name = typeof payload.name === 'string' ? payload.name : ''
     let args = asRecord(payload.args)
-    if (typeof payload.argsFile === 'string') return needsPrimary('A call whose arguments ride in a file')
+    if (typeof payload.argsFile === 'string') return needsPrimary('args_in_file', 'A call whose arguments ride in a file')
     if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args)
     if (name === 'task_start') return startWhileAway(host, frame, args)
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
@@ -447,13 +458,13 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       if (!plan.take) {
         if (plan.why !== 'off') log.leader.info('backup leader: an approvals call is not taken here', { host, op: ledAsk, why: plan.why })
         // A wait on an ask the Mac keeps: its command is told to ask the step again, of this box (led-asks-gateway.ts).
-        return plan.askAgain ? askAgainRefusal() : needsPrimary(`"${name}"`)
+        return plan.askAgain ? askAgainRefusal() : needsPrimary('led_ask', `"${name}"`)
       }
       ledProof = plan.callerProof
-    } else if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary(name ? `"${name}"` : 'That call')
+    } else if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary('op', name ? `"${name}"` : 'That call')
     if (name in COMPANION_FIELD_OPS) {
       const planned = await planCompanionFieldCall(deps, name, args, frame)
-      if ('notTaken' in planned) return needsPrimary(planned.notTaken)
+      if ('notTaken' in planned) return needsPrimary('companion_field', planned.notTaken)
       args = planned.args
     }
     if (frame.holdsOwnCloses === true) {
@@ -477,7 +488,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     // primary. A refusal the primary would give too (his no) stays the answer (led-asks-gateway.ts).
     if (ledAsk && ledAskNotTaken(ledAsk, r)) {
       log.leader.info('backup leader: an approval request was not made here', { host, status: r.status, code: r.code })
-      return needsPrimary(`"${name}"`)
+      return needsPrimary('led_ask', `"${name}"`)
     }
     // Its own call went out and got no answer: the caller hears the answer was lost, and names
     // the call. A refused connection ran nothing and stays `internal`.
@@ -506,7 +517,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     }
     log.leader.info('backup leader: answered a host', {
       host, relayId, capability: String(frame.capability ?? ''), op: String(asRecord(frame.payload).name ?? ''),
-      ok: out.ok, code: out.ok ? undefined : out.code,
+      ok: out.ok, code: out.ok ? undefined : out.code, ...(out.ok ? {} : { api: out.api?.code, ...notTakenForLog(out.detail) }),
     })
     const params = out.ok
       ? { relayId, result: out.result }

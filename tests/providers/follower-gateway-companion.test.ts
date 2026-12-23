@@ -7,7 +7,7 @@
  * 770 "daemon offline answer used" in a night, host_exec and host_exec_read most of them.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { type FollowerGatewayResponse } from '../../src/providers/follower-gateway-core.js'
+import { takenNotOf, type FollowerGatewayResponse } from '../../src/providers/follower-gateway-core.js'
 import { GATEWAY_MIN_RELAY_MS } from '../../src/providers/gateway-core.js'
 import { HOST_ACTS_OPS, HOST_ACTS_WHY, hostActsWords } from '../../src/providers/away-host-answers-core.js'
 import { call, setup } from '../helpers/follower-gateway-harness.js'
@@ -228,5 +228,39 @@ describe('follower gateway: a final refusal while the companion leads', () => {
     expect(s.relayed).toEqual([])
     // The daemon's hold decides by the op (offlineHost.holdWrite): host_load is none it holds.
     expect(s.holds.map((c) => c.payload.name)).toEqual(['host_load'])
+  })
+})
+
+describe('follower gateway: the line about a call the companion took nothing of says the companion\'s reason', () => {
+  const took = (error: Record<string, unknown>): FollowerGatewayResponse => ({ ok: false, error: { code: 'hub_unreachable', message: '"Fix the tray count" needs the Walnut server', ...error } as never })
+  const line = (s: ReturnType<typeof setup>, msg: string) => s.logs.find((l) => l.msg === msg)?.data
+  const STANDS = 'gateway: this host\'s Walnut server\'s refusal stands'
+  const HELD = 'gateway: a call nobody leading takes now is held for the Mac'
+
+  it('its code and field names, on the refusal and on the hold', () => {
+    const { s } = refusedWhileCompanionLeads()
+    s.relayed[0]!.answer(took({ detail: { why: 'op' } }))
+    expect(line(s, STANDS)).toEqual({ relayId: 101, op: 'host_load', why: 'not_taken', takenNot: 'op' })
+    const held = refusedWhileCompanionLeads({ payload: { name: 'task_send', args: { to: 't9', text: 'x', evidence: 'the run log' } } })
+    held.s.state.held = { ok: true, result: { held: true } }
+    held.s.relayed[0]!.answer(took({ detail: { why: 'primary_fields', fields: ['evidence', 'score'] } }))
+    expect(line(held.s, HELD)).toEqual({ relayId: 101, op: 'task_send', why: 'not_taken', takenNot: 'primary_fields', takenNotFields: ['evidence', 'score'] })
+  })
+
+  it('an older companion says none: the line says that, and nothing else is made up', () => {
+    const { s } = refusedWhileCompanionLeads()
+    s.relayed[0]!.answer(took({}))
+    expect(line(s, STANDS)).toEqual({ relayId: 101, op: 'host_load', why: 'not_taken', takenNot: 'not_said' })
+    // Not asked at all: no reason of the companion's to give.
+    const none = refusedWhileCompanionLeads(relayable, false)
+    expect(line(none.s, STANDS)).toEqual({ relayId: 101, op: 'host_load', why: 'no_link' })
+  })
+
+  it('its API\'s own needs_leader is named; words are never logged, wherever they stand', () => {
+    expect(takenNotOf(took({ code: 'internal', api: { status: 503, code: 'needs_leader' } }))).toEqual({ takenNot: 'api_needs_leader' })
+    expect(takenNotOf(took({ detail: { why: 'Fix the tray count', fields: ['evidence', 'the run log', 7] } }))).toEqual({ takenNot: 'not_said', takenNotFields: ['evidence'] })
+    const { s } = refusedWhileCompanionLeads()
+    s.relayed[0]!.answer(took({ detail: { why: 'Fix the tray count' } }))
+    expect(JSON.stringify(s.logs)).not.toContain('tray count')
   })
 })
