@@ -118,6 +118,8 @@ export interface OrgThread {
   mergedInto?: { id: string; title: string; at: string; by: string; task?: string; taskTitle?: string };
   /** His chat message opened it for now (experiment threads_one_matter, core/org/thread-for-now.ts): the turn that answers it has not placed it yet. */
   forNow?: string;
+  /** Walnut holds it as chat while its turn runs (core/org/thread-chat-first.ts): no thread took his words yet. */
+  chatOnly?: string;
   /** He reacted to the answers through this message, as the node judged it. */
   known?: { through: string; by: string; at: string };
   reactedAt?: string;

@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
 import { keepsThreads, threadsOnlyFor } from '../../src/core/org/keeps-threads.js'
 import { threadsModeOf } from '../../web/src/components/sessions/session-threads-model.js'
-import { dropOnlySend, filedUnder, noteOnlySend, onlySendsForTest, sendIsOver, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
+import { dropOnlySend, filedUnder, noteOnlySend, onlySendsForTest, leftAsChat, type OnlySend } from '../../web/src/components/sessions/threads-only-sends.js'
 import { MERGED_SHOWN_MS, TRIAGE_LABEL, ackAwaitsPlace, awaitsTriage, inPendingTriage, noteInTriage, resetTriageMemoryForTest, triageMergeEnds } from '../../web/src/components/org/thread-triage.js'
 import fs from 'node:fs'
 import { threadBadge } from '../../web/src/components/org/thread-badge.js'
@@ -73,10 +73,10 @@ describe('the bottom box of Threads only', () => {
   })
 
   it('its card stays however long the filing takes: only a threads read that left after the server took it ends it', () => {
-    expect(sendIsOver({}, 1e9), 'not taken yet: no read ends it').toBe(false)
-    expect(sendIsOver({ takenAt: 500 }, null), 'no read drawn').toBe(false)
-    expect(sendIsOver({ takenAt: 500 }, 400), 'a read from before it was taken').toBe(false)
-    expect(sendIsOver({ takenAt: 500 }, 501)).toBe(true)
+    expect(leftAsChat({}, 1e9), 'not taken yet: no read ends it').toBe(false)
+    expect(leftAsChat({ takenAt: 500 }, null), 'no read drawn').toBe(false)
+    expect(leftAsChat({ takenAt: 500 }, 400), 'a read from before it was taken').toBe(false)
+    expect(leftAsChat({ takenAt: 500 }, 501)).toBe(true)
     // No clock and no unmount ends it.
     for (const f of ['ThreadsOnlyView.tsx', 'threads-only-sends.ts']) expect(fs.readFileSync(`web/src/components/sessions/${f}`, 'utf8'), f).not.toMatch(/setTimeout|setInterval|Date\.now\(\)/)
   })

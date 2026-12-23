@@ -32,6 +32,7 @@ import { threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { useMinuteNow } from '@/utils/minute-clock';
+import { timeAgo } from '@/utils/time';
 import { SessionCardStream } from '@/components/org/card-stream-provider';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { OrgThreads } from '@/components/org/OrgThreads';
@@ -43,7 +44,7 @@ import { readThreadsAfter, subscribeOrgThreads, threadsReadKey, useOrgThreads } 
 import { heldReadOf } from '@/components/org/card-live-hold';
 import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from '@/components/org/ThreadsViewSearch';
 import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
-import { dropOnlySend, filedUnder, sendIsOver, useOnlySends } from './threads-only-sends';
+import { dropOnlySend, filedUnder, leftAsChat, placeOnlySend, useOnlySends, type OnlySend } from './threads-only-sends';
 import { flyInto, flyMerged, markLanded, sentBubble } from './threads-only-motion';
 import '@/styles/org-threads.css';
 import { ChatBeside } from '@/components/org/thread-chat-beside';
@@ -57,17 +58,23 @@ const cardOf = (root: HTMLElement | null, id: string): HTMLElement | null =>
   // Never a card's stand-in before it draws (cards-soon.tsx): the card replaces it, and its mark with it.
   root?.querySelector<HTMLElement>(`.org-thread[data-thread-id="${CSS.escape(id)}"]:not([data-copy]):not(.is-soon)`) ?? null;
 
-/** His message in Pending triage before Walnut filed it: the card's own head (its group's word, who asked, when), his words as its title, and what happens next. */
+/**
+ * His message in Pending triage while no thread shows it: the card's own head (its group's word, who asked,
+ * when), his words as its title, and what happens next; or, its turn over with no thread taking it, that
+ * the chat has the answer, with the press that shows the chat (2026-12-23: the view was left empty).
+ */
 const PENDING_BADGE: ThreadBadge = { group: 'working', label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };
-function PendingCard({ id, text }: { id: number; text: string }) {
+function PendingCard({ send: { id, text, at, where }, now, onShowChat }: { send: OnlySend; now: number; onShowChat: (shown: boolean) => void }) {
   return (
     <li className="org-thread threads-only-pending" data-testid="threads-only-pending" data-pending-send={id}>
       <div className="org-thread-head">
         <ThreadState badge={PENDING_BADGE} />
-        <span className="org-thread-meta"><span className="org-thread-from">You asked this task</span>{' \u00b7 '}<span className="org-thread-time">just now</span></span>
+        <span className="org-thread-meta"><span className="org-thread-from">You asked this task</span>{' \u00b7 '}<span className="org-thread-time">{timeAgo(new Date(at).toISOString(), { now })}</span></span>
         <span className="org-thread-title threads-only-pending-words">{text}</span>
       </div>
-      <p className="threads-only-pending-note">Filing it by subject</p>
+      <p className="threads-only-pending-note">{where === 'chat'
+        ? <>Answered in the chat <button type="button" className="btn btn-link btn-sm btn-link-inline" data-testid="threads-only-pending-show-chat" onClick={() => onShowChat(true)}>Show chat</button></>
+        : 'Filing it by subject'}</p>
     </li>
   );
 }
@@ -123,7 +130,7 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
 
   // A sent message is a card in Pending triage at once (2026-12-01, the user: "when i type a chat, it
   // shoud immediately show up"): its words fly from the box into it, and it stays until Walnut has
-  // filed them (threads-only-sends.ts sendIsOver: the server's list, never a clock). Then the thread
+  // filed them (threads-only-sends.ts leftAsChat: the server's list, never a clock). Then the thread
   // takes its place there (a new subject, waiting for the agent to place it: thread-triage.ts), or the
   // thread it joined lights up where it is.
   const sends = useOnlySends();
@@ -154,18 +161,25 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
     for (const s of mine) {
       const t = filedUnder(s, all);
       if (!t) {
-        if (sendIsOver(s, seen)) dropOnlySend(s.id);
+        // Chat now: its card stays and says so until he has the chat before him.
+        if (s.where === 'chat' || leftAsChat(s, seen)) { if (chatShown) dropOnlySend(s.id); else placeOnlySend(s.id, 'chat'); }
         else if (s.takenAt !== undefined) readThreadsAfter(task.id, s.takenAt);
         continue;
       }
-      dropOnlySend(s.id);
+      if (t.chatOnly) placeOnlySend(s.id, 'held');
+      else dropOnlySend(s.id);
+      if (s.where === 'held') continue;
       // Joined a thread he already had: that card lights up where it is (nothing scrolls under him).
       // A new subject goes into Pending triage: its card when that fold is open, else its line (the count).
       if (s.known.has(t.id)) markLanded(cardOf(root, t.id));
       else markLanded(cardOf(root, t.id) ?? root?.querySelector('[data-group="triage"] [data-testid="org-thread-group-head"]') ?? null);
     }
-  }, [all, mine, readKey, task.id]);
-  const pending = useMemo(() => (mine.length ? mine.slice().reverse().map((s) => <PendingCard key={s.id} id={s.id} text={s.text} />) : undefined), [mine]);
+  }, [all, mine, readKey, task.id, chatShown]);
+  const pending = useMemo(() => {
+    // Held, his words are on Walnut's own thread there: never on a second card.
+    const cards = mine.filter((s) => s.where !== 'held').reverse();
+    return cards.length ? cards.map((s) => <PendingCard key={s.id} send={s} now={now} onShowChat={onShowChat} />) : undefined;
+  }, [mine, now, onShowChat]);
 
   // A thread merged into another (the target lists it in `was`): a copy of its old card flies into that one.
   const rects = useRef(new Map<string, { rect: DOMRect; title: string }>());

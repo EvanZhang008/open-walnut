@@ -38,7 +38,7 @@ vi.mock('../../web/src/components/org/ThreadState', () => ({ ThreadState: () => 
 vi.mock('../../web/src/components/org/useOrgThreads', () => ({ useOrgThreads: () => ({ threads: [] }), subscribeOrgThreads: () => () => {}, threadsReadKey: () => null, readThreadsAfter: () => {} }))
 vi.mock('../../web/src/components/org/useThreadsViewSearch', () => ({ useThreadsViewSearch: () => ({}) }))
 vi.mock('../../web/src/components/org/ThreadsViewSearch', () => ({ ThreadsSearchHost: ({ children }: { children: unknown }) => children, ThreadsSearchKey: () => null, ThreadsSearchRow: () => null }))
-vi.mock('../../web/src/components/sessions/threads-only-sends', () => ({ useOnlySends: () => [], dropOnlySend: () => {}, filedUnder: () => undefined, sendIsOver: () => false }))
+vi.mock('../../web/src/components/sessions/threads-only-sends', () => ({ useOnlySends: () => [], dropOnlySend: () => {}, filedUnder: () => undefined, leftAsChat: () => false, placeOnlySend: () => {} }))
 vi.mock('../../web/src/components/sessions/threads-only-motion', () => ({ flyInto: async () => {}, flyMerged: () => {}, markLanded: () => {}, sentBubble: () => null }))
 vi.mock('../../web/src/components/org/OrgThreads', async () => {
   const { CardStreamContext } = await import('../../web/src/components/org/card-stream')

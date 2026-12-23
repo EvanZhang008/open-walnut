@@ -2899,6 +2899,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Walnut filed it. It never names a thread: a decision card is answered only by its own controls
   // (2026-11-20, the user: plain typing is never an answer to a thread; tests/web/thread-send-explicit-guard.test.ts).
   const noteOnly = useLeanCallback(<R extends Promise<boolean> | void>(message: string, sent: R): R => {
+    // A command is no request of his: Walnut files it under nothing (core/org/thread-capture.ts).
+    if (message.trimStart().startsWith('/')) return sent;
     const box = composerWrapRef.current?.getBoundingClientRect();
     noteOnlySend({
       sessionId, text: message, at: Date.now(), known: new Set((orgThreadsNow(sessionTask?.id) ?? []).map((t) => t.id)),

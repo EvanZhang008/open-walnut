@@ -411,7 +411,7 @@ test('Threads only: Pending triage stands after Needs you and before In progress
  * His words are always somewhere in Threads only until the turn that answers them ends (2026-12-23): on
  * the page's own card until Walnut has them, a view closed and opened again included, then on Walnut's
  * held thread in Pending triage (src/core/org/thread-chat-first.ts). A turn that ends with no thread
- * taking them leaves them chat: they go from this view, and Show chat has them with their answer.
+ * taking them leaves them chat: their card says so, and goes once its Show chat has shown him the answer.
  */
 test('Threads only: his words stay in Pending triage until a thread takes them or their turn ends as chat; Show chat then has the answer', async ({ page }) => {
   test.setTimeout(300_000)
@@ -459,16 +459,17 @@ test('Threads only: his words stay in Pending triage until a thread takes them o
   await expect(triage.locator('.org-thread[data-thread-id]')).toContainText(words)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-11-held.png` })
 
-  // The turn ends with no line: chat. It leaves this view, and Show chat has it with its answer.
+  // The turn ends with no line: chat. Its card says where the answer is, and its press shows the chat.
   await fs.writeFile(ended, '')
-  await expect(triage).toHaveCount(0, { timeout: 60_000 })
+  await expect(pending).toContainText('Answered in the chat', { timeout: 60_000 })
+  await expect(pending).toContainText(words)
   expect(await threadsOf(taskId)).toEqual([])
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-12-ended-as-chat.png` })
-  const row = await openKebabGroup(await openSessionKebab(panel), 'session-kebab-open')
-  await row.getByTestId('session-menu-show-chat').click()
+  await pending.getByTestId('threads-only-pending-show-chat').click()
   const chat = panel.locator('.session-panel-body')
   await expect(chat.getByText(words).first()).toBeVisible({ timeout: 15_000 })
   await expect(chat.getByText(/Long turn \d+ ran to completion\./).last()).toBeVisible()
+  await expect(pending, 'he has the chat before him').toHaveCount(0)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-13-show-chat.png` })
   expect(pageErrors).toEqual([])
 })

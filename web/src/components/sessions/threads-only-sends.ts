@@ -21,6 +21,12 @@ export interface OnlySend {
   known: ReadonlySet<string>;
   /** When the server took it (this page's clock): a threads read that left after it holds what the server holds of it. */
   takenAt?: number;
+  /**
+   * Where his words are, once the server's list said so: `held`, on the thread Walnut holds them on while
+   * their turn runs (that thread is the card he sees); `chat`, on no thread, answered in the chat. None:
+   * on the page's own card alone.
+   */
+  where?: 'held' | 'chat';
 }
 
 let nextId = 1;
@@ -39,6 +45,13 @@ export function noteOnlySend(send: Omit<OnlySend, 'id' | 'takenAt'>, sent: Promi
   emit();
   const taken = () => { sends = sends.map((s) => (s.id === id ? { ...s, takenAt: pageNow() } : s)); emit(); };
   void Promise.resolve(sent).then((ok) => (ok === false ? dropOnlySend(id) : taken()), () => dropOnlySend(id));
+}
+
+/** His words of send `id` are there now. */
+export function placeOnlySend(id: number, where: NonNullable<OnlySend['where']>): void {
+  if (!sends.some((s) => s.id === id && s.where !== where)) return;
+  sends = sends.map((s) => (s.id === id ? { ...s, where } : s));
+  emit();
 }
 
 export function dropOnlySend(id: number): void {
@@ -77,9 +90,9 @@ export function filedUnder<T extends { id: string; opener?: unknown; messages: r
 }
 
 /**
- * Whether the page's own card of `send` is over with no thread seen holding it: the threads drawn now
- * were read (`readSeen`, page clock) after the server took it. The server files his message before a
- * read answers (core/org/thread-filings.ts), as a card in Pending triage while its turn runs
+ * Whether a list that holds his words on no thread says they are chat: the threads drawn now were read
+ * (`readSeen`, page clock) after the server took the send. The server files his message before a read
+ * answers (core/org/thread-filings.ts), as a card in Pending triage while its turn runs
  * (thread-chat-first.ts), so from then on the server's list alone says where his words are. Pure.
  */
-export const sendIsOver = (send: Pick<OnlySend, 'takenAt'>, readSeen: number | null): boolean => send.takenAt !== undefined && isAfter(readSeen, send.takenAt);
+export const leftAsChat = (send: Pick<OnlySend, 'takenAt'>, readSeen: number | null): boolean => send.takenAt !== undefined && isAfter(readSeen, send.takenAt);
