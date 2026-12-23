@@ -98,7 +98,7 @@ describe('judgeMacGate', () => {
   })
   it('night-quiet at 14:00 and a hold-free Mac are fine (the rule is the night only)', () => { expect(judgeMacGate(gate({ night: true, hour: 14 })).verdict).toBe('go') })
   const waits: Array<[string, Record<string, unknown>, RegExp]> = [
-    ['a load over 4 per core', { load: 60, ncpu: 14 }, /per core/],
+    ['a load of 16 per core with little idle CPU', { load: 231, ncpu: 14, idle: 12 }, /12% of the CPU is idle/],
     ['under 20% idle CPU', { idle: 12 }, /idle/],
     ['memory pressure warn', { pressure: 2 }, /pressure/],
     ['a Playwright lease held', { pwlease: 'lease-3457.json' }, /Playwright lease/],
@@ -114,6 +114,15 @@ describe('judgeMacGate', () => {
     expect(v.wait.join(' ')).toMatch(re)
   })
   it('a load of 3 per core is not a wait (the Mac sits at 2 to 4 per core all day with the CPU idle)', () => { expect(judgeMacGate(gate({ load: 42, ncpu: 14 })).verdict).toBe('go') })
+  // 2026-12-23: load 231 on 14 cores with 21% idle, nearly all of it threads of other programs; a load line would never have opened.
+  it('a high load alone is not a wait while enough CPU is idle', () => {
+    expect(judgeMacGate(gate({ load: 231, ncpu: 14, idle: 21 }))).toMatchObject({ verdict: 'go', wait: [] })
+  })
+  it('the load decides where the idle CPU could not be read', () => {
+    const v = (load: number) => judgeMacGate({ ...gate({ load, ncpu: 14 }), idlePct: null })
+    expect(v(231)).toMatchObject({ verdict: 'wait', wait: [expect.stringMatching(/could not be read, and load 231 on 14 cores is over 4 per core/)] })
+    expect(v(42).verdict).toBe('go')
+  })
   it('refuse beats wait', () => { expect(judgeMacGate(gate({ hold: 'x', idle: 5 })).verdict).toBe('refuse') })
   it('portsHeld names a made-up port a listener holds, and the production ports in any case', () => {
     const f = gate()

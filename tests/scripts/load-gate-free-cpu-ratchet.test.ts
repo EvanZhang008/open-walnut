@@ -104,7 +104,7 @@ const REPORTS: Record<string, string> = {
   'scripts/desktop-health-monitor.sh': 'logs the load',
   'scripts/ios-perf/kb-loop-probe.sh': 'prints a warning that a timeout may be starvation, never waits',
   'scripts/lib/deploy-queue.sh': 'stretches the deploy gap while the Mac is busy, up to a fixed bound; it holds no test run',
-  'scripts/leader-switch/real/mac/gate.sh': 'prints the Mac\'s load and its idle CPU beside the other facts; the verdict is mac-judge.ts judgeMacGate (WAIT at 4 load per core and under 20% idle), which the operator reads, never a wait in the script',
+  'scripts/leader-switch/real/mac/gate.sh': 'prints the Mac\'s load and its idle CPU beside the other facts; the verdict is mac-judge.ts judgeMacGate (WAIT under 20% idle, or over 4 load per core when the idle CPU could not be read), which the operator reads, never a wait in the script',
   'scripts/leader-switch/real/preflight.sh': 'prints the other machine\'s load for rehearsal (b)\'s one-time go or no-go (real-world.ts judgeFacts: refuse at or above the core count), never waits on it',
   'scripts/pw-cleanup.sh': 'prints the load in its status',
   'scripts/voice/real-page/harness.mjs': 'writes the load into each take\'s result and its last line, never waits on it',

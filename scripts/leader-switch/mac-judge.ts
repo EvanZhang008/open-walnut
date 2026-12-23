@@ -224,8 +224,11 @@ export function judgeMacGate(f: GateFacts, o: { ownPids?: number[]; run?: string
   check('refuse', 'load-read', !Number.isFinite(f.ncpu) || !Number.isFinite(f.load1), () => 'the load or the core count could not be read')
   // Any `ps` line the parser drops is a process no snapshot would see: the format changed, so the parser is fixed and tested first.
   check('refuse', 'ps-read', f.psUnread.length > 0, () => `${f.psUnread.length} ps line(s) could not be read, e.g. ${f.psUnread[0]!.trim().slice(0, 100)}`, { n: f.psUnread.length })
-  // Wait, not refuse: the machine is busy with its own work (the repo's gates: tests/setup/cpu-idle.ts, a load line of 2 per core, a backstop of 4).
-  check('wait', 'load-per-core', Number.isFinite(f.ncpu) && Number.isFinite(f.load1) && f.load1 / f.ncpu > 4, () => `load ${f.load1} on ${f.ncpu} cores is over 4 per core`)
+  // Wait, not refuse: too little CPU is free for the run's timers. The load average counts threads, not CPU: on 2026-12-23 the Mac stood at
+  // 220 to 230 on 14 cores with a fifth of its CPU idle, about 8 of those threads ours, so a line on it would never open. It decides only
+  // where the idle CPU could not be read. (The run is small, unlike the builds tests/setup/cpu-idle.ts holds to a load line; the operator
+  // also waits for Walnut's own share of the load, host_load's ownLoadPerCpu.)
+  check('wait', 'load-per-core', f.idlePct === null && Number.isFinite(f.ncpu) && Number.isFinite(f.load1) && f.load1 / f.ncpu > 4, () => `the idle CPU could not be read, and load ${f.load1} on ${f.ncpu} cores is over 4 per core`)
   check('wait', 'cpu-idle', f.idlePct !== null && f.idlePct < 20, () => `${f.idlePct}% of the CPU is idle, under 20%`, { n: f.idlePct ?? 0 })
   // Wait, not refuse: the network and the sign-in are the person's (the first real run stopped at S3 when ssh could not reach clouddev).
   check('wait', 'ssh-reach', !!f.reach && f.reach.rc !== 0, () => `the Mac's BatchMode ssh to the clouddev alias failed (${f.reach!.rc === 142 ? 'no answer in 30 s' : `exit ${f.reach!.rc}`}${f.reach!.last ? `: ${f.reach!.last.slice(0, 160)}` : ''}): the ssh master would fail`, { n: f.reach?.rc ?? 0 })
