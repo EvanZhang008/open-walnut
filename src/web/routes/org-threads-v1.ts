@@ -369,7 +369,7 @@ orgThreadsV1Router.get('/thread-states', route(async (req, res) => {
     if (!file?.threads.length) continue
     // A result below it carries stands in its own thread's place (thread-subject-pairs.ts): the card reads it as to read.
     // The node's shared view (core/org/node-view.ts): computed once per state of what it reads, for every reader.
-    const view = await nodeThreadsView(id, { reader: 'web' })
+    const view = await nodeThreadsView(id, { reader: 'thread-states' })
     const got = threadStateOf([...view.threads, ...view.carried.map((c) => c.thread)], now, working, backingNode(tasks.find((x) => x.id === id)))
     if (got) states[id] = got
   }
@@ -443,7 +443,7 @@ orgThreadsV1Router.get('/tasks/:id/threads', route(async (req, res) => {
   const replyIsCard = answerMax !== undefined && await (await import('../../core/org/reply-is-card-switch.js')).replyIsCardOn()
   const popUp = !closedOnly && !askOnly && await threadsPopUpOn()
   // Every node below this one reads (`owners`), for the feed's records of its threads on this list.
-  const poppedRead = popUp ? await poppedIndex({ onlyViewer: task.id, answerable: true }) : null
+  const poppedRead = popUp ? await poppedIndex({ onlyViewer: task.id, answerable: true, reader: 'above-list' }) : null
   const popped = poppedRead?.byViewer.get(task.id) ?? []
   const below = popUp && view.carried.length ? [...popped, ...await carriedRows(view.carried, popped, { answerable: true })] : popped
   // Judged over ALL the node's threads and the ones below (an answer shared with a closed thread

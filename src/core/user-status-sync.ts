@@ -368,7 +368,7 @@ async function readNodeThreads(tasks: readonly Task[], everything?: readonly Tas
       if (!popUp) return threadCounts(view.threads, now);
       // What waits on him below counts here too, never as this task's Needs you (thread-groups.ts
       // threadCounts), and a result below on the subject of one of its own threads (carriedRows).
-      const popped = (await (below ??= poppedIndex({ all }))).byViewer.get(t.id) ?? [];
+      const popped = (await (below ??= poppedIndex({ all, reader: 'above-status' }))).byViewer.get(t.id) ?? [];
       const listed = view.carried.length ? [...popped, ...await carriedRows(view.carried, popped)] : popped;
       const owners = threadOwners.get(t.id) ?? new Set<string>();
       for (const p of listed) owners.add(p.owner.task_id);

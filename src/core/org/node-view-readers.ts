@@ -18,10 +18,15 @@ import { registerSampleNote } from '../observability/memory-ledger.js';
 /** Every reader of the shared view, one label each. */
 export const NODE_VIEW_READERS = [
   'status-pass', // user-status-sync.ts: every node keeping Threads, each status pass (and the minute sweep)
-  'threads-above', // thread-popup.ts poppedIndex: each owner whose threads list above a viewer
+  // thread-popup.ts poppedIndex, each owner whose threads list above a viewer, by who asked it:
+  'above-status', // user-status-sync.ts: once a status pass, every owner
+  'above-list', // org-threads-v1.ts: a task's Threads list, the owners below it
+  'above-sweep', // org-threads-sweep-v1.ts: Acknowledge older
+  'above-held', // threads-held.ts belowOf (poppedThreadsFor)
   'recheck', // thread-recheck.ts: the reminder scan
   'push', // threads-store.ts: a thread write that enters needs
-  'web', // org-threads-v1.ts: the Threads routes a page reads
+  'thread-states', // org-threads-v1.ts GET /thread-states: the Board's cards, up to 300 nodes a request
+  'web', // org-threads-v1.ts: one task's list, one thread, and the thread a write answers with (an agent's too)
   'sweep', // org-threads-sweep-v1.ts: Acknowledge older
   'owed-waits', // sessions/owed-waits.ts
   'settle', // thread-settle-run.ts

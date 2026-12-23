@@ -121,14 +121,14 @@ function once(targets: readonly SweepTarget[]): SweepTarget[] {
  */
 export async function nodeOlder(node: string, since: string, now: number): Promise<SweepTarget[]> {
   const popUp = await threadsPopUpOn()
-  const popped = popUp ? (await poppedIndex({ onlyViewer: node, now })).byViewer.get(node) ?? [] : []
+  const popped = popUp ? (await poppedIndex({ onlyViewer: node, now, reader: 'above-sweep' })).byViewer.get(node) ?? [] : []
   return once(await viewOlder(node, popped, popUp, since, now))
 }
 
 /** The older cards of every node's view, READ_AT_ONCE nodes at a time with a yield between; `partial` when `until` passed first. */
 async function allOlder(since: string, now: number, until: number): Promise<{ targets: SweepTarget[]; partial: boolean }> {
   const popUp = await threadsPopUpOn()
-  const index = popUp ? await poppedIndex({ now }) : null
+  const index = popUp ? await poppedIndex({ now, reader: 'above-sweep' }) : null
   // Every node that keeps threads, and every node that lists threads of tasks below it.
   const ids = [...new Set([...await threadTaskIds(), ...(index?.byViewer.keys() ?? [])])]
   const found: SweepTarget[] = []

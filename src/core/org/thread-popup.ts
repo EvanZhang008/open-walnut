@@ -32,6 +32,7 @@ import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers, type AboveReas
 import { switchEpoch } from '../switch-epoch.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { isReadOnlyThread, markReadOnly } from './thread-kept.js';
+import type { NodeViewReader } from './node-view-readers.js';
 
 export { setThreadsPopUp, stampAskIds, threadsPopUpNow, threadsPopUpOn } from './thread-popup-rules.js';
 
@@ -237,9 +238,10 @@ export interface PoppedIndex {
  * its `may`, the listing its `on`). A reason of every node lists a thread on each viewer; an unread
  * answer to his reply only on the node he typed it in. A completed task lists only that
  * (DONE_TASK_REASONS). `onlyViewer`: the owners below that one alone are read. `answerable`: each
- * says whether its owner takes a reply now (one session read per owner listed).
+ * says whether its owner takes a reply now (one session read per owner listed). `reader`: who asks, for the
+ * shared view's counts (node-view-readers.ts: every call in src names one).
  */
-export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: string; answerable?: boolean; now?: number } = {}): Promise<PoppedIndex> {
+export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: string; answerable?: boolean; now?: number; reader?: NodeViewReader } = {}): Promise<PoppedIndex> {
   const c = await context(opts.all);
   const store = await import('./threads-store.js');
   const held = new Set(await store.threadTaskIds());
@@ -258,7 +260,7 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
     const file = files[i];
     if (!file || !file.threads.some((t) => mayListAbove(t, reasons))) continue;
     // A completed task's reason (an unread answer) reads no ask of it: its threads as stored.
-    const read = reasons ? file.threads : (await (await import('./node-view.js')).nodeThreadsView(owner.id, { carry: false, tasks: c.all, reader: 'threads-above' })).threads;
+    const read = reasons ? file.threads : (await (await import('./node-view.js')).nodeThreadsView(owner.id, { carry: false, tasks: c.all, reader: opts.reader })).threads;
     const shared = sharedAnswers(read);
     const listed = read.flatMap((t) => { const on = aboveOn(t, shared, now, reasons); return on ? [{ t, on }] : []; });
     if (!listed.length) continue;
@@ -296,7 +298,7 @@ export async function carriedRows(carried: ReadonlyArray<{ thread: OrgThread; ta
 }
 
 /** The threads listed above `viewerId` (the route's read). */
-export async function poppedThreadsFor(viewerId: string, opts: { answerable?: boolean } = {}): Promise<PoppedThread[]> {
+export async function poppedThreadsFor(viewerId: string, opts: { answerable?: boolean; reader?: NodeViewReader } = {}): Promise<PoppedThread[]> {
   return (await poppedIndex({ onlyViewer: viewerId, ...opts })).byViewer.get(viewerId) ?? [];
 }
 

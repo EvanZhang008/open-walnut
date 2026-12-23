@@ -26,6 +26,7 @@ import type { Task } from '../../../src/core/types.js'
 import { addTasksBulk, taskStoreSnapshot, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { nodeThreadsView, nodeViewStats, _forgetNodeViewsForTesting, _nodeViewListsHeldForTesting, _nodeViewMissesForTesting, _nodeViewAroundWhyForTesting } from '../../../src/core/org/node-view.js'
+import { nodeViewReaderCounts } from '../../../src/core/org/node-view-readers.js'
 import { treeShapeBuilds } from '../../../src/core/task-tree-index.js'
 import { RACY_MS } from '../../../src/utils/json-kept.js'
 
@@ -138,11 +139,16 @@ describe('a kept Threads view holds no task list', () => {
       await nodeThreadsView('vp-mill')
     }
     const c1 = nodeViewStats()
-    expect(await nodeThreadsView('vp-grove'), 'a view of the new tree').not.toBe(changed)
+    const by1 = nodeViewReaderCounts().web
+    expect(await nodeThreadsView('vp-grove', { reader: 'web' }), 'a view of the new tree').not.toBe(changed)
     expect(nodeViewStats().computed - c1.computed, 'views computed after the tree moved').toBe(1)
     // The one way that reads the tree again, counted with its time (nodeViewAround `tree`).
     expect(nodeViewStats().aroundTree - c1.aroundTree, 'trees read again after the tree moved').toBe(1)
     expect(nodeViewStats().aroundTreeMs).toBeGreaterThanOrEqual(c1.aroundTreeMs)
+    // And under the reader that asked, with its time (node-view-readers.ts).
+    const by = nodeViewReaderCounts().web
+    expect(by.tree - by1.tree, 'trees read again, by reader').toBe(1)
+    expect(by.treeMs, 'and their time').toBeGreaterThan(by1.treeMs)
   })
 
   it("a view read on the store's list and on a list filtered from it, in turns, reads the tree again once, not at every turn, and still sees a row around it change", async () => {

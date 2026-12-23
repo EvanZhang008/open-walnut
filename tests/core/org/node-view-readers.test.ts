@@ -12,7 +12,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-node-view
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { addTasksBulk } from '../../../src/core/task-manager.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
-import { nodeThreadsView } from '../../../src/core/org/node-view.js'
+import { _forgetNodeViewsForTesting, nodeThreadsView } from '../../../src/core/org/node-view.js'
 import { log } from '../../../src/logging/index.js'
 import { sampleMemory } from '../../../src/core/observability/memory-ledger.js'
 import { NODE_VIEW_READERS, NODE_VIEW_READERS_MESSAGE, nodeViewReaderCounts, readerCounts, takeReaderCounts } from '../../../src/core/org/node-view-readers.js'
@@ -55,6 +55,34 @@ describe('node view reads by reader', () => {
     expect(sum('computed')).toBe(s1.computed - s0.computed)
     // Once kept, a read by another reader computes nothing.
     expect(d('status-pass', 'computed') + d('unlabeled', 'computed'), 'the kept view answered').toBe(0)
+  })
+
+  it('two reads at once of one view: each its own read, the one computation under one of them', async () => {
+    _forgetNodeViewsForTesting()
+    const before = nodeViewReaderCounts()
+    await Promise.all([nodeThreadsView('vp-grove', { reader: 'web' }), nodeThreadsView('vp-grove', { reader: 'held' })])
+    const after = nodeViewReaderCounts()
+    expect(['web', 'held'].map((r) => after[r as 'web'].reads - before[r as 'web'].reads)).toEqual([1, 1])
+    expect(['web', 'held'].reduce((n, r) => n + after[r as 'web'].computed - before[r as 'web'].computed, 0)).toBe(1)
+  })
+
+  it('the threads above a node count under who asked for them', async () => {
+    await addTasksBulk([
+      { id: 'vp-creek', title: 'Creek VP', org_role: 'lead', project: 'Creek', phase: 'IN_PROGRESS', status: 'todo', created_at: AT },
+      { id: 'creek-a', title: 'Clear the creek', threads_on: true, project: 'Creek', parent_task_id: 'vp-creek', phase: 'IN_PROGRESS', status: 'todo', created_at: AT },
+    ] as never)
+    await writeThreadsFor('creek-a', (cur) => ({ file: { ...cur, threads: [{ id: 'th-creek', title: 'Creek stones', state: 'needs', ask: 'Move the stones?', messages: [{ id: 'tm-creek', at: AT, text: 'The stones?', via: 'chat' }], createdAt: AT, updatedAt: AT }] as never }, out: null }))
+    const readBy = async (run: () => Promise<unknown>) => {
+      const before = nodeViewReaderCounts()
+      await run()
+      const after = nodeViewReaderCounts()
+      return Object.fromEntries(NODE_VIEW_READERS.filter((r) => after[r].reads !== before[r].reads).map((r) => [r, after[r].reads - before[r].reads]))
+    }
+    const { poppedIndex, poppedThreadsFor } = await import('../../../src/core/org/thread-popup.js')
+    expect(await readBy(async () => {
+      expect((await poppedIndex({ onlyViewer: 'vp-creek', reader: 'above-list' })).byViewer.get('vp-creek')?.map((t) => t.id)).toEqual(['th-creek'])
+    })).toEqual({ 'above-list': 1 })
+    expect(await readBy(() => poppedThreadsFor('vp-creek', { reader: 'above-held' }))).toEqual({ 'above-held': 1 })
   })
 
   it('the line has a field per reader that read, each only numbers, and starts over after it', () => {

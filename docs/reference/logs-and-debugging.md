@@ -305,13 +305,18 @@ Message-send latency is logged as `message delivered {deliveryMs, path, messageI
 
 ## Who reads the Threads view
 
-With every `memory sample` (one per 10 minutes, logged just before it) comes one `node view readers` line: for each reader
-of the shared Threads view (`src/core/org/node-view-readers.ts`: `status-pass`, `threads-above`,
-`recheck`, `push`, `web`, `sweep`, `owed-waits`, `settle`, `held`, `note-count`, and `unlabeled` for a
-call that names none) the `reads`, the views `computed` and their `computeMs`, and the kept views'
-`tree` reads and their `treeMs` since the line before (wall time, awaits included). Readers with
-nothing new are left out. Labels and counts only. Beside it, the sample's `nodeViewAround` says why views were
-computed (`miss=`, `aroundWhy=`).
+With every `memory sample` (one per 10 minutes, logged just before it) comes one `node view readers`
+line, unless nothing read since the last. For each reader of the shared Threads view (the labels, and
+whose each is: `src/core/org/node-view-readers.ts`) it says the `reads`, the views `computed` and their
+`computeMs`, and the kept views' `tree` reads and their `treeMs` since the line before (wall time, awaits
+included). Readers with nothing new are left out; `unlabeled` is a call that names none. Labels and
+counts only.
+
+`above-status`, `above-list`, `above-sweep` and `above-held` are one read (`thread-popup.ts`
+`poppedIndex`: the threads of the tasks below a node), told apart by who asked for it. Older builds
+say `threads-above` for all four, and count `thread-states` (the Board's cards) under `web`.
+
+Beside the line, the sample's `nodeViewAround` says why views were computed (`miss=`, `aroundWhy=`).
 
 ## How much the server writes to disk
 
