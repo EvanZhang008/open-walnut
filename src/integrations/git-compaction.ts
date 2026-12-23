@@ -21,6 +21,9 @@ import {
 import { deliverCompactedChain } from './git-compaction-deliver.js';
 import { buildCompactedChain } from './git-compaction-chain.js';
 import { accountDoorsGuarded, outwardDoorRefusal } from '../core/leader/switch/doors.js';
+import { estimateLooseBytes } from './git-loose-space.js';
+import { noteGcWaiting } from './git-maintenance.js';
+import { packBytesToRewrite, reserveForRepack } from './git-repack-room.js';
 import { log } from '../logging/index.js';
 
 // ---------------------------------------------------------------------------
@@ -329,12 +332,7 @@ export async function compactGitHistory(repoDir = WALNUT_HOME): Promise<Compacti
     deleteOldBackups(repoDir, 1);
 
     // 9. Cleanup (non-fatal)
-    try {
-      git('reflog expire --expire=now --all', opts);
-      git('gc --prune=now', opts);
-    } catch {
-      // gc failure is non-fatal
-    }
+    await gcAfterCompaction(repoDir);
 
     removeState(repoDir);
     return { before: commits.length, after: selected.length };
@@ -354,6 +352,29 @@ export async function compactGitHistory(repoDir = WALNUT_HOME): Promise<Compacti
     gitSafe('branch -D compaction-wip', opts);
     removeState(repoDir);
     throw err;
+  }
+}
+
+/** The gc that drops the old chain, when the disk can hold the new pack beside the old ones; git-maintenance runs it later otherwise. */
+async function gcAfterCompaction(repoDir: string): Promise<void> {
+  const gitDir = path.join(repoDir, '.git');
+  const room = await reserveForRepack({
+    gitDir,
+    needBytes: packBytesToRewrite(gitDir) + await estimateLooseBytes(gitDir),
+    label: 'the git gc after a history compaction',
+  });
+  if (!room.ok) {
+    log.git.warn('compaction: its gc waits for free disk space, git-maintenance runs it', { why: room.reason });
+    noteGcWaiting(gitDir, 'rewrite');
+    return;
+  }
+  try {
+    git('reflog expire --expire=now --all', { cwd: repoDir });
+    git('gc --prune=now', { cwd: repoDir });
+  } catch {
+    // gc failure is non-fatal
+  } finally {
+    await room.reservation.release();
   }
 }
 

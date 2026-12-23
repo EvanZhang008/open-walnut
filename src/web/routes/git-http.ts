@@ -27,7 +27,6 @@
  */
 
 import { spawn } from 'node:child_process'
-import { spawn as spawnOffThread } from '../../lib/spawn-off-thread.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { gitChildEnv } from '../../lib/git-env.js'
@@ -39,6 +38,7 @@ import { validateBearerCredential } from '../middleware/auth.js'
 import { recordAuthFailure, isAuthRateLimited } from '../middleware/auth-rate-limit.js'
 import { gitBundlePushRouter } from './git-bundle-push.js'
 import { bootPolicy } from '../../core/boot-policy.js'
+import { autoGcHub } from '../../integrations/git-hub-gc.js'
 import { ensureHubHookGuard, hubHookEnv } from '../../integrations/git-hub-hook.js'
 import { log } from '../../logging/index.js'
 
@@ -349,23 +349,8 @@ function runHttpBackend(req: Request, res: Response, pathInfo: string, skipMater
       log.web.warn('git-http: http-backend nonzero exit', { code, stderr: stderrTail })
     }
     res.end()
-    // Post-push housekeeping. Nobody else ever maintains the bare hub, and a
-    // pack file accumulates on every push: the 2026-08 incident hub reached 32
-    // packs/9.9GB, which made every fetch's object walk slower than the Mac's
-    // 15s client timeout — the retry loop then buried the box (see killTree).
-    // `gc --auto` is a cheap threshold check that no-ops almost always; the
-    // -c overrides force consolidation at 8 packs (default 50 is far too lax
-    // for a push-every-30s repo) and write bitmaps so fetch stays O(refs).
-    // gc self-daemonizes (setsid) — spawn-and-forget, never blocks a request.
-    if (pathInfo === '/git-receive-pack' && code === 0) {
-      const gc = spawnOffThread('git', [
-        '-C', path.join(repoRoot, HUB_REPO_NAME),
-        '-c', 'gc.auto=6700', '-c', 'gc.autoPackLimit=8', '-c', 'repack.writeBitmaps=true',
-        'gc', '--auto', '--quiet',
-      ], { stdio: 'ignore', detached: true, env: gitChildEnv() })
-      gc.on('error', (err) => log.web.warn('git-http: hub gc --auto failed to spawn', { error: err.message }))
-      gc.unref()
-    }
+    // Post-push housekeeping (integrations/git-hub-gc.ts): consolidate the hub's packs.
+    if (pathInfo === '/git-receive-pack' && code === 0) void autoGcHub(path.join(repoRoot, HUB_REPO_NAME))
   })
 
   // Client went away — reap the backend so pushes can't leave zombies.

@@ -36,9 +36,8 @@ import {
   DEBRIS_COUNT_TRIGGER,
   COMPACTION_BACKUP_MAX_AGE_DAYS,
   FAILED_GC_BACKOFF_MS,
-  estimateLooseBytes,
-  LOOSE_SAMPLE_DIRS,
 } from '../../src/integrations/git-maintenance.js';
+import { estimateLooseBytes, LOOSE_SAMPLE_DIRS } from '../../src/integrations/git-loose-space.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 
 function run(cmd: string, cwd: string): string {

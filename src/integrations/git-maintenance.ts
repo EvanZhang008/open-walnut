@@ -30,6 +30,12 @@
  * than MAINTENANCE_INTERVAL_DAYS *or* the pack dir has grown past
  * SIZE_TRIGGER_BYTES (size trigger — same philosophy as checkRepoSize, but
  * acting instead of just warning).
+ *
+ * Disk room: a gc writes the new pack beside the old ones, so it starts only when the disk can hold
+ * both (git-repack-room.ts). One that cannot start is remembered in the marker (`waiting`), with
+ * its reason, and looked at again every hour until it ran. What frees space without rewriting the
+ * packs never waits for it: the debris sweep, the prune of dead loose objects, and the packing of
+ * loose ones, in pieces when the disk is tight (freeLooseSpace).
  */
 
 import fs from 'node:fs';
@@ -50,6 +56,9 @@ import {
 } from './git-sync.js';
 import { log } from '../logging/index.js';
 import { hasCapability } from '../core/capabilities.js';
+import type { DiskReservation, ReserveResult } from '../core/disk-reserve.js';
+import { estimateLooseBytes, freeLooseSpace } from './git-loose-space.js';
+import { GC_TIMEOUT_MS, packBytesToRewrite, reachableBytes, reserveForRepack, type ReadDisk } from './git-repack-room.js';
 
 /** Run at most once per this many days (unless the size trigger fires). */
 export const MAINTENANCE_INTERVAL_DAYS = 7;
@@ -78,10 +87,16 @@ export const COMPACTION_BACKUP_MAX_AGE_DAYS = 7;
  * one of them killed at the 30-minute budget, leaving 856MB of tmp_pack).
  */
 export const SIZE_REGROWTH_RATIO = 1.1;
-/** Hard budget for one gc run — group-killed past this (see execGitGroup). */
-const GC_TIMEOUT_MS = 30 * 60_000;
 /** How often the scheduler re-evaluates whether maintenance is due. */
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/** How often a gc that waits for free disk space is looked at again. */
+export const WAITING_RECHECK_MS = 60 * 60 * 1000;
+/** After this long a waiting gc takes the lower floor (git-repack-room.ts repackFloor, lastResort). */
+export const WAIT_PATIENCE_MS = 7 * 24 * 60 * 60 * 1000;
+/** While a gc waits: how often the loose objects are cleaned, and what it needs is measured again. */
+const WAITING_WORK_MS = 24 * 60 * 60 * 1000;
+/** Room asked over the measured bytes: what a gc also keeps (the last hour's objects, young reflog entries). */
+const MEASURED_MARGIN = 1.25;
 /** Marker file (inside the git dir — per-repo, machine-local, never synced). */
 const LAST_RUN_FILE = 'walnut-last-maintenance';
 
@@ -91,7 +106,10 @@ const LAST_RUN_FILE = 'walnut-last-maintenance';
  */
 export const REWRITE_MAINTENANCE_DELAY_MS = 60_000;
 
-export type MaintenanceReason = 'interval' | 'size' | 'debris' | 'backup' | 'rewrite' | 'loose' | 'forced';
+/** The reasons that end in a gc; 'loose' does not (freeLooseSpace). */
+const GC_REASONS = ['interval', 'size', 'debris', 'backup', 'rewrite', 'forced'] as const;
+type GcReason = (typeof GC_REASONS)[number];
+export type MaintenanceReason = GcReason | 'loose';
 
 /**
  * Loose-object bytes past this are packed by an incremental repack between the weekly gcs.
@@ -101,60 +119,6 @@ export type MaintenanceReason = 'interval' | 'size' | 'debris' | 'backup' | 'rew
  */
 export const LOOSE_TRIGGER_BYTES = 1024 * 1024 * 1024;
 
-/** The fan-out dirs estimateLooseBytes reads: 16 of the 256, spread across the hash space. */
-export const LOOSE_SAMPLE_DIRS: readonly string[] = Array.from({ length: 16 }, (_, i) => (i * 16 + 7).toString(16).padStart(2, '0'));
-
-/** Disk space a file takes (its blocks, as `git count-objects` counts it); its length where blocks are not reported. */
-function diskBytes(st: fs.Stats): number {
-  return st.blocks > 0 ? st.blocks * 512 : st.size;
-}
-
-/**
- * Loose-object bytes, estimated from a sample of the fan-out dirs, the way git's own
- * `gc --auto` counts (it reads objects/17 alone): object ids are uniform hashes, so 16 of the
- * 256 dirs hold a sixteenth of the objects. Bytes are disk space, as count-objects reports.
- * Async reads only, a sixteenth of the pile, and a dir it cannot read counts as empty.
- *
- * Never `git count-objects -v`: it stats every loose file, the larger the pile the slower,
- * and its timeout read as "nothing loose". On 2026-11-28 the Mac's 906k loose objects took
- * it two minutes, past its 60 s budget, so the repack never ran while they grew to 7.2 GiB,
- * and the slow repo then timed out the size sentinel's other measurement (a false alarm).
- */
-export async function estimateLooseBytes(gitDir: string, sampleDirs: readonly string[] = LOOSE_SAMPLE_DIRS): Promise<number> {
-  if (sampleDirs.length === 0) return 0;
-  let sampled = 0;
-  for (const d of sampleDirs) {
-    const dir = path.join(gitDir, 'objects', d);
-    let names: string[];
-    try { names = await fs.promises.readdir(dir); } catch { continue; }
-    // Object files only: a crashed write's tmp_obj_* is debris, not an object.
-    const objects = names.filter((n) => /^[0-9a-f]{38,62}$/.test(n));
-    for (let i = 0; i < objects.length; i += 256) {
-      const sizes = await Promise.all(objects.slice(i, i + 256).map((n) =>
-        fs.promises.stat(path.join(dir, n)).then(diskBytes, () => 0)));
-      for (const size of sizes) sampled += size;
-    }
-  }
-  return Math.round((sampled * 256) / sampleDirs.length);
-}
-
-/**
- * Pack what is loose into one new pack and drop the loose copies (`-d`), without `-a`: it never
- * rewrites the big pack, so it needs only the new pack's space and minutes, not the full gc's.
- * Then drop the loose objects nothing reaches, with the weekly gc's own expiry (1 hour, so an
- * object a sync tick or a push is writing now is kept; reflogs and the index still count as
- * reaching). The repack alone cannot shrink such a pile: on 2026-11-28 the Mac held 839k
- * unreachable commits, the rewritten chains of compaction attempts that failed and rolled back,
- * and without the prune the loose trigger would fire every day on a pile it never touches.
- */
-async function runIncrementalRepack(repoDir: string): Promise<void> {
-  await execGitGroup(
-    'nice -n 10 git -c pack.threads=1 -c pack.windowMemory=256m repack -d -q',
-    { cwd: repoDir, timeout: GC_TIMEOUT_MS },
-  );
-  await execGitGroup('nice -n 10 git prune --expire=1.hour.ago', { cwd: repoDir, timeout: GC_TIMEOUT_MS });
-}
-
 export interface MaintenanceResult {
   repo: string;
   ran: boolean;
@@ -162,6 +126,8 @@ export interface MaintenanceResult {
   sweptFiles: number;
   packBytesBefore: number;
   packBytesAfter: number;
+  /** Set when a gc is due and waits for free disk space: why, in words. */
+  waiting?: string;
   error?: string;
 }
 
@@ -263,6 +229,19 @@ export interface LastRun {
   packBytesAfter?: number;
   /** Last run that failed or was killed at its budget; undefined when the last run succeeded. */
   failedAt?: number;
+  /** A gc that is due and has not started for want of disk space. Gone once one started. */
+  waiting?: WaitingGc;
+}
+
+export interface WaitingGc {
+  since: number;
+  /** Why it was due: an aged backup or an adopted rewrite would not be seen again otherwise. */
+  reason: GcReason;
+  /** When the loose objects were last cleaned meanwhile. */
+  freedAt?: number;
+  /** When reachableBytes was last asked, and its answer (absent: git could not say). */
+  measuredAt?: number;
+  reachableBytes?: number;
 }
 
 /** A failed gc holds the size trigger off for this long (the weekly interval still applies). */
@@ -278,12 +257,13 @@ export function readLastRun(gitDir: string): LastRun {
   try {
     const raw = fs.readFileSync(path.join(gitDir, LAST_RUN_FILE), 'utf-8').trim();
     if (raw.startsWith('{')) {
-      const parsed = JSON.parse(raw) as { at?: unknown; packBytesAfter?: unknown; failedAt?: unknown };
+      const parsed = JSON.parse(raw) as { at?: unknown; packBytesAfter?: unknown; failedAt?: unknown; waiting?: unknown };
       const at = typeof parsed.at === 'number' ? parsed.at : Date.parse(String(parsed.at));
       return {
         at: Number.isFinite(at) ? at : 0,
         packBytesAfter: typeof parsed.packBytesAfter === 'number' ? parsed.packBytesAfter : undefined,
         failedAt: typeof parsed.failedAt === 'number' ? parsed.failedAt : undefined,
+        waiting: readWaiting(parsed.waiting),
       };
     }
     const t = Date.parse(raw);
@@ -291,6 +271,21 @@ export function readLastRun(gitDir: string): LastRun {
   } catch {
     return { at: 0 };
   }
+}
+
+function readWaiting(raw: unknown): WaitingGc | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const w = raw as Record<string, unknown>;
+  const reason = GC_REASONS.find((r) => r === w.reason);
+  if (typeof w.since !== 'number' || !reason) return undefined;
+  const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
+  return { since: w.since, reason, freedAt: num(w.freedAt), measuredAt: num(w.measuredAt), reachableBytes: num(w.reachableBytes) };
+}
+
+/** A gc someone else skipped for want of disk space (compaction's): the next pass takes it over. */
+export function noteGcWaiting(gitDir: string, reason: GcReason, now = Date.now()): void {
+  const last = readLastRun(gitDir);
+  if (!last.waiting) writeLastRun(gitDir, { ...last, waiting: { since: now, reason } });
 }
 
 function writeLastRun(gitDir: string, run: LastRun): void {
@@ -373,8 +368,10 @@ export function maintenanceDue(
   gitDir: string,
   now = Date.now(),
   opts: { afterRewrite?: boolean } = {},
-): Exclude<MaintenanceReason, 'forced'> | null {
+): GcReason | null {
   const last = readLastRun(gitDir);
+  // Due until it ran, whatever made it due then.
+  if (last.waiting) return last.waiting.reason;
   const pack = packDirBytes(gitDir);
   const recentlyFailed = last.failedAt !== undefined && now - last.failedAt < FAILED_GC_BACKOFF_MS;
   if (pack >= SIZE_TRIGGER_BYTES && !recentlyFailed) {
@@ -419,17 +416,25 @@ async function runGc(repoDir: string): Promise<void> {
  * BACKUP_BRANCH_MAX_AGE_DAYS has survived a full recovery window.
  */
 async function expireBackupBranch(repoDir: string): Promise<void> {
+  const ageDays = await agedRewriteBackup(repoDir);
+  if (ageDays === null) return;
   try {
-    const tipDate = await execGitGroup(
-      'git log -1 --format=%ct pre-rewrite-backup --',
-      { cwd: repoDir, timeout: 30_000 },
-    );
+    await execGitGroup(`git branch -D ${REWRITE_BACKUP}`, { cwd: repoDir, timeout: 30_000 });
+    log.git.warn('git-maintenance expired pre-rewrite-backup branch', { ageDays: Math.round(ageDays) });
+  } catch { /* raced: the next pass sees it again */ }
+}
+
+const REWRITE_BACKUP = 'pre-rewrite-backup';
+
+/** The age in days of `pre-rewrite-backup` when it is past its max age, else null (absent: the common case). */
+async function agedRewriteBackup(repoDir: string): Promise<number | null> {
+  try {
+    const tipDate = await execGitGroup(`git log -1 --format=%ct ${REWRITE_BACKUP} --`, { cwd: repoDir, timeout: 30_000 });
     const ageDays = (Date.now() / 1000 - Number(tipDate.trim())) / 86_400;
-    if (Number.isFinite(ageDays) && ageDays > BACKUP_BRANCH_MAX_AGE_DAYS) {
-      await execGitGroup('git branch -D pre-rewrite-backup', { cwd: repoDir, timeout: 30_000 });
-      log.git.warn('git-maintenance expired pre-rewrite-backup branch', { ageDays: Math.round(ageDays) });
-    }
-  } catch { /* branch absent — the common case */ }
+    return Number.isFinite(ageDays) && ageDays > BACKUP_BRANCH_MAX_AGE_DAYS ? ageDays : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -491,6 +496,34 @@ export function sweepKilledGcPacks(gitDir: string, before: Set<string>): number 
 }
 
 /**
+ * The disk room for one gc, or the wait for it. The packs' own size is asked for first (cheap, and
+ * the most it can write); when that does not fit, what the repo really holds is measured, at most
+ * once a day, without deleting anything for it.
+ */
+async function reserveForGc(
+  repoDir: string, gitDir: string, reason: GcReason, read: ReadDisk | undefined,
+): Promise<{ ok: true; reservation: DiskReservation } | { ok: false; why: string; waiting: WaitingGc }> {
+  const now = Date.now();
+  const waiting: WaitingGc = readLastRun(gitDir).waiting ?? { since: now, reason };
+  const ask = (needBytes: number): Promise<ReserveResult> => reserveForRepack({
+    gitDir, needBytes, readDisk: read, label: 'the data repo\'s git gc',
+    lastResort: reason === 'forced' || now - waiting.since >= WAIT_PATIENCE_MS,
+  });
+  const most = packBytesToRewrite(gitDir) + await estimateLooseBytes(gitDir);
+  let room = await ask(most);
+  if (room.ok) return room;
+  if (waiting.measuredAt === undefined || now - waiting.measuredAt >= WAITING_WORK_MS) {
+    const dropped = staleCompactionBackups(gitDir, now);
+    if (await agedRewriteBackup(repoDir) !== null) dropped.push(REWRITE_BACKUP);
+    waiting.reachableBytes = await reachableBytes(repoDir, dropped) ?? undefined;
+    waiting.measuredAt = now;
+  }
+  const measured = waiting.reachableBytes === undefined ? most : Math.ceil(waiting.reachableBytes * MEASURED_MARGIN);
+  if (measured < most) room = await ask(measured);
+  return room.ok ? room : { ok: false, why: room.reason, waiting };
+}
+
+/**
  * Maintain one repo: sweep debris → (worktree only) pause sync → gc → resume.
  *
  * `pauseSync` must be true for the WALNUT_HOME worktree — the 30s auto-commit
@@ -501,7 +534,7 @@ export function sweepKilledGcPacks(gitDir: string, before: Set<string>): number 
  */
 export async function maintainRepo(
   repoDir: string,
-  opts: { pauseSync?: boolean; force?: boolean; afterRewrite?: boolean; looseTriggerBytes?: number } = {},
+  opts: { pauseSync?: boolean; force?: boolean; afterRewrite?: boolean; looseTriggerBytes?: number; /** Tests: a fake disk. */ readDisk?: ReadDisk } = {},
 ): Promise<MaintenanceResult> {
   const gitDir = resolveGitDir(repoDir);
   const result: MaintenanceResult = {
@@ -515,56 +548,43 @@ export async function maintainRepo(
   // act on whatever repository the directory sits inside (git-sync isOwnRepoPrefix).
   if (gitDir === repoDir && !fs.existsSync(path.join(repoDir, 'HEAD'))) return result;
 
+  const looseTrigger = opts.looseTriggerBytes ?? LOOSE_TRIGGER_BYTES;
+  const last = readLastRun(gitDir);
   let due: MaintenanceReason | null = opts.force ? 'forced' : maintenanceDue(gitDir, Date.now(), { afterRewrite: opts.afterRewrite });
-  const looseBackoff = (() => { const f = readLastRun(gitDir).failedAt; return f !== undefined && Date.now() - f < FAILED_GC_BACKOFF_MS })();
-  if (!due && !looseBackoff && await estimateLooseBytes(gitDir) >= (opts.looseTriggerBytes ?? LOOSE_TRIGGER_BYTES)) due = 'loose';
+  const looseBackoff = last.failedAt !== undefined && Date.now() - last.failedAt < FAILED_GC_BACKOFF_MS;
+  if (!due && !looseBackoff && await estimateLooseBytes(gitDir) >= looseTrigger) due = 'loose';
   if (!due) return result;
   result.reason = due;
   result.packBytesBefore = packDirBytes(gitDir);
 
-  // Debris sweep is cheap and safe regardless of what gc later does.
+  // Debris sweep is cheap and safe regardless of what gc later does, or whether it has room to run.
   // The loose pass skips the fan-out dirs: their sync walk over a pile this large (906k names on
-  // 2026-11-28) would hold the event loop; the weekly gc's sweep covers their tmp_obj_* debris.
-  result.sweptFiles = sweepGitDebris(gitDir, Date.now(), { scanLoose: due !== 'loose' });
+  // 2026-11-28) would hold the event loop; the weekly gc's sweep covers their tmp_obj_* debris. A gc
+  // that waits skips them too, or it would walk them every hour.
+  result.sweptFiles = sweepGitDebris(gitDir, Date.now(), { scanLoose: due !== 'loose' && !last.waiting });
 
-  const mustPause = opts.pauseSync === true;
-  if (mustPause) {
-    if (isSyncPaused()) {
-      // Compaction (or an operator rewriting history under a pause marker)
-      // owns the repo right now — stand down entirely rather than queueing a
-      // second heavy rewrite or a gc against a repo mid-filter.
-      log.git.info('git-maintenance skipped — history compaction or operator pause in progress');
-      return result;
+  let room: DiskReservation | null = null;
+  if (due !== 'loose') {
+    const asked = await reserveForGc(repoDir, gitDir, due, opts.readDisk);
+    if (asked.ok) room = asked.reservation;
+    else {
+      result.waiting = asked.why;
+      const freeNow = asked.waiting.freedAt === undefined || Date.now() - asked.waiting.freedAt >= WAITING_WORK_MS;
+      if (freeNow) asked.waiting.freedAt = Date.now();
+      writeLastRun(gitDir, { ...readLastRun(gitDir), waiting: asked.waiting });
+      log.git[last.waiting ? 'info' : 'warn']('git-maintenance gc waits for free disk space', {
+        repo: repoDir, reason: due, since: new Date(asked.waiting.since).toISOString(), why: asked.why,
+      });
+      if (!freeNow) {
+        result.packBytesAfter = packDirBytes(gitDir);
+        return result;
+      }
     }
-    setCompactionInProgress(true);
-    await waitForSyncSettled();
   }
-  const tmpPacksBefore = tmpPackNames(gitDir);
   try {
-    if (due === 'loose') {
-      // Not a gc: the weekly clock and the size trigger's floor stay as the last gc left them.
-      await runIncrementalRepack(repoDir);
-      result.ran = true;
-    } else {
-      await expireBackupBranch(repoDir);
-      await expireCompactionBackups(repoDir);
-      await runGc(repoDir);
-      result.ran = true;
-      writeLastRun(gitDir, { at: Date.now(), packBytesAfter: packDirBytes(gitDir) });
-    }
-  } catch (err) {
-    result.error = err instanceof Error ? err.message : String(err);
-    log.git.warn('git-maintenance gc failed', { repo: repoDir, error: result.error });
-    // Remember the failure so the size trigger backs off (see maintenanceDue);
-    // the completed-run fields are kept as they were.
-    const last = readLastRun(gitDir);
-    writeLastRun(gitDir, { ...last, failedAt: Date.now() });
-    // Only where this process holds the repo alone. On the bare hub nothing
-    // quiesces pushes, and an in-flight receive-pack writes tmp_pack_* under
-    // the same prefix; deleting that would fail the push mid-transfer.
-    if (mustPause) result.sweptFiles += sweepKilledGcPacks(gitDir, tmpPacksBefore);
+    await maintainWithRoom(repoDir, gitDir, due, opts, looseTrigger, result);
   } finally {
-    if (mustPause) setCompactionInProgress(false);
+    await room?.release();
   }
 
   result.packBytesAfter = packDirBytes(gitDir);
@@ -578,6 +598,53 @@ export async function maintainRepo(
     });
   }
   return result;
+}
+
+/** The heavy half of maintainRepo, sync paused: the gc, or only the loose objects (a loose pass, a gc that waits). */
+async function maintainWithRoom(
+  repoDir: string, gitDir: string, due: MaintenanceReason, opts: { pauseSync?: boolean; readDisk?: ReadDisk },
+  looseTrigger: number, result: MaintenanceResult,
+): Promise<void> {
+  const mustPause = opts.pauseSync === true;
+  if (mustPause) {
+    if (isSyncPaused()) {
+      // Compaction (or an operator rewriting history under a pause marker)
+      // owns the repo right now — stand down entirely rather than queueing a
+      // second heavy rewrite or a gc against a repo mid-filter.
+      log.git.info('git-maintenance skipped — history compaction or operator pause in progress');
+      return;
+    }
+    setCompactionInProgress(true);
+    await waitForSyncSettled();
+  }
+  const tmpPacksBefore = tmpPackNames(gitDir);
+  const gcStarts = due !== 'loose' && !result.waiting;
+  try {
+    if (gcStarts) {
+      await expireBackupBranch(repoDir);
+      await expireCompactionBackups(repoDir);
+      await runGc(repoDir);
+      result.ran = true;
+      writeLastRun(gitDir, { at: Date.now(), packBytesAfter: packDirBytes(gitDir) });
+    } else {
+      // Not a gc: the weekly clock and the size trigger's floor stay as the last gc left them.
+      await freeLooseSpace(repoDir, gitDir, looseTrigger, opts.readDisk);
+      result.ran = due === 'loose';
+    }
+  } catch (err) {
+    result.error = err instanceof Error ? err.message : String(err);
+    log.git.warn(`git-maintenance ${gcStarts ? 'gc' : 'loose-object pass'} failed`, { repo: repoDir, error: result.error });
+    // Remember the failure so the size trigger backs off (see maintenanceDue);
+    // the completed-run fields are kept as they were.
+    const last = readLastRun(gitDir);
+    writeLastRun(gitDir, { ...last, failedAt: Date.now(), waiting: gcStarts ? undefined : last.waiting });
+    // Only where this process holds the repo alone. On the bare hub nothing
+    // quiesces pushes, and an in-flight receive-pack writes tmp_pack_* under
+    // the same prefix; deleting that would fail the push mid-transfer.
+    if (mustPause) result.sweptFiles += sweepKilledGcPacks(gitDir, tmpPacksBefore);
+  } finally {
+    if (mustPause) setCompactionInProgress(false);
+  }
 }
 
 /** The bare hub repo dir on a cloud box, or null elsewhere (mirrors git-http.ts). */
@@ -675,7 +742,7 @@ export async function settleRepoSize(verdict: RepoSizeVerdict): Promise<RepoSize
  * mid-test). A rewrite adoption brings a pass forward to a minute after it.
  */
 export function startGitMaintenance(
-  opts: { startDelayMs?: number; rewriteDelayMs?: number } = {},
+  opts: { startDelayMs?: number; rewriteDelayMs?: number; /** Tests: a fake disk. */ readDisk?: ReadDisk } = {},
 ): GitMaintenanceHandle {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -691,7 +758,7 @@ export function startGitMaintenance(
     // The data worktree only where git sync still writes it (the Mac): the companion
     // keeps its copies elsewhere and no longer pulls or commits there (stage 4d).
     if (bootPolicy('git-auto-commit')) try {
-      const worktree = await maintainRepo(WALNUT_HOME, { pauseSync: true, force, afterRewrite });
+      const worktree = await maintainRepo(WALNUT_HOME, { pauseSync: true, force, afterRewrite, readDisk: opts.readDisk });
       results.push(worktree);
       // Stood down (compaction or an operator pause), failed, or in backoff: the
       // duplicates are still there, so the next pass must still see the rewrite.
@@ -715,7 +782,7 @@ export function startGitMaintenance(
     const hub = hubRepoDir();
     if (hub) {
       try {
-        results.push(await maintainRepo(hub, { pauseSync: false, force }));
+        results.push(await maintainRepo(hub, { pauseSync: false, force, readDisk: opts.readDisk }));
       } catch (err) {
         log.git.warn('git-maintenance hub pass failed', {
           error: err instanceof Error ? err.message : String(err),
@@ -757,11 +824,12 @@ export function startGitMaintenance(
   setRewriteAdoptedListener(onRewriteAdopted);
 
   const tick = async (): Promise<void> => {
+    let nextMs = CHECK_INTERVAL_MS;
     try {
-      await runPass();
+      if ((await runPass()).some((r) => r.waiting)) nextMs = WAITING_RECHECK_MS;
     } finally {
       if (!stopped) {
-        timer = setTimeout(() => { void tick(); }, CHECK_INTERVAL_MS);
+        timer = setTimeout(() => { void tick(); }, nextMs);
         timer.unref?.();
       }
     }

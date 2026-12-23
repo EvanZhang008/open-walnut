@@ -13,6 +13,8 @@
  *  - To start, a writer needs DISK_FLOOR_START_GB (13 GiB) plus what it expects to write, on top
  *    of what the other running writers on the same volume reserved and have not written yet.
  *  - While it runs, it ends itself once the disk falls under DISK_FLOOR_STOP_GB (11 GiB).
+ *  - One kind of writer passes a floor of its own (floorBytes): a git gc, which gives space back when
+ *    it ends (integrations/git-repack-room.ts).
  *  - It removes its temporary data when it ends (each writer's own code), and its ledger line goes
  *    with it; the line of a writer that was killed is skipped once its process is gone.
  *
@@ -154,6 +156,11 @@ export interface ReserveOptions {
   needBytes: number;
   /** In a person's words: "the restore drill", "a test server on a copy of the data". */
   label: string;
+  /**
+   * What must stay free beside the need, for a writer that ends by freeing space and must fit small
+   * disks too (a git gc: integrations/git-repack-room.ts). Default: the start floor.
+   */
+  floorBytes?: number;
   /** Tests: the free bytes (a fake small disk). */
   freeBytes?: (dir: string) => Promise<number | null>;
   /** Tests: the ledger's folder. */
@@ -207,6 +214,7 @@ export async function reserveDisk(opts: ReserveOptions): Promise<ReserveResult> 
   try { dev = (await fsp.stat(opts.path)).dev } catch { /* a folder not made yet: judged by its parent below */ }
   if (!dev) { try { dev = (await fsp.stat(path.dirname(opts.path))).dev } catch { /* no volume id: counted with every writer */ } }
   const need = Math.max(0, Math.round(opts.needBytes));
+  const floor = opts.floorBytes ?? startFloorBytes();
   const stopReason = () => diskStopReason(opts.path, opts.label, readFree);
   const pid = opts.pid ?? process.pid;
   const file = path.join(dir, `${pid}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}.res`);
@@ -215,11 +223,11 @@ export async function reserveDisk(opts: ReserveOptions): Promise<ReserveResult> 
     if (free !== null) {
       const others = (await readReservations(dir)).filter((r) => !dev || !r.dev || r.dev === dev);
       const held = others.reduce((n, r) => n + outstandingBytes(r, free), 0);
-      if (free - held < startFloorBytes() + need) {
+      if (free - held < floor + need) {
         const busy = others.length
           ? `, and ${others.map((r) => r.label).join(', ')} ${others.length === 1 ? 'holds' : 'hold'} ${gb(held)} of it for what ${others.length === 1 ? 'it has' : 'they have'} yet to write`
           : '';
-        return `${opts.label} did not start: this disk has ${gb(free)} free${busy}, and a run needs ${gb(startFloorBytes())} plus the ${gb(need)} it writes; free space, or run it again once the others end`;
+        return `${opts.label} did not start: this disk has ${gb(free)} free${busy}, and a run needs ${gb(floor)} plus the ${gb(need)} it writes; free space, or run it again once the others end`;
       }
     }
     // A ledger that cannot be written refuses nothing: this writer is only not seen by the others.

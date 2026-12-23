@@ -63,6 +63,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { gitChildEnv } from '../../lib/git-env.js'
 import { Router, type Request, type Response } from 'express'
+import { autoGcHub } from '../../integrations/git-hub-gc.js'
 import { isDiskBulkWriteBlocked } from '../../core/disk-watermark.js'
 import { log } from '../../logging/index.js'
 
@@ -674,13 +675,7 @@ gitBundlePushRouter.post('/bundle/finish', async (req: Request, res: Response) =
     res.json({ ok: true, ref, value: newValue })
 
     // Same post-push housekeeping as the smart-HTTP route: consolidate packs.
-    const gc = spawn('git', [
-      '-C', hubRepo(),
-      '-c', 'gc.auto=6700', '-c', 'gc.autoPackLimit=8', '-c', 'repack.writeBitmaps=true',
-      'gc', '--auto', '--quiet',
-    ], { stdio: 'ignore', detached: true, env: gitChildEnv() })
-    gc.on('error', () => {})
-    gc.unref()
+    void autoGcHub(hubRepo())
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     log.web.warn('bundle-push: finish failed', { uploadId, error: message })
