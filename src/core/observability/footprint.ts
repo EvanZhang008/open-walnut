@@ -52,16 +52,22 @@ function load(): Reader | null {
   return rusageWordReader(RUSAGE_INFO_V0, V0_U64S, FOOTPRINT_INDEX);
 }
 
-/** The physical footprint in whole MB, or null where it cannot be read. */
-export function physFootprintMb(): number | null {
+/** The physical footprint in bytes, or null where it cannot be read. */
+function physFootprintBytes(): number | null {
   if (reader === undefined) reader = load();
   if (!reader) return null;
   try {
     const bytes = reader();
-    return bytes && bytes > 0 ? Math.round(bytes / MB) : null;
+    return bytes && bytes > 0 ? bytes : null;
   } catch {
     return null;
   }
+}
+
+/** The physical footprint in whole MB, or null where it cannot be read. */
+export function physFootprintMb(): number | null {
+  const bytes = physFootprintBytes();
+  return bytes === null ? null : Math.round(bytes / MB);
 }
 
 /** Tests only: read with this instead (null: none). */
@@ -69,10 +75,14 @@ export function _setFootprintReaderForTesting(fn: Reader | null | undefined): vo
   reader = fn;
 }
 
+function rssOnlyBytes(): number {
+  const rss = (process.memoryUsage as unknown as { rss?: () => number }).rss;
+  return typeof rss === 'function' ? rss() : process.memoryUsage().rss;
+}
+
 /** This process's RSS in whole MB (Bun's process.memoryUsage.rss() reads it alone, without the heap counts). */
 export function rssOnlyMb(): number {
-  const rss = (process.memoryUsage as unknown as { rss?: () => number }).rss;
-  return Math.round((typeof rss === 'function' ? rss() : process.memoryUsage().rss) / MB);
+  return Math.round(rssOnlyBytes() / MB);
 }
 
 /**
@@ -82,4 +92,9 @@ export function rssOnlyMb(): number {
  */
 export function memoryReadingMb(): number {
   return physFootprintMb() ?? rssOnlyMb();
+}
+
+/** The same reading in bytes, for growth too small to show in whole MB (work-memory.ts). */
+export function memoryReadingBytes(): number {
+  return physFootprintBytes() ?? rssOnlyBytes();
 }

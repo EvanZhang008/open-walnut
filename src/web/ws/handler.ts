@@ -30,6 +30,7 @@ import { withRpcCaller } from './rpc-caller.js'
 import { hostAnswerCode, hostAnswerHost, rpcErrorLevel } from './rpc-error-level.js'
 import { authenticateFeatureNode, upgradeFeatureNode, startFeatureNodes, closeFeatureNodes } from './feature-node-runtime.js'
 import { BRIDGE_SESSION_STREAM_PATH, closeAllBridgeSessionStreams, handleBridgeSessionStreamUpgrade } from './bridge-session-stream.js'
+import { openWork } from '../../core/observability/work-memory.js'
 import { trackInFlight } from '../../utils/in-flight.js'
 
 export type RpcHandler = (payload: unknown, client: WebSocket) => unknown | Promise<unknown>
@@ -373,13 +374,15 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
   // it sends reads as the person's. Only while the call is open, as an HTTP request's scope.
   const automated = client.automated && await automatedClientIsAgent() ? client.automated : undefined
   let open = true
+  // What the call and its answer's JSON grow is named by its method on a memory burst's line.
+  const work = openWork(`ws ${frame.method}`)
   try {
-    const run = () => handler(frame.payload, client.ws)
+    const run = () => work.run(() => handler(frame.payload, client.ws))
     const asPerson = client.person === true && !client.automated && personMethods.has(frame.method)
     // Every socket call says whether its socket is the person's (rpc-caller.ts), for a handler that frames words as his.
     // And says which app it is, for a person's send (core/sessions/sent-from.ts).
     const result = await withSendClient(client.sendClient, () => withRpcCaller(client.person === true, () => withAutomatedClient(automated, asPerson ? () => asPersonCall(run) : run, () => open)), () => open)
-    sendResponse(client.ws, frame.id, true, result ?? undefined)
+    work.run(() => sendResponse(client.ws, frame.id, true, result ?? undefined))
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     // A host that is away answers as such (rpc-error-level.ts): a warn, never Walnut's own error.
@@ -390,6 +393,7 @@ async function handleMessage(client: Client, raw: string): Promise<void> {
     sendResponse(client.ws, frame.id, false, undefined, message)
   } finally {
     open = false
+    work.end()
   }
 }
 

@@ -27,6 +27,7 @@
  * first copy (about 126 MB gzipped) is never sent to two at once.
  */
 
+import { meteredWork } from '../observability/work-memory.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { notesRoot } from '../notes/note-paths.js'
 import { log } from '../../logging/index.js'
@@ -365,7 +366,7 @@ let running: Promise<SearchReplicaRoundResult[]> | null = null
  */
 export function syncSearchReplica(deps: SearchReplicaDeps, opts: { now?: boolean } = {}): Promise<SearchReplicaRoundResult[]> {
   if (running) return running
-  running = roundAll(deps, opts.now === true).finally(() => { running = null })
+  running = meteredWork('copies search', () => roundAll(deps, opts.now === true)).finally(() => { running = null })
   return running
 }
 

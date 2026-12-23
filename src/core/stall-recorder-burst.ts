@@ -17,7 +17,12 @@ import type { CpuProfile } from './stall-recorder-profiler.js';
  */
 export const BURST_PROFILE_MIN_MB = 1_100;
 
-/** At most one burst profile per this long (a climb logs several burst lines), unless it climbs half again. */
+/**
+ * At most one burst profile per this long (a climb logs several burst lines), unless it climbs half
+ * again or reaches BURST_ALWAYS_MB (memory-ledger.ts): such a climb always keeps its profile, inside
+ * the interval and past the hourly cap. 2026-12-23: a climb to 5,098 MB came 397 s after one that had
+ * kept its profile, was not half again as high, and kept nothing, with no line that said so.
+ */
 export const BURST_KEEP_EVERY_MS = 10 * 60_000;
 
 interface ProfileNode {

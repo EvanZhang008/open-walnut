@@ -47,7 +47,7 @@ import type { RangeBytesAnswer } from './daemon-fs-read.js'
 import net from 'node:net'
 import type { Duplex } from 'node:stream'
 import { log } from '../logging/index.js'
-import { meterRemoteWait, nameStreamHost } from '../core/remote-wait.js'
+import { meterRemoteWait, nameStreamHost, ownPartOfRemoteCall } from '../core/remote-wait.js'
 import { doorsClosed, leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { ownBridgeHeld } from '../core/leader/own-bridge-hold.js'
 import { BridgePushRetry } from './bridge-push-retry.js'
@@ -215,6 +215,7 @@ import { noteLauncherRollback } from '../core/hosts/host-launcher.js'
 import { isMachineId } from './machine-id-core.js'
 import { noteFrameParsed } from './line-parse-count.js'
 import { noteWireText } from '../core/observability/wire-text.js'
+import { meteredWork } from '../core/observability/work-memory.js'
 import { cliHostOf } from '../core/sessions/session-row-owner.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { triggerDaemonStandIn } from '../core/routines/trigger-stand-in.js'
@@ -3170,7 +3171,7 @@ export class DaemonConnection {
     if (!this.hostSliceRead?.pending()) this.hostSliceRead = armWait(storeWork())
     if (this.hostSlicePushInFlight) { this.hostSlicePushRerun = true; return }
     this.hostSlicePushInFlight = true
-    void (async () => {
+    void meteredWork('copies host slice', async () => {
       // This link's first copy waits out the link's first seconds (below); the replica rounds go after it.
       let firstCopyHeld = false
       // This round's store read: the one asked for, or, for a round the loop asks itself, armed now.
@@ -3406,7 +3407,7 @@ export class DaemonConnection {
           this.pushHostSlice()
         }
       }
-    })()
+    })
   }
 
   /**
@@ -4170,7 +4171,7 @@ export class DaemonConnection {
     const part = partEncoding(cmd, params, !inProcess && this.hasCapability(WRITE_PART_RAW_CAPABILITY))
     const rawFor = part.raw ? { instance: this._daemonInstanceId } : null
     const payload = { id, cmd, ...params, ...part.text, traceId }
-    const message: string | Buffer = inProcess ? '' : part.raw ? encodeWritePartFrame(withoutData(payload), part.raw) : JSON.stringify(payload)
+    const message: string | Buffer = inProcess ? '' : ownPartOfRemoteCall(() => part.raw ? encodeWritePartFrame(withoutData(payload), part.raw) : JSON.stringify(payload))
     // Its bytes, counted only where a pacer needs them (below): a Chinese note is three bytes a character.
     const messageBytes = () => (typeof message === 'string' ? Buffer.byteLength(message) : message.length)
     // A frame over the daemon's cap closes the socket for every session on the host.
@@ -8050,7 +8051,7 @@ export class DaemonConnection {
     const id = ++this.cmdCounter
     const frame = { id, cmd, ...params }
     const inProcess = isInProcessDaemonSocket(this.ws)
-    const message = inProcess ? '' : JSON.stringify(frame)
+    const message = inProcess ? '' : ownPartOfRemoteCall(() => JSON.stringify(frame))
     if (!inProcess) { try { assertFrameFits(message, `the ${cmd} command`, this.hostKey) } catch (err) { return Promise.reject(err) } }
     return new Promise<DaemonCommandResult>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -10037,7 +10038,7 @@ export class DaemonConnection {
   private inProcessFrame(ws: unknown, frame: Record<string, unknown>): void {
     // Likewise: a '__local__' socket no longer the instance's own, or a dial the pool let go of.
     if (this.hostKey === '__local__' && (this.ws !== ws || this.localDialAbandoned())) return
-    void this.handleFrame(frame)
+    void meteredWork(`host ${this.inboundLabel(frame)}`, () => this.handleFrame(frame))
   }
 
   /**
@@ -10117,11 +10118,15 @@ export class DaemonConnection {
   }
 
   private handleMessage(raw: string): Promise<void> | void {
-    let msg: Record<string, unknown>
-    noteFrameParsed('daemon')
-    try { msg = JSON.parse(raw) } catch { this._lastFrameAt = Date.now(); return }
-    noteWireText('daemon-in', `${this.hostKey} ${this.inboundLabel(msg)}`, raw.length)
-    return this.handleFrame(msg)
+    let kind = 'unread frame'
+    return meteredWork(() => `host ${kind}`, () => {
+      let msg: Record<string, unknown>
+      noteFrameParsed('daemon')
+      try { msg = JSON.parse(raw) } catch { this._lastFrameAt = Date.now(); return }
+      kind = this.inboundLabel(msg)
+      noteWireText('daemon-in', `${this.hostKey} ${kind}`, raw.length)
+      return this.handleFrame(msg)
+    })
   }
 
   /**
@@ -10134,6 +10139,26 @@ export class DaemonConnection {
     // Not an event this leader takes (handleFrame hands every stream frame to the endpoint): a label only.
     if (typeof msg.ev === 'string' && msg.ev.startsWith('stream-data') && typeof msg.sid === 'string') return `stream-data ${this.streams?.kindOf?.(msg.sid) || '?'}`
     return typeof msg.ev === 'string' ? msg.ev : 'frame'
+  }
+
+  /**
+   * The requests the daemon relays to its FIRST trusted client, which after a main-WS reconnect can be
+   * the bulk socket, so both sockets take them here: phone audio for this box's transcription engine
+   * (stt), a phone's create-session (launch), its model, effort and fork (control), its sends into the
+   * durable queue (message), and the walnut CLI's calls (gateway). True when `event` was one.
+   */
+  private takeRelay(event: DaemonEvent): boolean {
+    let handle: (() => Promise<void>) | null = null
+    switch (event.ev) {
+      case 'stt-request': handle = () => this.handleSttRequest(event); break
+      case 'launch-request': handle = () => this.handleLaunchRequest(event); break
+      case 'control-request': handle = () => this.handleControlRequest(event); break
+      case 'message-request': handle = () => this.handleMessageRequest(event); break
+      case 'gateway-request': handle = () => this.handleGatewayRequest(event); break
+    }
+    if (!handle) return false
+    void meteredWork(`relay ${event.ev}`, handle)
+    return true
   }
 
   /** One frame from the daemon: a reply, a stream frame, or an event to fan out. */
@@ -10169,39 +10194,8 @@ export class DaemonConnection {
         if (facts || said === null) this.takeLauncher(facts)
         return
       }
-      // STT relay (cloud voice input): the daemon forwards phone audio from
-      // its bridge here because this box has the transcription engine. Handled
-      // internally — session-level eventHandlers never see it.
-      if (event.ev === 'stt-request') {
-        void this.handleSttRequest(event)
-        return
-      }
-      // Launch relay (cloud session creation): the daemon forwards a phone's
-      // create-session request from its bridge here because this box owns the
-      // session records + quick-start core. Handled internally — session-level
-      // eventHandlers never see it.
-      if (event.ev === 'launch-request') {
-        void this.handleLaunchRequest(event)
-        return
-      }
-      // Control relay (cloud model/effort/fork): same internal handling as
-      // launch-request — session-level eventHandlers never see it.
-      if (event.ev === 'control-request') {
-        void this.handleControlRequest(event)
-        return
-      }
-      // Message relay (cloud phone send → durable queue): same internal
-      // handling — session-level eventHandlers never see it.
-      if (event.ev === 'message-request') {
-        void this.handleMessageRequest(event)
-        return
-      }
-      // Agent-gateway relay (walnut CLI peers.list/peers.send): same internal
-      // handling — session-level eventHandlers never see it.
-      if (event.ev === 'gateway-request') {
-        void this.handleGatewayRequest(event)
-        return
-      }
+      // A phone's or an agent's request relayed by the daemon: handled here, session-level eventHandlers never see it.
+      if (this.takeRelay(event)) return
       // Offline host: the daemon answered one of our sessions itself (we were
       // away or still taking the handover) and asks us to drain its journal.
       if (event.ev === 'offline-journal') {
@@ -10252,6 +10246,30 @@ export class DaemonConnection {
         try { handler(event) } catch {}
       }
     }
+  }
+
+  /** A frame on the bulk socket: a reply to a command sent there, or one of the events the daemon sends its first trusted client. */
+  private handleBulkMessage(raw: string): void {
+    let kind = 'unread frame'
+    meteredWork(() => `host bulk ${kind}`, () => {
+      let msg: Record<string, unknown>
+      try { msg = JSON.parse(raw) } catch { return }
+      kind = this.inboundLabel(msg)
+      noteWireText('daemon-in', `${this.hostKey} bulk ${kind}`, raw.length)
+      if (this.resolveCommandFrame(msg)) return
+      // A leader switch's stop: none of the events below writes leader data here any more, as in handleFrame
+      // (lib/leader-clocks.ts). The daemon keeps what it sent unacked for the next leader.
+      if (homeWritesStopped()) return
+      if ('ev' in msg && this.takeRelay(msg as unknown as DaemonEvent)) return
+      // Trigger reports are host-authoritative and unrepeatable (a fire waits in
+      // pendingFires until acked, but a checked event is gone). After a main-WS
+      // reconnect this socket can be the daemon's first trusted client, so
+      // dropping them here would stall every trigger on the host.
+      const ev = (msg as { ev?: string }).ev
+      if ('ev' in msg && (ev === 'trigger.checked' || ev === 'trigger.fired')) {
+        this.dispatchTriggerEvent(msg as unknown as DaemonEvent)
+      }
+    })
   }
 
   // ── Private: Bulk channel ──
@@ -10478,48 +10496,10 @@ export class DaemonConnection {
     // map. Event frames are dropped — the main socket owns event dispatch
     // (session_state broadcasts to ALL daemon clients; forwarding here would
     // double-dispatch every event). Exceptions: stt-request / launch-request,
-    // which the daemon sends to its FIRST trusted client — after a main-WS
-    // reconnect that can be this socket, and dropping them would break phone
-    // voice input / cloud session creation.
-    ws.on('message', (data) => {
-      let msg: Record<string, unknown>
-      const raw = typeof data === 'string' ? data : data.toString()
-      try { msg = JSON.parse(raw) } catch { return }
-      noteWireText('daemon-in', `${this.hostKey} bulk ${this.inboundLabel(msg)}`, raw.length)
-      if (this.resolveCommandFrame(msg)) return
-      // A leader switch's stop: none of the events below writes leader data here any more, as in handleFrame
-      // (lib/leader-clocks.ts). The daemon keeps what it sent unacked for the next leader.
-      if (homeWritesStopped()) return
-      if ('ev' in msg && (msg as { ev?: string }).ev === 'stt-request') {
-        void this.handleSttRequest(msg as unknown as DaemonEvent)
-      }
-      if ('ev' in msg && (msg as { ev?: string }).ev === 'launch-request') {
-        void this.handleLaunchRequest(msg as unknown as DaemonEvent)
-      }
-      if ('ev' in msg && (msg as { ev?: string }).ev === 'control-request') {
-        void this.handleControlRequest(msg as unknown as DaemonEvent)
-      }
-      // message-request also targets the daemon's FIRST trusted client — after
-      // a main-WS reconnect that can be this bulk socket; dropping it would
-      // strand every phone send until the next reconnect.
-      if ('ev' in msg && (msg as { ev?: string }).ev === 'message-request') {
-        void this.handleMessageRequest(msg as unknown as DaemonEvent)
-      }
-      // gateway-request also targets the daemon's FIRST trusted client — after
-      // a main-WS reconnect that can be this bulk socket; dropping it here
-      // would silently time out every walnut CLI call until the next reconnect.
-      if ('ev' in msg && (msg as { ev?: string }).ev === 'gateway-request') {
-        void this.handleGatewayRequest(msg as unknown as DaemonEvent)
-      }
-      // Trigger reports are host-authoritative and unrepeatable (a fire waits in
-      // pendingFires until acked, but a checked event is gone). After a main-WS
-      // reconnect this socket can be the daemon's first trusted client, so
-      // dropping them here would stall every trigger on the host.
-      const ev = (msg as { ev?: string }).ev
-      if ('ev' in msg && (ev === 'trigger.checked' || ev === 'trigger.fired')) {
-        this.dispatchTriggerEvent(msg as unknown as DaemonEvent)
-      }
-    })
+    // and the other relays (takeRelay), which the daemon sends to its FIRST
+    // trusted client — after a main-WS reconnect that can be this socket, and
+    // dropping them would break phone voice input / cloud session creation.
+    ws.on('message', (data) => this.handleBulkMessage(typeof data === 'string' ? data : data.toString()))
 
     ws.on('open', () => {
       if (!isCurrent()) { try { ws.terminate() } catch {}; return }

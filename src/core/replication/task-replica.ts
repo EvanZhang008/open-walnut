@@ -40,6 +40,7 @@ import { noteManifestTaken, runDeltaRound, type DeltaKind } from './kind-delta.j
 import { _resetReplicaStatusForTesting, confirmWaiting, dropTargetsNotIn, forgetKindManifests, kindState, peekKindState } from './replica-status.js'
 import type { ReplicaTarget } from './replica-targets.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken } from './round-outage.js'
+import { meteredWork } from '../observability/work-memory.js'
 import { hostManifest, hostPrivacyNow, leavesOutPrivate, taskFree, type HostPrivacy } from './host-private.js'
 
 const DEBOUNCE_MS = 3_000
@@ -140,7 +141,11 @@ let running: { rerun: boolean } | null = null
  * its own state (replica-status.ts). One round at a time; a request during a
  * round runs one more after it. Never throws.
  */
-export async function syncTaskReplica(deps?: TaskReplicaDeps): Promise<TaskReplicaRoundResult[]> {
+export function syncTaskReplica(deps?: TaskReplicaDeps): Promise<TaskReplicaRoundResult[]> {
+  return meteredWork('copies tasks', () => taskRounds(deps))
+}
+
+async function taskRounds(deps?: TaskReplicaDeps): Promise<TaskReplicaRoundResult[]> {
   if (running) { running.rerun = true; return [] }
   const me = { rerun: false }
   running = me

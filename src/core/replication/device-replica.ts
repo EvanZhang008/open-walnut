@@ -23,6 +23,7 @@ import type { ReplicaTarget } from './replica-targets.js'
 import { noteKindRound } from './replica-status.js'
 import { answered, noteRoundFailure, noteRoundReached, noteWriteTaken } from './round-outage.js'
 import { isFollower } from '../server-role.js'
+import { meteredWork } from '../observability/work-memory.js'
 
 const TICK_MS = 30_000
 const SWEEP_MS = 10 * 60_000
@@ -119,7 +120,7 @@ let halted = false
 /** One round over every host server. One at a time; never throws. */
 export function syncDeviceReplica(deps?: DeviceReplicaDeps): Promise<DeviceReplicaRoundResult[]> {
   if (running) { rerun = true; return running }
-  running = (async () => {
+  running = meteredWork('copies devices', async () => {
     const out: DeviceReplicaRoundResult[] = []
     try {
       const d = deps ?? await defaultDeps()
@@ -176,7 +177,7 @@ export function syncDeviceReplica(deps?: DeviceReplicaDeps): Promise<DeviceRepli
       rerun = false
     }
     return out
-  })()
+  })
   return running
 }
 

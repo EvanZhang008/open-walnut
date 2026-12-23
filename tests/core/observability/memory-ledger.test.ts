@@ -322,6 +322,29 @@ describe('nudgeGcUnderPressure', () => {
 });
 
 describe('watchMemoryBurst', () => {
+  it('a climb whose line was logged on the way up logs again as it passes 4 GB, however small the step', async () => {
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    try {
+      const logged: number[] = [];
+      let at = 10_000_000;
+      for (const mb of [3300, 3500, 3950, 4200, 4390]) if (await watchMemoryBurst(at += 2_000, mb)) logged.push(mb);
+      expect(logged).toEqual([3950, 4200]);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('a climb over 4 GB always logs, one that fell back and climbed again below the last peak too', async () => {
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
+    try {
+      const t = 10_000_000;
+      const climb = async (at: number, low: number, high: number) => { await watchMemoryBurst(t + at, low); return watchMemoryBurst(t + at + 8_000, high); };
+      expect(await climb(0, 3000, 5200)).toBe(true);
+      expect(await climb(20_000, 4185, 5098), 'within the minute').toBe(false);
+      expect(await climb(80_000, 4185, 5098)).toBe(true);
+      expect(await climb(160_000, 4800, 5100), 'the same height').toBe(false);
+      expect(await climb(240_000, 3000, 4000), 'under 4 GB the hold-off stands').toBe(false);
+    } finally { warn.mockRestore(); }
+  });
+
   it('logs what was in flight once the footprint rises past BURST_RISE_MB within the window, then holds off', async () => {
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {});
     const off = registerBurstContext('test-context', () => [{ route: 'GET /api/example', ageMs: 1200 }]);

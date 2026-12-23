@@ -65,6 +65,7 @@ import { feedStableNow } from './org/thread-feed-switch.js';
 import { approvalItemsByTask, letterItem, promptItem } from './action-needed-facts.js';
 import { marksOnly } from '../lib/threads-change.js';
 import { withReadScope } from './read-scope.js';
+import { meteredWork } from './observability/work-memory.js';
 import { isFrozenList } from '../lib/frozen-list.js';
 
 const SUBSCRIBER = 'user-status-sync';
@@ -1508,7 +1509,7 @@ export async function syncUserStatuses(
   passes.set(pass, new Promise<void>((r) => { ended = r; }));
   try {
     // One read (read-scope.ts): each threads file and config.yaml the pass reads is asked about once in it.
-    return await withReadScope(() => derivePass(pass, ids, nowMs, follow, leftTo));
+    return await meteredWork('status pass', () => withReadScope(() => derivePass(pass, ids, nowMs, follow, leftTo)));
   } finally {
     // A task this pass left to a later one is written by that one: this pass returns only once it
     // has (a later pass never waits on an earlier one, so the waits never form a cycle). It counts as

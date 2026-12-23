@@ -34,6 +34,7 @@ import { confirmWaiting, forgetKindManifests, kindState, peekKindState, type Kin
 import type { ReplicaTarget } from '../replica-targets.js'
 import { COMPANION_COPY_KINDS, COMPANION_ONLY_KINDS } from './gate.js'
 import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, type HostPrivacy, type ParentKind, type RowOwners } from '../host-private.js'
+import { meteredStep, meteredWork } from '../../observability/work-memory.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken, targetDiskFull } from '../round-outage.js'
 
 export const COPY_DEBOUNCE_MS = 3_000
@@ -177,7 +178,11 @@ export async function copyChoiceOf(target: CopyTarget): Promise<CopyChoice> {
  * takes the kind is up. Never throws: a kind that failed on a target is
  * noted and the next one goes on (the kinds do not depend on each other).
  */
-export async function syncCopyKinds(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps = {}): Promise<CopyRoundResult[]> {
+export function syncCopyKinds(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps = {}): Promise<CopyRoundResult[]> {
+  return meteredWork('copies round', () => copyRound(kinds, deps))
+}
+
+async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): Promise<CopyRoundResult[]> {
   const now = deps.now ?? Date.now
   // Only a target that keeps one of this round's kinds is asked whether it is up.
   const all = (deps.targets ?? await defaultTargets())().filter((t) => kinds.some((k) => keepsCopiesTarget(t, k.kind)))
@@ -194,7 +199,7 @@ export async function syncCopyKinds(kinds: readonly CopyKind<any>[], deps: CopyK
   for (const kind of kinds) {
     if (!ready.some((r) => chosen(r.choice, kind) && keepsCopiesTarget(r.target, kind.kind))) continue
     try {
-      manifests.set(kind.kind, await buildCopyManifest(kind))
+      manifests.set(kind.kind, await meteredStep(`copies ${kind.kind}`, () => buildCopyManifest(kind)))
     } catch (err) {
       // No manifest, no step: a store this leader failed to read never reads as an empty one.
       log.session.warn('copies: could not read the leader rows of a kind', { kind: kind.kind, error: err instanceof Error ? err.message : String(err) })
@@ -251,7 +256,7 @@ export async function syncCopyKinds(kinds: readonly CopyKind<any>[], deps: CopyK
       }
       const startedAt = now()
       try {
-        const r = await runCopyRound(kind, taken, target, { asOf, now })
+        const r = await meteredStep(`copies ${kind.kind}`, () => runCopyRound(kind, taken, target, { asOf, now }))
         push({ target: target.id, ...r })
         // `unchanged` here is always a manifest the target holds (the memo, or equal digests).
         if (r.action === 'synced' || r.action === 'unchanged') noteRefusalEnded(log.session, 'copies', target.id, kind.kind)

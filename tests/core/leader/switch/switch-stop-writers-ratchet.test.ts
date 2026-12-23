@@ -467,14 +467,12 @@ describe('the leader\'s clocks, from the source', () => {
     // The bulk socket: after a main link's reconnect the daemon's first trusted client may be it (message, launch and
     // trigger events): asked right after the command replies, as handleFrame does.
     const conn = codeOf(read('src/providers/daemon-connection.ts'))
-    // The bulk socket's handler: the one that parses its own frames and resolves command replies (the main one hands
-    // its data to handleMessage).
-    const bulks = [...conn.matchAll(/ws\.on\('message', \(data\) => \{\s*let msg: Record<string, unknown>/g)]
-    expect(bulks.length, 'one bulk socket handler').toBe(1)
-    const handler = spanAt(conn, bulks[0]!.index!)
+    // The bulk socket hands its data to handleBulkMessage (the main one to handleMessage).
+    expect(conn.match(/ws\.on\('message', \(data\) => this\.handleBulkMessage\(/g), 'one bulk socket handler').toHaveLength(1)
+    const handler = functionBody(read('src/providers/daemon-connection.ts'), '  private handleBulkMessage(')
     expect(handler.indexOf('this.resolveCommandFrame(msg)')).toBeGreaterThan(0)
     expect(handler.indexOf(`if (${GATE}) return`)).toBeGreaterThan(handler.indexOf('this.resolveCommandFrame(msg)'))
-    expect(handler.indexOf(`if (${GATE}) return`)).toBeLessThan(handler.indexOf("'stt-request'"))
+    expect(handler.indexOf(`if (${GATE}) return`)).toBeLessThan(handler.indexOf('this.takeRelay('))
     // The plugin API's writes (one implementation, run on this server or on the leader for a placed backend) are
     // enumerated from the source, each asking the gate under its own name: tests/core/plugins/plugin-api-writes-guard.test.ts.
     const handover = functionBody(read('src/core/offline-handover.ts'), 'export function runOfflineHandover(')

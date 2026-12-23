@@ -101,7 +101,7 @@ import { pruneStallDir, writeWhole } from './stall-recorder-retention.js';
 import { connectInspectorDriver, stallViews, type CpuProfile, type ProfilerDriver } from './stall-recorder-profiler.js';
 import { indexProfile, indexSamples, SLICE_WINDOW_MAX_NODES, type ProfileIndex, type SampleIndex } from './stall-recorder-slice.js';
 import { peekNotHeld, pruneSlices, resetShortHolds, sliceCapFull, sliceOne, sliceStats, takeNotHeld, tellCapped, type HoldWindow, type ShortHold } from './stall-recorder-short.js';
-import { onMemoryBurst, processMemoryMb } from './observability/memory-ledger.js';
+import { BURST_ALWAYS_MB, onMemoryBurst, processMemoryMb } from './observability/memory-ledger.js';
 import { BURST_KEEP_EVERY_MS, BURST_PROFILE_MIN_MB, profileTopFrames } from './stall-recorder-burst.js';
 import { takeTopSample, wantsTopSample, type TopPending } from './stall-recorder-top.js';
 
@@ -384,7 +384,7 @@ async function rotate(): Promise<void> {
     if (opts.systemContext) refreshVmBaseline();
   } catch (err) {
     stats.errors += 1;
-    log.web.debug('stall recorder: rotation failed', { error: err instanceof Error ? err.message : String(err) });
+    log.web.warn('stall recorder: rotation failed, its window has no profile', { error: err instanceof Error ? err.message : String(err) });
   } finally {
     rotating = false;
     ending = null;
@@ -438,24 +438,45 @@ let stopBurstHook: (() => void) | null = null;
  * both), at most one burst every BURST_KEEP_EVERY_MS. True when it was taken.
  */
 export function keepProfileForBurst(info: { rssMb: number; riseMb: number }, now = Date.now()): boolean {
-  if (!running || !driver || info.rssMb < BURST_PROFILE_MIN_MB) return false;
+  if (!running || info.rssMb < BURST_PROFILE_MIN_MB) return false;
+  if (!driver) return burstNotKept(info, 'no-profiler');
   // Inside the interval only a climb well past the last kept one: 2026-11-24 the boot's own rise
   // to 1.8 GB took the one keep, and the climb to 8.4 GB two minutes later kept nothing.
-  if (now - lastBurstKeepAt < BURST_KEEP_EVERY_MS && info.rssMb < lastBurstKeepRssMb * 1.5) return false;
+  if (now - lastBurstKeepAt < BURST_KEEP_EVERY_MS && info.rssMb < lastBurstKeepRssMb * 1.5 && !alwaysKept(info)) {
+    return burstNotKept(info, 'kept-one-lately', { sinceMs: now - lastBurstKeepAt, keptRssMb: lastBurstKeepRssMb });
+  }
   lastBurstKeepAt = now;
   lastBurstKeepRssMb = info.rssMb;
   const burst = { at: now, ...info };
   if (previous) { const held = previous; previous = null; void keepBurst(held, burst); }
+  // A rotation under way has the climb in the window it is ending, not in the one just begun.
+  if (ending) ending.burst = burst;
   if (current) { current.burst = burst; scheduleRotate(opts.postStallMs); }
   return true;
+}
+
+const alwaysKept = (b: { rssMb: number }): boolean => b.rssMb >= BURST_ALWAYS_MB;
+
+/** Says why a burst has no profile: a burst line with none after it otherwise reads as a lost one. */
+function burstNotKept(info: { rssMb: number; riseMb: number }, reason: string, more: Record<string, unknown> = {}): false {
+  log.obs.info('memory burst profile not kept', { ...info, reason, ...more });
+  return false;
+}
+
+/** The line that names a burst's profile and the functions it spent its time in. */
+function tellBurst(burst: BurstInfo, file: string, top: ReturnType<typeof profileTopFrames>): void {
+  log.obs.warn('memory burst profile', { ...burst, file, samples: top.samples, self: top.self, total: top.total });
 }
 
 /** Write one burst window, and log the functions it spent its time in. */
 async function keepBurst(held: HeldProfile, burst: BurstInfo): Promise<void> {
   const now = Date.now();
   writesThisHour = writesThisHour.filter((t) => now - t < 3_600_000);
-  if (writesThisHour.length >= opts.maxPerHour) { stats.skippedRate += 1; return; }
-  writesThisHour.push(now);
+  // A climb that always keeps its profile neither waits for the hourly cap nor uses it up.
+  if (!alwaysKept(burst)) {
+    if (writesThisHour.length >= opts.maxPerHour) { stats.skippedRate += 1; burstNotKept(burst, 'hourly-cap'); return; }
+    writesThisHour.push(now);
+  }
   const base = `stall-burst-${stamp(new Date(burst.at))}-${burst.rssMb}mb-${process.pid}-${held.win.title.split('-').pop()}`;
   const file = path.join(opts.dir, `${base}.cpuprofile`);
   try {
@@ -464,7 +485,7 @@ async function keepBurst(held: HeldProfile, burst: BurstInfo): Promise<void> {
     await writeWhole(file, JSON.stringify(held.profile));
     await writeWhole(path.join(opts.dir, `${base}.json`), JSON.stringify({ version: 1, pid: process.pid, burst, window: { startMono: held.win.startMono, endMono: held.endMono }, top }, null, 2));
     stats.kept += 1;
-    log.obs.warn('memory burst profile', { ...burst, file, samples: top.samples, self: top.self, total: top.total });
+    tellBurst(burst, file, top);
     await prune();
   } catch (err) {
     stats.errors += 1;
@@ -482,6 +503,7 @@ async function keep(held: HeldProfile): Promise<void> {
   if (writesThisHour.length >= opts.maxPerHour) {
     stats.skippedRate += 1;
     void emitRecord(held.win.stalls, null, 'rate-limited');
+    if (held.win.burst) void keepBurst(held, held.win.burst);
     held.whole = { file: null };
     void cutShortHolds(held);
     return;
@@ -524,6 +546,8 @@ async function keep(held: HeldProfile): Promise<void> {
     await writeWhole(file, JSON.stringify(held.profile));
     await writeWhole(path.join(opts.dir, `${base}.json`), JSON.stringify(meta, null, 2));
     stats.kept += 1;
+    // A stall claimed the burst's window: one file for both, and each has its line.
+    if (held.win.burst) tellBurst(held.win.burst, file, profileTopFrames(held.profile));
     await emitRecord(held.win.stalls, file, undefined, seen, after);
     await prune();
     // The window's other short holds: no slice (the whole window is on disk), a record that names it.

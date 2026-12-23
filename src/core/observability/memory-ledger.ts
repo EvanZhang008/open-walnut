@@ -285,11 +285,19 @@ export function sampleMemory(now = Date.now()): void {
 // A peak past BURST_HEAP_WALK_MB also says what the heap holds by type (one walk, at most
 // one an hour: a second or two of the loop at that size), so the line tells live objects
 // from memory the allocator keeps.
+// At BURST_ALWAYS_MB and over the 15 minutes do not hold: a climb logs when the last line was under it,
+// and one that fell back and rose BURST_RISE_MB again logs too, under the last peak or not, but at most
+// once per BURST_ALWAYS_EVERY_MS (a heap that swings there every few seconds would push every kept
+// profile out). 2026-12-23 a climb to 5,098 MB fell back by itself within seconds; one like it soon after
+// a higher peak would have left no line, and so no profile.
 // 448 MB since 2026-11-27: the steady footprint is 650 to 850 MB now, and the step it still takes
 // after a start (to 1.3 to 2 GB, 30 s samples: +528 MB in one tick) stayed under a 1 GB rise.
 export const BURST_RISE_MB = 448;
 export const BURST_WINDOW_MS = 3 * 60_000;
 export const BURST_EVERY_MS = 15 * 60_000;
+/** A climb to this footprint always gets its line and its CPU profile (stall-recorder.ts keepProfileForBurst). */
+export const BURST_ALWAYS_MB = 4096;
+export const BURST_ALWAYS_EVERY_MS = 60_000;
 // 3 GB since 2026-12-06: the Mac's peaks run 3 to 5 GB now (never 6 GB in a week). The nudges then
 // freed next to nothing (190 `memory gc nudge` lines on 12-05, most under 50 MB) because they collected
 // the young generation only: a heap snapshot at a 2.6 GB heap found 1.07 GB reachable.
@@ -322,6 +330,8 @@ export function onMemoryBurst(fn: (b: { rssMb: number; riseMb: number }) => void
 const recentRss: Array<{ at: number; rssMb: number }> = [];
 let lastBurstAt = -Infinity;
 let lastBurstRssMb = Infinity;
+/** The lowest reading since the last burst line, that line's own included. */
+let lowSinceBurstMb = Infinity;
 let lastBurstHeapWalkAt = -Infinity;
 let lastBurstHeapWalkRssMb = Infinity;
 /** A walk put off for the person, taken in a quiet moment (see BURST_HEAP_WALK_MAX_DEFER_MS). */
@@ -366,11 +376,16 @@ async function checkMemoryBurst(now: number, rssMb: number): Promise<boolean> {
   while (recentRss.length > 0 && now - recentRss[0]!.at > BURST_WINDOW_MS) recentRss.shift();
   const low = recentRss.reduce((m, r) => Math.min(m, r.rssMb), rssMb);
   recentRss.push({ at: now, rssMb });
+  lowSinceBurstMb = Math.min(lowSinceBurstMb, rssMb);
   if (rssMb - low < BURST_RISE_MB) return false;
-  const newPeak = now - lastBurstAt < BURST_EVERY_MS;
-  if (newPeak && rssMb - lastBurstRssMb < BURST_RISE_MB) return false;
+  const soon = now - lastBurstAt < BURST_EVERY_MS;
+  const newPeak = soon && rssMb - lastBurstRssMb >= BURST_RISE_MB;
+  const highAgain = rssMb >= BURST_ALWAYS_MB && (lastBurstRssMb < BURST_ALWAYS_MB
+    || (rssMb - lowSinceBurstMb >= BURST_RISE_MB && now - lastBurstAt >= BURST_ALWAYS_EVERY_MS));
+  if (soon && !newPeak && !highAgain) return false;
   lastBurstAt = now;
   lastBurstRssMb = rssMb;
+  lowSinceBurstMb = rssMb;
   const context: Record<string, unknown> = {};
   for (const [name, read] of burstContexts) {
     try { context[name] = read(); } catch (err) { context[name] = `unreadable: ${err instanceof Error ? err.message : String(err)}`; }
@@ -526,6 +541,7 @@ export function _resetMemoryLedgerForTesting(): void {
   lastSnapshotAt = -Infinity;
   lastBurstAt = -Infinity;
   lastBurstRssMb = Infinity;
+  lowSinceBurstMb = Infinity;
   lastBurstHeapWalkAt = -Infinity;
   lastBurstHeapWalkRssMb = Infinity;
   pendingHeapWalk = null;

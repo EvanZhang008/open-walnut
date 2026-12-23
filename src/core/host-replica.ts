@@ -50,6 +50,7 @@ import { refusedMost } from './replication/kind.js'
 import { noteMoves } from './notes/note-path-moves.js'
 import { walnutOwnedNote } from './notes/vault-files.js'
 import { artifactsByProject, artifactsDir } from './artifacts/paths.js'
+import { meteredStep, meteredWork } from './observability/work-memory.js'
 import { NOTE_ATTACHMENT_DIR } from './notes/attachment-dir.js'
 
 export type ReplicaKind = 'notes' | 'memory' | 'skills'
@@ -734,7 +735,11 @@ export function forgetCompanionHostReplica(): void {
  * round per host at a time; a request during a round runs one more round after it.
  * Never throws.
  */
-export async function syncHostReplica(target: ReplicaTarget): Promise<ReplicaRoundResult[]> {
+export function syncHostReplica(target: ReplicaTarget): Promise<ReplicaRoundResult[]> {
+  return meteredWork('copies host replica', () => hostRounds(target))
+}
+
+async function hostRounds(target: ReplicaTarget): Promise<ReplicaRoundResult[]> {
   const running = inFlight.get(target.hostKey)
   if (running) { running.rerun = true; return [] }
   const state = { rerun: false }
@@ -753,7 +758,7 @@ export async function syncHostReplica(target: ReplicaTarget): Promise<ReplicaRou
         if (away !== null) { results.push({ kind, action: 'failed', error: away }); continue }
         const startedAt = Date.now()
         try {
-          const r = await syncKind(target, kind, keep, config)
+          const r = await meteredStep(`copies ${kind}`, () => syncKind(target, kind, keep!, config))
           results.push(r)
           // A memo's `unchanged` asked nothing of the host: only a reply proves it is back. Any
           // round but a held refusal leaves the host holding the kind's manifest.

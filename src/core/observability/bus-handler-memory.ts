@@ -43,6 +43,7 @@ import { log } from '../../logging/index.js';
 import { physFootprintMb } from './footprint.js';
 import { registerBurstContext } from './memory-ledger.js';
 import { RemoteWaitMeter, outsideRemoteWait, runUnderRemoteWaitMeter } from '../remote-wait.js';
+import { openWork, type Work } from './work-memory.js';
 import { lastWokeAt } from '../../lib/sleep-ledger.js';
 
 /** The events that end, start or move a turn or a task: what runs right before a jump. */
@@ -101,6 +102,8 @@ export interface HandlerMark {
   subscriber: string; event: string; startedAt: number; startMb: number; steps: string[]; lastMb: number; stepped?: true; payload?: object; boot?: true; wake?: true
   /** The handler's waits on other hosts, and what grew inside them by its last step. */
   waits: RemoteWaitMeter; lastAwaitedMb: number
+  /** The handler among the other kinds of work (work-memory.ts), so what it grew is named beside a request's. */
+  work: Work
   /** Ended already: a second end is nothing. */
   ended?: true
 }
@@ -118,6 +121,7 @@ export function startHandlerMark(subscriber: string, event: string, payload?: ob
   const mark: HandlerMark = {
     subscriber, event, startedAt: now(), startMb, steps: [], lastMb: startMb,
     waits: new RemoteWaitMeter(() => now(), footprintNow), lastAwaitedMb: 0,
+    work: openWork(`on ${event} ${subscriber}`),
     ...(payload ? { payload } : {}), ...(uptimeS() < BOOT_RAMP_S ? { boot: true as const } : {}),
     ...(inWakeRamp() ? { wake: true as const } : {}),
   };
@@ -135,7 +139,7 @@ export function startHandlerMark(subscriber: string, event: string, payload?: ob
  * emits a reap would else take its hooks for strands of its own work).
  */
 export function runMeasured<T>(mark: HandlerMark | null, fn: () => T): T {
-  return mark ? runUnderRemoteWaitMeter(mark.waits, fn) : outsideRemoteWait(fn);
+  return mark ? runUnderRemoteWaitMeter(mark.waits, () => mark.work.run(fn)) : outsideRemoteWait(fn);
 }
 
 /** What a mark grew since its last step that is its own: the growth less what grew inside its host waits meanwhile. */
@@ -170,6 +174,7 @@ export function handlerStep(payload: object, subscriber: string, label: string):
 export function endHandlerMark(mark: HandlerMark | null): void {
   if (!mark || mark.ended) return;
   mark.ended = true;
+  mark.work.end();
   // Never a throw into the bus's dispatch: it would read as the subscriber's failure.
   try {
     if (mark.payload) running.get(mark.payload)?.delete(mark.subscriber);

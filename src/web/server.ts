@@ -37,6 +37,7 @@ import { forgetFile, neverCached, staticRoot } from './static-root.js'
 import { createStaticRootWatch } from './static-root-watch.js'
 import { resolveStaticDir } from './static-dir.js'
 import { notFoundHandler, errorHandler } from './middleware/error-handler.js'
+import { meterRequests } from './middleware/work-memory-routes.js'
 import { requestLogger, setRouteRecoveryPublisher, seedFailingRoutes } from './middleware/request-logger.js'
 import { tasksRouter } from './routes/tasks.js'
 import { dashboardRouter } from './routes/dashboard.js'
@@ -2476,6 +2477,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   await (await import('./routes/local-person-proof.js')).initLocalPersonProof()
   const app = express()
   currentApp = app
+  // First of all: every request, whichever router or parser takes it, is named on a memory burst's
+  // line by its route (guard: tests/web/work-memory-routes.test.ts).
+  app.use(meterRequests)
   if (options.beforeRoutes) app.use(options.beforeRoutes)
 
   // Never auto-generate ETags for API JSON. Express's default weak ETag let the
@@ -5852,7 +5856,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
     // -- Catch a memory jump while it happens (memory-ledger.ts, startMemoryBurstProbe) --
     const { startMemoryBurstProbe } = await import('../core/observability/memory-ledger.js')
-    stopMemoryBurstProbe = startMemoryBurstProbe()
+    const { startWorkMeter } = await import('../core/observability/work-memory.js')
+    const stops = [startWorkMeter(), startMemoryBurstProbe()]
+    stopMemoryBurstProbe = () => { for (const stop of stops) stop() }
 
     // -- Keep each session's first-paint view current (history-ready-refresh.ts) --
     // After every turn and when a host comes back, the session's daemon is asked for its ready

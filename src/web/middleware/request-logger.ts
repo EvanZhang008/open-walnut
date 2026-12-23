@@ -56,6 +56,7 @@ import { noteSleepSinceLastLook, sleptBetween } from '../../lib/sleep-ledger.js'
 import { noteAppRequest } from '../../core/background-turns.js'
 import { callerMarkedNotPerson } from '../routes/person-caller.js'
 import { callerLogFields } from './caller-log-fields.js'
+import { routeShape, runRequest } from './work-memory-routes.js'
 
 // Extend Express Request to carry the request ID
 declare global {
@@ -188,10 +189,6 @@ registerBurstContext('requests', () => {
 /** Requests answered in the last RECENT_MS, for the same line: what was busy just before. */
 const RECENT_MS = 2 * 60_000
 const recentDone: Array<{ at: number; key: string; ms: number; inBytes: number; outBytes: number }> = []
-/** A path with its ids folded (`/api/sessions/:id/history`), so one route reads as one row. */
-export function routeShape(path: string): string {
-  return path.split('/').map((seg) => (/\d/.test(seg) && seg.length >= 8) || seg.length > 40 ? ':id' : seg).join('/')
-}
 function noteDone(key: string, ms: number, inBytes: number, outBytes: number): void {
   const now = Date.now()
   recentDone.push({ at: now, key, ms, inBytes, outBytes })
@@ -512,5 +509,6 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   res.on('finish', () => record(false))
   res.on('close', () => record(true))
 
-  next()
+  // Past every body parser: the route's own synchronous part is measured from here (work-memory-routes.ts).
+  runRequest(req, next)
 }

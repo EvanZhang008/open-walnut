@@ -140,8 +140,8 @@ describe('profile windows', () => {
     const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {})
     await _rotateNowForTest()
     expect(keepProfileForBurst({ rssMb: 1000, riseMb: 500 })).toBe(false)
-    expect(keepProfileForBurst({ rssMb: 6000, riseMb: 3000 })).toBe(true)
-    expect(keepProfileForBurst({ rssMb: 7000, riseMb: 4000 })).toBe(false)
+    expect(keepProfileForBurst({ rssMb: 3000, riseMb: 1500 })).toBe(true)
+    expect(keepProfileForBurst({ rssMb: 3500, riseMb: 2000 })).toBe(false)
     await _rotateNowForTest()
     const files = await waitForFiles(2)
     expect(files.filter((f) => f.startsWith('stall-burst-'))).toHaveLength(2)
@@ -364,11 +364,40 @@ describe('a burst keeps its profile', () => {
     try {
       await startStallRecorder({ force: true, dir, windowMs: 3_600_000, postStallMs: 3_600_000, profiler: fp.driver, systemContext: false })
       const t0 = 5_000_000_000
-      expect(keepProfileForBurst({ rssMb: 4000, riseMb: 2000 }, t0)).toBe(true)
-      expect(keepProfileForBurst({ rssMb: 5000, riseMb: 3000 }, t0 + 60_000)).toBe(false)
-      expect(keepProfileForBurst({ rssMb: 8400, riseMb: 6000 }, t0 + 120_000)).toBe(true)
+      expect(keepProfileForBurst({ rssMb: 2000, riseMb: 1000 }, t0)).toBe(true)
+      expect(keepProfileForBurst({ rssMb: 2900, riseMb: 1900 }, t0 + 60_000)).toBe(false)
+      expect(keepProfileForBurst({ rssMb: 3100, riseMb: 2100 }, t0 + 120_000)).toBe(true)
     } finally {
       await stopStallRecorder()
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  // 2026-12-23: a climb to 5,098 MB came 397 s after one that had kept its profile and kept nothing.
+  it('a climb over 4 GB always is: soon after another, past the hourly cap, in a window a stall claimed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-burst-'))
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => {})
+    const info = vi.spyOn(log.obs, 'info').mockImplementation(() => {})
+    vi.spyOn(log.web, 'warn').mockImplementation(() => {})
+    const kept = (mb: number) => warn.mock.calls.filter((c) => c[0] === 'memory burst profile' && (c[1] as { rssMb: number }).rssMb === mb)
+    try {
+      await startStallRecorder({ force: true, dir, windowMs: 3_600_000, postStallMs: 3_600_000, maxPerHour: 1, profiler: fakeProfiler().driver, systemContext: false })
+      const t0 = Date.now()
+      expect(keepProfileForBurst({ rssMb: 3900, riseMb: 1000 }, t0)).toBe(true)
+      await _rotateNowForTest()
+      await vi.waitFor(() => expect(kept(3900)).toHaveLength(1))
+      // The hour's one file is written: a climb under 4 GB keeps nothing, and a line says why.
+      expect(keepProfileForBurst({ rssMb: 4000, riseMb: 1000 }, t0 + 397_000)).toBe(false)
+      expect(info.mock.calls.find((c) => c[0] === 'memory burst profile not kept')?.[1]).toMatchObject({ rssMb: 4000, reason: 'kept-one-lately' })
+      expect(keepProfileForBurst({ rssMb: 5098, riseMb: 913 }, t0 + 397_000)).toBe(true)
+      const now = Number(process.hrtime.bigint()) / 1e6 + 5
+      observerOf().reported({ lateByMs: 3000, dueMono: now, holdStartMono: now, holdEndMono: now + 3000, wallNow: Date.now(), suspectSection: null } as unknown as StallReport)
+      await _rotateNowForTest()
+      await vi.waitFor(() => expect(kept(5098)).toHaveLength(1))
+      expect(fs.existsSync((kept(5098)[0]![1] as { file: string }).file)).toBe(true)
+    } finally {
+      await stopStallRecorder()
+      vi.restoreAllMocks()
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })

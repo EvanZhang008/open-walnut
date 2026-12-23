@@ -31,6 +31,7 @@ import { log } from '../logging/index.js'
 import { markCriticalSection } from './event-loop-monitor.js'
 import { armAwake, awakeSinceMs, type AwakeMark } from '../lib/awake-deadline.js'
 import { sleepLedgerNow } from '../lib/sleep-ledger.js'
+import { meteredWork } from './observability/work-memory.js'
 import { backgroundTurn, type ReleaseTurn } from './background-turns.js'
 
 /** Past this much awake time a tick still running is an error. */
@@ -150,7 +151,7 @@ export function runPeriodic(
     }
     const endSection = markCriticalSection(name)
     try {
-      await fn(ctx)
+      await meteredWork(`pass ${name}`, async () => { await fn(ctx) })
     } catch (err) {
       log.web.warn(`periodic ${name}: tick failed`, {
         error: err instanceof Error ? err.message : String(err),

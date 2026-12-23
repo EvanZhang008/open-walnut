@@ -31,6 +31,7 @@ import { log } from '../logging/index.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../providers/ssh-upload-budget.js'
 import { leftOut } from './replication/keep-rule.js'
 import { moveInTwoSteps, recordMoves } from './replication/manifest-moves.js'
+import { meteredWork } from './observability/work-memory.js'
 import { CONFIRM_AFTER_REFUSALS, manifestKeysHashOf, refusalWarnsNow, refusedMost } from './replication/kind.js'
 
 const MAX_FILES = 20_000
@@ -243,7 +244,11 @@ export interface AttachmentRoundResult { action: 'synced' | 'unchanged' | 'dropp
  * (config hosts.<key>.keep: on while notes and attachments are kept). Never throws;
  * one round per target at a time.
  */
-export async function syncAttachments(target: AttachmentTarget, keep: AttachmentKeep, root = notesRoot()): Promise<AttachmentRoundResult> {
+export function syncAttachments(target: AttachmentTarget, keep: AttachmentKeep, root = notesRoot()): Promise<AttachmentRoundResult> {
+  return meteredWork('copies attachments', () => attachmentRound(target, keep, root))
+}
+
+async function attachmentRound(target: AttachmentTarget, keep: AttachmentKeep, root: string): Promise<AttachmentRoundResult> {
   const s = stateOf(target.hostKey)
   if (s.running) return { action: 'skipped' }
   if (Date.now() < s.unsupportedUntil) return { action: 'skipped' }

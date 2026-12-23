@@ -1,3 +1,4 @@
+import { meteredWork } from '../core/observability/work-memory.js';
 import { execSync } from 'node:child_process';
 import { exec, spawn } from '../lib/spawn-off-thread.js';
 import { gitChildEnv } from '../lib/git-env.js';
@@ -3588,7 +3589,7 @@ let pullInflight: Promise<void> | null = null;
 
 export async function gitPullWalnut(): Promise<void> {
   if (pullInflight) return pullInflight;
-  pullInflight = (async () => {
+  pullInflight = meteredWork('pass git-pull-walnut', async () => {
     const endSection = markCriticalSection('git-pull-walnut');
     try {
       // Cached async probes: this runs on EVERY session:result / session:error,
@@ -3643,7 +3644,7 @@ export async function gitPullWalnut(): Promise<void> {
     } finally {
       endSection();
     }
-  })();
+  });
   try {
     await pullInflight;
   } finally {

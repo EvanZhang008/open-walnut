@@ -3,7 +3,7 @@
  * route (request-logger.ts noteDone): a route with ids in its path must read as one row.
  */
 import { describe, it, expect } from 'vitest';
-import { routeShape } from '../../../src/web/middleware/request-logger.js';
+import { routeShape } from '../../../src/web/middleware/work-memory-routes.js';
 
 describe('routeShape', () => {
   it('folds session, task and job ids, keeps the words', () => {

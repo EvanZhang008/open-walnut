@@ -268,8 +268,31 @@ export function openRemoteWaitLane(): RemoteWaitLane | null {
   return cur ? new RemoteWaitLane(cur.meter, cur.lane) : null
 }
 
+/** Told when a call to another machine made under it starts and settles, beside whatever meter runs (observability/work-memory.ts). */
+export interface RemoteWaitWatcher { run<T>(fn: () => T): T; waitBegan(): void; waitEnded(): void }
+const watchers = new AsyncLocalStorage<RemoteWaitWatcher>()
+
+/** Run `fn` (its own code and every await under it) with `watcher` told of its waits. */
+export function runUnderRemoteWaitWatcher<T>(watcher: RemoteWaitWatcher, fn: () => T): T { return watchers.run(watcher, fn) }
+export function currentRemoteWaitWatcher(): RemoteWaitWatcher | undefined { return watchers.getStore() }
+
 /** Run one command to `host`, counted in the current meter (as this machine's or another's). */
 export async function meterRemoteWait<T>(host: string, run: () => Promise<T>): Promise<T> {
+  const watcher = host === LOCAL_HOST_KEY ? undefined : watchers.getStore()
+  if (!watcher) return countRemoteWait(host, run)
+  // Up to its first await the call is the work's own code (a frame put together), not a wait.
+  const answer = watcher.run(() => countRemoteWait(host, run))
+  watcher.waitBegan()
+  try { return await answer } finally { watcher.waitEnded() }
+}
+
+/** Run `fn`, code of the watched work itself inside a call to another machine (the frame it sends once its link is up). */
+export function ownPartOfRemoteCall<T>(fn: () => T): T {
+  const watcher = watchers.getStore()
+  return watcher ? watcher.run(fn) : fn()
+}
+
+async function countRemoteWait<T>(host: string, run: () => Promise<T>): Promise<T> {
   const cur = store.getStore()
   if (!cur || cur.lane?.isGivenUp) return run()
   const end = cur.meter.begin(host, cur.strand ?? undefined)
@@ -296,7 +319,8 @@ export function runUnderRemoteWaitMeter<T>(meter: RemoteWaitMeter, fn: () => T):
  * strands may land in that work's meter. (bus-handler-memory.ts runMeasured, for an unmeasured handler.)
  */
 export function outsideRemoteWait<T>(fn: () => T): T {
-  return store.getStore() ? store.exit(fn) : fn()
+  const unwatched = watchers.getStore() ? () => watchers.exit(fn) : fn
+  return store.getStore() ? store.exit(unwatched) : unwatched()
 }
 
 /**
