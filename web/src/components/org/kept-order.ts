@@ -1,30 +1,38 @@
 /**
- * The second wall of a Threads list that never jumps (experiment threads_feed_stable): within one
- * visit, a card that stays in its section and has no new content keeps the place this page drew it
- * at, whatever the list's order (newest change first, thread-view.ts orderedForHim) gives later.
- * A card entering a section, and one whose content changed (`keyOf`: its id with the time of its
- * last change), is placed by the list's order: after the last kept card the order puts before it,
- * first when none is (a card entering is then held at that place by the feed's rules,
- * useFeedHold.ts R1 to R5). A reload draws the list's order: the memory is this mounted list's only.
+ * The second wall of a Threads list that never jumps (experiment threads_feed_stable): which order a
+ * list is drawn in. ONE rule for a new card and for a card with new content, driven by the rule
+ * every view of these threads shares (shows-new-at-top.ts showsNewAtTop):
+ *
+ *  - he is at the very top of the list and types in no field of it: the list is drawn in its true
+ *    order, newest change first (core/org/thread-view.ts orderedForHim): a new card shows at the
+ *    top, and a card with new content takes its place at the top of its section;
+ *  - he scrolled down, or he is typing: NOTHING is placed again. Every card keeps the place this
+ *    visit drew it at, new content or not (2026-12-23: a card above the view whose reply was
+ *    rewritten went to the top of its section at once and what he read moved 4 px); a card entering
+ *    a section is placed after the last kept card the order puts before it, first when none is, and
+ *    is held there by the feed's rules (useFeedHold.ts R1 to R5);
+ *  - he comes back (the page shown again or the window focused again, as R5 lands what waits; the
+ *    list mounted again; or he scrolls back to the very top, typing in no field): the list takes
+ *    its true order again.
+ * No clock per card: the order is read at each draw, and drawn again when he comes back.
  */
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { scrollBoxOf } from '@/utils/open-at-newest';
+import { showsNewAtTopIn } from './shows-new-at-top';
 
 /**
- * `list` (in its own order) with the cards of `drawn` (the keys this visit drew the section in, in
+ * `list` (in its own order) with the cards of `drawn` (the ids this visit drew the section in, in
  * that order) kept in that order, each card new to it after the nearest kept card before it in
- * `list` (first when none is). `list` itself when that is its order already. `keyOf`: what a card is
- * kept by (its id; a caller adds what makes it enter again). Pure.
+ * `list` (first when none is). `list` itself when that is its order already. Pure.
  */
-export function keptOrder<T extends { id: string }>(list: readonly T[], drawn: readonly string[] | undefined, keyOf: (t: T) => string = (t) => t.id): readonly T[] {
+export function keptOrder<T extends { id: string }>(list: readonly T[], drawn: readonly string[] | undefined): readonly T[] {
   if (!drawn?.length) return list;
-  const pos = new Map(drawn.map((key, i) => [key, i] as const));
-  const keys = new Map(list.map((t) => [t.id, keyOf(t)] as const));
-  const placeOf = (t: T) => pos.get(keys.get(t.id)!);
-  const kept = list.filter((t) => placeOf(t) !== undefined).sort((a, b) => placeOf(a)! - placeOf(b)!);
+  const pos = new Map(drawn.map((id, i) => [id, i] as const));
+  const kept = list.filter((t) => pos.has(t.id)).sort((a, b) => pos.get(a.id)! - pos.get(b.id)!);
   const after = new Map<string | null, T[]>();
   let last: string | null = null;
   for (const t of list) {
-    if (placeOf(t) !== undefined) { last = t.id; continue; }
+    if (pos.has(t.id)) { last = t.id; continue; }
     const at = after.get(last);
     if (at) at.push(t); else after.set(last, [t]);
   }
@@ -34,24 +42,63 @@ export function keptOrder<T extends { id: string }>(list: readonly T[], drawn: r
 }
 
 /**
- * Each section of `lists` in the order this visit drew it (keptOrder), with `on`; `lists` as they
- * are with it off. The order drawn is read at each commit, so a card that left a section and comes
- * back enters it again.
+ * The order a section is drawn in now: its true order while `free` (he is at the very top and not
+ * typing, or he just came back), else the order this visit drew it in (keptOrder). Pure.
  */
-export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L, keyOf?: (t: T) => string): L {
+export function orderNow<T extends { id: string }>(list: readonly T[], drawn: readonly string[] | undefined, free: boolean): readonly T[] {
+  return free ? list : keptOrder(list, drawn);
+}
+
+/**
+ * Each section of `lists` in the order it is drawn in now (orderNow), with `on`; `lists` as they are
+ * with it off. `rootRef`: the list's root, where the shared rule is read. The order drawn is read at
+ * each commit, so a card that left a section and comes back enters it again.
+ */
+export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L, rootRef: RefObject<HTMLElement | null>): L {
   const drawn = useRef<Map<string, readonly string[]>>(new Map());
+  // He came back (R5): the next draw is in the true order, once.
+  const back = useRef(false);
+  // The order drawn is not the true one: his return to the very top draws it again.
+  const stale = useRef(false);
+  const [turn, setTurn] = useState(0);
   const kept = useMemo(() => {
     if (!on) return lists;
+    // Read in render, as the feed reads the page (useFeedHold.ts): where he is now decides the order.
+    const free = back.current || showsNewAtTopIn(rootRef.current);
     let same = true;
     const out: Record<string, readonly T[]> = {};
     for (const [key, list] of Object.entries(lists)) {
-      out[key] = keptOrder(list, drawn.current.get(key), keyOf);
+      out[key] = orderNow(list, drawn.current.get(key), free);
       if (out[key] !== list) same = false;
     }
+    stale.current = !same;
     return same ? lists : (out as L);
-  }, [on, lists, keyOf]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `turn` asks for the order again; the root is read, not watched
+  }, [on, lists, turn]);
   useLayoutEffect(() => {
-    drawn.current = on ? new Map(Object.entries(kept).map(([key, list]) => [key, list.map((t) => (keyOf ? keyOf(t) : t.id))] as const)) : new Map();
-  }, [on, kept, keyOf]);
+    back.current = false;
+    drawn.current = on ? new Map(Object.entries(kept).map(([key, list]) => [key, list.map((t) => t.id)] as const)) : new Map();
+  }, [on, kept]);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!on || !root) return;
+    const box = scrollBoxOf(root);
+    let frame = 0;
+    // Once a frame: back at the very top with no field being typed in, a held order is drawn true again.
+    const look = () => { frame = 0; if (stale.current && showsNewAtTopIn(root)) setTurn((n) => n + 1); };
+    const ask = () => { if (!frame) frame = requestAnimationFrame(look); };
+    const returned = () => { if (document.visibilityState === 'visible' && stale.current) { back.current = true; setTurn((n) => n + 1); } };
+    box?.addEventListener('scroll', ask, { passive: true });
+    root.addEventListener('focusout', ask);
+    document.addEventListener('visibilitychange', returned);
+    window.addEventListener('focus', returned);
+    return () => {
+      cancelAnimationFrame(frame);
+      box?.removeEventListener('scroll', ask);
+      root.removeEventListener('focusout', ask);
+      document.removeEventListener('visibilitychange', returned);
+      window.removeEventListener('focus', returned);
+    };
+  }, [on, rootRef]);
   return kept;
 }

@@ -21,8 +21,8 @@
  *
  * With threads_feed_stable on (`stable`) ONE way keeps the list still instead, the same for the groups
  * and the plain list: the order is the data's (each list newest change first: core/org/
- * thread-view.ts orderedForHim), and within one visit a card that stays in its list with no new
- * content keeps the place it was drawn at (kept-order.ts); the scroll keeper holds the card he reads, else
+ * thread-view.ts orderedForHim) while he is at the very top and not typing, and else every card
+ * keeps the place this visit drew it at, new content or not (kept-order.ts); the scroll keeper holds the card he reads, else
  * the card at the top of the view, wherever the pointer is (useScrollAnchor `still`), at the very
  * top only while he types in a card's field (shows-new-at-top.ts: else a card landing above is drawn
  * in view); and a card that would land among the cards in view waits at its place behind a dot
@@ -40,10 +40,6 @@ import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { LIST_BAR } from './thread-focus';
 import { showsNewAtTopIn } from './shows-new-at-top';
-import { changedForHimAt } from '@open-walnut/thread-view';
-
-/** What a card keeps its drawn place by: new content (never his Acknowledge) places it again, newest first. */
-const placeKey = (t: OrgThread): string => `${t.id} ${changedForHimAt(t)}`;
 
 /** The plain list's sections that fold, each with its fold line (OrgThreadsFlat.tsx). */
 const FLAT_FOLDS = { snoozed: 'org-threads-snoozed', hidden: 'org-threads-hidden', closed: 'org-threads-closed' } as const;
@@ -224,9 +220,9 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const rows = useMemo(() => (stable ? [] : groups ? (Object.values(groups) as OrgThread[][]).flat() : [...open]).map((t) => ({ key: t.id })), [open, groups, stable]);
   const hold = usePointerHold(rows);
   const { shown, flat: given } = feedOf ?? {};
-  // Within one visit, each list in the order it was drawn; a card entering it, or with new content, by the list's order (kept-order.ts).
+  // Each list in its true order while he is at the very top and not typing, else in the order this visit drew it (kept-order.ts).
   const lists = useMemo((): Readonly<Record<string, readonly OrgThread[]>> => groups ?? { open, hidden: given?.hidden ?? [], snoozed: given?.snoozed ?? [], closed: given?.closed ?? [] }, [groups, open, given?.hidden, given?.snoozed, given?.closed]);
-  const kept = useKeptOrder(stable, lists, placeKey);
+  const kept = useKeptOrder(stable, lists, rootRef);
   const keptOpen = groups ? open : kept.open!;
   const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);
   const sections = useMemo(() => (shown && flat ? feedSections(keptOpen, groups ? kept : null, shown, { hidden: flat.hidden, snoozed: flat.snoozed, closed: flat.closed, folds: { hidden: { open: flat.folds.hidden.open }, snoozed: { open: flat.folds.snoozed.open }, closed: { open: flat.folds.closed.open } } }) : null), [keptOpen, groups, kept, shown, flat?.hidden, flat?.snoozed, flat?.closed, flat?.folds.hidden.open, flat?.folds.snoozed.open, flat?.folds.closed.open]);
