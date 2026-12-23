@@ -231,9 +231,11 @@ function dropWideFtsUpdateTriggers(handle: DatabaseType): void {
  *
  * Why (2026-12-22, the page numbers in the live WAL and a made-up index of the same shape): Walnut
  * appends a few lines at a time to files of 50 to 230 KB (a task's note-left-out.md, 1,437 times a day),
- * each append is that file's full-text entry written again as a segment, and at 4 the merges wrote
- * every segment about three times more: 983 KB of disk an append, 617 KB at 8, 586 KB at 16. At 8 a
- * search reads up to twice the segments, 0.65 ms instead of 0.58 ms. Kept in the index itself
+ * each append is that file's full-text entry written again as a segment, and the merges write every
+ * segment again and again. Over 4,200 made-up appends to an index of 173 MB an append cost 1,758 KB of
+ * disk at 4 and 1,454 KB at 8, less in every window of 600, and a search took no longer. Judge a change
+ * over thousands of writes: one big merge outweighs a hundred appends. Not 16, where FTS5 merges a
+ * whole level in one write (its `crisismerge`). Kept in the index itself
  * (notes_fts_config), where any build reads it; a merge under way finishes as it began.
  */
 export const NOTES_FTS_AUTOMERGE = 8
