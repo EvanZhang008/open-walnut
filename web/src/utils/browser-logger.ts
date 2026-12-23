@@ -24,6 +24,7 @@ import { runBeforeLogBeacon } from './log-beacon-hooks'
 import { wsClient } from '../api/ws'
 import { getDeviceToken } from '../api/device-token'
 import { detectInputClient } from './input-latency-monitor'
+import { macShell, type MacShell } from './mac-app'
 import { renderingEngine, type RenderingEngine } from './webkit-engine'
 import { afterNextFrame, installResizeLoopWitness, resizeLoopWitness } from './resize-loop-witness'
 
@@ -37,6 +38,7 @@ interface BrowserLogEntry {
   url?: string    // location.pathname
   count?: number  // dedup count (only present when > 1)
   client?: string // 'mac-app' when the page runs inside the desktop shell (absent in a browser)
+  shell?: MacShell // which Mac app draws the page (mac-app.ts); absent in a browser
   tab?: string    // this tab's id, kept across its reloads: tells two windows' lines apart
 }
 
@@ -44,6 +46,11 @@ interface BrowserLogEntry {
 // never grows them. Lets `[perf]` lines be split by client in the server log.
 const CLIENT_TAG: string | undefined = (() => {
   try { return detectInputClient() === 'mac-app' ? 'mac-app' : undefined } catch { return undefined }
+})()
+
+/** Which Mac app, decided once: every line and the budgets name it, so their speeds can be compared. */
+const SHELL_TAG: MacShell | undefined = (() => {
+  try { return macShell() } catch { return undefined }
 })()
 
 /** WebKit, Blink or Gecko, decided once (webkit-engine.ts). */
@@ -163,6 +170,7 @@ function addEntry(level: BrowserLogEntry['level'], args: unknown[]): void {
     }
     if (extraArgs) entry.args = extraArgs
     if (CLIENT_TAG) entry.client = CLIENT_TAG
+    if (SHELL_TAG) entry.shell = SHELL_TAG
     if (TAB_ID) entry.tab = TAB_ID
     try { entry.url = location.pathname } catch { /* SSR safety */ }
 
@@ -216,10 +224,10 @@ export function sendBrowserReport(report: BrowserReport, how: 'live' | 'beacon')
   } catch { /* best effort: the page may be unloading */ }
 }
 
-/** This page's identity on its budgets line: the client (the Mac app or a browser), the engine that draws it, and the tab. */
-export function browserLogIdentity(): { client?: string; engine?: RenderingEngine; tab?: string } {
+/** This page's identity on its budgets line: the client (the Mac app or a browser), which Mac app, the engine that draws it, and the tab. */
+export function browserLogIdentity(): { client?: string; shell?: MacShell; engine?: RenderingEngine; tab?: string } {
   const engine = ENGINE
-  return { ...(CLIENT_TAG ? { client: CLIENT_TAG } : {}), ...(engine ? { engine } : {}), ...(TAB_ID ? { tab: TAB_ID } : {}) }
+  return { ...(CLIENT_TAG ? { client: CLIENT_TAG } : {}), ...(SHELL_TAG ? { shell: SHELL_TAG } : {}), ...(engine ? { engine } : {}), ...(TAB_ID ? { tab: TAB_ID } : {}) }
 }
 
 function flush(): void {

@@ -42,6 +42,19 @@ test('the console runs in the app: its handlers, its windows and its links', asy
     expect(await page.evaluate(() => (window as unknown as { webkit: { messageHandlers: { walnutNotify: { postMessage(b: unknown): Promise<unknown> } } } }).webkit.messageHandlers.walnutNotify.postMessage({ op: 'take' }))).toEqual({})
   })
 
+  await test.step('every log line the page sends names this app', async () => {
+    const { entries } = await page.evaluate(async () => {
+      // Playwright shows no body of a beacon.
+      const sent = new Promise<string>((done) => { navigator.sendBeacon = (_url, body) => { void (body as Blob).text().then(done); return true } })
+      console.warn('which app is this')
+      window.dispatchEvent(new PageTransitionEvent('pagehide'))
+      const report = JSON.parse(await sent) as { entries: Array<{ message: string; client?: string; shell?: string }> }
+      delete (navigator as { sendBeacon?: unknown }).sendBeacon
+      return report
+    })
+    expect(entries.find((e) => e.message.includes('which app is this'))).toMatchObject({ client: 'mac-app', shell: 'electron-preview' })
+  })
+
   await test.step('the window takes the page background, and copying reaches the clipboard', async () => {
     const bg = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().toUpperCase())
     await expect.poll(() => a.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBackgroundColor().toUpperCase())).toBe(bg)

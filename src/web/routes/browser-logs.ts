@@ -34,6 +34,8 @@ interface BrowserLogEntry {
   count?: number
   /** Who is speaking. Default (and anything unknown) is the browser. */
   subsystem?: string
+  /** Which Mac app draws the page (SHELLS); absent in a browser. */
+  shell?: string
   /** 'mac-app' when the page runs inside the desktop shell. */
   client?: string
   /** The tab's own id (web/src/utils/browser-logger.ts), kept across its reloads. */
@@ -106,6 +108,7 @@ function writeEntries(entries: BrowserLogEntry[]): void {
     if (entry.url) meta.url = entry.url
     if (entry.count && entry.count > 1) meta.count = entry.count
     if (entry.client === 'mac-app') meta.client = entry.client
+    if (isShell(entry.shell)) meta.shell = entry.shell
     if (typeof entry.tab === 'string' && /^[a-z0-9]{1,16}$/.test(entry.tab)) meta.tab = entry.tab
 
     writeLogEntry({
@@ -141,6 +144,10 @@ function checkBudgetRate(caller: object, limit: number): boolean {
   return true
 }
 
+/** The Mac apps a page may name (macShell in web/src/utils/mac-app.ts); anything else is left out. */
+const SHELLS: ReadonlySet<string> = new Set(['swift', 'electron-preview', 'electron'])
+const isShell = (v: unknown): v is string => typeof v === 'string' && SHELLS.has(v)
+
 /** The engines a page may name on its budgets line; anything else is left out. */
 const ENGINES: ReadonlySet<string> = new Set(['webkit', 'blink', 'gecko'])
 
@@ -152,6 +159,7 @@ function writeBudgets(raw: unknown, caller: object, limit: number): void {
   const clickParts = partLogFields(report)
   log.browser.info('client budgets', {
     ...(who.client === 'mac-app' ? { client: 'mac-app' } : { client: 'browser' }),
+    ...(isShell(who.shell) ? { shell: who.shell } : {}),
     // What draws the page (web/src/utils/webkit-engine.ts): the Mac app and Safari are WebKit, Chrome is Blink.
     ...(typeof who.engine === 'string' && ENGINES.has(who.engine) ? { engine: who.engine } : {}),
     ...(typeof who.tab === 'string' && /^[a-z0-9]{1,16}$/.test(who.tab) ? { tab: who.tab } : {}),

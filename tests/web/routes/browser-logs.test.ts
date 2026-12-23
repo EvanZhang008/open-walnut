@@ -89,6 +89,21 @@ describe('POST /api/browser-logs', () => {
     expect(written.map((e) => [e.client, e.engine])).toEqual([['browser', 'blink'], ['browser', 'gecko'], ['browser', undefined], ['browser', undefined]]);
   });
 
+  it('every line names which Mac app drew the page, and no app it does not know', async () => {
+    const stats = { key: { n: 1, p50: 9, p95: 9, max: 9, over: 0, sum: 9, hist: { 9: 1 } } };
+    const app = createApp();
+    const shells = ['swift', 'electron-preview', 'electron', 'tauri', 7, undefined];
+    for (const shell of shells) {
+      await request(app).post('/api/browser-logs').send({
+        entries: [{ time: 't', level: 'info', message: '[session-open] current', client: 'mac-app', shell }],
+        budgets: { windowMs: 60_000, client: 'mac-app', shell, stats },
+      });
+    }
+    for (const line of ['[session-open] current', 'client budgets']) {
+      expect(written.filter((e) => e.message === line).map((e) => e.shell)).toEqual(['swift', 'electron-preview', 'electron', undefined, undefined, undefined]);
+    }
+  });
+
   it('the REST path takes a few budget windows per 10 s, not a flood', async () => {
     const app = createApp();
     const body = { entries: [], budgets: { windowMs: 60_000, stats: { key: { n: 1, p50: 9, p95: 9, max: 9, over: 0, sum: 9, hist: { 9: 1 } } } } };
