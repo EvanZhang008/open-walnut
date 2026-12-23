@@ -40,7 +40,7 @@ struct OrgThreadDescriptionRow: View {
     var body: some View {
         Group {
             if writing, canEdit {
-                field.modifier(OrgAckStayInert(holdsWords: true))
+                field.modifier(OrgAckStayInert())
             } else if let words {
                 shown(words)
             } else if canEdit {
@@ -51,7 +51,7 @@ struct OrgThreadDescriptionRow: View {
                     .frame(minHeight: 32)
                     .walnutTouchTarget()
                     .accessibilityIdentifier("org.thread.description.add")
-                    .modifier(OrgAckStayHidden())
+                    .modifier(OrgAckStayInert())
             }
         }
         .background { OrgDraftWatch(keys: [draftKey]) { if $0 { writing = true } } }
@@ -87,7 +87,7 @@ struct OrgThreadDescriptionRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit the description")
                     .accessibilityIdentifier("org.thread.description.edit")
-                    .modifier(OrgAckStayHidden())
+                    .modifier(OrgAckStayInert())
                 }
             }
             if open {
@@ -108,6 +108,8 @@ struct OrgThreadDescriptionRow: View {
                     saving = true
                     defer { saving = false }
                     guard await onSave(words) else { return false }
+                    // What he just wrote stays in sight.
+                    open = true
                 }
                 writing = false
                 return true

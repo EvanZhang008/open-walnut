@@ -322,7 +322,9 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let sent = try XCTUnwrap(state.allSends.last)
         XCTAssertEqual(sent["text"] as? String, "Slate grey\n\nbut only the front side")
         XCTAssertEqual(sent["threadId"] as? String, Self.fence)
-        XCTAssertTrue(poll { !((readOnce(input)?.value as? String) ?? "").contains("front side") }, "the words stay in the field after they were sent")
+        // Greyed with the card, they stand where he typed them: he sees what went with his choice.
+        XCTAssertTrue(poll { self.readOnce(input)?.isEnabled == false }, "the field of an answered card still takes words")
+        XCTAssertEqual(readOnce(input)?.value as? String, "but only the front side", "the words he sent are nowhere on the card")
         // The options stay where they were, the one he took marked, and nothing asks him to decide any more.
         XCTAssertTrue(poll { self.labels(app, Self.fence, "org.thread.acked") == ["Chose Slate grey"] },
                       "the card says \(labels(app, Self.fence, "org.thread.acked"))")

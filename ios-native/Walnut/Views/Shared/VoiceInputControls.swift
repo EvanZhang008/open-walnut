@@ -44,6 +44,10 @@ enum MessageBox {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
     }
 
+    /// What it stands on: a step off the page and off a card alike, in the dark too (the system's
+    /// secondary grey there is a card's own, so the box had no edge on one).
+    static let ground = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemFill : .secondarySystemBackground })
+
     /// Every key (mic, send, stop) is a circle, as on the web.
     static var keyShape: Circle { Circle() }
 

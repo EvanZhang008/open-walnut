@@ -266,7 +266,7 @@ struct OrgThreadBoxStack: View {
                         ForEach(earlierShown) { b in OrgDraftWatch(keys: [below.draftKey(b)]) { if $0 { earlierOpen = true } } }
                     }
                 }
-                .modifier(OrgAckStayHidden())
+                .modifier(OrgAckStayInert())
                 if earlierOpen {
                     ForEach(earlierShown) { readRow($0) }
                 }

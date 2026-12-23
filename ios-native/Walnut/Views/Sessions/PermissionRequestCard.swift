@@ -513,7 +513,7 @@ struct PermissionRequestCard: View {
                 .padding(.vertical, 8)
                 // A message box: its corner and one-line height, the mic's height beside it.
                 .frame(minHeight: MessageBox.lineHeight)
-                .background(Color(.secondarySystemBackground), in: MessageBox.shape)
+                .background(MessageBox.ground, in: MessageBox.shape)
                 .submitLabel(.send)
                 .disabled(answering)
                 .focused($noteFocused)
@@ -707,7 +707,7 @@ struct AskUserQuestionCard: View {
                     .padding(.vertical, 8)
                     // A message box: its corner and one-line height, the mic's height beside it.
                     .frame(minHeight: MessageBox.lineHeight)
-                    .background(Color(.secondarySystemBackground), in: MessageBox.shape)
+                    .background(MessageBox.ground, in: MessageBox.shape)
                     .disabled(answering)
                     .focused($focusedQuestion, equals: question.question)
                     .accessibilityIdentifier("session.askQuestion.other")

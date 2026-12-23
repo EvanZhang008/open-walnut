@@ -90,7 +90,7 @@ struct SavedSendAllSheet: View {
                                 }
                             }
                             .padding(10)
-                            .background(Color(.secondarySystemBackground), in: MessageBox.shape)
+                            .background(MessageBox.ground, in: MessageBox.shape)
                             .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("saved-confirm-row")
                         }

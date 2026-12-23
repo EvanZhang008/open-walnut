@@ -260,19 +260,16 @@ struct OrgAckStayHidden: ViewModifier {
     }
 }
 
-/// A greyed card's own Follow up field: invisible with its room kept, no touch, no focus, and
-/// disabled, but the same field (its focus and its height kept, its words in the drafts store), so a
-/// greyed card coming back live is the field he left. Its send is refused too while the card stands
-/// greyed (`OrgThreadsView`'s `onFollowUp`).
+/// A greyed card's own field and the keys no word stands over: drawn faint where they were (the web's
+/// held field), never an empty gap, with no touch and no focus. The same views, so a greyed card coming
+/// back live is the field he left (its words in the drafts store). A send is refused too while the card
+/// stands greyed (`OrgThreadsView`'s `onFollowUp`).
 struct OrgAckStayInert: ViewModifier {
-    /// It holds words he has not sent: they stay in his sight, greyed, never an empty gap.
-    var holdsWords = false
     @Environment(\.orgAckStayed) private var stayed
     func body(content: Content) -> some View {
         content
-            .opacity(stayed ? (holdsWords ? 0.5 : 0) : 1)
+            .opacity(stayed ? 0.5 : 1)
             .allowsHitTesting(!stayed)
             .disabled(stayed)
-            .accessibilityHidden(stayed && !holdsWords)
     }
 }

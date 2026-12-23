@@ -1609,6 +1609,8 @@ struct OrgThreadCard: View {
     /// The option he took last.
     @State private var pickedId: String? = nil
     @State private var answerFields = AnswerFields()
+    /// What the card's own field sent last: it stands there while his answer holds the card greyed.
+    @State private var sentWords: String?
     /// Why a box's last send was not sent, in the server's words, by box key.
     @State private var boxRefusals: [String: String] = [:]
     /// The keys at the bottom (`OrgKeysBelow`): the conversation the card's own field files his words
@@ -1889,11 +1891,11 @@ struct OrgThreadCard: View {
                     .accessibilityIdentifier("org.thread.followUp.sent")
             }
             // Boxed: every follow-up is on the card already, behind Earlier when read; no Conversation.
-            if boxes == nil { conversationToggle().modifier(OrgAckStayHidden()) }
+            if boxes == nil { conversationToggle().modifier(OrgAckStayInert()) }
             if conversation, boxes == nil {
                 OrgThreadConversation(thread: t, shared: shared, name: name, now: now, replyIsCard: replyIsCard)
                 // A conversation that runs screens long closes from its end too.
-                if OrgThreadCardLayout.closesFromEnd(t) { conversationToggle(atEnd: true).modifier(OrgAckStayHidden()) }
+                if OrgThreadCardLayout.closesFromEnd(t) { conversationToggle(atEnd: true).modifier(OrgAckStayInert()) }
             }
             // Its choices and keys first, the box under them (2026-11-20, the user: "butotn shoudl be
             // before inbox"), then Snooze and the watch eye at the right of the last line (2026-11-21, the
@@ -1984,7 +1986,7 @@ struct OrgThreadCard: View {
         // Each live box has its own field instead (threads_box_input): the card draws none of its own.
         // A card waiting on his decision: this field is the decision's, inert while his choice holds.
         if canFollowUp, !closed, !boxFieldsOn {
-            followUpBox.modifier(OrgAckStayInert(holdsWords: holdsWords)).environment(\.orgAckStayed, ackStayed || choiceHeld)
+            followUpBox.modifier(OrgAckStayInert()).environment(\.orgAckStayed, ackStayed || choiceHeld)
                 .background {
                     if keysBelow {
                         OrgDraftWatch(keys: [followUpKey], onChange: fieldHolds)
@@ -1996,8 +1998,9 @@ struct OrgThreadCard: View {
                     .handlingFilePathLinks().accessibilityIdentifier("org.thread.fieldLine")
             }
         }
-        Group { if keysBelow { lastRow } else { tools } }
-            .modifier(OrgAckStayHidden())
+        let row = Group { if keysBelow { lastRow } else { tools } }
+        // Out of the way only of the word that stands over it.
+        Group { if ackStayed, choseWhereChoices == nil { row.modifier(OrgAckStayHidden()) } else { row.modifier(OrgAckStayInert()) } }
             .overlay(alignment: .leading) {
                 // His choice says its word where the choices were; with none drawn, here.
                 if choseWhereChoices == nil, let w = ackChoseWord ?? ackChoseBoxWord { OrgAckStayPill(word: w) }
@@ -2338,6 +2341,7 @@ struct OrgThreadCard: View {
             defer { OrgThreadFollowUpSends.shared.end(card) }
             pickedKey = choices
             pickedId = o.id
+            sentWords = words
             let ok = await onPick(.init(label: o.label, words: words, images: images, owed: owed, draftKey: draft))
             // Not sent: he can press again.
             if !ok { pickedKey = nil }
@@ -2627,7 +2631,7 @@ struct OrgThreadCard: View {
         OrgThreadFollowUpDraft.setLock(fieldLock, card: followUpKey)
     }
     private var fieldLine: String? {
-        OrgKeysBelow.fieldLine(fieldTarget, lock: fieldLock, newest: newLock, question: t.ask ?? t.title)
+        OrgKeysBelow.fieldLine(fieldTarget, lock: fieldLock, newest: newLock, question: t.ask ?? t.title, options: !choices.isEmpty)
     }
 
     /// The field a Reply opens under its conversation. On a closed card the words are a plain Follow up,
@@ -2692,13 +2696,15 @@ struct OrgThreadCard: View {
             failureWords: target.flatMap { boxRefusals[$0.key] }, focusRequest: fieldFocus,
             // Pressed Reply and left with no word: nothing is held for that conversation.
             onLeave: { if OrgThreadFollowUpDraft.lock(card: key) == nil { fieldLock = nil } },
-            answers: answerFields
+            answers: answerFields,
+            sent: ackStayed || choiceHeld ? sentWords : nil
         ) { text, images in
             guard OrgThreadFollowUpSends.shared.begin(key) else { return false }
             defer { OrgThreadFollowUpSends.shared.end(key) }
             if case .conversation(let b, let ref) = fieldTarget {
                 return await sendToBox(b, ref: ref, text: text, images: images)
             }
+            sentWords = text
             return await onFollowUp(text, images, waitsOnHim ? DecisionAnswer(owed: othersWait) : nil, nil)
         }
     }

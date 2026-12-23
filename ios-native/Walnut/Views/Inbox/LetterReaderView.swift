@@ -509,7 +509,7 @@ struct LetterReaderView: View {
                 .padding(.leading, 12)
                 .padding(.trailing, 4)
                 .frame(minHeight: MessageBox.lineHeight)
-                .background(Color(.secondarySystemBackground), in: MessageBox.shape)
+                .background(MessageBox.ground, in: MessageBox.shape)
             }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
                 decisionGeometry.boxBottom = $0

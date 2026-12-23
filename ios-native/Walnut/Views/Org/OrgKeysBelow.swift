@@ -44,15 +44,15 @@ enum OrgKeysBelow {
     /// with (web cardBoxStatus). `writing`: its answer is being written now. `served`: the server's
     /// word for it (`status5.boxes`), which wins over every rule here. Pure.
     static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil) -> Status {
-        // The one message it draws says its own; his that waits, and the node's "on it", are at work.
-        if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") {
-            return !earlier && b.stillWaits ? .wip : Status(rawValue: own) ?? .acknowledged
-        }
+        // What he sent and nobody answered is at work, whatever else on the card is his to read (web
+        // servedBoxStatus): never "Acknowledged". Handed on, it waits.
+        if !writing, !earlier, !closed, b.stillWaits, served?[b.key] != "wait" { return .wip }
+        // The one message it draws says its own.
+        if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") { return Status(rawValue: own) ?? .acknowledged }
         if !writing, let s = served?[b.key].flatMap(Status.init(rawValue:)) { return s }
         if b.kind == .decision { return closed || earlier ? .acknowledged : .decide }
         if writing { return .wip }
         if !earlier, b.ack != nil { return .read }
-        if !earlier, !closed, b.waits, b.kind == .waiting || b.kind == .holding { return .wip }
         return .acknowledged
     }
 
@@ -168,11 +168,12 @@ enum OrgKeysBelow {
         return to(b, reads: lock == nil)
     }
 
-    /// The quiet line under the field while it is his: where the words go (web targetLineOf). Pure.
-    static func fieldLine(_ target: FieldTarget, lock: String?, newest: String?, question: String) -> String? {
+    /// The quiet line under the field while it is his: where the words go (web targetLineOf), and that an
+    /// option he presses takes them along (`options`: the decision has some). Pure.
+    static func fieldLine(_ target: FieldTarget, lock: String?, newest: String?, question: String, options: Bool = false) -> String? {
         guard let lock else { return nil }
         switch target {
-        case .decision: return "Answers: \(firstWords(question))"
+        case .decision: return "Answers: \(firstWords(question))" + (options ? "\nAn option you press sends these words too" : "")
         case .card: return nil
         case .conversation(let b, _):
             if b.key == lock, b.key != newest { return "Reply to: \(firstWords(b.messages.first?.text ?? b.text ?? ""))" }

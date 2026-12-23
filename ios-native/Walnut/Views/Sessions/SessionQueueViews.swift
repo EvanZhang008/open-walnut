@@ -473,7 +473,7 @@ struct SessionQueuedMessageSheet: View {
                             .scrollContentBackground(.hidden)
                             .padding(10)
                             .frame(minHeight: 120, maxHeight: 220)
-                            .background(Color(.secondarySystemBackground), in: MessageBox.shape)
+                            .background(MessageBox.ground, in: MessageBox.shape)
                             .disabled(!row.canEdit || saving)
                             .accessibilityIdentifier("session.queue.edit.text")
                     }

@@ -97,7 +97,7 @@ enum OrgThreadItems {
         if let first = his.first, let last = his.last {
             var b = OrgThreadBoxes.Box(key: first.id, kind: .waiting, messages: his, text: nil, at: last.at, asked: first.at)
             b.named = .init(re: last.id, reply: nil)
-            b.waits = !closed && t.state != "answered" && his.contains { $0.reactsTo == nil }
+            b.waits = !closed && his.contains { $0.reactsTo == nil && OrgThreadEntries.toldWaits(t, $0) }
             out.open.append(b)
         }
         if decides, out.decision == nil {

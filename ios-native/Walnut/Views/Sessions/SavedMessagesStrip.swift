@@ -328,7 +328,7 @@ struct SavedMessagesStrip: View {
                     .scrollContentBackground(.hidden)
                     .padding(6)
                     .frame(minHeight: 64, maxHeight: 140)
-                    .background(Color(.secondarySystemBackground), in: MessageBox.shape)
+                    .background(MessageBox.ground, in: MessageBox.shape)
                     .overlay(MessageBox.shape.strokeBorder(palette.tint, lineWidth: 1))
                     .disabled(saving)
                     .accessibilityIdentifier("saved-edit-text")

@@ -59,6 +59,8 @@ struct ReplyBox: View {
     var onLeave: (() -> Void)? = nil
     /// Beside options (`AnswerFields`): an option pressed takes this box's words with it.
     var answers: AnswerFields? = nil
+    /// Words this box sent, while they still stand where he typed them (a card his answer greyed).
+    var sent: String? = nil
     let onSend: (String, [SelectedImage]) async -> Bool
 
     @Environment(TasksStore.self) private var store: TasksStore?
@@ -222,8 +224,9 @@ struct ReplyBox: View {
     }
 
     private var replyField: some View {
-        LetterReplyField(
-            text: draft, isFocused: $focused, controller: field, maxLines: 4,
+        let text = sent.flatMap { draft.wrappedValue.isEmpty ? .constant($0) : nil } ?? draft
+        return LetterReplyField(
+            text: text, isFocused: $focused, controller: field, maxLines: 4,
             identifier: "\(idPrefix).input", accessibilityLabel: fieldLabel ?? placeholder,
             onPasteImages: acceptsPictures ? { (images: [UIImage]) in paste(images) } : nil,
             onCaretChange: { text, caret in suggest.update(text: text, caret: caret) }
@@ -232,14 +235,14 @@ struct ReplyBox: View {
         .overlay(alignment: .topLeading) {
             Text(placeholder)
                 .lineLimit(1)
-                .foregroundStyle(draft.wrappedValue.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.clear))
+                .foregroundStyle(text.wrappedValue.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.clear))
                 .padding(.horizontal, 12)
                 .padding(.vertical, LetterReplyField.verticalInset)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
         // The one message box's corner (`MessageBox`), as every box he types in.
-        .background(Color(.secondarySystemBackground), in: MessageBox.shape)
+        .background(MessageBox.ground, in: MessageBox.shape)
     }
 
     private func pick(_ suggestion: ComposerSuggestion) {

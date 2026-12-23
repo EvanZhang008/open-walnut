@@ -67,6 +67,20 @@ final class OrgThreadItemsTests: XCTestCase {
         XCTAssertFalse(old.open.contains { $0.ack.map { OrgThreadItems.isReply($0.id) } == true })
     }
 
+    /// "What he sent, not answered yet, says WIP, never Acknowledged" (2026-12-23), also on a card the node
+    /// calls answered with another reply still his to read, and whatever the server's word for it is.
+    func testWhatHeSentAndNobodyAnsweredIsAtWorkOnAnAnsweredCard() throws {
+        let t = try thread("answered", "read", served: ["rp-000000000021": "read", "tm-cccc02": "acknowledged"],
+                           his("cccc01", "09:00", "Which shelf fits?", req: 1, answered: ("09:10", "The oak one."),
+                               reply("21", "A1", "09:10", "The oak one.", kind: "answer", from: "answer")),
+                           his("cccc02", "09:20", "And in white?", req: 1))
+        for byReply in [true, false] {
+            let b = OrgThreadBoxes.of(t, shared: [], decision: false, now: Self.now, byReply: byReply)
+            let sent = try XCTUnwrap(b.open.first { $0.key == "tm-cccc02" }, "his words are not on the card (byReply \(byReply))")
+            XCTAssertEqual(OrgKeysBelow.status(sent, earlier: false, closed: false, served: t.status5?.boxes), .wip, "byReply \(byReply)")
+        }
+    }
+
     func testAQuestionAskedBeforeAnotherOnesAnswerStillWaitsForItsOwn() throws {
         let t = try thread("working", "read", served: ["rp-000000000011": "read"],
                            his("bbbb01", "09:00", "What grows in shade?", req: 1, reply("11", "A1", "09:10", "Ferns.", kind: "answer", from: "answer")),

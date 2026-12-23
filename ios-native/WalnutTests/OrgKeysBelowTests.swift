@@ -284,6 +284,8 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(line("tm-aaaa02"), "Reply to the newest message")
         XCTAssertEqual(line("tm-aaaa01"), "Reply to: How much light?")
         XCTAssertEqual(line(ask, open: ask), "Answers: Which colour for the fence by\u{2026}")
+        XCTAssertEqual(OrgKeysBelow.fieldLine(.decision, lock: ask, newest: nil, question: "Which colour?", options: true),
+                       "Answers: Which colour?\nAn option you press sends these words too", "he is told before the press takes them")
         XCTAssertEqual(line(ask), "That question is no longer open: this goes as a reply to the newest message")
     }
 
