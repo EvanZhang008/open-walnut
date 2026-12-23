@@ -1510,9 +1510,12 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
 - One record per message, looked at (additive, 2026-12-23, gone with the conversion): `GET /api/v1/org/threads-one-record[?all=1]`
   answers `{ report }`: what the coming conversion of the Threads store would do, counted once by the leader some
   minutes after it starts and never written to a thread (`core/org/one-record-look.ts`); null before that. `totals`
-  holds pairs `[before, after]` of `messages`, `unread`, `decisions`, `twice` (things a card draws twice) and
-  `threadsTwice`, with `gone` and `back` (unread that would read as read, and the reverse), `joined`, `added`, `lost` (`lostIn`: by field) and `extra`; `rows` the threads whose counts do
-  not add up, `all=1` every one. Ids and numbers only, never a word of a thread. 503 `primary_only` on a replica.
+  holds pairs `[before, after]` of `messages`, `unread`, `decisions`, `twice` (two records of one thing in the store),
+  `threadsTwice`, `drawn` (boxes in his sight that say what another one there says) and `threadsDrawn`, with `gone` and
+  `back` (unread that would read as read, and the reverse), `holding` (unread words that only say "on it", read after),
+  `joined`, `joinedUnread`, `added`, `again`, `lost` and `extra`, and `why`: a reason in fixed words and sizes for each of
+  those; `stillDrawnTwice` the threads with a `drawn` after; `rows` those whose counts do not add up, `all=1` every one. Ids and numbers only, never a word of a
+  thread. 503 `primary_only` on a replica.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?every=1][&totals=1][&at=<ISO time>]` answers
   `{ at, reasons, nodes: [{ node, overdue, due, named: { overdue, lines }, held, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesHeld, nodesUnsettled, overdue, due, lines, held, leftOver } }`:

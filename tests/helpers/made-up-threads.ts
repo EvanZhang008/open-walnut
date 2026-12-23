@@ -1,0 +1,84 @@
+/**
+ * Threads as older releases stored them, in made-up words and random shapes from a seed: first posts,
+ * answer slots, holding words, summaries with an earlier note, decisions, read marks, and lists of
+ * replies numbered once and then pressed, reworded or snoozed. For tests of what reads the store as a
+ * whole: `madeUpThread(random, i)` is one thread, the same for the same seed.
+ */
+import { withRequests } from '../../src/core/org/thread-requests-write.js'
+import type { OrgThread, ThreadsFile } from '../../src/core/org/threads-model.js'
+
+export const MADE_UP_NOW = Date.parse('2026-11-10T12:00:00.000Z')
+const at = (min: number): string => new Date(MADE_UP_NOW - min * 60_000).toISOString()
+
+const LINES = [
+  'The pear trees along the wall are pruned and tied to the new wires.', 'The ladder went back to the shed after the last row was done today.',
+  'Two of the wires snapped, so the short row waits for a new roll of wire.', 'The compost is turned and covered until the weather is dry again.',
+  'Which wire do we take for the short row, the thick or the thin one?',
+]
+/** Words long enough to be told apart in a report, and in no other text there. */
+export const MADE_UP_WORDS = ['pear', 'ladder', 'wires', 'compost', 'notes/plan']
+
+/** Numbers in [0, 1) from a seed (mulberry32). */
+export function seeded(seed: number): () => number {
+  let a = seed
+  return () => {
+    a = (a + 0x6d2b79f5) | 0
+    let z = Math.imul(a ^ (a >>> 15), 1 | a)
+    z = (z + Math.imul(z ^ (z >>> 7), 61 | z)) ^ z
+    return ((z ^ (z >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+type Loose = Record<string, unknown> & { replies?: Array<Record<string, unknown>> }
+
+export function madeUpThread(random: () => number, i: number): OrgThread {
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(random() * xs.length)]!
+  const often = (p: number) => random() < p
+  const lines = (n: number) => Array.from({ length: n }, () => pick(LINES)).join('\n\n')
+  const words = (): string => pick([
+    () => pick(LINES), () => 'On it.', () => 'Done.', () => 'I am on it, back shortly.', () => lines(2), () => lines(3), () => 'On it, see notes/plan.md first.',
+    () => `${pick(LINES)} ${pick(LINES)}`, () => `${lines(3).slice(0, 90)}\u2026`, () => `${pick(LINES).slice(0, 50)} but other words follow here now.`,
+  ])()
+  // Few texts for one thread, so its fields repeat each other as they do in a real store.
+  const pool = [words(), words(), words()]
+  const say = () => (often(0.75) ? pick(pool) : words())
+
+  const count = Math.floor(random() * 4)
+  const state = pick(['working', 'answered', 'needs', 'waiting', 'new', 'pending'])
+  const messages = Array.from({ length: count }, (_, j) => {
+    const min = 200 - j * pick([1, 20, 40])
+    return {
+      id: `tm-00000000000${j}`, at: at(min), text: `Question ${j} about the orchard?`,
+      ...(often(0.6) ? { answer: { text: say(), at: at(min - pick([0.5, 5, 15])), ...pick([{}, { part: true }, { part: true, interim: true }]) } } : {}),
+      ...(often(0.25) ? { readAt: at(min - pick([1, 16, 60])) } : {}),
+    } as Loose & { id: string; at: string; answer?: { at: string } }
+  })
+  const createdAt = at(210)
+  const updatedAt = at(pick([1, 60, 120, 195, 210]))
+  const last = messages[count - 1]
+  const t = {
+    id: `th-${String(i).padStart(12, '0')}`, title: often(0.2) ? pool[0]!.slice(0, 200) : 'Orchard', state, by: pick(['agent', 'human']), createdAt, updatedAt, messages,
+    ...(count === 0 || often(0.4) ? { opener: { text: say(), at: createdAt, from: 'node', by: pick(['agent', 'agent', 'human']) } } : {}),
+    ...(often(0.7) ? { reply: `${say()}${often(0.15) ? `\n\n**Earlier on this card:** ${words()}` : ''}`, replyAt: often(0.3) ? last?.answer?.at ?? updatedAt : often(0.2) ? createdAt : updatedAt, reply_by: 'agent' } : {}),
+    ...(often(0.2) ? { replyEarlier: say() } : {}), ...(often(0.1) ? { description: say() } : {}),
+    ...(state === 'needs' && often(0.9) ? { needsAt: updatedAt, ask: pick(['Thick or thin?', say()]), ...(often(0.6) ? { options: [{ id: 'a', label: 'Thick' }, { id: 'b', label: 'Thin' }] } : {}) } : {}),
+    ...(often(0.15) ? { reactedAt: at(pick([2, 50, 100, 180])) } : {}), ...(often(0.08) ? { closed: { at: at(1), how: 'done', by: 'node' } } : {}),
+    ...(last && often(0.1) ? { known: { through: last.id, at: at(30) } } : {}),
+  } as unknown as OrgThread
+  if (often(0.5)) return t
+
+  // Numbered by the release before, then changed since.
+  const file = { version: 1, taskId: 'orchard', threads: [t] } as ThreadsFile
+  const numbered = structuredClone(withRequests(file, file, { node: 'orchard', marks: { req: 1, thread: 1 }, at: at(0.5) }).file.threads[0]!)
+  for (const head of [numbered.opener, ...numbered.messages] as unknown as Array<Loose | undefined>) {
+    for (const r of head?.replies ?? []) {
+      if (r.kind === 'ask') continue
+      if (often(0.2)) r.acted = { at: at(pick([1, 40, 150, 300])), how: pick(['ack', 'reply', 'legacy']) }
+      else if (often(0.2)) delete r.acted
+      if (often(0.1)) r.text = say()
+      if (often(0.1)) r.kind = pick(['working', 'update', 'answer'])
+      if (often(0.05)) r.snoozed = { until: at(-60), at: at(5) }
+    }
+  }
+  return often(0.2) ? { ...numbered, reply: say(), replyAt: at(1) } : numbered
+}
