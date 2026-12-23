@@ -170,4 +170,22 @@ describe('the class guard: no door skips it', () => {
     const fact = openThread(emptyThreads('lead-1'), { title: 'Seed order delivery name', text: 'Which name should the seed shop print on the delivery label? The order ships Friday; none is on file.', from: 'node', user_kind: 'user_info', user_kind_why: 'only he knows the name he wants on it' }, 'task:lead-1', '2026-12-22T00:00:00.000Z')
     expect(code(() => updateThread(fact.file, fact.thread.id, { ask: 'Which name goes on the seed delivery label?' }, 'task:lead-1', '2026-12-22T00:01:00.000Z'))).toBe('passed')
   })
+
+  // 2026-12-23, QA: a title sent alone on such a card came back 409 for what its choices left unsaid.
+  it('a card already waiting on him is judged only by a write that changes what he is asked: the op and a card line alike', () => {
+    const f = fileMessage(emptyThreads('lead-1'), { text: 'how should the sensor warn me?', via: 'chat', at: '2026-12-22T00:00:00.000Z' })
+    const lined = [{ label: '20%', detail: 'I set it and test it on the sensor' }, { label: '0%', detail: 'I change nothing' }]
+    const { file, thread } = updateThread(f.file, f.thread.id, { state: 'needs', ask: EN_Q, reply: EN_BODY, options: lined, ...kind }, 'task:lead-1', '2026-12-22T00:01:00.000Z')
+    // As a card stored before the rule: its choices say nothing of what a tap starts.
+    const bare = thread.options!.map(({ detail: _d, ...o }) => o)
+    const old = { ...file, threads: file.threads.map((t) => (t.id === thread.id ? { ...t, options: bare } : t)) }
+    const later = '2026-12-22T00:02:00.000Z'
+    for (const [by, opts] of [['task:lead-1', {}], ['task:other-1', { author: true }], ['task:lead-1', { line: true }]] as const) {
+      const write = (patch: Parameters<typeof updateThread>[2]) => code(() => updateThread(old, thread.id, patch, by, later, undefined, opts))
+      const door = `${by} ${JSON.stringify(opts)}`
+      expect(updateThread(old, thread.id, { title: 'Sensor battery warning' }, by, later, undefined, opts).thread.title, door).toBe('Sensor battery warning')
+      for (const untouched of [{ snooze: '4h' }, { add_tasks: ['task-2'] }, { title: 'Sensor battery', ask: EN_Q, reply: EN_BODY, options: bare }]) expect(write(untouched), door).toBe('passed')
+      for (const reworded of [{ ask: `${EN_Q} Which one?` }, { reply: `${EN_BODY} It fell to 11% today.` }, { options: [{ label: '15%' }, { label: '0%' }], decision: 'same' as const }]) expect(write(reworded), door).toBe('user_kind')
+    }
+  })
 })

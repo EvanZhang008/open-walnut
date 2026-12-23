@@ -2179,10 +2179,17 @@ export function patchHandsToUser(cur: Pick<OrgThread, 'state' | 'closed'>, patch
   return waitsOnUser(target) && (cur.state !== target || (patch.reopen === true && !!cur.closed && target === 'needs'));
 }
 
-/** A node's write that rewords a question already waiting on him (its title, ask, summary or choices), and leaves it waiting. */
-export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed'>, patch: Pick<ThreadPatch, 'state' | 'close' | 'title' | 'ask' | 'reply' | 'options'>): boolean {
-  return cur.state === 'needs' && !cur.closed && !patch.close && (patch.state === undefined || patch.state === 'needs')
-    && (patch.title !== undefined || patch.ask !== undefined || patch.reply !== undefined || patch.options !== undefined);
+/**
+ * A write that changes what he is asked on a question already waiting on him, and leaves it waiting: its
+ * ask, its summary or its choices, in words other than the ones stored. Only such a write is read by the
+ * card checks: a title, a snooze, a task or the same words sent again never is (2026-12-23, QA: a title
+ * alone was refused for what the card's choices left unsaid).
+ */
+export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed' | 'ask' | 'reply' | 'options'>, patch: Pick<ThreadPatch, 'state' | 'close' | 'ask' | 'reply' | 'options'>): boolean {
+  if (cur.state !== 'needs' || cur.closed || patch.close || (patch.state !== undefined && patch.state !== 'needs')) return false;
+  const reworded = (now: string | undefined, was: string | undefined): boolean => now !== undefined && now.trim() !== (was ?? '').trim();
+  return reworded(patch.ask, cur.ask) || reworded(patch.reply, cur.reply)
+    || (patch.options !== undefined && JSON.stringify(choiceShapes(patch.options)) !== JSON.stringify(choiceShapes(cur.options)));
 }
 
 /** updateThread's options. `asSent`: the write as sent, never held for his answer (thread-held-ask.ts): a dry run of the card it makes, or Walnut's own write of a decision it held. */
