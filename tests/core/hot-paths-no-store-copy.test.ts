@@ -24,7 +24,7 @@ const HOT_FUNCTIONS: Record<string, string[]> = {
   // 2026-12-15, a 2 GB memory burst: the sample named every task_send's target lookup and every
   // search as the top whole-copy callers of the session store, and the turn end's same-ask question
   // and the card facts as top callers of the task store. Each reads a few fields and hands out a few rows.
-  'src/core/sessions/session-send-core.ts': ['sendCandidates', 'resolveSendTargetAddress', 'orgNodeByName', 'openAskBelow', 'decisionAskedIn'],
+  'src/core/sessions/session-send-core.ts': ['sendCandidates', 'resolveSendTargetAddress', 'orgNodeByName', 'openAskBelow'],
   // The store reads live in searchInner (search itself is its result memo, which copies its own rows).
   'src/core/search.ts': ['searchInner'],
   'src/core/same-ask-tree.ts': ['readTree', 'refuseSameAsk', 'sameAskQuestionFor'],
