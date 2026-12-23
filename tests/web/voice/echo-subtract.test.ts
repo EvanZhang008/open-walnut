@@ -7,7 +7,8 @@
  * chance match) and never stops listening for a delay it already covers.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { addSound, follows, gauss, listen, RATE, rms, rng, speechLike, throughRoom } from './stop-word-room';
+import { ClipCutter } from '../../../web/src/voice/stop-word';
+import { addSound, follows, gauss, listen, steadyNoteVoice, RATE, rms, rng, speechLike, throughRoom } from './stop-word-room';
 
 // These cases run seconds of sound through the filter and are synchronous: the worker's event loop gets a turn between them.
 afterEach(() => new Promise<void>((resolve) => { setTimeout(resolve, 0); }));
@@ -43,6 +44,45 @@ describe('the answer is taken out of the unprocessed mic', () => {
     const { left, cutter } = listen(played, mic);
     expect(Math.abs((cutter.lagMs ?? 0) - delayMs)).toBeLessThanOrEqual(3);
     expect(rms(left, 6 * RATE)).toBeLessThan(0.1 * rms(mic, 6 * RATE));
+  });
+
+  // The class: the delay found is the echo's, whatever the voice and whenever it begins. A voice
+  // of steady notes is like itself at many delays, and a sound that has only just begun can
+  // be compared at short delays alone; neither may put the filter anywhere but on the echo.
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('finds the plain echo of a voice of steady notes, and reads no other delay on the way (take %i)', (take) => {
+    const r = rng(4000 + take);
+    const delay = Math.round((90 + r() * 140) / 1000 * RATE);
+    const lead = Math.round((0.3 + r() * 2) * RATE);
+    const played = new Float32Array(lead + 8 * RATE);
+    played.set(steadyNoteVoice(r, 8, 0.1), lead);
+    // The mic: the room's own rumble, as loud as a third of the answer in every other take, and the answer as it was played, later.
+    const mic = new Float32Array(played.length);
+    let rumble = 0;
+    for (let i = 0; i < mic.length; i++) {
+      rumble += 0.1 * (gauss(r) - rumble);
+      mic[i] = (i >= delay ? played[i - delay]! : 0) + rumble * (take % 2 === 0 ? 0.12 : 0.008);
+    }
+    const cutter = new ClipCutter(RATE);
+    const left = new Float32Array(mic.length);
+    const read = new Set<number>();
+    let foundAtMs: number | null = null;
+    for (let i = 0; i + 683 <= mic.length; i += 683) {
+      cutter.push(mic.subarray(i, i + 683), played.subarray(i, i + 683));
+      left.set(cutter.lastLeft, i);
+      if (cutter.lagMs !== null) { read.add(cutter.lagMs); foundAtMs ??= (i + 683 - lead) / RATE * 1000; }
+    }
+    // The filter reaches 30 ms past the delay it was put on: one of the voice's own periods
+    // early (6 ms) still holds the echo and its room, anything else does not.
+    const trueMs = delay / RATE * 1000;
+    expect([...read].filter((ms) => ms < trueMs - 8 || ms > trueMs + 2)).toEqual([]);
+    // Found once the voice sounded for two seconds at most, and listened in after that.
+    expect(foundAtMs).not.toBeNull();
+    expect(foundAtMs!).toBeLessThan(2000);
+    expect(cutter.ready).toBe(true);
+    // And the answer is taken out: over the last three seconds a tenth of it or less is left beside the rumble.
+    const from = mic.length - 3 * RATE;
+    const rumbleRms = (take % 2 === 0 ? 0.12 : 0.008) * 0.23;
+    expect(Math.sqrt(Math.max(0, rms(left, from) ** 2 - rumbleRms ** 2))).toBeLessThan(0.1 * 0.1 + rumbleRms * 0.5);
   });
 
   it('headphones (the mic hears none of the answer): what is left is the mic itself, and a word in it is a clip', () => {

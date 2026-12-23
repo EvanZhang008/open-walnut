@@ -52,6 +52,16 @@ const LAG_MIN_RMS = 0.005;
 /** How much of the mic must follow the played sound at the delay found (a correlation, 0..1). */
 const LAG_MIN_FOLLOW = 0.1;
 /**
+ * So much of the mic follows the played sound at one delay that it is the echo whatever the other
+ * delays say, once the stretch compared is this long. A voice that holds one note follows itself
+ * at many delays: its plain echo, the mic an exact copy, stood only three or four times over the
+ * rest (LAG_MIN_OVER_REST asks six), and was found in 5 of 40 simulated answers within 8 s
+ * (2026-12-23, a made-up voice). No chance likeness got this far in 60 takes of a mic that hears
+ * none of the answer (noise, and other speech in the same voice: 1 of 30, as before).
+ */
+const LAG_SURE_FOLLOW = 0.6;
+const LAG_SURE_SAMPLES = SUBTRACT_RATE * 0.9;
+/**
  * And the place found must stand this far over what the mic follows at every other delay (the
  * root mean square of the coarse pass, the place's own neighbourhood left out). A mic that hears
  * none of the answer (headphones) still follows it a little somewhere by chance: over the 2400
@@ -131,6 +141,8 @@ export class EchoSubtractor {
   /** The same two windows oldest first, filled for each look. */
   private readonly refFlat = new Float32Array(LAG_WINDOW);
   private readonly micFlat = new Float32Array(LAG_WINDOW);
+  /** The mic's power up to each sample of its window, filled for each look. */
+  private readonly micUpTo = new Float64Array(LAG_WINDOW + 1);
   private ringPos = 0;
   private ringFilled = 0;
   private sinceLag = 0;
@@ -139,7 +151,7 @@ export class EchoSubtractor {
   /** The mic does not hear what is played (headphones): nothing to subtract, the mic is what is left. */
   private absent = false;
   private missed = 0;
-  /** A delay found outside the filter, waiting to be found a second time before the filter moves there. */
+  /** A delay found where no filter is, waiting to be found a second time before a filter is put there. */
   private candidate: number | null = null;
   /** Samples run on this delay with something played. */
   private settled = 0;
@@ -236,17 +248,14 @@ export class EchoSubtractor {
    *  - Nowhere, look after look, with no delay known: the mic does not hear the speaker.
    *  - Inside the filter's span: the filter already covers it and stays as it is (a room's second
    *    path, or the two sound devices' clocks drifting apart by a sample now and then).
-   *  - Elsewhere, or anywhere once the mic was taken not to hear the speaker: the filter starts
-   *    afresh there, once the same place was found twice in a row (one window can match a
-   *    person's voice or the answer's own pitch by chance).
+   *  - Elsewhere: the filter starts afresh there, once the same place was found twice in a row
+   *    (one window can match a person's voice or the answer's own pitch by chance). The first
+   *    delay of all waits for its second look too: taken from one, it was a few ms in 4 of 21
+   *    takes on a real page (2026-12-23) where the true one was 90 to 230, and the filter put
+   *    there subtracted nothing.
    */
   private findLag(): void {
     const N = this.ringFilled;
-    let refPower = 0;
-    let micPower = 0;
-    for (let i = 0; i < LAG_WINDOW; i++) { refPower += this.refRing[i]! * this.refRing[i]!; micPower += this.micRing[i]! * this.micRing[i]!; }
-    // Nothing played, or a mic that delivers nothing: no look at all.
-    if (Math.sqrt(refPower / N) < LAG_MIN_RMS || micPower / N < 1e-12) return;
     // Both windows laid out oldest first, once: the passes below read them a few million times.
     const start = (this.ringPos - N + LAG_WINDOW) % LAG_WINDOW;
     const ref = this.refFlat;
@@ -256,19 +265,34 @@ export class EchoSubtractor {
       ref[i] = this.refRing[from]!;
       mic[i] = this.micRing[from]!;
     }
-    // The mean product, so a coarse pass (every 4th sample) and a fine one compare.
-    const score = (lag: number, step: number): number => {
-      let v = 0;
-      let terms = 0;
-      for (let i = 0, end = N - lag; i < end; i += step) { v += ref[i]! * mic[i + lag]!; terms++; }
-      return Math.abs(v) / Math.max(1, terms);
-    };
+    // Every delay is judged on the same stretch of the played sound: the part old enough to have
+    // reached the mic at the longest delay looked for. (Judged on all of it, a sound that had
+    // only just begun could be compared at short delays alone, and a chance likeness there stood
+    // out over all the delays that had nothing to compare.)
     const maxLag = Math.min(this.maxLag, N - SUBTRACT_RATE / 4);
+    const end = N - maxLag;
+    let refPower = 0;
+    for (let i = 0; i < end; i++) refPower += ref[i]! * ref[i]!;
+    // Nothing played in that stretch: no look at all.
+    if (Math.sqrt(refPower / end) < LAG_MIN_RMS) return;
+    const micUpTo = this.micUpTo;
+    micUpTo[0] = 0;
+    for (let i = 0; i < N; i++) micUpTo[i + 1] = micUpTo[i]! + mic[i]! * mic[i]!;
+    // A mic that delivers nothing: no look either.
+    if (micUpTo[N]! / N < 1e-12) return;
+    // How much of the mic follows the played sound at a delay: their correlation over the stretch
+    // (0..1). The coarse pass reads every 4th sample.
+    const follow = (lag: number, step: number): number => {
+      let v = 0;
+      for (let i = 0; i < end; i += step) v += ref[i]! * mic[i + lag]!;
+      const micPower = micUpTo[lag + end]! - micUpTo[lag]!;
+      return micPower <= 0 ? 0 : Math.abs(v) * step / Math.sqrt(refPower * micPower);
+    };
     let best = 0;
     let bestV = -Infinity;
     const coarse = new Float32Array(Math.floor(maxLag / 4) + 1);
     for (let lag = 0; lag <= maxLag; lag += 4) {
-      const v = score(lag, 4);
+      const v = follow(lag, 4);
       coarse[lag / 4] = v;
       if (v > bestV) { bestV = v; best = lag; }
     }
@@ -282,13 +306,14 @@ export class EchoSubtractor {
     }
     rest = Math.sqrt(rest / Math.max(1, others));
     for (let lag = Math.max(0, best - 4); lag <= Math.min(maxLag, best + 4); lag++) {
-      const v = score(lag, 1);
+      const v = follow(lag, 1);
       if (v > bestV) { bestV = v; best = lag; }
     }
-    // The mic must really carry the played sound there (a correlation of noise says nothing), well
-    // over what it follows anywhere else, and not at the very end of what was looked through (the
-    // real place may lie beyond it).
-    const found = bestV >= LAG_MIN_FOLLOW * Math.sqrt(refPower * micPower) / N && bestV >= LAG_MIN_OVER_REST * rest && best < this.maxLag - 4;
+    // The mic must really carry the played sound there (a correlation of noise says nothing):
+    // well over what it follows anywhere else, or most of it over a long stretch. And not at the
+    // very end of what was looked through (the real place may lie beyond it).
+    const stands = bestV >= LAG_MIN_OVER_REST * rest || (bestV >= LAG_SURE_FOLLOW && end >= LAG_SURE_SAMPLES);
+    const found = bestV >= LAG_MIN_FOLLOW && stands && best < this.maxLag - 4;
     if (!found) {
       this.candidate = null;
       if (this.back === null && ++this.missed >= ABSENT_AFTER) this.absent = true;
@@ -296,8 +321,8 @@ export class EchoSubtractor {
     }
     this.missed = 0;
     if (this.back !== null && best >= this.back && best <= this.back + this.taps - LAG_GUARD) { this.candidate = null; return; }
-    // A filter that runs, or a mic known to hear none of the answer, changes only for a place found twice in a row.
-    if ((this.back !== null || this.absent) && (this.candidate === null || Math.abs(best - this.candidate) > 8)) { this.candidate = best; return; }
+    // A filter is put only where the same place was found twice in a row.
+    if (this.candidate === null || Math.abs(best - this.candidate) > 8) { this.candidate = best; return; }
     this.candidate = null;
     this.absent = false;
     this.back = Math.max(0, best - LAG_GUARD);
