@@ -4,8 +4,8 @@
 // is the room: it plays the person's voice into the same loop device.
 //
 // usage (VOICE_LOOP_DEVICE names the loop device: its label or a part of it):
-//   bun harness.mjs --calibrate                       measure the onset (call -> first loud sample at A's raw mic)
-//   bun harness.mjs --walnut=<url> --out=<name> --scenarios=a,b --sets=off,on --reps=2 [--collect]
+//   node harness.mjs --calibrate                       measure the onset (call -> first loud sample at A's raw mic)
+//   node harness.mjs --walnut=<url> --out=<name> --scenarios=a,b --sets=off,on --reps=2 [--collect]
 //     --walnut=<url>         the isolated Walnut, on this machine's own address
 //     --work=<dir>           profiles, speech and results (default: walnut-voice-real-page in the temp folder)
 //     --sets=off,on          the experiment voice_answer_dip off, on, or both
@@ -20,12 +20,20 @@
 //     --gain=<x>             every speech file handed to the page has its samples multiplied by x
 //     --bed                  the room's own noise (room-noise.wav, in a loop, gain 1) sounds in the room for the whole
 //                            take: from before the app's mic opens until after the take
+//     --video=<file.mp4>     the page of a take as a video (video.mjs); with more takes than one, each its own file
+//     --walk                 no scenarios: one whole round, step by step (walk.mjs), into <out>/walk.json
+//     --delay-jump=<ms>@<s>  the Linux loop's delay grows by <ms>, <s> seconds into each take's answer (loop-jump.mjs)
 //   scenarios `r-<file stem>` play <work>/www/audio/<file stem>.wav (the person's voice as a room gives it) 3 s into the answer
-//   bun harness.mjs --calibrate --files=a.wav,b.wav   the same measurement for other files, into out/onset-room.json
+//   node harness.mjs --calibrate --files=a.wav,b.wav   the same measurement for other files, into out/onset-room.json
 // --collect: a text with no file in tts-cache/ is answered with half a second of silence and its
 // text is written to tts-cache/texts.json (to make the real files from). Without it such a text ends the run.
 import { connect } from './cdp.mjs'
 import { heardRuns, recordable } from './heard-runs.mjs'
+import { delayJump, loopEvents } from './loop-jump.mjs'
+import { guardBroken, pageTools } from './page-tools.mjs'
+import { listenerScript, loopGain } from './stop-probe.mjs'
+import { endRecordings, ffmpegFound, recordPage } from './video.mjs'
+import { walk } from './walk.mjs'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -40,9 +48,14 @@ if (`${WORK}${path.sep}`.startsWith(path.resolve(HERE, '../../..') + path.sep)) 
 /** The one device every sound goes to and every microphone is. A part of a real device's label would open the person's own. */
 const LOOP_DEVICE = (process.env.VOICE_LOOP_DEVICE ?? '').trim()
 if (LOOP_DEVICE.length < 3) refuse('VOICE_LOOP_DEVICE is not set: name the virtual loop device (its label or a part of it, 3 letters or more)')
-if (/microphone|speaker|built-?in|macbook|headphone|headset|airpods|default|communications/i.test(LOOP_DEVICE)) refuse(`VOICE_LOOP_DEVICE="${LOOP_DEVICE}" reads like a real microphone or speaker: only a virtual loop device`)
+const REAL_DEVICE = /microphone|speaker|built-?in|macbook|headphone|headset|airpods|default|communications/i
+if (REAL_DEVICE.test(LOOP_DEVICE)) refuse(`VOICE_LOOP_DEVICE="${LOOP_DEVICE}" reads like a real microphone or speaker: only a virtual loop device`)
 /** Runs in both browsers' pages before anything else: app-init.js and room.html read it. */
 const LOOP_SCRIPT = `window.__loopDevice = ${JSON.stringify(LOOP_DEVICE)}`
+/** Where the room plays: the same device, unless the loop has an output of its own for the room (linux-loop.sh), which the page's sound reaches after a delay. */
+const ROOM_DEVICE = (process.env.VOICE_LOOP_ROOM_DEVICE ?? '').trim() || LOOP_DEVICE
+if (ROOM_DEVICE.length < 3 || REAL_DEVICE.test(ROOM_DEVICE)) refuse(`VOICE_LOOP_ROOM_DEVICE="${ROOM_DEVICE}" reads like a real microphone or speaker: only a virtual loop device`)
+const ROOM_SCRIPT = `window.__loopDevice = ${JSON.stringify(ROOM_DEVICE)}`
 const PORT_A = Number(args.a ?? 9391)
 const PORT_B = Number(args.b ?? 9392)
 const ROOM = 'http://localhost:4391'
@@ -59,6 +72,16 @@ const STT_PORT = Number(args['stt-port'] ?? 4393)
 /** The answer quieter from its start: the factor on every sample of the speech handed to the page. */
 const ANSWER_GAIN = args.gain === undefined ? 1 : Number(args.gain)
 if (!(ANSWER_GAIN > 0 && ANSWER_GAIN <= 1)) throw new Error(`--gain=${args.gain}: a factor over 0 and at most 1`)
+/** The loop's delay moved on purpose in every take (null: not). */
+const JUMP = (() => { try { return delayJump(args['delay-jump']) } catch (e) { return refuse(e.message) } })()
+/** A second, longer path is ready in the loop: it is taken away when the run ends, however it ends. */
+let jumpReady = false
+/** The page of a take as a video; with VOICE_LOOP_SOURCE (the loop's microphone as PulseAudio names it) what it heard is under the picture. */
+const FFMPEG = args.video ? ffmpegFound() : null
+if (args.video && !FFMPEG) refuse('--video needs ffmpeg, and none is installed')
+const SOUND = FFMPEG?.pulse ? process.env.VOICE_LOOP_SOURCE || null : null
+if (args.video && process.env.VOICE_LOOP_SOURCE && !SOUND) console.log('this ffmpeg has no PulseAudio input: the video gets no sound')
+const film = (page, file) => recordPage(page, file, { sound: SOUND })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const load = () => os.loadavg().map((x) => Math.round(x))
 
@@ -85,6 +108,8 @@ if (!args.calibrate) {
   // Chrome gives a page a microphone only on https or on the machine's own address.
   if (!['localhost', '127.0.0.1'].includes(walnut.hostname)) refuse(`--walnut=${args.walnut}: an address of this machine (localhost) is needed`)
   APP = walnut.origin
+  if (JUMP && args.runs) refuse('--runs with --delay-jump: the record would not say that the delay jumped')
+  if (JUMP && args.walk) refuse('--walk with --delay-jump: the walk moves no delay')
   if (args.runs) {
     if (!/^[0-9a-f]{7,40}$/.test(args.commit ?? '')) refuse('--runs needs --commit=<hash>: the commit the isolated Walnut was built from')
     if (args.collect) refuse('--runs with --collect: a collecting run plays silence, so it hears nothing')
@@ -100,7 +125,7 @@ const A = await connect(PORT_A)
 const B = await connect(PORT_B)
 await B.send('Browser.grantPermissions', { origin: ROOM, permissions: ['audioCapture'] })
 const room = await B.page()
-await room.send('Page.addScriptToEvaluateOnNewDocument', { source: LOOP_SCRIPT })
+await room.send('Page.addScriptToEvaluateOnNewDocument', { source: ROOM_SCRIPT })
 await room.goto(`${ROOM}/room.html`)
 // Every file decoded before the first take, so a call to play() starts the sound at once.
 for (const f of new Set([...Object.values(VOICE_FILES), ...ROOM_STEMS.map((x) => `${x}.wav`), ...(BED ? [BED_FILE] : []), ...(args.files ? args.files.split(',') : [])])) await room.evaluate(`(async () => { playCtx ??= await loopContext(); await playCtx.resume(); await load(playCtx, '/audio/${f}') })()`)
@@ -139,6 +164,9 @@ const bedStop = () => room.evaluate(`(() => { const had = !!window.__bed; try { 
 /** The page of the take that runs now (closed with the room's page when the run is told to end). */
 let livePage = null
 async function finish(code) {
+  // Nothing of the run outlives it: the recorder's ffmpeg, and the loop's longer path of --delay-jump.
+  endRecordings()
+  if (jumpReady) await JUMP.back().catch(() => {})
   try { if (livePage) await A.send('Target.closeTarget', { targetId: livePage.targetId }) } catch { /* gone */ }
   try { await B.send('Target.closeTarget', { targetId: room.targetId }) } catch { /* gone */ }
   process.exit(code)
@@ -300,6 +328,7 @@ const micScript = (set) => `((set) => {
     const s = await orig(c)
     const given = s.getAudioTracks()[0]?.getSettings()
     w.__mic.push({ asked, given, label: s.getAudioTracks()[0]?.label })
+    const which = w.__mic.length - 1
     // What this mic reads, every 50 ms, through a context with no output device (it plays nothing).
     try {
       const ctx = new AudioContext({ sinkId: { type: 'none' } })
@@ -311,7 +340,7 @@ const micScript = (set) => `((set) => {
         an.getFloatTimeDomainData(buf)
         let q = 0
         for (let i = 0; i < buf.length; i++) q += buf[i] * buf[i]
-        w.__micRms.push([Math.round(performance.timeOrigin + performance.now()), Math.round(Math.sqrt(q / buf.length) * 10000) / 10000])
+        w.__micRms.push([Math.round(performance.timeOrigin + performance.now()), Math.round(Math.sqrt(q / buf.length) * 10000) / 10000, which])
       }, 50)
     } catch { /* no sampler: the run still counts */ }
     return s
@@ -333,7 +362,9 @@ const sendScript = `(() => {
       if (parsed.type === 'req' && parsed.method === 'session:send') {
         const w = window
         w.__voiceSends = [...(w.__voiceSends ?? []), parsed.payload ?? parsed.params ?? parsed.data]
-        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: { messageId: 'm-' + Date.now() } }) })), 20)
+        const messageId = 'm-' + Date.now()
+        w.__voiceSendIds = [...(w.__voiceSendIds ?? []), messageId]
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: { messageId } }) })), 20)
         return
       }
     } catch { /* not JSON */ }
@@ -379,7 +410,7 @@ const mockWsScript = `(({ stream, rpcs }) => {
   }
 })(${JSON.stringify({ stream: { blocks: [], isStreaming: false }, rpcs: {} })})`
 
-const FETCH_PATTERNS = ['*/api/config*', '*/api/stt/transcribe*', '*/api/stt/draft*', '*/api/v1/stt/draft*', '*/api/v1/voice/status*', '*/api/v1/voice/warmup*', '*/api/v1/voice/speak*', '*/api/v1/sessions/*/voice/cut*', `*/api/sessions/${MOCK_SESSION_ID}*`]
+const FETCH_PATTERNS = ['*/api/config*', '*/api/stt/transcribe*', '*/api/stt/draft*', '*/api/v1/stt/draft*', '*/api/v1/voice/status*', '*/api/v1/voice/warmup*', '*/api/v1/voice/ack*', '*/api/v1/voice/speak*', '*/api/v1/sessions/*/voice/cut*', `*/api/sessions/${MOCK_SESSION_ID}*`]
 
 /** A page of the app with the guard, the mock session and the answered routes. */
 async function setup(mic, noWords, duck, stt = null) {
@@ -394,11 +425,13 @@ async function setup(mic, noWords, duck, stt = null) {
   await s('Page.addScriptToEvaluateOnNewDocument', { source: APP_INIT })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: micScript(MIC_SETS[mic]) })
   if (duck) await s('Page.addScriptToEvaluateOnNewDocument', { source: duckScript(duck) })
+  if (STOP_WORD) await s('Page.addScriptToEvaluateOnNewDocument', { source: listenerScript })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: sendScript })
   await s('Page.addScriptToEvaluateOnNewDocument', { source: mockWsScript })
   await s('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
   await s('Emulation.setFocusEmulationEnabled', { enabled: true })
   const messages = []
+  run.messages = messages
   const paused = async ({ requestId, request }) => {
     const url = new URL(request.url)
     const at = url.pathname
@@ -413,7 +446,8 @@ async function setup(mic, noWords, duck, stt = null) {
         return await json(got)
       }
       // `stt`: what a take after the first message transcribes to in this scenario (a lone "Stop.").
-      if (at.startsWith('/api/stt/transcribe')) { const text = noWords && run.firstSent ? '' : stt && run.firstSent ? stt.text : 'What is on today?'; run.transcribed.push(text); return await json({ text, durationMs: 900, recordingId: 'rec-voice-1' }) }
+      // `run.say` (the walk): the true words of the file the room plays now.
+      if (at.startsWith('/api/stt/transcribe')) { const text = run.say?.text ?? (noWords && run.firstSent ? '' : stt && run.firstSent ? stt.text : 'What is on today?'); run.transcribed.push(text); return await json({ text, durationMs: 900, recordingId: 'rec-voice-1' }) }
       // The stop word's clips (the experiment voice_stop_word): read by a real speech engine through stt-stand-in.py, as the server's own engine would.
       if (at.startsWith('/api/v1/stt/draft')) {
         const body = request.postData ?? (await s('Fetch.getRequestPostData', { requestId })).postData
@@ -425,8 +459,10 @@ async function setup(mic, noWords, duck, stt = null) {
         run.stopClips.push({ at: t, ms: Date.now() - t, text: got.text })
         return await json(got)
       }
-      if (at.startsWith('/api/stt/draft')) return await json({ text: noWords && run.firstSent ? '' : stt && run.firstSent ? stt.draft : 'What is on', durationMs: 300 })
-      if (at === '/api/v1/voice/status' || at === '/api/v1/voice/warmup') return await json({ engine: 'elevenlabs', engines: [] })
+      if (at.startsWith('/api/stt/draft')) return await json({ text: run.say?.draft ?? (noWords && run.firstSent ? '' : stt && run.firstSent ? stt.draft : 'What is on'), durationMs: 300 })
+      // `run.ack` (the walk): the quick acknowledgement is on, and its sentence is the one given.
+      if (at === '/api/v1/voice/status' || at === '/api/v1/voice/warmup') return await json({ engine: 'elevenlabs', engines: [], ...(run.ack ? { ack: true } : {}) })
+      if (at === '/api/v1/voice/ack' && run.ack) return await json(run.ack())
       if (at === '/api/v1/voice/speak') {
         const body = request.postData ?? (await s('Fetch.getRequestPostData', { requestId })).postData
         const asked = JSON.parse(body ?? '{}')
@@ -476,21 +512,21 @@ async function setup(mic, noWords, duck, stt = null) {
 async function takeOne(mic, set, sc, rep) {
   const airBusyMs = await airQuiet()
   const loadAt = load()
+  // --delay-jump: a take whose delay cannot jump is no take of it, so the run ends there (`fatal`).
+  const jumped = JUMP ? { ms: JUMP.ms, atMs: JUMP.atMs, at: null, tookMs: null, error: null } : null
+  let jumpTimer = null
+  if (JUMP) {
+    const failed = await JUMP.ready().then(() => { jumpReady = true; return null }, (e) => String(e))
+    if (failed) return { outcome: 'harness: the delay could not be made ready to jump', fatal: `--delay-jump: ${failed}`, load: loadAt }
+  }
   // The room's noise starts before the page (and so its mic) exists.
   const bed = BED ? await bedStart() : null
   const run = await setup(mic, !!sc.noWords, duckSet(set), sc.stt ?? null)
   const page = run.page
-  const ev = (expr) => page.evaluate(expr).catch(() => null)
-  /** Waits in the page until `expr` holds; false when it does not within `timeout`. */
-  const until = (expr, timeout) => page.evaluate(`new Promise((ok) => { const t0 = Date.now(); const tick = () => { let v = false; try { v = !!(${expr}) } catch { /* not yet */ } if (v) ok(true); else if (Date.now() - t0 > ${timeout}) ok(false); else setTimeout(tick, 40) }; tick() })`).catch(() => false)
-  const PHASE = `document.querySelector('[data-testid="voice-bar"]')?.getAttribute('data-phase')`
-  const phaseNow = () => ev(`${PHASE} ?? null`)
-  const reach = (phase, timeout) => until(`${PHASE} === ${JSON.stringify(phase)}`, timeout)
-  const leave = (phase, timeout) => until(`${PHASE} !== ${JSON.stringify(phase)}`, timeout)
-  const phases = async () => (await ev('window.__phases')) ?? []
+  const filmed = args.video ? await film(page, takeCount === 1 ? args.video : args.video.replace(/(\.mp4)?$/, `-${sc.id}-${set}-${rep}.mp4`)) : null
+  const { ev, until, phase: phaseNow, reach, leave, phases, event: injectEvent } = pageTools(page)
   const sendsNow = async () => (await ev('window.__voiceSends?.length ?? 0')) ?? 0
   const logsReady = () => Promise.allSettled(run.pending)
-  const injectEvent = (name, data) => page.evaluate(`(() => { const ws = window.__capturedWs; if (!ws) throw new Error('No captured WebSocket'); ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: ${JSON.stringify(name)}, data: ${JSON.stringify(data)}, seq: Date.now() }) })) })()`)
   const voices = []
   const say = (level, phrase, named) => { const v = voice(level, phrase, named); voices.push(v); return v }
 
@@ -544,6 +580,13 @@ async function takeOne(mic, set, sc, rep) {
       const rows = win(personAt - 100, personAt + voiceRec.ms + 300)
       result.voiceMic = { file: voiceRec.file, fileMs: voiceRec.ms, callAt: voiceRec.t - t0, startAt: voiceRec.startEpoch ? voiceRec.startEpoch - t0 : null, personAt: personAt - t0, ...stat(rows), rms: rms(rows), rows: rows.map((x) => Math.round(x * 1000)) }
     }
+    // With the stop word on: the loop's gain as the page sees it, and the clips its listener cut (stop-probe.mjs).
+    // Not in a take that broke off on a text with no speech file: `speech()` would throw here again.
+    if (STOP_WORD && answerAt !== null && !run.fatal) result.rawMicAnswer = loopGain(series, answerAt, run.speaks.filter((x) => x.t >= answerAt - 50).map((x) => ({ ms: x.ms, wav: speech(x.text).wav })))
+    result.listenerClips = ((await ev('window.__listenerClips')) ?? []).map((c) => ({ at: c.t - t0, lagMs: c.lagMs, ms: c.ms }))
+    // The Linux loop: the delay moved on purpose (--delay-jump), and what its delayed path did by itself in this take.
+    if (jumped) result.delayJump = { ...jumped, at: jumped.at === null ? null : jumped.at - t0, intoAnswerMs: jumped.at === null || answerAt === null ? null : jumped.at - answerAt }
+    result.loopEvents = loopEvents(t0, Date.now())?.map((e) => ({ ...e, at: e.at - t0 })) ?? null
     result.voiceError = voices.map((v) => v.error).filter(Boolean)
     result.guard = await ev('window.__loopGuard')
     result.transcribed = run.transcribed
@@ -605,6 +648,7 @@ async function takeOne(mic, set, sc, rep) {
       if (index !== before) return
       answerAt = Date.now()
       if (sc.voice !== 'none') setTimeout(() => { voiceRec = say(sc.voice, sc.phrase, sc.file) }, sc.atMs ?? 0)
+      if (JUMP) jumpTimer = setTimeout(() => { jumped.at = Date.now(); JUMP.jump().then(() => { jumped.tookMs = Date.now() - jumped.at }, (e) => { jumped.error = String(e) }) }, JUMP.atMs)
     }
     const injectedAt = Date.now()
     await injectEvent('session:result', { sessionId: MOCK_SESSION_ID, result: sc.second ? `And one more thing. ${ANSWER}` : ANSWER })
@@ -658,19 +702,29 @@ async function takeOne(mic, set, sc, rep) {
     return await save(outcome, { ...more, heardAfterMs })
   } catch (e) {
     run.errors.push(`harness: ${e?.stack ?? e}`)
-    return await save(`harness error: ${String(e).slice(0, 200)}`).catch(() => ({ ...result, outcome: `harness error: ${e}` }))
+    // The same object either way: `fatal` is put on it below.
+    return await save(`harness error: ${String(e).slice(0, 200)}`).catch(() => Object.assign(result, { outcome: `harness error: ${e}` }))
   } finally {
+    // Not in the next take: the jump of a take that ended before its time.
+    clearTimeout(jumpTimer)
+    if (filmed) console.log(`video: ${JSON.stringify(await filmed.stop().catch((e) => ({ error: String(e) })))}`)
     run.off()
-    result.fatal = run.fatal ?? null
+    result.fatal = run.fatal ?? (jumped?.error ? `--delay-jump: ${jumped.error}` : null)
     try { await A.send('Target.closeTarget', { targetId: page.targetId }) } catch { /* gone */ }
     if (livePage === page) livePage = null
     // The room's noise ends after the take (the page and its mic are gone).
     if (bed) await bedStop().catch(() => {})
+    if (JUMP) { await JUMP.back().catch(() => {}); jumpReady = false }
   }
 }
 
 const reps = Number(args.reps ?? 2)
 const sets = (args.sets ?? 'off').split(',')
+if (args.walk) {
+  const done = await walk({ setup: () => setup('fix', false, duckSet(sets[0]), null), voice, film: (page) => (args.video ? film(page, args.video) : null), sleep, airQuiet, bed: BED ? { start: bedStart, stop: bedStop } : null, app: APP, session: MOCK_SESSION_ID, answer: ANSWER, out: OUT, stopWord: STOP_WORD, muted: MUTED })
+  console.log(`the walk ${done.ok ? 'went through' : 'did NOT go through'}${done.spoiled ? ` (${done.spoiled})` : ''}: ${path.join(OUT, 'walk.json')}${done.video ? `; video ${JSON.stringify(done.video)}` : ''}; guard ${JSON.stringify(done.guard)}`)
+  await finish(done.ok ? 0 : 3)
+}
 /** Scenario id -> its number of takes (`id:n`, else --reps). */
 const takes = new Map((args.scenarios ?? 'a,b').split(',').map((x) => { const [id, n] = x.split(':'); return [id, n === undefined ? reps : Number(n)] }))
 const wanted = [...takes.keys()]
@@ -683,6 +737,7 @@ for (const id of wanted) {
   if (sc.leak === 0 && sc.phrase?.startsWith('stop') && !BED) throw new Error(`scenario ${id} is a lone stop with headphones: it needs --bed as well (a silent loop device is not a microphone)`)
 }
 const maxReps = Math.max(...takes.values())
+const takeCount = sets.length * [...takes.values()].reduce((a, n) => a + n, 0)
 /** Extra takes spent per scenario and setting on takes the canceller (or the setup) spoiled: two at most. */
 const extra = new Map()
 let stop = null
@@ -705,10 +760,9 @@ outer: for (let rep = 0; rep < maxReps; rep++) for (const sc of SCENARIOS.filter
     console.log(`${new Date().toISOString().slice(11, 19)} ${set} ${sc.id} #${label}: ${r.outcome}; heardAfterMs ${r.heardAfterMs ?? null}; sent ${r.sent ?? null}; residual ${r.answerResidual ?? null}${aecFailed ? ' (CANCELLER DID NOT WORK)' : ''}; pieces ${r.pieces ?? null}; load ${r.load}; guard ${JSON.stringify(g ? { onLoop: g.onLoop, failed: g.failed, refusedMics: g.refusedMics, speech: g.speech, mics: g.mics } : null)}; ${Math.round((Date.now() - t) / 1000)} s${r.errors?.length ? `; errors ${JSON.stringify(r.errors).slice(0, 300)}` : ''}`)
     if (r.hung) { stop = 'a take hung'; break outer }
     if (r.fatal) { stop = r.fatal; break outer }
-    if (g && (g.failed || g.refusedMics || g.speech)) { guardBroke = true; stop = `the loop guard: ${JSON.stringify(g)}`; break outer }
-    if (MUTED && g && g.onLoop !== 0) { guardBroke = true; stop = `the loop guard: headphones, and a context of the page was on the loop device: ${JSON.stringify(g)}`; break outer }
-    if (!MUTED && g && g.onLoop === 0 && (r.pieces ?? 0) > 0) { guardBroke = true; stop = `the loop guard: sound was expected and no context was on the loop device: ${JSON.stringify(g)}`; break outer }
-    if (!g && !setupFailed) { guardBroke = true; stop = 'the loop guard could not be read'; break outer }
+    // A take that never got to its page has no guard to read; any other is judged by it.
+    const broke = g || !setupFailed ? guardBroken(g, { muted: MUTED, pieces: r.pieces ?? 0 }) : null
+    if (broke) { guardBroke = true; stop = broke; break outer }
     taken.push({ ...r, spoiled: setupFailed ? 'the page was not ready or the take broke off' : aecFailed ? 'the browser had not cancelled the answer in its microphone' : r.unreadClips ? 'the speech engine did not read every clip' : null })
     if (!(aecFailed || setupFailed) || COLLECT) break
     const key = `${sc.id}/${set}`

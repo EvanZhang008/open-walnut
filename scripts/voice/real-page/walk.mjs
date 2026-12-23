@@ -1,0 +1,168 @@
+// One whole round of voice mode on the real page, step by step (harness.mjs --walk), for a person to
+// watch (with --video) and for a file that says what each step did (<out>/walk.json):
+//   the person says a sentence (transcribed, sent) -> a short acknowledgement is said -> the answer is
+//   read -> the person talks over it (it stops, their words are sent) -> a second acknowledgement ->
+//   a later answer -> a lone "Stop." (it stops, nothing is sent; needs the stop word, --stt).
+// Real: the page, its microphone, the browser's echo cancelling, the talk-over rules, the stop word.
+// Stand-ins, as in every take of the harness: the session (its replies are put in by hand), the words
+// a take is transcribed to (the true words of the file played), the answer's voice (files), and the
+// acknowledgement's sentence (ACKS: the server writes it with a model, which a test machine has not).
+import { guardBroken, pageTools } from './page-tools.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const FIRST = { file: 'person-rms-p2.wav', text: 'Can you tell me which file you changed first and why you wanted to start with that one?', draft: 'Can you tell me which file you changed first and why you wanted to start with that one' }
+const OVER = { file: 'voice-near.wav', text: 'Wait, stop for a second. I have a question about that.', draft: 'Wait, stop for a second. I have a question about that' }
+const STOP = { file: 'person-rms-stop.wav', text: 'Stop.', draft: 'Stop' }
+/** The acknowledgement of the first and of the second message; make-speech.sh makes their files (speech-texts.json). */
+export const ACKS = ['Okay, let me look at which file came first.', 'Let me look at that question.']
+/** How far into an answer the person talks over it, and says the lone "Stop.". */
+const OVER_AT_MS = 8000
+const STOP_AT_MS = 6000
+
+/**
+ * `h`: what harness.mjs lends: `setup()` (a page of the app with its stand-ins), `voice(level, phrase, file)`
+ * (the room), `film(page)` (null with no --video), `bed` (the room's noise, null without --bed), `sleep`, `airQuiet`,
+ * and `app`, `session`, `answer`, `out`, `stopWord`, `muted` (headphones).
+ */
+export async function walk(h) {
+  await h.airQuiet()
+  // The room's noise (--bed) starts before the page, and so its microphone, exists.
+  if (h.bed) await h.bed.start()
+  const run = await h.setup()
+  const page = run.page
+  const p = pageTools(page)
+  let round = 0
+  run.ack = () => ({ kind: 'work', say: { text: ACKS[round], language: 'en', truncated: false, chunks: [ACKS[round]] } })
+  const film = await h.film(page)
+  const t0 = Date.now()
+  const steps = []
+  const step = (name, ok, more = {}) => {
+    steps.push({ step: name, atMs: Date.now() - t0, ok, ...more })
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${String(Date.now() - t0).padStart(6)} ms  ${name}${Object.keys(more).length ? `  ${JSON.stringify(more)}` : ''}`)
+    return ok
+  }
+  const logs = async () => { await Promise.allSettled(run.pending); return run.logs }
+  /** Waits for a log line of the page after `since` that `test` takes. */
+  const logLine = async (test, since, timeout) => {
+    for (const end = Date.now() + timeout; Date.now() < end && !run.fatal; await h.sleep(100)) { const hit = (await logs()).find((l) => l.t >= since && test(l)); if (hit) return hit }
+    return null
+  }
+  const spoke = async (text, timeout) => {
+    for (const end = Date.now() + timeout; Date.now() < end && !run.fatal; await h.sleep(50)) { const hit = run.speaks.find((s) => s.text === text); if (hit) return hit }
+    return null
+  }
+  const left = (l) => l.text.startsWith('[voice] speaking ->')
+  /** When the room's file began to sound: only what the page does from then on is an answer to it. */
+  const began = (v) => v.startEpoch ?? Number.MAX_SAFE_INTEGER
+  /** The session has the message that was just sent: what the acknowledgement waits for. */
+  const delivered = async () => p.event('session:messages-delivered', { sessionId: h.session, messageIds: [(await p.ev('window.__voiceSendIds?.at(-1)')) ?? 'none'] })
+  /** A reply of the session: in its history (the chat shows it), then as the event voice mode reads aloud. Null: its speech was never asked for. */
+  const reply = async (asked, text) => {
+    const from = run.speaks.length
+    run.messages.push({ role: 'user', text: asked, timestamp: new Date(Date.now() - 1000).toISOString() }, { role: 'assistant', text, timestamp: new Date().toISOString() })
+    await p.event('session:result', { sessionId: h.session, result: text })
+    if (!(await p.reach('speaking', 20_000))) return null
+    for (const end = Date.now() + 10_000; Date.now() < end && run.speaks.length <= from; await h.sleep(50));
+    return run.speaks[from]?.t ?? null
+  }
+  const acknowledged = async (name, text, since) => {
+    await delivered()
+    const said = await spoke(text, 10_000)
+    if (!step(name, !!said, said ? { text, afterSentMs: said.t - since } : { why: (await logs()).filter((l) => l.t >= since && /acknowledgement/.test(l.text)).map((l) => `${l.text} ${JSON.stringify(l.data ?? {})}`).join(' | ') || 'not said within 10 s' })) return false
+    // Fetched is not said: the voice bar has to show `speaking` for it, and then leave it.
+    const speaking = await p.until(`(window.__phases ?? []).some((x) => x.phase === 'speaking' && x.t >= ${since - 500})`, 5000)
+    return step(`${name}: said to its end`, speaking && (await p.leave('speaking', 15_000)), { speaking, then: await p.phase() })
+  }
+
+  let ok = false
+  const go = async () => {
+    await page.goto(`${h.app}/sessions?id=${h.session}`)
+    const entry = `document.querySelector('.session-panel[data-session-id="${h.session}"] [data-testid="voice-talk-entry"]')`
+    const ready = (await p.until('window.__capturedWs && window.__capturedWs.readyState === WebSocket.OPEN', 30_000)) && (await p.until('(window.__mockStreamSubscribed ?? 0) > 0', 15_000)) && (await p.until(`${entry} && !${entry}.disabled`, 30_000))
+    // A fresh Walnut greets with its set-up dialog over the page: "Not now", as a person would.
+    await page.evaluate(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Not now')?.click()`).catch(() => {})
+    await h.sleep(500)
+    if (ready) await page.evaluate(`${entry}.click()`)
+    if (!step('voice mode opens and listens', ready && (await p.reach('listening', 30_000)), { mic: (await p.ev('window.__mic?.[0]?.given')) ?? null })) return
+    await h.sleep(2000)
+
+    // 1. The person says a sentence: transcribed and sent.
+    run.say = FIRST
+    let v = h.voice('near', 'flow', FIRST.file)
+    await v.done
+    const sent1 = (await p.reach('waiting', 30_000)) && (await p.sends()).length === 1
+    run.firstSent = true
+    if (!step('the person says a sentence: it is transcribed and sent', sent1, { said: FIRST.text, sent: await p.sends(), afterVoiceEndMs: Date.now() - (v.startEpoch + v.ms) })) return
+    const sentAt1 = Date.now()
+
+    // 2. A short acknowledgement first, then the answer.
+    await acknowledged('a short acknowledgement is said first', ACKS[0], sentAt1)
+    await h.sleep(1200)
+    const answerAt = await reply(FIRST.text, h.answer)
+    if (!step('the answer is read aloud', answerAt !== null, { phase: await p.phase() })) return
+
+    // 3. The person talks over it: the answer stops, their words are sent.
+    await h.sleep(Math.max(0, answerAt + OVER_AT_MS - Date.now()))
+    run.say = OVER
+    round = 1
+    v = h.voice('near', 'halt', OVER.file)
+    await v.done
+    // By the talk-over rules, or by the stop word's listener when it reads the sentence's "stop" first.
+    const held = await logLine((l) => left(l) && ['barge-in', 'stop-word'].includes(l.data?.event), began(v), 10_000)
+    step('the person talks over the answer: the reading stops', !!held, held ? { stoppedAfterVoiceStartMs: held.t - v.startEpoch, by: held.data?.event, intoAnswerMs: v.startEpoch - answerAt, echo: held.data?.echo ?? null } : { phase: await p.phase(), voiceError: v.error })
+    const sent2 = (await p.until('(window.__voiceSends ?? []).length >= 2', 30_000)) && (await p.reach('waiting', 10_000))
+    if (!step('their words are sent, and the rest of that answer is not read', sent2 && run.cuts > 0, { said: OVER.text, sent: await p.sends(), cuts: run.cuts, phase: await p.phase() })) return
+    const sentAt2 = Date.now()
+
+    // 4. A later answer, and a lone "Stop." over it: it stops, nothing is sent.
+    await acknowledged('the second message is acknowledged', ACKS[1], sentAt2)
+    await h.sleep(1200)
+    const laterAt = await reply(OVER.text, `And one more thing. ${h.answer}`)
+    if (!step('a later answer is read aloud', laterAt !== null, { phase: await p.phase() })) return
+    if (!h.stopWord) {
+      const done = await logLine((l) => left(l) && l.data?.event === 'speech-done', laterAt, 90_000)
+      step('a lone "Stop." over it', false, { why: 'not tried: the stop word needs a speech engine (--stt)' })
+      step('the later answer is read to its end instead', !!done, { phase: await p.phase() })
+      return
+    }
+    await h.sleep(Math.max(0, laterAt + STOP_AT_MS - Date.now()))
+    run.say = STOP
+    v = h.voice('near', 'stop', STOP.file)
+    await v.done
+    const heard = await logLine((l) => /a stop word was heard/.test(l.text), began(v), 20_000)
+    // The reading stops by the stop word itself, or (headphones: the talk-over rule hears the word first) was held by its
+    // sound and is let go by it. An answer that only came to its end did not stop.
+    const stopped = heard ? (await logs()).find((l) => l.t >= began(v) && left(l) && ['stop-word', 'barge-in'].includes(l.data?.event)) ?? null : null
+    step('a lone "Stop." over it: the reading stops', !!heard && !!stopped, heard
+      ? { stoppedAfterVoiceStartMs: stopped ? stopped.t - v.startEpoch : null, by: stopped?.data?.event ?? null, stopWordReadAfterVoiceStartMs: heard.t - v.startEpoch, lagMs: heard.data?.lagMs ?? null, clips: run.stopClips.map((c) => c.text) }
+      : { phase: await p.phase(), voiceError: v.error, clips: run.stopClips.map((c) => c.text), stopWordLogs: (await logs()).filter((l) => /stop word/.test(l.text)).map((l) => l.text) })
+    await h.sleep(5000)
+    const resumed = (await logs()).some((l) => heard && l.t > heard.t && /^\[voice\] (transcribing|listening) -> speaking/.test(l.text))
+    ok = step('nothing is sent, and the answer stays stopped', !!heard && (await p.sends()).length === 2 && !resumed, { sent: (await p.sends()).length, phase: await p.phase(), resumed })
+  }
+  await go().catch((e) => step('the walk broke off', false, { error: String(e?.stack ?? e).slice(0, 400) }))
+  await h.sleep(2000)
+  const video = film ? await film.stop().catch((e) => ({ error: String(e) })) : null
+  const all = await logs()
+  const startedAt = film?.startedAt ?? t0
+  // What also voids a take: a text with no speech file, sound that missed the loop device, a clip nobody read.
+  const guard = await p.ev('window.__loopGuard')
+  const spoiled = run.fatal ?? guardBroken(guard, { muted: h.muted, pieces: run.speaks.length }) ?? (run.unreadClips ? `the speech engine did not read ${run.unreadClips} of the clips` : null)
+  const out = {
+    ok: ok && !spoiled && steps.every((s) => s.ok), spoiled, at: new Date(t0).toISOString(), stopWord: h.stopWord, headphones: h.muted, video,
+    // Times are milliseconds from the video's first frame (from the walk's start with no video).
+    steps: steps.map((s) => ({ ...s, atMs: s.atMs + t0 - startedAt })),
+    phases: ((await p.ev('window.__phases')) ?? []).map((x) => `${x.t - startedAt}:${x.phase}`),
+    spoken: run.speaks.map((s) => ({ atMs: s.t - startedAt, ms: s.ms, text: s.text })),
+    logs: all.map((l) => ({ atMs: l.t - startedAt, text: l.text, data: l.data })),
+    sent: await p.sends(), cuts: run.cuts, transcribed: run.transcribed, stopClips: run.stopClips.map((c) => ({ atMs: c.at - startedAt, ms: c.ms, text: c.text })),
+    // The clips the stop word's listener cut, with the delay it worked on (stop-probe.mjs).
+    listenerClips: ((await p.ev('window.__listenerClips')) ?? []).map((c) => ({ atMs: c.t - startedAt, lagMs: c.lagMs, ms: c.ms })),
+    guard, unreadClips: run.unreadClips, errors: run.errors, fatal: run.fatal ?? null,
+  }
+  fs.writeFileSync(path.join(h.out, 'walk.json'), `${JSON.stringify(out, null, 1)}\n`)
+  run.off()
+  if (h.bed) await h.bed.stop().catch(() => {})
+  return out
+}

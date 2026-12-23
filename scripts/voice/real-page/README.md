@@ -20,10 +20,12 @@ A run in which `app-init.js` had to refuse something ends there and writes no re
 ## What it needs
 
 - macOS or Linux with a virtual loop sound device: what is played into it comes back as a microphone
-  (BlackHole on macOS, for example). It must not be the system's default device. The Linux start of
-  Chrome in `chrome.sh` has not been tried yet.
-- Google Chrome. On macOS it needs the microphone permission, or no device has a name.
-- bun (the harness uses its built-in WebSocket) and python3.
+  (BlackHole on macOS, for example). It must not be the system's default device. A Linux machine with
+  no sound card gets one from `linux-loop.sh` ("On Linux, with no sound card" below).
+- Google Chrome. On macOS it needs the microphone permission, or no device has a name. On Linux
+  `VOICE_CHROME` names another browser file; with none, an installed Chrome or Chromium is taken, else
+  the newest Chromium that Playwright fetched.
+- Node 22 or newer (the harness uses its built-in WebSocket) and python3.
 - For `make-speech.sh`: an ffmpeg with the flite voices (`ffmpeg -filters | grep flite`). Many builds for
   macOS have none. Then make the files on another machine and copy `www/audio` and `tts-cache` into the
   work folder.
@@ -59,6 +61,96 @@ was not read) is not counted, and `notTested` says how many there were.
 When a run ends with "no speech file for the text", the app now cuts the answer into other pieces. Run once
 with `--collect`, then `make-speech.sh`, then the run again.
 
+## On Linux, with no sound card
+
+`linux-loop.sh` is the loop device there: a PulseAudio of its own in user space (no root, null sinks
+only, a socket of its own, so the machine's sound server is not touched). It has one output for the
+page, one for the room, and one microphone that hears both. What the page plays is at the microphone
+after a delay, as a real speaker's sound is at a real microphone; what the room plays is there at once.
+
+```bash
+L=<a folder outside the repo>
+bash scripts/voice/real-page/linux-loop.sh install $L   # once, on Debian: packages unpacked into $L (not needed where pulseaudio is installed)
+bash scripts/voice/real-page/linux-loop.sh start $L 60  # the delay asked for, in ms; 0: one output for both, no delay
+                                                        # `start $L 60 steady`: the delayed path never retunes itself
+bash scripts/voice/real-page/linux-loop.sh measure $L   # the delay and the level, measured at the microphone
+( . $L/env.sh                                           # the sound server, and the devices' names (VOICE_LOOP_*)
+  bash scripts/voice/real-page/run.sh --walnut http://localhost:<port> --calibrate ... )
+bash scripts/voice/real-page/linux-loop.sh stop $L
+```
+
+Source `env.sh` in a subshell, as above: it sets `PULSE_SERVER` and `XDG_RUNTIME_DIR`, and they would
+stay set in your shell after `stop`, pointing every sound program at a server that is gone. `install`
+needs `dpkg` and reads the package list of this machine's release from `https://deb.debian.org/debian`;
+`VOICE_LOOP_MIRROR` names another Debian mirror. Each package is checked against the list's sha256.
+It was run on Debian 12 only: on any other Linux install `pulseaudio` your own way and skip `install`.
+
+`measure` plays short tones into the page's output and prints one line, `delayMs` the middle of twelve.
+Measured on Debian 12 in a container: 63.6 ms (63.2 to 64.2) for 60 asked, and 5.0 ms for 0, which is
+the measurement's own floor (one block of its recorder). The delay is PulseAudio's loopback, so it is
+not the number asked for to the millisecond: measure it. In a container that forbids Chrome's own
+sandbox, start with `VOICE_CHROME_SWITCHES="--no-sandbox --disable-dev-shm-usage"`.
+
+`VOICE_LOOP_ROOM_DEVICE` (set by `env.sh`) names the output the room plays into, where that is not
+the page's own; the page under test never sees it.
+
+The delayed path is PulseAudio's loopback, and its delay is not still. It retunes itself all the time
+(it plays a little faster or slower to stay near the delay asked for: twelve tones in six seconds were
+spread over 1.0 ms, against 0.0 ms with no delayed path), and on a busy machine it runs dry now and
+then and is made 5 ms longer ("Too many underruns, increasing latency" in `<folder>/pulse.log`). A
+take's result names what the delayed path did during it (`loopEvents`). With `steady` it does not
+retune (twelve tones spread over 0.0 ms), but its delay is another one after every page that opened
+and closed its sound: 64.9 ms before six takes and 37.5 to 49.6 after, 56 to 67 after one walk. So
+measure before and after. Only with delay 0 did the loop's delay never move (5.0 ms before and after
+every run): use it for the stop word, whose listener has to follow the delay.
+
+The page's own listeners see a longer delay than the loop's: Chrome's output and input add theirs.
+With delay 0 the stop word's listener worked on 90 to 117 ms in most takes and on 140 to 180 ms in
+the others, where it heard a lone "Stop." less often. A take's `listenerClips` has that delay for
+every clip cut (`lagMs`).
+
+To move the delay on purpose while an answer plays:
+
+```bash
+bash scripts/voice/real-page/run.sh --walnut http://localhost:<port> --sets on --scenarios a:6 --delay-jump 20@6
+```
+
+`--delay-jump <ms>@<s>`: before each take a second path, `<ms>` longer, is made ready and kept silent
+(`linux-loop.sh second`); `<s>` seconds into the answer the page's sound moves to it (`jump`: one path
+silenced and the other sounded in one command to the sound server), and after the take it is taken
+away (`back`). The take's result has `delayJump` (when it came, in ms into the answer) beside `holds`.
+A run whose delay cannot jump ends at that take (a loop started with delay 0 has no delayed path), and
+`--delay-jump` is refused with `--runs`: the record has no place for it.
+
+## One whole round, as a video
+
+`--walk` runs no scenarios. It walks one round, step by step (`walk.mjs`): the person says a sentence
+(transcribed, sent), a short acknowledgement is said, the answer is read, the person talks over it
+(it stops, by the talk-over rules or by the stop word in their sentence, and their words are sent), a
+second acknowledgement, a later answer, then a lone "Stop." (it stops, nothing is sent; needs
+`--stt`). Each step, with its time and the page's own log lines, is in `<work>/out/<name>/walk.json`;
+a step that did not work is named there, and the run ends with 3. So does a walk no take would count
+(`spoiled`: sound that missed the loop device, a clip the speech engine did not read, a text with no
+speech file). With `--muted --bed` the person wears headphones in it.
+
+The two acknowledgements are spoken from files like the answer. A work folder made before they were
+added has none: run `make-speech.sh --work <folder>` once more, or the walk ends with "no speech file".
+
+`--video <file.mp4>` records the page of a take, or of the walk: it is photographed eight times a
+second and the pictures go through ffmpeg. Nothing is injected into the page for it. With
+`VOICE_LOOP_SOURCE` set (`env.sh` does) what the loop's microphone heard is the video's sound; that
+needs an ffmpeg built with PulseAudio (`ffmpeg -devices` lists `pulse`), else the video is silent and
+the run says so. With no ffmpeg at all the run is refused before it starts.
+
+```bash
+bash scripts/voice/real-page/run.sh --walnut http://localhost:<port> --stt <url> --sets on \
+  --walk --video <folder outside the repo>/walk.mp4
+```
+
+Stand-ins in the walk, as in every take: the session (its replies are put in by hand), the words a
+take is transcribed to (the true words of the file played), the answer's voice (files), and the
+acknowledgement's sentence (the server writes it with a model, which a test machine has not).
+
 ## Scenarios
 
 | Id | What sounds over the answer |
@@ -78,6 +170,9 @@ The rest of the list is `SCENARIOS` in `harness.mjs`. Ids with a number of takes
 ## Files
 
 `run.sh` starts and ends everything. `harness.mjs` drives the takes (`cdp.mjs` talks to Chrome) and
-`heard-runs.mjs` counts them. `app-init.js` is the guard inside the page under test, `room.html` the page
-of the room. `chrome.sh`, `end.mjs`, `serve.mjs` and `stt-stand-in.py` are the helpers, `make-speech.sh`
-and `speech-texts.json` the made-up speech.
+`heard-runs.mjs` counts them; `walk.mjs` is the whole round and `video.mjs` the recording;
+`stop-probe.mjs` reads the stop word's listener from outside the app. `app-init.js` is the guard inside
+the page under test, `room.html` the page of the room. `chrome.sh`, `end.mjs`, `serve.mjs` and
+`stt-stand-in.py` are the helpers, `make-speech.sh` and `speech-texts.json` the made-up speech,
+`linux-loop.sh` and `linux-loop-delay.py` the loop device for Linux and `loop-jump.mjs` the harness's
+side of it.
