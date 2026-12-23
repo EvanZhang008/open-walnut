@@ -9,12 +9,12 @@
 .org-request-tree { gap: 6px; }
 .org-request-tree-closed { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .org-request-tree-row { display: flex; flex-direction: column; min-width: 0; }
-.org-request-tree-open.btn { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: flex-start; gap: 2px 8px; text-align: left; white-space: normal; }
-/* A row's signal column (request-view-tree.tsx Signal): 8 px for the card's Needs you dot and 8 px to
-   the name, taken from the key's left padding on every row, so names stand in one column and a
-   count line that wraps starts under the name, never under the dot. */
-.org-request-tree-open.btn { padding-left: 28px; }
-.org-request-tree-signal { flex: none; align-self: center; width: 8px; margin-left: -16px; }
+.org-request-tree-open.btn { display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; justify-content: flex-start; gap: 2px 8px; padding-left: 28px; text-align: left; white-space: normal; }
+/* A row's signal (request-view-tree.tsx Signal): the card's Needs you dot, in the 16 px every key
+   keeps free before its name (8 px for the dot, 8 px to the name), so names stand in one column
+   with or without it. It is drawn in the name's first line and takes no room there: a name that
+   wraps keeps its dot beside its first words, and a count line that wraps starts under the name. */
+.org-request-tree-signal { width: 8px; margin: 0 8px 0 -16px; }
 .org-request-tree-title { color: var(--accent-text); font-weight: 500; overflow-wrap: anywhere; }
 .org-request-tree-branches { padding-left: 16px; border-left: 1px solid var(--border); margin-left: 8px; }
 .org-threads-tree-hint { margin-bottom: 8px; }

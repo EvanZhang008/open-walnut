@@ -171,8 +171,7 @@ function ThreadRow({ t, nav, depth, counts }: { t: OrgThread; nav: TreeNav; dept
     <li className={`org-request-tree-row${depth ? ' is-branch' : ''}`} data-testid="org-request-tree-row" data-thread-id={t.id} data-depth={depth}>
       <RowLine>
         <button type="button" className="btn btn-block btn-ghost org-request-tree-open" data-testid="org-request-tree-open" aria-current={nav.cameFrom === t.id ? 'true' : undefined} onClick={(e) => nav.open(t.id, e.currentTarget)}>
-          <Signal on={offersDecision(t)} />
-          <span className="org-request-tree-title">{threadLabel(t)}</span>
+          <span className="org-request-tree-title">{offersDecision(t) && <Signal />}{threadLabel(t)}</span>
           <Counts text={counts} testId="org-request-tree-counts" />
         </button>
       </RowLine>

@@ -57,9 +57,11 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
     // own scroll may stop with it under one), and from then the strip is where the person put it. A
     // pointer's press is left alone: the item must not move under it before the release.
     const onFocus = (e: FocusEvent) => {
-      if (!(e.target instanceof HTMLElement) || !e.target.matches(':focus-visible')) return;
+      if (!(e.target instanceof HTMLElement) || e.target === strip || !e.target.matches(':focus-visible')) return;
       show(e.target);
-      theirs = true;
+      // On the pick itself the strip is still the pick's to keep in view.
+      const picked = strip.querySelector(pickedSelector);
+      if (!picked?.contains(e.target) && !e.target.contains(picked)) theirs = true;
     };
     const onScroll = () => {
       if (performance.now() > ownUntil) theirs = true;

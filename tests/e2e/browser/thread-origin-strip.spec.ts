@@ -28,9 +28,9 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
 
-/** Three more tasks below, each with a long name and a thread that asks him (only such a thread comes up to the lead). */
+/** Three more tasks below, each with a long name and a thread that asks him (only such a thread comes up to the lead); the first thread's name takes several lines of a row. */
 const BELOW = [
-  { title: `Water the beds before the heat ${STAMP}`, thread: 'th-0f91000000000', name: 'Which hose for the beds' },
+  { title: `Water the beds before the heat ${STAMP}`, thread: 'th-0f91000000000', name: 'Which hose for the beds along the south wall, the long one from the shed or the short one by the tap, before the heat' },
   { title: `Mend the shed roof and its gutter ${STAMP}`, thread: 'th-0f92000000000', name: 'Which felt for the roof' },
   { title: `Turn the compost heap twice a week ${STAMP}`, thread: 'th-0f93000000000', name: 'Which fork for the compost' },
 ]
@@ -187,8 +187,10 @@ const rowsOf = (page: Page) => page.evaluate((rail) => Array.from(document.query
   const d = dot?.getBoundingClientRect(), n = name.getBoundingClientRect()
   return {
     id: key.closest('[data-thread-id]')?.getAttribute('data-thread-id') ?? '', counts: key.querySelector('[data-testid="org-request-tree-counts"]')?.textContent ?? '',
-    dot: d ? { paint: getComputedStyle(dot!).backgroundColor, width: d.width, height: d.height, beforeName: d.right <= n.left, onNameLine: d.top >= n.top - 1 && d.bottom <= n.bottom + 1 } : null,
-    nameAt: Math.round((n.left - key.getBoundingClientRect().left) * 10) / 10,
+    dot: d ? { paint: getComputedStyle(dot!).backgroundColor, width: d.width, height: d.height, beforeName: d.right <= n.left, onFirstLine: d.top >= n.top - 1 && d.bottom <= n.top + 24 } : null,
+    nameAt: Math.round((n.left - key.getBoundingClientRect().left) * 10) / 10, lines: Math.round(n.height / 20),
+    // The name starts the key: nothing stands on a line of its own above it.
+    nameTop: Math.round(n.top - key.getBoundingClientRect().top),
   }
 }), RAIL)
 
@@ -210,9 +212,12 @@ for (const v of [VIEWS[2], VIEWS[0]]) {
     expect(rows.length - needs.length, 'a row that does not').toBeGreaterThan(0)
     expect(needs.map((r) => r.id), 'the task below that asks him is one').toContain(BELOW[0].thread)
     for (const r of rows) {
-      if (/\bneeds? you\b/.test(r.counts)) expect(r.dot, `"${r.counts}" (${r.id}) carries the card's dot before its name`).toEqual({ ...cardDot, beforeName: true, onNameLine: true })
+      if (/\bneeds? you\b/.test(r.counts)) expect(r.dot, `"${r.counts}" (${r.id}) carries the card's dot before its name`).toEqual({ ...cardDot, beforeName: true, onFirstLine: true })
       else expect(r.dot, `"${r.counts}" (${r.id}) carries no dot`).toBeNull()
     }
     expect(new Set(rows.map((r) => r.nameAt)).size, 'every name starts at one place in its key').toBe(1)
+    const long = rows.find((r) => r.id === BELOW[0].thread)!
+    expect(long.lines, 'the long name takes several lines').toBeGreaterThan(1)
+    expect(long.nameTop, 'a name of several lines still starts its key, its dot beside its first words').toBeLessThanOrEqual(8)
   })
 }

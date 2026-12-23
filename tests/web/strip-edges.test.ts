@@ -71,7 +71,7 @@ describe('strip edges', () => {
 
   it('both shared strips use it, and no screen keeps its own copy', () => {
     const root = join(__dirname, '..', '..', 'web', 'src')
-    for (const f of ['components/controls/Tabs.tsx', 'components/settings/inputs/SegmentedControl.tsx', 'components/common/NotificationPanel.tsx', 'components/tasks/PinShortcutChoices.tsx']) {
+    for (const f of ['components/controls/Tabs.tsx', 'components/controls/Chip.tsx', 'components/settings/inputs/SegmentedControl.tsx', 'components/common/NotificationPanel.tsx', 'components/tasks/PinShortcutChoices.tsx']) {
       expect(readFileSync(join(root, f), 'utf8'), f).toMatch(/useStripEdges\(/)
     }
     const pc = readFileSync(join(root, 'components/settings/sections/cloud/PhonesCloudTabs.tsx'), 'utf8')
