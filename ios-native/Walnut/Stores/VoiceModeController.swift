@@ -139,6 +139,8 @@ final class VoiceModeController {
     @ObservationIgnored var quietPauseSeconds: TimeInterval = 60
     /// Seconds of sound before the take's start that it holds (a talk-over's pre-roll).
     @ObservationIgnored var takePreRoll: TimeInterval = 0
+    /// The next take begins with words of theirs in its pre-roll.
+    @ObservationIgnored var speechBeforeTake = false
     /// The person opened this take (a tap, or talking over the voice): it may hold words
     /// the detector cannot hear, so nothing on its way gives way over it.
     @ObservationIgnored var takeFromTap = false

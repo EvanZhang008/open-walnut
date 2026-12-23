@@ -134,7 +134,7 @@ extension VoiceModeController {
     func yieldTake(reason: String) {
         guard recorder.state == .recording else { return }
         let nearSpeech = takeCameNearSpeech
-        let keep = takeRanAMoment && (takeMayHoldWords || nearSpeech)
+        let keep = takePreRoll >= Self.bargeInPreRoll || takeRanAMoment && (takeMayHoldWords || nearSpeech)
         logTakeEnd(keep ? "\(reason), kept" : reason, seconds: takeStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
         stopMonitor()
         liveWords.clear()
@@ -150,7 +150,7 @@ extension VoiceModeController {
     /// (an engine can find words in a quiet room); a take of a quiet room goes.
     func endQuietTake(seconds: TimeInterval) {
         guard recorder.state == .recording else { return }
-        let nearSpeech = takeCameNearSpeech
+        let nearSpeech = takeCameNearSpeech || takePreRoll >= Self.bargeInPreRoll
         logTakeEnd(nearSpeech ? "quiet minute, kept" : "quiet minute", seconds: seconds)
         stopMonitor()
         liveWords.clear()
@@ -194,8 +194,25 @@ extension VoiceModeController {
         speakingFollow?.cancel()
         speakingSoon = false
         speaker.stop(handoff: true)
-        Task { await startTake(fromTap: true, preRoll: Self.bargeInPreRoll) }
+        recordTalkOver()
     }
+
+    /// The person talks while nothing records them (`VoiceDuplex.unrecordedTalk`): record
+    /// them from their first word, which may be longer ago than `bargeInPreRoll` when they
+    /// talked before the voice began. `overVoice` false: no voice was cut by it, so what is
+    /// heard may as well be the room; an answer that comes is read unless they say more, and
+    /// only talk longer than a noise counts as words before the take began.
+    func recordTalkOver(overVoice: Bool = true) {
+        listensOnItsOwn = true
+        let talked = duplex?.unrecordedTalk ?? 0
+        speechBeforeTake = overVoice || talked >= Self.surelyTalkSeconds
+        Task {
+            await startTake(fromTap: true, byPerson: overVoice, preRoll: max(Self.bargeInPreRoll, talked))
+        }
+    }
+
+    /// Longer than a cough or a door, the 0.4 s before the first loud reading included.
+    static let surelyTalkSeconds: TimeInterval = 1.2
 
     /// How much of what the mic heard before a talk-over was noticed starts the take.
     static let bargeInPreRoll: TimeInterval = 0.8
@@ -203,6 +220,8 @@ extension VoiceModeController {
     /// `byPerson`: the person opened this take to talk (a tap of the mic, talking over the
     /// voice), so nothing arriving makes it give way (`takeMayHoldWords`).
     private func startTake(fromTap: Bool, byPerson: Bool = true, preRoll: TimeInterval = 0.2) async {
+        let spokeBefore = speechBeforeTake
+        speechBeforeTake = false
         guard recorder.state == .idle, !startingTake else { return }
         guard fromTap ? handsFree && listensOnItsOwn && isAppActive() : mayListenOnItsOwn else { return }
         startingTake = true
@@ -228,6 +247,9 @@ extension VoiceModeController {
         detector.sendsOnPause = true
         detector.pauseToSend = pauseToSendSeconds
         detector.noSpeechTimeout = quietPauseSeconds
+        // What was heard before a talk-over's take began is speech: a short "stop" may be all
+        // of it, and its pause sends it too.
+        if spokeBefore { detector.noteSpeechBefore() }
         self.detector = detector
         startMonitor(since: Date())
         // After the monitor starts: starting it clears the last take's.

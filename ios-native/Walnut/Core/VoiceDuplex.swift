@@ -3,6 +3,20 @@ import Observation
 import os
 import UIKit
 
+/// In place of the phone's microphone and loudspeaker (`SilentRoom`, debug builds only).
+@MainActor
+protocol DuplexStandIn: AnyObject {
+    /// Set the stopped engine to render by hand, never to a device; the microphone's format.
+    func open(_ engine: AVAudioEngine) throws -> AVAudioFormat
+    /// The engine runs: carry its sound, and what the microphone hears, into `input`.
+    func run(_ engine: AVAudioEngine, into input: DuplexInput)
+    func close()
+    /// Its own clock: a held-up run slows the room, and the talk-over detector with it.
+    var now: Date { get }
+    /// The voice's sound for `text`, buffer by buffer, an empty one last.
+    func synthesize(_ text: String, _ each: @escaping (AVAudioBuffer) -> Void)
+}
+
 /// Voice mode with the microphone open while the answer is read, so the person can talk
 /// over it (the user, 2026-12-20: "interrupt at any time", as the Claude app does).
 ///
@@ -21,10 +35,14 @@ import UIKit
 /// store, live upload and transcription as an `AVAudioRecorder` take.
 ///
 /// Never where `AudioSilence` is on (tests, the Simulator): it opens no audio at all
-/// there, and voice mode uses its usual speaker and recorder.
+/// there, and voice mode uses its usual speaker and recorder. A walk of this path there
+/// gives it a `DuplexStandIn`: the same engine rendered by hand, with no hardware under it.
 @MainActor
 final class VoiceDuplex {
     let speaker: DuplexSpeaker
+    private let standIn: (any DuplexStandIn)?
+    /// No audio hardware is under it.
+    var isStandIn: Bool { standIn != nil }
     /// The person talked over the voice.
     var onBargeIn: (() -> Void)?
 
@@ -40,8 +58,9 @@ final class VoiceDuplex {
     /// On, and the system did not stop it under us (a call, Siri, a headset change).
     var isOn: Bool { running && engine.isRunning }
 
-    init() {
-        speaker = DuplexSpeaker()
+    init(standIn: (any DuplexStandIn)? = nil) {
+        self.standIn = standIn
+        speaker = DuplexSpeaker(standIn: standIn)
         // Only in front of the person: away, nothing is listened to.
         speaker.ensureRunning = { [weak self] in
             guard UIApplication.shared.applicationState == .active else { return false }
@@ -87,7 +106,11 @@ final class VoiceDuplex {
     /// A duplex engine when the person turned talking over the voice on and the app can
     /// play sound (never under `AudioSilence`).
     static func ifWanted() -> VoiceDuplex? {
-        guard ServerClientSettings.shared.isOn(VoiceModeController.talkOverExperiment), !AudioSilence.isOn else { return nil }
+        guard ServerClientSettings.shared.isOn(VoiceModeController.talkOverExperiment) else { return nil }
+        #if DEBUG
+        if let room = SilentRoom.asked() { return VoiceDuplex(standIn: room) }
+        #endif
+        guard !AudioSilence.isOn else { return nil }
         return VoiceDuplex()
     }
 
@@ -110,7 +133,24 @@ final class VoiceDuplex {
         return on
     }
 
+    private func switchOnStandIn(_ standIn: any DuplexStandIn) -> Bool {
+        do {
+            input.prepare(format: try standIn.open(engine))
+            speaker.attach(to: engine)
+            try engine.start()
+        } catch {
+            AppLog.warn("voice-mode", "the stand-in for the audio engine did not start", ["error": String(describing: error)])
+            stop()
+            return false
+        }
+        standIn.run(engine, into: input)
+        running = true
+        startTicker()
+        return true
+    }
+
     private func switchOn() async -> Bool {
+        if let standIn { return running || switchOnStandIn(standIn) }
         guard !running, !AudioSilence.isOn else { return running }
         let mine = generation
         // The system speaker's reading and its pending switch-off end here: the
@@ -165,10 +205,11 @@ final class VoiceDuplex {
         ticker = nil
         speaker.halt()
         input.endTake()
-        engine.inputNode.removeTap(onBus: 0)
+        // A stand-in's engine has no input: asking for the node would open the hardware.
+        if let standIn { standIn.close() } else { engine.inputNode.removeTap(onBus: 0) }
         if engine.isRunning { engine.stop() }
         speaker.detach(from: engine)
-        if running { AudioSessionHandoff.deactivateOffMain() }
+        if running, standIn == nil { AudioSessionHandoff.deactivateOffMain() }
         running = false
     }
 
@@ -181,15 +222,29 @@ final class VoiceDuplex {
     /// The microphone's loudness now, in dBFS.
     var level: Float { input.level }
 
+    private var now: Date { standIn?.now ?? Date() }
+
+    /// The person is talking and nothing records them: how much of what the microphone heard
+    /// starts a take that holds their first word. Nil: they are not.
+    var unrecordedTalk: TimeInterval? {
+        guard isOn, !input.writing else { return nil }
+        return bargeIn.talkingSeconds(at: now).map { min($0 + 0.4, DuplexInput.keepSeconds) }
+    }
+
     private func startTicker() {
         ticker?.cancel()
         ticker = Task { @MainActor [weak self] in
+            var wasPlaying = false
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(50))
                 guard let self, !Task.isCancelled else { return }
                 self.speaker.updateProgress()
                 let playing = self.speaker.isSpeaking && !self.input.writing
-                if self.bargeIn.feed(level: self.input.level, playing: playing, at: Date()) {
+                // What the microphone heard of the voice, also when nobody cut in: on a real phone,
+                // how much of it the echo canceller leaves.
+                if wasPlaying, !playing { AppLog.info("voice-mode", "heard under the voice", self.bargeIn.summary) }
+                wasPlaying = playing
+                if self.bargeIn.feed(level: self.input.level, playing: playing, sounding: self.speaker.sounds, at: self.now) {
                     AppLog.info("voice-mode", "the person talked over the voice", self.bargeIn.summary)
                     self.onBargeIn?()
                 }
@@ -204,53 +259,106 @@ final class VoiceDuplex {
 /// by `marginDB`, never below `minDB`, held for `holdSeconds`, so a clatter or a word's
 /// echo does not stop it. The usual level follows only the quieter readings, so the
 /// person's own voice does not raise it.
+///
+/// Someone who talks as the voice begins must not pass for that usual level either (nothing
+/// they said then stopped the voice, and none of it was recorded). So the room is listened to
+/// before the voice too (`roomDB`): what is loud before the voice sounds is the person, and
+/// the start of the voice teaches a usual level of at most `usualCapDB` over a quiet room.
 struct BargeIn {
     var minDB: Float = -38
     var marginDB: Float = 12
     var holdSeconds: TimeInterval = 0.25
     /// The start of each stretch of the voice only learns what is usual (the echo canceller
-    /// settles, a loud room is measured): nothing cuts in then.
+    /// settles, a loud room is measured): nothing new cuts in then.
     var calibrateSeconds: TimeInterval = 0.3
+    /// The most of the voice's own echo that start teaches; a louder room raises it.
+    var usualCapDB: Float = -32
+    /// Gaps between words this long still are one stretch of talking.
+    var gapSeconds: TimeInterval = 0.6
     private(set) var usualDB: Float?
-    private var playingSince: Date?
+    /// How loud the room is with no voice playing: falls at once, rises slowly.
+    private(set) var roomDB: Float?
+    private var soundingSince: Date?
     private(set) var loudestDB: Float = -160
     private var loudSince: Date?
     private var wasPlaying = false
+    /// The stretch of talking heard last: from its first loud reading to its last.
+    private var talkFrom: Date?
+    private var talkUntil: Date?
+    /// Some of it went on for `holdSeconds`: two knocks are no talk.
+    private var talkHeld = false
 
     var thresholdDB: Float { max(minDB, (usualDB ?? minDB - marginDB) + marginDB) }
+    /// With no voice sounding.
+    private var roomThresholdDB: Float { max(minDB, (roomDB ?? minDB - marginDB) + marginDB) }
 
-    /// True once, when the person talked over the voice for `holdSeconds`.
-    mutating func feed(level: Float, playing: Bool, at now: Date) -> Bool {
+    /// True once, when the person talked over the voice for `holdSeconds`. `playing`: a reading
+    /// goes on; `sounding`: some of its sound came (a voice takes a moment to be synthesized).
+    mutating func feed(level: Float, playing: Bool, sounding: Bool = true, at now: Date) -> Bool {
+        let reading = level.isFinite ? max(level, -160) : -160
         guard playing else {
             if wasPlaying { usualDB = nil; loudestDB = -160 }
             wasPlaying = false
-            loudSince = nil
-            playingSince = nil
+            soundingSince = nil
+            noteRoom(reading)
+            _ = held(reading, over: roomThresholdDB, at: now)
             return false
         }
         wasPlaying = true
-        let reading = level.isFinite ? max(level, -160) : -160
         loudestDB = max(loudestDB, reading)
-        let since = playingSince ?? now
-        playingSince = since
+        guard sounding || soundingSince != nil else {
+            return held(reading, over: roomThresholdDB, at: now)
+        }
+        let since = soundingSince ?? now
+        soundingSince = since
         if now.timeIntervalSince(since) < calibrateSeconds {
-            usualDB = usualDB.map { $0 + (reading - $0) * 0.3 } ?? reading
+            // Talking already when it began: goes on being the person. A single loud reading
+            // is not: the voice's own first echo would go on from it.
+            if talkingSeconds(at: now) != nil, reading >= roomThresholdDB { return held(reading, over: roomThresholdDB, at: now) }
+            loudSince = nil
+            let cap = max(usualCapDB, roomDB ?? usualCapDB)
+            usualDB = min(usualDB.map { $0 + (reading - $0) * 0.3 } ?? reading, cap)
             return false
         }
-        guard reading >= thresholdDB else {
-            usualDB = usualDB.map { $0 + (reading - $0) * 0.05 } ?? reading
+        if reading < thresholdDB { usualDB = usualDB.map { $0 + (reading - $0) * 0.05 } ?? reading }
+        return held(reading, over: thresholdDB, at: now)
+    }
+
+    /// How long the person has been talking, nil when they are not. The takes' own sound
+    /// counts too: ask only while none is recorded.
+    func talkingSeconds(at now: Date) -> TimeInterval? {
+        guard talkHeld, let talkFrom, let talkUntil, now.timeIntervalSince(talkUntil) < gapSeconds else { return nil }
+        return now.timeIntervalSince(talkFrom)
+    }
+
+    /// `reading` was over `threshold` for `holdSeconds`, once per stretch.
+    private mutating func held(_ reading: Float, over threshold: Float, at now: Date) -> Bool {
+        guard reading >= threshold else {
             loudSince = nil
             return false
         }
+        if talkFrom == nil || talkUntil.map({ now.timeIntervalSince($0) > gapSeconds }) == true {
+            talkFrom = now
+            talkHeld = false
+        }
+        talkUntil = now
         let loud = loudSince ?? now
         loudSince = loud
         guard now.timeIntervalSince(loud) >= holdSeconds else { return false }
         loudSince = nil
+        talkHeld = true
         return true
+    }
+
+    private mutating func noteRoom(_ reading: Float) {
+        // No reading yet (a take just ended): not a silent room.
+        guard reading > -120 else { return }
+        roomDB = roomDB.map { $0 + (reading - $0) * (reading < $0 ? 0.5 : 0.005) } ?? reading
     }
 
     var summary: [String: String] {
         [
+            "roomDB": roomDB.map { String(format: "%.0f", $0) } ?? "none",
             "usualDB": usualDB.map { String(format: "%.0f", $0) } ?? "none",
             "loudestDB": String(format: "%.0f", loudestDB),
             "thresholdDB": String(format: "%.0f", thresholdDB),
@@ -266,10 +374,11 @@ final class DuplexInput: @unchecked Sendable {
     private var converter: AVAudioConverter?
     /// 16 kHz mono 16-bit, the recorder's take format.
     private let takeFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
-    /// The last seconds, already in the take format.
+    /// The last seconds, already in the take format; since the last take ended, so no words are
+    /// in two takes.
     private var recent: [AVAudioPCMBuffer] = []
     private var recentFrames: AVAudioFrameCount = 0
-    private let keepSeconds: Double = 2
+    static let keepSeconds: Double = 10
     private var file: AVAudioFile?
     private var written: AVAudioFramePosition = 0
     private var _level: Float = -160
@@ -299,7 +408,7 @@ final class DuplexInput: @unchecked Sendable {
             }
             recent.append(converted)
             recentFrames += converted.frameLength
-            let keep = AVAudioFrameCount(keepSeconds * takeFormat.sampleRate)
+            let keep = AVAudioFrameCount(Self.keepSeconds * takeFormat.sampleRate)
             while recentFrames > keep, let first = recent.first, recentFrames - first.frameLength >= keep {
                 recentFrames -= first.frameLength
                 recent.removeFirst()
@@ -336,6 +445,8 @@ final class DuplexInput: @unchecked Sendable {
         lock.withLock {
             guard take == nil || take == takeID else { return }
             file = nil
+            recent = []
+            recentFrames = 0
             _level = -160
         }
     }

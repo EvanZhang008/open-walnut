@@ -56,6 +56,7 @@ extension VoiceModeController {
             guard !Task.isCancelled, let self else { return }
             if let why = self.ackIsPast(kind: answer.kind, busy: busy, since: since) {
                 AppLog.info("voice-mode", "no quick acknowledgement", ["why": why])
+                if why == Self.theyTalkOn { self.recordTalkOver(overVoice: false) }
                 return
             }
             quickAck.noteSaid(say.text)
@@ -68,12 +69,17 @@ extension VoiceModeController {
         ackRound = nil
     }
 
+    /// With the microphone open they are heard going on, though no take runs: one starts,
+    /// where the sentence would have talked over them.
+    private static let theyTalkOn = "the person talks on"
+
     /// Why the acknowledgement has no place any more, or nil.
     private func ackIsPast(kind: String, busy: Bool, since: Date) -> String? {
         if Date().timeIntervalSince(since) > VoiceQuickAck.lateSeconds { return "late" }
         if !awaitingAnswer { return "the answer came first" }
         if !isAppActive() { return "Walnut is away" }
         if recorder.state != .idle || startingTake { return "the person talks" }
+        if duplex?.unrecordedTalk != nil { return Self.theyTalkOn }
         if speaker.isSpeaking || speakingSoon || ackSpeaking != nil { return "something is read" }
         if let turn = streamTurn, turn.read, !turn.over, !turn.stopped { return "the answer came first" }
         if kind == "answer", !busy, !latestLiveText.isEmpty { return "the answer came first" }

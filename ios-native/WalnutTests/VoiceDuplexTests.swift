@@ -4,7 +4,7 @@ import XCTest
 
 /// The open-mic voice mode's pure parts (`voice_talk_over`): when a sound over the voice is
 /// the person (`BargeIn`), and where the voice is in what it reads (`PlayLedger`,
-/// `DuplexSpeaker.word`). The audio engine itself never runs in tests (`AudioSilence`).
+/// `DuplexSpeaker.word`). The engine, with no hardware under it: VoiceTalkOverWalkTests.
 final class VoiceDuplexTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_000)
 
@@ -49,6 +49,44 @@ final class VoiceDuplexTests: XCTestCase {
         var b = BargeIn()
         for i in 0..<20 { XCTAssertFalse(feed(&b, -10, at: Double(i) * 0.05, playing: false)) }
         XCTAssertNil(b.usualDB)
+    }
+
+    /// Talking before the voice has made a sound, or right as it begins, is the person: it once
+    /// taught the detector that they were the usual level, and nothing stopped the voice.
+    func testTalkingAsTheVoiceBeginsCutsIn() {
+        for start in [-0.5, -0.1, 0.1, 0.2] {
+            var b = BargeIn()
+            for i in 0..<40 { _ = feed(&b, -60, at: Double(i) * 0.05, playing: false) }
+            var firedAt: Double?
+            for i in stride(from: -0.5, to: 2.0, by: 0.05) {
+                let level: Float = i >= start ? -19 : -60
+                if b.feed(level: level, playing: i >= -0.2, sounding: i >= 0, at: t0.addingTimeInterval(3 + i)), firedAt == nil { firedAt = i }
+            }
+            XCTAssertNotNil(firedAt, "talking \(start) s after the voice began never stopped it")
+            XCTAssertLessThan(firedAt ?? 9, max(start, -0.2) + 0.85)
+        }
+    }
+
+    func testTheRoomBeforeTheVoiceIsNoTalk() {
+        var b = BargeIn()
+        for i in 0..<40 { _ = feed(&b, -30, at: Double(i) * 0.05, playing: false) }
+        XCTAssertNil(b.talkingSeconds(at: t0.addingTimeInterval(2.7)), "a loud room was taken for the person")
+        for i in 0..<8 { _ = feed(&b, -14, at: 3 + Double(i) * 0.05, playing: false) }
+        XCTAssertEqual(b.talkingSeconds(at: t0.addingTimeInterval(3.4)) ?? 0, 0.4, accuracy: 0.01)
+        XCTAssertNil(b.talkingSeconds(at: t0.addingTimeInterval(4.2)), "they stopped a while ago")
+    }
+
+    func testTwoKnocksAreNoTalk() {
+        var b = BargeIn()
+        for i in 0..<40 { _ = feed(&b, i == 30 || i == 38 ? -15 : -60, at: Double(i) * 0.05, playing: false) }
+        XCTAssertNil(b.talkingSeconds(at: t0.addingTimeInterval(1.95)))
+    }
+
+    /// The tail of a sound just before the voice's first one does not make its echo the person.
+    func testAnEchoGoesOnFromNothing() {
+        var b = BargeIn()
+        for i in 0..<40 { _ = feed(&b, i == 39 ? -30 : -60, at: Double(i) * 0.05, playing: false) }
+        for i in 0..<30 { XCTAssertFalse(feed(&b, -34, at: 2 + Double(i) * 0.05), "its own echo cut it, reading \(i)") }
     }
 
     func testThePlayedShareOfAPieceMapsOntoItsWords() {

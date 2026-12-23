@@ -36,8 +36,14 @@ final class DuplexSpeaker: VoiceSpeaker {
     @ObservationIgnored private var generation = 0
     /// The reading the person stopped: pieces still on their way for it are not said.
     @ObservationIgnored private var stoppedID: String?
+    @ObservationIgnored private let standIn: (any DuplexStandIn)?
     /// Switches the duplex engine on again (it closes while Walnut is away).
     @ObservationIgnored var ensureRunning: (() async -> Bool)?
+
+    init(standIn: (any DuplexStandIn)? = nil) { self.standIn = standIn }
+
+    /// Some of the reading's sound went to the engine.
+    var sounds: Bool { speakingID != nil && played.hasSound(generation: generation) }
 
     func attach(to engine: AVAudioEngine) {
         self.engine = engine
@@ -96,7 +102,7 @@ final class DuplexSpeaker: VoiceSpeaker {
 
     private func say(_ text: String, language: String, id: String, replacing: Bool) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !AudioSilence.isOn, let engine, engine.isRunning else { return }
+        guard !trimmed.isEmpty, standIn != nil || !AudioSilence.isOn, let engine, engine.isRunning else { return }
         if replacing {
             stop(handoff: true)
             stoppedID = nil
@@ -118,7 +124,7 @@ final class DuplexSpeaker: VoiceSpeaker {
 
     /// One piece at a time: its buffers go to the player as they come, then the next piece.
     private func synthesizeNext() {
-        guard !synthesizing, !pending.isEmpty, !AudioSilence.isOn else { return }
+        guard !synthesizing, !pending.isEmpty, standIn != nil || !AudioSilence.isOn else { return }
         synthesizing = true
         let piece = pending.removeFirst()
         pieceSeq += 1
@@ -134,16 +140,13 @@ final class DuplexSpeaker: VoiceSpeaker {
             self.synthesizing = false
             self.synthesizeNext()
         }
-        let utterance = AVSpeechUtterance(string: piece.text)
-        utterance.voice = SpeechOutput.voice(for: piece.language)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         let mine = generation
         let ledger = played
         let player = self.player
         let format = self.format
         ledger.beginPiece(start: piece.start, length: (piece.text as NSString).length, generation: mine)
         var converter: AVAudioConverter?
-        synthesizer.write(utterance) { [weak self] buffer in
+        let each: (AVAudioBuffer) -> Void = { [weak self] buffer in
             guard let pcm = buffer as? AVAudioPCMBuffer else { return }
             if pcm.frameLength == 0 {
                 // The piece is synthesized whole.
@@ -171,6 +174,12 @@ final class DuplexSpeaker: VoiceSpeaker {
                 }
             }
         }
+        if let standIn { return standIn.synthesize(piece.text, each) }
+        guard !AudioSilence.isOn else { return }
+        let utterance = AVSpeechUtterance(string: piece.text)
+        utterance.voice = SpeechOutput.voice(for: piece.language)
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        synthesizer.write(utterance, toBufferCallback: each)
     }
 
     /// Where the voice is, and whether it ended (the duplex engine's ticker, 20 times a second).
@@ -329,6 +338,9 @@ final class PlayLedger: @unchecked Sendable {
             return (piece.start + Int(share * Double(piece.length)), NSRange(location: piece.start, length: piece.length))
         }
     }
+
+    /// Something of the current generation was handed to the player.
+    func hasSound(generation: Int) -> Bool { lock.withLock { self.generation == generation && scheduledFrames > 0 } }
 
     /// Everything synthesized so far has played, and every piece is whole.
     func finished(generation: Int) -> Bool {

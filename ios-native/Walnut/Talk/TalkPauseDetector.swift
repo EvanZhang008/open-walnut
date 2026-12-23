@@ -64,6 +64,9 @@ struct TalkPauseDetector {
     /// Anything above the quietest speech was heard, speech or not.
     var heardSomething: Bool { loudestDB >= minSpeechDB }
 
+    /// The take began with speech already heard, in its pre-roll.
+    mutating func noteSpeechBefore() { heardSpeech = max(heardSpeech, minSpeech) }
+
     /// One reading: `level` in dBFS at `time` seconds into the take.
     mutating func feed(level: Float, at time: TimeInterval) -> Decision {
         let step = lastTime.map { max(0, min(time - $0, 0.5)) } ?? 0

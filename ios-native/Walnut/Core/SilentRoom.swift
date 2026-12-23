@@ -1,0 +1,205 @@
+#if DEBUG
+import AVFoundation
+
+/// A room with no hardware in it, for a walk of voice mode with the microphone open over the
+/// voice (`VoiceDuplex`) where nothing may sound: the real engine, speaker, talk-over
+/// detector, take and transcription run, over sound made of numbers.
+///
+///   engine (rendered by hand, no device) ──▶ the voice ──× echo──┐
+///   a person's sound, when the walk says so ────────────────────┼─▶ the microphone ─▶ DuplexInput
+///   the room's noise ───────────────────────────────────────────┘
+///
+/// What it cannot show: how well the phone's own echo canceller takes the voice out. `echoDB`
+/// is a guess of what is left; a walk tries several.
+@MainActor
+final class SilentRoom: DuplexStandIn {
+    nonisolated static let rate = 48_000.0
+    /// The voice, a steady tone unlike the person's.
+    nonisolated static let voiceHz = 880.0
+    nonisolated static let voiceDB: Float = -12
+
+    /// How loud the voice still is in the microphone.
+    var echoDB: Float = -50
+    var noiseDB: Float = -65
+    /// How long the voice takes to make its first sound.
+    var synthesisDelay: Duration = .milliseconds(120)
+    /// Said over the voice, this long after it began to sound; once.
+    var talksOver: (after: TimeInterval, sound: [Float])?
+    /// Said whenever listening begins, in turn.
+    var turns: [[Float]] = []
+
+    /// When the voice was first and last heard in the room, and the person.
+    private(set) var voiceFrom: Date?
+    private(set) var voiceUntil: Date?
+    private(set) var personFrom: Date?
+    private(set) var personUntil: Date?
+    /// How many readings of the voice began (a silence of 0.3 s between them).
+    private(set) var voices = 0
+    var personTalks: Bool { at < person.count }
+
+    private var person: [Float] = []
+    private var at = 0
+    private var pump: Task<Void, Never>?
+    private var writing = false
+    private(set) var now = Date()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: SilentRoom.rate, channels: 1)!
+
+    /// The person begins to talk now.
+    func talk(_ sound: [Float]) {
+        person = sound
+        at = 0
+        personFrom = Date()
+        personUntil = nil
+    }
+
+    func open(_ engine: AVAudioEngine) throws -> AVAudioFormat {
+        if !engine.isInManualRenderingMode {
+            try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 1_024)
+        }
+        return format
+    }
+
+    func run(_ engine: AVAudioEngine, into input: DuplexInput) {
+        pump?.cancel()
+        pump = Task { @MainActor [weak self, weak engine] in
+            var last = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(10))
+                guard !Task.isCancelled, let self, let engine, engine.isRunning else { return }
+                let now = Date()
+                // A held-up run slows the room down, never skips what was said.
+                var frames = Int(min(now.timeIntervalSince(last), 0.1) * Self.rate)
+                self.now += Double(frames) / Self.rate
+                last = now
+                while frames > 0 {
+                    let count = min(frames, 1_024)
+                    guard self.step(engine, count, into: input) else { return }
+                    frames -= count
+                }
+            }
+        }
+    }
+
+    func close() {
+        pump?.cancel()
+        pump = nil
+    }
+
+    func synthesize(_ text: String, _ each: @escaping (AVAudioBuffer) -> Void) {
+        let delay = synthesisDelay
+        Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            let rate = 22_050.0
+            let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
+            var left = Int(AudioSilence.speechSeconds(text) * rate)
+            var phase = 0.0
+            while left > 0 {
+                let count = min(left, 2_205)
+                let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
+                buffer.frameLength = AVAudioFrameCount(count)
+                for i in 0..<count {
+                    buffer.floatChannelData![0][i] = Self.amplitude(Self.voiceDB) * Float(sin(phase))
+                    phase += 2 * .pi * Self.voiceHz / rate
+                }
+                each(buffer)
+                left -= count
+            }
+            let end = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1)!
+            end.frameLength = 0
+            each(end)
+        }
+    }
+
+    private func step(_ engine: AVAudioEngine, _ count: Int, into input: DuplexInput) -> Bool {
+        guard let out = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: AVAudioFrameCount(count)),
+              let mic = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)),
+              (try? engine.renderOffline(AVAudioFrameCount(count), to: out)) == .success else { return false }
+        let now = Date()
+        noteVoice(DuplexInput.dBFS(out) > -40, at: now)
+        noteListening(input.writing)
+        mic.frameLength = AVAudioFrameCount(count)
+        let echo = Self.amplitude(echoDB - Self.voiceDB)
+        let noise = Self.amplitude(noiseDB)
+        let voice = out.floatChannelData![0]
+        let heard = mic.floatChannelData![0]
+        for i in 0..<count {
+            var sample = voice[i] * echo + noise * Float.random(in: -1.7...1.7)
+            if at < person.count {
+                sample += person[at]
+                at += 1
+                if at == person.count { personUntil = now }
+            }
+            heard[i] = sample
+        }
+        input.take(mic)
+        return true
+    }
+
+    private func noteVoice(_ sounds: Bool, at now: Date) {
+        guard sounds else { return }
+        if voiceUntil.map({ now.timeIntervalSince($0) > 0.3 }) ?? true {
+            voiceFrom = now
+            voices += 1
+        }
+        voiceUntil = now
+        if let over = talksOver, let from = voiceFrom, now.timeIntervalSince(from) >= over.after {
+            talksOver = nil
+            talk(over.sound)
+        }
+    }
+
+    private func noteListening(_ now: Bool) {
+        defer { writing = now }
+        guard now, !writing, !personTalks, !turns.isEmpty else { return }
+        // A breath first, as after "Listening" shows.
+        talk([Float](repeating: 0, count: Int(0.8 * Self.rate)) + turns.removeFirst())
+    }
+
+    // MARK: - Sound
+
+    nonisolated static func amplitude(_ rmsDB: Float) -> Float { pow(10, rmsDB / 20) * 2.0.squareRoot().asFloat }
+
+    /// Words of a made-up person: `firstHz` for the first 0.15 s, so a take that cut their first
+    /// word shows, then `hz`, with the short dips of speech.
+    nonisolated static func words(seconds: Double, db: Float = -20, firstHz: Double = 500, hz: Double = 300) -> [Float] {
+        (0..<Int(seconds * rate)).map { i in
+            let t = Double(i) / rate
+            let dip = t.truncatingRemainder(dividingBy: 0.5) > 0.46 ? 0.05 : 1.0
+            return amplitude(db) * Float(dip * sin(2 * .pi * (t < 0.15 ? firstHz : hz) * t))
+        }
+    }
+
+    /// A recorded sentence, at the room's rate.
+    static func sound(of url: URL) -> [Float]? {
+        guard let file = try? AVAudioFile(forReading: url),
+              let read = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              (try? file.read(into: read)) != nil, let from = read.floatChannelData?[0], read.frameLength > 1 else { return nil }
+        let step = file.processingFormat.sampleRate / rate
+        return (0..<Int(Double(read.frameLength - 1) / step)).map { i in
+            let place = Double(i) * step
+            let j = Int(place)
+            let share = Float(place - Double(j))
+            return from[j] * (1 - share) + from[j + 1] * share
+        }
+    }
+
+    // MARK: - A UI test's room
+
+    /// `-walnut.debug.silentRoom <sound file>`: the person says it when first listened to, and
+    /// again `-walnut.debug.silentRoomTalksOver <seconds>` into the first thing the voice says.
+    static func asked() -> SilentRoom? {
+        let defaults = UserDefaults.standard
+        guard AudioSilence.isOn, let path = defaults.string(forKey: "walnut.debug.silentRoom"),
+              let sound = sound(of: URL(fileURLWithPath: path)) else { return nil }
+        let room = SilentRoom()
+        room.turns = [sound]
+        let after = defaults.double(forKey: "walnut.debug.silentRoomTalksOver")
+        if after > 0 { room.talksOver = (after, sound) }
+        return room
+    }
+}
+
+private extension Double {
+    var asFloat: Float { Float(self) }
+}
+#endif

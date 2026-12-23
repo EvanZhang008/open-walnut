@@ -293,11 +293,14 @@ final class VoiceRecorder: NSObject {
         ensureRegistered()
         ensureObservers()
         errorMessage = nil
-        guard await Self.requestPermission() else {
-            errorMessage = Self.microphoneDeniedMessage
-            return false
+        // A stand-in opens no microphone: nothing to ask for, and its sound is recorded.
+        if !duplex.isStandIn {
+            guard await Self.requestPermission() else {
+                errorMessage = Self.microphoneDeniedMessage
+                return false
+            }
+            if AudioSilence.isOn { return beginSilentTake() }
         }
-        if AudioSilence.isOn { return beginSilentTake() }
         let id = UUID().uuidString
         let url = store.newRecordingURL(id: id)
         do {
