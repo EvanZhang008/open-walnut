@@ -282,6 +282,22 @@ describe('which running turn a held note may join', () => {
     expect(isQuietRowId((await getQueue(sid))[0]!.id)).toBe(false);
   });
 
+  it('a script\'s note that comes as a tool has just started joins that tool; one the turn never took waits by the rule', async () => {
+    const sid = await target(1, 'running');
+    toolDone(sid);
+    tool(sid, 1_500, 'tu-2');
+    await script(sid, 'qm-j1');
+    await vi.waitFor(async () => expect(await rows(1)).toBe(1), { timeout: 3_000 });
+    const other = await target(2, 'running');
+    toolDone(other);
+    await script(other, 'qm-j2');
+    await new Promise((r) => setTimeout(r, 200));
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: other }, ['main-ai'], { source: 'session-runner' });
+    tool(other, 5_000, 'tu-3');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await rows(2)).toBe(0);
+  });
+
   it('a script\'s note joins the running turn as it comes; between turns, or for a finished task, it waits', async () => {
     await script(await target(1, 'running'), 'qm-s1');
     await vi.waitFor(async () => expect(await rows(1)).toBe(1));

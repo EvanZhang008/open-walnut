@@ -19,20 +19,31 @@ const open = new Map<string, Map<string, number>>();
 /** Sessions with a held note that joins at the next such tool. */
 const wanting = new Set<string>();
 const timers = new Set<ReturnType<typeof setTimeout>>();
-let started = false;
+let started: ((sid: string) => void) | null = null;
 
 export function toolRuns(sid: string, now = Date.now()): boolean {
   return [...(open.get(sid)?.values() ?? [])].some((at) => at <= now - JOIN_AFTER_MS);
 }
 
-/** Tell the listener once a tool of this session has run long enough to be joined. */
+/** Tell the listener once a tool of this turn, one that runs already or a later one, has run long enough to be joined. */
 export function wantTool(sid: string): void {
+  if (!started) return;
   wanting.add(sid);
+  for (const at of open.get(sid)?.values() ?? []) lookAt(sid, at + JOIN_AFTER_MS);
+}
+
+function lookAt(sid: string, at: number): void {
+  const timer = setTimeout(() => {
+    timers.delete(timer);
+    if (wanting.has(sid) && toolRuns(sid)) { wanting.delete(sid); started?.(sid); }
+  }, Math.max(0, at - Date.now()));
+  timer.unref?.();
+  timers.add(timer);
 }
 
 export function startToolRunning(onTool: (sid: string) => void): void {
   if (started) return;
-  started = true;
+  started = onTool;
   bus.subscribe('tool-running', (event) => {
     const d = (event.data ?? {}) as { sessionId?: string; toolUseId?: string; parentToolUseId?: string; replayed?: boolean; lineAt?: number; process_status?: string };
     const sid = d.sessionId;
@@ -43,18 +54,13 @@ export function startToolRunning(onTool: (sid: string) => void): void {
       const at = Math.min(d.lineAt ?? Date.now(), Date.now());
       const tools = open.get(sid) ?? new Map<string, number>();
       open.set(sid, tools.set(d.toolUseId, at));
-      if (!wanting.has(sid)) return;
-      const timer = setTimeout(() => {
-        timers.delete(timer);
-        if (wanting.has(sid) && toolRuns(sid)) { wanting.delete(sid); onTool(sid); }
-      }, Math.max(0, at + JOIN_AFTER_MS - Date.now()));
-      timer.unref?.();
-      timers.add(timer);
+      if (wanting.has(sid)) lookAt(sid, at + JOIN_AFTER_MS);
     } else if (event.name === EventNames.SESSION_TOOL_RESULT) {
       const tools = open.get(sid);
       if (d.toolUseId && tools?.delete(d.toolUseId) && !tools.size) open.delete(sid);
     } else if (event.name !== EventNames.SESSION_STATUS_CHANGED || (d.process_status && d.process_status !== 'running')) {
       open.delete(sid);
+      wanting.delete(sid);
     }
   }, {
     global: true,
@@ -67,7 +73,7 @@ export function startToolRunning(onTool: (sid: string) => void): void {
 
 export function stopToolRunning(): void {
   bus.unsubscribe('tool-running');
-  started = false;
+  started = null;
   for (const t of timers) clearTimeout(t);
   timers.clear();
   open.clear();
