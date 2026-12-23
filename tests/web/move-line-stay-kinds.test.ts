@@ -3,7 +3,7 @@
  * org/thread-moves.ts releasedBetween, ack-stay-draw.ts stayHold; 2026-12-11, measured on the deployed
  * build: Clear all on two greyed cards whose real group was another left two lines, and 6 s later every
  * card below moved up 76 px, a second move of the list). The kinds are read from the source: every
- * function of the stays model that returns a list's stays (ack-stay.ts, ack-stay-place.ts, node-close-stay.ts), so a kind
+ * function of the stays model that returns a list's stays (ack-stay.ts, ack-stay-place.ts, gone-stay.ts), so a kind
  * added later fails here until it is classed. Each is run through the real path: the stays drawn over
  * the list's rows (drawStays), the groups' places read with the list's holds (placesOf with stayHold),
  * then the release (releaseAll) and the next read. A move the node made (its close as finished) keeps
@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 import type { ThreadGroup } from '../../src/core/org/thread-groups.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import * as model from '../../web/src/components/org/ack-stay'
-import * as close from '../../web/src/components/org/node-close-stay'
+import * as close from '../../web/src/components/org/gone-stay'
 import { drawStays, releaseAll, stayHold } from '../../web/src/components/org/ack-stay-draw'
 import { movesBetween, placesOf, shownGroups } from '../../web/src/components/org/thread-moves'
 import type { AckStays } from '../../web/src/components/org/ack-stay'
@@ -63,7 +63,7 @@ const KINDS: Record<string, { stays: () => AckStays; live?: OrgThread; line: boo
   undoStay: { stays: () => model.undoStay(model.pressFiled(model.stayAcked(S, PRESSED, now), ID, { at: iso(0), boxes: [] }), ID, { at: iso(0), boxes: [] }), line: false, why: 'his Undo puts the card back live: nothing moves at the release' },
   pressGone: { stays: () => model.pressGone(model.pressFiled(model.stayAcked(S, PRESSED, now), ID, { at: iso(0), boxes: [] }), ID, { at: iso(0), boxes: [] }), line: false, why: 'its Undo refused: still greyed whole' },
   refuseChoice: { stays: () => model.refuseChoice(model.stayChose(S, PRESSED, now, 'Chose Wire', false), ID, undefined, false), line: false, why: 'his choice refused: the card is live again' },
-  stayNodeClosed: { stays: () => close.stayNodeClosed(S, [[PRESSED, CLOSED]], now), live: CLOSED, line: true, why: 'the node closed it, no press of his: its "Moved to" line stays' },
+  stayGone: { stays: () => close.stayGone(S, [[PRESSED, CLOSED]], now), live: CLOSED, line: true, why: 'another task closed it, no press of his: its "Moved to" line stays' },
 }
 
 /** The functions of a stays file that return a list's stays. */
@@ -71,7 +71,7 @@ const kindsIn = (file: string) => [...readFileSync(file, 'utf8').matchAll(/expor
 
 describe('every kind of stay, released to another group, leaves no line unless the node made the move', () => {
   it('every function of the stays model is classed here', () => {
-    const found = [...kindsIn('web/src/components/org/ack-stay.ts'), ...kindsIn('web/src/components/org/ack-stay-place.ts'), ...kindsIn('web/src/components/org/node-close-stay.ts')]
+    const found = [...kindsIn('web/src/components/org/ack-stay.ts'), ...kindsIn('web/src/components/org/ack-stay-place.ts'), ...kindsIn('web/src/components/org/gone-stay.ts')]
     expect(found.length).toBeGreaterThan(10)
     for (const f of found) expect(KINDS[f], `${f} returns a list's stays: class it in KINDS`).toBeTruthy()
     for (const f of Object.keys(KINDS)) expect(found, `${f} is no longer in the stays model`).toContain(f)

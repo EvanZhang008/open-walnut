@@ -22,7 +22,7 @@ describe('the phone says greyed cards as the web does', () => {
 
   it('handled is a card greyed whole by a press with a word, as the web counts it', () => {
     const web = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/components/org/ThreadGroupHead.tsx'), 'utf8')
-    expect(web).toMatch(/!!s\?\.whole && !s\.closer && !!s\.word/)
+    expect(web).toMatch(/!!s\?\.whole && !s\.gone && !!s\.word/)
     expect(SWIFT).toMatch(/handledIDs: Set<String> \{ Set\(stays\.filter \{ \$0\.value\.whole && \$0\.value\.word != nil \}\.keys\) \}/)
   })
 })

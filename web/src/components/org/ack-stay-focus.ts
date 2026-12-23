@@ -98,7 +98,7 @@ export function focusOnwardFrom(pressed: HTMLElement, card: HTMLElement, o: Focu
 }
 
 /** What on a greyed card's own label takes the focus: its Undo or Reopen key, else the label, else "Undone" once his Undo took. */
-const OWN_LABEL = ['[data-testid="thread-ack-stay-undo"], [data-testid="thread-stay-reopen"]', '[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"], [data-testid="thread-stay-undone"]'];
+const OWN_LABEL = ['[data-testid="thread-ack-stay-undo"], [data-testid="thread-stay-gone-key"]', '[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"], [data-testid="thread-stay-undone"]'];
 const OWN_ANY = OWN_LABEL.join(', ');
 
 /** What of `root` (a label, or a part holding one) takes the focus, by OWN_LABEL's order; `root` itself counts. Pure over the DOM. */

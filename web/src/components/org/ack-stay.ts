@@ -47,7 +47,7 @@
  * Pure: the hook (useAckStay.tsx) holds the model and its clock. This file holds the presses; what a
  * list reads and draws from the model (news, the rows drawn, what leaves at the timer) is ack-stay-draw.ts.
  */
-import { changedForHimAt, typedInBox, waitsForAnswer } from '@open-walnut/thread-view';
+import { changedForHimAt, typedInBox, waitsForAnswer, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
 import { FOLLOWED_WORD, REPLIED_WORD, choseWord } from './stay-words';
@@ -77,8 +77,8 @@ export const ACK_STAY_MS = 300_000;
  * `pending.box`: the box pressed). `lastBox`: the server read that press, so the card greyed whole by it:
  * the box whose Acknowledge he pressed, where the card's label is drawn (cardLabelBox).
  * `taken`: his presses on it the server filed, each its time and the boxes it named (none: the card's
- * own), oldest first: what its Undo names (undoOf). `closer`: no press of his; its node closed it as
- * finished (node-close-stay.ts), the closed row, read for the card's words and its Reopen. `snoozed`:
+ * own), oldest first: what its Undo names (undoOf). `gone`: no press of his; another's write took it
+ * out of the list (gone-stay.ts), its row as last read, for the card's words, its state and its one key. `snoozed`:
  * his Snooze greyed it (staySnoozed); `was`, the time it was snoozed to at his press ('' when it was
  * not), what its Undo puts back. `sent`: what he sent with his choice (stay-sent.ts), drawn where the field was.
  * `pressWords`: the words his presses on it filed as messages (his choice, his reply, his Follow up from
@@ -91,7 +91,7 @@ export const ACK_STAY_MS = 300_000;
  * `undoOut`: that Undo's write is still out (the grey ended at once, useAckStay undo): the card is drawn
  * as before his press (`row`), whatever the list reads meanwhile, till the server answers (undoAnswered).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; gone?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true; undoOut?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -116,6 +116,29 @@ export const DECISION_BOX = 'decision';
 export interface AckStays { readonly stays: ReadonlyMap<string, Stay>; readonly deadline: number | null; readonly presses: ReadonlyMap<string, number> }
 
 export const NO_STAYS: AckStays = { stays: new Map(), deadline: null, presses: new Map() };
+
+/**
+ * The row `rows` holds of the card `of`: a moved or merged thread leaves a pointer under the same id on the
+ * task it left, so a row is the card's own by its id and the task that keeps it (`owner`; none: the list's
+ * own node). The open one first, wherever it is kept now (a card moved since is that card); a closed row of
+ * another task is an older record, never this card's. Pure.
+ */
+export function rowOf(rows: readonly OrgThread[], of: Pick<OrgThread, 'id' | 'owner'>): OrgThread | undefined {
+  const same = rows.filter((t) => t.id === of.id);
+  const kept = same.filter((t) => t.owner?.task_id === of.owner?.task_id);
+  return kept.find((t) => !t.closed) ?? same.find((t) => !t.closed) ?? kept[0];
+}
+
+/** Who took `t` out of the list: the writer of its merge, move, close or snooze; undefined while nothing on it says so. Pure. */
+export function takenBy(t: OrgThread, at: number): string | undefined {
+  if (t.closed) return t.mergedInto?.by ?? t.movedTo?.by ?? t.closed.by;
+  return snoozedNow(t, at) ? t.snoozed!.by : undefined;
+}
+
+/** The row a gone card's own read brought (stay-row-read.ts) says it was him, on another device: his own act, no news of a task's. `bare`: nothing said why it left till now, so its last writer answers too. Pure but for the clock. */
+export const hisDoing = (bare: boolean, t: OrgThread, at: number = Date.now()): boolean => (takenBy(t, at) ?? (bare ? t.by : undefined)) === 'human';
+/** What a gone card's row says, to tell a newer read of it from the same one (a close leaves `updatedAt` as it was). Pure. */
+export const readOf = (t: OrgThread): string => [t.updatedAt, t.by, t.closed?.at, t.snoozed?.until].join(' ');
 
 /** It stands acknowledged: closed, or held since his Acknowledge (ack_means_known). Pure. */
 export const ackedNow = (t: OrgThread): boolean => !!t.closed || !!t.ackedAt;
@@ -350,7 +373,7 @@ export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: nu
  */
 export function cardLabelBox(m: AckStays, id: string): string | undefined {
   const s = m.stays.get(id);
-  return s?.whole && !s.word && !s.snoozed && !s.closer && s.boxes.size <= 1 ? s.lastBox : undefined;
+  return s?.whole && !s.word && !s.snoozed && !s.gone && s.boxes.size <= 1 ? s.lastBox : undefined;
 }
 
 /**

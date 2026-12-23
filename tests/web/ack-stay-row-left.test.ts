@@ -16,7 +16,7 @@ const T0 = Date.parse('2026-12-08T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
 /** A result of a task below, listed above it on the lead's list while it is his to read. */
 const BELOW = {
-  id: 'th-hedge0000001', title: 'hedge trimming', state: 'answered', createdAt: iso(-30), updatedAt: iso(-5), owner: { id: 'task-hedge-0001', title: 'Trim the hedge' },
+  id: 'th-hedge0000001', title: 'hedge trimming', state: 'answered', createdAt: iso(-30), updatedAt: iso(-5), owner: { task_id: 'task-hedge-0001', title: 'Trim the hedge' },
   messages: [{ id: 'tm-hedge000011', at: iso(-10), text: 'Is the hedge trimmed?', via: 'chat', answer: { text: 'Trimmed along the lane.', at: iso(-5) } }],
 } as unknown as OrgThread
 const MINE = { id: 'th-pond00000001', title: 'pond pump', state: 'answered', createdAt: iso(-30), updatedAt: iso(-6), messages: [] } as unknown as OrgThread

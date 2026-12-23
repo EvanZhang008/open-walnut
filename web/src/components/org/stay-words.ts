@@ -36,14 +36,20 @@ export const CLEAR_ALL_WORD = 'Clear all greyed';
 export const clearAllName = (n: number): string => `${CLEAR_ALL_WORD}: ${n} card${n === 1 ? '' : 's'} of this list`;
 /** What a screen reader hears once his Undo put the card back live (no visible word: the card's keys keep their places). */
 export const UNDONE_WORD = 'Undone';
-/** The key beside the words of a card its node closed while it stays greyed: it opens the thread again. */
+/** The key beside the words of a card another's write took out of the list (gone-stay.ts goneKey): it opens the closed thread again, */
 export const REOPEN_WORD = 'Reopen';
+/** ends the snooze it was given, */
+export const UNSNOOZE_WORD = 'Unsnooze';
+/** or goes to the thread it was merged into, or to where it moved. */
+export const SHOW_WORD = 'Show';
+/** What such a card says while nothing says yet where it went. */
+export const GONE_WORD = 'No longer in this list';
 /** The ring's hover text on a group's greyed count says when they leave: timed from his last Acknowledge (each press starts the clock again), */
 export const RING_AFTER_ACK = 'after your last Acknowledge';
 /** or from his last action when a press of his other than Acknowledge is among them (the group's head says "handled": ThreadGroupHead.tsx groupStayed), */
 export const RING_AFTER_PRESS = 'after your last action';
-/** or, with no press of his in the list, from the first close (a node's close joins a running clock: node-close-stay.ts). */
-export const RING_AFTER_CLOSE = 'after the first close';
+/** or, with no press of his in the list, from the first card another's write took out of it (one joins a running clock: gone-stay.ts). */
+export const RING_AFTER_GONE = 'after the first one left';
 
 /** The longest option label a stay says whole; a longer one is cut. */
 export const CHOSE_LABEL_MAX = 40;

@@ -145,7 +145,7 @@ function guardOver({ gap, boxGap, blankMs, watchMs, rows, groups }: typeof GUARD
     for (const b of Array.from(document.querySelectorAll<HTMLElement>('[data-ack-stay-box], [data-ack-stay] :is([data-entry], [data-approval-held])'))) readBox(b)
     for (const host of Array.from(document.querySelectorAll('[data-ack-stay], [data-ack-stay-box]'))) {
       for (const k of Array.from(host.querySelectorAll<HTMLElement>('.btn'))) {
-        if (k.closest('.thread-ack-stay-key, .thread-stay-went-link, [data-stay-live], [data-testid="thread-stay-reopen"]')) continue
+        if (k.closest('.thread-ack-stay-key, .thread-stay-went-link, [data-stay-live], [data-testid="thread-stay-gone-key"]')) continue
         if (!shown(k)) continue
         const cs = getComputedStyle(k)
         const off = offLook(k.className)

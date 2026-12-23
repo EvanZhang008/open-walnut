@@ -214,7 +214,7 @@ export function compactOwnKey(parts: readonly CompactPartRef[], cardReads: reado
 export function partAcked(m: AckStays, threadId: string, part: CompactPartRef): boolean {
   const s = m.stays.get(threadId);
   if (!s) return false;
-  if (s.whole) return !s.word && !s.closer;
+  if (s.whole) return !s.word && !s.gone;
   return boxGreyed(m, threadId, part.id, part.at) && !boxFollowed(m, threadId, part.id);
 }
 

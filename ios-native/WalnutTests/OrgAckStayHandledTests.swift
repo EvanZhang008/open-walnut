@@ -2,7 +2,7 @@ import XCTest
 @testable import Walnut
 
 /// A group head says his greyed cards as the web's does (web ThreadGroupHead.tsx groupStayed and
-/// stayedWords, pinned by tests/web/node-close-stay.test.ts): his Acknowledge is "acknowledged", a
+/// stayedWords, pinned by tests/web/gone-stay.test.ts): his Acknowledge is "acknowledged", a
 /// choice or reply that greys a card whole is "handled" (2026-12-13: the phone said every greyed card
 /// "acknowledged", a reply's too).
 final class OrgAckStayHandledTests: XCTestCase {

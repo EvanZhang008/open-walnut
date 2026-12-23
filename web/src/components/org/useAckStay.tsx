@@ -26,7 +26,7 @@ import { cardMoves, patchLeaves, type AckSeen, type LeaveHow } from './thread-le
 import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
-import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, approvalBox, approvalRow, foldHeld, keepHeldFolds, placeOnly, stayFolded, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, unreadAnswerLeft, type AckStays, type FiledPress, rowOf } from './ack-stay';
 import { pressRecordOf } from './ack-stay-place';
 export { pressRecordOf };
 import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays, undoStillOut, undoSteps } from './ack-stay-draw';
@@ -35,8 +35,9 @@ import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
 import { sentAccepted, withSent } from './stay-sent';
 import { useStayRows } from './stay-row-read';
-import { AckStaysStoreContext, useAckStaysOf, useAckStaysStore } from './ack-stay-store';
-import { nodeClosesBetween, stayNodeClosed } from './node-close-stay';
+import { AckStaysStoreContext, stayAttrsOf, useAckStaysOf, useAckStaysStore, type StayAttrs } from './ack-stay-store';
+import type { Writers } from './closed-reason';
+import { goneBetween, goneKey, stayGone } from './gone-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS, heldNoLeave } from './leave-motion-parts';
 import { boxPressOf, focusAfterUndo, focusAfterWords, focusHomeAgain, focusOnward, focusPastClear, type BoxPress, type FocusOnward } from './ack-stay-focus';
@@ -75,11 +76,21 @@ export const AckUndoContext = createContext<((threadId: string, ackId?: string) 
  */
 export const AckFoldContext = createContext<((threadId: string, show: () => void) => void) | null>(null);
 
-/** Reopen of a card its node closed while it stays greyed (node-close-stay.ts), in a list that greys (none outside one). */
-export const AckReopenContext = createContext<((threadId: string) => void) | null>(null);
+/** Takes back what another's write did to a card that stays greyed for it (Reopen, Unsnooze: gone-stay.ts goneKey), in a list that greys (none outside one). */
+export const AckTakeBackContext = createContext<((threadId: string) => void) | null>(null);
 
 /** His Clear all of the list's greyed cards and boxes (threads_ack_clear); none outside a list, with the switch off, or with nothing greyed. */
 export const AckClearContext = createContext<StayClear | null>(null);
+
+/** A card tells its list while it is drawn open (useCardOpen); returns the end of it. Null outside a list that greys. */
+const CardOpenContext = createContext<((threadId: string) => () => void) | null>(null);
+/** Says to the card's list that this card is drawn open for him: one folded to its line, or in a folded group, he does not look at. */
+export function useCardOpen(threadId: string, open: boolean): void {
+  const tell = useContext(CardOpenContext);
+  useLayoutEffect(() => (open ? tell?.(threadId) : undefined), [tell, threadId, open]);
+}
+/** Who could have made a write on the list's threads, for the words of a card one took out of it (stay-label.tsx GoneLabel). */
+export const StayWritersContext = createContext<Writers>({ name: 'its node' });
 
 /** The Clear all a greyed card's or box's label offers in the list it is drawn in (stay-label.tsx StayLabel `clear`). */
 export const useStayClear = (): StayClear | null => useContext(AckClearContext);
@@ -102,8 +113,9 @@ export interface AckStayList {
  * his Follow up and his Snooze too (which leave at once on a list without it): the Threads list
  * (OrgThreads.tsx), where the rule is that nothing he does takes a card away. Guard:
  * tests/web/thread-list-stay-every-guard.test.ts (every caller).
- * `seen`: a card the list drew open for him in its last read; a node's close of one of them stays greyed
- * in its place (node-close-stay.ts). None given: every card counts as seen.
+ * `drawnOnly`: only a card drawn open for him (useCardOpen: not folded, its group open) stays greyed in its place
+ * when another's write takes it out of the list (gone-stay.ts); off, every card of the last read. `writers`: who could have
+ * made that write, for its words.
  * `node`: the node whose Threads the list shows, when `key` is not its id (a held card's row is read there: stay-row-read.ts).
  * `placeTillInput`: a card holding only its place (news ended its grey) keeps it past the timer, till his next
  * input elsewhere in the list (the Threads list, whose groups hold it there: turn-groups.ts `placed`); without
@@ -112,7 +124,7 @@ export interface AckStayList {
  * list it stays greyed till the server answers, through a Clear all too (thread-list-stay-every-guard.test.ts).
  * `onward`: where the focus goes on past what he greyed (ack-stay-focus.ts focusOnward), the Threads list's rule when none.
  */
-export interface AckStayOpts { every?: boolean; folds?: boolean; seen?: (t: OrgThread) => boolean; node?: string; placeTillInput?: boolean; liveUndo?: boolean; onward?: FocusOnward }
+export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; onward?: FocusOnward }
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
 export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
@@ -121,7 +133,14 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const folds = !!opts?.folds;
   const liveUndo = every && !!opts?.liveUndo;
   const onward = opts?.onward;
-  const seen = opts?.seen;
+  // The cards drawn open in this list now, by thread (useCardOpen): each copy of one counts.
+  const openCards = useRef(new Map<string, number>());
+  const cardOpen = useLeanCallback((threadId: string): (() => void) => {
+    const add = (n: number) => { const c = (openCards.current.get(threadId) ?? 0) + n; if (c > 0) openCards.current.set(threadId, c); else openCards.current.delete(threadId); };
+    add(1);
+    return () => add(-1);
+  }, []);
+  const drawnOnly = !!opts?.drawnOnly;
   const on = useExperimental('threads_ack_stays');
   const clearOn = useExperimental('threads_ack_clear');
   const [held, setHeld] = useState<{ key: string; m: AckStays }>({ key, m: NO_STAYS });
@@ -133,17 +152,18 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const { rows: live, away } = useStayRows(opts?.node ?? key, given.threads, base);
   // The page's minute, only while a card is greyed (minute-clock.ts): what his view lists is read at it.
   const minute = useMinuteNow(base.stays.size > 0);
-  // The rows of the list's last read: a card its node closed as finished since stays greyed in its place (node-close-stay.ts).
+  // The list as last served: a card another's write took out of it since stays greyed in its place (gone-stay.ts). As served, never with a
+  // held card's own read beside it (`live`): that row goes with its stay, which is no leaving of the card's.
   const lastRead = useRef<{ key: string; rows: OrgThread[] | null }>({ key, rows: null });
   const was = on && lastRead.current.key === key ? lastRead.current.rows : null;
   // News on a greyed card takes it out of the set in this render (ack-stay-draw.ts settleStays).
   const m = useMemo(() => {
-    const closes = nodeClosesBetween(was, live, seen);
-    const b = closes.length ? stayNodeClosed(base, closes, Date.now()) : base;
+    const gone = goneBetween(was, given.threads, drawnOnly ? (t) => openCards.current.has(t.id) : undefined);
+    const b = gone.length ? stayGone(base, gone, Date.now()) : base;
     return b.stays.size && live ? settleStays(b, live, new Set(listedForHim(live, minute).map((t) => t.id)), every, away) : b;
-  }, [base, live, away, minute, every]);
+  }, [base, given.threads, live, away, minute, every]);
   if (m !== base) setHeld({ key, m });
-  useLayoutEffect(() => { lastRead.current = { key, rows: live }; });
+  useLayoutEffect(() => { lastRead.current = { key, rows: given.threads }; });
   const latest = useRef(m);
   useLayoutEffect(() => { latest.current = m; });
   // His Snooze writes still out, by card (its Undo waits for one).
@@ -448,16 +468,23 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
     unfolds.current.set(threadId, show);
     setHeld((h) => ({ key: h.key, m: stayFolded(h.m, row, Date.now()) }));
   }, [given.threads, onward]);
-  // Reopen on a card its node closed while it stays greyed: the card is live again once the server took it.
-  const reopen = useLeanCallback((threadId: string) => {
+  // The key of a card another's write took out of the list, while it stays greyed: the card is live again once the server took it.
+  // One of a task below has no row here till the list lists it again: it stays till that row ends its grey in place (settleStays),
+  // else it went for a moment and came back as a new card, which a list he reads holds back.
+  const takeBack = useLeanCallback((threadId: string) => {
+    const s = latest.current.stays.get(threadId);
+    const key = s?.gone && goneKey(s.gone, Date.now());
+    if (!s || !key || !('back' in key)) return;
     const end = beginOut(out.current, threadId);
-    void given.update(threadId, { reopen: true }, undefined, rowOwner(threadId)).then((ok) => { if (ok) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); }).finally(end);
+    void given.update(threadId, key.back, undefined, rowOwner(threadId)).then((ok) => { if (ok && rowOf(lastRead.current.rows ?? [], s.row)) setHeld((h) => ({ key: h.key, m: dropStay(h.m, threadId) })); }).finally(end);
   }, [given.update]);
 
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(live, m), update, heard, boxPress, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, live, m, update, heard, boxPress, hold, leave, every, approved, approvalsLive]);
   // Read per card from this store (ack-stay-store.tsx): a press draws its card, not every card of the list.
   const store = useAckStaysStore(m);
-  const provide = (tree: ReactNode): ReactNode => (on ? <AckStaysStoreContext.Provider value={store}><AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckReopenContext.Provider value={reopen}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></AckReopenContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider></AckStaysStoreContext.Provider> : tree);
+  const { name, node: writer, tasks } = opts?.writers ?? { name: 'its node' };
+  const writers = useMemo((): Writers => ({ name, node: writer, tasks }), [name, writer, tasks]);
+  const provide = (tree: ReactNode): ReactNode => (on ? <CardOpenContext.Provider value={cardOpen}><StayWritersContext.Provider value={writers}><AckStaysStoreContext.Provider value={store}><AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckTakeBackContext.Provider value={takeBack}><AckClearContext.Provider value={clear}><AckFoldContext.Provider value={folds ? fold : null}>{tree}</AckFoldContext.Provider></AckClearContext.Provider></AckTakeBackContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider></AckStaysStoreContext.Provider></StayWritersContext.Provider></CardOpenContext.Provider> : tree);
   return { state, provide, greyed: m, refused };
 }
 
@@ -494,8 +521,8 @@ const holdsChoice = (how: LeaveHow): boolean => how === 'choice' || how === 'rep
  * copied, found in the page); AckStayLabel takes its controls out of the keyboard's way, the links in
  * its words aside. Nothing for any other card.
  */
-export function ackStayAttrs(m: AckStays, threadId: string): { 'data-ack-stay'?: ''; 'data-ack-until'?: string } {
-  return cardGreyed(m, threadId) ? { 'data-ack-stay': '', 'data-ack-until': String(m.deadline) } : {};
+export function ackStayAttrs(m: AckStays, threadId: string): StayAttrs {
+  return stayAttrsOf(cardGreyed(m, threadId) ? String(m.deadline) : null, !!m.stays.get(threadId)?.gone);
 }
 
 /**
@@ -517,9 +544,9 @@ export function useCardStaying(threadId: string): boolean {
   return useAckStaysOf((m) => { const s = m.stays.get(threadId); return cardGreyed(m, threadId) || (!!s && placeOnly(s)); });
 }
 
-/** His choice on the card's decision is held greyed (the card whole, or its decision box): "Your reply is sent." stays out of it, the stay's word says it. */
+/** His choice on the card's decision is held greyed (the card whole, or its decision box): "Your reply is sent." stays out of it, the stay's word says it. Never a card another's write took (gone-stay.ts): he chose nothing on it. */
 export function useChoiceHeld(threadId: string): boolean {
-  return useAckStaysOf((m) => cardGreyed(m, threadId) || boxGreyed(m, threadId, DECISION_BOX));
+  return useAckStaysOf((m) => (cardGreyed(m, threadId) && !m.stays.get(threadId)?.gone) || boxGreyed(m, threadId, DECISION_BOX));
 }
 
 /** An approval drawn on a card (ThreadApprovals.tsx): what his answer on it greys when the card stays his. */

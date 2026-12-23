@@ -8,7 +8,7 @@
 import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { StayHold } from './thread-moves';
-import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, readBase, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The timer goes on for the others, and ends with the last. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -33,7 +33,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // His press on its last box is out: the server's answer decides it (boxPressAnswered). So does his
     // Undo still out (`undoOut`): the card stays drawn as before his press, whatever is read meanwhile.
     if (s.pending || s.undoOut) continue;
-    const row = live.find((t) => t.id === id);
+    const row = rowOf(live, s.row);
     // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press
     // stays so, and one held for its place stays drawn as it was last read till it lets go (heldRowOf),
     // unless its thread left for good (placeLost).
@@ -48,7 +48,7 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // His own act on the card since (his question from the chat, his reply on it) ends its stay at once,
     // its place too: the card is filed where the list now holds it (the lead, 2026-12-10). Only news
     // that is not his ends nothing more than the grey. A stay his own words made reads them below.
-    if (hisActSince(s, row)) { edit().delete(id); continue; }
+    if (hisActSince(s, row) || (s.gone && hisDoing(s.gone === s.row, row))) { edit().delete(id); continue; }
     // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
     if (placeOnly(s)) { if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row }); continue; }
@@ -68,7 +68,9 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     if (!s.whole && !boxes.size) { gone(); continue; }
     const filed = s.filed || !listed.has(id);
     const done = s.done || ackedNow(row);
-    if (filed !== s.filed || done !== s.done || boxes.size !== s.boxes.size) edit().set(id, { ...s, filed, done, boxes });
+    // What took it out of the list, as its row says it now (gone-stay.ts goneWords).
+    const reads = s.gone && readOf(row) !== readOf(s.gone) ? row : s.gone;
+    if (filed !== s.filed || done !== s.done || boxes.size !== s.boxes.size || reads !== s.gone) edit().set(id, { ...s, filed, done, boxes, ...(reads ? { gone: reads } : {}) });
   }
   if (!next) return m;
   const stays: Map<string, Stay> = next;
@@ -222,9 +224,8 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
   // A box his Follow up greyed ("Followed up") is drawn live too: his words a new box at the card's end
   // at once, the focus in its field, nothing above the box he pressed moving, the card growing below
   // (main's rule, review C2; the task owner's decision 2026-12-13 took back the 2026-12-10 hold of them).
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return s ? drawnRow(t, s) : t; });
-  const have = new Set(rows.map((t) => t.id));
-  for (const [id, s] of m.stays) { const p = have.has(id) ? null : heldRowOf(s); if (p) drawn.push(p); }
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return s && rowOf(rows, s.row) === t ? drawnRow(t, s) : t; });
+  for (const s of m.stays.values()) { const p = rowOf(rows, s.row) ? null : heldRowOf(s); if (p) drawn.push(p); }
   return drawn;
 }
 
@@ -233,11 +234,11 @@ const drawnRows = new WeakMap<Stay, { live: OrgThread; row: OrgThread }>();
 function drawnRow(t: OrgThread, s: Stay): OrgThread {
   const kept = drawnRows.get(s);
   if (kept?.live === t) return kept.row;
-  const row = rowOf(t, s);
+  const row = rowDrawn(t, s);
   drawnRows.set(s, { live: t, row });
   return row;
 }
-function rowOf(t: OrgThread, s: Stay): OrgThread {
+function rowDrawn(t: OrgThread, s: Stay): OrgThread {
   if (placeOnly(s)) return s.undoOut || (t.closed && !s.row.closed && s.ownClose) ? s.row : t;
   if (s.whole) return greyedLive(t, s);
   const p = pictureOf(s);
@@ -332,14 +333,14 @@ export const releaseIds = (m: AckStays): string[] => [...m.stays].filter(([, s])
  * How the list holds the card `id` in its place (thread-moves.ts placesOf): `his`, his own press holds
  * it, greyed whole or by the boxes he pressed (`kept`), so when the stay lets it go to its real group
  * the move is his and leaves no "Moved to" line; `held`, any other stay: one that only holds its place
- * (news or his Undo ended its grey, drawn live), one with greyed boxes drawn live, one its node closed
- * (`closer`: the node's move keeps its "Moved to Done" line, node-close-stay.ts). A place held while his
+ * (news or his Undo ended its grey, drawn live), one with greyed boxes drawn live, one another's write
+ * took out of the list (`gone`: that move keeps its "Moved to Done" line, gone-stay.ts). A place held while his
  * Undo is out (`undoOut`) is his too: drawn as before his press, its move at a release is his Undo's. Pure.
  */
 export function stayHold(m: AckStays, id: string): StayHold | undefined {
   const s = m.stays.get(id);
   if (!s) return undefined;
-  return !s.closer && (s.undoOut || (!placeOnly(s) && (s.whole || !!s.kept))) ? 'his' : 'held';
+  return !s.gone && (s.undoOut || (!placeOnly(s) && (s.whole || !!s.kept))) ? 'his' : 'held';
 }
 
 /** The boxes that leave then, of cards that stay: `[thread id, ack id]`. Pure. */

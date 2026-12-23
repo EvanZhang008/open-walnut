@@ -90,8 +90,14 @@ function partReader(store: AckStaysStore, id: string): () => AckStays {
   };
 }
 
+/** What a greyed card's row carries: when it leaves, and that another's write took it out of the list (gone-stay.ts). */
+export interface StayAttrs { 'data-ack-stay'?: ''; 'data-ack-until'?: string; 'data-ack-gone'?: '' }
+/** The attributes of a card greyed until `until` (null: not greyed). Pure. */
+export const stayAttrsOf = (until: string | null, gone: boolean): StayAttrs => (until === null ? {} : { 'data-ack-stay': '', 'data-ack-until': until, ...(gone ? { 'data-ack-gone': '' } : {}) });
+
 /** A card's row attributes of its grey (useAckStay.tsx ackStayAttrs), read per card. */
-export function useAckStayAttrs(threadId: string): { 'data-ack-stay'?: ''; 'data-ack-until'?: string } {
+export function useAckStayAttrs(threadId: string): StayAttrs {
   const until = useAckStaysOf((m) => (cardGreyed(m, threadId) ? String(m.deadline) : null));
-  return useMemo(() => (until === null ? {} : { 'data-ack-stay': '', 'data-ack-until': until }), [until]);
+  const gone = useAckStaysOf((m) => !!m.stays.get(threadId)?.gone);
+  return useMemo(() => stayAttrsOf(until, gone), [until, gone]);
 }

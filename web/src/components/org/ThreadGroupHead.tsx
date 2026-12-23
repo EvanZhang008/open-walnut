@@ -17,8 +17,9 @@ import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } 
 import { DisclosureButton } from '@/components/controls';
 import { ACK_STAY_MS, type AckStays } from './ack-stay';
 import { stayedIn } from './ack-stay-draw';
+import { closedHere } from './gone-stay';
 import { AckStayContext } from './useAckStay';
-import { RING_AFTER_ACK, RING_AFTER_CLOSE, RING_AFTER_PRESS } from './stay-words';
+import { RING_AFTER_ACK, RING_AFTER_GONE, RING_AFTER_PRESS } from './stay-words';
 import { fullMotion } from '@/utils/motion';
 
 export const GROUP_NEWS_LABEL = 'Something here is new for you';
@@ -55,35 +56,38 @@ export function GroupCount({ count, cards = [], needs }: Counted) {
   const greyed = stayedIn(cards, m);
   const shown = <span className="org-thread-group-count" data-testid="org-thread-group-count">{needs ?? count - greyed}</span>;
   if (!greyed) return shown;
-  const { acked, closed, other } = groupStayed(cards, m, greyed);
-  const pressed = [...m.stays.values()].filter((s) => !s.closer);
+  const { acked, ...took } = groupStayed(cards, m, greyed);
+  const pressed = [...m.stays.values()].filter((s) => !s.gone);
   // The clock runs from his last press of any kind: "Acknowledge" only while every press of his is one.
   const title = ringTitle(pressed.length > 0, pressed.every((s) => !s.word && !s.followed?.size));
-  return <>{shown}<AckStayRing n={acked} closed={closed} other={other} title={title} deadline={m.deadline} /></>;
+  return <>{shown}<AckStayRing words={stayedWords(acked, took.closed, took.other, took.moved, took.snoozed)} title={title} deadline={m.deadline} /></>;
 }
 
 /**
- * How a group's `greyed` cards (stayedIn) are said on its head. Cards its node closed stay greyed on
- * the same clock (node-close-stay.ts): "closed", never acknowledged. Of his own: his Acknowledge is
+ * How a group's `greyed` cards (stayedIn) are said on its head. Cards another's write took out of the
+ * list stay greyed on the same clock (gone-stay.ts): "closed", "snoozed", or "moved" for any other way out, never
+ * acknowledged. Of his own: his Acknowledge is
  * "acknowledged", any other press that greys a card whole (a reply, a choice, a Snooze, a fold)
  * "handled" (QA 2026-12-10: a Snooze counted as acknowledged). Pure.
  */
-export function groupStayed(cards: readonly { id: string }[], m: AckStays, greyed = stayedIn(cards, m)): { acked: number; closed: number; other: number } {
-  const closed = cards.filter((t) => !!m.stays.get(t.id)?.closer).length;
-  const other = cards.filter((t) => { const s = m.stays.get(t.id); return !!s?.whole && !s.closer && !!s.word; }).length;
-  return { acked: greyed - closed - other, closed, other };
+export function groupStayed(cards: readonly { id: string }[], m: AckStays, greyed = stayedIn(cards, m)): { acked: number; closed: number; snoozed: number; moved: number; other: number } {
+  const gone = cards.flatMap((t) => m.stays.get(t.id)?.gone ?? []);
+  const closed = gone.filter(closedHere).length;
+  const snoozed = gone.filter((t) => !t.closed && !!t.snoozed).length;
+  const other = cards.filter((t) => { const s = m.stays.get(t.id); return !!s?.whole && !s.gone && !!s.word; }).length;
+  return { acked: greyed - gone.length - other, closed, snoozed, moved: gone.length - closed - snoozed, other };
 }
 
 /**
  * The ring's hover text: when the greyed cards leave, from his last Acknowledge (`acksOnly`: every
  * press of his greyed in the list is one), from his last action (another press among them: the
- * head says "handled"), or from the first close while none of his is greyed in the list. Pure.
+ * head says "handled"), or from the first one that left while none of his is greyed in the list. Pure.
  */
-export const ringTitle = (pressed: boolean, acksOnly = true): string => `They leave together ${MINUTES} minutes ${!pressed ? RING_AFTER_CLOSE : acksOnly ? RING_AFTER_ACK : RING_AFTER_PRESS}`;
+export const ringTitle = (pressed: boolean, acksOnly = true): string => `They leave together ${MINUTES} minutes ${!pressed ? RING_AFTER_GONE : acksOnly ? RING_AFTER_ACK : RING_AFTER_PRESS}`;
 
-/** What the head says of its greyed cards: "· 2 acknowledged", "· 3 closed", "· 2 acknowledged, 1 handled, 3 closed". Pure. */
-export function stayedWords(acked: number, closed: number, other = 0): string {
-  return `\u00b7 ${[acked ? `${acked} acknowledged` : '', other ? `${other} handled` : '', closed ? `${closed} closed` : ''].filter(Boolean).join(', ')}`;
+/** What the head says of its greyed cards: "· 2 acknowledged", "· 3 closed", "· 2 acknowledged, 1 handled, 3 closed, 1 snoozed, 1 moved". Pure. */
+export function stayedWords(acked: number, closed: number, other = 0, moved = 0, snoozed = 0): string {
+  return `\u00b7 ${[acked ? `${acked} acknowledged` : '', other ? `${other} handled` : '', closed ? `${closed} closed` : '', snoozed ? `${snoozed} snoozed` : '', moved ? `${moved} moved` : ''].filter(Boolean).join(', ')}`;
 }
 
 /**
@@ -103,11 +107,11 @@ const STEP_MS = ACK_STAY_MS / RING_STEPS;
 export const ringSteps = (left: number): number => Math.max(0, Math.min(RING_STEPS - 1, Math.floor((Math.max(0, left) - 1) / STEP_MS)));
 
 /**
- * "N acknowledged" (and "N handled", "N closed": stayedWords) after a middle dot, and the ring of the time left, moving a step at a time: one
+ * "N acknowledged" (and "N handled", "N closed", "N moved": stayedWords) after a middle dot, and the ring of the time left, moving a step at a time: one
  * timeout to the next step, never per frame. With less motion (Reduce Motion, styles/motion.css's
  * data-motion) the ring is not drawn (thread-ack-stay.css) and nothing is timed.
  */
-function AckStayRing({ n, closed = 0, other = 0, title, deadline }: { n: number; closed?: number; other?: number; title: string; deadline: number | null }) {
+function AckStayRing({ words, title, deadline }: { words: string; title: string; deadline: number | null }) {
   const left = useRef<SVGCircleElement>(null);
   useLayoutEffect(() => {
     const c = left.current;
@@ -125,7 +129,7 @@ function AckStayRing({ n, closed = 0, other = 0, title, deadline }: { n: number;
   }, [deadline]);
   return (
     <span className="thread-ack-stay-head" data-testid="thread-ack-stay-head" data-ack-until={deadline ?? undefined} title={title}>
-      {stayedWords(n, closed, other)}
+      {words}
       <svg className="thread-ack-stay-ring" viewBox="0 0 16 16" aria-hidden="true">
         <circle className="thread-ack-stay-ring-track" cx="8" cy="8" r="4" />
         <circle ref={left} className="thread-ack-stay-ring-left" cx="8" cy="8" r="4" strokeDasharray={RING} />

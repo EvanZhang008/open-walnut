@@ -154,7 +154,10 @@ function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps,
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
   const { attrs } = useBoxStay(t.id, DECISION_BOX);
-  return <DecisionBox reply={useBoxReply(t, b, reply)} parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} place={useKeysBelow() ? 'end' : 'start'} /> }} />;
+  // A card another's write took holds no choice of his in its field: its label stands over the choices (stay-label.tsx GoneLabel).
+  const { stayInField, ...open } = parts;
+  const gone = useAckStaysOf((m) => !!m.stays.get(t.id)?.gone);
+  return <DecisionBox reply={useBoxReply(t, b, reply)} parts={stayInField && gone ? open : parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} place={useKeysBelow() ? 'end' : 'start'} /> }} />;
 }
 
 

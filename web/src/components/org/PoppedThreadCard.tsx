@@ -64,7 +64,7 @@ import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fo
 import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
-import { ackStayAttrs, useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
+import { ackStayAttrs, useCardGreyed, useCardOpen, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import { ThreadSweepFoot, sweepFrameAttrs } from './thread-sweep-frame';
 import { AckStayLabel, AtPressRoot, CardStayTools, FoldStayHead } from './stay-label';
@@ -276,6 +276,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   } : undefined;
   const headBoxWords = useMemo(() => everyBoxText(boxed ? boxes : null), [boxed, boxes]);
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
+  useCardOpen(t.id, !fold.folded);
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: headBoxWords } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} read={fold.readLine} />;
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
@@ -324,7 +325,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
         // Greyed with a decision box, the box says the stay's word (DecisionStayLabel): never a second one here.
-        answer={<>{boxed && decision ? null : <AckStayLabel m={stays} threadId={t.id} writers={{ name, node, tasks }} />}
+        answer={<>{boxed && decision ? null : <AckStayLabel m={stays} threadId={t.id} />}
           {/* A Compact call from its menu that did not go, on its own line of the answer row, where the node's own card says it:
               always, so a press after an earlier failed reply is never silent. */}
           <CardWriteFailure failure={compactFailed} />

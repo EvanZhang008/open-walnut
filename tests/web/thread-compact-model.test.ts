@@ -490,7 +490,7 @@ describe('inside the fold: which reply says "Acknowledged" while the card stays 
   it('the card greyed whole by a choice, a snooze, or closed by its node: none (the card says that word)', () => {
     expect(said(stayChose(NO_STAYS, t, NOW, 'Chose Saturday', false))).toEqual([false, false, false])
     expect(said(staySnoozed(NO_STAYS, t, NOW))).toEqual([false, false, false])
-    const closed: AckStays = { stays: new Map([[t.id, { row: t, base: '', filed: false, done: true, whole: true, boxes: new Set<string>(), closer: t }]]), deadline: NOW, presses: new Map() }
+    const closed: AckStays = { stays: new Map([[t.id, { row: t, base: '', filed: false, done: true, whole: true, boxes: new Set<string>(), gone: t }]]), deadline: NOW, presses: new Map() }
     expect(said(closed)).toEqual([false, false, false])
   })
 })

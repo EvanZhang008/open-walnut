@@ -825,6 +825,18 @@ press the page read as one box of a card staying for him whose read the server f
 card from its group (a card in Waiting read as a new Acknowledge, so Known) greys the card whole as
 for its last box, or, with an answer still unread on it, keeps it live in its place, the
 Acknowledge's own fields among the ones held (`boxPressMoved`, `PLACE_FIELDS`).
+A card he looks at that leaves the list by another's write stays the same way (2026-12-23,
+`web/src/components/org/gone-stay.ts`), one rule for every way out: closed, merged, split away, moved to
+another task or snoozed, by any task or by Walnut. It keeps its place and its height, greyed, on the list's
+one timer (it joins a running one and never starts it again); one line says what happened and who did it
+("Closed by Garden lead: <reason>. Moved to Done", "Snoozed until <time> by Garden lead"), its head says
+where it is now (Done, Wait; no word for one merged or moved, which lives on elsewhere) and nothing in it asks to be read. Its one key takes it back (Reopen,
+Unsnooze) or goes to the thread as it lives on (Show, for a merge or a move). Its Reply, mic and send are off
+(on a card he acknowledged himself they stay usable). A card of a task below loses its row with the list, so
+its own read says why, and one that says it was his own act on another device lets it go. Only a card drawn
+open for him in the last read stays so: not one folded to its line or in a folded group, not one snoozed already, and never for his own
+press, which has its own stay. A group change by state alone is no way out: the card is still open in the
+list and keeps its "Moved to" line. Test: `tests/e2e/browser/thread-written-elsewhere.spec.ts`.
 His choice on a decision ends the same way (2026-12-09): an option clicked, words typed in the
 decision's own field, or an answer to the ask the card holds. Before, the list's write took the
 card away in the frame of his click (`threads_leave_at_once`) and the close motion played it out.
@@ -2147,7 +2159,8 @@ said to a screen reader), and no key is ever cut or put on a second line. The ti
 a card's words are never cut, so a very long one wraps (`thread-ack-stay.css`, "A box's foot";
 `tests/e2e/browser/thread-box-clear.spec.ts` at every width). A card greyed whole by its only
 box's Acknowledge has both keys in that box's foot, and its tools row holds no key of the stay. The
-one label without Clear all is a card its node closed (its note and Reopen take the row). The row's room, the
+one label without Clear all is a card another's write took out of the list (what happened and its one key take
+the row). The row's room, the
 key's focus rule (`focusAfterClear`, `keepFocusAfterClear`, `letGoBy`, `pressLetGo`) and their tests
 are gone with it.
 

@@ -113,10 +113,11 @@
 .org-thread.is-keys-below :is([data-ack-stay-box], [data-ack-stay] *) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
 /* What he did stands in the row's own flow, where the keys were, and takes the status's place too: no hole, nothing over anything. */
 .org-thread.is-keys-below .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
-/* The card greyed whole: a message of it that is not the pressed one has no status and no key to read it by either, and what is left takes the place; the card's black key goes, its room to the field. */
-.org-thread.is-keys-below[data-ack-stay] .org-thread-box-end > :is(.org-thread-entry-ack, .org-thread-box-menu),
-.org-thread.is-keys-below[data-ack-stay] .org-thread-entry-meta > .org-conversation-status,
-.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .org-thread-ack-all { display: none; }
+/* The card greyed whole: a message of it that is not the pressed one has no status and no key to read it by either, and what is left takes the place; the card's black key goes, its room to the field.
+   A card another's write took keeps their room instead (below): he pressed nothing, so nothing may move. */
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-box-end > :is(.org-thread-entry-ack, .org-thread-box-menu),
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) .org-thread-entry-meta > .org-conversation-status,
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-actions, .ask-card-answer) > .org-thread-ack-all { display: none; }
 /* A decision he answered keeps its choices, the one he picked marked (thread-stay-field.css), whatever stands after them. */
 .org-thread.is-keys-below .org-thread-box-choices .org-answer-options { visibility: visible; }
 /* The card's own row the same: the label in the place of the keys it stands for, and the field leaves it its width. */
@@ -127,8 +128,8 @@
 .org-thread.is-keys-below.is-replying > .org-thread-follow.is-card-field,
 .org-thread.is-keys-below.is-replying > .ask-card > .ask-card-answer > :is(.thread-stay-live, .org-answer-words, .org-thread-goes-to) { display: none; }
 /* The whole card greyed: its head's status too gives way to "Acknowledged" at its keys. */
-.org-thread.is-keys-below[data-ack-stay] > .org-thread-head .org-thread-state,
-.org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-title > .org-thread-state { visibility: hidden; }
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .org-thread-head .org-thread-state,
+.org-thread.is-keys-below[data-ack-stay]:not([data-ack-gone]) > .ask-card > .ask-card-title > .org-thread-state { visibility: hidden; }
 /* What the keyboard reaches in a message scrolls clear of the pinned name and of the pinned last rows. */
 .org-thread.is-keys-below .org-thread-box .btn,
 .org-thread.is-keys-below .org-thread-box a[href],
@@ -194,6 +195,17 @@
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { --input-fill: var(--input-fill-on-ground); --input-edge: var(--input-edge-shown); }
 .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { position: sticky; margin: var(--pin-room, 0px) 0 0; padding: 8px 0 12px; border-radius: 0; }
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { order: 1; flex: 1 1 200px; }
+/* What another's write did to the card reads across its last row, in the place of the keys that are gone from it, on the
+   row's own ground; the field beside it keeps the rest (keys-below.ts useKeysFoot reads the width). */
+.org-thread.is-keys-below[data-ack-gone] > .org-thread-follow.is-card-field ~ .org-thread-actions { width: 62%; }
+.org-thread.is-keys-below[data-ack-gone] .ask-card-answer:has(> .ask-card-tools) { visibility: visible; background-color: var(--ack-stay-ground) !important; }
+.org-thread.is-keys-below[data-ack-gone] .ask-card-answer > .thread-ack-stay-label.is-went ~ :is(.org-thread-ack-all, .org-thread-foot-ack, .org-thread-ack, .org-thread-snoozed) { display: none; }
+.org-thread.is-keys-below[data-ack-gone] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-slot.is-start.is-went { position: static; transform: none; flex: 1 1 60%; align-items: center; justify-content: flex-end; margin-block: -8px; }
+.org-thread.is-keys-below[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { -webkit-line-clamp: none; }
+/* The field of a card of a task below stands in a holder of its own (stay-said.tsx HeldField): drawn as the still field of every gone card, never an empty box. */
+.org-thread.is-keys-below[data-ack-gone] .ask-card-answer > .thread-stay-live { visibility: visible; }
+/* Nothing on it asks him for anything: the hidden status keeps its room, so the row wraps as it did and the card its height; the time comes before that room. */
+.org-thread.is-keys-below[data-ack-gone] .org-thread-box > .org-thread-entry-meta > .org-thread-entry-by { order: -1; }
 /* Where his words go takes a line under the field; a message's last row stands above that line too. */
 .org-thread.is-keys-below.is-popped { --keys-foot: 84px; }
 .org-thread.is-keys-below .ask-card-answer .org-thread-ack-all { order: 2; }
@@ -243,6 +255,7 @@
   .top-row-float .org-thread.is-keys-below { --keys-foot: 98px; }
   .top-row-float .org-thread.is-keys-below > .org-thread-follow.is-card-field { bottom: calc(var(--keys-row, 52px) - var(--list-foot, 0px)); margin-bottom: calc(0px - var(--pin-room, 0px)); }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 61; justify-self: stretch; min-height: 44px; padding: 0 0 8px; }
+  .org-thread.is-keys-below[data-ack-gone] > .org-thread-follow.is-card-field ~ .org-thread-actions { width: auto; }
   .org-thread.is-keys-below.is-keys-below.is-keys-below.is-keys-below > .org-thread-actions { padding: 0 0 8px; }
   /* The field says whom it goes to: no line under it. */
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { flex-basis: 100%; }

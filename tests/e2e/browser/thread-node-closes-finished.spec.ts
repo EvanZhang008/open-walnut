@@ -23,7 +23,7 @@
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { FOR_INFO_LABEL } from '../../../src/core/org/thread-group-label'
-import { RING_AFTER_CLOSE } from '../../../web/src/components/org/stay-words'
+import { RING_AFTER_GONE } from '../../../web/src/components/org/stay-words'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -250,7 +250,7 @@ async function closeAndSeeGreyed(page: Page, request: APIRequestContext, n: numb
   // Cut at three lines, the whole reason is its hover text.
   expect(await label.getAttribute('title'), 'the label\'s hover text').toMatch(/^Closed by .+: /)
   expect((await label.getAttribute('title'))!.endsWith(`${why} Moved to Done`), 'the whole reason on hover').toBe(true)
-  await expect(card.getByTestId('thread-stay-reopen')).toBeEnabled()
+  await expect(card.getByTestId('thread-stay-gone-key')).toBeEnabled()
 }
 
 test('with the stays on, five closes 2 s apart stay greyed with their reasons, then leave one "5 moved to Done" line', async ({ page, request }) => {
@@ -276,7 +276,7 @@ test('with the stays on, five closes 2 s apart stay greyed with their reasons, t
   await expect(read.getByTestId('thread-ack-stay-head')).toContainText('5 closed')
   await expect(read.getByTestId('thread-ack-stay-head')).not.toContainText('acknowledged')
   // No Acknowledge of his greyed any: the ring's hover times them from the first close.
-  await expect(read.getByTestId('thread-ack-stay-head')).toHaveAttribute('title', new RegExp(`${RING_AFTER_CLOSE}$`))
+  await expect(read.getByTestId('thread-ack-stay-head')).toHaveAttribute('title', new RegExp(`${RING_AFTER_GONE}$`))
   await shot(page, '10-ring-hover', read.getByTestId('org-thread-group-head'))
   await shot(page, '6-five-greyed', greyed(page, 14))
   const before = await tops(page)
@@ -308,7 +308,7 @@ test('with the stays on, Reopen on a greyed card brings it back open', async ({ 
   // A reason too long for the label's three lines: it is cut there and read whole on hover.
   await closeAndSeeGreyed(page, request, 15, 'Row 15 is thinned to one seedling every ten centimetres, weeded by hand along both edges, watered in from the rain barrel, mulched with straw against slugs, and netted against the pigeons.')
   await shot(page, '8-greyed-reopen', greyed(page, 15))
-  await greyed(page, 15).getByTestId('thread-stay-reopen').click()
+  await greyed(page, 15).getByTestId('thread-stay-gone-key').click()
   const card = group(page, 'read').locator(`[data-testid="org-thread"][data-thread-id="${th(15)}"]`)
   await expect(card).toHaveCount(1)
   await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })

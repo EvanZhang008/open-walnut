@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest'
 
 const stay = await import('../../web/src/components/org/ack-stay')
-const nodeClose = await import('../../web/src/components/org/node-close-stay')
+const gone = await import('../../web/src/components/org/gone-stay')
 const { ACK_STAY_MS, NO_STAYS, cardGreyed, stayAcked, undoAnswered, undoAtOnce, undoRefused } = stay
 const { dropStay, releaseAtTimer, undoStillOut } = await import('../../web/src/components/org/ack-stay-draw')
 type Stays = import('../../web/src/components/org/ack-stay').AckStays
@@ -65,7 +65,7 @@ describe('undoRefused: the grey back only while the card waits on that Undo', ()
 
 /**
  * Every press writer (each exported stay* function of ack-stay.ts, the ones it re-exports from
- * ack-stay-place.ts, and node-close-stay.ts's) run on a card whose Undo is out (review ov6 r2 M1:
+ * ack-stay-place.ts, and gone-stay.ts's) run on a card whose Undo is out (review ov6 r2 M1:
  * stayApproved's owed path kept `undoOut`, so a refused Undo put back the grey from before it over his
  * Approve). A press of his ends that wait, so the refusal leaves the press as it is; a writer that is
  * no press of his (its node closed the card) leaves the card waiting. A new stay* writer fails the
@@ -83,11 +83,11 @@ describe('every stay* writer on a card whose Undo is out', () => {
     stayFollowed: (m) => [press(stay.stayFollowed(m, BEANS, 'tm-beans001', t, false)), press(stay.stayFollowed(m, BEANS, 'tm-beans001', t, true, 'Water them at dusk.'))],
     staySnoozed: (m) => [press(stay.staySnoozed(m, BEANS, t))],
     stayFolded: (m) => [press(stay.stayFolded(m, BEANS, t))],
-    stayNodeClosed: (m) => [{ next: nodeClose.stayNodeClosed(m, [[BEANS, { ...BEANS, closed: { how: 'finished', at: '2026-12-14T09:00:02.000Z', by: 'node' } } as unknown as Thread]], t), his: false }],
+    stayGone: (m) => [{ next: gone.stayGone(m, [[BEANS, { ...BEANS, closed: { how: 'finished', at: '2026-12-14T09:00:02.000Z', by: 'node' } } as unknown as Thread]], t), his: false }],
   }
   it('WRITERS names every exported stay* writer', () => {
     const named = (mod: Record<string, unknown>) => Object.keys(mod).filter((k) => /^stay[A-Z]/.test(k) && typeof mod[k] === 'function')
-    expect([...named(stay), ...named(nodeClose)].sort()).toEqual(Object.keys(WRITERS).sort())
+    expect([...named(stay), ...named(gone)].sort()).toEqual(Object.keys(WRITERS).sort())
   })
   for (const [name, run] of Object.entries(WRITERS)) {
     it(`${name}: a press of his ends the wait on the Undo, so its refusal leaves the press; no press of his leaves the wait`, () => {

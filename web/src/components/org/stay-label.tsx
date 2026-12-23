@@ -5,15 +5,18 @@
  */
 import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
-import { ACK_WORD, CLEAR_ALL_WORD, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, REOPEN_WORD, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
-import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, undoOf, type AckStays } from './ack-stay';
+import { ACK_WORD, CLEAR_ALL_WORD, FOLDED_WORD, FOLLOWED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
+import { DECISION_BOX, boxFollowed, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, pressFinal, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
-import { AckReopenContext, AckUndoContext, useStayClear } from './useAckStay';
+import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } from './useAckStay';
 import { useAckStaysFor, useAckStaysOf } from './ack-stay-store';
 import type { StayClear } from './ack-stay-release';
 import { typedOf } from './stay-sent';
-import { nodeCloseWords } from './node-close-stay';
-import type { Writers } from './closed-reason';
+import { goneKey, goneWords } from './gone-stay';
+import { useOpenThread } from './open-thread';
+import { useOtherWriter } from './thread-opener-from';
+import { useMinuteNow } from '@/utils/minute-clock';
+import type { OrgThread } from '@/api/org-threads';
 import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
 import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
 import { LIVE_FIELD, clearOfFields } from './stay-label-clear';
@@ -69,7 +72,15 @@ const CONTROLS = 'a[href], button, input, select, textarea, summary, [contentedi
  * renderers mark their root live (utils/stay-live.ts), less a part of them marked quiet (it writes).
  */
 const STAY_LIVE = `.thread-ack-stay-label, ${STAY_LIVE_SELECTOR}`;
-const isLive = (el: Element): boolean => !!el.closest(STAY_LIVE) && !el.closest(STAY_QUIET_SELECTOR);
+const isLive = (el: Element): boolean => !!el.closest(STAY_LIVE) && !el.closest(STAY_QUIET_SELECTOR) && !replyOff(el);
+/**
+ * A reply place of a card another's write took (gone-stay.ts): off, the card's one key takes it back first. On a
+ * card he acknowledged it stays usable (the task owner, 2026-12-18), and so does a field he is writing in.
+ */
+const replyOff = (el: Element): boolean => {
+  const place = el.closest('[data-ack-gone] :is(.org-thread-follow, .org-answer-words, .org-thread-box-reply-key)');
+  return !!place && !place.contains(document.activeElement);
+};
 
 /**
  * Its controls out of the keyboard's way and closed to a click while `card` is greyed (a click a
@@ -122,15 +133,12 @@ function quietControls(card: HTMLElement): () => void {
  * the row's start. A screen reader hears it once, as a status. While it is drawn the card's controls
  * take no focus and no click (quietControls). Null for any other card.
  */
-export function AckStayLabel({ m, threadId, writers, place = 'start' }: { m: AckStays; threadId: string; writers?: Writers; place?: 'start' | 'end' }) {
+export function AckStayLabel({ m, threadId, place = 'start' }: { m: AckStays; threadId: string; place?: 'start' | 'end' }) {
   const undo = useContext(AckUndoContext);
-  const reopen = useContext(AckReopenContext);
   const clear = useStayClear();
-  // Its node closed it: who and why, where it went, and Reopen (node-close-stay.ts). No Clear all
-  // here: beside Reopen it cut the note to a few words at the side rail's narrowest (2026-12-11
-  // picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
-  const closer = m.stays.get(threadId)?.closer;
-  if (closer) return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={null} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
+  // Another's write took it: what happened to it, where his own word would stand.
+  const gone = m.stays.get(threadId)?.gone;
+  if (gone) return <GoneLabel threadId={threadId} gone={gone} place={place} />;
   // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay); held by his
   // typed reply: its label stands in the tools row (CardStayTools), not here.
   if (cardLabelBox(m, threadId) || (cardGreyed(m, threadId) && typedOf(m, threadId))) return null;
@@ -142,8 +150,41 @@ export function AckStayLabel({ m, threadId, writers, place = 'start' }: { m: Ack
 }
 
 /** The stay label of a list's card, read from the store its data-ack-stay reads (ack-stay-store.tsx), so the two are drawn in one commit. */
-export function CardStayLabel({ threadId, writers }: { threadId: string; writers?: Writers }) {
-  return <AckStayLabel m={useAckStaysFor(threadId)} threadId={threadId} {...(writers ? { writers } : {})} />;
+export function CardStayLabel({ threadId }: { threadId: string }) {
+  return <AckStayLabel m={useAckStaysFor(threadId)} threadId={threadId} />;
+}
+
+/**
+ * What a card another's write took out of the list says while it stays greyed (gone-stay.ts): who did what
+ * and where it went, with its one key (Reopen, Unsnooze, Show). Drawn where the card's own label stands on
+ * every surface (AckStayLabel): a row of its own was hidden in the card above a chat with little room
+ * (2026-12-23 review). No Clear all here: beside its key it cut the words to a few at the side rail's
+ * narrowest (2026-12-11 picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
+ */
+function GoneLabel({ threadId, gone, place }: { threadId: string; gone: OrgThread; place: 'start' | 'end' }) {
+  const given = useContext(StayWritersContext);
+  // The task that wrote, by its own name where the list was not given it (the card above a chat knows its own task alone).
+  const now = useMinuteNow(true);
+  const by = takenBy(gone, now);
+  const title = useOtherWriter(by, given.node);
+  const writers = title && by ? { ...given, tasks: [...(given.tasks ?? []), { id: by.slice('task:'.length), title }] } : given;
+  const takeBack = useContext(AckTakeBackContext);
+  const openThread = useOpenThread();
+  const key = goneKey(gone, now);
+  const press = (): void => {
+    if (!key) return;
+    if ('back' in key) { takeBack?.(threadId); return; }
+    // In this list where the thread lives on its own node, else where it is kept (open-thread.ts).
+    const node = key.to.task ?? writers.node;
+    if (node) openThread(node, key.to.id, key.to.task && key.to.task !== writers.node ? undefined : node);
+  };
+  return <StayLabel on scope={CARD_ROWS} place={place} word={goneWords(gone, writers, now)} went clear={null} {...(key ? { act: { word: key.word, press } } : {})} />;
+}
+
+/** The same on a card with no label of its own for his press: an old card answered by a letter's or a choice's own keys (OrgThreads.tsx). Null for any other stay. */
+export function GoneStayLabel({ threadId }: { threadId: string }) {
+  const gone = useAckStaysFor(threadId).stays.get(threadId)?.gone;
+  return gone ? <GoneLabel threadId={threadId} gone={gone} place="start" /> : null;
 }
 
 /** His Undo took the press greying `threadId` whole back and the card is live again (ack-stay-place.ts placeAfterUndo `undone`). Pure. */
@@ -198,7 +239,7 @@ const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
  * The label is one element whether its keys are drawn or not, and carries the focus it holds into the slot, so
  * the focus on it (ack-stay-focus.ts focusOwnLabel) is never dropped to the page by a redraw (review ov6 r2 M2).
  */
-export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reopen, went = false, clear, final = false }: { on: boolean; scope: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
+export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, act, went = false, clear, final = false }: { on: boolean; scope: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; undo?: () => void; act?: { word: string; press: () => void }; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const presses = useContext(StayKeysInViewContext);
   useLayoutEffect(() => {
@@ -206,9 +247,9 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reop
     return host ? quietControls(host) : undefined;
   }, [on, scope]);
   // A press no Undo takes back says so in words where the Undo would be.
-  const noted = !!presses && final && !undo && !reopen;
+  const noted = !!presses && final && !undo && !act;
   // Drawn as a slot of keys, or as its word alone, in one element either way (draw).
-  const keyed = !!(undo || reopen || clear || noted);
+  const keyed = !!(undo || act || clear || noted);
   // Once its usual place is out of his view: drawn in the slot of the root of the card or box it greys (AtPressRoot), at his press.
   const slots = useContext(AtPressSlotsContext);
   const root = (roots ?? [scope]).find((r) => !!slots[r]) ?? roots?.[0] ?? scope;
@@ -259,10 +300,10 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reop
     return () => { watch?.disconnect(); sized?.disconnect(); if (frame) cancelAnimationFrame(frame); };
   }, [atPress, moved, at, presses, root, keyed]);
   // In its row's place, never over the reply field the card keeps usable in its stay: beside it, after each
-  // draw and each change of size (stay-label-clear.ts; at his press placeAtPress does the same).
+  // draw and each change of size (stay-label-clear.ts; at his press placeAtPress does the same). The field of a card another's write took is off (replyOff): nothing to keep clear of.
   useLayoutEffect(() => {
     const el = ref.current;
-    const host = on && !moved ? el?.closest<HTMLElement>(scope) : null;
+    const host = on && !moved && !went ? el?.closest<HTMLElement>(scope) : null;
     if (!el || !host) return;
     let frame = 0;
     const clear = () => { frame = 0; clearOfFields(el, host, true); };
@@ -285,10 +326,10 @@ export function StayLabel({ on, scope, roots, place, word = ACK_WORD, undo, reop
     // the element, and the focus on it (review ov6 r2 M2: a component here was replaced, the focus fell to the page).
     if (!keyed) return <span ref={r} {...marks} className={cls} data-testid="thread-ack-stay-label" role="status" {...(went ? { title: word } : {})}>{words}</span>;
     const label = <StayWord className={cls} testId="thread-ack-stay-label" {...(went ? { title: word } : {})}>{words}</StayWord>;
-    // His Undo of the press that greyed it (or Reopen of a card its node closed), beside the word, then his
+    // His Undo of the press that greyed it (or the key of a card another's write took: GoneLabel), beside the word, then his
     // Clear all, on the side away from the row's edge: the keys in it that work (quietControls lets the label's own through).
-    const key = reopen
-      ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
+    const key = act
+      ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-gone-key" onClick={act.press}>{act.word}</button>
       : undo ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
     const all = clear ? <ClearKey clear={clear} /> : null;
     return <span ref={r} {...marks} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : place === 'head' ? <>{all}{label}{key}</> : <>{label}{key}{all}</>}</span>;

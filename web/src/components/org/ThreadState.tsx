@@ -17,6 +17,8 @@
 import { useContext } from 'react';
 import type { ThreadBadge } from './thread-badge';
 import { headWordOf } from './ack-stay';
+import { goneState } from './gone-stay';
+import { useMinuteNow } from '@/utils/minute-clock';
 import { AckStayDrawnOfContext } from './useAckStay';
 import { useAckStaysFor } from './ack-stay-store';
 import { stateWordOf } from './stay-words';
@@ -30,8 +32,14 @@ export function ThreadState({ badge, threadId, signal = false }: { badge: Thread
   const stays = useAckStaysFor(threadId ?? '');
   const drawnOf = useContext(AckStayDrawnOfContext);
   const chose = threadId === undefined || !stays.stays.has(threadId) ? undefined : headWordOf(stays, threadId, drawnOf?.(threadId));
+  // Another's write took it out of the list: the state it has now, never the one it stood in, or no word (gone-stay.ts), in
+  // the room of the word it had, so its title wraps as it did.
+  const stay = threadId === undefined ? undefined : stays.stays.get(threadId);
+  const now = useMinuteNow(!!stay?.gone);
+  const gone = stay?.gone ? { word: goneState(stay.row, stay.gone, now) } : null;
+  const word = gone ? gone.word : chose === undefined ? undefined : stateWordOf(chose);
   const known = badge.group === 'known';
-  if (signal && badge.group === 'needs' && chose === undefined) {
+  if (signal && badge.group === 'needs' && word === undefined) {
     return (
       <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group} role="img" aria-label={badge.label} title={badge.label}>
         <i style={{ background: badge.dot }} />
@@ -40,8 +48,8 @@ export function ThreadState({ badge, threadId, signal = false }: { badge: Thread
   }
   return (
     <span className="org-thread-state" data-testid="org-thread-state" data-group={badge.group}>
-      <i className={known ? 'is-known' : undefined} style={known ? undefined : { background: badge.dot }} />
-      {chose === undefined ? badge.label : <span className="org-thread-state-stay" data-was={badge.label} title={chose}><span>{stateWordOf(chose)}</span></span>}
+      <i className={known ? 'is-known' : undefined} style={word === '' ? { opacity: 0 } : known ? undefined : { background: badge.dot }} />
+      {word === undefined ? badge.label : <span className="org-thread-state-stay" data-was={badge.label} title={gone ? undefined : chose}><span>{word}</span></span>}
     </span>
   );
 }

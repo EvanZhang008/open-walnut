@@ -19,13 +19,12 @@ import { fetchOrgThread, type OrgThread } from '@/api/org-threads';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { marksOnly } from '../../../../src/lib/threads-change';
-import type { AckStays } from './ack-stay';
+import { rowOf, type AckStays } from './ack-stay';
 
 /** The held cards of `m` that `live` no longer holds and that are read on their own: a thread of a task below. Pure. */
 export function missingStays(m: AckStays, live: readonly OrgThread[] | null): string[] {
   if (!live || !m.stays.size) return [];
-  const have = new Set(live.map((t) => t.id));
-  return [...m.stays].filter(([id, s]) => !have.has(id) && !!s.row.owner).map(([id]) => id);
+  return [...m.stays].filter(([, s]) => !!s.row.owner && !rowOf(live, s.row)).map(([id]) => id);
 }
 
 /**
@@ -37,8 +36,7 @@ export function missingStays(m: AckStays, live: readonly OrgThread[] | null): st
  */
 export function withHeldRows(live: OrgThread[] | null, read: ReadonlyMap<string, OrgThread>, m: AckStays): OrgThread[] | null {
   if (!live || !read.size) return live;
-  const have = new Set(live.map((t) => t.id));
-  const extra = [...read].filter(([id, t]) => t.id === id && m.stays.has(id) && !have.has(id)).map(([, t]) => t);
+  const extra = [...read].filter(([id, t]) => { const s = m.stays.get(id); return t.id === id && !!s && !rowOf(live, s.row); }).map(([, t]) => t);
   return extra.length ? [...live, ...extra] : live;
 }
 

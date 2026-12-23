@@ -146,3 +146,9 @@
 .session-top:is([data-room="min"], [data-room="box"]):not([data-question]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .session-top:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-decision-question * { display: inline; white-space: inherit; }
 .session-top[data-bare]:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread-boxes-ground.has-decision { display: none; }
+/* Greyed, its choices are hidden with their room kept: the stay's word and key stand there, over the last of them (stay-label.tsx),
+   so the box is as tall as it was. With less room still the choices are not drawn: they take a row under the question, never lost. */
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) { display: flex; align-items: center; margin: 0; padding-inline: 14px; background: none; }
+.session-top[data-room="lean"] .top-thread-list .org-thread-box.is-decision > .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) { position: absolute; inset: auto 0 0; min-height: 60px; }
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-box.is-decision > .org-thread-entry-meta > :not(.org-thread-box-end) { display: none; }
+.session-top[data-bare]:is([data-room="min"], [data-room="box"]) .top-thread-list .org-thread[data-ack-gone] .org-thread-boxes-ground.has-decision { display: flex; }
