@@ -16,7 +16,7 @@ import { WALNUT_HOME } from '../../src/constants.js';
 import {
   appendToTake, finishTake, hearRest, dropTake, noteLiveDraft, sameRepeat, decodeStart,
   _resetTakesForTest, _takeCountForTest, _tuneTakesForTest, _takeDirForTest,
-  MAX_TAKES, TAKE_IDLE_MS, _takeDecoderForTest, _takeSettledSecForTest, type HearWav, type EngineId,
+  MAX_TAKES, TAKE_IDLE_MS, HOLD_IDLE_MS, _takeHoldsDeployForTest, _sweepTakesForTest, _takeDecoderForTest, _takeSettledSecForTest, type HearWav, type EngineId,
 } from '../../src/core/stt/take-ahead.js';
 import { decodeToPcm } from '../../src/core/stt/audio-convert.js';
 import { SETTLE_MIN_SEC } from '../../src/core/stt/take-settle.js';
@@ -191,6 +191,23 @@ describe('the take files: private, never left behind', () => {
     expect(await appendToTake('take-dropped-early', 0, SMALL.subarray(0, 100), opts(hear))).toMatchObject({ ok: false, status: 410 });
     expect(_takeCountForTest()).toBe(0);
     expect(await readdir(_takeDirForTest())).toEqual([]);
+  });
+});
+
+describe('the deploy hold', () => {
+  it('goes a minute after the last part (a closed page, a pause), while the take is kept, and comes back with the next part', async () => {
+    const { hear } = stubHear();
+    await appendToTake(ID, 0, SMALL.subarray(0, 1000), opts(hear));
+    expect(_takeHoldsDeployForTest(ID)).toBe(true);
+    _sweepTakesForTest(Date.now() + HOLD_IDLE_MS - 5_000);
+    expect(_takeHoldsDeployForTest(ID)).toBe(true);
+    _sweepTakesForTest(Date.now() + HOLD_IDLE_MS + 5_000);
+    expect(_takeHoldsDeployForTest(ID)).toBe(false);
+    expect(_takeCountForTest()).toBe(1);
+    await appendToTake(ID, 1000, SMALL.subarray(1000, 2000), opts(hear));
+    expect(_takeHoldsDeployForTest(ID)).toBe(true);
+    await dropTake(ID);
+    expect(_takeHoldsDeployForTest(ID)).toBe(false);
   });
 });
 

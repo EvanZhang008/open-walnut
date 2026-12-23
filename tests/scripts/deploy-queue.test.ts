@@ -148,7 +148,7 @@ describe.concurrent('the deploy queue', () => {
     const out = spawnSync('bash', ['-c', `source "${path.join(SCRIPTS, 'lib', 'deploy-queue.sh')}"; echo "$DQ_GAP $DQ_PREBUILD"`], {
       encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir() },
     })
-    expect(out.stdout.trim().split('\n').pop()).toBe('1800 420')
+    expect(out.stdout.trim().split('\n').pop()).toBe('600 420')
   })
 
   it('one caller with no recent restart deploys at once and is told it is live', async () => {

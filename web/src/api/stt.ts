@@ -5,6 +5,10 @@
 import { apiGet, apiPost, apiDelete } from './client';
 import { asDeadlineError } from '../utils/request-failure';
 import { deadlineSignal } from '../utils/deadline-signal';
+import { withUploadRetry } from './upload-retry';
+
+/** How long a clip waits for a Walnut that does not answer (a deploy's restart takes seconds) before it fails. */
+export const CLIP_RESEND_BUDGET_MS = 60_000;
 
 /** `fetch`, with a deadline that fired named TimeoutError in every engine (WebKit says AbortError). */
 async function sttFetch(url: string, init: RequestInit): Promise<Response> {
@@ -162,19 +166,20 @@ export async function transcribeAudio(
   // The page it was said on (a session, a plugin's composer), kept with the recording.
   const surface = (opts.surface ?? location.pathname).slice(0, 100);
   const signal = opts.signal ? AbortSignal.any([opts.signal, deadline]) : deadline;
-  const res = typeof audio === 'string'
-    ? await sttFetch('/api/stt/transcribe', {
+  // A restart may fall on the stop: the clip is sent again once Walnut answers, instead of a red Retry.
+  const res = await withUploadRetry(() => typeof audio === 'string'
+    ? sttFetch('/api/stt/transcribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ audio, format, language, model, surface }),
       signal,
     })
-    : await sttFetch(`/api/stt/transcribe?${new URLSearchParams({ format, surface, ...(language ? { language } : {}), ...(model ? { model } : {}), ...(opts.take ? { take: opts.take } : {}) })}`, {
+    : sttFetch(`/api/stt/transcribe?${new URLSearchParams({ format, surface, ...(language ? { language } : {}), ...(model ? { model } : {}), ...(opts.take ? { take: opts.take } : {}) })}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: audio,
       signal,
-    });
+    }), { signal, budgetMs: CLIP_RESEND_BUDGET_MS });
   if (!res.ok) {
     let message = res.statusText;
     let recordingId: string | undefined;

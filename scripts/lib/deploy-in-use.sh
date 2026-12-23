@@ -23,12 +23,13 @@
 # them and keeps a commit's wait as it was (an hour at most, about half an hour on average; the stop's
 # wait for a pause in the input, dq_wait_quiet below, adds up to 20 minutes more since 2026-12-17).
 # Guard: tests/scripts/deploy-in-use.test.ts.
-DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-3600}"
-[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=3600
+# 600 since 2026-12-23, the gap of an idle Walnut, and no floor of a commit's own: see DQ_GAP.
+DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-600}"
+[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=600
 DQ_USE_GAP=$(( 10#$DQ_USE_GAP )) # base 10 whatever the leading zeros (0900 is no octal error)
 (( DQ_USE_GAP >= ${DQ_GAP:-0} )) || DQ_USE_GAP=${DQ_GAP:-0}
-DQ_USE_FLOOR="${WALNUT_DEPLOY_IN_USE_FLOOR_SECS:-$(( DQ_USE_GAP / 4 ))}"
-[[ "$DQ_USE_FLOOR" =~ ^[0-9]+$ ]] || DQ_USE_FLOOR=$(( DQ_USE_GAP / 4 ))
+DQ_USE_FLOOR="${WALNUT_DEPLOY_IN_USE_FLOOR_SECS:-0}"
+[[ "$DQ_USE_FLOOR" =~ ^[0-9]+$ ]] || DQ_USE_FLOOR=0
 DQ_USE_MAX="${WALNUT_DEPLOY_IN_USE_MAX_SECS:-$DQ_USE_GAP}"
 [[ "$DQ_USE_MAX" =~ ^[0-9]+$ ]] || DQ_USE_MAX=$DQ_USE_GAP
 DQ_USE_FLOOR=$(( 10#$DQ_USE_FLOOR )); DQ_USE_MAX=$(( 10#$DQ_USE_MAX ))
@@ -113,14 +114,17 @@ dq_in_use() {
 # slept meanwhile). Right before the switch, dq_quiet_recheck reads the input once more and waits again
 # within what is left of the cap. It adds up to that cap to a commit's wait: no commit waits over DQ_USE_MAX plus
 # DQ_QUIET_MAX (an hour and 20 minutes) for its restart. Guard: tests/scripts/deploy-in-use.test.ts.
-DQ_QUIET="${WALNUT_DEPLOY_QUIET_SECS:-120}"; [[ "$DQ_QUIET" =~ ^[0-9]+$ ]] || DQ_QUIET=120; DQ_QUIET=$(( 10#$DQ_QUIET ))
-DQ_QUIET_MAX="${WALNUT_DEPLOY_QUIET_MAX_SECS:-1200}"; [[ "$DQ_QUIET_MAX" =~ ^[0-9]+$ ]] || DQ_QUIET_MAX=1200; DQ_QUIET_MAX=$(( 10#$DQ_QUIET_MAX ))
-DQ_QUIET_SETTLE="${WALNUT_DEPLOY_QUIET_SETTLE_SECS:-90}"; [[ "$DQ_QUIET_SETTLE" =~ ^[0-9]+$ ]] || DQ_QUIET_SETTLE=90; DQ_QUIET_SETTLE=$(( 10#$DQ_QUIET_SETTLE ))
+# 15, 180 and 35 since 2026-12-23 (120, 1200 and 90 before; five waits of 12-22 took 7 to 20 minutes): a
+# window reads as ending up to a minute after its last click, so 15 is about a minute of nobody there.
+DQ_QUIET="${WALNUT_DEPLOY_QUIET_SECS:-15}"; [[ "$DQ_QUIET" =~ ^[0-9]+$ ]] || DQ_QUIET=15; DQ_QUIET=$(( 10#$DQ_QUIET ))
+DQ_QUIET_MAX="${WALNUT_DEPLOY_QUIET_MAX_SECS:-180}"; [[ "$DQ_QUIET_MAX" =~ ^[0-9]+$ ]] || DQ_QUIET_MAX=180; DQ_QUIET_MAX=$(( 10#$DQ_QUIET_MAX ))
+DQ_QUIET_SETTLE="${WALNUT_DEPLOY_QUIET_SETTLE_SECS:-35}"; [[ "$DQ_QUIET_SETTLE" =~ ^[0-9]+$ ]] || DQ_QUIET_SETTLE=35; DQ_QUIET_SETTLE=$(( 10#$DQ_QUIET_SETTLE ))
 dq_span() { if (( $1 >= 60 )); then printf '%d min' $(( $1 / 60 )); else printf '%d s' "$1"; fi; }
-# $1: how long it may wait (default DQ_QUIET_MAX); DQ_QUIET_WAITED adds up every wait of this deploy.
+# $1: how long it may wait (default DQ_QUIET_MAX), within what is left of the cap over every wait
+# before the stop (dq_stop_left, deploy-queue.sh); DQ_QUIET_WAITED adds up every wait of this deploy.
 dq_wait_quiet() {
   local s=$SECONDS
-  dq_wait_quiet_for "${1:-$DQ_QUIET_MAX}"
+  dq_wait_quiet_for "$(dq_stop_left "${1:-$DQ_QUIET_MAX}")"
   DQ_QUIET_WAITED=$(( ${DQ_QUIET_WAITED:-0} + SECONDS - s ))
 }
 dq_wait_quiet_for() {
@@ -174,15 +178,15 @@ dq_quiet_seen() {
   [[ "$age" =~ ^[0-9]+$ ]] && (( age < DQ_QUIET )) || return 1
   DQ_QUIET_BACK="$age $src"
 }
-dq_quiet_back() { dq_quiet_seen && (( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} > 0 )); }
+dq_quiet_back() { dq_quiet_seen && (( $(dq_stop_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))") > 0 )); }
 dq_quiet_recheck() {
   local age src left
   DQ_QUIET_HELD=0
   dq_quiet_seen || return 0
   read -r age src <<< "$DQ_QUIET_BACK"
-  left=$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))
+  left="$(dq_stop_left "$(( DQ_QUIET_MAX - ${DQ_QUIET_WAITED:-0} ))")"
   if (( left <= 0 )); then
-    echo "Someone is using Walnut again ($(dq_input_where "$src"), ${age} s ago), but the restart has waited $(dq_span "$DQ_QUIET_MAX") for a pause already: it goes now." >&2
+    echo "Someone is using Walnut again ($(dq_input_where "$src"), ${age} s ago), but the restart has waited as long as it may already: it goes now." >&2
     return 0
   fi
   echo "Someone came back to Walnut ($(dq_input_where "$src"), ${age} s ago) just before the restart: it waits for a pause again, $(dq_span "$left") at most." >&2

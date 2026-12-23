@@ -43,6 +43,8 @@ export interface EngineId { name: string; model?: string }
 
 export const TAKE_ID = /^[A-Za-z0-9_-]{8,64}$/;
 export const TAKE_IDLE_MS = 15 * 60_000;
+/** A recorder sends a part about every 10 s: with none for this long, the take no longer holds a deploy. */
+export const HOLD_IDLE_MS = 60_000;
 export const MAX_TAKES = 4;
 /** About two hours of the Mac app recorder: the whole clip's own limit too (stt.ts). */
 export const MAX_TAKE_BYTES = 200 * 1024 * 1024;
@@ -97,9 +99,11 @@ interface Take {
   /**
    * The deploy hold's token: while a take is kept here a deploy waits (running-switches.ts, read by
    * scripts/lib/deploy-queue.sh), because a restart loses what was heard ahead (2026-11-23: a deploy
-   * 3 minutes into a 4.5-minute take made the stop hear all of it, 10.8 s).
+   * 3 minutes into a 4.5-minute take made the stop hear all of it, 10.8 s). Null once no part came for
+   * HOLD_IDLE_MS (a closed page, a pause) or hearing ahead stopped: a restart then loses nothing
+   * worth a wait. The next part takes it again.
    */
-  hold: string;
+  hold: string | null;
 }
 
 const takes = new Map<string, Take>();
@@ -123,16 +127,28 @@ function serial<T>(t: Take, fn: () => Promise<T>): Promise<T> {
 function sweep(now = Date.now()): void {
   for (const t of takes.values()) {
     if (!t.finishing && now - t.touchedAt > TAKE_IDLE_MS) void forget(t, 'idle');
+    else if (!t.finishing && now - t.touchedAt > HOLD_IDLE_MS) release(t);
   }
   done.sweep(now);
   if (!takes.size && !done.size && sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
+}
+
+/** Lets a deploy go on, though the take may still be kept. */
+function release(t: Take): void {
+  if (!t.hold) return;
+  void clearSwitchRunning(holdName(t.id), t.hold);
+  t.hold = null;
+}
+
+function holdDeploy(t: Take): void {
+  t.hold ??= markSwitchRunning(holdName(t.id), 'a dictation is being heard ahead');
 }
 
 /** Ends the take here at once; its file goes after any append in flight. */
 function forget(t: Take, why: string): Promise<void> {
   if (takes.get(t.id) === t) takes.delete(t.id);
   done.mark(t.id);
-  void clearSwitchRunning(holdName(t.id), t.hold);
+  release(t);
   t.stopped ??= why;
   endDecoder(t);
   return serial(t, () => rm(t.path, { force: true })).catch(() => {});
@@ -143,6 +159,7 @@ function stopTake(t: Take, why: string): void {
   t.stopped = why;
   t.pieces = [];
   endDecoder(t);
+  release(t);
   log.stt.warn(`Take ${t.id}: hearing ahead stopped (${why}); the stop hears the whole clip`);
   void serial(t, () => rm(t.path, { force: true })).catch(() => {});
 }
@@ -200,6 +217,7 @@ export async function appendToTake(
       take.decoder?.write(bytes);
     }
     take.touchedAt = Date.now();
+    holdDeploy(take);
     kick(take);
     return { ok: true, size: take.size };
   });
@@ -421,6 +439,7 @@ export async function finishTake(
     return null;
   }
   t.finishing = true;
+  holdDeploy(t);
   done.mark(id);
   const whole = (why: string) => {
     log.stt.info(`Take ${id}: ${why}; hearing the whole clip`);
@@ -520,6 +539,10 @@ export async function _resetTakesForTest(): Promise<void> {
   Object.assign(tuning, { maxAheadSec: 30 * 60, maxUnknownRepeatSec: 5 * 60, stopWaitMs: 10_000 });
   sweep();
 }
+
+/** Whether a deploy waits for this take now (tests). */
+export function _takeHoldsDeployForTest(id: string): boolean { return !!takes.get(id)?.hold; }
+export function _sweepTakesForTest(now: number): void { sweep(now); }
 
 /** Test hook: shorter limits. */
 export function _tuneTakesForTest(next: Partial<typeof tuning>): void {

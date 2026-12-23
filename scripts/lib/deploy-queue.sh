@@ -54,8 +54,12 @@
 # as before 2026-11-23; the build still starts WALNUT_DEPLOY_PREBUILD_SECS before the gap's end.
 # 1800 since 2026-12-11 (Walnut VP, with the in-use gap at an hour): each restart still cost every
 # window a reconnect and a reload and wrote about 450 MB, 35 restarts on 12-10.
-DQ_GAP="${WALNUT_DEPLOY_MIN_GAP_SECS:-1800}"
-[[ "$DQ_GAP" =~ ^[0-9]+$ ]] || DQ_GAP=1800
+# 600 since 2026-12-23, and the same while someone uses Walnut: the user asked for every wait between a
+# finished change and its use to go "almost zero", and knows each restart as a few seconds without an
+# answer. The day before, a built deploy stood 25 to 36 minutes before its restart, and a land was live
+# after 36 minutes (median). About one build long, so commits landing meanwhile still go out together.
+DQ_GAP="${WALNUT_DEPLOY_MIN_GAP_SECS:-600}"
+[[ "$DQ_GAP" =~ ^[0-9]+$ ]] || DQ_GAP=600
 # After any deploy attempt (dev-prod.sh's own 120 s cooldown answers sooner). WALNUT_DEPLOY_ATTEMPT_GAP_SECS
 # for tests, whose stub has no cooldown.
 DQ_ATTEMPT_GAP="${WALNUT_DEPLOY_ATTEMPT_GAP_SECS:-125}"
@@ -70,19 +74,20 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
 # and five compiled files, took this Mac's load to 200 to 400 with an iOS build and a test run, and
 # messages to sessions waited on the server's queue lock): once the gap is over, a deploy waits
 # while the Mac's 1-minute load stays over WALNUT_DEPLOY_BUSY_LOAD per CPU (4), until
-# WALNUT_DEPLOY_BUSY_GAP_SECS (2400) after the last restart or the oldest commit waiting, whichever
-# is later; then it goes whatever the load, so
+# WALNUT_DEPLOY_BUSY_GAP_SECS (720) after the last restart, or what that is past the gap after the
+# oldest commit waiting, whichever is later; then it goes whatever the load, so
 # the commits waiting go out together in one build. Both stretches reach past DQ_GAP: when the gap
 # went to 1200 (2026-11-26) they stayed at 1200 and 600, so a busy Mac or tight memory stretched
 # nothing, and 11-30 counted 24 restarts by 17:40 UTC, each refilling the server's caches (0.96 to
 # 1.2-1.8 GB) beside the deploy's own build (tests/scripts/deploy-queue-gaps.test.ts).
-DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-2400}"
-[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=2400
-# Tight memory alone (critical pressure, dq_busy_mem) waits less, up to WALNUT_DEPLOY_MEM_GAP_SECS
-# (2100, past the 1800 gap) after the same start: with the web/ type check off the Mac a deploy adds
-# far less. Why warn and a full swap hold nothing: dq_busy_mem.
-DQ_MEM_GAP="${WALNUT_DEPLOY_MEM_GAP_SECS:-2100}"
-[[ "$DQ_MEM_GAP" =~ ^[0-9]+$ ]] || DQ_MEM_GAP=2100
+# 720 since 2026-12-23: two minutes past the gap, or past a commit that came after it. The load seldom
+# eased in the longer wait: 4 of the 5 waits before the stop on 12-22 and 12-23 ran to their end.
+DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-720}"
+[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=720
+# Tight memory alone (critical pressure, dq_busy_mem) waits up to WALNUT_DEPLOY_MEM_GAP_SECS (720) after
+# the same start. Why warn and a full swap hold nothing: dq_busy_mem.
+DQ_MEM_GAP="${WALNUT_DEPLOY_MEM_GAP_SECS:-720}"
+[[ "$DQ_MEM_GAP" =~ ^[0-9]+$ ]] || DQ_MEM_GAP=720
 (( DQ_MEM_GAP <= DQ_BUSY_GAP )) || DQ_MEM_GAP=$DQ_BUSY_GAP
 # While a person uses Walnut, at most one restart per DQ_USE_GAP (dq_in_use, dq_urgent, dq_hold_in_use).
 # A copy of this file alone (a test fixture) has none of it: nobody is ever in use there.
@@ -109,7 +114,7 @@ dq_busy_load() {
 
 # Right before production is stopped (dev-prod.sh, after the build and the smoke boot): the stop
 # waits while the Mac's 1-minute load is over WALNUT_DEPLOY_STOP_BUSY_LOAD (3) per CPU, at most
-# WALNUT_DEPLOY_STOP_BUSY_SECS (900) from the start of that wait, and goes once it eases. Lower than
+# WALNUT_DEPLOY_STOP_BUSY_SECS (0: it does not wait) from the start of that wait, and goes once it eases. Lower than
 # the build's line (DQ_BUSY_LOAD, 4): the server warns at 2 per CPU, and 8 of those 9 starts were
 # over 3. Read after the wait for a pause in the input, the last long wait before the stop. The build's own wait for a busy Mac ends when the
 # build starts; the restart came minutes later at whatever load the Mac then had. A new server
@@ -118,12 +123,35 @@ dq_busy_load() {
 # overloaded at server start" (load 34 to 112 on 14 cores), and after the one at 19:33:11Z (load
 # 86) 110 of the user's 143 keys in Chrome took over 50 ms for four minutes. A Deploy-Urgent commit
 # waits for nothing. WALNUT_DEPLOY_STOP_BUSY_POLL_SECS (10) is how often it looks.
-DQ_STOP_BUSY="${WALNUT_DEPLOY_STOP_BUSY_SECS:-900}"
-[[ "$DQ_STOP_BUSY" =~ ^[0-9]+$ ]] && DQ_STOP_BUSY=$(( 10#$DQ_STOP_BUSY )) || DQ_STOP_BUSY=900
+# One cap over every wait between a ready build and the stop: a pause in the input, the Mac's load, a
+# move or a dictation, and the looks repeated after them. dev-prod.sh starts it once the gap since the
+# last restart is over (dq_stop_clock); each wait then lasts at most what is left (dq_stop_left).
+# 2026-12-23: a build was ready at 00:54:54Z and production stopped at 01:32Z, after 18 minutes for a
+# pause, 15 for the load, 1 for a pause again and a dictation that could have held 30 more, each within
+# its own bound. A dictation or a move cut by the restart goes on after it (the recorder keeps the clip
+# and sends it again). A freeze and a sleeping Mac are not under it: a person set one, and the other
+# cannot restart. WALNUT_DEPLOY_STOP_MAX_SECS (180). Guard: tests/scripts/deploy-stop-cap.test.ts.
+DQ_STOP_MAX="${WALNUT_DEPLOY_STOP_MAX_SECS:-180}"
+[[ "$DQ_STOP_MAX" =~ ^[0-9]+$ ]] && DQ_STOP_MAX=$(( 10#$DQ_STOP_MAX )) || DQ_STOP_MAX=180
+DQ_STOP_BY=""
+dq_stop_clock() { DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); }
+# How long a wait with a bound of its own of $1 s may still last: all of it before dq_stop_clock ran.
+dq_stop_left() {
+  local left
+  [[ -n "$DQ_STOP_BY" ]] || { printf '%s' "$1"; return 0; }
+  left=$(( DQ_STOP_BY - $(date +%s) ))
+  (( left > 0 )) || left=0
+  (( left < $1 )) || left=$1
+  printf '%s' "$left"
+}
+
+# Off (0) since 2026-12-23: 4 of its last 5 waits ran to their end, the load no lower (80 before, 157 after).
+DQ_STOP_BUSY="${WALNUT_DEPLOY_STOP_BUSY_SECS:-0}"
+[[ "$DQ_STOP_BUSY" =~ ^[0-9]+$ ]] && DQ_STOP_BUSY=$(( 10#$DQ_STOP_BUSY )) || DQ_STOP_BUSY=0
 DQ_STOP_LOAD="${WALNUT_DEPLOY_STOP_BUSY_LOAD:-3}"
 [[ "$DQ_STOP_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_STOP_LOAD=3
 dq_hold_busy() {
-  local l start now left poll="${WALNUT_DEPLOY_STOP_BUSY_POLL_SECS:-10}"
+  local l start now left max poll="${WALNUT_DEPLOY_STOP_BUSY_POLL_SECS:-10}"
   [[ "$poll" =~ ^[0-9]+$ ]] && (( 10#$poll > 0 )) && poll=$(( 10#$poll )) || poll=10
   DQ_BUSY_HELD=0
   [[ -z "${WALNUT_DEPLOY_URGENT:-}" ]] || return 0
@@ -132,18 +160,20 @@ dq_hold_busy() {
   if dq_rehearsal && [[ -z "${WALNUT_DEPLOY_LOAD_TEST:-}" ]]; then return 0; fi
   l="$(dq_busy_load "$DQ_STOP_LOAD")"
   [[ -n "$l" ]] || return 0
+  max="$(dq_stop_left "$DQ_STOP_BUSY")"
+  if (( max == 0 )); then dq_log "the Mac is busy (load $l), but the restart has waited $(( DQ_STOP_MAX / 60 )) min already: it goes now"; return 0; fi
   start="$(date +%s)"; DQ_BUSY_HELD=1
-  dq_log "the Mac is busy (load $l, over $DQ_STOP_LOAD per CPU): stopping production waits for it to ease, until $(dq_clock "$(( start + DQ_STOP_BUSY ))") at the latest"
-  dq_hold_set "for the Mac's load to ease (load $l, over $DQ_STOP_LOAD per CPU), until $(dq_utc "$(( start + DQ_STOP_BUSY ))") at the latest; a new server started now catches up beside it"
+  dq_log "the Mac is busy (load $l, over $DQ_STOP_LOAD per CPU): stopping production waits for it to ease, until $(dq_clock "$(( start + max ))") at the latest"
+  dq_hold_set "for the Mac's load to ease (load $l, over $DQ_STOP_LOAD per CPU), until $(dq_utc "$(( start + max ))") at the latest; a new server started now catches up beside it"
   while :; do
-    now="$(date +%s)"; left=$(( start + DQ_STOP_BUSY - now ))
+    now="$(date +%s)"; left=$(( start + max - now ))
     (( left > 0 )) || left=1
     sleep "$(( poll < left ? poll : left ))"
     l="$(dq_busy_load "$DQ_STOP_LOAD")"
     if [[ -z "$l" ]]; then dq_log "the Mac's load eased: the deploy goes on"; dq_hold_clear; return 0; fi
     now="$(date +%s)"
-    if (( now - start >= DQ_STOP_BUSY )); then
-      dq_log "the Mac is still busy (load $l) at the end of its ${DQ_STOP_BUSY}s hold: the deploy goes on"
+    if (( now - start >= max )); then
+      dq_log "the Mac is still busy (load $l) at the end of its ${max}s hold: the deploy goes on"
       dq_hold_clear; return 0
     fi
   done
@@ -160,8 +190,8 @@ DQ_WAKE_SETTLE="${WALNUT_DEPLOY_WAKE_SETTLE_SECS:-300}"
 # Bounded per wake, so wakes every few minutes on a closed lid hold nothing once it stays open.
 # The same window follows the end of every other hold of the build (a freeze, Walnut in use, a move,
 # a full disk: held_at in dq_runner), whose time spent no busy budget either.
-DQ_WAKE_BUSY="${WALNUT_DEPLOY_WAKE_BUSY_SECS:-1200}"
-[[ "$DQ_WAKE_BUSY" =~ ^[0-9]+$ ]] || DQ_WAKE_BUSY=1200
+DQ_WAKE_BUSY="${WALNUT_DEPLOY_WAKE_BUSY_SECS:-120}"
+[[ "$DQ_WAKE_BUSY" =~ ^[0-9]+$ ]] || DQ_WAKE_BUSY=120
 (( DQ_WAKE_BUSY <= DQ_BUSY_GAP )) || DQ_WAKE_BUSY=$DQ_BUSY_GAP
 dq_last_wake() {
   local w="${WALNUT_DEPLOY_WAKE_TEST-}"
@@ -269,20 +299,23 @@ dq_moving() {
 # DQ_MOVE_HOLD from the start of this wait, and says which task. WALNUT_DEPLOY_MOVE_POLL_SECS (5)
 # is how often it looks. Portable to bash 3.2.
 dq_hold_moves() {
-  local moving start now poll="${WALNUT_DEPLOY_MOVE_POLL_SECS:-5}"
+  local moving start now max poll="${WALNUT_DEPLOY_MOVE_POLL_SECS:-5}"
   [[ "$poll" =~ ^[0-9]+$ ]] && (( poll > 0 )) || poll=5
   moving="$(dq_moving)"
   [[ -n "$moving" ]] || return 0
+  max="$(dq_stop_left "$DQ_MOVE_HOLD")"
+  if (( max == 0 )); then dq_log "production runs a move ($moving), but the restart has waited $(( DQ_STOP_MAX / 60 )) min already: production stops, and the move runs again after the restart"; return 0; fi
   start="$(date +%s)"
-  dq_log "production runs a move ($moving): stopping it waits for the move to end, until $(dq_clock "$(( start + DQ_MOVE_HOLD ))") at the latest"
-  dq_hold_set "for a move production runs ($moving) to end, until $(dq_utc "$(( start + DQ_MOVE_HOLD ))") at the latest"
+  dq_log "production runs a move ($moving): stopping it waits for the move to end, until $(dq_clock "$(( start + max ))") at the latest"
+  dq_hold_set "for a move production runs ($moving) to end, until $(dq_utc "$(( start + max ))") at the latest"
   while :; do
-    sleep "$poll"
+    now="$(date +%s)"
+    sleep "$(( start + max - now < poll ? (start + max > now ? start + max - now : 1) : poll ))"
     moving="$(dq_moving)"
     if [[ -z "$moving" ]]; then dq_log "the move ended: production stops now"; dq_hold_clear; return 0; fi
     now="$(date +%s)"
-    if (( now - start >= DQ_MOVE_HOLD )); then
-      dq_log "the move ($moving) still runs at the end of its ${DQ_MOVE_HOLD}s hold: production stops, and the move runs again after the restart"
+    if (( now - start >= max )); then
+      dq_log "the move ($moving) still runs at the end of its ${max}s hold: production stops, and the move runs again after the restart"
       dq_hold_clear; return 0
     fi
   done
@@ -789,7 +822,7 @@ dq_runner() {
     # whatever the load (2026-12-10 19:58Z: two hours after the last restart, a deploy built its
     # files at a load of 86 with 379 MB of memory free, during the user's call).
     bfrom=$last
-    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at > bfrom )) && bfrom=$req_at
+    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at - DQ_GAP > bfrom )) && bfrom=$(( req_at - DQ_GAP ))
     # And from the Mac's last wake, at most DQ_BUSY_GAP past the oldest commit (wakes come every
     # few minutes on a closed lid, and must not hold a deploy for good; DQ_WAKE_BUSY below gives each
     # wake its own window too, however old the commit): the bound ran out while it
@@ -856,20 +889,22 @@ dq_runner() {
       elif [[ -z "$urgent" ]]; then dq_log "nobody has used Walnut for $(( DQ_USE_IDLE / 60 )) min: the deploy goes"; fi
       use_go=
     fi
-    # A move production runs now: the deploy waits for it, at most DQ_MOVE_HOLD from now.
+    # A move production runs now: the build waits for it, no longer than the stop would (DQ_STOP_MAX);
+    # the stop looks again (dq_hold_moves).
+    mhold=$(( DQ_MOVE_HOLD < DQ_STOP_MAX ? DQ_MOVE_HOLD : DQ_STOP_MAX ))
     if [[ "$nogap" != "1" ]]; then
       moving="$(dq_moving)"
       if [[ -n "$moving" ]]; then
-        [[ -n "${hold_since:-}" ]] || { hold_since="$now"; dq_log "production runs a move ($moving): the deploy waits for it to end, until $(dq_clock "$(( now + DQ_MOVE_HOLD ))") at the latest"; }
-        if (( now < hold_since + DQ_MOVE_HOLD )); then
-          dq_put "$q/next-at" "$(( hold_since + DQ_MOVE_HOLD ))"; dq_put "$q/moving" "$moving"
+        [[ -n "${hold_since:-}" ]] || { hold_since="$now"; dq_log "production runs a move ($moving): the deploy waits for it to end, until $(dq_clock "$(( now + mhold ))") at the latest"; }
+        if (( now < hold_since + mhold )); then
+          dq_put "$q/next-at" "$(( hold_since + mhold ))"; dq_put "$q/moving" "$moving"
           held_at=$(( now + 5 ))
           sleep 5
           continue
         fi
-        dq_log "the move ($moving) still runs at the end of its ${DQ_MOVE_HOLD}s hold: the deploy goes, and the move runs again after the restart"
+        dq_log "the move ($moving) still runs at the end of its ${mhold}s hold: the deploy goes, and the move runs again after the restart"
       elif [[ -n "${hold_since:-}" ]]; then
-        dq_log "the move ended (or its marker is past the ${DQ_MOVE_HOLD}s hold): the deploy goes"
+        dq_log "the move ended (or its marker is past ${DQ_MOVE_HOLD} s): the deploy goes"
       fi
     fi
     hold_since=; rm -f "$q/moving"

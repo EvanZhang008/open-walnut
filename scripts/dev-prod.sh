@@ -1688,6 +1688,8 @@ fi
 # A build the queue started before its gap ended stops the old server only at the gap's end
 # (dq_hold_gap), so restarts stay a gap apart.
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_gap; fi
+# From here every wait before the stop shares one cap (15 minutes).
+if declare -F dq_stop_clock >/dev/null; then dq_stop_clock; fi
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]]; then dq_hold_moves; fi
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_freeze >/dev/null; then dq_hold_freeze; fi
 

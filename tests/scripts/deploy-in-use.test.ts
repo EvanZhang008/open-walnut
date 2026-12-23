@@ -101,18 +101,18 @@ describe('Walnut in use holds restarts apart', () => {
     expect(urgent('', 'HEAD')).toBe('')
   })
 
-  it('defaults: one restart per hour while in use, each commit waiting 15 minutes to an hour for it, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
+  it('defaults: one restart per 10 minutes, in use or not, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
     const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'deploy-in-use.sh'), 'utf8')
-    expect(src).toMatch(/^DQ_USE_GAP="\$\{WALNUT_DEPLOY_IN_USE_GAP_SECS:-3600\}"$/m)
-    expect(src).toMatch(/\|\| DQ_USE_GAP=3600$/m)
+    expect(src).toMatch(/^DQ_USE_GAP="\$\{WALNUT_DEPLOY_IN_USE_GAP_SECS:-600\}"$/m)
+    expect(src).toMatch(/\|\| DQ_USE_GAP=600$/m)
     expect(src).toMatch(/^DQ_USE_IDLE="\$\{WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600\}"$/m)
     expect(src).toMatch(/\|\| DQ_USE_IDLE=600$/m)
     const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_USE_GAP $DQ_USE_IDLE $DQ_GAP $DQ_USE_FLOOR $DQ_USE_MAX"`], {
       encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir() },
     })
     const [gap, idle, base, floor, max] = out.stdout.trim().split(' ').map(Number)
-    expect([gap, idle, floor, max]).toEqual([3600, 600, 900, 3600])
-    expect(gap).toBeGreaterThan(base)
+    expect([gap, idle, floor, max]).toEqual([600, 600, 0, 600])
+    expect(gap).toBeGreaterThanOrEqual(base)
     // Right after the gap's hold and before the server is stopped, never on a forced deploy.
     const dp = fs.readFileSync(path.join(SCRIPTS, 'dev-prod.sh'), 'utf8')
     // The last wait before the stop: after the gap, the moves, the freeze and the wait for a full wake.
@@ -158,7 +158,7 @@ describe('Walnut in use holds restarts apart', () => {
         const t0 = Date.now()
         const queue = path.join(h, 'queue')
         const child = spawn('bash', ['-c', `source "${LIB}"; ${run}; echo "urgent left: [\${WALNUT_DEPLOY_URGENT-}] held: [\${DQ_QUIET_HELD-}]" >&2`], {
-          env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, TZ: 'UTC', WALNUT_DEPLOY_QUEUE_DIR: queue, WALNUT_DEPLOY_IN_USE_TEST: f, WALNUT_DEPLOY_QUIET_POLL_SECS: '1', ...env },
+          env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, TZ: 'UTC', WALNUT_DEPLOY_QUEUE_DIR: queue, WALNUT_DEPLOY_IN_USE_TEST: f, WALNUT_DEPLOY_QUIET_SECS: '120', WALNUT_DEPLOY_QUIET_POLL_SECS: '1', ...env },
         })
         let err = ''
         child.stderr.on('data', (d: Buffer) => { err += d.toString() })
@@ -241,7 +241,7 @@ describe('Walnut in use holds restarts apart', () => {
         expect(part.secs).toBeGreaterThanOrEqual(2)
         expect(part.secs).toBeLessThan(8)
         const none = await waitQuiet({ WALNUT_DEPLOY_QUIET_MAX_SECS: '10' }, reading('0 web'), undefined, 'DQ_QUIET_WAITED=10; dq_quiet_recheck')
-        expect(none.err).toMatch(/^Someone is using Walnut again \(input in the web console or the Mac app, 0 s ago\), but the restart has waited 10 s for a pause already: it goes now\.$/m)
+        expect(none.err).toMatch(/^Someone is using Walnut again \(input in the web console or the Mac app, 0 s ago\), but the restart has waited as long as it may already: it goes now\.$/m)
         expect(none.secs).toBeLessThan(3)
       })
 
@@ -271,7 +271,7 @@ describe('Walnut in use holds restarts apart', () => {
         const h = home()
         const r = await new Promise<string>((resolve) => {
           const child = spawn('bash', ['-c', `source "${LIB}"; DQ_QUIET_WAITED=57; dq_quiet_recheck & sleep 1.5; cat "$WALNUT_DEPLOY_QUEUE_DIR/holding" >&2; wait`], {
-            env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, TZ: 'UTC', WALNUT_DEPLOY_QUEUE_DIR: path.join(h, 'queue'), WALNUT_DEPLOY_IN_USE_TEST: f, WALNUT_DEPLOY_QUIET_POLL_SECS: '1', WALNUT_DEPLOY_QUIET_MAX_SECS: '60', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '0' },
+            env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: h, TZ: 'UTC', WALNUT_DEPLOY_QUEUE_DIR: path.join(h, 'queue'), WALNUT_DEPLOY_IN_USE_TEST: f, WALNUT_DEPLOY_QUIET_SECS: '120', WALNUT_DEPLOY_QUIET_POLL_SECS: '1', WALNUT_DEPLOY_QUIET_MAX_SECS: '60', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '0' },
           })
           let err = ''
           child.stderr.on('data', (d: Buffer) => { err += d.toString() })
@@ -309,11 +309,11 @@ describe('Walnut in use holds restarts apart', () => {
       })
     })
 
-    it('defaults: a 2 minute pause, 20 minutes at most, a 90 s settle; dev-prod.sh waits for it after the in-use hold and before the stop, never on a forced deploy; the runner passes the urgent trailer', () => {
+    it('defaults: a 15 s pause, 3 minutes at most, a 35 s settle; dev-prod.sh waits for it after the in-use hold and before the stop, never on a forced deploy; the runner passes the urgent trailer', () => {
       const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_QUIET $DQ_QUIET_MAX $DQ_QUIET_SETTLE"`], {
         encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir() },
       })
-      expect(out.stdout.trim()).toBe('120 1200 90')
+      expect(out.stdout.trim()).toBe('15 180 35')
       const dp = fs.readFileSync(path.join(SCRIPTS, 'dev-prod.sh'), 'utf8')
       const q = fs.readFileSync(LIB, 'utf8')
       const useAt = dp.indexOf('then dq_hold_in_use; fi')
