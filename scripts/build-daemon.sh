@@ -363,6 +363,7 @@ SOURCES=(
   src/providers/service-set-net.ts
   src/providers/daemon-serves.ts
   src/lib/account.ts
+  src/lib/account-env.ts
   src/lib/daemon-dir.ts
   src/providers/daemon-service-files.ts
   src/utils/file-lock.ts

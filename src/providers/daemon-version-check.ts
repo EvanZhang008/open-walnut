@@ -489,6 +489,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/daemon-serves.ts',
   // The account lookup daemon-service-cli.ts refuses a faked home with, bundled into its .cjs.
   'src/lib/account.ts',
+  'src/lib/account-env.ts',
   // The runtime dir rule `walnut daemon install` pins (~/.cache/open-walnut for a second user).
   'src/lib/daemon-dir.ts',
   'src/providers/daemon-service-files.ts',
