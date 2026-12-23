@@ -152,6 +152,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-popup.ts#rowOf': { how: 'own', why: 'the pop-up row names the ask its card shows' },
   'src/core/org/threads-model.ts#normalizeThread': { how: 'own', why: 'a mark of an id the card no longer holds is dropped' },
   'src/core/org/thread-requests-ack.ts#boxAnswersDecision': { how: 'own', why: 'a reply of the card answers what the card asks' },
+  'src/core/ask-standing.ts#placeKey': { how: 'other', why: 'a status that asks him, by the decision id its report holds: another decision there later is another place' },
   'src/core/same-ask.ts#answerHolds': { how: 'other', why: 'an answer to a task\'s ask against the decision a fold kept (card-decision.ts threadDecisionsOf gives only certain ids)' },
   'src/core/approvals/led-mirrors.ts#readLedAskState': { how: 'other', why: 'an approval\'s journal row' },
 };
