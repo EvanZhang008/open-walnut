@@ -13,5 +13,5 @@
 /* The task it is from, at the row's end: the one control that leaves for that task. */
 .chat-thread-card .chat-thread-ref-from { margin-left: auto; min-width: 0; font-size: var(--font-size-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
 /* A click on its id marks it a moment, as a list's card is marked (org-threads.css .org-thread.is-focused). */
-.chat-thread-ref[data-focused="true"] > * > .org-thread-list > .org-thread { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow 0.3s ease; }
+.chat-thread-ref[data-focused="true"] > * > .org-thread-list > .org-thread { box-shadow: 0 0 0 2px var(--accent); }
 .chat-thread-refs-more { justify-self: start; font-size: var(--font-size-xs); }
