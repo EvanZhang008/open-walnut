@@ -31,7 +31,8 @@ export const oneMessage = (a: { text: string; at: string }, b: { text: string; a
 /** A thread as its opening write left it, holding one message. Pure. */
 export function oneBody(t: OrgThread): OrgThread {
   const post = t.opener;
-  if (!post) return t;
+  // His own first post says nothing to him: it keeps his words, and the answer beside it is his to read.
+  if (!post || post.by === 'human') return t;
   const given = descriptionOf(t)?.trim();
   const body = given || post.text.trim();
   const next: OrgThread = { ...t };
@@ -41,7 +42,7 @@ export function oneBody(t: OrgThread): OrgThread {
     if (rest) next.description = [t.description?.trim(), rest].filter(Boolean).join('\n\n');
   }
   // A question's words are where its card reads them, the summary.
-  if (!given && t.state === 'needs' && post.by !== 'human') {
+  if (!given && t.state === 'needs') {
     next.reply = clipTo(body, THREAD_REPLY_MAX);
     if (next.reply !== body) { next.replyWhole = body; next.replyKey = replyKeyOf(next.reply); }
     next.replyAt = post.at;

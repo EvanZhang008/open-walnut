@@ -15,7 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
-import { cardView, sharedAnswers, unreactedAnswers } from '../../../src/core/org/thread-view.js'
+import { cardView, sharedAnswers, shownToHim, summaryUnread, unreactedAnswers } from '../../../src/core/org/thread-view.js'
 import { boxesOfCard } from '../../../src/core/org/thread-card-boxes.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 import { descriptionOf } from '../../../src/core/org/thread-reply-view.js'
@@ -80,6 +80,12 @@ describe('a thread as it opens holds one message', () => {
     const read = await now(t.id)
     expect(unreactedAnswers(read)).toBe(0)
     expect((read.opener as { replies?: Array<{ acted?: { how: string } }> }).replies!.map((r) => !!r.acted)).toEqual([true])
+  })
+  it('his own first post keeps his words, and the answer beside it is his to read', async () => {
+    const { id } = await store.openNodeThread(NODE, { title: 'Beans', text: 'How do the beans do?', from: 'node', state: 'answered', reply: DONE }, 'human')
+    const t = await now(id)
+    expect([t.opener!.text, t.reply, t.description]).toEqual(['How do the beans do?', DONE, undefined])
+    expect([summaryUnread(t), shownToHim(t)]).toEqual([true, true])
   })
   it('a text alone stays the one message', async () => {
     const t = await open({ state: 'answered' })
