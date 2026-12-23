@@ -64,7 +64,7 @@ with `--collect`, then `make-speech.sh`, then the run again.
 | `n-keys` | keys typed near the microphone (control) |
 | `n-cough` | a cough near the microphone (control): the answer may pause, and must read on |
 | `b-stop6`, `b-stopslow6` | a lone "Stop.", quick or slow, 6 s into the answer; needs `--stt` |
-| `d-stop`, `d-stopslow` | the same with headphones, 3 s into the answer; needs `--muted` and `--stt` |
+| `d-stop`, `d-stopslow` | the same with headphones, 3 s into the answer; needs `--muted`, `--bed` and `--stt` (without the bed the loop device gives exact zeros, and the listener waits for a microphone that has begun) |
 | `d-near`, `d-mid`, `d-far` | a sentence with headphones at three levels; needs `--muted`, not in the record |
 | `r-room-sentence-near`, `-1m`, `-3m` | the sentence as a made-up room gives it from that distance |
 | `r-room-stop-*`, `r-room-stopslow-*` | a lone "Stop." the same way; not in the record |

@@ -246,6 +246,32 @@
       "heard": 0,
       "date": "2026-12-23",
       "commit": "0bcd41960"
+    },
+    {
+      "what": "a quick lone \"Stop.\", 3 s into the answer (voice_answer_dip on, voice_stop_word on, headphones, room noise under it)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 3,
+      "heard": 3,
+      "date": "2026-12-23",
+      "commit": "4c1115eab"
+    },
+    {
+      "what": "a slow lone \"Stop.\", 3 s into the answer (voice_answer_dip on, voice_stop_word on, headphones, room noise under it)",
+      "how": "real-page-sound-card",
+      "covers": [
+        "echo-subtract",
+        "stop-word"
+      ],
+      "said": true,
+      "takes": 3,
+      "heard": 3,
+      "date": "2026-12-23",
+      "commit": "4c1115eab"
     }
   ],
   "notTested": [
@@ -254,7 +280,8 @@
     "the talk-over rules (voice-activity.ts, answer-duck.ts): they hear the browser's echo-cancelled microphone, which this simulation does not make",
     "a real room, a real speaker and a real voice (the loop device joins the page's speaker to its microphone with no room between)",
     "a voice further than about a metre with the speaker on",
-    "the first answer after the page opens in a new browser: in 3 of 3 such takes on 2026-12-23 at commit 0bcd41960 it paused twice with nobody talking and read on to its end, with the stop word on or off; the cause is not known",
-    "a lone \"Stop.\" with headphones on (the speaker muted), and one said further than about a metre"
+    "the first answer after a browser starts: in 4 of 6 such takes on 2026-12-23 (commits 0bcd41960 to d1eb2189c) the browser stopped cancelling the answer 3 to 8 s into it, and the answer paused twice with nobody talking and read on to its end, with the stop word on or off; in 10 such takes before and in every later answer it did not; the cause is not known",
+    "a lone \"Stop.\" from further away, as a made-up room gives it over the speaker: from a metre heard in 3 of 6 takes, from three metres in 0 of 3, on 2026-12-23 at commit 4c1115eab (the tool has no form for these in the record)",
+    "a microphone that gives exact zeros while nobody talks (a noise gate): the stop word's listener waits for sound from it and may miss a first lone \"Stop.\" with headphones; seen on the silent loop device, which is why the headphones takes have the room's noise under them"
   ]
 }

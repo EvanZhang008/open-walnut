@@ -615,9 +615,16 @@ async function takeOne(mic, set, sc, rep) {
     answerSince = since
     const left = () => run.logs.filter((l) => l.t >= since && l.text.startsWith('[voice] speaking ->'))
     const eventOf = (l) => l.data?.event ?? null
+    /** The page said it heard a stop word in this take, and the held answer did not go on after it. */
+    const stopInHold = () => {
+      const stop = run.logs.find((l) => l.t >= since && /a stop word was heard/.test(l.text))
+      return !!stop && left().some((l) => eventOf(l) === 'barge-in' && l.t <= stop.t) && !run.logs.some((l) => l.t > stop.t && /^\[voice\] (transcribing|listening) -> speaking/.test(l.text))
+    }
     const over = async () => {
       await logsReady()
       if (left().some((l) => eventOf(l) !== 'barge-in')) return true
+      // A stop word read while a sound holds the answer lets that answer go and leaves the page listening: no phase is left.
+      if (stopInHold()) return true
       const seen = await phases()
       const i = seen.findIndex((p) => p.phase === 'speaking' && p.t >= since - 1500)
       return i >= 0 && seen.slice(i + 1).some((p) => p.phase === 'waiting' || p.phase === 'paused')
@@ -640,10 +647,10 @@ async function takeOne(mic, set, sc, rep) {
     const readToEnd = lefts.some((l) => eventOf(l) === 'speech-done')
     const end = await phaseNow()
     const spokeMs = after ? after.t - (answerAt ?? speakingAt) : null
-    const more = { event, echo, to: after?.phase ?? null, spokeMs, holds, resumes, sent, readToEnd, endPhase: end, lastEvent: lefts.length ? eventOf(lefts.at(-1)) : null,
+    const more = { event, echo, to: after?.phase ?? null, spokeMs, holds, resumes, sent, readToEnd, endPhase: end, lastEvent: lefts.length ? eventOf(lefts.at(-1)) : null, stopInHold: stopInHold(),
       voiceOnsetAtMs: voiceRec === null || answerAt === null ? null : voiceRec.t + ONSET_MS - answerAt }
     if (!settled) return await save('not over after 90 s', more)
-    const then = holds === 0 ? '' : sent > 0 ? ', words sent' : readToEnd ? `, then read on to its end (${resumes} resume${resumes === 1 ? '' : 's'})` : `, then ${end}`
+    const then = holds === 0 ? '' : more.stopInHold ? ', then a stop word let the held answer go' : sent > 0 ? ', words sent' : readToEnd ? `, then read on to its end (${resumes} resume${resumes === 1 ? '' : 's'})` : `, then ${end}`
     if (sc.voice === 'none') return await save(event === 'speech-done' ? 'read to its end' : `stopped itself (${event})${then}`, more)
     const onset = voiceRec === null ? null : voiceRec.t + ONSET_MS
     const heardAfterMs = onset === null || !after ? null : after.t - onset
@@ -671,6 +678,9 @@ for (const id of wanted) {
   const sc = SCENARIOS.find((s) => s.id === id)
   if (!sc) throw new Error(`there is no scenario ${id}`)
   if (sc.leak === 0 && !MUTED) throw new Error(`scenario ${id} is the answer not reaching the mic: it needs --muted`)
+  // With headphones the loop device is digitally silent between sounds, which no microphone is: the stop
+  // word's listener takes a mic of exact zeros for one that has not begun, and never starts. The room's bed makes it a mic.
+  if (sc.leak === 0 && sc.phrase?.startsWith('stop') && !BED) throw new Error(`scenario ${id} is a lone stop with headphones: it needs --bed as well (a silent loop device is not a microphone)`)
 }
 const maxReps = Math.max(...takes.values())
 /** Extra takes spent per scenario and setting on takes the canceller (or the setup) spoiled: two at most. */

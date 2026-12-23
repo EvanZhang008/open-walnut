@@ -26,7 +26,8 @@ function heard(kind, r) {
   // A stop before the voice had sounded is not the voice being heard.
   const tooEarly = typeof r.heardAfterMs === 'number' && r.heardAfterMs < 0
   if (kind === 'talk') return !tooEarly && r.event === 'barge-in' && r.sent > 0
-  if (kind === 'stop') return !tooEarly && r.cuts > 0 && r.lastEvent === 'stop-word'
+  // The stop word cut the answer while it was read, or let it go while a sound held it (headphones: the talk-over rule hears the word first).
+  if (kind === 'stop') return !tooEarly && r.cuts > 0 && (r.lastEvent === 'stop-word' || r.stopInHold === true)
   // A pause that reads on is no stop. An answer that never got to its end is one, cut or left hanging.
   return !r.readToEnd
 }
