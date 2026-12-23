@@ -209,11 +209,11 @@ extension DemoServer {
 
     /// The draft picks a picker alias ("sonnet"); a real launch runs it as a
     /// catalog model, so the session reports that row. Kept as the alias, the
-    /// model sheet showed an unlisted, greyed "sonnet" row above "Sonnet 5.5".
+    /// model sheet showed an unlisted, greyed "sonnet" row above "Sonnet 5.6".
     static func launchModel(_ picked: String?) -> String {
         switch picked ?? "" {
         case "", "default", "opus": return DemoFixtures.mainModel
-        case "sonnet": return "claude-sonnet-5-5"
+        case "sonnet": return "claude-sonnet-5-6"
         case "haiku": return DemoFixtures.fastModel
         case let id: return id
         }

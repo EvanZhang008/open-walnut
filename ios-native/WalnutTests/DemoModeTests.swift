@@ -85,7 +85,7 @@ final class DemoModeTests: XCTestCase {
         _ = try await api.chatStats()
         _ = try await api.chatEngine()
         _ = try await api.chatEngineSession()
-        _ = try await api.setChatModel(model: "claude-sonnet-5-5")
+        _ = try await api.setChatModel(model: "claude-sonnet-5-6")
         _ = try await api.asks()
         try await api.deleteConversation(id: newID)
 
@@ -143,7 +143,7 @@ final class DemoModeTests: XCTestCase {
         _ = try await api.sessionTranscriptPage(id: "s-crash", before: oldest, since: nil, visible: 50)
         _ = try await api.sessionTranscriptPage(id: "s-crash", before: nil, since: page.messages.last?.timestamp, visible: 0)
         _ = try await api.sessionModelOptions(id: "s-crash")
-        _ = try await api.setSessionModel(id: "s-crash", model: "claude-sonnet-5-5")
+        _ = try await api.setSessionModel(id: "s-crash", model: "claude-sonnet-5-6")
         _ = try await api.setSessionEffort(id: "s-crash", effort: "high")
         _ = try await api.sessionControls(id: "s-crash")
         _ = try await api.applySessionControl(id: "s-crash", controlId: "mode", value: "plan")
