@@ -320,8 +320,11 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
   // Said shorter or folded into a broader line is no loss: only what is gone in meaning counts (one call for both).
   const weigh = [...dropped, ...stillGone];
+  // Against the file as it is: keptTexts holds the lines whose limit left too, and a sentence of one would read as said
+  // there by the line that is gone (review).
+  const fileNow = [...texts, ...orgLines];
   const gone = new Set(weigh.length && deps.callModel
-    ? (await askedOnce(node.id, 'gone', [weigh, keptTexts], nowMs, () => lostInMeaning(weigh, keptTexts, deps.callModel, node.id))).value : weigh);
+    ? (await askedOnce(node.id, 'gone', [weigh, fileNow], nowMs, () => lostInMeaning(weigh, fileNow, deps.callModel, node.id))).value : weigh);
   // A line he wrote goes back whole when a rule of it is gone, whatever it says (review of the 2026-12-23 change: only
   // his lines with a limit or a quote did); one put back before and dropped again is kept beside the file.
   // Quote marks in it change nothing: a label he quoted is no one else's words (review of that change's fix).

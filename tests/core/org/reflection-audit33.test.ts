@@ -456,11 +456,12 @@ describe('a guidance its lead tidied', () => {
   })
 })
 
-/** Every sentence asked about is gone; a limit is said by line 1 when `keptWords` are in it. */
+/** A sentence is gone when no line of NEW FILE holds it; a limit is said by line 1 when `keptWords` are in it. */
 const rewriteModel = (log: string[] = [], keptWords = '') => async (system: string, user: string) => {
   log.push(system === LIMIT_KEPT_SYSTEM ? 'limits' : 'meaning')
   if (system === LIMIT_KEPT_SYSTEM) return keptWords ? JSON.stringify({ kept: [{ line: 1, words: keptWords }] }) : '{"kept":[0]}'
-  return JSON.stringify({ lost: user.split('NEW FILE')[0]!.split('\n').filter((l) => /^\d+\. /.test(l)).map((_, i) => i + 1) })
+  const [asked, file] = user.split('NEW FILE') as [string, string]
+  return JSON.stringify({ lost: asked.split('\n').flatMap((l) => { const m = /^(\d+)\. (.*)$/.exec(l); return m && !normalizeForQuote(file).includes(normalizeForQuote(m[2]!)) ? [Number(m[1])] : [] }) })
 }
 
 describe('a rewrite never takes a line without a trace', () => {
@@ -506,6 +507,17 @@ describe('a rewrite never takes a line without a trace', () => {
     const { more } = await rewrite([{ text: b, from: 'x', date: '2026-12-01' }, KEPT])
     expect(more).toContain(a)
     expect(more).toContain(b)
+  })
+
+  it('a line typed into guidance-more.md by hand changes nothing, pass after pass', async () => {
+    const a = 'Paint the pier green before the harvest review.'
+    await rewrite([{ text: a, from: 'x', date: '2026-12-01' }, KEPT])
+    const file = waitingFileOf(node.id)
+    await fs.appendFile(file, '- Ask the dock team before a lantern swap.\n')
+    const passes: string[] = []
+    for (let i = 0; i < 4; i++) { await writeWaitingFile(node, node.title, {}, NOW + (2 + i) * 60_000); passes.push(await fs.readFile(file, 'utf-8')) }
+    expect(new Set(passes).size).toBe(1)
+    expect((await readReflectionState(node.id, NOW)).setAside?.map((x) => x.text.replace(/\.$/, ''))).toEqual([a.replace(/\.$/, '')])
   })
 
   it.each([
@@ -554,6 +566,25 @@ describe('a moment that could not be judged is judged later or named', () => {
     expect(await dayText(node)).toContain('the session of 1 could not be read')
     const on = deps(node, angry)
     expect((await reflectForNode(node, node.title, all, on.d)).findings[0]?.verdict.verdict).toBe('bad_decision')
+  })
+
+  it('waits for its session from the first failed read, not from when it first waited for a call', async () => {
+    await settle(node, 0, NOW, 10)
+    await updateReflectionState(node.id, (s) => { s.leftAt = { 'msg:w-1:m1': new Date(NOW - UNREAD_WAIT_MAX_MS - HOUR).toISOString() } }, NOW)
+    await reflectForNode(node, node.title, all, deps(node, angry, { readTranscript: async () => { throw new Error('host offline') } }).d)
+    expect((await readReflectionState(node.id, NOW)).seen['msg:w-1:m1']).toBeUndefined()
+    expect(await dayText(node)).not.toContain('Not judged: the session')
+  })
+
+  it('an empty window of one moment holds back no other of its session', async () => {
+    await settle(node, 0)
+    const two: Msg[] = [{ id: 'm1', at: iso(200), text: 'this is stupid' }, { id: 'm2', at: iso(30), text: 'this is so dumb' }]
+    const { d, judged } = deps(node, two)
+    const read = d.readTranscript
+    d.readTranscript = async (id, o) => (o.before && Date.parse(o.before) > NOW - HOUR ? [] : read(id, o))
+    await reflectForNode(node, node.title, all, d)
+    expect(judged()).toHaveLength(1)
+    expect(Object.keys((await readReflectionState(node.id, NOW)).leftAt ?? {})).toEqual(['msg:w-1:m2'])
   })
 
   it('one whose session stays unreadable is named in the end', async () => {

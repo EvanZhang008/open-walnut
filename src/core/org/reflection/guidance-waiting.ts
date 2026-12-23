@@ -116,7 +116,8 @@ export async function writeWaitingFile(node: Task, nodeName: string, deps: { che
   // pass, not only when the list is empty: what a rewrite dropped since has filled it again (review of the 2026-12-23
   // change). A line that left for good is in guidance.md, the ORG rules or userRemoved, and goes again just below.
   const keys = new Set(aside.map((x) => normalizeForQuote(x.text)));
-  const onFile = had ? parseAside(had).filter((x) => !keys.has(normalizeForQuote(x.text))) : [];
+  // Only a line Walnut wrote there (its day read back): one typed in by hand came back longer at every pass (review).
+  const onFile = had ? parseAside(had).filter((x) => /^\d{4}-\d\d-\d\d/.test(x.at) && !keys.has(normalizeForQuote(x.text))) : [];
   if (onFile.length) {
     aside = await updateReflectionState(node.id, (s) => {
       const now = new Set((s.setAside ?? []).map((x) => normalizeForQuote(x.text)));

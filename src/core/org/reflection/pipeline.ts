@@ -122,10 +122,11 @@ const cardWordsKey = (c: Candidate): string => crypto.createHash('sha256').updat
 const LATER_MAIL = 3;
 
 /** What the judge reads for one candidate: its turns (a thread's own, or the session's), the ask and his recent messages. */
-export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'rulesText' | 'replyLanguage'>, guidance: readonly string[], onUnread?: () => void): Promise<JudgeInput> {
+export async function judgeInputOf(node: Task, c: Candidate, deps: Pick<ReflectDeps, 'readTranscript' | 'rulesText' | 'replyLanguage'>, guidance: readonly string[], onUnread?: (how: 'failed' | 'empty') => void): Promise<JudgeInput> {
   // A session that cannot be read, or answers nothing at all, is not one with nothing to judge: he wrote in it.
-  const around = c.context || !c.sessionId ? [] : await turnsAround(c.sessionId, c.from, c.to, deps.readTranscript, { turnsBefore: TURNS_BEFORE[c.signal] }).catch(() => [] as TurnText[]);
-  if (!c.context && c.sessionId && !around.length) onUnread?.();
+  let how: 'failed' | 'empty' = 'empty';
+  const around = c.context || !c.sessionId ? [] : await turnsAround(c.sessionId, c.from, c.to, deps.readTranscript, { turnsBefore: TURNS_BEFORE[c.signal] }).catch(() => { how = 'failed'; return [] as TurnText[]; });
+  if (!c.context && c.sessionId && !around.length) onUnread?.(how);
   const turns: TurnText[] = c.context ?? splitCardAnswers(around);
   const cardAsks = c.messages.map((m) => parseCardAnswer(m.text)?.ask).filter((a): a is string => !!a);
   // What the session did since the window ends (2026-11-24 audit: judged 6 to 18 hours late, a third of
@@ -211,10 +212,10 @@ export async function verdictOf(
   onInput?: (input: JudgeInput) => void,
 ): Promise<Verdict> {
   if (c.signal === 'wrong_language') return { verdict: 'bad_decision', finding: languageFinding(c, await deps.replyLanguage(), guidance) };
-  let unread = false;
-  const input = await judgeInputOf(node, c, deps, guidance, () => { unread = true; });
+  let unread: 'failed' | 'empty' | undefined;
+  const input = await judgeInputOf(node, c, deps, guidance, (how) => { unread = how; });
   onInput?.(input);
-  if (!input.sessionText) return { verdict: 'unverified', why: unread ? 'its session could not be read' : 'no session turn to read', ...(unread ? { unread: true as const } : {}) };
+  if (!input.sessionText) return { verdict: 'unverified', why: unread ? 'its session could not be read' : 'no session turn to read', ...(unread ? { unread } : {}) };
   return judge(input, deps.callModel, node.id);
 }
 
@@ -633,7 +634,8 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
       : unread ? await releaseClaim(node.id, c.key, now, { unread: true })
       : refused ? await releaseClaim(node.id, c.key, now, { max: REFUSED_TRIES_MAX })
       : stepFailed ? await releaseClaim(node.id, c.key, now) : false;
-    if (unread) unreadSessions.add(c.sessionId);
+    // One empty window holds back its own moment only; a read that failed, every other of that session this pass.
+    if (out.verdict.verdict === 'unverified' && out.verdict.unread === 'failed') unreadSessions.add(c.sessionId);
     if (unread && back) unreadN++;
     if ((refused || unread || stepFailed) && back) left.push(c);
     const gaveUp = (failed || unread || refused || stepFailed) && !back;
@@ -652,6 +654,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
         s.seen[k] = { at: new Date(now).toISOString(), verdict: out.verdict.verdict };
         if (s.leftAt?.[k]) delete s.leftAt[k];
       }
+      if (s.unreadSince?.[c.key]) delete s.unreadSince[c.key];
       if (s.judgeTries?.[c.key] !== undefined) delete s.judgeTries[c.key];
       if (s.judgedFindings?.[c.key]) delete s.judgedFindings[c.key];
     }, now);

@@ -103,6 +103,8 @@ export interface ReflectionState {
   readTo?: string;
   /** The model's last answers on what a rewrite dropped (guidance-lost.ts askedOnce), by question: the same one is not asked every pass. */
   lostAsks?: Record<string, { key: string; at: string; value: unknown }>;
+  /** When each moment's session first could not be read (by key), until it can be: UNREAD_WAIT_MAX_MS counts from here. */
+  unreadSince?: Record<string, string>;
   /** When a judge call last failed: the node judges nothing for JUDGE_PAUSE_MS after it. */
   judgeFailedAt?: string;
   /** The guidance as the reflection last saw it, its own writes applied (guidance-lost.ts): what else leaves it is named to the node. */
@@ -289,7 +291,8 @@ export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now
     if (opts.failed) s.judgeFailedAt = new Date(nowMs).toISOString();
     if (opts.unread) {
       s.day.calls = Math.max(0, s.day.calls - 1);
-      if (nowMs - Date.parse(s.leftAt?.[key] ?? '') > UNREAD_WAIT_MAX_MS) return false;
+      const since = ((s.unreadSince ??= {})[key] ??= new Date(nowMs).toISOString());
+      if (nowMs - Date.parse(since) > UNREAD_WAIT_MAX_MS) { delete s.unreadSince[key]; return false; }
       delete s.seen[key];
       (s.leftAt ??= {})[key] ??= new Date(nowMs).toISOString();
       return true;
@@ -386,6 +389,8 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(r.judgeTries && typeof r.judgeTries === 'object' ? { judgeTries: Object.fromEntries(Object.entries(r.judgeTries as Record<string, unknown>)
       .filter((e): e is [string, number] => Number.isInteger(e[1])).slice(-BUDGET_LEFT_KEPT)) } : {}),
     ...(typeof r.judgeFailedAt === 'string' ? { judgeFailedAt: r.judgeFailedAt } : {}),
+    ...(r.unreadSince && typeof r.unreadSince === 'object' ? { unreadSince: Object.fromEntries(Object.entries(r.unreadSince as Record<string, unknown>)
+      .filter((e): e is [string, string] => typeof e[1] === 'string' && nowMs - Date.parse(e[1]) < SEEN_KEEP_MS).slice(-LEFT_KEPT)) } : {}),
     ...(typeof r.readTo === 'string' && Number.isFinite(Date.parse(r.readTo)) ? { readTo: r.readTo } : {}),
     ...(r.lostAsks && typeof r.lostAsks === 'object' ? { lostAsks: Object.fromEntries(Object.entries(r.lostAsks as Record<string, unknown>)
       .filter(([, v]) => !!v && typeof (v as { key?: unknown }).key === 'string' && typeof (v as { at?: unknown }).at === 'string' && Array.isArray((v as { value?: unknown }).value))) as ReflectionState['lostAsks'] } : {}),
