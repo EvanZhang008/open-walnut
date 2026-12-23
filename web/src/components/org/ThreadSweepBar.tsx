@@ -31,7 +31,7 @@ import { log } from '@/utils/log';
 import { ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
 import { SWEEP_OLDER_KEY, SWEEP_RUN_KEY } from './thread-sweep-frame';
-import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, countKeyName, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
+import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, ackOlderKey, countKeyName, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
 import { failureWords, undoGone } from './thread-write-failure';
 import { useThreadSweepLineLeft } from './useThreadSweepLineLeft';
 import type { ThreadSweep } from './useThreadSweep';
@@ -179,11 +179,21 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
     fetchSweepOlder(node)
       .then((r) => { if (live) setCounts({ node: r.node, all: r.all }); })
       .catch((err: unknown) => log.warn('threads', 'the count of older cards could not be read', { taskId: node, error: err instanceof Error ? err.message : String(err) }));
-    // The first choice takes the focus: the keyboard is in the choice, Escape hands it back to the line.
-    menuRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
     return () => { live = false; };
   }, [open, node]);
   const label = ackBeforeLabel(day);
+  // One scope alone is no choice: the popover is a confirm, what the press reads in a line and the
+  // act as the primary key beside Cancel (2026-12-23: drawn as a single row it read as a description,
+  // and Cancel was the only thing that looked like a key). Two scopes stay the rows of a menu.
+  const scopes = olderScopes(counts?.node ?? older, counts?.all ?? null);
+  const only = scopes.length === 1 ? scopes[0]! : null;
+  const confirm = !!only;
+  // The first choice takes the focus (the confirm's primary key): the keyboard is in the choice, Escape
+  // hands it back to the line. Again when the server's numbers turn the rows into the confirm or back,
+  // which takes the key that had it away.
+  useEffect(() => {
+    if (open) menuRef.current?.querySelector<HTMLButtonElement>('button[data-scope]')?.focus({ preventScroll: true });
+  }, [open, confirm]);
   const press = async (scope: 'node' | 'all') => {
     if (busy) return;
     setBusy(true);
@@ -206,19 +216,30 @@ function OlderLine({ node, older, day, onPress, onDone }: { node: string; older:
       {open && createPortal(
         <div ref={menuRef} className={`org-answer-menu thread-sweep-scope wn-overlay${phone ? ' is-phone-layer' : ''}`} role="dialog" aria-label={label} data-testid="thread-sweep-scope" style={menuPlacementStyle(placement)} onPointerDown={(e) => e.stopPropagation()}>
           <div className="thread-sweep-scope-label">{label}</div>
-          {/* The rows are the family's menu rows (a quiet full-width key with role=menuitem: lit where the keyboard or the pointer is, buttons.css).
-              A row whose press is on its way stays a row (never `disabled`: that would drop the keyboard's focus out of the choice); a second press does nothing. */}
-          <div className="thread-sweep-scope-rows" role="menu" aria-label={label} onKeyDown={rowKeys}>
-            {olderScopes(counts?.node ?? older, counts?.all ?? null).map((s) => (
-              <button key={s.scope} type="button" role="menuitem" className="btn btn-block btn-ghost thread-sweep-scope-row" data-testid="thread-sweep-scope-row" data-scope={s.scope} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void press(s.scope)}>
-                <span className="thread-sweep-scope-what">{s.what}</span>
-                <span className="thread-sweep-scope-why">{s.note}</span>
-              </button>
-            ))}
-          </div>
+          {only ? (
+            <p className="thread-sweep-scope-one" data-testid="thread-sweep-scope-one">
+              <span className="thread-sweep-scope-what">{only.what}</span>
+              <span className="thread-sweep-scope-why">{only.note}</span>
+            </p>
+          ) : (
+            // The rows are the family's menu rows (a quiet full-width key with role=menuitem: lit where the keyboard or the pointer is, buttons.css).
+            // A row whose press is on its way stays a row (never `disabled`: that would drop the keyboard's focus out of the choice); a second press does nothing.
+            <div className="thread-sweep-scope-rows" role="menu" aria-label={label} onKeyDown={rowKeys}>
+              {scopes.map((s) => (
+                <button key={s.scope} type="button" role="menuitem" className="btn btn-block btn-ghost thread-sweep-scope-row" data-testid="thread-sweep-scope-row" data-scope={s.scope} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void press(s.scope)}>
+                  <span className="thread-sweep-scope-what">{s.what}</span>
+                  <span className="thread-sweep-scope-why">{s.note}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {failure && <SweepFailure why={failure} testId="thread-sweep-scope-failure" className="thread-sweep-scope-failure" />}
           <p className="thread-sweep-scope-said">{OLDER_SCOPE_NOTE}</p>
-          <div className="thread-sweep-scope-acts"><button type="button" className="btn btn-sm" data-testid="thread-sweep-scope-cancel" onClick={shut}>Cancel</button></div>
+          <div className="thread-sweep-scope-acts">
+            <button type="button" className="btn btn-sm" data-testid="thread-sweep-scope-cancel" onClick={shut}>Cancel</button>
+            {/* The confirm's key is the family's primary; while its press is on its way it stays a key (never `disabled`, as the rows). */}
+            {only && <button type="button" className="btn btn-sm btn-primary" data-testid="thread-sweep-scope-confirm" data-scope={only.scope} aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void press(only.scope)}>{ackOlderKey(counts?.node ?? older)}</button>}
+          </div>
         </div>,
         document.body,
       )}

@@ -567,7 +567,7 @@ test('every other line of the row is one line whatever it says: the narrowest ra
   const UNDO = '**/api/v1/org/threads-sweep/undo'
   // The batch with its Undo: he acknowledges this view's older cards.
   await rail.getByTestId('thread-sweep-older-ack').click()
-  await page.locator('[data-testid="thread-sweep-scope-row"][data-scope="node"]').click()
+  await page.locator('[data-testid="thread-sweep-scope"] [data-scope="node"]').click()
   await expect(rail.getByTestId('thread-sweep-older-done')).toBeVisible({ timeout: 30_000 })
   await expect(rail.getByTestId('thread-sweep-undo')).toBeVisible()
   await atRest(page)

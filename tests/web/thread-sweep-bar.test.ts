@@ -368,6 +368,34 @@ describe('the line of the older cards: its choice, and its Undo', () => {
     expect(list.querySelector('[data-testid="thread-sweep-undone"]')!.getAttribute('role')).toBe('status')
   })
 
+  // 2026-12-23: one scope drawn as a single menu row read as a description, and Cancel was the only
+  // thing in the choice that looked like a key.
+  it('with one scope the choice is a confirm: what it reads in words, and the act as the family\'s primary key beside Cancel; with two it keeps the rows', async () => {
+    olderCount.mockResolvedValue({ since: SINCE, node: 3, all: 3 })
+    ackOlder.mockResolvedValue({ batch: 'sb-3', cards: 3, answers: 3 })
+    const list = await draw({ working: [old('w1'), old('w2'), old('w3')] })
+    await click(list.querySelector('[data-testid="thread-sweep-older-ack"]'))
+    const scope = inPage('thread-sweep-scope')!
+    expect(scope.querySelector('[role="menu"], [role="menuitem"], [data-testid="thread-sweep-scope-row"]'), 'no row of options for one option').toBeNull()
+    expect(scope.querySelector('[data-testid="thread-sweep-scope-one"]')!.textContent).toBe('The 3 older cards in this viewMarks them seen. Decisions stay yours to decide.')
+    const keys = [...scope.querySelectorAll('.thread-sweep-scope-acts > button')]
+    expect(keys.map((k) => [k.getAttribute('data-testid'), k.textContent, k.className])).toEqual([
+      ['thread-sweep-scope-cancel', 'Cancel', 'btn btn-sm'],
+      ['thread-sweep-scope-confirm', 'Acknowledge 3', 'btn btn-sm btn-primary'],
+    ])
+    await click(keys[1])
+    expect(ackOlder).toHaveBeenCalledTimes(1)
+    expect(text(list, 'thread-sweep-older-done')).toContain('3 older cards')
+    await click(list.querySelector('[data-testid="thread-sweep-undo"]'))
+    // Cards in other views too: a real choice, drawn as the rows of a menu, and Cancel alone under them.
+    olderCount.mockResolvedValue({ since: SINCE, node: 3, all: 7 })
+    await click(list.querySelector('[data-testid="thread-sweep-older-ack"]'))
+    const two = inPage('thread-sweep-scope')!
+    expect([...two.querySelectorAll('[role="menu"] > [role="menuitem"]')].map((r) => r.getAttribute('data-scope'))).toEqual(['node', 'all'])
+    expect(two.querySelector('[data-testid="thread-sweep-scope-one"]')).toBeNull()
+    expect([...two.querySelectorAll('.thread-sweep-scope-acts > button')].map((k) => k.textContent)).toEqual(['Cancel'])
+  })
+
   it('an Undo that reopened none and brought every card back says nothing more; one that could not bring a card back keeps its words', async () => {
     olderCount.mockResolvedValue({ since: SINCE, node: 2, all: 2 })
     ackOlder.mockResolvedValue({ batch: 'sb-2', cards: 2, answers: 2 })

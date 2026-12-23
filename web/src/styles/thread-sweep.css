@@ -66,7 +66,8 @@
 
 /* Which cards "Acknowledge all before" reads: two rows of a menu (the family's quiet full-width key
    with role=menuitem: lit where the keyboard or the pointer is, the whole width to press), each what
-   it reads above what that means. */
+   it reads above what that means. With one scope alone it is a confirm: the same two lines as plain
+   words, and the act as the family's primary key beside Cancel. */
 .org-answer-menu.thread-sweep-scope { width: min(340px, calc(100vw - 16px)); gap: 4px; }
 .thread-sweep-scope-label { font-weight: 600; color: var(--fg-secondary); }
 .thread-sweep-scope-rows { display: flex; flex-direction: column; gap: 2px; }
@@ -75,7 +76,8 @@
 .thread-sweep-scope-why { font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-secondary); }
 .thread-sweep-scope-failure { margin: 0; }
 .thread-sweep-scope-said { margin: 4px 0 0; font-size: var(--font-size-sm); color: var(--fg-secondary); }
-.thread-sweep-scope-acts { display: flex; justify-content: flex-end; }
+.thread-sweep-scope-one { display: flex; flex-direction: column; margin: 0; overflow-wrap: anywhere; }
+.thread-sweep-scope-acts { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* The card that has the sweep's focus: the one ring on screen, the accent ring a thread line's jump
    marks its card with (org-threads.css .is-focused). Only the frame the sweep itself focused

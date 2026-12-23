@@ -759,6 +759,59 @@ test('a card of a task below: its frame takes the focus, the hint is inside the 
   await expect.poll(async () => (await c.count()) === 0 || (await c.getAttribute('data-ack-stay')) !== null, { timeout: 30_000 }).toBe(true)
 })
 
+// 2026-12-23: with no older card in another view the choice had one row, which read as a description:
+// the only thing in it that looked like a key was Cancel.
+test('one scope alone: the choice is a confirm, the act its primary key beside Cancel, at 1440 and at 390', async ({ page: p }) => {
+  await openSecond(p)
+  const words = rail(p).getByTestId('thread-sweep-older-words')
+  await expect(words).toHaveText('2 older cards not marked')
+  // The server's numbers say this view's older cards are all there are.
+  await p.route('**/api/v1/org/threads-sweep/older*', async (route) => {
+    const res = await route.fetch()
+    const body = (await res.json()) as { node: number }
+    await route.fulfill({ response: res, json: { ...body, all: body.node } })
+  })
+  const link = rail(p).getByTestId('thread-sweep-older-ack')
+  const scope = p.getByTestId('thread-sweep-scope')
+  const act = scope.getByTestId('thread-sweep-scope-confirm')
+  const cancel = scope.getByTestId('thread-sweep-scope-cancel')
+  const paint = (l: Locator) => l.evaluate((el) => { const cs = getComputedStyle(el); return `${cs.backgroundColor} ${cs.color}` })
+  for (const [name, size] of [['light-1440', { width: V.width, height: V.height }], ['light-390', { width: 390, height: 844 }]] as const) {
+    await p.setViewportSize(size)
+    await framesDrawn(p, 10)
+    await link.click()
+    await expect(act).toHaveText('Acknowledge 2', { timeout: 30_000 })
+    // What the press reads is said in words, never as a row to press; the act is the one filled key, and it has the keyboard.
+    await expect(scope.getByTestId('thread-sweep-scope-row')).toHaveCount(0)
+    await expect(scope.getByTestId('thread-sweep-scope-one')).toContainText('The 2 older cards in this view')
+    await expect(scope.getByTestId('thread-sweep-scope-one')).toContainText('Marks them seen. Decisions stay yours to decide.')
+    await expect(scope.locator('.thread-sweep-scope-said')).toHaveText(OLDER_SCOPE_NOTE)
+    await expect(act).toBeFocused()
+    await expect(act).toHaveClass(/\bbtn-primary\b/)
+    await expect.poll(async () => (await paint(act)) !== (await paint(cancel)), { message: `${name}: the act is painted as the primary key, Cancel as a plain one`, timeout: 5_000 }).toBe(true)
+    // Beside Cancel, on its line and of its height, the whole choice inside the window.
+    await expect.poll(async () => {
+      const [a, c, s] = [(await act.boundingBox())!, (await cancel.boundingBox())!, (await scope.boundingBox())!]
+      return Math.abs(a.y - c.y) <= 1 && Math.abs(a.height - c.height) <= 1 && a.x >= c.x + c.width && a.x + a.width <= s.x + s.width && s.x >= 0 && s.y >= 0 && s.x + s.width <= size.width && s.y + s.height <= size.height
+    }, { message: `${name}: the two keys stand side by side inside the choice, the choice inside the window`, timeout: 5_000 }).toBe(true)
+    await p.mouse.move(0, 0)
+    await framesDrawn(p, 6)
+    await p.screenshot({ path: `${OUT}/${name}-older-confirm.png`, clip: { x: Math.max(0, size.width - 1280), y: 0, width: Math.min(1280, size.width), height: size.height } })
+    // Escape closes it and the focus is back on the line's key.
+    await p.keyboard.press('Escape')
+    await expect(scope).toHaveCount(0)
+    await expect(link).toBeFocused()
+  }
+  // The key does the act; its Undo leaves the list as it was for the tests after this one.
+  await link.click()
+  await act.click()
+  const done = rail(p).getByTestId('thread-sweep-older-done')
+  await expect(done).toContainText(`${ACK_WORD} 2 older cards`, { timeout: 30_000 })
+  await expect(scope).toHaveCount(0)
+  await done.getByTestId('thread-sweep-undo').click()
+  await expect(words).toHaveText('2 older cards not marked', { timeout: 30_000 })
+})
+
 test('a refused "Acknowledge all before" is said inside its choice; an Undo says what it could not bring back; one that came too late says so and goes', async ({ page: p }) => {
   await openSecond(p)
   const words = rail(p).getByTestId('thread-sweep-older-words')

@@ -12,7 +12,7 @@ import { sweepWords } from '../../src/core/org/thread-sweep'
 import { THREAD_GROUPS, type ThreadGroup } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import {
-  LINE_BACK_MS, NO_FRESH, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, SWEEP_GROUP_ORDER, SWEEP_OPTION_KEYS, drawnSweepCards, failedPress, footKeys, freshCount, lineLeftFocus, nextSweepCard, olderCards, olderScopes, pageSweep, pickKeys, refusedWords, runCards, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, undoneWords, SWEEP_SETTLE_MS,
+  LINE_BACK_MS, NO_FRESH, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, SWEEP_GROUP_ORDER, SWEEP_OPTION_KEYS, ackOlderKey, drawnSweepCards, failedPress, footKeys, freshCount, lineLeftFocus, nextSweepCard, olderCards, olderScopes, pageSweep, pickKeys, refusedWords, runCards, stepFresh, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, undoneWords, SWEEP_SETTLE_MS,
   type SweepDrawn, type SweepHeld,
 } from '../../web/src/components/org/thread-sweep-page-model'
 
@@ -327,6 +327,11 @@ describe('the words around "Acknowledge all before"', () => {
     expect(olderScopes(18, 18).map((s) => s.scope)).toEqual(['node'])
     expect(olderScopes(1, null)[0]!.what).toBe('The 1 older card in this view')
     expect(olderScopes(2, 5)[0]!.note).toBe('Marks them seen. Decisions stay yours to decide.')
+  })
+
+  it('names the key of a choice with one scope by the act and its number', () => {
+    expect(ackOlderKey(15)).toBe('Acknowledge 15')
+    expect(ackOlderKey(1)).toBe('Acknowledge 1')
   })
 
   it('counts cards in the singular and the plural', () => {

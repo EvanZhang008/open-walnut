@@ -160,6 +160,12 @@ export function olderScopes(node: number, all: number | null): OlderScope[] {
 }
 
 /**
+ * The key of the choice when there is one scope alone: the act and how many cards it reads
+ * ("Acknowledge 15"). With one scope the choice is a confirm, and this is its primary key.
+ */
+export const ackOlderKey = (cards: number): string => `Acknowledge ${cards}`;
+
+/**
  * What the bar says after an Undo that did more or less than put the marks back, or null when it
  * simply brought every card back. `cards`: how many it brought back; `reopened`: how many of those
  * Walnut had closed as settled since, which it opened again; `gone`: how many it could not bring
