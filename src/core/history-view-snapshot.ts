@@ -43,6 +43,14 @@
  *
  * A session's view file is written at most once every VIEW_WRITE_GAP_MS (below): while it waits,
  * the newest view is in memory, where every open of this process reads it first.
+ *
+ * A write of changed rows appends what changed to `<sessionId>.steps` when that is the smaller write
+ * (row-steps.ts, 2026-12-22): a server start keeps the views of about a hundred sessions whose
+ * transcripts moved by a few rows, more than memory holds, and each let go of was written whole (67 to
+ * 115 views, 80 to 136 MB, in the first ten minutes of five starts). The rows are then the view file's
+ * with its steps applied. An older Walnut reads the view file alone, an older picture with its own
+ * stamps: the `.meta` names both files (`view`), and keeps the ready key of the newest rows where only
+ * this version looks (`stepsReadyKey`), so an older refresher asks for the view again.
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -52,7 +60,9 @@ import { textDigest } from '../utils/fs.js';
 import { createSpacedWrites } from '../utils/spaced-writes.js';
 import { noteDiskWrite, noteDiskWriteSkipped } from './observability/disk-writes.js';
 import { HISTORY_CACHE_SCHEMA } from './history-disk-cache.js';
-import { parseViewTail, viewTailOver, withViewTail, type HistoryViewTail } from './history-view-tail.js';
+import { registerMemoryHolder } from './observability/memory-ledger.js';
+import { HeldRowFiles, appendRowStep, readRowSteps, rowLinesOf, type HeldRows, type RowLines, type SteppedRows } from './row-steps.js';
+import { VIEW_COMPARE_MAX_CHARS, parseViewTail, viewTailOver, withViewTail, type HistoryViewTail } from './history-view-tail.js';
 import type { SessionHistoryMessage } from './session-history.js';
 
 export interface HistoryViewSnapshot {
@@ -80,7 +90,7 @@ export interface HistoryViewMeta {
   readyKey?: string;
   contentAt?: number;
   /**
-   * Which view file this describes (its inode and size). A save of the same rows moves only the
+   * Which view file this describes (viewFileId: its inode and size, and the size of its steps). A save of the same rows moves only the
    * `.meta`, so a reader takes a `.meta` over its view's own stamps only when it names the file
    * that was read: one read between a new view's rename and its `.meta` is never mixed with the other's.
    */
@@ -170,10 +180,56 @@ const WRITTEN_MAX = 4_000;
 let lastPruneAt = 0;
 let tmpSeq = 0;
 
-/** A view file's inode and size, null when it is gone. */
-async function viewFileId(file: string): Promise<string | null> {
+/** What each view file and its steps hold, row by row: what a next step is appended to. */
+const HELD_ROWS_MAX = 200_000;
+const heldRows = new HeldRowFiles<HeldRows>(HELD_ROWS_MAX);
+registerMemoryHolder({ name: 'history-view-snapshot.row-hashes', budgetBytes: HELD_ROWS_MAX * 8, read: () => heldRows.use() });
+
+const stepsPathOf = (file: string): string => file.replace(/\.json$/, '.steps');
+/** The name of a view file with `stepsBytes` of steps beside it (0: none). */
+const viewIdOf = (base: string, stepsBytes: number): string => (stepsBytes > 0 ? `${base}+${stepsBytes}` : base);
+/** A file's inode and size, null when it is gone: what a view file's steps name it by. */
+async function baseIdOf(file: string): Promise<string | null> {
   const st = await fsp.stat(file).catch(() => null);
   return st ? `${st.ino}:${st.size}` : null;
+}
+/** Which view this is on disk: its file and its steps, null when the file is gone. */
+async function viewFileId(file: string): Promise<string | null> {
+  const [base, steps] = await Promise.all([baseIdOf(file), fsp.stat(stepsPathOf(file)).catch(() => null)]);
+  return base && viewIdOf(base, steps?.size ?? 0);
+}
+
+/** What a step keeps beside its rows: the view's other fields, what the `.meta` also carries, and the digest of its rows' text. */
+interface ViewStepRest { fields: Record<string, unknown>; stamps: Record<string, unknown>; digest: string }
+
+/** A view file's parsed content with its steps applied; `digest`: of the last step's rows, when one counts. */
+async function withSteps(file: string, base: string, whole: Record<string, unknown>): Promise<{ view: Record<string, unknown>; digest?: string; got: SteppedRows }> {
+  const got = await readRowSteps(stepsPathOf(file), base, Array.isArray(whole.messages) ? whole.messages : [], null);
+  const last = got.rests.at(-1) as unknown as ViewStepRest | undefined;
+  return last ? { view: { schema: whole.schema, ...last.fields, ...last.stamps, messages: got.rows }, digest: last.digest, got } : { view: whole, got };
+}
+
+/** Append the view's changed rows to its files, when this process knows what they hold (read back first if need be). A file too large to read back gets none. */
+async function appendViewStep(file: string, now: RowLines, rest: ViewStepRest): Promise<HeldRows | null> {
+  let h = heldRows.get(file);
+  const at = await viewFileId(file);
+  if (!at) return null;
+  if (!h || viewIdOf(h.base, h.stepsBytes) !== at) h = await readHeldRows(file) ?? undefined;
+  return h && h.bytes <= VIEW_COMPARE_MAX_CHARS ? appendRowStep(stepsPathOf(file), h, now, rest) : null;
+}
+
+/** What the view's files hold, read back from them; null when they are gone, too large to compare, or end in a step cut short. */
+async function readHeldRows(file: string): Promise<HeldRows | null> {
+  try {
+    const base = await baseIdOf(file);
+    const text = await fsp.readFile(file, 'utf-8');
+    if (text.length > VIEW_COMPARE_MAX_CHARS) return null;
+    const { got } = await withSteps(file, base!, JSON.parse(text) as Record<string, unknown>);
+    if (!got.clean) return null;
+    const { hashes } = await rowLinesOf(got.rows);
+    if (await viewFileId(file) !== viewIdOf(base!, got.stepsBytes)) return null;
+    return { base: base!, bytes: Buffer.byteLength(text), steps: got.rests.length, stepsBytes: got.stepsBytes, hashes };
+  } catch { return null; }
 }
 
 /** Remember what a session's file holds. */
@@ -200,12 +256,21 @@ async function heldByFile(sessionId: string, file: string, view: ViewRows, body:
     const st = await handle.stat();
     const rows = body.slice(0, -1);
     const text = await handle.readFile('utf-8');
+    const base = `${st.ino}:${st.size}`;
+    const stepsBytes = (await fsp.stat(stepsPathOf(file)).catch(() => null))?.size ?? 0;
+    const stepped = stepsBytes > 0 && text.length <= VIEW_COMPARE_MAX_CHARS ? await withSteps(file, base, JSON.parse(text) as Record<string, unknown>) : null;
+    if (stepped?.digest !== undefined) {
+      const tail = stepped.digest === digest ? undefined : viewTailOver(JSON.stringify(stepped.view), view);
+      return tail === null ? null : noteWritten(sessionId, { digest, file: viewIdOf(base, stepped.got.stepsBytes), newest: newestId(view), ...(tail ? { tail } : {}) });
+    }
+    // Steps none of which count are of a file an older Walnut replaced: they would only blur this one's name.
+    if (stepsBytes > 0) await fsp.unlink(stepsPathOf(file)).catch(() => {});
     // The rows, then straight what the `.meta` also carries: a file with one more row field after
     // the same beginning holds other rows.
     const whole = text.startsWith(`${rows},`) && /^"(?:readyKey|origin|contentAt|savedAt)":/.test(text.slice(rows.length + 1, rows.length + 16));
     const tail = whole ? undefined : viewTailOver(text, view);
     if (tail === null) return null;
-    return noteWritten(sessionId, { digest, file: `${st.ino}:${st.size}`, newest: newestId(view), ...(tail ? { tail } : {}) });
+    return noteWritten(sessionId, { digest, file: base, newest: newestId(view), ...(tail ? { tail } : {}) });
   } catch {
     return null;
   } finally {
@@ -279,11 +344,12 @@ export function saveHistoryView(sessionId: string, view: Omit<HistoryViewSnapsho
 /** The `.meta` on disk, whatever memory holds. */
 async function readMetaFile(sessionId: string): Promise<HistoryViewMeta | null> {
   try {
-    const parsed = JSON.parse(await fsp.readFile(metaPath(sessionId), 'utf-8')) as Partial<HistoryViewMeta>;
+    const parsed = JSON.parse(await fsp.readFile(metaPath(sessionId), 'utf-8')) as Partial<HistoryViewMeta & { stepsReadyKey: string }>;
     if (typeof parsed?.savedAt !== 'string') return null;
+    const readyKey = parsed.readyKey ?? parsed.stepsReadyKey;
     return {
       savedAt: parsed.savedAt,
-      ...(typeof parsed.readyKey === 'string' ? { readyKey: parsed.readyKey } : {}),
+      ...(typeof readyKey === 'string' ? { readyKey } : {}),
       ...(typeof parsed.contentAt === 'number' && Number.isFinite(parsed.contentAt) ? { contentAt: parsed.contentAt } : {}),
       ...(typeof parsed.view === 'string' ? { view: parsed.view } : {}),
       ...(parsed.tail ? { tail: parseViewTail(parsed.tail) } : {}),
@@ -306,9 +372,13 @@ const metaOf = (view: HistoryViewSnapshot): HistoryViewMeta => ({
 async function writeMeta(sessionId: string, meta: HistoryViewMeta): Promise<void> {
   const file = metaPath(sessionId);
   const tmp = `${file}.${process.pid}.${++tmpSeq}.tmp`;
+  // The key of rows that are in the steps: an older Walnut, which reads the view file alone, must not take it for that file's.
+  const { readyKey, ...rest } = meta;
+  const text = JSON.stringify(readyKey !== undefined && meta.view?.includes('+') ? { ...rest, stepsReadyKey: readyKey } : meta);
   try {
-    await fsp.writeFile(tmp, JSON.stringify(meta), 'utf-8');
+    await fsp.writeFile(tmp, text, 'utf-8');
     await fsp.rename(tmp, file);
+    noteDiskWrite(file, Buffer.byteLength(text));
   } catch {
     await fsp.unlink(tmp).catch(() => {});
   }
@@ -362,17 +432,36 @@ async function writeView(sessionId: string, view: HistoryViewSnapshot | undefine
       noteDiskWriteSkipped(Buffer.byteLength(payload));
     } else {
       written.delete(sessionId);
-      await fsp.mkdir(viewsDir(), { recursive: true });
-      await fsp.writeFile(tmp, payload, 'utf-8');
-      // Which file this write makes, read before the check below: nothing may wait between that check and the rename.
-      const id = await viewFileId(tmp);
-      // A rewind while this was written: its delete already ran, so this must not bring the rows back.
-      if (generation !== historyViewGeneration(sessionId)) { await fsp.unlink(tmp).catch(() => {}); return; }
-      await fsp.rename(tmp, file);
-      noteDiskWrite(file, Buffer.byteLength(payload));
-      if (id) noteWritten(sessionId, { digest, file: id, newest: newestId(inFile) });
-      // The meta follows its view: a route view clears a ready key the daemon gave an older one.
-      await writeMeta(sessionId, { ...metaOf(view), ...(id ? { view: id } : {}) });
+      const lines = await rowLinesOf(rows.messages);
+      const { messages: _messages, ...fields } = rows;
+      const after = await appendViewStep(file, lines, { fields, stamps: { ...(readyKey ? { readyKey } : {}), ...(origin ? { origin } : {}), ...(contentAt !== undefined ? { contentAt } : {}), savedAt }, digest });
+      if (after) {
+        // A rewind while this was appended: its delete already ran, and a step without its view says nothing.
+        if (generation !== historyViewGeneration(sessionId)) { await fsp.unlink(stepsPathOf(file)).catch(() => {}); return; }
+        heldRows.set(file, after);
+        const id = viewIdOf(after.base, after.stepsBytes);
+        noteWritten(sessionId, { digest, file: id, newest: newestId(inFile) });
+        // The view was written now: the next start's gap and the prune go by the view file's own time.
+        const at = new Date();
+        await fsp.utimes(file, at, at).catch(() => {});
+        await writeMeta(sessionId, { ...metaOf(view), view: id });
+      } else {
+        await fsp.mkdir(viewsDir(), { recursive: true });
+        await fsp.writeFile(tmp, payload, 'utf-8');
+        // Which file this write makes, read before the check below: nothing may wait between that check and the rename.
+        const id = await baseIdOf(tmp);
+        // A rewind while this was written: its delete already ran, so this must not bring the rows back.
+        if (generation !== historyViewGeneration(sessionId)) { await fsp.unlink(tmp).catch(() => {}); return; }
+        heldRows.delete(file);
+        await fsp.rename(tmp, file);
+        noteDiskWrite(file, Buffer.byteLength(payload));
+        // The steps of the file before this one name that one: they count no more, only their room is left to free.
+        await fsp.unlink(stepsPathOf(file)).catch(() => {});
+        if (id) heldRows.set(file, { base: id, bytes: Buffer.byteLength(payload), steps: 0, stepsBytes: 0, hashes: lines.hashes });
+        if (id) noteWritten(sessionId, { digest, file: id, newest: newestId(inFile) });
+        // The meta follows its view: a route view clears a ready key the daemon gave an older one.
+        await writeMeta(sessionId, { ...metaOf(view), ...(id ? { view: id } : {}) });
+      }
     }
   } catch (err) {
     await fsp.unlink(tmp).catch(() => {});
@@ -427,9 +516,11 @@ export async function readHistoryView(sessionId: string): Promise<HistoryViewSna
       file = `${st.ino}:${st.size}`;
       text = await handle.readFile('utf-8');
     } finally { await handle.close(); }
-    const parsed = JSON.parse(text);
+    const stepped = await withSteps(viewPath(sessionId), file, JSON.parse(text) as Record<string, unknown>);
+    const parsed = stepped.view as unknown as HistoryViewSnapshot & { schema: number };
+    if (stepped.digest !== undefined) file = viewIdOf(file, stepped.got.stepsBytes);
     if (!firstPaintShape(parsed?.schema) || !Array.isArray(parsed.messages) || parsed.messages.length === 0) return null;
-    const { schema: _schema, ...fromFile } = parsed as HistoryViewSnapshot & { schema: number };
+    const { schema: _schema, ...fromFile } = parsed;
     if (typeof fromFile.total !== 'number') return null;
     const view = withMeta(fromFile, await readMetaFile(sessionId), file);
     // An older shape is shown, never kept in memory: flush() would write it back as this one.
@@ -475,20 +566,26 @@ export async function deleteHistoryView(sessionId: string): Promise<void> {
   memory.delete(sessionId);
   written.delete(sessionId);
   leaving.delete(sessionId);
+  heldRows.delete(viewPath(sessionId));
   viewWrites.drop(sessionId);
   try { await fsp.unlink(viewPath(sessionId)); } catch { /* already gone */ }
+  try { await fsp.unlink(stepsPathOf(viewPath(sessionId))); } catch { /* none */ }
   try { await fsp.unlink(metaPath(sessionId)); } catch { /* already gone */ }
 }
 
 export interface ViewLimits { maxAgeMs?: number; maxFiles?: number; maxTotalBytes?: number; now?: number }
 
-/** The view files (and, with `temps`, the temp files of writes) with their last use and size. Throws when there is no folder. */
+/** The view files (and, with `temps`, the temp files of writes) with their last use and size, a view's steps counted with it. Throws when there is no folder. */
 async function viewFiles(temps: boolean): Promise<Array<{ file: string; mtimeMs: number; size: number }>> {
   const entries: Array<{ file: string; mtimeMs: number; size: number }> = [];
   for (const name of await fsp.readdir(viewsDir())) {
     if (!name.endsWith('.json') && !(temps && name.endsWith('.tmp'))) continue;
     const file = path.join(viewsDir(), name);
-    try { const st = await fsp.stat(file); entries.push({ file, mtimeMs: st.mtimeMs, size: st.size }); } catch { /* vanished */ }
+    try {
+      const st = await fsp.stat(file);
+      const steps = name.endsWith('.json') ? await fsp.stat(stepsPathOf(file)).catch(() => null) : null;
+      entries.push({ file, mtimeMs: st.mtimeMs, size: st.size + (steps?.size ?? 0) });
+    } catch { /* vanished */ }
   }
   return entries;
 }
@@ -554,12 +651,13 @@ export async function pruneHistoryViews(opts: ViewLimits = {}): Promise<number> 
       bytes += e.size;
       if (i < maxFiles && bytes <= maxTotalBytes && now - e.mtimeMs <= maxAgeMs) continue;
       try { await fsp.unlink(e.file); removed++; } catch { /* vanished */ }
-      if (e.file.endsWith('.json')) await fsp.unlink(e.file.slice(0, -'.json'.length) + '.meta').catch(() => {});
+      if (!e.file.endsWith('.json')) continue;
+      for (const beside of ['.meta', '.steps']) await fsp.unlink(e.file.slice(0, -'.json'.length) + beside).catch(() => {});
     }
-    // A meta left without its view (an older Walnut pruned the view) goes too.
+    // A meta or steps left without their view (an older Walnut pruned the view) go too.
     for (const name of await fsp.readdir(viewsDir())) {
-      if (!name.endsWith('.meta')) continue;
-      const view = path.join(viewsDir(), name.slice(0, -'.meta'.length) + '.json');
+      if (!name.endsWith('.meta') && !name.endsWith('.steps')) continue;
+      const view = path.join(viewsDir(), name.replace(/\.(?:meta|steps)$/, '.json'));
       try { await fsp.access(view); } catch { await fsp.unlink(path.join(viewsDir(), name)).catch(() => {}); }
     }
   } catch { /* no dir yet */ }
@@ -574,6 +672,7 @@ export function _resetHistoryViewsForTesting(): void {
   viewWrites.clear();
   generations.clear();
   written.clear();
+  heldRows.clear();
   lastPruneAt = 0;
 }
 

@@ -29,7 +29,7 @@ const lastOnDisk = (sid: string): string | undefined => {
   try { return (JSON.parse(fs.readFileSync(file(sid), 'utf-8')) as { messages: Array<{ text: string }> }).messages.at(-1)?.text; } catch { return undefined; }
 };
 const lastRead = async (sid: string) => (await readHistoryView(sid))?.messages.at(-1)?.text;
-const viewWrites = () => diskWritesSince().filter((r) => r.kind.startsWith('views/')).reduce((n, r) => n + r.writes, 0);
+const viewWrites = () => diskWritesSince().filter((r) => /^views\/.*\.json$/.test(r.kind)).reduce((n, r) => n + r.writes, 0);
 /** How long a first save waits before its write (WRITE_COALESCE_MS). */
 const SETTLE_MS = 2_000;
 
