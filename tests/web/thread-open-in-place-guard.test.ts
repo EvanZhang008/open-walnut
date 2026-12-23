@@ -14,6 +14,7 @@ const HERE_FIRST = 'opens in place first'
 const CALLERS: Record<string, string> = {
   'components/org/open-thread.ts': 'the opener itself',
   'components/org/MergedThreadRow.tsx': HERE_FIRST,
+  'components/org/stay-label.tsx': HERE_FIRST,
   'components/org/useThreadsViewSearch.ts': HERE_FIRST,
   'components/sessions/reply-thread-line.tsx': 'the chat row opens it under the message first (ThreadInPlaceContext)',
   'components/org/ThreadLinkOpener.tsx': 'reached only when no window opener is set (utils/thread-link-open.ts asks openThreadHere first)',

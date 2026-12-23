@@ -226,14 +226,16 @@
    the card keeps its height and nothing runs out under it; its one key at the end. */
 .org-thread[data-ack-gone] .thread-ack-stay-label.is-went { min-width: 0; max-width: 100%; white-space: normal; border-radius: var(--radius-md); padding-block: 4px; }
 .org-thread[data-ack-gone] .thread-ack-stay-label.is-slot.is-went { padding-block: 0; }
-.org-thread[data-ack-gone] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-slot.is-start.is-went { inset: auto 0 -4px; transform: none; align-items: center; z-index: 2; }
+.org-thread[data-ack-gone] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-slot.is-start.is-went { inset: auto 0 -4px; transform: none; align-items: center; z-index: 1; }
 /* On a decision, in its box's last row, after its time, where his own word is. */
 .org-thread[data-ack-gone] .org-thread-box-end:has(> .thread-ack-stay-label.is-went) { flex: 1 1 60%; min-width: 0; }
 .org-thread[data-ack-gone] .org-thread-box-end > .thread-ack-stay-label.is-slot.is-end.is-went { flex: 1 1 auto; flex-direction: row-reverse; justify-content: flex-start; margin-block: -8px; }
 .org-thread[data-ack-gone] .org-thread-box-end > .thread-ack-stay-label.is-went > .thread-ack-stay-key { flex: none; }
 .org-thread[data-ack-gone] .org-thread-box-end:has(> .thread-ack-stay-label.is-went) > .org-thread-box-reply-key { display: none; }
 /* Its last row holds nothing else in the card above a chat with little room (top-thread.css): over the still field before it. */
-.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread[data-ack-gone]:not(:focus-within) > .org-thread-actions > .thread-ack-stay-label.is-slot.is-start.is-went { inset: auto 0 100%; min-height: 46px; transform: none; background-color: var(--ack-stay-ground) !important; }
+/* While he is in the card it is back in its own row. The card says which, for its label to read: no state is read above a part (css-state-invalidation-ratchet.test.ts). */
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread[data-ack-gone]:not(:focus-within) { --went-inset: auto 0 100%; --went-min: 46px; --went-ground: var(--ack-stay-ground); }
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread[data-ack-gone] > .org-thread-actions > .thread-ack-stay-label.is-slot.is-start.is-went { inset: var(--went-inset, auto 0 -4px); min-height: var(--went-min, 0); transform: none; background-color: var(--went-ground, transparent) !important; }
 .org-thread[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { flex: 1 1 auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
 /* Above a chat the row before it is its + Task, which works on a greyed card: two lines, clear of that key (the whole sentence is its tooltip). */
 .top-thread-list .org-thread[data-ack-gone] .thread-ack-stay-label.is-went > .thread-ack-stay-word { -webkit-line-clamp: 2; }
@@ -242,10 +244,9 @@
 .org-thread[data-ack-gone] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-slot.is-start.is-went:has(~ .org-thread-write-failed) { position: static; flex: 1 1 60%; }
 /* Its reply places are off (stay-label.tsx replyOff), so nothing of them looks pressable: Reply, the mic and send are gone with their room
    kept, the field is a still one. A field he is writing in when the card goes keeps them till he leaves it. */
-.org-thread[data-ack-gone] .org-thread-box-reply-key,
-.org-thread[data-ack-gone] :is(.org-thread-follow, .org-answer-words):not(:focus-within) .mic-btn-wrapper,
-.org-thread[data-ack-gone] :is(.org-thread-follow, .org-answer-words):not(:focus-within) .wn-input-send { visibility: hidden !important; }
-.org-thread[data-ack-gone] :is(.org-thread-follow, .org-answer-words):not(:focus-within) { pointer-events: none; }
+.org-thread[data-ack-gone] .org-thread-box-reply-key { visibility: hidden !important; }
+.org-thread[data-ack-gone] :is(.org-thread-follow, .org-answer-words):not(:focus-within) { pointer-events: none; --field-keys: hidden; }
+.org-thread[data-ack-gone] :is(.org-thread-follow, .org-answer-words) :is(.mic-btn-wrapper, .wn-input-send) { visibility: var(--field-keys, inherit) !important; }
 /* An Undo that did not go says so where the card's own failure line is, in the row the stay hides. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-write-failed[data-how="undo"] { visibility: visible; }
 

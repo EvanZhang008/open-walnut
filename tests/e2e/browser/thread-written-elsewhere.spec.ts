@@ -19,6 +19,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
+import { afterRest } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, shotTo, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
@@ -30,7 +31,7 @@ const WRITER = `Seed orders ${STAMP.slice(-4)}`
 /** The project a card is moved to, whose lead keeps it then. */
 const BESIDE = `Glass house ${STAMP.slice(-4)}`
 const STILLS = process.env.ELSEWHERE_STILLS ?? 'test-results/written-elsewhere'
-const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_node_closes_finished', 'threads_ack_clear', 'threads_organize']
+const PAGE_ON = [...PROD, 'threads_cards_tree', 'threads_conversation_status', 'threads_requests', 'threads_holding_ack', 'threads_leave_at_once', 'threads_keys_below', 'threads_node_closes_finished', 'threads_ack_clear', 'threads_organize', 'threads_ref_cards']
 const SERVER_ON = Object.fromEntries(['threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_box_input', 'threads_card_boxes', 'threads_conversation_status', 'threads_requests', 'threads_pop_up', 'threads_ack_stays', 'threads_done_group', 'threads_node_closes_finished', 'threads_one_card', 'threads_layers'].map((k) => [k, true]))
 
 const made: string[] = []
@@ -160,7 +161,7 @@ async function lookAt(page: Page, view: Locator, w: Walk, c: Card): Promise<Loca
   if (await show.count()) await show.first().click()
   await it.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await it.locator('.org-thread-title').first().hover()
-  await page.waitForTimeout(400)
+  await afterRest(page)
   return it
 }
 
@@ -202,7 +203,7 @@ const plain = (words: string) => new RegExp(`^${words.replace(/[.*+?^${}()|[\]\\
 
 for (const w of WALKS) {
   test(`${w.width} px, ${w.theme}: what another task writes on a card he reads is named, and a card it takes away stays in its place`, async ({ page, request }) => {
-    const still = async (view: Locator, name: string) => { await page.waitForTimeout(300); await shot(view, `${name}-${w.width}-${w.theme}`) }
+    const still = async (view: Locator, name: string) => { await afterRest(page); await shot(view, `${name}-${w.width}-${w.theme}`) }
     const view = await openList(page, w)
     const wide = w.width > 640
 
@@ -274,6 +275,12 @@ for (const w of WALKS) {
     await it.getByTestId('thread-stay-gone-key').click()
     await expect(card(view, w, 'into')).toHaveAttribute('data-focused', 'true')
     await expect(card(view, w, 'into')).toBeInViewport()
+    // Moved to another task: Show opens it where he clicked, and he stays in this list.
+    const at = page.url()
+    await card(view, w, 'move').getByTestId('thread-stay-gone-key').click()
+    await expect(page.getByTestId('thread-peek')).toContainText(TITLES.move)
+    expect(page.url()).toBe(at)
+    await still(page.locator('body'), 'show-moved')
   })
 }
 
@@ -284,7 +291,7 @@ test('a decision of a task below that another task snoozes leaves the lead\'s li
   const show = it.getByTestId('org-thread-show')
   if (await show.count()) await show.first().click()
   await it.evaluate((el) => el.scrollIntoView({ block: 'start' }))
-  await page.waitForTimeout(400)
+  await afterRest(page)
   const before = (await it.boundingBox())!
   const res = await request.patch(`/api/v1/tasks/${lead.below}/threads/${BELOW}`, { data: { snooze: '3d' }, headers: { 'x-walnut-caller-sid': other.sid } })
   expect(res.ok(), await res.text()).toBe(true)
@@ -293,7 +300,7 @@ test('a decision of a task below that another task snoozes leaves the lead\'s li
   await expect(it.getByTestId('org-thread-box-reply').filter({ visible: true }), 'no Reply that looks pressable').toHaveCount(0)
   const after = (await it.boundingBox())!
   expect([Math.abs(after.y - before.y) <= 1, Math.abs(after.height - before.height) <= 1], `its place and height: ${JSON.stringify({ before, after })}`).toEqual([true, true])
-  await page.waitForTimeout(300)
+  await afterRest(page)
   await shot(view, 'below-snooze-1440-light')
   await it.getByTestId('thread-stay-gone-key').click()
   await expect(it).not.toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
@@ -319,13 +326,13 @@ for (const w of TOPS) {
       for (let i = 0; i < 4 && !(await it.count()); i++) await above.getByTestId('top-thread-next').click()
       await expect(it).toBeVisible()
       await it.locator('.org-thread-title').first().hover()
-      await page.waitForTimeout(500)
+      await afterRest(page)
       const before = (await it.boundingBox())!
       await shot(above, `top-${c}-before-${w.width}`)
       const res = await request.patch(`/api/v1/tasks/${top.task}/threads/${topId(w, c)}`, { data, headers: { 'x-walnut-caller-sid': other.sid } })
       expect(res.ok(), await res.text()).toBe(true)
       await expect(it).toHaveAttribute('data-ack-gone', '', { timeout: 15_000 })
-      await page.waitForTimeout(500)
+      await afterRest(page)
       await shot(above, `top-${c}-${w.width}`)
       await expect.soft(it.getByTestId('thread-ack-stay-label')).toHaveText(words)
       // Its words and key inside the card, over no words of a message.
