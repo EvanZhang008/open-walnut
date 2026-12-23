@@ -256,10 +256,14 @@ describe('DaemonConnection.openStream keeps a background stream off the session 
   // A reconnect: the lane went down with the last link and the host server has not set it up on this one.
   it("with a lane wanted and not set up yet, 'replica' still stays off the session link", async () => {
     await setUp()
-    _setLaneForwardForTesting(async () => { throw new Error('connection refused') })
+    let dials = 0
+    _setLaneForwardForTesting(async () => { dials++; throw new Error('connection refused') })
     conn.keepStreamLane(true)
+    await waitFor(() => dials > 0, 5_000, 'the lane dial')
     ;(conn as unknown as { closeLane(): void }).closeLane()
+    dials = 0
     await expect(conn.openStream('follower', 'replica')).rejects.toThrow(/stream lane to lane-host is not up/)
+    await waitFor(() => dials > 0, 5_000, 'the lane dialled again by the ask itself')
     expect(daemon.getCommandHistoryFor('stream.open')).toEqual([])
     await expect(conn.openStream('follower', 'web')).rejects.toThrow('mock: nobody there')
   })

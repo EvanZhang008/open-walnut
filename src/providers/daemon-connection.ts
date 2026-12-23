@@ -5458,6 +5458,7 @@ export class DaemonConnection {
     // So does one whose lane went down with the last link and is not set up on this one yet: the
     // link names its Walnut before the lane is back, and every waiting copy would take it at once.
     if ((lane || (this.laneWanted && this.canKeepLane())) && purpose && PACED_STREAM_PURPOSES.has(purpose) && !this.isNetHost) {
+      this.ensureLane() // set up again here too: the host server's setup may have failed before it asked
       throw new Error(`the stream lane to ${this.hostKey} is not up; a background copy waits for it`)
     }
     // The host opens it only for a socket that named its Walnut, which a new link does seconds
