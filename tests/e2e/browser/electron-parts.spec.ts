@@ -210,7 +210,7 @@ test('a newer build of the console loads by itself, but never over text a reload
   let build = 'aaa'
   const server = await pageServer(() => `<title>Walnut</title><p id="here">${build}</p><script src="/assets/index-${build}.js"></script><script>window.__walnutDesktop = { hasUnsavedWork: () => !!window.typed }</script>`)
   try {
-    const a = await launch(server.port, { WALNUT_DESKTOP_PAGE_RULES: JSON.stringify({ sampleMs: 300, minAgeMs: 0, staleIdleMs: 0 }) })
+    const a = await launch(server.port, { WALNUT_DESKTOP_PAGE_RULES: JSON.stringify({ sampleMs: 300, minAgeMs: 0, awayMs: 0 }) })
     const page = await a.firstWindow()
     await expect(page.locator('#here')).toHaveText('aaa')
     await page.evaluate(() => { Object.assign(window, { typed: 'words' }) })
@@ -219,6 +219,8 @@ test('a newer build of the console loads by itself, but never over text a reload
     await expect(page.locator('#here')).toHaveText('aaa')
     await page.evaluate(() => { Object.assign(window, { typed: '' }) })
     await expect(page.locator('#here')).toHaveText('bbb')
+    // Every whole load of a page names its reason.
+    expect(log().split('\n').filter((l) => l.includes('page_load')).map((l) => /"why":"(\w+)"/.exec(l)?.[1])).toEqual(['console_opened', 'new_build'])
     expect(log().match(/webcontent_recycled/g)).toHaveLength(1)
   } finally { server.close() }
 })
@@ -226,7 +228,7 @@ test('a newer build of the console loads by itself, but never over text a reload
 test('a page that holds too much memory and unsaved text says so on a card; its button names the text, then gives the page a new process', async () => {
   const server = await pageServer(() => '<title>Walnut</title><p id="here">console</p><div data-testid="corner-stack"></div><script>window.__walnutDesktop = { hasUnsavedWork: () => true, listUnsavedWork: () => [{ what: "A note", where: "Notes" }] }</script>')
   try {
-    const a = await launch(server.port, { WALNUT_DESKTOP_PAGE_RULES: JSON.stringify({ sampleMs: 300, minAgeMs: 0, warnMB: 1, recycleMB: 1, forceMB: 100_000, spikeMs: 0, quietMs: 0 }) })
+    const a = await launch(server.port, { WALNUT_DESKTOP_PAGE_RULES: JSON.stringify({ sampleMs: 300, minAgeMs: 0, awayMs: 0, warnMB: 1, recycleMB: 1, forceMB: 100_000, spikeMs: 0, quietMs: 0 }) })
     const page = await a.firstWindow()
     await expect(page.locator('#here')).toBeVisible()
     await a.evaluate(({ dialog }) => {

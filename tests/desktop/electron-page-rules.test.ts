@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { bundleOf, memoryWords, PAGE_RULES, PageJudge, type PageSample, type Verdict } from '../../desktop/electron/src/page-rules.js'
 
 const MIN = 60_000
+const AWAY = PAGE_RULES.awayMs
 const T = 1_000 * MIN
 const page = (over: Partial<PageSample> = {}): PageSample => ({ mb: 600, ageMs: 60 * MIN, idleMs: 0, visible: true, stale: false, ...over })
 const go = (reason: string) => ({ act: 'go', reason })
@@ -16,51 +17,45 @@ describe('a page that stays open for days', () => {
     expect(new PageJudge().verdict(page({ idleMs: 60 * MIN }), T)).toEqual({ act: 'hold' })
   })
 
-  it('takes a newer build at a real break or off screen, never under the person', () => {
+  it('takes a newer build only at a real break: another app in front is none', () => {
     const j = new PageJudge()
     expect(j.verdict(page({ stale: true, idleMs: 299_000 }), T)).toEqual(wait('stale_bundle', 'user_active'))
     expect(j.verdict(page({ stale: true, idleMs: 300_000 }), T)).toEqual(go('stale_bundle'))
-    expect(j.verdict(page({ stale: true, visible: false }), T)).toEqual(go('stale_bundle'))
+    expect(j.verdict(page({ stale: true, visible: false }), T)).toEqual(wait('stale_bundle', 'user_active'))
+    expect(j.verdict(page({ stale: true, visible: false, idleMs: 300_000 }), T)).toEqual(go('stale_bundle'))
     expect(j.verdict(page({ stale: true, visible: false, ageMs: MIN }), T)).toEqual(wait('stale_bundle', 'too_young'))
   })
 
-  it('gives a large page a new process only off screen; a very large one at a short pause too', () => {
+  it('gives a large page a new process only off screen and at a break; a very large one on screen too', () => {
     const j = new PageJudge()
     expect(j.verdict(page({ mb: 2300, idleMs: 60 * MIN }), T)).toEqual(wait('footprint', 'waits_hidden'))
     expect(j.verdict(page({ mb: 2300, idleMs: 60 * MIN, stale: true }), T)).toEqual(go('stale_bundle'))
-    expect(j.verdict(page({ mb: 2300, visible: false }), T)).toEqual(go('footprint'))
-    expect(j.verdict(page({ mb: 3600, idleMs: 1000 }), T)).toEqual(wait('footprint_forced', 'user_active'))
-    expect(j.verdict(page({ mb: 3600, idleMs: 3000 }), T)).toEqual(go('footprint_forced'))
-  })
-
-  it('looks between samples only for a moment that can come at once', () => {
-    const j = new PageJudge()
-    expect(j.wantsLook(wait('footprint', 'waits_hidden') as Verdict)).toBe(true)
-    expect(j.wantsLook(wait('footprint_forced', 'user_active') as Verdict)).toBe(true)
-    expect(j.wantsLook(wait('stale_bundle', 'user_active') as Verdict)).toBe(false)
-    expect(j.wantsLook(wait('footprint', 'unsaved_work') as Verdict)).toBe(false)
+    expect(j.verdict(page({ mb: 2300, visible: false }), T)).toEqual(wait('footprint', 'waits_hidden'))
+    expect(j.verdict(page({ mb: 2300, visible: false, idleMs: AWAY }), T)).toEqual(go('footprint'))
+    expect(j.verdict(page({ mb: 3600, visible: false, idleMs: 3000 }), T)).toEqual(wait('footprint_forced', 'user_active'))
+    expect(j.verdict(page({ mb: 3600, idleMs: AWAY }), T)).toEqual(go('footprint_forced'))
   })
 
   it('swaps three times an hour at most, and a person who asks is not counted', () => {
     const j = new PageJudge()
     j.swapped(T, false)
     for (let i = 0; i < 3; i++) j.swapped(T + i, true)
-    expect(j.verdict(page({ mb: 2300, visible: false }), T + MIN)).toEqual(wait('footprint', 'rate_limited'))
-    expect(j.verdict(page({ stale: true, visible: false }), T + MIN)).toEqual(go('stale_bundle'))
-    expect(j.verdict(page({ mb: 2300, visible: false }), T + 61 * MIN)).toEqual(go('footprint'))
+    expect(j.verdict(page({ mb: 2300, visible: false, idleMs: AWAY }), T + MIN)).toEqual(wait('footprint', 'rate_limited'))
+    expect(j.verdict(page({ stale: true, visible: false, idleMs: AWAY }), T + MIN)).toEqual(go('stale_bundle'))
+    expect(j.verdict(page({ mb: 2300, visible: false, idleMs: AWAY }), T + 61 * MIN)).toEqual(go('footprint'))
   })
 
   it('judges nothing right after the Mac woke', () => {
     const j = new PageJudge()
     j.sampled(T)
     j.sampled(T + 20 * MIN)
-    expect(j.verdict(page({ mb: 3600, visible: false }), T + 20 * MIN)).toEqual(wait('footprint_forced', 'just_woke'))
-    expect(j.verdict(page({ mb: 3600, visible: false }), T + 21 * MIN)).toEqual(go('footprint_forced'))
+    expect(j.verdict(page({ mb: 3600, visible: false, idleMs: AWAY }), T + 20 * MIN)).toEqual(wait('footprint_forced', 'just_woke'))
+    expect(j.verdict(page({ mb: 3600, visible: false, idleMs: AWAY }), T + 21 * MIN)).toEqual(go('footprint_forced'))
   })
 })
 
 describe('text a reload would lose', () => {
-  const large = page({ mb: 3600, visible: false })
+  const large = page({ mb: 3600, visible: false, idleMs: AWAY })
 
   it('holds the page back however long it stays, and asks again a sample later', () => {
     const j = new PageJudge()

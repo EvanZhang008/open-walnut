@@ -40,7 +40,7 @@ describe('the extensions of the Electron app', () => {
     expect(today).toBe('com.local.walnut-desktop')
     const ids = (text: string) => /[rR]eplaces\w+ \? '(\w+\.[^']+)' : '([^']+)'/.exec(text)?.slice(1)
     expect(ids(pack)).toEqual([today, 'dev.openwalnut.walnut-preview'])
-    expect(ids(read('electron/src/flavor.ts').replace('REPLACES_INSTALLED_APP ?', 'replacesInstalledApp ?'))).toEqual(ids(pack))
+    expect(ids(read('electron/src/flavor.ts').replaceAll('REPLACES_INSTALLED_APP ?', 'replacesInstalledApp ?'))).toEqual(ids(pack))
     expect(read('build-safari-extension.sh')).toContain('<string>$APP_ID.safari-extension</string>')
     expect([...intents.matchAll(/^struct (\w+): (?:AppIntent|AppEntity|EntityStringQuery|AppShortcutsProvider)\b/gm)].map((m) => m[1]))
       .toEqual(['AskWalnutIntent', 'TellMainIntent', 'WalnutTaskEntity', 'WalnutTaskQuery', 'OpenWalnutTaskIntent', 'WalnutShortcuts'])

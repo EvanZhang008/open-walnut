@@ -1,8 +1,11 @@
 /**
  * When a page that stays open for days is loaded again: the rules of desktop/WebContentPolicy.swift
- * and WebContentHolds.swift, which hold the measurements behind each number. A newer build of the
- * console loads at the person's next real break; a page that has grown too large gets a new process
- * while nobody looks at it; one that cannot, because of unsaved text, says so on a card, once.
+ * and WebContentHolds.swift, which hold the measurements behind each number. A page that is open stays
+ * as it is: another app in front, a window that comes back and a Mac that wakes load nothing. Only
+ * once nobody touched the Mac for a while (`awayMs`) does a newer build of the console load, or a page
+ * that has grown too large get a new process; one that cannot, because of unsaved text, says so on a
+ * card, once. (The Swift app also did both as soon as another window covered this one, so the person
+ * came back to a page that was loading.)
  * No Electron in here: tests/desktop/electron-page-rules.test.ts runs it.
  */
 const MINUTE = 60_000
@@ -12,12 +15,10 @@ export interface PageRules {
   warnMB: number
   /** From here the page gets a new process once its window is off screen. */
   recycleMB: number
-  /** From here on screen too, at the person's next short pause. */
+  /** From here on screen too. */
   forceMB: number
-  pauseMs: number
-  /** How often that pause, or the window leaving the screen, is looked for. */
-  pauseCheckMs: number
-  staleIdleMs: number
+  /** Nobody touched this Mac, in any app, for this long. */
+  awayMs: number
   minAgeMs: number
   /** Samples this far apart had the Mac asleep between them; the page then catches up for a while. */
   wakeGapMs: number
@@ -31,8 +32,8 @@ export interface PageRules {
 }
 
 export const PAGE_RULES: PageRules = {
-  sampleMs: MINUTE, warnMB: 1500, recycleMB: 2200, forceMB: 3500, pauseMs: 3000, pauseCheckMs: 2000,
-  staleIdleMs: 5 * MINUTE, minAgeMs: 5 * MINUTE, wakeGapMs: 10 * MINUTE, settleMs: 45_000, maxSwapsPerHour: 3,
+  sampleMs: MINUTE, warnMB: 1500, recycleMB: 2200, forceMB: 3500, awayMs: 5 * MINUTE,
+  minAgeMs: 5 * MINUTE, wakeGapMs: 10 * MINUTE, settleMs: 45_000, maxSwapsPerHour: 3,
   unansweredMs: 10 * MINUTE, spikeMs: 150_000, quietMs: 5 * MINUTE,
 }
 
@@ -60,7 +61,7 @@ export class PageJudge {
 
   constructor(readonly rules: PageRules = PAGE_RULES) {}
 
-  /** A full sample was taken (not a look between two). */
+  /** A sample was taken. */
   sampled(now: number): void {
     if (now - this.lastSampleAt >= this.rules.wakeGapMs) this.wokeAt = now
     this.lastSampleAt = now
@@ -79,10 +80,9 @@ export class PageJudge {
     const wait = (why: string): Verdict => ({ act: 'wait', reason, why })
     if (now - this.wokeAt < r.settleMs) return wait('just_woke')
     if (s.ageMs < r.minAgeMs) return wait('too_young')
-    if (s.visible && reason === 'footprint') {
-      return s.stale && s.idleMs >= r.staleIdleMs ? { act: 'go', reason: 'stale_bundle' } : wait('waits_hidden')
-    }
-    if (s.visible && s.idleMs < (reason === 'stale_bundle' ? r.staleIdleMs : r.pauseMs)) return wait('user_active')
+    const away = s.idleMs >= r.awayMs
+    if (reason === 'footprint' && (s.visible || !away)) return s.stale && away ? { act: 'go', reason: 'stale_bundle' } : wait('waits_hidden')
+    if (!away) return wait('user_active')
     if (reason !== 'stale_bundle' && this.swaps.filter((t) => now - t < 60 * MINUTE).length >= r.maxSwapsPerHour) return wait('rate_limited')
     return { act: 'go', reason }
   }
@@ -112,13 +112,8 @@ export class PageJudge {
     this.unansweredSince = null
   }
 
-  /** Whether to look again between samples for the moment a waiting swap may go. */
-  wantsLook(v: Verdict): boolean {
-    return v.act === 'wait' && (v.why === 'waits_hidden' || (v.why === 'user_active' && v.reason === 'footprint_forced'))
-  }
-
   /**
-   * Whether the card is on screen now. The last resort: a swap that only waits for a pause shows
+   * Whether the card is on screen now. The last resort: a swap that only waits for a break shows
    * nothing for `quietMs`, and a card put off comes back only once the page has grown by another
    * `forceMB`, or in a new process.
    */

@@ -5,6 +5,7 @@
  * log, so `scripts/walnut-logs.sh desktop` shows both apps.
  */
 import { app, dialog, ipcMain, powerMonitor, type BrowserWindow, type WebContents } from 'electron'
+import { because } from './page-loads'
 import { showMemoryCard, type MemoryCard } from './notice-card'
 import { bundleOf, memoryWords, PAGE_RULES, PageJudge, type PageRules, type PageSample, type Reason, type Unsaved, type Verdict } from './page-rules'
 import { BACKGROUND, log } from './shell-state'
@@ -70,7 +71,6 @@ class PageCare {
   private bundle: string | null = null
   private last: PageSample | null = null
   private card: MemoryCard | null = null
-  private look: NodeJS.Timeout | undefined
   /** One thing at a time: a look at the page, or what came of it. */
   private busy: Promise<void> | null = null
   private asking = false
@@ -87,7 +87,7 @@ class PageCare {
       void wc.executeJavaScript(`[...document.scripts].map((s) => s.src).join(' ')`).then((src: string) => { this.bundle = bundleOf(src) }).catch(() => {})
     })
     wc.on('render-process-gone', () => this.dropCard())
-    win.on('closed', () => { pages.delete(this); clearInterval(this.look); this.dropCard() })
+    win.on('closed', () => { pages.delete(this); this.dropCard() })
   }
 
   heard(v: unknown): void {
@@ -111,7 +111,7 @@ class PageCare {
     return this.busy = work().catch((err: Error) => log('webcontent_care_failed', { error: err.message })).finally(() => { this.busy = null })
   }
 
-  sample(full: boolean): void {
+  sample(): void {
     if (this.busy || this.gone || this.win.webContents.isLoading() || !this.host.showsConsole(this.win)) return
     void this.once(async () => {
       const wc = this.win.webContents
@@ -129,7 +129,8 @@ class PageCare {
         visible: !this.win.isMinimized() && !(heard?.hidden ?? false),
         stale: !!this.bundle && !!served && this.bundle !== served,
       }
-      if (full) { this.judge.sampled(now); this.note(this.last) }
+      this.judge.sampled(now)
+      this.note(this.last)
       const verdict = this.judge.verdict(this.last, now)
       if (verdict.act === 'go') await this.go(verdict.reason)
       else this.wait(verdict)
@@ -154,8 +155,6 @@ class PageCare {
     const key = v.act === 'wait' ? `${v.reason}:${v.why}` : ''
     if (v.act === 'wait' && key !== this.said) log('webcontent_recycle_suppressed', this.fields({ reason: v.reason, why: v.why }))
     this.said = key
-    if (!this.judge.wantsLook(v)) { clearInterval(this.look); this.look = undefined }
-    else this.look ??= setInterval(() => this.sample(false), rules.pauseCheckMs)
     const mb = this.last?.mb ?? 0
     if (!this.judge.card(mb, v, Date.now())) return this.dropCard()
     const status = `Using ${memoryWords(mb)} of memory`
@@ -176,24 +175,23 @@ class PageCare {
       const verdict = this.judge.answered(await this.host.unsaved(wc, 'reload'), reason, Date.now())
       if (this.gone) return
       if (verdict.act !== 'go') return this.wait(verdict)
-      // The answer took a while: a window back on screen waits again.
-      if (reason === 'footprint' && !(await this.probe())?.hidden && !this.win.isMinimized()) return
-      if (this.gone) return
+      // The answer took a while: someone who came back meanwhile keeps the page.
+      if (powerMonitor.getSystemIdleTime() * 1000 < rules.awayMs) return
     }
     this.said = ''
-    clearInterval(this.look)
-    this.look = undefined
     this.dropCard()
     const how = reason === 'stale_bundle' ? 'reload' : 'new_process'
     log('webcontent_recycled', this.fields({ reason, how, asked }))
     report(this.host, 'warn', `page process recycled (${reason})`, this.fields({ reason, how, asked }))
     if (how === 'new_process') {
       this.judge.swapped(Date.now(), !asked)
+      because(wc, asked ? 'memory_card' : 'memory')
       return this.host.restart(this.win)
     }
     this.judge.reloaded()
     this.since = Date.now()
     reloadsItself.add(this.win)
+    because(wc, 'new_build')
     wc.reload()
     // A page can hang on its way out: then it gets a new process.
     setTimeout(() => {
@@ -234,7 +232,7 @@ class PageCare {
 export function careForPage(win: BrowserWindow, host: Host): void {
   if (!timer) {
     ipcMain.on('walnutProbe', (e, v: unknown) => { for (const p of pages) if (!p.win.isDestroyed() && p.win.webContents === e.sender && e.senderFrame?.parent === null) p.heard(v) })
-    timer = setInterval(() => void readServed(host).then(() => { for (const p of pages) p.sample(true) }), rules.sampleMs)
+    timer = setInterval(() => void readServed(host).then(() => { for (const p of pages) p.sample() }), rules.sampleMs)
   }
   pages.add(new PageCare(win, host))
 }

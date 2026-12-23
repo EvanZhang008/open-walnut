@@ -21,6 +21,7 @@ that app's own update is not shown here.
 | `src/app-link.ts` | `open-walnut://` links |
 | `src/flavor.json` | the one switch for the app that takes the installed one's place: its bundle id, its links, its two extensions |
 | `native/IntentsExtension.swift`, `native/build-intents-extension.sh` | Shortcuts and Spotlight actions: `desktop/WalnutIntents.swift` in an App Intents extension |
+| `src/page-loads.ts` | a `page_load` line with its reason in `desktop.log` for every whole load of a page. An open page loads again only when its process died, or, after five minutes without a touch on the Mac, for a newer build or too much memory |
 | `src/page-care.ts`, `src/page-rules.ts`, `src/notice-card.ts` | a page that stays open for days: a newer build, too much memory, the card that asks |
 | `src/glass.ts`, `src/demo.ts` | View > Reduce Transparency; Open Demo and Reset Demo |
 | `src/main.ts` | windows, links, permissions, a page process that dies, waiting for the server |

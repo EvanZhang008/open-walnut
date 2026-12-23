@@ -16,6 +16,7 @@ import { watchInstalledApp } from './installed-app'
 import { moveDraftsIn, stopMove, tell } from './move/move-in'
 import { installMenuBar, showContextMenu } from './menus'
 import { answerNotice } from './notices'
+import { because, noteLoads } from './page-loads'
 import { careForPage, reloadsItself } from './page-care'
 import { isAgentReference, isAppOrigin, isLoopback, isOwnPage, isSameWindowTarget, linkVerdict, reloadDelay, usableBounds, windowColor, zoomStep } from './policy'
 import { QuickBar } from './quickbar'
@@ -113,6 +114,7 @@ function openWindow(from: WebContents, url: string): void {
   const win = makeWindow({ width: 1000, height: 760, ...(at ? { x: at.x + 24, y: at.y + 24 } : {}) })
   popouts.add(win)
   win.on('closed', () => popouts.delete(win))
+  because(win.webContents, 'opened')
   void win.loadURL(url).catch(() => {})
 }
 
@@ -128,6 +130,7 @@ async function holdsUnsaved(wc: WebContents, scope: 'reload' | 'leave'): Promise
 function restartPage(win: BrowserWindow): void {
   log('page_process_restarted')
   const wc = win.webContents
+  because(wc, 'menu_restart')
   deaths.delete(wc)
   // It gets no unload of its own: its last saves run now, with a moment to leave the process.
   const saves = wc.executeJavaScript(`window.dispatchEvent(new PageTransitionEvent('pagehide'))`).then(() => new Promise((r) => setTimeout(r, 200)))
@@ -180,6 +183,7 @@ function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWin
     })
   })
   const wc = win.webContents
+  noteLoads(wc, main ? 'popout' : 'main')
   // These two hear a press in every frame; `input-event` only in the main one.
   let pressedAt = 0
   wc.on('before-mouse-event', (_e, mouse) => { if (mouse.type === 'mouseDown' || mouse.type === 'mouseUp') pressedAt = Date.now() })
@@ -212,7 +216,7 @@ function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWin
     if (!isMainFrame || code === -3 || !isOwnPage(url, true, port)) return
     log('console_load_failed', { code, description })
     if (win === main) void showConsole(url)
-    else setTimeout(() => { if (!win.isDestroyed()) void wc.loadURL(url).catch(() => {}) }, 2000)
+    else setTimeout(() => { if (win.isDestroyed()) return; because(wc, 'load_failed'); void wc.loadURL(url).catch(() => {}) }, 2000)
   })
   wc.on('did-finish-load', () => { if (isOwnPage(wc.getURL(), true, port)) installed?.pageLoaded(wc, win === main) })
   wc.on('unresponsive', () => log('page_unresponsive'))
@@ -223,6 +227,7 @@ function makeWindow(place: Electron.BrowserWindowConstructorOptions): BrowserWin
     const lately = [...(deaths.get(wc) ?? []).filter((t) => now - t < 600_000), now]
     deaths.set(wc, lately)
     const wait = reloadDelay(lately.length)
+    because(wc, 'page_process_gone')
     log('page_process_gone', { reason: d.reason, exitCode: d.exitCode, inTenMinutes: lately.length })
     if (wait === null) {
       void dialog.showMessageBox(win, { type: 'error', message: 'The Walnut page keeps stopping.', detail: 'Its process ended several times in ten minutes. Reload tries again.', buttons: ['Reload'] }).then(() => { if (!win.isDestroyed()) wc.reload() })
@@ -262,6 +267,7 @@ async function showConsole(at?: string): Promise<void> {
     port = found
     setDictationPort(found)
     log('console_opened', { port })
+    because(main.webContents, 'console_opened')
     main.setTitle(`${NAME} \u2014 localhost:${port}`)
   } finally { waiting = false }
   const page = wanted && isOwnPage(wanted, true, port) ? wanted : home()
@@ -351,7 +357,7 @@ function menu(): void {
       if (waiting || !main?.webContents.getURL().startsWith('http')) void showConsole(home() + 'settings')
       else {
         const win = main
-        void mayDiscard(win, 'Open Settings and discard unsaved work?', 'Open Settings').then((answer) => { if (answer !== 'keep' && !win.isDestroyed()) void win.loadURL(home() + 'settings').catch(() => {}) })
+        void mayDiscard(win, 'Open Settings and discard unsaved work?', 'Open Settings').then((answer) => { if (answer === 'keep' || win.isDestroyed()) return; because(win.webContents, 'menu_settings'); void win.loadURL(home() + 'settings').catch(() => {}) })
       }
     },
     closeColumn: page((wc, win) => {
@@ -362,7 +368,7 @@ function menu(): void {
     reload: page((wc, win) => {
       if (win === main && !isOwnPage(wc.getURL(), true, port)) void showConsole()
       // Asked first even when nothing would be lost: the page saves the last words typed as it answers.
-      else void mayDiscard(win, 'Reload and discard unsaved work?', 'Reload', 'reload').then((answer) => { if (answer !== 'keep' && !win.isDestroyed()) wc.reload() })
+      else void mayDiscard(win, 'Reload and discard unsaved work?', 'Reload', 'reload').then((answer) => { if (answer === 'keep' || win.isDestroyed()) return; because(wc, 'menu_reload'); wc.reload() })
     }),
     restartPage: page((_wc, win) => {
       void mayDiscard(win, 'Restart the page and discard unsaved work?', 'Restart', 'reload').then((answer) => {
