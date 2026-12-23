@@ -2,26 +2,19 @@
  * A sign-in ask goes only into an open letter of its own round, and that letter's title says what
  * it asks now (sign-in-round.ts). 2026-12-22, on the user's own inbox: the warning that the Mac's
  * certificate ran out in three hours went as a turn into a two-month-old letter titled about
- * something else; a dev box's ask went under last night's title about the Mac, long renewed; and a
- * rolled-back deploy's decision letter, one option of which starts with a login, read as a sign-in ask.
+ * something else; and a dev box's ask went under last night's title about the Mac, long renewed.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import fs from 'node:fs'
 import fsp from 'node:fs/promises'
-import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('sign-in-round', { IS_EPHEMERAL: true }))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { saveConfig } from '../../src/core/config-manager.js'
 import { sendLetterOnce, listLetters, getLetter, archiveAlertLetter } from '../../src/core/human-inbox/store.js'
-import { resolveCredentialAsk } from '../../src/core/human-inbox/credential-ask.js'
 import { inSignInRound, SIGN_IN_ROUND_MS } from '../../src/core/human-inbox/sign-in-round.js'
-import { readSignInPlaces } from '../../src/core/sign-in-places.js'
-import { openTaskSignInLetter } from '../../src/core/sign-in-ask.js'
 import type { CredentialKind } from '../../src/core/human-inbox/credential-ask.js'
 
 const HOUR = 3_600_000
-const ROOT = path.resolve(__dirname, '../..')
 
 beforeEach(async () => {
   // A write the last test's events started can land after the wipe: wipe until a read finds none.
@@ -38,7 +31,7 @@ beforeEach(async () => {
 const task = { sessionId: 'session-old', taskId: 'task-old' }
 /** A task's letter that once asked for the Mac's sign-in, still open. */
 const oldLetter = (createdAt: number) => sendLetterOnce({ subject: 'Form 9: please run acmelogin on the Mac', type: 'action_required', markdown: 'The mail check stopped.',
-  actions: [{ id: 'done', label: 'Done' }], sender: task }, { createdAt, quiet: true })
+  credentialAsk: { host: '__local__', kind: 'login' }, actions: [{ id: 'done', label: 'Done' }], sender: task }, { createdAt, quiet: true })
 const macWarning = (expiresAt: number) => sendLetterOnce({ subject: `The SSH certificate runs out ${expiresAt}`, type: 'review', markdown: 'Run acmelogin on the Mac.',
   credentialAsk: { host: '__local__', kind: 'ssh-certificate', expiresAt }, sender: { sessionId: 'external', host: 'local' } }, { opKey: `ssh-cert-expiry:${expiresAt}`, quiet: true })
 /** The dev box's own ask of the round: its login, and the Mac's certificate beside it. */
@@ -79,33 +72,6 @@ describe('an open letter of an earlier round takes no sign-in ask', () => {
     const again = await sendLetterOnce({ subject: 'Renew cloudbox now', type: 'review', markdown: 'On cloudbox.', credentialAsk: { host: 'cloudbox', kind: 'login', expiresAt: gone }, sender: { sessionId: 'external' } }, { quiet: true })
     expect(again.letter.id).toBe(first.letter.id)
   })
-  it('nor does it hold back a status or a card about that machine', async () => {
-    await oldLetter(Date.now() - 60 * 24 * HOUR)
-    expect((await readSignInPlaces([])).filter((p) => p.kind === 'letter')).toEqual([])
-    expect(await openTaskSignInLetter()).toBeNull()
-    const recent = await oldLetter(Date.now() - HOUR)
-    expect((await readSignInPlaces([])).map((p) => p.letterId)).toEqual([recent.letter.id])
-    expect((await openTaskSignInLetter())?.letterId).toBe(recent.letter.id)
-  })
-  it('guard: every reader that takes an open letter for a sign-in ask checks its round', () => {
-    const readers: string[] = []
-    const walk = (dir: string) => {
-      for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
-        const rel = `${dir}/${e.name}`
-        if (e.isDirectory()) { walk(rel); continue }
-        if (!rel.endsWith('.ts')) continue
-        const src = fs.readFileSync(path.join(ROOT, rel), 'utf-8')
-        // It lists the open letters and reads what each asks to sign in.
-        if (/\b(?:listLetters|openLettersShared)\(/.test(src) && /\bstoredCredentialAskOf\(/.test(src)) readers.push(rel)
-      }
-    }
-    walk('src')
-    expect(readers).toEqual(expect.arrayContaining(['src/core/sign-in-ask.ts', 'src/core/sign-in-places.ts']))
-    for (const file of readers) {
-      const src = fs.readFileSync(path.join(ROOT, file), 'utf-8')
-      expect(/\binSignInRound\(|\bfindCredentialLetter\(/.test(src), `${file}: skip a letter of an earlier round (sign-in-round.ts inSignInRound)`).toBe(true)
-    }
-  })
 })
 
 describe('Walnut\'s own sign-in letter is titled by what it asks now', () => {
@@ -125,19 +91,5 @@ describe('Walnut\'s own sign-in letter is titled by what it asks now', () => {
     const recent = await oldLetter(Date.now() - HOUR)
     await macWarning(Date.now() + 3 * HOUR)
     expect((await getLetter(recent.letter.id))?.subject).toBe('Form 9: please run acmelogin on the Mac')
-  })
-})
-
-describe('a login step inside a letter about something else is no sign-in ask', () => {
-  it('a rolled-back deploy whose option starts with another login on the box', async () => {
-    const markdown = '\u9009\u201c\u5148\u8bfb\u539f\u56e0\u201d\u8981\u5148\u505a\uff1a\n\n\u5728 cloudbox \u4e0a\u8dd1\u4e00\u6b21\u767b\u5f55\uff1a`acmelogin --other -k key.pub`\u3002'
-    expect(await resolveCredentialAsk({ subject: 'The staging deploy was rolled back: retry, or read the cause first', markdown })).toBeUndefined()
-    // Nor a plain "run <command>" in it: a decision keeps its buttons.
-    const actions = [{ id: 'retry', label: 'Retry' }, { id: 'read', label: 'Read the cause first' }]
-    expect(await resolveCredentialAsk({ subject: 'The staging deploy was rolled back', markdown: '- Run acmelogin on cloudbox', actions })).toBeUndefined()
-    for (const subject of ['Sign-in needed on cloudbox', 'cloudbox needs its login', 'Please sign in on cloudbox', '\u8bf7\u767b\u5f55 cloudbox']) {
-      expect((await resolveCredentialAsk({ subject, markdown: '- cloudbox: run acmelogin on cloudbox', actions }))?.host, subject).toBe('cloudbox')
-    }
-    expect((await resolveCredentialAsk({ subject: 'cloudbox \u7684 SSO \u767b\u5f55 90 \u5206\u949f\u5185\u5230\u671f', markdown: '- cloudbox\uff1a\u5728 cloudbox \u4e0a\u8dd1\u4e00\u6b21 `acmelogin`' }))?.host).toBe('cloudbox')
   })
 })

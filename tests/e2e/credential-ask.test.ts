@@ -11,7 +11,6 @@ import path from 'node:path'
 import { addTask } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { executeOp } from '../../src/ops/index.js'
-import { createPluginLetters } from '../../src/core/plugins/plugin-letters.js'
 
 let server: Server
 let root: string
@@ -150,16 +149,6 @@ describe('credential identity through the real letter API', () => {
     expect(again.letterId).toBe(first.letterId)
     expect(again.joinedLetter).toMatchObject({ yours: true })
     expect(again.instruction).toContain('your own letter')
-
-    // A plugin's ask hears it joined another sender's letter.
-    const warned: string[] = []
-    const logger = { warn: (m: string) => { warned.push(m) }, info: () => {}, error: () => {}, debug: () => {} }
-    const plugin = createPluginLetters({ pluginId: 'acme-signin', pluginName: 'Acme sign-in', logger } as never)
-    const sent = await plugin.send({ subject: 'Sign-in needed', markdown: 'Please run acmelogin on remote-box to refresh the cookie.', actions: [{ id: 'done', label: 'Done' }] } as never)
-    expect(sent.letterId).toBe(first.letterId)
-    expect(sent.joined).toMatchObject({ letterId: first.letterId, yours: false })
-    // A plugin written before `joined` still hears it in its log.
-    expect(warned.join('\n')).toContain(`not this plugin's letter`)
     // Nothing above made a second letter.
     expect((await listLetters()).letters.filter(l => !l.archived)).toHaveLength(1)
   })

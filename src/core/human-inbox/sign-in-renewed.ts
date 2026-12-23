@@ -12,14 +12,13 @@
  *   - a sender says a machine it checked was renewed (reportSignInRenewed, `human_inbox_mark renewed`).
  *     A sign-in that works is no proof while the expiry the letter names is ahead: the warning comes
  *     hours before it. So such a report names the new expiry.
- * A letter that says more than a sign-in (a decision, a document that mentions one) is never closed here.
+ * A letter that holds more than a sign-in (buttons, items, a pinned report) is never closed here.
  */
 import type { LetterAnsweredBy, LetterRecord } from './types.js';
 import { CREDENTIAL_KINDS, credentialAskContext, credentialScopes, type CredentialKind, type CredentialScope, type RenewedSignIn } from './credential-ask.js';
 import { LetterError, getLetter, narrowSignIn, openLettersShared, type SignInClose } from './store.js';
 import { kindOfLetter } from './walnut-letters/registry.js';
 import { walnutLetterLanguage, type ByLang } from './walnut-letters/languages.js';
-import { loginCommandWords, subjectAsksSignIn } from '../sign-in-ask.js';
 import { log } from '../../logging/index.js';
 
 export const SIGN_IN_RENEWED_DONE: ByLang<string> = {
@@ -77,15 +76,14 @@ export async function reportSignInRenewed(id: string, raw: unknown, by?: LetterA
   if (!letter) throw new LetterError(`Letter "${id}" not found.`, 'not_found', 404);
   if (letter.archived || !letter.credentialAsk) return { letter, renewed: 'unchanged', still_asks: [] };
   // The caller may name the machine by its key, its label, or another alias of it (credential-host.ts).
-  const { canonical, names, hint } = await credentialAskContext();
+  const { canonical, names } = await credentialAskContext();
   const same = (n: string) => n.toLowerCase() === host.toLowerCase();
   const labelled = names.filter((n) => n.host !== '__local__' && n.names.some(same)).map((n) => n.host);
   // A label two machines share names neither.
   const key = names.some((n) => n.host === host) || labelled.length !== 1 ? host : labelled[0]!;
   const wanted = await canonical(key);
   const reason = SIGN_IN_RENEWED_DONE[await walnutLetterLanguage()];
-  const words = loginCommandWords(hint);
-  const close: SignInClose = (l) => (ownSignIn(l) || (subjectAsksSignIn(l.subject, words) && !l.actions?.length && !l.items?.length && !l.pinned)
+  const close: SignInClose = (l) => (ownSignIn(l) || (!l.actions?.length && !l.items?.length && !l.pinned)
     ? { settle: reason, ...(by ? { by } : {}) } : null);
   let renewed: RenewedOutcome = 'unchanged';
   for (const s of credentialScopes(letter.credentialAsk)) {

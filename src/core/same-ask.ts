@@ -276,8 +276,6 @@ export interface SameAskFold {
   at: string;
   /** The user wrote to the deeper task after the fold, and it asks no more: the answer went there. */
   answered?: true;
-  /** Both ask the user to sign in again (sign-in-ask.ts), whatever the words or the team. */
-  signIn?: true;
   /** Folded under another team's ask about the same matter (ask-matter.ts): the key both name. */
   matter?: string;
   /** threads_reply_tag: the id of the decision it folded under, which the holder may carry on a
@@ -323,9 +321,6 @@ export interface FoldContext {
   /** When an answer to `ask` given there for the user was taken back (withdrawnAtOf): what it
    *  answered before then is no evidence any more. */
   withdrawnAt?: (taskId: string, ask: string) => string | null | undefined;
-  /** Whether an ask asks the user to sign in again (sign-in-ask.ts isSignInAsk): two of them are one
-   *  ask, and `relatives` then holds every task's sign-in ask, not only its teammates'. */
-  signIn?: (ask: string) => boolean;
 }
 
 /** A teammate's open ask, as a fold reads it. */
@@ -354,9 +349,8 @@ function stampOf(status: UserStatus, report: FoldContext['report']): string {
 
 /** Its wait in words, as every surface prints it after "Waiting on": what it is first, since a row
  *  shows one line (2026-11-05 UI review: the title first left "same decision" cut off). */
-export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'signIn' | 'matter'>): string {
+export function foldWords(f: Pick<SameAskFold, 'title' | 'ask' | 'answered' | 'team' | 'matter'>): string {
   const title = f.title.replace(/\s+/g, ' ').slice(0, 80);
-  if (f.signIn) return f.answered ? `the user's sign-in, answered in "${title}"` : `the user's sign-in, asked once in "${title}"`;
   const where = f.matter ? `"${title}", another team on ${matterWords(f.matter)}` : f.team ? `"${title}", beside it in its team` : `its subtask "${title}"`;
   return f.answered
     ? `the same decision, answered in ${where}`
@@ -379,8 +373,6 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   const key = askKey(derived.ask);
   const stamp = stampOf(derived, own);
   const prev = ctx.prev?.sameAsk;
-  const ownSignIn = !!ctx.signIn?.(derived.ask);
-  const bothSignIn = (a: RolledAsk): boolean => ownSignIn && !!ctx.signIn?.(a.ask);
   const draftContext = { more: derived.askForm?.more, kind: derived.askForm?.kind, options: derived.askForm?.options };
   const draftStillLocal = (ask: string): boolean => !isLocalDraftAsk(ask) || localDraftContext(derived.ask!, draftContext);
   const same = (a: RolledAsk): boolean => {
@@ -388,7 +380,7 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     const theirs = ctx.declared?.(a.id);
     if (theirs?.decision_owner?.taskId === selfId) return false;
     // Hard identity cannot be waived by a model's generic "different" label.
-    if (bothSignIn(a) || (derived.decision?.id && derived.decision.id === a.decision?.id)
+    if ((derived.decision?.id && derived.decision.id === a.decision?.id)
       || sameAskText(derived.ask, a.ask)) return true;
     if (theirs?.ask_distinct) return false;
     if ((a as RelativeAsk).matter && !own?.ask_distinct) return true;
@@ -397,9 +389,8 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
   const pick = (): { hit: RolledAsk; team?: true } | undefined => {
     if (ctx.decisionOwner) return { hit: ctx.decisionOwner, team: true };
     // "Different" protects genuinely different decisions, not duplicate stable ids or exact asks.
-    const hardSame = (a: RolledAsk): boolean => bothSignIn(a)
-      || !!(derived.decision?.id && derived.decision.id === a.decision?.id) || sameAskText(derived.ask, a.ask);
-    if (own?.ask_distinct && !ownSignIn && !asks.some(hardSame) && !(ctx.relatives ?? []).some(hardSame)) return undefined;
+    const hardSame = (a: RolledAsk): boolean => !!(derived.decision?.id && derived.decision.id === a.decision?.id) || sameAskText(derived.ask, a.ask);
+    if (own?.ask_distinct && !asks.some(hardSame) && !(ctx.relatives ?? []).some(hardSame)) return undefined;
     // Below it first: the deepest task shows it.
     const below = asks.find(same);
     if (below) return { hit: below };
@@ -420,7 +411,6 @@ export function foldSameAsk(selfId: string, derived: UserStatus, asks: readonly 
     fold = {
       id: hit.id, title: hit.title, ask: hit.ask, key, stamp, at,
       ...(picked.team ? { team: true as const } : {}), ...((hit as RelativeAsk).answered ? { answered: true as const } : {}),
-      ...(bothSignIn(hit) ? { signIn: true as const } : {}),
       ...((hit as RelativeAsk).matter ? { matter: (hit as RelativeAsk).matter } : {}),
       ...(decision ? { decision } : {}),
     };

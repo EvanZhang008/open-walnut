@@ -239,16 +239,15 @@ export async function sendLetterAsCallerOnce(
     const { SameAskError } = await import('../same-ask.js');
     // Each numbered or bulleted item of the letter too: one of them may be an ask already answered.
     const parts = String(input.markdown ?? '').split('\n').map((l) => /^\s*(?:\d+[.)]|[-*])\s+(.+)$/.exec(l)?.[1]?.trim() ?? '').filter((l) => l.length >= 12).slice(0, 20);
-    await refuseSameAsk(sender.taskId, subject, 'letter', sameAskInput, parts, { more: String(input.markdown ?? ''), options: input.actions, ...(credentialAsk ? { credentialAsk } : {}) }).catch((err) => {
+    await refuseSameAsk(sender.taskId, subject, 'letter', sameAskInput, parts, { more: String(input.markdown ?? ''), options: input.actions }).catch((err) => {
       throw err instanceof SameAskError ? new LetterError(err.message, err.code, err.status) : err;
     });
   }
-  // A sign-in ask anywhere in a letter of any kind is asked once, in one place (sign-in-ask.ts).
-  if (!opts.opKey && senderKey(sender) !== null) {
+  // A letter that names a sign-in the live state answers already (same-ask-tree.ts refuseSignInLetter).
+  if (!opts.opKey && credentialAsk && senderKey(sender) !== null) {
     const { refuseSignInLetter } = await import('../same-ask-tree.js');
     const { SameAskError } = await import('../same-ask.js');
-    const prose = String(input.markdown ?? input.html ?? input.text ?? '');
-    await refuseSignInLetter(sender.taskId, subject, prose, { ...sameAskInput, ...(credentialAsk ? { credentialAsk } : {}) }).catch((err) => {
+    await refuseSignInLetter(sender.taskId, credentialAsk, sameAskInput).catch((err) => {
       throw err instanceof SameAskError ? new LetterError(err.message, err.code, err.status) : err;
     });
   }

@@ -33,7 +33,6 @@ import { routineRunToClose } from './routines/run-close.js';
 import { createLateGather } from './session-channel/late-gather.js';
 import { claimsWorkNothingWakes, deriveUserStatus, dueStatus, fallbackUserState, needsCategoryOf, reportIsCurrent, rollUpAsks, taskThreadNeeds, TURN_TO_READ, type UserStatus, type UserStatusInput } from './user-status.js';
 import { answeredAbove, answerContextOf, answerFor, answersOf, askKey, foldSameAsk, withdrawnAtOf, type RelativeAsk } from './same-ask.js';
-import { isSignInAsk, readSignInState, signInStateStamp, signInWaitWords, type SignInState } from './sign-in-ask.js';
 import { groupByParent, relativeAsksOver, tasksByIdOf, tasksByParentOf, treeAround } from './same-ask-tree.js';
 import { boardFactsOf, boardIdsOf, childrenInPass, layeredTasksById, seenInPass, type ChildrenOf, type PassOverlay } from './board-status-facts.js';
 import { sameTaskArea } from './router/same-area.js';
@@ -209,16 +208,11 @@ export interface StatusFacts {
   relativeAsks?: (task: Task) => RelativeAsk[];
   /** Task id -> when a person last wrote to its sessions (ISO), for the tasks a same-ask fold names (readFoldEvidence). */
   personInputAt?: Map<string, string>;
-  /** Every open sign-in ask shown as Needs you now, whatever team (sign-in-ask.ts; completeStatusFacts). */
-  signInAsks?: RelativeAsk[];
   /** Every task's matter (ask-matter.ts) and the asks shown now, for a fold across teams by matter. */
   matter?: MatterIndex;
   shownAsks?: readonly Task[];
   /** Task id -> the tasks whose status as the pass began folds under it (board-status-facts.ts sameAskFollowers). */
   sameAskFollowers?: ReadonlyMap<string, readonly string[]>;
-  /** The user's login command words (config ssh_login_hint), and the live sign-in state (readFoldEvidence). */
-  loginWords?: string[];
-  signIn?: SignInState;
   /** Session id -> its newest parked message (never delivered): why, and when it was parked. */
   undelivered?: Map<string, { reason: string; at: string }>;
   /** Main, a lead or a task with Threads on -> what its Threads hold for the user (org/thread-groups.ts threadCounts). */
@@ -256,7 +250,6 @@ type SlowSource = typeof SLOW_SOURCES[number];
 const slow: Partial<Record<SlowSource, Map<string, any>>> = {};
 
 function dropSlow(...kinds: SlowSource[]): void {
-  if (!kinds.length || kinds.includes('letters')) signInKept = null;
   for (const k of kinds.length ? kinds : SLOW_SOURCES) { delete slow[k]; delete slowReading[k]; slowGen[k] += 1; }
   // A snooze of a thread runs out on its own clock: every pass counts the kept rows again with the
   // time now (readNodeThreads), so the sweep re-reads the files themselves only every
@@ -1114,40 +1107,12 @@ export function completeStatusFacts(facts: StatusFacts, everything: readonly Tas
 const NO_COPIES: PassOverlay = new Map();
 
 /**
- * The sign-in state, kept SIGN_IN_KEEP_MS: reading it opens the inbox index and three files, the
- * dearest step of a pass of one task (0.2 to 1.3 s measured), and every pass asked again. Its
- * writers are the sign-in letters, whose events drop it, and a checker that runs every few minutes
- * and writes a file no event announces: the kept state is re-read when those files' stamp moved
- * (signInStateStamp, three stats), so the checker's word counts the moment it is written.
- */
-const SIGN_IN_KEEP_MS = 30_000;
-let signInKept: { at: number; stamp: string; state: NonNullable<StatusFacts['signIn']> } | null = null;
-async function readSignInCached(): Promise<NonNullable<StatusFacts['signIn']>> {
-  const stamp = await signInStateStamp();
-  if (signInKept && signInKept.stamp === stamp && Date.now() - signInKept.at < SIGN_IN_KEEP_MS) return signInKept.state;
-  const state = await readSignInState();
-  signInKept = { at: Date.now(), stamp, state };
-  return state;
-}
-
-/**
  * When a person last wrote to each task a stored same-ask fold names (same-ask.ts): the evidence
  * that the user answered the deeper task, so its ancestor's fold may stay once that task asks no more.
  * And to each task holding an ask the user withdrew: writing there after it lifts the withdrawal.
  */
 export async function readFoldEvidence(facts: StatusFacts, targets: readonly Task[]): Promise<void> {
   const took = (facts.readMs ??= {});
-  // One sign-in is one ask (sign-in-ask.ts): the user's login command words, every task's sign-in
-  // ask shown now, and what Walnut knows of the sign-in itself.
-  facts.loginWords = await timedRead(took, 'login-words', () => safely('login-words', async () => {
-    const { getConfig } = await import('./config-manager.js');
-    return (await import('./sign-in-ask.js')).loginCommandWords((await getConfig()).ssh_login_hint);
-  }, []));
-  facts.signInAsks = [...(facts.tasksById?.values() ?? [])]
-    .filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done' && t.user_status?.state === 'needs' && t.user_status.source === 'session'
-      && isSignInAsk(t.user_status.ask, facts.loginWords ?? []))
-    .map((t) => ({ id: t.id, title: t.title, ask: t.user_status!.ask!, createdAt: t.created_at }));
-  facts.signIn = await timedRead(took, 'sign-in-state', () => safely('sign-in-state', readSignInCached, {}));
   const ids = new Set(targets.map((t) => t.user_status?.sameAsk?.id).filter((id): id is string => !!id));
   // A task holding a withdrawal too: a person writing in it after it lifts it (same-ask.ts answerHolds).
   for (const t of targets) if (answersOf(t).some((a) => a.withdrawn)) ids.add(t.id);
@@ -1300,12 +1265,11 @@ export function statusOf(
     repliedThere: (id, ask, decision) => repliedOnThread(facts.tasksById?.get(id), facts.holderThreads?.get(id), ask, decision),
     foldsDecision: replyTagNow(),
     nowIso: new Date(nowMs).toISOString(),
-    relatives: relativesWithSignIn(task, facts, withAsks),
+    relatives: foldRelatives(task, facts, withAsks),
     selfCreatedAt: task.created_at,
     answeredAt: (id, ask) => answeredAtOf(facts.tasksById?.get(id), ask, nowMs),
     answeredThere: (id) => answeredThereOf(facts.tasksById?.get(id)),
     withdrawnAt: (id, ask) => withdrawnAtOf(facts.tasksById?.get(id)?.asks_withdrawn, ask),
-    signIn: (ask) => isSignInAsk(ask, facts.loginWords ?? []),
   });
   const folded = task.org_role && foldedChat.sameAsk
     ? (() => { const { chatAsk: _ask, chatAskFrom: _from, ...rest } = derived; return { ...rest, sameAsk: foldedChat.sameAsk, kind: 'task' as const, waitingOn: foldedChat.waitingOn }; })()
@@ -1313,7 +1277,7 @@ export function statusOf(
   const owned = explicitDecisionOwner(task, facts);
   const canonical = owned && folded.sameAsk?.id === owned.id
     ? { ...folded, asks: (folded.asks ?? []).filter((a) => a.id !== task.id && (!derived.decision?.id || a.decision?.id !== derived.decision.id)) } : folded;
-  const own = ownThreadStillNeeds(signInHeld(answeredAbove(canonical, answersOf(task), nowMs, facts.personInputAt?.get(task.id)), facts), derived, input, nowMs);
+  const own = ownThreadStillNeeds(answeredAbove(canonical, answersOf(task), nowMs, facts.personInputAt?.get(task.id)), derived, input, nowMs);
   // Its own ask item snoozed (withActions) is one more step that takes the ask off: the same rule after it.
   const shown = (s: UserStatus): UserStatus => ownThreadStillNeeds(s, derived, input, nowMs);
   // The experiment: a leader's status follows its workers (worker-status.ts). Main and a VP keep
@@ -1378,8 +1342,8 @@ function explicitDecisionOwner(task: Task, facts: StatusFacts): RelativeAsk | un
   return resolveDecisionOwner(task, ref.taskId, boardOf(facts), ref, (id) => facts.holderThreads?.get(id), undefined, facts.tasksById);
 }
 
-/** Every task's sign-in asks beside its teammates', when its own ask is one (one sign-in is one ask). */
-function relativesWithSignIn(task: Task, facts: StatusFacts, derived: UserStatus): RelativeAsk[] {
+/** The asks beside its own a task's may fold under: its teammates', and another team's about the same matter. */
+function foldRelatives(task: Task, facts: StatusFacts, derived: UserStatus): RelativeAsk[] {
   const team = facts.relativeAsks?.(task) ?? [];
   if (derived.state !== 'needs' || !derived.ask || (derived.source !== 'session' && derived.source !== 'choice')) return team;
   // Never one above or below it: those fold by depth (rollUpAsks), and a holder chosen across the
@@ -1395,9 +1359,6 @@ function relativesWithSignIn(task: Task, facts: StatusFacts, derived: UserStatus
   const seen = new Set([task.id, ...team.map((r) => r.id)]);
   const apart = (id: string) => !seen.has(id) && !above.has(id) && !chain(id).has(task.id);
   const out = [...team];
-  if (derived.source === 'session' && isSignInAsk(derived.ask, facts.loginWords ?? [])) {
-    for (const r of facts.signInAsks ?? []) if (apart(r.id)) { out.push(r); seen.add(r.id); }
-  }
   // Another team's ask about the same matter (the ticket both name) is the same ask: the older shows it.
   // Session asks only: a Board choice passed its own check when it was put up, and a task's id
   // (a pointer) is for the write check, never a fold.
@@ -1442,19 +1403,6 @@ export function ownThreadStillNeeds(own: UserStatus, derived: UserStatus, input:
     ...(due ? { due } : {}),
     ...(category ? { category } : {}),
   };
-}
-
-/**
- * A sign-in ask while the live sign-in state is known (sign-in-ask.ts): it waits on the open
- * sign-in letter, the one place the user is asked, or on its own next step when sign-in works.
- * A fold of it under another task's sign-in ask stands as made. Any other status as given.
- */
-function signInHeld(status: UserStatus, facts: StatusFacts): UserStatus {
-  if (status.state !== 'needs' || status.source !== 'session' || !isSignInAsk(status.ask, facts.loginWords ?? [])) return status;
-  const words = facts.signIn ? signInWaitWords(facts.signIn) : null;
-  if (!words) return status;
-  const { ask: _ask, source: _source, ...rest } = status;
-  return { ...rest, state: 'waiting', kind: facts.signIn?.ok ? 'task' : 'outside', waitingOn: words };
 }
 
 /** `ids` and every ancestor of each, stopping at a cycle. */

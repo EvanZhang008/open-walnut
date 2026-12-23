@@ -48,20 +48,11 @@ describe('credential asks share the inbox write lock across every sender', () =>
     expect(detail?.read).toBe(false)
   })
 
-  it('the 2026-11-27 shape: one task names the cookie, another\'s prose names the certificate, on one machine: one letter', async () => {
-    const first = await sendLetterOnce(input('cloudbox', 'login-cookie', 5000, 'task-a'))
-    const later = await sendLetterOnce({ subject: 'cloudbox sign-in expired', type: 'review',
-      markdown: '**\u8bf7\u5728 cloudbox \u4e0a\u8dd1\u4e00\u6b21 `acmelogin -s -o`\u3002** SSH \u8bc1\u4e66\u5df2\u8fc7\u671f\u3002',
-      sender: { sessionId: 'task-b', host: 'cloudbox' } })
-    expect(later.letter.id).toBe(first.letter.id)
-    expect((await listLetters()).letters).toHaveLength(1)
-    expect((await getLetter(first.letter.id))?.thread).toHaveLength(1)
-  })
-  it('old prose callers identify the renewal location and fold into an existing typed core letter', async () => {
+  it('words alone name no sign-in: a letter with no credential_ask is its own letter, whatever it says', async () => {
     const first = await sendLetterOnce(input())
-    const again = await sendLetterOnce({ subject: 'SSH certificate expired', type: 'review', markdown: 'Please run acmelogin on the Mac.', sender: { sessionId: 'task-other', host: 'cloudbox' } })
-    expect(again.duplicate).toBe(true)
-    expect(again.letter.id).toBe(first.letter.id)
+    const said = await sendLetterOnce({ subject: 'SSH certificate expired', type: 'review', markdown: 'Please run acmelogin on the Mac.', sender: { sessionId: 'task-other', host: 'cloudbox' } })
+    expect(said.letter.id).not.toBe(first.letter.id)
+    expect((await getLetter(said.letter.id))?.credentialAsk).toBeUndefined()
   })
   it('an older core record without identity still folds a later task asking for the same local certificate', async () => {
     const first = await sendLetterOnce({ subject: 'Old target certificate expired', type: 'review', markdown: 'Renew on this computer.', sender: { sessionId: 'external', host: 'local' } }, { opKey: 'ssh-cert-expiry:1000' })

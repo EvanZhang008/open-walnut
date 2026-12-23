@@ -55,10 +55,10 @@ describe('a held, folded or answered own ask leaves its waiting card shown', () 
 })
 
 describe('every task\'s shown status goes through it', () => {
-  it('statusOf wraps the steps that take an own ask off (answeredAbove, signInHeld), and its items\' snooze, in ownThreadStillNeeds', () => {
+  it('statusOf wraps the steps that take an own ask off (answeredAbove), and its items\' snooze, in ownThreadStillNeeds', () => {
     const body = fs.readFileSync(path.resolve(__dirname, '../../src/core/user-status-sync.ts'), 'utf8')
     const fn = body.slice(body.indexOf('export function statusOf('), body.indexOf('export function actionItemsOf('))
-    expect(fn).toMatch(/const own = ownThreadStillNeeds\(signInHeld\(answeredAbove\(/)
+    expect(fn).toMatch(/const own = ownThreadStillNeeds\(answeredAbove\(/)
     // Every status it returns has gone through withActions inside shown(): none is returned bare.
     const returns = [...fn.matchAll(/return \{ input, status: ([^\n]+)/g)].map((m) => m[1]!)
     expect(returns.length).toBeGreaterThan(0)

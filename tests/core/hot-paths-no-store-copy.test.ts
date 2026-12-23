@@ -27,7 +27,7 @@ const HOT_FUNCTIONS: Record<string, string[]> = {
   'src/core/sessions/session-send-core.ts': ['sendCandidates', 'resolveSendTargetAddress', 'orgNodeByName', 'openAskBelow', 'decisionAskedIn'],
   // The store reads live in searchInner (search itself is its result memo, which copies its own rows).
   'src/core/search.ts': ['searchInner'],
-  'src/core/same-ask-tree.ts': ['readTree', 'refuseSameAsk', 'sameAskQuestionFor', 'refuseSignInLetter'],
+  'src/core/same-ask-tree.ts': ['readTree', 'refuseSameAsk', 'sameAskQuestionFor'],
   'src/core/boards/board-team.ts': ['teamSnapshot'],
   'src/web/terminal/dtach-lifecycle.ts': ['reapOrphanDtach'],
   'src/core/usage/collection.ts': ['collect'],

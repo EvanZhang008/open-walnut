@@ -77,7 +77,7 @@ describe('the open letters every status pass reads', () => {
   })
 
   it('no reader of a status pass lists the whole inbox afresh', () => {
-    for (const file of ['src/core/user-status-sync.ts', 'src/core/sign-in-ask.ts', 'src/core/same-ask-tree.ts']) {
+    for (const file of ['src/core/user-status-sync.ts', 'src/core/same-ask-tree.ts']) {
       expect(fs.readFileSync(path.join(__dirname, '../..', file), 'utf8'), file).not.toMatch(/\blistLetters\s*\(/)
     }
   })

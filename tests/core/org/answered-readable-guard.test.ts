@@ -400,7 +400,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/sessions/status-thread-line.ts': [7, 'a line\'s patch (TARGET, the done path, linePatch\'s shorthand `{ state }`), checked by readablePlan, where it fills or refuses; readablePlan\'s own read of the state the patch leaves; and a done line\'s close of a card his reaction is on (threads_settle_seen_own, reactedOnItsCard), answered with its answers read, through updateThread'],
   'src/core/sessions/status-thread-split.ts': [2, 'a status answer line as parsed, written through the line plan'],
   'src/core/sessions/status-threads.ts': [4, 'the status question\'s rows and words, never stored; the status answer\'s parsed lines, written through the line plan (their state alone); and a task\'s report state'],
-  'src/core/user-status-sync.ts': [2, 'a task\'s user state and a sign-in state, not a thread'],
+  'src/core/user-status-sync.ts': [1, 'a task\'s user state, not a thread'],
   'src/ops/org-answer-shapes.ts': [1, 'an op answer\'s row, never stored'],
   'src/ops/org-threads.ts': [1, 'prose in an op description, no write'],
   'src/web/routes/org-threads-v1.ts': [2, 'the open body\'s state, opened as given, and the PATCH body\'s, checked by updateThread; and a task\'s report state in an answer'],
