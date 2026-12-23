@@ -19,7 +19,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
     private static let garden = "th-7e0000f4"
     private static let options: [[String: Any]] = [["id": "o1", "label": "Sage green", "recommended": true], ["id": "o2", "label": "Slate grey"]]
 
-    private static func iso(_ minutesAgo: Double) -> String {
+    fileprivate static func iso(_ minutesAgo: Double) -> String {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: Date().addingTimeInterval(-minutesAgo * 60))
@@ -31,12 +31,25 @@ final class ThreadKeysBelowUITests: XCTestCase {
         private let lock = NSLock()
         private var sends: [[String: Any]] = []
         private var acked: [String] = []
+        /// Each Acknowledge as the server records it, for its Undo.
+        private var records: [[String: Any]] = []
         func send(_ json: [String: Any]) { lock.lock(); defer { lock.unlock() }; sends.append(json) }
         func write(_ json: [String: Any]) {
             lock.lock(); defer { lock.unlock() }
-            acked += ((json["ack_answers"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }
+            if let at = (json["unack"] as? [String: Any])?["at"] as? String, let i = records.firstIndex(where: { $0["at"] as? String == at }) {
+                let boxes = records.remove(at: i)["boxes"] as? [String] ?? []
+                acked.removeAll(where: boxes.contains)
+            }
+            let seen = ((json["ack_answers"] as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String }
+            guard !seen.isEmpty else { return }
+            acked += seen
+            records.append(["at": ThreadKeysBelowUITests.iso(0), "boxes": seen])
         }
         var allSends: [[String: Any]] { lock.lock(); defer { lock.unlock() }; return sends }
+        func filed(_ id: String) -> [[String: Any]] {
+            lock.lock(); defer { lock.unlock() }
+            return records.filter { ($0["boxes"] as? [String] ?? []).contains(id) }
+        }
         var allAcked: [String] { lock.lock(); defer { lock.unlock() }; return acked }
     }
 
@@ -70,13 +83,18 @@ final class ThreadKeysBelowUITests: XCTestCase {
             // Everything on it read, and it waits on the shop.
             ["id": Self.shed, "title": "Shed roof", "state": "pending", "messages": shed, "status5": ["thread": "wait"],
              "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a1"]!, "shown": false, "counted": false],
-        ] + (long ? [
-            // One answer that runs past the screen.
-            ["id": Self.garden, "title": "Garden plan", "state": "answered", "status5": ["thread": "read"],
-             "messages": [Self.message("tm-f40101", "q1", "Which beds first?",
-                                       answer: ("a1", (1...40).map { "Bed \($0): dig it over, feed it and leave it a week before planting anything in it." }.joined(separator: "\n\n")))],
-             "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a1"]!, "shown": true, "counted": true],
-        ] : [])
+        ] + (long ? [gardenThread()] : [])
+    }
+
+    /// One answer that runs past the screen; once he acknowledged it the server judges the thread done.
+    private func gardenThread() -> [String: Any] {
+        var beds = Self.message("tm-f40101", "q1", "Which beds first?",
+                                answer: ("a1", (1...40).map { "Bed \($0): dig it over, feed it and leave it a week before planting anything in it." }.joined(separator: "\n\n")))
+        let read = state.allAcked.contains("tm-f40101")
+        if read { beds["readAt"] = Self.iso(0) }
+        return ["id": Self.garden, "title": "Garden plan", "state": read ? "pending" : "answered", "messages": [beds],
+                "status5": ["thread": read ? "done" : "read"], "ackUndo": state.filed("tm-f40101"),
+                "createdAt": Self.times["q1"]!, "updatedAt": Self.times["a1"]!, "shown": !read, "counted": !read]
     }
 
     private static func taskRow() -> [String: Any] {
@@ -125,6 +143,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
                 return (200, ["messageId": json["messageId"] as? String ?? "m-1"])
             case ("PATCH", _) where path.hasPrefix("\(task)/threads/"):
                 state.write(json)
+                if path.hasSuffix(Self.garden), let self { return (200, ["task_id": Self.taskID, "thread": self.gardenThread()]) }
                 return (200, ["ok": true])
             default:
                 return nil
@@ -387,7 +406,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(line.waitForExistence(timeout: 8), "the card did not fold to its line")
         XCTAssertLessThan(card.frame.height, 70, "it is not one line")
         XCTAssertTrue(poll { self.labels(app, Self.garden, "org.thread.acked") == ["Acknowledged"] }, "its line does not say he acknowledged it")
-        XCTAssertTrue(card.buttons["org.thread.ackUndo"].exists, "no Undo on its line")
+        XCTAssertTrue(card.buttons["org.thread.ackUndo"].firstMatch.waitForExistence(timeout: 8), "no Undo on its line")
         XCTAssertTrue(bringIntoSight(app, line), "its line went out of his sight")
         shot(app, "1-one-line")
         line.tap()

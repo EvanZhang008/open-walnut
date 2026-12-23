@@ -66,15 +66,15 @@ struct OrgChoiceAnswered: ViewModifier {
     }
 }
 
-/// Follows whether a draft holds words or pictures, so the card itself is not drawn at each key he types.
+/// Follows whether any of these drafts holds words or pictures, so the card itself is not drawn at each key he types.
 struct OrgDraftWatch: View {
-    let key: String
+    let keys: [String]
     /// On show, and each time it fills or empties.
     let onChange: (_ holds: Bool) -> Void
     @State private var drafts = ComposerDrafts.shared
 
     var body: some View {
-        let holds = !drafts.draft(key).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.images(key).isEmpty
+        let holds = keys.contains { !drafts.draft($0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.images($0).isEmpty }
         Color.clear
             .frame(width: 0, height: 0)
             .onChange(of: holds, initial: true) { _, now in onChange(now) }

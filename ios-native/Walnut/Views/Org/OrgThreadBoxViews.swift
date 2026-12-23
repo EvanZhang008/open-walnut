@@ -243,7 +243,7 @@ struct OrgThreadBoxStack: View {
                 // Words he left under a conversation that is behind Earlier now stay in sight.
                 .background {
                     if let below, !earlierOpen {
-                        ForEach(earlierShown) { b in OrgDraftWatch(key: below.draftKey(b)) { if $0 { earlierOpen = true } } }
+                        ForEach(earlierShown) { b in OrgDraftWatch(keys: [below.draftKey(b)]) { if $0 { earlierOpen = true } } }
                     }
                 }
                 .modifier(OrgAckStayHidden())
@@ -519,7 +519,7 @@ struct OrgThreadBoxRow: View {
 
     /// Follows the words he left in its Reply.
     private func replyWatch(_ k: OrgBoxBelow) -> some View {
-        OrgDraftWatch(key: k.draftKey(box)) { holds in
+        OrgDraftWatch(keys: [k.draftKey(box)]) { holds in
             replyHolds = holds
             // Words kept from before (or handed back unsent) show their field again; a sent one closes.
             let open = holds || (replyOpen && !replyTaken)

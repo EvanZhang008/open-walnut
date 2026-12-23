@@ -215,6 +215,35 @@ final class OrgThreadFeedTests: XCTestCase {
         XCTAssertFalse(tall.fold("th-ccccc1\ntm-9"))
     }
 
+    /// A long card he read to its end becomes one line: the card under it stays where he sees it, whichever
+    /// of the two is laid out first, and again when the fold is laid out in steps.
+    @MainActor
+    func testTheCardUnderAFoldStaysWhereHeSeesIt() {
+        for order in [["a", "b"], ["b", "a"]] {
+            for steps in [[44], [700, 44]] as [[CGFloat]] {
+                let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 360, height: 600))
+                let scroll = UIScrollView(frame: window.bounds)
+                scroll.contentInsetAdjustmentBehavior = .never
+                scroll.contentSize = CGSize(width: 360, height: 4000)
+                window.addSubview(scroll)
+                let hold = OrgThreadFeedHold()
+                hold.scroll = scroll
+                scroll.contentOffset.y = 2000
+                card(hold, "z", y: 0, height: 1000)
+                card(hold, "a", y: 1010, height: 1400)
+                card(hold, "b", y: 2420, height: 200)
+                _ = hold.scrolled(offset: 2000, view: 2000...2600)
+                XCTAssertTrue(hold.fold("a", always: true))
+                for height in steps {
+                    for key in order {
+                        if key == "a" { card(hold, "a", y: 1010, height: height) } else { card(hold, "b", y: 1020 + height, height: 200) }
+                    }
+                }
+                XCTAssertEqual(1064 - scroll.contentOffset.y, 2420 - 2000, "\(order) \(steps): the card under it moved")
+            }
+        }
+    }
+
     func testSpeakingIntoACardIsTypingInIt() throws {
         let c = try three()
         let next = [(key: "read", cards: [c.new, c.a, c.b])]

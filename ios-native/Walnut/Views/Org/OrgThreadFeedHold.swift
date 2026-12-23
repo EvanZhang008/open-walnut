@@ -84,7 +84,7 @@ final class OrgThreadFeedHold {
     /// The row the screen is held by, the view that reported it and where its top was laid out.
     private var anchor: (key: String, by: UUID, y: CGFloat)?
     /// The end of the lowest conversation folding now, and the height those folding give up: it holds
-    /// the screen in place of `anchor` until it is laid out as its line (a moment at most).
+    /// the screen in place of `anchor` for a moment, while it is laid out as its line.
     private var folding: (key: String, by: UUID, end: CGFloat, room: CGFloat, until: Date)?
     private var isFolding: Bool { folding.map { $0.until > Date() } ?? false }
     /// The offset his last scroll report read (apart from `offset`, which a draw's reading moves too).
@@ -291,16 +291,12 @@ final class OrgThreadFeedHold {
     func laidOut(_ key: String, by: UUID, frame: CGRect, part: Bool = false) {
         if part {
             parts[key] = Row(by: by, frame: frame)
-            guard isFolding, let f = folding, f.key == key, f.by == by, abs(frame.maxY - f.end) > 0.5 else { return }
-            folding = nil
-            shift(by: frame.maxY - f.end)
+            _ = follows(key, by: by, frame: frame)
             return
         }
         rows[key] = Row(by: by, frame: frame)
-        if isFolding, let f = folding, f.key == key, f.by == by, abs(frame.maxY - f.end) > 0.5 {
-            folding = nil
+        if follows(key, by: by, frame: frame) {
             if anchor?.key == key { anchor = (key, by, frame.minY) }
-            shift(by: frame.maxY - f.end)
             return
         }
         guard let a = anchor else { if view != nil { pickAnchor() }; return }
@@ -311,6 +307,18 @@ final class OrgThreadFeedHold {
         guard abs(frame.minY - a.y) > 0.5 else { return }
         anchor = (key, by, frame.minY)
         if !isFolding { shift(by: frame.minY - a.y) }
+    }
+
+    /// While `key` folds, the screen is held by its end alone: the scroll moves with that, whatever
+    /// order the rows report in (the row under it only takes its new place, `laidOut`).
+    private func follows(_ key: String, by: UUID, frame: CGRect) -> Bool {
+        guard isFolding, let f = folding, f.key == key, f.by == by else { return false }
+        let dy = frame.maxY - f.end
+        guard abs(dy) > 0.5 else { return true }
+        folding?.end = frame.maxY
+        folding?.room = max(0, f.room + dy)
+        shift(by: dy)
+        return true
     }
 
     /// The content above what holds the screen changed by `dy`: the scroll moves with it.
@@ -339,6 +347,7 @@ final class OrgThreadFeedHold {
         if parts[key]?.by == by { parts[key] = nil; if folding?.key == key { folding = nil } }
         guard rows[key]?.by == by else { return }
         rows[key] = nil
+        if folding?.key == key { folding = nil }
         if anchor?.key == key { anchor = nil; pickAnchor() }
     }
 

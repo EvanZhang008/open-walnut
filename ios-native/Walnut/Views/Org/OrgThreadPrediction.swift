@@ -114,6 +114,14 @@ extension OrgThreadModel {
         return t
     }
 
+    /// Whether it still needs him, as the server says it: his to decide or to read by the status it serves
+    /// (`status5`, the web's one count, core/org/thread-sweep.ts `needs`), so the Threads tab and the heads
+    /// of Needs you and For your information say one number; before statuses were served, its `counted`. Pure.
+    static func needsHim(_ t: OrgThread) -> Bool? {
+        guard t.status5?.boxes != nil, let status = t.status5?.thread else { return t.counted }
+        return status == "decide" || status == "read"
+    }
+
     /// Whether the server counts it in the node's numbers (thread-groups.ts threadsForHim: it waits
     /// on him, a decision or a result unread): its own word where it sent one (`counted`), else, from
     /// an older server or after a change of his the phone made, the phone's rule: in his view and his
@@ -121,7 +129,7 @@ extension OrgThreadModel {
     /// `doneKinds`: the finished kind's switches; with threads_close_settled on a done thread counts for nothing.
     static func countedForHim(_ t: OrgThread, shared: Set<String>, now: Date, doneKinds: OrgThreadDoneKind.Switches = .off) -> Bool {
         if t.closed != nil || snoozedNow(t, now: now) { return false }
-        if let counted = t.counted { return counted }
+        if let counted = needsHim(t) { return counted }
         if OrgThreadDoneKind.finished(t, doneKinds) { return false }
         return inView(t, shared: shared, now: now, doneKinds: doneKinds)
     }

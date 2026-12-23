@@ -121,6 +121,12 @@ final class OrgKeysBelowTests: XCTestCase {
         XCTAssertEqual(place(try served("wait", state: "answered")), "waiting")
         XCTAssertEqual(place(try served("read", state: "working")), "open")
         XCTAssertEqual(OrgThreadModel.group(try served("decide"), inView: true, now: now, doneKinds: on), .needs)
+        // The Threads tab counts the same cards the heads of the two groups for him hold, whatever `counted` says.
+        for (status, needs) in [("decide", true), ("read", true), ("wip", false), ("wait", false), ("done", false)] {
+            var t = try served(status)
+            t.counted = !needs
+            XCTAssertEqual(OrgThreadModel.needsHim(t), needs, status)
+        }
         let words = try served("read").status5?.boxes
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa01"), earlier: false, closed: false, served: words), .acknowledged)
         XCTAssertEqual(OrgKeysBelow.status(box("tm-aaaa02", ack: false), earlier: false, closed: false, served: words), .read)
