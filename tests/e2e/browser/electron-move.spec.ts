@@ -37,7 +37,7 @@ let server: http.Server
 let port = 0
 let app: ElectronApplication | null = null
 const moved = (): string => path.join(data, 'moved-in')
-interface State { id?: string; tries?: number; keep?: boolean }
+interface State { id?: string; tries?: number; told?: string[] }
 const state = (): State => JSON.parse(fs.readFileSync(path.join(moved(), 'state.json'), 'utf8')) as State
 const others = (): string[] => { const dir = path.join(moved(), 'other-versions'); return fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).sort() : [] }
 const events = (name: string): Array<Record<string, unknown>> => fs.readFileSync(path.join(data, 'desktop.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>).filter((e) => e.event === name)
@@ -120,7 +120,7 @@ test('every word is there before the console runs, once, and is found again afte
   expect(kept.texts['/home/someone/notes.md']).toHaveLength(4008)
   expect({ ...kept, texts: 0, bytes: 0 }).toEqual({ texts: 0, bytes: 0, name: '\u56fe.png', type: 'image/png', modified: Date.UTC(2026, 11, 1), blob: 'some words \u4e2d', caches: [] })
   expect(kept.bytes).toEqual(Array.from({ length: 5000 }, (_, i) => (i * 31) % 256))
-  expect(state()).toMatchObject({ id: 'export-1', keep: false })
+  expect(state()).toMatchObject({ id: 'export-1', told: [] })
   expect(events('drafts_moved')[0]).toMatchObject({ left: 0, counts: { placed: 18 }, problems: [] })
   expect(events('drafts_notice')).toHaveLength(0)
   // The log counts; it holds no words.
@@ -188,7 +188,7 @@ test('what cannot be written is tried at three starts and said once, by name; se
   expect(events('drafts_moved')).toHaveLength(3)
   expect(events('drafts_notice')).toMatchObject([{ kind: 'left-behind' }])
   expect(fs.readFileSync(path.join(moved(), 'not-moved.txt'), 'utf8')).toBe(`an entry of ${NOT_THERE}, at localhost:${port}\n`)
-  expect(state()).toMatchObject({ keep: true })
+  expect(state().told).toHaveLength(1)
   expect(fs.existsSync(path.join(moved(), 'export.jsonl'))).toBe(true)
 })
 
@@ -199,8 +199,8 @@ test('writes that never reached the disk are made again; a broken file changes n
   // As after a power cut: the app believes the words are in, the store is empty.
   fs.rmSync(path.join(data, 'Local Storage'), { recursive: true })
   const again = await open()
-  // One line for each address.
-  expect(events('drafts_lost_since').map((e) => e.entries)).toEqual([17, 1])
+  // One line for each address; the three lists count for themselves and for the one thing in each.
+  expect(events('drafts_lost_since').map((e) => e.versions)).toEqual([20, 1])
   expect(again.first.get('draft:session:aaaa-1111')).toBe('Please look at the log first')
   await quit()
 
@@ -281,11 +281,18 @@ exit "$CODE"
     fs.writeFileSync(path.join(dir, 'localstorage.sqlite3'), exportText(lines, `old-${++saves}`))
   }
   const env = (hook = ''): Record<string, string> => ({ HOME: homeDir(), MOVE_RES: res(), MOVE_HOOK: hook })
+  /** A start that ends by itself, before the console. */
+  async function toItsEnd(hook: string): Promise<void> {
+    const { executablePath, args, env: vars } = launch(path.join(place, 'app'), env(hook))
+    const child = spawn(executablePath!, args!, { stdio: 'ignore', env: vars as NodeJS.ProcessEnv })
+    const ended = await Promise.race([new Promise<string>((done) => child.once('exit', (code) => done(`exit ${code}`))), new Promise<string>((done) => setTimeout(() => done('still running'), 30_000))])
+    child.kill()
+    expect(ended).toBe('exit 0')
+  }
   const start = (hook = ''): ReturnType<typeof open> => open(path.join(place, 'app'), env(hook))
   const COMMENT = ['open-walnut-diff-review:s', '[{"id":1,"comment":"rename this"}]'] as const
 
   test('old app, new app, old app, new app: nothing is lost, and nothing sent comes back', async () => {
-    const meta = (t: Record<string, number>): string => entry(META, JSON.stringify(t))
     oldAppHolds([entry('draft:a', 'first words'), entry('draft:b', 'about b'), entry(...COMMENT), meta({ 'draft:a': 100, 'draft:b': 100 })])
     const one = await start()
     expect([one.first.get('draft:a'), one.first.get('draft:b'), one.first.get(COMMENT[0])]).toEqual(['first words', 'about b', COMMENT[1]])
@@ -317,6 +324,77 @@ exit "$CODE"
     expect(others()).toEqual(['more about b'])
     expect(exporterRuns()).toHaveLength(3)
     for (const line of exporterRuns()) expect(line).toMatch(/ --parent \d+$/)
+  })
+
+  const meta = (t: Record<string, number>): string => entry(META, JSON.stringify(t))
+  /** Sent, submitted or cleared in this app: the box is empty, and the console knows since when. */
+  const sent = (key: string, times?: Record<string, number>): string => `localStorage.removeItem('${key}'); ${times ? `localStorage.setItem('${META}', '${JSON.stringify(times)}')` : ''}`
+
+  test('the same words typed again in the old app are new words', async () => {
+    oldAppHolds([entry('draft:a', 'please continue'), entry('draft:b', 'one'), meta({ 'draft:a': 100, 'draft:b': 100 })])
+    const one = await start()
+    await one.run(sent('draft:a', { 'draft:a': 200, 'draft:b': 200 }) + `; localStorage.setItem('draft:b', 'two')`)
+    await quit()
+    // Something else is new there, these two are as they were.
+    oldAppHolds([entry('draft:a', 'please continue'), entry('draft:b', 'one'), entry('draft:c', 'x'), meta({ 'draft:a': 100, 'draft:b': 100, 'draft:c': 250 })])
+    const two = await start()
+    expect([two.first.has('draft:a'), two.first.get('draft:b'), two.first.get('draft:c')]).toEqual([false, 'two', 'x'])
+    await quit()
+    oldAppHolds([entry('draft:a', 'please continue'), entry('draft:b', 'one'), meta({ 'draft:a': 300, 'draft:b': 300 })])
+    const three = await start()
+    expect([three.first.get('draft:a'), three.first.get('draft:b'), others()]).toEqual(['please continue', 'one', ['two']])
+  })
+
+  test('words this app never had stay out of a box that was sent from since, and are kept in a file', async () => {
+    oldAppHolds([entry('draft:a', 'long words never moved'), meta({ 'draft:a': 100 })])
+    exporterExits(3)
+    await (await start()).run(sent('draft:a', { 'draft:a': 200 }))
+    await quit()
+    exporterExits(0)
+    const { first } = await start()
+    expect([first.has('draft:a'), others()]).toEqual([false, ['long words never moved']])
+    expect(events('drafts_notice').at(-1)).toMatchObject({ kind: 'other-versions' })
+  })
+
+  test('comments submitted here stay submitted when one more is written in the old app', async () => {
+    const [key] = COMMENT
+    const comments = (...words: string[]): string => JSON.stringify(words.map((comment, i) => ({ id: i + 1, comment })))
+    oldAppHolds([entry(key, comments('first', 'second'))])
+    await (await start()).run(sent(key))
+    await quit()
+    oldAppHolds([entry(key, comments('first', 'second', 'third'))])
+    const { first } = await start()
+    expect(JSON.parse(first.get(key)!)).toEqual([{ id: 3, comment: 'third' }])
+    expect([others(), state().tries]).toEqual([[], undefined])
+  })
+
+  for (const [hook, how] of [['quit-at-unmark', 'the app is quit'], ['dies-at-unmark', 'the page dies']] as const) {
+    test(`a power cut, then ${how} just after the loss was found: the words still come back`, async () => {
+      oldAppHolds([entry('draft:a', 'the only copy'), meta({ 'draft:a': 100 })])
+      await start()
+      await quit()
+      fs.rmSync(path.join(data, 'Local Storage'), { recursive: true })
+      if (hook === 'quit-at-unmark') await toItsEnd(hook)
+      else { await start(hook); await quit() }
+      expect((await start()).first.get('draft:a')).toBe('the only copy')
+      expect(state()).not.toHaveProperty('tries')
+    })
+  }
+
+  test('a quit right after a text was replaced: the next start tells of the file, once', async () => {
+    oldAppHolds([])
+    exporterExits(3)
+    await (await start()).run(`localStorage.setItem('draft:a', 'mine'); localStorage.setItem('${META}', '{"draft:a":50}')`)
+    await quit()
+    exporterExits(0)
+    oldAppHolds([entry('draft:a', 'theirs'), meta({ 'draft:a': 100 })])
+    await toItsEnd('quit-after-write')
+    for (let i = 0; i < 2; i++) {
+      expect((await start()).first.get('draft:a')).toBe('theirs')
+      await quit()
+    }
+    expect(others()).toEqual(['mine'])
+    expect(events('drafts_notice').map((e) => e.kind)).toEqual(['old-app-open', 'other-versions'])
   })
 
   test('the page that reads back dies: what was submitted since does not come back', async () => {
@@ -393,11 +471,7 @@ exit "$CODE"
 
   test('quitting in the middle of the move ends the app, and the next start goes on', async () => {
     oldAppHolds([entry('draft:a', 'words')])
-    const { executablePath, args, env: vars } = launch(path.join(place, 'app'), env('quit'))
-    const child = spawn(executablePath!, args!, { stdio: 'ignore', env: vars as NodeJS.ProcessEnv })
-    const ended = await Promise.race([new Promise<string>((done) => child.once('exit', (code) => done(`exit ${code}`))), new Promise<string>((done) => setTimeout(() => done('still running'), 30_000))])
-    child.kill()
-    expect(ended).toBe('exit 0')
+    await toItsEnd('quit')
     expect(events('app_quit')).toHaveLength(1)
     expect(events('drafts_notice')).toHaveLength(0)
     expect(state().tries).toBe(0)

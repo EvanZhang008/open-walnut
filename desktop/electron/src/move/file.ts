@@ -31,14 +31,19 @@ export interface MoveState {
   tries?: number
   /** When it was finished, for how long the export is kept. */
   at?: number
-  /** Something was left behind for good: the export stays. */
-  keep?: boolean
-  /** What the person was told of (its versions), so it is said once. */
+  /** The versions given up on: tried again only beside something new. */
   told?: string[]
+  /** What the person has still to be told: these names, and that nothing of the store could be read. */
+  unsaid?: string[]
+  gaveUp?: boolean
+  /** The files of `other-versions` the person was told of. */
+  toldFiles?: string[]
 }
 
 export const folder = (userData: string): string => path.join(userData, 'moved-in')
 export const exportFile = (dir: string): string => path.join(dir, 'export.jsonl')
+/** A damaged export, set aside. It is there until another one was made. */
+const damagedFile = (dir: string): string => path.join(dir, 'export.damaged.jsonl')
 export const otherVersions = (dir: string): string => path.join(dir, 'other-versions')
 
 /** Whole or not at all, on the disk when it returns, readable by this person only. */
@@ -53,6 +58,26 @@ export function readMoveState(dir: string): MoveState {
   try { return JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')) as MoveState } catch { return {} }
 }
 export const saveMoveState = (dir: string, s: MoveState): void => writePrivate(path.join(dir, 'state.json'), JSON.stringify(s))
+
+/** The last export, or null. `damaged`: there was one, and none was made since. */
+export function lastExport(dir: string, say: (error: string) => void): { e: Export | null; damaged: boolean } {
+  const file = exportFile(dir)
+  if (fs.existsSync(file)) {
+    try { return { e: readExport(file), damaged: false } } catch (err) {
+      say((err as Error).message)
+      fs.renameSync(file, damagedFile(dir))
+    }
+  }
+  return { e: null, damaged: fs.existsSync(damagedFile(dir)) }
+}
+export const dropDamaged = (dir: string): void => fs.rmSync(damagedFile(dir), { force: true })
+/** Not waited for any longer; the file stays, for a person. */
+export const giveUpDamaged = (dir: string): void => { if (fs.existsSync(damagedFile(dir))) fs.renameSync(damagedFile(dir), path.join(dir, 'export.given-up.jsonl')) }
+
+/** The files in `other-versions` the person was not told of yet. */
+export function newOthers(dir: string, told: string[]): string[] {
+  try { return fs.readdirSync(otherVersions(dir)).filter((f) => f.endsWith('.txt') && !told.includes(f)) } catch { return [] }
+}
 
 /** Named by what it holds, so a second try writes the same file, not another. */
 const asideFile = (dir: string, a: Aside): string => path.join(otherVersions(dir),

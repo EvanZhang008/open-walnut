@@ -15,9 +15,13 @@ app.on('web-contents-created', (_e, wc) => {
     if (mode === 'localhost-fails' && is('document.title') && wc.getURL().startsWith('http://localhost')) throw new Error('made to fail')
     // As Cmd+Q in the middle.
     if (mode === 'quit' && is('walnutMove.moveIn(false')) { app.quit(); await new Promise((d) => setTimeout(d, 200)) }
+    // The mark of a batch was looked for, and what that says is in the record.
+    if (mode === 'quit-at-unmark' && is('walnutMove.unmark')) { app.quit(); await new Promise((d) => setTimeout(d, 300)) }
+    if (mode === 'dies-at-unmark' && is('walnutMove.unmark')) { wc.forcefullyCrashRenderer(); return new Promise(() => {}) }
     const r = await real(js, ...rest)
     if (is('walnutMove.moveIn(true')) {
       wrote = true
+      if (mode === 'quit-after-write') { setTimeout(() => app.quit(), 0); await new Promise((d) => setTimeout(d, 100)) }
       if (mode === 'stop-half-way') {
         // Ends the app, with no goodbye, as its page has written the words and before any of it is
         // recorded. Long enough for them to reach the disk: the harder case, where they are found again.

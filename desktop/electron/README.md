@@ -150,19 +150,30 @@ this app's, with no file of the other.
    way, in the preview too.
 3. An empty page at the console's address writes what is missing, before any of the console's code
    runs. Of two versions of the same words the one with the later stamp is in place, and the other goes
-   whole to a text file in `moved-in/other-versions/`, which the person is told; with no stamp on
-   either, this app's stays. Texts are never joined. Lists (files of a draft, review comments) get what
-   only the other has. The `:base` of a note goes where its note goes. Words sent or cleared here later
-   than the old app wrote them stay gone.
+   whole to a text file in `moved-in/other-versions/`; with no stamp on either, this app's stays. Texts
+   are never joined. Lists (files of a draft, review comments) get what only the other has. The `:base`
+   of a note goes where its note goes. A box sent or cleared here later than the old app wrote in it
+   stays empty, and words this app never had go to a file too.
 4. `moved-in/moved.log` is the one record of what was moved: a hash for each version of each entry,
-   added right after the write. What is in it is never moved again, whatever export or app switch
-   comes after, so words sent or cleared since do not come back.
+   added right after the write. A version is what the entry holds and its own time in the same export,
+   so the same words typed again later move again; a thing in a list has a hash of its own. What is in
+   the record is never moved again, whatever export or app switch comes after, so words sent or cleared
+   since do not come back.
 5. A second page reads every entry back. The next start looks for the mark each batch left behind its
-   words: without it they never reached the disk, and they are moved again.
-6. What cannot be read or written is tried at three starts, then said once, by kind and place
-   (`moved-in/not-moved.txt`), and the move is finished.
+   words: without it they never reached the disk, and the record says they are lost. A store with no
+   room for the mark is left as it is.
+6. Every start works out from the files alone what is still to do: an entry of the export that is not in
+   the record moves. What cannot be read or written is tried at three starts, then said once, by kind
+   and place (`moved-in/not-moved.txt`), and the move is finished.
+7. The person is told of every file in `other-versions/` they were not told of before
+   (`toldFiles` in `state.json`, written once they answered), so a quit in between loses no notice.
 
-The export is kept 30 days after that, then removed; it stays when something was left behind, and
+Two limits, both accepted. If the page dies in the moment between its writes and their record, a review
+comment, a file of a draft or an unsaved file text that is submitted right then can come back once at the
+next start. And an entry with no time of its own, typed again word for word in the old app after it was
+submitted here, counts as the one submitted.
+
+The export is kept 30 days after that, then removed; it stays while something in it is not moved, and
 `other-versions/` always stays. `desktop.log` has counts only. The switch is `REPLACES_INSTALLED_APP`
 in `src/flavor.ts`. To look at a store without writing anything (counts and sizes, no words), with the
 app closed:
@@ -170,6 +181,9 @@ app closed:
 ```bash
 cd "Walnut Preview.app/Contents/Resources" && ./old-app-store --page move-page.js --dry-run
 ```
+
+`tests/desktop/electron-move-histories.test.ts` runs the steps under hundreds of made-up histories (two
+apps, sends, crashes at any step, power cuts): no text is lost and none comes back.
 
 `tests/desktop/old-app-store-check.sh` proves the export, and whom it refuses, on a Mac with a made-up
 app and store; its output is the fixture of `electron-move.test.ts` and `electron-move.spec.ts`.

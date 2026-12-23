@@ -4,7 +4,7 @@
  * this app's Chromium (move-in.ts). The page is empty: none of the console's code runs beside it.
  */
 import { decode, encode, line, type Encoded } from './codec'
-import { applyPlan, asideOf, FILE_DRAFTS, isDraft, isWords, laterRecord, planLocal, sameText, STASH, TIMES, type Aside, type Outcome } from './plan'
+import { applyPlan, asideOf, FILE_DRAFTS, isDraft, isWords, laterRecord, parse, planLocal, sameText, STASH, TIMES, type Aside, type Outcome } from './plan'
 
 interface StoreShape { name: string; keyPath: string | string[] | null; autoIncrement: boolean; indexes: Array<{ name: string; keyPath: string | string[]; unique: boolean; multiEntry: boolean }> }
 export type Entry =
@@ -92,18 +92,15 @@ export interface Report {
   asides: Aside[]
   /** The times are not all in the store. */
   timesLeft: boolean
-  /** The mark is in the store, after the words. */
-  marked: boolean
   /** The reasons of what failed, without a word of it. */
   problems: string[]
 }
 
 const local = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v), remove: (k: string) => localStorage.removeItem(k) }
-const parse = (text: string | null): unknown => { try { return JSON.parse(text ?? '') } catch { return undefined } }
 
 /** What to do with everything loaded; with `write`, also does it. */
 export async function moveIn(write: boolean, mark: string): Promise<Report> {
-  const report: Report = { outcomes: [], asides: [], timesLeft: false, marked: false, problems: [] }
+  const report: Report = { outcomes: [], asides: [], timesLeft: false, problems: [] }
   const mine = entries.filter((e) => e.kind === 'local')
   // The same file's text may be in the store and in the database, in either app.
   const filed = new Map<string, unknown>()
@@ -119,8 +116,8 @@ export async function moveIn(write: boolean, mark: string): Promise<Report> {
   report.asides = plan.asides
   let refused = new Map<string, string>()
   if (write) {
-    // Its room is taken first: in a full store the words that fit are still known to have been written.
-    try { localStorage.setItem(MARK, '-'.repeat(mark.length)) } catch { report.problems.push('no room for the mark') }
+    // Its room is taken first. With none, nothing moves: no later start could tell that the words reached the disk.
+    localStorage.setItem(MARK, '-'.repeat(mark.length))
     refused = applyPlan(plan, local)
     for (const [key, why] of refused) report.problems.push(`${family(key)}: ${why}`)
   }
@@ -128,7 +125,7 @@ export async function moveIn(write: boolean, mark: string): Promise<Report> {
   const locals = plan.outcomes.map((o, i) => (refused.has(mine[i]!.key) ? 'failed' : o))
 
   const records: Array<Outcome | 'failed'> = []
-  const dbs = new Map<string, IDBDatabase | Error>()
+  const dbs = new Map<string, IDBDatabase | Error | null>()
   for (const e of entries) {
     if (e.kind !== 'database') continue
     try { dbs.set(e.name, await databaseFor(e, write)) } catch (err) { dbs.set(e.name, err as Error) }
@@ -137,13 +134,13 @@ export async function moveIn(write: boolean, mark: string): Promise<Report> {
     if (e.kind !== 'record') continue
     try {
       const db = dbs.get(e.name)
-      if (!db) throw new Error('its database is not in the file')
+      if (db === undefined) throw new Error('its database is not in the file')
       if (db instanceof Error) throw db
       records.push(await moveRecord(db, e, write, report))
     } catch (err) { records.push('failed'); report.problems.push(`${e.name}: ${String(err)}`) }
   }
-  for (const db of dbs.values()) if (!(db instanceof Error)) db.close()
-  if (write) try { localStorage.setItem(MARK, mark); report.marked = true } catch { /* said above */ }
+  for (const db of dbs.values()) if (db && !(db instanceof Error)) db.close()
+  if (write) localStorage.setItem(MARK, mark)
 
   // Back in the order they came.
   let l = 0, r = 0
@@ -151,17 +148,20 @@ export async function moveIn(write: boolean, mark: string): Promise<Report> {
   return report
 }
 
-async function databaseFor(e: Extract<Entry, { kind: 'database' }>, write: boolean): Promise<IDBDatabase> {
+/** Null: it is not here yet, and nothing is to be written. */
+async function databaseFor(e: Extract<Entry, { kind: 'database' }>, write: boolean): Promise<IDBDatabase | null> {
   const here = (await indexedDB.databases()).find((d) => d.name === e.name)
-  if (!here && !write) throw new Error('not here yet')
+  if (!here && !write) return null
   // The console opens it with its own version: one raised without need could never be opened again.
   if (write && (here?.version ?? 0) < e.version) return openDatabase(e.name, e.version, e.stores)
   return openDatabase(e.name)
 }
 
-async function moveRecord(db: IDBDatabase, e: Record_, write: boolean, report: Report): Promise<Outcome> {
+async function moveRecord(db: IDBDatabase | null, e: Record_, write: boolean, report: Report): Promise<Outcome> {
   const key = decode(e.key) as IDBValidKey
-  let mine: unknown = await wait(db.transaction(e.store).objectStore(e.store).get(key))
+  // A look before the writes says what they will do, so that what they push aside is a file first.
+  const there = db !== null && (write || db.objectStoreNames.contains(e.store))
+  let mine: unknown = there ? await wait(db.transaction(e.store).objectStore(e.store).get(key)) : undefined
   const old = decode(e.value)
   if (e.name === FILE_DRAFTS.name) {
     // The console puts a stash over an earlier record as it opens.
@@ -177,7 +177,7 @@ async function moveRecord(db: IDBDatabase, e: Record_, write: boolean, report: R
   const inPlace = mine === undefined ? 'old' : laterRecord(mine, old)
   if (mine !== undefined) report.asides.push(asideOf(`${e.name}/${e.store}`, inPlace === 'old' ? mine : old, inPlace === 'old' ? mineText! : oldText))
   if (inPlace === 'mine') return 'aside'
-  if (write) {
+  if (write && db) {
     // Strict: on the disk before it counts as written.
     const t = db.transaction(e.store, 'readwrite', { durability: 'strict' })
     const store = t.objectStore(e.store)

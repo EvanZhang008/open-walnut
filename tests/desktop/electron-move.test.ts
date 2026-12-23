@@ -9,9 +9,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { decode, encode, line, type Encoded } from '../../desktop/electron/src/move/codec.js'
-import { asideKept, exportFile, exportOldStore, keepAsides, otherVersions, readExport, storeSign } from '../../desktop/electron/src/move/file.js'
+import { lineToMove, notMoved, readEntries, versionOf, wanted, type Line } from '../../desktop/electron/src/move/entries.js'
+import { asideKept, exportFile, exportOldStore, keepAsides, lastExport, otherVersions, readExport, storeSign } from '../../desktop/electron/src/move/file.js'
 import { applyPlan, isDraft, isSettled, isWords, laterRecord, nameOf, planLocal, type Outcome } from '../../desktop/electron/src/move/plan.js'
-import { addToRecord, readRecord, versionOf } from '../../desktop/electron/src/move/record.js'
+import { addToRecord, readRecord } from '../../desktop/electron/src/move/record.js'
 import { DRAFT_KEY_PREFIXES, planDraftMerge } from '../../web/src/utils/draft-merge.js'
 import { KEPT_ATTACHMENTS_PREFIX } from '../../web/src/utils/kept-attachments-key.js'
 import { DATABASES, LOCAL } from '../fixtures/old-app-store/made-up.js'
@@ -111,6 +112,9 @@ describe('what becomes of an entry', () => {
     const sent = move({ ...old, [META]: at({ 'draft:s': 100 }) }, { [META]: at({ 'draft:s': 200 }) })
     expect([...sent.store.keys()]).toEqual([META])
     expect(sent.outcomes['draft:s']).toBe('removed')
+    // This app never had them (an entry it had is not planned at all): the box stays empty, a file has them.
+    expect(sent.asides).toEqual(['words', '[{"id":"f"}]'])
+    expect(move({ 'draft:s': ' \n', [META]: at({ 'draft:s': 100 }) }, { [META]: at({ 'draft:s': 200 }) }).asides).toEqual([])
     const later = move({ ...old, [META]: at({ 'draft:s': 300 }) }, { [META]: at({ 'draft:s': 200 }) })
     expect(later.store.get('draft:s')).toBe('words')
     expect(JSON.parse(later.store.get(META)!)).toEqual({ 'draft:s': 300 })
@@ -118,6 +122,20 @@ describe('what becomes of an entry', () => {
     const unstamped = move(old, { [META]: at({ 'draft:s': 200 }) })
     expect(unstamped.store.get('draft:s')).toBe('words')
     expect(JSON.parse(unstamped.store.get(META)!)).toEqual({ 'draft:s': 9000 })
+  })
+
+  it('the same words in both are as old as the later of the two', () => {
+    // So also after a stop between the words and their time: with the old time, another browser's words would win.
+    const { store, outcomes, asides } = move({ 'draft:s': 'words', [META]: at({ 'draft:s': 300 }) }, { 'draft:s': 'words', [META]: at({ 'draft:s': 100 }) })
+    expect([outcomes['draft:s'], asides, store.get(META)]).toEqual(['settled', [], at({ 'draft:s': 300 })])
+    expect(move({ 'draft:s': 'words', [META]: at({ 'draft:s': 100 }) }, { 'draft:s': 'words', [META]: at({ 'draft:s': 300 }) }).store.get(META)).toBe(at({ 'draft:s': 300 }))
+  })
+
+  it('a base is written before its words: a page that stops between them leaves no words the console would drop', () => {
+    const [key, base] = ['draft:board-mark:t:m', 'draft:board-mark:t:m:base']
+    const written: string[] = []
+    applyPlan(planLocal([[key, 'edit'], [base, 'A'], [META, at({ [key]: 1 })]], () => null, 9000), { get: () => null, set: (k) => { written.push(k) }, remove: () => {} })
+    expect(written).toEqual([base, key, META])
   })
 
   it('two forms: the later one is in place, the other goes to a file', () => {
@@ -238,17 +256,66 @@ it.each([[0, 'written'], [5, 'written'], [4, 'nothing'], [3, 'old app open'], [1
 
 it('the record keeps what was moved, over a line cut short, and takes back only what is said to be lost', () => {
   const dir = folder()
-  const [a, b, c] = ['a', 'b', 'c'].map(versionOf) as [string, string, string]
+  const [a, b, c] = ['a', 'b', 'c'].map((x) => versionOf(x)) as [string, string, string]
+  const at1 = 'http://localhost:1'
   expect(readRecord(dir).moved.size).toBe(0)
   const r = readRecord(dir)
-  addToRecord(dir, r, [`moved ${a} batch-1 http://localhost:1`, `moved ${b} batch-1 http://localhost:1`])
-  fs.appendFileSync(path.join(dir, 'moved.log'), `moved ${c.slice(0, 20)}`)
-  addToRecord(dir, r, [`moved ${c} batch-2 http://localhost:2`, 'checked batch-1', `lost ${b}`])
+  addToRecord(dir, r, [`moved ${at1} batch-1 ${a}`, `moved ${at1} batch-1 ${b}`])
+  fs.appendFileSync(path.join(dir, 'moved.log'), `moved ${at1} batch-1 ${c.slice(0, 63)}`)
+  addToRecord(dir, r, [`moved http://localhost:2 batch-2 ${c}`, 'checked batch-1', `lost ${b}`])
   const again = readRecord(dir)
   expect(again.moved).toEqual(new Set([a, c]))
   expect([...again.pending]).toEqual([['batch-2', { origin: 'http://localhost:2', versions: [c] }]])
   expect(again).toEqual(r)
   expect(fs.statSync(path.join(dir, 'moved.log')).mode & 0o777).toBe(0o600)
+})
+
+describe('which entries of an export are new here', () => {
+  const site = 'http://localhost:3456'
+  const local = (key: string, value: string, where = site): string => JSON.stringify({ at: where, kind: 'local', key, value })
+  const read = (...lines: string[]): Line[] => [...readEntries({ id: 'e', from: '', at: '', lines }).values()].flat()
+  const having = (...lines: Line[]): ReturnType<typeof readRecord> => ({ moved: new Set(lines.flatMap((l) => [l.version, ...l.items])), pending: new Map() })
+  const keys = (lines: Line[]): unknown[] => lines.map((l) => l.key)
+
+  it('a draft goes by its words and their time; its files and its base go by its time', () => {
+    const box = (time: number, other = 1): Line[] => read(local('draft:a', 'words'), local('draft:a:base', 'A'), local('walnut.attachments:draft:a', '[{"id":"f"}]'), local('draft:b', 'x'), local(META, at({ 'draft:a': time, 'draft:b': 1, 'draft:c': other })))
+    expect(keys(wanted(box(100), having(...box(100))))).toEqual([])
+    expect(keys(wanted(box(100, 2), having(...box(100))))).toEqual([META])
+    expect(keys(wanted(box(300), having(...box(100))))).toEqual(['draft:a', 'draft:a:base', 'walnut.attachments:draft:a', META])
+  })
+
+  it('a list without times goes thing by thing, whatever number the console gave each', () => {
+    const key = 'open-walnut-diff-review:s'
+    const before = having(...read(local(key, '[{"id":1,"comment":"a"},{"id":2,"comment":"b"}]')))
+    const [longer] = read(local(key, '[{"id":1,"comment":"a"},{"id":2,"comment":"b"},{"id":3,"comment":"c"}]'))
+    expect(notMoved([[longer!]], before)).toEqual([longer])
+    expect(JSON.parse((JSON.parse(lineToMove(longer!, before)) as { value: string }).value)).toEqual([{ id: 3, comment: 'c' }])
+    // One of them taken out there: nothing new.
+    expect(notMoved([read(local(key, '[{"id":1,"comment":"b"}]'))], before)).toEqual([])
+  })
+
+  it('the text of a file is the same text when the old app carried it from its stash to its database', async () => {
+    const text = { host: null, path: '/a', text: 'typed \u6587', baseHash: 'x', updatedAt: 5 }
+    const [stash] = read(local('walnut-file-draft-stash:local /a', JSON.stringify(text)))
+    const record = async (v: object): Promise<Line> => read(line({ at: site, kind: 'record', name: 'walnut-file-drafts', store: 'drafts', key: 'local /a', value: await encode(v) }))[0]!
+    expect((await record({ ...text, baseHash: 'y' })).version).toBe(stash!.version)
+    expect((await record({ ...text, updatedAt: 6 })).version).not.toBe(stash!.version)
+  })
+
+  it('an entry of another site is never written, and is said by name', () => {
+    const [l] = read(local('draft:a', 'words', 'https://example.com'))
+    expect([wanted([l!], having()), nameOf(notMoved([[l!]], having())[0]!)]).toEqual([[], 'an entry of another site, at example.com'])
+  })
+})
+
+it('a damaged export is known to be missing until another is there, whatever start looks', () => {
+  const dir = folder()
+  fs.writeFileSync(exportFile(dir), 'x')
+  const said: string[] = []
+  for (let i = 0; i < 2; i++) expect(lastExport(dir, (e) => { said.push(e) })).toEqual({ e: null, damaged: true })
+  expect(said).toHaveLength(1)
+  fs.copyFileSync(FIXTURE, exportFile(dir))
+  expect(lastExport(dir, () => {})).toMatchObject({ damaged: false, e: { from: expect.any(String) } })
 })
 
 it('the old store is known to have changed by its database files, not by a look at it', () => {

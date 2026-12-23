@@ -25,12 +25,15 @@ const WORDS: Record<string, string> = {
 const prefixOf = (key: string, list: readonly string[]): string | undefined => list.find((p) => key.startsWith(p))
 export const isDraft = (key: string): boolean => prefixOf(key, DRAFTS) !== undefined
 export const isWords = (key: string): boolean => isDraft(key) || prefixOf(key, Object.keys(WORDS)) !== undefined
-const isTimes = (key: string): boolean => (TIMES as readonly string[]).includes(key)
+export const isTimes = (key: string): boolean => (TIMES as readonly string[]).includes(key)
 /**
  * The draft a `:base` key belongs to: the text its words were started from (BoardReplyDock.tsx). The
  * console drops the words when it is not the right one, so it goes where its draft goes.
  */
 export const draftOfBase = (key: string): string | undefined => (isDraft(key) && key.endsWith(':base') ? key.slice(0, -':base'.length) : undefined)
+
+/** The key whose time an entry goes by: the files and the base of a draft go by their draft's. */
+export const stampKey = (key: string): string => (key.startsWith(ATTACHMENTS) ? key.slice(ATTACHMENTS.length) : draftOfBase(key) ?? key)
 
 /** An entry by its kind and place, for the person: ids and paths, never words. */
 export function nameOf(e: { at: string; kind: string; key?: unknown; name?: string; what?: string }): string {
@@ -49,7 +52,8 @@ export function nameOf(e: { at: string; kind: string; key?: unknown; name?: stri
  * Written here: `placed` (there was nothing), `joined` (a list with what both have), `replaced` (the
  * old app's is the later one, this app's goes to a file).
  * Nothing to write: `settled` (here already, whole), `aside` (this app's stays, the old one goes to
- * a file), `removed` (sent or cleared here after the old app wrote it), `older` (an earlier save of a
+ * a file), `removed` (the box was sent or cleared here after the old app wrote it: the box stays empty,
+ * and these words, which this app never had, go to a file), `older` (an earlier save of a
  * file's text whose later one moves too; the old app itself would drop it), `setting` (not words, and
  * this app has its own).
  */
@@ -67,14 +71,16 @@ export interface LocalPlan {
 
 type Times = Record<string, number>
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
-const isList = (v: unknown): v is Array<Record<string, unknown>> => Array.isArray(v) && v.every(isObject)
-function parse(text: string | null | undefined): unknown {
+export const isList = (v: unknown): v is Array<Record<string, unknown>> => Array.isArray(v) && v.every(isObject)
+export function parse(text: string | null | undefined): unknown {
   try { return JSON.parse(text ?? '') } catch { return undefined }
 }
 const times = (text: string | null | undefined): Times => {
   const t = parse(text)
   return isObject(t) ? Object.fromEntries(Object.entries(t).filter(([, v]) => typeof v === 'number')) as Times : {}
 }
+/** The times of a store, from the values of TIMES. */
+export const timesIn = (values: Array<string | null | undefined>): Times => Object.assign({}, ...values.map(times)) as Times
 const updatedAt = (v: unknown): number => (isObject(v) && typeof v.updatedAt === 'number' ? v.updatedAt : 0)
 
 /** Which thing a list's element is, so one held by both is not listed twice. */
@@ -84,21 +90,21 @@ function identity(v: unknown): string | undefined {
   return typeof id === 'string' ? id : undefined
 }
 /** An element for comparing: a counted id (a review comment's) says nothing about it. */
-const content = (v: unknown): string => JSON.stringify(isObject(v) && typeof v.id === 'number' ? { ...v, id: 0 } : v)
+export const contentOf = (v: unknown): string => JSON.stringify(isObject(v) && typeof v.id === 'number' ? { ...v, id: 0 } : v)
 
 /** This app's list with what only the old one has, and whether every old element is in it. */
 function union(mine: unknown[], old: unknown[]): { list: unknown[]; whole: boolean } {
   const list = [...mine]
-  const have = new Set(list.map(content))
+  const have = new Set(list.map(contentOf))
   const ids = new Set(list.map(identity))
   let whole = true
   for (const v of old) {
-    if (have.has(content(v))) continue
+    if (have.has(contentOf(v))) continue
     const id = identity(v)
     if (id !== undefined && ids.has(id)) { whole = false; continue }
     const counted = isObject(v) && typeof v.id === 'number'
     list.push(counted ? { ...v, id: Math.max(0, ...list.map((x) => isObject(x) && typeof x.id === 'number' ? x.id : 0)) + 1 } : v)
-    have.add(content(v))
+    have.add(contentOf(v))
   }
   return { list, whole }
 }
@@ -116,8 +122,8 @@ const NOTHING_FILED: Filed = { here: () => undefined, old: () => undefined }
 
 export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (key: string) => string | null, now = Date.now(), filed = NOTHING_FILED): LocalPlan {
   const before = new Map(old)
-  const oldTimes: Times = Object.assign({}, ...TIMES.map((k) => times(before.get(k))))
-  const myTimes: Times = Object.assign({}, ...TIMES.map((k) => times(here(k))))
+  const oldTimes = timesIn(TIMES.map((k) => before.get(k)))
+  const myTimes = timesIn(TIMES.map((k) => here(k)))
   const set: Times = {}
   const writes: Array<[string, string]> = []
   const asides: Aside[] = []
@@ -132,9 +138,15 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (
     if (at !== undefined) set[key] = at
   }
 
+  const aside = (a: Aside): void => { if (a.text.trim() !== '') asides.push(a) }
+
   const one = (key: string, value: string): Outcome => {
     let mine = here(key)
-    if (mine === value) return 'settled'
+    if (mine === value) {
+      // The same words, written later there. (So also after a stop between the words and their time.)
+      if ((oldTimes[key] ?? 0) > (myTimes[key] ?? 0)) set[key] = oldTimes[key]!
+      return 'settled'
+    }
     if (key.startsWith(STASH)) {
       const file = key.slice(STASH.length)
       if (laterRecord(parse(value), filed.old(file)) === 'old') return 'older'
@@ -142,7 +154,10 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (
       if (mineFiled !== undefined && (mine === null || laterRecord(parse(mine), mineFiled) === 'old')) mine = JSON.stringify(mineFiled)
     }
     if (mine === null) {
-      if (removedHere(key.startsWith(ATTACHMENTS) ? key.slice(ATTACHMENTS.length) : key)) return 'removed'
+      if (removedHere(stampKey(key))) {
+        if (isWords(key)) aside({ label: key, text: value })
+        return 'removed'
+      }
       place(key, value)
       return 'placed'
     }
@@ -154,13 +169,13 @@ export function planLocal(old: ReadonlyArray<readonly [string, string]>, here: (
         writes.push([key, JSON.stringify(list)])
         if (isDraft(key)) set[key] = now
       }
-      if (!whole) asides.push({ label: key, text: value })
+      if (!whole) aside({ label: key, text: value })
       return list.length > a.length ? 'joined' : whole ? 'settled' : 'aside'
     }
     const file = key.startsWith(STASH)
     if (file && sameText(a, b)) return 'settled'
     const later = (oldTimes[key] ?? updatedAt(b)) > (myTimes[key] ?? updatedAt(a))
-    asides.push(file ? asideOf(key, later ? a : b, later ? mine : value) : { label: key, text: later ? mine : value })
+    aside(file ? asideOf(key, later ? a : b, later ? mine : value) : { label: key, text: later ? mine : value })
     if (later) place(key, value)
     return later ? 'replaced' : 'aside'
   }
@@ -203,23 +218,26 @@ export interface Store { get(key: string): string | null; set(key: string, value
 /** Does what the plan says. What the store has no room for stays as it was, and is returned. */
 export function applyPlan(plan: LocalPlan, store: Store): Map<string, string> {
   const refused = new Map<string, string>()
-  const was = new Map<string, string | null>()
-  const write = (key: string, value: string): void => {
-    const draft = draftOfBase(key)
-    if (draft !== undefined && refused.has(draft)) { refused.set(key, refused.get(draft)!); return }
-    was.set(key, store.get(key))
-    try { store.set(key, value) } catch (err) {
-      refused.set(key, (err as Error).name)
-      // Words without their base are dropped by the console: both or neither.
-      if (draft === undefined || !was.has(draft)) return
-      const v = was.get(draft)!
-      if (v === null) store.remove(draft)
-      else store.set(draft, v)
-      refused.set(draft, (err as Error).name)
+  const all = new Map(plan.writes)
+  const write = (key: string, value: string): boolean => {
+    try { store.set(key, value); return true } catch (err) { refused.set(key, (err as Error).name); return false }
+  }
+  /** Words without their base are dropped by the console: both or neither, and the base first, should the page stop between them. */
+  const withBase = (key: string, value: string, base: string): void => {
+    const was = store.get(base)
+    if (!write(base, all.get(base)!)) refused.set(key, refused.get(base)!)
+    else if (!write(key, value)) {
+      if (was === null) store.remove(base)
+      else store.set(base, was)
+      refused.set(base, refused.get(key)!)
     }
   }
   for (const [which, mine] of [[TIMES[0], true], [TIMES[1], false]] as const) {
-    for (const [key, value] of plan.writes) if (isWords(key) === mine) write(key, value)
+    for (const [key, value] of plan.writes) {
+      if (isWords(key) !== mine || all.has(draftOfBase(key) ?? '\0')) continue
+      if (isDraft(key) && all.has(`${key}:base`)) withBase(key, value, `${key}:base`)
+      else write(key, value)
+    }
     const next = plan.times(which, new Set(refused.keys()))
     if (next !== null) write(which, next)
   }
