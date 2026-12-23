@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiGet, apiPost } from '@/api/client';
 import { hasAppUpdater } from '@/hooks/useAppUpdate';
-import { inMacApp } from '@/utils/mac-app';
+import { inMacApp, inPreviewMacApp } from '@/utils/mac-app';
 import { runWhenVisible } from '@/utils/page-visibility';
 import { pageRests } from '@/utils/page-rests';
 
 function inDesktopApp(): boolean {
-  return hasAppUpdater() || inMacApp();
+  return hasAppUpdater() || (inMacApp() && !inPreviewMacApp());
 }
 
 interface InstalledUpdate {

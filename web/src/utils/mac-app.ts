@@ -16,3 +16,9 @@ export function inMacApp(w: Window = window): boolean {
   const handlers = macAppHandlers(w);
   return !!handlers && APP_HANDLERS.some((name) => name in handlers);
 }
+
+/** The version tried beside the installed Walnut.app (desktop/electron): what is about that app's
+ *  own update or restart is not about this window. */
+export function inPreviewMacApp(w: Window = window): boolean {
+  return 'walnutPreview' in (macAppHandlers(w) ?? {});
+}

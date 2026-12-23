@@ -22,7 +22,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8'))
 const BUN_VERSION = /^bun@(\d+\.\d+\.\d+)$/.exec(pkg.packageManager ?? '')?.[1]
 
 /** Every package dir with its own lockfile; each one installs with Bun. */
-const LOCK_DIRS = ['.', 'web', 'infra', 'ios', 'desktop-windows']
+const LOCK_DIRS = ['.', 'web', 'infra', 'ios', 'desktop-windows', 'desktop/electron']
 
 interface Step { uses?: string; run?: string; with?: Record<string, unknown> }
 function workflowSteps(): Array<{ file: string; job: string; step: Step }> {

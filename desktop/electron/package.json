@@ -1,0 +1,24 @@
+{
+  "name": "walnut-mac",
+  "productName": "Walnut Preview",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Walnut for macOS on Chromium: the Mac app's window, drawn by Electron",
+  "author": "Open Walnut",
+  "license": "MIT",
+  "homepage": "https://github.com/EvanZhang008/open-walnut",
+  "main": "out/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "package": "node build.mjs && node package-mac.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "18.4.4",
+    "@types/node": "22.20.5",
+    "electron": "44.10.1",
+    "esbuild": "0.28.2",
+    "node-api-headers": "1.7.0",
+    "typescript": "5.9.3"
+  }
+}
