@@ -179,16 +179,33 @@ describe('shared plugin dependencies', () => {
     const w = world()
     const s = w.stage('7.7')
     const launcher = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'scripts', 'lib', 'devprod-launcher.sh'), 'utf-8')
-    const save = /^svc_save_version\(\) \{\n[\s\S]*?^\}\n/m.exec(launcher)![0]
+    const save = ['svc_copy_version', 'svc_save_version'].map((n) => new RegExp(`^${n}\\(\\) \\{\\n[\\s\\S]*?^\\}\\n`, 'm').exec(launcher)![0]).join('SVC_COPIED=\n')
     const svc = path.join(w.root, 'state', 'service')
-    const r = bash([FNS(), w.vars, save, 'svc_write_run() { : > "$1"; }', `SVC_DIR='${svc}'`, `STAGE_DIR='${s}'`, 'svc_save_version'].join('\n'))
+    const r = bash([FNS(), w.vars, save, 'svc_write_run() { : > "$1"; }', `SVC_DIR='${svc}'`, `STAGE_DIR='${s}'`,
+      // Copied ahead of the waits: the switch copies nothing again.
+      'svc_copy_version', 'clone_copy() { echo COPIED-AGAIN; }', 'svc_save_version'].join('\n'))
     expect(r.status, r.stderr).toBe(0)
+    expect(r.stdout).not.toContain('COPIED-AGAIN')
+    const dev = fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'scripts', 'dev-prod.sh'), 'utf-8')
+    expect(dev.indexOf('\n  svc_copy_version || ')).toBeGreaterThan(dev.indexOf('Plugin check FAILED'))
+    expect(dev.indexOf('\n  svc_copy_version || ')).toBeLessThan(dev.indexOf('then dq_hold_gap; fi'))
     const version = path.join(svc, 'versions', path.basename(s))
     const ps = path.join(version, 'plugin-source')
     const keep = fs.readFileSync(path.join(ps, '.walnut-plugin-deps'), 'utf-8').trim()
     expect(keep.startsWith(path.join(w.root, 'state', 'open-walnut-plugin-deps') + '/')).toBe(true)
     expect(filesIn(path.join(ps, 'node_modules'))).toBe(0)
     expect(fs.readlinkSync(path.join(ps, 'node_modules', 'chalkish')).startsWith(keep + '/')).toBe(true)
+    // A deploy that ends before the switch takes its copy with it; one that switched keeps it.
+    const cleanup = /^stage_cleanup\(\) \{\n[\s\S]*?^\}\n/m.exec(dev)![0]
+    const ended = path.join(w.root, 'state', 'ended')
+    const other = path.join(ended, 'versions', 'open-walnut-stage.1.1')
+    const mine = path.join(ended, 'versions', 'open-walnut-stage.2.2')
+    for (const inUse of ['1', '0']) {
+      for (const d of [other, mine]) fs.mkdirSync(d, { recursive: true })
+      const c = bash([cleanup, `SVC_DIR='${ended}'`, `STAGE_DIR='${path.join(w.root, 'open-walnut-stage.2.2')}'`, `STAGE_IN_USE=${inUse}`, 'stage_cleanup'].join('\n'))
+      expect(c.status, c.stderr).toBe(0)
+      expect([fs.existsSync(mine), fs.existsSync(other)]).toEqual([inUse === '1', true])
+    }
     // A reboot empties the temp volume; the run script copies the version back (cp -R keeps links).
     fs.rmSync(path.join(w.root, 'private-T'), { recursive: true, force: true })
     fs.rmSync(path.join(w.root, 'deploy-deps'), { recursive: true, force: true })

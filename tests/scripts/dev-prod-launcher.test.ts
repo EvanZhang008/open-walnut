@@ -427,8 +427,11 @@ describe('the deploy goes through the launcher only where it should', () => {
     const sourced = DEV_PROD.indexOf('source "$REPO_ROOT/scripts/lib/devprod-launcher.sh"')
     const entries = [...DEV_PROD.matchAll(/^\s*(?:if |elif )?!?\s*(svc_[a-z_]+)\b/gm)]
       .filter((m) => m.index! > sourced && !['svc_init', 'svc_keeps_stage'].includes(m[1]!)).map((m) => [m[1]!, m.index!] as const)
-    expect(entries.map(([n]) => n)).toEqual(expect.arrayContaining(['svc_deploy', 'svc_first_start', 'svc_unmark']))
-    const late = entries.flatMap(([entry, at]) => used.filter((n) => defs.get(n)! > at).map((n) => `${entry} at ${at} calls ${n}, defined at ${defs.get(n)}`))
+    expect(entries.map(([n]) => n)).toEqual(expect.arrayContaining(['svc_deploy', 'svc_first_start', 'svc_unmark', 'svc_copy_version']))
+    // Called ahead of the waits (the version's copy): judged by what it calls itself, not by the whole lib.
+    const early = new Map(['svc_copy_version'].map((n) => [n, new RegExp(`^${n}\\(\\) \\{\\n([\\s\\S]*?)^\\}`, 'm').exec(lib)![1]!] as const))
+    expect(early.get('svc_copy_version')).not.toMatch(/\bsvc_[a-z_]+/)
+    const late = entries.flatMap(([entry, at]) => used.filter((n) => defs.get(n)! > at && (!early.has(entry) || new RegExp(`\\b${n}\\b`).test(early.get(entry)!))).map((n) => `${entry} at ${at} calls ${n}, defined at ${defs.get(n)}`))
     expect(late).toEqual([])
   })
 

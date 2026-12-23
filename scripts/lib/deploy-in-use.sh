@@ -50,8 +50,11 @@ DQ_USE_SETTLE="${WALNUT_DEPLOY_IN_USE_SETTLE_SECS:-90}"
 # a click earns) reads 0. The server writes it, so it reads the same while production restarts.
 # WALNUT_DEPLOY_IN_USE_TEST stands in for the reading in tests: "idle" (nobody), "<seconds> <source>",
 # any other text (input just now), or a file holding one of those.
+# Someone dictating is at it now, though no key moves ("0 dictation": dq_moving names its marker). Before
+# (2026-12-23) a dictation held the stop within DQ_STOP_MAX alone, so a restart cut one of over 3 minutes.
 dq_input_age() {
   local t="${WALNUT_DEPLOY_IN_USE_TEST-}" dir today yday line ts dur src at end now
+  if declare -F dq_is_take >/dev/null && [[ -n "$(dq_moving take)" ]]; then printf '0 dictation\n'; return 0; fi
   if [[ -n "$t" ]]; then
     [[ -f "$t" ]] && t="$(cat "$t" 2>/dev/null || true)"
     [[ -z "$t" || "$t" == idle ]] && return 0
@@ -86,7 +89,7 @@ dq_input_age() {
 
 # Where a person's input reached Walnut in the last DQ_USE_IDLE seconds, "<where>, <n> min ago", else
 # nothing (dq_input_age).
-dq_input_where() { if [[ "$1" == ios ]]; then printf 'input in the phone app'; elif [[ "$1" == test ]]; then printf 'input'; else printf 'input in the web console or the Mac app'; fi; }
+dq_input_where() { if [[ "$1" == dictation ]]; then printf 'a dictation'; elif [[ "$1" == ios ]]; then printf 'input in the phone app'; elif [[ "$1" == test ]]; then printf 'input'; else printf 'input in the web console or the Mac app'; fi; }
 dq_in_use() {
   local t="${WALNUT_DEPLOY_IN_USE_TEST-}" r age src
   if [[ -n "$t" ]]; then
@@ -148,13 +151,14 @@ dq_wait_quiet() {
   DQ_QUIET_TARGET="${WALNUT_DEPLOY_TARGET:-${DQ_QUIET_TARGET-}}"; unset WALNUT_DEPLOY_TARGET
   dq_wait_quiet_for "$(dq_quiet_left "${1:-$DQ_QUIET_MAX}")" "${1:+again}"
   # A pause that came after the cap over every wait: a dictation he paused for, and the load, have it whole.
-  if (( DQ_QUIET_HELD == 1 )) && [[ -n "${DQ_STOP_BY-}" ]] && (( DQ_STOP_BY < $(date +%s) + DQ_STOP_MAX )); then DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); fi
+  # None came: the cap stays used up, or a dictation still running would hold the stop a second cap.
+  if (( DQ_QUIET_PAUSED == 1 )) && [[ -n "${DQ_STOP_BY-}" ]] && (( DQ_STOP_BY < $(date +%s) + DQ_STOP_MAX )); then DQ_STOP_BY=$(( $(date +%s) + DQ_STOP_MAX )); fi
   DQ_QUIET_WAITED=$(( ${DQ_QUIET_WAITED:-0} + SECONDS - s ))
 }
 dq_wait_quiet_for() {
   local urgent="${WALNUT_DEPLOY_URGENT-}" start=$SECONDS quiet_since="" r age src held=0 poll fix max="$1"
   unset WALNUT_DEPLOY_URGENT
-  DQ_QUIET_HELD=0
+  DQ_QUIET_HELD=0; DQ_QUIET_PAUSED=0
   [[ -z "$urgent" ]] || DQ_QUIET_URGENT="$urgent"
   if [[ -n "$urgent" ]]; then echo "Deploy-Urgent ($urgent): the restart does not wait for a pause in the input." >&2; return 0; fi
   (( DQ_QUIET > 0 )) || return 0
@@ -165,15 +169,15 @@ dq_wait_quiet_for() {
     if [[ -z "$age" ]] || (( age >= DQ_QUIET )); then
       [[ -n "$quiet_since" ]] || quiet_since=$SECONDS
       if (( SECONDS - quiet_since >= DQ_QUIET_SETTLE )); then
-        (( held == 0 )) || { dq_hold_clear; echo "Nobody has typed or clicked in Walnut for $(dq_span "$DQ_QUIET"): the restart goes on, after $(( SECONDS - start )) s." >&2; }
+        (( held == 0 )) || { DQ_QUIET_PAUSED=1; dq_hold_clear; echo "Nobody has typed or clicked in Walnut for $(dq_span "$DQ_QUIET"): the restart goes on, after $(( SECONDS - start )) s." >&2; }
         return 0
       fi
     else
       quiet_since=""
-      if (( held == 0 )); then
+      if (( held == 0 && max > 0 )); then
         held=1; DQ_QUIET_HELD=1
         echo "Someone is using Walnut ($(dq_input_where "$src"), ${age} s ago): the restart waits for a pause of $(dq_span "$DQ_QUIET") in the input, $(dq_span "$max") at most; the running server keeps serving." >&2
-        dq_hold_set "for a pause in the input: someone is typing or clicking in Walnut, and the restart goes once nobody has for $(dq_span "$DQ_QUIET"), $(dq_span "$max") at most; the running server keeps serving"
+        dq_hold_set "for a pause in the input: someone is typing, clicking or dictating in Walnut, and the restart goes once nobody has for $(dq_span "$DQ_QUIET"), $(dq_span "$max") at most; the running server keeps serving"
       fi
     fi
     # An urgent commit that landed since this build began: the queue builds again with it at once (exit 76,

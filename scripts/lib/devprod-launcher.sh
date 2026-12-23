@@ -155,9 +155,14 @@ svc_keeps_stage() {
   return 1
 }
 
-# Keep this deploy's version: its clone in versions/ (with the run script the launcher names). Sets svc_run.
-svc_save_version() {
+# This deploy's version: the stage's clone in versions/. dev-prod.sh makes it before its waits for the
+# restart (nothing changes the stage after its checks), svc_save_version only when that did not. A new
+# set of plugin dependencies is about 48,000 files to copy: 8 minutes on a loaded Mac, and it came after
+# the wait for a pause in his typing (2026-12-23 16:47Z), so the pause was long over at the switch.
+SVC_COPIED=""
+svc_copy_version() {
   local dest="$SVC_DIR/versions/$(basename "$STAGE_DIR")"
+  SVC_COPIED=""
   mkdir -p "$SVC_DIR/versions" && chmod 700 "$SVC_DIR/versions" || return 1
   rm -rf "$dest" 2>/dev/null || true
   clone_copy "$STAGE_DIR" "$dest" || return 1
@@ -169,6 +174,13 @@ svc_save_version() {
       clone_deps "$STAGE_DIR/plugin-source/node_modules" "$dest/plugin-source/node_modules" "$STAGE_DIR/plugin-source/packages" || return 1
     fi
   fi
+  SVC_COPIED="$dest"
+}
+
+# Keep this deploy's version (its clone, with the run script the launcher names). Sets svc_run.
+svc_save_version() {
+  local dest="$SVC_DIR/versions/$(basename "$STAGE_DIR")"
+  [[ "$SVC_COPIED" == "$dest" && -d "$dest" ]] || svc_copy_version || return 1
   rm -f "$dest/run"
   svc_run="$dest/run"
   svc_write_run "$svc_run" "$dest" "$STAGE_DIR"

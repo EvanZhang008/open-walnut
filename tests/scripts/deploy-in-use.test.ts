@@ -256,8 +256,14 @@ describe('Walnut in use holds restarts apart', () => {
       })
 
       it('a pause that came late leaves a dictation its whole three minutes', async () => {
-        const r = await waitQuiet(env, reading('0 web'), undefined, `${spent(1797)}; echo "left $(dq_stop_left 999)" >&2`)
-        expect(Number(/^left (\d+)$/m.exec(r.err)![1])).toBeGreaterThan(170)
+        const left = (r: { err: string }) => Number(/^left (\d+)$/m.exec(r.err)![1])
+        const paused = await waitQuiet(env, reading('0 web'), undefined, `{ sleep 1; echo idle > "$WALNUT_DEPLOY_IN_USE_TEST"; } & ${spent(1785)}; echo "left $(dq_stop_left 999)" >&2`)
+        expect(paused.err).toMatch(/^Nobody has typed or clicked/m)
+        expect(left(paused)).toBeGreaterThan(170)
+        // None came: a dictation still running would hold the stop three minutes past the bound (2026-12-23).
+        const never = await waitQuiet(env, reading('0 web'), undefined, `${spent(1797)}; echo "left $(dq_stop_left 999)" >&2`)
+        expect(never.err).toMatch(/^No pause of/m)
+        expect(left(never)).toBe(0)
       })
 
       it('the last restart is the newest of a deploy, a planned stop and a server start, never one ahead of now', async () => {

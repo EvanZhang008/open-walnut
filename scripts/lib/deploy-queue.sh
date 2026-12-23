@@ -132,8 +132,8 @@ dq_busy_load() {
 # its own bound. A dictation cut by the restart goes on after it (the recorder keeps the clip and sends
 # it again). Not under it, and none of its time counts: a task move (one that takes 15 minutes would be
 # cut by every restart; it keeps DQ_MOVE_HOLD), a freeze (a person set it) and a sleeping Mac (it cannot
-# restart). A pause in his input may take longer: until DQ_QUIET_GAP after the last restart (dq_quiet_left,
-# deploy-in-use.sh); the others then hold no more. WALNUT_DEPLOY_STOP_MAX_SECS (180). Guard: tests/scripts/deploy-stop-cap.test.ts.
+# restart). A pause in his input, a dictation included (dq_input_age), may take longer: until DQ_QUIET_GAP
+# after the last restart (dq_quiet_left, deploy-in-use.sh); the others then hold no more. WALNUT_DEPLOY_STOP_MAX_SECS (180). Guard: tests/scripts/deploy-stop-cap.test.ts.
 DQ_STOP_MAX="${WALNUT_DEPLOY_STOP_MAX_SECS:-180}"
 [[ "$DQ_STOP_MAX" =~ ^[0-9]+$ ]] && DQ_STOP_MAX=$(( 10#$DQ_STOP_MAX )) || DQ_STOP_MAX=180
 DQ_STOP_BY=""
@@ -278,7 +278,7 @@ dq_low_disk() {
 DQ_MOVE_HOLD="${WALNUT_DEPLOY_MOVE_HOLD_SECS:-1800}"
 [[ "$DQ_MOVE_HOLD" =~ ^[0-9]+$ ]] || DQ_MOVE_HOLD=1800
 # "task <id> (<what>)" of a switch production runs now, else nothing; a move before a dictation, whose
-# hold is the shorter one (dq_is_take). The data home is
+# hold is the shorter one (dq_is_take); with "take", a dictation alone, a move beside it or not. The data home is
 # production's (an OPEN_WALNUT_HOME a caller's shell leaked never stands in for it), a rehearsal's
 # own; WALNUT_DEPLOY_MOVES_DIR_TEST stands in for the folder in tests.
 dq_moving() {
@@ -297,6 +297,7 @@ dq_moving() {
     kill -0 "$pid" 2>/dev/null || continue
     what="task ${task:-unknown} (${what:-a switch})"
     if dq_is_take "$what"; then take="$what"; continue; fi
+    [[ "${1:-}" != take ]] || continue
     printf '%s' "$what"
     return 0
   done
@@ -321,7 +322,9 @@ dq_hold_moves() {
     kind=move; by=$(( start + DQ_MOVE_HOLD ))
     if dq_is_take "$moving"; then kind=take; by=$(( now + $(dq_stop_left "$(( by - now ))") )); fi
     if (( now >= by )); then
-      if [[ -z "$said" ]]; then dq_log "production runs a move ($moving), but the restart has waited $(( DQ_STOP_MAX / 60 )) min already: production stops, and the move runs again after the restart"
+      # A dictation's longer wait is the one for a pause (dq_wait_quiet, dq_quiet_recheck), which reads it too.
+      if [[ "$kind" == take ]]; then dq_log "a dictation still runs ($moving) and the $(( DQ_STOP_MAX / 60 )) min for it are used up: only the wait for a pause may hold the restart longer"
+      elif [[ -z "$said" ]]; then dq_log "production runs a move ($moving), but the restart has waited $(( DQ_STOP_MAX / 60 )) min already: production stops, and the move runs again after the restart"
       else dq_log "the move ($moving) still runs at the end of its $(( by - start ))s hold: production stops, and the move runs again after the restart"; fi
       dq_hold_clear; return 0
     fi

@@ -40,7 +40,7 @@ describe('one cap over every wait before the stop', () => {
     expect(out).toContain('STOPS')
     expect(secs).toBeLessThan(12)   // 4 s of cap; each wait alone may last 180, 900 and 1800 s
     expect(out).toContain('it goes now')
-    expect(out).toContain('the move runs again after the restart')
+    expect(out).toContain('a dictation still runs')
   })
 
   it('a task move is not cut at the cap: it keeps its own bound, beside a dictation too, and its time uses up none of the cap', () => {
@@ -51,12 +51,36 @@ describe('one cap over every wait before the stop', () => {
     // The cap used up by other waits: a dictation is cut at once, a move still is not.
     const after = run('DQ_STOP_BY=1; dq_hold_moves; echo STOPS', [MOVE], { WALNUT_DEPLOY_MOVE_HOLD_SECS: '2' })
     expect(after.out).toContain('at the end of its 2s hold')
-    expect(run('DQ_STOP_BY=1; dq_hold_moves; echo STOPS').out).toContain('min already')
+    expect(run('DQ_STOP_BY=1; dq_hold_moves; echo STOPS').out).toContain('for it are used up')
   })
 
   it('a dictation that goes on after a move ends waits what is left of the cap, and says its own bound', () => {
     const { out } = run('dq_stop_clock; { sleep 2; rm "$WALNUT_DEPLOY_MOVES_DIR_TEST/zz-task"; } & dq_hold_moves; echo STOPS', [DICTATION, MOVE], { WALNUT_DEPLOY_MOVE_HOLD_SECS: '600' })
-    expect(out).toMatch(/runs a move \(task zz-task .*\n(.*\n)*.*runs a move \(task stt-take-1 .*\n(.*\n)*.*the move \(task stt-take-1 .* still runs/)
+    expect(out).toMatch(/runs a move \(task zz-task .*\n(.*\n)*.*runs a move \(task stt-take-1 .*\n(.*\n)*.*a dictation still runs \(task stt-take-1 /)
+  })
+
+  // 2026-12-23: a restart cut a dictation of over 3 minutes, though typing held it for up to 30 after the last one.
+  it('a dictation still running at the cap holds the restart as typing does: until it ends, or the gap since the last restart is over', () => {
+    const restarted = 'mkdir -p "$(dq_dir)"; date +%s > "$(dq_dir)/last-restart"'
+    const env = { WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_STOP_MAX_SECS: '1', WALNUT_DEPLOY_QUIET_SETTLE_SECS: '1' }
+    const waits = 'dq_stop_clock; dq_hold_moves; dq_wait_quiet; [[ "$DQ_QUIET_HELD" == 0 ]] || dq_hold_moves; [[ -e "$WALNUT_DEPLOY_MOVES_DIR_TEST/stt-take-1" ]] && echo CUT; echo STOPS'
+    const ends = run(`${restarted}; { sleep 5; rm "$WALNUT_DEPLOY_MOVES_DIR_TEST/stt-take-1"; } & ${waits}`, [DICTATION], { ...env, WALNUT_DEPLOY_QUIET_GAP_SECS: '600' })
+    expect(ends.out).toContain('Someone is using Walnut (a dictation')
+    expect(ends.out).toContain('STOPS')
+    expect(ends.out).not.toContain('CUT')
+    const over = run(`${restarted}; ${waits}`, [DICTATION], { ...env, WALNUT_DEPLOY_QUIET_GAP_SECS: '4' })
+    expect(over.out).toMatch(/CUT\nSTOPS/)
+    expect(over.secs).toBeLessThan(12)
+    // Never a second cap for the same dictation, with no restart lately to count from (dev-prod.sh's order of holds).
+    const once = run(waits, [DICTATION], { ...env, WALNUT_DEPLOY_STOP_MAX_SECS: '4' })
+    expect(once.out).toMatch(/CUT\nSTOPS/)
+    expect(once.secs).toBeLessThan(7.5)
+    // Seen beside a task move, which dq_moving names first.
+    expect(run('dq_input_age', [DICTATION, MOVE], env).out).toContain('0 dictation')
+    expect(run('dq_input_age', [MOVE], env).out).toBe('')
+    // One that began after the wait, right before the switch, is seen there too; an urgent fix waits for none.
+    expect(run(`${restarted}; dq_quiet_back && echo HELD`, [DICTATION], { ...env, WALNUT_DEPLOY_QUIET_GAP_SECS: '600' }).out).toContain('HELD')
+    expect(run(`${restarted}; dq_stop_clock; WALNUT_DEPLOY_URGENT=leak; dq_wait_quiet; echo STOPS`, [DICTATION], { ...env, WALNUT_DEPLOY_QUIET_GAP_SECS: '600' }).secs).toBeLessThan(5)
   })
 
   it('a sleeping Mac or a freeze that held the stop starts the cap again, the wait for a pause included; one that did not hold does not', () => {

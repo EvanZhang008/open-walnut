@@ -1260,6 +1260,10 @@ stage_files() {
 stage_cleanup() {
   if [[ -n "${STAGE_DIR:-}" && "$STAGE_IN_USE" != "1" ]]; then
     rm -rf "$STAGE_DIR" 2>/dev/null || true
+    # The launcher's copy of it (svc_copy_version), whole or cut short: no state or request names it yet.
+    if [[ -n "${SVC_DIR:-}" && "${STAGE_DIR##*/}" == open-walnut-stage.* ]]; then
+      rm -rf "$SVC_DIR/versions/${STAGE_DIR##*/}" 2>/dev/null || true
+    fi
   fi
 }
 
@@ -1697,6 +1701,12 @@ if [[ "${WALNUT_DEVPROD_SKIP_PLUGIN_CHECK:-0}" != "1" && -d "$PLUGINS_DIR" ]]; t
   plugin_check_cleanup
 fi
 
+# The launcher's copy of this version, made while the old server serves and before the waits below, so the
+# switch follows the pause they wait for. Failed here, it is made at the switch as before.
+if [[ "$SVC_MODE" == "launcher" ]]; then
+  svc_copy_version || echo "Could not copy this version ahead of the switch; it is copied at the switch." >&2
+fi
+
 # Said before the kill, while it can still change someone's mind: with no file to
 # roll back to (the first file deploy after a Node one), a failure from here on
 # leaves :$PORT unserved until a deploy succeeds.
@@ -1755,7 +1765,7 @@ wait_for_full_wake
 # at most one restart per in-use gap while it is in use (dq_hold_in_use).
 if [[ "${WALNUT_DEVPROD_FORCE:-0}" != "1" ]] && declare -F dq_hold_in_use >/dev/null; then dq_hold_in_use; fi
 unset WALNUT_DEPLOY_IN_USE_UNTIL
-# Then the stop waits for a pause: nobody typing or clicking in Walnut for about a minute, three minutes
+# Then the stop waits for a pause: nobody typing, clicking or dictating in Walnut for about a minute, three minutes
 # at most, or until 30 minutes after the last restart when that is later
 # (dq_wait_quiet; a Deploy-Urgent commit and a forced deploy go at once).
 # A wait that held (minutes) reads the holds before it again: a move or a freeze may have begun, or
