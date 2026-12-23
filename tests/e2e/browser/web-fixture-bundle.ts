@@ -11,7 +11,10 @@
  * Vite's `?raw` import (a file's text as the default export: the Board's frame scripts in
  * TaskBoardPane.tsx) loads as text too; esbuild alone has no such suffix, and every spec whose
  * component reached the Board failed to build ("No matching export ... for import default",
- * 2026-11-16). `VITE_IMPORT_SUFFIXES` lists the suffixes handled here.
+ * 2026-11-16). `?url` (the pdf reader's worker) and `?worker&url` (the voice stop word's audio
+ * worklet) load as a data: URL of the module, bundled first when it is a worker: ChatInput reached
+ * the worklet and its spec failed to build the same way (2026-12-23). `VITE_IMPORT_SUFFIXES` lists
+ * the suffixes handled here.
  *
  * Guard: tests/scripts/web-fixture-bundle-ratchet.test.ts (every spec that bundles web/src with
  * esbuild builds through this).
@@ -21,20 +24,40 @@ import path from 'node:path'
 import { build, type BuildOptions, type BuildResult, type Plugin } from 'esbuild'
 
 /** The Vite import suffixes (`./file?raw`) a fixture build understands, as the app's build does. */
-export const VITE_IMPORT_SUFFIXES = ['raw'] as const
+export const VITE_IMPORT_SUFFIXES = ['raw', 'url', 'worker&url'] as const
 
 const WEB_SRC = path.resolve('web/src')
 
-/** `import text from './x.js?raw'`: the file's text as its default export. */
-const viteRaw: Plugin = {
-  name: 'vite-raw',
+type Suffix = (typeof VITE_IMPORT_SUFFIXES)[number]
+
+/** What each suffix's import gives as its default export, from the file it names. */
+const DEFAULT_EXPORT: Record<Suffix, (file: string) => Promise<string>> = {
+  raw: (file) => fs.readFile(file, 'utf8'),
+  url: async (file) => moduleUrl(await fs.readFile(file, 'utf8')),
+  'worker&url': async (file) => {
+    const built = await build({ entryPoints: [file], bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'silent' })
+    return moduleUrl(built.outputFiles[0]!.text)
+  },
+}
+
+const moduleUrl = (js: string) => `data:text/javascript;base64,${Buffer.from(js).toString('base64')}`
+
+/** `import text from './x.js?raw'` and the other suffixes: the default export the app's build gives. */
+const viteSuffixes: Plugin = {
+  name: 'vite-suffixes',
   setup(b) {
-    b.onResolve({ filter: /\?raw$/ }, (args) => {
-      const spec = args.path.slice(0, -'?raw'.length)
-      const file = spec.startsWith('@/') ? path.join(WEB_SRC, spec.slice(2)) : path.resolve(args.resolveDir, spec)
-      return { path: file, namespace: 'vite-raw' }
-    })
-    b.onLoad({ filter: /.*/, namespace: 'vite-raw' }, async (args) => ({ contents: await fs.readFile(args.path, 'utf8'), loader: 'text' }))
+    for (const suffix of VITE_IMPORT_SUFFIXES) {
+      const end = `?${suffix}`
+      const namespace = `vite-${suffix.replace('&', '-')}`
+      b.onResolve({ filter: new RegExp(`[^?]\\?${suffix}$`) }, async (args) => {
+        const spec = args.path.slice(0, -end.length)
+        if (spec.startsWith('@/')) return { path: path.join(WEB_SRC, spec.slice(2)), namespace }
+        if (spec.startsWith('.')) return { path: path.resolve(args.resolveDir, spec), namespace }
+        const found = await b.resolve(spec, { kind: args.kind, resolveDir: args.resolveDir })
+        return found.errors.length ? { errors: found.errors } : { path: found.path, namespace }
+      })
+      b.onLoad({ filter: /.*/, namespace }, async (args) => ({ contents: await DEFAULT_EXPORT[suffix](args.path), loader: 'text' }))
+    }
   },
 }
 
@@ -64,7 +87,7 @@ export function webFixtureBuildOptions(fixture: WebFixtureBundle): BuildOptions 
       ...fixture.alias,
     },
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env.DEV': 'false', ...fixture.define },
-    plugins: [viteRaw],
+    plugins: [viteSuffixes],
     logLevel: 'silent',
   }
 }

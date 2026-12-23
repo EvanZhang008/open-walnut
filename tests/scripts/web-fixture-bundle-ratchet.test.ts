@@ -46,10 +46,24 @@ describe('specs that bundle web/src into a fixture page', () => {
     expect(result.outputFiles[0]!.text).not.toMatch(/No matching export/)
   }, 30_000)
 
+  it("load Vite's `?url` and `?worker&url` imports as a URL of the module, a worker's own imports with it", async () => {
+    const options = webFixtureBuildOptions({
+      contents: "import worklet from '@/voice/stop-word.worklet.ts?worker&url'; import pdf from 'pdfjs-dist/build/pdf.worker.min.mjs?url'; (globalThis as any).out = [worklet, pdf];",
+      sourcefile: 'url-probe.tsx',
+    })
+    const text = (await build(options)).outputFiles[0]!.text
+    const urls = [...text.matchAll(/data:text\/javascript;base64,([A-Za-z0-9+/=]+)/g)].map((m) => Buffer.from(m[1]!, 'base64').toString('utf8'))
+    expect(urls).toHaveLength(2)
+    expect(urls[0]).toContain('registerProcessor')
+    // Built to JavaScript: the types are gone.
+    expect(() => new Function(urls[0]!)).not.toThrow()
+  }, 30_000)
+
   it('handle every Vite import suffix web/src uses', () => {
-    const used = execFileSync('git', ['grep', '-hoE', "from ['\"][^'\"]*\\?[a-z]+['\"]", '--', 'web/src'], { cwd: ROOT, encoding: 'utf8' })
-      .split('\n').filter(Boolean).map((l) => l.replace(/^.*\?([a-z]+)['"]$/, '$1'))
-    expect(used.length).toBeGreaterThan(0)
+    // Static and dynamic imports, one suffix or several (`?worker&url`, which `[a-z]+` alone missed, 2026-12-23).
+    const used = execFileSync('git', ['grep', '-hoE', "(from |import\\()['\"][^'\"]*\\?[a-z&]+['\"]", '--', 'web/src'], { cwd: ROOT, encoding: 'utf8' })
+      .split('\n').filter(Boolean).map((l) => l.replace(/^.*\?([a-z&]+)['"]$/, '$1'))
+    expect(used).toEqual(expect.arrayContaining(['raw', 'url', 'worker&url']))
     expect([...new Set(used)].filter((s) => !(VITE_IMPORT_SUFFIXES as readonly string[]).includes(s)), 'teach tests/e2e/browser/web-fixture-bundle.ts this suffix').toEqual([])
   })
 })
