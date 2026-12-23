@@ -7,6 +7,7 @@
 import { HOST_TASK_OPEN_ASK } from '../../lib/plugin-backend-names.js';
 import { registerBackendLeaderRoute, type BackendLeaderAnswer } from '../plugins/backend-leader-door.js';
 import { oneDaemonNow } from '../session-channel/revoked-hosts.js';
+import { execHostOf } from './session-row-owner.js';
 import { teamStopAbove, type TaskOpenAsk } from './task-standing.js';
 
 export async function answerHostTaskOpen(hostKey: string, body: Partial<Record<keyof TaskOpenAsk, unknown>>): Promise<BackendLeaderAnswer> {
@@ -17,7 +18,10 @@ export async function answerHostTaskOpen(hostKey: string, body: Partial<Record<k
   // Deleted: its sessions are unlinked from it, and there is nothing left to keep from anyone.
   if (!task) return { status: 200, json: { open: false } };
   // One machine may be linked under two names: only the tie this leader's own links prove (revoked-hosts.ts).
-  const runsThere = (await getSessionsForTask(taskId)).some((s) => !!s.host && oneDaemonNow(hostKey, s.host));
+  const runsThere = (await getSessionsForTask(taskId)).some((s) => {
+    const host = execHostOf(s);
+    return host !== undefined && oneDaemonNow(hostKey, host);
+  });
   if (!runsThere) return { status: 403, json: { error: `no session of that task runs on ${hostKey}` } };
   const open = task.phase !== 'COMPLETE' && !(body.continues === true && await teamStopAbove(task));
   return { status: 200, json: { open } };
