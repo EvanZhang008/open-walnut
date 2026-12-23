@@ -59,6 +59,18 @@ describe('a message still waiting is found however long ago it began', () => {
     expect(plain.body.messages.map((m: { id: string }) => m.id)).toEqual(['qm-today'])
   })
 
+  it('one message is read from its own lines, never by parsing every kept day (2026-12-23: 119 lookups took 2 GB)', async () => {
+    const at = new Date().toISOString()
+    await writeLines(5 * DAY, [{ at: new Date(Date.now() - 5 * DAY).toISOString(), step: 'held', id: 'qm-old-held', sessionId: 's1' }])
+    await writeLines(0, Array.from({ length: 400 }, (_, i) => ({ at, step: 'read' as const, id: `qm-f${i}`, sessionId: 's2' })))
+    const parse = vi.spyOn(JSON, 'parse')
+    const byId = await request(app()).get('/api/delivery?id=qm-old-held')
+    const parsed = parse.mock.calls.length
+    parse.mockRestore()
+    expect(byId.body.messages.map((m: { id: string }) => m.id)).toEqual(['qm-old-held'])
+    expect(parsed).toBeLessThan(50)
+  })
+
   it('the window rule: one message or a waiting state reads every kept day, else days (1 to 14, default 3)', () => {
     expect(deliveryDaysToRead({ id: 'qm-x' })).toBe(DELIVERY_KEEP_DAYS)
     for (const state of DELIVERY_WAITING_STATES) expect(deliveryDaysToRead({ state })).toBe(DELIVERY_KEEP_DAYS)

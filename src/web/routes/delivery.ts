@@ -13,6 +13,7 @@
 import { log } from '../../logging/index.js'
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import { readDeliveryLines, settleGone, trailsOf, DELIVERY_KEEP_DAYS, type DeliveryTrail, type WaitingPlaces } from '../../core/sessions/delivery-ledger.js'
+import { deliveryTrailOf } from '../../core/sessions/delivery-ledger-one.js'
 
 export const deliveryRouter = Router()
 
@@ -50,7 +51,8 @@ deliveryRouter.get('/', async (req: Request, res: Response, next: NextFunction) 
       sessions = new Set([...sessions, ...(await getSessionsForTask(task).catch(() => [])).map((s) => s.claudeSessionId)])
     }
     const now = Date.now()
-    const all = trailsOf(await readDeliveryLines(days), now)
+    const found = id ? await deliveryTrailOf(id, now) : null
+    const all = id ? (found ? [found] : []) : trailsOf(await readDeliveryLines(days), now)
     const places = await waitingPlaces()
     const trails = (places ? settleGone(all, places, now) : all).filter((t) => (!id || t.id === id)
       && (!task || t.taskId === task || (t.sessionId !== undefined && sessions.has(t.sessionId)))

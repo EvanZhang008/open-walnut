@@ -407,7 +407,7 @@ function stateOf(steps: readonly DeliveryLine[]): DeliveryState {
  */
 export function trailsOf(lines: readonly DeliveryLine[], nowMs?: number): DeliveryTrail[] {
   const by = new Map<string, DeliveryLine[]>();
-  const add = (id: string, l: DeliveryLine) => by.set(id, [...(by.get(id) ?? []), l]);
+  const add = (id: string, l: DeliveryLine) => { const steps = by.get(id); if (steps) steps.push(l); else by.set(id, [l]); };
   const carrierOf = new Map<string, string>();
   // A read no queue row names is a session's first line (recordStartLine): by its uuid when the
   // start gave one, else the first such read of that session at or after the start sent it.
