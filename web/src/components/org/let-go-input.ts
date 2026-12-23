@@ -17,7 +17,7 @@ const THREADS_LIST = '[data-testid="org-threads"]';
 const THREAD_CARD = '[data-testid="org-thread"]';
 
 /** The threads whose cards hold `target` (a card nested in another counts for both). */
-function cardsHolding(target: Partial<Element> | null): ReadonlySet<string> {
+export function cardsHolding(target: Partial<Element> | null): ReadonlySet<string> {
   const out = new Set<string>();
   for (let el = target?.closest?.(THREAD_CARD) ?? null; el; el = el.parentElement?.closest(THREAD_CARD) ?? null) {
     const id = el.getAttribute('data-thread-id');

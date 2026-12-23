@@ -51,11 +51,16 @@ export function rowsAbove(box: HTMLElement, rows: string, el: Element, key?: (ro
  * those are held as ever. Pure.
  */
 export function aboveChanged(was: readonly RowId[], now: readonly RowId[]): boolean {
-  const before = new Set(was);
-  if (now.some((r) => !before.has(r))) return true;
-  const after = new Set(now);
-  const stayed = was.filter((r) => after.has(r));
-  return stayed.length !== now.length || stayed.some((r, i) => r !== now[i]);
+  // Unchanged exactly when `now` is `was` with some rows taken out. Read row by row, never as a set:
+  // two rows may share one key (a card and its Watching copy), and one of them leaving is a row
+  // that only left.
+  let i = 0;
+  for (const r of now) {
+    while (i < was.length && was[i] !== r) i++;
+    if (i === was.length) return true;
+    i++;
+  }
+  return false;
 }
 
 export const hasBox = (el: Element) => el.getClientRects().length > 0;

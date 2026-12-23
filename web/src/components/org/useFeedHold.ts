@@ -19,6 +19,10 @@
  *    was in view it goes.
  *  - R4, below the view: it lands at once, no mark.
  *  - R5, the page shown again or the window focused again: every waiting card lands (he was away).
+ *  - At the very top of the list with no field of it being typed in (the same one rule), EVERY card
+ *    that enters is drawn at once, in whatever group and wherever R1 to R4 would put it: he is where
+ *    news comes in, so nothing waits behind a dot there. A card that waited while he typed lands
+ *    once the input that left the field has ended (shows-new-at-top.ts useShowsNewAtTop).
  * Nothing waits on the first draw, in a section he just opened, or in a folded one.
  * A move his own action caused never waits (2026-12-23: a card he pressed Unsnooze on vanished and
  * stood behind a dot above Working until he clicked it): R1 is for what others send. His actions are
@@ -153,9 +157,11 @@ export interface Decided { waiting: Map<string, Place>; landed: Map<string, Land
 /**
  * Of `sections`, the cards new to an open section the last commit drew (`drawn`) and how each lands
  * now; `free`: cards he landed himself (a dot, a jump to it, his return) and cards he just acted on
- * (ownMove). Pure but for the page.
+ * (ownMove). `atTop`: the shared rule of this list (shows-new-at-top.ts), read once and only when a
+ * card enters: while it holds, EVERY entering card is drawn at once, wherever it would land (he is
+ * where news comes in: no dot, no mark). Pure but for the page.
  */
-export function waitingIn(root: HTMLElement | null, sections: FeedSections, drawn: ReadonlyMap<string, ReadonlySet<string>> | null, free: Pick<ReadonlySet<string>, 'has'>): Decided {
+export function waitingIn(root: HTMLElement | null, sections: FeedSections, drawn: ReadonlyMap<string, ReadonlySet<string>> | null, free: Pick<ReadonlySet<string>, 'has'>, atTop: () => boolean = () => showsNewAtTopIn(root)): Decided {
   const out: Decided = { waiting: new Map(), landed: new Map() };
   if (!root || !drawn) return out;
   const view = viewOf(root);
@@ -168,9 +174,9 @@ export function waitingIn(root: HTMLElement | null, sections: FeedSections, draw
     for (const t of list) {
       if (before.has(t.id)) continue;
       const place = placeIn(list, kept, key, t.id);
-      const at = free.has(t.id) ? 'now' : landingAt(root, placeY(root, place, sections), view);
-      // R3 at the very top, not typing: drawn in view, no mark (shows-new-at-top.ts).
-      const how = at === 'above' && (top ??= showsNewAtTopIn(root)) ? 'now' : at;
+      // At the very top, not typing: drawn in view, no dot and no mark, whatever group it enters
+      // (shows-new-at-top.ts); else by where it would land (R1 to R3).
+      const how = free.has(t.id) || (top ??= atTop()) ? 'now' : landingAt(root, placeY(root, place, sections), view);
       if (how === 'wait') out.waiting.set(t.id, place); else out.landed.set(t.id, how);
     }
   }
@@ -197,17 +203,17 @@ export interface FeedHold {
 
 const sig = (m: ReadonlyMap<string, Place>) => [...m.keys()].sort().join(',');
 
-export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>, sections: FeedSections | null, forHim: (t: OrgThread) => boolean): FeedHold {
+export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>, sections: FeedSections | null, forHim: (t: OrgThread) => boolean, atTop?: () => boolean): FeedHold {
   // What the last commit drew in each open section (null before the first: nothing waits then).
   const drawnRef = useRef<Map<string, Set<string>> | null>(null);
   const [free, setFree] = useState<ReadonlySet<string>>(() => new Set());
   const [unseen, setUnseen] = useState<readonly string[]>([]);
   const [, setLook] = useState(0);
   // Read in render: the page as the last commit laid it out is where a new card would land.
-  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free)) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
+  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free), atTop) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
   const waitSig = sig(decided.waiting);
-  const latest = useRef({ sections, decided, waitSig });
-  latest.current = { sections, decided, waitSig };
+  const latest = useRef({ sections, decided, waitSig, atTop });
+  latest.current = { sections, decided, waitSig, atTop };
   useLayoutEffect(() => {
     if (!on || !sections) { drawnRef.current = null; return; }
     const next = new Map<string, Set<string>>();
@@ -247,9 +253,9 @@ export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>,
     let frame = 0;
     const look = () => {
       frame = 0;
-      const { sections: s, waitSig: was } = latest.current;
+      const { sections: s, waitSig: was, atTop: top } = latest.current;
       if (!s) return;
-      if (sig(waitingIn(root, s, drawnRef.current, new Set()).waiting) !== was) setLook((n) => n + 1);
+      if (sig(waitingIn(root, s, drawnRef.current, new Set(), top).waiting) !== was) setLook((n) => n + 1);
       const view = viewOf(root);
       setUnseen((u) => {
         const left = u.filter((id) => { const r = boxOf(root.querySelector(CARD(id))); return !(r && r.top >= view.top - 1 && r.top < view.bottom - 1); });

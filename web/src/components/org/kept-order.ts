@@ -11,15 +11,18 @@
  *    rewritten went to the top of its section at once and what he read moved 4 px); a card entering
  *    a section is placed after the last kept card the order puts before it, first when none is, and
  *    is held there by the feed's rules (useFeedHold.ts R1 to R5);
- *  - he comes back (the page shown again or the window focused again, as R5 lands what waits; the
- *    list mounted again; or he scrolls back to the very top, typing in no field): the list takes
- *    its true order again.
+ *  - he comes back (the page shown again or the window focused again, as R5 lands what waits, unless
+ *    he is typing or dictating in a field of the list; the list mounted again; or he scrolls back to
+ *    the very top, typing in no field): the list takes its true order again;
+ *  - he leaves the field he typed in: the list takes its true order only once the input that left
+ *    it has ENDED, and never while that input is in the card he was writing in (shows-new-at-top.ts
+ *    useShowsNewAtTop, on let-go-input.ts). Leaving a field is the start of a press, and a list
+ *    sorted again then moved under his pointer before his click landed.
  * No clock per card: the order is read at each draw, and drawn again when he comes back.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { onDictationChange } from '@/utils/dictation-live';
-import { showsNewAtTopIn } from './shows-new-at-top';
+import { listTopOf, type ListTopRule } from './shows-new-at-top';
 
 /**
  * `list` (in its own order) with the cards of `drawn` (the ids this visit drew the section in, in
@@ -52,10 +55,10 @@ export function orderNow<T extends { id: string }>(list: readonly T[], drawn: re
 
 /**
  * Each section of `lists` in the order it is drawn in now (orderNow), with `on`; `lists` as they are
- * with it off. `rootRef`: the list's root, where the shared rule is read. The order drawn is read at
- * each commit, so a card that left a section and comes back enters it again.
+ * with it off. `top`: the shared rule of this list (useShowsNewAtTop); `rootRef`: the list's root.
+ * The order drawn is read at each commit, so a card that left a section and comes back enters it again.
  */
-export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L, rootRef: RefObject<HTMLElement | null>): L {
+export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T extends { id: string }>(on: boolean, lists: L, rootRef: RefObject<HTMLElement | null>, top: ListTopRule): L {
   const drawn = useRef<Map<string, readonly string[]>>(new Map());
   // He came back (R5): the next draw is in the true order, once.
   const back = useRef(false);
@@ -65,7 +68,7 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
   const kept = useMemo(() => {
     if (!on) return lists;
     // Read in render, as the feed reads the page (useFeedHold.ts): where he is now decides the order.
-    const free = back.current || showsNewAtTopIn(rootRef.current);
+    const free = back.current || top.free();
     let same = true;
     const out: Record<string, readonly T[]> = {};
     for (const [key, list] of Object.entries(lists)) {
@@ -74,8 +77,8 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
     }
     stale.current = !same;
     return same ? lists : (out as L);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `turn` asks for the order again; the root is read, not watched
-  }, [on, lists, turn]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `turn` and the rule's own turn ask for the order again; the root is read, not watched
+  }, [on, lists, turn, top.turn]);
   useLayoutEffect(() => {
     back.current = false;
     drawn.current = on ? new Map(Object.entries(kept).map(([key, list]) => [key, list.map((t) => t.id)] as const)) : new Map();
@@ -85,24 +88,25 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
     if (!on || !root) return;
     const box = scrollBoxOf(root);
     let frame = 0;
-    // Once a frame: back at the very top with no field being typed in, a held order is drawn true again.
-    const look = () => { frame = 0; if (stale.current && showsNewAtTopIn(root)) setTurn((n) => n + 1); };
+    // Once a frame of his scroll: back at the very top with no field being typed in, a held order is
+    // drawn true again. Never at a field's blur or a dictation's end: those wait for his input's end.
+    const look = () => { frame = 0; if (stale.current && top.free()) setTurn((n) => n + 1); };
     const ask = () => { if (!frame) frame = requestAnimationFrame(look); };
-    const returned = () => { if (document.visibilityState === 'visible' && stale.current) { back.current = true; setTurn((n) => n + 1); } };
+    // His return, unless he is writing in a field of the list: the cards around it stay.
+    const returned = () => {
+      if (document.visibilityState !== 'visible' || !stale.current || listTopOf(root).typing) return;
+      back.current = true;
+      setTurn((n) => n + 1);
+    };
     box?.addEventListener('scroll', ask, { passive: true });
-    root.addEventListener('focusout', ask);
-    // A dictation that ended is typing that stopped.
-    const offDictation = onDictationChange(ask);
     document.addEventListener('visibilitychange', returned);
     window.addEventListener('focus', returned);
     return () => {
       cancelAnimationFrame(frame);
       box?.removeEventListener('scroll', ask);
-      root.removeEventListener('focusout', ask);
-      offDictation();
       document.removeEventListener('visibilitychange', returned);
       window.removeEventListener('focus', returned);
     };
-  }, [on, rootRef]);
+  }, [on, rootRef, top.free]);
   return kept;
 }

@@ -40,11 +40,15 @@ export function holdDictationAt(at: () => Element | null): () => void {
   return () => { if (places.delete(at)) tell(); };
 }
 
-/** A dictation is running whose mic key is inside `root` (a list: the field it writes into is one of its fields). */
-export function dictatingIn(root: Pick<Element, 'contains'>): boolean {
-  for (const at of places) { const el = at(); if (el && root.contains(el)) return true; }
-  return false;
+/** The mic keys inside `root` a dictation is running at now. */
+export function dictationPlacesIn(root: Pick<Element, 'contains'>): Element[] {
+  const out: Element[] = [];
+  for (const at of places) { const el = at(); if (el && root.contains(el)) out.push(el); }
+  return out;
 }
+
+/** A dictation is running whose mic key is inside `root` (a list: the field it writes into is one of its fields). */
+export const dictatingIn = (root: Pick<Element, 'contains'>): boolean => dictationPlacesIn(root).length > 0;
 
 /** Told when a dictation starts or ends anywhere on the page. */
 export function onDictationChange(fn: () => void): () => void {

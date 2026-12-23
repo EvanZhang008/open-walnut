@@ -198,9 +198,11 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
 
   const dismissTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const wrapperRef = useRef<HTMLDivElement>(null);
-  // While it records or its words still arrive, the page knows a dictation runs here (dictation-live.ts):
-  // a list holding this key's field counts it as typing (components/org/shows-new-at-top.ts).
-  useEffect(() => (busyNow ? holdDictationAt(() => wrapperRef.current) : undefined), [busyNow]);
+  // From his press on the key (the mic still opening) while it records and until its last words
+  // arrived, the page knows a dictation runs here (dictation-live.ts): a list holding this key's
+  // field counts it as typing (components/org/shows-new-at-top.ts).
+  const dictating = busyNow || micOpening;
+  useEffect(() => (dictating ? holdDictationAt(() => wrapperRef.current) : undefined), [dictating]);
 
   // A mic that is slow to open (a Bluetooth headset, up to 2 s) says so in words:
   // the grey ring alone does not tell a first-time user to wait. A mic that opens

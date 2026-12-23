@@ -129,8 +129,8 @@ describe('one rule for a new card and a card with new content: the true order on
   it('the list reads that rule, and keeps no content key of its own', () => {
     const order = fs.readFileSync(`${process.cwd()}/web/src/components/org/kept-order.ts`, 'utf8')
     const hold = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(order).toContain('const free = back.current || showsNewAtTopIn(rootRef.current);')
-    expect(hold).toContain('useKeptOrder(stable, lists, rootRef)')
+    expect(order).toContain('const free = back.current || top.free();')
+    expect(hold).toContain('useKeptOrder(stable, lists, rootRef, top)')
     expect(hold).not.toContain('changedForHimAt')
     expect(order).not.toContain('keyOf')
   })

@@ -39,7 +39,7 @@ import type { ThreadListFolds } from './useThreadListFolds';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { LIST_BAR } from './thread-focus';
-import { showsNewAtTopIn } from './shows-new-at-top';
+import { useShowsNewAtTop } from './shows-new-at-top';
 
 /** The plain list's sections that fold, each with its fold line (OrgThreadsFlat.tsx). */
 const FLAT_FOLDS = { snoozed: 'org-threads-snoozed', hidden: 'org-threads-hidden', closed: 'org-threads-closed' } as const;
@@ -222,12 +222,14 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   const { shown, flat: given } = feedOf ?? {};
   // Each list in its true order while he is at the very top and not typing, else in the order this visit drew it (kept-order.ts).
   const lists = useMemo((): Readonly<Record<string, readonly OrgThread[]>> => groups ?? { open, hidden: given?.hidden ?? [], snoozed: given?.snoozed ?? [], closed: given?.closed ?? [] }, [groups, open, given?.hidden, given?.snoozed, given?.closed]);
-  const kept = useKeptOrder(stable, lists, rootRef);
+  // The one rule of this list, read by its order, its feed and its keeper alike.
+  const top = useShowsNewAtTop(stable, rootRef);
+  const kept = useKeptOrder(stable, lists, rootRef, top);
   const keptOpen = groups ? open : kept.open!;
   const flat = useMemo(() => (given && !groups ? { ...given, hidden: kept.hidden!, snoozed: kept.snoozed!, closed: kept.closed! } : given), [given, groups, kept]);
   const sections = useMemo(() => (shown && flat ? feedSections(keptOpen, groups ? kept : null, shown, { hidden: flat.hidden, snoozed: flat.snoozed, closed: flat.closed, folds: { hidden: { open: flat.folds.hidden.open }, snoozed: { open: flat.folds.snoozed.open }, closed: { open: flat.folds.closed.open } } }) : null), [keptOpen, groups, kept, shown, flat?.hidden, flat?.snoozed, flat?.closed, flat?.folds.hidden.open, flat?.folds.snoozed.open, flat?.folds.closed.open]);
   const feedOn = feedHoldOn(stable, !!feedOf?.rows);
-  const feed = useFeedHold(feedOn, rootRef, sections, feedOf?.forHim ?? NO_FOR_HIM);
+  const feed = useFeedHold(feedOn, rootRef, sections, feedOf?.forHim ?? NO_FOR_HIM, top.free);
   const held = useMemo(() => {
     if (stable) return { open: keptOpen, groups: (groups ? kept : null) as Record<G, OrgThread[]> | null };
     const at = new Map(hold.shown.map((r, i) => [r.key, i]));
@@ -264,7 +266,7 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
   // With `stable`, at the very top with no field being typed in, the list may show new things at its
   // top (shows-new-at-top.ts, the rule the feed reads too): the keeper lets in a card that entered or
   // was placed again above the row it holds, and holds through every change of size as ever.
-  const topFree = () => stable && showsNewAtTopIn(rootRef.current);
+  const topFree = top.free;
   useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS, topFree);
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {

@@ -24,7 +24,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, carriedTop, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, carriedTop, roomAfterLetIn, cutReadTop, endClamp, enginePull, heldPlace, quietSinceRender, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount, programmaticScrollsIn } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
@@ -205,8 +205,10 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // Whether the box sat at the end of its range as `a` was picked, and when (enginePull).
   const stampEnd = (box: HTMLElement, a: Anchor | null) => {
     if (a && readingRef.current) { a.atEnd = box.scrollTop >= box.scrollHeight - box.clientHeight - ANCHOR_SLOP_PX; a.at = performance.now(); }
-    // Which rows stand above it, while the box may show new rows at its top (keepAt lets one in).
-    if (a) a.above = topFreeRef.current?.() ? rowsAbove(box, rowsRef.current, a.el, rowKeyRef.current) : undefined;
+    // Which rows stand above it, in a box that may show new rows at its top (keepAt lets one in, and
+    // asks the rule itself then). Recorded whatever the rule says now: typing or a dictation can end
+    // with no new pick, and a row held with no record was held on when a card entered above it.
+    if (a) a.above = topFreeRef.current ? rowsAbove(box, rowsRef.current, a.el, rowKeyRef.current) : undefined;
     return a;
   };
   const pick = (box: HTMLElement) => {
@@ -272,6 +274,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // The box may show new rows at its top, and a row entered or was placed again above the held one:
     // nothing is put back, so that row is drawn in view; the row is held from where it stands now.
     const letIn = !!held && !!place && !!held.above && topFreeRef.current?.() === true && aboveChanged(held.above, rowsAbove(box, rowsRef.current, place.el, rowKeyRef.current));
+    // Room kept at the top (a row above left at scroll 0) goes to the row let in first: no blank band above it.
+    const went = letIn ? place!.el.getBoundingClientRect().top - box.getBoundingClientRect().top - (place!.top - (box.scrollTop - held!.scrollTop)) : 0;
+    if (letIn && room.top.px > 0) room.top.set(box, roomAfterLetIn(room.top.px, went));
     if (held && place && !letIn) {
       const top = place.el.getBoundingClientRect().top - box.getBoundingClientRect().top;
       const max = box.scrollHeight - box.clientHeight;

@@ -43,6 +43,15 @@ export function anchoredScrollTop(mark: AnchorMark, top: number, scrollTop: numb
 }
 
 /**
+ * The room kept at the top of a box (`room` px of padding, made when a row above left at scroll 0)
+ * once a row was let in above the held one, which went down by `moved` px: the new row takes the
+ * room first, so no blank band stays above it; what is left of the room stays. Pure.
+ */
+export function roomAfterLetIn(room: number, moved: number): number {
+  return Math.max(0, room - Math.max(0, moved));
+}
+
+/**
  * The top a held row is held at after a keep: `wanted` (where the keep meant to put it) when the row
  * stands within a pixel of it, else where it stands (`now`). A scroll is written in whole pixels, so
  * a keep can leave the row a part of a pixel off its place; held from there, each keep gave that part

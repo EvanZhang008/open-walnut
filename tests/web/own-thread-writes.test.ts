@@ -98,30 +98,43 @@ describe('on a page: his own move lands at once, someone else\'s waits (waitingI
   const drawn = new Map([['waiting', new Set([N])], ['working', new Set([A, B])], ['read', new Set([Z])]])
   const after = sections({ read: [card(Z)], waiting: [], working: [card(N), card(A), card(B)] })
 
+  // He scrolled down, or he types: the feed's rules R1 to R4 decide (the rule of the very top is off).
+  const scrolled = () => false
+  it('at the very top, typing in no field: the same card is drawn at once, in whatever group, no dot and no mark', () => {
+    const d = waitingIn(root(), after, drawn, orHisOwn(new Set()), () => true)
+    expect([...d.waiting.keys()]).toEqual([])
+    expect(d.landed.get(N)).toBe('now')
+    // The rule is asked once a commit, and only when a card enters.
+    let asked = 0
+    waitingIn(root(), after, drawn, orHisOwn(new Set()), () => { asked++; return true })
+    expect(asked).toBe(1)
+    waitingIn(root(), after, new Map([['waiting', new Set<string>()], ['working', new Set([N, A, B])], ['read', new Set([Z])]]), orHisOwn(new Set()), () => { asked++; return true })
+    expect(asked).toBe(1)
+  })
   it('a card someone else moved into Working, above cards he sees: it waits at its place', () => {
-    const d = waitingIn(root(), after, drawn, orHisOwn(new Set()))
+    const d = waitingIn(root(), after, drawn, orHisOwn(new Set()), scrolled)
     expect([...d.waiting.keys()]).toEqual([N])
     expect(d.waiting.get(N)).toEqual({ section: 'working', after: null, before: A })
   })
   it('the same move after his own write to that card (his Unsnooze): it lands at once, no dot', () => {
     noteOwnWrite(threadsNamed(`/api/v1/tasks/t-1/threads/${N}`, { snooze: '' }))
-    const d = waitingIn(root(), after, drawn, orHisOwn(new Set()))
+    const d = waitingIn(root(), after, drawn, orHisOwn(new Set()), scrolled)
     expect(d.waiting.size).toBe(0)
     expect(d.landed.get(N)).toBe('now')
   })
   it('his write to another card frees only that one; a write long answered frees none', () => {
     noteOwnWrite([A])
-    expect([...waitingIn(root(), after, drawn, orHisOwn(new Set())).waiting.keys()]).toEqual([N])
+    expect([...waitingIn(root(), after, drawn, orHisOwn(new Set()), scrolled).waiting.keys()]).toEqual([N])
     forgetOwnWrites()
     noteOwnWrite([N], 1_000)
-    expect([...waitingIn(root(), after, drawn, orHisOwn(new Set(), 1_000 + OWN_MOVE_MS)).waiting.keys()]).toEqual([N])
+    expect([...waitingIn(root(), after, drawn, orHisOwn(new Set(), 1_000 + OWN_MOVE_MS), scrolled).waiting.keys()]).toEqual([N])
   })
 
   it('a card that went up its section in the same commit is not measured by: the new card waits', () => {
     // A in view, B below the view. One read: N is new and B has new content, so the order is N, B, A.
     const far = page({ [Z]: [100, 200], [A]: [300, 400], [B]: [900, 1000] })
     const both = sections({ read: [card(Z)], working: [card(N), card(B), card(A)] })
-    const d = waitingIn(far, both, new Map([['working', new Set([A, B])], ['read', new Set([Z])]]), new Set())
+    const d = waitingIn(far, both, new Map([['working', new Set([A, B])], ['read', new Set([Z])]]), new Set(), scrolled)
     // By B's old place (897) the new card read as below the view and landed among what he reads.
     expect(d.waiting.get(N)).toEqual({ section: 'working', after: null, before: A })
     expect(d.landed.size).toBe(0)

@@ -51,7 +51,7 @@ describe('his writes to a thread are known in one place', () => {
   })
   it('the feed reads them in its one free path', () => {
     const feed = blankComments(read('components/org/useFeedHold.ts'))
-    expect(feed).toContain('waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free))')
+    expect(feed).toContain('waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free), atTop)')
     expect(feed).toMatch(/orHisOwn = [^\n]*ownMove\(id, now\)/)
   })
 })
