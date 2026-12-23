@@ -141,7 +141,47 @@ describe('what is read back is what was saved', () => {
   })
 })
 
+describe('a rewind', () => {
+  it('from the delete on no read gets the rows it cut, with a write under way', async () => {
+    const cut = Array.from({ length: 200 }, (_, i) => row(`cut ${i}`))
+    await save({ rows: cut, mtime: 1 })
+    writeHistoryCache(SID, [...cut, row('one more')], 2)
+    const write = flushHistoryCacheWrites()
+    const removed = deleteHistoryCache(SID)
+    // The file of the first save is still there: the write runs first, then the removal.
+    expect(await readHistoryCache(SID)).toBeNull()
+    await Promise.all([write, removed])
+    expect(await readHistoryCache(SID)).toBeNull()
+  })
+
+  it('a read begun before it gives nothing, and rows saved since are the entry', async () => {
+    const cut = Array.from({ length: 200 }, (_, i) => row(`cut ${i}`))
+    await save({ rows: cut, mtime: 3 })
+    const early = readHistoryCache(SID)
+    const removed = deleteHistoryCache(SID)
+    const after = [row('after the rewind')]
+    writeHistoryCache(SID, after, 4)
+    expect((await readHistoryCache(SID))?.messages).toEqual(after)
+    expect(await early).toBeNull()
+    await removed
+    await flushHistoryCacheWrites()
+    expect((await readAfresh())?.rows).toEqual(after)
+  })
+})
+
 describe('a crash, and another Walnut', () => {
+  it('a file of another schema is written whole, so the entry reads after a restart', async () => {
+    const rows = Array.from({ length: 200 }, (_, i) => row(`kept ${i}`))
+    await save({ rows, mtime: 1 })
+    await fs.writeFile(base(), (await fs.readFile(base(), 'utf8')).replace(`"schema":${HISTORY_CACHE_SCHEMA}`, `"schema":${HISTORY_CACHE_SCHEMA - 1}`))
+    // The start after an update: the entry is dropped, the transcript parsed again and saved.
+    expect(await readAfresh()).toBeNull()
+    const next = [...rows, row('new')]
+    await save({ rows: next, mtime: 2 })
+    expect(await readAfresh()).toMatchObject({ rows: next, mtime: 2 })
+    expect(await size(steps())).toBe(0)
+  })
+
   const rows = Array.from({ length: 300 }, (_, i) => row(`old ${i}`))
   const two = [...rows, row('two')]
   const three = [...two, row('three')]

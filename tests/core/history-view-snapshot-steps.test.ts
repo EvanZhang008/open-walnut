@@ -126,6 +126,39 @@ describe('an older Walnut, and a crash', () => {
     expect((await readHistoryView('a'))?.messages).toEqual(rows(0, 107));
   });
 
+  it('a view of an older schema is written whole, with today\'s schema', async () => {
+    await saved('a', rows(0, 100));
+    const today = (JSON.parse(fs.readFileSync(at('a', 'json'), 'utf-8')) as { schema: number }).schema;
+    fs.writeFileSync(at('a', 'json'), fs.readFileSync(at('a', 'json'), 'utf-8').replace(`"schema":${today}`, `"schema":${today - 1}`));
+    restart();
+    await saved('a', rows(0, 102));
+    expect(JSON.parse(fs.readFileSync(at('a', 'json'), 'utf-8'))).toMatchObject({ schema: today, messages: rows(0, 102) });
+    expect(fs.existsSync(at('a', 'steps'))).toBe(false);
+  });
+
+  it('in a copied home the steps do not count, and neither does their ready key', async () => {
+    await saved('a', rows(0, 100), 'key 1');
+    await saved('a', rows(0, 102), 'key 2');
+    restart();
+    expect((await readHistoryViewMeta('a'))?.readyKey).toBe('key 2');
+    // The same bytes in a new file, as a copy makes them.
+    fs.copyFileSync(at('a', 'json'), at('a', 'copy'));
+    fs.renameSync(at('a', 'copy'), at('a', 'json'));
+    const meta = await readHistoryViewMeta('a');
+    expect(meta).not.toBeNull();
+    expect(meta?.readyKey).toBeUndefined();
+    expect((await readHistoryView('a'))?.messages).toEqual(rows(0, 100));
+  });
+
+  it('a read begun before a rewind does not keep the rows it cut', async () => {
+    await saved('a', rows(0, 100));
+    restart();
+    const early = readHistoryView('a');
+    await deleteHistoryView('a');
+    expect(await early).toBeNull();
+    expect(await readHistoryView('a')).toBeNull();
+  });
+
   it('a step a crash cut short is left out: the rows before it are read, and the next save is whole', async () => {
     await saved('a', rows(0, 100));
     await saved('a', rows(0, 102));

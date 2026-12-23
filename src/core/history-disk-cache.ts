@@ -226,6 +226,10 @@ interface PendingWrite {
 const pendingWrites = new Map<string, PendingWrite>();
 /** The write under way of each session, the newest entry until its files hold it. */
 const writing = new Map<string, PendingWrite>();
+/** Sessions whose entry is being removed (how many removals wait): their files say nothing any more. */
+const removing = new Map<string, number>();
+/** How often each session's entry was removed: a read of its files that began before a removal gives nothing. */
+const removals = new Map<string, number>();
 /** One write or removal of a session's files at a time, in the order asked. */
 const chains = new Map<string, Promise<void>>();
 
@@ -288,9 +292,15 @@ export async function deleteHistoryCache(sessionId: string): Promise<void> {
     clearTimeout(queued.timer);
     pendingWrites.delete(sessionId);
   }
-  // After a write under way, whose rows are wrong now too: nothing reads them meanwhile.
+  // After a write under way, whose rows are wrong now too: until both files are gone a read gives
+  // nothing but an entry saved since (`removing`), or the caller would keep the rows the rewind cut.
   writing.delete(sessionId);
+  removals.set(sessionId, (removals.get(sessionId) ?? 0) + 1);
+  removing.set(sessionId, (removing.get(sessionId) ?? 0) + 1);
   await onChain(sessionId, () => removeHistoryFiles(cachePath(sessionId)));
+  const left = removing.get(sessionId)! - 1;
+  if (left > 0) removing.set(sessionId, left);
+  else removing.delete(sessionId);
 }
 
 /**
@@ -313,8 +323,11 @@ export async function readHistoryCache(
       ...(queued.inc && queued.mtimeMs !== undefined ? { inc: queued.inc } : {}),
     };
   }
+  if (removing.has(sessionId)) return null;
+  const before = removals.get(sessionId);
   try {
     const parsed = await readHistoryFiles(cachePath(sessionId));
+    if (before !== removals.get(sessionId)) return null;
     if (parsed?.schema !== HISTORY_CACHE_SCHEMA) {
       // Not an error: an entry from before this version. Dropping it is the whole
       // mechanism — the re-parse that follows overwrites the file with today's shape.

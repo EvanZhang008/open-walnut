@@ -29,8 +29,8 @@ const HEAVY = ['aboutChildren', 'deadUuids', 'queueDeadKeys'] as const
 /** What a save holds beside its rows. */
 export interface SavedMeta { cachedAt: string; mtimeMs?: number; size?: number; finishedAgentIds?: string[]; inc?: object }
 
-/** `file`: the whole file's inode and size; `heavy`: a digest of the HEAVY parts of the last save's read state. */
-interface Held extends HeldRows { file: string; heavy: string }
+/** `schema`: the one the whole file is stamped with; `file`: its inode and size; `heavy`: a digest of the HEAVY parts of the last save's read state. */
+interface Held extends HeldRows { schema: unknown; file: string; heavy: string }
 const held = new HeldRowFiles<Held>(HELD_ROWS_MAX)
 registerMemoryHolder({ name: 'history-disk-cache.row-hashes', budgetBytes: HELD_ROWS_MAX * 8, read: () => held.use() })
 
@@ -49,17 +49,18 @@ async function stillHeld(file: string, h: Held): Promise<boolean> {
   return base?.id === h.file && (h.steps === 0 || steps?.bytes === h.stepsBytes)
 }
 
-/** Save `rows` and `meta` to the session's files, `head` being what the whole file starts with (its schema). */
-export async function writeHistoryFiles(file: string, head: object, rows: readonly unknown[], meta: SavedMeta): Promise<void> {
+/** Save `rows` and `meta` to the session's files, `head` being what the whole file starts with. */
+export async function writeHistoryFiles(file: string, head: { schema: number }, rows: readonly unknown[], meta: SavedMeta): Promise<void> {
   const now = await rowLinesOf(rows)
   const heavy = heavyOf(meta.inc)
   const h = held.get(file)
-  if (h && await stillHeld(file, h)) {
+  // A whole file of another schema is written anew: after a step it would keep its own, and every reader would drop the entry.
+  if (h && h.schema === head.schema && await stillHeld(file, h)) {
     const { inc, ...stamps } = meta
     const light = inc && heavy === h.heavy
       ? { ...Object.fromEntries(Object.entries(inc).filter(([k]) => !(HEAVY as readonly string[]).includes(k))), heavyAsBefore: true } : inc
     const after = await appendRowStep(historyStepsFile(file), h, now, { ...stamps, ...(light ? { inc: light } : {}) })
-    if (after) { held.set(file, { ...after, file: h.file, heavy }); return }
+    if (after) { held.set(file, { ...after, schema: h.schema, file: h.file, heavy }); return }
   }
   const id = crypto.randomBytes(9).toString('base64url')
   // The fields an older Walnut reads, where it reads them; the rows' text is the one hashed.
@@ -69,7 +70,7 @@ export async function writeHistoryFiles(file: string, head: object, rows: readon
   const written = await fileId(file)
   // The steps of the file before this one count no more (its `id` is gone): only their room is left to free.
   await fsp.rm(historyStepsFile(file), { force: true })
-  if (written) held.set(file, { base: id, file: written.id, bytes: written.bytes, steps: 0, stepsBytes: 0, hashes: now.hashes, heavy })
+  if (written) held.set(file, { schema: head.schema, base: id, file: written.id, bytes: written.bytes, steps: 0, stepsBytes: 0, hashes: now.hashes, heavy })
 }
 
 /** The read state of a step: one that left out its heavy parts takes them from the save before it. */
@@ -94,7 +95,7 @@ export async function readHistoryFiles(file: string): Promise<Record<string, unk
   if (got.clean && got.hashes && !held.has(file)) {
     const bytes = Buffer.byteLength(raw)
     const now = await fileId(file)
-    if (now?.bytes === bytes && !held.has(file)) held.set(file, { base: id, file: now.id, bytes, steps: got.rests.length, stepsBytes: got.stepsBytes, hashes: got.hashes, heavy: heavyOf(inc) })
+    if (now?.bytes === bytes && !held.has(file)) held.set(file, { schema: whole.schema, base: id, file: now.id, bytes, steps: got.rests.length, stepsBytes: got.stepsBytes, hashes: got.hashes, heavy: heavyOf(inc) })
   }
   const last = got.rests.at(-1)
   if (!last) return whole

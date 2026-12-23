@@ -218,13 +218,15 @@ async function appendViewStep(file: string, now: RowLines, rest: ViewStepRest): 
   return h && h.bytes <= VIEW_COMPARE_MAX_CHARS ? appendRowStep(stepsPathOf(file), h, now, rest) : null;
 }
 
-/** What the view's files hold, read back from them; null when they are gone, too large to compare, or end in a step cut short. */
+/** What the view's files hold, read back from them; null when they are gone, of another schema (a step would leave them stamped with it), too large to compare, or end in a step cut short. */
 async function readHeldRows(file: string): Promise<HeldRows | null> {
   try {
     const base = await baseIdOf(file);
     const text = await fsp.readFile(file, 'utf-8');
     if (text.length > VIEW_COMPARE_MAX_CHARS) return null;
-    const { got } = await withSteps(file, base!, JSON.parse(text) as Record<string, unknown>);
+    const whole = JSON.parse(text) as Record<string, unknown>;
+    if (whole.schema !== HISTORY_CACHE_SCHEMA) return null;
+    const { got } = await withSteps(file, base!, whole);
     if (!got.clean) return null;
     const { hashes } = await rowLinesOf(got.rows);
     if (await viewFileId(file) !== viewIdOf(base!, got.stepsBytes)) return null;
@@ -506,6 +508,7 @@ export function firstPaintShape(schema: unknown): boolean {
 export async function readHistoryView(sessionId: string): Promise<HistoryViewSnapshot | null> {
   const hot = memory.get(sessionId) ?? leaving.get(sessionId);
   if (hot) { touchView(sessionId); return hot; }
+  const generation = historyViewGeneration(sessionId);
   try {
     // The file's identity from the handle its text is read through: the `.meta` must name this file.
     const handle = await fsp.open(viewPath(sessionId), 'r');
@@ -523,6 +526,8 @@ export async function readHistoryView(sessionId: string): Promise<HistoryViewSna
     const { schema: _schema, ...fromFile } = parsed;
     if (typeof fromFile.total !== 'number') return null;
     const view = withMeta(fromFile, await readMetaFile(sessionId), file);
+    // A rewind while this read: these rows are cut, and memory must not keep them.
+    if (generation !== historyViewGeneration(sessionId)) return null;
     // An older shape is shown, never kept in memory: flush() would write it back as this one.
     if (parsed.schema === HISTORY_CACHE_SCHEMA) remember(sessionId, view);
     touchView(sessionId);
@@ -556,7 +561,14 @@ export async function readHistoryViewMeta(sessionId: string): Promise<HistoryVie
   const meta = await readMetaFile(sessionId);
   if (!meta) return null;
   // A meta whose view is gone (pruned, deleted at a rewind) describes nothing.
-  try { await fsp.access(viewPath(sessionId)); } catch { return null; }
+  const files = await viewFileId(viewPath(sessionId));
+  if (!files) return null;
+  // The key of rows in the steps, beside other files (a copied or restored home: steps name their view
+  // by its inode, so they do not count there): the view shown is older than that key, and is asked for again.
+  if (meta.view?.includes('+') && meta.view !== files) {
+    const { readyKey: _readyKey, ...rest } = meta;
+    return rest;
+  }
   return meta;
 }
 
