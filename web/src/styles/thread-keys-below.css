@@ -173,8 +173,12 @@
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-answer-words { flex-basis: 100%; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer .org-thread-goes-to { display: none; }
 }
-/* Narrower still, a side panel: the status row and the name of a card of a task below no longer fit side by side, so the name goes under it. */
+/* Narrower still, a side panel: the status and the name no longer fit side by side, so on every card the name goes under it, on its own line. */
 @container thread-cards (max-width: 350px) {
+  .org-thread.is-keys-below > .org-thread-head { grid-template-columns: minmax(0, 1fr); }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-state { grid-column: 1; justify-self: end; margin: 2px 4px 6px 0; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-title { grid-row: 2; }
+  .org-thread.is-keys-below > .org-thread-head > .org-thread-tldr { grid-row: 3; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question { padding-top: 42px; }
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-question > .org-thread-title { padding-right: 0; }
 }
