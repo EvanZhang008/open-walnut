@@ -69,8 +69,10 @@ export interface RouterSourceAdapter {
    * gives each, from its own record (never a
    * fetch that marks anything read): the router's hourly check compares it with what reached the
    * router, and enters what is missing (reconcile.ts). Unset: that source is not checked.
+   * `scopeKey` and `arrivedAt` as on the item; `lateNoise`: why this one is worth nobody's time by
+   * now, so the check records it as not routed without waking its router.
    */
-  recent?(account: string, sinceMs: number, untilMs: number): Promise<Array<RouterSource & { labels?: string[] }>>;
+  recent?(account: string, sinceMs: number, untilMs: number): Promise<Array<RouterSource & { labels?: string[]; scopeKey?: string; arrivedAt?: number; lateNoise?: string }>>;
 }
 
 /** What a source did with an item its router judged noise; `note` says why a step was not taken. */
@@ -287,7 +289,7 @@ export function hasRouterRecent(kind: RouterSource['kind']): boolean {
 }
 
 /** One arrival a source saw, with the labels a router's filter reads (plugin-intake.ts). */
-export interface RouterRecentArrival { source: RouterSource; labels: string[] }
+export interface RouterRecentArrival { source: RouterSource; labels: string[]; scopeKey?: string; arrivedAt?: number; lateNoise?: string }
 
 /** The most items one recent() answer may name; more is refused whole. */
 export const ROUTER_RECENT_MAX = 1000;
@@ -323,7 +325,16 @@ export async function recentRouterSources(kind: RouterSource['kind'], account: s
       const id = identityOf(source);
       if (seen.has(id)) continue;
       seen.add(id);
-      out.push({ source, labels: labels as string[] });
+      if ((raw.scopeKey !== undefined && (typeof raw.scopeKey !== 'string' || !raw.scopeKey)) || (raw.arrivedAt !== undefined && !Number.isFinite(raw.arrivedAt))
+        || (raw.lateNoise !== undefined && (typeof raw.lateNoise !== 'string' || !raw.lateNoise))) {
+        throw new Error('Routing source gave a recent item with an unusable identity, time or reason.');
+      }
+      out.push({
+        source, labels: labels as string[],
+        ...(raw.scopeKey !== undefined ? { scopeKey: raw.scopeKey as string } : {}),
+        ...(raw.arrivedAt !== undefined ? { arrivedAt: raw.arrivedAt as number } : {}),
+        ...(raw.lateNoise !== undefined ? { lateNoise: (raw.lateNoise as string).slice(0, 400) } : {}),
+      });
     }
     return out;
   } catch (error) {

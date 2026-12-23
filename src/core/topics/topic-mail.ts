@@ -29,7 +29,7 @@ import {
 } from './topic-mail-port.js'
 import { pluginBackendHeldOn, pluginBackendHostLabel } from '../plugins/backend-elsewhere.js'
 import { doorsClosed, isPermitRefusal } from '../leader/switch/doors.js'
-import { createTopicMailState, lineKey, memberKey, pruneState, type TopicMailState } from './topic-mail-state.js'
+import { createTopicMailState, lineKey, memberKey, pruneState, topicMailStateFile, type TopicMailState } from './topic-mail-state.js'
 import { claimTopicMail, postClaimedMails, releaseTopicMailClaims, type TopicMailClaim } from './topic-mail-inbound.js'
 import { canonicalMessageId, INVITE_CONTEXT_LINES, topicMailBody, topicMailSubject } from './topic-mail-text.js'
 import { authorName, MAIL_EVERY_MINUTES_DEFAULT, USER_FALLBACK_NAME, midSentenceName, type Topic, type TopicMember, type TopicMessage } from './topics-model.js'
@@ -495,7 +495,7 @@ export async function startTopicMailBridge(): Promise<TopicMailBridge> {
     },
     transport: topicMailTransport,
     placedWhy: () => topicMailPlacedWhy(pluginBackendHeldOn, pluginBackendHostLabel),
-    state: createTopicMailState(path.join(WALNUT_HOME, 'topic-mail', 'state.json')),
+    state: createTopicMailState(topicMailStateFile(WALNUT_HOME)),
     isOn: async () => !isFollower() && (await store.topicsEnabled()),
     heldReason: () => topicMailHeldReason(throwawayServerReason),
     ownerName: async () => (await getConfig()).user?.name || USER_FALLBACK_NAME,

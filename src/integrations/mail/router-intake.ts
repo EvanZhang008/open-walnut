@@ -6,7 +6,7 @@
 // Capture only reads: an item written then (before the body prefetch) could wake the router at a version about to change.
 import { accountBinding, readRouterAreas, routerFolders, type RouterAreasFile } from '../../core/router/areas.js'
 import {
-  accountRouterState, confirmAccountArrivals, ensureAccountRouter, noRouterLetterOpKey, sendNoRouterLetter,
+  accountRouterState, confirmAccountArrivals, ensureAccountRouter, noRouterLetterOpKey, rfcIdOf, sendNoRouterLetter,
   type AccountRouterOutcome, type AccountRouterState,
 } from '../../core/router/account-intake.js'
 import type { MailNoRouterParams } from '../../core/human-inbox/walnut-letters/mail-no-router.js'
@@ -32,27 +32,8 @@ export const OTHER_FOLDER_NEW_MS = 2 * 24 * 60 * 60_000
 
 const noop: MailIncomingFinish = async () => undefined
 
-type Identity = Pick<MessageRow,
-  'rowid' | 'sent_at' | 'received_at' | 'rfc_message_id' | 'from_addr' | 'subject' | 'thread_id' | 'attachments_json'>
-
-const identityOf = (row: MessageRow): Identity => ({
-  rowid: row.rowid,
-  sent_at: row.sent_at,
-  received_at: row.received_at,
-  rfc_message_id: row.rfc_message_id,
-  from_addr: row.from_addr,
-  subject: row.subject,
-  thread_id: row.thread_id,
-  attachments_json: row.attachments_json,
-})
-
 // A body read may fill a sender the listing left blank (gap fill); it never changes a known one.
 const sameSender = (initial: string, current: string): boolean => initial === current || (!initial && !!current)
-
-const sameDelivery = (a: Identity, b: Identity): boolean =>
-  a.rowid === b.rowid && a.sent_at === b.sent_at && a.received_at === b.received_at
-  && a.rfc_message_id === b.rfc_message_id && sameSender(a.from_addr, b.from_addr) && a.subject === b.subject
-  && a.thread_id === b.thread_id && a.attachments_json === b.attachments_json
 
 export interface MailRouterIntakeDeps {
   store: Pick<MailStore, 'messagesByIds' | 'listMailboxes'> & Partial<Pick<MailStore, 'getAccount' | 'messagesByRfcId'>>
@@ -101,11 +82,11 @@ const watchesOnlyInbox = (folders: readonly string[]) => folders.every((one) => 
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200)
 
-/** One arrival to enter: first seen at `seenAt`; `initial` is its capture-time identity (absent on a retry). */
+/** One arrival to enter: first seen at `seenAt`; `initial` is who sent it and its subject then (absent on a retry). */
 interface Arrival {
   id: string
   seenAt: number
-  initial?: Identity
+  initial?: { from: string; subject: string }
   /** Its RFC Message-ID: a filter's move gives the mail a new id, and the intake follows it by this. */
   rfc?: string
 }
@@ -210,7 +191,8 @@ export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIn
 
   /**
    * The one way an arrival enters its router, for a new arrival and a retried one alike: the row as
-   * the cache holds it now, in a folder the router watches, recent enough measured from when it was
+   * the cache holds it now, whatever changed since it was seen (its body landed, the unread refresh
+   * rewrote it, a reply came on the same handle: 2026-12-23, each of these dropped the mail for good), in a folder the router watches, recent enough measured from when it was
    * first seen. With no router to take it (`none`) it is kept for the retry; with a router whose task
    * is closed it is listed and waits for the reopen. Answers the headlines of the arrivals still current.
    * Throws when the area file, the folders or the rows cannot be read: the caller keeps the arrivals.
@@ -234,8 +216,8 @@ export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIn
       if (follow === 'wait') { waiting.push(arrival); continue }
       const row = rows.get(arrival.id) ?? follow?.row
       if (!row) continue
-      // The moved copy is another row under another id: the same mail by its RFC id, sender and subject.
-      if (arrival.initial && (follow ? !sameSender(arrival.initial.from_addr, row.from_addr) || arrival.initial.subject !== row.subject : !sameDelivery(arrival.initial, identityOf(row)))) continue
+      // A moved copy is another row under another id: the same mail only by its RFC id, sender and subject.
+      if (follow && arrival.initial && (!sameSender(arrival.initial.from, row.from_addr) || arrival.initial.subject !== row.subject)) continue
       const version = mailRowDeliveryVersion(row)
       shown.push({ from: row.from_addr, subject: row.subject, messageId: row.message_id, version, canonicalKey: mailRouterKey(accountId, row.message_id, row.rfc_message_id) })
       // A followed mail is judged by the folder it arrived in, not the one the filter filed it into.
@@ -280,26 +262,25 @@ export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIn
 
   const capture = async (accountId: string, headlines: readonly MailHeadline[], opts?: { inbox?: boolean }): Promise<MailIncomingFinish> => {
     const seenAt = now()
-    const wanted = new Map<string, Set<string>>()
+    const wanted = new Map<string, Arrival>()
     for (const one of headlines) {
       if (!one.messageId || !one.version) continue
-      wanted.set(one.messageId, (wanted.get(one.messageId) ?? new Set<string>()).add(one.version))
+      const rfc = rfcIdOf(one.canonicalKey)
+      wanted.set(one.messageId, { id: one.messageId, seenAt, initial: { from: one.from, subject: one.subject }, ...(rfc ? { rfc } : {}) })
     }
     try {
       await ensure(accountId)
       // Another folder's arrivals cost nothing unless this mailbox's router watches more than the Inbox.
       if (opts?.inbox === false && !await watchesOtherFolders(accountId, deps.home, readAreas)) return noop
       if (wanted.size === 0) return noop
-      // Capture only reads: the exact deliveries the tick saw, at their capture-time identity.
-      const captured: Arrival[] = []
-      const initialRows = await rowsByIds(deps.store, accountId, [...wanted.keys()])
-      for (const [id, versions] of wanted) {
-        const row = initialRows.get(id)
-        const version = row ? mailRowDeliveryVersion(row) : undefined
-        if (row && version && versions.has(version)) captured.push({ id, seenAt, initial: identityOf(row), ...(row.rfc_message_id ? { rfc: row.rfc_message_id } : {}) })
-      }
-      if (captured.length === 0) return async () => []
-      // Once, after the prefetch: the same delivery at its final exact version, in a folder its router watches.
+      // Capture writes nothing. Every mail the tick saw arrive is an arrival, whatever its row says by
+      // now: rewritten since (the unread refresh runs beside the poll), or already moved by a filter.
+      const seenRows = await rowsByIds(deps.store, accountId, [...wanted.keys()])
+      const captured = [...wanted.values()].map((one) => {
+        const row = seenRows.get(one.id)
+        return row ? { ...one, initial: { from: row.from_addr, subject: row.subject }, ...(row.rfc_message_id ? { rfc: row.rfc_message_id } : {}) } : one
+      })
+      // Once, after the prefetch: each at its final exact version, in a folder its router watches.
       return async () => {
         try {
           return await enter(accountId, captured, false)
@@ -310,7 +291,7 @@ export function createMailRouterIntake(deps: MailRouterIntakeDeps): MailRouterIn
       }
     } catch (error) {
       // Nothing of this tick reached the router: every arrival is kept, and the next tick's retry enters it.
-      await keep(accountId, [...wanted.keys()].map((id) => ({ id, seenAt })))
+      await keep(accountId, [...wanted.values()])
       throw error
     }
   }

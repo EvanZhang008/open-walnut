@@ -723,6 +723,18 @@ export class MailStore {
     )
   }
 
+  /** The newest `limit` rows of these folders that arrived between two times (the router's missed-mail check). */
+  messagesArrivedIn(accountId: string, mailboxIds: ReadonlyArray<string>, sinceMs: number, untilMs: number, limit: number): Promise<MessageRow[]> {
+    if (mailboxIds.length === 0) return Promise.resolve([])
+    return this.db.all<MessageRow>(
+      `SELECT ${MESSAGE_COLUMNS} FROM messages WHERE account_id = ?`
+      + ' AND mailbox_id IN (SELECT value FROM json_each(?))'
+      + ' AND COALESCE(received_at, sent_at) >= ? AND COALESCE(received_at, sent_at) <= ?'
+      + ' ORDER BY COALESCE(received_at, sent_at) DESC LIMIT ?',
+      [accountId, JSON.stringify(mailboxIds), sinceMs, untilMs, limit],
+    )
+  }
+
   getMessage(accountId: string, messageId: string): Promise<MessageRow | undefined> {
     return this.db.get<MessageRow>(
       `SELECT ${MESSAGE_COLUMNS} FROM messages WHERE account_id = ? AND message_id = ?`,

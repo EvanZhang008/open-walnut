@@ -441,7 +441,7 @@ describe('mail sync hands every new inbox mail to its router', () => {
     })]);
   });
 
-  it('a known sender rewritten to another between capture and finish is another delivery: neither entered nor named', async () => {
+  it('a mail whose known sender the cache rewrote between capture and finish still enters, as the cache holds it now', async () => {
     const other = 'billing@invoices.example.invalid';
     const mail = await harness();
     await mail.sync.runTick({ force: true });
@@ -453,11 +453,11 @@ describe('mail sync hands every new inbox mail to its router', () => {
     };
     await mail.sync.runTick({ force: true });
     expect((await rowOf(mail.store, 'inbox:m-2')).from_addr).toBe(other);
-    expect(mail.confirmed()).toEqual([]);
-    expect(mail.events).toEqual([expect.objectContaining({ count: 1, headlines: [] })]);
+    expect(messagesOf(mail.confirmed())).toEqual([ids(2)]);
+    expect(mail.events).toEqual([expect.objectContaining({ count: 1, headlines: [expect.objectContaining({ from: other, messageId: 'inbox:m-2' })] })]);
   });
 
-  it('leaves quiet a handle whose later delivery landed between capture and finish', async () => {
+  it('a reply that lands on a captured handle before finish is entered in its place, never lost with it', async () => {
     const mail = await harness();
     await mail.sync.runTick({ force: true });
     mail.listing.current = [envelope(1), envelope(2), envelope(3)];
@@ -467,9 +467,11 @@ describe('mail sync hands every new inbox mail to its router', () => {
       await mail.service.ingestPage(ACCOUNT, [envelope(2, { sentAt: BASE + 9e6, receivedAt: BASE + 9e6, subject: 'RE: Subject 2' })]);
     };
     await mail.sync.runTick({ force: true });
-    // Neither delivery of m-2 is entered: the first was replaced before finish, and the reply was never captured.
-    expect(messagesOf(mail.confirmed())).toEqual([ids(3)]);
-    expect(mail.events.at(-1)!.headlines.map((one) => one.messageId)).toEqual(['inbox:m-3']);
+    // m-2 enters at the reply's delivery: that is the mail its handle holds now.
+    expect(messagesOf(mail.confirmed()).flat().sort()).toEqual(ids(2, 3));
+    const reply = mail.confirmed().flat().find((one) => one.message === 'inbox:m-2');
+    expect(reply!.version).toBe(mailRowDeliveryVersion(await rowOf(mail.store, 'inbox:m-2')));
+    expect(mail.events.at(-1)!.headlines.map((one) => one.messageId).sort()).toEqual(ids(2, 3));
   });
 
   it('a mailbox bound to no router keeps its mail, sends one letter, and its router gets the mail once it is bound', async () => {
@@ -727,19 +729,18 @@ describe('the router intake helper', () => {
     expect(empty.confirmed).toEqual([]);
   });
 
-  it('captures only a row still at the announced version, and answers [] when none is', async () => {
+  it('a row rewritten after its headline went out still enters, at the version the cache holds now', async () => {
     const { store, service, headlines } = await seeded(2);
     // The second row was rewritten (a re-decoded subject) after its headline went out.
     await service.ingestPage(ACCOUNT, [envelope(2, { subject: 'Subject 2 (re-decoded)' })]);
     const recorder = intake(store, { current: bound() });
     await (await recorder.capture(ACCOUNT, headlines))();
-    expect(messagesOf(recorder.confirmed)).toEqual([ids(1)]);
+    expect(messagesOf(recorder.confirmed)).toEqual([ids(1, 2)]);
+    expect(recorder.confirmed.flat()[1]!.version).toBe(mailRowDeliveryVersion(await rowOf(store, 'inbox:m-2')));
 
-    for (const areas of [bound(), UNBOUND]) {
-      const stale = intake(store, { current: areas });
-      expect(await (await stale.capture(ACCOUNT, headlines.slice(1)))()).toEqual([]);
-      expect(stale.confirmed).toEqual([]);
-    }
+    const unbound = intake(store, { current: UNBOUND });
+    expect((await (await unbound.capture(ACCOUNT, headlines.slice(1)))() ?? []).map((one) => one.messageId)).toEqual(ids(2));
+    expect(await unbound.pending()).toEqual(ids(2));
   });
 
   it('enters only the exact headlined rows of that account', async () => {

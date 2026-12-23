@@ -24,6 +24,7 @@ import type { RouterNoiseOutcome } from '../../core/router/source-registry.js'
 import type { RouterSource } from '../../core/router/types.js'
 import { decorateMailRoutes } from './router-decoration.js'
 import { bindMailAccounts, createMailRouterIntake } from './router-intake.js'
+import { mailRouterRecent } from './router-recent.js'
 import { createIntakeHold } from './intake-hold.js'
 import { mailIntakeQueue } from './intake-pending.js'
 import { adoptTriageMail } from './triage-mail-adoption.js'
@@ -154,6 +155,7 @@ export function activate(walnut: WalnutServerPluginApi): { dispose(): Promise<vo
   let fetchRoutedBody: (account: string, message: string) => Promise<void> = async () => undefined
   const unregisterRouterSource = registerMailRouterSource(store, bodies, walnut.replica ? {} : {
     noise: (source) => tidyNoise(source), fetchBody: (account, message) => fetchRoutedBody(account, message),
+    recent: mailRouterRecent(store, routingHome),
   })
   // Inbox sorting. Built before the service because ingest classifies each row it writes. The rules
   // file lives in this plugin's data dir; its poll is a HOST timer so teardown cancels it.

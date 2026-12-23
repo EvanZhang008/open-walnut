@@ -60,6 +60,8 @@ export interface RouterAreaItem {
   areaId: string
   // Cache identity restricts copied items; only the exact source grants content access.
   canonicalKey?: string
+  /** When the listed delivery was sent (RouterItem.arrivedAt): a later one on the same handle is new mail. */
+  arrivedAt?: number
 }
 
 export interface RouterRuleBinding {
@@ -239,9 +241,11 @@ function normalizeItem(value: unknown, index: number): RouterAreaItem {
   const version = value.source.version === undefined ? undefined
     : plainString(value.source.version, `${field}.source.version`, 200)
   const source = { kind, account, message, ...(version !== undefined ? { version } : {}) }
-  if (value.canonicalKey === undefined) return { source, areaId }
+  if (value.arrivedAt !== undefined && (typeof value.arrivedAt !== 'number' || !Number.isFinite(value.arrivedAt))) throw invalid(`${field}.arrivedAt must be a time in milliseconds`)
+  const arrivedAt = typeof value.arrivedAt === 'number' ? { arrivedAt: value.arrivedAt } : {}
+  if (value.canonicalKey === undefined) return { source, areaId, ...arrivedAt }
   const canonicalKey = plainString(value.canonicalKey, `${field}.canonicalKey`, ROUTER_CANONICAL_KEY_MAX)
-  return { source, areaId, canonicalKey }
+  return { source, areaId, canonicalKey, ...arrivedAt }
 }
 
 function normalizeAccountBinding(value: unknown, index: number): RouterAccountBinding {

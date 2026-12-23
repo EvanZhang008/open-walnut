@@ -364,6 +364,22 @@ export class RouterStore {
     return bySource
   }
 
+  /**
+   * When each of these sources was first decided (its row was made; a retry moves `at`, never this),
+   * keyed by `routerKey`; one with no row is absent.
+   */
+  async decidedAt(sources: readonly RouterSource[]): Promise<Map<string, number>> {
+    const routes = await this.getSources(sources)
+    if (routes.size === 0) return new Map()
+    const client = await this.open()
+    const rows = await client.all<{ key: string; created_at: number }>(
+      'SELECT key, created_at FROM router_items WHERE key IN (SELECT value FROM json_each(?))',
+      [JSON.stringify([...new Set([...routes.values()].map((route) => route.key))])],
+    )
+    const made = new Map(rows.map((row) => [row.key, Number(row.created_at)]))
+    return new Map([...routes].flatMap(([source, route]) => (made.has(route.key) ? [[source, made.get(route.key)!] as const] : [])))
+  }
+
   /** Records identity only, never authorization: callers bind a source already checked for this Area. */
   async bindSource(source: RouterSource, key: string, now?: number): Promise<{ bound: boolean; route: RouterRoute }> {
     routerKey(source)

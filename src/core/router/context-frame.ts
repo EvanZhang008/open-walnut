@@ -20,7 +20,7 @@ export type FieldClass = 'walnut' | 'outside';
 
 /** Each field of an item. `reference` is how the source adapter says to read the item, not the sender's text. */
 export const ROUTER_ITEM_FIELDS = {
-  source: 'walnut', key: 'walnut', scopeKey: 'walnut', threadKey: 'walnut', reference: 'walnut',
+  source: 'walnut', key: 'walnut', scopeKey: 'walnut', arrivedAt: 'walnut', threadKey: 'walnut', reference: 'walnut',
   sender: 'outside', subject: 'outside', preview: 'outside',
 } as const satisfies Record<keyof RouterItem, FieldClass>;
 

@@ -29,6 +29,12 @@ export interface RouterItem {
    * restrictions only: never the ledger's delivery identity, which stays `key`.
    */
   scopeKey?: string
+  /**
+   * When this delivery was sent (epoch ms), from the source's record. A source whose one handle or
+   * scope key stands for a whole conversation (an Outlook conversation) gives it, so a reply sent
+   * after the conversation was decided reads as new mail, never as another copy of the decided one.
+   */
+  arrivedAt?: number
   threadKey?: string
   sender: string
   subject: string

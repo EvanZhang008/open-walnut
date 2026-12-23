@@ -422,6 +422,9 @@ export class MailSync {
       const state = this.stateFor(accountId)
       const spec = this.deps.service.provider(accountId)
       try {
+        // Asked before the fetch, which moves the folder's own last-sync time.
+        const newsFrom = await this.newsFrom(accountId)
+        const wasBackfilled = state.backfilled
         const outcome = await this.syncContainer(
           accountId,
           row,
@@ -429,6 +432,11 @@ export class MailSync {
           Date.now() + MAILBOX_FETCH_BUDGET_MS,
         )
         state.dirty.delete(mailboxId)
+        // The next poll never lists this mail as new again, so its router hears of it now or never.
+        // A folder that reset during the fetch lists its old mail from the top: none of it just arrived.
+        await this.routeArrivals(accountId, outcome.headlines, {
+          inbox: row.role === ('inbox' satisfies MailboxRole), newsFrom: wasBackfilled && !state.backfilled ? null : newsFrom,
+        })
         // A poll that succeeded is what retires a park, here as much as in the loop: this one went
         // through the same connection with the same credential.
         await this.onGoodPoll(accountId, state)
@@ -801,13 +809,32 @@ export class MailSync {
   }
 
   /**
-   * Mail the cache took outside the poll (the unread refresh): the router intake confirms it as the
-   * poll would, after the account's first backfill. No event: the poll owns "new mail" news.
+   * Mail the cache took outside the poll (the unread refresh, a folder the person opened): the router
+   * intake confirms it as the poll would. No event: the poll owns "new mail" news.
    */
-  async routeArrivals(accountId: string, headlines: MailHeadline[], opts?: { inbox?: boolean }): Promise<void> {
-    if (!this.deps.captureIncoming || headlines.length === 0 || !this.stateFor(accountId).backfilled) return
-    const finish = await this.captureIncoming(accountId, headlines, opts)
+  async routeArrivals(accountId: string, headlines: MailHeadline[], opts?: { inbox?: boolean; newsFrom?: number | null }): Promise<void> {
+    if (!this.deps.captureIncoming || headlines.length === 0) return
+    const from = opts?.newsFrom === undefined ? await this.newsFrom(accountId) : opts.newsFrom
+    if (from === null) return
+    if (from > 0) {
+      const fresh = await this.arrivedSince(accountId, headlines, from)
+      headlines = headlines.filter((one) => !one.messageId || fresh.has(one.messageId))
+      if (headlines.length === 0) return
+    }
+    const finish = await this.captureIncoming(accountId, headlines, opts?.inbox === undefined ? undefined : { inbox: opts.inbox })
     if (finish) await this.finishIncoming(accountId, finish)
+  }
+
+  /**
+   * From when an account's mail is news: 0 once its first backfill is done, its last sync before a
+   * restart until this process swept it (as syncAccount resumes it), null during a first backfill or
+   * a re-list from the top, when nothing it lists just arrived.
+   */
+  private async newsFrom(accountId: string): Promise<number | null> {
+    const state = this.stateFor(accountId)
+    if (state.backfilled) return state.resumeSince ?? 0
+    if (state.resumeChecked) return null
+    return await this.deps.store.listMailboxes(accountId).then(resumeSinceOf)
   }
 
   /** `null` when the capture failed: the event then carries the arrivals as ingested. */

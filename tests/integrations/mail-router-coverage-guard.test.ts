@@ -58,7 +58,7 @@ describe('every new mail reaches its mailbox router', () => {
     const service = read('src/integrations/mail/service.ts');
     expect(service).toMatch(/const ingested = await this\.ingestPage\(accountId, mine\)\n[\s\S]{0,400}this\.deps\.arrivals\(accountId, ingested\.headlines\)/);
     expect(read('src/integrations/mail/index.ts')).toMatch(/arrivals: \(accountId, headlines\) => sync \? sync\.routeArrivals\(accountId, headlines\)/);
-    expect(read('src/integrations/mail/sync.ts')).toMatch(/async routeArrivals\([\s\S]{0,300}await this\.captureIncoming\(accountId, headlines, opts\)[\s\S]{0,120}await this\.finishIncoming\(accountId, finish\)/);
+    expect(read('src/integrations/mail/sync.ts')).toMatch(/async routeArrivals\([\s\S]{0,700}await this\.captureIncoming\(accountId, headlines, [\s\S]{0,180}await this\.finishIncoming\(accountId, finish\)/);
   });
 
   it('the one arrival event runs after the router intake, and the plugin wires the intake and the mailbox binding', () => {
@@ -71,7 +71,7 @@ describe('every new mail reaches its mailbox router', () => {
     // Other folders' arrivals reach the intake too, never announced, routed only when the router watches that folder.
     expect(sync).toMatch(/if \(announcing && otherHeadlines\.length > 0\) await this\.routeArrivals\(accountId, otherHeadlines, \{ inbox: false \}\)/);
     // Only the plugin's MailService wiring (pinned above) and the poll's other folders hand arrivals to the intake.
-    expect(callSites('routeArrivals').map((site) => site.split(':')[0])).toEqual(['src/integrations/mail/index.ts', 'src/integrations/mail/sync.ts']);
+    expect(callSites('routeArrivals').map((site) => site.split(':')[0])).toEqual(['src/integrations/mail/index.ts', 'src/integrations/mail/sync.ts', 'src/integrations/mail/sync.ts']);
     const index = read('src/integrations/mail/index.ts');
     expect(index).toMatch(/const captureIncoming = createMailRouterIntake\(/);
     expect(index).toMatch(/new MailSync\(\{[^}]*captureIncoming[^}]*\}\)/);

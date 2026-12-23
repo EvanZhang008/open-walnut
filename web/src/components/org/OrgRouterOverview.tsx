@@ -46,6 +46,10 @@ export interface RouterReconcileAccount {
   had: number;
   missed: number;
   entered: number;
+  /** Of the entered, found too late to matter: recorded as not routed, nobody woken. */
+  noise?: number;
+  /** Its own start of the check, when longer than a day (mail). */
+  sinceMs?: number;
   error?: string;
 }
 
@@ -101,11 +105,20 @@ export function routerNextLine(s: RouterSummary): string {
   return `Nothing is assigned to ${s.areaName} yet, so it has nothing to route. To give it mail, open an email in Mail and choose ${s.areaName} on its route line.`;
 }
 
+/** How far back one account was counted. */
+function spanWords(ms: number): string {
+  const hours = Math.max(1, Math.round(ms / 3_600_000));
+  if (hours === 1) return 'the last hour';
+  if (hours < 24) return `the last ${hours} hours`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'the last day' : `the last ${days} days`;
+}
+
 const KIND_NAMES: Record<string, string> = { mail: 'Mail', slack: 'Slack', wechat: 'WeChat' };
 
 /**
  * The last missed-message check, one sentence per account: what the source saw in the last day
- * against what reached the router. '' when no account was checked.
+ * (mail: the last days its row names) against what reached the router. '' when no account was checked.
  */
 export function routerCheckedLines(s: RouterSummary, now = Date.now()): string[] {
   const r = s.reconcile;
@@ -116,12 +129,14 @@ export function routerCheckedLines(s: RouterSummary, now = Date.now()): string[]
   return r.accounts.map((one) => {
     const name = `${KIND_NAMES[one.kind] ?? one.kind}${(perKind.get(one.kind) ?? 0) > 1 ? ` (${one.account})` : ''}`;
     if (one.error) return `${name}: could not count what it saw (${one.error}), checked ${when}.`;
+    const span = spanWords(one.sinceMs === undefined ? 86_400_000 : r.at - one.sinceMs);
     const left = one.filtered ? ` ${one.filtered} more left out by its filter.` : '';
     if (one.missed === 0) {
-      return `${name} saw ${one.saw} in the last day and the router had ${one.saw === 1 ? 'it' : `all ${one.saw}`}, checked ${when}.${left}`;
+      return `${name} saw ${one.saw} in ${span} and the router had ${one.saw === 1 ? 'it' : `all ${one.saw}`}, checked ${when}.${left}`;
     }
     const late = one.entered === one.missed ? `all ${one.missed} entered now` : `${one.entered} of them entered now`;
-    return `${name} saw ${one.saw} in the last day; the router had ${one.had}, so ${one.missed} missed, ${late}, checked ${when}.${left}`;
+    const noise = one.noise ? ` (${one.noise} only recorded: old news)` : '';
+    return `${name} saw ${one.saw} in ${span}; the router had ${one.had}, so ${one.missed} missed, ${late}${noise}, checked ${when}.${left}`;
   });
 }
 

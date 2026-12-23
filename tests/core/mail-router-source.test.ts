@@ -143,6 +143,7 @@ describe('mail router source: exact cached message', () => {
 
     const item = await resolveRouterItem(seeded.source);
     expect(item).toEqual({
+      arrivedAt: expect.any(Number),
       source: seeded.source,
       key: mailRouterKey(ACCOUNT_A, 'INBOX:1:10', '', seeded.source.version),
       scopeKey: mailRouterKey(ACCOUNT_A, 'INBOX:1:10', '<a-10@marina.example.invalid>'),

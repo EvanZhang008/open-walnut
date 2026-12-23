@@ -200,6 +200,44 @@ routerV1Router.get('/router/nodes/:id/summary', async (req: Request, res: Respon
   } catch (error) { failure(res, next, error); }
 });
 
+// POST /api/v1/router/catch-up {area_id, since, dry_run?, limit?, handled?: [{account, message, at, reason}]}: mail the
+// router missed since `since` (ms), beyond what the hourly check looks back. dry_run counts and names it (ids only).
+// `limit` (20) is how many enter for the router to read, oldest first; late plain news and `handled` (mail somebody
+// already dealt with; `at`: when, in ms, a later reply still enters) are recorded as not routed, waking nobody. Call it again for the rest.
+routerV1Router.post('/router/catch-up', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    primary(b.dry_run !== true);
+    await refuseRouterSession(req, 'A router reads only its own routing context.');
+    const handled = b.handled === undefined ? [] : b.handled;
+    // A time in seconds would match nothing, and the handled mail would go out again.
+    const inMs = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 1e12;
+    const words = (value: unknown, max: number): value is string => typeof value === 'string' && !!value.trim() && value.length <= max;
+    if (!words(b.area_id, 200) || !inMs(b.since)
+      || (b.limit !== undefined && !(Number.isInteger(b.limit) && Number(b.limit) >= 0 && Number(b.limit) <= 200))
+      || !Array.isArray(handled) || handled.length > 1000
+      || !handled.every((one: Record<string, unknown> | null) => words(one?.account, 320) && words(one?.message, 1000) && words(one?.reason, 500) && inMs(one?.at))) {
+      res.status(400).json({ error: 'Give area_id, since (ms), and optionally dry_run, limit (0 to 200) and handled ([{account, message, at (ms), reason}]).', code: 'bad_request' });
+      return;
+    }
+    if (!(await readRouterAreas(WALNUT_HOME)).areas.some((one) => one.id === b.area_id)) {
+      res.status(404).json({ error: 'No such area.', code: 'not_found' });
+      return;
+    }
+    const { catchUpArea, catchUpKey } = await import('../../core/router/reconcile.js');
+    const result = await catchUpArea(b.area_id, {
+      sinceMs: b.since, dryRun: b.dry_run === true, limit: b.limit === undefined ? 20 : Number(b.limit),
+      handled: new Map((handled as Array<{ account: string; message: string; at: number; reason: string }>)
+        .map((one) => [catchUpKey({ kind: 'mail', account: one.account, message: one.message }), { reason: one.reason.trim(), at: one.at }])),
+    });
+    if (!result) { res.status(409).json({ error: 'A check of this area runs now. Try again in a minute.', code: 'busy' }); return; }
+    res.json({
+      accounts: result.accounts,
+      missing: result.missing.map((one) => ({ account: one.source.account, message: one.source.message, arrived_at: one.arrivedAt, ...(one.lateNoise ? { late_noise: one.lateNoise } : {}) })),
+    });
+  } catch (error) { failure(res, next, error); }
+});
+
 routerV1Router.put('/router/areas', async (req: Request, res: Response, next: NextFunction) => {
   try {
     primary(true);

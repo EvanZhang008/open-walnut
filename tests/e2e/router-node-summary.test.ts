@@ -127,6 +127,20 @@ describe('the router node summary', () => {
     }
   });
 
+  it('the catch-up answers counts for an area with no mail, and refuses a bad ask, an unknown area and an outside session', async () => {
+    await createRouter('orchard');
+    const post = (body: unknown, headers: Record<string, string> = {}) => fetch(`${base}/api/v1/router/catch-up`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    const since = Date.now() - 86_400_000;
+    const ok = await post({ area_id: 'orchard', since, dry_run: true });
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ accounts: [], missing: [] });
+    for (const bad of [{}, { area_id: 'orchard' }, { area_id: 'orchard', since: 'x' }, { area_id: 'orchard', since: Math.floor(since / 1000) }, { area_id: 'orchard', since, handled: [{ account: 'a', message: 'm', reason: 'r', at: Math.floor(since / 1000) }] }, { area_id: 'orchard', since, limit: 201 }, { area_id: 'orchard', since, handled: [{ account: 'a', message: 'm', reason: 'r' }] }, { area_id: 'orchard', since, handled: [null] }]) {
+      expect((await post({ ...bad, dry_run: true })).status, JSON.stringify(bad)).toBe(400);
+    }
+    expect((await post({ area_id: 'nowhere', since, dry_run: true })).status).toBe(404);
+    expect((await post({ area_id: 'orchard', since, dry_run: true }, { 'x-walnut-caller-sid': 'session-of-another-task' })).status).toBe(403);
+  });
+
   it('carries the last missed-message check as counts only, and none before the first', async () => {
     const id = await createRouter('checked');
     expect((await (await summary(id)).json()).reconcile).toBeUndefined();

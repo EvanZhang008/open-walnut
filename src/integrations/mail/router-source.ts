@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { registerRouterSource, RouterSourceError, type RouterItemContent, type RouterNoiseOutcome } from '../../core/router/source-registry.js';
+import { registerRouterSource, RouterSourceError, type RouterItemContent, type RouterNoiseOutcome, type RouterSourceAdapter } from '../../core/router/source-registry.js';
 import type { RouterItem, RouterSource } from '../../core/router/types.js';
 import type { MailStore, MessageRow } from './store.js';
 import { MOVED_COPY_WAIT_MS, type MailMoveStore } from './store-moves.js';
@@ -44,6 +44,13 @@ export function mailRouterKey(account: string, message: string, rfcMessageId = '
   return JSON.stringify(parts);
 }
 
+/**
+ * When a mail was sent: never later than it was received (a sender's clock set in the future must not
+ * make an old mail read as a later reply), and when it was received if it names no date.
+ */
+export const mailSentAt = (row: Pick<MessageRow, 'sent_at' | 'received_at'>): number => (
+  row.sent_at > 0 ? Math.min(row.sent_at, row.received_at ?? row.sent_at) : row.received_at ?? row.sent_at)
+
 function itemOf(row: MessageRow): RouterItem {
   const version = mailRowDeliveryVersion(row);
   return {
@@ -52,6 +59,7 @@ function itemOf(row: MessageRow): RouterItem {
     // message reusing it is never the same delivery. Copies still share the RFC scope key.
     key: mailRouterKey(row.account_id, row.message_id, '', version),
     scopeKey: mailRouterKey(row.account_id, row.message_id, row.rfc_message_id),
+    arrivedAt: mailSentAt(row),
     ...(row.thread_id ? { threadKey: row.thread_id } : {}),
     sender: row.from_addr, subject: row.subject, preview: row.snippet,
   };
@@ -112,12 +120,14 @@ export function sameDeliveryButBody(before: MessageRow, after: MessageRow): bool
 /**
  * `noise`: what the router's noise decision does to an email (router-noise.ts); without it, nothing.
  * `fetchBody`: fetches and caches one email's body (read only: IMAP's BODY.PEEK, as the prefetch);
- * the delivery uses it when the routed email's body is not cached yet.
+ * the delivery uses it when the routed email's body is not cached yet. `recent`: what the cache saw
+ * arrive (router-recent.ts), for the hourly missed-mail check.
  */
 export function registerMailRouterSource(store: MailStore, bodies: MailBodyStore,
   opts: {
     noise?: (source: RouterItem['source']) => Promise<RouterNoiseOutcome>
     fetchBody?: (account: string, message: string) => Promise<void>
+    recent?: RouterSourceAdapter['recent']
   } = {}): () => void {
   const rowFor = async (source: RouterItem['source']) => {
     const row = await store.getMessage(source.account, source.message);
@@ -188,5 +198,6 @@ export function registerMailRouterSource(store: MailStore, bodies: MailBodyStore
     },
     relocate: (source, scopeKey) => relocateMailItem(store, scopeKey, source),
     ...(opts.noise ? { noise: opts.noise } : {}),
+    ...(opts.recent ? { recent: opts.recent } : {}),
   });
 }

@@ -210,8 +210,13 @@ export async function updateRouterNode(taskId: string, patch: RouterNodePatch, o
         const area = current.areas.find((one) => one.id === assignment.areaId);
         if (!area) throw new OrgError('router_unassigned', 409, 'This router has no area assignment. Finish its setup first.');
         const folders = [...new Set(patch.folders!.map((one) => one.trim()).filter(Boolean))];
+        const inbox = (list: readonly string[] | undefined) => !list?.length || list.some((one) => one.toLowerCase() === 'inbox');
+        const before = inbox(area.folders);
         if (folders.length) area.folders = folders;
         else delete area.folders;
+        // As a chat filter below: an Inbox watched from now on takes its next arrivals, and the missed-mail
+        // check (it reads the Inbox only) reaches back no further. Another folder changes nothing for it.
+        if (!before && inbox(folders)) for (const one of area.sources) if (one.kind === 'mail') one.includeAt = Date.now();
         return current;
       }).catch((error: unknown) => {
         if (error instanceof OrgError) throw error;

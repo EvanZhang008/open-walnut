@@ -10,7 +10,9 @@
  * closed over a week is dropped (prunedState, at each pass).
  */
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import { writeJsonFile } from '../../utils/fs.js'
+import { canonicalMessageId } from './topic-mail-text.js'
 
 /** Inbound mail keys kept for the duplicate check. */
 export const SEEN_CAP = 5_000
@@ -45,6 +47,18 @@ export interface TopicMailStateFile {
 }
 
 const empty = (): TopicMailStateFile => ({ version: 1, seen: [], sent: [], members: {}, lines: [] })
+
+/** The key of a mail the bridge took, as `seen` keeps it: its Message-ID, else its cache id. */
+export function topicMailSeenKey(accountId: string, rfcMessageId: string | undefined, messageId: string): string {
+  return `${accountId}|${canonicalMessageId(rfcMessageId) || `id:${messageId}`}`
+}
+
+export const topicMailStateFile = (home: string): string => path.join(home, 'topic-mail', 'state.json')
+
+/** The keys of every mail the bridge took, read from disk (whether or not the bridge runs now): the mail router's missed-mail check leaves those out. */
+export async function readTopicMailSeen(home: string): Promise<ReadonlySet<string>> {
+  return new Set((await createTopicMailState(topicMailStateFile(home)).read()).seen)
+}
 
 export function memberKey(topicId: string, memberId: string): string {
   return `${topicId}/${memberId}`

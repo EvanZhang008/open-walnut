@@ -92,6 +92,16 @@ describe('the missed-message check, in words', () => {
       .toMatch(/^Slack saw 12 in the last day; the router had 9, so 3 missed, 1 of them entered now, checked .+\.$/)
   })
 
+  it('mail names its longer window, and what was only recorded', () => {
+    const week = NOW - 10 * 60_000 - 7 * 86_400_000
+    expect(routerCheckedLines(checked([row({ kind: 'mail', sinceMs: week })]), NOW)[0]).toMatch(/^Mail saw 12 in the last 7 days and the router had all 12, /)
+    expect(routerCheckedLines(checked([row({ kind: 'mail', sinceMs: week, had: 9, missed: 3, entered: 3, noise: 2 })]), NOW)[0])
+      .toMatch(/^Mail saw 12 in the last 7 days; the router had 9, so 3 missed, all 3 entered now \(2 only recorded: old news\), checked .+\.$/)
+    // Counted from its first check, a little ago.
+    expect(routerCheckedLines(checked([row({ kind: 'mail', sinceMs: NOW - 10 * 60_000 })]), NOW)[0]).toMatch(/ in the last hour /)
+    expect(routerCheckedLines(checked([row({ kind: 'mail', sinceMs: NOW - 10 * 60_000 - 3 * 3_600_000 })]), NOW)[0]).toMatch(/ in the last 3 hours /)
+  })
+
   it('says a source could not count, never that nothing was missed', () => {
     const [line] = routerCheckedLines(checked([row({ saw: 0, had: 0, error: 'The slack integration cannot say what arrived.' })]), NOW)
     expect(line).toMatch(/^Slack: could not count what it saw \(The slack integration cannot say what arrived\.\), checked .+\.$/)

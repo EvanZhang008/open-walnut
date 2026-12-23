@@ -23,7 +23,7 @@
  * cannot be read) goes back to the router (topic-mail.ts), so a claim never loses a mail.
  */
 import type { TopicMailIncoming, TopicMailTransport } from './topic-mail-port.js'
-import type { TopicMailState } from './topic-mail-state.js'
+import { topicMailSeenKey, type TopicMailState } from './topic-mail-state.js'
 import { bareAddress, canonicalMessageId, stripQuotedReply } from './topic-mail-text.js'
 import type { Topic, TopicMember } from './topics-model.js'
 import { clause } from '../../utils/format.js'
@@ -59,7 +59,7 @@ export type TopicMailClaim =
 /** Decides whether the bridge takes this mail; never throws for a bad mail. */
 export async function claimTopicMail(mail: TopicMailIncoming, deps: TopicMailInboundDeps): Promise<TopicMailClaim> {
   const rfc = canonicalMessageId(mail.rfcMessageId)
-  const seenKey = `${mail.accountId}|${rfc || `id:${mail.messageId}`}`
+  const seenKey = topicMailSeenKey(mail.accountId, mail.rfcMessageId, mail.messageId)
   const no = (why: string): TopicMailClaim => ({ claimed: false, why })
   const state = await deps.state.read()
   if (state.seen.includes(seenKey)) return { claimed: true, seen: true }

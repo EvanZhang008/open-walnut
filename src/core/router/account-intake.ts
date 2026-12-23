@@ -12,7 +12,7 @@
 import { WALNUT_HOME } from '../../constants.js';
 import {
   accountBinding, allAreaItems, readRouterAreas, updateRouterAreas, ROUTER_CANONICAL_KEY_MAX,
-  type RouterArea, type RouterAreasFile,
+  type RouterArea, type RouterAreaItem, type RouterAreasFile,
 } from './areas.js';
 import type { RouterItem, RouterSource, RouterSourceKind } from './types.js';
 import type { RouterNodeInput } from './nodes.js';
@@ -62,6 +62,8 @@ export interface AccountRouterDeps {
 export interface AccountArrivalDeps {
   resolve?: (source: RouterSource) => Promise<RouterItem>;
   current?: (sources: readonly RouterSource[]) => Promise<RouterSource[]>;
+  /** When listed items were decided; absent = the area's ledger under `home`. */
+  decidedAt?: DecidedAt;
 }
 
 /** Off on a replica, inside an automated test run, and with WALNUT_MAIL_AUTO_ROUTER=0. */
@@ -285,15 +287,90 @@ export function rfcIdOf(canonicalKey: string | undefined): string | undefined {
 const usableKey = (key: unknown): key is string => typeof key === 'string' && !!key && key.length <= ROUTER_CANONICAL_KEY_MAX
   && !/[\u0000-\u001f\u007f]/.test(key);
 
+/** When each of these sources was decided (epoch ms), keyed by routerKey; a source with no ledger row is absent. */
+export type DecidedAt = (areaId: string, sources: readonly RouterSource[]) => Promise<ReadonlyMap<string, number>>;
+
+export async function ledgerDecidedAt(areaId: string, sources: readonly RouterSource[], home = WALNUT_HOME): Promise<ReadonlyMap<string, number>> {
+  const { routerStore } = await import('./runtime.js');
+  return await routerStore(areaId, home).decidedAt(sources);
+}
+
+/** One arrival as the area's list is asked about it: its exact source, its identity, when it was sent. */
+export interface ListedArrival { source: RouterSource; canonicalKey?: string; arrivedAt?: number }
+
+/** Whether two listed mails are one message: the same scope key, or the same Message-ID in two mailboxes of the person. */
+function sameMessage(item: RouterAreaItem, one: ListedArrival): boolean {
+  if (item.source.kind !== one.source.kind || !item.canonicalKey || !one.canonicalKey) return false;
+  if (item.source.account === one.source.account) return item.canonicalKey === one.canonicalKey;
+  const message = rfcIdOf(one.canonicalKey);
+  return !!message && rfcIdOf(item.canonicalKey) === message;
+}
+
 /**
- * Enters each exact new arrival of a bound account with an active router as an open item of its
- * area, under the areas lock with the live cache. Returns the sources this call wrote; one already
- * listed, held by another area, no longer current or of an account with no router is not among them.
+ * Which of these arrivals an item of the area's list already stands for. One decision per mail: a
+ * label's copy, another mailbox's copy and a delivery whose cached version moved are all covered.
+ * A key can also stand for a whole conversation (an Outlook handle and its Message-ID stay the same
+ * for every reply), so a decided item never covers a later delivery on its own handle: that is a
+ * reply the router has not seen (2026-12-23: of 402 Outlook conversations none had a second decision;
+ * every later reply was dropped here as a copy). "Later" is the two deliveries' own sent times, never
+ * the decision's: a reply sent just before the decision may reach the cache after it. Only a copy
+ * under another handle, or an item an older build listed with no time, is measured by the decision.
+ * An undecided item covers it: it follows its mail (followOpenArrivals) and is read at the newest delivery.
+ */
+export async function coveredArrivals(
+  file: RouterAreasFile, areaId: string, arrivals: readonly ListedArrival[], decidedAt: DecidedAt,
+): Promise<Set<ListedArrival>> {
+  const covered = new Set<ListedArrival>();
+  const listed = allAreaItems(file).filter((item) => item.areaId === areaId);
+  const same = new Map<ListedArrival, RouterAreaItem[]>();
+  for (const one of arrivals) {
+    if (listed.some((item) => sameSource(item.source, one.source))) { covered.add(one); continue; }
+    const copies = listed.filter((item) => sameMessage(item, one));
+    if (!copies.length) continue;
+    if (one.arrivedAt === undefined) covered.add(one);
+    else same.set(one, copies);
+  }
+  if (!same.size) return covered;
+  const { routerKey } = await import('./store.js');
+  const times = await decidedAt(areaId, [...same.values()].flat().map((item) => item.source));
+  for (const [one, copies] of same) {
+    const covers = (item: RouterAreaItem) => {
+      const decided = times.get(routerKey(item.source));
+      if (decided === undefined) return true;
+      const sameHandle = item.source.account === one.source.account && item.source.message === one.source.message;
+      return (sameHandle && item.arrivedAt !== undefined ? item.arrivedAt : decided) >= one.arrivedAt!;
+    };
+    if (copies.some(covers)) covered.add(one);
+  }
+  return covered;
+}
+
+/** How often one arrival whose cached delivery keeps moving is read again before the caller must keep it. */
+const CONFIRM_PASSES = 3;
+
+/**
+ * Enters each new arrival of a bound account with an active router as an open item of its area, at
+ * the delivery the cache holds now, under the areas lock. Returns the sources this call wrote; one
+ * already covered (coveredArrivals), held by another area, gone from the cache or of an account with
+ * no router is not among them. An arrival whose cached delivery moved meanwhile (its body landed, a
+ * reply) is read again, never dropped; one still moving after CONFIRM_PASSES throws, so the caller keeps it.
  */
 export async function confirmAccountArrivals(sources: readonly RouterSource[], home = WALNUT_HOME, deps: AccountArrivalDeps = {}): Promise<readonly RouterSource[]> {
   if (sources.length === 0) return [];
   const off = await gate();
   if (off === 'replica' || off === 'test_run') return [];
+  const entered: RouterSource[] = [];
+  let left: readonly RouterSource[] = sources;
+  for (let pass = 1; left.length > 0; pass += 1) {
+    if (pass > CONFIRM_PASSES) throw new Error(`${left.length} arrivals kept changing in the cache while they entered`);
+    const outcome = await confirmPass(left, home, deps);
+    entered.push(...outcome.entered);
+    left = outcome.moved;
+  }
+  return entered;
+}
+
+async function confirmPass(sources: readonly RouterSource[], home: string, deps: AccountArrivalDeps): Promise<{ entered: RouterSource[]; moved: RouterSource[] }> {
   const before = await readRouterAreas(home);
   const routed = (file: RouterAreasFile, source: RouterSource) => {
     const binding = accountBinding(file, source.kind, source.account);
@@ -302,46 +379,53 @@ export async function confirmAccountArrivals(sources: readonly RouterSource[], h
   };
   const asked = sources.filter((one) => !!one.message && (one.kind !== 'mail' || !!one.version) && routed(before, one)
     && !allAreaItems(before).some((item) => sameSource(item.source, one)));
-  if (asked.length === 0) return [];
+  if (asked.length === 0) return { entered: [], moved: [] };
   const { resolveRouterItem, currentRouterSources } = await import('./source-registry.js');
   const resolve = deps.resolve ?? resolveRouterItem;
-  const found: Array<{ source: RouterSource; canonicalKey: string }> = [];
+  const codeOf = (error: unknown) => (error as { code?: string } | null)?.code;
+  const found: Array<ListedArrival & { canonicalKey: string }> = [];
   for (const source of asked) {
     let item: RouterItem;
-    try { item = await resolve(source); } catch (error) {
-      if (['source_missing', 'source_changed'].includes((error as { code?: string } | null)?.code ?? '')) continue;
+    try {
+      item = await resolve(source).catch((error: unknown) => {
+        // The cached delivery moved since it was listed: the arrival is what the cache holds now.
+        if (codeOf(error) !== 'source_changed' || source.version === undefined) throw error;
+        return resolve({ kind: source.kind, account: source.account, message: source.message });
+      });
+    } catch (error) {
+      if (codeOf(error) === 'source_missing') continue;
       throw error;
     }
-    if (item.source.kind !== source.kind || item.source.account !== source.account || item.source.message !== source.message
-      || (source.version !== undefined && item.source.version !== source.version)) continue;
+    if (item.source.kind !== source.kind || item.source.account !== source.account || item.source.message !== source.message) continue;
     const canonicalKey = item.scopeKey ?? item.key;
-    if (usableKey(canonicalKey)) found.push({ source: { ...source }, canonicalKey });
+    if (usableKey(canonicalKey)) {
+      found.push({ source: { ...item.source }, canonicalKey, ...(item.arrivedAt !== undefined ? { arrivedAt: item.arrivedAt } : {}) });
+    }
   }
-  if (found.length === 0) return [];
+  if (found.length === 0) return { entered: [], moved: [] };
   const current = deps.current ?? currentRouterSources;
+  const decidedAt: DecidedAt = deps.decidedAt ?? ((areaId, asking) => ledgerDecidedAt(areaId, asking, home));
   let entered: RouterSource[] = [];
+  let moved: RouterSource[] = [];
   const saved = await updateRouterAreas(home, async (file) => {
     entered = [];
+    moved = [];
     const live = await current(found.map((one) => one.source));
     for (const one of found) {
       const areaId = routed(file, one.source);
-      if (!areaId || !live.some((entry) => sameSource(entry, one.source))) continue;
-      if (allAreaItems(file).some((item) => sameSource(item.source, one.source))) continue;
+      if (!areaId) continue;
+      if (!live.some((entry) => sameSource(entry, one.source))) { moved.push(one.source); continue; }
       if (heldElsewhere(file, one.source, areaId, one.canonicalKey)) continue;
-      // One decision per mail: another folder's copy of a message this area already lists (a label's copy) is not new.
-      if (allAreaItems(file).some((item) => item.areaId === areaId && item.source.kind === one.source.kind
-        && item.source.account === one.source.account && item.canonicalKey === one.canonicalKey)) continue;
-      // One decision per mail across mailboxes too: a mail sent to two of the person's addresses (or
-      // to one that forwards to another) arrives once in each, under one Message-ID.
-      const message = rfcIdOf(one.canonicalKey);
-      if (message && allAreaItems(file).some((item) => item.areaId === areaId && item.source.kind === one.source.kind
-        && item.source.account !== one.source.account && rfcIdOf(item.canonicalKey) === message)) continue;
-      file.openItems = [...(file.openItems ?? []), { source: { ...one.source }, areaId, canonicalKey: one.canonicalKey }];
+      // One at a time: an arrival entered above covers its own copy later in this batch.
+      if ((await coveredArrivals(file, areaId, [one], decidedAt)).size) continue;
+      file.openItems = [...(file.openItems ?? []), {
+        source: { ...one.source }, areaId, canonicalKey: one.canonicalKey, ...(one.arrivedAt !== undefined ? { arrivedAt: one.arrivedAt } : {}),
+      }];
       entered.push({ ...one.source });
     }
     return file;
   });
-  return entered.filter((one) => (saved.openItems ?? []).some((item) => sameSource(item.source, one)));
+  return { entered: entered.filter((one) => (saved.openItems ?? []).some((item) => sameSource(item.source, one))), moved };
 }
 
 export interface FollowOpenDeps {
@@ -371,7 +455,7 @@ export async function followOpenArrivals(areaId: string, deps: FollowOpenDeps, h
   const live = await (deps.current ?? currentRouterSources)(unsettled.map((one) => one.source));
   const stale = unsettled.filter((one) => !live.some((entry) => sameSource(entry, one.source)));
   if (stale.length === 0) return 0;
-  const moves: Array<{ from: RouterSource; to: RouterSource | null }> = [];
+  const moves: Array<{ from: RouterSource; to: RouterSource | null; arrivedAt?: number }> = [];
   for (const one of stale) {
     if (!one.canonicalKey) continue;
     let found: RouterItem | null | undefined;
@@ -379,7 +463,7 @@ export async function followOpenArrivals(areaId: string, deps: FollowOpenDeps, h
     try { found = await (deps.relocate ?? relocateRouterItem)(one.source, one.canonicalKey); } catch { continue; }
     // No hook, or no answer: nothing is known, so the item stays as it is.
     if (found === undefined) continue;
-    moves.push({ from: one.source, to: found ? { ...found.source } : null });
+    moves.push({ from: one.source, to: found ? { ...found.source } : null, ...(found?.arrivedAt !== undefined ? { arrivedAt: found.arrivedAt } : {}) });
   }
   if (moves.length === 0) return 0;
   let changed = 0;
@@ -391,7 +475,7 @@ export async function followOpenArrivals(areaId: string, deps: FollowOpenDeps, h
       if (at < 0) continue;
       const listed = move.to && allAreaItems({ items: current.items, openItems: open }).some((one) => sameSource(one.source, move.to!));
       if (!move.to || listed) open.splice(at, 1);
-      else open[at] = { ...open[at]!, source: { ...move.to } };
+      else open[at] = { ...open[at]!, source: { ...move.to }, ...(move.arrivedAt !== undefined ? { arrivedAt: move.arrivedAt } : {}) };
       changed += 1;
     }
     current.openItems = open;

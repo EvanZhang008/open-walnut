@@ -346,6 +346,22 @@ describe('the folders a router watches (PATCH /api/v1/org/routers/:id)', () => {
     expect(await area()).not.toHaveProperty('folders');
   });
 
+  it('an Inbox watched from now on takes its next arrivals only: the missed-mail check starts there, and another folder moves nothing', async () => {
+    const account = 'fixture:folders';
+    await routerAreas.updateRouterAreas(WALNUT_HOME, (file) => ({ ...file, areas: file.areas.map((one) => (one.id === 'folders' ? { ...one, folders: ['Receipts'], sources: [{ kind: 'mail' as const, account }] } : one)) }));
+    const from = async () => (await area()).sources[0]!.includeAt;
+    await patch(routerId, { folders: ['Receipts', 'Bills'] });
+    expect(await from()).toBeUndefined();
+    const before = Date.now();
+    await patch(routerId, { folders: ['Receipts', 'INBOX'] });
+    const added = await from();
+    expect(added).toBeGreaterThanOrEqual(before);
+    for (const folders of [['inbox'], [], ['inbox', 'Bills']]) await patch(routerId, { folders });
+    expect(await from()).toBe(added);
+    await routerAreas.updateRouterAreas(WALNUT_HOME, (file) => ({ ...file, areas: file.areas.map((one) => (one.id === 'folders' ? { ...one, sources: [] } : one)) }));
+    await patch(routerId, { folders: [] });
+  });
+
   it('refuses a malformed folder list and changes nothing', async () => {
     await patch(routerId, { folders: ['inbox'] });
     const before = await readRouterAreas(WALNUT_HOME);
