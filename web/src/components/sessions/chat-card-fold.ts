@@ -12,10 +12,12 @@
  *
  * The user's rule (2026-12-23): an older card folds only as a duplicate; a new reply on the same thread
  * never folds the one before it, read or not (he looked back at what he had asked, and the answer under it
- * was one grey row since a later update of the thread landed). A duplicate is (a) a card whose very words a
- * newer card shows: the newer one takes its open box over (liveStandingOf; the store filed the reply once,
- * at the first row's time, so the rewrite's row reads it as filed before it); or (b) the same question asked
- * again in a newer card, once the older holds nothing open for him (no box he has not read: its standing is not
+ * was one grey row since a later update of the thread landed). Only what the
+ * session itself says goes (the same day: a program never decides by itself to take words away). A duplicate
+ * is (a) a card whose very words a newer card shows: the newer one takes its open box over (liveStandingOf;
+ * the store filed the reply once, at the first row's time, so the rewrite's row reads it as filed before it);
+ * or (b) a decision the session's own line says it asks again (decision="same") in the next card that asks,
+ * once the older holds nothing open for him (no box he has not read: its standing is not
  * `ack`). Every other older card stays where it is with its own words and keys, grey once he read it. A
  * card's Acknowledge reads only what that card shows (its own box, or the identical one it took over),
  * never a folded card's box.
@@ -38,7 +40,7 @@ import type { PartStanding } from './chat-thread-card-model';
  * still streaming is the chat's newest), whether its end line came, its words as drawn, and its standing
  * on the thread as it draws it (after any take-over, liveStandingOf; null: none yet).
  */
-export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean; /** The question its part asks him to decide (its end line's `ask`). */ asks?: string }
+export interface DrawnCard { thread: string; at: number; closed: boolean; words?: string; standing?: PartStanding | null; /** One quiet row that asks nothing (lightPartOf). */ light?: boolean; /** Its part asks him a decision: `again` when its line says it is the same one as before (decision="same"). */ asks?: 'decision' | 'again'; /** The thread its line named (a merge since leaves it): "again" is said of that thread's decision alone. */ as?: string }
 
 /** The time a card's row stands at among the chat's cards: a row still streaming is below every saved one. Pure. */
 export function drawnAtOf(rowAt: string, streaming: boolean): number {
@@ -77,13 +79,13 @@ export function holdsOpen(standing: PartStanding | null | undefined, light: bool
 
 /**
  * Whether a card folds under a newer card of its thread drawn below (`newer`): only as a duplicate, never
- * for being older. One of them shows its very words (that card took its box over), or it asks a decision a
- * newer one asks again in the same words (`asks`) and holds nothing open for him: another question on the
- * thread is no duplicate. The user's rule (2026-12-23). Pure.
+ * for being older. One of them shows its very words (that card took its box over), or it asks a decision, holds
+ * nothing open for him, and the next card that asks says it is that one again (its session's word, `asks`):
+ * never judged from the words here. The user's rule (2026-12-23). Pure.
  */
-export function foldsUnder(own: { standing: PartStanding | null | undefined; light: boolean; words: string; asks?: string }, newer: readonly DrawnCard[]): boolean {
+export function foldsUnder(own: { standing: PartStanding | null | undefined; light: boolean; words: string; asks?: DrawnCard['asks']; as?: string }, newer: readonly DrawnCard[]): boolean {
   if (newer.some((n) => sameWords(n.words, own.words))) return true;
-  return !holdsOpen(own.standing, own.light) && newer.some((n) => sameWords(n.asks, own.asks));
+  return !!own.asks && !holdsOpen(own.standing, own.light) && newer.find((n) => n.asks && n.as === own.as)?.asks === 'again';
 }
 
 /**
@@ -177,7 +179,7 @@ export function cardAsksOf(folded: boolean, decides = false): CardAsks {
 function sigOf(c: DrawnCard): string {
   const s = c.standing;
   const a = s?.answer;
-  return [c.thread, c.at, c.closed, !!c.light, flat(c.asks), flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
+  return [c.thread, c.at, c.closed, !!c.light, c.asks ?? '', c.as ?? '', flat(c.words), s?.foot ?? '', s?.how ?? '', s?.filedAt ?? '', a?.box ?? '', a?.ackId ?? '', a?.ack?.id ?? '', a?.ack?.at ?? ''].join('\n');
 }
 
 /**
@@ -271,11 +273,12 @@ export function usePutDrawnCard(store: DrawnCards | null, key: string, card: Dra
   const standing = card?.standing;
   const light = !!card?.light;
   const asks = card?.asks;
+  const as = card?.as;
   useLayoutEffect(() => {
     if (!store) return undefined;
-    store.set(key, thread ? { thread, at, closed, words, standing, light, ...(asks ? { asks } : {}) } : null);
+    store.set(key, thread ? { thread, at, closed, words, standing, light, ...(asks ? { asks, as } : {}) } : null);
     return undefined;
-  }, [store, key, thread, at, closed, words, standing, light, asks]);
+  }, [store, key, thread, at, closed, words, standing, light, asks, as]);
   useLayoutEffect(() => () => { store?.set(key, null); }, [store, key]);
 }
 

@@ -51,8 +51,11 @@ const ASK = `CG_ASK should the new bed get a drip line? ${STAMP}`
 const OLD = 'CG_OLD Decide: drip line or hand watering for the new raised bed. I suggest the drip line: the bed is far from the tap and the summer is long. The timer costs little and the hose is already cut to length.'
 const NEW = 'CG_NEW Decide: drip line or hand watering for the new raised bed. I suggest the drip line once the pressure valve arrives: without it the line bursts at the far end. The valve comes on Thursday.'
 const END = `<walnut-card thread="${T_ID}" state="needs" ask="Drip line or hand watering?" options="Drip line; Hand watering" kind="user_own" why="it is his garden" latest="Drip line or hand watering"/>`
-const written = (words: string) => [cardOpenLine(T_ID), words, END].join('\n')
-const replyRow = (words: string, timestamp: string, msgId: string) => ({ role: 'assistant', text: words, hidden: `${cardOpenLine(T_ID)}\n${END}`, timestamp, msgId })
+/** The second write says itself that it asks the same decision again: that, never the words, folds the first. */
+const END_AGAIN = END.replace('state="needs"', 'state="needs" decision="same"')
+const endOf = (words: string) => (words.startsWith('CG_OLD') ? END : END_AGAIN)
+const written = (words: string) => [cardOpenLine(T_ID), words, endOf(words)].join('\n')
+const replyRow = (words: string, timestamp: string, msgId: string) => ({ role: 'assistant', text: words, hidden: `${cardOpenLine(T_ID)}\n${endOf(words)}`, timestamp, msgId })
 const ROWS = [
   { role: 'user', text: ASK, timestamp: after(OLD_AT, -2_000), msgId: 'cg-u1' },
   replyRow(OLD, OLD_AT, 'cg-1'),
@@ -227,7 +230,7 @@ test('streamed: the older card keeps its whole card while the newer streams; the
   expect(Math.abs(streaming - whole)).toBeLessThanOrEqual(1)
 
   // Its end line: the older folds, once.
-  await delta(`${END}\n`)
+  await delta(`${END_AGAIN}\n`)
   await expect(live).toHaveAttribute('data-closed', 'true')
   await expect(older).toHaveAttribute('data-folded', 'shut')
   const folded = (await older.boundingBox())!.height

@@ -63,18 +63,20 @@ html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh
 /* The room a floated card has left goes under its messages (thread-keys-below.css adds it to its own margin there). */
 .top-row-float :is(.org-thread-boxes-ground, .ask-card-detail) { margin-bottom: var(--land-room, 0px); }
 /* An answer that is not where he sent it reads as one, not as a count. */
-.top-row-note > .top-thread-answered[data-refused] { color: var(--error); }
+.top-thread-answered[data-refused] { color: var(--error); }
 /* His answer that did not arrive, over its card (undelivered-answers.tsx). */
 .top-undelivered { flex: none; display: grid; gap: 10px; margin: 0 0 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); }
 .top-undelivered-answer { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .top-undelivered-answer > p { display: grid; gap: 2px; min-width: 0; margin: 0; }
 .top-undelivered-said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top-undelivered .session-msg-failed-badge { text-align: left; font-size: var(--font-size-sm); }
+.top-undelivered-answer[data-sending] .session-msg-failed-badge { color: var(--fg-muted); }
+[data-undelivered] .thread-ack-stay-label { visibility: hidden; }
 .top-undelivered .session-msg-queued-actions { flex: none; margin: 0; padding: 0; }
 /* The chat's own composer steps back while a card is over the chat, till he goes to it (card-over-chat.ts):
    what is in it, never its ground, which stays solid: no words of the chat show through or in the gap over it. */
 .session-panel-input[data-card-over] { background: var(--bg); }
-.session-panel-input[data-card-over]:not(:focus-within, :hover) > * { opacity: .5; }
+.session-panel-input[data-card-over]:not(:focus-within, :hover) > .chat-input-container { opacity: .5; }
 .top-row-float > .org-thread-list { margin: 0; padding: 0; }
 /* The card's pinned head and last rows rest on the float's own edges: no words show in its 6 px over or under them. */
 .top-row-float > .top-row-float-list { --head-top: -6px; --list-foot: 6px; }

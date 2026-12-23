@@ -169,8 +169,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   // A light card asks nothing of him: never an Acknowledge, whatever its standing, and greyed. Light from its own
   // end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
   const light = !!t && lightPartOf(piece, words);
-  const question = piece.tag?.state === 'needs' ? piece.tag.ask : undefined;
-  usePutDrawnCard(drawn, key, t ? { thread: at.id, at: drawnAt, closed: piece.closed, words, standing, light, ...(question ? { asks: question } : {}) } : null);
+  const asksNow = piece.tag?.state !== 'needs' ? undefined : piece.tag.decision === 'same' ? 'again' as const : 'decision' as const;
+  usePutDrawnCard(drawn, key, t ? { thread: at.id, at: drawnAt, closed: piece.closed, words, standing, light, ...(asksNow ? { asks: asksNow, as: piece.thread } : {}) } : null);
   const answer = standing?.answer ?? null;
   const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
   const press = marks?.press;
@@ -308,7 +308,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, rowThreads, rowCards, rowS
   const asked = piece.tag && piece.tag.state !== 'needs' ? null : piece.tag && at.id === piece.thread ? { at: turnAt ?? rowAt } : {};
   if (decides && !decided) setDecided(true);
   // Nor under a light row of its thread while it asks, or says what he chose.
-  const folded = cardFolds(foldsUnder({ standing, light, words, ...(question ? { asks: question } : {}) }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || writing || (asksIt && (decides || decided)));
+  // Nor while his words sent from it wait for an answer: what he asked stays in sight till it is answered (2026-12-23).
+  const folded = cardFolds(foldsUnder({ standing, light, words, ...(asksNow ? { asks: asksNow, as: piece.thread } : {}) }, cardsDrawn.newer), !!reply.row, pressHolds(press, pressUndo) || replyStays || reply.waits || writing || (asksIt && (decides || decided)));
   const asks = cardAsksOf(folded, decides);
   const [opened, setOpened] = useRowDisclosure(`chat-card-fold\n${piece.thread}\n${seenCard.row}`, false);
   const toggle = () => setOpened((o) => !o);

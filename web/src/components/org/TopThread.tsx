@@ -217,7 +217,10 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
     </button>
   );
   const onward = <OnwardNoteKey note={note} list={list} shown={t.id} onGo={step} />;
-  const notDelivered = <UndeliveredNotice answers={undelivered.filter((u) => u.threadId === t.id)} />;
+  const missed = undelivered.filter((u) => u.threadId === t.id);
+  const notDelivered = <UndeliveredNotice answers={missed} />;
+  // The card's "Chose ..." gives way to the notice over it, which says what became of that answer.
+  const missedMark = missed.length ? { 'data-undelivered': '' } : {};
   // The one card: compact under the bar, whole when it floats from the row (the Threads view's card).
   const card = (whole: boolean) => (
     <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
@@ -232,7 +235,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
         <TopThreadRow t={t} pager={pager} counts={n - i - 1 > 0 ? counts : null}
           fit={`${i}/${n}/${elsewhereWords ?? ''}`} {...(elsewhereWords !== null ? { elsewhere: elsewhereKey } : {})}
           {...(said ? { note: { key: onward, word: note.word, refused: !!note.refused } } : {})} onShowAll={showAll} open={popoverOpen} onOpen={setPopoverOpen}
-          card={<>{/* Always there, so the card is fitted again when the notice comes or goes (land-on-decision.ts watches it). */}<div>{notDelivered}</div><ul className="org-thread-list top-row-float-list" {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul></>} />
+          card={<>{/* Always there, so the card is fitted again when the notice comes or goes (land-on-decision.ts watches it). */}<div>{notDelivered}</div><ul className="org-thread-list top-row-float-list" {...missedMark} {...COVER_LIST_PROPS} data-testid="top-thread-float-list">{card(true)}</ul></>} />
       </div>
     );
   }
@@ -259,7 +262,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, note, undel
       {notDelivered}
       {/* One compact card by design: its long words fold here, and only here (thread-card-text.tsx CardTextFolds). */}
       <CardTextFolds.Provider value>
-      <ul className="org-thread-list top-thread-list" {...COVER_LIST_PROPS} data-testid="top-thread-list">{card(false)}</ul>
+      <ul {...missedMark} className="org-thread-list top-thread-list" {...COVER_LIST_PROPS} data-testid="top-thread-list">{card(false)}</ul>
       </CardTextFolds.Provider>
     </div>
   );

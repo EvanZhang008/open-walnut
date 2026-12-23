@@ -223,7 +223,9 @@ test('his answer brings the next card at once, the bar says what he chose, and a
   await expect(top).toHaveAttribute('data-thread-id', LETTER)
   await expect(top).toContainText('Only the 12 with a boat')
   await shot(page, 'answered-back')
-  await expect(said).toHaveCount(0)
+  // No agent runs in this fixture, so his answer comes back not delivered: said once on its own card, and paging on stays his.
+  await expect(top.getByTestId('top-undelivered')).toBeVisible({ timeout: 30_000 })
+  await expect(said).toHaveText('Answer not delivered')
   await top.getByTestId('top-thread-next').click()
   await expect(top).toHaveAttribute('data-thread-id', PLAIN)
 })

@@ -148,7 +148,7 @@ for (const [width, height] of [[1440, 900], [1280, 700], [390, 844]] as const) {
     if (width > 390) {
       await expect(panel.locator('.session-panel-input textarea').first()).toHaveAttribute('placeholder', 'Message the chat')
       // What is in it is faded, its ground is solid: no words of the chat show through (2026-12-23).
-      const ground = await panel.locator('.session-panel-input').evaluate((el) => ({ own: getComputedStyle(el).opacity, inside: Number(getComputedStyle(el.firstElementChild!).opacity), color: getComputedStyle(el).backgroundColor }))
+      const ground = await panel.locator('.session-panel-input').evaluate((el) => ({ own: getComputedStyle(el).opacity, inside: Number(getComputedStyle(el.querySelector('.chat-input-container')!).opacity), color: getComputedStyle(el).backgroundColor }))
       expect(ground.inside).toBeLessThan(0.7)
       expect(ground.own).toBe('1')
       expect(ground.color, 'no see-through colour').toMatch(/^rgb\(/)

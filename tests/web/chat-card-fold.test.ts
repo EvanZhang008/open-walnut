@@ -36,7 +36,7 @@ describe('a card folds under a newer card of its thread', () => {
 
   it('the card folds through foldsUnder alone, with the standing it draws (2026-12-16: two white cards of one decision, both `ack`)', () => {
     const src = read('chat-thread-card.tsx')
-    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words, \.\.\.\(question \? \{ asks: question \} : \{\}\) \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\) \|\| replyStays \|\| writing \|\| \(asksIt && \(decides \|\| decided\)\)\);/)
+    expect(src).toMatch(/const folded = cardFolds\(foldsUnder\(\{ standing, light, words, \.\.\.\(asksNow \? \{ asks: asksNow, as: piece\.thread \} : \{\}\) \}, cardsDrawn\.newer\), !!reply\.row, pressHolds\(press, pressUndo\) \|\| replyStays \|\| reply\.waits \|\| writing \|\| \(asksIt && \(decides \|\| decided\)\)\);/)
     expect(read('chat-card-fold.ts')).not.toMatch(/FOLDS/)
   })
 })
@@ -45,23 +45,26 @@ describe('an older card folds only as a duplicate (the user\'s rule, 2026-12-23:
   const FIRST = 'The bed was watered twice.'
   const FEET: PartFoot[] = ['ack', 'read', 'replaced', 'updated', 'kept', 'missing']
   const newer = (words: string, more: Partial<DrawnCard> = {}): DrawnCard => ({ thread: BED, at: T1, closed: true, words, ...more })
-  const folds = (foot: PartFoot, below: DrawnCard[], more: { asks?: string; light?: boolean } = {}) =>
+  const folds = (foot: PartFoot, below: DrawnCard[], more: { asks?: DrawnCard['asks']; light?: boolean } = {}) =>
     foldsUnder({ standing: { answer: null, foot }, light: false, words: FIRST, ...more }, below)
 
   it('a new reply on the thread never folds it, read or not, a one-line progress card neither', () => {
     for (const foot of FEET) for (const light of [false, true]) {
       expect(folds(foot, [newer('One timer is off now.')], { light }), `${foot} ${light}`).toBe(false)
-      expect(folds(foot, [newer('One timer is off now.', { asks: 'Which timer goes?' })], { light }), `${foot} ${light}: a decision below`).toBe(false)
+      expect(folds(foot, [newer('One timer is off now.', { asks: 'again' })], { light }), `${foot} ${light}: a decision below`).toBe(false)
     }
   })
 
-  it('the same words again fold it, and the same question asked again once he read or answered the first; another question never does', () => {
-    for (const foot of FEET) expect(folds(foot, [newer(`${FIRST} `)]), foot).toBe(true)
+  it('the same words again fold it; a decision once he read or answered it, only when the next ask says it is that one again', () => {
+    const first = { asks: 'decision' as const }
     for (const foot of FEET) {
-      expect(folds(foot, [newer('Asked again with the price.', { asks: 'Which  timer goes?' })], { asks: 'Which timer goes?' }), foot).toBe(foot !== 'ack')
-      expect(folds(foot, [newer('Where does the timer hang?', { asks: 'Where does the timer hang?' })], { asks: 'Which timer goes?' }), `${foot}: another question`).toBe(false)
+      expect(folds(foot, [newer(`${FIRST} `)]), foot).toBe(true)
+      expect(folds(foot, [newer('Asked again with the price.', { asks: 'again' })], first), foot).toBe(foot !== 'ack')
+      expect(folds(foot, [newer('Where does the timer hang?', { asks: 'decision' })], first), `${foot}: another decision`).toBe(false)
     }
-    expect(folds('read', [newer('One timer is off now.')], { asks: 'Which timer goes?' }), 'answered below, not asked again').toBe(false)
+    expect(folds('read', [newer('One timer is off now.')], first), 'answered below, not asked again').toBe(false)
+    expect(folds('read', [newer('Asked again.', { asks: 'again', as: HEDGE })], first), 'said of a thread merged in since').toBe(false)
+    expect(folds('read', [newer('Where does it hang?', { asks: 'decision' }), newer('Where, once more?', { asks: 'again' })], first), 'again is of the one between them').toBe(false)
   })
 })
 

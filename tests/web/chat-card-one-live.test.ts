@@ -59,7 +59,7 @@ function thread(messages: Msg[], extra: Record<string, unknown> = {}): OrgThread
 const closed = (words: string) => ({ words, closed: true })
 
 /** A card as the chat draws it before the store: its own standing, its words, light or not. */
-interface Drawn { at: number; own: PartStanding | null; words: string; thread?: string; light?: boolean; done?: boolean; asks?: string }
+interface Drawn { at: number; own: PartStanding | null; words: string; thread?: string; light?: boolean; done?: boolean; asks?: DrawnCard['asks'] }
 /** What each card of one chat draws, as chat-thread-card.tsx reads the store: oldest first, each standing from the cards above it. */
 function chat(cards: Drawn[]) {
   const order = cards.map((c, i) => ({ c, i })).sort((a, b) => a.c.at - b.c.at)
@@ -187,8 +187,8 @@ describe('guard: in one chat, a decision is asked once and words he has not seen
     'a newer reply streamed, its end line come': (o, n) => [{ at: T0, own: st(o), words: WORDS }, { at: Number.POSITIVE_INFINITY, own: st(n), words: WORDS }],
     'a thread merged into this one since (its card follows it)': (o, n) => [{ at: T0, own: st(o, 'b1'), words: WORDS }, { at: T1, own: st(n, 'b2'), words: OTHER_WORDS }],
     'a light row then a full card': (o, n) => [{ at: T0, own: st(o), words: 'Working on it.', light: true }, { at: T1, own: st(n), words: WORDS }],
-    'one question asked twice in other words': (o, n) => [{ at: T0, own: st(o, 'b1'), words: WORDS, asks: 'Water it?' }, { at: T1, own: st(n, 'b2'), words: OTHER_WORDS, asks: 'Water it?' }],
-    'two questions on one thread': (o, n) => [{ at: T0, own: st(o, 'b1'), words: WORDS, asks: 'Water it?' }, { at: T1, own: st(n, 'b2'), words: OTHER_WORDS, asks: 'Which hose?' }],
+    'one decision asked twice in other words, as its line says': (o, n) => [{ at: T0, own: st(o, 'b1'), words: WORDS, asks: 'decision' }, { at: T1, own: st(n, 'b2'), words: OTHER_WORDS, asks: 'again' }],
+    'two questions on one thread': (o, n) => [{ at: T0, own: st(o, 'b1'), words: WORDS, asks: 'decision' }, { at: T1, own: st(n, 'b2'), words: OTHER_WORDS, asks: 'decision' }],
     'three writes of one decision': (o, n) => [{ at: T0, own: st(o), words: WORDS }, { at: T0 + 5_000, own: st(o), words: WORDS }, { at: T1, own: st(n), words: WORDS }],
   }
   for (const [source, make] of Object.entries(SOURCES)) {
@@ -201,8 +201,8 @@ describe('guard: in one chat, a decision is asked once and words he has not seen
         const said = keyed.map((c) => c.words.replace(/\s+/g, ' ').trim())
         expect(new Set(said).size, why).toBe(said.length)
         for (const c of cards) {
-          // A card folds exactly when a newer card says it again: its very words, or its question once he read it.
-          expect(c.folded, why).toBe(c.newer.some((n) => sameWords(n.words, c.words) || (!c.open && sameWords(n.asks, c.asks))))
+          // A card folds exactly when a newer card says it again: its very words, or its decision once he read it, by the session's own line.
+          expect(c.folded, why).toBe(c.newer.some((n) => sameWords(n.words, c.words) || (!c.open && !!c.asks && n.asks === 'again')))
         }
         // The newest finished card is live.
         const last = cards.filter((_, i) => make(a, b)[i]!.done !== false).at(-1)!

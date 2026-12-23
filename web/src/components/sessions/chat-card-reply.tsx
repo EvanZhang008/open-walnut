@@ -32,7 +32,7 @@ export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly n
 /** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
 export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
 
-/** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot), the row while open (`row`, under the foot), whether his words from it count (`replied`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
+/** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot), the row while open (`row`, under the foot), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
 export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread }: {
   /** The thread the card is of now (undefined: one the chat cannot read here, no Reply). */
   t: OrgThread | undefined; chat: string | undefined;
@@ -92,7 +92,8 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
     }));
   }, [holdAtCard]);
   // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
-  if (!t || !chat || !field || !target) return { key: null, sent: null, row: null, replied: false, goingAt: null };
+  if (!t || !chat || !field || !target) return { key: null, sent: null, row: null, replied: false, waits: false, goingAt: null };
+  const last = replies[replies.length - 1];
   const sent = <SentReplies t={t} replies={replies} going={going} cardKey={cardKey} />;
   const Field = field;
   const key = (
@@ -103,7 +104,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
     ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} open={replying} opened={presses} onClose={onClose} onSending={onSending} onSettled={onSettled} />
     : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
-  return { key, sent, row, replied: repliedOn(replies, going, went), goingAt: going?.at ?? null };
+  return { key, sent, row, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */

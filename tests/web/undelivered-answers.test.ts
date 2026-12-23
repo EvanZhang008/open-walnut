@@ -23,6 +23,16 @@ describe('his answers that did not reach the agent', () => {
     const on = { thread: { id: 'th-a' } }
     expect(undeliveredOf([failed('qm-a', { ...on, status: 'received' }), failed('qm-b', { ...on, waitsForConnection: true })], keys)).toEqual([])
   })
+  it('says one he sent again is on its way, with nothing to press, until it is there or fails again', () => {
+    const on = { thread: { id: 'th-a' } }, again = new Set(['qm-a'])
+    const [going] = undeliveredOf([failed('qm-a', { ...on, status: 'pending' })], keys, again)
+    expect(going).toMatchObject({ threadId: 'th-a', sending: true })
+    expect(going!.retry).toBeUndefined()
+    expect(undeliveredNote([going!], [{ id: 'th-a' }] as never[], 'th-b')).toEqual({ id: 'th-a', word: going!.words })
+    expect(undeliveredOf([failed('qm-a', { ...on, waitsForConnection: true })], keys, again)[0]!.sending, 'offline: it goes once the connection is back').toBe(true)
+    expect(undeliveredOf([failed('qm-a', { ...on, status: 'delivered' })], keys, again)).toEqual([])
+    expect(undeliveredOf([failed('qm-a', on)], keys, again)[0]!.sending).toBeUndefined()
+  })
   it('discards the row on the server, parked or its batch failed; one that waits for the agent has no Retry', () => {
     const [parked, batch, waits] = undeliveredOf([failed('qm-a', { thread: { id: 'th-a' } }), failed('qm-b', { thread: { id: 'th-b' }, parked: undefined }), failed('qm-c', { thread: { id: 'th-c' }, waitsFor: 'engine_sign_in' })], keys)
     parked!.discard(); batch!.discard(); parked!.retry!()

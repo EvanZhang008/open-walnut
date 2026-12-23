@@ -5,7 +5,7 @@
  * Invented harbour data; the session's queue is mocked over a real lead task's threads.
  */
 import fs from 'node:fs'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, setMockRpc, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
@@ -40,38 +40,53 @@ test.beforeAll(async ({ request }) => {
 })
 test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })
 
+async function onShow(page: Page, width: number, height: number) {
+  test.setTimeout(180_000)
+  await pinPageFlags(page, FLAGS)
+  const rows = [{ role: 'user', msgId: 'tu-1', timestamp: at(40), text: 'TU_ROW how does the pier stand?' }, { role: 'assistant', msgId: 'tu-2', timestamp: at(39), text: 'It stands. TU_LAST' }]
+  await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT }, { 'session:get-queue': { messages: parked() }, 'session:delete-queued': { ok: true, outcome: 'deleted' } })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('TU_LAST', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickCards(page, panel)
+  await page.setViewportSize({ width, height })
+  const top = panel.getByTestId('top-thread')
+  await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
+  await expect(top, 'listed again, and on show').toHaveAttribute('data-thread-id', ANSWERED)
+  await expect(top).toHaveAttribute('data-count', '2')
+  const says = top.getByTestId('top-thread-answered')
+  await expect(says).toHaveText('Answer not delivered')
+  expect(await says.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'said whole').toBe(true)
+  await top.getByTestId('top-thread-row-title').click()
+  const notice = page.locator('.top-row-float').getByTestId('top-undelivered')
+  await expect(notice).toBeInViewport({ ratio: 1 })
+  await expect(notice).toContainText('TU_YES Send it to all 38')
+  await expect(notice).toContainText('Not delivered')
+  await expect(notice.getByTestId('top-undelivered-retry')).toBeVisible()
+  // The card fills its place under the notice.
+  const left = () => page.locator('.top-row-float').evaluate((el) => {
+    const card = el.querySelector<HTMLElement>('.org-thread')!, ground = card.querySelector<HTMLElement>('.org-thread-boxes-ground')
+    return { left: Math.round(el.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom), client: el.clientHeight, scroll: el.scrollHeight, margin: ground?.style.getPropertyValue('--land-room') }
+  })
+  await expect.poll(async () => { const l = await left(); return l.left < 12 ? 'filled' : JSON.stringify(l) }).toBe('filled')
+  if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${width}-undelivered.png` }) }
+  return { top, notice, left }
+}
+
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {
   test(`${width} x ${height}: an answer that did not reach the agent brings its card back, with Retry and Discard`, async ({ page }) => {
-    test.setTimeout(180_000)
-    await pinPageFlags(page, FLAGS)
-    const rows = [{ role: 'user', msgId: 'tu-1', timestamp: at(40), text: 'TU_ROW how does the pier stand?' }, { role: 'assistant', msgId: 'tu-2', timestamp: at(39), text: 'It stands. TU_LAST' }]
-    await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT }, { 'session:get-queue': { messages: parked() }, 'session:delete-queued': { ok: true, outcome: 'deleted' } })
-    const hist = await open(page)
-    await waitForWs(page)
-    await expect(hist).toContainText('TU_LAST', { timeout: 60_000 })
-    const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
-    await pickCards(page, panel)
-    await page.setViewportSize({ width, height })
-    const top = panel.getByTestId('top-thread')
-    await expect(top).toHaveAttribute('data-form', 'row', { timeout: 30_000 })
-    await expect(top, 'listed again, and on show').toHaveAttribute('data-thread-id', ANSWERED)
-    await expect(top).toHaveAttribute('data-count', '2')
-    const says = top.getByTestId('top-thread-answered')
-    await expect(says).toHaveText('Answer not delivered')
-    expect(await says.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'said whole').toBe(true)
-    await top.getByTestId('top-thread-row-title').click()
-    const notice = page.locator('.top-row-float').getByTestId('top-undelivered')
-    await expect(notice).toBeInViewport({ ratio: 1 })
-    await expect(notice).toContainText('TU_YES Send it to all 38')
-    await expect(notice).toContainText('Not delivered')
-    await expect(notice.getByTestId('top-undelivered-retry')).toBeVisible()
-    // The card fills its place under the notice.
-    const left = () => page.locator('.top-row-float').evaluate((el) => {
-      const card = el.querySelector<HTMLElement>('.org-thread')!, ground = card.querySelector<HTMLElement>('.org-thread-boxes-ground')
-      return { left: Math.round(el.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom), client: el.clientHeight, scroll: el.scrollHeight, margin: ground?.style.getPropertyValue('--land-room') }
-    })
-    await expect.poll(async () => { const l = await left(); return l.left < 12 ? 'filled' : JSON.stringify(l) }).toBe('filled')
-    if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${width}-undelivered.png` }) }
+    const { notice } = await onShow(page, width, height)
+    // Sent again: the card says so till it is there, with nothing to press meanwhile.
+    await setMockRpc(page, 'session:get-queue', { messages: parked().map((m) => ({ ...m, status: 'pending', parkedReason: undefined })) })
+    await notice.getByTestId('top-undelivered-retry').click()
+    await expect(notice).toContainText('Sending your answer again')
+    await expect(notice.getByTestId('top-undelivered-retry')).toHaveCount(0)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${width}-sending-again.png` })
+  })
+
+  test(`${width} x ${height}: thrown away, its card goes`, async ({ page }) => {
+    const { top, notice, left } = await onShow(page, width, height)
     // Thrown away: its card goes, and the one that waits on him is on show.
     await setMockRpc(page, 'session:get-queue', { messages: [] })
     await notice.getByTestId('top-undelivered-discard').click()

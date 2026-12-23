@@ -60,11 +60,11 @@ export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCur
  * not, only one he pressed Retry on. Never from under a card he has open or writes on: there the row says it, and
  * a press on that goes to it. Answers the same answers, each Retry of his heard.
  */
-export function useShowUndelivered<U extends { queueId: string; threadId: string; retry?: () => void }>(undelivered: readonly U[], cursor: TopCursor, cardOpen: boolean): readonly U[] {
+export function useShowUndelivered<U extends { queueId: string; threadId: string; retry?: () => void; sending?: true }>(undelivered: readonly U[], cursor: TopCursor, cardOpen: boolean): readonly U[] {
   const told = useRef(new Set<string>());
   useEffect(() => {
-    const fresh = undelivered.find((u) => !told.current.has(u.queueId));
-    for (const u of undelivered) told.current.add(u.queueId);
+    const fresh = undelivered.find((u) => !u.sending && !told.current.has(u.queueId));
+    for (const u of undelivered) if (!u.sending) told.current.add(u.queueId);
     if (fresh && !cardOpen && (!cursor.t || !cardsWriting([cursor.t.id]).size)) cursor.show(fresh.threadId);
   }, [undelivered]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each, on the card on show then
   return useMemo(() => undelivered.map((u) => (u.retry ? { ...u, retry: () => { told.current.delete(u.queueId); u.retry!(); } } : u)), [undelivered]);
