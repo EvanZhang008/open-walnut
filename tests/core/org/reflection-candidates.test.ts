@@ -37,7 +37,7 @@ const run = (node: Task, all: Task[], d: CandidateDeps, seen: string[] = []) => 
 
 describe('one moment, one node', () => {
   it('leaves a task whose own lead reflects to that lead, for messages, asks and language alike', async () => {
-    // Filed below Main and in the VP's project: both teams hold it (user-status.ts briefTeam).
+    // Filed below Main and in the VP's project: both teams hold it (brief-team.ts briefTeam).
     const asking = { ...worker, parent_task_id: main.id, user_status: { state: 'needs', source: 'session', at: iso(10), ask: 'Publish the second change too?', askSessionId: 'sess-pier' } } as unknown as Task
     const d = deps({ messages: { 'w-pier': [{ id: 'm1', at: iso(30), text: 'This is stupid, do not patch around it.' }] }, replyLanguage: async () => CHINESE_SETTING })
     expect((await run(main, [main, vpOn, asking], d)).candidates).toEqual([])

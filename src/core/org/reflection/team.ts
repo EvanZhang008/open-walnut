@@ -8,7 +8,7 @@ import { sameAreaTasks, sameTaskArea } from '../../router/same-area.js';
 export const DONE_LOOKBACK_MS = 2 * 24 * 3600_000;
 
 /**
- * The tasks a node manages, as its Brief counts them (user-status.ts briefTeam: a VP's projects and
+ * The tasks a node manages, as its Brief counts them (brief-team.ts briefTeam: a VP's projects and
  * what was put below it; the CEO's VPs and what is below it; the Inbox is no one's team), less
  * Walnut's own agent tasks and work done more than DONE_LOOKBACK_MS ago. Only tasks of the node's own
  * incoming-item area (router/same-area.ts): a lesson from one area's words never reaches another's.

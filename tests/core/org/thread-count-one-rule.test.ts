@@ -259,7 +259,7 @@ const SURFACES: Record<string, string> = {
   'ios-native/Walnut/Stores/TasksStoreStatusPrediction.swift': 'a predicted phase status carries the row\'s user_status.threads unchanged (the web\'s status-prediction.ts); counts nothing',
   'ios-native/Walnut/Views/Chat/ChatOrgModel.swift': 'the drawer row\'s dot and spoken line: user_status.threads',
   'ios-native/Walnut/Views/Chat/ChatDrawerOrg.swift': 'the drawer row\'s red dot (hasDot, threadsBadge) and its spoken count',
-  'ios-native/Walnut/Views/Org/OrgNodePage.swift': 'the Threads tab: the listed ones the server counted (counted), else shown_count',
+  'ios-native/Walnut/Views/Org/OrgNodePage.swift': 'the Threads tab: the listed ones that still need him (OrgThreadModel.needsHim), else shown_count',
   'ios-native/Walnut/Views/Org/OrgThreadsView.swift': 'compares its list with shown_count / user_status.threads (a read that brought none)',
   'ios-native/Walnut/Views/Org/OrgThreadsStore.swift': 'keeps shown_count from the read',
   'ios-native/Walnut/Views/Org/OrgThreadsCache.swift': 'keeps shown_count with the cached read',
@@ -323,9 +323,12 @@ describe('source guard: one function counts a node\'s threads', () => {
     const channels = fs.readFileSync(path.join(ROOT, 'web/src/components/org/org-channels-model.ts'), 'utf8')
     expect(channels).toMatch(/threadsBadge: threads\?\.shown \?\? 0/)
     expect(channels).toMatch(/threadsBadge: mainThreads\?\.shown \?\? 0/)
-    // The phone's own count of its list is the listed ones the server counted (Swift, not compiled here).
+    // The phone's own count of its list is the listed ones that still need him: by the status the server
+    // serves (thread-sweep.ts `needs`, the web's one count), else its counted flag (Swift, not compiled here).
     const page = fs.readFileSync(path.join(ROOT, 'ios-native/Walnut/Views/Org/OrgNodePage.swift'), 'utf8')
-    expect(page).toMatch(/\.open\.filter \{ \$0\.counted \?\? true \}\.count/)
+    expect(page).toMatch(/\.open\.filter \{ OrgThreadModel\.needsHim\(\$0\) \?\? true \}\.count/)
+    const needs = fs.readFileSync(path.join(ROOT, 'ios-native/Walnut/Views/Org/OrgThreadPrediction.swift'), 'utf8')
+    expect(needs).toMatch(/static func needsHim\(_ t: OrgThread\) -> Bool\? \{\s*guard t\.status5\?\.boxes != nil, let status = t\.status5\?\.thread else \{ return t\.counted \}\s*return status == "decide" \|\| status == "read"\s*\}/)
     const ios = fs.readFileSync(path.join(ROOT, 'ios-native/Walnut/Views/Chat/ChatOrgModel.swift'), 'utf8')
     expect(ios).toMatch(/threadsBadge: shown/)
   })

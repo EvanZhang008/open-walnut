@@ -221,7 +221,7 @@ function declOf(file: ts.SourceFile, name: string): ts.Node {
  */
 const TREE_CODE: Array<{ file: string; names?: string[] }> = [
   { file: 'src/core/task-tree-index.ts' },
-  { file: 'src/core/user-status.ts', names: ['briefTeam'] },
+  { file: 'src/core/brief-team.ts', names: ['briefTeam'] },
   { file: 'src/core/router/same-area.ts', names: ['sameTaskArea', 'areaOf'] },
 ]
 /** Outside functions the tree code calls that read no task field, each with why. */
@@ -285,6 +285,6 @@ describe('source ratchet: the tree reads only TREE_SHAPE_FIELDS', () => {
       if (ts.isImportDeclaration(n) && !n.importClause?.isTypeOnly) imports.push((n.moduleSpecifier as ts.StringLiteral).text)
     })
     // ../lib/frozen-list.js: whether the list is frozen, no row read (SAFE_CALLS isFrozenList).
-    expect(imports.sort()).toEqual(['../lib/frozen-list.js', './router/same-area.js', './user-status.js'])
+    expect(imports.sort()).toEqual(['../lib/frozen-list.js', './brief-team.js', './router/same-area.js'])
   })
 })

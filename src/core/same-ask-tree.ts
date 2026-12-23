@@ -4,7 +4,7 @@
  *
  * A task's tree: the tasks above it (its leader chain), every task below it, and its teammates
  * beside it (teamKeysOf: under the same top-level task, or in a project the same lead or VP leads;
- * never Main's whole org); for Main or a lead, its team (user-status.ts briefTeam), because their own
+ * never Main's whole org); for Main or a lead, its team (brief-team.ts briefTeam), because their own
  * asks reach the user as letters and Threads, never as a Needs you of their own. An ask is open while
  * it is shown: a task's Needs you (its own question, a Board choice, its decision letter) or an open
  * decision letter of its own.

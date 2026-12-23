@@ -179,7 +179,6 @@ const SCOPED = /\bsameTaskArea\(|\bsameAreaTasks\(/
 
 /** Files that read a team for something other than text a model reads, each with why. */
 const NOT_TEXT: Record<string, string> = {
-  'core/user-status.ts': 'defines briefTeam; the person\'s views read it whole',
   'core/sessions/ask-answer.ts': 'authorization (is the caller above the target), builds no text',
 }
 

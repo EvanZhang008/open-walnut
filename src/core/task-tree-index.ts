@@ -14,7 +14,7 @@
  */
 import type { Task } from './types.js';
 import type { TreeAsk } from './same-ask.js';
-import { briefTeam } from './user-status.js';
+import { briefTeam } from './brief-team.js';
 import { sameTaskArea } from './router/same-area.js';
 import { isFrozenList } from '../lib/frozen-list.js';
 
