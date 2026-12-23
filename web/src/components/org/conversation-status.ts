@@ -46,7 +46,8 @@ export const STATUS_LOOK: Record<HeadStatus | BoxStatus, StatusLook> = {
   done: { word: REQUEST_GROUP_LABEL.done, tone: 'muted', dot: GROUP_DOT.finished },
   decide: { word: STATUS5_WORDS.decide, tone: 'error', dot: GROUP_DOT.needs },
   read: { word: STATUS5_WORDS.read, tone: 'muted', dot: GROUP_DOT.read },
-  wip: { word: STATUS5_WORDS.wip, tone: 'ok', dot: GROUP_DOT.working },
+  // Grey, dot and word (the user, 2026-12-14: "working on it ... gray"): a colour says whether he has to look.
+  wip: { word: STATUS5_WORDS.wip, tone: 'muted', dot: GROUP_DOT.waiting },
   wait: { word: STATUS5_WORDS.wait, tone: 'muted', dot: GROUP_DOT.waiting },
   acknowledged: { word: STATUS5_WORDS.acknowledged, tone: 'muted', dot: GROUP_DOT.finished },
 };

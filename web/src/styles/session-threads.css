@@ -51,9 +51,10 @@
   overflow-y: auto;
 }
 /* The room around the list, and around the cards its search found, drawn in a layer over it
-   (threads-view-search.css): a found card stands where its card stands in the list. */
+   (threads-view-search.css): a found card stands where its card stands in the list. A pinned row counts
+   from inside this room: --list-foot is what it gives back to rest on the pane's own edge. */
 .session-threads-body,
-.session-threads-pane .threads-search-layer.is-cards { padding: 4px 4px 12px; }
+.session-threads-pane .threads-search-layer.is-cards { --list-foot: 12px; padding: 4px 4px var(--list-foot); }
 
 /* Nothing in the view (ThreadsEmpty, no card at all): the pane narrows to its one line, and the chat beside it takes the rest of the row over its dragged width (2026-11-22, UI
    audit: the empty pane still took half the window). A phone shows one pane at a time, and a

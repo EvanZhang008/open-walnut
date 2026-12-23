@@ -244,7 +244,7 @@ describe('the card with its keys at the bottom', () => {
     for (const which of CARDS) {
       await draw(which, STATUSES.read)
       expect(host.querySelector(`.${KEYS_BELOW_CARD}`)).toBeNull()
-      expect(host.querySelector('.org-thread-box-first, .org-thread-box-last, .org-thread-box-who')).toBeNull()
+      expect(host.querySelector('.org-thread-box-first, .org-thread-box-last')).toBeNull()
     }
   })
 

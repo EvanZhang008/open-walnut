@@ -187,7 +187,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
-  // threads_keys_below: its status beside its keys at its foot, his words named as his; the answer read to its end counts for "Acknowledge n replies".
+  // threads_keys_below: its status beside its keys at its foot; the answer read to its end counts for "Acknowledge n replies".
   const below = useKeysBelow();
   const firstLine = useRef<HTMLElement>(null);
   const lastLine = useRef<HTMLElement>(null);
@@ -207,7 +207,6 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
         </div>
       )}
       {/* On an old card a message of his that is only the title the head draws: no bubble while the box says more (bubblesOf). */}
-      {below && bubbles.length > 0 && <span className="org-thread-box-who">You</span>}
       {bubbles.map((m) => <Bubble key={m.id} m={m} t={t} onShow={beside ? show : null} />)}
       {/* An opener he wrote is drawn as he wrote it; an unread answer that is only the title is drawn whole (thread-message-rows.ts). */}
       {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} his={b.kind === 'opener' && t.opener?.by === 'human'} whole={keepsTitle({ ...b, ack }, t.title)} /> : null}

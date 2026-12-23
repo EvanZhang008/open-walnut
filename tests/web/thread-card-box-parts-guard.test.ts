@@ -46,7 +46,6 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   'session-working-label': 'its time line',
   'org-thread-box-label': 'its label',
   // threads_keys_below: who speaks, and the marks at its first line and at the end of its words (keys-below.ts).
-  'org-thread-box-who': 'its label',
   'org-thread-box-first': 'its label',
   'org-thread-box-last': 'its label',
   // The type of those marks' refs, no part.

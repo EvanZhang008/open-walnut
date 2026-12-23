@@ -80,7 +80,6 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   return (
     <li className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>
       {status && !below && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}</div>}
-      {below && view.above.length > 0 && <span className="org-thread-box-who">You</span>}
       {view.above.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
       <div className="org-thread-compact-words" data-testid="org-thread-compact-words">{words(newest, view.words)}</div>
       {/* The box is the newest reply itself: the tasks it handed to are drawn with it, not behind the fold. */}
