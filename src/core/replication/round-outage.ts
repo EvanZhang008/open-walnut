@@ -64,6 +64,8 @@ export const UNREACHABLE_SIGNATURES: ReadonlyArray<{ re: RegExp; producer: strin
   { re: /^the stream lane to \S+ (?:closed|is not up)$/, producer: 'src/providers/stream-lane.ts', literal: 'the stream lane to ${this.opts.hostKey}' },
   // DaemonConnection: the session link's streams when the link itself closed.
   { re: /^the link to \S+ closed$/, producer: 'src/providers/daemon-connection.ts', literal: 'the link to ${this.hostKey} closed' },
+  // DaemonConnection: a new session link that has not said which Walnut it speaks for (link-named-gate.ts).
+  { re: /^the link to \S+ has not named this Walnut yet; nothing was sent, try again$/, producer: 'src/providers/daemon-connection.ts', literal: 'the link to ${this.hostKey} has not named this Walnut yet' },
   // DaemonConnection: the host replica's upload channel (its own SSH connection) is down.
   { re: /^[\w.]+: the upload channel to \S+ is not up\b.*; nothing was sent, try again$/, producer: 'src/providers/daemon-connection.ts', literal: 'the upload channel to ${this.hostKey} is not up' },
   // The daemon twins: nothing on the host follows this Walnut (its server is restarting).

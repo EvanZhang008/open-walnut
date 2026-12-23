@@ -535,7 +535,10 @@ export class MockDaemon {
     }
 
     const canned = typeof cmd.cmd === 'string' ? this._answers.get(cmd.cmd) : undefined
-    if (canned) return this.sendOk(ws, id, canned)
+    if (canned) {
+      if (cmd.cmd === 'leader.configure') this._namedSockets.add(ws)
+      return this.sendOk(ws, id, canned)
+    }
     // As the real daemon: a command that throws answers an error and never takes the
     // process down. This daemon lives in the fixture server, so one throw (bun's spawn
     // throws E2BIG synchronously for a VP's long argv on Linux, 2026-11-12) ended every
@@ -556,6 +559,7 @@ export class MockDaemon {
   private cmdHostSlice(ws: WebSocket, id: number, cmd: Record<string, unknown>): void {
     if (cmd.slice === undefined && cmd.sliceGz === undefined && cmd.delta === undefined && cmd.deltaGz === undefined) {
       const held = typeof cmd.home === 'string' ? this.heldSlices.get(cmd.home) : undefined
+      if (held && held.hash === cmd.hash) this._namedSockets.add(ws)
       return this.sendOk(ws, id, held && held.hash === cmd.hash ? { have: true, changed: false, pendingHandover: false } : { have: false })
     }
     const gunzip = (b64: unknown) => JSON.parse(zlib.gunzipSync(Buffer.from(String(b64), 'base64')).toString('utf8')) as unknown
@@ -565,12 +569,17 @@ export class MockDaemon {
       const made = applyHostSliceDelta(typeof home === 'string' ? this.heldSlices.get(home) : undefined, delta)
       if ('refused' in made) return this.sendOk(ws, id, { applied: false, why: made.refused })
       this.heldSlices.set(made.slice.home, made.slice)
+      if (cmd.bind !== false) this._namedSockets.add(ws)
       return this.sendOk(ws, id, { applied: true, changed: true, pendingHandover: false })
     }
     const slice = (cmd.sliceGz !== undefined ? gunzip(cmd.sliceGz) : cmd.slice) as SliceShape | null
     if (slice && typeof slice.home === 'string') this.heldSlices.set(slice.home, slice)
+    if (cmd.bind !== false) this._namedSockets.add(ws)
     return this.sendOk(ws, id, { changed: true, pendingHandover: false })
   }
+
+  /** Sockets that named their Walnut (leader.configure, a host copy bound to them) or are a lane: the real daemon opens a stream for no other. */
+  private readonly _namedSockets = new WeakSet<WebSocket>()
 
   /** stream.open is accepted and its data acked (a sink), instead of finding nobody there. */
   acceptStreams = false
@@ -672,11 +681,13 @@ export class MockDaemon {
         uptimeSec: 0,
       })
       // 'stream-lane-v1': any socket may be a lane here; a stream it opens finds nobody.
-      case 'stream.lane': return this.sendOk(ws, id, {})
+      case 'stream.lane': this._namedSockets.add(ws); return this.sendOk(ws, id, {})
       // 'client-role-v1': record who announced itself as a probe.
       case 'client.role': this.clientRoles.push(String(cmd.role)); return this.sendOk(ws, id, {})
       case 'stream.open': {
         if (ws.readyState !== WebSocket.OPEN) return
+        // As the real one (streamTarget): a socket that has not named its Walnut opens no stream.
+        if (this.acceptStreams && !this._namedSockets.has(ws)) { ws.send(JSON.stringify({ ev: 'stream-close', sid: cmd.sid, error: 'this link opens no such stream' })); return }
         // acceptStreams: a sink that takes every stream and acks its bytes as they come.
         if (this.acceptStreams) { ws.send(JSON.stringify({ ev: 'stream-accept', sid: cmd.sid })); return }
         ws.send(JSON.stringify({ ev: 'stream-close', sid: cmd.sid, error: 'mock: nobody there' }))

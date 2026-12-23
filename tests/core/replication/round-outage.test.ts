@@ -39,6 +39,8 @@ describe('targetUnreachable', () => {
     'the stream lane to clouddev closed',
     'the stream lane to clouddev is not up',
     'the link to clouddev closed',
+    // 2026-12-23: a new link's streams before it said which Walnut it speaks for (32 copies warns in an hour).
+    'the link to clouddev has not named this Walnut yet; nothing was sent, try again',
     // 2026-12-07/08: a stream frame on a closed socket (26 copies warns in two days).
     'not connected to pod-7',
     'no server on this host follows that Walnut',
@@ -59,6 +61,7 @@ describe('targetUnreachable', () => {
     'socket hang up',
     'no answer from the follower within 60s',
     'HTTP 500',
+    'this link opens no such stream', // refused though the link named its Walnut
     'refused',
     'replica.drop refused',
     'the host is not connected to the network share', // not the producer's exact sentence

@@ -190,6 +190,7 @@ import { FLAP_WINDOW_MS } from '../core/hosts/host-problem.js'
 // Leaf (no runtime imports): the cloud box alias and the companion's last answer.
 import { CLOUD_BOX_HOST_ALIAS, CLOUD_BOX_HOST_LABEL, CLOUD_BOX_OTHER_MAC_SENTENCE, TUNNEL_REFUSAL_HEADER, getCloudBoxState } from '../core/hosts/cloud-box-host.js'
 import { creditCurrentRead } from '../core/hosts/read-progress.js'
+import { LinkNamedGate } from './link-named-gate.js'
 import { linkFailureFields, linkFailureKind, markLinkFailure, markLinkSilent } from './link-failure.js'
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
 import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
@@ -1166,6 +1167,8 @@ export class DaemonConnection {
   private hostSlicePaceTimer: ReturnType<typeof setTimeout> | null = null
   /** The Walnut was described to this daemon (leader.configure) on this connection. */
   private leaderConfigured = false
+  /** This connection's session socket named its Walnut to the host, so streams may open on it. */
+  private readonly linkNamed = new LinkNamedGate()
   /** Commands wait for this while the connect declares a home move (declareHomeMoveFirst); null once done. */
   private homeMoveGate: Promise<void> | null = null
   /** The routine spawn template this daemon process holds (clock-host-start-v1), by hash. */
@@ -2491,7 +2494,7 @@ export class DaemonConnection {
     }
     const changed = this._connected !== value
     this._connected = value
-    if (changed) this._connectionEpoch++
+    if (changed) { this._connectionEpoch++; this.linkNamed.reset() }
     // A Walnut whose data dir moved says so before anything else goes to this daemon (home-move.ts).
     if (changed) this.homeMoveGate = value ? this.declareHomeMoveFirst() : null
     // What went on the last connection's path says nothing about the next one (probe exemption).
@@ -5455,11 +5458,22 @@ export class DaemonConnection {
     if (lane && purpose && PACED_STREAM_PURPOSES.has(purpose) && !this.isNetHost) {
       throw new Error(`the stream lane to ${this.hostKey} is not up; a background copy waits for it`)
     }
+    // The host opens it only for a socket that named its Walnut, which a new link does seconds
+    // after it is up (link-named-gate.ts). The lane, back meanwhile, takes it as ever.
+    if (this._connected && !this.pushesNoLeaderState && this.hasCapability('offline-host-v1')) {
+      const epoch = this._connectionEpoch
+      const named = await this.linkNamed.wait(DaemonConnection.LINK_NAMED_WAIT_MS)
+      if (this.lane?.ready) return this.lane.open(to, purpose)
+      if (this._connectionEpoch !== epoch) throw new Error(`the link to ${this.hostKey} closed`)
+      if (!named) throw new Error(`the link to ${this.hostKey} has not named this Walnut yet; nothing was sent, try again`)
+    }
     return this.streamEndpoint().open(to, purpose ? { purpose } : {})
   }
 
   /** How long a stream waits for the lane to come back before it takes the session link. */
   private static LANE_WAIT_MS = 10_000
+  /** How long a stream waits for a new session link to name its Walnut (5 to 8 s after a wake, 2026-12-23). */
+  private static LINK_NAMED_WAIT_MS = 15_000
 
   /**
    * Whether a stream of this purpose sends its request with its open, on the lane or the session
@@ -10051,6 +10065,7 @@ export class DaemonConnection {
           ok: (msg as { ok?: boolean }).ok ?? null,
         })
       }
+      if (pending.socket === this.ws) this.linkNamed.noteReply(pending.cmd, msg)
       pending.resolve(msg as unknown as DaemonCommandResult)
     }
     return true
