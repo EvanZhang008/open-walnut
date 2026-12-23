@@ -341,6 +341,8 @@ const SHELL_SITES: ShellSite[] = [
   { file: 'src/providers/codex-app-server/launch.ts', has: "'-c', `model_catalog_json=", side: 'flag' },
   { file: 'src/providers/task-dir-inspect.ts', has: "['-c', 'core.quotePath=false'", side: 'flag' },
   { file: 'src/providers/checkout-share-run.ts', has: "['-c', 'core.fsmonitor=false'", side: 'flag' },
+  // git's own flags: the sharing hook, named for one git command.
+  { file: 'src/providers/checkout-share.ts', has: "['-c', `${HOOK}.event=post-checkout`", side: 'flag' },
   // rm and git, by name.
   { file: 'src/providers/checkout-share-run.ts', has: "spawn('/bin/sh', ['-c', `rm -rf", side: 'fixed' },
   { file: 'src/providers/git-diff-core.ts', has: "'-c', 'core.quotePath=false'", side: 'flag' },
