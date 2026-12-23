@@ -64,6 +64,10 @@ export interface FetchLane {
    *  click prefetch, its history read still in the IndexedDB grace) the record read can go first
    *  and the history read waits for it like any other. */
   yields?: boolean;
+  /** Takes the kept slot only on loan: any other read that claims it takes it back at once (this
+   *  one is cut and asks again, giveBackKeptSlot). For an open's full read, which can take seconds
+   *  off a slow host: it goes at once when the slot is idle, and no first screen ever waits for it. */
+  borrows?: boolean;
 }
 
 interface FetchAdmission {
@@ -94,8 +98,9 @@ let inFlightLowFetches = 0;
 /** In flight with an interactive lane; the first INTERACTIVE_RESERVED of them sit in the kept slot. */
 let inFlightInteractiveFetches = 0;
 
-/** A granted connection, handed back as it was counted (a lane raised after dispatch counts nothing). */
-interface FetchSlot { low: boolean; interactive: boolean; label: string; since: number }
+/** A granted connection, handed back as it was counted (a lane raised after dispatch counts nothing).
+ *  `loan`: the kept slot on loan (FetchLane.borrows), aborted when its owner takes it back. */
+interface FetchSlot { low: boolean; interactive: boolean; label: string; since: number; loan?: AbortController }
 /** The connections in use now: a request rejected for want of one names what held them. */
 const inFlightSlots = new Set<FetchSlot>();
 
@@ -108,11 +113,13 @@ function keptSlotFree(): boolean {
   return inFlightInteractiveFetches < INTERACTIVE_RESERVED && inFlightFetches < MAX_CONCURRENT_FETCHES;
 }
 
-function takeSlot(low: boolean, interactive: boolean, label: string): FetchSlot {
+function takeSlot(low: boolean, lane: FetchLane, label: string): FetchSlot {
+  // A borrower has the kept slot only when no shared one is left.
+  const interactive = !low && lane.interactive && (!lane.borrows || sharedInUse() >= MAX_SHARED_FETCHES);
   inFlightFetches++;
   if (low) inFlightLowFetches++;
   if (interactive) inFlightInteractiveFetches++;
-  const slot = { low, interactive, label, since: Date.now() };
+  const slot: FetchSlot = { low, interactive, label, since: Date.now(), ...(interactive && lane.borrows ? { loan: new AbortController() } : {}) };
   inFlightSlots.add(slot);
   return slot;
 }
@@ -134,7 +141,7 @@ function startQueued(next: QueuedFetch, low: boolean): void {
   if (next.callerSignal && next.onCallerAbort) {
     next.callerSignal.removeEventListener('abort', next.onCallerAbort);
   }
-  next.dispatch(takeSlot(low, !low && next.lane.interactive, next.label));
+  next.dispatch(takeSlot(low, next.lane, next.label));
 }
 
 function eligibleIndex(queue: QueuedFetch[], interactiveOnly = false): number {
@@ -159,12 +166,24 @@ function pumpFetchQueue(): void {
   }
   // The kept slot: the first waiting read the person waits on, first screens before what yields
   // (only among reads waiting now: FetchLane.yields).
-  while (keptSlotFree()) {
-    const first = fetchQueue.findIndex((entry) => (!entry.read || !readsSuspended()) && entry.lane.interactive && !entry.lane.yields);
-    const interactive = first >= 0 ? first : eligibleIndex(fetchQueue, true);
-    if (interactive < 0) break;
-    startQueued(fetchQueue.splice(interactive, 1)[0], false);
+  for (;;) {
+    const claims = (wanted: (lane: FetchLane) => boolean) => fetchQueue.findIndex((entry) => (!entry.read || !readsSuspended()) && entry.lane.interactive && wanted(entry.lane));
+    const screen = claims((lane) => !lane.yields && !lane.borrows);
+    const owner = screen >= 0 ? screen : claims((lane) => !lane.borrows);
+    if (!keptSlotFree() && (owner < 0 || !giveBackKeptSlot())) break;
+    const next = owner >= 0 ? owner : eligibleIndex(fetchQueue, true);
+    if (next < 0) break;
+    startQueued(fetchQueue.splice(next, 1)[0], false);
   }
+}
+
+/** The read that has the kept slot on loan (FetchLane.borrows) is cut and asks again: the slot is free now. */
+function giveBackKeptSlot(): boolean {
+  const slot = [...inFlightSlots].find((s) => s.loan);
+  if (!slot) return false;
+  countSlotOut(slot);
+  slot.loan!.abort();
+  return true;
 }
 
 /** A waiting read's lane was raised to interactive: it may take the kept slot now. */
@@ -177,7 +196,8 @@ function fetchAdmission(priority: FetchPriority): FetchAdmission {
   return { deadline: Date.now() + waitMs, waitMs, suspended: false };
 }
 
-function acquireFetchSlot(priority: FetchPriority, label: string, callerSignal?: AbortSignal, write = false, read = false, admission = fetchAdmission(priority), lane: FetchLane = { interactive: priority === 'interactive' }): Promise<FetchSlot> {
+/** The slot itself when one is free now (a caller that must send in this task uses it at once), else a promise of it. */
+function acquireFetchSlot(priority: FetchPriority, label: string, callerSignal?: AbortSignal, write = false, read = false, admission = fetchAdmission(priority), lane: FetchLane = { interactive: priority === 'interactive' }): FetchSlot | Promise<FetchSlot> {
   if (read && readsSuspended()) admission.suspended = true;
   if (callerSignal?.aborted) {
     return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
@@ -189,7 +209,7 @@ function acquireFetchSlot(priority: FetchPriority, label: string, callerSignal?:
     || (interactive && keptSlotFree() && eligibleIndex(fetchQueue, true) < 0);
   if (!(read && readsSuspended()) && Date.now() < admission.deadline && free
     && (!low || (eligibleIndex(lowFetchQueue) < 0 && inFlightLowFetches < MAX_LOW_PRIORITY_IN_FLIGHT))) {
-    return Promise.resolve(takeSlot(low, interactive, label));
+    return takeSlot(low, lane, label);
   }
   const queue = low ? lowFetchQueue : fetchQueue;
   const { waitMs } = admission;
@@ -258,11 +278,16 @@ function sendQueuedWritesNow(): void {
 }
 
 function releaseFetchSlot(slot: FetchSlot): void {
-  inFlightSlots.delete(slot);
+  countSlotOut(slot);
+  pumpFetchQueue();
+}
+
+/** Once per slot: a slot given back (giveBackKeptSlot) was counted out before its read ended. */
+function countSlotOut(slot: FetchSlot): void {
+  if (!inFlightSlots.delete(slot)) return;
   inFlightFetches--;
   if (slot.low) inFlightLowFetches--;
   if (slot.interactive) inFlightInteractiveFetches--;
-  pumpFetchQueue();
 }
 
 /** Test hook — not for product code. */
@@ -370,6 +395,12 @@ interface RequestExtra {
   /** The read's claim to the kept slot, held by its caller so it can raise it while the read waits
    *  (`priority: 'interactive'` is the same claim, fixed). */
   lane?: FetchLane;
+  /** Sent in the caller's own task when a connection is free. Without it even a free connection is
+   *  handed over in a microtask, and one queued in a click runs only once everything that click draws
+   *  is drawn: an open's full read, asked for in the click's commit, left after the whole render. Not
+   *  the default: reads that join one not sent yet (same-read-turn.ts) are asked for in one commit,
+   *  and the first of them would be gone before the second asks. */
+  atOnce?: boolean;
   /** Called the moment the request leaves the admission queue for the network —
    *  the earliest the server can see it. A caller reasoning about "is this
    *  response newer than X" needs this, not the time it CALLED the API: a call
@@ -459,19 +490,23 @@ async function sendOnce<T>(method: string, path: string, body?: unknown, extra?:
     }
   }
   const priority = priorityOf(method, extra);
-  const admission = fetchAdmission(priority);
+  let admission = fetchAdmission(priority);
   const lane = extra?.lane ?? { interactive: priority === 'interactive' };
   let retryWithToken: RetryWithToken | null = null;
   for (;;) {
-    const slot = await acquireFetchSlot(priority, `${method} ${path}`, extra?.signal, outlives, read, admission, lane);
+    const free = acquireFetchSlot(priority, `${method} ${path}`, extra?.signal, outlives, read, admission, lane);
+    const slot = extra?.atOnce && !(free instanceof Promise) ? free : await free;
+    const loan = slot.loan?.signal;
     try {
       // Release a granted slot before rejoining the queue with the same deadline.
       if (read && readsSuspended()) { admission.suspended = true; continue; }
       if (outlives && !extra?.keepalive && writeMayOutlivePage()) extra = { ...extra, keepalive: true };
       extra?.onDispatch?.();
       if (read && readsSuspended()) { admission.suspended = true; continue; }
-      return await attemptRequest<T>(method, path, body, extra);
+      return await attemptRequest<T>(method, path, body, loan ? { ...extra, signal: extra?.signal ? AbortSignal.any([extra.signal, loan]) : loan } : extra);
     } catch (err) {
+      // Cut for the slot's owner, not by its caller: back in the queue, its wait counted anew.
+      if (loan?.aborted && !extra?.signal?.aborted) { admission = fetchAdmission(priority); continue; }
       if (err instanceof RetryWithToken) retryWithToken = err;
       else if (err !== RETRY_WITH_CACHE_BYPASS) throw err;
     } finally {
@@ -726,7 +761,7 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
   return data;
 }
 
-export function apiGet<T>(path: string, params?: Record<string, string>, opts?: { signal?: AbortSignal; timeoutMs?: number; quietStatuses?: number[]; priority?: 'low' | 'interactive'; lane?: FetchLane; onDispatch?: () => void; headers?: Record<string, string> }): Promise<T> {
+export function apiGet<T>(path: string, params?: Record<string, string>, opts?: { signal?: AbortSignal; timeoutMs?: number; quietStatuses?: number[]; priority?: 'low' | 'interactive'; lane?: FetchLane; atOnce?: boolean; onDispatch?: () => void; headers?: Record<string, string> }): Promise<T> {
   const url = params ? `${path}?${new URLSearchParams(params)}` : path;
   return request<T>('GET', url, undefined, opts);
 }

@@ -333,8 +333,9 @@ export async function fetchSessionHistory(
      *  render freeze to a ~100KB tail. */
     tail?: number;
     turns?: number;
-    /** The person is waiting on this read (the first screen of the chat they opened): it takes
-     *  the connection kept for such a read (api/client.ts INTERACTIVE_RESERVED). */
+    /** The person is waiting on this read (the first screen of the chat they opened, or its full
+     *  read): it takes the connection kept for such a read (api/client.ts INTERACTIVE_RESERVED), a
+     *  full read only on loan (FetchLane.borrows). */
     interactive?: boolean;
     /** The raw view's read: assistant rows also carry `rawText`, the reply as the session wrote it
      *  (the server leaves it off every other read). */
@@ -412,7 +413,7 @@ async function fetchSessionHistoryOnce(
   return inflightHistory.read(
     key,
     (signal, lane) => fetchSessionHistoryRaw(sessionId, params, opts?.source, opts?.tail, signal, lane),
-    { lane: { interactive: opts?.interactive === true }, signal: opts?.signal },
+    { lane: { interactive: opts?.interactive === true, ...(opts?.source ? {} : { borrows: true }) }, signal: opts?.signal },
   );
 }
 
@@ -457,7 +458,7 @@ async function fetchSessionHistoryRaw(
     initialUserText?: string;
     total?: number;
   }>(
-    `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, ...(lane ? { lane } : {}) },
+    `/api/sessions/${sessionId}/history`, params, { signal, timeoutMs, atOnce: true, ...(lane ? { lane } : {}) },
   );
   if (res.historyUnavailable) {
     throw new Error(`HISTORY_UNAVAILABLE:${res.historyUnavailable}`);

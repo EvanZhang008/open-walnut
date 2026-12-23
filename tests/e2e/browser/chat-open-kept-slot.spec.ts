@@ -16,6 +16,9 @@
  * no read of this chat may still wait in the client's queue, except the ones named in MAY_WAIT,
  * each with the reason it is not part of the first screen. A new read of the open lands here red
  * until it takes the kept slot or earns a line there.
+ *
+ * The full read, sent once the first screen answered, is what makes the chat current: it borrows the
+ * kept slot (FetchLane.borrows), so it goes out too while the slow reads still hang.
  */
 import { expect, test } from '@playwright/test'
 import { never } from '../../helpers/wall-clock-cures'
@@ -29,7 +32,7 @@ const TASK = 'pw-task-history-turns'
 /** Reads of this chat that may wait for a shared connection: none draws the first screen (its
  *  rows, the header, the composer and its note band). Measured 2026-11-17 on this fixture. */
 const MAY_WAIT: Array<[RegExp, string]> = [
-  [/^GET \/api\/sessions\/[^/?]+\/history\?(?!.*source=streams)/, 'the full read: it replaces rows the first screen already drew'],
+  [/^GET \/api\/sessions\/[^/?]+\/history\?(?!.*source=streams)/, 'the full read: it may stand behind the record for a moment, and must go out all the same (below)'],
   [/^GET \/api\/sessions\/[^/?]+\/permission-decisions$/, 'the answer lines under past tool prompts: notes on rows already drawn'],
   [/^GET \/api\/usage\/sessions\//, 'the cost and budget figures of the usage dialog and pill'],
   [/^GET \/api\/sessions\/[^/?]+\/supervision$/, 'the supervision bar, shown only for a supervised session'],
@@ -47,9 +50,11 @@ test('a chat opened while every shared connection is busy reads its first screen
   // The held reads never answer: a first-screen read that waited behind them would never show.
   await page.route('**/api/held-read/**', () => never())
   let firstScreenAt = 0
+  let fullReads = 0
   await page.route(`**/api/sessions/${SID}/history**`, async (route) => {
     const streams = new URL(route.request().url()).searchParams.get('source') === 'streams'
     if (streams && !firstScreenAt) firstScreenAt = Date.now()
+    if (!streams) fullReads++
     const messages = [
       { role: 'user', text: 'Which build broke the tests?', timestamp: '2026-11-16T08:00:00Z', msgId: 'ks-u-0' },
       { role: 'assistant', text: 'The kept slot answer is here.', timestamp: '2026-11-16T08:00:05Z', msgId: 'ks-a-0' },
@@ -69,6 +74,7 @@ test('a chat opened while every shared connection is busy reads its first screen
   expect(stats.queued, 'reads wait behind them').toBeGreaterThan(0)
   // Only the read the open makes counts (the Home page may have read this chat before).
   firstScreenAt = 0
+  fullReads = 0
   const openedAt = Date.now()
   await openBeside(page, `task:${TASK}`)
   await expect(page.getByTestId('org-side').getByText('The kept slot answer is here.').first()).toBeVisible({ timeout: 10_000 })
@@ -78,4 +84,5 @@ test('a chat opened while every shared connection is busy reads its first screen
   const waiting = await page.evaluate(`(async () => (await window.__walnutPageModules['/src/api/client.ts']()).queuedFetchLabels())()`) as string[]
   const firstScreenWaiting = waiting.filter((label) => label.includes(SID) && !MAY_WAIT.some(([pattern]) => pattern.test(label)))
   expect(firstScreenWaiting, `reads of this chat waiting in the shared queue as its rows show (all of this chat's: ${JSON.stringify(waiting.filter((l) => l.includes(SID)))})`).toEqual([])
+  await expect.poll(() => fullReads, { message: 'the full read went out while the slow reads hang', timeout: 10_000 }).toBeGreaterThan(0)
 })

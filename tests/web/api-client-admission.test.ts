@@ -760,6 +760,76 @@ describe('fetch admission control', () => {
       await Promise.all([...hold, busy, record, screen]);
     });
 
+    // An open's full read has the reserved slot on loan (FetchLane.borrows): it can take seconds, and
+    // nothing the person waits on may be slower for it.
+    describe('on loan to an open\'s full read', () => {
+      // A cut read rejects, as a real fetch does.
+      beforeEach(() => {
+        fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+          const one = { resolve, url: String(input) };
+          const cut = () => { pending.splice(pending.indexOf(one), 1); reject(new DOMException('The operation was aborted.', 'AbortError')); };
+          if (init?.signal?.aborted) { reject(new DOMException('The operation was aborted.', 'AbortError')); return; }
+          pending.push(one);
+          init?.signal?.addEventListener('abort', cut, { once: true });
+        }));
+      });
+      const lend = async () => {
+        const hold = Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/slow${i}`).catch(() => {}));
+        const full = vi.fn();
+        const read = apiGet('/api/chat/full', undefined, { lane: { interactive: true, borrows: true } }).then(full);
+        await tick();
+        expect(urls().at(-1)).toBe('/api/chat/full');
+        expect(getFetchQueueStats()).toEqual({ inFlight: SHARED_FETCH_SLOTS + 1, queued: 0 });
+        return { hold, full, read };
+      };
+      const finish = async (...reads: Array<Promise<unknown>>) => {
+        let done = false;
+        void Promise.all(reads).then(() => { done = true; });
+        for (let i = 0; i < 20 && !done; i++) { for (const p of pending.splice(0)) p.resolve(jsonResponse({})); await tick(); }
+        expect(done, 'every read answered its caller').toBe(true);
+        expect(getFetchQueueStats()).toEqual({ inFlight: 0, queued: 0 });
+      };
+
+      it.each([
+        ['a first screen', { interactive: true }],
+        ["a chat's record", { interactive: true, yields: true }],
+      ])('%s takes it back at once; the full read asks again when it is free, and still answers', async (_who, lane) => {
+        const { hold, full, read } = await lend();
+        const owner = apiGet('/api/chat/owner', undefined, { lane }).catch(() => {});
+        await tick();
+        expect(urls().at(-1)).toBe('/api/chat/owner');
+        expect(getFetchQueueStats()).toEqual({ inFlight: SHARED_FETCH_SLOTS + 1, queued: 1 });
+        release('/api/chat/owner');
+        await owner;
+        await tick();
+        expect(urls().filter((u) => u === '/api/chat/full')).toHaveLength(2);
+        expect(full).not.toHaveBeenCalled();
+        await finish(...hold, read);
+        expect(full).toHaveBeenCalledTimes(1);
+      });
+
+      it('a send gets the first shared slot that frees, as with no loan', async () => {
+        const { hold, read } = await lend();
+        const normal = apiGet('/api/normal').catch(() => {});
+        const send = apiPost('/api/chat/send', { text: 'hi' }).catch(() => {});
+        await tick();
+        release('/api/slow0');
+        await tick();
+        expect(urls().at(-1)).toBe('/api/chat/send');
+        await finish(...hold, normal, send, read);
+      });
+
+      it('a full read that finds a shared slot free leaves the reserved one alone', async () => {
+        const full = apiGet('/api/chat/full', undefined, { lane: { interactive: true, borrows: true } }).catch(() => {});
+        const hold = Array.from({ length: SHARED_FETCH_SLOTS - 1 }, (_, i) => apiGet(`/api/slow${i}`).catch(() => {}));
+        const screen = interactive('/api/chat/first-screen').catch(() => {});
+        await tick();
+        expect(getFetchQueueStats()).toEqual({ inFlight: SHARED_FETCH_SLOTS + 1, queued: 0 });
+        expect(urls().filter((u) => u === '/api/chat/full')).toHaveLength(1);
+        await finish(full, ...hold, screen);
+      });
+    });
+
     it('aborting a queued interactive GET removes it and leaks no slot', async () => {
       const hold = Array.from({ length: SHARED_FETCH_SLOTS }, (_, i) => apiGet(`/api/hold${i}`).catch(() => {}));
       const first = interactive('/api/chat/a').catch(() => {});

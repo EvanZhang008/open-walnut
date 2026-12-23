@@ -599,6 +599,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // Each full read speaks for the open waiting when it is SENT (a read held until Home shows goes
     // later, for the open of that moment): never a later reopen or another surface's open.
     const recorders: OpenCurrentRecorder[] = [];
+    // It goes in this task (api/client.ts atOnce) and takes the kept connection when the others are
+    // busy (`interactive`): the open is current only once it is drawn. Both of its reads send it so.
     const sentFor = () => { const r = sessionOpenCurrentRecorder(sessionId); recorders.push(r); paid(); return r; };
     const dropRecorders = () => { for (const r of recorders) r.drop(); };
     stage('historyEffect');
@@ -650,7 +652,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const endP2 = perf.start(`session:full:${sid}`);
       // The cache stays on screen while the host is still sending (fetchJoiningLoad).
       // Named by their answer's tag, the kept rows come back as `unchanged` when nothing moved (history-answer-tag.ts).
-      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, have: tagOfRows(cached) },
+      fetchJoiningLoad(sessionId, { tail: refreshTail(cached.messages.length), signal: controller.signal, have: tagOfRows(cached), interactive: true },
         (from) => { if (!cancelled) setLoadingFrom(from); }, () => cancelled)
         .then((answer) => {
           if (cancelled) return;
@@ -810,7 +812,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           const current = sentFor();
           // copyOk: this open shows a loading answer's rows (below) when they beat Phase 1's, so a copy the
           // server holds comes at once; a Phase 1 that filled the window gains nothing from one.
-          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, have: '', copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
+          fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, have: '', interactive: true, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
             if (dropped()) return;
             setLoadingFrom(from);
             if (beatsScreen(partial.messages)) {

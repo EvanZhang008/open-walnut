@@ -1,0 +1,114 @@
+/**
+ * An open's full read leaves the page in the moment the open sends it, whatever else the page does.
+ * The chat is current only once that read is drawn, so any wait here is a wait of the person's.
+ *
+ * Two waits stood between "sent" (sessionOpenCurrentRecorder, the log row's sentMs) and the fetch
+ * (fetchStartMs), both in web/src/api/client.ts:
+ *  - even a free connection was handed over in a microtask: a read asked for in the click's commit
+ *    left only after everything that click drew was drawn;
+ *  - with the shared connections busy (the open's own small reads are enough) the full read queued
+ *    behind them, while the connection kept for what the person waits on stood idle.
+ * So the rule is held for every way the hook sends that read, through the real hook, the real read
+ * path and the real connection gate: the fetch is made before one microtask runs, with the shared
+ * connections free and with every one of them held by a read that never answers.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { parseHTML } from 'linkedom'
+import { createElement } from '../../web/node_modules/react/index.js'
+import { createRoot } from '../../web/node_modules/react-dom/client.js'
+import { flushSync } from '../../web/node_modules/react-dom/index.js'
+
+type Row = { role: string; text: string; msgId: string }
+const fake = vi.hoisted(() => ({
+  memory: null as null | Record<string, unknown>,
+  idb: null as null | Record<string, unknown>,
+  /** The open said "sent", and no microtask has run since. */
+  sending: false,
+  sent: 0,
+}))
+vi.mock('@/cache/session-cache', () => ({ trackSession: () => {}, getHistoryCache: () => fake.memory ?? undefined, setHistoryCache: () => {} }))
+vi.mock('@/cache/history-idb', () => ({ idbGetHistory: () => Promise.resolve(fake.idb) }))
+// A socket that never says anything: every listener is taken, none is called.
+vi.mock('@/api/ws', () => ({ wsClient: new Proxy({}, { get: () => () => () => {} }) }))
+vi.mock('@/utils/session-open-latency', () => ({
+  hasReadableOpenRows: (rows: unknown[]) => rows.length > 0,
+  rowsChange: () => ({}),
+  noteSessionOpenSource: () => {},
+  noteSessionReadHeld: () => () => {},
+  sessionOpenCurrentRecorder: () => {
+    fake.sent++
+    fake.sending = true
+    queueMicrotask(() => { fake.sending = false })
+    return Object.assign(() => {}, { drop: () => {} })
+  },
+  sessionOpenStageRecorder: () => () => {},
+}))
+
+const { useSessionHistory } = await import('../../web/src/hooks/useSessionHistory')
+const { apiGet, getFetchQueueStats, SHARED_FETCH_SLOTS } = await import('../../web/src/api/client')
+
+const rows: Row[] = [{ role: 'user', text: 'Ship the fix', msgId: 'm-1' }, { role: 'assistant', text: 'Shipped.', msgId: 'm-2' }]
+const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+const isFullRead = (url: string) => url.includes('/history?') && url.includes('loadingOk=1') && !url.includes('source=')
+
+let fullReads: Array<'at once' | 'later'> = []
+let held: Array<(r: Response) => void> = []
+let root: ReturnType<typeof createRoot> | undefined
+let session = 0
+
+beforeAll(() => {
+  const dom = parseHTML('<html><body></body></html>')
+  Object.assign(globalThis, { window: dom.window, document: dom.document })
+})
+beforeEach(() => {
+  Object.assign(fake, { memory: null, idb: null, sending: false, sent: 0 })
+  fullReads = []
+  held = []
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url.startsWith('/api/held/')) return new Promise<Response>((resolve) => { held.push(resolve) })
+    if (isFullRead(url)) fullReads.push(fake.sending ? 'at once' : 'later')
+    return Promise.resolve(answer({ messages: rows, total: rows.length, ...(isFullRead(url) ? { cursor: rows.length } : {}) }))
+  }))
+  root = createRoot(document.createElement('div'))
+})
+afterEach(async () => {
+  flushSync(() => root?.unmount())
+  // Each answer lets a waiting one out, which is held in its turn.
+  await vi.waitFor(() => {
+    for (const resolve of held.splice(0)) resolve(answer({}))
+    expect(getFetchQueueStats()).toEqual({ inFlight: 0, queued: 0 })
+  })
+  vi.unstubAllGlobals()
+})
+
+function Chat({ id }: { id: string }) {
+  useSessionHistory(id, 0, true)
+  return null
+}
+/** The click's own task: the render, its commit and its effects, with no microtask in between. */
+const openChat = () => { flushSync(() => { root!.render(createElement(Chat, { id: `s-at-once-${++session}` })) }) }
+
+const WAYS: Array<[string, () => void]> = [
+  ['a chat held in memory', () => { fake.memory = { messages: rows, msgCount: 2, baseOffset: 0 } }],
+  ['a chat stored in IndexedDB', () => { fake.idb = { messages: rows, msgCount: 2, baseOffset: 0 } }],
+  ['a chat the page never read, after its first screen', () => {}],
+]
+
+describe.each(WAYS)("an open's full read leaves in the moment it is sent: %s", (_way, given) => {
+  it.each([['free', 0], ['all held by reads that never answer', SHARED_FETCH_SLOTS]])('the shared connections %s', async (_state, busy) => {
+    given()
+    // Two more wait behind them, so a full read that joined the line would stand at its end.
+    if (busy) for (let i = 0; i < busy + 2; i++) void apiGet(`/api/held/${i}`).catch(() => {})
+    if (busy) expect(getFetchQueueStats()).toEqual({ inFlight: busy, queued: 2 })
+    openChat()
+    await vi.waitFor(() => expect(fake.sent, 'the open sent its full read').toBe(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(fullReads).toEqual(['at once'])
+  })
+})
+
+it("the click's own task makes the fetch: it does not wait for the rest of what the click draws", () => {
+  fake.memory = { messages: rows, msgCount: 2, baseOffset: 0 }
+  openChat()
+  expect(fullReads).toEqual(['at once'])
+})
