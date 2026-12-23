@@ -5,7 +5,14 @@
 # happens, leaves <run-dir>/out.tgz (out/summary.json, out/attachments/, out/run.mp4) and ends with
 # `FLEET_RESULT {json}`.
 #
-#   github-run.sh <run-dir> <sha> <unit|ui|build|run> [--video] [--stub] [--server FIXTURE] [-- ARGS...]
+#   github-run.sh <run-dir> <sha> <unit|ui|build|run> [--video] [--stub] [--server FIXTURE]
+#                 [--runner macos-26|macos-26-intel] [--no-intel] [-- ARGS...]
+#
+# The run goes to an Apple silicon runner (macos-26). When GitHub gives its job none (it fails the job
+# after 15 min: "The job was not acquired by Runner of type hosted"), it runs once more on an Intel
+# one (macos-26-intel), unless --no-intel or less than 30 min of its time is left; --runner
+# macos-26-intel asks for Intel at once. Both are standard runners, free on a public repo. The result
+# line names the runner it ran on: a speed budget missed on Intel is Intel's, not a regression.
 #
 # <sha> is a commit of GitHub's main: the workflow runs no other (a runner tests only what is public
 # already, and pushing a task's unlanded work to be tested is a public push, which is not this
@@ -17,7 +24,8 @@
 # Knobs for the tests: GH (the gh command), IOS_FLEET_GITHUB_REPO (owner/name), IOS_FLEET_GH_POLL_SECS
 # (between looks at the run, 30), IOS_FLEET_GH_FIND_SECS (how long to look for the dispatched run,
 # 300, looking every IOS_FLEET_GH_FIND_POLL_SECS, 3), IOS_FLEET_GH_MAX_SECS (how long to follow
-# it, 6600: under host_exec's 2 hours for a job).
+# it, 6600: under host_exec's 2 hours for a job, both runs together), IOS_FLEET_GH_RUNNER (the first
+# runner), IOS_FLEET_GH_INTEL_AFTER (0: no Intel run after a run that got no runner).
 set -uo pipefail
 {
 
@@ -56,11 +64,16 @@ fi
 
 RUN_DIR=${1:?run dir}; SHA=${2:?sha}; MODE=${3:?mode}; shift 3
 VIDEO=false; STUB=false; SERVER=""
+# The workflow's runners: Apple silicon by default, Intel when GitHub has no Apple silicon runner.
+DEFAULT_RUNNER=macos-26; INTEL_RUNNER=macos-26-intel
+RUNNER=${IOS_FLEET_GH_RUNNER:-$DEFAULT_RUNNER}; INTEL_AFTER=${IOS_FLEET_GH_INTEL_AFTER:-1}
 while [ $# -gt 0 ]; do
   case $1 in
     --video) VIDEO=true ;;
     --stub) STUB=true ;;
     --server) SERVER=${2:-}; shift ;;
+    --runner) RUNNER=${2:-}; shift ;;
+    --no-intel) INTEL_AFTER=0 ;;
     --) shift; break ;;
     *) echo "github-run: unknown option $1" >&2; exit 64 ;;
   esac
@@ -75,15 +88,17 @@ NAME=$(printf '%s' "$RUN_DIR" | sed -nE 's|.*/tasks/([^/]+)/ios-fleet/([^/]+)/?$
 [ -n "$NAME" ] || NAME=$(basename "$RUN_DIR")
 NAME=$(printf '%s' "$NAME" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-100)
 OUT="$RUN_DIR/out"
-T0=$(date +%s); RUN_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+T0=$(date +%s); STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ); RUN_AT=$STARTED_AT
 RUN_ID=""; URL=""
+# The least time left that still takes an Intel run after one that got no runner.
+INTEL_MIN_SECS=1800
 
 say() { echo "github-run: $*" >&2; }
 # The result line the caller reads, as remote-run.sh writes it, with the run's address on GitHub.
 result() { # $1 = exit status, $2 = state word, $3 = the runner's own FLEET_RESULT JSON (or empty)
-  python3 - "$1" "$2" "${3:-}" "$RUN_DIR/out.tgz" "$URL" "$RUN_AT" "$(( $(date +%s) - T0 ))" <<'PY'
+  python3 - "$1" "$2" "${3:-}" "$RUN_DIR/out.tgz" "$URL" "$STARTED_AT" "$(( $(date +%s) - T0 ))" "$RUNNER" <<'PY'
 import json, os, sys, time
-status, state, inner, out, url, started, secs = sys.argv[1:8]
+status, state, inner, out, url, started, secs, runner = sys.argv[1:9]
 r = {}
 try:
     r = json.loads(inner) if inner else {}
@@ -93,7 +108,7 @@ keep = {k: r[k] for k in ("xcode", "runtime", "passed", "failed", "skipped", "xc
 line = {"exit": int(status), "state": state, "out": out, "bytes": os.path.getsize(out) if os.path.exists(out) else 0,
         "udid": r.get("udid", ""), "xcode": keep.pop("xcode", ""), "runtime": keep.pop("runtime", ""),
         "startedAt": started, "endedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "secs": int(secs),
-        "place": "", "where": "github", "url": url}
+        "place": "", "where": "github", "url": url, "runner": runner}
 line.update(keep)
 print("FLEET_RESULT " + json.dumps(line, separators=(",", ":")))
 PY
@@ -103,6 +118,7 @@ fail() { say "$2"; result "$1" "${3:-failed}"; exit "$1"; }
 case $MODE in unit|ui|build|run) ;; *) fail 64 "unknown mode $MODE (unit, ui, build, run)" ;; esac
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || fail 64 "the commit must be a whole sha of GitHub's main"
 [[ "$SERVER" =~ ^[a-z-]*$ ]] || fail 64 "--server takes a fixture name (lower-case letters and dashes)"
+case $RUNNER in "$DEFAULT_RUNNER"|"$INTEL_RUNNER") ;; *) fail 64 "--runner takes $DEFAULT_RUNNER or $INTEL_RUNNER" ;; esac
 [ -z "$SERVER" ] || [ "$MODE" = ui ] || fail 64 "--server pairs a ui run to a throwaway Walnut: use it with ui"
 command -v "$GH" >/dev/null 2>&1 || fail 69 "gh is not on this host; a GitHub run is dispatched from a host where gh is signed in" missing
 "$GH" auth status -h github.com >/dev/null 2>&1 || fail 69 "gh is not signed in to github.com on this host (gh auth login)" missing
@@ -135,51 +151,84 @@ NAP_PID=""
 nap() { sleep "$1" & NAP_PID=$!; wait "$NAP_PID"; }
 TITLE="iOS fleet run $NAME"
 trap cancel HUP INT TERM
-
 mkdir -p "$RUN_DIR"
-"$GH" workflow run "$WORKFLOW" -R "$REPO" --ref main -f sha="$SHA" -f mode="$MODE" -f args="$ARGS_JSON" \
-  -f video="$VIDEO" -f stub="$STUB" -f server="$SERVER" -f name="$NAME" >&2 \
-  || fail 1 "GitHub did not take the dispatch of $WORKFLOW (see gh's words above)"
-say "asked GitHub for a macOS runner: $WORKFLOW at main ${SHA:0:12}, $MODE${ARGS_JSON:+ $ARGS_JSON}"
 
-# The dispatch answers no run id: the run is found by its name (the workflow's run-name), which no
-# other run has (the task and this run's own folder), or while it waits for a runner by its time.
-while :; do
-  RUN_ID=$(find_run "$TITLE" "$RUN_AT")
-  [ -z "$RUN_ID" ] || break
-  # Not found in time: a run that shows up later is cancelled too, as nobody would read it.
-  [ $(( $(date +%s) - T0 )) -lt "$FIND_SECS" ] || { cancel_later; fail 1 "GitHub listed no run named \"$TITLE\" in $FIND_SECS s after the dispatch; a run of that name is cancelled if one shows up"; }
-  nap "$FIND_POLL"
-done
-URL="https://github.com/$REPO/actions/runs/$RUN_ID"
-say "run $URL"
+# One run on the runner $1: dispatch it, find it, follow it to its end. Sets RUN_ID, URL, CONCLUSION,
+# and NO_RUNNER=1 when GitHub never gave its job a runner (2026-12-23: Apple silicon runners had no
+# room; GitHub fails such a job after 15 min, "The job was not acquired by Runner of type hosted").
+attempt() {
+  local label=$1 a0 view
+  # URL stays the last run's until this one is found, so a failure before that still names a run.
+  a0=$(date +%s); RUN_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ); RUN_ID=""; NO_RUNNER=0
+  # The default runner is the workflow's own default: a workflow older than its runner input still
+  # takes the dispatch, so only another runner is named.
+  local runner_f=() older=""
+  [ "$label" = "$DEFAULT_RUNNER" ] || { runner_f=(-f runner="$label"); older="; main's $WORKFLOW may have no runner input yet"; }
+  "$GH" workflow run "$WORKFLOW" -R "$REPO" --ref main -f sha="$SHA" -f mode="$MODE" -f args="$ARGS_JSON" \
+    -f video="$VIDEO" -f stub="$STUB" -f server="$SERVER" -f name="$NAME" ${runner_f[@]+"${runner_f[@]}"} >&2 \
+    || fail 1 "GitHub did not take the dispatch of $WORKFLOW on $label (see gh's words above$older)"
+  say "asked GitHub for a macOS runner ($label): $WORKFLOW at main ${SHA:0:12}, $MODE${ARGS_JSON:+ $ARGS_JSON}"
 
-# Follow it: one line each time its state or its current step changes, never the same twice. The
-# fields are split on \x1f, never on tabs: bash folds a run of tabs, so an empty conclusion moved
-# the step into its place.
-SAID=""; st=""; co=""; sp=""
-while :; do
-  VIEW=$("$GH" run view "$RUN_ID" -R "$REPO" --json status,conclusion,jobs 2>/dev/null) || VIEW=""
-  NOW=$(printf '%s' "$VIEW" | python3 -c 'import json, sys
+  # The dispatch answers no run id: the run is found by its name (the workflow's run-name), which no
+  # other run has (the task and this run's own folder), or while it waits for a runner by its time.
+  while :; do
+    RUN_ID=$(find_run "$TITLE" "$RUN_AT")
+    [ -z "$RUN_ID" ] || break
+    # Not found in time: a run that shows up later is cancelled too, as nobody would read it.
+    [ $(( $(date +%s) - a0 )) -lt "$FIND_SECS" ] || { cancel_later; fail 1 "GitHub listed no run named \"$TITLE\" in $FIND_SECS s after the dispatch; a run of that name is cancelled if one shows up"; }
+    nap "$FIND_POLL"
+  done
+  URL="https://github.com/$REPO/actions/runs/$RUN_ID"
+  say "run $URL"
+
+  # Follow it: one line each time its state or its current step changes, never the same twice. The
+  # fields are split on \x1f, never on tabs: bash folds a run of tabs, so an empty conclusion moved
+  # the step into its place. The fourth: no job of the run ever started a step (it got no runner).
+  local said="" st="" co="" sp="" idle=""
+  while :; do
+    view=$("$GH" run view "$RUN_ID" -R "$REPO" --json status,conclusion,jobs 2>/dev/null) || view=""
+    local now
+    now=$(printf '%s' "$view" | python3 -c 'import json, sys
 try: d = json.load(sys.stdin)
 except ValueError: sys.exit(0)
 step = ""
-for j in d.get("jobs") or []:
+jobs = d.get("jobs") or []
+for j in jobs:
     for s in j.get("steps") or []:
         if s.get("status") == "in_progress": step = s.get("name", "")
-print("\x1f".join(x.replace("\x1f", " ").replace("\n", " ") for x in (d.get("status", ""), d.get("conclusion") or "", step)))')
-  if [ -n "$NOW" ]; then
-    IFS=$'\x1f' read -r st co sp <<< "$NOW"
-    if [ "$NOW" != "$SAID" ]; then say "$st${co:+ ($co)}${sp:+: $sp}"; SAID=$NOW; fi
-  fi
-  [ "$st" != completed ] || break
-  if [ $(( $(date +%s) - T0 )) -ge "$MAX_SECS" ]; then
-    # Not cancelled: the run goes on, and its results stay on GitHub for 3 days.
-    fail 1 "the run had not finished after $(( MAX_SECS / 60 )) min; it goes on at $URL, and its artifact ios-fleet-out stays there 3 days: gh run download $RUN_ID -R $REPO -n ios-fleet-out"
-  fi
-  nap "$POLL"
-done
-CONCLUSION=$co
+idle = "1" if jobs and not any(j.get("steps") for j in jobs) else ""
+print("\x1f".join(x.replace("\x1f", " ").replace("\n", " ") for x in (d.get("status", ""), d.get("conclusion") or "", step, idle)))')
+    if [ -n "$now" ]; then
+      IFS=$'\x1f' read -r st co sp idle <<< "$now"
+      local shown="$st${co:+ ($co)}${sp:+: $sp}"
+      if [ "$shown" != "$said" ]; then say "$shown"; said=$shown; fi
+    fi
+    [ "$st" != completed ] || break
+    if [ $(( $(date +%s) - T0 )) -ge "$MAX_SECS" ]; then
+      # Not cancelled: the run goes on, and its results stay on GitHub for 3 days.
+      fail 1 "the run had not finished after $(( MAX_SECS / 60 )) min; it goes on at $URL, and its artifact ios-fleet-out stays there 3 days: gh run download $RUN_ID -R $REPO -n ios-fleet-out"
+    fi
+    nap "$POLL"
+  done
+  CONCLUSION=$co
+  # A failed run whose job never ran a step. A job GitHub refused for another reason (a workflow
+  # error, a billing hold) reads the same, and costs one more dispatch that fails the same way.
+  [ "$co" != failure ] || [ "$idle" != 1 ] || NO_RUNNER=1
+}
+
+attempt "$RUNNER"
+# No Apple silicon runner: once on Intel, a standard runner too (free on a public repo), with a name
+# of its own so it is never taken for the first run; only with time left for it to finish.
+if [ "$NO_RUNNER" = 1 ] && [ "$RUNNER" = "$DEFAULT_RUNNER" ] && [ "$INTEL_AFTER" != 0 ]; then
+  left=$(( MAX_SECS - ($(date +%s) - T0) ))
+  [ "$left" -ge "$INTEL_MIN_SECS" ] \
+    || fail 1 "GitHub gave $URL no $RUNNER runner (its job never started), and $(( left / 60 )) min are left: too few for a run on $INTEL_RUNNER"
+  say "GitHub gave $URL no $RUNNER runner (its job never started); running it on $INTEL_RUNNER instead"
+  RUNNER=$INTEL_RUNNER
+  NAME="$(printf '%s' "$NAME" | cut -c1-94)-intel"; TITLE="iOS fleet run $NAME"
+  attempt "$RUNNER"
+fi
+[ "$NO_RUNNER" = 0 ] || fail 1 "GitHub gave the run no $RUNNER runner: its job never started ($URL)"
 
 # The results: the workflow's one artifact, screened before it was uploaded (ios-fleet.yml).
 rm -rf "$RUN_DIR/art"; mkdir -p "$RUN_DIR/art"

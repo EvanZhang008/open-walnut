@@ -35,8 +35,8 @@ interface Gh {
   neverListed?: boolean
   /** It shows it by the workflow's bare name (waiting for a runner), beside an old run that has it too. */
   queuedBare?: boolean
-  /** What each `gh run view` answers in turn (the last one repeats). */
-  views?: { status: string; conclusion?: string; step?: string }[]
+  /** What each `gh run view` answers in turn (the last one repeats); idle: its job never started a step (no runner). */
+  views?: { status: string; conclusion?: string; step?: string; idle?: boolean }[]
   /** The run left no artifact. */
   noArtifact?: boolean
   /** The artifact's result.json (null: none). */
@@ -60,13 +60,14 @@ if (a[0] === 'auth') process.exit(sc.signedOut ? 1 : 0)
 if (a[0] === 'workflow' && a[1] === 'run') {
   if (sc.dispatchFails) { process.stderr.write('HTTP 422: Workflow does not have workflow_dispatch trigger\\n'); process.exit(1) }
   const f = a.find((x) => x.startsWith('name='))
-  fs.writeFileSync(path.join(dir, 'dispatched-name'), f ? f.slice(5) : '')
+  fs.appendFileSync(path.join(dir, 'dispatched-names'), (f ? f.slice(5) : '') + '\\n')
   process.stderr.write('Created workflow_dispatch event for ios-fleet.yml at main\\n'); process.exit(0)
 }
 if (a[0] === 'run' && a[1] === 'list') {
   const n = turn('list')
-  const name = fs.existsSync(path.join(dir, 'dispatched-name')) ? fs.readFileSync(path.join(dir, 'dispatched-name'), 'utf8') : ''
-  const ours = !sc.neverListed && n >= (sc.listAfter || 0) ? [{ databaseId: 7, displayTitle: 'iOS fleet run ' + name }] : []
+  // Every run dispatched so far stays listed, newest first, as GitHub lists them.
+  const names = fs.existsSync(path.join(dir, 'dispatched-names')) ? fs.readFileSync(path.join(dir, 'dispatched-names'), 'utf8').split('\\n').filter(Boolean).reverse() : []
+  const ours = !sc.neverListed && n >= (sc.listAfter || 0) ? names.map((name) => ({ databaseId: name.endsWith('-intel') ? 9 : 7, displayTitle: 'iOS fleet run ' + name })) : []
   if (sc.queuedBare) out([{ databaseId: 5, displayTitle: 'iOS fleet run', createdAt: '2020-01-01T00:00:00Z' },
     { databaseId: 8, displayTitle: 'iOS fleet run', createdAt: '2099-01-01T00:00:00Z' }])
   out([{ databaseId: 6, displayTitle: 'iOS fleet run another-task-run' }, ...ours])
@@ -74,7 +75,10 @@ if (a[0] === 'run' && a[1] === 'list') {
 if (a[0] === 'run' && a[1] === 'view') {
   const seq = sc.views || [{ status: 'queued' }, { status: 'in_progress', step: 'Run' }, { status: 'in_progress', step: 'Run' }, { status: 'completed', conclusion: 'success' }]
   const v = seq[Math.min(turn('view'), seq.length - 1)]
-  out({ status: v.status, conclusion: v.conclusion || '', jobs: [{ steps: [{ name: 'Set up job', status: 'completed' }, ...(v.step ? [{ name: v.step, status: 'in_progress' }] : [])] }] })
+  // A job that got no runner, as GitHub answered for run 51386762849: the run failed, its job was cancelled, no step.
+  const job = v.idle ? { status: 'completed', conclusion: 'cancelled', steps: [] }
+    : { status: v.status, conclusion: v.conclusion || '', steps: [{ name: 'Set up job', status: 'completed' }, ...(v.step ? [{ name: v.step, status: 'in_progress' }] : [])] }
+  out({ status: v.status, conclusion: v.conclusion || '', jobs: [job] })
 }
 if (a[0] === 'run' && a[1] === 'download') {
   if (sc.noArtifact) { process.stderr.write('no artifact matches any of the names or patterns provided\\n'); process.exit(1) }
@@ -187,9 +191,86 @@ describe('github-run.sh', () => {
     expect(refused.stderr).toContain('GitHub did not take the dispatch of ios-fleet.yml')
   })
 
+  it('a run GitHub gives no Apple silicon runner runs once more on Intel, under a name of its own', () => {
+    // 2026-12-23: "The job was not acquired by Runner of type hosted"; GitHub fails the job after 15 min, no step run.
+    const r = ghRun([SHA, 'unit'], fakeGh({ views: [{ status: 'queued' }, { status: 'completed', conclusion: 'failure', idle: true },
+      { status: 'queued' }, { status: 'in_progress', step: 'Run' }, { status: 'completed', conclusion: 'success' }] }))
+    expect(r.status, r.stderr).toBe(0)
+    const dispatches = r.calls.filter((c) => c[0] === 'workflow')
+    expect(dispatches).toHaveLength(2)
+    // The first names no runner, so a workflow older than the runner input still takes it.
+    expect(dispatches[0]!.some((x) => x.startsWith('runner='))).toBe(false)
+    expect(dispatches[1]).toContain('runner=macos-26-intel')
+    expect(dispatches[1]).toContain('name=task-1-20261207T170000Z-123-intel')
+    expect(r.stderr).toContain('GitHub gave https://github.com/o/r/actions/runs/7 no macos-26 runner (its job never started); running it on macos-26-intel instead')
+    expect(r.calls.filter((c) => c[1] === 'download')).toEqual([['run', 'download', '9', '-R', 'o/r', '-n', 'ios-fleet-out', '-D', path.join(runDir, 'art')]])
+    expect(r.result).toMatchObject({ exit: 0, state: 'passed', url: 'https://github.com/o/r/actions/runs/9', runner: 'macos-26-intel' })
+    expect(r.calls.some((c) => c[1] === 'cancel')).toBe(false)
+  })
+
+  it('asks for Intel at once with --runner, and with --no-intel a run that got no runner fails saying so', () => {
+    const intel = ghRun([SHA, 'ui', '--runner', 'macos-26-intel'], fakeGh())
+    expect(intel.status, intel.stderr).toBe(0)
+    expect(intel.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
+    expect(intel.calls.find((c) => c[0] === 'workflow')).toContain('runner=macos-26-intel')
+    expect(intel.result).toMatchObject({ runner: 'macos-26-intel', where: 'github' })
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === 'dispatched-names') fs.rmSync(path.join(dir, f))
+    const none = ghRun([SHA, 'unit', '--no-intel'], fakeGh({ views: [{ status: 'completed', conclusion: 'failure', idle: true }] }))
+    expect(none.status).toBe(1)
+    expect(none.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
+    expect(none.stderr).toContain('GitHub gave the run no macos-26 runner: its job never started (https://github.com/o/r/actions/runs/7)')
+    expect(none.result).toMatchObject({ exit: 1, runner: 'macos-26' })
+    // A run that started and failed is the tests' failure: no second run.
+    for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === 'dispatched-names') fs.rmSync(path.join(dir, f))
+    const failed = ghRun([SHA, 'unit'], fakeGh({ views: [{ status: 'completed', conclusion: 'failure' }], result: { exit: 65, state: 'failed' } }))
+    expect(failed.status).toBe(65)
+    expect(failed.calls.filter((c) => c[0] === 'workflow')).toHaveLength(1)
+  })
+
+  it('runs on Intel once at most: never after an Intel run, a cancelled run, IOS_FLEET_GH_INTEL_AFTER=0 or with too little time left', () => {
+    const idle = { views: [{ status: 'completed', conclusion: 'failure', idle: true }] }
+    const reset = () => { for (const f of fs.readdirSync(dir)) if (f.startsWith('turn-') || f === 'gh-calls.jsonl' || f === 'dispatched-names') fs.rmSync(path.join(dir, f)) }
+    const dispatches = (r: { calls: string[][] }) => r.calls.filter((c) => c[0] === 'workflow')
+    // Intel asked for at once (by option or setting) and given no runner either: no third try.
+    for (const [args, env] of [[['--runner', 'macos-26-intel'], {}], [[], { IOS_FLEET_GH_RUNNER: 'macos-26-intel' }]] as const) {
+      const r = ghRun([SHA, 'unit', ...args], fakeGh(idle), env)
+      expect(r.status).toBe(1)
+      expect(dispatches(r)).toHaveLength(1)
+      expect(dispatches(r)[0]).toContain('runner=macos-26-intel')
+      expect(r.stderr).toContain('GitHub gave the run no macos-26-intel runner: its job never started (https://github.com/o/r/actions/runs/7)')
+      reset()
+    }
+    const off = ghRun([SHA, 'unit'], fakeGh(idle), { IOS_FLEET_GH_INTEL_AFTER: '0' })
+    expect(off.status).toBe(1)
+    expect(dispatches(off)).toHaveLength(1)
+    reset()
+    // A run someone cancelled before it got a runner is not a run GitHub had no runner for.
+    const cancelled = ghRun([SHA, 'unit'], fakeGh({ views: [{ status: 'completed', conclusion: 'cancelled', idle: true }], result: null }))
+    expect(cancelled.status).toBe(1)
+    expect(dispatches(cancelled)).toHaveLength(1)
+    reset()
+    // Under 30 min left of IOS_FLEET_GH_MAX_SECS: no Intel run nobody would follow to its end.
+    const late = ghRun([SHA, 'unit'], fakeGh(idle), { IOS_FLEET_GH_MAX_SECS: '1700' })
+    expect(late.status).toBe(1)
+    expect(dispatches(late)).toHaveLength(1)
+    expect(late.stderr).toContain('too few for a run on macos-26-intel')
+    expect(late.result).toMatchObject({ exit: 1, url: 'https://github.com/o/r/actions/runs/7', runner: 'macos-26' })
+  })
+
+  it('an Intel dispatch main refuses still names the first run, and says the workflow may lack the input', () => {
+    // As GitHub answers a dispatch with an input the workflow does not have (HTTP 422).
+    const gh = fakeGh({ views: [{ status: 'completed', conclusion: 'failure', idle: true }] })
+    const real = fs.readFileSync(gh, 'utf8')
+    fs.writeFileSync(gh, real.replace("if (sc.dispatchFails)", "if (sc.dispatchFails || a.includes('runner=macos-26-intel'))"))
+    const r = ghRun([SHA, 'unit'], gh)
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain("GitHub did not take the dispatch of ios-fleet.yml on macos-26-intel (see gh's words above; main's ios-fleet.yml may have no runner input yet)")
+    expect(r.result).toMatchObject({ url: 'https://github.com/o/r/actions/runs/7', runner: 'macos-26-intel' })
+  })
+
   it('refuses a wrong option, and says so when gh is missing or not signed in', () => {
     const gh = fakeGh()
-    for (const args of [[SHA, 'all'], ['abc123', 'unit'], [SHA, 'unit', '--server', 'drawing'], [SHA, 'ui', '--server', 'Drawing!'], [SHA, 'ui', '--nope']]) {
+    for (const args of [[SHA, 'all'], ['abc123', 'unit'], [SHA, 'unit', '--server', 'drawing'], [SHA, 'ui', '--server', 'Drawing!'], [SHA, 'ui', '--nope'], [SHA, 'unit', '--runner', 'ubuntu-latest']]) {
       const r = ghRun(args, gh)
       expect(r.status, args.join(' ')).toBe(64)
     }
@@ -227,6 +308,14 @@ describe('github-run.sh', () => {
     expect(r.calls.filter((c) => c[1] === 'cancel')).toEqual([['run', 'cancel', '7', '-R', 'o/r']])
   })
 
+  it('a stop during the Intel run cancels that run, never the first', async () => {
+    const r = await stopWhen(fakeGh({ views: [{ status: 'completed', conclusion: 'failure', idle: true }, { status: 'in_progress', step: 'Run' }] }),
+      'in_progress: Run', { IOS_FLEET_GH_POLL_SECS: '30' })
+    expect(r.code).toBe(143)
+    expect(r.err).toContain('stopped; cancelling the run 9 on GitHub')
+    expect(r.calls.filter((c) => c[1] === 'cancel')).toEqual([['run', 'cancel', '9', '-R', 'o/r']])
+  })
+
   it('a stop before the run was found still cancels it, found by its name', async () => {
     const r = await stopWhen(fakeGh({ listAfter: 2 }), 'asked GitHub for a macOS runner', { IOS_FLEET_GH_FIND_POLL_SECS: '0.5' })
     expect(r.code).toBe(143)
@@ -250,7 +339,10 @@ describe('ios-fleet.yml', () => {
     expect(Object.keys(wf.on)).toEqual(['workflow_dispatch'])
     expect(wf.permissions).toEqual({ contents: 'read' })
     expect(Object.keys(wf.jobs)).toHaveLength(1)
-    expect(job['runs-on']).toMatch(/^macos-/)
+    // A macOS runner: Apple silicon unless the dispatch names Intel (both standard, free on a public repo).
+    expect(job['runs-on']).toBe("${{ inputs.runner || 'macos-26' }}")
+    expect(wf.on.workflow_dispatch.inputs.runner).toMatchObject({ type: 'choice', options: ['macos-26', 'macos-26-intel'], default: 'macos-26' })
+    expect(script).toContain('DEFAULT_RUNNER=macos-26; INTEL_RUNNER=macos-26-intel')
     const dispatched = [...script.matchAll(/-f (\w+)=/g)].map((m) => m[1]).sort()
     expect(Object.keys(wf.on.workflow_dispatch.inputs).sort()).toEqual(dispatched)
     // github-run.sh finds its run by this name.

@@ -43,6 +43,13 @@ on:
       name:
         description: 'The run name github-run.sh finds the run by'
         required: true
+      # Intel only when GitHub has no Apple silicon runner for the run (2026-12-23: "The job was not
+      # acquired by Runner of type hosted"); both are standard runners, free on a public repo.
+      runner:
+        description: 'The macOS runner: macos-26 (Apple silicon) or macos-26-intel'
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
 
 permissions:
   contents: read
@@ -56,7 +63,7 @@ jobs:
     name: iOS fleet run (${{ inputs.mode }})
     # The workflow and the fleet's scripts come from the ref it was dispatched at: main only.
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 90
     # The inputs reach the steps only through the environment, never spliced into a script.
     env:
@@ -67,6 +74,7 @@ jobs:
       FLEET_STUB: ${{ inputs.stub }}
       FLEET_SERVER: ${{ inputs.server }}
       FLEET_NAME: ${{ inputs.name }}
+      FLEET_RUNNER: ${{ inputs.runner }}
       FLEET_PORT: '3458'
     steps:
       - name: The inputs
@@ -76,6 +84,8 @@ jobs:
           [[ "$FLEET_NAME" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || { echo "::error::name must be letters, digits, dot, dash or underscore"; exit 1; }
           [[ "$FLEET_SERVER" =~ ^[a-z-]*$ ]] || { echo "::error::server must be a fixture name"; exit 1; }
           [ -z "$FLEET_SERVER" ] || [ "$FLEET_MODE" = ui ] || { echo "::error::a server fixture pairs a ui run"; exit 1; }
+          case "$FLEET_RUNNER" in ''|macos-26|macos-26-intel) ;; *) echo "::error::runner must be macos-26 or macos-26-intel"; exit 1 ;; esac
+          echo "runner: ${FLEET_RUNNER:-macos-26} ($(uname -m))"
           python3 -c 'import json, os, sys
           a = json.loads(os.environ["FLEET_ARGS"] or "[]")
           sys.exit(0 if isinstance(a, list) and all(isinstance(x, str) for x in a) else "args must be a JSON array of strings")'
