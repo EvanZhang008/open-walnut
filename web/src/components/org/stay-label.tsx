@@ -305,7 +305,7 @@ const AT_PRESS: { style: CSSProperties; 'data-at-press': '' } = { style: { posit
 
 /** His Clear all of the list's greyed cards and boxes: the one key, wherever a stay offers it. */
 function ClearKey({ clear }: { clear: StayClear }) {
-  return <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-clear" aria-label={clearAllName(clear.n)} onClick={(e) => clear.run(e.currentTarget)}>{CLEAR_ALL_WORD}</button>;
+  return <button type="button" className="btn btn-sm thread-ack-stay-key is-clear" data-testid="thread-ack-stay-clear" aria-label={clearAllName(clear.n)} onClick={(e) => clear.run(e.currentTarget)}>{CLEAR_ALL_WORD}</button>;
 }
 
 /**

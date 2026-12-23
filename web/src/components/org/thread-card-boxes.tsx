@@ -66,6 +66,7 @@ import { HandedTo } from './thread-handed-to';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { CardBoxMenu } from './thread-card-box-menu';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
+import { BoxLine } from './thread-box-line';
 import { showInChat } from './thread-chat-jump';
 import { writeSeen, useSeenOnScreen } from './thread-seen-write';
 import { useThreadToast } from '@/components/sessions/ThreadPanelToast';
@@ -156,7 +157,7 @@ function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps,
   return <DecisionBox reply={useBoxReply(t, b, reply)} parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
 }
 
-function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask, reply: to, readsWith }: BoxProps & { /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
+function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask, reply: to, readsWith, fold }: BoxProps & { /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
   const ref = useRef<HTMLLIElement>(null);
   const reply = useBoxReply(t, b, to);
   const label = labelOf(b, t, useOpenerFrom(t.opener), cardTask);
@@ -196,6 +197,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
+      {fold}
       {below && <i ref={firstLine} className="org-thread-box-first" aria-hidden="true" />}
       {(label || (status && !below)) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
@@ -382,12 +384,17 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const s = conv && cardBoxStatus(conv, boxes, b, { earlier, below });
     return s ? <ConversationWord {...s} now={now} /> : null;
   };
+  // threads_keys_below: nothing in it waits for him (acknowledged, WIP, put aside), so it is one line till he opens it.
+  const quietOf = (b: Box, earlier: boolean): boolean => {
+    const s = below && !compact && !b.live && conv ? cardBoxStatus(conv, boxes, b, { earlier, below }) : null;
+    return !!s && s.status !== 'read' && s.status !== 'decide';
+  };
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} reply={reply} now={now} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
     <ThreadCompactBox key={b.key} status={conv?.of ? wordOf(fold.parts[0]!) : null} fold={fold} t={t} now={now} leave={leave} tasks={tasks} card={{ boxes, compact: !!compact, decides }} words={(x, text) => <RowWords t={t} text={text} source={sourceOfBox(x, t)} />} onShow={beside ? showHis : null} reply={reply} />
   ) : (
-    <CardBoxRow key={b.key} b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} />
+    <BoxLine key={b.key} b={b} t={t} now={now} quiet={quietOf(b, earlier)} status={wordOf(b, earlier)}>{(fold) => <CardBoxRow b={b} t={t} now={now} state={state} leave={leave} tasks={tasks} earlier={earlier} chatSid={chatSid} status={wordOf(b, earlier)} cardTask={t.owner?.task_id ?? node} reply={reply} readsWith={readsWith(b)} fold={fold} />}</BoxLine>
   ));
   // Compact: its newest answer in sight once per card, answer or page; a fade while more is below (thread-card-boxes-sight.ts).
   const newest = open[open.length - 1];

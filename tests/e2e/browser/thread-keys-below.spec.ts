@@ -145,8 +145,15 @@ async function decisionOpen(request: APIRequestContext, card: Locator, task: str
   for (const label of CHOICES) await expect(card.getByTestId('org-answer-option').filter({ hasText: label })).toBeEnabled()
 }
 
+/** Every message drawn as one line (nothing in it for him) opened whole. */
+async function openLines(card: Locator): Promise<void> {
+  const lines = card.getByTestId('org-thread-box-line')
+  for (let i = 0; i < 12 && (await lines.count()); i++) await lines.first().click()
+  await expect(lines).toHaveCount(0)
+}
+
 /** The Threads-only page at `width`, and card `id` drawn open on it: its group and its own row opened if folded. */
-async function openCard(page: Page, width: Width, id: string, on = true): Promise<Locator> {
+async function openCard(page: Page, width: Width, id: string, on = true, whole = true): Promise<Locator> {
   await page.setViewportSize({ width, height: 900 })
   await isolateUiPrefs(page)
   await pinPageFlags(page, on ? [...PAGE_ON, SWITCH] : PAGE_ON, on ? [] : [SWITCH])
@@ -165,6 +172,7 @@ async function openCard(page: Page, width: Width, id: string, on = true): Promis
   const show = card.getByTestId('org-thread-show')
   if (await show.count()) await show.first().click()
   await expect(card.getByTestId('org-thread-boxes')).toBeVisible()
+  if (on && whole) await openLines(card)
   // The card's top at the list's top: none of its long answer's end is in sight yet.
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   return card
@@ -186,6 +194,7 @@ async function showEarlier(card: Locator): Promise<void> {
   const more = card.getByTestId('org-thread-history')
   await expect(more, 'what he acknowledged is behind Load earlier').toBeVisible()
   if ((await more.getAttribute('aria-expanded')) === 'false') await more.click()
+  await openLines(card)
 }
 /** The list scrolled to a message: its middle, its start, or its end clear of the card's own last row (which its row stands on while more of it is below). */
 const bring = (box: Locator, to: 'start' | 'center' | 'end' = 'center') => box.evaluate((el, b) => {
@@ -449,7 +458,7 @@ for (const width of WIDTHS) {
 
   test(`${width}: "Acknowledge n replies" counts what he had on screen to its end, greys those, and leaves the decision open`, async ({ page, request }) => {
     const id = threadId(width, WALK)
-    const card = await openCard(page, width, id)
+    const card = await openCard(page, width, id, true, false)
     const all = await card.getByTestId('org-thread-entry-ack').count()
     expect(all, 'a short and a long answer to read').toBeGreaterThanOrEqual(2)
     for (const part of ['short', 'snoozed'] as const) await bring(boxOf(card, msg(width, WALK, part)))
@@ -463,10 +472,11 @@ for (const width of WIDTHS) {
     await expect(batch(card)).toHaveText(`Acknowledge ${all} replies`)
     await batch(card).click()
     for (const part of ['short', 'long'] as const) await expect(boxOf(card, msg(width, WALK, part)), `${part} greys in place`).toHaveAttribute('data-ack-stay-box', /.*/)
+    await openLines(card)
     await expect(decisionBox(card)).not.toHaveAttribute('data-ack-stay-box', /.*/)
     await expect.poll(async () => (await stored(request, lead.task, id)).messages.filter((m) => [msg(width, WALK, 'short'), msg(width, WALK, 'long')].includes(m.id) && m.readAt).length, { timeout: 30_000 }).toBe(2)
     await decisionOpen(request, card, lead.task, id)
-    await expect(card.getByTestId('org-thread-ack-all-off'), 'none is left').toHaveText('All acknowledged')
+    await expect(batch(card), 'none is left').toHaveCount(0)
     await bring(long)
     await expect.poll(() => greyedRowFaults(long), 'greyed by the card\'s key, from the middle of it').toEqual([])
     await bring(boxOf(card, msg(width, WALK, 'short')))
