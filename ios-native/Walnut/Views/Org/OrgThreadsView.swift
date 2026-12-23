@@ -1195,7 +1195,8 @@ struct OrgThreadsView: View {
         var bare = live
         bare.group = nil
         bare.stands = nil
-        bare.status5?.boxes = nil
+        // A press on one reply keeps the status the server gave the rest (`OrgThreadItems`).
+        if after.status5?.boxes == nil { bare.status5?.boxes = nil }
         let moved = placeOf(threads.map { $0.id == t.id ? after : $0 })(t.id) != placeOf(threads.map { $0.id == t.id ? bare : $0 })(t.id)
         return (after.closed != nil && live.closed == nil) || moved
     }
@@ -1613,9 +1614,9 @@ struct OrgThreadCard: View {
     /// A card whose body is its acknowledgement or the task that asks it keeps its words behind Earlier.
     private var boxes: OrgThreadBoxes.Boxes? {
         guard boxed else { return nil }
-        let decision = waitsOnHim, bodyless = known || t.askedIn != nil
-        return memo.boxes(.init(thread: t, shared: shared, now: now, decision: decision, bodyless: bodyless)) {
-            let b = OrgThreadBoxes.of(t, shared: shared, decision: decision, now: now, bodyless: bodyless)
+        let decision = waitsOnHim, bodyless = known || t.askedIn != nil, byReply = ServerClientSettings.shared.acksByReply
+        return memo.boxes(.init(thread: t, shared: shared, now: now, decision: decision, bodyless: bodyless, byReply: byReply)) {
+            let b = OrgThreadBoxes.of(t, shared: shared, decision: decision, now: now, bodyless: bodyless, byReply: byReply)
             return b.isEmpty ? nil : b
         }
     }
@@ -2367,7 +2368,7 @@ struct OrgThreadCard: View {
                     .disabled(busy)
                     .accessibilityIdentifier("org.thread.reopen")
             }
-        } else if cardAckDrawn, let cardAck = OrgThreadEntries.cardAck(entries, owes: owesHim) {
+        } else if cardAckDrawn, let cardAck {
             // Acknowledged already: the AI places it (server thread-known.ts), no second button; a card on
             // its way has Follow up alone. Several answers read at once ("Acknowledge all · N"), a held
             // question keeps the card open; a done thread's key is the quiet one (web OrgThreads.tsx); boxed, one plain key.
@@ -2385,7 +2386,14 @@ struct OrgThreadCard: View {
     private var cardAckDrawn: Bool {
         !closed && !known && !waitsOnHim && boxes?.hasAck != true
             && (OrgThreadTriage.showsAcknowledge(t) || (boxes != nil && t.group == "read"))
-            && OrgThreadEntries.cardAck(entries, owes: owesHim) != nil
+            && cardAck != nil
+    }
+
+    /// What it sends. A card drawn from the thread's list has each unread message's own key, so with none
+    /// left this one only closes the card.
+    private var cardAck: OrgThreadEntries.CardAck? {
+        if boxes?.byReply == true { return owesHim ? nil : .init(edit: .acknowledge, count: 1) }
+        return OrgThreadEntries.cardAck(entries, owes: owesHim)
     }
 
     /// The keys at the bottom: under the card's field, its key at the left and its tools at the right;

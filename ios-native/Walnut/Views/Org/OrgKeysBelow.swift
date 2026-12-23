@@ -44,6 +44,10 @@ enum OrgKeysBelow {
     /// with (web cardBoxStatus). `writing`: its answer is being written now. `served`: the server's
     /// word for it (`status5.boxes`), which wins over every rule here. Pure.
     static func status(_ b: OrgThreadBoxes.Box, earlier: Bool, closed: Bool, writing: Bool = false, served: [String: String]? = nil) -> Status {
+        // The one message it draws says its own; his that waits, and the node's "on it", are at work.
+        if !writing, let own = b.status ?? (b.named == nil ? nil : "acknowledged") {
+            return !earlier && b.stillWaits ? .wip : Status(rawValue: own) ?? .acknowledged
+        }
         if !writing, let s = served?[b.key].flatMap(Status.init(rawValue:)) { return s }
         if b.kind == .decision { return closed || earlier ? .acknowledged : .decide }
         if writing { return .wip }
@@ -117,7 +121,7 @@ enum OrgKeysBelow {
     /// the words are never taken for the decision's answer. Pure.
     static func replyRef(_ b: OrgThreadBoxes.Box, reads: Bool) -> OrgThreadBoxes.Ref {
         guard let r = OrgThreadBoxes.ref(b) else { return .init(re: "description", at: nil) }
-        return reads ? r : .init(re: r.re, at: nil)
+        return reads ? r : .init(re: r.re, at: nil, reply: r.reply, ack: r.ack)
     }
 
     // MARK: - The card's one field

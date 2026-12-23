@@ -14,9 +14,12 @@ extension OrgThreadBoxes {
     struct Ref: Equatable, Sendable {
         let re: String
         let at: String?
+        /// The one reply it draws: its name under `re`, and its own id (`OrgThreadItems`).
+        var reply: String? = nil
+        var ack: String? = nil
 
         /// What the box's own Acknowledge reads, when it draws one (nil: nothing is read).
-        var seen: OrgThreadAckSeen? { at.map { OrgThreadAckSeen(id: re, at: $0) } }
+        var seen: OrgThreadAckSeen? { at.map { OrgThreadAckSeen(id: ack ?? re, at: $0) } }
     }
 
     /// The card takes box fields at all: open, and not waiting on his decision (whose words there
@@ -31,9 +34,11 @@ extension OrgThreadBoxes {
     /// The box `b` names in a send, when it can name one the server reads (server boxRefOf: a
     /// message id `tm-` and 6 to 32 lowercase hex, `opener` or `description`). Pure.
     static func ref(_ b: Box) -> Ref? {
-        let re = b.ack?.id ?? b.messages.last?.id ?? b.key
+        // A decision is answered by its choices or the card's field: his words on it name no reply.
+        if b.named != nil, b.kind == .decision { return nil }
+        let re = b.named?.re ?? b.ack?.id ?? b.messages.last?.id ?? b.key
         guard re == "opener" || re == "description" || isMessageId(re) else { return nil }
-        return Ref(re: re, at: b.ack?.at)
+        return Ref(re: re, at: b.ack?.at, reply: b.named?.reply, ack: b.named == nil ? nil : b.ack?.id)
     }
 
     /// Server box-ref.ts BOX_MESSAGE_ID, `^tm-[a-f0-9]{6,32}$`. Pure.

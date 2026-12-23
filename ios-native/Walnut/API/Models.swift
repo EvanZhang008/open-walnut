@@ -44,16 +44,19 @@ struct ServerStatus: Codable, Equatable {
     /// The wire key is `serverCapabilities`: `capabilities` on /status is the v1 feature list.
     let serverCapabilities: [String]?
     let leader: LeaderPresence?
+    /// The v1 features this server offers, by name (`OrgThreadItems.capability`).
+    let features: [String]?
 
     private enum CodingKeys: String, CodingKey {
         case mode, cloud, version, serverTime, lastSyncAt, bridgeHosts, cloudChat
-        case role, placement, serverCapabilities, leader
+        case role, placement, serverCapabilities, leader, features = "capabilities"
     }
 
     init(mode: Mode, cloud: Bool, version: String, serverTime: String,
          lastSyncAt: String? = nil, bridgeHosts: [BridgeHost]? = nil,
          cloudChat: CloudChat? = nil, role: Role? = nil, placement: Placement? = nil,
-         serverCapabilities: [String]? = nil, leader: LeaderPresence? = nil) {
+         serverCapabilities: [String]? = nil, leader: LeaderPresence? = nil,
+         features: [String]? = nil) {
         self.mode = mode
         self.cloud = cloud
         self.version = version
@@ -65,6 +68,7 @@ struct ServerStatus: Codable, Equatable {
         self.placement = placement
         self.serverCapabilities = serverCapabilities
         self.leader = leader
+        self.features = features
     }
 
     /// Lenient on the additive fields only: `mode`/`cloud`/`version` stay
@@ -88,6 +92,7 @@ struct ServerStatus: Codable, Equatable {
         placement = try? c.decodeIfPresent(Placement.self, forKey: .placement)
         serverCapabilities = try? c.decodeIfPresent([String].self, forKey: .serverCapabilities)
         leader = try? c.decodeIfPresent(LeaderPresence.self, forKey: .leader)
+        features = try? c.decodeIfPresent([String].self, forKey: .features)
     }
 }
 

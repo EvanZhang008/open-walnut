@@ -358,6 +358,7 @@ struct OrgThreadBoxRow: View {
         case .update where box.history: return "\(name)\u{2019}s earlier update"
         case .update: return "\(name)\u{2019}s update"
         case .opener: return OrgThreadModel.openedThis(thread.opener, by: name)
+        case .answer where box.messages.isEmpty && box.named != nil: return "\(name)\u{2019}s reply"
         case .decision where box.messages.isEmpty: return "\(name) asks"
         default: return nil
         }
@@ -504,7 +505,7 @@ struct OrgThreadBoxRow: View {
     // MARK: - Its keys at its bottom (threads_keys_below)
 
     /// What its Acknowledge reads now: its own, or the one that reads it too. None once greyed.
-    private var readable: OrgThreadAckSeen? { stayed || boxStayed ? nil : earlier ? carried : box.ack }
+    private var readable: OrgThreadAckSeen? { stayed || boxStayed ? nil : earlier ? carried ?? (box.unread ? box.ack : nil) : box.ack }
 
     /// Its first words and its status on one line, with its Undo while he can take his Acknowledge back.
     private func lineBody(_ k: OrgBoxBelow) -> some View {

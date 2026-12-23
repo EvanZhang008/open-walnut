@@ -37,7 +37,7 @@ enum OrgThreadBoxes {
     struct Box: Equatable, Identifiable {
         /// Stable within the card: its first message's id, `opener`, `description` or `decision`.
         let key: String
-        let kind: Kind
+        var kind: Kind
         /// His words, each drawn as the chat's own bubble; none on a box of the node's own words.
         let messages: [OrgThreadMessage]
         /// The answer (or the node's words), whole; nil while no answer came.
@@ -67,6 +67,10 @@ enum OrgThreadBoxes {
         /// A box of his that still waits as he is told (`OrgThreadEntries.toldWaits`); false: the server
         /// marked it answered past, so its time line is its time alone (web CardBox.waits).
         var waits = true
+        /// The status of the one message it draws, and what a reply on it names (`OrgThreadItems`); nil
+        /// from a server that reads no reply by its own id.
+        var status: String?
+        var named: Named?
         var id: String { key }
 
         static func == (a: Box, b: Box) -> Bool {
@@ -74,6 +78,7 @@ enum OrgThreadBoxes {
                 && a.asked == b.asked && a.ack == b.ack && a.seen == b.seen && a.handedTo == b.handedTo
                 && a.history == b.history && a.before == b.before && a.unread == b.unread
                 && a.shared == b.shared && a.answer == b.answer && a.cut == b.cut && a.waits == b.waits
+                && a.status == b.status && a.named == b.named
         }
     }
 
@@ -84,6 +89,8 @@ enum OrgThreadBoxes {
         /// The list read cut an answer of the card while an update is drawn: the two may be one reply
         /// a cut head could not tell apart, so the card reads its thread whole to match them.
         var clippedBesideUpdate = false
+        /// They are the thread's list, each Acknowledge naming one reply (`OrgThreadItems`).
+        var byReply = false
         var isEmpty: Bool { decision == nil && open.isEmpty && earlier.isEmpty }
         /// Some box carries its own Acknowledge (the card then draws no card-wide one).
         var hasAck: Bool { decision?.ack != nil || open.contains { $0.ack != nil } }
@@ -390,9 +397,11 @@ enum OrgThreadBoxes {
 
     /// The card's boxes from the thread as the phone holds it (web boxesOfCard). `decision`: it
     /// waits on his decision. `bodyless`: a card whose body is its acknowledgement or the task that
-    /// asks it (known, asked in a task): nothing open, its words behind Earlier (web `boxCard`). Pure.
-    static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false) -> Boxes {
+    /// asks it (known, asked in a task): nothing open, its words behind Earlier (web `boxCard`).
+    /// `byReply`: the server reads one reply by its id, so the boxes are the thread's list. Pure.
+    static func of(_ t: OrgThread, shared: Set<String>, decision: Bool, now: Date, bodyless: Bool = false, byReply: Bool = false) -> Boxes {
         OrgThreadsPerf.count(.boxes)
+        if byReply, let list = OrgThreadItems.boxes(t, decides: decision, bodyless: bodyless, question: OrgThreadEntries.descriptionOf(t)) { return list }
         var shown = t
         shown.messages = OrgThreadEntries.cardMessages(t, now: now)
         let xs = OrgThreadEntries.exchanges(shown)

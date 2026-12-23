@@ -64,6 +64,9 @@ final class ServerClientSettings {
     /// again with every read, never kept across launches, and empty after a failed read: a send
     /// names a thread card's box only to a server that says it takes one, now.
     private(set) var sendCapabilities: Set<String> = []
+    /// His Acknowledge can name one reply on this server (`OrgThreadItems`), as its status last said.
+    /// Kept across launches, so a card opens as it was drawn last.
+    private(set) var acksByReply = false
 
     @ObservationIgnored private let storedDefaults: UserDefaults
     /// The app's own follow the demo scope (`AppPrefs`).
@@ -87,6 +90,7 @@ final class ServerClientSettings {
         var experimentalOn: [String: String]? = nil
         var showHiddenLines: Bool? = nil
         var offersHiddenLines: Bool? = nil
+        var acksByReply: Bool? = nil
     }
 
     /// Whether the experiment `id` is on (an id from src/core/experimental.ts).
@@ -187,6 +191,15 @@ final class ServerClientSettings {
         }
     }
 
+    /// The server's status, read again whenever the app asks how it is.
+    func heard(_ status: ServerStatus) {
+        if server != currentServer() { adoptStored() }
+        let on = status.features?.contains(OrgThreadItems.capability) == true
+        guard acksByReply != on else { return }
+        acksByReply = on
+        store()
+    }
+
     /// A config read made elsewhere (Settings) answers this too.
     func adopt(_ info: ServerConfigInfo) {
         adopt(info.clientSettings, server: currentServer())
@@ -214,7 +227,7 @@ final class ServerClientSettings {
         if let data = try? JSONEncoder().encode(Stored(server: server, showAll: showAll,
                                                        experimental: experimental, experimentalOn: experimentalOn,
                                                        showHiddenLines: showHiddenLines,
-                                                       offersHiddenLines: offersHiddenLines)) {
+                                                       offersHiddenLines: offersHiddenLines, acksByReply: acksByReply)) {
             defaults.set(data, forKey: Self.defaultsKey)
         }
     }
@@ -232,12 +245,14 @@ final class ServerClientSettings {
             experimentalOn = stored.experimentalOn ?? [:]
             showHiddenLines = stored.showHiddenLines ?? false
             offersHiddenLines = stored.offersHiddenLines ?? (stored.showHiddenLines != nil)
+            acksByReply = stored.acksByReply ?? false
         } else {
             showAll = false
             experimental = [:]
             experimentalOn = [:]
             showHiddenLines = false
             offersHiddenLines = false
+            acksByReply = false
         }
         followSwitches()
     }

@@ -1,0 +1,235 @@
+import Foundation
+
+/// THE list of a thread's messages, his and the node's as they are stored, each once, in time order,
+/// and the card's boxes read off it: the phone's side of the server's `thread-status5.ts`
+/// (`threadItems`) and `thread-card-boxes.ts` (`cardBoxesOf`). No words and no times are compared, and
+/// each message's status is the one the server serves (`status5.messages`).
+///
+/// 2026-12-23, the user: "I have not read it". A card drew one answer of a message with several, and
+/// its Acknowledge read them all. Here every unread one is a box with its own Acknowledge, which names
+/// that one reply. Used with a server that reads one reply by its id (`capability`); an older one
+/// keeps `OrgThreadBoxes.boxes`. Pure.
+enum OrgThreadItems {
+    /// What `GET /api/v1/status` lists when `ack_answers` takes a reply's own id.
+    static let capability = "thread-ack-by-reply"
+
+    struct Item: Equatable {
+        let id: String
+        let at: String
+        /// His message, or the node's; neither on a decision the thread holds by reference.
+        var message: OrgThreadMessage? = nil
+        var reply: OrgThreadReply? = nil
+        /// Where the node's message is stored: his message it is under, or `opener`.
+        var head: String? = nil
+        var req: Int? = nil
+        var reqNode: String? = nil
+        /// decide, read, wait or acknowledged.
+        var status = "acknowledged"
+        var decision: Bool { reply == nil ? message == nil : reply?.kind == "ask" && status == "decide" }
+    }
+
+    static func isReply(_ id: String) -> Bool { id.hasPrefix("rp-") }
+
+    /// The list; nil when the server judged no message of it, or a reply of it has no id to name it by.
+    static func of(_ t: OrgThread) -> [Item]? {
+        guard let served = t.status5?.messages else { return nil }
+        var out: [Item] = []
+        func add(_ replies: OrgThreadReplies?, under head: String, req: Int?, node: String?) -> Bool {
+            for r in replies?.list ?? [] {
+                // The first post's copy among its replies is the first post: its id is on the post.
+                guard let id = r.id ?? (r.from == "opener" ? t.opener?.id : nil), isReply(id) else { return false }
+                out.append(Item(id: id, at: r.at, reply: r, head: head, req: req, reqNode: node,
+                                status: served[id] ?? (r.acted != nil || r.kind == "working" ? "acknowledged" : "read")))
+            }
+            return true
+        }
+        guard add(t.opener?.replies, under: "opener", req: t.opener?.req, node: t.opener?.reqNode) else { return nil }
+        for m in t.messages {
+            out.append(Item(id: m.id, at: m.at, message: m))
+            guard add(m.replies, under: m.id, req: m.req, node: m.reqNode) else { return nil }
+        }
+        if let held = served[OrgAckStay.decisionBox] {
+            out.append(Item(id: OrgAckStay.decisionBox, at: t.replyAt ?? out.last?.at ?? t.createdAt, status: held))
+        }
+        return out.enumerated().sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }.map(\.element)
+    }
+
+    // MARK: - The boxes
+
+    /// The card's boxes (server cardBoxesOf): one per message of the node, with his lines right before
+    /// it; his lines nothing came after are a box of their own. Open: every one he has not read, the
+    /// decision, and the newest; the older ones he read are behind Earlier. Nil: `of` has no list.
+    /// `decides`: the card asks him its decision. `bodyless`: its body is its acknowledgement or the
+    /// task that asks it, so only what he has not read is open. `question`: the words of a decision
+    /// held by reference.
+    static func boxes(_ t: OrgThread, decides: Bool, bodyless: Bool = false, question: String? = nil) -> OrgThreadBoxes.Boxes? {
+        guard let items = of(t) else { return nil }
+        let closed = t.closed != nil
+        let node = items.filter { $0.message == nil }
+        let newest = node.last?.id, newestWords = node.last { $0.reply?.kind != "working" }?.id
+        let asks = decides ? node.last { $0.decision && $0.reply != nil } : nil
+        // News on the decision's own request before it asked is the way there: behind Earlier.
+        func ledToIt(_ x: Item) -> Bool {
+            guard let asks, let req = x.req else { return false }
+            return x.reply?.kind == "update" && x.at < asks.at && req == asks.req && x.reqNode == asks.reqNode
+        }
+        var out = OrgThreadBoxes.Boxes(byReply: true)
+        var his: [OrgThreadMessage] = []
+        for x in items {
+            if let m = x.message { his.append(m); continue }
+            let working = x.reply?.kind == "working"
+            // Progress says nothing for him, and his question still waits for what comes after it.
+            let lines = working && x.id != newest ? [] : said(&his, before: x)
+            let unread = !closed && (x.status == "read" || x.status == "wait")
+            var b = OrgThreadBoxes.Box(key: lines.first?.id ?? x.id, kind: kind(x.reply), messages: lines,
+                                       text: x.reply?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? question, at: x.at, asked: lines.first?.at)
+            b.status = closed ? "acknowledged" : x.status
+            b.named = .init(re: x.head ?? "description", reply: x.reply?.name)
+            b.answer = x.reply.map { .init(text: $0.text, at: $0.at, sid: $0.sid, host: $0.host, interim: working ? true : nil, handedTo: $0.handedTo) }
+            b.handedTo = x.reply?.handedTo.flatMap { $0.isEmpty ? nil : $0 }
+            b.waits = !working || (x.id == newest && !closed)
+            if decides, x.decision {
+                // Two that stand: the newest has the card's choices, the one before is its words.
+                if let before = out.decision { out.open.append(before.asUpdate) }
+                b.kind = .decision
+                out.decision = b
+                continue
+            }
+            if unread, !x.decision { b.ack = OrgThreadAckSeen(id: x.id, at: x.at) }
+            let shown = b.ack != nil || x.id == newest || x.id == newestWords
+            if shown && !ledToIt(x) { out.open.append(b) } else { b.unread = b.ack != nil; out.earlier.append(b) }
+        }
+        if let first = his.first, let last = his.last {
+            var b = OrgThreadBoxes.Box(key: first.id, kind: .waiting, messages: his, text: nil, at: last.at, asked: first.at)
+            b.named = .init(re: last.id, reply: nil)
+            b.waits = !closed && t.state != "answered" && his.contains { $0.reactsTo == nil }
+            out.open.append(b)
+        }
+        if decides, out.decision == nil {
+            var b = OrgThreadBoxes.Box(key: OrgAckStay.decisionBox, kind: .decision, messages: [], text: question, at: t.replyAt ?? "")
+            b.status = "decide"
+            b.named = .init(re: "description", reply: nil)
+            out.decision = b
+        }
+        if bodyless {
+            if let d = out.decision { out.open.append(d.asUpdate); out.decision = nil }
+            out.earlier += out.open.filter { $0.ack == nil }
+            out.open.removeAll { $0.ack == nil }
+        } else if out.decision == nil, !out.open.contains(where: { $0.ack != nil || $0.stillWaits }) {
+            // Nothing on it is open: the card draws its newest conversation from Earlier (`newestRead`).
+            out.earlier += out.open
+            out.open = []
+        }
+        return out
+    }
+
+    private static func kind(_ r: OrgThreadReply?) -> OrgThreadBoxes.Kind {
+        switch r?.kind {
+        case "working": return .holding
+        case "answer": return r?.from == "opener" ? .opener : .answer
+        default: return r?.from == "opener" ? .opener : .update
+        }
+    }
+
+    /// Takes off `his` the lines the node's message `x` follows: up to the last of its own request, or
+    /// of one it answers too (`for`), with an "ok, thanks" after them. A question sent after those
+    /// still waits for its own reply, so it stays (server cardBoxesOf `said`).
+    private static func said(_ his: inout [OrgThreadMessage], before x: Item) -> [OrgThreadMessage] {
+        func asked(_ m: OrgThreadMessage) -> Bool { m.reactsTo == nil && m.req != nil }
+        var upTo = his.count
+        if let head = x.head {
+            upTo = (his.lastIndex { m in
+                m.id == head || (asked(m) && m.reqNode == x.reqNode && ((head != "opener" && m.req == x.req) || x.reply?.answers?.contains(m.req!) == true))
+            } ?? -1) + 1
+            while upTo < his.count, !asked(his[upTo]) { upTo += 1 }
+        }
+        defer { his.removeFirst(upTo) }
+        return Array(his.prefix(upTo))
+    }
+
+    // MARK: - His Acknowledge, before the server answers
+
+    /// `t` with the replies `ids` read at `now`, each alone.
+    static func reading(_ t: OrgThread, ids: Set<String>, now: String) -> OrgThread {
+        func read(_ rs: inout OrgThreadReplies?) {
+            for i in rs?.list.indices ?? 0..<0 where rs!.list[i].acted == nil && ids.contains(rs!.list[i].id ?? "") {
+                rs!.list[i].acted = .init(at: now, how: "ack")
+            }
+        }
+        var t = t
+        read(&t.opener.replies)
+        for i in t.messages.indices { read(&t.messages[i].replies) }
+        for id in ids where isReply(id) { t.status5?.messages?[id] = "acknowledged" }
+        return t
+    }
+
+    /// What the thread says once those are read: the most urgent of what is left, nil for nothing.
+    static func left(_ t: OrgThread) -> String? {
+        let all = Set((of(t) ?? []).map(\.status))
+        return ["decide", "read", "wait"].first(where: all.contains)
+    }
+
+    /// The thread the moment he acknowledges the replies `seen` (server patchThread, by reply): those
+    /// read and no other; with nothing left, an answered card that owes him nothing closes, else it is
+    /// back with its work.
+    static func afterAck(_ t: OrgThread, seen: [OrgThreadAckSeen], now: String) -> OrgThread {
+        var t = reading(t, ids: Set(seen.map(\.id)), now: now)
+        if let left = left(t) { t.status5?.thread = left; return t }
+        let at = WalnutTask.parseISO(now) ?? Date()
+        if t.state == "answered", t.closed == nil, !OrgThreadEntries.owesHim(t, now: at) {
+            t.closed = .init(how: "acked", at: now, by: "human")
+            t.changedAt = now
+            t.status5?.thread = "done"
+        } else {
+            t.state = OrgHoldingAck.owedState(t, now: at) ?? (t.state == "answered" ? "working" : t.state)
+            t.status5?.thread = t.state == "pending" ? "wait" : "wip"
+        }
+        t.updatedAt = now
+        t.shown = false
+        t.counted = false
+        return t
+    }
+
+    /// The reply `id` on `t`.
+    static func reply(_ id: String, on t: OrgThread) -> OrgThreadReply? {
+        for r in t.opener?.replies?.list ?? [] where r.id == id || (r.id == nil && r.from == "opener" && t.opener?.id == id) { return r }
+        for m in t.messages { if let r = m.replies?.list.first(where: { $0.id == id }) { return r } }
+        return nil
+    }
+
+    /// `live` with the reads of the replies `ids` made since `was` undone (`OrgAckStay.asAtPress`).
+    static func unreading(_ live: OrgThread, _ was: OrgThread, ids: Set<String>) -> OrgThread {
+        func back(_ rs: inout OrgThreadReplies?) {
+            for i in rs?.list.indices ?? 0..<0 {
+                guard let id = rs!.list[i].id, ids.contains(id), let w = reply(id, on: was) else { continue }
+                rs!.list[i].acted = w.acted
+            }
+        }
+        var t = live
+        back(&t.opener.replies)
+        for i in t.messages.indices { back(&t.messages[i].replies) }
+        for id in ids where isReply(id) { t.status5?.messages?[id] = was.status5?.messages?[id] }
+        return t
+    }
+}
+
+private extension Optional where Wrapped == OrgThread.Opener {
+    /// The first post's replies, written through; nothing without a first post.
+    var replies: OrgThreadReplies? {
+        get { self?.replies }
+        set { self?.replies = newValue }
+    }
+}
+
+extension OrgThreadBoxes.Box {
+    /// What his words typed on it name: the message it is stored under, and the reply's name there.
+    struct Named: Equatable {
+        let re: String
+        let reply: String?
+    }
+
+    /// A decision drawn as its words, its choices elsewhere.
+    fileprivate var asUpdate: Self { var b = self; b.kind = .update; return b }
+    /// His lines, or holding words, with the answer still to come.
+    var stillWaits: Bool { waits && (kind == .waiting || kind == .holding) }
+}

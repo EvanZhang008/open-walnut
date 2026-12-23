@@ -76,7 +76,11 @@ enum OrgAckStay {
         func see(_ v: String?) { if let v, v > last { last = v } }
         see(t.replyAt)
         see(t.opener?.at)
-        for m in readMessages(t) { see(m.at); see(m.answer?.at) }
+        for m in readMessages(t) {
+            see(m.at)
+            see(m.answer?.at)
+            for r in m.replies?.list ?? [] where r.kind != "working" { see(r.at) }
+        }
         return last
     }
 
@@ -493,6 +497,7 @@ enum OrgAckStay {
     static func boxNews(_ ack: String, was: OrgThread, now: OrgThread) -> Bool {
         if ack == "opener" { return now.opener?.at != was.opener?.at }
         if ack == "description" { return OrgThreadEntries.describedAt(now) != OrgThreadEntries.describedAt(was) }
+        if OrgThreadItems.isReply(ack) { return OrgThreadItems.reply(ack, on: now)?.at != OrgThreadItems.reply(ack, on: was)?.at }
         guard let a = was.messages.first(where: { $0.id == ack }), let b = now.messages.first(where: { $0.id == ack }) else { return true }
         // By its time only: a read brings a long answer cut or whole (as `readBase`).
         return a.answer?.at != b.answer?.at
@@ -503,7 +508,8 @@ enum OrgAckStay {
     /// other read stands (one he made elsewhere, a holding line seen); anything new is drawn as it
     /// comes. Pure.
     static func asAtPress(_ live: OrgThread, _ was: OrgThread, boxes: Set<String>) -> OrgThread {
-        var t = live
+        var t = OrgThreadItems.unreading(live, was, ids: boxes)
+        let boxes = boxes.filter { !OrgThreadItems.isReply($0) }
         let then = Dictionary(was.messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for i in t.messages.indices where boxes.contains(t.messages[i].id) {
             if let w = then[t.messages[i].id], w.readAt != t.messages[i].readAt { t.messages[i].readAt = w.readAt }

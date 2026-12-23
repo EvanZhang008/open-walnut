@@ -57,6 +57,7 @@ final class OrgThreadCardMemo {
         let now: Date
         let decision: Bool
         let bodyless: Bool
+        let byReply: Bool
         /// The holding rule's moments, which the pass reads (`OrgHoldingAck`).
         var holding = OrgHoldingAck.since
         var heldFrom = OrgHoldingAck.readFrom

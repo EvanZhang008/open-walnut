@@ -19,7 +19,9 @@ final class ConnectionStore {
     var isConfigured: Bool = AppConfig.isConfigured
     var serverURL: String = AppConfig.serverURL?.absoluteString ?? ""
     var deviceName: String = AppConfig.deviceName ?? ""
-    var status: ServerStatus?
+    var status: ServerStatus? {
+        didSet { if let status { ServerClientSettings.shared.heard(status) } }
+    }
     /// Set when this phone was signed out because the server removed it (a confirmed
     /// 401): the pairing screen says so once, instead of a silent return to setup.
     var removedNotice: String?

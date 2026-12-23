@@ -99,6 +99,52 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// When it reached the thread it is in, stamped by a merge that brought it under a summary
     /// written before it came (server thread-reply-standing.ts reachedAt). Absent: when he wrote it.
     var arrivedAt: String? = nil
+    /// The node's messages stored under it, each with its own id (additive, 2026-12-23: `OrgThreadItems`),
+    /// the request it is part of, and whether it only reacts to one (an ok, a choice).
+    var replies: OrgThreadReplies? = nil
+    var req: Int? = nil
+    var reqNode: String? = nil
+    var reactsTo: OrgThreadPresence? = nil
+}
+
+/// One message of the node as its thread stores it (server thread-requests.ts ThreadReply). `id`
+/// (`rp-...`) is what his Acknowledge of it names, `name` ("A1") what his reply to it names.
+struct OrgThreadReply: Codable, Equatable {
+    struct Acted: Codable, Equatable { let at: String; var how: String? = nil }
+    var id: String? = nil
+    var name: String? = nil
+    let at: String
+    let text: String
+    /// answer, update, ask, or working ("on it").
+    let kind: String
+    /// The first post is `opener`.
+    var from: String? = nil
+    var sid: String? = nil
+    var host: String? = nil
+    /// The other requests it answers too.
+    var answers: [Int]? = nil
+    var handedTo: [String]? = nil
+    /// He acted on it: it is read.
+    var acted: Acted? = nil
+
+    private enum CodingKeys: String, CodingKey { case id, name, at, text, kind, from, sid, host, answers = "for", handedTo, acted }
+}
+
+/// A message's `replies`, read leniently: one of another shape is dropped, never the thread.
+struct OrgThreadReplies: Codable, Equatable {
+    var list: [OrgThreadReply]
+    init(_ list: [OrgThreadReply]) { self.list = list }
+    init(from decoder: Decoder) throws {
+        struct Lenient: Decodable {
+            let reply: OrgThreadReply?
+            init(from decoder: Decoder) throws { reply = try? OrgThreadReply(from: decoder) }
+        }
+        list = ((try? decoder.singleValueContainer().decode([Lenient].self)) ?? []).compactMap(\.reply)
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(list)
+    }
 }
 
 struct OrgThread: Codable, Equatable, Identifiable {
@@ -113,6 +159,11 @@ struct OrgThread: Codable, Equatable, Identifiable {
         var by: String? = nil
         var sid: String? = nil
         var host: String? = nil
+        /// Its own id and the node's messages stored with it, as a message of his has them.
+        var id: String? = nil
+        var replies: OrgThreadReplies? = nil
+        var req: Int? = nil
+        var reqNode: String? = nil
         /// He wrote it himself: read from the start, no news for him (server hisOpener).
         var isHis: Bool { by == "human" }
     }
@@ -218,7 +269,8 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// `boxes`: each conversation's, by its box on the card (his message's `tm-` id, `opener`,
     /// `decision`): decide, read, wip, wait or acknowledged. Served, it is the phone's only rule for
     /// where a card is grouped and what each conversation says; a server before it sends none.
-    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil }
+    /// `messages`: each message's own, by its id (`tm-`, `rp-`): decide, read, wait or acknowledged.
+    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil }
     var status5: Status5? = nil
     /// What the request is and why, its own words (additive, experiment threads_conversation_status), never a reply's.
     var description: String? = nil
@@ -399,7 +451,8 @@ struct OrgThreadWriteAnswer: Decodable {
 }
 
 /// One answer he read, as his card drew it (server thread-answer-ack.ts AckSeen): his message it
-/// answers (`tm-...`) or a node entry's kind ("opener", "description"), and its time as drawn.
+/// answers (`tm-...`), the reply itself (`rp-...`, `OrgThreadItems`) or a node entry's kind ("opener",
+/// "description"), and its time as drawn.
 struct OrgThreadAckSeen: Equatable {
     let id: String
     let at: String
@@ -532,19 +585,20 @@ extension WalnutAPI {
     /// ignores the field and files them as it would any message).
     /// Pictures ride the same send the chat composer uses.
     /// `box`: the box of the card he typed in (threads_box_input): `threadRe` its ack id, `threadReAt`
-    /// the time its Acknowledge drew (none when it drew none). Sent only to a server that says
+    /// the time its Acknowledge drew (none when it drew none), `threadReplies` the one reply it draws:
+    /// without it every reply under that message reads as read. Sent only to a server that says
     /// `thread-box-v1` (`ServerClientSettings.takesBox`).
     func sendThreadFollowUp(sessionId: String, threadId: String, text: String, images: [ImagePayload] = [], messageId: String,
                             box: OrgThreadBoxes.Ref? = nil) async throws -> SessionSendReceipt {
         struct Body: Encodable {
             let text: String; let images: [ImagePayload]?; let messageId: String; let threadId: String
-            let threadRe: String?; let threadReAt: String?
+            let threadRe: String?; let threadReAt: String?; let threadReplies: String?
         }
         struct Accepted: Decodable { let messageId: String; let queued: Bool? }
         let accepted: Accepted = try await send(
             "POST", "/sessions/\(escape(sessionId))/messages",
             body: Body(text: text, images: images.isEmpty ? nil : images, messageId: messageId, threadId: threadId,
-                       threadRe: box?.re, threadReAt: box?.at),
+                       threadRe: box?.re, threadReAt: box?.at, threadReplies: box?.reply),
             timeout: images.isEmpty ? nil : 180,
             retrySafe: true
         )

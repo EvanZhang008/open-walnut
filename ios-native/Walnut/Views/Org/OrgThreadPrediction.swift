@@ -39,6 +39,7 @@ extension OrgThreadModel {
         default:
             t.group = nil
             t.stands = nil
+            // Its replies keep their own status: a press on one says where the card goes (`OrgThreadItems`).
             t.status5?.boxes = nil
         }
         switch change {
@@ -48,6 +49,18 @@ extension OrgThreadModel {
             // Server boxFollowUpOn: the box reads as its Acknowledge would; with nothing left to read
             // the card is the node's turn (his question now waits), never closed by his words.
             let seen = seen.map { [$0] } ?? []
+            if let one = seen.first?.id, OrgThreadItems.isReply(one) {
+                var next = OrgThreadItems.reading(thread, ids: [one], now: at)
+                next.group = nil
+                next.stands = nil
+                if let left = OrgThreadItems.left(next) { next.status5?.thread = left; return next }
+                next.state = "working"
+                next.status5?.thread = OrgKeysBelow.Status.wip.rawValue
+                next.updatedAt = at
+                next.shown = false
+                next.counted = false
+                return next
+            }
             var next = OrgThreadEntries.readingAcks(thread, seen: seen, now: at).thread
             for s in seen { next.status5?.boxes?[s.id] = OrgKeysBelow.Status.acknowledged.rawValue }
             // Nothing left for him to read: his question is the node's turn (answered, pending).
@@ -69,6 +82,10 @@ extension OrgThreadModel {
             // That one answer reads at once, the rest stay; a card with nothing left closes, as the server does.
             return OrgThreadEntries.afterAckAnswer(t, id: id, at: answerAt, now: at, keptForReply: keptForReply)
         case .edit(.ackAnswers(let seen)):
+            if seen.contains(where: { OrgThreadItems.isReply($0.id) }) {
+                t.status5 = thread.status5
+                return OrgThreadItems.afterAck(t, seen: seen, now: at)
+            }
             // "Acknowledge all": exactly the entries drawn read at once; a card with nothing left closes.
             return OrgThreadEntries.afterAckAnswers(t, seen: seen, now: at, keptForReply: keptForReply)
         case .edit(.ackHeld(let id, let answerAt)):
