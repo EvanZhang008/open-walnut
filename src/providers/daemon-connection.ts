@@ -4566,11 +4566,11 @@ export class DaemonConnection {
       // A draft every second or two would bill the hosted API for words nobody sends.
       if (preview && config.stt?.engine === 'openai') throw new Error('Live words need a voice engine on your own machine')
       if (preview) drafted = (await import('../core/stt/take-ahead.js')).noteLiveDraft()
+      // `noContext`: a clip of one short word (the web's stop word) is heard without the vocabulary, which left it empty.
       const result = await transcribeAudio(config, {
         audio, format,
         language: typeof event.language === 'string' && event.language !== '' ? event.language : undefined,
         ...(preview ? { preview: true } : {}),
-        // A clip of one short word (the web's stop word): heard without the vocabulary, which left it empty.
       }, event.noContext === true ? { noContext: true } : {})
       log.session.info('DaemonConnection: stt relay transcribed', {
         host: this.hostKey, relayId, chars: result.text.length, durationMs: result.durationMs, preview,
