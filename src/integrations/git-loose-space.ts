@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { log } from '../logging/index.js';
 import { execGitArgsGroup, execGitGroup } from './git-sync.js';
-import { GC_TIMEOUT_MS, readDisk, reserveForRepack, type ReadDisk } from './git-repack-room.js';
+import { BRAKE_POLL_MS, GC_TIMEOUT_MS, readDisk, repackBrake, reserveForRepack, type ReadDisk } from './git-repack-room.js';
 
 /** The fan-out dirs estimateLooseBytes reads: 16 of the 256, spread across the hash space. */
 export const LOOSE_SAMPLE_DIRS: readonly string[] = Array.from({ length: 16 }, (_, i) => (i * 16 + 7).toString(16).padStart(2, '0'));
@@ -15,6 +15,19 @@ export const LOOSE_SAMPLE_DIRS: readonly string[] = Array.from({ length: 16 }, (
 /** Disk space a file takes (its blocks, as `git count-objects` counts it); its length where blocks are not reported. */
 function diskBytes(st: fs.Stats): number {
   return st.blocks > 0 ? st.blocks * 512 : st.size;
+}
+
+/** The loose objects of one fan-out dir and the disk space each takes; a dir it cannot read is empty. */
+async function looseObjectsIn(gitDir: string, fanout: string): Promise<{ name: string; bytes: number }[]> {
+  const dir = path.join(gitDir, 'objects', fanout);
+  // Object files only: a crashed write's tmp_obj_* is debris, not an object.
+  const names = (await fs.promises.readdir(dir).catch(() => [] as string[])).filter((n) => /^[0-9a-f]{38,62}$/.test(n));
+  const out: { name: string; bytes: number }[] = [];
+  for (let i = 0; i < names.length; i += 256) {
+    out.push(...await Promise.all(names.slice(i, i + 256).map((name) =>
+      fs.promises.stat(path.join(dir, name)).then((st) => ({ name, bytes: diskBytes(st) }), () => ({ name, bytes: 0 })))));
+  }
+  return out;
 }
 
 /**
@@ -31,18 +44,7 @@ function diskBytes(st: fs.Stats): number {
 export async function estimateLooseBytes(gitDir: string, sampleDirs: readonly string[] = LOOSE_SAMPLE_DIRS): Promise<number> {
   if (sampleDirs.length === 0) return 0;
   let sampled = 0;
-  for (const d of sampleDirs) {
-    const dir = path.join(gitDir, 'objects', d);
-    let names: string[];
-    try { names = await fs.promises.readdir(dir); } catch { continue; }
-    // Object files only: a crashed write's tmp_obj_* is debris, not an object.
-    const objects = names.filter((n) => /^[0-9a-f]{38,62}$/.test(n));
-    for (let i = 0; i < objects.length; i += 256) {
-      const sizes = await Promise.all(objects.slice(i, i + 256).map((n) =>
-        fs.promises.stat(path.join(dir, n)).then(diskBytes, () => 0)));
-      for (const size of sizes) sampled += size;
-    }
-  }
+  for (const d of sampleDirs) for (const o of await looseObjectsIn(gitDir, d)) sampled += o.bytes;
   return Math.round((sampled * 256) / sampleDirs.length);
 }
 
@@ -66,7 +68,8 @@ export async function freeLooseSpace(repoDir: string, gitDir: string, packFrom: 
   const room = await reserveForRepack({ gitDir, needBytes, label: 'packing the data repo\'s loose objects', lastResort: true, readDisk: read });
   if (room.ok) {
     try {
-      await execGitGroup('nice -n 10 git -c pack.threads=1 -c pack.windowMemory=256m repack -d -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS });
+      const ask = repackBrake(gitDir, await (read ?? readDisk)(gitDir), read);
+      await execGitGroup('nice -n 10 git -c pack.threads=1 -c pack.windowMemory=256m repack -d -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS, stopWhen: { ask, everyMs: BRAKE_POLL_MS } });
     } finally {
       await room.reservation.release();
     }
@@ -78,33 +81,42 @@ export async function freeLooseSpace(repoDir: string, gitDir: string, packFrom: 
 }
 
 /**
- * `repack -d` for a disk that may not hold the whole pile twice: the loose objects of a few fan-out
- * dirs at a time, each piece at most a quarter of what is free then, its loose copies dropped before
- * the next. Several smaller packs instead of one; the next gc joins them.
+ * `repack -d` for a disk that may not hold the whole pile twice: some of the loose objects at a time,
+ * each piece at most a quarter of what is free then, its loose copies dropped before the next. An
+ * object too large for a piece of its own stays loose. Several smaller packs instead of one; the next
+ * gc joins them.
  */
 async function packLooseInPieces(repoDir: string, gitDir: string, read: ReadDisk): Promise<void> {
-  const dirs = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+  // Sync is paused meanwhile: what is left after this waits for the next pass.
   const deadline = Date.now() + GC_TIMEOUT_MS;
-  const perDir = Math.max(1, await estimateLooseBytes(gitDir) / dirs.length);
-  for (let at = 0; at < dirs.length;) {
-    // Sync is paused meanwhile: what is left waits for the next pass.
-    if (Date.now() > deadline) return;
-    const count = Math.floor(((await read(gitDir))?.freeBytes ?? 0) / 4 / perDir);
-    if (count < 1) {
-      log.git.warn('git-maintenance: no room to pack even a piece of the loose objects', { repo: repoDir, packedDirs: at });
-      return;
+  const room = async (): Promise<number> => ((await read(gitDir))?.freeBytes ?? 0) / 4;
+  let limit = await room();
+  let ids: string[] = [];
+  let bytes = 0;
+  let tooLarge = 0;
+  const packPiece = async (): Promise<void> => {
+    if (ids.length > 0) {
+      await execGitArgsGroup(
+        ['-c', 'pack.threads=1', '-c', 'pack.windowMemory=256m', 'pack-objects', '-q', '--incremental', '--non-empty', path.join(gitDir, 'objects', 'pack', 'pack')],
+        { cwd: repoDir, timeout: GC_TIMEOUT_MS, input: ids.join('\n') + '\n' },
+      );
+      await execGitGroup('nice -n 10 git prune-packed -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS });
     }
-    const ids: string[] = [];
-    for (const d of dirs.slice(at, at + count)) {
-      const names = await fs.promises.readdir(path.join(gitDir, 'objects', d)).catch(() => [] as string[]);
-      for (const n of names) if (/^[0-9a-f]{38,62}$/.test(n)) ids.push(d + n);
+    ids = [];
+    bytes = 0;
+    limit = await room();
+  };
+  for (let i = 0; i < 256; i++) {
+    const d = i.toString(16).padStart(2, '0');
+    const objects = await looseObjectsIn(gitDir, d);
+    for (const o of objects) {
+      if (bytes + o.bytes > limit) await packPiece();
+      if (Date.now() > deadline) return;
+      if (o.bytes > limit) { tooLarge++; continue; }
+      ids.push(d + o.name);
+      bytes += o.bytes;
     }
-    at += count;
-    if (ids.length === 0) continue;
-    await execGitArgsGroup(
-      ['-c', 'pack.threads=1', '-c', 'pack.windowMemory=256m', 'pack-objects', '-q', '--incremental', '--non-empty', path.join(gitDir, 'objects', 'pack', 'pack')],
-      { cwd: repoDir, timeout: GC_TIMEOUT_MS, input: ids.join('\n') + '\n' },
-    );
-    await execGitGroup('nice -n 10 git prune-packed -q', { cwd: repoDir, timeout: GC_TIMEOUT_MS });
   }
+  await packPiece();
+  if (tooLarge) log.git.warn('git-maintenance: loose objects left loose, each too large to pack in the free disk space', { repo: repoDir, objects: tooLarge });
 }

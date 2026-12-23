@@ -328,7 +328,11 @@ export { GitQuiet, endGitQuiet, gitQuietAt, oldestOwnGitStart, quietGitWriters }
  */
 export async function execGitGroup(
   command: string,
-  opts: { cwd: string; timeout: number; env?: NodeJS.ProcessEnv },
+  opts: {
+    cwd: string; timeout: number; env?: NodeJS.ProcessEnv;
+    /** Asked every few seconds while it runs: a reason to stop it now, the way the timeout does (GitStopped). */
+    stopWhen?: { ask: () => Promise<string | null>; everyMs: number };
+  },
 ): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     refuseGitInQuiet(opts.cwd, command);
@@ -350,6 +354,7 @@ export async function execGitGroup(
     let stdout = '';
     let stderr = '';
     let timedOut = false;
+    let stopped: string | null = null;
     child.stdout?.setEncoding('utf-8');
     child.stderr?.setEncoding('utf-8');
     child.stdout?.on('data', (d: string) => { stdout += d; });
@@ -361,21 +366,36 @@ export async function execGitGroup(
       killChildGroup(child, signal);
     };
 
-    const timer = setTimeout(() => {
-      timedOut = true;
+    const end = (): void => {
       killGroup('SIGTERM');
       setTimeout(() => killGroup('SIGKILL'), KILL_GRACE_MS).unref?.();
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      end();
     }, opts.timeout);
     timer.unref?.();
+    const watch = opts.stopWhen && setInterval(() => {
+      void opts.stopWhen!.ask().then((why) => {
+        if (!why || stopped || timedOut || child.exitCode !== null || child.signalCode !== null) return;
+        stopped = why;
+        end();
+      }, () => {});
+    }, opts.stopWhen.everyMs);
+    watch?.unref?.();
 
     child.on('error', (err) => {
       clearTimeout(timer);
+      clearInterval(watch);
       reject(err);
     });
 
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (timedOut) {
+      clearInterval(watch);
+      if (stopped && code !== 0) {
+        reject(new GitStopped(stopped));
+      } else if (timedOut) {
         reject(new Error(`git timed out after ${opts.timeout}ms (process group killed): ${command}`));
       } else if (code === 0) {
         resolve(stdout);
@@ -385,6 +405,9 @@ export async function execGitGroup(
     });
   });
 }
+
+/** A git child ended by execGitGroup's stopWhen; the message is the reason it gave. */
+export class GitStopped extends Error {}
 
 export async function execGitArgsGroup(
   args: string[],
@@ -1832,6 +1855,10 @@ function writeOrHealGitignore(): void {
  * at the next boot; it never turns sync off.
  */
 const DATA_REPO_SETTINGS: ReadonlyArray<readonly [key: string, value: string]> = [
+  // git's own gc after a commit or a fetch would run beside the sync, on a disk nobody checked.
+  // git-maintenance.ts packs this repo instead.
+  ['gc.auto', '0'],
+  ['maintenance.auto', 'false'],
   ['core.attributesFile', ''],
   ['commit.gpgsign', 'false'],
 ];

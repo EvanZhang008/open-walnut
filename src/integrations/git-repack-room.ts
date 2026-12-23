@@ -62,16 +62,19 @@ export function repackFloor(needBytes: number, disk: DiskReading, lastResort = f
   return Math.min(usual, LAST_RESORT_MAX_BYTES, disk.totalBytes * LAST_RESORT_PCT / 100);
 }
 
-/** The most a full repack can write: every pack it replaces, with its index. A pack with a `.keep` is left alone. */
-export function packBytesToRewrite(gitDir: string): number {
+/** The packs a full repack replaces, with their indexes: what it writes when nothing is dropped. */
+export function packBytesToRewrite(gitDir: string, onlyChangedSince = 0): number {
   const packDir = path.join(gitDir, 'objects', 'pack');
   let names: string[] = [];
   try { names = fs.readdirSync(packDir); } catch { return 0; }
-  const kept = new Set(names.filter((n) => n.endsWith('.keep')).map((n) => n.slice(0, -'.keep'.length)));
   let total = 0;
   for (const n of names) {
-    if (!n.startsWith('pack-') || kept.has(n.replace(/\.[^.]+$/, ''))) continue;
-    try { total += fs.statSync(path.join(packDir, n)).size; } catch { /* raced */ }
+    if (!n.startsWith('pack-')) continue;
+    try {
+      const pack = onlyChangedSince ? fs.statSync(path.join(packDir, n.replace(/\.[^.]+$/, '.pack'))) : null;
+      if (pack && pack.mtimeMs < onlyChangedSince) continue;
+      total += fs.statSync(path.join(packDir, n)).size;
+    } catch { /* raced */ }
   }
   return total;
 }
@@ -128,6 +131,25 @@ export async function reachableBytes(repoDir: string, gitDir: string, droppedBra
   } catch {
     return null;
   }
+}
+
+/** How often the free space is read while a repack writes. */
+export const BRAKE_POLL_MS = 3_000;
+
+/**
+ * Why a repack that is writing must stop now, or null. The room was asked for beforehand, but git can
+ * write more than any estimate (dead deltas written out whole, dead objects made loose by git before
+ * 2.37), and others write too. Stopped, it leaves the old packs as they were. The line is where the
+ * disk's write block begins, or half of what was free at its start on a disk already under that.
+ */
+export function repackBrake(gitDir: string, start: DiskReading | null, read: ReadDisk = readDisk): () => Promise<string | null> {
+  const line = start ? Math.min(CRITICAL_MIN_AVAIL_BYTES, start.totalBytes * (100 - CRITICAL_PCT) / 100, start.freeBytes / 2) : 0;
+  return async () => {
+    const now = await read(gitDir);
+    if (!now || now.freeBytes >= line) return null;
+    const gb = (b: number): string => `${(b / 1024 ** 3).toFixed(1)} GiB`;
+    return `stopped: the disk fell to ${gb(now.freeBytes)} free while it ran, under ${gb(line)}`;
+  };
 }
 
 /** Asks for the room to write `needBytes` of packs into `gitDir`. Release the reservation once git ended. */

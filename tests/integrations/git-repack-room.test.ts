@@ -19,6 +19,7 @@ import {
   DEBRIS_MAX_AGE_MS, WAIT_PATIENCE_MS, maintainRepo, maintenanceDue, noteGcWaiting, packDirBytes,
   readLastRun, startGitMaintenance,
 } from '../../src/integrations/git-maintenance.js'
+import { LOOSE_SAMPLE_DIRS } from '../../src/integrations/git-loose-space.js'
 import { autoGcHub, ensureHubGcHook } from '../../src/integrations/git-hub-gc.js'
 import { packBytesToRewrite, reachableBytes, repackFloor, type DiskReading } from '../../src/integrations/git-repack-room.js'
 import { nextLevel } from '../../src/core/disk-watermark.js'
@@ -60,6 +61,20 @@ function ageReflogs(): void {
   for (const n of fs.readdirSync(path.join(gitDir, 'logs'), { recursive: true }) as string[]) {
     const p = path.join(gitDir, 'logs', n)
     if (fs.statSync(p).isFile()) fs.writeFileSync(p, fs.readFileSync(p, 'utf-8').replace(/> (\d+) /g, (_, t) => `> ${Number(t) - 2 * 86_400} `))
+  }
+}
+
+/** Every pack as written yesterday: past the hour a gc keeps dead objects. */
+function agePacks(): void {
+  const at = new Date(Date.now() - 24 * HOUR)
+  for (const n of fs.readdirSync(path.join(gitDir, 'objects', 'pack'))) fs.utimesSync(path.join(gitDir, 'objects', 'pack', n), at, at)
+}
+/** 100 kB of random bytes whose object lands in a fan-out dir the loose estimate samples. */
+function sampledBytes(): Buffer {
+  for (;;) {
+    const data = crypto.randomBytes(100_000)
+    const id = crypto.createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex')
+    if (LOOSE_SAMPLE_DIRS.includes(id.slice(0, 2))) return data
   }
 }
 
@@ -106,14 +121,18 @@ describe('repackFloor', () => {
 })
 
 describe('what a repack writes', () => {
-  it('counts the packs it replaces: not a kept one, not the debris of a killed git', async () => {
+  it('counts the packs it replaces, not the debris of a killed git, and can count only the young ones', async () => {
     const all = packBytesToRewrite(gitDir)
     expect(all).toBeGreaterThan(3 * MB)
     await fsp.writeFile(path.join(gitDir, 'objects', 'pack', 'tmp_pack_x'), Buffer.alloc(MB))
     expect(packBytesToRewrite(gitDir)).toBe(all)
     const bigPack = packs().find((n) => fs.statSync(path.join(gitDir, 'objects', 'pack', n)).size > 1.5 * MB)!
-    await fsp.writeFile(path.join(gitDir, 'objects', 'pack', bigPack.replace('.pack', '.keep')), '')
-    expect(packBytesToRewrite(gitDir)).toBeLessThan(all - 1.9 * MB)
+    agePacks()
+    expect(packBytesToRewrite(gitDir, Date.now() - HOUR)).toBe(0)
+    fs.utimesSync(path.join(gitDir, 'objects', 'pack', bigPack), new Date(), new Date())
+    const young = packBytesToRewrite(gitDir, Date.now() - HOUR)
+    expect(young).toBeGreaterThan(1.9 * MB)
+    expect(young).toBeLessThan(all)
   })
 
   it('reachableBytes leaves out the branches a gc drops first, and is null where git cannot say', async () => {
@@ -193,11 +212,48 @@ describe('a due gc on a disk without room', () => {
   it('a repo that is mostly dead history needs room only for what lives, so it is not stuck behind its own garbage', async () => {
     run('git branch backup-20200101 && git checkout -q --orphan fresh && git rm -rfq . && git commit -q --allow-empty -m new && git branch -M fresh main', repo)
     ageReflogs()
+    // Packs touched within the hour: git would write their dead objects again, so it must not start.
+    expect((await maintainRepo(repo, { readDisk: disk(2 * MB) })).waiting).toBeTruthy()
+    expect(packDirBytes(gitDir)).toBeGreaterThan(3 * MB)
+    agePacks()
     // The loop that must not be: 3 MB of packs, 2 MB free, and only this gc can free more.
     const r = await maintainRepo(repo, { readDisk: disk(2 * MB) })
     expect(r).toMatchObject({ ran: true, reason: 'backup' })
     expect(run('git branch --list backup-*', repo)).toBe('')
     expect(packDirBytes(gitDir)).toBeLessThan(100_000)
+  })
+
+  it('a gc under way is stopped when the disk falls all the same: old packs whole, a day off, its place kept', async () => {
+    // Large enough for git to be still writing when the disk is read again.
+    await commitBytes('big.bin', 60)
+    run('git repack -d -q', repo)
+    const before = packs()
+    let asked = 0
+    const falling = async (): Promise<DiskReading> => ({ freeBytes: ++asked > 3 ? 10 * MB : 900 * MB, totalBytes: 1000 * MB })
+    const r = await maintainRepo(repo, { pauseSync: true, readDisk: falling, brakePollMs: 1 })
+    expect(r.error).toMatch(/stopped: the disk fell/)
+    expect(r).toMatchObject({ ran: false })
+    expect(packs()).toEqual(expect.arrayContaining(before))
+    expect(fs.readdirSync(path.join(gitDir, 'objects', 'pack')).filter((n) => n.startsWith('tmp_'))).toEqual([])
+    expect(run('git fsck --no-progress', repo)).not.toMatch(/missing|error/i)
+    const { waiting, failedAt } = readLastRun(gitDir)
+    expect(waiting?.reason).toBe('interval')
+    // Cleaned again in two hours, not in a day.
+    expect(waiting!.freedAt! + 24 * HOUR - Date.now()).toBeLessThanOrEqual(2 * HOUR)
+    // Room again, an hour later: not at once, it was stopped a moment ago.
+    expect((await maintainRepo(repo, { readDisk: ROOMY })).waiting).toMatch(/less than a day ago/)
+    const marker = path.join(gitDir, 'walnut-last-maintenance')
+    fs.writeFileSync(marker, JSON.stringify({ ...JSON.parse(fs.readFileSync(marker, 'utf-8')), failedAt: failedAt! - 25 * HOUR }))
+    expect((await maintainRepo(repo, { readDisk: ROOMY })).ran).toBe(true)
+  })
+
+  it('the tmp pack a stopped gc leaves where pushes may be writing goes with the next cleaning, a young one stays', async () => {
+    const at = (n: string): string => path.join(gitDir, 'objects', 'pack', n)
+    for (const n of ['tmp_pack_old', 'tmp_pack_new']) fs.writeFileSync(at(n), 'x')
+    const old = new Date(Date.now() - 2 * HOUR)
+    fs.utimesSync(at('tmp_pack_old'), old, old)
+    await maintainRepo(repo, { readDisk: FULL })
+    expect(['tmp_pack_old', 'tmp_pack_new'].map((n) => fs.existsSync(at(n)))).toEqual([false, true])
   })
 
   it('a free space that cannot be read refuses nothing', async () => {
@@ -257,7 +313,9 @@ describe('a due gc on a disk without room', () => {
 describe('loose objects on a full disk', () => {
   it('are packed in pieces when the pile might not fit twice, and nothing is lost', async () => {
     await maintainRepo(repo, { readDisk: ROOMY })
-    for (let i = 0; i < 40; i++) await fsp.writeFile(path.join(repo, `l${i}.bin`), crypto.randomBytes(50_000))
+    for (let i = 0; i < 40; i++) await fsp.writeFile(path.join(repo, `l${i}.bin`), i ? crypto.randomBytes(50_000) : sampledBytes())
+    // Too large for a piece: it stays loose, and does not stop the rest.
+    await fsp.writeFile(path.join(repo, 'huge.bin'), crypto.randomBytes(400_000))
     run('git add -A && git commit -q -m loose', repo)
     expect(looseCount()).toBeGreaterThan(40)
     const clock = readLastRun(gitDir).at
@@ -266,11 +324,11 @@ describe('loose objects on a full disk', () => {
     const r = await maintainRepo(repo, { pauseSync: true, looseTriggerBytes: 1, readDisk: FULL })
     expect(r.error).toBeUndefined()
     expect(r).toMatchObject({ ran: true, reason: 'loose' })
-    expect(looseCount()).toBe(0)
+    expect(looseCount()).toBe(1)
     const added = packs().filter((p) => !before.includes(p))
     expect(added.length).toBeGreaterThan(1)
-    // No piece was larger than the free space a piece may take, plus one dir's worth.
-    for (const p of added) expect(fs.statSync(path.join(gitDir, 'objects', 'pack', p)).size).toBeLessThan(MB)
+    // Never more than the quarter of the free space a piece may take.
+    for (const p of added) expect(fs.statSync(path.join(gitDir, 'objects', 'pack', p)).size).toBeLessThanOrEqual(MB / 4)
     expect(packs()).toEqual(expect.arrayContaining(before))
     expect(run('git fsck --no-progress', repo)).not.toMatch(/missing|error/i)
     expect(readLastRun(gitDir).at).toBe(clock)
@@ -278,9 +336,11 @@ describe('loose objects on a full disk', () => {
 
   it('stop with what they have when there is no room even for a piece', async () => {
     await maintainRepo(repo, { readDisk: ROOMY })
-    await commitBytes('c.bin', 1)
+    await fsp.writeFile(path.join(repo, 'c.bin'), sampledBytes())
+    run('git add -A && git commit -q -m c', repo)
     const loose = looseCount()
     const r = await maintainRepo(repo, { looseTriggerBytes: 1, readDisk: disk(100) })
+    expect(r.reason).toBe('loose')
     expect(r.error).toBeUndefined()
     expect(looseCount()).toBe(loose)
     expect(run('git fsck --no-progress', repo)).not.toMatch(/missing|error/i)
@@ -366,13 +426,22 @@ describe('guard: every git command that packs a repo asks for room', () => {
     'src/integrations/git-hub-gc.ts': { calls: 1, asks: /await ensureHubGcHook\(hubRepo\);\s+const gc = spawn/ },
   }
   /** `git ... gc ...` in a command string, or a quoted argv word. */
-  const COMMAND = /(?<!entryTypes: \[)(['"`])(?:gc|repack|pack-objects)\1\s*[,\]]|['"`](?:nice -n \d+ )?(?:git )?(?:-[cC] \S+ )*(?:gc|repack|pack-objects) -|\bgit (?:gc|repack)['"`]|\bmulti-pack-index repack\b|\bmaintenance run\b/g
+  const VERB = '(?:gc|repack|pack-objects|multi-pack-index repack|maintenance run)'
+  const COMMAND = new RegExp([
+    `(?<!entryTypes: \\[)(['"\`])(?:gc|repack|pack-objects)\\1\\s*[,\\]]`, // an argv word
+    `(['"\`])maintenance\\2,\\s*['"\`]run`,
+    `\\bgit (?:[^\\n]*\\s)?${VERB}(?=[\\s'"\`]|$)`, // in a command string
+    `\\bgit\\w*\\(\\s*['"\`]${VERB}\\b`, // git('gc ...')
+    `['"\`]${VERB} -`, // the rest of a command string split over lines
+  ].join('|'), 'g')
   const count = (text: string): number => [...text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n').matchAll(COMMAND)].length
 
   it('the matcher sees a command string and an argv, not prose', () => {
     expect(count("git('gc --prune=now', opts)")).toBe(1)
     expect(count("'nice -n 10 git -c a=b repack -d -q'")).toBe(1)
-    expect(count("execSync('git gc')")).toBe(1)
+    for (const c of ["execSync('git gc')", "git('gc')", 'git -C "${dir}" gc', "'git fsck && git gc --auto'", "'git --git-dir=x gc'", "gitAsync('repack -a')", "['maintenance', 'run']"]) {
+      expect(count(c), c).toBe(1)
+    }
     expect(count("spawn('git', ['gc', '--auto'])")).toBe(1)
     expect(count(' * then `git gc --prune` runs')).toBe(0)
     expect(count("log.warn('hub gc --auto waits')")).toBe(0)

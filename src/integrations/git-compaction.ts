@@ -361,7 +361,7 @@ async function gcAfterCompaction(repoDir: string): Promise<void> {
   const room = await reserveForRepack({
     gitDir,
     needBytes: packBytesToRewrite(gitDir) + await estimateLooseBytes(gitDir),
-    label: 'the git gc after a history compaction',
+    label: 'the repack after a history compaction',
   });
   if (!room.ok) {
     log.git.warn('compaction: its gc waits for free disk space, git-maintenance runs it', { why: room.reason });
