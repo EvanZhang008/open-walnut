@@ -233,7 +233,7 @@ export function BoardReplyDock({
           placeholder={noting
             // Short: the box is a table cell wide, and a placeholder that wraps there makes
             // the empty box flip its scrollbar under ChatInput's width observer (WebKit).
-            ? 'Note for the leader (Enter saves)'
+            ? 'Note for the leader'
             : answering
               ? `Your answer to ${name}. It goes to the leader, with your pick if you made one.`
               : `Reply in ${name}. It goes to the leader.`}

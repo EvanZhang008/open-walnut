@@ -325,7 +325,8 @@ placeholder). Its look is in the same file, `web/src/styles/input-box.css` ("Fie
 - Show a hit count once: where a row below already shows it (Home's section row), the field does
   not.
 - A shortcut goes in the field's tooltip, not its placeholder ("Search tasks", not
-  "Search tasks... Cmd K"): the words need the room.
+  "Search tasks... Cmd K"): the words need the room, and a touch screen has no such key
+  (`tests/web/placeholder-names-no-key.test.ts`).
 - A unit belongs inside its field ("min" in Rhythm's minutes), not beside it.
 - The fill is the text colour over whatever is under the field (`color-mix` with `transparent`), so
   one field shows on a white card, the grey Apps page and a dark card alike; never give a field a

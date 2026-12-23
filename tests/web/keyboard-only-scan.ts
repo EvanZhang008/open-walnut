@@ -22,6 +22,7 @@ export const KEY_WORDS = /[\u2318\u21e7\u21b5\u21a9\u23ce\u2325\u2303\u21e5\u232
 const NOT_DRAWN = /^(?:aria-[a-z]+|data-[\w-]+|className|key|id|clearLabel)$/
 /** `title` is a tooltip (never shown on a touch screen) on an element, and on these components that hand it to one. */
 const TITLE_IS_TOOLTIP = new Set<string>([
+  'MicInput', // hands it to its input (BoxMic.tsx)
   'PermissionModeMenu', // the mode pill's tooltip
   'SearchField', // the field's tooltip, where the standard puts a field's shortcut
   'ToolbarButton', // a format key's tooltip (NotesFormatToolbar)

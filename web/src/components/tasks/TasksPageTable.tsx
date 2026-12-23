@@ -454,7 +454,8 @@ export function TasksPageTable({
                 ref={inputRef}
                 className="tp-ghost-input"
                 data-draft-key={ghostDraft.key ?? undefined}
-                placeholder="Task title — Enter to create"
+                placeholder="Task title"
+                title="Enter creates the task, Esc closes the row"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => handleGhostKey(e, project)}

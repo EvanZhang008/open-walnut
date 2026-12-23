@@ -10,7 +10,7 @@ import { denyNoteMessage } from './prompt-keys';
  * picture can go with it (tests/web/answer-box-pictures-guard.test.ts).
  */
 /** One wording on the card, the toast and the panel. */
-const NOTE_PLACEHOLDER = 'Tell the agent what to do instead \u00b7 Enter denies with it';
+const NOTE_PLACEHOLDER = 'Tell the agent what to do instead';
 
 export function PermissionNoteBox({ value, draftKey, disabled, denyLabel, onChange, onSubmit, autoFocus, placeholder, onEscape }: {
   value: string;

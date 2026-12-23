@@ -52,8 +52,6 @@ const CAPS_AS_IS: Record<string, [number, string]> = {
 const WORDS_AS_IS: Record<string, [number, string]> = {
   'components/settings/sections/TasksSection.tsx': [4, 'Settings words about the shortcut a switch turns on'],
   'components/settings/sections/KeyboardShortcutsSection.tsx': [1, 'Settings, Keyboard shortcuts: the page is about keys'],
-  'components/sessions/SessionDiffView.tsx': [1, 'a placeholder that names its keys: placeholders are a class of their own (standard.md: a shortcut goes in the tooltip)'],
-  'components/tasks/TodoPanel.tsx': [1, 'a placeholder that names its keys, as the diff view\'s'],
 }
 
 /** Words a hint may call typed: text a touch keyboard types, never a key. */

@@ -2130,7 +2130,8 @@ function InlineAdd({ onAdd, draftId, label = 'Add to Focus…', openSignal, onOp
           className="is-sm"
           data-draft-key={draft.key ?? undefined}
           value={value}
-          placeholder="Task title — Enter to add, Esc to close"
+          placeholder="Task title"
+          title="Enter adds the task, Esc closes the row"
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -2201,7 +2202,8 @@ function NewProjectRow({ onCreated, onError, onClose }: { onCreated: (name: stri
           value={value}
           disabled={busy}
           aria-label="New project name"
-          placeholder="Project name (Enter to create)"
+          placeholder="Project name"
+          title="Enter creates the project, Esc closes the row"
           setText={setValue}
           // Enter creates once a name still being dictated is in (the box's send gate).
           onEnter={() => void submit()}

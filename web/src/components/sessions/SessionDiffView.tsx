@@ -390,6 +390,10 @@ const ICON_VIEWED_CHECK = (
 
 // ── Inline comment box (rendered under a line via react-diff-view `widgets`) ───
 
+/** The two keys' tooltips: each says its chord, so the box's placeholder says only what to type. */
+const ADD_COMMENT_TITLE = 'Record this comment; submit the whole review at the end (⌘⏎ / Ctrl+Enter)';
+const SEND_NOW_TITLE = 'Send this one comment to the agent right now (⌘⇧⏎ / Ctrl+Shift+Enter)';
+
 /**
  * The line-comment composer. Offers the TWO submit options the design calls for:
  *  - "Add comment" (primary): records the comment to the pending review batch —
@@ -442,7 +446,7 @@ function CommentBox({ loc, keepKey, onAdd, onSendNow, onCancel, onDirtyChange, l
         ref={ref}
         className="session-diff-comment-input"
         data-draft-key={draft.key ?? undefined}
-        placeholder="Leave a comment… (⌘/Ctrl+Enter to add, +Shift to send now)"
+        placeholder="Leave a comment…"
         value={text}
         onChange={(e) => update(e.target.value)}
         onKeyDown={(e) => {
@@ -458,8 +462,8 @@ function CommentBox({ loc, keepKey, onAdd, onSendNow, onCancel, onDirtyChange, l
       <div className="session-diff-comment-actions">
         <BoxMic boxRef={ref} text={text} setText={update} handleRef={mic} />
         <button type="button" className="btn btn-ghost btn-sm session-diff-comment-cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancel}>Cancel</button>
-        <button type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={sendNowGate.send} disabled={!text.trim() && !wordsComing} {...dictationWaitProps(sendNowGate, 'Send this one comment to the agent right now')}>Send now</button>
-        <button type="button" className="btn btn-primary btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={addGate.send} disabled={!text.trim() && !wordsComing} {...dictationWaitProps(addGate, 'Record this comment; submit the whole review at the end')}>Add comment</button>
+        <button type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={sendNowGate.send} disabled={!text.trim() && !wordsComing} {...dictationWaitProps(sendNowGate, SEND_NOW_TITLE)}>Send now</button>
+        <button type="button" className="btn btn-primary btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={addGate.send} disabled={!text.trim() && !wordsComing} {...dictationWaitProps(addGate, ADD_COMMENT_TITLE)}>Add comment</button>
       </div>
     </div>
   );
