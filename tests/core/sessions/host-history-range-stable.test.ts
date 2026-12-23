@@ -72,7 +72,8 @@ async function restartLeader(): Promise<void> {
   noteHostReadsHistory(HOST, 'answers')
   setHostHistoryCaller(wireCaller)
 }
-const keptWrites = () => diskWritesSince().filter((r) => r.kind.includes('host-answers')).reduce((n, r) => n + r.writes, 0)
+/** Writes of the kept copy (`.jsonl`), or of the version record beside it (`.ver`, host-history-kept-side.ts). */
+const keptWrites = (ext: '.jsonl' | '.ver') => diskWritesSince().filter((r) => r.kind.includes('host-answers') && r.kind.endsWith(ext)).reduce((n, r) => n + r.writes, 0)
 
 beforeEach(async () => {
   await fsp.rm(CLAUDE_HOME as string, { recursive: true, force: true })
@@ -111,7 +112,8 @@ describe('a window inside a growing file answers the same', () => {
     expect(asked.map((s) => s.kind)).toEqual(['full', 'same', 'same', 'same'])
     expect(asked.slice(1).every((s) => s.known !== undefined && s.chars < 300)).toBe(true)
     await flushKeptAnswers()
-    expect(keptWrites()).toBe(1)
+    expect(keptWrites('.jsonl')).toBe(1)
+    expect(keptWrites('.ver')).toBe(1)
   })
 
   it('what does change still answers anew: the zero-length probe its file\'s size, the window that reaches the end its new rows', async () => {

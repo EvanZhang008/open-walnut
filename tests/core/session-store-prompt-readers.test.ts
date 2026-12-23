@@ -68,7 +68,8 @@ async function readsBy(fn: () => Promise<unknown>): Promise<{ payloadChars: numb
       if (/\bsession_prompts\b/.test(source)) seen.promptReads += 1;
       if (/\bFROM sessions\b/.test(source)) {
         for (const r of (verb === 'all' ? out : [out]) as Array<Record<string, unknown> | undefined>) {
-          if (typeof r?.payload === 'string') seen.payloadChars += r.payload.length;
+          // The spaces a stored payload has around it hold its place on disk (session-payload-layout.ts): no text.
+          if (typeof r?.payload === 'string') seen.payloadChars += r.payload.trim().length;
         }
       }
       return out;
@@ -248,6 +249,7 @@ const AUDITED_READERS: Readonly<Record<string, string>> = {
   'src/core/sessions/instruction-notice.ts': 'single-row (open-items, the writer transaction); withPromptFields (host-slice)',
   'src/core/sessions/instruction-held.ts': 'the record dueFor hands it (instruction-notice.ts: single-row reads; withPromptFields in host-slice)',
   'src/core/sessions/lane-turn-catch-up.ts': 'single-row: lane-turn reads getSessionByClaudeId',
+  'src/core/sessions/leader-prompt.ts': 'on the leader: the text the host sent over the row (answerLeaderPrompt); on a host: its own single-row read, which its callers hand it',
   'src/core/sessions/own-readback.ts': 'single-row: open-items reads getSessionByClaudeId',
   'src/core/sessions/personal-ai-lane.ts': 'built: the lane profile; single-row: the context checks read getSessionByClaudeId',
   'src/core/sessions/place-notice.ts': 'single-row: open-items and the writer transaction',

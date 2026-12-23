@@ -23,6 +23,7 @@ const THRESHOLDS: Record<string, string> = {
   'src/core/stt/long-silence.ts:SILENCE_ABSOLUTE': 'the cut: under one 16-bit step',
   'src/lib/audio-block-repeat.ts:LOUD_RMS': 'which blocks are loud enough to compare for a recorder fault; nothing is cut by it',
   'web/src/voice/voice-activity.ts:ECHO_MIN_RMS': 'whether the speaker plays sound, in voice conversation; never dictation',
+  'web/src/voice/voice-activity.ts:STILL_MAX_RMS': 'whether nothing at all was heard since a take was transcribed ahead (hear-ahead.ts), in voice conversation; a louder pause has the take heard whole at its end; never dictation',
   'web/src/voice/echo-subtract.ts:LAG_MIN_RMS': 'whether enough is played to read the speaker-to-mic delay from, for the stop word; no take or text is cut by it; never dictation',
   'web/src/voice/stop-word.ts:LOUD_MIN_RMS': 'the least a short sound under an answer must be to go to the stop word check; the take and its text never read it; never dictation',
   'web/src/voice/stop-word.ts:PLAYED_MIN_RMS': 'whether the answer sounds in the subtracted echo, for the stop word; no take or text is cut by it; never dictation',

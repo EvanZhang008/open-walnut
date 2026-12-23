@@ -164,10 +164,12 @@ describe('every source of choices keeps its buttons on a thread card', () => {
     // Never on a card drawn for him only for an unread reply while its work goes on (`stands`): nothing on it is a result to close.
     // With threads_card_boxes on, the same gates draw the box's own Acknowledge after the box (CardBoxFootAck), while no box has one.
     // The gate is one rule (thread-card-ack.ts poppedCardAck), asked once as `carriedAck`.
-    expect(popped).toMatch(/const carriedAck = poppedCardAck\(t, group, badge\.stands\);/);
+    expect(popped).toMatch(/const carriedAck = poppedCardAck\(t, group, listBadge\.stands\);/);
     expect(readFileSync(join(process.cwd(), 'web/src/components/org/thread-card-ack.ts'), 'utf8')).toMatch(/return !!t\.carries && group === 'read' && !stands;/);
     expect(popped).toMatch(/\{(!boxed && )?carriedAck && <button[^>]*data-testid="org-thread-ack"/);
     // Only while the card has AI words for him (thread-message-rows.ts saysToHim, review r2 M2).
-    expect(popped).toMatch(/\{boxed && cardAckKept\(boxed, boxes\) && carriedAck && saysToHim\(built, rowWords\) && <CardBoxFootAck /);
+    // One rule for the key and the head that counts it (`footKey`).
+    expect(popped).toMatch(/const footKey = cardAckKept\(boxed, boxes\) && !!carriedAck && saysToHim\(built, rowWords\);/);
+    expect(popped).toMatch(/\{boxed && footKey && <CardBoxFootAck /);
   });
 });

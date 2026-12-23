@@ -47,8 +47,9 @@ describe('automatic starts tell the truth about waiting and explicit constraints
     expect(falseClaims('An older server queued this start.')).toEqual([])
     for (const role of ['main', 'lead'] as const) {
       const prompt = defaultInstructions({ org_role: role, project: 'Example' } as never)
-      expect(prompt).toContain('waits for a free slot')
-      expect(prompt).toContain('Explicit host or folder constraints still fail with 409 hosts_full')
+      expect(prompt).toContain('A start with no free slot waits and starts by itself: do not retry it.')
     }
+    // A start that names its host or folder still fails when that host is full: said on the op that starts.
+    expect(listOps().find((op) => op.name === 'task_start')!.description).toContain('A start naming its host or folder still fails with 409 hosts_full when full.')
   })
 })

@@ -56,7 +56,7 @@ describe.skipIf(process.platform !== 'linux')('a server no session started, stop
 import { spawnSync } from 'node:child_process'
 import { stopPid, alive } from ${JSON.stringify(path.join(REPO, 'src/core/trial-start/process.ts'))}
 import { declareOwnKills } from ${JSON.stringify(path.join(DIR, 'own-kills.ts'))}
-const pid = Number(spawnSync('setsid', ['sh', '-c', 'sleep 60 >/dev/null 2>&1 & echo $!'], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' }).stdout)
+const pid = Number(spawnSync('setsid', ['sh', '-c', 'sleep 60 >/dev/null 2>&1 & echo $!'], { env: { PATH: process.env.PATH }, encoding: 'utf8' }).stdout)
 if (${declare}) declareOwnKills()
 const r = await stopPid(pid, 5_000).then(() => 'stopped', (e) => String(e.message))
 console.log(JSON.stringify({ r, left: alive(pid) }))

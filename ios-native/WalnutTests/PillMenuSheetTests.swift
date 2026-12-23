@@ -74,15 +74,17 @@ final class PillMenuSheetTests: XCTestCase {
 
     /// A demo session launched from the draft's "Sonnet" runs as the catalog's
     /// Sonnet, so its sheet checks that row; kept as the alias, the sheet listed
-    /// an unknown, greyed "sonnet" row above "Sonnet 5.5".
-    func testADemoDraftAliasLaunchesAsACatalogRow() {
-        XCTAssertEqual(DemoServer.launchModel("sonnet"), "claude-sonnet-5-5")
+    /// an unknown, greyed "sonnet" row above the catalog's. The row is read from
+    /// the demo's own list, so a new Sonnet there needs no change here.
+    func testADemoDraftAliasLaunchesAsACatalogRow() throws {
+        let sonnet = try XCTUnwrap(DemoFixtures.models.first { $0.id.contains("sonnet") })
+        XCTAssertEqual(DemoServer.launchModel("sonnet"), sonnet.id)
         XCTAssertEqual(DemoServer.launchModel(nil), DemoFixtures.mainModel)
         XCTAssertEqual(DemoServer.launchModel("haiku"), DemoFixtures.fastModel)
         let rows = ModelCatalogRowLabel.menuRows(
             models: DemoFixtures.models, currentModelID: DemoServer.launchModel("sonnet")
         )
-        XCTAssertEqual(rows.filter(\.checked).map(\.title), ["Sonnet 5.5"])
+        XCTAssertEqual(rows.filter(\.checked).map(\.title), [sonnet.label])
         XCTAssertFalse(rows.contains { $0.kind == .current }, "an unlisted current row")
     }
 

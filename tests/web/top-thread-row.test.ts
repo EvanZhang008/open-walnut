@@ -62,13 +62,17 @@ describe('the row and its floating card (source guard)', () => {
   })
 
   it('the floating card follows the overlay rules: portalled, placed, its press stopped, one layer', () => {
-    expect(row).toMatch(/createPortal\(/)
-    expect(row).toMatch(/useMenuPlacement\(/)
-    expect(row).toMatch(/onPointerDown=\{\(e\) => e\.stopPropagation\(\)\}/)
-    expect(row).toMatch(/useOverlayLayer\(\{[\s\S]*?refs: \[floatRef, rowRef\]/)
+    // The row's card is the one floating card (ThreadFloat.tsx, shared with a thread link's), beside the row.
+    const float = read('web/src/components/org/ThreadFloat.tsx')
+    expect(row).toMatch(/<ThreadFloat [^>]*anchorRef=\{rowRef\}/)
+    expect(row).not.toMatch(/createPortal\(|useMenuPlacement\(|useOverlayLayer\(/)
+    expect(float).toMatch(/createPortal\(/)
+    expect(float).toMatch(/useMenuPlacement\(/)
+    expect(float).toMatch(/onPointerDown=\{\(e\) => e\.stopPropagation\(\)\}/)
+    expect(float).toMatch(/useOverlayLayer\(\{[\s\S]*?refs: \[floatRef, anchorRef\]/)
     // A field of the card (its reply box and its @ list) takes Escape first (2026-12-15 review: the
     // card's layer took it, so Escape in the @ list closed the whole card).
-    expect(row).toMatch(/closeOnEscape: \(\) => \(fieldIn\(floatRef\.current\) \? 'if-unclaimed' : true\)/)
+    expect(float).toMatch(/closeOnEscape: \(\) => \(fieldIn\(floatRef\.current\) \? 'if-unclaimed' : true\)/)
     expect(read('web/src/styles/top-thread-row.css')).toMatch(/\.top-row-float \{[^}]*overflow-y: auto/)
   })
 

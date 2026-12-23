@@ -100,6 +100,7 @@ const ROW_READERS: Record<string, string> = {
   threadMessages: 'oneCopyEach',
   messagesByIds: 'exact message ids the caller holds',
   bodylessMessages: 'one folder',
+  messagesArrivedIn: 'the account\'s inbox folders only (router-recent.ts), one row each',
   searchMessages: 'oneCopyEach',
   unreadInboxMessages: 'the inbox only',
   // Every copy on purpose: the router's relocate (router-source.ts) picks one copy by its folder's role.

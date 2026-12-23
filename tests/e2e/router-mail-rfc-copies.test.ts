@@ -127,7 +127,7 @@ describe('one RFC id on two cached mails', () => {
     expect(await confirmAccountArrivals([FIRST], WALNUT_HOME)).toEqual([FIRST]);
     expect(await confirmAccountArrivals([SECOND], WALNUT_HOME)).toEqual([]);
     const open = (await readRouterAreas(WALNUT_HOME)).openItems ?? [];
-    expect(open).toEqual([{ source: FIRST, areaId: 'personal', canonicalKey: one.scopeKey }]);
+    expect(open).toEqual([{ source: FIRST, areaId: 'personal', canonicalKey: one.scopeKey, arrivedAt: SENT_AT }]);
     // Entering the same arrival again changes nothing.
     expect(await confirmAccountArrivals([FIRST], WALNUT_HOME)).toEqual([]);
     expect(await openSources()).toEqual([FIRST]);

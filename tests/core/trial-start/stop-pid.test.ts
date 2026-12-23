@@ -25,9 +25,8 @@ describe('stopPid', () => {
   it('says a refused signal at once, naming the pid and the reason', async () => {
     const pid = await start()
     answering(failing('EPERM'))
-    const t0 = Date.now()
-    await expect(stopPid(pid, 60_000)).rejects.toThrow(new RegExp(`process ${pid} could not be stopped \\(SIGTERM\\): kill EPERM`))
-    expect(Date.now() - t0).toBeLessThan(5_000)
+    // A stop that waited for the refused process would never end.
+    await expect(stopPid(pid, Infinity)).rejects.toThrow(new RegExp(`process ${pid} could not be stopped \\(SIGTERM\\): kill EPERM`))
   })
   it('takes a process gone between the look and the signal for stopped', async () => {
     const pid = await start()

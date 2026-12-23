@@ -258,10 +258,11 @@ describe('learned terms are words, never rewritten phrases', () => {
 
 describe('which requests are previews', () => {
   it('the live draft route marks its requests as previews, and no other route does', async () => {
+    // A take the page already ended (`final`) is heard ahead whole: no preview (web/src/voice/hear-ahead.ts).
     const { readFileSync } = await import('node:fs')
     const src = readFileSync(new URL('../../src/web/routes/stt.ts', import.meta.url), 'utf8')
     const routes = src.split(/\nsttRouter\.(?=post|get)/).slice(1)
-    const marked = routes.filter((r) => r.includes('preview: true')).map((r) => r.slice(0, r.indexOf(',')))
+    const marked = routes.filter((r) => /\bpreview: (?:true|final !== true)/.test(r)).map((r) => r.slice(0, r.indexOf(',')))
     expect(marked).toEqual(["post('/draft'"])
   })
 })
