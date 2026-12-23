@@ -52,6 +52,7 @@ import { fetchDirList, type DirEntry } from '@/api/files';
 import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { useSessionStatusEpoch } from '@/hooks/useSessionStatus';
 import { useMoreBelow } from '@/hooks/useMoreBelow';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { formatSize } from '@/utils/format';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { log } from '@/utils/log';
@@ -404,7 +405,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
     }, [browseDir, onPickRef, onPickFile, onNavigate]);
 
     /** Up one folder (the left arrow, and the key a finger taps in the head). */
-    const goUp = useCallback(() => {
+    const goUp = useLeanCallback(() => {
       if (!filesEnabled) return;
       // From the folder the query names, not the one on screen: right after a
       // descend its listing may not have landed yet, and ← must still go up one.
@@ -641,7 +642,7 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
             head holds those keys alone, so it shows on touch only. */}
         <div className={`mention-head${tabs.length > 1 ? '' : ' wn-touch-only'}`}>
         {tabs.length > 1 && (
-          <TabList className="mention-tabs" aria-label="Sources">
+          <TabList className="mention-tabs" flush aria-label="Sources">
             {tabs.map((id) => {
               const pick = () => {
                 setPickedTab(id);
