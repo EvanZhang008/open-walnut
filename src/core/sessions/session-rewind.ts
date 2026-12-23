@@ -185,9 +185,9 @@ export interface RewindResult {
  * rows are what is cut, and a row is not named by the transcript line the CLI
  * resumed at (an answer's row carries its API message id).
  *
- * Cuts at the LAST occurrence of the id: the immediate parent's slice is the
- * tail of the concatenated array, and a re-forked chain can carry the same id
- * once per ancestor. `found: false` means the row is gone (the parent compacted
+ * `ancestorMessages` is the history the parent shows (fork-prefix.ts
+ * `inheritedRows` joins a chain of forks so that each row is there once); an id
+ * met twice is cut at its LAST occurrence. `found: false` means the row is gone (the parent compacted
  * its transcript, or the ancestor read was windowed past it) — callers report that
  * rather than silently serving the un-trimmed parent, because the visible symptom
  * ("the messages I rewound away are back") looks like the rewind never ran.

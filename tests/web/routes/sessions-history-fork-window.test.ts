@@ -126,7 +126,7 @@ describe('joinForkPrefix', () => {
 });
 
 describe('every reader that joins a fork\'s ancestors', () => {
-  it('goes through fork-prefix.ts (find keeps its own walk, paging the fork first)', () => {
+  it('goes through fork-prefix.ts (find too: it pages the fork first, then joins its ancestors there)', () => {
     // Each joiner cuts the ancestors at a rewind point; a new joiner shows up as a new caller.
     const files: string[] = [];
     const walk = (dir: string) => readdirSync(dir, { withFileTypes: true }).forEach((e) => {
@@ -136,6 +136,6 @@ describe('every reader that joins a fork\'s ancestors', () => {
     walk('src');
     const callers = files.filter((f) => /cutAncestorHistoryAtRewindPoint\(/.test(readFileSync(f, 'utf8'))
       && !f.endsWith('session-rewind.ts')).map((f) => f.split(path.sep).join('/')).sort();
-    expect(callers).toEqual(['src/core/sessions/fork-prefix.ts', 'src/core/sessions/session-find.ts']);
+    expect(callers).toEqual(['src/core/sessions/fork-prefix.ts']);
   });
 });

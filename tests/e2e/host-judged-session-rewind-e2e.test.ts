@@ -145,7 +145,12 @@ describe.skipIf(!RUN)('a rewind of a host-judged session is carried out by its h
     const of = (text: string) => text.split('\n').filter((l) => sids.some((s) => l.includes(s))).slice(-70).map((l) => l.slice(0, 700)).join('\n')
     return `--- the Mac, of ${sids.join(', ')} ---\n${of(h.macLogSince(logMark))}\n--- the host ---\n${of(h.c.logs({ whole: true }).replica)}`
   }
-  const failAbout = (...sids: string[]) => (err: unknown): never => { throw new Error(`${String(err)}\n${about(...sids)}`) }
+  /** What each server's row says of `sid`: a start that failed says why there, in no log line. */
+  const rowsOf = async (sid: string): Promise<string> => {
+    const said = (row: Record<string, any> | null | undefined) => JSON.stringify(row && { judge: row.judge, host: row.host, pid: row.pid, process_status: row.process_status, status_reason: row.status_reason, errorMessage: row.errorMessage })
+    return `the Mac's row of ${sid}: ${said(await steps.macRow(sid).catch(() => null))}\nthe host's row of it: ${said(await hostRow(sid).catch(() => null))}`
+  }
+  const failAbout = (...sids: string[]) => async (err: unknown): Promise<never> => { throw new Error(`${String(err)}\n${await rowsOf(sids[0]!)}\n${about(...sids)}`) }
   /** The Mac's writes since the mark that left a rewind's field out as another server's: none, once the host carries the rewind out. */
   const leftOutOfRewind = (): string[] => h.macLogSince(logMark).split('\n').filter((l) => l.includes(LEFT_OUT) && REWIND_FIELDS.test(l))
   /** The Mac left no field of a rewind out of a write since the mark, and aimed no command at the host's daemon for `sids`. */

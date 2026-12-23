@@ -23,25 +23,110 @@ export interface ForkPrefix {
 
 const MAX_FORK_DEPTH = 5 // backstop against pathological/cyclic chains
 
+/** The sessions a fork descends from, its parent first: a lookup per hop, no transcript read. */
+export async function forkAncestorsOf(
+  record: Pick<SessionRecord, 'forkedFromSessionId'>, sessionId: string,
+  getSession: (sessionId: string) => Promise<SessionRecord | null | undefined> = getSessionByClaudeId,
+): Promise<SessionRecord[]> {
+  const ancestors: SessionRecord[] = []
+  const visited = new Set<string>([sessionId])
+  let next = record.forkedFromSessionId
+  while (next && !visited.has(next) && ancestors.length < MAX_FORK_DEPTH) {
+    visited.add(next)
+    const source = await getSession(next)
+    if (!source) break
+    ancestors.push(source)
+    next = source.forkedFromSessionId
+  }
+  return ancestors
+}
+
+/** One session of a fork's chain: its row, and the rows of its own transcript as read. */
+export interface ChainRead {
+  record: Pick<SessionRecord, 'claudeSessionId' | 'rewoundAtMessageUuid' | 'rewoundAtRowId'>
+  messages: SessionHistoryMessage[]
+  /** Its transcript was read as a window: a later stretch of it. */
+  windowed?: boolean
+}
+
 /**
- * The ancestors' history, root first, cut at a rewind point. The pointer walk is serial (a local
- * lookup); the transcripts are read in parallel (the expensive host part).
+ * What a fork inherits from its ancestors (`chain`, root first): the history its parent shows,
+ * cut where the fork's own rewind left it. The one place a chain of forks is joined, for every
+ * kind of fork (a side thread, a chat's copy, a task's fork, a moved session, a rewind's copy),
+ * so that what the fork shows before its first turn is what its CLI holds, each row once.
+ *
+ * Each ancestor is joined as it shows itself, by the join its own panel gets (joinForkPrefix).
+ * One that is a fork and ran a turn already holds what it inherited (the CLI copies the resumed
+ * prefix into its transcript), and one made by a rewind inherited only up to its rewind point.
+ * 2026-12-23: the ancestors' transcripts were laid end to end, whole, and only the newest rewind
+ * point cut them. Until its first turn a fork of a fork showed its grandparent twice, with the
+ * turns its parent's rewind had taken back.
+ *
+ * An ancestor that ran no turn has no transcript, and a fork of it is started from the nearest
+ * ancestor that has one, whole (providers/untouched-fork.ts forkAgainFrom; the side thread and the
+ * chat's copy name that ancestor as their parent themselves). So it passes on what lies above it
+ * as it is: its own rewind point cuts what IT shows, never what a fork of it holds.
+ */
+export async function inheritedRows(chain: readonly ChainRead[], fork: ChainRead['record']): Promise<SessionHistoryMessage[]> {
+  const { cutAncestorHistoryAtRewindPoint, rewindCutRowOf } = await import('./session-rewind.js')
+  /** What `heir` keeps of the history above it. */
+  const keptBy = (rows: SessionHistoryMessage[], heir: ChainRead['record']): SessionHistoryMessage[] => {
+    if (!heir.rewoundAtMessageUuid || rows.length === 0) return rows
+    const cut = cutAncestorHistoryAtRewindPoint(rows, rewindCutRowOf(heir))
+    if (!cut.found) {
+      log.session.warn('rewind: rewind point not found in the ancestor transcript — history may show rewound turns', {
+        sessionId: heir.claudeSessionId, rewoundAt: heir.rewoundAtMessageUuid, row: heir.rewoundAtRowId, ancestorMessages: rows.length,
+      })
+    } else if (cut.dropped > 0) {
+      log.session.debug('rewind: trimmed ancestor transcript at the rewind point', {
+        sessionId: heir.claudeSessionId, rewoundAt: heir.rewoundAtMessageUuid, dropped: cut.dropped,
+      })
+    }
+    return cut.messages
+  }
+  let shown: SessionHistoryMessage[] = []
+  for (const member of chain) {
+    if (member.messages.length === 0) continue
+    const inherited = keptBy(shown, member.record)
+    shown = member.windowed ? underWindow(inherited, member.messages) : joinForkPrefix(inherited, member.messages).messages
+  }
+  return keptBy(shown, fork)
+}
+
+/**
+ * What a session shows when its transcript was read as a window (a later stretch of it): what it
+ * inherited, then the window. Its transcript starts as the copy of what it inherited, so a window
+ * that begins inside that copy takes over at the first row both hold, each row there once. One
+ * that begins later leaves the rows between unread (the join says it is windowed). What it
+ * inherited stays above either way: a fork of it that went back to one of those rows is cut there.
+ *
+ * At that first shared row: a read begins at any line and a reply of several lines is one row, so
+ * a window that BEGINS with the row may hold only the end of a reply, and the inherited row is
+ * the whole one. A window that holds rows above it reaches further up than what was inherited
+ * (the source went on after the fork, and a read of it begins later): the window is kept whole.
+ */
+function underWindow(inherited: SessionHistoryMessage[], window: SessionHistoryMessage[]): SessionHistoryMessage[] {
+  if (inherited.length === 0) return window
+  const place = new Map<string, number>()
+  inherited.forEach((m, i) => { if (m.msgId) place.set(m.msgId, i) })
+  const first = window.findIndex((m) => m.msgId !== undefined && place.has(m.msgId))
+  if (first < 0) return joinParsedRows(inherited, window)
+  const at = place.get(window[first]!.msgId!)!
+  return first === 0
+    ? joinParsedRows(inherited.slice(0, at + 1), window.slice(1))
+    : joinParsedRows(inherited.slice(0, at), window)
+}
+
+/**
+ * The history a fork inherits, read from its ancestors' transcripts. The pointer walk is serial
+ * (a local lookup); the transcripts are read in parallel (the expensive host part).
  */
 export async function readForkPrefix(record: SessionRecord, sessionId: string): Promise<ForkPrefix> {
   // Lazy: session-lifecycle reads forks through this module.
   const { readProviderSessionHistory } = await import('./session-lifecycle.js')
-  const ancestors: SessionRecord[] = []
-  const visited = new Set<string>([sessionId])
-  let currentForkId: string | undefined = record.forkedFromSessionId
-  while (currentForkId && !visited.has(currentForkId) && ancestors.length < MAX_FORK_DEPTH) {
-    visited.add(currentForkId)
-    const sourceRecord = await getSessionByClaudeId(currentForkId)
-    if (!sourceRecord) break
-    ancestors.push(sourceRecord)
-    currentForkId = sourceRecord.forkedFromSessionId
-  }
+  const chain = (await forkAncestorsOf(record, sessionId)).reverse()
   const { normalizeHost } = await import('../transfer/planner.js')
-  const fetched = await Promise.all([...ancestors].reverse().map(async (ancestor) => {
+  const fetched = await Promise.all(chain.map(async (ancestor) => {
     // Claude Code forks only in one folder on one host: an ancestor on another host that a move's fork replaced
     // (supersededBy) had its transcript placed in the fork's folder there, so it is read there first and a host that
     // may be gone is never waited on; its own host only when nothing is there. A transfer's fork (staged elsewhere) is
@@ -56,28 +141,10 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
       // machine and by the fork's id, and those requests are answered from the ancestor's host.
       ? await rewriteHistoryRemoteImages(src.messages, sourceRecord.host, sourceRecord.claudeSessionId, sourceRecord.cwd, { shownBy: { sessionId, host: normalizeHost(record.host) === normalizeHost(undefined) ? '' : record.host! } })
       : src.messages
-    return { messages, windowed: !!src.windowed, finishedAgentIds: src.finishedAgentIds ?? [] }
+    return { record: ancestor, messages, windowed: !!src.windowed, finishedAgentIds: src.finishedAgentIds ?? [] }
   }))
-  // Each ancestor is its own parse: joined as one, so only the newest turn reply keeps its mark.
-  let messages = fetched.reduce<SessionHistoryMessage[]>((rows, f) => joinParsedRows(rows, f.messages), [])
-  // A rewound session IS a fork, so its parent's FULL transcript came in above, including the
-  // turns the human rewound away (the parent's JSONL is never edited). Cut them here.
-  if (record.rewoundAtMessageUuid) {
-    const { cutAncestorHistoryAtRewindPoint, rewindCutRowOf } = await import('./session-rewind.js')
-    const cut = cutAncestorHistoryAtRewindPoint(messages, rewindCutRowOf(record))
-    messages = cut.messages
-    if (!cut.found) {
-      log.session.warn('rewind: rewind point not found in the ancestor transcript — history may show rewound turns', {
-        sessionId, rewoundAt: record.rewoundAtMessageUuid, row: record.rewoundAtRowId, ancestorMessages: messages.length,
-      })
-    } else if (cut.dropped > 0) {
-      log.session.debug('rewind: trimmed ancestor transcript at the rewind point', {
-        sessionId, rewoundAt: record.rewoundAtMessageUuid, dropped: cut.dropped,
-      })
-    }
-  }
   return {
-    messages,
+    messages: await inheritedRows(fetched, record),
     windowed: fetched.some((f) => f.windowed),
     finishedAgentIds: fetched.flatMap((f) => f.finishedAgentIds),
   }

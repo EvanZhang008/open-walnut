@@ -307,4 +307,40 @@ describe('readFindableHistory', () => {
     expect(r.rows.map((m) => m.msgId)).toEqual(['m1', 'm2', 'm10']);
     expect(findInHistoryRows(r.rows, 'otter').matches.map((m) => m.id)).toEqual(['m1', 'm10']);
   });
+
+  it('a fork of a fork is searched as its history shows it: nothing its parent\'s rewind took back', async () => {
+    // 2026-12-23: the ancestors' transcripts were laid end to end, whole, and only the fork's own
+    // rewind cut them, so a find in a copy of a rewind's copy matched turns that rewind had taken back.
+    const grand = record({ claudeSessionId: 'g1' });
+    const parent = record({ claudeSessionId: 'p1', forkedFromSessionId: 'g1', rewoundAtMessageUuid: '0199dd01-0000-4000-8000-000000000001', rewoundAtRowId: 'm2' });
+    const deps: FindHistoryDeps = {
+      readHistory: async (id) => id === 'g1'
+        ? { messages: [row(1, 'user', 'kept otter'), row(2, 'assistant', 'kept answer'), row(3, 'user', 'rewound otter')], windowed: false }
+        // The parent ran a turn: its transcript starts as the copy of what it kept.
+        : id === 'p1'
+          ? { messages: [row(1, 'user', 'kept otter'), row(2, 'assistant', 'kept answer'), row(5, 'user', 'parent otter')], windowed: false }
+          : { messages: [], windowed: false },
+      readBefore: async () => null,
+      getSession: async (id) => (id === 'p1' ? parent : id === 'g1' ? grand : null),
+    };
+    const r = await readFindableHistory('s1', record({ forkedFromSessionId: 'p1' }), deps);
+    expect(r.rows.map((m) => m.msgId)).toEqual(['m1', 'm2', 'm5']);
+    expect(findInHistoryRows(r.rows, 'otter').matches.map((m) => m.id)).toEqual(['m1', 'm5']);
+  });
+
+  it('a fork that ran a turn is searched as its panel shows it: not the turns its parent ran after the fork', async () => {
+    // Its own transcript starts as the copy of what it forked. The ancestors were laid above it
+    // whole, so a find matched a turn the parent ran later, which the fork never held.
+    const parent = record({ claudeSessionId: 'p1' });
+    const deps: FindHistoryDeps = {
+      readHistory: async (id) => id === 'p1'
+        ? { messages: [row(1, 'user', 'kept otter'), row(2, 'assistant', 'kept answer'), row(9, 'user', 'later otter')], windowed: false }
+        : { messages: [row(1, 'user', 'kept otter'), row(2, 'assistant', 'kept answer'), row(10, 'user', 'own otter')], windowed: false },
+      readBefore: async () => null,
+      getSession: async (id) => (id === 'p1' ? parent : null),
+    };
+    const r = await readFindableHistory('s1', record({ forkedFromSessionId: 'p1' }), deps);
+    expect(r.rows.map((m) => m.msgId)).toEqual(['m1', 'm2', 'm10']);
+    expect(findInHistoryRows(r.rows, 'otter').matches.map((m) => m.id)).toEqual(['m1', 'm10']);
+  });
 });

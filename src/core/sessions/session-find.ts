@@ -213,9 +213,11 @@ export async function readFindableHistory(
   }
   if (record?.forkedFromSessionId) {
     const ancestors = await readAncestors(sessionId, record, deps)
-    // A fork that ran a turn already holds its ancestors (the CLI copies the
-    // resumed prefix): the per-id dedup in findInHistoryRows drops the copy.
-    rows = [...ancestors.rows, ...rows]
+    // A fork that ran a turn already holds its ancestors (the CLI copies the resumed prefix): rows
+    // read from its start are joined as its panel joins them, so a find matches what the panel
+    // shows. Rows that stop short of the start lie after all of the ancestors: those go above,
+    // and the per-id dedup in findInHistoryRows drops a row both hold.
+    rows = partial ? [...ancestors.rows, ...rows] : (await import('./fork-prefix.js')).joinForkPrefix(ancestors.rows, rows).messages
     partial = partial || ancestors.partial
   }
   return { rows, partial }
@@ -288,28 +290,15 @@ async function pageOlder(
   return { before: head, rows: collected, reachedStart, at: now() }
 }
 
-const MAX_FORK_DEPTH = 5
-
+/** A fork's ancestors as its history shows them: the one join every history read makes (fork-prefix.ts). */
 async function readAncestors(
   sessionId: string, record: SessionRecord, deps: FindHistoryDeps,
 ): Promise<{ rows: SessionHistoryMessage[]; partial: boolean }> {
-  const chain: SessionRecord[] = []
-  const visited = new Set<string>([sessionId])
-  let next = record.forkedFromSessionId
-  while (next && !visited.has(next) && chain.length < MAX_FORK_DEPTH) {
-    visited.add(next)
-    const parent = await deps.getSession(next)
-    if (!parent) break
-    chain.push(parent)
-    next = parent.forkedFromSessionId
-  }
+  const { forkAncestorsOf, inheritedRows } = await import('./fork-prefix.js')
+  const chain = (await forkAncestorsOf(record, sessionId, deps.getSession)).reverse()
   try {
-    const fetched = await Promise.all(chain.reverse().map((r) => deps.readHistory(r.claudeSessionId, r, r.host)))
-    let rows = fetched.flatMap((f) => f.messages)
-    if (record.rewoundAtMessageUuid) {
-      const { cutAncestorHistoryAtRewindPoint, rewindCutRowOf } = await import('./session-rewind.js')
-      rows = cutAncestorHistoryAtRewindPoint(rows, rewindCutRowOf(record)).messages
-    }
+    const fetched = await Promise.all(chain.map((r) => deps.readHistory(r.claudeSessionId, r, r.host)))
+    const rows = await inheritedRows(chain.map((r, i) => ({ record: r, messages: fetched[i]!.messages, windowed: fetched[i]!.windowed })), record)
     return { rows, partial: fetched.some((f) => f.windowed) }
   } catch (err) {
     log.web.warn('session find: fork ancestors unreadable, searching the session alone', {
