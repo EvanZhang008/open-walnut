@@ -713,7 +713,8 @@ for (const width of WIDTHS) {
         await page.screenshot({ path: `${STILLS}/grey-${n}-${k}-${width}.png` })
         expect(moved.px, `card ${n}, press ${k + 1}: ${moved.what}`).toBeLessThanOrEqual(1)
         expect(moved.scroll, `card ${n}, press ${k + 1}: the list does not scroll`).toBeLessThanOrEqual(1)
-        await expect.poll(() => card.getByTestId('thread-ack-stay-undo').evaluateAll((els) => els.some((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight })), 'his Undo').toBe(true)
+        // A phone's width pins no foot: with the last message read, a tall card's Undo stands at the card's own end.
+        await expect.poll(() => card.getByTestId('thread-ack-stay-undo').evaluateAll((els, anywhere) => els.some((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && (anywhere || (r.top >= 0 && r.bottom <= innerHeight)) }), width < 480), 'his Undo').toBe(true)
       }
       await expect(card.getByTestId('org-thread-boxes'), 'its words are all there').toBeVisible()
       await expect(card.getByTestId('org-thread-box-line'), 'none folded').toHaveCount(0)
