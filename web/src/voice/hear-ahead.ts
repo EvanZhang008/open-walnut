@@ -19,6 +19,8 @@ export const AHEAD_AFTER_MS = 400;
 /** Once the pause has ended the take, the pass begun in it gets this long, and a tenth of the take's length: then the whole take is heard. */
 export const CLAIM_WAIT_MS = 4_000;
 
+const LATE_MAX = 2;
+
 export interface Heard {
   text: string;
   /** What the engine took. */
@@ -47,8 +49,8 @@ export class HearAhead {
   /** The pass whose take ended: only `close` stops it from outside. */
   private claimed: Pass | null = null;
 
-  /** The engine took longer than a claim waits: asking twice for every take would only make it later. */
-  private tooSlow = false;
+  /** Claims in a row the engine took too long for. Two, and it is that slow: asking twice for every take would only make it later. One is an engine that was still loading. */
+  private late = 0;
 
   constructor(private readonly host: HearAheadHost) {}
 
@@ -56,7 +58,7 @@ export class HearAhead {
   tick(take: number, stillMs: number | null): void {
     if (this.pass && (stillMs === null || this.pass.take !== take)) this.drop();
     // One pass for one still moment: one that failed is not asked for again, the end of the take hears it whole.
-    if (this.tooSlow || this.pass || stillMs === null || stillMs < AHEAD_AFTER_MS) return;
+    if (this.late >= LATE_MAX || this.pass || stillMs === null || stillMs < AHEAD_AFTER_MS) return;
     const pass: Pass = { take, abort: new AbortController(), ms: 0, words: Promise.resolve(null) };
     this.pass = pass;
     pass.words = this.run(pass);
@@ -87,9 +89,9 @@ export class HearAhead {
     this.claimed = pass;
     let timer: ReturnType<typeof setTimeout>;
     const late = new Promise<null>((resolve) => {
-      timer = setTimeout(() => { this.tooSlow = true; pass.abort.abort(); resolve(null); }, CLAIM_WAIT_MS + pass.ms / 10);
+      timer = setTimeout(() => { this.late++; pass.abort.abort(); resolve(null); }, CLAIM_WAIT_MS + pass.ms / 10);
     });
-    return Promise.race([pass.words, late]).finally(() => clearTimeout(timer));
+    return Promise.race([pass.words.then((heard) => { if (heard) this.late = 0; return heard; }), late]).finally(() => clearTimeout(timer));
   }
 
   drop(): void {

@@ -12,6 +12,10 @@
  * The mic is the synthetic one (fake-mic.ts); its level is set by the test.
  * The session is the mock harness's; the transcription and speech routes are stubbed.
  */
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { useSyntheticMic } from './fake-mic'
 import { dropFakes } from './route-teardown'
@@ -233,6 +237,31 @@ function allAsked(answer: string, speaks: string[]): boolean {
     got.fill(true, i, i + text.length)
   }
   return got.every((asked, k) => asked || answer[k] === ' ')
+}
+
+function hasFfmpeg(): boolean {
+  try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 10_000 }); return true } catch { return false }
+}
+
+/** How much of a clip is loud, when the last loud moment ended, and how long it is (ms), decoded by ffmpeg as the server decodes it. */
+function loudMs(clip: { audio: string; format: string }): { loud: number; lastLoud: number; total: number } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-voice-clip-'))
+  try {
+    const file = path.join(dir, `clip.${clip.format}`)
+    fs.writeFileSync(file, Buffer.from(clip.audio, 'base64'))
+    const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-ac', '1', '-ar', '16000', '-f', 's16le', '-'], { maxBuffer: 64 * 1024 * 1024, timeout: 20_000 })
+    const step = 320 // 20 ms
+    let loud = 0
+    let lastLoud = 0
+    for (let i = 0; i + step * 2 <= pcm.length; i += step * 2) {
+      let sum = 0
+      for (let k = 0; k < step; k++) sum += pcm.readInt16LE(i + k * 2) ** 2
+      if (Math.sqrt(sum / step) / 32768 < LOUD / 6) continue
+      loud += 20
+      lastLoud = i / 32 + 20
+    }
+    return { loud, lastLoud, total: pcm.length / 32 }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
 /** Every scenario, for the Chromium spec and its WebKit twin. */
@@ -794,6 +823,51 @@ export function registerVoiceConversationScenarios(): void {
     await expect.poll(() => kept.length).toBe(1)
     expect(kept[0]).toMatchObject({ text: 'Is the build green?', surface: 'voice-conversation', durationMs: 640 })
     expect(String(kept[0]!.audio).length).toBeGreaterThan(1000)
+  })
+
+  test('what is heard ahead is a whole recording: every sound of the take is in it, as in the recording kept at its end', async ({ page }) => {
+    test.skip(!hasFfmpeg(), 'the clips are decoded with ffmpeg, which this machine has not')
+    await setup(page, { serverVoice: true })
+    const clips: { ahead?: { audio: string; format: string }; kept?: { audio: string; format: string } } = {}
+    await page.route('**/api/stt/draft', (route) => {
+      const body = route.request().postDataJSON()
+      if (body.final) clips.ahead ??= body
+      return route.fulfill({ json: { text: body.final ? 'All of it' : '', durationMs: 300 } })
+    })
+    await page.route('**/api/stt/save', (route) => { clips.kept ??= route.request().postDataJSON(); return route.fulfill({ json: { recordingId: 'rec-ahead', debugAudioPath: '' } }) })
+    await openVoice(page)
+    // Two words with a gap too short for a pause: the first is in an earlier part of the recording, the last just before the cut.
+    await micGain(page, LOUD)
+    await page.waitForTimeout(1_300)
+    await micGain(page, QUIET)
+    await page.waitForTimeout(250)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    await expect.poll(() => !!clips.kept).toBe(true)
+    // Decoded the way the server does it: a recording cut while it goes on has no ending of its own.
+    const [ahead, kept] = [loudMs(clips.ahead!), loudMs(clips.kept!)]
+    expect(kept.loud).toBeGreaterThan(1_800)
+    expect(Math.abs(ahead.loud - kept.loud)).toBeLessThanOrEqual(40)
+    expect(Math.abs(ahead.lastLoud - kept.lastLoud)).toBeLessThanOrEqual(40)
+    // It ends in the quiet, before the pause was over.
+    expect(ahead.total - ahead.lastLoud).toBeGreaterThan(200)
+    expect(ahead.total).toBeLessThan(kept.total)
+  })
+
+  test('a recorder that will not hand over the take so far: the whole take is heard at its end, as before', async ({ page }) => {
+    await setup(page, { serverVoice: true })
+    await page.addInitScript(() => { MediaRecorder.prototype.requestData = () => { throw new DOMException('not now', 'InvalidStateError') } })
+    const said = { text: 'Heard whole at the end', asked: [] as number[] }
+    await takesTranscribeTo(page, said)
+    const finals: unknown[] = []
+    await page.route('**/api/stt/draft', (route) => { if (route.request().postDataJSON().final) finals.push(1); return route.fulfill({ json: { text: '', durationMs: 5 } }) })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 20_000 })
+    expect(JSON.stringify(await sends(page))).toContain('Heard whole at the end')
+    expect(finals).toEqual([])
+    expect(said.asked).toHaveLength(1)
+    expect(said.asked[0]!).toBeGreaterThan(1000)
   })
 
   test('someone who pauses and talks on is not cut in on: one message, with all of it', async ({ page }) => {

@@ -230,7 +230,8 @@ export function useVoiceConversation(
     stateRef.current = step.state;
     setState(step.state);
     // The local voice's model leaves memory after ten quiet minutes: it wakes while they talk, for the first words back.
-    if (step.state.heard && !current.heard) void warmUpVoice().catch(() => {});
+    // The engine that hears them leaves the same way, so it wakes too, before the first draft would load it.
+    if (step.state.heard && !current.heard) { void warmUpVoice().catch(() => {}); warmupStt(); }
     if (step.state.phase !== current.phase) {
       // Leaving an answer: what the mic heard under it, the numbers the barge-in rules are tuned by, and
       // how many recordings began with a sound under it (each a recorder made: a count that climbs is a cost).

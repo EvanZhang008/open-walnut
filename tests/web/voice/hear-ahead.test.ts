@@ -83,12 +83,12 @@ describe('a take heard ahead of its end', () => {
     for (const at of got.asked) expect(at).toBeGreaterThan(1500)
   })
 
-  it('a steady room noise is no sound: the take is still heard ahead', async () => {
-    const got = await run([...of(LOUD, 600), ...of(0.0035, 1500)])
-    expect(got.words).not.toBeNull()
-    // A louder one is learned while nobody talks.
-    const louder = await run([...of(0.006, 20_000), ...of(LOUD, 600), ...of(0.006, 1500)])
-    expect(louder.words).not.toBeNull()
+  it('a quiet room is no sound; in a loud one, where a soft word would not stand out, takes are heard whole', async () => {
+    expect((await run([...of(LOUD, 600), ...of(0.0035, 1500)])).words).not.toBeNull()
+    // However long the room was heard before they spoke.
+    const loud = await run([...of(0.006, 20_000), ...of(LOUD, 600), ...of(0.006, 1500)])
+    expect(loud.endedAt).not.toBeNull()
+    expect(loud.asked).toEqual([])
   })
 
   it('softer words after a take that was ended mid-word are not the room', async () => {
@@ -131,10 +131,15 @@ describe('a take heard ahead of its end', () => {
       await vi.advanceTimersByTimeAsync(CLAIM_WAIT_MS + 1000)
       expect(await claimed).toBeNull()
       expect(signals[0]!.aborted).toBe(true)
-      // An engine that slow is not asked twice for the takes after it.
+      // Once may be an engine that was still loading; after twice in a row it is not asked twice for the takes after it.
       hung.tick(2, AHEAD_AFTER_MS)
       await settle()
-      expect(signals).toHaveLength(1)
+      const again = hung.claim(2)!
+      await vi.advanceTimersByTimeAsync(CLAIM_WAIT_MS + 1000)
+      expect(await again).toBeNull()
+      hung.tick(3, AHEAD_AFTER_MS)
+      await settle()
+      expect(signals).toHaveLength(2)
       const closed = make()
       closed.tick(1, AHEAD_AFTER_MS)
       await settle()
@@ -142,7 +147,7 @@ describe('a take heard ahead of its end', () => {
       closed.close()
       answer({ text: 'late', ms: 1 })
       await settle()
-      expect(signals[1]!.aborted).toBe(true)
+      expect(signals[2]!.aborted).toBe(true)
       expect(heard).toEqual([])
     } finally { vi.useRealTimers() }
   })
@@ -206,6 +211,10 @@ describe('the hook (useVoiceConversation.ts)', () => {
     const tick = hook.indexOf('ahead().tick(s.take, stillMs)')
     expect(tick).toBeGreaterThan(0)
     expect(hook.indexOf("dispatch({ type: 'end-of-speech' })")).toBeGreaterThan(tick)
+  })
+
+  it('wakes both engines as they begin to talk: each leaves memory after ten quiet minutes', () => {
+    expect(hook).toMatch(/if \(step\.state\.heard && !current\.heard\) \{ void warmUpVoice\(\)[^\n]*warmupStt\(\); \}/)
   })
 
   it('hears a take a tap ended whole, and drops the pass with the take', () => {
