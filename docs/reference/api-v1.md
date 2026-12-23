@@ -1426,7 +1426,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `POST /api/v1/org/organize/merges/apply { node, from, into }` merges one pair (`{ merged, thread }`):
   any pair of the node's threads, a stored proposal or not, held to the same check and the three
   rules; `.../merges/skip` keeps it apart (`{ skipped }`), `.../merges/split-back` undoes an applied
-  merge in one write (`{ thread, messages }`; `409 not_merged` when there is none).
+  merge in one write (`{ thread, messages }`: `thread` is the merged thread, back under its own
+  id `from`; `409 not_merged` when there is none).
   `POST /api/v1/org/organize/reopen { node, thread, at }` takes back a close of the close action
   (`{ thread }`, open again): `at` is the `at` of its `closed` row. The check and the reopen are
   one write: only while the thread is still closed by Organize at that time, else `409

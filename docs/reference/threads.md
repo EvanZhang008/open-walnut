@@ -2332,8 +2332,33 @@ node's threads the same check and the three rules allow, a stored proposal or no
 ask for a merge by itself). A proposal one of whose threads closed since is left out of the list and
 refused in words by Apply. The merges he applied are kept beside the proposals (`applied`), so the
 list answers `merged`, what a split back still undoes, after a reload too. Split back is one write
-under the node's lock: every message the merge brought in goes back out into one thread, held to
-rule 1 on the file as it is then; a failure in the middle writes nothing. Only pairs on the node's
+under the node's lock, held to rule 1 on the file as it is then; a failure in the middle writes
+nothing. It puts the merged thread back under its own id (`thread-unmerge.ts`; until 2026-12-23 the
+messages went out into a new thread with another id and no summary, and the merged thread's closed
+record stayed in Closed, two cards of one title):
+
+- Apply's merge keeps on the merged thread's closed record what taking it back needs (`mergeKept`,
+  `thread-merged-record.ts`): the merged thread as it stood without its messages (its summary and
+  latest line, its first post, its state, its read marks, its numbers), the marks the merge wrote
+  over on its messages, and for each field of the kept thread the merge changed its value before
+  and a signature of what the merge left. It is one nested field: the record still has no message
+  and no first post, so an older release reads it as the same closed record.
+- Split back makes that record the live thread again, with every message the merge brought in as it
+  is now (an answer or a read mark it got since goes with it), and no record is left. The kept
+  thread gets each changed field back only while it still reads as the merge left it, so a
+  summary, a state or a watch written since stays; its `was` no longer holds the merged thread's
+  ids, and the turn marks it took from the merged thread go back with it. A message of his or a
+  reply of the node written on the kept thread since the merge stays there.
+- A message that comes home takes the number it had there back (`thread-message-numbers.ts`).
+- Two merges into one thread are taken back in either order. A merge applied before the record
+  kept this gives back the id, title, state and messages; the summary stays in the kept thread's
+  words and the node's next write gives the thread one again. With no record left (swept after
+  its week) the thread is made under the same id from its messages.
+- Rule 1 reads the two threads as reshaped on purpose (`guards.ts` `keptAmong`): each part of a box
+  he has not seen is still unseen on one of the two, or is still that card's own words with none
+  of its read marks moved.
+
+Only pairs on the node's
 own threads are proposed: a pair across two nodes moves a thread before the merge, under two locks.
 
 **The stale request** is the only thing Organize sends, and only `action: 'stale'` sends it: one
@@ -2383,7 +2408,9 @@ Tests: `tests/core/org/organize-guards.test.ts`, `tests/core/org/organize-action
 `tests/core/org/organize-store-runs.test.ts`, `tests/core/org/organize-stale-once.test.ts`,
 `tests/core/org/organize-reopen.test.ts` (a close taken back only while it is still that close),
 `tests/core/org/organize-split-back-requests.test.ts` (split back and the store's own split door
-leave the same requests), `tests/e2e/thread-organize.test.ts`.
+leave the same requests), `tests/core/org/thread-unmerge.test.ts` (a merge taken back: the thread
+under its own id, the kept thread as it was, two merges in either order, the build before reads the
+record), `tests/e2e/thread-organize.test.ts`.
 ### A listed task's progress wakes no one (threads_work_ended_tell, retired 2026-12-21)
 
 A task listed on a thread of another node (a lead's, Main's) never makes Walnut wake or nudge that

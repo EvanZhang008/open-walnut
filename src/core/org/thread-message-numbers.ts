@@ -14,7 +14,9 @@
  * - an item with no number gets the next one, oldest first (his and the node's together): a thread
  *   written before is numbered whole at its next write, and a second pass changes nothing;
  * - an item a merge or split of this write brought from another thread of the node takes the next
- *   number here and keeps where it was (`was: {thread, n}`); a thread that came from another node
+ *   number here and keeps where it was (`was: {thread, n}`); one that comes home to a merged thread
+ *   this write made a thread again (thread-unmerge.ts) takes the number it had there back, its
+ *   `was` gone; a thread that came from another node
  *   came whole, its numbers and its mark with it; two items holding one number: the oldest keeps
  *   it, the other takes the next and keeps the one it gave up (`was`);
  * - an item new in this write says who wrote it (`by`); a reply it filed, or one whose words a write
@@ -227,10 +229,19 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
   const due: Item[] = [];
   const from = new Map<Item, ItemWas>();
   const holders = new Map<number, Item[]>();
+  // A merged thread this write made a thread again (thread-unmerge.ts): what comes home takes its own number back.
+  const cameBack = !!was?.mergedInto && !e.t.mergedInto;
   for (const it of w.items) {
-    const n = it.get().n;
+    let n = it.get().n;
     const prev = prevOf(it);
-    if (prev !== undefined && prev !== tid && validN(n)) { due.push(it); from.set(it, { thread: prev, n }); continue; }
+    if (prev !== undefined && prev !== tid && validN(n)) {
+      const home = cameBack ? it.get().was : undefined;
+      if (home?.thread !== tid || !validN(home.n)) { due.push(it); from.set(it, { thread: prev, n }); continue; }
+      n = home.n;
+      set(it, { n, was: undefined });
+      const id = it.kind === 'msg' ? it.get().id : idOf(it);
+      if (id) repoint.set(id, { thread: tid, id });
+    }
     if (!validN(n)) { due.push(it); continue; }
     (holders.get(n) ?? holders.set(n, []).get(n)!).push(it);
   }

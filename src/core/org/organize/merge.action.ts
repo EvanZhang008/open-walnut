@@ -24,9 +24,11 @@
  * has not seen arrive on the kept card still unseen, with the same marks. Apply takes any pair the
  * guards allow, a stored proposal or not (a session may ask for a merge by itself): what holds it
  * is mergeRefusal and the three rules, never the list. skipMerge records a pair kept apart.
- * splitBack undoes an applied merge: every message the merge brought in goes back out into one
- * thread, in ONE write under the node's lock (the thread's own split, per message), held to rule 1
- * on the file as it is then; a failure in the middle writes nothing.
+ * splitBack undoes an applied merge: the merged thread is a thread again under its own id, with
+ * every message the merge brought in and what its record kept of it (its summary, its state, its
+ * marks), and the kept thread is as it was but for what was written since (thread-unmerge.ts), in
+ * ONE write under the node's lock, held to rule 1 on the file as it is then; a failure in the middle
+ * writes nothing.
  *
  * Only pairs on the node's own threads: a pair across two nodes moves a thread to the other node
  * before the merge (thread-tree-merge.ts), which is two files under two locks, so the three rules
@@ -43,7 +45,8 @@ import { waitsForAnswer } from '../thread-answer-facts.js';
 import { oneLayer } from '../thread-under.js';
 import type { MeaningProposal, MeaningResult } from '../thread-audit-meaning.js';
 import type { TreeThreads } from '../thread-same-subject.js';
-import { mergeThreads, splitMessageInto, splitThreadMessage, ThreadError, threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from '../threads-model.js';
+import { mergeThreads, ThreadError, threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from '../threads-model.js';
+import { unmergeThread, type Unmerged, type UnmergeOptions } from '../thread-unmerge.js';
 import { decisionHold, guardWrite, OrganizeGuardError, titleSaid, type GuardContext } from './guards.js';
 import { closeContext } from './close.action.js';
 import {
@@ -286,7 +289,8 @@ export async function applyMerge(node: string, fromRaw: string, intoRaw: string,
   let kept: { state: OrgThread['state']; answered: boolean } | undefined;
   let title = '';
   const thread = await store.mergeThread(node, fromId, intoId, by, {
-    carry: true,
+    // The record keeps what Split back needs (thread-merged-record.ts MergeKept).
+    carry: true, undo: true,
     when: (cur) => {
       const from = cur.threads.find((t) => t.id === fromId);
       const into = cur.threads.find((t) => t.id === intoId);
@@ -294,7 +298,7 @@ export async function applyMerge(node: string, fromRaw: string, intoRaw: string,
       const r = mergeRefusal(from, into, cur, ctx);
       if (r) throw refused(r);
       // The merge as the store will make it, run dry: no read mark moves, nothing unseen reads as seen.
-      guardWrite(cur, mergeThreads(cur, fromId, intoId, by, new Date(now).toISOString(), { carry: true }).file, ctx);
+      guardWrite(cur, mergeThreads(cur, fromId, intoId, by, new Date(now).toISOString(), { carry: true, undo: true }).file, ctx);
       kept = { state: into.state, answered: from.messages.every((m) => !waitsForAnswer(from, m)) };
       title = from.title;
       return true;
@@ -330,46 +334,34 @@ export async function skipMerge(node: string, fromRaw: string, intoRaw: string, 
 export interface SplitBack { thread: OrgThread | null; messages: string[] }
 
 /**
- * `cur` with an applied merge undone: every message of `into` that the merge of `from` brought in,
- * out into ONE thread of its own (the thread's own split, per message), titled as `from` was. `into`
- * stays open as it is. Null: `into` holds no message of that merge. Throws ThreadError for a thread
- * that is not on the file, or a split the model refuses: then nothing of it stands. Pure.
+ * `cur` with an applied merge undone (thread-unmerge.ts unmergeThread): the thread `from` is a thread
+ * again under its own id, with every message the merge brought into `into`, and `into` is as it was
+ * but for what was written to it since. `title`: the merged thread's, for a merge whose record is
+ * gone. Null: `into` holds no message of that merge. Throws ThreadError for a thread that is not on
+ * the file: then nothing of it stands. Pure.
  */
-export function splitBackFile(cur: ThreadsFile, intoRaw: string, fromRaw: string, by: ThreadWriter, at: string, lang: Parameters<typeof splitThreadMessage>[6]): { file: ThreadsFile; thread: OrgThread; messages: string[]; into: string } | null {
-  const intoId = threadIdNow(cur, intoRaw);
-  const into = cur.threads.find((t) => t.id === intoId);
-  if (!into) throw new ThreadError('no_thread', 404, 'The thread to split back out of is not on this node.');
-  const messages = into.messages.filter((m) => m.mergedFrom === fromRaw).map((m) => m.id);
-  if (!messages.length) return null;
-  let file = cur;
-  let outId = '';
-  for (const id of messages) {
-    const r = outId ? splitMessageInto(file, intoId, id, outId, by, at, lang, { keepOpen: true }) : splitThreadMessage(file, intoId, id, by, at, undefined, lang, { keepOpen: true });
-    file = r.file;
-    outId = r.thread.id;
-  }
-  // The thread that came back carries the title the merged one had (a title the store already held: no new words).
-  const record = cur.threads.find((t) => t.id === fromRaw && t.mergedInto);
-  if (record?.title) file = { ...file, threads: file.threads.map((t) => (t.id === outId && t.title !== record.title ? { ...t, title: record.title, ...(record.titled ? { titled: true as const } : {}) } : t)) };
-  return { file, thread: file.threads.find((t) => t.id === outId)!, messages, into: intoId };
+export function splitBackFile(cur: ThreadsFile, intoRaw: string, fromRaw: string, by: ThreadWriter, at: string, lang: UnmergeOptions['lang'], title?: string): Unmerged | null {
+  return unmergeThread(cur, intoRaw, fromRaw, by, at, { lang, ...(title ? { title } : {}) });
 }
 
 /**
  * Undo an applied merge (splitBackFile), in one write under the node's lock: the file is read there,
- * and the split is held to rule 1 on it before it is written (guards.ts guardWrite; `into` gives
- * messages away on purpose). A refusal or a failure throws and nothing is written. `thread` null:
- * `into` holds no message of that merge.
+ * and the write is held to rule 1 on it before it is made (guards.ts guardWrite; the two threads
+ * change shape on purpose: `into` gives messages back, `from` is a card again). A refusal or a
+ * failure throws and nothing is written. `thread`: the thread that came back, under its own id;
+ * null: `into` holds no message of that merge.
  */
 export async function splitBack(node: string, intoRaw: string, fromRaw: string, by: ThreadWriter, now = Date.now()): Promise<SplitBack> {
   const [{ writeThreadsFor }, { walnutLetterLanguage }] = await Promise.all([import('../threads-store.js'), import('../../human-inbox/walnut-letters/languages.js')]);
-  const lang = await walnutLetterLanguage();
+  const [lang, record] = await Promise.all([walnutLetterLanguage(), nodeRecord(node)]);
   const at = new Date(now).toISOString();
   let intoId = intoRaw;
   const out = await writeThreadsFor(node, (cur): { file: ThreadsFile; out: SplitBack; changed?: { kind: 'opened'; threadId: string } } => {
-    const r = splitBackFile(cur, intoRaw, fromRaw, by, at, lang);
+    const title = validMerges(record.organize)?.applied?.find((a) => a.from === fromRaw && a.into === threadIdNow(cur, intoRaw))?.title;
+    const r = splitBackFile(cur, intoRaw, fromRaw, by, at, lang, title);
     if (!r) return { file: cur, out: { thread: null, messages: [] } };
     intoId = r.into;
-    guardWrite(cur, r.file, { now, reshaped: new Set([r.into]) });
+    guardWrite(cur, r.file, { now, reshaped: new Set([r.into, r.thread.id]) });
     return { file: r.file, out: { thread: r.thread, messages: r.messages }, changed: { kind: 'opened', threadId: r.thread.id } };
   });
   if (!out.thread) return out;

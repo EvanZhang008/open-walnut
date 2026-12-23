@@ -26,14 +26,85 @@
  * went into (threads-model.ts mergeThreads), so the replies that listed it list that one for as long
  * as it lives (2026-12-10: a merge dropped them, and every such reply lost its line). They stay on
  * the record as well, for the marks the kept thread's cap pushed out: the chat reads them through
- * the record until its week is over (reply-thread-index.ts). Pure; no store import.
+ * the record until its week is over (reply-thread-index.ts).
+ *
+ * A merge that can be taken back (Organize's Apply; thread-unmerge.ts) keeps on the record what
+ * taking it back needs and the record did not hold: `mergeKept` (MergeKept below). It is one nested
+ * field, so the record still has no message and no opener of its own, and an older release reads it
+ * as the same closed record, carrying the field along untouched. Pure; no store import.
  */
+import crypto from 'node:crypto';
 import type { OrgThread, ThreadApart, ThreadWriter } from './threads-model.js';
 import { normalizeTurnWrites } from './turn-write-mark.js';
 import type { ThreadMerged, ThreadOpened } from './thread-mark-types.js';
 export type { ThreadMerged, ThreadOpened } from './thread-mark-types.js';
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
+
+/** One field of the kept thread a merge changed: what it held before (`was`; absent: it had none) and what the merge left, as a signature. */
+export interface KeptField { was?: unknown; left: string }
+
+/**
+ * What a merge keeps on the record of the thread it merged away, so the merge can be taken back
+ * (thread-unmerge.ts unmergeThread):
+ *  - `from`: the merged thread as it stood, every field but its messages (they live in the kept
+ *    thread, never twice): its summary and latest line, its first post, its read marks, its numbers;
+ *  - `marks`: per message that carried one, the merge mark and arrival time the merge wrote over;
+ *  - `into`: per field of the kept thread the merge changed, its value before and a signature of
+ *    what the merge left. Taking the merge back gives a field its old value only while it still
+ *    reads as the merge left it: anything written to the kept thread since stays;
+ *  - `branches`: the threads that hung under the merged one (the merge hung them under the kept one).
+ */
+export interface MergeKept {
+  from: Omit<OrgThread, 'messages'>;
+  marks?: Record<string, { mergedFrom?: string; arrivedAt?: string }>;
+  into: Record<string, KeptField>;
+  branches?: string[];
+}
+
+/** The kept thread's fields a taking back settles by a rule of its own, or never moves back (thread-unmerge.ts). */
+const INTO_OWN_RULE: ReadonlySet<string> = new Set(['id', 'messages', 'updatedAt', 'by', 'was', 'wasBy']);
+
+/** `v` as JSON with every object's keys in order, so a value reads the same after a round trip through the store. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}`;
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** The signature of a field's value as MergeKept.into keeps it; a field that is not there has its own. Pure. */
+export function keptSig(v: unknown): string {
+  return v === undefined ? '-' : crypto.createHash('sha1').update(stable(v)).digest('hex').slice(0, 16);
+}
+
+/** What the record keeps of a merge: `from` and `into` as the file held them, `next` the kept thread as the merge leaves it. Pure. */
+export function mergeKeptOf(from: OrgThread, into: OrgThread, next: OrgThread, branches: readonly string[]): MergeKept {
+  const { messages, mergeKept: _older, ...rest } = from;
+  const marks: NonNullable<MergeKept['marks']> = {};
+  for (const m of messages) if (m.mergedFrom || m.arrivedAt) marks[m.id] = { ...(m.mergedFrom ? { mergedFrom: m.mergedFrom } : {}), ...(m.arrivedAt ? { arrivedAt: m.arrivedAt } : {}) };
+  const changed: Record<string, KeptField> = {};
+  const [a, b] = [into as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>];
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (INTO_OWN_RULE.has(k)) continue;
+    const [was, left] = [keptSig(a[k]), keptSig(b[k])];
+    if (was !== left) changed[k] = { ...(a[k] !== undefined ? { was: a[k] } : {}), left };
+  }
+  return { from: rest, ...(Object.keys(marks).length ? { marks } : {}), into: changed, ...(branches.length ? { branches: [...branches] } : {}) };
+}
+
+/** `mergeKept` as read from disk on a record: kept only whole (the thread it is of, each field's signature), else dropped. Pure. */
+export function validMergeKept(v: unknown, id: string): MergeKept | undefined {
+  const x = v as Partial<MergeKept> | undefined;
+  const obj = (o: unknown): o is Record<string, unknown> => !!o && typeof o === 'object' && !Array.isArray(o);
+  if (!obj(x) || !obj(x.from) || x.from.id !== id || !obj(x.into)) return undefined;
+  const into: Record<string, KeptField> = {};
+  for (const [k, f] of Object.entries(x.into)) if (obj(f) && isStr(f.left) && !INTO_OWN_RULE.has(k)) into[k] = { ...(f.was !== undefined ? { was: f.was } : {}), left: f.left };
+  const marks: NonNullable<MergeKept['marks']> = {};
+  for (const [k, m] of Object.entries(obj(x.marks) ? x.marks : {})) if (obj(m)) marks[k] = { ...(isStr(m.mergedFrom) ? { mergedFrom: m.mergedFrom } : {}), ...(isStr(m.arrivedAt) ? { arrivedAt: m.arrivedAt } : {}) };
+  const branches = Array.isArray(x.branches) ? x.branches.filter(isStr) : [];
+  const { messages: _none, ...from } = x.from as Record<string, unknown>;
+  return { from: from as MergeKept['from'], ...(Object.keys(marks).length ? { marks } : {}), into, ...(branches.length ? { branches } : {}) };
+}
 
 /** A record's `mergedInto` as read from disk, or undefined when it is not one. Pure. */
 export function validMerged(m: unknown): ThreadMerged | undefined {
@@ -103,14 +174,15 @@ export function normalizeMergedRecord(x: Partial<OrgThread>, messageCount: numbe
   if (!into || messageCount || x.opener || x.movedTo || !x.closed || !isStr(x.id) || !isStr(x.title) || !isStr(x.updatedAt)) return null;
   const closedAt = isStr(x.closed.at) ? x.closed.at : x.updatedAt;
   // No record of his presses: a merged card is no card he can take a press back on (thread-ack-undo.ts).
-  const { opened: rawOpened, apart: rawApart, ackUndo: _undo, turnWrites: rawMarks, ...rest } = x;
+  const { opened: rawOpened, apart: rawApart, ackUndo: _undo, turnWrites: rawMarks, mergeKept: rawKept, ...rest } = x;
+  const mergeKept = validMergeKept(rawKept, x.id);
   const opened = validOpened(rawOpened);
   const apart = validApart(rawApart);
   const turnWrites = normalizeTurnWrites(rawMarks);
   return {
     ...rest, id: x.id, title: x.title, state: isStr(x.state) ? x.state : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt,
     closed: { ...x.closed, how: 'dropped', at: closedAt, by: isStr(x.closed.by) ? x.closed.by : into.by }, mergedInto: into,
-    ...(opened ? { opened } : {}), ...(apart ? { apart } : {}), ...(turnWrites ? { turnWrites } : {}),
+    ...(opened ? { opened } : {}), ...(apart ? { apart } : {}), ...(turnWrites ? { turnWrites } : {}), ...(mergeKept ? { mergeKept } : {}),
   } as OrgThread;
 }
 

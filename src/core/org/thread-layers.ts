@@ -337,6 +337,15 @@ export function branchesAfterMerge(threads: OrgThread[], fromId: string, intoId:
   }));
 }
 
+/**
+ * After a merge is taken back (thread-unmerge.ts): the threads that hung under the merged thread
+ * before the merge (`under`), and still hang under the thread it went into, hang under it again;
+ * then one level, whatever was hung since. Pure.
+ */
+export function branchesAfterUnmerge(threads: OrgThread[], fromId: string, intoId: string, under: ReadonlySet<string>): OrgThread[] {
+  return oneLevel(threads.map((t) => (under.has(t.id) && t.branchOf?.id === intoId ? { ...t, branchOf: { ...t.branchOf, id: fromId } } : t)));
+}
+
 /** A thread split out of `from` hangs under `from`'s parent, or under `from` (only with threads_layers on). Pure but for the switch. */
 export function splitBranch(file: ThreadsFile, newId: string, fromId: string, by: ThreadWriter, at: string): ThreadsFile {
   if (!threadsLayersNow()) return file;

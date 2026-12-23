@@ -14,6 +14,7 @@ import type {
   AckUndo, CompleteCloseFields, HeldAsk, ThreadBranchRefused, ThreadChoice, ThreadFullTold, ThreadJoinAfter,
   ThreadLetter, ThreadMerged, ThreadOpened,
 } from './thread-mark-types.js';
+import type { MergeKept } from './thread-merged-record.js';
 import type { ReplyItemFields } from './thread-message-fields.js';
 import type { ThreadMessage, ThreadWriter } from './thread-message-types.js';
 import type { ReplyCardThreadFields } from './thread-reply-fields.js';
@@ -319,6 +320,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   mergedInto?: ThreadMerged;
   /** On a merged record only: who opened the thread, the node or a message of his (thread-merged-record.ts). An older version keeps it unread. */
   opened?: ThreadOpened;
+  /** On a merged record only, of a merge that can be taken back: what taking it back needs (thread-merged-record.ts MergeKept). An older version keeps it unread. */
+  mergeKept?: MergeKept;
   /** It came from this node with its work: his messages and that node's answers came with it. */
   movedFrom?: ThreadMove;
   /** The node said this thread's ask is the decision a task of its team already asks (thread-task-ask.ts). */

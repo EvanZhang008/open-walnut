@@ -99,7 +99,7 @@ import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { reactionHomeClear } from './thread-agent-files.js';
 import { asksQuestion, inReplyTurn, isPlainReaction, mergedState, wordsKey, type ReplyTurn } from './thread-question.js';
-import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
+import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff, takeAnswerOff } from './thread-answer-off.js';
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { normalizeRequestFields, validTno } from './thread-requests.js';
@@ -2067,6 +2067,12 @@ export interface MergeOptions {
    * (their words are the node's own posts, never his).
    */
   carry?: boolean;
+  /**
+   * The merge can be taken back whole (Organize's Apply): the record keeps what that needs and the
+   * record does not hold, the merged thread's own fields and the kept thread's as they were
+   * (thread-merged-record.ts MergeKept; thread-unmerge.ts).
+   */
+  undo?: boolean;
   /** A try of the merge the other way, so a refusal names it only when it goes (thread-merge-way.ts): it tries no further way. */
   trial?: boolean;
   /**
@@ -2185,8 +2191,14 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   if (carry?.raises && carried && next.state !== 'needs' && turn.state !== 'working') next.state = 'answered';
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   // Its branches hang under the thread it went into (thread-layers.ts).
-  const threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), fromId, intoId);
-  return { file: { ...file, threads }, thread: threads.find((t) => t.id === intoId) ?? next };
+  let threads = branchesAfterMerge(threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false), fromId, intoId);
+  const kept = threads.find((t) => t.id === intoId) ?? next;
+  if (opts.undo && opts.record !== false) {
+    // Both as the file held them (his reading that a later message of his shows, made a mark: preserveReaction), before this merge changed either.
+    const mergeKept = mergeKeptOf(from, preserveReaction(intoFound), kept, file.threads.filter((t) => t.branchOf?.id === fromId).map((t) => t.id));
+    threads = threads.map((t) => (t.id === fromId && t.mergedInto ? { ...t, mergeKept } : t));
+  }
+  return { file: { ...file, threads }, thread: kept };
 }
 
 /**
@@ -2380,6 +2392,23 @@ export function withoutJoin<M extends Pick<ThreadMessage, 'joined' | 'home'>>(m:
 }
 
 /**
+ * `cur` without the messages `going` (a split, a merge taken back): a thread keeps at least one
+ * message or its first post, and its known mark stays on what is left, on the message before the
+ * ones taken out, or goes with them. Throws `last_message`. Pure.
+ */
+export function withoutMessages(cur: OrgThread, going: ReadonlySet<string>, by: ThreadWriter, at: string): OrgThread {
+  const left = cur.messages.filter((m) => !going.has(m.id));
+  if (!left.length && !cur.opener) throw new ThreadError('last_message', 409, 'A thread keeps at least one message; this one is already its own thread.');
+  const from: OrgThread = { ...cur, messages: left, updatedAt: at, by };
+  if (from.known?.through && going.has(from.known.through)) {
+    const i = cur.messages.findIndex((m) => m.id === from.known!.through);
+    const prev = cur.messages.slice(0, i).reverse().find((m) => !going.has(m.id));
+    if (prev) from.known = { ...from.known, through: prev.id }; else delete from.known;
+  }
+  return from;
+}
+
+/**
  * Take one message out of a thread into a thread of its own (a wrong merge undone).
  * `closedFrom`: the source closed with this split (nothing was left open on it).
  */
@@ -2390,14 +2419,7 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   const msg = cur.messages.find((m) => m.id === messageId);
   if (!msg) throw new ThreadError('no_message', 404, `No message ${messageId} in thread ${threadId}.`);
   const going = new Set([messageId, ...(opts.along ?? []).filter((id) => cur.messages.some((m) => m.id === id))]);
-  if (cur.messages.length <= going.size && !cur.opener) throw new ThreadError('last_message', 409, 'A thread keeps at least one message; this one is already its own thread.');
-  const from: OrgThread = { ...cur, messages: cur.messages.filter((m) => !going.has(m.id)), updatedAt: at, by };
-  // The mark stays on what is left: on the message before the ones taken out, or gone with them.
-  if (from.known?.through && going.has(from.known.through)) {
-    const i = cur.messages.findIndex((m) => m.id === from.known!.through);
-    const prev = cur.messages.slice(0, i).reverse().find((m) => !going.has(m.id));
-    if (prev) from.known = { ...from.known, through: prev.id }; else delete from.known;
-  }
+  const from = withoutMessages(cur, going, by, at);
   // The first message names a thread Walnut titled: it follows the message that is now first.
   if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang);
   // Out on its own, the question whether it belongs there is answered, and where it came from is its own thread now.

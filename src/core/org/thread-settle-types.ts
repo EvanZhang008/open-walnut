@@ -35,9 +35,12 @@ export interface SettleOpts {
 export interface GuardContext extends Pick<SettleOpts, 'now' | 'tasks'> {
   extras?: ReadonlyMap<string, ThreadExtras>;
   /**
-   * Threads whose messages this write takes out on purpose (a split back out of a merge): their own
-   * marks may be re-pointed by the store (a known mark through a message that left). Their messages'
-   * marks, and what he has not seen, are still held to rule 1.
+   * Threads this write changes the shape of on purpose (a split back out of a merge: the kept thread
+   * gives messages back, the merged one is a card again): their own marks may be re-pointed by the
+   * store (a known mark through a message that left), and words of the node he has not seen in one
+   * box of one of them are held part by part (organize/guards.ts keptAmong: a summary the merge
+   * carried goes back to its own card). Their messages' marks, and what he has not seen, are still
+   * held to rule 1.
    */
   reshaped?: ReadonlySet<string>;
 }

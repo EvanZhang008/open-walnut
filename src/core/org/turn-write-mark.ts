@@ -22,6 +22,9 @@ export interface TurnWrite { sid: string; at: string; op?: string; row?: string;
  */
 export const TURN_WRITES_MAX = 30;
 
+/** One mark as its thread holds it once. Pure. */
+export const turnWriteKey = (w: TurnWrite): string => JSON.stringify([w.sid, w.at, w.row ?? '', w.op ?? '', w.call ?? '']);
+
 /**
  * The marks of the thread a merge keeps: its own with those of the thread merged into it, each once,
  * oldest first, the newest TURN_WRITES_MAX kept. The replies that listed the merged thread then list
@@ -32,7 +35,7 @@ export function mergedTurnWrites(into: readonly TurnWrite[] | undefined, from: r
   if (!from?.length) return into?.length ? [...into] : undefined;
   const seen = new Set<string>();
   const all = [...(into ?? []), ...from].filter((w) => {
-    const key = JSON.stringify([w.sid, w.at, w.row ?? '', w.op ?? '', w.call ?? '']);
+    const key = turnWriteKey(w);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

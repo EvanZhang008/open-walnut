@@ -9,8 +9,8 @@
  *     model that says CLOSE, a model's KEEP keeps one open, and reopen opens a closed one again;
  *   - merge: it proposes and merges nothing; a decision thread is refused at the proposal AND at
  *     Apply (made a decision between the two calls); Apply merges and the moved card's unseen reply
- *     is unseen on the kept card with the same marks; a skip is remembered; split-back gives two
- *     threads again;
+ *     is unseen on the kept card with the same marks; a skip is remembered; split-back gives the
+ *     merged thread back under its own id, with its summary, and leaves no closed record of it;
  *   - stale: the preview sends nothing; the send delivers one message per agent session, the same
  *     run id sends once, a prompt he edited is used by the next run and a reset restores the default;
  *   - a session caller is taken like a person and recorded;
@@ -345,7 +345,7 @@ describe('with the switch on', () => {
     }
   })
 
-  it('merge proposes and merges nothing; a decision thread is refused at the proposal and at Apply; Apply keeps the unseen reply unseen; skip is remembered; split-back gives two threads', async () => {
+  it('merge proposes and merges nothing; a decision thread is refused at the proposal and at Apply; Apply keeps the unseen reply unseen; skip is remembered; split-back gives the merged thread back under its own id', async () => {
     // Reopen the compost pair the close above took, so both pairs stand open.
     for (const tid of [S_ONE, S_TWO, SEEN_B]) if ((await stored(tid)).closed) expect((await api('PATCH', `/api/v1/tasks/${lead}/threads/${tid}`, { reopen: true })).status).toBe(200)
     let asked = ''
@@ -415,13 +415,27 @@ describe('with the switch on', () => {
     const later = await run('merge')
     expect((later.json.result.proposals as typeof proposals).some((p) => [p.from.id, p.into.id].includes(S_ONE))).toBe(true)
 
-    // Split back: the message the merge brought in is a thread of its own again, still unseen.
+    // Split back: the merged thread is a thread again under its own id, with its message still unseen,
+    // its summary as it was, and no closed record of it beside it (2026-12-23 QA: a new id, no summary,
+    // and the record left in Closed, two cards of one title).
     const back = await api('POST', '/api/v1/org/organize/merges/split-back', { node: lead, from: M_FROM, into: M_INTO })
-    expect(back.status).toBe(200)
+    expect(back.status, JSON.stringify(back.json)).toBe(200)
     expect(back.json.messages).toEqual([moved.id])
+    expect(back.json.thread.id).toBe(M_FROM)
     const restored = await stored(back.json.thread.id)
     expect(restored.title).toBe('Greenhouse heater trips again')
     expect(restored.closed).toBeUndefined()
+    expect([restored.mergedInto, restored.mergeKept]).toEqual([undefined, undefined])
+    expect([restored.reply, restored.replyAt, restored.state, restored.latest]).toEqual([from.reply, from.replyAt, from.state, from.latest])
+    expect(restored.reply).toBe('The greenhouse heater tripped once more on Tuesday night.')
+    // As the API serves the node's threads: one thread of that title, none saying it was merged.
+    const all = (await api<{ threads: OrgThread[] }>('GET', `/api/v1/tasks/${lead}/threads`)).json.threads
+    expect((await api<{ threads: OrgThread[] }>('GET', `/api/v1/tasks/${lead}/threads?closed=1`)).json.threads.filter((t) => t.title === 'Greenhouse heater trips again' || t.mergedInto?.id === M_INTO)).toEqual([])
+    expect(all.filter((t) => t.title === 'Greenhouse heater trips again').map((t) => [t.id, t.mergedInto])).toEqual([[M_FROM, undefined]])
+    expect((await store.readThreads(lead)).threads.filter((t) => t.id === M_FROM || t.mergedInto?.id === M_INTO).map((t) => [t.id, !!t.mergedInto])).toEqual([[M_FROM, false]])
+    expect((await served(M_FROM)).id).toBe(M_FROM)
+    // The kept card: its own summary again, and the id no longer names it.
+    expect([(await stored(M_INTO)).reply, (await stored(M_INTO)).was]).toEqual([into.reply, undefined])
     expect(restored.messages.map((m) => m.id)).toEqual([moved.id])
     expect(restored.messages[0]!.readAt).toBeUndefined()
     expect(unseenIds(restored)).toEqual([moved.id])

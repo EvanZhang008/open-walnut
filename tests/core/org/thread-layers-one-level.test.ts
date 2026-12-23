@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { branchesAfterMerge, branchFor, nameParent, oneLevel, renameParent, splitBranch, WALNUT_PLACES, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
+import { branchesAfterMerge, branchesAfterUnmerge, branchFor, nameParent, oneLevel, renameParent, splitBranch, WALNUT_PLACES, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { threadParents } from '../../../src/core/org/thread-layers-view.js'
 import { applyAutoPlans } from '../../../src/core/org/thread-layers-auto-rules.js'
@@ -40,7 +40,7 @@ afterEach(() => { threadsLayersFlag.forget() })
  * Reads (`t.branchOf?.id`) are not writes.
  */
 const WRITERS: Record<string, string> = {
-  'src/core/org/thread-layers.ts': 'the writers themselves: oneLevel, withBranch, nameParent, renameParent, branchesAfterMerge, splitBranch (each ends one level deep; withBranch takes who wrote it on every call and records his no, hisNo)',
+  'src/core/org/thread-layers.ts': 'the writers themselves: oneLevel, withBranch, nameParent, renameParent, branchesAfterMerge, branchesAfterUnmerge, splitBranch (each ends one level deep; withBranch takes who wrote it on every call and records his no, hisNo)',
   'src/core/org/threads-model.ts': 'normalizeThread keeps a stored parent whole; a moved thread and its pointer keep the parent they had (no new link)',
 }
 
@@ -92,6 +92,18 @@ describe('every writer of branchOf keeps one level and makes no cycle', () => {
     expect(flat(merged.threads)).toBe(true)
     expect(parentOf(merged, a.id)).toBe(c.id)
     expect(parentOf(merged, c.id)).toBeUndefined()
+  })
+
+  it('branchesAfterUnmerge hangs the merged thread\'s branches under it again, one level even when the kept thread got a parent since', () => {
+    const [a, b, x, p] = [thread('merged'), thread('kept'), thread('branch'), thread('parent')]
+    // Before the merge x hung under a; the merge hung it under b; the merge taken back: under a again.
+    const out = branchesAfterUnmerge([a, b, { ...x, branchOf: under(b) }], a.id, b.id, new Set([x.id]))
+    expect(parentOf(out, x.id)).toBe(a.id)
+    expect(flat(out)).toBe(true)
+    // A branch hung under b since the merge stays there, and a thread no longer under b is left alone.
+    const since = branchesAfterUnmerge([a, { ...b, branchOf: under(p) }, { ...x, branchOf: under(p) }, p], a.id, b.id, new Set([x.id]))
+    expect(parentOf(since, x.id)).toBe(p.id)
+    expect(flat(since)).toBe(true)
   })
 
   it('branchesAfterMerge on an older chain (C->A->B on disk), merging B into C: no cycle', () => {

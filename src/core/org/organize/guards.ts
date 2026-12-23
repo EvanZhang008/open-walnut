@@ -88,7 +88,7 @@ export function decisionHold(t: OrgThread, file: File, ctx: GuardContext): strin
 }
 
 /** One piece of words on a card he has not seen, as its Acknowledge names it, with the words its box draws. */
-export interface UnseenWords { id: string; at: string; words: string }
+export interface UnseenWords { id: string; at: string; words: string; /** The entry's own words and its earlier note, apart. */ parts?: string[] }
 
 const NODE_WORDS: ReadonlySet<string> = new Set(['opener', 'description']);
 
@@ -107,7 +107,7 @@ export function unseenWordsOf(t: OrgThread, now: number, shared: ReadonlySet<str
     const entries = cardView(live === open.messages ? open : { ...open, messages: live }, shared, { reply: true }).entries ?? [];
     return named.map((u) => {
       const e = entries.find((x) => (x.ackId ?? x.kind) === u.id && x.at === u.at);
-      if (e) return { id: u.id, at: u.at, words: oneLine(`${e.text} ${e.earlier ?? ''}`) };
+      if (e) return { id: u.id, at: u.at, words: oneLine(`${e.text} ${e.earlier ?? ''}`), parts: [oneLine(e.text), oneLine(e.earlier)].filter(Boolean) };
       const under = u.id === 'description' ? entries.find((x) => x.previous?.at === u.at) : undefined;
       return { id: u.id, at: u.at, words: oneLine(under?.previous?.text) };
     });
@@ -237,11 +237,32 @@ function unseenWordsKept(before: File, after: File, ctx: GuardContext, gone: Rea
       }
       const own = oneLine(withoutEarlier(u.words));
       if (!own) continue;
-      if (!dest || !namedOn(dest).some((a) => a.words.includes(own))) {
+      if (dest && ctx.reshaped?.has(b.id) ? !keptAmong(u, b, dest, [...ctx.reshaped].map((id) => now.get(id)), namedOn) : !dest || !namedOn(dest).some((a) => a.words.includes(own))) {
         throw new OrganizeGuardError('seen', `Not written: words of the thread ${titleSaid(b)} you have not seen would read as seen, or be gone. Organize marks nothing as seen.`, { thread: b.id });
       }
     }
   }
+}
+
+/** The marks of a card that say what he read of its own words (its known mark aside: a write that takes messages out re-points it). */
+const ownMarks = (t: OrgThread): string => JSON.stringify([t.entriesRead ?? null, t.ackedAt ?? null, t.ackedResult ?? null, t.reactedAt ?? null]);
+
+/**
+ * Rule 1 for the node's words on a card this write reshapes on purpose (GuardContext.reshaped: a
+ * split back out of a merge). The merge put two cards' words in one box, so the box read as unseen
+ * whole while one card's words in it were unseen; the split back puts each card's words back on its
+ * own card. Each part of the box (its own words, its earlier note) must then be either still named
+ * as unseen on one of the reshaped cards, or still held by this card as its own words with none of
+ * its read marks changed: words he had read before the merge read as read again, by the marks he
+ * left himself, and no part is gone.
+ */
+function keptAmong(u: UnseenWords, before: OrgThread, dest: OrgThread, reshaped: ReadonlyArray<OrgThread | undefined>, namedOn: (t: OrgThread) => UnseenWords[]): boolean {
+  const homes = reshaped.filter((t): t is OrgThread => !!t && !t.closed && !t.movedTo && !t.mergedInto);
+  const named = homes.flatMap((t) => namedOn(t).flatMap((a) => a.parts ?? [a.words]));
+  const held = [dest.reply, dest.replyWhole, dest.replyEarlier, dest.opener?.text].map(oneLine).filter(Boolean);
+  const untouched = ownMarks(before) === ownMarks(dest);
+  return (u.parts ?? [oneLine(withoutEarlier(u.words))]).filter(Boolean)
+    .every((p) => named.some((w) => w.includes(p)) || (untouched && held.some((w) => w.includes(p))));
 }
 
 /** What an action's write hands back, as threads-store.ts writeThreadsFor takes it. */

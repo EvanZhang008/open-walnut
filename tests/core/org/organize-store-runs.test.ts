@@ -9,7 +9,7 @@
  *              still find (never a thread another press closed meanwhile); a dropped Outdated flag is counted;
  *   merge      a proposal one of whose threads closed since is gone from the list and refused in
  *              words by Apply; an applied merge is listed for a split back, and gone after it;
- *   split back one write: a failure in the middle writes nothing, and a reply that arrives while
+ *   split back one write: the merged thread comes back under its own id; a failure in the middle writes nothing, and a reply that arrives while
  *              it runs is on the thread that came back, still unseen;
  *   preview    one read shared by every action, one deadline with `partial`.
  * Invented garden data.
@@ -21,15 +21,17 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-organize-store-runs'))
 
-const hook = vi.hoisted(() => ({ failSplitInto: false }))
-vi.mock('../../../src/core/org/threads-model.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/core/org/threads-model.js')>()
+const hook = vi.hoisted(() => ({ failUnmerge: false }))
+vi.mock('../../../src/core/org/thread-unmerge.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/core/org/thread-unmerge.js')>()
+  const { ThreadError } = await import('../../../src/core/org/threads-model.js')
   return {
     ...actual,
-    // A split that fails on its second message: what a half-done split back would meet.
-    splitMessageInto: (...args: Parameters<typeof actual.splitMessageInto>) => {
-      if (hook.failSplitInto) throw new actual.ThreadError('bad_input', 409, 'The second message could not be split out.')
-      return actual.splitMessageInto(...args)
+    // The step worked out whole, then a failure before the write: what a half-done split back would meet.
+    unmergeThread: (...args: Parameters<typeof actual.unmergeThread>) => {
+      const r = actual.unmergeThread(...args)
+      if (hook.failUnmerge) throw new ThreadError('bad_input', 409, 'The merge could not be taken back.')
+      return r
     },
   }
 })
@@ -38,7 +40,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
-import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { exchangesOf, setChoiceReadsRead, setHoldingAckRead, setReadsNothingRead, unreadReplyOf } from '../../../src/core/org/thread-view.js'
@@ -320,19 +322,28 @@ describe('merge', () => {
 
   describe('split back', () => {
     async function merged(): Promise<{ from: OrgThread; into: OrgThread; file: ThreadsFile }> {
-      const [from, into] = pair()
+      const [moving, kept] = pair()
+      const into = { ...kept, reply: 'The heater trips at night because the breaker is too small; a bigger one comes on Monday.', replyAt: ago(309) } as OrgThread
+      // The moving card has a summary of its own he has not read: the merge carries it, the split back gives it back.
+      const from = { ...moving, reply: 'The heater tripped once more on Tuesday, and not since the fuse was changed.', replyAt: ago(189), latest: 'No trip since the fuse change', latest_at: ago(189) } as OrgThread
       await seed([from, into])
       await propose()
       await applyMerge(NODE, from.id, into.id, 'human')
       return { from, into, file: await store.readThreads(NODE) }
     }
 
-    it('gives the moved messages back as one thread with the title it had, every read mark as it was', async () => {
+    it('gives the merged thread back under its own id with the title and summary it had, no record of it left, every read mark as it was', async () => {
       const { from, into, file } = await merged()
       const back = await splitBack(NODE, into.id, from.id, 'human')
       const after = await store.readThreads(NODE)
+      expect(back.thread!.id).toBe(from.id)
       const restored = after.threads.find((t) => t.id === back.thread!.id)!
-      expect([restored.title, restored.closed]).toEqual(['Greenhouse heater trips again', undefined])
+      expect([restored.title, restored.closed, restored.mergedInto, restored.mergeKept]).toEqual(['Greenhouse heater trips again', undefined, undefined, undefined])
+      // One card of that title, and its summary as it was before the merge; the kept card's own summary too.
+      expect(after.threads.filter((t) => t.title === 'Greenhouse heater trips again').map((t) => t.id)).toEqual([from.id])
+      expect([restored.reply, restored.replyAt, restored.latest, restored.state]).toEqual([from.reply, from.replyAt, from.latest, from.state])
+      expect([(await stored(into.id)).reply, (await stored(into.id)).was]).toEqual([into.reply, undefined])
+      expect(threadIdNow(after, from.id)).toBe(from.id)
       expect(restored.messages.map((m) => m.id)).toEqual(from.messages.map((m) => m.id))
       expect((await stored(into.id)).messages.map((m) => m.id)).toEqual(into.messages.map((m) => m.id))
       expect(marksOf(after)).toEqual(marksOf(file))
@@ -340,11 +351,11 @@ describe('merge', () => {
       expect(await splitBack(NODE, into.id, from.id, 'human')).toEqual({ thread: null, messages: [] })
     }, 60_000)
 
-    it('a failure on the second message writes nothing: no half split', async () => {
+    it('a failure in the middle writes nothing: no half split', async () => {
       const { from, into, file } = await merged()
-      hook.failSplitInto = true
-      await expect(splitBack(NODE, into.id, from.id, 'human')).rejects.toThrow('The second message could not be split out.')
-      hook.failSplitInto = false
+      hook.failUnmerge = true
+      await expect(splitBack(NODE, into.id, from.id, 'human')).rejects.toThrow('The merge could not be taken back.')
+      hook.failUnmerge = false
       expect(await store.readThreads(NODE)).toEqual(file)
       // Still listed, and it goes through whole the next time.
       expect((await listMerges(NODE)).merged.length).toBe(1)
