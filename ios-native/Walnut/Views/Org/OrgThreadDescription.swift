@@ -3,7 +3,8 @@ import SwiftUI
 /// A thread's own Description under its name (experiment threads_conversation_status; web
 /// thread-description-row.tsx): what the request is and why. Folded at first: one "Description" line,
 /// its words whole on a tap, a pencil to write them in place. A thread with none says "Add description"
-/// there, which opens the same field; a closed or greyed card only shows what there is.
+/// there, which opens the same field; a closed card only shows what there is, and a greyed one keeps the
+/// room of what he could press, so nothing under it moves.
 struct OrgThreadDescriptionRow: View {
     static let experimentID = "threads_conversation_status"
     /// The server's cap (src/core/org/threads-model-facts.ts THREAD_DESCRIPTION_MAX).
@@ -39,7 +40,7 @@ struct OrgThreadDescriptionRow: View {
     var body: some View {
         Group {
             if writing, canEdit {
-                field
+                field.modifier(OrgAckStayInert(holdsWords: true))
             } else if let words {
                 shown(words)
             } else if canEdit {
@@ -50,6 +51,7 @@ struct OrgThreadDescriptionRow: View {
                     .frame(minHeight: 32)
                     .walnutTouchTarget()
                     .accessibilityIdentifier("org.thread.description.add")
+                    .modifier(OrgAckStayHidden())
             }
         }
         .background { OrgDraftWatch(keys: [draftKey]) { if $0 { writing = true } } }
@@ -85,6 +87,7 @@ struct OrgThreadDescriptionRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit the description")
                     .accessibilityIdentifier("org.thread.description.edit")
+                    .modifier(OrgAckStayHidden())
                 }
             }
             if open {

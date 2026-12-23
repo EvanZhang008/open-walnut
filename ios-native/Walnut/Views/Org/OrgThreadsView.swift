@@ -1789,7 +1789,7 @@ struct OrgThreadCard: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if keysBelow, ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID) {
-                OrgThreadDescriptionRow(text: t.description, canEdit: !closed && !ackStayed && !leaving,
+                OrgThreadDescriptionRow(text: t.description, canEdit: !closed && !leaving,
                                         draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey), onSave: onDescribe)
                     .padding(.horizontal, 4)
             }

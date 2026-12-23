@@ -399,7 +399,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertFalse(line.waitForExistence(timeout: 3), "his press folded the card")
         XCTAssertFalse(labels(app, Self.garden, "org.thread.acked").isEmpty, "the clock took the greyed card")
         XCTAssertEqual(card.frame.minY, was.minY, accuracy: 2, "his press moved the card")
-        XCTAssertEqual(card.frame.height, was.height, accuracy: 24, "his press changed the card's height")
+        XCTAssertEqual(card.frame.height, was.height, accuracy: 2, "his press changed the card's height")
         shot(app, "1-greyed-where-it-stands")
         let undo = card.buttons["org.thread.ackUndo"].firstMatch
         XCTAssertTrue(bringIntoSight(app, undo), "no Undo in sight")
@@ -447,10 +447,13 @@ final class ThreadKeysBelowUITests: XCTestCase {
     /// He looks at the chat and comes back: the list is where he left it.
     func testTheListComesBackToTheCardHeLeft() throws {
         let app = try launch(at: Self.fence)
-        let status = element(app, "org.thread.\(Self.hose)").descendants(matching: .any)["org.thread.title"].firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 10))
-        let top = listBand(app).lowerBound
-        XCTAssertTrue(pollUntil(timeout: 30) { if status.frame.minY < top + 60 { return true }; app.swipeUp(velocity: .slow); return false }, "the hose never came to the top")
+        let card = element(app, "org.thread.\(Self.fence)")
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        let opened = card.frame.minY
+        app.swipeUp(velocity: .slow)
+        XCTAssertTrue(poll { card.frame.minY < opened - 40 }, "the list did not scroll")
+        var was = card.frame.minY
+        XCTAssertTrue(pollUntil(timeout: 10) { let y = card.frame.minY; defer { was = y }; return y == was }, "the list never came to rest")
         shot(app, "1-where-he-was")
         element(app, "session.menu").tap()
         let chat = app.buttons["session.onlyChat"]
@@ -459,8 +462,7 @@ final class ThreadKeysBelowUITests: XCTestCase {
         let back = element(app, "threadsOnly.chatBack")
         XCTAssertTrue(back.waitForExistence(timeout: 10), "Show Chat showed no chat")
         back.tap()
-        let card = element(app, "org.thread.\(Self.hose)")
-        XCTAssertTrue(poll { card.exists && card.frame.minY < top + 80 && card.frame.maxY > top }, "the list came back at \(card.exists ? card.frame.minY : -1), not at the card he left")
+        XCTAssertTrue(poll { card.exists && abs(card.frame.minY - was) <= 2 }, "the list came back at \(card.exists ? card.frame.minY : -1), not at \(was) where he left it")
         shot(app, "2-back-at-the-same-card")
     }
 }
