@@ -430,7 +430,7 @@ test('Threads only with every group folding: Pending triage last, a send opens i
   await api('PATCH', `/api/tasks/${taskId}`, { title: `${engine}-herbs ${stamp}`, threads_on: true, threads_only: true })
   const sid = { 'x-walnut-caller-sid': sessionId }
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is its own subject.' }
-  const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Basil or mint by the door? ${stamp}`, text: 'Both like the sun there.', state: 'needs', from: 'node', ...why }, sid)).thread.id
+  const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Basil or mint by the door? ${stamp}`, text: 'Both like the sun there.', options: choiceOptions('Plant the basil', 'Plant the mint'), state: 'needs', from: 'node', ...why }, sid)).thread.id
   const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order thyme plugs ${stamp}`, text: 'Comparing two nurseries.', reply: 'Comparing two nurseries.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${working}`, { state: 'working' }, sid)
   const view = panel.getByTestId('threads-only-view')
@@ -458,11 +458,13 @@ test('Threads only with every group folding: Pending triage last, a send opens i
   expect(tops.needs!).toBeLessThan(tops.working!)
   expect(tops.working!).toBeLessThan(tops.triage!)
   await page.screenshot({ path: `${SHOT_DIR}/${engine}-9-folds-on-pending.png` })
-  // Filed: the thread it opened stands in the open fold.
-  await expect.poll(async () => (await threadsOf(taskId)).find((t) => t.messages.some((m) => m.text.includes('Pinch out the basil tips')))?.id ?? '', { timeout: 15_000 }).not.toBe('')
-  const filed = (await threadsOf(taskId)).find((t) => t.messages.some((m) => m.text.includes('Pinch out the basil tips')))!
-  const filedCard = triage.locator(`.org-thread[data-thread-id="${filed.id}"]`)
-  await expect(filedCard.or(view.locator(`.org-thread[data-thread-id="${filed.id}"]`)).first()).toBeVisible({ timeout: 15_000 })
+  // His message is chat until the task takes it: the thread it opens from the chat holds his words, and Pending triage is empty again.
+  const filed = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { from: 'chat', title: `Pinching the basil ${stamp}`, tldr: 'Checking when to pinch.', description: 'When to pinch out the basil tips.', separate_reason: why.separate_reason }, sid)).thread.id
+  expect((await threadsOf(taskId)).find((t) => t.id === filed)!.messages.some((m) => m.text.includes('Pinch out the basil tips'))).toBe(true)
+  await expect(triage).toHaveCount(0, { timeout: 15_000 })
+  await expect(workingGroup.getByTestId('org-thread-group-count')).toHaveText('2')
+  await workingGroup.getByTestId('org-thread-group-head').click()
+  await expect(workingGroup.getByText(`Pinching the basil ${stamp}`)).toBeVisible()
   // The visit opened it; his kept choice of the fold was not written.
   const keptFolds = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('open-walnut-view:threads-only.folds')).map((k) => localStorage.getItem(k) ?? ''))
   for (const v of keptFolds) expect(v).not.toContain('triage')
