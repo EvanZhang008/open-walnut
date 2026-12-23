@@ -280,7 +280,17 @@ exit "$CODE"
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'localstorage.sqlite3'), exportText(lines, `old-${++saves}`))
   }
-  const env = (hook = ''): Record<string, string> => ({ HOME: homeDir(), MOVE_RES: res(), MOVE_HOOK: hook })
+  /** Walnut is installed and its server runs already, so this app starts none (electron-server.spec.ts has the rest). */
+  function installedWalnut(): Record<string, string> {
+    const dir = path.join(homeDir(), 'runtime')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, 'walnut'), '')
+    const world = path.join(homeDir(), 'world.json')
+    const update = { enabled: false, status: 'disabled', currentVersion: '1.0.0', hostArch: 'arm64', appArch: 'arm64', runningUnderArm64Translation: false, availableVersion: null, downloadedVersion: null, downloadPercent: null, checkedAt: null, message: null, errorContext: null, canRetry: false, disabledReason: null }
+    fs.writeFileSync(world, JSON.stringify({ dir, carried: '1.0.0', asked: path.join(homeDir(), 'asked'), update }))
+    return { WALNUT_DESKTOP_CORE: path.join(import.meta.dirname, '../../fixtures/standin-app-core.cjs'), WALNUT_DESKTOP_CORE_NODE: process.execPath, CORE_WORLD: world }
+  }
+  const env = (hook = ''): Record<string, string> => ({ HOME: homeDir(), MOVE_RES: res(), MOVE_HOOK: hook, ...installedWalnut() })
   /** A start that ends by itself, before the console. */
   async function toItsEnd(hook: string): Promise<void> {
     const { executablePath, args, env: vars } = launch(path.join(place, 'app'), env(hook))
