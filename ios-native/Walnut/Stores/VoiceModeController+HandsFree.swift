@@ -199,8 +199,18 @@ extension VoiceModeController {
         noteCut()
         speakingFollow?.cancel()
         speakingSoon = false
+        let said = speaker.reading.map { BargeIn.said(of: $0.text, at: $0.spoken) } ?? ""
         speaker.stop(handoff: true)
-        recordTalkOver()
+        recordTalkOver(over: said)
+    }
+
+    /// What a take that began over the voice turned out to hold. Nothing, or only the voice's own
+    /// words: it stopped itself. Told to the detector, and to the log without a word of either.
+    func noteHeard(_ heard: String, over said: String?) {
+        guard let said else { return }
+        let itself = BargeIn.onlyItself(heard: heard, said: said)
+        AppLog.info("voice-mode", "heard over the voice", ["what": itself ? "only itself" : "the person"])
+        if itself { duplex?.stoppedItself() }
     }
 
     /// The person talks while nothing records them (`VoiceDuplex.unrecordedTalk`): record
@@ -208,8 +218,9 @@ extension VoiceModeController {
     /// talked before the voice began. `overVoice` false: no voice was cut by it, so what is
     /// heard may as well be the room; an answer that comes is read unless they say more, and
     /// only talk longer than a noise counts as words before the take began.
-    func recordTalkOver(overVoice: Bool = true) {
+    func recordTalkOver(overVoice: Bool = true, over said: String? = nil) {
         listensOnItsOwn = true
+        saidOver = said
         let talked = duplex?.unrecordedTalk ?? 0
         speechBeforeTake = overVoice || talked >= Self.surelyTalkSeconds
         Task {
@@ -228,7 +239,10 @@ extension VoiceModeController {
     private func startTake(fromTap: Bool, byPerson: Bool = true, preRoll: TimeInterval = 0.2) async {
         let spokeBefore = speechBeforeTake
         speechBeforeTake = false
+        let over = saidOver
+        saidOver = nil
         guard recorder.state == .idle, !startingTake else { return }
+        takeSaidOver = nil
         guard fromTap ? handsFree && listensOnItsOwn && isAppActive() : mayListenOnItsOwn else { return }
         startingTake = true
         defer { startingTake = false }
@@ -260,6 +274,7 @@ extension VoiceModeController {
         startMonitor(since: Date())
         // After the monitor starts: starting it clears the last take's.
         takeFromTap = fromTap && byPerson
+        takeSaidOver = over
         // An answer that ended while the mic opened was left for now: read it
         // (the take has heard nothing yet, so it gives way).
         startingTake = false

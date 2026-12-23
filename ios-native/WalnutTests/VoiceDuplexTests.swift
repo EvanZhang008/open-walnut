@@ -123,6 +123,140 @@ final class VoiceDuplexTests: XCTestCase {
         for i in 0..<30 { XCTAssertFalse(feed(&b, -34, at: 2 + Double(i) * 0.05), "its own echo cut it, reading \(i)") }
     }
 
+    /// A phone that leaves much of its own voice in the microphone: a loud syllable comes back over the
+    /// lowest level a person counts from. Known for what it is, it stops nothing; he still does.
+    func testItsOwnLoudSyllablesAreNotThePersonAndHeStillIs() {
+        func firedAt(_ his: Float?, knowsItself: Bool) -> Double? {
+            var b = BargeIn()
+            for i in 0..<40 { _ = feed(&b, -62, at: Double(i) * 0.05, playing: false) }
+            for i in 0..<100 {
+                let at = Double(i) * 0.05
+                // 0.3 s loud, 0.1 s soft; 20 dB quieter in the microphone.
+                let own: Float = i % 8 < 6 ? -8 : -40
+                let level = max(own - 20, at >= 2 ? his ?? -62 : -62)
+                if b.feed(level: level, playing: true, own: knowsItself ? own : nil, at: t0.addingTimeInterval(2 + at)) { return at }
+            }
+            return nil
+        }
+        XCTAssertNotNil(firedAt(nil, knowsItself: false), "this echo is no test of it")
+        XCTAssertNil(firedAt(nil, knowsItself: true), "its own voice stopped it")
+        let his = firedAt(-18, knowsItself: true)
+        XCTAssertGreaterThanOrEqual(his ?? 0, 2)
+        XCTAssertLessThan(his ?? 9, 2.6, "he did not stop it")
+    }
+
+    /// He talks in the voice's first moment, which is often soft: taken for the voice's own echo, he
+    /// would have to be louder than a phone can hear from then on.
+    func testTalkingInItsFirstMomentStillStopsIt() {
+        for start in [0.0, 0.05, 0.1, 0.2] {
+            var b = BargeIn()
+            for i in 0..<40 { _ = feed(&b, -62, at: Double(i) * 0.05, playing: false) }
+            let firedAt = (0..<60).map { Double($0) * 0.05 }.first { at in
+                let own: Float = at < 0.1 ? -36 : -12
+                return b.feed(level: at >= start ? -16 : -58, playing: true, own: own, at: t0.addingTimeInterval(2 + at))
+            }
+            XCTAssertLessThan(firedAt ?? 99, start + 0.9, "talking \(start) s in never stopped it")
+        }
+    }
+
+    /// What a reading told holds for the next one, until the volume or the headset changes.
+    func testHowMuchComesBackIsKeptForTheNextReading() {
+        var b = BargeIn()
+        for i in 0..<40 { _ = feed(&b, -62, at: Double(i) * 0.05, playing: false) }
+        for i in 0..<60 { XCTAssertFalse(b.feed(level: -30, playing: true, own: -10, at: t0.addingTimeInterval(2 + Double(i) * 0.05))) }
+        for i in 0..<20 { _ = feed(&b, -62, at: 5 + Double(i) * 0.05, playing: false) }
+        XCTAssertEqual(b.leakDB ?? 0, -20, accuracy: 3)
+        // He talks from its first moment: taught before, it does not take him for its echo.
+        let firedAt = (0..<40).map { Double($0) * 0.05 }.first { b.feed(level: -18, playing: true, own: -10, at: t0.addingTimeInterval(6 + $0)) }
+        XCTAssertLessThan(firedAt ?? 99, 0.7)
+        b.forgetLeak()
+        XCTAssertEqual(b.leakDB ?? 0, -20, accuracy: 8, "a reading that goes on keeps what it has")
+        _ = feed(&b, -62, at: 9, playing: false)
+        XCTAssertNil(b.leakDB)
+    }
+
+    /// More comes back than before (a hand over the phone): it may stop itself once, not every time.
+    func testItStopsItselfOnceNotEveryTime() {
+        var b = BargeIn()
+        var stops = 0
+        for reading in 0..<6 {
+            let from = Double(reading) * 10
+            for i in 0..<40 { _ = feed(&b, -62, at: from + Double(i) * 0.05, playing: false) }
+            for i in 0..<100 where b.feed(level: (i % 8 < 6 ? -8 : -40) - (reading == 0 ? 42 : 24), playing: true,
+                                          own: i % 8 < 7 ? -8 : -40, at: t0.addingTimeInterval(from + 2 + Double(i) * 0.05)) {
+                stops += 1
+                _ = feed(&b, -62, at: from + 8, playing: false)
+                b.forgetLeak()
+                break
+            }
+        }
+        XCTAssertLessThanOrEqual(stops, 1)
+        XCTAssertGreaterThan(stops, 0, "this change is no test of it")
+    }
+
+    /// A long answer holds nearly every pair of letters: only what was being said counts.
+    func testHisWordsOverALongAnswerAreHis() {
+        let answer = """
+        I looked at the three quotes for the kitchen counters. The first one is from the shop on Pine Street, and it \
+        includes the sink cutout, the backsplash and taking the old counter away. The second costs a little less, but the \
+        installer wants you to remove the old one yourself before they come. The third is still missing a price for the \
+        edges, so I would ask them about that before you decide anything. If the date matters most, the first shop can start \
+        in two weeks, while the others said about a month. I also checked the photos you sent me: the wall behind the stove \
+        is not quite straight, so whoever does the work should measure it again before they cut the stone. Would you like me \
+        to write to the contractor and ask which of these days would work, or should I first put everything into one table so \
+        that you can compare them on your phone tonight?
+        """
+        let his = ["what about the staging one", "no, take the second one", "write to him tomorrow", "how much is the first",
+                   "wait, which shop was that", "send it to my phone instead"]
+        var wrong = 0, itself = 0, at = 0
+        for place in stride(from: 40, to: (answer as NSString).length - 80, by: 45) {
+            at += 1
+            let said = BargeIn.said(of: answer, at: NSRange(location: place, length: 5))
+            wrong += his.filter { BargeIn.onlyItself(heard: $0, said: said) }.count
+            itself += BargeIn.onlyItself(heard: (answer as NSString).substring(with: NSRange(location: place - 15, length: 25)), said: said) ? 1 : 0
+        }
+        XCTAssertLessThanOrEqual(wrong, at * his.count / 30, "his own words passed for the voice's")
+        XCTAssertEqual(itself, at, "its own words passed for his")
+    }
+
+    func testOnlyItsOwnWordsAreItself() {
+        let said = "Okay, the quotes for the contractor, let me look at that."
+        for heard in ["", " ", "quotes for the contractor", "Let me look at that"] {
+            XCTAssertTrue(BargeIn.onlyItself(heard: heard, said: said), heard)
+        }
+        for heard in ["no, the staging one", "stop", "\u{505C}\u{4E00}\u{4E0B}", "what about the deploy"] {
+            XCTAssertFalse(BargeIn.onlyItself(heard: heard, said: said), heard)
+        }
+        XCTAssertTrue(BargeIn.onlyItself(heard: "\u{6211}\u{770B}\u{4E00}\u{4E0B}", said: "\u{597D}\u{FF0C}\u{6211}\u{770B}\u{4E00}\u{4E0B}\u{62A5}\u{4EF7}"))
+    }
+
+    func testAnEchoUnderTheRoomTeachesNothing() {
+        var b = BargeIn()
+        for i in 0..<40 { _ = feed(&b, -45, at: Double(i) * 0.05, playing: false) }
+        for i in 0..<40 { XCTAssertFalse(b.feed(level: -45, playing: true, own: i % 8 < 6 ? -8 : -40, at: t0.addingTimeInterval(2 + Double(i) * 0.05))) }
+        XCTAssertNil(b.leakDB, "the room passed for its own voice, and he would have to shout")
+    }
+
+    func testTheLedgerKnowsHowLoudItsLastMomentsWere() throws {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: PlayLedger.rate, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 22_050))
+        buffer.frameLength = 22_050
+        // Half a second at -6 dB, half a second at -46.
+        for i in 0..<22_050 { buffer.floatChannelData![0][i] = i < 11_025 ? 0.5 : 0.005 }
+        let ledger = PlayLedger()
+        ledger.reset(generation: 1)
+        XCTAssertNil(ledger.level(generation: 1), "nothing was handed over")
+        ledger.beginPiece(start: 0, length: 10, generation: 1)
+        ledger.scheduleIfCurrent(buffer.frameLength, levels: PlayLedger.levels(of: buffer), generation: 1) {}
+        let now = Date()
+        XCTAssertEqual(ledger.level(generation: 1, at: now.addingTimeInterval(0.4)) ?? 0, -6, accuracy: 0.5)
+        XCTAssertEqual(ledger.level(generation: 1, at: now.addingTimeInterval(0.7)) ?? 0, -6, accuracy: 0.5, "it is still coming back")
+        XCTAssertEqual(ledger.level(generation: 1, at: now.addingTimeInterval(0.95)) ?? 0, -46, accuracy: 0.5)
+        ledger.playedBuffer(buffer.frameLength, generation: 1)
+        XCTAssertEqual(ledger.level(generation: 1, at: now.addingTimeInterval(9)) ?? 0, -160)
+        XCTAssertNil(ledger.level(generation: 2))
+    }
+
     func testThePlayedShareOfAPieceMapsOntoItsWords() {
         let ledger = PlayLedger()
         ledger.reset(generation: 1)

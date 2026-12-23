@@ -26,7 +26,7 @@ final class DuplexSpeaker: VoiceSpeaker {
 
     @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
     @ObservationIgnored private let player = AVAudioPlayerNode()
-    @ObservationIgnored private let format = AVAudioFormat(standardFormatWithSampleRate: 22_050, channels: 1)!
+    @ObservationIgnored private let format = AVAudioFormat(standardFormatWithSampleRate: PlayLedger.rate, channels: 1)!
     @ObservationIgnored private weak var engine: AVAudioEngine?
     @ObservationIgnored private let played = PlayLedger()
     /// Pieces not synthesized yet, in order.
@@ -44,6 +44,10 @@ final class DuplexSpeaker: VoiceSpeaker {
 
     /// Some of the reading's sound went to the engine.
     var sounds: Bool { speakingID != nil && played.hasSound(generation: generation) }
+
+    /// How loud the voice was as it was played, the loudest of its last moments. Nil: not known (the
+    /// system speaker reads).
+    var ownLevel: Float? { fellBack ? nil : played.level(generation: generation) }
 
     func attach(to engine: AVAudioEngine) {
         self.engine = engine
@@ -165,7 +169,8 @@ final class DuplexSpeaker: VoiceSpeaker {
             // Checked and scheduled under the ledger's lock: a stop resets the ledger
             // before it stops the player, so a stopped reading's sound is never queued
             // after the stop to play at the start of the next one.
-            ledger.scheduleIfCurrent(out.frameLength, generation: mine) {
+            let levels = PlayLedger.levels(of: out)
+            ledger.scheduleIfCurrent(out.frameLength, levels: levels, generation: mine) {
                 player.scheduleBuffer(out) {
                     // Off the caller's thread: a stop may run this while the lock is held.
                     DispatchQueue.global(qos: .userInitiated).async {
@@ -276,6 +281,13 @@ final class PlayLedger: @unchecked Sendable {
     private var pieces: [Piece] = []
     private var scheduledFrames: AVAudioFramePosition = 0
     private var playedFrames: AVAudioFramePosition = 0
+    /// How loud each short stretch handed over is, by its first frame, and when `playedFrames` was so.
+    private var levels: [(frame: AVAudioFramePosition, db: Float)] = []
+    private var playedAt = Date()
+    static let rate = 22_050.0
+    private static let levelFrames = 441
+    /// The voice comes back late (the phone's own delay, the room), so its last moments count.
+    static let levelSeconds = 0.3
 
     func reset(generation: Int) {
         lock.withLock {
@@ -283,6 +295,7 @@ final class PlayLedger: @unchecked Sendable {
             pieces = []
             scheduledFrames = 0
             playedFrames = 0
+            levels = []
         }
     }
 
@@ -290,9 +303,12 @@ final class PlayLedger: @unchecked Sendable {
 
     /// Note `frames` as handed to the player and run `schedule`, only for the current
     /// generation, under the lock (`reset` takes it too).
-    func scheduleIfCurrent(_ frames: AVAudioFrameCount, generation: Int, _ schedule: () -> Void) {
+    func scheduleIfCurrent(_ frames: AVAudioFrameCount, levels new: [Float] = [], generation: Int, _ schedule: () -> Void) {
         lock.withLock {
             guard self.generation == generation, !pieces.isEmpty else { return }
+            // Nothing was playing: this plays from now.
+            if playedFrames >= scheduledFrames { playedAt = Date() }
+            for (i, db) in new.enumerated() { levels.append((scheduledFrames + AVAudioFramePosition(i * Self.levelFrames), db)) }
             scheduledFrames += AVAudioFramePosition(frames)
             pieces[pieces.count - 1].frames += AVAudioFramePosition(frames)
             schedule()
@@ -325,6 +341,32 @@ final class PlayLedger: @unchecked Sendable {
         lock.withLock {
             guard self.generation == generation else { return }
             playedFrames += AVAudioFramePosition(frames)
+            playedAt = Date()
+        }
+    }
+
+    /// The loudness of each 20 ms of a buffer in the player's format.
+    static func levels(of buffer: AVAudioPCMBuffer) -> [Float] {
+        guard let samples = buffer.floatChannelData?[0] else { return [] }
+        let count = Int(buffer.frameLength)
+        return stride(from: 0, to: count, by: levelFrames).map { from in
+            let to = min(count, from + levelFrames)
+            var sum: Float = 0
+            for i in from..<to { sum += samples[i] * samples[i] }
+            return sum > 0 ? max(-160, 10 * log10(sum / Float(to - from))) : -160
+        }
+    }
+
+    /// The loudest the voice was in its last `levelSeconds`.
+    func level(generation: Int, at now: Date = Date()) -> Float? {
+        lock.withLock {
+            guard self.generation == generation, scheduledFrames > 0 else { return nil }
+            let back = AVAudioFramePosition(Self.levelSeconds * Self.rate)
+            // Kept from what is known to have played: a player that starts late plays them yet.
+            if let first = levels.firstIndex(where: { $0.frame >= playedFrames - back }), first > 0 { levels.removeFirst(first) }
+            let here = playedFrames + AVAudioFramePosition(max(0, now.timeIntervalSince(playedAt)) * Self.rate)
+            let from = here - back
+            return levels.prefix { $0.frame <= here }.reduce(-160) { max($0, $1.frame >= from ? $1.db : -160) }
         }
     }
 

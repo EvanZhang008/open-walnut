@@ -159,6 +159,20 @@ final class VoiceTalkOverWalkTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(try seconds(of: 300, in: take), 1.0, "his words are cut")
         XCTAssertLessThan(try seconds(of: SilentRoom.voiceHz, in: take), 0.1, "Walnut's own sentence is in his take")
         XCTAssertTrue(w.cuts.isEmpty, "a cut acknowledgement was told to the session as a cut answer")
+        XCTAssertEqual(w.duplex.selfStops, 0, "he passed for the voice's own sound")
+    }
+
+    /// The take that stopped it held no words, or only its own: what comes back is learned afresh.
+    func testAStopWithNoWordsOfHisIsItsOwn() async {
+        for heard in ["", "the staging one"] {
+            let w = await walk()
+            w.sentence = "Okay, the staging one, let me look at that."
+            w.words = ["look at the deploy", heard]
+            w.room.talksOver = (0.6, SilentRoom.words(seconds: 1))
+            await toTheAcknowledgement(w)
+            await waitUntil("the stop told as its own, heard \"\(heard)\"") { w.duplex.selfStops == 1 }
+            w.end()
+        }
     }
 
     func testItsOwnEchoIsNeverTakenForHim() async {
@@ -172,6 +186,31 @@ final class VoiceTalkOverWalkTests: XCTestCase {
             XCTAssertGreaterThan(said, AudioSilence.speechSeconds(w.sentence) - 0.4, "cut short by its own echo at \(echo) dB")
             try? await Task.sleep(for: .milliseconds(400))
             XCTAssertEqual(w.takes.count, 1, "its own echo was recorded as him at \(echo) dB")
+            w.end()
+        }
+    }
+
+    /// A phone that leaves a lot of its own voice in the microphone: loud syllables come back over the
+    /// lowest level a person counts from, late. They do not stop it, and he still does.
+    func testMuchOfItsOwnSpeechComesBackAndOnlyHeStopsIt() async {
+        for talks in [false, true] {
+            let w = await walk()
+            w.room.syllables = true
+            w.room.echoDB = -34
+            w.room.echoLate = 0.12
+            if talks { w.room.talksOver = (0.9, SilentRoom.words(seconds: 1.5, db: -18)) }
+            await toTheAcknowledgement(w)
+            let from = w.room.voiceFrom!
+            await waitUntil("the voice ended") { !w.voice.speaker.isSpeaking }
+            let said = w.room.voiceUntil!.timeIntervalSince(from)
+            if talks {
+                await waitUntil("his words sent") { w.acked.count == 2 }
+                XCTAssertLessThan(w.room.voiceUntil!.timeIntervalSince(w.room.personFrom!), 1, "it talked on over him")
+            } else {
+                XCTAssertGreaterThan(said, AudioSilence.speechSeconds(w.sentence) - 0.6, "cut short by its own echo")
+                try? await Task.sleep(for: .milliseconds(400))
+                XCTAssertEqual(w.takes.count, 1, "its own echo was recorded as him")
+            }
             w.end()
         }
     }

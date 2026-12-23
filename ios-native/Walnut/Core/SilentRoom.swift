@@ -22,6 +22,9 @@ final class SilentRoom: DuplexStandIn {
     /// How loud the voice still is in the microphone.
     var echoDB: Float = -50
     var noiseDB: Float = -65
+    /// The voice has loud and soft syllables, as speech has, and comes back this late.
+    var syllables = false
+    var echoLate: TimeInterval = 0
     /// How long the voice takes to make its first sound.
     var synthesisDelay: Duration = .milliseconds(120)
     /// Said over the voice, this long after it began to sound; once.
@@ -45,6 +48,8 @@ final class SilentRoom: DuplexStandIn {
     private var heardUntil: Date?
     private var pump: Task<Void, Never>?
     private var writing = false
+    /// What was played and has not come back yet.
+    private var played: [Float] = []
     private(set) var now = Date()
     private let format = AVAudioFormat(standardFormatWithSampleRate: SilentRoom.rate, channels: 1)!
 
@@ -99,12 +104,16 @@ final class SilentRoom: DuplexStandIn {
             let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)!
             var left = Int(AudioSilence.speechSeconds(text) * rate)
             var phase = 0.0
+            var said = 0
+            let syllables = self.syllables
             while left > 0 {
                 let count = min(left, 2_205)
                 let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
                 buffer.frameLength = AVAudioFrameCount(count)
                 for i in 0..<count {
-                    buffer.floatChannelData![0][i] = Self.amplitude(Self.voiceDB) * Float(sin(phase))
+                    let soft = syllables && (Double(said) / rate).truncatingRemainder(dividingBy: 0.4) > 0.28
+                    buffer.floatChannelData![0][i] = Self.amplitude(Self.voiceDB + (!syllables ? 0 : soft ? -22 : 4)) * Float(sin(phase))
+                    said += 1
                     phase += 2 * .pi * Self.voiceHz / rate
                 }
                 each(buffer)
@@ -128,8 +137,13 @@ final class SilentRoom: DuplexStandIn {
         let noise = Self.amplitude(noiseDB)
         let voice = out.floatChannelData![0]
         let heard = mic.floatChannelData![0]
+        let late = Int(echoLate * Self.rate)
+        played.append(contentsOf: UnsafeBufferPointer(start: voice, count: count))
+        if played.count > late + count { played.removeFirst(played.count - late - count) }
+        let before = played.count - count
         for i in 0..<count {
-            var sample = voice[i] * echo + noise * Float.random(in: -1.7...1.7)
+            let back = before + i - late
+            var sample = (back >= 0 ? played[back] : 0) * echo + noise * Float.random(in: -1.7...1.7)
             if at < person.count {
                 sample += person[at]
                 at += 1

@@ -145,6 +145,10 @@ final class VoiceModeController {
     @ObservationIgnored var takePreRoll: TimeInterval = 0
     /// The next take begins with words of theirs in its pre-roll.
     @ObservationIgnored var speechBeforeTake = false
+    /// What the voice was saying as the next take, and this one, began over it; nil when it began
+    /// otherwise.
+    @ObservationIgnored var saidOver: String?
+    @ObservationIgnored var takeSaidOver: String?
     /// The person opened this take (a tap, or talking over the voice): it may hold words
     /// the detector cannot hear, so nothing on its way gives way over it.
     @ObservationIgnored var takeFromTap = false
@@ -341,12 +345,15 @@ final class VoiceModeController {
             stopMonitor()
             // No more drafts: the engine is the take's own now. Its words stay shown.
             liveWords.freeze()
+            let over = takeSaidOver
+            takeSaidOver = nil
             guard let text = await recorder.stopAndTranscribe(ahead: handsFree ? { [hearAhead] url in
                 await hearAhead.claim(takeURL: url, level: stillLevel)
             } : nil) else {
                 // The recorder kept the audio (or there was nothing to keep) and set
                 // its own sentence; the notice rows show it with Retry.
                 liveWords.clear()
+                if recorder.lastTakeHadNoWords { noteHeard("", over: over) }
                 if handsFree, recorder.errorMessage == nil || recorder.lastTakeHadNoWords {
                     // Nothing in it after all (a cough, a door): listen on. The take is
                     // kept like any other; its notice would only stop the conversation.
@@ -363,6 +370,7 @@ final class VoiceModeController {
                 return
             }
             liveWords.clear()
+            noteHeard(text, over: over)
             await deliver(text, pausesIfEmpty: pausesIfEmpty)
         }
     }
