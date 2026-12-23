@@ -28,7 +28,7 @@ import { isPointerThread, requestsOf, standingAsk, type ReplyKind, type RequestT
 import { isOpenerCopy, type ReplySnooze } from './thread-message-fields.js';
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
-import { snoozedNow } from './thread-view.js';
+import { hisOpener, snoozedNow } from './thread-view.js';
 
 /** A message's status, most urgent first. */
 export const MESSAGE_STATUSES5 = ['decide', 'read', 'wait', 'acknowledged'] as const;
@@ -138,7 +138,7 @@ export function statusItemsOf(t: Status5Thread): Served5[] {
         continue;
       }
       // A first post he wrote himself is his own words: nothing to read, and its card draws no key for it.
-      const author = copy && opener?.by === 'human' ? 'him' : 'node';
+      const author = copy && hisOpener(opener) ? 'him' : 'node';
       out.push({ key, item: { author, kind: r.kind, acted: !!r.acted, ...(snoozed ? { snoozed } : {}) }, ...(r.kind === 'working' ? {} : { boxes }) });
     }
   }
