@@ -38,7 +38,7 @@ describe('the extensions of the Electron app', () => {
   it('carry today\'s app\'s ids, so quick keys, shortcuts and the Safari switch stay', () => {
     const today = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)</.exec(read('build.sh'))?.[1]
     expect(today).toBe('com.local.walnut-desktop')
-    const ids = (text: string) => /[rR]eplaces\w+ \? '([^']+)' : '([^']+)'/.exec(text)?.slice(1)
+    const ids = (text: string) => /[rR]eplaces\w+ \? '(\w+\.[^']+)' : '([^']+)'/.exec(text)?.slice(1)
     expect(ids(pack)).toEqual([today, 'dev.openwalnut.walnut-preview'])
     expect(ids(read('electron/src/flavor.ts').replace('REPLACES_INSTALLED_APP ?', 'replacesInstalledApp ?'))).toEqual(ids(pack))
     expect(read('build-safari-extension.sh')).toContain('<string>$APP_ID.safari-extension</string>')

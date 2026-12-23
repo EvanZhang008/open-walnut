@@ -140,7 +140,7 @@ describe('what becomes of an entry', () => {
     const later = plan(text('old', 3), text('new', 2))
     expect([later.outcomes, later.writes.map(([k]) => k), later.asides]).toEqual([['replaced'], [key], [{ label: '/a', text: 'new' }]])
     expect(plan(text('same', 3), text('same', 2)).outcomes).toEqual(['settled'])
-    // An earlier save than the old app's own draft of it, which moves too.
+    // Older than the draft of it in the old store, which moves too.
     expect(plan(text('old', 1), undefined, text('old and more', 2)).outcomes).toEqual(['older'])
     expect(plan(text('old', 1), undefined).outcomes).toEqual(['placed'])
   })
