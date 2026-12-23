@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import { experimentalEnabled } from '../experimental.js';
 import { switchesMoved } from '../switch-epoch.js';
-import { isDecisionId, mintAskId, sameOwnDecision } from '../ask-decision.js';
+import { isDecisionId, mintAskId, pointsElsewhere, sameOwnDecision } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 
@@ -26,9 +26,26 @@ export async function threadsPopUpOn(): Promise<boolean> {
   return popUp;
 }
 
+/** A thread's question and choices, as one task's decision is compared (ask-decision.ts sameOwnDecision). */
+const questionOf = (t: OrgThread) => ({ ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
+
+/**
+ * A thread still in needs asks him another question now. One only in its summary (no `ask` written
+ * either time) is not judged: a summary's first line is no stable question.
+ */
+function asksAnother(prev: OrgThread, t: OrgThread): boolean {
+  if (!prev.ask?.trim() && !t.ask?.trim()) return false;
+  const was = questionOf(prev);
+  const now = questionOf(t);
+  const about = (x: OrgThread) => `${x.ask ?? ''}\n${x.reply ?? ''}`;
+  if (pointsElsewhere(about(prev), about(t))) return true;
+  return (was.ask ?? '').trim() !== (now.ask ?? '').trim() && !sameOwnDecision(was, now);
+}
+
 /**
  * Each thread that entered needs gets a new decision id; one still in needs keeps its id while
- * its ask is only reworded (2026-11-09, one decision shows once). Pure but for the random ids.
+ * its ask is only reworded (2026-11-09, one decision shows once), and gets a new one when another
+ * question takes its place: his press on the old one is never read as an answer to the new. Pure but for the random ids.
  */
 export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFile {
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
@@ -40,7 +57,7 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
     // markThreadDecision) is the decision it carries: kept.
     if (isDecisionId(t.askId) && t.askId !== prev?.askId) return t;
     // A thread that came in with its record (a move) keeps the id it carries.
-    const entered = prev ? !!prev.closed || prev.state !== 'needs' : !t.askId;
+    const entered = prev ? !!prev.closed || prev.state !== 'needs' || (t.askId === prev.askId && !isDecisionId(t.askId) && asksAnother(prev, t)) : !t.askId;
     const id = (entered ? undefined : prev?.askId ?? t.askId) ?? `ak-${crypto.randomBytes(5).toString('hex')}`;
     if (id === t.askId) return t;
     changed = true;
@@ -48,9 +65,6 @@ export function stampAskIds(before: ThreadsFile, after: ThreadsFile): ThreadsFil
   });
   return changed ? { ...after, threads } : after;
 }
-
-/** A thread's question and choices, as one task's decision is compared (ask-decision.ts sameOwnDecision). */
-const questionOf = (t: OrgThread) => ({ ask: threadAskText(t), ...(t.options?.length ? { options: t.options.map((o) => o.label) } : {}) });
 
 /**
  * threads_reply_tag: a report's decision id on a thread (OrgThread.askId, thread-report-ask.ts
@@ -74,12 +88,7 @@ export function keepThreadDecisions(before: ThreadsFile, after: ThreadsFile, min
     if (!prev || t.closed || t.state !== 'needs' || !isDecisionId(t.askId) || t.askId !== prev.askId) return t;
     const stayed = !prev.closed && prev.state === 'needs';
     if (stayed) {
-      // A question only in its summary (no `ask` written either time) is not judged: a summary's
-      // first line is no stable question.
-      if (!prev.ask?.trim() && !t.ask?.trim()) return t;
-      const asked = questionOf(prev);
-      const asks = questionOf(t);
-      if ((asked.ask ?? '').trim() === (asks.ask ?? '').trim() || sameOwnDecision(asked, asks)) return t;
+      if (!asksAnother(prev, t)) return t;
       changed = true;
       return { ...t, askId: mint() };
     }

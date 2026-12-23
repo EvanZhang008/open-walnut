@@ -193,6 +193,16 @@ export function isDecisionId(id: string | undefined | null): id is string {
   return !!id && /^ask-[a-z0-9]{4,12}$/i.test(id);
 }
 
+/** What a text points at: its links and the ids of the things it names (a review, a ticket). */
+const pointedAt = (t: string): string[] => (t.match(/https?:\/\/[^\s)>\]"']+|\b[A-Z][A-Z0-9]+-\d+\b|#\d+\b/g) ?? []).map((x) => x.replace(/[.,;:]+$/, '').toLowerCase());
+
+/** Both texts name things and not one in common: two changes, whatever words they share (2026-12-23, two code reviews read as one decision). Pure. */
+export function pointsElsewhere(a: string, b: string): boolean {
+  const x = pointedAt(a);
+  const y = new Set(pointedAt(b));
+  return x.length > 0 && y.size > 0 && !x.some((p) => y.has(p));
+}
+
 /** One decision as two places read it: its id when it has one, its words, its choices. */
 export interface DecisionWords { id?: string | null; ask?: string | null; options?: readonly string[] }
 

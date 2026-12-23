@@ -9,7 +9,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { THREADS_RULE_VARIANTS, THREADS_RULE_VARIANTS_ONLY, THREADS_RULE_VARIANTS_REPLY, THREADS_RULE_VARIANTS_STREAM, withSaid } from '../../../src/core/sessions/session-context.js'
-import { CARD_READ_SWAPS, ONE_MATTER_TAG_RULE, SAID_AT, SAID_RULE, SAID_STATES, THREADS_TAG_RULE, withCardRead } from '../../../src/core/org/thread-rules.js'
+import { CARD_READ_SWAPS, ONE_MATTER_TAG_RULE, SAID_AT, SAID_RULE, SAID_STATES, SAY_ONCE, THREADS_TAG_RULE, withCardRead } from '../../../src/core/org/thread-rules.js'
 import { setCardFull } from '../../../src/core/org/card-full-switch.js'
 import { setReplySaid } from '../../../src/core/org/reply-said-switch.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
@@ -110,8 +110,9 @@ describe('the one-matter card-line block stays short', () => {
       expect(bytes(text) - bytes(on)).toBe(cut)
     }
     for (const text of [THREADS_RULE_VARIANTS_REPLY.task.one.tag, THREADS_RULE_VARIANTS_STREAM.task.one.tag]) {
-      expect(text).toContain('Answer once, in the chat: the reply is its thread\'s card')
-      expect(withCardRead(text, true)).toContain('The reply is its thread\'s card, whole, read alone')
+      // The card read sees the card, never the chat: only this sentence says a thing once (2026-12-23), so it stays.
+      expect(withCardRead(text, true)).toContain('Say a thing once, in your reply')
+      expect(withCardRead(text, true)).toContain('whole, read alone (the proof')
     }
     // Through the prompt: the switch read as the prompt reads it.
     setOneMatter(true); setReplyTag(true); setThreadsKept(true)
@@ -155,7 +156,11 @@ describe('the one-matter card-line block stays short', () => {
  */
 describe('with the reply as the card, the block says so in no more bytes', () => {
   // 2026-12-22: the lead's last line says a thread handed on stays put (ONE_TAG_ORG_LAST), 27 bytes shorter.
-  const TODAY = { task: { tag: 1_988 }, org: { tagOn: 1_892, tagOff: 1_875 } } as const
+  // 2026-12-23: what a new question does to the one before, and when not to ask again, 63 and 67 bytes.
+  const TODAY = { task: { tag: 2_051 }, org: { tagOn: 1_959, tagOff: 1_942 } } as const
+  // The reply form alone says where words go and why (SAY_ONCE): the rest of a session's Threads rules paid for it
+  // (docs/reference/threads.md, "Said once": 2,393 to 2,388 bytes with every switch on).
+  const SAY_ONCE_MORE = 165
   const read = (text: string) => bytes(withCardRead(text, true))
   it('off: today\'s bytes exactly', () => {
     expect(bytes(THREADS_RULE_VARIANTS.task.one.tag)).toBe(TODAY.task.tag)
@@ -168,16 +173,16 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
       for (const kind of Object.keys(TODAY[who])) {
         const off = (THREADS_RULE_VARIANTS[who].one as Record<string, string>)[kind]
         const on = (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]
-        expect(read(on), `${who}.${kind}`).toBeLessThanOrEqual(read(off))
+        expect(read(on), `${who}.${kind}`).toBeLessThanOrEqual(read(off) + SAY_ONCE_MORE)
       }
     }
-    expect(read(THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag)).toBeLessThanOrEqual(read(THREADS_RULE_VARIANTS_ONLY.task.one.tag))
+    expect(read(THREADS_RULE_VARIANTS_REPLY.taskOnly.one.tag)).toBeLessThanOrEqual(read(THREADS_RULE_VARIANTS_ONLY.task.one.tag) + SAY_ONCE_MORE)
   })
 
   it('on: the reply is the card, each thread\'s words then its line, latest on every line, and the rules only this block carries', () => {
     for (const text of [THREADS_RULE_VARIANTS_REPLY.task.one.tag, THREADS_RULE_VARIANTS_REPLY.org.one.tagOn, THREADS_RULE_VARIANTS_REPLY.org.one.tagOff]) {
       expect(text).toContain(ONE_MATTER_TAG_RULE)
-      expect(text).toContain('the reply is its thread\'s card, whole, read alone')
+      expect(text).toContain(SAY_ONCE)
       // Said one way (review round 1, S5): each thread's words, then its line; every line carries latest.
       expect(text).toContain('Each thread\'s words, then its line (one thread: the reply, then its line); every line carries latest')
       expect(text).not.toContain('each under its own part')
@@ -199,7 +204,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
     setReplyIsCard(true)
     for (const k of keeperPrompts().filter((x) => x.keeps)) {
       expect(k.text, k.name).toContain('<walnut-card thread="th-..." state="answered" latest="..."/>')
-      expect(bytes(k.text), k.name).toBeLessThanOrEqual(bytes(off.find((x) => x.name === k.name)!.text))
+      expect(bytes(k.text), k.name).toBeLessThanOrEqual(bytes(off.find((x) => x.name === k.name)!.text) + SAY_ONCE_MORE)
     }
   })
 })
@@ -218,7 +223,7 @@ describe('with the reply as the card, the block says so in no more bytes', () =>
 describe('with the agent\'s word on its reply, the block grows by its states and its one sentence only', () => {
   const SAID_MAX = 221
   const said = () => bytes(SAID_RULE) + bytes(SAID_STATES.to) - bytes(SAID_STATES.from)
-  const TODAY = { task: { tag: 2_009 }, org: { tagOn: 1_940, tagOff: 1_923 } } as const
+  const TODAY = { task: { tag: 2_205 }, org: { tagOn: 2_113, tagOff: 2_096 } } as const
   const variants = (): Array<[string, string]> => [
     ...(['task', 'org'] as const).flatMap((who) => Object.keys(TODAY[who]).flatMap((kind) => [
       [`${who}.${kind}`, (THREADS_RULE_VARIANTS_REPLY[who].one as Record<string, string>)[kind]],
@@ -271,7 +276,6 @@ describe('with the agent\'s word on its reply, the block grows by its states and
     for (const s of [SAID_RULE, SAID_STATES.to]) expect(s).not.toMatch(/(^|[^"])update:/)
     expect(SAID_RULE).toContain('continues="#57"')
     expect(SAID_RULE).toContain('replaces="#57"')
-    expect(SAID_RULE).toContain('notes on his messages')
     expect(SAID_AT.endsWith(' ')).toBe(true)
     const line = '<walnut-card thread="th-aaaaaaaaaaaa" state="update" latest="Bed 3 planted" continues="#57"/>'
     expect(readCardTags(`Bed 3 planted.\n${line}`, { reply: true, said: true })).toMatchObject({ errors: [], cards: [{ state: 'working', update: true, continues: [57] }] })

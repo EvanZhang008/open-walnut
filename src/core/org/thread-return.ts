@@ -9,13 +9,14 @@
  *     after his own words, so the card opens with his question answered, then the decision;
  * A question with its choices is put before him as it stands, asked before on this thread or not: the
  * newest one takes the place of the one before (2026-12-23, the user, of a decision dropped for a
- * missing `decision`: "there is a decision already so next decision need some flag?"). A letter with
+ * missing `decision`: "there is a decision already so next decision need some flag?"). A letter or Board choice with
  * live buttons is the one exception, for they would sit under another question: a write there says
  * whether it asks that decision (`decision`: "same") or another ("new", its own card). Pure; threads-model.ts updateThread calls it. Guard tests: tests/core/org/thread-return.test.ts.
  */
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
 import { withoutCredentials } from '../credential-text.js';
 import { sinceAnswered } from './thread-held-ask.js';
+import { liveHeld } from './held-marks.js';
 
 /** For a session whose tool list predates these fields: the CLI always takes them. */
 export const OLD_TOOLS = ' (Not in your tool list? walnut tools call thread_update \'{"id":"th-...","state":"needs","since_you_wrote":"...","decision":"same"}\'.)';
@@ -36,8 +37,8 @@ export function lastHisMessage(t: Pick<OrgThread, 'messages'> & Partial<Pick<Org
   return m ? { at: m.at, text: m.text } : null;
 }
 
-/** A decision letter whose own buttons are still on the thread. */
-const liveLetter = (t: Pick<OrgThread, 'letter'>): boolean => !!t.letter && !t.letter.done;
+/** A decision letter or a Board choice whose own buttons are still on the thread. */
+const liveButtons = (t: Pick<OrgThread, 'letter' | 'choice'>): boolean => liveHeld(t, 'letter') || liveHeld(t, 'choice');
 
 /** The thread already asked him a decision: it waited on him before, or it holds a letter's choice. */
 function askedBefore(t: Pick<OrgThread, 'needsAt' | 'letter' | 'options'>): boolean {
@@ -58,9 +59,9 @@ const sameOptions = (a: ReadonlyArray<{ label: string }> | undefined, b: Readonl
 
 /**
  * Which rule a write that puts the thread before him again meets first, or null: `since` (he wrote
- * since it last waited, and the write says nothing of it), `decision` (a letter's live buttons are on
- * it, and the write says not whether this is that decision), `new` (another decision: a card line's
- * opens its own card, an op's goes on this one but over a live letter: returnRefusal). `handsToUser`: the write moves it into needs; otherwise only a new set of
+ * since it last waited, and the write says nothing of it), `decision` (a letter's or Board choice's live
+ * buttons are on it, and the write says not whether this is that decision), `new` (another decision: a card line's
+ * opens its own card, an op's goes on this one but over live buttons: returnRefusal). `handsToUser`: the write moves it into needs; otherwise only a new set of
  * choices while it waits on him is judged. Pure; returnRefusal says it in the op's words, a card
  * line in its own (reply-card-decision.ts).
  */
@@ -79,12 +80,11 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
   // (thread-held-ask.ts sinceAnswered), or it is Walnut's write of a decision set aside: the answer under
   // his message says what was done, so no line about it is asked for.
   if (handsToUser && !answered && !sinceAnswered(cur, patch, by, handsToUser) && lastHisMessage(cur) && asked && (patch.since_you_wrote ?? '').trim().length < SINCE_MIN) return 'since';
-  if (asked && liveLetter(cur) && patch.decision !== 'same' && patch.decision !== 'new') return 'decision';
-  // A new decision on a card that asked him before is its own card, with threads_card_check on too:
-  // his words since may be only a follow-up, so the decision may still wait on him, and it is never
-  // written over (review 2026-11-30). A card that never asked takes it (no lack), its result kept
-  // under the new question (threads-model.ts updateThread, thread-one-matter.ts withEarlier).
-  return patch.decision === 'new' && asked ? 'new' : null;
+  if (!asked || patch.decision === 'same') return null;
+  // One his question set aside comes back on its own card with his answer, called new or not: opened as a second
+  // card it was refused for the one still set aside, and he saw no buttons (2026-12-23).
+  if (patch.decision === 'new') return cur.askAfterAnswer ? null : 'new';
+  return liveButtons(cur) ? 'decision' : null;
 }
 
 export type ReturnLack = 'since' | 'decision' | 'new';
@@ -114,10 +114,10 @@ export function returnRefusal(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
       + 'Walnut puts it first on the card, under their words, then your summary with the decision.' + OLD_TOOLS;
   }
   if (lack === 'decision') {
-    return 'Not handed to the user: this thread asked them a decision before. Pass decision "same" when it asks that decision again '
+    return 'Not handed to the user: this thread holds a decision with its own live buttons. Pass decision "same" when it asks that decision again '
       + '(in other words is fine), or "new" when it is another one.' + OLD_TOOLS;
   }
-  if (lack === 'new' && liveLetter(cur)) {
+  if (lack === 'new' && liveButtons(cur)) {
     return 'Not handed to the user: a new decision is its own card, never a rewrite of this one. Answer their message here '
       + '(state answered, with since_you_wrote or the answer in your summary), then open the new decision with thread_create '
       + `naming this thread in supersedes ("${cur.id}") when it replaces what this one asked${cur.letter ? ` and its letter (${cur.letter.id})` : ''}.`;

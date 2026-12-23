@@ -174,7 +174,8 @@ describe('threads_answer_before_ask on', () => {
   it('the same decision on another card meets it: named as open, never replaced while he asks', () => {
     const { file, id } = asked()
     expect(ownNeedsThreads(file, 'garden-7')).toMatchObject([{ id, aside: true }])
-    expect(otherAsksRefusal(ownNeedsThreads(file, 'garden-7'), {})).toContain('has not said he wants to decide')
+    const [held] = ownNeedsThreads(file, 'garden-7')
+    expect(otherAsksRefusal([held!], {}, held!.asks!)).toContain('never asked on another card')
     expect(openOn('garden-7', file.threads)).toHaveLength(1)
     expect(namedVerdict(get(file, id), 'garden-7', { own: true, below: false, node: 'garden-7' })).toEqual({ verdict: 'refuse', why: 'aside' })
     // The other asks named by a write on the card itself bring it back neither.
@@ -284,8 +285,8 @@ describe('threads_answer_before_ask on', () => {
     const { file, id } = asked()
     const f = write(file, id, { state: 'needs', reply: 'Which one?', title: 'Five planting drafts' }, at(18, 37))
     expect(get(f, id)).toMatchObject({ state: 'working', title: 'Five planting drafts', askAfterAnswer: { own: true, patch: { reply: DECISION } } })
-    // A new decision is its own card, one set aside here or not.
-    expect(() => updateThread(file, id, { ...againPatch, decision: 'new' }, TASK, at(18, 37))).toThrow(/its own card/)
+    // Called new, it waits for his answer all the same: never in front of him over his question.
+    expect(updateThread(file, id, { ...againPatch, decision: 'new' }, TASK, at(18, 37)).thread.state).toBe('working')
   })
 
   it('only a return after his words waits: a first ask and his own write go as sent', () => {

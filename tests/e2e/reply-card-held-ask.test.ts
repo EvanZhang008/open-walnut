@@ -4,9 +4,9 @@
  * threads_answer_before_ask; src/core/org/thread-held-ask.ts, thread-held-ask-release.ts).
  *
  * 2026-12-22: he wrote a question on a decision card; the session put the same decision back with
- * thread_update 22 seconds later, before it had answered anything. Here: that write, a decision line at
- * the turn's end, and the turn's status answer asking it again all leave the card answered with no
- * buttons; it is back when he asks for the choices, and gone when he decides in his own words.
+ * thread_update 22 seconds later, before it had answered anything. Here: that write leaves the card with no
+ * buttons; it is back with his answer (2026-12-23) or when he asks for the choices, and gone when he decides
+ * in his own words.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -81,7 +81,7 @@ describe('a decision he asked about instead of deciding', () => {
     expect(of(await threads(), basil)).toMatchObject({ state: 'needs', ask: POT })
   }, 60_000)
 
-  it('his question takes the choices away; asked again mid-turn and answered, it stays away', async () => {
+  it('his question takes the choices away; asked again before his answer, it stays away', async () => {
     await say('Wait, does the big pot fit on the sill, and how heavy is it with soil?', basil)
     isAside(of(await threads(), basil)!)
     const rows = await cliTakes()
@@ -91,23 +91,15 @@ describe('a decision he asked about instead of deciding', () => {
     isAside(t)
     expect(t.state).toBe('answered')
     expect(hisLast(t).answer?.text).toContain('the sill is 24 cm deep')
-    await askedAgainStaysAside()
   }, 90_000)
 
-  it('a decision line under the answer shows the answer alone, and the turn\'s status ask adds no Needs you', async () => {
+  it('a decision line under the answer is on his card with its buttons, whatever its decision attribute (2026-12-23)', async () => {
     await say('Damn so confusing, I dont get why the small ones cost more', basil)
     const rows = await cliTakes()
-    flow.statusAnswer = `FOR_USER_STATE: needs-you\nFOR_USER_ASK: ${POT}\nFOR_USER_ASK_OWN: spending: the dearer choice costs twice the budget he set\nFOR_USER_ASK_KIND: single\nFOR_USER_ASK_OPTIONS: One big pot (recommended) | Three small pots\nFOR_USER_NOW: Waiting for the pot choice.`
-    const tail = `Three small pots need three saucers, which is where the extra cost comes from.\n\n${POT_LINE(' decision="same"')}`
+    const tail = `Three small pots need three saucers, which is where the extra cost comes from.\n\n${POT_LINE(' decision="new"')}`
     expect((await stopHook(tail)).decision).toBeUndefined()
     await questionAfter(await turnEnds(rows, tail))
-    flow.statusAnswer = WORKING
-    const t = of(await threads(), basil)!
-    isAside(t)
-    expect(t.state).toBe('answered')
-    expect(hisLast(t).answer?.text).toContain('three saucers')
-    const { getTask } = await import('../../src/core/task-manager.js')
-    expect((await getTask(flow.taskId)).status_report?.ask).toBeFalsy()
+    isBack(of(await threads(), basil)!, 'three saucers')
   }, 90_000)
 
   it('he asks for the choices: they are back with their buttons at the end of that turn', async () => {

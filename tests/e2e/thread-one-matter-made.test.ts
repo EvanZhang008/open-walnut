@@ -211,17 +211,22 @@ describe('one matter, one card', () => {
     const lead = await newLead()
     const card = await ventCard(lead)
     // It asked him which motor, he wrote back, and the node answered his message there, as thread_update's refusal says to.
-    await writeThreadsFor(lead.id, (cur) => ({
-      file: { ...cur, threads: cur.threads.map((t) => (t.id === card ? { ...t, needsAt: ago(100), ask: 'Which vent motor do we order?', messages: [...t.messages, { id: 'tm-0d0d0d0d0d0d', at: ago(90), text: 'order the quiet one', via: 'follow-up' as const, answer: { text: 'Ordered motor A.', at: ago(80) } }] } : t)) },
+    const askedBefore = (node: string, id: string) => writeThreadsFor(node, (cur) => ({
+      file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, needsAt: ago(100), ask: 'Which vent motor do we order?', messages: [...t.messages, { id: 'tm-0d0d0d0d0d0d', at: ago(90), text: 'order the quiet one', via: 'follow-up' as const, answer: { text: 'Ordered motor A.', at: ago(80) } }] } : t)) },
       out: undefined,
     }))
+    await askedBefore(lead.id, card)
     const decision = {
       reply: 'Keep motor A in stock: it fits both greenhouses; B fits only the small one.',
       options: choiceOptions('Motor A', 'Motor B'), user_kind: 'spending', user_kind_why: 'It spends his money on a spare motor for the greenhouse.',
     }
-    const onCard = await op(lead, 'thread_update', { id: card, state: 'needs', decision: 'new', since_you_wrote: 'Ordered motor A as you said.', ask: 'Which spare vent motor do we keep in stock?', ...decision })
-    expect(onCard.ok).toBe(false)
-    expect(JSON.stringify(onCard)).toMatch(/a new decision is its own card.*thread_create/)
+    // Written on the card that asked before, it is before him there with its choices (2026-12-23: a question with its choices is never refused for the word new).
+    const second = await newLead()
+    const there = await ventCard(second)
+    await askedBefore(second.id, there)
+    const onCard = await op(second, 'thread_update', { id: there, state: 'needs', decision: 'new', since_you_wrote: 'Ordered motor A as you said.', ask: 'Which spare vent motor do we keep in stock?', ...decision })
+    expect(onCard.ok, JSON.stringify(onCard)).toBe(true)
+    expect((await open(second)).find((t) => t.id === there)).toMatchObject({ state: 'needs', ask: 'Which spare vent motor do we keep in stock?', options: [{ label: 'Motor A' }, { label: 'Motor B' }] })
     const before = reads.matter.length
     const made = await op(lead, 'thread_create', { title: 'Spare vent motor', text: 'Which spare vent motor do we keep in stock?', from: 'node', state: 'needs', ...decision })
     expect(made.ok, JSON.stringify(made)).toBe(true)

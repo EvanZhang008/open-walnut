@@ -96,7 +96,7 @@ export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; id?: string; 
 /** The decisions set aside while he asks about them (org/card-decision.ts asideOnThreads): asked nowhere, decided by nobody but him. '' for none. */
 export function asidePart(asks: ReadonlyArray<{ ask: string; id?: string }>): string {
   const quoted = asks.slice(0, UP_MAX).map((a) => { const w = a.ask.replace(/\s+/g, ' ').trim(); return `"${w.slice(0, cutEnd(w, UP_ASK_MAX))}"${a.id ? ` (${a.id})` : ''}`; });
-  return quoted.length ? `\nSet aside while he asks about it, still his to decide: ${quoted.join('; ')}. Never in FOR_USER_ASK, and no reason for needs-you: it goes back when he asks for the choices. His silence is no yes.` : '';
+  return quoted.length ? `\nSet aside while he asks about it, still his to decide: ${quoted.join('; ')}. Never in FOR_USER_ASK, and no reason for needs-you: its card line puts it back with his answer. His silence is no yes.` : '';
 }
 
 /** How much of the card's question the told line quotes. */

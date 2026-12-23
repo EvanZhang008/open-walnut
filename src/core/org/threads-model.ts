@@ -1606,6 +1606,12 @@ function holdAsk(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWr
   return { file: replace(answered.file, next, at), thread: next };
 }
 
+/** New choices under new words and no `ask`: the question of the choices before goes with them, or he would answer it by the new buttons. Pure. */
+function withoutOldQuestion(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): ThreadPatch {
+  if (by === 'human' || !t.ask || patch.ask !== undefined || patch.decision === 'same' || !isStr(patch.reply) || !patch.reply.trim() || !patch.options?.length || !t.options?.length) return patch;
+  return JSON.stringify(choiceLabels(patch.options)) === JSON.stringify(choiceLabels(t.options)) ? patch : { ...patch, ask: '' };
+}
+
 /**
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
@@ -1619,6 +1625,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (waits) return holdAsk(file, id, patch, by, at, source, opts, waits.id);
   }
   checkPatch(patch);
+  patch = withoutOldQuestion(find(file, id), patch, by);
   // A node's summary must say something on its own: his card shows only it (org/thread-summary-content.ts),
   // a closed card too, for its week in Done (a close needs no summary, but words given with one are his card's).
   // A status line's words are judged where the line is read (status-threads.ts lineWords).

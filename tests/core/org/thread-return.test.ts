@@ -145,11 +145,12 @@ describe('one matter is asked in one place', () => {
     const { file, id } = letterThread()
     const others = ownNeedsThreads(file, 'triage-1', 'th-new000001')
     expect(others.map((o) => o.id)).toEqual([id])
-    expect(otherAsksRefusal(others, {})).toMatch(/your task still asks them this too: th-.* One matter is asked in one place\. Pass supersedes/)
-    expect(otherAsksRefusal(others, { supersedes: [id] })).toBeNull()
+    const asks = others[0]!.asks!
+    expect(otherAsksRefusal(others, {}, asks)).toMatch(/your task still asks them this too: th-.* One matter is asked in one place\. Pass supersedes/)
+    expect(otherAsksRefusal(others, { supersedes: [id] }, asks)).toBeNull()
     expect(supersededAsks(others, [id, 'th-notmine01'])).toEqual(others)
-    expect(otherAsksRefusal(others, { separate_reason: 'short' })).not.toBeNull()
-    expect(otherAsksRefusal(others, { separate_reason: 'That one is the prod approval; this is the test account' })).toBeNull()
+    expect(otherAsksRefusal(others, { separate_reason: 'short' }, asks)).not.toBeNull()
+    expect(otherAsksRefusal(others, { separate_reason: 'That one is the prod approval; this is the test account' }, asks)).toBeNull()
     // Another task's threads and his own are not this task's.
     expect(ownNeedsThreads(file, 'other-task')).toEqual([])
     // A letter's thread counts whatever outside item the new one points at.

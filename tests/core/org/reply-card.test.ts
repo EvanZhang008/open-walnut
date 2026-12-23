@@ -421,10 +421,10 @@ describe('a decision line is the thread_update it stands for', () => {
   it('a decision refused as a return is sent back in the line\'s own attributes, all at once', () => {
     const both = cardStopReason([CARD_STOP_LINES.returned('th-aaaaaa02', ['since', 'decision'])])
     expect(both).toBe('Walnut: the decision on th-aaaaaa02 was not put to him: he wrote on it since it last waited on him. '
-      + 'Its line again with since="what you did about his message" and decision="same" (this decision again) or "new" (another: Walnut answers this thread and opens it as its own card). '
+      + 'Its line again with since="what you did about his message" and decision="same" (this decision again) or "new" (another: it opens as its own card). '
       + 'Write only this line now, and no other words about it: anything else you add is shown to him as chat.')
-    expect(CARD_STOP_LINES.returned('th-aaaaaa02', ['decision'])).toBe('the decision on th-aaaaaa02 was not put to him: it asked him a decision before. '
-      + 'Its line again with decision="same" (this decision again) or "new" (another: Walnut answers this thread and opens it as its own card).')
+    expect(CARD_STOP_LINES.returned('th-aaaaaa02', ['decision'])).toBe('the decision on th-aaaaaa02 was not put to him: it holds a decision with its own live buttons. '
+      + 'Its line again with decision="same" (this decision again) or "new" (another: it opens as its own card).')
     expect(CARD_STOP_LINES.returned('th-aaaaaa02', ['since'])).toMatch(/he wrote on it .* with since="what you did about his message"\.$/)
     // Every attribute it names is one a card line reads.
     for (const attr of [...both.matchAll(/\b([a-z_]+)="/g)].map((m) => m[1])) expect(readCardTags(`<walnut-card thread="th-aaaaaa02" state="needs" ask="Which wood?" ${attr}="same"/>`).errors, attr).toEqual([])

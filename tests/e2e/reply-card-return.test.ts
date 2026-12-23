@@ -8,8 +8,7 @@
  * and the line, which had no such attribute, was dropped with only a log row: the one send-back of
  * the turn was spent, and the decision reached him only through the status answer.
  *
- * Here: the send-back names, in the line's own attributes, everything the line lacks (since and
- * decision); the line again with since and decision="same" is written (needs again, the card
+ * Here: the send-back names, in the line's own attributes, what the line lacks (since); the line again with since and decision="same" is written (needs again, the card
  * starting from the decision and what was done since he wrote); a line with decision="new" leaves
  * his message answered on its thread and opens the new decision as its own card; and a decision
  * line that cannot be read at the turn's end is named by the next status question.
@@ -71,7 +70,7 @@ describe('a decision line after his words on its thread', () => {
     expect(of(await threads(), basil)).toMatchObject({ state: 'needs', ask: 'Terracotta trough or self-watering planter for the basil?' })
   }, 60_000)
 
-  it('he writes on it; its line with no word on his message is sent back once, naming since and decision in the line\'s own words', async () => {
+  it('he writes on it; its line with no word on his message is sent back once, naming since in the line\'s own words', async () => {
     await say('Actually forget the planter. Ask me instead whether I want one big pot or three small ones.', basil)
     const rows = await cliTakes()
     expect(filedUnder(rows[0])).toBe(basil)
@@ -79,10 +78,10 @@ describe('a decision line after his words on its thread', () => {
     expect(of(await threads(), basil)?.state).not.toBe('needs')
     const held = await stopHook(`One big pot dries out more slowly.\n\n${POT_LINE()}`)
     expect(held.decision).toBe('block')
-    const want = cardStopReason([CARD_STOP_LINES.returned(basil, ['since', 'decision'])])
+    const want = cardStopReason([CARD_STOP_LINES.returned(basil, ['since'])])
     expect(held.reason).toBe(want)
     expect(held.reason).toContain('since="what you did about his message"')
-    expect(held.reason).toContain('decision="same"')
+    expect(held.reason).not.toContain('decision=')
     expect(held.reason).not.toMatch(/since_you_wrote|thread_update|walnut tools/)
     // Not written, and named for the next status question in case the corrected line fails too.
     expect(of(await threads(), basil)?.ask).toBe('Terracotta trough or self-watering planter for the basil?')

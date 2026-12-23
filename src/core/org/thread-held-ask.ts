@@ -15,7 +15,7 @@
  *    same way, and its receipt says to answer him first (heldAskWords). With his answer, in the same
  *    message or before it, it goes on his card with its buttons (2026-12-23: he read "please decide"
  *    under a full answer, and no buttons);
- *  - it goes back on the card when he asks for the choices (asksForChoices): by the node's own write,
+ *  - it goes back too when he asks for the choices (asksForChoices), put off or not: by the node's own write,
  *    or by Walnut once that message has its answer (thread-held-ask-release.ts);
  *  - it ends when he decides in his own words (decidesInWords), or the thread closes.
  *
@@ -126,16 +126,17 @@ export function setAside(t: OrgThread, m: { id: string; text: string; at: string
  * put it off. Words asking for the choices, or an
  * instruction ("change X and ask me again"), let it through. Pure.
  */
-export function askWaitsOn(cur: OrgThread, patch: Pick<ThreadPatch, 'supersedes' | 'decision' | 'close' | 'reopen'>, by: ThreadWriter, handsToUser: boolean, answered = false): HisMessage | null {
+export function askWaitsOn(cur: OrgThread, patch: Pick<ThreadPatch, 'supersedes' | 'close' | 'reopen'>, by: ThreadWriter, handsToUser: boolean, answered = false): HisMessage | null {
   if (!answerBeforeAskNow() || !by.startsWith('task:') || !handsToUser) return null;
   // The asks it replaces are stepped aside by the store right after the write (threads-store.ts
   // applySupersedes): held, he would see neither. Such a write goes as sent.
   // One set aside already never comes back that way (threads-store.ts patchThread leaves the names out).
   if (patch.supersedes?.length && !cur.askAfterAnswer) return null;
-  // Another decision is its own card (thread-return.ts `new`): refused as one, never kept as this one.
-  if (patch.decision === 'new') return null;
   if (cur.closed || patch.close || patch.reopen || liveHeld(cur, 'letter') || liveHeld(cur, 'choice')) return null;
   if (!wroteSinceNeeds(cur)) return null;
+  // Put off in his newest words: his answer to an earlier question brings nothing back.
+  const newest = hisSinceAsk(cur).find((m) => !isReactionOnly(m.text));
+  if (newest && putsOff(newest.text)) return newest;
   const last = lastWordOnAsk(cur);
   if (!last) return cur.askAfterAnswer ? hisSinceAsk(cur)[0] ?? null : null;
   if (asksForChoices(last.text)) return null;
@@ -153,7 +154,7 @@ export function sinceAnswered(cur: OrgThread, patch: ThreadPatch, by: ThreadWrit
 
 /** The receipt's words for a decision set aside (ops/org-threads.ts thread_update; a card line's, reply-card.ts). */
 export function heldAskWords(threadId: string, forId: string): string {
-  return `Kept, not shown to him: on ${threadId} he asked about this decision (${forId}) and has no answer yet, and a question put back first reads as his being ignored. `
-    + 'Answer him in your chat reply; if it is still his to decide then, that reply\'s decision line puts it on his card with its buttons. '
+  return `Kept, not shown to him: his newest word on ${threadId} (${forId}) asks about this decision and has no answer yet, or puts it off, and a question put back first reads as his being ignored. `
+    + 'Asked: answer him in your chat reply, whose decision line then puts it on his card with its buttons. Put off: it goes back when he asks. '
     + 'His silence is no yes: keep what waits on it stopped. No longer needed: thread_update with ask "".';
 }

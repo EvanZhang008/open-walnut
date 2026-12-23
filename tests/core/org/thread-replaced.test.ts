@@ -46,8 +46,8 @@ describe('a second card for one task\'s decision', () => {
   it('his request the node put in needs for that task counts as its open ask', () => {
     const others = ownNeedsThreads(file(his()), LEAD, undefined, undefined, undefined, [FENCE])
     expect(others.map((o) => o.id)).toEqual(['th-his00001'])
-    expect(otherAsksRefusal(others, {})).toMatch(/th-his00001/)
-    expect(otherAsksRefusal(others, { supersedes: ['th-his00001'] })).toBeNull()
+    expect(otherAsksRefusal(others, {}, others[0]!.asks!)).toMatch(/th-his00001/)
+    expect(otherAsksRefusal(others, { supersedes: ['th-his00001'] }, others[0]!.asks!)).toBeNull()
   })
 
   it('not for another task, a closed or moved card, a card not in needs, a writer from below, or a card a task below opened', () => {

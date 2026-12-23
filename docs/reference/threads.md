@@ -939,7 +939,7 @@ counted as the decision's background),
 `options="Larch; Oak"` (the recommended one
 first; one written as `Oak (recommended)` is that one, its label without the mark), `kind` and `why`
 is the `thread_update` into needs; after his message on a thread that waited on him, `since` (what was
-done about it) and `decision="same"` or `decision="new"` go with it. The op's own names read as the
+done about it) goes with it, and over a letter's or Board choice's live buttons `decision="same"` or `"new"`. The op's own names read as the
 same attributes (`since_you_wrote`, `user_kind`, `user_kind_why`, `user_words`: one table, `CARD_ALIASES`), since the
 store's refusals name them. One line per thread, at most 6, each a
 line of its own outside a code block with at most 3 other lines after it; a quote inside a value is
@@ -955,8 +955,8 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   unknown attribute, two lines for one thread) are named by the next status questions until a
   decision line for that thread is written, or the thread is closed, moved or gone (`noteLineAsks`,
   `linesThatAsked`, `noteUnreadDecisions`): never dropped with only a log row.
-- **A new decision.** `decision="new"` is never a rewrite of the thread's card (`thread-return.ts`).
-  Walnut does for the line what the store asks of a `thread_update`: his message is answered on its
+- **A new decision.** A question with its choices takes the place of the one its card asked. With
+  `decision="new"` it is its own card instead, but on a card his question set aside (`thread-return.ts`). Walnut does for the line what the store asks of a `thread_update`: his message is answered on its
   thread (state answered, the line's `since` words), and the new decision opens as its own thread
   through `thread_create`'s path (`openNodeThread`, `supersedes` naming the old one), with the line's
   ask, choices, kind, why, title and summary (`reply-card-decision.ts`). A thread still waiting on
@@ -1044,7 +1044,7 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   once, with one plain line per thing, when a message of his this turn read was filed under an open
   thread and the reply has no line for it (the exact line is given), a line cannot be read, a merge
   is refused, or the store refuses a decision (its own words). A decision the store would refuse
-  because he wrote on the thread since it last waited, or it asked before, is named in the line's
+  because he wrote on the thread since it last waited, or it holds other live buttons, is named in the line's
   own attributes, everything it lacks at once (`since="..."` and `decision="same"` or `"new"`, 383
   bytes in place of 717 that named only `since_you_wrote`; `returnLacks`), since there is no second
   send-back. A line that says answered or done for a thread that still waits on his decision is

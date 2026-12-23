@@ -180,7 +180,7 @@ const quoteAsk = (ask: string) => { const w = ask.replace(/\s+/g, ' ').trim(); r
 /** The attributes a returned decision lacks, as the session writes them. */
 const RETURN_ATTRIBUTES: Record<CardLack, string> = {
   since: 'since="what you did about his message"',
-  decision: 'decision="same" (this decision again) or "new" (another: Walnut answers this thread and opens it as its own card)',
+  decision: 'decision="same" (this decision again) or "new" (another: it opens as its own card)',
 };
 
 /**
@@ -200,7 +200,7 @@ export const CARD_STOP_LINES = {
   close: (thread: string, why: string) => `${thread} was not closed. ${period(why)}${/\buser_words\b/.test(why) ? ' In a card line user_words is words="...".' : ''} Give it a line with its own state, or its line again with words="..." quoting him exactly.`,
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''}${/\boptions \[/.test(why) ? ' In a card line they are options="first; second", 1 to 5, the one you recommend first.' : ''} Its card line again, with that fixed.`,
   /** A decision the store would refuse because he wrote on the thread since it last waited, or it asked before (reply-card-decision.ts CardLineLacks): every attribute it lacks. */
-  returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it asked him a decision before'}. ${answerBeforeAskNow() && lacks.includes('since') ? 'If he only asked about it, your answer is enough: it goes back when he asks for the choices. If he told you to ask it again: its' : 'Its'} line again with ${lacks.map((l) => RETURN_ATTRIBUTES[l]).join(' and ')}.`,
+  returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it holds a decision with its own live buttons'}. ${answerBeforeAskNow() && lacks.includes('since') ? 'Answer him first, for a question put back before his answer reads as his being ignored; its' : 'Its'} line again with ${lacks.map((l) => RETURN_ATTRIBUTES[l]).join(' and ')}.`,
   /** His message went to a thread the reply gave no line. */
   missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
   /** A line's latest= that is no TL;DR of its thread (thread-tldr-check.ts): give the line again with one. */
