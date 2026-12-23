@@ -34,17 +34,19 @@ describe('tightAwk: the spaces an awk program does not need', () => {
 
   it('a string and a regex literal are copied as they are, with the quotes, slashes and brackets inside them', () => {
     expect(tightAwk('s = "a  \\" # b" t')).toBe('s="a  \\" # b"t')
-    expect(tightAwk('if (s ~ /a  b|[/ ]c \\/ "d  e"/) n = 1')).toBe('if(s~/a  b|[/ ]c \\/ "d  e"/)n=1')
+    expect(tightAwk('if (s ~ /a  b|[\\/ ]c \\/ "d  e"/) n = 1')).toBe('if(s~/a  b|[\\/ ]c \\/ "d  e"/)n=1')
     expect(tightAwk('gsub(/ +$/, "", s); sub(/^[] ]+/, "", s)')).toBe('gsub(/ +$/,"",s);sub(/^[] ]+/,"",s)')
     expect(tightAwk('return /a b/ ? 1 : 0')).toBe('return /a b/?1:0')
     expect(tightAwk('/^a b/ { n++ }')).toBe('/^a b/{n++}')
+    expect(tightAwk('exit /a  b/ ? 1 : 0')).toBe('exit /a  b/?1:0')
+    expect(tightAwk('if (s ~ /[[:space:],]x  y/) n = 1')).toBe('if(s~/[[:space:],]x  y/)n=1')
   })
 
   it('a comment at a line\'s end goes, and a line left empty with it', () => {
     expect(tightAwk('a = 1   # the first\n   # all of it\nb = "#" # two')).toBe('a=1\nb="#"')
   })
 
-  it.each(['x = } / 2', 's = "no end', 'if (s ~ /no end) n = 1'])('what it cannot read throws: %s', (src) => {
+  it.each(['x = } / 2', 's = "no end', 'if (s ~ /no end) n = 1', 'if (s ~ /[/]x  y/) n = 1', 'if (s ~ /[[:space:]/]x  y/) n = 1'])('what it cannot read throws: %s', (src) => {
     expect(() => tightAwk(src)).toThrow(/tightAwk/)
   })
 
@@ -58,7 +60,7 @@ describe('tightAwk: the spaces an awk program does not need', () => {
         for (k in A) if (k ~ / one$/) n += A[k]   # one match
         s = join("a  b", x / y) " " (x - -y) " " (x > y ? "more" : "less")
         if (!("zz" in A) && s !~ /^b/) n++
-        gsub(/ +/, " ", s); sub(/[/]/, "|", s)
+        gsub(/ +/, " ", s); sub(/[\\/]/, "|", s)
         printf "%s|%d|%s\\n", s, n, (n == 2) ? "two" : "other"
       }`
     const run = (p: string) => spawnSync('awk', [p], { encoding: 'utf8', input: '' }).stdout

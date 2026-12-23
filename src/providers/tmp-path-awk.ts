@@ -97,7 +97,7 @@ export function slimAwk(program: string): string {
 const AWK_WORD = /[A-Za-z0-9_.$]/
 /** After these a `/` opens a regex; after a name, a number, `)` or `]` it divides. */
 const REGEX_AFTER = '(,~=&|{;:?!'
-const REGEX_AFTER_WORDS = ['return', 'print', 'printf', 'in', 'else', 'do']
+const REGEX_AFTER_WORDS = ['return', 'print', 'printf', 'in', 'else', 'do', 'exit']
 const lastWord = (code: string): string => /[A-Za-z_][A-Za-z0-9_]*$/.exec(code)?.[0] ?? ''
 
 /**
@@ -139,7 +139,13 @@ function tightAwkLine(line: string): string {
       for (; j < n; j++) {
         const d = line[j]
         if (d === '\\') j++
-        else if (bracket) bracket = d !== ']'
+        else if (bracket) {
+          // busybox awk and the macOS awk end the regex at this "/", gawk and mawk do not.
+          if (d === '/') throw new Error(`tightAwk: a bare "/" in a bracket, write it with a backslash: ${line.slice(0, 80)}`)
+          // The "]" of a class ([:space:]) closes the class, not the bracket.
+          if (d === '[' && line[j + 1] === ':' && line.includes(':]', j + 2)) j = line.indexOf(':]', j + 2) + 1
+          else bracket = d !== ']'
+        }
         else if (d === '[') { bracket = true; if (line[j + 1] === '^') j++; if (line[j + 1] === ']') j++ }
         else if (d === '/') break
       }
