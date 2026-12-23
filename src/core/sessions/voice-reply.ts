@@ -55,14 +55,14 @@ export const VOICE_REPLY_TEXT = HEARD + OWN_ACK + REST;
 export const VOICE_REPLY_ACKED_TEXT = HEARD + WALNUT_ACK + REST;
 export const VOICE_ACKED_ARG = 'acked';
 
-/** The hint block a voice send carries. */
-export function voiceReplyBlock(): string {
-  return renderHintBlock('voice-reply', VOICE_REPLY_TEXT);
+/** The hint block a voice send carries; `acked`: Walnut says the first sentence. */
+export function voiceReplyBlock(acked = false): string {
+  return acked ? renderHintBlock('voice-reply', VOICE_REPLY_ACKED_TEXT, VOICE_ACKED_ARG) : renderHintBlock('voice-reply', VOICE_REPLY_TEXT);
 }
 
 /** Every block a voice send may carry: with the session's own first sentence, and with Walnut's. */
 export function voiceReplyBlocks(): string[] {
-  return [voiceReplyBlock(), renderHintBlock('voice-reply', VOICE_REPLY_ACKED_TEXT, VOICE_ACKED_ARG)];
+  return [voiceReplyBlock(), voiceReplyBlock(true)];
 }
 
 /** Where the voice block that ends `text` begins, or -1: what is added to a voice message goes before it. */
@@ -80,7 +80,7 @@ export function trailingVoiceBlockAt(text: string): number {
  * slash command is left byte-exact: the CLI treats input as a command only when the
  * raw string starts with '/'.
  */
-export function applyVoiceReply(message: string): string {
+export function applyVoiceReply(message: string, acked = false): string {
   if (message.startsWith('/')) return message;
-  return composeHinted(message, { before: [], after: [voiceReplyBlock()] });
+  return composeHinted(message, { before: [], after: [voiceReplyBlock(acked)] });
 }

@@ -597,11 +597,11 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     // best nearest the end (the same placement the send path uses).
     const suffix = params.messageSuffix && message.trim() ? params.messageSuffix : undefined;
     // A person's words say which app they came from (sessions/sent-from.ts); voice mode's line is voice.
-    const [{ requestSentFrom }, { requestedHintBlocks, sentFromRequested }, { voiceReplyBlock }] = await Promise.all([
+    const [{ requestSentFrom }, { requestedHintBlocks, sentFromRequested }, { voiceReplyBlocks }] = await Promise.all([
       import('./sent-from.js'), import('../hints/hint-send.js'), import('./voice-reply.js'),
     ]);
     const from = isPersonSource(params.source) && message.trim() ? (params.sentFrom !== undefined ? params.sentFrom : requestSentFrom()) : null;
-    const asked = sentFromRequested(params.hints, from, suffix === voiceReplyBlock() ? ['voice-reply'] : undefined);
+    const asked = sentFromRequested(params.hints, from, suffix && voiceReplyBlocks().includes(suffix) ? ['voice-reply'] : undefined);
     // The words are escaped already, and the suffix (voice mode's block) closes the message, after the hints.
     if (asked) sessionMessage = await requestedHintBlocks(sessionMessage, asked, { escaped: true, ...(suffix ? { last: [suffix] } : {}) });
     else if (suffix) sessionMessage = `${sessionMessage}\n\n${suffix}`;

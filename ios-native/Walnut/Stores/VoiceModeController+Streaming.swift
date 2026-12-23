@@ -211,17 +211,29 @@ extension VoiceModeController {
         guard !pieces.isEmpty else { return }
         speakingSoon = true
         let previous = enqueueChain
+        let behindAck = ackSpeaking != nil
         enqueueChain = Task { [weak self] in
             await previous?.value
             guard let self else { return }
             // Also after a cut or a newer turn: the mic waits on `speakingSoon`.
             defer { self.followSpeaking() }
+            if behindAck, !self.isAppActive() { self.holdUnheardTurn(id) }
             for piece in pieces {
-                guard !Task.isCancelled, let now = self.streamTurn, now.id == id, !now.stopped else { return }
+                guard !Task.isCancelled, let now = self.streamTurn, now.id == id, !now.stopped, !now.held else { return }
                 if piece.isRest { self.restSaid = (id, piece.text) }
                 await self.speaker.enqueue(piece.text, language: language ?? piece.language, id: id)
             }
         }
+    }
+
+    /// The person left Walnut while the acknowledgement was said, with this turn waiting
+    /// behind it: nothing new starts speaking away. It is read whole on return.
+    private func holdUnheardTurn(_ id: String) {
+        guard let turn = streamTurn, turn.id == id, speaker.reading?.id != id else { return }
+        // Over already, its row was taken as read when it landed.
+        for row in latestRows where Self.isAnswer(row) && streamTurnClaims(row) { takeAsUnread(row) }
+        streamTurn?.read = false
+        streamTurn?.held = true
     }
 
     /// The turn's text as the screen shows it. While it is written, the live text (a tag
@@ -297,6 +309,12 @@ extension VoiceModeController {
         let writing = latestStreaming && turn?.read == true && turn?.over == false
         guard reads || writing else { return false }
         if let reading, reading.id.hasPrefix("needs-answer-") { return false }
+        if let answerWaited = cutDuringAck() {
+            guard answerWaited else { return false }
+            enqueueChain?.cancel()
+            sendCutReport(heard: "")
+            return true
+        }
         enqueueChain?.cancel()
         // This turn's reading, or the turn while it is written: nothing more of it is read.
         let ofTurn = turn.map { reading?.id == $0.id || ($0.read && !$0.over) } ?? false
@@ -309,16 +327,20 @@ extension VoiceModeController {
         guard !reading.isDone || (ofTurn && writing) else { return ofTurn }
         // A turn cut before its first piece reached the voice: none of it was heard.
         let rest = restSaid.flatMap { $0.id == reading.id ? $0.line : nil }
-        let heard = writing && reading.id != turn?.id ? "" : reading.heard(leavingOut: rest)
+        let heard = (writing && reading.id != turn?.id) || Self.isOwnLine(reading.id) ? "" : reading.heard(leavingOut: rest)
         reportedCuts.insert(reading.id)
         AppLog.info("voice-mode", "reading cut short", [
             "heardChars": String(heard.count), "totalChars": String(reading.text.count),
             "stillWriting": String(latestStreaming),
         ])
+        sendCutReport(heard: heard)
+        return ofTurn
+    }
+
+    private func sendCutReport(heard: String) {
         let report = reportCut
         pendingCut?.cancel()
         pendingCut = Task { await report(heard) }
-        return ofTurn
     }
 
     /// The words of the next send go out after the server heard where the person cut in,

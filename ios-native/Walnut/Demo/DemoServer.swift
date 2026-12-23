@@ -274,6 +274,16 @@ final class DemoServer: @unchecked Sendable {
             let words = DemoFixtures.transcriptionSentence(clockNow).split(separator: " ")
             return .object(["text": words.prefix(max(1, words.count / 2)).joined(separator: " "), "durationMs": 120])
         }
+        // Voice mode's quick acknowledgement: the demo's sessions have a message at once.
+        if match(r, "GET", s, "voice", "status") != nil {
+            return .object(["engine": "device", "engines": [[String: Any]](), "ack": true, "ackHold": true])
+        }
+        if match(r, "POST", s, "voice", "ack") != nil {
+            return .object([
+                "kind": "work", "reachedMsAgo": 0,
+                "say": ["text": DemoFixtures.voiceAck, "language": "en-US", "truncated": false, "chunks": [DemoFixtures.voiceAck]],
+            ])
+        }
         if match(r, "GET", s, "asks") != nil { return asks(r) }
         // The demo has no org (no CEO or VPs): the Chat drawer then shows its chats only.
         if match(r, "GET", s, "org") != nil { return .error(404, "not_found", "The demo has no org.") }

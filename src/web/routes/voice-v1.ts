@@ -2,10 +2,11 @@
  * /api/v1 voice output: the words voice mode says and the speech it plays, for
  * every client (the web's voice mode, and the phone's).
  *
- *   GET  /voice/status              → { engine, engines: [{ id, available, reason?, model?, voice?, state? }], byLanguage?, ack }
+ *   GET  /voice/status              → { engine, engines: [{ id, available, reason?, model?, voice?, state? }], byLanguage?, ack, ackHold }
+ *                                     (`?warm=ack` also readies the acknowledgement's model, never the local voice)
  *   POST /voice/warmup              → the same status, at once; loads the local voice in the background
- *   POST /voice/ack    { text, before?, said?, busy? }
- *                                   → { kind: 'work' | 'answer' | 'none', say: { text, language, truncated, chunks } | null, failed? }
+ *   POST /voice/ack    { text, before?, said?, busy?, sessionId?, messageId? }
+ *                                   → { kind: 'work' | 'answer' | 'none', say: { text, language, truncated, chunks } | null, failed?, reachedMsAgo?, unreached? }
  *   POST /voice/spoken { text, piece?, language? }
  *                                   → { text, language, truncated, chunks, rest? } | { text: null }
  *   POST /voice/speak  { text, language?, previousText?, nextText?, stream?, engine?, voice? }
@@ -18,6 +19,12 @@
  * `ack` is the short sentence heard while the session starts on the message (src/core/sessions/voice-ack.ts);
  * `ack: true` in the status says a model here can write it. A client asks for it beside the send, says it only
  * once the session has the message, and sends with the `voice-reply` hint's `acked` argument.
+ *
+ * A client that cannot hear when that is (the phone) names the `sessionId`, with the send's `messageId`, or
+ * without one for the message that started the session: the answer then waits until the session has it (at
+ * most ACK_HOLD_MS, src/core/sessions/voice-ack-hold.ts) and says how long ago that was (`reachedMsAgo`); when
+ * it did not in time, or the message asks the session for its own first sentence, `say` is null with `unreached: true`. `ackHold: true` in the status says this server
+ * does that; a client that needs it never asks, and never sends `voiceAcked`, without it.
  *
  * `spoken` turns a reply into what is said (src/core/tts/spoken-text.ts: the part
  * before `---`, no code, tables or paths, about 40 seconds at most) and cuts it in
@@ -87,6 +94,8 @@ import { enginesFor, isTtsError, speakWithFallback, ttsStatus, voiceUsed, PIN_EN
 import { kickLocalVoice } from '../../core/tts/local-voice.js'
 import { VOICE_CUT_HEARD_MAX, noteVoiceCut } from '../../core/sessions/voice-cut.js'
 import { voiceAckAvailable, warmVoiceAck, writeVoiceAck } from '../../core/sessions/voice-ack.js'
+import { whenSessionHasIt } from '../../core/sessions/voice-ack-hold.js'
+import type { Config } from '../../core/types.js'
 import { isFollower } from '../../core/server-role.js'
 
 export const voiceV1Router = Router()
@@ -107,13 +116,20 @@ function optionalString(v: unknown, max: number): string | undefined {
   return typeof v === 'string' && v.trim() !== '' ? v.slice(0, max) : undefined
 }
 
-voiceV1Router.get('/voice/status', async (_req: Request, res: Response, next: NextFunction) => {
+/** The leader hears when any session got a message; a follower answering alone may not, so it never offers to wait for it. */
+async function voiceStatusBody(config: Config): Promise<Record<string, unknown>> {
+  const ack = await voiceAckAvailable(config)
+  return { ...ttsStatus(config), ack, ackHold: ack && !isFollower() }
+}
+
+voiceV1Router.get('/voice/status', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { getConfig } = await import('../../core/config-manager.js')
     const config = await getConfig()
     // Sets the local voice up the first time it is chosen; never waits for it.
     void kickLocalVoice(config)
-    res.json({ ...ttsStatus(config), ack: await voiceAckAvailable(config) })
+    if (req.query.warm === 'ack') void warmVoiceAck(config)
+    res.json(await voiceStatusBody(config))
   } catch (err) { next(err) }
 })
 
@@ -124,14 +140,14 @@ voiceV1Router.post('/voice/warmup', async (_req: Request, res: Response, next: N
     const config = await getConfig()
     void warmVoiceAck(config)
     await kickLocalVoice(config, { warm: true })
-    res.json({ ...ttsStatus(config), ack: await voiceAckAvailable(config) })
+    res.json(await voiceStatusBody(config))
   } catch (err) { next(err) }
 })
 
 /** The one sentence said while the session starts on the message (voice-ack.ts). Asked beside the send, never before it. */
 voiceV1Router.post('/voice/ack', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { text, before, said, busy } = (req.body ?? {}) as Record<string, unknown>
+    const { text, before, said, busy, sessionId, messageId } = (req.body ?? {}) as Record<string, unknown>
     const words = optionalString(text, MAX_PIECE_CHARS)
     if (!words) {
       sendError(res, 400, 'bad_request', 'text (non-empty string) is required')
@@ -141,6 +157,18 @@ voiceV1Router.post('/voice/ack', async (req: Request, res: Response, next: NextF
       sendError(res, 400, 'bad_request', 'said must be a list of strings')
       return
     }
+    if (sessionId !== undefined && !(typeof sessionId === 'string' && SID_RE.test(sessionId))) {
+      sendError(res, 400, 'bad_request', 'Invalid session id')
+      return
+    }
+    if (messageId !== undefined && !(typeof messageId === 'string' && SID_RE.test(messageId) && sessionId !== undefined)) {
+      sendError(res, 400, 'bad_request', 'messageId must be the id of a message to sessionId')
+      return
+    }
+    // Waited for beside the writing, so the slower of the two is all the person waits.
+    const gone = new AbortController()
+    res.on('close', () => gone.abort())
+    const has = sessionId ? whenSessionHasIt({ sessionId, messageId: messageId as string | undefined }, undefined, gone.signal) : null
     const { getConfig } = await import('../../core/config-manager.js')
     const ack = await writeVoiceAck(await getConfig(), {
       words,
@@ -148,7 +176,16 @@ voiceV1Router.post('/voice/ack', async (req: Request, res: Response, next: NextF
       said: (said as string[] | undefined)?.slice(-5),
       busy: busy === true,
     })
-    res.json({ kind: ack.kind, say: ack.say, ...(ack.failed ? { failed: true } : {}) })
+    const body = { kind: ack.kind, say: ack.say, ...(ack.failed ? { failed: true } : {}) }
+    // Nothing to say: no reason to wait.
+    if (!has || !ack.say) {
+      gone.abort()
+      res.json(body)
+      return
+    }
+    const at = await has
+    if (at === null) log.web.info('voice ack not said: the session did not get the message in time, or says its own', { sessionId, messageId })
+    res.json(at === null ? { ...body, say: null, unreached: true } : { ...body, reachedMsAgo: Math.max(0, Date.now() - at) })
   } catch (err) { next(err) }
 })
 

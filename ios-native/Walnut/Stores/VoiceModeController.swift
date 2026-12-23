@@ -96,6 +96,11 @@ final class VoiceModeController {
     /// Walnut is in front of the person (the app is active).
     let isAppActive: () -> Bool
 
+    /// The short sentence said while the session starts on the words (hands-free only).
+    let quickAck: VoiceQuickAck?
+    /// The words that launched this session, whose acknowledgement is still to come.
+    @ObservationIgnored var ackForLaunch: String?
+
     /// The newest answer this controller knows, for Replay.
     private(set) var lastAnswer: ChatMessage?
     /// A sentence for the person when something did not work ("No speech heard").
@@ -160,6 +165,19 @@ final class VoiceModeController {
     /// what the person heard of it never counts the line.
     @ObservationIgnored var restSaid: (id: String, line: String)?
 
+    // The quick acknowledgement (VoiceModeController+QuickAck.swift).
+    /// Asked for, and not said yet.
+    @ObservationIgnored var ackRound: Task<Void, Never>?
+    /// What the shared speaker had read when voice mode came on (maybe another session's).
+    @ObservationIgnored private(set) var readingAtStart: String?
+    /// Being said, and the task that ends with it.
+    @ObservationIgnored var ackSpeaking: AckSpeaking?
+    @ObservationIgnored var ackTask: Task<Void, Never>?
+    /// The one the person cut in on: an answer that waited behind it is not read.
+    @ObservationIgnored var ackCutID: String?
+    /// The unit tests shorten it.
+    @ObservationIgnored var ackAnswerGrace = VoiceQuickAck.answerGrace
+
     /// Answer rows present when voice mode was turned on: never read.
     @ObservationIgnored private var baseline: Set<String> = []
     /// Rows already read (or deliberately skipped), by id.
@@ -206,6 +224,8 @@ final class VoiceModeController {
         notifications: NotificationCenter = .default,
         streamingNow: Bool = false,
         duplex: VoiceDuplex? = nil,
+        quickAck: VoiceQuickAck? = nil,
+        ackForLaunch: String? = nil,
         reportCut: @escaping (String) async -> Void = { _ in },
         send: @escaping (String) async -> Bool
     ) {
@@ -216,12 +236,15 @@ final class VoiceModeController {
         self.liveWords = liveWords ?? VoiceLiveWords()
         self.send = send
         self.reportCut = reportCut
+        self.quickAck = quickAck
+        self.ackForLaunch = ackForLaunch
         self.midTurnAtStart = streamingNow
         self.ownerShowsUnsent = ownerShowsUnsent
         self.isAppActive = isAppActive ?? { UIApplication.shared.applicationState == .active }
         self.notifications = notifications
         self.awaitingAnswer = awaitingAnswer
         self.recorder.surface = "voice:\(sessionID)"
+        self.readingAtStart = self.speaker.reading?.id
         baseline = Set(rows.filter(Self.isAnswer).map(\.id))
         lastAnswer = rows.last(where: Self.isAnswer)
         latestRows = rows
@@ -346,12 +369,16 @@ final class VoiceModeController {
         awaitingAnswer = true
         sawTurnSinceSend = false
         unsentText = nil
+        // Beside the send, never before it: nothing here delays the work.
+        let ackedID = beginAck(trimmed)
         let sent = await withBackgroundTime("voice-send") {
             await awaitPendingCut()
             streamTurnSentDuring()
+            if let ackedID, let quickAck { return await quickAck.send(trimmed, ackedID) }
             return await send(trimmed)
         }
         if !sent {
+            dropAck()
             awaitingAnswer = false
             // Not sent: listening on would talk past words that are not there.
             listensOnItsOwn = false
@@ -421,6 +448,13 @@ final class VoiceModeController {
         announcedRequests.formUnion(requestIDs)
         // Not while Walnut is away either: nothing new is read then. The card and
         // the status line are on the page when the person is back.
+        guard !fresh.isEmpty else { return }
+        // After the acknowledgement being said, never instead of the card.
+        if ackSpeaking != nil, let ackTask {
+            await ackTask.value
+            // The answer goes first when it waited too; closed meanwhile, nothing is said.
+            guard !speakingSoon, activeObserver != nil else { return }
+        }
         guard let first = fresh.first, isAppActive(), !speaker.isSpeaking, !startingTake else { return }
         // A hands-free take nobody spoke into yet gives way; one with words does not.
         if handsFree, recorder.state == .recording, !takeMayHoldWords { yieldTake(reason: "gave way to a card") }
@@ -481,6 +515,7 @@ final class VoiceModeController {
             notifications.removeObserver(resignObserver)
             self.resignObserver = nil
         }
+        dropAck()
         noteCut()
         enqueueChain?.cancel()
         speaker.stop(handoff: false)
@@ -567,6 +602,13 @@ final class VoiceModeController {
 
     private func speak(_ row: ChatMessage) async {
         speakingSoon = true
+        guard await waitForAck() else { return }
+        // Left Walnut while the acknowledgement was said: read on return, as any new answer.
+        if !isAppActive(), row.id == lastAnswer?.id, takeAsUnread(row) {
+            // Also closes an open mic (`followSpeaking`).
+            followSpeaking()
+            return
+        }
         // What the screen shows: never the agent-ack line or an Org chat's tasks line.
         guard let prepared = SpokenText.prepare(TimelineTurnMarker.strip(row.text, listHidden: ServerClientSettings.shared.listHidden)) else {
             speakingSoon = false
@@ -577,6 +619,13 @@ final class VoiceModeController {
         restSaid = prepared.rest.map { (row.id, $0) }
         await speaker.speak(prepared.text, language: prepared.language, id: row.id)
         followSpeaking()
+    }
+
+    /// Taken as read, but not one word of it was said: `evaluate` finds it again.
+    @discardableResult
+    func takeAsUnread(_ row: ChatMessage) -> Bool {
+        provisionalTexts.remove(Self.textKey(row.text))
+        return spokenIDs.remove(row.id) != nil
     }
 
     /// The duplex engine would not start: read with `replacement` from now on.

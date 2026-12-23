@@ -83,6 +83,9 @@ final class SessionConversationStore {
     @ObservationIgnored private var retryTasks: [String: Task<Void, Never>] = [:]
     /// Bubbles that were spoken in voice mode: their sends carry `voice: true`.
     @ObservationIgnored private var voiceBubbleIDs: Set<String> = []
+    /// Of those, the ones whose first sentence Walnut says itself: their FIRST attempt only.
+    /// A retry comes too late for it, so the session is asked to say its own.
+    @ObservationIgnored private var ackedBubbleIDs: Set<String> = []
     /// Bubbles sent with "Interrupt & send": every attempt of one carries `interrupt: true`.
     /// The server stops the turn only on the FIRST arrival of the bubble's id, so a retry
     /// after a lost answer cannot cut off the turn its own first send started.
@@ -1803,7 +1806,8 @@ final class SessionConversationStore {
     /// to retry under the same id when the page is back.
     @discardableResult
     func send(_ text: String, images: [SelectedImage] = [], files: [ComposerFile] = [],
-              voice: Bool = false, interrupt: Bool = false, savedClaim: SavedClaim? = nil) async -> Bool {
+              voice: Bool = false, ackedMessageID: String? = nil, interrupt: Bool = false,
+              savedClaim: SavedClaim? = nil) async -> Bool {
         guard canSend else { return false }
         errorMessage = nil
         let jpegDatas = images.map(\.jpegData)
@@ -1813,7 +1817,8 @@ final class SessionConversationStore {
             createdAt: ISO8601DateFormatter().string(from: AppClock.now()), kind: nil
         )
         optimistic.pending = true
-        optimistic.clientMessageId = SendRetryPolicy.newMessageId()
+        optimistic.clientMessageId = ackedMessageID ?? SendRetryPolicy.newMessageId()
+        if voice, ackedMessageID != nil { ackedBubbleIDs.insert(optimistic.id) }
         // Spoken (voice mode): every attempt of this bubble, retries included,
         // goes out with `voice: true`.
         if voice { voiceBubbleIDs.insert(optimistic.id) }
@@ -1992,6 +1997,8 @@ final class SessionConversationStore {
                 receipt = try await api.sendSavedSessionMessage(
                     id: sessionId, text: wireText, messageId: messageId, savedClaim: claim
                 )
+            } else if ackedBubbleIDs.remove(bubbleID) != nil, let messageId {
+                receipt = try await api.sendAckedVoiceMessage(id: sessionId, text: wireText, messageId: messageId)
             } else {
                 receipt = try await api.sendSessionMessage(
                     id: sessionId, text: wireText, images: payloads, messageId: messageId,

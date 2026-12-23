@@ -54,6 +54,7 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/routines/trigger-answers.ts': "the noisy-trigger count: the leader notes each fire's row where it delivers it and judges the turn from the forwarded facts into its own routines store; it sends nothing to a session",
   'src/core/sessions/ack-on-person.ts': "the agent-ack brake: the leader notes his rows where they are sent and judges the turn from the forwarded facts; its one message to a session goes through sendMessageToSession, which reaches the host",
   'src/core/sessions/delivery-ledger.ts': "the delivery ledger: the leader's record of where each message got to",
+  'src/core/sessions/voice-ack-hold.ts': "voice mode's acknowledgement: the leader notes in memory which messages a session got, for the phone's question about its own; it sends nothing to a session",
   'src/core/sessions/thread-takeaway.ts': "thread takeaways: the leader's",
   'src/core/sessions/thread-title.ts': "thread titles: the leader's",
   'src/core/stt/learn-from-sends.ts': "the correction list: learns from the user's sends on the leader",
@@ -185,6 +186,8 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/sessions/ack-on-person.ts': 'skips',
   'src/core/routines/trigger-answers.ts': 'skips',
   'src/core/sessions/delivery-ledger.ts': 'merges',
+  // A late fact only answers a wait for that very message.
+  'src/core/sessions/voice-ack-hold.ts': 'merges',
   'src/core/sessions/thread-takeaway.ts': 'merges',
   'src/core/sessions/thread-title.ts': 'merges',
   'src/core/stt/learn-from-sends.ts': 'merges',

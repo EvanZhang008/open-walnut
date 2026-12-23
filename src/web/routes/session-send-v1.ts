@@ -2,7 +2,7 @@
  * /api/v1 session send endpoints, on sessionStreamV1Router (session-stream-v1.ts
  * registers them, so the API is unchanged):
  *
- *   POST /sessions/:id/messages             { text, images?, messageId?, voice?, interrupt? } → 202
+ *   POST /sessions/:id/messages             { text, images?, messageId?, voice?, voiceAcked?, interrupt? } → 202
  *   GET  /sessions/:id/messages/:messageId  what became of a held message
  *
  * Primary box: the durable message queue (sendMessageToSession). Cloud box: a
@@ -15,7 +15,7 @@ import type { Request, Response, NextFunction } from 'express'
 import { CLOUD_MODE } from '../../constants.js'
 import { prepareHintedSend } from '../../core/hints/hint-send.js'
 import { routeIsPerson, routeSource } from '../../core/sessions/send-sent-by.js'
-import { applyVoiceReply } from '../../core/sessions/voice-reply.js'
+import { applyVoiceReply, VOICE_ACKED_ARG } from '../../core/sessions/voice-reply.js'
 import { requestSentFrom, sendInputOf, sentFromArg } from '../../core/sessions/sent-from.js'
 import { withImagePaths, type SessionImage } from '../../core/sessions/cloud-images.js'
 import { cloudSend } from './cloud-session-send.js'
@@ -102,6 +102,9 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       return
     }
     const voice = rawVoice === true
+    // Additive: `voiceAcked: true` = the client has Walnut say the short first sentence itself
+    // (`POST /voice/ack`), so the session is told not to write one.
+    const voiceAcked = voice && req.body?.voiceAcked === true
     // Additive: `input` = how the composer's words were entered ('typed' or 'dictated'); with the app the
     // request came from, a person's send says where it came from (core/sessions/sent-from.ts).
     const sentFrom = routeIsPerson(req) ? requestSentFrom(await sendInputOf({ voice, input: req.body?.input, text })) : null
@@ -185,7 +188,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       // The voice hint rides IN the relayed text: the primary keeps the block
       // where it is when it adds its own hints (hint-format.ts splitHinted).
       // The app it was sent from rides beside the words, never in them: an older leader ignores the field.
-      await cloudSend(res, sessionId, voice ? applyVoiceReply(text) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}) })
+      await cloudSend(res, sessionId, voice ? applyVoiceReply(text, voiceAcked) : text, images, clientMessageId, { threadId: namedThread, person: routeIsPerson(req), ...(namedBox ? { threadBox: namedBox } : {}), ...(sentFrom ? { sentFrom: sentFromArg(sentFrom) } : {}) })
       return
     }
 
@@ -255,7 +258,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
       return
     }
     const outputMode = await prepareHintedSend(sessionId, record, enqueueText ?? text, {
-      sentBy: routeIsPerson(req) ? 'person' : 'agent', sentFrom, ...(voice ? { requested: { 'voice-reply': {} } } : {}),
+      sentBy: routeIsPerson(req) ? 'person' : 'agent', sentFrom, ...(voice ? { requested: { 'voice-reply': voiceAcked ? { arg: VOICE_ACKED_ARG } : {} } } : {}),
       // A retry reuses its qm- id: an Org node's Threads file it once (core/org/thread-capture.ts).
       ...(clientMessageId ? { threadKey: clientMessageId } : {}),
       // Sent from a thread's Follow up: filed under that thread (the console's `session:send` threadId),

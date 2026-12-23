@@ -50,6 +50,8 @@ protocol SessionSendTransport {
     /// Voice mode: the person cut a reading short after hearing `heard` (best effort; a
     /// server that predates it answers 404). See `WalnutAPI.reportVoiceCut`.
     func reportVoiceCut(id: String, heard: String) async throws
+    /// A spoken send whose first sentence Walnut says itself. See `WalnutAPI.sendAckedVoiceMessage`.
+    func sendAckedVoiceMessage(id: String, text: String, messageId: String) async throws -> SessionSendReceipt
     /// A saved message's send (Save for later): a plain send that carries the saved message's claim, so
     /// the server removes it when it accepts the send. See `WalnutAPI.sendSavedSessionMessage`.
     func sendSavedSessionMessage(
@@ -93,6 +95,10 @@ extension SessionSendTransport {
 
     func interruptSession(id: String) async throws -> SessionInterruptResult {
         throw APIError.badResponse
+    }
+
+    func sendAckedVoiceMessage(id: String, text: String, messageId: String) async throws -> SessionSendReceipt {
+        try await sendSessionMessage(id: id, text: text, images: [], messageId: messageId, voice: true)
     }
 
     /// A transport with no voice channel has nowhere to say it.

@@ -14,7 +14,8 @@ struct SessionConversationView: View {
     /// session has nothing older on the page, so its first answer is read.
     enum VoiceModeOnOpen {
         case off
-        case awaitingAnswer
+        /// `ackFor`: the words that launched it, when Walnut says the first sentence itself.
+        case awaitingAnswer(ackFor: String?)
     }
 
     let session: WalnutSession
@@ -523,9 +524,9 @@ struct SessionConversationView: View {
             lifecycle.statusSink = store
             lifecycle.start()
             queue.start { [store] in store.streaming }
-            if voiceModeOnOpen == .awaitingAnswer, !voiceModeOnOpenDone {
+            if case .awaitingAnswer(let ackFor) = voiceModeOnOpen, !voiceModeOnOpenDone {
                 voiceModeOnOpenDone = true
-                startVoiceMode(awaitingAnswer: true)
+                startVoiceMode(awaitingAnswer: true, ackFor: ackFor)
             }
             await pageOperations.refresh()
         }
@@ -800,8 +801,8 @@ struct SessionConversationView: View {
     }
 
     /// Voice mode on: what is on the page now is never read, only what comes next.
-    private func startVoiceMode(awaitingAnswer: Bool) {
-        let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer)
+    private func startVoiceMode(awaitingAnswer: Bool, ackFor: String? = nil) {
+        let voice = VoiceModeController.sessionPage(store, sessionID: session.id, awaitingAnswer: awaitingAnswer, ackForLaunch: ackFor)
         voiceMode = voice
         // Hands-free listens at once (or once the answer on its way was read).
         voice.begin()

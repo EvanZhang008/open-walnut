@@ -106,9 +106,10 @@ struct VoiceModeBar: View {
                 : "Listening. Just talk."
         case .transcribing:
             return "Sending what you said…"
-        case .speaking:
+        case .speaking where !voice.isSayingAck:
             return "Reading the answer. Tap the mic to talk."
-        case .waiting:
+        // Its short first sentence is no answer: the work goes on under it.
+        case .waiting, .speaking:
             if let activity, !activity.isEmpty { return "Working: \(activity)" }
             return working ? "Working on it…" : "Sent. Waiting for the answer…"
         case .ready:
@@ -167,7 +168,7 @@ struct VoiceModeBar: View {
             // One steady label: the words change with every word said, and VoiceOver
             // would read them over the voice.
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Reading the answer")
+            .accessibilityLabel(voice.isSayingAck ? "Saying it heard you" : "Reading the answer")
             // Where the voice is: the words being said now (read only when focused).
             .accessibilityValue(window.saying.trimmingCharacters(in: .whitespacesAndNewlines))
             .accessibilityIdentifier("voiceMode.reading")

@@ -97,8 +97,14 @@ final class VoiceModeHandsFreeUITests: VoiceModeUITestBase {
 
         // 1. Read from the first words: the reading shows while the answer's last
         // sentence is not written yet.
+        // First the short sentence about what he said, while the session works
+        // (`VoiceQuickAck`); its words show where the answer's do.
         let reading = element(app, "voiceMode.reading")
-        XCTAssertTrue(reading.waitForExistence(timeout: 120), "the answer was never read")
+        XCTAssertTrue(reading.waitForExistence(timeout: 60), "nothing was said while the session worked")
+        XCTAssertEqual(reading.label, "Saying it heard you", "something else was said first")
+        XCTAssertFalse(status.label.contains("Reading the answer"), "the acknowledgement passed for the answer")
+        attach(app, "acknowledged-while-it-works")
+        XCTAssertNotNil(waitForLabel(status, containing: ["Reading the answer"], timeout: 120), "the answer was never read")
         let lastSentence = text(app, containing: "earlier in this session")
         XCTAssertFalse(lastSentence.exists, "the reading waited for the whole answer to be written")
         attach(app, "reads-from-the-first-words")

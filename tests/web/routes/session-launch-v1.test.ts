@@ -212,6 +212,13 @@ describe('POST /api/v1/sessions', () => {
     expect(data.message).toBe(`what is still open today\n\n${voiceReplyBlock()}`);
     expect(res.body.title).not.toMatch(/voice reply|system-reminder|Walnut \(/i);
 
+    // Walnut says the first sentence itself: the session is told not to.
+    const acked = await request(createApp())
+      .post('/api/v1/sessions')
+      .send({ cwd: '/tmp/voice-proj', message: 'and tomorrow', voice: true, voiceAcked: true });
+    expect(acked.status).toBe(201);
+    expect((starts.pop()!.data as Record<string, unknown>).message).toBe(`and tomorrow\n\n${voiceReplyBlock(true)}`);
+
     const bad = await request(createApp())
       .post('/api/v1/sessions')
       .send({ cwd: '/tmp/voice-proj', message: 'x', voice: 1 });

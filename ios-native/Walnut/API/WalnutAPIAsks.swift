@@ -35,6 +35,8 @@ extension WalnutAPI {
         var model: String? = nil
         var mode: String? = nil
         var voice: Bool? = nil
+        /// Walnut says the first sentence itself (`VoiceQuickAck`): the session is told not to.
+        var voiceAcked: Bool? = nil
     }
 
     static func askLaunchBody(taskId: String, message: String) -> AskLaunchBody {

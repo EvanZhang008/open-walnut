@@ -66,16 +66,24 @@ extension VoiceModeController {
     /// `store` as spoken sends, and a send that failed leaves its bubble there, with
     /// Retry, as the one copy. The other arguments are the WalnutTests seams.
     static func sessionPage(
-        _ store: SessionConversationStore, sessionID: String, awaitingAnswer: Bool,
+        _ store: SessionConversationStore, sessionID: String, awaitingAnswer: Bool, ackForLaunch: String? = nil,
         speaker: (any VoiceSpeaker)? = nil, isAppActive: (() -> Bool)? = nil,
         notifications: NotificationCenter = .default, handsFree: Bool? = nil
     ) -> VoiceModeController {
-        VoiceModeController(
+        let api = WalnutAPI()
+        let quickAck = VoiceQuickAck(
+            able: ackForLaunch != nil,
+            isHeld: { await api.voiceAckIsHeld() },
+            ask: { try await api.voiceAck(sessionId: sessionID, $0) },
+            send: { words, messageID in await store.send(words, voice: true, ackedMessageID: messageID) }
+        )
+        return VoiceModeController(
             sessionID: sessionID, rows: store.messages, awaitingAnswer: awaitingAnswer,
             ownerShowsUnsent: { store.showsFailedSend(of: $0) },
             speaker: speaker, handsFree: handsFree ?? handsFreeIsOn, isAppActive: isAppActive, notifications: notifications,
             streamingNow: store.streaming,
             duplex: (handsFree ?? handsFreeIsOn) ? VoiceDuplex.ifWanted() : nil,
+            quickAck: (handsFree ?? handsFreeIsOn) ? quickAck : nil, ackForLaunch: ackForLaunch,
             reportCut: { heard in await store.reportVoiceCut(heard: heard) }
         ) { text in
             await store.send(text, voice: true)

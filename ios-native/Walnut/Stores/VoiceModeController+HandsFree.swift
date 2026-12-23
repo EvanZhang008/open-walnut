@@ -34,6 +34,11 @@ extension VoiceModeController {
     func begin() {
         guard handsFree else { return }
         listensOnItsOwn = true
+        if let quickAck { Task { await quickAck.learn() } }
+        if let words = ackForLaunch {
+            ackForLaunch = nil
+            askForAck(words, messageID: nil, busy: false)
+        }
         if let duplex {
             duplex.onBargeIn = { [weak self] in self?.bargeIn() }
             // The engine first, so the first answer and the first take both go through it.
@@ -65,7 +70,7 @@ extension VoiceModeController {
     /// the person cut it, it listens.
     private var mayListenOnItsOwn: Bool {
         handsFree && listensOnItsOwn && !pausedForAway && isAppActive()
-            && !speaker.isSpeaking && !speakingSoon && !awaitingAnswer && !streamTurnBeingRead
+            && !speaker.isSpeaking && !speakingSoon && ackSpeaking == nil && !awaitingAnswer && !streamTurnBeingRead
     }
 
     /// Listen now, as a tap of the mic does (after Stop).

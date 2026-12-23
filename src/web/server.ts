@@ -2028,6 +2028,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     await import('../core/sessions/delivery-ledger.js').then((m) => { m.startDeliveryLedger() })
       .catch((err) => log.web.warn('delivery ledger: not started', { error: err instanceof Error ? err.message : String(err) }))
   }
+  // The phone's quick acknowledgement waits for the same fact (src/core/sessions/voice-ack-hold.ts).
+  await import('../core/sessions/voice-ack-hold.js').then((m) => { m.startVoiceAckHold() })
+    .catch((err) => log.web.warn('voice ack hold: not started', { error: err instanceof Error ? err.message : String(err) }))
 
   // An ephemeral server runs over a snapshot of another Walnut's data: every pid
   // in its sessions store belongs to a process some other daemon spawned. Clear

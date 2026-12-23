@@ -38,6 +38,9 @@ enum DemoFixtures {
         return "Remind me to send the counter quotes to the contractor \(when)."
     }
 
+    /// What voice mode says while the demo's session starts on the words.
+    static let voiceAck = "Okay, the quotes for the contractor, let me look at that."
+
     static func seed(_ clock: DemoClock = DemoClock()) -> DemoState {
         var state = DemoState()
         state.tasks = tasks(clock)

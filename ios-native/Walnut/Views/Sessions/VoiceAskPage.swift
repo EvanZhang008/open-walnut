@@ -14,14 +14,20 @@ struct VoiceAskPage: View {
     let agentID: String
     let agentName: String
 
+    /// The words it launched with, when Walnut says their acknowledgement.
+    @State private var launchedAcked: String?
+
     @Environment(\.dismiss) private var dismiss
     @Environment(TasksStore.self) private var tasks: TasksStore?
     @State private var voice: VoiceModeController?
     @State private var launched: WalnutSession?
+    /// The server says the first sentence itself, once the new session has the words
+    /// (`VoiceQuickAck`). Asked when the page opens.
+    @State private var acks = false
 
     var body: some View {
         if let launched {
-            SessionConversationView(session: launched, voiceModeOnOpen: .awaitingAnswer)
+            SessionConversationView(session: launched, voiceModeOnOpen: .awaitingAnswer(ackFor: launchedAcked))
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close") { dismiss() }
@@ -77,6 +83,7 @@ struct VoiceAskPage: View {
             voice = controller
             // Hands-free: the page opens listening, no tap.
             controller.begin()
+            if controller.handsFree { acks = await WalnutAPI().voiceAckIsHeld() }
         }
         .onDisappear { voice?.shutDown() }
     }
@@ -85,7 +92,8 @@ struct VoiceAskPage: View {
     /// controller keeps the words for Send again, so nothing said is lost.
     private func launch(_ text: String) async -> Bool {
         do {
-            let created = try await WalnutAPI().launchVoiceAsk(agentID: agentID, message: text)
+            let acked = acks
+            let created = try await WalnutAPI().launchVoiceAsk(agentID: agentID, message: text, acked: acked)
             // Before the swap: the session page paints this as its first bubble.
             SessionLaunchContext.stash(sessionId: created.sessionId, message: text)
             AppLog.info("voice-mode", "launched a voice ask", [
@@ -93,6 +101,7 @@ struct VoiceAskPage: View {
             ])
             let now = ISO8601DateFormatter().string(from: Date())
             voice?.shutDown()
+            launchedAcked = acked ? text : nil
             launched = WalnutSession(
                 id: created.sessionId, title: created.title, taskId: created.taskId,
                 taskTitle: created.title,

@@ -19,7 +19,10 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
-import { parseHinted } from '../../src/core/hints/hint-format.js'
+import { parseHinted, renderHintBlock } from '../../src/core/hints/hint-format.js'
+import { setVoiceAckModel } from '../../src/core/sessions/voice-ack.js'
+import { whenSessionHasIt } from '../../src/core/sessions/voice-ack-hold.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 
 // A message POSTed here is really delivered: the session goes to a mock daemon, never a real CLI.
@@ -131,5 +134,58 @@ describe('POST /api/v1/sessions/:id/voice/cut', () => {
     const text = await sendAndRead(sid, 'next')
     expect(cutHints(text)).toHaveLength(1)
     expect(cutHints(text)[0].text).toContain('"... word word')
+  })
+})
+
+describe('POST /api/v1/voice/ack held until the session has the message', () => {
+  const ack = (body: Record<string, unknown>) => post('/api/v1/voice/ack', { text: 'look at the deploy', ...body }).then((r) => r.json()) as Promise<Record<string, unknown>>
+  const say = { text: 'Looking at the deploy.' }
+
+  beforeAll(() => setVoiceAckModel(async () => '{"kind":"work","say":"Looking at the deploy."}'))
+  afterAll(() => setVoiceAckModel(null))
+
+  it('a send: the sentence comes once the session has that very message, and the session is told not to say its own', async () => {
+    expect((await (await fetch(url('/api/v1/voice/status'))).json()).ackHold).toBe(true)
+    const sid = await newSession('voice-ack-01')
+    let answered = false
+    const early = ack({ sessionId: sid, messageId: 'qm-ack-1' }).then((a) => { answered = true; return a })
+    // Another message reaching the session says nothing about this one.
+    bus.emit(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: sid, count: 1, messageIds: ['qm-other'] }, ['main-ai'], { source: 'test' })
+    expect((await ack({ sessionId: sid, messageId: 'qm-other' })).say).toMatchObject(say)
+    expect(answered, 'said before the session had the message').toBe(false)
+
+    const text = await sendAndRead(sid, 'look at the deploy', { voice: true, voiceAcked: true, messageId: 'qm-ack-1' })
+    const hint = parseHinted(text).hints.find((h) => h.kind === 'voice-reply')
+    expect(hint?.arg).toBe('acked')
+    const answer = await early
+    expect(answer).toMatchObject({ kind: 'work', say })
+    expect(answer.reachedMsAgo).toBeGreaterThanOrEqual(0)
+    // Asked after the session got it (the answer of the send came first): said at once.
+    expect((await ack({ sessionId: sid, messageId: 'qm-ack-1' })).say).toMatchObject(say)
+  })
+
+  it('a message that asks the session for its own first sentence gets none of Walnut\'s: never two', async () => {
+    const sid = await newSession('voice-ack-03')
+    // As an older companion relays the phone's send: it adds the plain voice line and drops `voiceAcked`.
+    await sendAndRead(sid, 'look at the deploy', { voice: true, messageId: 'qm-ack-own' })
+    expect(await ack({ sessionId: sid, messageId: 'qm-ack-own' })).toMatchObject({ say: null, unreached: true })
+    // One built earlier words that line differently, under the same label.
+    await sendAndRead(sid, `look at the deploy\n\n${renderHintBlock('voice-reply', 'an older wording of the same line.')}`, { messageId: 'qm-ack-older' })
+    expect(await ack({ sessionId: sid, messageId: 'qm-ack-older' })).toMatchObject({ say: null, unreached: true })
+  })
+
+  it('a start: the sentence comes with the first line the new session reads', async () => {
+    const held = ack({ sessionId: 'voice-ack-start' })
+    bus.emit(EventNames.SESSION_USER_LINE, { sessionId: 'voice-ack-start', uuid: 'u-1' } as never, ['main-ai'], { source: 'test' })
+    expect((await held).say).toMatchObject(say)
+  })
+
+  it('a message the session never got is never said to be worked on', async () => {
+    expect(await whenSessionHasIt({ sessionId: 'voice-ack-02', messageId: 'qm-lost' }, 50)).toBeNull()
+  })
+
+  it('bad ids are 400', async () => {
+    expect((await post('/api/v1/voice/ack', { text: 'x', sessionId: '../x' })).status).toBe(400)
+    expect((await post('/api/v1/voice/ack', { text: 'x', messageId: 'qm-1' })).status).toBe(400)
   })
 })
