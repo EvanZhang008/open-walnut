@@ -8649,11 +8649,6 @@ body.walnut-dragging {
 /* Query section fields stack with breathing room inside the detail pane */
 .vd-query .vd-field { margin-top: 8px; }
 .vd-query .vd-field:first-child { margin-top: 0; }
-.vd-clear {
-  font-size: var(--font-size-xs); color: var(--fg-muted); background: none;
-  border: none; cursor: pointer; padding: 2px 6px; border-radius: var(--radius-full);
-}
-.vd-clear:hover { color: var(--error); background: var(--hover-bg, rgba(0,0,0,0.04)); }
 
 /* Filter toolbar: always-visible compact row (legacy — kept for backward compat) */
 .todo-panel-filter-toolbar {

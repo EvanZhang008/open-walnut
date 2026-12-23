@@ -31,6 +31,7 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { useState, useRef, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import type { TaskPhase } from '@open-walnut/core';
 import { ICON_CLOSE, ICON_CROSS, ICON_SLIDERS } from '../common/Icons';
 import '@/styles/view-menu-choices.css';
@@ -138,6 +139,8 @@ export function ViewDropdown({
   const [cursor, setCursor] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  // On a phone its family key (Clear) takes the finger's size (is-phone-layer, as every portalled layer with family keys).
+  const phone = usePhoneLayout();
   const searchRef = useRef<HTMLInputElement>(null);
   const showPriority = useShowPriority();
   const hasActiveFilter = hasActiveTaskQuery(query);
@@ -292,7 +295,7 @@ export function ViewDropdown({
         // Portals escape clipping, NOT event bubbling: without stopPropagation
         // dnd-kit's sensors see these pointer downs and drag the row behind.
         <div
-          className="vd-panel wn-overlay"
+          className={`vd-panel wn-overlay${phone ? ' is-phone-layer' : ''}`}
           ref={panelRef}
           onPointerDown={(e) => e.stopPropagation()}
           style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
@@ -375,7 +378,8 @@ export function ViewDropdown({
 
           {hasActiveFilter && (
             <div className="vd-footer">
-              <button className="vd-clear" onClick={onClearAll}>Clear all</button>
+              {/* The family's link key and the word the home menu and both filter rows use. */}
+              <button type="button" className="btn btn-link btn-sm" aria-label="Clear all filters" onClick={onClearAll}>Clear</button>
             </div>
           )}
         </div>,

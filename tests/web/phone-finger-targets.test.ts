@@ -311,7 +311,6 @@ const PORTAL_LAYER_NOT_MEASURED = new Set([
   'components/tasks/FilterMenu.tsx',
   'components/tasks/FilterOverflowMenu.tsx',
   'components/tasks/LinkHoverCard.tsx',
-  'components/tasks/ViewDropdown.tsx',
   'components/tasks/WaitingChip.tsx',
 ]);
 const isLayerOffPhone = (call: string) => /\bwn-(overlay|scrim)\b/.test(call) && !/\bwn-menu\b/.test(call) && !/is-phone-layer/.test(call);

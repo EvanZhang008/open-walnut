@@ -135,6 +135,20 @@ describe('an applied filter is one chip', () => {
     expect(words({ timeBasis: 'created_or_updated', timePreset: '30d' })).toEqual(['Active in 30d'])
   })
 
+  it('the key that clears every filter is one key: the family\'s link key, reading Clear', () => {
+    const text = (rel: string) => files.find((f) => f.rel === rel)?.text ?? ''
+    const KEY = /<button type="button" className="btn btn-link btn-sm[^"]*"[^>]*aria-label="Clear all filters"[^>]*>\s*Clear\s*<\/button>/
+    // The home row, the /tasks strip and the /tasks View panel's foot.
+    for (const rel of ['components/tasks/FilterBar.tsx', 'components/tasks/TaskFilterChips.tsx', 'components/tasks/ViewDropdown.tsx']) {
+      expect(KEY.test(text(rel)), `${rel} clears with the family's link key, named "Clear all filters", reading Clear`).toBe(true)
+    }
+    // The home menu's own Clear is the same key.
+    expect(text('components/tasks/FilterHome.tsx')).toMatch(/className="btn btn-link btn-sm fb-group-action" onClick=\{onClear\}>\s*Clear\s*</)
+    const own = files.filter((f) => f.rel.startsWith('components/tasks/') && />\s*Clear all\s*</.test(code(f.text))).map((f) => f.rel)
+    expect(own, 'a filter surface says Clear, not Clear all').toEqual([])
+    expect(files.filter((f) => /\bvd-clear\b/.test(f.text)).map((f) => f.rel)).toEqual([])
+  })
+
   it('no condition draws nothing', () => {
     expect(renderToStaticMarkup(createElement(TaskFilterChips, { query: DEFAULT_TASK_QUERY_FILTER_STATE, onQueryChange: () => {} }))).toBe('')
   })
