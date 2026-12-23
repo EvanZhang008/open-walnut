@@ -21,14 +21,14 @@ export interface ReflectionState {
   seen: Record<string, { at: string; verdict: string; momentAt?: string }>;
   /**
    * Today (the server's local date; the whole object resets when the date changes):
-   * - `calls`: judge calls spent.
+   * - `calls`: judge calls spent, `asks` of them on asks that wait on him (DAILY_ASKS_MAX); the rest on his own words.
    * - `budgetLeft`: keys of the moments that wait for a judge call now (at most BUDGET_LEFT_KEPT; `budgetLeftCount`
    *   counts them all, `leftSaid` is what the day's record says of them). They stay unseen until a pass judges them:
    *   none is dropped for its age (2026-12-23; before, one past MOMENT_MAX_AGE_MS by the next day was).
    * - `chatSends`: on a Main or lead task's own state, the corrections sent to its chat today (the
    *   user's own chat), from any node's reflection: at most CHAT_SENDS_PER_DAY_MAX, one an hour.
    */
-  day: { date: string; calls: number; budgetLeft?: string[]; budgetLeftCount?: number; leftSaid?: string; chatSends?: number };
+  day: { date: string; calls: number; asks?: number; budgetLeft?: string[]; budgetLeftCount?: number; leftSaid?: string; chatSends?: number };
   /** Guidance lines the reflection wrote (normalized text), to see which ones the user deleted since. */
   written: string[];
   /** Guidance lines someone removed: never written again (normalized text). */
@@ -191,15 +191,16 @@ export const SKILLS_PER_DAY_MAX = 1;
 /**
  * Judge calls one node may spend in a day once it is settled; past it the rest wait for a later pass. 64 since 2026-12-18
  * (40 before): a lead's budget was spent the whole of a day's window, 6 moments were dropped unjudged and 13 judged late.
+ * 128 since 2026-12-23: on a day he wrote a lot one lead spent 60 by 15:00 with 11 moments waiting.
  */
-export const DAILY_CALLS_MAX = 64;
+export const DAILY_CALLS_MAX = 128;
 /**
  * A node starts with more: DAILY_CALLS_START a day, falling evenly to DAILY_CALLS_MAX over
  * DAILY_CALLS_EASE_DAYS from `callsFrom` (the first pass that read this rule; 2026-11-23, the user:
  * "At elast for now we need to do it more frequence over time cna be slower"). Raise or lower both
  * here; a node's `callsFrom` set again starts its high days over.
  */
-export const DAILY_CALLS_START = 80;
+export const DAILY_CALLS_START = 160;
 export const DAILY_CALLS_EASE_DAYS = 28;
 
 /** Today's judge calls for a node whose high days began at `fromIso`. Pure. */
@@ -211,12 +212,12 @@ export function dailyCallsMax(fromIso: string | undefined, nowMs: number): numbe
   return Math.round(DAILY_CALLS_START - (DAILY_CALLS_START - DAILY_CALLS_MAX) * (days / DAILY_CALLS_EASE_DAYS));
 }
 /**
- * Of those, the calls kept for his own words (anger, corrections, asks made again, defects he names): an ask waiting on
- * him that he wrote nothing about never takes them. Turned around on 2026-12-23 (the user's lead, for the user: "spend
- * the budget on where he is angry, corrects or repeats himself first"): the last 15 used to be kept FROM anger, and on
- * 12-22 a lead's asks took 33 of its 64 calls while 27 moments waited, its angriest stretch of the day among them.
+ * Of those, the calls for asks waiting on him that he wrote nothing about; the rest are for his own words (anger,
+ * corrections, asks made again, defects he names), judged first (2026-12-23, the user's lead, for the user). Each kind
+ * is counted on its own, so neither takes the other's: on 12-22 a lead's asks took 33 of 64 calls while his angriest
+ * stretch waited, and on 12-23, one count for both, his own words passed the asks' limit and one ask was judged all day.
  */
-export const DAILY_CALLS_RESERVED = 32;
+export const DAILY_ASKS_MAX = 32;
 /**
  * The day's calls open by the hour, not all at midnight: by local hour h, the share (h + 1 + PACE_AHEAD_HOURS) / 24 of
  * them (2026-12-12 audit: one node spent its day's calls by 08:00 and judged nothing for 16 hours; the next day 13 of
@@ -285,12 +286,13 @@ export const JUDGED = 'judged';
  * keep it judged as unverified. Answers whether it goes back. `failed`: the model gave no answer. `unread`: its session
  * could not be read, so no call was made: the call is given back and no try counted, for UNREAD_WAIT_MAX_MS.
  */
-export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), opts: { failed?: boolean; modelDown?: boolean; unread?: boolean; max?: number } = {}): Promise<boolean> {
+export async function releaseClaim(nodeId: string, key: string, nowMs = Date.now(), opts: { failed?: boolean; modelDown?: boolean; unread?: boolean; ask?: boolean; max?: number } = {}): Promise<boolean> {
   return updateReflectionState(nodeId, (s) => {
     // A call that failed pauses the node's judging (JUDGE_PAUSE_MS); a claim a restart cut does not.
     if (opts.failed) s.judgeFailedAt = new Date(nowMs).toISOString();
     if (opts.unread) {
       s.day.calls = Math.max(0, s.day.calls - 1);
+      if (opts.ask) s.day.asks = Math.max(0, (s.day.asks ?? 0) - 1);
       const since = ((s.unreadSince ??= {})[key] ??= new Date(nowMs).toISOString());
       if (nowMs - Date.parse(since) > UNREAD_WAIT_MAX_MS) { delete s.unreadSince[key]; return false; }
       delete s.seen[key];
@@ -433,20 +435,24 @@ export async function updateReflectionState<T>(nodeId: string, fn: (s: Reflectio
   return out;
 }
 
+/** Today's judge calls spent on his own words. Pure. */
+export const hisCalls = (day: ReflectionState['day']): number => Math.max(0, day.calls - (day.asks ?? 0));
+
 /**
- * Claim one candidate before judging it, in one write: one call from today's budget, and the key
+ * Claim one candidate before judging it, in one write: one call from today's budget of its kind (`ask`), and the key
  * marked seen (`pending`), so a pass that fails or a restart after the send never judges or sends it
  * again. 'seen' when another pass claimed it, 'budget' when today's calls are spent.
  */
 export async function claimCandidate(
-  nodeId: string, key: string, nowMs = Date.now(), max = DAILY_CALLS_MAX, opts: { free?: boolean; momentAt?: string; folded?: readonly string[] } = {},
+  nodeId: string, key: string, nowMs = Date.now(), max = DAILY_CALLS_MAX, opts: { free?: boolean; ask?: boolean; momentAt?: string; folded?: readonly string[] } = {},
 ): Promise<'ok' | 'seen' | 'budget'> {
   return updateReflectionState(nodeId, (s) => {
     if (s.seen[key]) return 'seen';
     // A check with no model call (wrong_language) spends nothing of the budget.
     if (!opts.free) {
-      if (s.day.calls >= max) return 'budget';
+      if ((opts.ask ? s.day.asks ?? 0 : hisCalls(s.day)) >= max) return 'budget';
       s.day.calls++;
+      if (opts.ask) s.day.asks = (s.day.asks ?? 0) + 1;
     }
     s.seen[key] = { at: new Date(nowMs).toISOString(), verdict: 'pending', ...(opts.momentAt ? { momentAt: opts.momentAt } : {}) };
     // The messages judged with it in the same call are claimed with it.

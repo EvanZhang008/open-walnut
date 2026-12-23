@@ -17,7 +17,7 @@ import { confirmSendCheck, MOMENT_MAX_AGE_MS, reflectForNode, type ReflectDeps }
 import { droppedLessons } from '../../../src/core/org/reflection/guidance-merge.js'
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
 import { guidanceFileOf, readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
-import { DAILY_CALLS_MAX, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_RESERVED, CHAT_SENDS_PER_DAY_MAX, JUDGE_TRIES_MAX, LEFT_WAIT_MAX_MS, PENDING_STALE_MS, JUDGED, localDate, pacedCalls, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
+import { DAILY_CALLS_MAX, DAILY_CALLS_EASE_DAYS, DAILY_ASKS_MAX, CHAT_SENDS_PER_DAY_MAX, JUDGE_TRIES_MAX, LEFT_WAIT_MAX_MS, PENDING_STALE_MS, JUDGED, localDate, pacedCalls, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 const NOW = Date.parse('2026-11-19T20:00:00Z')
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -152,12 +152,12 @@ describe('a card answer', () => {
 describe('the day\'s judge budget', () => {
   // A settled node: its high first days are over, so its cap is DAILY_CALLS_MAX.
   const setCalls = (calls: number) => updateReflectionState(vp.id, (s) => {
-    s.day = { date: localDate(NOW), calls }
+    s.day = { date: localDate(NOW), calls, asks: Math.min(calls, DAILY_ASKS_MAX) }
     s.callsFrom = new Date(NOW - (DAILY_CALLS_EASE_DAYS + 1) * 24 * 3600_000).toISOString()
   }, NOW)
 
-  it(`keeps its last ${DAILY_CALLS_RESERVED} calls for his own words: anger is judged with them, as a defect is`, async () => {
-    await setCalls(DAILY_CALLS_MAX - DAILY_CALLS_RESERVED)
+  it('keeps his own words their calls when the asks have spent theirs: anger is judged with them, as a defect is', async () => {
+    await setCalls(DAILY_ASKS_MAX)
     const angry = deps({ messages: [{ id: 'm1', at: iso(30), text: 'this is stupid' }] })
     expect((await reflectForNode(vp, 'Marina VP', [vp, worker], angry.d)).judged).toBe(1)
     const broke = deps({ messages: [{ id: 'm2', at: iso(20), text: 'the reply used to show under the card' }] })
@@ -222,7 +222,7 @@ describe('the day\'s judge budget', () => {
 
   // 2026-12-12 audit: a node spent its day's calls by 08:00 and judged nothing for 16 hours.
   it('opens the day\'s calls by the hour: early in the day his words wait once the hour\'s share is spent, the evening has them all', async () => {
-    const general = DAILY_CALLS_MAX
+    const general = DAILY_CALLS_MAX - DAILY_ASKS_MAX
     const at = (h: number) => new Date(2026, 10, 19, h, 0).getTime()
     const open = pacedCalls(general, at(1))
     expect(open).toBeGreaterThan(0)
@@ -253,7 +253,7 @@ describe('the day\'s judge budget', () => {
   // 2026-12-14 audit: the budget left the oldest anger waiting until it was dropped unjudged, its lesson with it.
   it('judges anger two days old first, for its lesson only, before newer anger', async () => {
     await updateReflectionState(vp.id, (s) => { s.since = iso(3 * 24 * 60) }, NOW)
-    await setCalls(pacedCalls(DAILY_CALLS_MAX, NOW) - 1)
+    await setCalls(DAILY_ASKS_MAX + pacedCalls(DAILY_CALLS_MAX - DAILY_ASKS_MAX, NOW) - 1)
     const lesson = 'Say what a page lost before it ships.'
     const { d, sent } = deps({ messages: [{ id: 'old', at: iso(60 * 50), text: 'this is stupid' }, { id: 'new', at: iso(10), text: 'this is so dumb' }] })
     d.callModel = async () => answer({ user_quote: 'this is stupid', guidance: lesson })

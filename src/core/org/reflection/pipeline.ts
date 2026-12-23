@@ -19,7 +19,7 @@ import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turn
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
 import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, setDayNote, readDayEntries, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
 import { awakeBetween } from '../../../lib/sleep-ledger.js';
-import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_CALLS_RESERVED, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, REFUSED_TRIES_MAX, JUDGE_TRIES_MAX, UNREAD_WAIT_MAX_MS, JUDGED, type JudgedFinding, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
+import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, cutClaims, dailyCallsMax, JUDGE_PAUSE_MS, DAILY_ASKS_MAX, hisCalls, LEFT_WAIT_MAX_MS, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, releaseClaim, REFUSED_TRIES_MAX, JUDGE_TRIES_MAX, UNREAD_WAIT_MAX_MS, JUDGED, type JudgedFinding, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { managedTasks } from './team.js';
 import { collectCandidates, foldBursts, hisWords, sessionNowOf, type Candidate, type CandidateDeps } from './candidates.js';
@@ -534,10 +534,10 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   // a new "now" at every pass (2026-11-19 on production: a node with no guidance file saved nothing).
   const state = await updateReflectionState(node.id, (s) => { s.callsFrom ??= new Date(now).toISOString(); return structuredClone(s); }, now);
   const callsMax = dailyCallsMax(state.callsFrom, now);
-  // The day's calls open by the hour (pacedCalls). An ask that waits on him never takes the ones kept for his own words:
-  // where he is angry, corrects or repeats himself is judged first (2026-12-23, the user's lead, for the user).
-  const hisMax = pacedCalls(callsMax, now);
-  const askMax = pacedCalls(callsMax - DAILY_CALLS_RESERVED, now);
+  // The day's calls open by the hour (pacedCalls). His own words and the asks that wait on him each have their own, so
+  // neither takes the other's; his words are judged first (2026-12-23, the user's lead, for the user).
+  const hisMax = pacedCalls(callsMax - DAILY_ASKS_MAX, now);
+  const askMax = pacedCalls(DAILY_ASKS_MAX, now);
   const since = reflectionSince(node, state.since);
   const lines = await readGuidance(node.id);
   const result: ReflectResult = { candidates: 0, judged: 0, skipped: 0, findings: [] };
@@ -548,7 +548,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   if (!(now - Date.parse(state.readTo ?? '') < READ_TO_EVERY_MS)) await updateReflectionState(node.id, (s) => { s.readTo = new Date(now).toISOString(); }, now);
   await markSeen(node.id, quiet, 'no_signal', now);
   // His messages share a call only while calls are short: when they would take over half of those open now.
-  const short = found.filter((c) => hisWords(c) && c.signal !== 'wrong_language').length > (hisMax - state.day.calls) / 2;
+  const short = found.filter((c) => hisWords(c) && c.signal !== 'wrong_language').length > (hisMax - hisCalls(state.day)) / 2;
   const candidates = short ? foldBursts(found) : found;
   result.candidates = candidates.length;
   // The spent budget's leftovers: each waits, unseen, for a later pass.
@@ -584,7 +584,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     // Anger or a long talk the budget left waiting past LEFT_WAIT_MAX_MS of awake time is judged for its lesson only:
     // by then the turn is mostly fixed (2026-12-13 audit: 9 of the 10 judged 8 hours or more late were fixed), so no
     // correction goes, but what his words teach is still kept (the Reflection VP, 12-13: the audit asks every day
-    // whether his angry words were learned). The reserved signals (asks, defects) are judged and sent as usual.
+    // whether his angry words were learned). The other signals (asks, defects) are judged and sent as usual.
     // Awake time only: a night the machine slept fixes nothing.
     // A judge call failed a short while ago: nothing is judged until the pause is over; every moment waits, unseen.
     const failedAt = (await readReflectionState(node.id, now)).judgeFailedAt;
@@ -593,7 +593,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     const keys = [...(c.folded ?? []), c.key];
     const waited = keys.map((k) => state.leftAt?.[k]).filter((x): x is string => !!x).sort()[0];
     const lessonOnly = general(c.signal) && (aging(c) || (!!waited && awakeBetween(Date.parse(waited), now) > LEFT_WAIT_MAX_MS));
-    const claim = await claimCandidate(node.id, c.key, now, max, { free: c.signal === 'wrong_language', momentAt: c.to, ...(c.folded ? { folded: c.folded } : {}) });
+    const claim = await claimCandidate(node.id, c.key, now, max, { free: c.signal === 'wrong_language', ask: !hisWords(c), momentAt: c.to, ...(c.folded ? { folded: c.folded } : {}) });
     // Left for a later pass, today or any day after: never dropped (the user's lead, 2026-12-23).
     if (claim === 'budget') { left.push(c); continue; }
     if (claim === 'seen') continue;
@@ -623,7 +623,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     // One whose judgment was refused (an answer no one can read, a quote in no record) is judged once more on a later pass, and named in the record when that is refused too: never marked done without a word (2026-12-23).
     const refused = out.verdict.verdict === 'unverified' && !!out.verdict.refused;
     const back = failed ? await releaseClaim(node.id, c.key, now, { failed: true, modelDown: reflectionModelDown() })
-      : unread ? await releaseClaim(node.id, c.key, now, { unread: true })
+      : unread ? await releaseClaim(node.id, c.key, now, { unread: true, ask: !hisWords(c) })
       : refused ? await releaseClaim(node.id, c.key, now, { max: REFUSED_TRIES_MAX })
       : stepFailed ? await releaseClaim(node.id, c.key, now) : false;
     // One empty window holds back its own moment only; a read that failed, every other of that session this pass.
@@ -672,8 +672,9 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   // Never left unsaid: the day's record says how many wait now and where, kept current each pass, and says when none
   // does any more (2026-12-22: the record said 4 moments waited while 27 did).
   result.skipped = left.length;
-  const spent = left.length ? (await readReflectionState(node.id, now)).day.calls : 0;
-  const said = left.length ? leftNote(left, spent, callsMax, hisMax, paused, unreadN) : '';
+  const day = (await readReflectionState(node.id, now)).day;
+  const spent = day.calls;
+  const said = left.length ? leftNote(left, { his: hisCalls(day), asks: day.asks ?? 0 }, callsMax, { his: hisMax, asks: askMax }, paused, unreadN) : '';
   const named = !left.length && await dayNoteSaid(node.id, today, 'Not judged').catch(() => false);
   if (await recordBudgetLeft(node.id, left.flatMap((c) => [...(c.folded ?? []), c.key]), said, now, cleared.length > 0)) {
     if (left.length) log.task.info('reflection: the day\'s judge budget is spent', { nodeId: node.id, leftForLater: left.length, calls: spent });
@@ -708,7 +709,7 @@ const READ_TO_EVERY_MS = 3600_000;
 const LEFT_TASKS_NAMED = 6;
 
 /** What waits for a judge call, for the day's record: how many moments, whose words, in which tasks. Pure. */
-export function leftNote(left: readonly Candidate[], calls: number, callsMax: number, openNow: number, paused = false, unread = 0): string {
+export function leftNote(left: readonly Candidate[], spent: { his: number; asks: number }, callsMax: number, open: { his: number; asks: number }, paused = false, unread = 0): string {
   const n = (c: Candidate) => 1 + (c.folded?.length ?? 0);
   const total = left.reduce((s, c) => s + n(c), 0);
   const his = left.filter(hisWords).reduce((s, c) => s + n(c), 0);
@@ -716,8 +717,11 @@ export function leftNote(left: readonly Candidate[], calls: number, callsMax: nu
   for (const c of left) { const t = byTask.get(c.task.id) ?? { title: c.task.title, n: 0 }; t.n += n(c); byTask.set(c.task.id, t); }
   const tasks = [...byTask.entries()].sort((a, b) => b[1].n - a[1].n);
   const named = tasks.slice(0, LEFT_TASKS_NAMED).map(([id, t]) => `${t.n} in "${t.title.slice(0, 60)}" (${id})`).join(', ');
-  const why = paused ? `the judge model gave no answer a short while ago (${calls} of today's ${callsMax} calls are spent)`
-    : calls >= callsMax ? `all ${callsMax} judge calls of today are spent` : `${calls} of today's ${callsMax} judge calls are spent${openNow < callsMax ? ', more open each hour' : ''}`;
+  const hisMax = callsMax - DAILY_ASKS_MAX;
+  // A new node's cap eases down a call a day, so what is spent may pass it.
+  const used = `${Math.min(spent.his, hisMax)} of today's ${hisMax} judge calls for his own words and ${spent.asks} of ${DAILY_ASKS_MAX} for asks`;
+  const why = paused ? `the judge model gave no answer a short while ago (${used} are spent)`
+    : spent.his + spent.asks >= callsMax ? `all ${callsMax} judge calls of today are spent` : `${used} are spent${(his && open.his < hisMax) || (total > his && open.asks < DAILY_ASKS_MAX) ? ', more open each hour' : ''}`;
   return `Judge budget: ${total} moment${total === 1 ? ' is' : 's are'} not judged yet (${his} of his own words, ${total - his} ask${total - his === 1 ? '' : 's'} waiting on him): ${named}${tasks.length > LEFT_TASKS_NAMED ? `, and ${tasks.length - LEFT_TASKS_NAMED} more tasks` : ''}. ${why[0]!.toUpperCase()}${why.slice(1)}${unread ? `; the session of ${unread} could not be read` : ''}; ${total === 1 ? 'it waits' : 'they wait'} for the next calls, his own words first, and none is dropped`;
 }
 
