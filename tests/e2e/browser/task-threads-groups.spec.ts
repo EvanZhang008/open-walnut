@@ -359,6 +359,13 @@ const topsInView = (root: Locator) => root.evaluate((el) => {
   return out
 })
 
+/** An answered thread of the task as its agent opens one, from the task's own session: with no session the write is his own, and nothing in it is new to him. Its id. */
+async function openAsAgent(request: APIRequestContext, words: { title: string; text: string; reply: string }): Promise<string> {
+  const res = await request.post(`/api/v1/tasks/${ids.task}/threads/open`, { data: { ...words, from: 'node', state: 'answered', separate_reason: 'Its own bed.' }, headers: { 'x-walnut-caller-sid': ids.sid } })
+  expect(res.ok(), await res.text()).toBe(true)
+  return ((await res.json()) as { thread: { id: string } }).thread.id
+}
+
 test('pane: Acknowledge greys the card where it stands, then it leaves its group; a Follow up from a box; a new answer enters To review last and nothing in view moves', async ({ page, request }) => {
   const { root } = await open(page, request, 'pane')
   await expect.poll(async () => (await drawn(root)).map((g) => g.group), { timeout: 30_000 }).toEqual(ORDER)
@@ -394,7 +401,7 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
   // A new answer arrives while he looks: nothing in view moves; it comes last in To review.
   const before = await topsInView(root)
   const title = `Netting for the brassicas ${STAMP}`
-  await send(request, 'post', `/api/v1/tasks/${ids.task}/threads/open`, { title, text: `${title}: the net is up.`, from: 'node', state: 'answered', reply: 'The net is up over the brassicas, pegged at every corner.', separate_reason: 'Its own bed.' })
+  await openAsAgent(request, { title, text: `${title}: the net is up.`, reply: 'The net is up over the brassicas, pegged at every corner.' })
   const fresh = root.locator('[data-testid="org-thread"]:not([data-copy])', { hasText: title })
   const dot = root.locator('[data-testid="thread-feed-dot"]').first()
   await expect.poll(async () => (await fresh.count()) + (await dot.count()), { timeout: 30_000 }).toBeGreaterThan(0)
@@ -410,8 +417,7 @@ test('pane: Acknowledge greys the card where it stands, then it leaves its group
 /** A new answered thread of the task, opened by its agent: its id. */
 async function answered(request: APIRequestContext, words: string): Promise<string> {
   const title = `${words} ${STAMP}`
-  const { thread } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.task}/threads/open`, { title, text: `${title}: done.`, from: 'node', state: 'answered', reply: `${words}: done this morning.`, separate_reason: 'Its own bed.' })
-  return thread.id
+  return openAsAgent(request, { title, text: `${title}: done.`, reply: `${words}: done this morning.` })
 }
 
 test('pane, grouped: a new card waits behind one dot at its place (R1), his return lands it (R5), a chip pick leaves it waiting', async ({ page, request }) => {

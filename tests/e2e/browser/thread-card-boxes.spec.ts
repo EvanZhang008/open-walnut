@@ -365,8 +365,8 @@ for (const width of [1440, 800]) {
       await still(bCard, 'B-earlier')
       await bCard.getByTestId('org-thread-history').click()
       // K: every answer read, so no box has an Acknowledge; the footer row keeps the one plain Acknowledge.
-      // A result he already read is in the folded Waiting group (thread-groups.ts), opened as he would.
-      await view.getByRole('button', { name: /^Waiting \d+$/ }).click()
+      // A result he already read is over at once (thread-known.ts resultOver): in the folded Acknowledged group, opened as he would.
+      await view.getByRole('button', { name: /^Acknowledged \d+$/ }).click()
       const kCard = cardIn(view, T.n)
       await expect(kCard.getByTestId('org-thread-entry-ack')).toHaveCount(0)
       await kCard.scrollIntoViewIfNeeded()
@@ -420,8 +420,8 @@ test('switch off: the card as before, with no box', async ({ page, request }) =>
   await expect(a.getByTestId('org-thread-bubble')).toHaveCount(0)
   await expect(a.getByTestId('org-thread-message').first()).toBeVisible()
   await expect(a.getByTestId('org-thread-ack')).toHaveText('Acknowledge all · 2')
-  // K with the switch off, for the look of its footer Acknowledge beside the boxed card's (in the folded Waiting group).
-  await view.getByRole('button', { name: /^Waiting \d+$/ }).click()
+  // K with the switch off, for the look of its footer Acknowledge beside the boxed card's (in the folded Acknowledged group).
+  await view.getByRole('button', { name: /^Acknowledged \d+$/ }).click()
   const kOff = cardIn(view, T.n)
   await expect(kOff.getByTestId('org-thread-ack')).toHaveText('Acknowledge')
   fs.mkdirSync(STILLS, { recursive: true })

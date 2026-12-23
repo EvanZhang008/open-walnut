@@ -358,10 +358,12 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
   await shot(page, '3-threads-ids-1280x800')
   await shot(page, '3-threads-id-jumped', beds)
   await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at 1280 x 800')
-  // From the keys: Tab from a card's head reaches its id, Enter jumps to it.
+  // From the keys: Tab from a card's head reaches its title (Enter there renames it), then its id, where Enter jumps to it.
   await card(page, ids.shelf).getByTestId('org-thread-id').locator('.copyable-id-value').click()
   await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
   await head.focus()
+  await page.keyboard.press('Tab')
+  await expect(head.getByTestId('org-thread-title')).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(idValue).toBeFocused()
   // The keys see where they are: the shared 2 px accent ring of a button (its colour change is a 0.15 s transition).

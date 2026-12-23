@@ -206,9 +206,10 @@ for (const size of [{ width: 390, height: 844, phone: true }, { width: 1280, hei
           if (await toggle.count()) await toggle.click()
           const more = cards.nth(i).getByTestId('org-thread-answer-body-more')
           if (await more.count() && /Show more/.test(await more.innerText())) await more.click()
-          // The whole conversation: every ask and every answer, the user's own long words too.
-          const head = cards.nth(i).getByTestId('org-thread-head')
-          if (await head.getAttribute('aria-expanded') === 'false') await head.click()
+          // The whole conversation: every ask and every answer, the user's own long words too. By its own key: a press
+          // on the head's middle is on the title, which it edits.
+          const talk = cards.nth(i).getByTestId('org-thread-history')
+          if (await talk.count() && await talk.getAttribute('aria-expanded') === 'false') await talk.click()
         }
         await expect(page.getByTestId('org-thread-messages').first()).toBeVisible()
       })
