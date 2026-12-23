@@ -14,10 +14,10 @@
  * server of helpers/panel-net.ts), an Org node's panel mounting behind Home's two columns:
  *  - the setter calls of the panel's body and of its chat history that gave the value held
  *    (helpers/draw-cause.ts `traceSets`: every state of the two components is handed out with its
- *    setter wrapped). 2026-12-22: 58 on the body and 25 on the history, now 3 and 6;
+ *    setter wrapped). 2026-12-22: 58 on the body and 25 on the history, now 2 and 6;
  *  - the same for a setter called with a function that hands back the value last rendered, which
  *    React keeps in the queue all the same (the watch asks the function what it would make of
- *    that value): 2 on the body and 4 on the history, none taken away yet;
+ *    that value): 2 on the body and 4 on the history then, now 1 and 4;
  *  - the hook values that differ in the body's first run after its mount: 16 then, 6 of them an
  *    empty list for an empty list and 4 an object for an object with the same content. Now the 6
  *    that moved (the slash commands and the history loading, the title row's element, the thread
@@ -27,12 +27,11 @@
  *
  * What is left, by name:
  *  - the body: the session's record set to the copy it started from and the fetched task set to
- *    none (SessionPanel.tsx, both states are also set with a function of the state), and the title
- *    row's measure (useTitleRowTight.ts);
+ *    none (SessionPanel.tsx, both states are also set with a function of the state);
  *  - the history: five states of SessionChatHistory.tsx itself and the stream's "not streaming"
  *    (useSessionStream.ts, set with a function elsewhere);
- *  - with a function: the saved messages' list emptied while empty (useSavedMessages.ts) and the
- *    title row's band on the body, the stream's blocks and flag on the history (useSessionStream.ts).
+ *  - with a function: the saved messages' list emptied while empty (useSavedMessages.ts) on the
+ *    body, the stream's blocks and flag on the history (useSessionStream.ts).
  */
 import { afterAll, expect, it, vi } from 'vitest'
 
@@ -52,9 +51,9 @@ const N1 = 'sess-garden-n1'
 const SHED = 'sess-garden-shed'
 
 /** The most setter calls that give the value held, as an Org node's panel mounts: by the component whose state it is. */
-const EQUAL_SETS_AT_MOUNT = { SessionPanelBody: 3, SessionChatHistory: 6 }
+const EQUAL_SETS_AT_MOUNT = { SessionPanelBody: 2, SessionChatHistory: 6 }
 /** The same for a setter called with a function that hands back the value last rendered. */
-const HANDED_BACK_AT_MOUNT = { SessionPanelBody: 2, SessionChatHistory: 4 }
+const HANDED_BACK_AT_MOUNT = { SessionPanelBody: 1, SessionChatHistory: 4 }
 /** The most hook values that differ in the body's first run after its mount. */
 const CHANGED_IN_FIRST_RUN = 6
 

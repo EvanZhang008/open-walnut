@@ -38,12 +38,15 @@
  *    (FirstRunHost.tsx);
  *  - the task panel's filters told the show priority flag again (useShowPriority.ts);
  *  - the app shell closing a closed drawer at every route change (AppShell.tsx).
- * All five are mended. What is left is WebKit's alone: the chat panel's title row measure, two
- * queues of one or two updates each from one run to the next
- * (web/src/components/sessions/useTitleRowTight.ts).
+ * All five are mended. Three more came by timing, red in WebKit on CI on 2026-12-23, each held
+ * until the next draw of its component, and are mended too:
+ *  - the task store told an unchanged folder registry again after the socket connects, three calls
+ *    when that answer comes after the list's last draw (useTasks.ts);
+ *  - the chat panel's title row measured again to the same answer, two calls (useTitleRowTight.ts);
+ *  - Home told the default engine and the task defaults again at a config change, read here and
+ *    not on CI (launch-source.ts, MainPage.tsx).
  *
- * Ceilings: what the page is read to hold now (nothing in Chromium at any of the 30 steps; in
- * WebKit the title row's two queues with 4, 4 and 2 updates in three runs), lowered with the
+ * Ceilings: what the page is read to hold now (nothing, at any step in either engine), lowered with the
  * change that takes a call away, never raised. On the front end as it was before any of this
  * was mended the walk is red at every step: 8 to 22 queues and up to 40 updates in Chromium, 10
  * to 15 queues and up to 56 updates in WebKit.
@@ -61,7 +64,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 /** The most the page may hold at rest, by engine: hook queues with an update React has not rendered, and the updates in them. */
 const HELD_AT_REST: Record<string, { queues: number; updates: number }> = {
   chromium: { queues: 0, updates: 0 },
-  webkit: { queues: 2, updates: 4 },
+  webkit: { queues: 0, updates: 0 },
 }
 
 const RIDER_SESSION = 'pw-rider-session'

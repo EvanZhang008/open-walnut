@@ -16,7 +16,8 @@ import { registerPageVital } from '@/utils/page-vitals';
 import { scrollLog } from '@/utils/scroll-debug';
 import { fetchWithRetry, isRetryableFetchError } from '@/utils/fetch-retry';
 import { tasksShallowEqual, mergeFetchedTasks, mergeWindowedRefetch, overlayLaterEdits, changedFields, noteLocalEdits as noteEdits, settleLocalEdits as settleEdits, heldOverEcho, statusOlderThanEdit, mergeVisibleOrder, STATUS_EDIT_WINDOW_MS, RECHECK_BATCH_MS, type LocalEdit } from './task-list-merge';
-import { folderRegistryOf, keptRecord, keptSet, sameFolderMeta } from './folder-registry';
+import { folderRegistryOf, keptFolderMeta, keptLabels, keptSet } from './folder-registry';
+import { useHeldState } from './held-state';
 import { normalizeTags } from '../../../src/core/tag-model';
 import { deletedTaskId } from '../../../src/core/task-deleted-id';
 import { markFirstScreen } from '@/utils/after-first-screen';
@@ -600,9 +601,13 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   // The same rows of the list as it is held here, for a write that works from the whole list
   // (`liveTasks`): the one on screen can be up to a typing burst older.
   const liveRows = useMemo(() => (shownTasks === allTasks ? shownRows : withoutHidden(allTasks, hiddenIds)), [allTasks, shownTasks, shownRows, hiddenIds]);
-  const [taskGroups, setTaskGroups] = useState<Record<string, string>>({});
-  const [hiddenGroups, setHiddenGroups] = useState<Set<string>>(new Set());
-  const [folderMeta, setFolderMeta] = useState<Record<string, FolderMeta>>({});
+  // The folder registry. An unchanged re-read keeps the objects held (each is a value of the task
+  // context: folder-registry.ts) and is no call at all: a setter handed a function that gave the
+  // held value back left one call in each queue after every socket connect (held-state.ts). A write
+  // builds on the ref, which is what was last written, drawn or not.
+  const [taskGroups, taskGroupsNow, setTaskGroups] = useHeldState<Record<string, string>>({}, keptLabels);
+  const [hiddenGroups, hiddenGroupsNow, setHiddenGroups] = useHeldState<Set<string>>(() => new Set(), keptSet);
+  const [folderMeta, folderMetaNow, setFolderMeta] = useHeldState<Record<string, FolderMeta>>({}, keptFolderMeta);
   const [refreshing, setRefreshing] = useState(false);
   // Once a surface asks for the archive every later list fetch is the whole
   // list, so a refetch can keep dropping rows the answer no longer carries.
@@ -852,11 +857,10 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     })
       .then((groups) => {
         if (generation !== groupsGeneration.current) return;
-        // An unchanged registry keeps its objects: each is a value of the task context (folder-registry.ts).
         const next = folderRegistryOf(groups);
-        setTaskGroups((prev) => keptRecord(prev, next.labels, Object.is));
-        setHiddenGroups((prev) => keptSet(prev, next.hidden));
-        setFolderMeta((prev) => keptRecord(prev, next.meta, sameFolderMeta));
+        setTaskGroups(next.labels);
+        setHiddenGroups(next.hidden);
+        setFolderMeta(next.meta);
       })
       // Logged by fetchWithRetry (an abort is not a failure). The next WS
       // connect or task:groups-changed event asks again.
@@ -1945,7 +1949,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     tasksApi.createTaskGroup(taskIds, label, { move: moveInto !== undefined })
       .then((g) => {
         setTasks((prev) => prev.map((t) => g.member_ids.includes(t.id) ? { ...t, group_id: g.group_id } : t));
-        setTaskGroups((prev) => ({ ...prev, [g.group_id]: g.label }));
+        setTaskGroups({ ...taskGroupsNow.current, [g.group_id]: g.label });
         if (moveInto !== undefined) { refetch(); refetchGroups(); }
       })
       .catch((err) => { onOpError(err, taskIds); refetchGroups(); });
@@ -1965,7 +1969,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
       .then((g) => {
         settleLocalEdits(taskIds);
         setTasks((prev) => prev.map((t) => g.member_ids.includes(t.id) ? { ...t, group_id: g.group_id } : t));
-        setTaskGroups((prev) => ({ ...prev, [g.group_id]: g.label }));
+        setTaskGroups({ ...taskGroupsNow.current, [g.group_id]: g.label });
         refetch(); refetchGroups();
       })
       .catch((err) => { settleLocalEdits(taskIds); onOpError(err, taskIds); refetchGroups(); });
@@ -1991,18 +1995,16 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   }, [onOpError, refetch, refetchGroups]);
 
   const renameGroupCb = useCallback((groupId: string, label: string) => {
-    setTaskGroups((prev) => ({ ...prev, [groupId]: label }));
+    setTaskGroups({ ...taskGroupsNow.current, [groupId]: label });
     tasksApi.renameTaskGroup(groupId, label)
       .catch((err) => { onOpError(err); refetchGroups(); });
   }, [onOpError, refetchGroups]);
 
   const setGroupHiddenCb = useCallback((groupId: string, hidden: boolean) => {
     // Optimistic flip so the group vanishes/reappears in the Focus area instantly.
-    setHiddenGroups((prev) => {
-      const next = new Set(prev);
-      if (hidden) next.add(groupId); else next.delete(groupId);
-      return next;
-    });
+    const nextHidden = new Set(hiddenGroupsNow.current);
+    if (hidden) nextHidden.add(groupId); else nextHidden.delete(groupId);
+    setHiddenGroups(nextHidden);
     tasksApi.setTaskGroupHidden(groupId, hidden)
       .catch((err) => { onOpError(err); refetchGroups(); });
   }, [onOpError, refetchGroups]);
@@ -2010,19 +2012,21 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   const createFolderCb = useCallback((label: string, project: string, parentId?: string) => {
     tasksApi.createEmptyFolder(label, project, parentId)
       .then((f) => {
-        setTaskGroups((prev) => ({ ...prev, [f.group_id]: f.label }));
-        setFolderMeta((prev) => ({
-          ...prev,
+        setTaskGroups({ ...taskGroupsNow.current, [f.group_id]: f.label });
+        setFolderMeta({
+          ...folderMetaNow.current,
           [f.group_id]: { project: f.project, ...(f.parent_id ? { parent_id: f.parent_id } : {}), memberCount: 0 },
-        }));
+        });
       })
       .catch((err) => { onOpError(err); refetchGroups(); });
   }, [onOpError, refetchGroups]);
 
   const deleteFolderCb = useCallback((groupId: string) => {
     // Optimistic: drop the folder row and release its members in place.
-    setTaskGroups((prev) => { const next = { ...prev }; delete next[groupId]; return next; });
-    setFolderMeta((prev) => { const next = { ...prev }; delete next[groupId]; return next; });
+    const { [groupId]: _label, ...labels } = taskGroupsNow.current;
+    setTaskGroups(labels);
+    const { [groupId]: _meta, ...meta } = folderMetaNow.current;
+    setFolderMeta(meta);
     let members: string[] = [];
     setTasks((prev) => {
       members = prev.filter((t) => t.group_id === groupId).map((t) => t.id);
@@ -2034,13 +2038,12 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   }, [onOpError, refetch, refetchGroups]);
 
   const setFolderParentCb = useCallback((groupId: string, parentId: string | null) => {
-    setFolderMeta((prev) => {
-      const cur = prev[groupId];
-      if (!cur) return prev;
+    const cur = folderMetaNow.current[groupId];
+    if (cur) {
       const next = { ...cur };
       if (parentId) next.parent_id = parentId; else delete next.parent_id;
-      return { ...prev, [groupId]: next };
-    });
+      setFolderMeta({ ...folderMetaNow.current, [groupId]: next });
+    }
     tasksApi.setTaskFolderParent(groupId, parentId)
       .catch((err) => { onOpError(err); refetchGroups(); });
   }, [onOpError, refetchGroups]);
@@ -2060,8 +2063,6 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   //  · No success refetch — the WS `task:groups-changed` handler above already
   //    refetches both the task list and the folder registry.
   const movingFolders = useRef<Set<string>>(new Set());
-  const folderMetaNow = useRef(folderMeta);
-  folderMetaNow.current = folderMeta;
   const moveFolderToProjectCb = useCallback((groupId: string, project: string): Promise<boolean> => {
     // One move per folder at a time: a second one would snapshot the FIRST
     // move's optimistic state as "previous" and restore that on failure.
@@ -2071,23 +2072,22 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
     }
     movingFolders.current.add(groupId);
     // The server moves the folder's whole subtree (its subfolders and their cards).
-    const subtree = folderSubtreeIds(groupId, folderMetaNow.current);
-    let prevMeta: Record<string, FolderMeta> = {};
+    const heldMeta = folderMetaNow.current;
+    const subtree = folderSubtreeIds(groupId, heldMeta);
+    const prevMeta: Record<string, FolderMeta> = {};
     let prevProjects: Array<[string, string]> = [];
-    setFolderMeta((prev) => {
-      if (!prev[groupId]) return prev;
-      prevMeta = {};
-      const nextMeta = { ...prev };
+    if (heldMeta[groupId]) {
+      const nextMeta = { ...heldMeta };
       for (const gid of subtree) {
-        const cur = prev[gid];
+        const cur = heldMeta[gid];
         if (!cur) continue;
         prevMeta[gid] = cur;
         const next: FolderMeta = { ...cur, project };
         if (gid === groupId) delete next.parent_id;
         nextMeta[gid] = next;
       }
-      return nextMeta;
-    });
+      setFolderMeta(nextMeta);
+    }
     setTasks((prev) => {
       prevProjects = prev.filter((t) => t.group_id && subtree.has(t.group_id)).map((t) => [t.id, t.project ?? '']);
       return prev.map((t) => (t.group_id && subtree.has(t.group_id) ? { ...t, project } : t));
@@ -2103,14 +2103,9 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
         return true;
       })
       .catch((err) => {
-        const restoreMeta = prevMeta;
-        if (Object.keys(restoreMeta).length) {
-          setFolderMeta((prev) => {
-            const next = { ...prev };
-            for (const [gid, meta] of Object.entries(restoreMeta)) if (next[gid]) next[gid] = meta;
-            return next;
-          });
-        }
+        const next = { ...folderMetaNow.current };
+        for (const [gid, meta] of Object.entries(prevMeta)) if (next[gid]) next[gid] = meta;
+        setFolderMeta(next);
         if (prevProjects.length) {
           const restore = new Map(prevProjects);
           setTasks((prev) => prev.map((t) => (restore.has(t.id) ? { ...t, project: restore.get(t.id)! } : t)));

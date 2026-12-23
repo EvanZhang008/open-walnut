@@ -51,3 +51,7 @@ export function keptSet<T>(prev: Set<T>, next: Set<T>): Set<T> {
 export function sameFolderMeta(a: FolderMeta, b: FolderMeta): boolean {
   return a.project === b.project && a.parent_id === b.parent_id && a.memberCount === b.memberCount;
 }
+
+/** What the task store keeps of a new label map or folder meta: the one held when they say the same (useHeldState's `keep`). */
+export const keptLabels = (held: Record<string, string>, next: Record<string, string>) => keptRecord(held, next, Object.is);
+export const keptFolderMeta = (held: Record<string, FolderMeta>, next: Record<string, FolderMeta>) => keptRecord(held, next, sameFolderMeta);

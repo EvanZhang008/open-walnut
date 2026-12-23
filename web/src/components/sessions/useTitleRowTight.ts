@@ -1,4 +1,6 @@
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
+import { useHeldState } from '@/hooks/held-state';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 
 /** Below this width the session title row puts its labels on a line under the title. */
 export const TITLE_ROW_TIGHT_PX = 440;
@@ -69,6 +71,8 @@ export function readTitleRowBand(row: HTMLElement): TitleRowBand | null {
   return { band: Math.round(band * 100) / 100, line };
 }
 
+const sameBandKept = (held: TitleRowBand | null, next: TitleRowBand | null) => (held?.band === next?.band && held?.line === next?.line ? held : next);
+
 /**
  * Whether the session header's title row is narrow (a third column, a slim window), so
  * its labels (Wait, Cron, Trigger, Worker, Leader, the tags) move to a line under the
@@ -84,16 +88,17 @@ export function readTitleRowBand(row: HTMLElement): TitleRowBand | null {
  */
 export function useTitleRowTight(): [(el: HTMLElement | null) => void, boolean, TitleRowBand | null] {
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const [tight, setTight] = useState(false);
-  const [band, setBand] = useState<TitleRowBand | null>(null);
+  // Read at mount and at every resize, nearly always the same answer: that is no call, because React
+  // would keep it in the panel's queue and run the whole panel once more for it (useSetOnChange.ts).
+  const [tight, setTight] = useSetOnChange(false);
+  const [band, , setBand] = useHeldState<TitleRowBand | null>(null, sameBandKept);
   // Before paint at mount, so a narrow column never shows the words for one frame.
   useLayoutEffect(() => {
     if (!el) return;
     const read = () => {
       const w = el.getBoundingClientRect().width;
       setTight(w > 0 && w < TITLE_ROW_TIGHT_PX);
-      const next = readTitleRowBand(el);
-      setBand((prev) => (prev?.band === next?.band && prev?.line === next?.line ? prev : next));
+      setBand(readTitleRowBand(el));
     };
     read();
     if (typeof ResizeObserver === 'undefined') return;

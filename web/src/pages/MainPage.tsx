@@ -70,6 +70,7 @@ import { adoptAgentSearchSession } from '@/api/agentSearch';
 import { fetchTask, recordSuggestFeedback, updateTask, SUGGEST_RULES_VERSION } from '@/api/tasks';
 import { resolveOrgContact } from '@/api/org';
 import { isBuiltinTier } from '@/api/focus';
+import { useHeldState } from '@/hooks/held-state';
 import { keepEqual } from '@/utils/keep-equal';
 import { fetchConfig, fetchSelfRepair, invalidateSelfRepair, type SelfRepairInfo } from '@/api/config';
 import { ContextInspectorPanel } from '@/components/context/ContextInspectorPanel';
@@ -503,11 +504,12 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // Configured task defaults (platform/project) for quick-add capture. Fetched once;
   // refreshed on config:changed. Quick-add ("Add to Focus") routes to these instead of
   // inheriting the active tab's (possibly provider-claimed) project/source.
-  const [taskDefaults, setTaskDefaults] = useState<{ platform?: string; project?: string }>({});
-  // An answer equal to the held one keeps it: every config change re-reads it, and a new
-  // object drew the whole page again (2026-11-25, task 9bceb9f2).
+  // An answer equal to the held one keeps it and is no call at all: every config change re-reads
+  // it, a new object drew the whole page again, and React keeps a call that changes nothing in
+  // the page's queue (web/src/hooks/held-state.ts).
+  const [taskDefaults, , setTaskDefaults] = useHeldState<{ platform?: string; project?: string }>({}, keepEqual);
   const takeTaskDefaults = useLeanCallback((c: Awaited<ReturnType<typeof fetchConfig>>) => {
-    setTaskDefaults((prev) => keepEqual(prev, { platform: c.defaults?.platform, project: c.defaults?.project }));
+    setTaskDefaults({ platform: c.defaults?.platform, project: c.defaults?.project });
   }, []);
   useEffect(() => {
     let alive = true;

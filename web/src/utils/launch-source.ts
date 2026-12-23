@@ -15,6 +15,7 @@ import { useEffect, useState } from 'react';
 import { DEFAULT_SESSION_MODE, SESSION_MODE_LABELS, type SessionEffort, type SessionEngine, type SessionMode } from '@open-walnut/core';
 import { currentDefaultEffort, currentDefaultModel } from '@/components/settings/sections/claude-launch-defaults-select';
 import { fetchConfig } from '@/api/config';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useEvent } from '@/hooks/useWebSocket';
 import type { ProjectLaunchDefaults } from '@/hooks/useProjectRegistry';
 import { DEFAULT_ENGINE, engineEntry, hostEngineLockReason, isRemoteHost, normalizeEngine, resolveEngine, type EngineCatalog, type HostEngineAvailability, type LaunchEngine } from './engines';
@@ -228,7 +229,8 @@ export function launchSourceRows(
 
 /** config.defaults.engine, live: the "Global" value the settings and the draft name. */
 export function useGlobalDefaultEngine(): SessionEngine {
-  const [engine, setEngine] = useState<SessionEngine>('claude');
+  // Every config change reads it again, nearly always the same: that answer is no call (useSetOnChange.ts).
+  const [engine, setEngine] = useSetOnChange<SessionEngine>('claude');
   const [gen, setGen] = useState(0);
   useEvent('config:changed', () => setGen((g) => g + 1));
   useEffect(() => {
