@@ -37,6 +37,9 @@
  * of it, loads the model again in about 1.5 s, where a new process takes 10 to 20 s. A
  * process nobody used for EXIT_AFTER_S leaves.
  *
+ * A change of the model, the reference or anything that shapes the sound ships with its audio
+ * measured again: scripts/voice/README.md (tests/core/tts/voice-measured-guard.test.ts).
+ *
  * Bounded: a piece gets as many codec steps as its words can need (`max_steps`), so
  * one that never ends is cut after seconds, not after 11 minutes of audio and 17 GB
  * (2026-12-22); the cache MLX keeps is capped and given back after each piece, and a

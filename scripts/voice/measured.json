@@ -1,0 +1,63 @@
+{
+  "sound": {
+    "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+    "voice": "Uncle_Fu",
+    "mlxAudio": "0.6.7",
+    "languages": "zh,zh,en",
+    "script": "c50d0c37abe783fc"
+  },
+  "report": {
+    "at": "2026-12-23T04:19Z",
+    "through": "daemon",
+    "model": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit",
+    "rev": "0dcc1e06bcb8",
+    "mlxAudio": "0.6.7",
+    "load": 151,
+    "cached": 0,
+    "breathsPerMinute": 1.7,
+    "groups": {
+      "zh": {
+        "pieces": 8,
+        "engines": [
+          "qwen"
+        ],
+        "measured": 8,
+        "pitchHz": 95,
+        "pitchJumpSemitones": 2,
+        "paceSyllablesPerSecond": 5.6,
+        "paceSpreadPercent": 23,
+        "loudnessRangeDb": 4.7,
+        "longestPauseSeconds": 0.66,
+        "firstSoundSeconds": 0.2
+      },
+      "mixed": {
+        "pieces": 6,
+        "engines": [
+          "qwen"
+        ],
+        "measured": 6,
+        "pitchHz": 90,
+        "pitchJumpSemitones": 2.4,
+        "paceSyllablesPerSecond": 5.4,
+        "paceSpreadPercent": 17,
+        "loudnessRangeDb": 2,
+        "longestPauseSeconds": 0.67,
+        "firstSoundSeconds": 0.2
+      },
+      "en": {
+        "pieces": 6,
+        "engines": [
+          "qwen"
+        ],
+        "measured": 6,
+        "pitchHz": 99,
+        "pitchJumpSemitones": 1.3,
+        "paceSyllablesPerSecond": 4.8,
+        "paceSpreadPercent": 16,
+        "loudnessRangeDb": 2.8,
+        "longestPauseSeconds": 0.74,
+        "firstSoundSeconds": 0.21
+      }
+    }
+  }
+}
