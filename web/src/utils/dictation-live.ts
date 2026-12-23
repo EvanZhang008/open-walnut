@@ -22,3 +22,32 @@ export function holdLiveTake(): () => void {
 export function liveTakeCount(): number {
   return live.size;
 }
+
+/**
+ * Where a dictation is running now: recording, or its words still arriving. Each mic key says so
+ * while it is busy (MicButton.tsx), by its own place on the page, so a list can tell that he is
+ * writing into one of its fields with his voice (components/org/shows-new-at-top.ts: dictating
+ * counts as typing). Never read from the focus: it can leave the field while he speaks.
+ */
+const places = new Set<() => Element | null>();
+const listeners = new Set<() => void>();
+const tell = () => { for (const fn of [...listeners]) fn(); };
+
+/** A dictation runs at the mic key `at` gives; call the returned function once it ended. */
+export function holdDictationAt(at: () => Element | null): () => void {
+  places.add(at);
+  tell();
+  return () => { if (places.delete(at)) tell(); };
+}
+
+/** A dictation is running whose mic key is inside `root` (a list: the field it writes into is one of its fields). */
+export function dictatingIn(root: Pick<Element, 'contains'>): boolean {
+  for (const at of places) { const el = at(); if (el && root.contains(el)) return true; }
+  return false;
+}
+
+/** Told when a dictation starts or ends anywhere on the page. */
+export function onDictationChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}

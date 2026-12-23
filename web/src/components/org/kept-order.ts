@@ -18,6 +18,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { scrollBoxOf } from '@/utils/open-at-newest';
+import { onDictationChange } from '@/utils/dictation-live';
 import { showsNewAtTopIn } from './shows-new-at-top';
 
 /**
@@ -90,12 +91,15 @@ export function useKeptOrder<L extends Readonly<Record<string, readonly T[]>>, T
     const returned = () => { if (document.visibilityState === 'visible' && stale.current) { back.current = true; setTurn((n) => n + 1); } };
     box?.addEventListener('scroll', ask, { passive: true });
     root.addEventListener('focusout', ask);
+    // A dictation that ended is typing that stopped.
+    const offDictation = onDictationChange(ask);
     document.addEventListener('visibilitychange', returned);
     window.addEventListener('focus', returned);
     return () => {
       cancelAnimationFrame(frame);
       box?.removeEventListener('scroll', ask);
       root.removeEventListener('focusout', ask);
+      offDictation();
       document.removeEventListener('visibilitychange', returned);
       window.removeEventListener('focus', returned);
     };
