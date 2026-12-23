@@ -21,12 +21,12 @@ const TAG = /<(?:button|a|div|li)\b(?:[^<>]|=>|\{[^{}]*\})*?>/gs
 
 /**
  * A family key with role=menuitem that is NOT a row of its menu: an inline link key (btn-link
- * btn-link-inline) standing beside a row, reached by the menu's arrow keys. A row's fill under a link
- * reads as a second row, so it keeps the link's look and is found by its focus ring, which its sheet
- * must draw. `class: where its ring is, and why it is no row`.
+ * btn-link-inline) or the family's icon key (btn-icon) standing beside a row, reached by the menu's
+ * arrow keys. A row's fill under it reads as a second row, so it keeps its own look and is found by
+ * its focus ring, which its sheet must draw. `class: where its ring is, and why it is no row`.
  */
 const LINK_STOPS: Record<string, { sheet: string; why: string }> = {
-  'org-organize-prompt-key': { sheet: 'styles/thread-organize.css', why: 'View prompt at the end of an Organize row opens a dialog: a link beside the row\'s action, not a row' },
+  'org-organize-prompt-key': { sheet: 'styles/thread-organize.css', why: 'View prompt at the end of an Organize row opens a dialog: the family\'s icon key beside the row\'s action, not a row' },
 }
 
 describe('menu rows drawn by the button family', () => {
@@ -44,7 +44,7 @@ describe('menu rows drawn by the button family', () => {
         if (!names.includes('btn')) continue
         // A link key that is a stop of a menu and no row of it: registered below with its reason and its ring.
         const stop = names.find((n) => n in LINK_STOPS)
-        if (stop && names.includes('btn-link') && names.includes('btn-link-inline')) { links.add(stop); continue }
+        if (stop && ((names.includes('btn-link') && names.includes('btn-link-inline')) || names.includes('btn-icon'))) { links.add(stop); continue }
         seen += 1
         if (!names.includes('btn-block') || !names.includes('btn-ghost')) {
           bad.push(`${file.slice(ROOT.length + 1)}:${src.slice(0, m.index).split('\n').length}`)

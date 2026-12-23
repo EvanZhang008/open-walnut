@@ -174,9 +174,9 @@ export function ThreadOrganizeMenu({ node, keyRef, busy, knows, onRun, onRunAll,
             return (
               <div key={r.id} className="org-organize-row" role="presentation" data-organize-row={r.id} data-nothing={r.nothing ? 'true' : undefined} data-uncounted={r.uncounted ? 'true' : undefined} data-testid="thread-organize-row">
                 <Act name={r.name} line={r.line} count={r.count} off={r.nothing || busy} testId="thread-organize-run" action={r.id} onPress={() => onRun(r.id, data)} />
-                {/* It opens a dialog: the inline link key, a stop of the menu beside the row and no row of it, so it has the focus ring, not a row's fill (tests/web/menu-row-focus-fill-guard.test.ts LINK_STOPS). Drawn as a quiet icon at the row's end; its words are read, not drawn. */}
+                {/* It opens a dialog: the family's icon key, a stop of the menu beside the row and no row of it, so it has the focus ring, not a row's fill (tests/web/menu-row-focus-fill-guard.test.ts LINK_STOPS). Drawn as a quiet icon at the row's end; its words are read, not drawn. */}
                 <span className="org-organize-prompt-cell" role="presentation">
-                  <button type="button" role="menuitem" className="btn btn-link btn-link-inline org-organize-prompt-key" aria-label={r.promptLabel} title={VIEW_PROMPT_WORDS} data-testid="thread-organize-view-prompt" data-action={r.id} onClick={() => onPrompt(action)}>{ICON_FILE}<span className="org-organize-prompt-words">{VIEW_PROMPT_WORDS}</span></button>
+                  <button type="button" role="menuitem" className="btn btn-icon btn-sm org-organize-prompt-key" aria-label={r.promptLabel} title={VIEW_PROMPT_WORDS} data-testid="thread-organize-view-prompt" data-action={r.id} onClick={() => onPrompt(action)}>{ICON_FILE}<span className="org-organize-prompt-words">{VIEW_PROMPT_WORDS}</span></button>
                 </span>
               </div>
             );

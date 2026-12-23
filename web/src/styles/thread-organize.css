@@ -55,12 +55,11 @@
 .org-organize-act[aria-disabled='true'] { color: var(--btn-off-text); cursor: default; }
 .org-organize-act[aria-disabled='true'] :is(.org-organize-act-line, .org-organize-act-count) { color: var(--btn-off-text); }
 .org-organize-act[aria-disabled='true'] .org-organize-act-name { font-weight: 400; }
-/* "View prompt" opens a dialog: a quiet icon standing on the row's end, clear of the menu's edge, grey
+/* "View prompt" opens a dialog: the family's icon key (buttons.css .btn-icon.btn-sm, no look of its
+   own here) standing on the row's end, clear of the menu's edge, grey
    until the pointer is on it. A stop of the menu's keys, not one of its rows: where the keyboard is it
    shows the focus ring (above), never a row's fill. */
 .org-organize-prompt-cell { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; }
-.org-organize-prompt-key.btn-link.btn-link-inline { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; border-radius: var(--radius-sm); color: var(--fg-secondary); text-decoration: none; }
-.org-organize-prompt-key.btn-link.btn-link-inline:hover:not(:disabled):not([aria-disabled='true']) { color: var(--fg); text-decoration: none; }
 /* A phone's key is a finger wide (buttons.css): the row keeps that much room for it. */
 .org-organize-menu.is-phone-layer .org-organize-act { padding-right: 56px; }
 
