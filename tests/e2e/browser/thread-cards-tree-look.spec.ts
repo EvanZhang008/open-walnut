@@ -173,6 +173,8 @@ for (const theme of ['light', 'dark'] as const) {
 
 test('in the Tree a named parent\'s name and the task a row names are quiet words, never keys', async ({ page }) => {
   await openLook(page, look!, { width: 1280, height: 900, theme: 'light' })
+  // The pane at its widest: a row too narrow for a title beside the task it names draws the title alone (org-requests.css).
+  await page.locator(`${RAIL} [data-testid="org-rail-fullscreen"]`).click()
   await treeKey(page).click()
   await expect(tree(page)).toBeVisible({ timeout: 20_000 })
   await openTreeGroups(page)

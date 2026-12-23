@@ -194,10 +194,10 @@ describe('a row\'s task label stands among its words, where the title has the ro
     expect(rule).toMatch(/max-width: min\(50%/)
     const floor = Number(/min-width: (\d+)px/.exec(rule)?.[1])
     expect(floor).toBeGreaterThan(0)
-    // Not drawn where the words' room holds no title as wide as the label's floor beside it.
-    const gone = /@container row-words \(max-width: (\d+)px\) \{\s*\.org-thread-folded-words > \.org-thread-folded-from \{ display: none; \}/.exec(css)
-    expect(Number(gone?.[1]), 'the words\' room under which the label is not drawn').toBeGreaterThanOrEqual(2 * floor)
-    expect(css).toMatch(/\.org-thread-folded-words \{ container: row-words \/ inline-size; \}/)
+    // Not drawn on a row too narrow for a title as wide as the label's floor beside it: read on the row's own container, never on one of the words (their width places their line).
+    const gone = /@container card-line \(max-width: (\d+)px\) \{\s*\.org-thread-folded-words > \.org-thread-folded-from \{ display: none; \}/.exec(css)
+    expect(Number(gone?.[1]), 'the row\'s width under which the label is not drawn').toBeGreaterThanOrEqual(2 * floor + 190)
+    expect(css).not.toMatch(/\.org-thread-folded-words \{[^}]*container/)
   })
 })
 

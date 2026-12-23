@@ -13,10 +13,11 @@
 /* The task a row names (its card's own words in the List), among the row's words, after its line. The title has the
    room first: where the two do not fit, the label gives way before the title loses a letter (its shrink against the
    title's), down to its floor, never wider than half the words' room, so a cut title is never the shorter of the two;
-   where the words' room holds no title beside that floor it is not drawn (the card in the List, one press away, says
-   it whole). 2026-12-23, a phone: the label took the room and the titles read "Pear tr...", "Order t...". */
-.org-thread-folded-words { container: row-words / inline-size; }
+   on a row too narrow to hold a title beside that floor (its state mark and Show take about 190 px of it) the label is
+   not drawn: the card in the List, one press away, says it whole. 2026-12-23, a phone: the label took the room and the
+   titles read "Pear tr...", "Order t...". The row is the container (thread-keys-below.css card-line): the words keep
+   their own width, which their line's place reads. */
 .org-thread-folded-words > .org-thread-folded-from { flex: 0 9999 auto; min-width: 84px; max-width: min(50%, 11em); box-sizing: border-box; margin-left: auto; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-xs); color: var(--fg-muted); }
-@container row-words (max-width: 179px) {
+@container card-line (max-width: 370px) {
   .org-thread-folded-words > .org-thread-folded-from { display: none; }
 }
