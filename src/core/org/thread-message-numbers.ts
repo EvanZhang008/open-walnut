@@ -383,8 +383,8 @@ function boxTarget(w: Work, m: Msg): ItemRef | null {
   const box = w.msgs[i]!;
   const req = box.req ?? box.reactsTo?.req;
   const node = box.req !== undefined ? box.reqNode : box.reactsTo?.reqNode;
-  const head = req === undefined ? -1 : w.msgs.findIndex((x, k) => x.req === req && x.reqNode === node && !!w.reps[k]?.length);
-  const replies = head >= 0 ? w.reps[head] : undefined;
+  // The request's replies, under any message of its number.
+  const replies = req === undefined ? undefined : w.msgs.flatMap((x, k) => (x.req === req && x.reqNode === node ? w.reps[k] ?? [] : []));
   const n = named(replies);
   const r = n === 'opener' ? null : n ?? said(replies);
   return ref(r?.id ?? box.id);

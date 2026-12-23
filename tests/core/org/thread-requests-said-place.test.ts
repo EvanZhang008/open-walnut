@@ -9,6 +9,7 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
+import { clipTo } from '../../../src/core/org/thread-answer-max.js'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { withRequests, type NumberMarks } from '../../../src/core/org/thread-requests-write.js'
@@ -131,7 +132,7 @@ describe('replaces (C6)', () => {
     const whole = `Correction: plant them 15 cm deep, not 10. ${'Clay keeps the bulbs cool and wet, so dig the bed over and mix in grit first. '.repeat(30)}`
     expect(whole.length).toBeGreaterThan(2000)
     const line = [said('answer', { replaces: { req: 1 } })]
-    let f = write(answered(), summary(whole.slice(0, 2000), 24 * 60), 24 * 60, line)
+    let f = write(answered(), summary(clipTo(whole, 2000), 24 * 60), 24 * 60, line)
     expect(shape(f)[0]!.replies).toEqual(['A1 working', 'A2 answer', 'A3 answer replaces A2'])
     const second = run(f, part('tm-f00013', whole, 24 * 60), 24 * 60, line)
     expect(second.refused).toEqual([])

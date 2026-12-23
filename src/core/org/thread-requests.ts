@@ -89,6 +89,12 @@ export interface ThreadReply extends ReplyItemFields {
    * sameWrite). Absent when no turn was known. An older build keeps the field unread.
    */
   write?: string;
+  /**
+   * Stored by place: under the message of his it answers. It answers that one and those of its number
+   * before it. Absent (a reply stored before 2026-12-23, all under the first message): every message of
+   * the number.
+   */
+  placed?: true;
 }
 
 /** Added to ThreadMessage and ThreadOpener (a message's number and the rest: thread-message-numbers.ts). */
@@ -219,6 +225,7 @@ function validReply(r: unknown): ThreadReply | null {
   if (x.options !== undefined && !(Array.isArray(x.options) && x.options.every(isStr))) { const { options: _bad, ...rest } = out; out = rest; }
   if (x.keptOpen !== undefined && !isTime(x.keptOpen)) { const { keptOpen: _bad, ...rest } = out; out = rest; }
   if (x.replaces !== undefined && (!isStr(x.replaces) || x.replaces === x.name)) { const { replaces: _bad, ...rest } = out; out = rest; }
+  if (x.placed !== undefined && x.placed !== true) { const { placed: _bad, ...rest } = out; out = rest; }
   if (x.write !== undefined && !isStr(x.write)) { const { write: _bad, ...rest } = out; out = rest; }
   if (x.said !== undefined && x.said !== true) { const { said: _bad, ...rest } = out; out = rest; }
   return out;

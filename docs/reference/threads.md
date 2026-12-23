@@ -275,9 +275,17 @@ yet. "Every experiment on" turns it on.
   starts one; an answer filed on a message, the node's summary and a decision put to him become one
   reply under one request. A different text is a reply of its own, so no words are overwritten (a
   two-minute window joined them until 2026-12-23 and the first text was lost). One reply stays one: the
-  same words, a text holding the other whole, and two doors of one write (`sameWrite`: the same chat
+  same words; within one message of his and one session, a text that stands in a fuller one as whole
+  sentences (`standsIn`, `thread-text-stands.ts`), the fuller text kept; an unread reply that a write
+  naming no message goes on from (it grows where it stands); and two doors of one write (`sameWrite`: the same chat
   message or op call, kept as `write` on the reply), then the longer text followed by the other's own
-  paragraphs. A decision asked again while unanswered is that same reply. One answer filed on
+  paragraphs. A decision asked again while unanswered is that same reply. Several messages of his can
+  share a number: a reply is stored under the one it answers, and one that names none under the last the
+  node had read (never the first of the number; every reply went there until 2026-12-23). Its names stay
+  unique in the number, and `placed` on it says so: it answers its message and those of the number before
+  it, so a later one still says he waits; across his messages only a name joins or
+  moves replies, never words, and a reply he acted on never grows (the fuller text is a new one). A reply stored before has no mark and answers every message of
+  the number, as it did. One answer filed on
   several requests is one reply under the newest, `for: [older numbers]`. His acts mark replies
   `acted`: a box reply (`re`), a choice, a reaction, and the Acknowledge or close the store's
   `patchThread` names (only where the write changed what a press changes). Only a choice or a close

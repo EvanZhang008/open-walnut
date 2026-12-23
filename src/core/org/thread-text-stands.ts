@@ -1,0 +1,52 @@
+/**
+ * Whether one text stands in another, word for word, as whole sentences: what tells a part of a message
+ * from the fuller message (thread-requests-replies.ts, THE ONE RULE). "No" does not stand in "Nothing
+ * changed" nor in "No frost yet"; it does in "No. The bed is dry." Pure, with no imports but the cut.
+ */
+import { isCutShortOf } from './thread-answer-max.js';
+
+/** A text the store cut short is known by its first words, at least this many characters of them. */
+const CUT_MIN = 40;
+
+/** A text with each run of spaces and line breaks one space. */
+export const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** `words` are `text`, or the whole that `text` is the store's own cut of. */
+export const says = (words: string, text: string): boolean => norm(words) === norm(text) || isCutShortOf(text, words, CUT_MIN);
+
+// A sentence ends at a Western mark before a space, or at a Chinese one (it takes no space); a closing quote, bracket or emphasis goes with it.
+const CLOSE = '["\'\\u201d\\u2019)\\]*_\\u300d\\u300f\\uff09]*';
+const WEST = '[.!?\\u2026]+';
+const EAST = '[\\u3002\\uff01\\uff1f]+';
+/** The text before a sentence that starts here. */
+const ENDED_BEFORE = new RegExp(`(?:${WEST}${CLOSE}\\s|${EAST}${CLOSE}\\s?)$`);
+/** A sentence's own last characters. */
+const ENDS_WEST = new RegExp(`${WEST}${CLOSE}$`);
+const ENDS_EAST = new RegExp(`${EAST}${CLOSE}$`);
+/** The mark that ends the sentence right after these words (a part given without it). */
+const END_NEXT = new RegExp(`^(?:${WEST}${CLOSE}(?:\\s|$)|${EAST})`);
+/** All that stands on a line before its words: a bullet, a number, a tick box. */
+const BULLET = /^(?:[-*+\u2022]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s+)?$/;
+/** Characters enough for any mark and what closes it. */
+const NEAR = 12;
+
+/** `part` stands in `whole`: the same words, starting at a line, a bullet or a sentence, and stopping where one ends. */
+export function standsIn(part: string, whole: string): boolean {
+  if (says(whole, part)) return true;
+  const p = norm(part);
+  if (!p) return false;
+  const lines = whole.split(/\s*\n\s*/).map(norm).filter(Boolean);
+  const text = lines.join(' ');
+  const starts: number[] = [];
+  let n = 0;
+  for (const l of lines) { starts.push(n); n += l.length + 1; }
+  const lineAt = new Set(starts);
+  for (let at = text.indexOf(p); at >= 0; at = text.indexOf(p, at + 1)) {
+    const end = at + p.length;
+    const line = starts.filter((s) => s <= at).pop() ?? 0;
+    const starting = lineAt.has(at) || BULLET.test(text.slice(line, at)) || ENDED_BEFORE.test(text.slice(Math.max(0, at - NEAR), at));
+    const ending = end === text.length || lineAt.has(end + 1) || ENDS_EAST.test(p) || (ENDS_WEST.test(p) && text[end] === ' ') || END_NEXT.test(text.slice(end, end + NEAR));
+    if (starting && ending) return true;
+  }
+  return false;
+}

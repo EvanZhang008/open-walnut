@@ -268,4 +268,27 @@ describe('a Follow up from one box of a card', () => {
     expect(entries(t)).toEqual([cake.q1, cake.q2])
     expect(t.messages.slice(0, 2).map((m) => m.readAt ?? null)).toEqual([null, null])
   }, 120_000)
+
+  it('threads_requests: two messages sharing a number each hold their own answer, and two updates a moment apart are both kept', async () => {
+    await switches(true)
+    const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ experimental: { threads_requests: true, reply_turn_threads: true } }) })
+    expect(put.status).toBe(200)
+    await new Promise((r) => setTimeout(r, 1500))
+    type Kept = { req?: number; replies?: Array<{ name: string; text: string }> }
+    const tart = await twoBoxes('How long should the tart rest?', 'And how hot should its oven be?')
+    const kept = async () => (await listed(tart.id)).messages as Kept[]
+    let [a, b] = await kept()
+    expect(b!.req).toBe(a!.req)
+    expect(a!.replies!.map((r) => r.text)).toEqual([PROOF])
+    expect(b!.replies!.map((r) => r.text)).toEqual([OVEN])
+    const updates = ['The tart rests on the rack; the cream goes on once it is cold.', 'The cherries came in; I pit them while the base cools.']
+    for (const reply of updates) {
+      const res = await fetch(`${base}/api/v1/tasks/${leadId}/threads/${tart.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID }, body: JSON.stringify({ state: 'answered', reply }) })
+      expect(res.status, await res.clone().text()).toBe(200)
+    }
+    ;[a, b] = await kept()
+    expect(a!.replies!.map((r) => r.text)).toEqual([PROOF])
+    expect(b!.replies!.map((r) => r.text)).toHaveLength(3)
+    expect(b!.replies!.slice(1).map((r) => r.text.split('\n')[0])).toEqual(updates)
+  }, 120_000)
 })

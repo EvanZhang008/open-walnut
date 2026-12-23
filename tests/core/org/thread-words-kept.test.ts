@@ -8,8 +8,10 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { TurnWrite } from '../../../src/core/org/turn-write-mark.js'
-import { requestsOf } from '../../../src/core/org/thread-requests.js'
+import { clipTo } from '../../../src/core/org/thread-answer-max.js'
+import { requestCounts, requestsOf } from '../../../src/core/org/thread-requests.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
 
 const NODE = 'node-garden'
 const T = 'th-abababab0001'
@@ -58,6 +60,51 @@ describe('a different text is its own reply', () => {
   })
 })
 
+describe('a part and the fuller text, on one message of his in one session', () => {
+  const PUMP = 'The pump in the shed leaks and needs a new seal before the winter comes.'
+  it.each([
+    ['a paragraph of it', PUMP, `Both are done.\n\n${PUMP}\n\n${SECOND}`],
+    ['its second sentence', PUMP, `Done. ${PUMP}`],
+    ['a middle sentence', 'Pump done.', 'All well. Pump done. More later.'],
+    ['a bullet', PUMP, `Both looked at:\n- ${PUMP}\n- ${SECOND}`],
+    ['a sentence after a Chinese one', '\u6cf5\u4fee\u597d\u4e86\u3002', '\u90fd\u770b\u4e86\u3002\u6cf5\u4fee\u597d\u4e86\u3002\u660e\u5929\u518d\u6765\u3002'],
+  ])('%s is one reply, the fuller text once, in either order', (_name, part, whole) => {
+    const partFirst = write(write(asked(), summary(part, 5, 'answered'), 5, { op: 'thread_update', call: 'op-1' }), answer('tm-a00001', whole, 6, { msgId: 'msg-1' }), 6)
+    const wholeFirst = write(write(asked(), answer('tm-a00001', whole, 5, { msgId: 'msg-1' }), 5), summary(part, 6, 'answered'), 6, { op: 'thread_update', call: 'op-1' })
+    const oneRow = write(write(asked(), summary(part, 5, 'answered'), 5, { row: 'msg-1' }), answer('tm-a00001', whole, 5.1, { msgId: 'msg-1' }), 5.1)
+    for (const f of [partFirst, wholeFirst, oneRow]) expect(said(f)).toEqual([['A1', whole]])
+  })
+
+  it.each([['No', 'Nothing changed in the shed since Monday.'], ['No', 'No frost is due before Friday.'], ['12', 'It is 12.5 degrees in the greenhouse.'], ['Bed 3', 'Bed 3 and bed 4 are dug.']])('"%s" does not stand in "%s": two replies', (part, whole) => {
+    const f = write(write(asked(), summary(whole, 5, 'answered'), 5), summary(part, 6, 'answered'), 6)
+    expect(said(f)).toEqual([['A1', whole], ['A2', part]])
+  })
+
+  it('a reply he acted on never grows: the fuller text is a new one, unread', () => {
+    const whole = Array.from({ length: 500 }, (_, i) => `row${i}`).join(' ')
+    for (const [first, then] of [[PUMP, `${PUMP} The seal costs 4 dollars.`], [clipTo(whole, 2000), whole]] as const) {
+      let f = write(asked(), summary(first, 5, 'answered'), 5)
+      f = withRequests(f, { ...f, threads: [{ ...get(f), updatedAt: at(6) }] }, { node: NODE, marks: { req: 9, thread: 9 }, at: at(6), acts: { thread: T, seen: [], replies: [{ req: 9, name: 'A1' }] } }).file
+      f = write(f, answer('tm-a00001', then, 7), 7)
+      expect(requestsOf(get(f))[0]!.replies.map((r) => [r.text, !!r.acted])).toEqual([[first, true], [then, false]])
+    }
+  })
+})
+
+describe('an old answer a longer reply holds, from before answers were marked', () => {
+  it('stays where it is: a thread he finished shows nothing new at its next write', () => {
+    const f = write(asked(), summary('x', 5), 5)
+    const reply = { name: 'A1', id: 'rp-00000001', at: at(6), filedAt: at(6), kind: 'answer', from: 'summary', text: `${FIRST} ${SECOND}`, acted: { at: at(9), how: 'ack' } }
+    const old = { ...get(f), state: 'answered', reply: `${FIRST} ${SECOND}`, replyAt: at(6), messages: get(f).messages.map((m) => ({ ...m, answerFiled: undefined, answer: { text: SECOND, at: at(5) }, replies: [reply] })) } as unknown as OrgThread
+    const before = { ...f, threads: [old] }
+    const after = write(before, (t) => ({ ...t, title: 'Bed three' }), 60)
+    expect(said(after)).toEqual([['A1', `${FIRST} ${SECOND}`]])
+    expect(requestCounts(get(after))).toEqual(requestCounts(old))
+    expect(status5Of(get(after), T0)).toEqual(status5Of(old, T0))
+    expect(get(after).messages[0]!.answer!.text).toBe(SECOND)
+  })
+})
+
 describe('one reply stays one', () => {
   it('a text that grew is the same reply, however short it was', () => {
     let f = write(asked(), summary('Bed 3 is dug.', 5), 5)
@@ -65,10 +112,11 @@ describe('one reply stays one', () => {
     expect(said(f)).toEqual([['A1', 'Bed 3 is dug. The bulbs go in tomorrow.']])
   })
 
-  it('a shorter text the last reply holds whole adds nothing', () => {
-    let f = write(asked(), summary(`${FIRST}\n\n${SECOND}`, 5), 5)
-    f = write(f, summary(FIRST, 6), 6)
-    expect(said(f)).toEqual([['A1', `${FIRST}\n\n${SECOND}`]])
+  it('the store\'s own cut of a text is that text', () => {
+    const whole = Array.from({ length: 500 }, (_, i) => `row${i}`).join(' ')
+    let f = write(asked(), summary(clipTo(whole, 2000), 5, 'answered'), 5)
+    f = write(f, answer('tm-a00001', whole, 6), 6)
+    expect(said(f)).toEqual([['A1', whole]])
   })
 
   it.each([['chat message', { row: 'msg-1' }], ['op call', { op: 'thread_update', call: 'op-1' }]])('two doors of one %s in other words: the longer, then the other\'s own paragraphs', (_name, turn) => {

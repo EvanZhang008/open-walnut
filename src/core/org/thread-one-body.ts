@@ -22,7 +22,7 @@ import { clipTo, THREAD_REPLY_MAX } from './thread-answer-max.js';
 const says = (words: string, part: string): boolean => ` ${flat(words)} `.includes(` ${flat(part)} `);
 
 /** `text`'s paragraphs that none of `said` holds. */
-export const unsaid = (text: string, said: readonly string[]): string => text.split(/\n[^\S\n]*\n/).filter((p) => p.trim() && !said.some((s) => says(s, p))).join('\n\n').trim();
+const unsaid = (text: string, said: readonly string[]): string => text.split(/\n[^\S\n]*\n/).filter((p) => p.trim() && !said.some((s) => says(s, p))).join('\n\n').trim();
 
 /** The two are one message of the node: the same words, written at one time. Pure. */
 export const oneMessage = (a: { text: string; at: string }, b: { text: string; at: string }): boolean =>

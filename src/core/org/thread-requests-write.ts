@@ -528,7 +528,7 @@ function actOnAsk(e: Edit, askId: string | undefined, at: string): void {
   }
   if (done) return;
   // A decision stored with no id: the newest one he has not answered.
-  const key = e.latest();
+  const key = e.latestRead();
   const head = key ? e.head(key) : null;
   const replies = head?.replies() ?? [];
   let hit = -1;
