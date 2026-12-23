@@ -87,8 +87,11 @@
    until the pointer is on it. A stop of the menu's keys, not one of its rows: where the keyboard is it
    shows the focus ring (above), never a row's fill. */
 .org-organize-prompt-cell { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; }
-/* A phone's key is a finger wide (buttons.css): the row keeps that much room for it. */
+/* A phone's key is a finger wide (buttons.css): the row keeps that much room for it, and the key
+   stands 10 px in from the row's end, so its finger, 10 px wider than the key at each side, ends
+   inside the row (at 8 px it ran 2 px past it, and the row could be scrolled sideways by that). */
 .org-organize-menu.is-phone-layer .org-organize-act { padding-right: 56px; }
+.org-organize-menu.is-phone-layer .org-organize-prompt-cell { right: 10px; }
 
 /* The confirm of "Run all four…": the steps with what each will touch, then what cannot be taken back. */
 .org-organize-confirm { display: flex; flex-direction: column; gap: 8px; white-space: normal; }

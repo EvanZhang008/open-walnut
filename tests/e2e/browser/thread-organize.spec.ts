@@ -1225,10 +1225,19 @@ test('390 px wide and dark, the list scrolled: the menu stays in view; stills of
   const menu = await openMenu(page)
   const fit = await inWindow(page, menu)
   expect(fit.ok, `the menu is inside the window: ${fit.box}`).toBe(true)
-  // Nothing in it runs out sideways, and the two controls of a row do not overlap.
+  // Nothing in it runs out sideways, and the two controls of a row do not overlap. The row's action
+  // is the whole row (its fill runs to the menu's edge) and "View prompt" is a key standing on the
+  // row's end, in the room the action keeps clear for it (thread-organize.css): so what must not
+  // overlap is the action's own words (its box inside its padding) and the key's finger (44 px wide
+  // about its middle on a phone), and a press on each lands on that one.
   const rows = await menu.locator('[data-testid="thread-organize-row"]').evaluateAll((all) => all.map((r) => {
-    const [a, b] = Array.from(r.querySelectorAll('[role="menuitem"]')).map((e) => e.getBoundingClientRect())
-    return { apart: !!a && !!b && a.right <= b.left + 0.5, right: b?.right ?? 0, wide: r.scrollWidth - r.clientWidth }
+    const [act, key] = Array.from(r.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    if (!act || !key) return { apart: false, right: 0, wide: r.scrollWidth - r.clientWidth }
+    const a = act.getBoundingClientRect(), b = key.getBoundingClientRect()
+    const finger = b.left + b.width / 2 - Math.max(b.width, 44) / 2
+    const lands = (el: Element, x: number, y: number) => { const on = document.elementFromPoint(x, y); return !!on && (on === el || el.contains(on)) }
+    const words = a.right - parseFloat(getComputedStyle(act).paddingRight)
+    return { apart: words <= finger + 0.5 && lands(key, b.left + b.width / 2, b.top + b.height / 2) && lands(act, a.left + 16, a.top + a.height / 2) && lands(act, words - 2, a.top + a.height / 2), right: b.right, wide: r.scrollWidth - r.clientWidth }
   }))
   expect(rows.length).toBe(ACTIONS.length)
   for (const r of rows) { expect(r.apart).toBe(true); expect(r.right).toBeLessThanOrEqual(390); expect(r.wide).toBeLessThanOrEqual(1) }
@@ -1317,6 +1326,9 @@ test('390 px wide and dark, the list scrolled: the menu stays in view; stills of
   // The Outdated card.
   const card = await openCard(page, T.seeds)
   await expect(card.getByTestId('org-thread-outdated')).toBeVisible()
+  // Its still is of what the window shows: the card's line brought into it (the window is tall here, and the card below it).
+  await card.getByTestId('org-thread-outdated').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await framesDrawn(page, 6)
   await still(page, card, 'outdated-390-dark')
 })
 
