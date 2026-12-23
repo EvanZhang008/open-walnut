@@ -92,3 +92,14 @@ export async function untilSessionSettled(sid: string, opts: SessionSettledOptio
     return row!
   }, { timeout: opts.timeout ?? 20_000, ...(opts.interval !== undefined ? { interval: opts.interval } : {}) })
 }
+
+/**
+ * Write a live status on a session whose CLI leaves after its answer (the mock CLI). The turn's end reads idle
+ * while that CLI is still there; its exit then writes `stopped` over whatever a test wrote meanwhile
+ * (2026-12-23, session-undelivered-e2e: the lead read stopped, and a stopped lead is told nothing). So the exit first.
+ */
+export async function liveOnceCliGone(sid: string, status: 'idle' | 'running'): Promise<void> {
+  await untilSessionSettled(sid, { statuses: ['stopped'], what: 'its CLI gone' })
+  const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
+  await updateSessionRecord(sid, { process_status: status })
+}

@@ -17,7 +17,7 @@
  * the CLI (mock-claude.mjs, and a wrapper that dies while resuming).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { untilSessionSettled } from '../helpers/session-settled.js'
+import { liveOnceCliGone, untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -127,7 +127,7 @@ describe('the host refuses the session (another CLI holds it)', () => {
     const parent = await startOn('Held elsewhere lead')
     // A lead mid-turn hears every edge of its subtasks, a "stopped" one included
     // (an idle one would only be woken for completed and error).
-    await updateSessionRecord(parent.sid, { process_status: 'running' })
+    await liveOnceCliGone(parent.sid, 'running')
     const target = await startOn('Held elsewhere')
     await updateTaskRaw(target.taskId, { parent_task_id: parent.taskId }, { source: 'test' })
     await reaped(target.sid)
@@ -202,7 +202,7 @@ describe('the resumed CLI exits before it reads the message', () => {
   it('keeps the message (parked with the CLI\'s words) and tells the asker it was not delivered', async () => {
     const parent = await startOn('Cannot resume lead')
     // A lead between turns hears its subtasks (a stopped one is never woken).
-    await updateSessionRecord(parent.sid, { process_status: 'idle' })
+    await liveOnceCliGone(parent.sid, 'idle')
     const victim = await startOn('Cannot resume')
     await updateTaskRaw(victim.taskId, { parent_task_id: parent.taskId }, { source: 'test' })
     const wrapper = path.join(WALNUT_HOME, 'die-on-resume.mjs')

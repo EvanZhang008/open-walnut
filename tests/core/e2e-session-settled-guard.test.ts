@@ -303,3 +303,32 @@ describe('e2e session waits use untilSessionSettled', () => {
     expect(KEPT.filter((k) => !seen.has(k)).map((k) => `${k.file}: ${k.line}`), 'stale KEPT entries: remove them').toEqual([])
   })
 })
+
+/**
+ * A live status written by hand on a session the file started: the mock CLI's own exit writes `stopped` over it
+ * at any moment (tests/helpers/session-settled.ts liveOnceCliGone waits for that exit first).
+ */
+export function liveOverRunningCli(source: string): string[] {
+  const text = withoutComments(source)
+  if (!/\bsessionRunner\.startSession\(/.test(text)) return []
+  const made = new Set([...text.matchAll(/\bcreateSessionRecord\(\s*([\w.$]+)/g)].map((m) => m[1]!))
+  return [...text.matchAll(/\bupdateSessionRecord\(\s*([\w.$]+)\s*,\s*\{\s*process_status:\s*'(?:idle|running)'/g)]
+    .filter((m) => !made.has(m[1]!)).map((m) => m[0])
+}
+/** Files whose own CLI outlives the test, so no exit writes over the status. */
+const CLI_STAYS = new Set(['tests/e2e/subtask-notice-delivery.test.ts'])
+
+describe('a live status is written on a started session only once its CLI is gone', () => {
+  it('finds a planted one, not one on a row the file made, nor the helper', () => {
+    const start = 'const sid = (await sessionRunner.startSession({ taskId })).claudeSessionId\n'
+    expect(liveOverRunningCli(`${start}await updateSessionRecord(lead.sid, { process_status: 'idle' })`)).toHaveLength(1)
+    expect(liveOverRunningCli(`${start}await createSessionRecord(leadSid, t, 'G')\nawait updateSessionRecord(leadSid, { process_status: 'idle' })`)).toEqual([])
+    expect(liveOverRunningCli(`${start}await liveOnceCliGone(lead.sid, 'idle')`)).toEqual([])
+  })
+  it('no e2e test writes one over a CLI that still runs', () => {
+    const dir = path.join(process.cwd(), 'tests/e2e')
+    const found = fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && !CLI_STAYS.has(`tests/e2e/${f}`))
+      .flatMap((f) => liveOverRunningCli(fs.readFileSync(path.join(dir, f), 'utf8')).map((site) => `tests/e2e/${f}: ${site}`))
+    expect(found, 'use liveOnceCliGone (tests/helpers/session-settled.ts)').toEqual([])
+  })
+})
