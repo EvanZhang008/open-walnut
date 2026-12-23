@@ -168,6 +168,9 @@ describe('the card with its keys at the bottom', () => {
     if (OUT) pages.push(`<h2>${which}: ${what}</h2>${host.innerHTML}`)
     expect(host.querySelector(`.${KEYS_BELOW_CARD}`), 'the card is drawn the new way').toBeTruthy()
     expect(boxes().length).toBeGreaterThan(0)
+    // One with nothing in it for him is one line, which opens it whole.
+    for (const line of Array.from(host.querySelectorAll<HTMLElement>('[data-testid="org-thread-box-line"]'))) await act(async () => { line.click() })
+    expect(host.querySelector('[data-folded]')).toBeNull()
     for (const box of boxes()) {
       const rows = box.querySelectorAll('.org-thread-entry-meta')
       expect(rows.length, box.outerHTML).toBe(1)

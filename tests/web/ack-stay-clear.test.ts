@@ -171,7 +171,7 @@ describe('the label', () => {
     expect(all.getAttribute('aria-label')!.startsWith(CLEAR_ALL_WORD), 'the name starts with the visible words').toBe(true)
     expect(all.className).toContain('btn')
     expect(all.className).toContain('btn-sm')
-    expect(all.className, 'the same key as Undo').toBe(keys[0]!.className)
+    expect(all.className, 'the same key as Undo').toBe(`${keys[0]!.className} is-clear`)
     all.dispatchEvent(new (all.ownerDocument.defaultView as unknown as typeof globalThis).Event('click', { bubbles: true }))
     expect(run).toHaveBeenCalledTimes(1)
   })

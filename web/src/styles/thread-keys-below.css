@@ -116,15 +116,15 @@
 .org-thread.is-keys-below .org-thread-box [tabindex] { scroll-margin-block: 96px calc(var(--keys-foot) + 56px); }
 
 /* --- a message with nothing for him: one grey line, lines in a row close together (thread-box-line.tsx) */
-.org-thread-box-line { list-style: none; min-width: 0; display: flex; align-items: center; border-radius: var(--radius-md); }
+.thread-folded { list-style: none; min-width: 0; display: flex; align-items: center; border-radius: var(--radius-md); }
 /* Its stay's label is in the line's own row, at its end. Clear all is on the message opened whole; here only its Undo. */
-.org-thread-box-line[data-ack-stay-box] > .thread-ack-stay-label.is-slot.is-end { position: static; transform: none; flex: none; margin: 0 0 0 8px; }
-.org-thread-box-line .thread-ack-stay-key.is-clear { display: none; }
-.org-thread-box-line + .org-thread-box-line { margin-top: -8px; }
-.org-thread-box-line > .org-thread-box-line-key { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; min-height: 32px; padding-inline: 6px 18px; color: var(--fg-muted); font-size: var(--font-size-sm); }
-.org-thread-box-line-key .wn-disclosure-label { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
-.org-thread-box-line-end { flex: none; display: inline-flex; align-items: center; gap: 10px; margin-left: 12px; font-size: var(--font-size-xs); }
-.org-thread-box-line-end .org-conversation-status { margin: 0; }
+.thread-folded[data-ack-stay-box] > .thread-ack-stay-label.is-slot.is-end { position: static; transform: none; flex: none; margin: 0 0 0 8px; }
+.thread-folded .thread-ack-stay-key.is-clear { display: none; }
+.thread-folded + .thread-folded { margin-top: -8px; }
+.thread-folded > .thread-folded-key { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; min-height: 32px; padding-inline: 6px 18px; color: var(--fg-muted); font-size: var(--font-size-sm); }
+.thread-folded-key .wn-disclosure-label { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: start; }
+.thread-folded-end { flex: none; display: inline-flex; align-items: center; gap: 10px; margin-left: 12px; font-size: var(--font-size-xs); }
+.thread-folded-end .org-conversation-status { margin: 0; }
 .org-thread.is-keys-below .org-thread-box > .org-thread-box-less { align-self: flex-start; margin: -6px 0 0 -10px; color: var(--fg-muted); }
 
 /* --- the card's last row: the reply field, then "Acknowledge n replies" at its right, then the card's tools */
@@ -163,7 +163,7 @@
   .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-title > :is(.org-thread-from, .org-thread-id) { display: none; }
   .org-thread.is-keys-below .org-thread-boxes-ground { margin-inline: -8px; padding-inline: 8px; }
   .org-thread.is-keys-below .org-thread-box { padding-inline: 14px; }
-  .org-thread-box-line-when { display: none; }
+  .thread-folded-when { display: none; }
   .org-thread.is-keys-below .org-thread-box > .org-thread-entry-meta { margin-inline: -14px; padding-inline: 14px 8px; gap: 6px; flex-wrap: wrap; }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field { bottom: calc(var(--keys-row, 52px) - var(--list-foot, 0px)); padding-bottom: 4px; padding-inline-end: 0; }
   .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 61; justify-self: stretch; min-height: 44px; padding: 0 0 8px; }

@@ -192,13 +192,9 @@ describe('every drawn box has a Reply', () => {
       const field = document.activeElement as HTMLTextAreaElement
       expect(field.localName, `${at}: a field has the focus`).toBe('textarea')
       expect(box.querySelectorAll('textarea').length, `${at}: never two fields`).toBeLessThanOrEqual(1)
-      // Its own field, or the card's resting one where a send from that files under this box already.
-      if (field !== own(box)) {
-        const under = field.closest<HTMLElement>('.is-card-field')?.dataset.filesUnder
-        if (under) expect(under, at).toBe(box.dataset.kind === 'decision' ? 'decision' : box.dataset.entry)
-        else expect(box.contains(field) && box.dataset.kind === 'decision', `${at}: the decision's own field`).toBe(true)
-        expect(own(box), `${at}: no second field`).toBeNull()
-      }
+      // Its own field, in it: the decision's where its box draws that one already.
+      expect(box.contains(field), `${at}: the field is in its own message`).toBe(true)
+      if (field !== own(box)) expect(box.dataset.kind, `${at}: the decision's own field`).toBe('decision')
     }
   })
 
@@ -234,15 +230,14 @@ describe('a reply from a box while the card waits on his decision', () => {
     }
   })
 
-  it('with the keys at the bottom (threads_keys_below) the decision\'s field is at the card\'s end: its Reply goes there, never a second field', async () => {
+  it('with the keys at the bottom (threads_keys_below) the decision\'s Reply opens a field in its own message, as every other one does', async () => {
     flags.threads_keys_below = true
     for (const which of CARDS) {
       await draw(which, STATUSES.decide)
       const box = boxes().find((b) => b.dataset.kind === 'decision')!
       await press(keysOf(box)[0]!)
-      expect(document.activeElement?.localName, which).toBe('textarea')
-      expect(box.querySelectorAll('textarea'), which).toHaveLength(0)
-      expect(host.querySelectorAll('textarea'), `${which}: the card's one field`).toHaveLength(1)
+      expect(box.querySelectorAll('textarea'), which).toHaveLength(1)
+      expect(document.activeElement, which).toBe(box.querySelector('textarea'))
     }
   })
 

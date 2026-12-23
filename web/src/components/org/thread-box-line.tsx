@@ -26,7 +26,7 @@ import { useStayHeld } from './ConversationStatus';
 /** More words than any line holds: the line cuts them itself. */
 const WORDS = 40;
 
-/** A line's height (thread-keys-below.css .org-thread-box-line-key). */
+/** A line's height (thread-keys-below.css .thread-folded-key). */
 const LINE = 32;
 /** How long the list has to rest before a message above what he reads is folded. */
 const RESTED_MS = 200;
@@ -78,11 +78,11 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, children }: {
   }
   const at = b.asked ?? b.at;
   return (
-    <li className="org-thread-box-line" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-folded="" {...stay.attrs}>
+    <li className="thread-folded" data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-folded="" {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       <i ref={mark} hidden />
-      <DisclosureButton expanded={false} block className="org-thread-box-line-key" data-testid="org-thread-box-line" {...STAY_LIVE} onClick={() => setOpen(true)}
-        trailing={<span className="org-thread-box-line-end">{!stay.on && status}{at && <span className="org-thread-box-line-when">{clock(at, now)}</span>}</span>}>
+      <DisclosureButton expanded={false} block className="thread-folded-key" data-testid="org-thread-box-line" {...STAY_LIVE} onClick={() => setOpen(true)}
+        trailing={<span className="thread-folded-end">{!stay.on && status}{at && <span className="thread-folded-when">{clock(at, now)}</span>}</span>}>
         {firstWords(b.messages[0]?.text ?? b.text ?? '', WORDS)}
       </DisclosureButton>
       {stay.on && stay.label}

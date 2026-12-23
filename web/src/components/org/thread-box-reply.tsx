@@ -26,6 +26,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { clearDraft, draftKey, readDraftJson, shownDraft, writeDraft, writeDraftJson } from '@/utils/drafts';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { typingOutside } from '@/utils/focus-unless-typing';
+import { insideAwayHome } from '@/utils/home-away';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { CardFieldSlotContext, type WordsSend } from './card-field-slot';
@@ -116,7 +117,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     if (open) { if (holds()) goTo(fieldIn(root.current)); else close(); return; }
     // The decision's own field drawn in this box already (threads_keys_below off, a card of a task below): that one.
     const own = decides ? fieldIn(keyRef.current?.closest('[data-testid="org-thread-entry"]')) : null;
-    if (own && getComputedStyle(own).visibility !== 'hidden') { goTo(own); return; }
+    if (own && (insideAwayHome(own) || getComputedStyle(own).visibility !== 'hidden')) { goTo(own); return; }
     setOpen(true);
     setPresses((n) => n + 1);
   };
