@@ -28,7 +28,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { PROD, cardSel, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { asked as m, cardBase, cardBefore, holdSweepMoment, threadsOf } from './thread-sweep-helpers'
-import { KEYS_BESIDE } from './thread-clear-all-top-helpers'
+import { KEYS_BESIDE, firstLineOf, firstLineSays, keysBesideFirstLine, type FirstLine } from './thread-clear-all-top-helpers'
 import { SWEEP_ID } from '../../../src/core/org/thread-sweep'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -166,11 +166,15 @@ const keysAt = (page: Page) => page.evaluate((rail) => {
   return { inner: row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), countMid: mid(count), countBottom: Math.round(c.bottom), keysTop: Math.round(Math.min(...keys.map((k) => k.getBoundingClientRect().top))), spill: count.scrollWidth - count.clientWidth, inPane: c.left >= v.left - 0.5 && c.right <= v.right + 0.5, mids: keys.map(mid), apart, meet }
 }, RAIL)
 
-/** The row's keys hold at its width: beside the count from the keys' threshold up, on a line of their own under it below. */
-function keysHold(k: Awaited<ReturnType<typeof keysAt>>, name: string): void {
+/**
+ * The row's keys hold at its width: from the keys' threshold up beside the row's first line (the
+ * decisions key's while a decision is open in a row under the one line's threshold, else the
+ * count's: the one rule, read by firstLineOf), on a line of their own under the count below it.
+ */
+function keysHold(k: Awaited<ReturnType<typeof keysAt>>, first: FirstLine, name: string): void {
   console.log(`[thread-list-bar-short-pane] ${name}: the keys ${JSON.stringify(k)} (threshold ${KEYS_BESIDE} px)`)
   expect(KEYS_BESIDE, 'the keys\' threshold is read from the style sheet').toBeGreaterThan(0)
-  if (k.inner >= KEYS_BESIDE) expect(Math.abs(k.countMid - k.mids[0]!), `${name}: a row ${k.inner} px wide inside: the count shares the keys' middle line (px apart)`).toBeLessThan(2)
+  if (keysBesideFirstLine(first)) expect(first.apart, `${name}: ${firstLineSays(first)}`).toBeLessThan(2)
   else expect(k.countBottom, `${name}: a row ${k.inner} px wide inside: the count is first, above the keys (its bottom against their top, px)`).toBeLessThanOrEqual(k.keysTop)
   expect(k.spill, `${name}: the count's words run past its key (px)`).toBeLessThanOrEqual(0)
   expect(k.inPane, `${name}: the count key is whole in the pane`).toBe(true)
@@ -184,7 +188,7 @@ async function keysAtTop(page: Page, name: string): Promise<void> {
   await scrollTo(page, 0)
   await frames(page, 5)
   await shot(page, `${name}-keys`)
-  keysHold(await keysAt(page), name)
+  keysHold(await keysAt(page), await firstLineOf(page), name)
 }
 
 /**

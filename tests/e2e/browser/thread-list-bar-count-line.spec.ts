@@ -273,7 +273,9 @@ test('a desktop 1440 px wide: the count\'s line uses its room, and the confirm\'
   await shot(page, '1440-bar')
   const c = await openConfirm(page)
   console.log(`[thread-list-bar-count-line] the confirm at 1440 px: Cancel ${JSON.stringify(c.cancel)}, the act ${JSON.stringify(c.act)}`)
-  check([c.cancel.height, c.act.height], 'on a desktop the confirm\'s keys are the small key\'s height').toEqual([28, 28])
+  // Read once the choice is at rest (it comes in with a motion: a box read part way is a fraction of a px off).
+  const heights = async () => (await Promise.all(['thread-sweep-scope-cancel', 'thread-sweep-scope-confirm'].map((id) => c.scope.getByTestId(id).boundingBox()))).map((b) => Math.round((b?.height ?? 0) * 100) / 100)
+  await expect.poll(heights, { message: 'on a desktop the confirm\'s keys are the small key\'s height', timeout: 5_000 }).toEqual([28, 28])
   await page.keyboard.press('Escape')
   await expect(c.scope).toHaveCount(0)
   expect(test.info().errors, 'see the soft failures above').toEqual([])

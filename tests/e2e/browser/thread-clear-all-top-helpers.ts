@@ -42,6 +42,49 @@ export const ORGANIZE_WORD = Math.ceil(Number(fs.readFileSync('web/src/styles/th
 /** The width of the bar row in `root` inside its padding (px): what its layout follows. */
 export const rowInner = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`).first().evaluate((el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) })
 
+/**
+ * THE BAR ROW'S RULE, read once for every spec that checks where its keys stand
+ * (thread-list-bar-phone-keys.spec.ts, thread-list-bar-short-pane.spec.ts, thread-cards-tree.spec.ts):
+ * every open decision is said first; the keys (List / Tree, Organize) take no line of their own; so
+ * from the keys' threshold up (KEYS_BESIDE) they stand at the right of the row's FIRST line. That
+ * line is the decisions key's while a decision is open and the row is under the one line's threshold
+ * (ONE_LINE: the count is then the line under it), and the count's otherwise (with no decision, or
+ * from ONE_LINE up, where the decisions key stands at the head of the count's own line).
+ *
+ * `first`: the key at the head of the row's first line (the decisions key when one is drawn, else
+ * the count key or the words in its place). `apart`: how far the keys' middle line is from that
+ * key's (px). `countUnder`: how far the count's middle line is under the first line's (0: the count
+ * is the first line). `clear`: from the first line's key to the keys (px). A key's middle is that of
+ * what it draws (a ground clipped to the content box leaves its padding out, as the small switch's).
+ */
+export const firstLineOf = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`).first().evaluate((row) => {
+  const cs = getComputedStyle(row)
+  const r1 = (n: number) => Math.round(n * 10) / 10
+  const part = (t: string) => row.querySelector<HTMLElement>(`[data-testid="${t}"]`)
+  const mid = (el: Element) => {
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el)
+    const bare = s.backgroundClip === 'content-box'
+    return (r.top + (bare ? parseFloat(s.paddingTop) : 0) + r.bottom - (bare ? parseFloat(s.paddingBottom) : 0)) / 2
+  }
+  const decisions = part('thread-sweep-decisions'), count = part('thread-sweep-key') ?? part('thread-sweep-said')
+  const head = decisions ?? count
+  const keys = row.querySelector<HTMLElement>('.thread-list-bar-keys')
+  const key = keys?.firstElementChild ?? null
+  return {
+    inner: row.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+    decision: !!decisions,
+    first: head ? (head === decisions ? 'decisions' as const : 'count' as const) : null,
+    apart: head && key ? r1(Math.abs(mid(head) - mid(key))) : null,
+    countUnder: head && count ? r1(mid(count) - mid(head)) : null,
+    clear: head && keys ? r1(keys.getBoundingClientRect().left - head.getBoundingClientRect().right) : null,
+  }
+})
+export type FirstLine = Awaited<ReturnType<typeof firstLineOf>>
+/** The rule holds in this row: it is wide enough for the keys to stand beside its first line (under that they are the line under the count). */
+export const keysBesideFirstLine = (at: FirstLine): boolean => at.inner >= KEYS_BESIDE && at.apart !== null
+/** What a check of `apart` says. */
+export const firstLineSays = (at: FirstLine): string => `a row ${at.inner} px wide, ${at.decision ? 'a decision open' : 'no decision open'}: the keys share the middle line of the row's first line, the ${at.first} key's (px apart)`
+
 export const rail = (p: Page) => p.getByTestId('org-rail')
 /** The list's bar row in `root`; `bar`: the row while it is the list's bar (something in it: kept at the top). */
 export const row = (p: Page, root = RAIL) => p.locator(`${root} .thread-list-bar`)

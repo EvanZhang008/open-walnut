@@ -21,7 +21,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { RAIL, type View } from './thread-leave-stay-helpers'
 import { PHASE, SHOTS, cleanLook, note, openLook, seedLook, type Look } from './thread-look-helpers'
-import { KEYS_BESIDE, ORGANIZE_WORD } from './thread-clear-all-top-helpers'
+import { KEYS_BESIDE, ORGANIZE_WORD, firstLineOf, firstLineSays, keysBesideFirstLine, type FirstLine } from './thread-clear-all-top-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 let look: Look | undefined
@@ -121,9 +121,10 @@ const decisionsDrawn = (page: Page, on: boolean) => page.evaluate(([rail, on]) =
  * The row's rule on a phone, read from one drawing of it: every open decision is said first; the
  * keys take no line of their own; a line is a finger tall. So the keys stand at the right of the
  * row's first line: the decisions key's while a decision is open (the count is the line under it),
- * the count's with none. `width`: the phone's.
+ * the count's with none (the one rule of the row, read by firstLineOf for every spec that checks it).
+ * `width`: the phone's.
  */
-function rowHolds(at: Awaited<ReturnType<typeof keysOf>>, width: number, decision: boolean): void {
+function rowHolds(at: Awaited<ReturnType<typeof keysOf>>, line: FirstLine, width: number, decision: boolean): void {
   const what = decision ? 'a decision open' : 'no decision open'
   expect(at.drawn.length, 'the switch and the Organize key stand in the line').toBeGreaterThanOrEqual(2)
   expect.soft(at.decision, `${what}: the decisions key is drawn only while a decision is open`).toBe(decision)
@@ -161,11 +162,12 @@ function rowHolds(at: Awaited<ReturnType<typeof keysOf>>, width: number, decisio
     // Organize keeps its name at every width; its word shows exactly where the count's line has room for it.
     expect.soft(at.organize?.name, 'the Organize key keeps its name').toBe('Organize')
     expect.soft(at.organize && [at.organize.word, at.organize.icon], `a row ${at.inner} px wide: Organize says its word from the word's threshold, and is its icon under it`).toEqual(at.inner >= ORGANIZE_WORD ? [true, false] : [false, true])
-    if (at.inner >= KEYS_BESIDE) {
-      expect.soft(Math.abs(at.first.middle - at.drawn[0]!.middle), `a row ${at.inner} px wide, ${what}: the keys share the middle line of the row's first line, the ${at.first.key} key's (px apart)`).toBeLessThanOrEqual(0.5)
-      expect.soft(at.keysLeft - at.first.right, `the keys start clear of the ${at.first.key} key (px)`).toBeGreaterThanOrEqual(8)
+    expect.soft(line.first, `${what}: the shared read names the same first line`).toBe(at.first.key)
+    if (keysBesideFirstLine(line)) {
+      expect.soft(line.apart, firstLineSays(line)).toBeLessThanOrEqual(0.5)
+      expect.soft(line.clear, `the keys start clear of the ${line.first} key (px)`).toBeGreaterThanOrEqual(8)
       // The count is the line under the decisions key, a finger and the row's gap lower; with no decision it is the first line itself.
-      expect.soft(at.count.middle - at.first.middle, `${what}: the count key's middle line under the first line's (px)`).toBe(decision ? 46 : 0)
+      expect.soft(line.countUnder, `${what}: the count key's middle line under the first line's (px)`).toBe(decision ? 46 : 0)
     } else expect.soft(at.drawn[0]!.top - at.count.middle, `a row ${at.inner} px wide: the keys stand on the line under the count`).toBeGreaterThanOrEqual(22)
   }
   expect.soft(at.stripScrolls, 'the switch scrolls up and down by (px)').toBeLessThanOrEqual(0)
@@ -177,16 +179,18 @@ for (const p of PHONES) {
     await openLook(page, look!, p.view, true)
     // As the page drew it: the fixture has a decision open.
     const at = await keysOf(page)
+    const line = await firstLineOf(page)
     note(`keys ${p.name}`, at)
     await barShot(page, `bar-${p.view.width}x${p.view.height}-decision-open`)
-    rowHolds(at, p.view.width, true)
+    rowHolds(at, line, p.view.width, true)
     // With no decision open the row is the count's line alone, the keys at its right.
     await decisionsDrawn(page, false)
     const none = await keysOf(page)
+    const noneLine = await firstLineOf(page)
     note(`keys ${p.name}, no decision open`, none)
     await barShot(page, `bar-${p.view.width}x${p.view.height}-no-decision`)
     await decisionsDrawn(page, true)
-    rowHolds(none, p.view.width, false)
+    rowHolds(none, noneLine, p.view.width, false)
     expect(test.info().errors, 'see the soft failures above').toEqual([])
   })
 }
