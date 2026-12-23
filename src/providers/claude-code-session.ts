@@ -177,8 +177,9 @@ import { createSessionManager, getRegisteredSessionManager, registerSessionManag
 import type { AttachState, SessionManager } from './session-manager.js'
 import type { DaemonTaskState } from './daemon-connection.js'
 import { CwdMissingError } from './cwd-check.js'
-import { prepareSessionFolder } from './session-folder-prep.js'
+import { moveOutOfGoneFolder, prepareSessionFolder } from './session-folder-prep.js'
 import { isFolderGoneReason } from '../core/sessions/folder-gone-words.js'
+import { isFolderComing, wasSaidNotComing } from '../core/sessions/folder-wait.js'
 import { isSessionStopSuperseded } from '../core/sessions/session-stop.js'
 import { recordedSessionMode } from '../core/sessions/acp-recorded-mode.js'
 import { importedModeUnchosen } from '../core/sessions/imported-mode.js'
@@ -13982,6 +13983,8 @@ async function stillFailedAfterNote(sessionId: string, ids: readonly string[], s
   return ids.filter((id) => {
     const m = byId.get(id)
     if (!m) return false
+    // Waiting for a folder Walnut is making again: it goes by itself, nothing failed.
+    if (isFolderComing(m) || wasSaidNotComing(id)) return false
     return m.status === 'parked' || (m.heldSpans?.at(-1)?.end ?? 0) < since
   })
 }
@@ -19667,6 +19670,13 @@ export class SessionRunner {
       return
     }
     const stopFence = stopRecord?.stopRequest?.id ?? null
+    // Its folder was in its task's own directory and is gone: moved there first, whichever engine or
+    // host starts it, so the rows go straight out instead of failing once (session-folder-prep.ts).
+    // Then from the start again: a Stop or a hold that came during the move is read, never missed.
+    if (await moveOutOfGoneFolder(sessionId)) {
+      if (sendSource !== undefined && !this.sendSources.has(sessionId)) this.sendSources.set(sessionId, sendSource)
+      return this.processNextNow(sessionId, mode)
+    }
     // A legacy session at rest on a host whose service runs sessions: that host resumes it, and it is
     // host-judged from then on (host-resume.ts). Null (the switch off for its host): as before.
     const resumeHost = resumeHostOf(sessionId)

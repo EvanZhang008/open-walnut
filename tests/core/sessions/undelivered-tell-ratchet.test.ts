@@ -89,7 +89,8 @@ describe('the ledger hands every step to the teller', () => {
     const queue = read('src/core/session-message-queue.ts')
     expect(queue).toMatch(/if \(holdsCold \|\| holdsRow\) \{[\s\S]{0,400}via: 'wait'/)
     const exits = read('src/core/session-queue-exits.ts')
-    expect(exits).toMatch(/HOLD_REASONS\.has\(at\.parkedReason \?\? ''\) \? \{ via: PARK_WAIT_VIA \}/)
+    // Or a wait for a folder Walnut is bringing back (folder-wait.ts folderParkReason).
+    expect(exits).toMatch(/HOLD_REASONS\.has\(at\.parkedReason \?\? ''\) \|\| at\.parkedReason === FOLDER_COMING_REASON \? \{ via: PARK_WAIT_VIA \}/)
   })
 
   it('every tell to a sender is written in the ledger as `told`, by one writer', () => {

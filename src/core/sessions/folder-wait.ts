@@ -35,7 +35,7 @@
  * The rule itself imports only the folder-gone words (the queue's park reads it); the clock's look
  * loads the session machinery when it runs.
  */
-import { isFolderGoneReason } from './folder-gone-words.js'
+import { FOLDER_COMING_REASON, folderGoneWords, isFolderGoneReason } from './folder-gone-words.js'
 
 /** How long since it was queued a row may wait on a gone folder and still go by itself. */
 export const FOLDER_WAIT_MAX_AGE_MS = 24 * 60 * 60 * 1000
@@ -62,6 +62,32 @@ export function waitsForFolder(row: WaitRow, stopFence: string | null, now: numb
 /** The mark a park on `reason` gives its row (queue-held-spans.ts parkRow): on a gone folder only. */
 export function folderWaitMark(reason: string): true | undefined {
   return isFolderGoneReason(reason) ? true : undefined
+}
+
+/**
+ * What a park of `sessionId`'s rows on `reason` says: a gone folder Walnut brings back by itself is
+ * waited for (FOLDER_COMING_REASON), whoever parks (session-queue-park.ts parkMessages asks it for
+ * every park); any other reason stays. When it does not come back, endFolderWaits says so.
+ */
+export async function folderParkReason(sessionId: string, reason: string): Promise<string> {
+  if (!isFolderGoneReason(reason)) return reason
+  // Recorded as gone already (its banner is up): a try did not bring it back, so it reads as gone.
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const record = await getSessionByClaudeId(sessionId).catch(() => null)
+  if (record?.cwdGone && record.cwdGone.cwd === record.cwd) return reason
+  return await walnutBringsBack(sessionId).catch(() => false) ? FOLDER_COMING_REASON : reason
+}
+
+/** Is this parked row a wait for a folder on its way back, which nobody is told failed? */
+export function isFolderComing(row: Pick<WaitRow, 'status' | 'parkedReason' | 'folderWait'>): boolean {
+  return row.status === 'parked' && row.folderWait === true && row.parkedReason === FOLDER_COMING_REASON
+}
+
+/** The queue as a person reads it: a row waiting for a folder on its way back is pending, with why. */
+export function presentFolderWait<T extends { status: string; parkedReason?: string; parkedAt?: string }>(row: T): T & { heldReason?: string } {
+  if (!isFolderComing(row as Pick<WaitRow, 'status' | 'parkedReason' | 'folderWait'>)) return row
+  const { parkedAt: _at, parkedReason: _reason, ...rest } = row
+  return { ...rest, status: 'pending', heldReason: 'Walnut is making this session\'s folder again; this goes by itself when it is ready.' } as unknown as T & { heldReason?: string }
 }
 
 /**
@@ -138,9 +164,20 @@ export async function folderIsBackFor(sessionId: string, now: number, o: { delay
       return false
     }
     bring = back === 'no' && await walnutBringsBack(sessionId).catch(() => false)
+    // Nothing brings it back any more (its remake failed while no one followed it: a restart).
+    if (back === 'no' && !bring && await waitsForComing(sessionId)) {
+      folderLooks.delete(sessionId)
+      await endFolderWaits(sessionId, FOLDER_WAIT_ENDED.notMade).catch(() => 0)
+      return false
+    }
   }
   folderLooks.set(sessionId, { tries: (look?.tries ?? 0) + 1, at: now, ...(bring ? { bring: true } : {}) })
   return false
+}
+
+async function waitsForComing(sessionId: string): Promise<boolean> {
+  const { getQueue } = await import('../session-message-queue.js')
+  return (await getQueue(sessionId).catch(() => [])).some((m) => isFolderComing(m))
 }
 
 /** Test seam. */
@@ -208,18 +245,23 @@ export async function noteToldUndelivered(row: WaitRow & { id: string; sessionId
   await dropFolderWait(row.sessionId, [row.id]).catch(() => [])
 }
 
+interface DroppedWait { id: string; sessionId: string; message: string; parkedReason?: string }
+
 /**
  * Drops the mark of these parked rows of `sessionId` (all its marked ones when `ids` is left out):
- * they no longer go by themselves. The rows whose mark this call dropped, each once.
+ * they no longer go by themselves. The rows whose mark this call dropped, each once. `gone`: the
+ * words a row that only read "waiting" gets now.
  */
-export async function dropFolderWait(sessionId: string, ids?: readonly string[]): Promise<Array<{ id: string; sessionId: string; message: string; parkedReason?: string }>> {
+export async function dropFolderWait(sessionId: string, ids?: readonly string[], o: { gone?: string } = {}): Promise<DroppedWait[]> {
   const { mutateStore } = await import('../session-queue-store.js')
   return mutateStore((s) => {
-    const dropped: Array<{ id: string; sessionId: string; message: string; parkedReason?: string }> = []
+    const dropped: DroppedWait[] = []
     for (const m of s.queues[sessionId] ?? []) {
       if (m.status !== 'parked' || m.folderWait !== true || (ids && !ids.includes(m.id))) continue
       delete m.folderWait
       dropped.push({ id: m.id, sessionId, message: m.message, ...(m.parkedReason ? { parkedReason: m.parkedReason } : {}) })
+      // In the same write, so no crash leaves a row that promises to go by itself and never does.
+      if (o.gone && m.parkedReason === FOLDER_COMING_REASON) m.parkedReason = o.gone
     }
     return dropped
   })
@@ -235,9 +277,12 @@ export const FOLDER_WAIT_ENDED = {
  * Rows of `sessionId` that waited on the folder go by themselves no more (`ids`, or every marked
  * one): their mark is dropped, and each asker hears once that its message was not delivered, also
  * one told at its deadline that it was on its way (review S2: that promise must not lapse quietly).
+ * A row that only read "waiting" (FOLDER_COMING_REASON) fails now: its reason says the folder is
+ * gone, and the chat and the task hear it.
  */
 export async function endFolderWaits(sessionId: string, why: string, ids?: readonly string[]): Promise<number> {
-  const dropped = await dropFolderWait(sessionId, ids)
+  const gone = await goneWordsOf(sessionId)
+  const dropped = await dropFolderWait(sessionId, ids, { gone })
   if (dropped.length === 0) return 0
   const { log } = await import('../../logging/index.js')
   log.session.info('folder wait ended: these rows go by themselves no more', { sessionId, rows: dropped.map((r) => r.id), why })
@@ -255,5 +300,42 @@ export async function endFolderWaits(sessionId: string, why: string, ids?: reado
       log.session.warn('folder wait ended: telling the asker failed', { sessionId, messageId: row.id, requestId: id, error: err instanceof Error ? err.message : String(err) })
     }
   }
+  await reportNotComing(sessionId, dropped.filter((r) => r.parkedReason === FOLDER_COMING_REASON).map((r) => r.id), gone)
   return dropped.length
+}
+
+async function goneWordsOf(sessionId: string): Promise<string> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const record = await getSessionByClaudeId(sessionId).catch(() => null)
+  return folderGoneWords(record?.cwd ?? 'unknown', record?.host)
+}
+
+/** Rows whose failure was said here, so the delivery that parked them does not say it again. */
+const saidNotComing = new Set<string>()
+export function wasSaidNotComing(id: string): boolean { return saidNotComing.has(id) }
+
+/** Rows that read "waiting" until now failed: the chat hears it, and the task is handed back (a delivery failure's event moves no phase). */
+async function reportNotComing(sessionId: string, ids: string[], reason: string): Promise<void> {
+  if (ids.length === 0) return
+  if (saidNotComing.size > 500) saidNotComing.clear()
+  for (const id of ids) saidNotComing.add(id)
+  const { reportParkedBatch } = await import('../../providers/claude-code-session.js')
+  reportParkedBatch(sessionId, ids, reason)
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  const taskId = (await getSessionByClaudeId(sessionId).catch(() => null))?.taskId
+  if (!taskId) return
+  const { applySessionPhase } = await import('../phase.js')
+  await applySessionPhase(taskId, 'session:error', 'folder-wait:not-made', { sessionId, processAlive: false }).catch(() => {})
+}
+
+/**
+ * The folder's banner is up (folder-gone.ts noteFolderGone): the session's rows that read "waiting"
+ * say it is gone. Their mark stays: a try that failed for now (a full disk) is made again by the clock.
+ */
+export async function sayFolderGone(sessionId: string): Promise<void> {
+  const gone = await goneWordsOf(sessionId)
+  const { mutateStore } = await import('../session-queue-store.js')
+  await mutateStore((s) => {
+    for (const m of s.queues[sessionId] ?? []) if (m.status === 'parked' && m.parkedReason === FOLDER_COMING_REASON) m.parkedReason = gone
+  })
 }

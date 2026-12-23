@@ -195,6 +195,9 @@ async function noteFolderGoneNow(sessionId: string, opts: { cwd?: string | null;
     const written = await updateSessionRecordConditionally(sessionId, { cwdGone }, (current) => current.cwd === record.cwd, { preserveLastActiveAt: true })
     if (!written) return null
     log.session.info('folder gone: recorded', { sessionId, taskId: record.taskId, cwd, history, newCwd })
+    // The banner says it is gone: rows that only read "waiting" say so too. After a remake that failed,
+    // its own end says it (remake.ts kickRemake, endFolderWaits), with the task handed back.
+    if (opts.remake !== false) await (await import('./folder-wait.js')).sayFolderGone(sessionId).catch(() => {})
     // Its task's directory cannot come back by itself (the host cannot make one, or the history is
     // gone too): what waited on it goes by itself no more, and each asker hears it once.
     if (back === 'failed') {

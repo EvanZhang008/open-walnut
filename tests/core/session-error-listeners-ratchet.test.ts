@@ -100,6 +100,7 @@ const STANCES: Record<string, Entry> = {
   'src/core/session-health-monitor.ts': { stance: 'not a listener', why: 'writes a phase with the session:error trigger' },
   'src/core/session-hooks/builtins.ts': { stance: 'not a listener', why: 'a comment on a spawn that fails' },
   'src/core/sessions/endpoint-wait.ts': { stance: 'not a listener', why: 'writes a phase with the session:error trigger' },
+  'src/core/sessions/folder-wait.ts': { stance: 'not a listener', why: 'writes a phase with the session:error trigger' },
   'src/core/sessions/held-error.ts': { stance: 'not a listener', why: 'writes a phase with the session:error trigger' },
   'src/core/routines/run-start.ts': { stance: 'not a listener', why: 'comments on a spawn error (run-start-deps.ts listens)' },
   'src/providers/daemon-connection.ts': { stance: 'not a listener', why: 'a comment on the old retry after an error' },

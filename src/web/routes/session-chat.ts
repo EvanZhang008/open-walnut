@@ -632,6 +632,7 @@ export function registerSessionChatRpc(): void {
     const { heldWaitOf } = await import('../../core/sessions/held-wait.js')
     const waitOf = await heldWaitOf(data.sessionId)
     const { presentAfterTurn } = await import('../../core/sessions/queue-after-turn.js')
+    const { presentFolderWait } = await import('../../core/sessions/folder-wait.js')
     // A row held for a cold session's next wake reads as queued, with why and until when (cold-hold.ts).
     const { presentColdHolds } = await import('../../core/sessions/cold-hold.js')
     // Walnut's own quiet commands (its /compact) are no message of the person's: a reloaded panel
@@ -654,7 +655,7 @@ export function registerSessionChatRpc(): void {
     // Read after the rows: a row taken and answered in between is still listed and
     // reads waiting for this one read (queue-row-view.ts liveLineWordsOf).
     const [live, retries] = [await liveLineWordsOf(sid), await retryTimesOf(sid, rows)]
-    const messages = presentColdHolds(rows.map(presentAfterTurn)).map((m) => {
+    const messages = presentColdHolds(rows.map((r) => presentFolderWait(presentAfterTurn(r)))).map((m) => {
       const why = held?.get(m.id)
       const holds = why !== undefined && (m.status === 'processing' || (m.status === 'pending' && why === PROMPT_HOLD_REASON))
       // An App's AI-only brief riding the row shows its fold (lib/ai-only-envelope.ts); an edit keeps the real one (editMessage).

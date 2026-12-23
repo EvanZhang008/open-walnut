@@ -127,3 +127,34 @@ describe('a message that waited on a gone folder goes once the folder is back, w
     expect(remake[0]).toMatch(/pressed\.has\(/)
   })
 })
+
+describe('a gone folder Walnut brings back is a wait, never a failure (2026-12-23)', () => {
+  // Ten messages to reopened tasks were recorded as failed while their released workspace was made
+  // again. The one park every path uses decides it, so a new path that parks on a gone folder has it.
+  const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+
+  it('every batch park asks whether the folder comes back, and nothing else parks on a gone folder', () => {
+    const park = read('src/core/session-queue-park.ts')
+    expect(park).toMatch(/export async function parkMessages[\s\S]{0,500}await folderParkReason\(messages\[0\]\.sessionId,/)
+    const parks: string[] = []
+    for (const file of sourceFiles(path.join(ROOT, 'src'))) {
+      const rel = path.relative(ROOT, file)
+      if (codeLines(fs.readFileSync(file, 'utf8')).some((l) => /parkIfQueued\([^\n]*(no longer exists|folderGone|goneCwd)/.test(l))) parks.push(rel)
+    }
+    expect(parks, 'park a gone folder through parkMessages, which says a wait when Walnut brings the folder back').toEqual([])
+  })
+
+  it('a session at rest is moved out of its gone folder before anything starts it', () => {
+    const runner = read('src/providers/claude-code-session.ts')
+    const next = runner.slice(runner.indexOf('private async processNextNow('))
+    const moved = next.indexOf('await moveOutOfGoneFolder(sessionId)')
+    expect(moved).toBeGreaterThan(0)
+    // Before the host's resume, an ACP attach and the Claude resume: whichever starts it.
+    for (const start of ['resumeAtRestOnHost(', 'maybeAttachAcpSession(', 'nativeResumeWrapper(']) expect(moved, start).toBeLessThan(next.indexOf(start))
+    expect(read('src/providers/session-folder-prep.ts')).toMatch(/export async function prepareHostSessionFolder[^{]*\{ remakeWaitMs[\s\S]{0,200}await moveOutOfGoneFolder\(sid\)/)
+  })
+
+  it('every queue view shows it as waiting', () => {
+    for (const f of ['src/web/routes/session-chat.ts', 'src/core/sessions/host-queue-rows.ts']) expect(read(f), f).toMatch(/presentFolderWait\(presentAfterTurn\(r\)\)/)
+  })
+})

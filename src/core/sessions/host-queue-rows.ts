@@ -150,8 +150,8 @@ export async function withHostParkedRows<T extends { id: string }>(sessionId: st
 export async function presentQueueRows<T extends Pick<QueuedMessage, 'id' | 'message' | 'status' | 'parkedReason' | 'parkedAt' | 'enqueuedAt'>>(
   rows: T[], sessionId: string, live: import('./queue-row-view.js').LiveLineWords,
 ): Promise<Array<Record<string, unknown>>> {
-  const [{ presentAfterTurn }, { presentColdHolds }, { queueRowView }] = await Promise.all([import('./queue-after-turn.js'), import('./cold-hold.js'), import('./queue-row-view.js')])
-  return presentColdHolds(rows.map(presentAfterTurn)).map((row) => ({ ...queueRowView(row, sessionId, live), ...('onHost' in row ? { onHost: true } : {}) }))
+  const [{ presentAfterTurn }, { presentColdHolds }, { queueRowView }, { presentFolderWait }] = await Promise.all([import('./queue-after-turn.js'), import('./cold-hold.js'), import('./queue-row-view.js'), import('./folder-wait.js')])
+  return presentColdHolds(rows.map((r) => presentFolderWait(presentAfterTurn(r)))).map((row) => ({ ...queueRowView(row, sessionId, live), ...('onHost' in row ? { onHost: true } : {}) }))
 }
 
 /** Where a row is on the host that runs its session (hostRowOf); `unknown`: no host, an older one, or it did not answer. */

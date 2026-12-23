@@ -24,6 +24,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-folder-gone'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { getQueue, resetCache, sendMessageToSession } from '../../src/core/session-message-queue.js'
@@ -440,6 +441,47 @@ describe('a reopened task whose own directory the sweep removed (2026-12-07)', (
     expect(await exists(path.join(localClaudeProjectsDir(), encodeProjectPath(await fs.realpath(own)), `${sid}.jsonl`))).toBe(true)
     expect(await exists(transcript)).toBe(false)
     expect(await exists(clone)).toBe(false)
+  }, 90_000)
+
+  // The row of a CLI that just left can still read idle: the move asks the process, never the row.
+  it.each(['stopped', 'idle'] as const)('a folder inside it, the session at rest (its row says %s): moved before it starts, so its message goes straight out and nothing fails first (2026-12-23)', async (status) => {
+    const { ensureTaskDirOnHost } = await import('../../src/core/sessions/task-dir-place.js')
+    const taskId = (await addTask({ title: 'At rest in its clone', project: 'Test' })).task.id
+    const made = await ensureTaskDirOnHost(taskId, '__local__')
+    if ('error' in made) throw new Error(made.error)
+    const own = made.path
+    const clone = path.join(own, 'orchard')
+    await fs.mkdir(clone, { recursive: true })
+    const { sid } = await startIn('At rest in its clone', clone, taskId)
+    await writeTranscript(sid, await fs.realpath(clone))
+    // The last turn's own drain looked at the folder while it was there: let it end, or it takes the
+    // message below past its look (a real sweep comes days after the turn).
+    await (sessionRunner as unknown as { processNext(id: string): Promise<void> }).processNext(sid)
+    await updateSessionRecord(sid, { process_status: status } as never)
+    await fs.rm(own, { recursive: true, force: true })
+
+    const failures: string[] = []
+    bus.subscribe('test-moved-first', (e) => {
+      const d = e.data as { sessionId?: string; exits?: Record<string, { step: string; why?: string }> }
+      if (d.sessionId !== sid) return
+      if (e.name === EventNames.SESSION_ERROR) failures.push('error')
+      for (const x of Object.values(d.exits ?? {})) if (x.step === 'parked') failures.push(`parked: ${x.why}`)
+    }, { global: true, interest: [EventNames.SESSION_ERROR, EventNames.SESSION_QUEUE_LEFT] })
+    const since = mark()
+    try {
+      await sendMessageToSession(sid, 'Prune the pear tree', { source: 'user' })
+      await vi.waitFor(() => {
+        const starts = daemon.getCommandHistoryFor('start').slice(since.start).filter((c) => c.payload.sid === sid)
+        expect(starts.map((c) => c.payload.cwd)).toEqual([own])
+      }, { timeout: 20_000 })
+      // Every try carried the notice: none went out before the move.
+      const tries = linesTo(sid, since).map((l) => l.message).filter((m) => m.includes('Prune the pear tree'))
+      expect(tries.filter((m) => !m.includes('outcome="folder-moved"'))).toEqual([])
+    } finally {
+      bus.unsubscribe('test-moved-first')
+    }
+    expect(failures).toEqual([])
+    expect((await getSessionByClaudeId(sid))?.cwd).toBe(own)
   }, 90_000)
 
   it('a folder inside it whose history is gone too: nothing starts by itself, the folder is offered and the asker is told', async () => {

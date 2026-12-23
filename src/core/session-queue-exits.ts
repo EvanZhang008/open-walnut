@@ -20,6 +20,7 @@
  */
 import type { QueuedMessage, QueueStore } from './session-queue-store.js';
 import { HOLD_REASONS } from './relay-fates.js';
+import { FOLDER_COMING_REASON } from './sessions/folder-gone-words.js';
 import type { SessionQueueLeftEvent } from './event-types.js';
 
 /**
@@ -48,7 +49,7 @@ export type ExitStep = 'removed' | 'dropped' | 'read' | 'written' | 'silent';
 export type ExitNote = { step: ExitStep; why?: string; via?: string };
 export interface QueueExit { step: Exclude<ExitStep, 'silent'> | 'queued' | 'parked'; id: string; sessionId: string; why?: string; via?: string }
 
-/** The ledger's `via` of a park that is a hold on its own clock (relay-fates.ts HOLD_REASONS): it goes by itself. */
+/** The ledger's `via` of a park that goes by itself: a hold on its own clock (relay-fates.ts HOLD_REASONS), or a wait for a folder Walnut is bringing back. */
 export const PARK_WAIT_VIA = 'wait';
 
 /** Steps the way out named, by row id, for the next write that takes the row out. */
@@ -101,7 +102,7 @@ function parkStep(
 ): { step: 'parked' | 'queued'; why: string; via?: string } | null {
   if (at.status === 'parked' && (before.status !== 'parked' || (at.parkedReason ?? '') !== (before.parkedReason ?? '') || at.parkedAt !== before.parkedAt)) {
     // A hold on its own clock goes by itself: `wait` (sessions/undelivered-tell.ts tells it only if it lasts).
-    return { step: 'parked', why: (at.parkedReason || 'set aside in its queue').slice(0, 200), ...(HOLD_REASONS.has(at.parkedReason ?? '') ? { via: PARK_WAIT_VIA } : {}) };
+    return { step: 'parked', why: (at.parkedReason || 'set aside in its queue').slice(0, 200), ...(HOLD_REASONS.has(at.parkedReason ?? '') || at.parkedReason === FOLDER_COMING_REASON ? { via: PARK_WAIT_VIA } : {}) };
   }
   if (before.status === 'parked' && at.status === 'pending') {
     return { step: 'queued', why: `back in line (it was parked: ${before.parkedReason || 'no reason given'})`.slice(0, 200) };

@@ -13,7 +13,8 @@ import { log } from '../logging/index.js';
 import { compareEnqueueOrder, mutateStore, readQueueFileFresh, type QueuedMessage } from './session-queue-store.js';
 import { AFTER_TURN_REASON, COLD_HOLD_REASON, START_RECOVERY_HELD_REASON, STOP_PARKED_REASON } from './relay-fates.js';
 import { leaveParked, parkRow } from './queue-held-spans.js';
-import { waitsForFolder } from './sessions/folder-wait.js';
+import { folderParkReason, waitsForFolder } from './sessions/folder-wait.js';
+import { FOLDER_COMING_REASON } from './sessions/folder-gone-words.js';
 
 /**
  * Age backstop for the parking policy: a pending row this old is parked instead
@@ -33,9 +34,9 @@ export const MAX_PENDING_AGE_MS = 7 * 24 * 60 * 60_000;
  */
 function logParked(rows: QueuedMessage[], reason: string): void {
   for (const m of rows) {
-    log.session.warn('message parked: permanent delivery failure', {
-      sessionId: m.sessionId, messageId: m.id, reason,
-    });
+    // A wait for a folder on its way back is no failure.
+    if (reason === FOLDER_COMING_REASON) log.session.info('message waits for its session\'s folder, which Walnut is making again', { sessionId: m.sessionId, messageId: m.id });
+    else log.session.warn('message parked: permanent delivery failure', { sessionId: m.sessionId, messageId: m.id, reason });
   }
   if (rows.length === 0) return;
   const parked = rows.map((m) => ({ ...m, parkedReason: m.parkedReason ?? reason }));
@@ -66,7 +67,8 @@ export type ParkCause = string | { reason: string; waitsFor?: string; code?: str
 
 export async function parkMessages(messages: QueuedMessage[], cause: ParkCause, strict = false): Promise<number> {
   if (messages.length === 0) return 0;
-  const reason = typeof cause === 'string' ? cause : cause.reason;
+  // A batch is one session's. A gone folder Walnut brings back by itself is a wait, not a failure.
+  const reason = await folderParkReason(messages[0].sessionId, typeof cause === 'string' ? cause : cause.reason);
   const waitsFor = typeof cause === 'string' ? undefined : cause.waitsFor;
   const code = typeof cause === 'string' ? undefined : cause.code;
   const parkedAt = new Date().toISOString();

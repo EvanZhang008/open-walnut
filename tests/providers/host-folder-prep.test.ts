@@ -35,6 +35,8 @@ vi.mock('../../src/core/workspaces/remake.js', async (importOriginal) => ({
     if (disk.remake === 'present') disk.present = true
     return disk.remake
   }),
+  // A remake on its way is the one Walnut brings the folder back with.
+  remakeBringsBack: vi.fn(async () => disk.remake === 'pending'),
 }))
 vi.mock('../../src/core/sessions/folder-gone.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -62,6 +64,7 @@ import { _setHostSwitchForTesting } from '../../src/core/session-channel/resume-
 import { _resetHostSessionTasksForTesting } from '../../src/core/session-channel/leader-tasks.js'
 import { _resetRemoteJudgedSessionsForTesting, setRemoteJudgedCaller, type HostCallBody } from '../../src/providers/remote-judged-session.js'
 import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
+import { getTask } from '../../src/core/task-manager.js'
 import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { updateConfig } from '../../src/core/config-manager.js'
@@ -69,6 +72,8 @@ import { applyHanded } from '../helpers/handed-rows.js'
 import { noteHostFolderGone } from '../../src/providers/session-folder-prep.js'
 import { continueInNewFolder, folderIsBack, sendFolderWaiting } from '../../src/core/sessions/folder-gone.js'
 import { parkMessages } from '../../src/core/session-message-queue.js'
+import { folderIsBackFor, presentFolderWait } from '../../src/core/sessions/folder-wait.js'
+import { FOLDER_COMING_REASON } from '../../src/core/sessions/folder-gone-words.js'
 import { CwdMissingError } from '../../src/providers/cwd-check.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 
@@ -208,6 +213,8 @@ describe('a woken session whose released workspace is made again before its host
     await hostJudgedStopped()
     const { sent } = fakeSide()
     const errors: unknown[] = []
+    const exits: Array<{ step: string; why?: string; via?: string }> = []
+    bus.subscribe('test-folder-prep-exits', (e) => { exits.push(...Object.values((e.data as { exits: Record<string, { step: string }> }).exits)) }, { global: true, interest: [EventNames.SESSION_QUEUE_LEFT] })
     bus.subscribe('test-folder-prep-pending', (e) => { if (e.name === EventNames.SESSION_ERROR) errors.push(e.data) }, { global: true, interest: [EventNames.SESSION_ERROR] })
     try {
       await enqueueMessage(HOST_SID, 'wake up', { id: 'qm-fp-5', sentBy: 'person' })
@@ -219,6 +226,12 @@ describe('a woken session whose released workspace is made again before its host
       await vi.waitFor(() => expect(disk.noted).toEqual([[HOST_SID, { cwd: WS, host: 'devbox' }]]), WAIT)
       expect(errors).toEqual([])
       expect(sent).toEqual([])
+      // A wait, never a failure (2026-12-23: ten such rows were recorded as "Working directory no
+      // longer exists" for the 13 to 117 s of their remake): in the row, in the ledger, in the chat.
+      const [row] = await getQueue(HOST_SID)
+      expect(row.parkedReason).toBe(FOLDER_COMING_REASON)
+      expect(exits).toEqual([expect.objectContaining({ step: 'parked', via: 'wait', why: FOLDER_COMING_REASON.slice(0, 200) })])
+      expect(presentFolderWait(row)).toMatchObject({ status: 'pending', heldReason: expect.stringMatching(/making this session's folder again/) })
       // The remake ends: what waited goes to the host, once.
       disk.present = true
       await folderIsBack(HOST_SID, 'gate-task-b')
@@ -230,6 +243,35 @@ describe('a woken session whose released workspace is made again before its host
       expect(errors).toEqual([])
     } finally {
       bus.unsubscribe('test-folder-prep-pending')
+      bus.unsubscribe('test-folder-prep-exits')
+    }
+  })
+
+  it('a remake that fails: the line that waited says the folder is gone, and the task hears it once', async () => {
+    disk.remake = 'pending'
+    await hostJudgedStopped()
+    const { sent } = fakeSide()
+    const errors: unknown[] = []
+    bus.subscribe('test-folder-prep-failed', (e) => { if (e.name === EventNames.SESSION_ERROR) errors.push(e.data) }, { global: true, interest: [EventNames.SESSION_ERROR] })
+    try {
+      await enqueueMessage(HOST_SID, 'wake up', { id: 'qm-fp-6', sentBy: 'person' })
+      send(HOST_SID)
+      await vi.waitFor(async () => expect((await getQueue(HOST_SID))[0]?.parkedReason).toBe(FOLDER_COMING_REASON), WAIT)
+      expect(errors).toEqual([])
+      // The remake failed while nothing followed it (a restart in between): the clock's look says so.
+      disk.remake = 'no'
+      disk.leaderSees = 'gone'
+      expect(await folderIsBackFor(HOST_SID, Date.now(), { delayMs: () => 0 })).toBe(false)
+      const [row] = await getQueue(HOST_SID)
+      expect(row).toMatchObject({ status: 'parked', parkedReason: `Working directory no longer exists on devbox: ${WS}` })
+      expect(row.folderWait).toBeUndefined()
+      expect(presentFolderWait(row).status).toBe('parked')
+      await vi.waitFor(() => expect(errors).toEqual([expect.objectContaining({ sessionId: HOST_SID, errorKind: 'delivery_failed', parked: true })]), WAIT)
+      // Handed back to the user: a delivery failure's own event moves no phase.
+      await vi.waitFor(async () => expect((await getTask('gate-task-b')).phase).toBe('NEED_ACTION'), WAIT)
+      expect(sent).toEqual([])
+    } finally {
+      bus.unsubscribe('test-folder-prep-failed')
     }
   })
 

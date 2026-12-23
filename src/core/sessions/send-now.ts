@@ -45,6 +45,10 @@ export async function deliveryWaitOf(messageId: string): Promise<DeliveryWait | 
     const shown = await heldViewOf(sessionId, messageId);
     return { state: 'waiting', messageId, sessionId, reason: shown?.heldReason ?? row.parkedReason ?? '', ...(shown?.heldRetryAt ? { retryAt: shown.heldRetryAt } : {}) };
   }
+  // Waiting for its session's folder, which Walnut is making again (folder-wait.ts): it goes by itself.
+  const { presentFolderWait } = await import('./folder-wait.js');
+  const coming = presentFolderWait(row);
+  if (coming.heldReason) return { state: 'waiting', messageId, sessionId, reason: coming.heldReason };
   if (row.status === 'parked') return { state: 'parked', messageId, sessionId, ...(row.parkedReason ? { reason: row.parkedReason } : {}) };
   const r = await runner();
   // The row's own note, else the session's clock: while it runs, every pending row goes

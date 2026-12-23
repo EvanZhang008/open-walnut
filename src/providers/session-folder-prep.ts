@@ -103,11 +103,39 @@ export async function prepareFolderForHost(sid: string | null, p: { taskId?: str
 const liveOnHost = (status: string | undefined): boolean => status === 'running' || status === 'idle'
 
 /**
+ * Before a session at rest starts again: a session whose folder was inside its task's own directory
+ * and is gone (a finished task's cleaned clone, a swept directory) is moved into that directory now,
+ * so what waits for it goes straight out there. Before 2026-12-23 the start was tried first, failed on
+ * the gone folder, and only then moved it. True: moved. One that cannot be moved now is left to the
+ * gone-folder way (noteFolderGone). Asks the host only for a folder in the task's own directory. The
+ * row's status is not asked: one whose CLI just left can still read idle, and the move itself refuses a
+ * session whose process is alive (continueNow).
+ */
+export async function moveOutOfGoneFolder(sid: string): Promise<boolean> {
+  try {
+    const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+    const row = await getSessionByClaudeId(sid).catch(() => null)
+    if (!row?.taskId || !row.cwd || row.archived || !row.cwd.includes(`/${row.taskId}/`)) return false
+    const { execHostOf } = await import('../core/sessions/session-row-owner.js')
+    const host = execHostOf(row) ?? null
+    const { ownTaskDirPlace } = await import('../core/sessions/task-dir-place.js')
+    if (await ownTaskDirPlace(row.taskId, row.cwd, host) !== 'inside') return false
+    const { folderState } = await sessionPort().recovery.loadFolderGone()
+    if (await folderState(row.cwd, host) !== 'gone') return false
+    const { bringBackOwnTaskDir } = await import('../core/sessions/task-dir-bring-back.js')
+    return await bringBackOwnTaskDir(sid, row.taskId, row.cwd, host) === 'continued'
+  } catch {
+    return false
+  }
+}
+
+/**
  * prepareFolderForHost for a session its host runs and judges, from its row: a wake of its CLI (a
  * send whose lines run, a Restart). A session whose CLI runs is not asked (its folder is there).
  * `folder` names what was checked, for the caller's folder-gone way.
  */
 export async function prepareHostSessionFolder(sid: string, host: string, o: { remakeWaitMs?: number } = {}): Promise<FolderPrepResult & { folder?: { cwd: string; host: string } }> {
+  if (await moveOutOfGoneFolder(sid)) return { ok: true }
   const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
   const row = await getSessionByClaudeId(sid).catch(() => null)
   if (!row?.cwd || liveOnHost(row.process_status)) return { ok: true }
