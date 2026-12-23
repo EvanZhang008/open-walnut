@@ -17773,8 +17773,9 @@ a.tag-chip:hover .tag-chip-value,
 
 /* "Save as task": the draft's one exit besides the send arrow, so it sits
    right before the arrow (ChatInput `sendSlot`), not among the launch settings
-   on the left (user, 2026-10-03). A plain key (`btn`), as tall as the arrow and
-   behind the solid send arrow; one line, never shrinking: the right cluster keeps
+   on the left (user, 2026-10-03). The box's small key (`btn btn-sm`, 28 px), as
+   tall as the arrow, the mic and the mode key on its line, and behind the solid
+   send arrow; one line, never shrinking: the right cluster keeps
    its size and the model select on the left is the control that gives way on a
    ~270px column. */
 .draft-later-btn {

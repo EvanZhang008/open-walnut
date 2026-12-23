@@ -1018,7 +1018,7 @@ export function DraftSessionPanel({
       sendSlot={v6 ? null
         : !isBound && !isFork && !isWalnut ? (
         <button
-          className="btn draft-later-btn"
+          className="btn btn-sm draft-later-btn"
           disabled={!text.trim() || saveBusy}
           aria-busy={saveBusy || undefined}
           onClick={() => { void onSaveAsTask(draft.id, text); }}
