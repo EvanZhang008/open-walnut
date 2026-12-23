@@ -207,8 +207,6 @@ export type CloseAdmission =
   | { ok: false; code: 'owed_to_user'; message: string; items: OwedItem[] }
   /** Its own session closing it while it holds a request someone waits on (requests-held.ts). */
   | HeldRequestRefusal
-  /** A task that shipped a change and names nothing real use should show (usage-watch/gate.ts). */
-  | import('../usage-watch/gate.js').ShipWatchRefusal
   /** Its own session closing it while its own work still runs or is still watched (own-work-open.ts). */
   | import('./own-work-open.js').OwnWorkRefusal;
 
@@ -409,11 +407,6 @@ export async function admitSessionClose(
   if (closer.taskId === task.id && !opts.replayed) {
     const held = await admitHeldRequests(task, closer.sessionId ?? callerSid);
     if (held) return held;
-    // A task that shipped a change names what real use should show before it closes itself
-    // (usage-watch/gate.ts). Its own session knows what it changed; a lead closing it decides itself.
-    const { admitShipWatch, gateDeps } = await import('../usage-watch/gate.js');
-    const unwatched = await admitShipWatch(task, gateDeps).catch(() => null);
-    if (unwatched) return unwatched;
     // Its own work has ended: nothing of its session still runs, no subtask is open and no trigger
     // still watches for it (own-work-open.ts).
     const { admitOwnWorkEnded } = await import('./own-work-open.js');

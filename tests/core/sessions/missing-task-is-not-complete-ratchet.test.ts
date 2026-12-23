@@ -98,7 +98,6 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/task-manager.ts': [1, 'whether a dependency blocks, written on the leader'],
   'src/core/task-news.ts': [1, CLOCK],
   'src/core/topics/topic-delivery.ts': [1, APART],
-  'src/core/usage-watch/gate.ts': [1, ROUTE],
   'src/core/usage-watch/runtime.ts': [1, CLOCK],
   'src/core/user-status-sync.ts': [1, CLOCK],
   'src/ops/tasks.ts': [1, ROUTE],

@@ -1024,7 +1024,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
     + outwardLanguageLine(currentOutwardLanguage())
     // The Approvals switch, off by default: it changes what Walnut stops, never whose decision a step is.
     + approvalsLine(currentApprovalsAsk())
-    // The real-use watch (usage-watch/gate.ts): a worker that ships names what real use should show.
+    // The real-use watch (reply-language-context.ts realUseLine): a worker that ships names what real use should show.
     + (mainAgent || projectLead ? '' : realUseLine(currentRealUseWatch()))
     // The two words the user reaches for, pinned to the two different things
     // (2026-09-30: "use a subagent" was answered with a Walnut subtask).

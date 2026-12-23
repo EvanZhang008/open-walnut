@@ -1,7 +1,7 @@
 /**
  * What a session shipped while this Mac was away, recorded before its held close runs
- * (offline-merge/held-close.ts), so the real-use gate (usage-watch/gate.ts admitShipWatch) sees
- * what it sees online. Online a ship is recorded by the session runner's hook when it reads a
+ * (offline-merge/held-close.ts), so a close with nothing watching is recorded as one
+ * (usage-watch/closed-unwatched.ts) as it is online. Online a ship is recorded by the session runner's hook when it reads a
  * command in the stream (usage-watch/session-hook.ts realUseHook): every Bash call that lands,
  * deploys or publishes, a subagent's too (the stream carries a subagent's tool calls with its
  * parent's id, and the hook records them for the session's task). While the Mac is away no box
@@ -154,7 +154,7 @@ const agentOf = (t: SessionHistoryTool): string | null =>
 /**
  * Record each command of session `sid` that shipped from `sinceMs` (the Mac's clock; absent: the
  * session's start) to `untilHostMs` (the close's call, host clock), as `taskId`'s ships. Only with the
- * real-use watch on (the check that reads ships). Throws ShipsUnknown when that cannot be known, or
+ * real-use watch on (the record that reads ships). Throws ShipsUnknown when that cannot be known, or
  * not yet (`notYet`: its host answers no read now, or the read is under way): one read per held close,
  * which this try waits for TRY_WAIT_MS and a later try takes on.
  */

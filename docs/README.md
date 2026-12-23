@@ -150,7 +150,8 @@ must live under one of these top-level categories instead of directly under
 - [Watches that stop](reference/watch-guard.md) - triggers, routines, clocks and queues that stopped
   or stayed quiet: who hears of it, and what a new one has to join.
 - [Real use: watching what ships](reference/real-use-watch.md) - every tool call, request and page
-  error counted (no content), alarms sent to the task that shipped the change, and the completion check
+  error counted (no content), alarms sent to the task that shipped the change, and the record of a task
+  closed with nothing watching
 - [Who sees a notice](reference/notice-audience.md) - one rule: only what needs the person pops up; every other error goes to Walnut Health; every source classified
 - [Notification lifecycle](reference/notification-lifecycle.md) - the condition
   system: every error/permission notification declares how it ends (recover,

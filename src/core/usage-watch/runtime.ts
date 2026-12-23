@@ -213,7 +213,7 @@ export function startRealUse(): void {
   void Promise.all([import('../sessions/loaded-tools.js'), import('../../constants.js'), import('node:path'), import('../sessions/loaded-tools-record.js')])
     .then(([m, c, path, rec]) => { m.setRowWriter(rec.writeToolsOnRecord); return m.startLoadedToolsStore(path.join(c.WALNUT_HOME, 'cache', 'loaded-tools.json')) }).catch(() => {})
   if (timer) return
-  // A shipped task closed with no watch (by its lead or a person): the gap is recorded.
+  // A shipped task closed with no watch, whoever closed it: the gap is recorded.
   void import('../event-bus.js').then(({ bus, EventNames }) => {
     bus.subscribe(CLOSE_SUBSCRIBER, (event) => {
       const task = (event.data as { task?: { id?: string; phase?: string } } | undefined)?.task
@@ -221,7 +221,7 @@ export function startRealUse(): void {
       const id = task.id
       void (async () => {
         if (!(await realUseOn())) return
-        const { noteClosedUnwatched } = await import('./gate.js')
+        const { noteClosedUnwatched } = await import('./closed-unwatched.js')
         const w = noteClosedUnwatched(id)
         if (w) log.task.info('real use: a shipped task closed with no watch', { taskId: id, watch: w.id })
       })().catch(() => { /* a record, never a failure */ })

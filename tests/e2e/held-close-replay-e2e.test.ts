@@ -11,11 +11,10 @@
  *
  *   S1  watch held, then the close: the watch replays first, the close passes the gate, the task is
  *       COMPLETE with its result report and score kept, its session ended
- *   S2  a ship recorded, no watch: refused no_real_use_watch, the task stays open, the session told
- *   S3  a land the session ran while away (only in its transcript), no watch: refused the same way,
- *       the ship known before the gate looked
- *   S4  an unanswered request to the task, a trigger still watching its own work, a result saying
- *       the work runs on: each refuses the replayed close as it does online
+ *   S3  a land the session ran while away (only in its transcript), no watch: closed, recorded as
+ *       unwatched, the ship known first
+ *   S4  an unanswered request to the task, a trigger still watching its own work: each refuses the
+ *       replayed close as it does online
  *   S9  the task closed by a person before the leader replays: the close runs as online on a task
  *       already complete (its result kept, nothing reopened), no notice, no letter
  *   S11 what the session shipped could not be read (its transcript not found): the close waits apart
@@ -61,7 +60,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, linkSession, updateTask } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { createSessionRequest } from '../../src/core/session-requests.js'
-import { recordShip, shipsOf } from '../../src/core/usage-watch/ships.js'
+import { shipsOf } from '../../src/core/usage-watch/ships.js'
 import { listWatches } from '../../src/core/usage-watch/watches.js'
 import { runOfflineHandover, _setHandoverBackoffForTesting } from '../../src/core/offline-handover.js'
 import { _setHeldCloseReadersForTesting } from '../../src/core/offline-merge/held-close-ships.js'
@@ -204,31 +203,17 @@ describe('a session\'s close of its own task held while the leader was away, run
     expect(told.filter((t) => t.sid === s.sid)).toEqual([])
   }, 60_000)
 
-  it('S2: a task that shipped, with no watch: refused no_real_use_watch at replay, open still, its session told with the gate\'s words', async () => {
-    const s = await withSession('Fix the build')
-    recordShip({ taskId: s.taskId, key: `tu-s2-${n}`, at: Date.now() - 30 * 60_000, how: 'walnut-dev land', state: 'done' })
-    const d = devbox(s)
-    await d.close({ result: 'Fixed the build' })
-    const { result } = await drain(d.records())
-    expect(result).toMatchObject({ replayed: 0, failed: 1 })
-    expect((await getTask(s.taskId)).phase).not.toBe('COMPLETE')
-    const text = await noticeTo(s.sid)
-    expect(text).toContain('These were NOT applied')
-    expect(text).toContain('This task shipped (walnut-dev land')
-    expect(text).toContain('usage_watch')
-  }, 60_000)
-
-  it('S3: a land the session ran while away, known only from its transcript: refused at replay, the ship known first', async () => {
+  it('S3: a land the session ran while away, known only from its transcript: closed at replay and recorded as unwatched, the ship known first', async () => {
     const s = await withSession('Land the page')
     land(s.sid, Date.now() - 10 * 60_000)
     expect(shipsOf(s.taskId)).toEqual([])
     const d = devbox(s)
     await d.close({ result: 'Landed the page' })
     const { result } = await drain(d.records())
-    expect(result).toMatchObject({ replayed: 0, failed: 1 })
-    expect((await getTask(s.taskId)).phase).not.toBe('COMPLETE')
+    expect(result).toMatchObject({ replayed: 1, failed: 0 })
+    expect((await getTask(s.taskId)).phase).toBe('COMPLETE')
     expect(shipsOf(s.taskId).map((x) => x.how)).toEqual(['walnut-dev land'])
-    expect(await noticeTo(s.sid)).toContain('This task shipped (walnut-dev land')
+    await vi.waitFor(() => expect(listWatches({ taskId: s.taskId }).map((w) => w.state)).toEqual(['unwatched']), { timeout: 10_000, interval: 50 })
   }, 60_000)
 
   it('S4: an unanswered request to the task refuses the replayed close as online', async () => {
@@ -244,7 +229,7 @@ describe('a session\'s close of its own task held while the leader was away, run
     expect(await noticeTo(s.sid)).toContain('unanswered_request')
   }, 60_000)
 
-  it('S4: work that runs on (a trigger on its own work, a result saying the land still runs) refuses the replayed close as online', async () => {
+  it('S4: work that runs on (a trigger on its own work) refuses the replayed close as online', async () => {
     const s = await withSession('Deploy watch')
     const { createRoutine } = await import('../../src/core/routines/routines-core.js')
     await createRoutine({
@@ -257,13 +242,6 @@ describe('a session\'s close of its own task held while the leader was away, run
     expect((await drain(d.records())).result).toMatchObject({ replayed: 0, failed: 1 })
     expect((await getTask(s.taskId)).phase).not.toBe('COMPLETE')
     expect(await noticeTo(s.sid)).toContain('it still watches something')
-
-    const t = await withSession('Background land')
-    const e = devbox(t)
-    await e.close({ result: 'The land is still running in the background; I will check production once it is live.' })
-    expect((await drain(e.records())).result).toMatchObject({ replayed: 0, failed: 1 })
-    expect((await getTask(t.taskId)).phase).not.toBe('COMPLETE')
-    expect(await noticeTo(t.sid)).toContain('your result says the work is not over')
   }, 60_000)
 
   it('S9: the task closed by a person before the leader replays: the close runs as online (its score kept, no report rewritten), nothing reopened, nobody told, no letter', async () => {

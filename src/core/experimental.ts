@@ -901,7 +901,7 @@ export const EXPERIMENTAL_FEATURES = [
     id: 'real_use_watch',
     category: 'agents',
     name: 'Real-use watch',
-    description: 'When a real-use alarm rings (a tool answer the agent got cut, tool errors, slow reads, server errors, page failures), Walnut tells the task that shipped the change and watches it, or the project lead when none does, at most one note every 4 hours. A task that shipped a change cannot complete before it names what real use should show (usage_watch). Off: Walnut still records real use and shows it in Settings, and tells nobody.',
+    description: 'When a real-use alarm rings (a tool answer the agent got cut, tool errors, slow reads, server errors, page failures), Walnut tells the task that shipped the change and watches it, or the project lead when none does, at most one note every 4 hours. A task that shipped a change and completes without naming what real use should show (usage_watch) is listed as closed unwatched. Off: Walnut still records real use and shows it in Settings, and tells nobody.',
     summary: 'When a real-use alarm rings, Walnut tells the task that shipped the change, at most once every 4 hours.',
     default: false,
   },

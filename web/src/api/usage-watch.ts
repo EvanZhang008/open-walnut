@@ -109,7 +109,7 @@ export interface UsageWatchView {
   rows: UsageRow[];
   watches: UsageWatch[];
   notes: UsageNote[];
-  /** The Real-use watch experiment: off means recording only (no alarms, notes or completion check). */
+  /** The Real-use watch experiment: off means recording only (no alarms, notes or unwatched closes). */
   alarmsOn: boolean;
   now: number;
 }

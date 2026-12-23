@@ -83,7 +83,7 @@ minutes of the server's start it rings nothing. All of them still show in the Pa
 2026-11-22, replayed on the day's 360 page failures: 11 kinds rang before, 1 rings now (the threads
 route timing out, which was also a slow read).
 
-## Watches and the completion check
+## Watches and unwatched closes
 
 A task that ships (a land, deploy, push to main or publish its session ran, or `usage_watch`
 `ship`) names what real use should show: `usage_watch {"action":"set","targets":[...],"checks":{...}}`.
@@ -120,10 +120,9 @@ its result names whose it is (`resultErrorKind`, read from the result): a `task_
 start was refused by design (`hosts_full`, the start needs the Mac, the running-subtask cap, the
 start route's own refusal) is the caller's side under that code, a server away or none answering
 the start is neither, and only a start that broke is a fault (`ops/task-execution.ts`
-`startFailureKind`; 2026-12-19: one `hosts_full` failed a watch as a new code `start_failed`). `admitSessionClose` refuses a task's own
-session closing it after it shipped with no watch and no exemption (`usage-watch/gate.ts`); its
-lead or a person closing it is not held, and such a close with nothing named is recorded as
-`unwatched` on the page (the gap shows; nothing is refused). A ship is a command the session ran (its first word, as
+`startFailureKind`; 2026-12-19: one `hosts_full` failed a watch as a new code `start_failed`). A task that
+closes after it shipped with no watch and no exemption is recorded as `unwatched` on the page,
+whoever closes it (`usage-watch/closed-unwatched.ts`: the gap shows, nothing is refused). A ship is a command the session ran (its first word, as
 a shell reads the line), never a word a command only reads or prints. An
 exemption (`usage_watch {"action":"exempt","kind":...,"reason":...}`) names its kind: `copy`,
 `colour`, `docs` or `tests` (nothing in real use can show it), `not_shipped`, or
@@ -131,6 +130,6 @@ exemption (`usage_watch {"action":"exempt","kind":...,"reason":...}`) names its 
 reason says what watches it, who reads it and when). A Walnut trigger that checks the change
 counts as a watch too.
 
-The alarms' notes, the completion check and the prompt's rule line are behind the experimental
+The alarms' notes, the unwatched record and the prompt's rule line are behind the experimental
 flag `real_use_watch` (off by default); recording and the Settings › Diagnostics › Real Use page
 are always on.

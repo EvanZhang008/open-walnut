@@ -63,7 +63,7 @@ function Body({ view, fit }: { view: UsageWatchView; fit: TableFit }) {
     <>
       {!view.alarmsOn && (
         <SettingsNotice kind="info">
-          Recording only: alarms, notes to tasks and the completion check are off. Turn on Real-use watch in{' '}
+          Recording only: alarms, notes to tasks and the record of unwatched closes are off. Turn on Real-use watch in{' '}
           <Link className="settings-addons-link" to="/settings#experimental" data-testid="real-use-open-experimental">Settings › Experimental</Link>.
         </SettingsNotice>
       )}

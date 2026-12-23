@@ -1,7 +1,7 @@
 /**
  * The real-use monitor on a temp file: what it keeps (names, never content), the recorder's
  * hours, a watch's verdict, where an alarm goes and how notes are batched and retried, and the
- * completion check for a task that shipped.
+ * record of a shipped task closed with nothing watching.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -16,7 +16,7 @@ import { PAGE_REQUEST_HOWS, TemplateMatcher, agentCutChars, failureClass, pageEr
 import { judgeWatch, newWatch, putWatch, listWatches, armedWatchesFor, targetCovers } from '../../../src/core/usage-watch/watches.js'
 import { BATCH_GAP_MS, _sendsForTesting, noteText, routeUsageAlarm, sendDueNotes, type RouteDeps } from '../../../src/core/usage-watch/route.js'
 import { recordShip, shipFailed, shipOfCommand } from '../../../src/core/usage-watch/ships.js'
-import { admitShipWatch, noteClosedUnwatched } from '../../../src/core/usage-watch/gate.js'
+import { noteClosedUnwatched } from '../../../src/core/usage-watch/closed-unwatched.js'
 import { runUsageWatchAction, probeFiller } from '../../../src/core/usage-watch/actions.js'
 import { answerSize } from '../../../src/lib/tool-answer-size.js'
 
@@ -568,7 +568,7 @@ describe('where an alarm goes', () => {
   })
 })
 
-describe('ships and the completion check', () => {
+describe('ships and the unwatched close', () => {
   it('knows a ship command, and a failed one', () => {
     expect(shipOfCommand('cd x && ~/walnut-dev/bin/walnut-dev land')).toBe('walnut-dev land')
     expect(shipOfCommand('git push origin main')).toBe('a push to main')
@@ -604,52 +604,31 @@ describe('ships and the completion check', () => {
     expect(shipFailed('landed abc123, deployed and pushed')).toBe(false)
   })
 
-  const gate = (enabled = true, trigger = false) => ({ enabled: async () => enabled, triggerWatches: async () => trigger })
-
-  it('a task that shipped completes only with a watch, an exemption, or a trigger aimed elsewhere', async () => {
-    const now = Date.now()
-    expect(await admitShipWatch({ id: 't1' }, gate())).toBeNull()
-    recordShip({ taskId: 't1', key: 'tu1', at: now - 60_000, how: 'walnut-dev land', state: 'started' })
-    const refused = await admitShipWatch({ id: 't1' }, gate())
-    expect(refused?.code).toBe('no_real_use_watch')
-    expect(refused?.message).toContain('usage_watch {"action":"set"')
-    expect(await admitShipWatch({ id: 't1' }, gate(false))).toBeNull()
-    const ctx = { callerTask: 't1', taskInfo: async (id: string) => ({ id, title: id, complete: false }) }
-    // A trigger that is not aimed at another open task does not pass.
-    await runUsageWatchAction({ action: 'set', trigger: 'job-1' }, ctx)
-    expect(await admitShipWatch({ id: 't1' }, gate(true, false))).not.toBeNull()
-    expect(await admitShipWatch({ id: 't1' }, gate(true, true))).toBeNull()
-    await runUsageWatchAction({ action: 'set', targets: ['op:thread_update'], check_after: '24h' }, ctx)
-    expect(await admitShipWatch({ id: 't1' }, gate(true, false))).toBeNull()
-  })
-
-  it('an exemption needs a kind and a reason; a failed watch holds the task', async () => {
+  it('an exemption needs a kind and a reason, and closes with no gap; so does a watch, failed or not', async () => {
     const now = Date.now()
     recordShip({ taskId: 't2', key: 'tu2', at: now - 60_000, how: 'npm publish', state: 'done' })
     const ctx = { callerTask: 't2', taskInfo: async (id: string) => ({ id, title: id, complete: false }) }
     await expect(runUsageWatchAction({ action: 'exempt', kind: 'copy', reason: 'short' }, ctx)).rejects.toThrow('20 to 500')
     await runUsageWatchAction({ action: 'exempt', kind: 'copy', reason: 'Only two button labels changed, no behaviour.' }, ctx)
-    expect(await admitShipWatch({ id: 't2' }, gate())).toBeNull()
+    expect(noteClosedUnwatched('t2', now)).toBeNull()
     // A ship watched outside Walnut (another repo's pipeline alarm) is an exemption of its own kind.
     recordShip({ taskId: 't5', key: 'tu5', at: now - 60_000, how: 'git push main', state: 'done' })
     const ctx5 = { ...ctx, callerTask: 't5' }
     await expect(runUsageWatchAction({ action: 'exempt', kind: 'elsewhere', reason: 'The pipeline alarm watches it daily.' }, ctx5)).rejects.toThrow('watched_elsewhere')
     await runUsageWatchAction({ action: 'exempt', kind: 'watched_elsewhere', reason: 'The service pipeline alarm on 5xx watches it; its owner reads it daily.' }, ctx5)
-    expect(await admitShipWatch({ id: 't5' }, gate())).toBeNull()
+    expect(noteClosedUnwatched('t5', now)).toBeNull()
     recordShip({ taskId: 't3', key: 'tu3', at: now - 60_000, how: 'walnut-dev land', state: 'done' })
     putWatch({ ...newWatch({ taskId: 't3', targets: ['op:x'], checks: {}, who: 'this task', checkAt: now + 2 * H, createdAt: now }), state: 'failed', result: [{ target: 'op:x', uses: 30, ok: false, notes: ['largest answer 30,000 over 20,000'] }] })
-    expect((await admitShipWatch({ id: 't3' }, gate()))?.message).toContain('failed: op:x: largest answer 30,000 over 20,000')
+    expect(noteClosedUnwatched('t3', now)).toBeNull()
   })
 
-  it('a shipped task closed by someone else with no watch is recorded once as a gap, which lets nothing through', async () => {
+  it('a shipped task closed with no watch is recorded once as a gap, whoever closed it', async () => {
     const now = Date.now()
     expect(noteClosedUnwatched('t6', now)).toBeNull()
     recordShip({ taskId: 't6', key: 'tu6', at: now - 60_000, how: 'walnut-dev land', state: 'done' })
     expect(noteClosedUnwatched('t6', now)?.state).toBe('unwatched')
     expect(noteClosedUnwatched('t6', now + 1_000)).toBeNull()
     expect(listWatches({ taskId: 't6' }).map((w) => w.state)).toEqual(['unwatched'])
-    // Reopened, its own session's close is still asked for a watch.
-    expect(await admitShipWatch({ id: 't6' }, gate())).not.toBeNull()
     // An exempted ship has no gap to record.
     recordShip({ taskId: 't7', key: 'tu7', at: now - 60_000, how: 'npm publish', state: 'done' })
     putWatch(newWatch({ taskId: 't7', targets: [], checks: {}, who: 'this task', checkAt: now, createdAt: now, state: 'exempt', exempt: { kind: 'docs', reason: 'Only the README changed, nothing runs.' } }))
@@ -662,40 +641,6 @@ describe('ships and the completion check', () => {
     await expect(runUsageWatchAction({ action: 'set', targets: ['op:x'], who: 'closed' }, ctx)).rejects.toThrow('is complete')
     await expect(runUsageWatchAction({ action: 'set', targets: ['op:x'], check_after: '20m' }, ctx)).rejects.toThrow('1h to 14d')
     expect(listWatches({ taskId: 't4' })).toEqual([])
-  })
-})
-
-describe('every task\'s own close after a ship meets the check (class test)', () => {
-  const ROOT = path.resolve(__dirname, '../../..')
-  const src = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
-
-  it('the check sits in the one gate every session close goes through, after its early passes', () => {
-    const gate = src('src/core/sessions/owed-to-user.ts')
-    const body = gate.slice(gate.indexOf('export async function admitSessionClose'))
-    const at = body.indexOf('admitShipWatch(')
-    expect(at).toBeGreaterThan(0)
-    // Before what the user is owed (a refusal there would hide the missing watch) and only for a session caller.
-    expect(at).toBeLessThan(body.indexOf('await owedToUser('))
-    expect(at).toBeGreaterThan(body.indexOf('if (!closer || !callerSid)'))
-    // In its own session's close (a lead closing its subtask decides that itself; tests/e2e/ship-watch-close.test.ts).
-    expect(at).toBeGreaterThan(body.indexOf('if (closer.taskId === task.id && !opts.replayed) {'))
-    expect(body.indexOf('if (closer.taskId === task.id && !opts.replayed) {')).toBeGreaterThan(0)
-  })
-
-  it('every kind of task is either checked or passes for a named reason', () => {
-    // The org roles a task can hold (src/core/types.ts OrgRole): Main and a lead never do work
-    // themselves (CLAUDE.md "Main and every VP never do the work themselves"), so they pass early.
-    const roles = /export type OrgRole = ([^;]+);/.exec(src('src/core/types.ts'))![1]!.match(/'([a-z_-]+)'/g)!.map((r) => r.slice(1, -1))
-    const PASSES: Record<string, string> = { main: 'never ships work itself', lead: 'never ships work itself' }
-    const gate = src('src/core/sessions/owed-to-user.ts')
-    const early = /task\.org_role === '(\w+)'/g
-    const passing = new Set([...gate.slice(gate.indexOf('export async function admitSessionClose')).matchAll(early)].map((m) => m[1]!))
-    for (const role of roles) {
-      if (PASSES[role]) expect(passing.has(role), `${role} passes early`).toBe(true)
-      else expect(passing.has(role), `a task with org role "${role}" that ships must meet the real-use check: classify it here`).toBe(false)
-    }
-    // A new early pass in the gate (another kind of task let through) must be named here too.
-    for (const p of passing) expect(PASSES[p], `admitSessionClose lets "${p}" through: name why it needs no real-use watch`).toBeTruthy()
   })
 })
 

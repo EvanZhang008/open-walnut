@@ -1,8 +1,7 @@
 /**
  * Real use, end to end on the fixture server (src/core/usage-watch/): a session's Walnut tool
  * answer that Claude Code cut (the mock CLI replays Claude Code's own note) is counted on that
- * tool, the land it ran makes the task one that shipped, its close is refused until it names a
- * watch, and Settings › Diagnostics › Real Use shows the tool, its cut and the watch.
+ * tool, the task arms a watch on what it shipped, and Settings › Diagnostics › Real Use shows the tool, its cut and the watch.
  */
 import { expect, test, type Page } from '@playwright/test'
 import path from 'node:path'
@@ -54,7 +53,7 @@ test.afterAll(async () => {
   await call('/api/config', 'PUT', { experimental: { real_use_watch: null } })
 })
 
-test('a cut answer is counted, a shipped task names a watch before it closes, and Real Use shows both', async ({ page }) => {
+test('a cut answer is counted, a shipped task arms a watch, and Real Use shows both', async ({ page }) => {
   test.setTimeout(360_000)
   const steps = { steps: [
     // The land a task runs in the background: it counts as a ship from its start.
@@ -69,20 +68,11 @@ test('a cut answer is counted, a shipped task names a watch before it closes, an
   // The recorder writes once a minute.
   await expect.poll(async () => (await rows()).find((r) => r.kind === 'op' && r.name === 'thread_update')?.cut ?? 0, { timeout: 120_000, intervals: [5_000] }).toBe(1)
 
-  // The task's own session closing it: refused, naming what is missing.
+  // It arms a watch on what it changed.
   const own = { 'x-walnut-caller-sid': sessionId }
-  const refused = await call(`/api/v1/tasks/${taskId}/complete`, 'POST', { result: 'Shipped the change.' }, own)
-  expect(refused.status).toBe(409)
-  const err = refused.body.error as { code: string; message: string }
-  expect(err.code).toBe('no_real_use_watch')
-  expect(err.message).toContain('usage_watch {"action":"set"')
-
-  // It arms a watch on what it changed; the close then gets past this check.
   const set = await call('/api/v1/usage-watch', 'POST', { action: 'set', targets: ['op:thread_update'], check_after: '24h' }, own)
   expect(set.status).toBe(200)
   expect((set.body.watch as { task: string }).task).toBe(taskId)
-  const again = await call(`/api/v1/tasks/${taskId}/complete`, 'POST', { result: 'Shipped the change.' }, own)
-  expect((again.body.error as { code?: string } | undefined)?.code).not.toBe('no_real_use_watch')
 
   // What the page shows: the tool with its confirmed cut, the alarm state, and the watch.
   const pane = await openRealUse(page)

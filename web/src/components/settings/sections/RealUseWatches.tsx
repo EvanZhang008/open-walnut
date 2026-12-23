@@ -76,7 +76,7 @@ export function WatchesBlock({ watches, now }: { watches: UsageWatch[]; now: num
         A watch ends at its check time: <b>Passed</b> (each target had enough use and met every check), <b>Failed</b> (names the
         check), <b>Too little use</b> (fewer than {DEFAULT_WATCH_CHECKS.min_uses} calls on a target: checked again once), <b>Unknown</b> (some
         hours were not recorded). <b>Exempt</b>: the task recorded why real use cannot show its change.
-        {' '}<b>Closed unwatched</b>: its lead or you closed it after it shipped, with nothing watching.
+        {' '}<b>Closed unwatched</b>: it was closed after it shipped, with nothing watching.
       </p>
     </section>
   );
