@@ -83,9 +83,7 @@
 
 /* --- one message: his words in the chat's own bubble (thread-card-boxes.css), the answer or the choices, its last row */
 .org-thread.is-keys-below .org-thread-box { gap: 6px; padding: 14px 18px 0; border-radius: var(--radius-md); box-shadow: var(--card-shadow); }
-.org-thread-box-first, .org-thread-box-last { display: block; height: 0; }
-/* The marks have no room of their own (each gives the gap before it back). */
-.org-thread.is-keys-below .org-thread-box > .org-thread-box-first { margin-bottom: -6px; }
+.org-thread-box-last { display: block; height: 0; }
 .org-thread.is-keys-below .org-thread-decision-question { font-size: var(--font-size-lg); line-height: 1.5; font-weight: 600; }
 /* Its last row: the status it has, when, and what he can do; it stands on the card's own last row while the
    message is longer than the list, once 120 px of it are in view (the row's own top margin, given back by
@@ -107,7 +105,16 @@
 .org-thread.is-keys-below[data-ack-stay] > .org-thread-head,
 .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-question { background-color: var(--ack-stay-ground) !important; }
 .org-thread.is-keys-below :is([data-ack-stay-box], [data-ack-stay] *) > .org-thread-entry-meta::before { background: linear-gradient(transparent, var(--ack-stay-ground)) !important; }
-.org-thread.is-keys-below .org-thread-box[data-ack-stay-box] > .org-thread-entry-meta .org-conversation-status { visibility: hidden; }
+/* What he did stands in the row's own flow, where the keys were, and takes the status's place too: no hole, nothing over anything. */
+.org-thread.is-keys-below .org-thread-entry-meta:has(> .org-thread-box-end > .thread-ack-stay-label) > .org-conversation-status { display: none; }
+/* A decision he answered keeps its choices, the one he picked marked (thread-stay-field.css), whatever stands after them. */
+.org-thread.is-keys-below .org-thread-box-choices .org-answer-options { visibility: visible; }
+/* The card's own row the same: the label in the place of the keys it stands for, and the field leaves it its width. */
+.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > .thread-ack-stay-label.is-start { position: static; transform: none; order: 2; margin-inline-start: auto; }
+.org-thread.is-keys-below[data-ack-stay] :is(.org-thread-actions, .ask-card-answer):has(> .thread-ack-stay-label.is-start) > :is(.btn, .ask-card-tools) { display: none; }
+/* While he writes under the decision the card's own empty field is not drawn: one place to write (thread-box-reply.tsx). */
+.org-thread.is-keys-below.is-replying > .org-thread-follow.is-card-field,
+.org-thread.is-keys-below.is-replying > .ask-card > .ask-card-answer > :is(.thread-stay-live, .org-answer-words, .org-thread-goes-to) { display: none; }
 /* The whole card greyed: its head's status too gives way to "Acknowledged" at its keys. */
 .org-thread.is-keys-below[data-ack-stay] > .org-thread-head .org-thread-state,
 .org-thread.is-keys-below[data-ack-stay] > .ask-card > .ask-card-title > .org-thread-state { visibility: hidden; }
@@ -133,7 +140,7 @@
 .org-thread.is-keys-below > .ask-card-answer,
 .org-thread.is-keys-below > .ask-card.org-thread-ask,
 .org-thread.is-keys-below.is-popped > .ask-card > .ask-card-answer { position: sticky; bottom: calc(0px - var(--list-foot, 0px)); z-index: var(--over-row); margin: 0; padding: 8px 0 12px; background: var(--thread-ground); }
-.org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1; grid-row: 60; padding-top: 4px; padding-inline-end: calc(var(--keys-width, 340px) + 8px); }
+.org-thread.is-keys-below > .org-thread-follow.is-card-field { grid-column: 1; grid-row: 60; padding-top: 4px; padding-inline-end: calc(var(--keys-width, 130px) + 8px); }
 .org-thread.is-keys-below > .org-thread-follow.is-card-field ~ :is(.ask-card-answer, .ask-card.org-thread-ask) { grid-column: 1; grid-row: 60; justify-self: end; align-content: flex-start; padding: 8px 0 12px; min-height: 58px; }
 /* The row is one cell (row 60: after every other part, whose rows have no gap), so it has one ground and one height; the
    field leaves the keys their width (keys-below.ts useKeysFoot reads it), and they stay beside its first line whatever comes under it. */

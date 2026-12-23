@@ -313,6 +313,7 @@ async function answersThere(page: Page, request: APIRequestContext, card: Locato
   const words = 'Sunday, once the ground is dry.'
   await bring(decisionBox(card), 'end')
   await replyKey(decisionBox(card)).click()
+  await expect(cardField(card), 'one place to write').toBeHidden()
   await replyField(decisionBox(card)).pressSequentially(words)
   if (by === 'send') await page.keyboard.press('Enter')
   else await option(card, 1).click()
@@ -463,19 +464,13 @@ for (const width of WIDTHS) {
     expect(errors).toEqual([])
   })
 
-  test(`${width}: "Acknowledge n replies" counts what he had on screen to its end, greys those, and leaves the decision open`, async ({ page, request }) => {
+  test(`${width}: "Acknowledge n replies" counts every one to read, greys them, and leaves the decision open`, async ({ page, request }) => {
     const id = threadId(width, WALK)
     const card = await openCard(page, width, id, true, false)
     const all = await card.getByTestId('org-thread-entry-ack').count()
     expect(all, 'a short and a long answer to read').toBeGreaterThanOrEqual(2)
-    for (const part of ['short', 'snoozed'] as const) await bring(boxOf(card, msg(width, WALK, part)))
     const long = boxOf(card, msg(width, WALK, 'long'))
-    await bring(long, 'start')
-    await expect.poll(() => counts(card), 'the short ones').toBe(all - 1)
-    await bring(long)
-    await expect.poll(() => counts(card), 'the middle of the long one is not its end').toBe(all - 1)
-    await bring(long, 'end')
-    await expect.poll(() => counts(card), 'read to its end').toBe(all)
+    // How many there are to read, from the first look: it never changes as he scrolls (2026-12-23).
     await expect(batch(card)).toHaveText(`Acknowledge ${all} replies`)
     await batch(card).click()
     for (const part of ['short', 'long'] as const) await expect(boxOf(card, msg(width, WALK, part)), `${part} greys in place`).toHaveAttribute('data-ack-stay-box', /.*/)
@@ -496,6 +491,13 @@ for (const width of WIDTHS) {
     await option(card, 2).click()
     await answered(request, lead.task, id, `${CHOICES[2]}\n\n${words}`)
     await expect(cardField(card)).toHaveValue('')
+    // What he chose among stays, the one he picked marked, and what he did is in the row its keys were in, inside the box.
+    const box = decisionBox(card)
+    for (let n = 0; n < CHOICES.length; n++) await expect(option(card, n)).toBeVisible()
+    await expect(option(card, 2)).toHaveAttribute('data-chosen', 'true')
+    await expect(footOf(box).locator('.org-conversation-status')).toBeHidden()
+    const [whole, label] = [(await box.boundingBox())!, (await footOf(box).getByTestId('thread-ack-stay-slot').boundingBox())!]
+    expect(label.x >= whole.x && label.x + label.width <= whole.x + whole.width && label.y + label.height <= whole.y + whole.height, 'inside its message').toBe(true)
     await still(page, card, '5b-picked-with-words', width)
   })
 

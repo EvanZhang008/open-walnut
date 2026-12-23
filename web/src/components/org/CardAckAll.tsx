@@ -12,15 +12,16 @@
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
 import { useContext } from 'react';
-import type { OrgThreadPatch } from '@/api/org-threads';
+import type { OrgThread, OrgThreadPatch } from '@/api/org-threads';
 import { boxGreyed } from './ack-stay';
 import { ackAllNow, ackAnswersPatch, boxesAckAll, ackRepliesLabel } from './thread-card-ack';
 import type { CardLeave } from './useLeaveCard';
 import type { CardBoxes } from './thread-card-boxes-model';
 import { useAckStaysFor } from './ack-stay-store';
 import { LiveRoom } from './card-live-words';
-import { useCardNames } from './ConversationStatus';
-import { useKeysBelow, useReadBoxes } from './keys-below';
+import { quietBox } from './conversation-status';
+import { useCardNames, useConversations } from './ConversationStatus';
+import { useKeysBelow } from './keys-below';
 import { carriedShown, carrierOf } from './thread-card-boxes-model';
 import { CardEarlierOpen } from './thread-card-text';
 
@@ -32,8 +33,8 @@ export function ackEachBox(leave: Pick<CardLeave, 'patch'>, p: OrgThreadPatch): 
   for (const a of p.ack_answers ?? []) void leave.patch(ackAnswersPatch([a]), a.id);
 }
 
-export function CardAckAll({ t, boxes, compact, decides, onAck }: {
-  t: { id: string; closed?: unknown };
+export function CardAckAll({ t, boxes: card, compact, decides, onAck }: {
+  t: OrgThread;
   boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'>;
   /** The compact card (above a chat): never drawn there. */
   compact?: boolean;
@@ -43,28 +44,27 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
 }) {
   const m = useAckStaysFor(t.id);
   const opts = { compact, decides };
-  // threads_keys_below: only the answers he has had on screen to their end; none yet, no key.
-  const isRead = useReadBoxes(t.id);
   const below = useKeysBelow();
   const names = useCardNames();
   const earlierOpen = !!useContext(CardEarlierOpen)?.[0];
   const greyed = (a: { id: string; at: string }) => boxGreyed(m, t.id, a.id, a.at);
+  // Only what asks him to read: a message put aside or on its way is a grey line with no key of its own.
+  const conv = useConversations(t);
+  const boxes = below ? { ...card, open: card.open.filter((b) => (b.ack && greyed(b.ack)) || !quietBox(conv, card, b)) } : card;
   // The card has the button: two or more boxes with their own Acknowledge, before his presses.
   if (!boxesAckAll(t, boxes, opts)) return null;
   // Those he has not greyed: the count follows his presses one by one, down to one.
   const left = boxesAckAll(t, boxes, { ...opts, min: 1, greyed });
-  const unseen = !!left && !boxesAckAll(t, boxes, { ...opts, min: 1, greyed: (a) => greyed(a) || !isRead(a) });
-  if (unseen) return null;
   // Every box greyed by his presses: the button is off in its place, and counts none.
   if (!left) return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>All acknowledged</button>;
   // A box whose answer is still written (card-live-thread.ts) has no answer to read yet: never read by the button (ackAllNow).
-  const all = ackAllNow(t, boxes, opts, (a) => greyed(a) || !isRead(a));
+  const all = ackAllNow(t, boxes, opts, greyed);
   // Only answers still written are left: the button's room, counted, not the sticky row's key
   // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
   if (!all) return <LiveRoom primary all>{ackRepliesLabel(left.n)}</LiveRoom>;
   // An earlier update on screen that the newest one carries is read with it (thread-card-boxes.tsx `readsWith`): one more message this key reads.
   const carrier = below ? carrierOf(boxes) : null;
-  const n = all.n + (carrier && !greyed(carrier) && isRead(carrier) ? carriedShown(boxes, { inLine: names, open: earlierOpen }) : 0);
+  const n = all.n + (carrier && !greyed(carrier) ? carriedShown(boxes, { inLine: names, open: earlierOpen }) : 0);
   return (
     <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={n} onClick={() => onAck(all.patch)}>
       {ackRepliesLabel(n)}

@@ -112,7 +112,7 @@ function quietControls(card: HTMLElement): () => void {
  * the row's start. A screen reader hears it once, as a status. While it is drawn the card's controls
  * take no focus and no click (quietControls). Null for any other card.
  */
-export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: string; writers?: Writers }) {
+export function AckStayLabel({ m, threadId, writers, place = 'start' }: { m: AckStays; threadId: string; writers?: Writers; place?: 'start' | 'end' }) {
   const undo = useContext(AckUndoContext);
   const reopen = useContext(AckReopenContext);
   const clear = useStayClear();
@@ -128,7 +128,7 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   if (cardGreyed(m, threadId) && foldHeld(m, threadId)) return null;
   const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId) || foldHeld(m, threadId));
   if (undoneLive(m, threadId)) return <UndoneWord />;
-  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+  return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place={place} word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
 }
 
 /** The stay label of a list's card, read from the store its data-ack-stay reads (ack-stay-store.tsx), so the two are drawn in one commit. */
@@ -151,15 +151,15 @@ export function UndoneWord() {
 /**
  * Where a decision's choices are drawn (thread-decision-box.tsx): what he chose, while the card is
  * greyed whole (AckStayLabel) or only its decision box is (the box's label). Null while it is live.
- */
-export function DecisionStayLabel({ threadId }: { threadId: string }) {
+ * `place`: `end` in the decision's last row, where its status and keys are (threads_keys_below); else at the start of its choices. */
+export function DecisionStayLabel({ threadId, place = 'start' }: { threadId: string; place?: 'start' | 'end' }) {
   const m = useAckStaysFor(threadId);
   const clear = useStayClear();
-  if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} />;
+  if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} place={place} />;
   // His Undo of the whole card took: its one label says so, as AckStayLabel does (a decision's card draws no other).
   if (undoneLive(m, threadId) && !boxGreyed(m, threadId, DECISION_BOX)) return <UndoneWord />;
   const word = choseWordOf(m, threadId, DECISION_BOX);
-  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} roots={DECISION_ROOTS} place="start" clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
+  return <StayLabel on={boxGreyed(m, threadId, DECISION_BOX)} scope={ENTRY_ROWS} roots={DECISION_ROOTS} place={place} clear={clear} final={pressFinal(m, threadId, DECISION_BOX)} {...(word ? { word } : {})} />;
 }
 
 /** The root of a decision box (thread-decision-box.tsx DecisionBox), whose slot its label is drawn in at his press. */

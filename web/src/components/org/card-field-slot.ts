@@ -35,6 +35,8 @@ export interface CardFieldSlot {
   clear: (e: Entry) => void;
   /** The decision registered now, read at a send: the Reply opened under the decision's own message answers by it (thread-box-reply.tsx). */
   decision: () => DecisionSend | null;
+  /** The Reply opened under the decision is where he writes now (thread-box-reply.tsx): the card's own field, with no words in it, is not drawn beside it. */
+  replying: (on: boolean) => void;
   /** The card draws each decision's own field too (a card of a task below): the send is registered, its field stays. */
   own?: true;
   /** The card's open boxes as drawn now (thread-card-boxes.tsx, after holdAbove): a send's reply goes under the box he sees. */
@@ -71,7 +73,7 @@ type Said = { open: boolean; placeholder: string | null; id: string | null };
  * The slot's two doors, made at module level so they hold only the entry box and the state setter,
  * never the card's render (useLeanCallback.ts: a closure made in a render keeps that render alive).
  */
-function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Said) => void): CardFieldSlot {
+function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Said) => void, replying: (on: boolean) => void): CardFieldSlot {
   return {
     set: (e, placeholder, id) => {
       entry.current = e;
@@ -84,14 +86,16 @@ function makeSlot(entry: { current: Entry | null }, setSaid: (f: (p: Said) => Sa
       setSaid((p) => (p.open ? { open: false, placeholder: null, id: null } : p));
     },
     decision: () => entry.current?.get() ?? null,
+    replying,
     drawn: { current: null },
   };
 }
 
 /** The card's side: its slot, the decision registered now (read at his send), and whether one is open, with its words while empty and its id. */
-export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null } & Said {
+export function useCardFieldSlot(): { slot: CardFieldSlot; decision: () => DecisionSend | null; /** The class of a card whose own field gives way to the decision's Reply (thread-keys-below.css). */ away: string } & Said {
   const entry = useRef<Entry | null>(null);
   const [said, setSaid] = useState<Said>({ open: false, placeholder: null, id: null });
-  const slot = useMemo(() => makeSlot(entry, setSaid), []);
-  return { slot, decision: slot.decision, ...said };
+  const [replying, setReplying] = useState(false);
+  const slot = useMemo(() => makeSlot(entry, setSaid, setReplying), []);
+  return { slot, decision: slot.decision, away: replying ? ' is-replying' : '', ...said };
 }

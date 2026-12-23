@@ -85,14 +85,14 @@ import { CardFieldSlotContext } from './card-field-slot';
 import { boxFootOf, foldLineOf, openerFirst, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, readsWithOf, earlierName, earlierNew, loadEarlierName, readByCard, splitItemsOf, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { useBoxesInSight } from './thread-card-boxes-sight';
-import { useKeysBelow, useKeysFoot, useReadToEnd } from './keys-below';
+import { useKeysBelow, useKeysFoot } from './keys-below';
 import { CardWriteFailure } from './thread-write-failure';
 import { ackAnswersPatch } from './thread-card-ack';
 import { ThreadCompactBox } from './ThreadCompactBox';
 import { openWithFold } from './thread-compact-model';
 import { useThreadCompact } from './useThreadCompact';
 import { ConversationWord, useCardNames, useConversations, useStayHeld } from './ConversationStatus';
-import { cardBoxStatus } from './conversation-status';
+import { cardBoxStatus, quietBox } from './conversation-status';
 import { keepsTitle } from './thread-message-rows';
 import { ownDescriptionOf, withDescription, type ThreadDescription } from './thread-description';
 import { ThreadDescriptionRow } from './thread-description-row';
@@ -155,7 +155,7 @@ function DecisionRow({ b, t, parts, onShow, status, reply, now }: Pick<BoxProps,
   const says = !!parts.question || !!description || !!lead;
   // His choice on it, held greyed for the stay: the box alone (an answer still unread on the card), or the whole card.
   const { attrs } = useBoxStay(t.id, DECISION_BOX);
-  return <DecisionBox reply={useBoxReply(t, b, reply)} parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} /> }} />;
+  return <DecisionBox reply={useBoxReply(t, b, reply)} parts={parts} description={description} lead={lead} label={says ? null : DECISION_HEAD} status={status} when={b.asked ?? b.at ? clock((b.asked ?? b.at)!, now) : undefined} stay={{ attrs, label: <DecisionStayLabel threadId={t.id} place={useKeysBelow() ? 'end' : 'start'} /> }} />;
 }
 
 function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, cardTask, reply: to, readsWith, fold }: BoxProps & { /** Its way back to one line (thread-box-line.tsx). */ fold?: ReactNode; /** threads_keys_below: the earlier update the newest one carries is read with it, by the same Acknowledge. */ readsWith?: Box['ack'] }) {
@@ -189,17 +189,12 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   // Behind Earlier a message of his waits for nothing (a plain reaction, a question answered since): its time alone.
   // The carried earlier note has no time of its own: when it was, before the summary it sits under (review round 2 of 2026-12-06, F2).
   const foot = boxFootOf(b, { earlier, state: t.state }, (at) => clock(at, now));
-  // threads_keys_below: its status beside its keys at its foot; the answer read to its end counts for "Acknowledge n replies".
+  // threads_keys_below: its status beside its keys at its foot.
   const below = useKeysBelow();
-  const firstLine = useRef<HTMLElement>(null);
-  const lastLine = useRef<HTMLElement>(null);
-  useReadToEnd(t.id, below && !live ? ack : null, firstLine, lastLine);
-  useKeysFoot(lastLine, below);
   return (
     <li ref={ref} className={`org-thread-box is-${b.kind}${earlier ? ' is-earlier' : ''}`} data-testid="org-thread-entry" data-kind={b.kind} data-entry={b.key} data-at={b.asked ?? b.at ?? undefined} data-ack-id={ack ? b.ackId : undefined} {...(b.seen ? { 'data-seen-pending': '' } : {})} {...stay.attrs}>
       <AtPressRoot scope={ENTRY_ROWS}>
       {fold}
-      {below && <i ref={firstLine} className="org-thread-box-first" aria-hidden="true" />}
       {(label || (status && !below)) && (
         <div className="org-thread-box-label" data-testid="org-thread-entry-head">
           {/* Its own status first (threads_conversation_status), then the quiet head of the node's own words. */}
@@ -214,7 +209,7 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
       {/* An opener he wrote is drawn as he wrote it; an unread answer that is only the title is drawn whole (thread-message-rows.ts). */}
       {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} his={b.kind === 'opener' && t.opener?.by === 'human'} whole={keepsTitle({ ...b, ack }, t.title)} /> : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
-      {below && <i ref={lastLine} className="org-thread-box-last" aria-hidden="true" />}
+      {below && <i className="org-thread-box-last" aria-hidden="true" />}
       <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
         {below && status}
         <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
@@ -385,11 +380,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
     const s = conv && cardBoxStatus(conv, boxes, b, { earlier, below });
     return s ? <ConversationWord {...s} now={now} /> : null;
   };
-  // threads_keys_below: nothing in it waits for him (acknowledged, WIP, put aside), so it is one line till he opens it.
-  const quietOf = (b: Box, earlier: boolean): boolean => {
-    const s = below && !compact && !b.live && conv ? cardBoxStatus(conv, boxes, b, { earlier, below }) : null;
-    return !!s && s.status !== 'read' && s.status !== 'decide';
-  };
+  const quietOf = (b: Box, earlier: boolean): boolean => below && !compact && quietBox(conv, boxes, b, earlier);
   const row = (b: Box, earlier = false) => (b.kind === 'decision'
     ? <DecisionRow key={b.key} b={b} t={t} parts={parts ?? {}} onShow={beside ? showHis : null} status={wordOf(b)} reply={reply} now={now} />
     : fold && !earlier && !b.part && b.key === fold.key ? (
@@ -412,6 +403,7 @@ function BoxesGround({ t, boxes: given, description: described, now, state, leav
   lastDrawn.current = drawn;
   // The card's one field files a reply under the box he sees (review r2 finding 5): the boxes as drawn, in a list, never compact.
   const fieldSlot = useContext(CardFieldSlotContext);
+  useKeysFoot(groundRef, useKeysBelow());
   if (fieldSlot) fieldSlot.drawn.current = compact ? null : drawn;
   // A formal thread: ONE time line (timeLineOf), only its read boxes older than every box shown behind
   // Load earlier; elsewhere every read box is behind Earlier, under the drawn ones.

@@ -154,7 +154,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
     DecisionRow: card('the decision\'s one box (thread-decision-box.tsx), among the boxes by when it was asked: drawn while the card waits on his decision, by its state, never by an acknowledge (it has none)'),
     'org-thread-entry-ack': card('a box\'s own Acknowledge: his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),
-    'i.org-thread-box-first': card('the mark at a box\'s first line (threads_keys_below, keys-below.ts): with the switch, never by an acknowledge'),
     'i.org-thread-box-last': card('the mark at the end of a box\'s words (threads_keys_below): with the switch, never by an acknowledge'),
     CardBoxMenu: card('a box\'s "...": by the chat beside and what splits out, never by an acknowledge (its menu is a portal, not a row)'),
     ThreadDescriptionRow: card('the thread\'s Description row above the stack (threads_conversation_status, thread-description.ts): the summary he read, taken out of Earlier; his Acknowledge of the summary\'s own box puts it here instead of behind Earlier, one folded line in his answer\'s card, held as the Earlier row is'),

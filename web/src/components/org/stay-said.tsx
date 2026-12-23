@@ -77,10 +77,11 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
 }
 
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it. */
-export function HeldField({ threadId, field }: { threadId: string; field: ReactNode }) {
-  const held = useChoiceHeld(threadId);
+/** `live`: his choice is said in the decision's own row (threads_keys_below), so after a click the field stays the field. */
+export function HeldField({ threadId, field, live = false }: { threadId: string; field: ReactNode; live?: boolean }) {
   const m = useAckStaysFor(threadId);
   const sent = sentOf(m, threadId);
+  const held = useChoiceHeld(threadId) && !(live && sent?.pick);
   const box = useRef<HTMLDivElement>(null);
   const said = useRef<HTMLDivElement>(null);
   // His textarea as it stood at his press: read at the press itself (the send empties it before the stay is drawn).

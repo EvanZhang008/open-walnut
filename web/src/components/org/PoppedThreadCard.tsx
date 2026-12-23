@@ -221,7 +221,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     // The Reply under its open decision answers it, as its field at the card's end does; a letter's own words send is in the slot below.
     ...(letter ? {} : { answer: decisionSend }),
   } : null;
-  const { slot } = useCardFieldSlot();
+  const { slot, away } = useCardFieldSlot();
   const decisionSlot = useMemo(() => ({ ...slot, own: true as const }), [slot]);
   useDecisionWordsBack(t.id, boxes.decision);
   // A box's own refusal is said in that box (thread-write-failure.tsx); every other one here, on the card.
@@ -267,7 +267,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     ...(heldWords?.detail?.trim() ? { description: heldWords.detail } : {}),
     controls: letter ? <ThreadLetterAnswer t={t} leave={leave} /> : <><ThreadOptions thread={t} onAnswer={pickSend} />{!keysBelow && <><HeldField threadId={t.id} field={field} />{goesTo}</>}</>,
     // His choice held greyed: what he sent and the stay's word stand where the field was (stay-said.tsx), not over the options.
-    ...(letter ? {} : { stayInField: true as const }),
+    ...(letter || keysBelow ? {} : { stayInField: true as const }),
   } : undefined;
   // Started folded by its word (threads_fold_by_state): its line says the news as the node's own cards' does.
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} desc={desc} description={description?.text} {...(boxed ? { boxWords: everyBoxText(boxes) } : {})} {...(fold.byState ? { latest: replyCard ? latestLine(t, desc)?.text : null, unread: hasUnreadReply(t, {}, now), byDefault: fold.byDefault } : {})} />;
@@ -277,7 +277,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     <CardFieldSlotContext.Provider value={decisionSlot}>
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
-    <li className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
+    <li className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${away}${ids ? ' has-id' : ''}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
       <AskCardFrame
@@ -322,7 +322,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
               always, so a press after an earlier failed reply is never silent. */}
           <CardWriteFailure failure={compactFailed} />
           {decision ? (keysBelow && !letter && (<>
-            <HeldField threadId={t.id} field={field} />
+            <HeldField threadId={t.id} field={field} live />
             {goesTo}
             <CardAckAll t={t} boxes={boxes} onAck={(p) => ackEachBox(leave, p)} />
           </>)) : letter ? <ThreadLetterAnswer t={t} leave={leave} /> : (<>

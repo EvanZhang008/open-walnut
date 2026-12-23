@@ -41,8 +41,6 @@ vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: ()
 vi.mock('../../web/src/components/approvals/approval-notify', () => ({ showApprovalNotice: () => {}, clearApprovalNotice: () => {}, keepApprovalNotices: () => {}, setApprovalOpener: () => {} }))
 vi.mock('../../web/src/api/test-run', async (orig) => ({ ...(await orig<Record<string, unknown>>()), testRunLabel: () => null }))
 
-// Every end mark on screen at once: what he sees of a short card, so its answers count as read to the end.
-let seeAll = false
 {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   const g = globalThis as unknown as Record<string, unknown>
@@ -55,7 +53,7 @@ let seeAll = false
   g.IntersectionObserver = class {
     cb: (e: unknown[]) => void
     constructor(cb: (e: unknown[]) => void) { this.cb = cb }
-    observe(target: unknown) { if (seeAll) this.cb([{ target, isIntersecting: true, intersectionRatio: 1 }]) }
+    observe() {}
     unobserve() {}
     disconnect() {}
   }
@@ -119,7 +117,6 @@ const clear = async () => {
 beforeAll(() => setReadsNothingRead(() => true))
 afterAll(() => setReadsNothingRead(() => false))
 beforeEach(() => {
-  seeAll = true
   localStorage.clear()
   Object.assign(flags, Object.fromEntries(REPLY_IS_CARD_NEEDS.map((k) => [k, true])), {
     threads_reply_is_card: true, threads_card_boxes: true, threads_box_input: true, threads_one_card: true, threads_conversation_status: true, threads_requests: true, threads_ack_stays: true, threads_keys_below: true,
@@ -210,18 +207,13 @@ describe('the card with its keys at the bottom', () => {
     if (row.closed) for (const b of boxes()) expect(statusOf(b)).not.toBe('decide')
   })
 
-  it.each(CARDS)('%s card: the foot acknowledges the answers read to their end, beside the field, a decision or none', async (which) => {
+  it.each(CARDS)('%s card: the foot acknowledges every answer to read, beside the field, a decision or none', async (which) => {
     for (const row of [STATUSES.read, STATUSES.decide]) {
       await draw(which, row)
       const all = host.querySelector<HTMLElement>('[data-testid="org-thread-ack-all"]')
       expect(all?.textContent, host.innerHTML).toBe('Acknowledge 2 replies')
       expect(all!.closest('[data-testid="org-thread-entry"]'), 'the key is the card\'s, in no message').toBeNull()
       expect(host.querySelectorAll('textarea').length).toBe(1)
-      // Nothing seen to its end yet: no key that would read what he did not see.
-      seeAll = false
-      await draw(which, { ...row, id: `${String(row.id)}f`, messages: [old, answered(4, 30, 'How deep is the bed?', LONG), answered(5, 20, 'And the path?', 'Two centimetres of grit.')] })
-      expect(host.querySelector('[data-testid="org-thread-ack-all"]')).toBeNull()
-      seeAll = true
     }
   })
 
@@ -247,7 +239,7 @@ describe('the card with its keys at the bottom', () => {
     for (const which of CARDS) {
       await draw(which, STATUSES.read)
       expect(host.querySelector(`.${KEYS_BELOW_CARD}`)).toBeNull()
-      expect(host.querySelector('.org-thread-box-first, .org-thread-box-last')).toBeNull()
+      expect(host.querySelector('.org-thread-box-last')).toBeNull()
     }
   })
 

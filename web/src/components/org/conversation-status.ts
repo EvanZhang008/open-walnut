@@ -123,6 +123,12 @@ export function cardBoxStatus(c: ThreadConversations, boxes: Pick<CardBoxes, 'de
   return boxStatusOf(c, { ...b, ...(boxes.decision && b.kind !== 'decision' ? { decisionApart: true } : {}), ...(readKey !== undefined ? { readKey } : {}) });
 }
 
+/** threads_keys_below: nothing in box `b` waits for him (acknowledged, WIP, put aside), so it is one line till he opens it, and no "Acknowledge n replies" counts it. Pure. */
+export function quietBox(c: ThreadConversations | null, boxes: Pick<CardBoxes, 'decision' | 'open'>, b: CardBoxes['open'][number], earlier = false): boolean {
+  const s = c && !b.live ? cardBoxStatus(c, boxes, b, { earlier, below: true }) : null;
+  return !!s && s.status !== 'read' && s.status !== 'decide';
+}
+
 /**
  * The head's status of a card drawn with its keys below: "Need you to read" exactly when one of its
  * messages says so (cardBoxStatus), its decision's question in words among them, or `cardKey`: the card
