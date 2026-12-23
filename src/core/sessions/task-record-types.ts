@@ -121,6 +121,13 @@ export interface StandingAsk {
   key?: string;
   /** When the task was told that place stopped asking it: followed no more (the pair stays told). */
   ended?: string;
+  /** How it ended, when his words are there: his choice (kept only when it may be told), or words of his to read. */
+  how?: 'answered' | 'spoke';
+  chose?: string;
+  /** The place's words and title may not be told to this task (the privacy rule, when it ended). */
+  quiet?: true;
+  /** The task asked that decision again after the end and was refused once (ask-repeat.ts refuseRepeat). */
+  again?: string;
 }
 
 // recheck-watch.ts

@@ -235,7 +235,7 @@ async function readTree(taskId: string, forWrite: boolean, matterText?: string):
 }
 
 /** When a person last wrote in the task, read from its sessions (SessionRecord.humanInputAt), or undefined. */
-async function personInputAtOf(task: Task): Promise<string | undefined> {
+export async function personInputAtOf(task: Task): Promise<string | undefined> {
   try {
     const { listSessionsForTasks } = await import('./session-tracker.js');
     const sids = new Set([task.session_id, ...(task.session_ids ?? [])].filter((x): x is string => !!x));

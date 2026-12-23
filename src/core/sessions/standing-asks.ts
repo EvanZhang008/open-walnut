@@ -291,12 +291,14 @@ const QUESTION_BACK = /[?\uff1f]\s*$/;
 export interface PlaceNow {
   task?: Pick<Task, 'id' | 'phase' | 'status' | 'status_report' | 'user_status' | 'ask_answered' | 'asks_answered'>;
   threads?: readonly OrgThread[];
+  /** When a person last wrote in that task's chat (SessionRecord.humanInputAt), when it was read. */
+  personAt?: string;
 }
 
 export type Ended =
   | { how: 'answered'; chose: string; at: string; by?: string }
-  /** He wrote on the card after the mark, with no decision named: his words are there to read, never "no answer". */
-  | { how: 'spoke'; at: string }
+  /** He wrote on the card (or, `chat`, in that task's chat) after the mark, with no decision named: his words are there to read, never "no answer". */
+  | { how: 'spoke'; at: string; chat?: true }
   | { how: 'changed'; now?: string }
   | { how: 'gone' };
 
@@ -311,8 +313,16 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
   // The same decision waits on him at another place (the same id on its own node, else the same words
   // anywhere): it is not over, and the mark stays as it is. Only whether one exists is used, never its words.
   const elsewhere = open.some((a) => !here(a) && ((a.node === m.node && !!m.decision && a.statusId === m.decision) || sameWords(m, a.ask)));
-  const over = (e: Ended): Ended | null => (elsewhere ? null : e);
   const t = place.task;
+  // His answer to that task's own question, recorded since the mark (same-ask.ts): it counts for a
+  // card place too, when the question went from the card to the task's status and was answered there.
+  const recorded = [...(t?.asks_answered ?? []), ...(t?.ask_answered ? [t.ask_answered] : [])]
+    .filter((a) => a.at > m.at && ((!!m.key && a.key === m.key) || sameWords(m, a.ask)))
+    .sort((x, y) => (x.at < y.at ? 1 : -1))[0];
+  const answered = (): Ended | null => (recorded ? { how: 'answered', chose: recorded.text, at: recorded.at, ...(recorded.by !== 'human' ? { by: recorded.byTitle } : {}) } : null);
+  // He wrote in that task's chat since the mark: no end is told as "no answer of his" then.
+  const chat = (): Ended | null => (place.personAt && place.personAt > m.at ? { how: 'spoke', at: place.personAt, chat: true } : null);
+  const over = (e: Ended): Ended | null => answered() ?? (elsewhere ? null : chat() ?? e);
   if (m.threadId) {
     // A card: nothing is known of a file that could not be read. A failed read can come back as an
     // empty list (utils/fs.ts), so a card missing from an empty list of a task that exists is not known either.
@@ -333,8 +343,9 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
       if (!id || msg.answers!.stale || msg.re || QUESTION_BACK.test(msg.text)) continue;
       if (!m.decision || id.toLowerCase() === m.decision.toLowerCase()) return { how: 'answered', chose: msg.text, at: msg.at };
     }
-    // His words on the card since the mark: whatever ended it, the follower reads them before anything.
-    const ends = (e: Ended): Ended | null => over(spoke ? { how: 'spoke', at: spoke } : e);
+    // His words on the card since the mark: whatever ended it, and wherever else it is asked, the
+    // follower reads them before anything (its own card may be the other place).
+    const ends = (e: Ended): Ended | null => answered() ?? (spoke ? { how: 'spoke', at: spoke } : over(e));
     if (card.movedTo || card.mergedInto) return null;
     if (!card.closed && (card.state === 'needs' || staysAside(card))) {
       const asked = threadAskText(card)?.trim() || card.title;
@@ -347,24 +358,25 @@ export function endedHow(m: StandingAsk, place: PlaceNow, open: readonly HisAnsw
   }
   // A task's own question.
   if (!t) return over({ how: 'gone' });
-  const answer = [...(t.asks_answered ?? []), ...(t.ask_answered ? [t.ask_answered] : [])]
-    .filter((a) => a.at > m.at && ((!!m.key && a.key === m.key) || sameWords(m, a.ask)))
-    .sort((x, y) => (x.at < y.at ? 1 : -1))[0];
-  if (answer) return { how: 'answered', chose: answer.text, at: answer.at, ...(answer.by !== 'human' ? { by: answer.byTitle } : {}) };
+  if (recorded) return answered();
   if (t.phase === 'COMPLETE' || t.status === 'done') return over({ how: 'gone' });
   const r = t.status_report;
   if (r?.state === 'needs' && r.ask?.trim()) {
     if ((m.decision && r.ask_id ? m.decision === r.ask_id : false) || sameWords(m, r.ask)) return null;
     return m.decision && !r.ask_id ? null : over({ how: 'changed', now: r.ask });
   }
-  // A card took the ask off the report, or its session is in a turn: not known yet.
-  if (askTakenOf(r) || t.user_status?.state === 'working') return null;
+  // A card took the ask off the report: not known yet. Its session is in a turn: not known yet either,
+  // unless he wrote in its chat since the mark (his words are there to read).
+  if (askTakenOf(r)) return null;
+  if (t.user_status?.state === 'working') return elsewhere ? null : chat();
   return over({ how: 'gone' });
 }
 
 /** The note that the place a task left its decision to ended. `tell`: its words now may be told (the privacy rule). Pure. */
 export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tell: boolean): string {
-  const where = m.threadId ? `on the card ${m.threadId} of ${flat(keeperTitle, 40)} (${m.node})` : `on the Needs you of ${flat(keeperTitle, 40)} (${m.node})`;
+  // The place's title of now is its words too: told only when they may be.
+  const whose = tell ? `${flat(keeperTitle, 40)} (${m.node})` : `the task ${m.node}`;
+  const where = m.threadId ? `on the card ${m.threadId} of ${whose}` : `on the Needs you of ${whose}`;
   const read = m.threadId ? `thread_get ${m.threadId}` : `task_get ${m.node}`;
   const first = `At ${m.at.slice(5, 16).replace('T', ' ')} UTC you were told the user is asked ${tell ? `"${flat(m.said ?? '', ASK_MAX)}"` : 'a decision of yours'} ${where}, and to leave that decision to it.`;
   if (ended.how === 'answered') {
@@ -378,7 +390,7 @@ export function endedBody(m: StandingAsk, ended: Ended, keeperTitle: string, tel
   if (ended.how === 'spoke') {
     return [
       first,
-      `That place no longer asks him that, and he wrote on that card at ${ended.at.slice(5, 16).replace('T', ' ')} UTC, after you were told. Read what he wrote first (${read}).`,
+      `That place no longer asks him that, and he wrote ${ended.chat ? "in that task's chat" : 'on that card'} at ${ended.at.slice(5, 16).replace('T', ' ')} UTC, after you were told. Read what he wrote first (${ended.chat ? `task_history ${m.node}` : read}).`,
       'If it answers that decision, act on it, only for what that place asked, and do not ask him again. If a card, a status or a reply of yours still waits for his answer to it, correct that in this turn.',
       'Ask him yourself only for what his words there leave open.',
     ].join('\n');
@@ -416,6 +428,7 @@ async function endedPass(nowMs: number): Promise<string[]> {
     const { getSessionsForTask } = await import('../session-tracker.js');
     const { pickDeliverySession } = await import('../routines/session-target.js');
     const { isOrgEnabled, isOrgNode } = await import('../org/org-enabled.js');
+    const { personInputAtOf } = await import('../same-ask-tree.js');
     // Through the module, so a read that fails is seen as one (never an empty list).
     const store = await import('../org/threads-store.js');
     const read = new Map<string, Promise<readonly OrgThread[] | undefined>>();
@@ -441,7 +454,13 @@ async function endedPass(nowMs: number): Promise<string[]> {
           await write(task.id, (list) => list.map((k) => (samePlace(k, m) ? { ...k, ended: at } : k)));
           continue;
         }
-        const ended = endedHow(m, { task: now.byId.get(m.node), ...(m.threadId ? { threads: await threadsOf(m.node) } : {}) }, now.open);
+        const keeper = now.byId.get(m.node);
+        const place: PlaceNow = { task: keeper, ...(m.threadId ? { threads: await threadsOf(m.node) } : {}) };
+        let ended = endedHow(m, place, now.open);
+        // Before "no answer of his is there", and for a task's own question its report no longer asks:
+        // whether he wrote in that task's chat since (read only then).
+        const lookChat = !!keeper && (ended ? ended.how === 'gone' || ended.how === 'changed' : !m.threadId && keeper.status_report?.state !== 'needs');
+        if (lookChat) ended = endedHow(m, { ...place, personAt: await personInputAtOf(keeper!) }, now.open);
         if (!ended) continue;
         if (!tell) {
           // Telling is off: the end is written down once, ids alone, and the mark stays open.
@@ -457,9 +476,13 @@ async function endedPass(nowMs: number): Promise<string[]> {
         if (!target) break;
         // Every mark on that place is closed with it: one note for a place, however many of the task's asks followed it.
         // Recorded first, and sent only once recorded: a failed wake never repeats, and a failed write never sends every pass.
-        if (!(await write(task.id, (list) => list.map((k) => (samePlace(k, m) ? { ...k, ended: at } : k))))) break;
         const card = m.threadId ? (await threadsOf(m.node))?.find((x) => x.id === m.threadId) : undefined;
         const words = privacyAllows(task, { tasks: [...new Set([m.node, ...(card?.tasks ?? [])])] }, now.byId, now.projects);
+        // How it ended stays on the mark when his words are there: the task asking it again is refused once (endedMarkFor).
+        const how = ended.how === 'answered' || ended.how === 'spoke'
+          ? { how: ended.how, ...(ended.how === 'answered' && words ? { chose: flat(ended.chose, 80) } : {}), ...(words ? {} : { quiet: true as const }) }
+          : {};
+        if (!(await write(task.id, (list) => list.map((k) => (samePlace(k, m) ? { ...k, ended: at, ...how } : k))))) break;
         const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js');
         const { sendMessageToSession } = await import('../session-message-queue.js');
         const { WAIT_UNTIL_SEND_SOURCE } = await import('../task-wait-until.js');
@@ -482,4 +505,37 @@ async function endedPass(nowMs: number): Promise<string[]> {
     log.task.warn('standing asks ended pass failed', { error: err instanceof Error ? err.message : String(err) });
   }
   return woken;
+}
+
+/** How long an ended mark holds a repeat of its decision back: as long as an answer of his (same-ask.ts ASK_ANSWER_HOLD_MS). */
+const ENDED_HOLD_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * The mark of `task` whose place ended with words of his (his choice, or words to read), for a write
+ * that asks that decision again: the write is refused once and told where to read (ask-repeat.ts
+ * refuseRepeat), since no record anywhere else holds what he typed in a chat. Pure.
+ */
+export function endedMarkFor(task: Pick<Task, 'standing_asks'>, texts: readonly string[], nowMs = Date.now()): StandingAsk | undefined {
+  return (task.standing_asks ?? []).find((m) => !!m.ended && !!m.how && !m.again && nowMs - Date.parse(m.ended) <= ENDED_HOLD_MS && texts.some((x) => sameWords(m, x)));
+}
+
+/** The line a write that repeats an ended mark's decision is refused with. `title`: the place's task, told only when its words may be. Pure. */
+export function endedMarkLine(m: StandingAsk, title: string): string {
+  const whose = m.quiet ? `the task ${m.node}` : `${flat(title, 40)} (${m.node})`;
+  const where = m.threadId ? `on the card ${m.threadId} of ${whose}` : `in the task ${whose}`;
+  const read = m.threadId ? `thread_get ${m.threadId}` : `task_history ${m.node}`;
+  if (m.how === 'answered') {
+    return `You left this decision to the ask ${where}, and the user answered it there${m.chose ? `: he chose "${m.chose}"` : ` (${read})`}. `
+      + 'If yours is that decision, do not ask it again: act on his choice, only for what that place asked.';
+  }
+  return `You left this decision to the ask ${where}, and the user wrote there after that. Read what he wrote first (${read}): if it answers your question, do not ask it again.`;
+}
+
+/** The task asked its ended mark's decision again and was refused: the same write goes through next time. Never throws. */
+export async function markAskedAgain(taskId: string, mark: StandingAsk, nowMs = Date.now()): Promise<void> {
+  const { updateTaskRaw } = await import('../task-manager.js');
+  const at = new Date(nowMs).toISOString();
+  await updateTaskRaw(taskId, (cur) => ({
+    standing_asks: (cur.standing_asks ?? []).map((k) => (k.with === mark.with && k.ended === mark.ended && !k.again ? { ...k, again: at } : k)),
+  }), { push: false, source: 'standing-asks' }).catch(() => {});
 }

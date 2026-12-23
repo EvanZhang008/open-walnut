@@ -451,7 +451,7 @@ export async function refuseRepeat(
   const found = await repeatOf(taskId, texts.map((t, i) => ({
     text: t, ...(options.length ? { options } : {}), decisionId: i === 0 ? decision?.id ?? null : null, ...(i > 0 && !QUESTION_BACK.test(t) ? { exact: true } : {}),
   })), { everything, standing });
-  if (!found) return;
+  if (!found) return refuseAfterEnd(taskId, texts, what, everything);
   const key = spentKey(taskId, found.answer);
   // An answer of his is told once. A decision still in front of him is refused each time, whatever the
   // turn-end door spent, until the write says how it differs (same_ask_reason: refuseSameAsk never comes here with one).
@@ -467,6 +467,36 @@ export async function refuseRepeat(
     ...(found.answer.threadId ? { where: 'thread' as const, threadId: found.answer.threadId, threadTitle: found.answer.title } : { where: 'status' as const }),
     ...(found.level === 'meaning' ? { byMeaning: true } : {}),
   });
+}
+
+/**
+ * No place holds the decision now, but the place this writer left it to ended with words of his (his
+ * choice, or words typed there or in that task's chat: sessions/standing-asks.ts): refused once,
+ * naming where to read; the same write again goes through. Throws only the SameAskError.
+ */
+async function refuseAfterEnd(taskId: string, texts: readonly string[], what: AskOutlet, everything: readonly Task[]): Promise<void> {
+  const self = everything.find((t) => t.id === taskId);
+  if (!self?.standing_asks?.length) return;
+  let hit: { line: string; ask: TreeAsk } | null = null;
+  try {
+    const m = await import('./sessions/standing-asks.js');
+    const mark = m.endedMarkFor(self, texts);
+    if (!mark?.node) return;
+    await m.markAskedAgain(taskId, mark);
+    const title = everything.find((t) => t.id === mark.node)?.title ?? mark.node;
+    hit = {
+      line: m.endedMarkLine(mark, title),
+      ask: {
+        taskId: mark.node, title: mark.quiet ? mark.node : title, ask: mark.quiet ? '' : mark.said ?? '', relation: 'elsewhere',
+        ...(mark.threadId ? { where: 'thread' as const, threadId: mark.threadId, threadTitle: '' } : { where: 'status' as const }),
+      },
+    };
+    log.task.info('ask-repeat: refused once, the place it left the decision to ended with his words', { taskId, node: mark.node, threadId: mark.threadId ?? null, how: mark.how, what });
+  } catch (err) {
+    log.task.debug('ask-repeat: the ended marks were not read', { taskId, error: err instanceof Error ? err.message : String(err) });
+    return;
+  }
+  throw new SameAskError(`${outletVerb(what)}: ${hit.line} Sent again as it is, it goes through.`, hit.ask);
 }
 
 /** The writer follows the place it was told asks its decision already (sessions/standing-asks.ts followed). Never throws. */

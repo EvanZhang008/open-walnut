@@ -442,4 +442,85 @@ describe('what the review of 2026-12-23 found: the mark outlives the first note,
     expect(note).not.toContain('ask it yourself')
     expect(await pass()).toEqual([])
   })
+  /** `w` asks `ask` on its first card through the real door. */
+  const asksItself = async (w: { id: string; sid: string }, ask: string) => {
+    const tid = (await readThreads(w.id)).threads[0]!.id
+    return call('PATCH', `/api/v1/tasks/${w.id}/threads/${tid}`, { state: 'needs', ask, reply: REPLY, options: OPTIONS, ...KIND }, w.sid)
+  }
+
+  it('the question went from the card to that task\'s status and he answered it there: told his choice, and asking it again is refused once', async () => {
+    const k = await taskWithSession('Stone steps', 'Orchard', orchardLead)
+    const ASK = 'Order the grey stone for the garden steps this week, or wait for the sale in February?'
+    await putCard(k.id, needsCard(k.id, 'th-e0020001', 'ak-step0001', ASK))
+    const w = await refusedWriter('Garden bench', ASK, 'th-e0020001')
+    await closeCard(k.id, 'th-e0020001')
+    const r = await report(k.id, k.sid, ASK, { same_ask_reason: 'asked in the status from now on' })
+    expect(r.status, r.text).toBe(200)
+    expect((await statusOfNow(k.id))?.state).toBe('needs')
+    expect(await pass()).toEqual([])
+    const a = { key: askKey(ASK), ask: ASK, text: 'Wait for the sale', by: 'human', byTitle: 'The user', at: new Date().toISOString() }
+    await updateTaskRaw(k.id, { ask_answered: a, asks_answered: [a], status_report: { ...(await getTask(k.id)).status_report, state: 'working', ask: undefined } } as never, { source: 'test' })
+    await statusOfNow(k.id)
+    expect(await pass()).toEqual([w.id])
+    expect(sent[0]!.text).toContain('Wait for the sale')
+    expect(sent[0]!.text).not.toContain('ask it yourself')
+    const again = await asksItself(w, ASK)
+    expect(again.status, again.text).toBe(409)
+    expect(again.text).toContain('Wait for the sale')
+    // Refused once: the same write again goes through.
+    expect((await asksItself(w, ASK)).status).toBe(200)
+  })
+
+  it('he answers a status question in that task\'s chat and its report moves on: told to read the chat, never to ask him, and asking again is refused once', async () => {
+    const k = await taskWithSession('Hive inspection', 'Orchard', orchardLead)
+    const ASK = 'Walk the beehive inspector through the orchard yourself on Sunday, or leave the keys with the neighbour?'
+    expect((await report(k.id, k.sid, ASK)).status).toBe(200)
+    expect((await statusOfNow(k.id))?.state).toBe('needs')
+    const w = await taskWithSession('Honey jars', 'Allotment', allotmentLead)
+    const o = await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title: 'Honey jars', text: 'The jars wait for the inspection.', reply: 'Looking.', from: 'task', state: 'answered' }, w.sid)
+    expect(o.status, o.text).toBe(201)
+    expect((await asksItself(w, ASK)).status).toBe(409)
+    await new Promise((r) => setTimeout(r, 20))
+    await updateSessionRecord(k.sid, { humanInputAt: new Date().toISOString() } as never)
+    expect((await call('PUT', `/api/v1/tasks/${k.id}/report`, { state: 'working', now: 'Leaving the keys with the neighbour as he said' }, k.sid)).status).toBe(200)
+    await statusOfNow(k.id)
+    expect(await pass()).toEqual([w.id])
+    expect(sent[0]!.text).toContain("in that task's chat")
+    expect(sent[0]!.text).toContain(`task_history ${k.id}`)
+    expect(sent[0]!.text).not.toContain('ask it yourself')
+    expect(sent[0]!.text).not.toContain('no answer of his')
+    const again = await asksItself(w, ASK)
+    expect(again.status, again.text).toBe(409)
+    expect(again.text).toContain(`task_history ${k.id}`)
+    expect((await asksItself(w, ASK)).status).toBe(200)
+  })
+
+  it('the followed task became private since: neither its title of now nor its words are told', async () => {
+    const k = await taskWithSession('Pear trees', 'Orchard', orchardLead)
+    const ASK = 'Prune the pear trees before the frost with the tall ladder, or leave them until March?'
+    await putCard(k.id, needsCard(k.id, 'th-e0040001', 'ak-pear0001', ASK))
+    const w = await refusedWriter('Ladder loan', ASK, 'th-e0040001')
+    await updateTaskRaw(k.id, { title: 'Winter seed order', sync_hold: { target: 'local', state: 'private', by: 'user', at: ago(1) } } as never, { source: 'test' })
+    await closeCard(k.id, 'th-e0040001')
+    expect(await pass()).toEqual([w.id])
+    expect(sent[0]!.text).not.toContain('Winter seed')
+    expect(sent[0]!.text).not.toContain('Prune the pear')
+    expect(sent[0]!.text).toContain(k.id)
+  })
+
+  it('told by the pass, its own card still open, and he typed his answer at the other place: it is told to read it', async () => {
+    const k = await taskWithSession('Barn door', 'Orchard', orchardLead)
+    const w = await taskWithSession('Barn paint', 'Allotment', allotmentLead)
+    const ASK = 'Hang the new barn door with the carpenter on Wednesday, or let the carpenter hang it alone next week?'
+    await putCard(k.id, needsCard(k.id, 'th-e0030001', 'ak-barn0001', ASK))
+    await putCard(w.id, { ...needsCard(w.id, 'th-e0030002', 'ak-barn0002', ASK), needsAt: ago(10) } as OrgThread)
+    sent.length = 0
+    expect(await runStandingAsks()).toEqual([w.id])
+    expect(await runStandingEnded()).toEqual([])
+    const typed = await call('POST', `/api/v1/tasks/${k.id}/threads`, { text: 'Let the carpenter hang it alone.', thread: 'th-e0030001' })
+    expect(typed.status, typed.text).toBeLessThan(300)
+    await changeCard(k.id, 'th-e0030001', { state: 'answered', options: undefined, reply: 'The carpenter hangs it next week.' })
+    expect(await pass()).toEqual([w.id])
+    expect(sent[0]!.text).toContain('he wrote on that card')
+  })
 })
