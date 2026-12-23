@@ -115,7 +115,7 @@ function notHere(e: Edit, n: number, homes: () => RequestHomes): { code: SaidRef
 const ownWords = (r: ThreadReply) => (r.from === 'answer' || r.from === 'summary') && r.kind !== 'ask';
 
 /** The newest reply of the chain that replaced `r` (A1 replaced by A2, A2 by A3: A3). Pure. */
-function newestOfChain(replies: readonly ThreadReply[], r: ThreadReply): ThreadReply {
+export function newestOfChain(replies: readonly ThreadReply[], r: ThreadReply): ThreadReply {
   const seen = new Set<string>([r.name]);
   let cur = r;
   for (;;) {

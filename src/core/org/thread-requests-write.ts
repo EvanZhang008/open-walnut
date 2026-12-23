@@ -35,7 +35,7 @@ import { Edit, type Msg } from './thread-requests-edit.js';
 import { fileReplies } from './thread-requests-replies.js';
 import type { TurnWrite } from './turn-write-mark.js';
 import { saidFor, type SaidLine } from './reply-said.js';
-import { requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
+import { newestOfChain, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import { numberItems } from './thread-message-numbers.js';
 import type { ItemStamps } from './thread-message-fields.js';
 
@@ -323,7 +323,10 @@ function askNamedBy(m: Msg, asks: readonly OpenAsk[]): OpenAsk | null {
 function boxAsk(e: Edit, m: Msg): { key: string; name: string } | null {
   if (!m.re || !m.reReplies?.length || m.answer || (!m.text?.trim() && !m.images?.length)) return null;
   const key = boxKey(e, m.re);
-  const r = key ? e.head(key)?.replies().find((x) => x.kind === 'ask' && m.reReplies!.includes(x.name)) : undefined;
+  const replies = key ? e.head(key)?.replies() ?? [] : [];
+  // A card drawn before the decision was asked again names the old asking: the one that stands is answered.
+  const named = replies.find((x) => x.kind === 'ask' && m.reReplies!.includes(x.name));
+  const r = named && newestOfChain(replies, named);
   return key && r ? { key, name: r.name } : null;
 }
 

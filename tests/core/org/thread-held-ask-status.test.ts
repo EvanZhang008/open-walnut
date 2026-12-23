@@ -118,7 +118,11 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     const t = await read(id)
     expect((await reads(id)).head).toBe('decide')
     expect(t.options?.map((o) => o.label)).toEqual(ASK.options.map((o) => o.label))
-    expect((await asks(id)).pop()).toMatchObject({ ask: ASK.ask, options: ASK.options.map((o) => o.label) })
+    // Once: the first asking, under his earlier request, is history.
+    const open = (await asks(id)).filter((r) => !r.acted)
+    expect(open).toHaveLength(1)
+    expect(open[0]).toMatchObject({ ask: ASK.ask, options: ASK.options.map((o) => o.label) })
+    expect((await reads(id)).requests.filter((x) => x === 'needs')).toHaveLength(1)
   })
 
   it('a remark settles nothing and sets nothing aside: the decision still waits on him', async () => {

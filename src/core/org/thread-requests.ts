@@ -114,7 +114,7 @@ export interface RequestFields extends ItemFields {
   reactsTo?: { req: number; reqNode?: string };
   /**
    * The mark (answerMark: its time and words) of the answer slot on this message that is a reply already: it is never
-   * filed again, wherever the message or its reply goes (a split, a merge, the cap on replies). Other
+   * filed again, wherever the message or its reply goes (a split, a merge). Other
    * words in the slot (a correction, a part replaced by its result, an older release's write) are filed
    * (review round 2: identity by a mark, never by words).
    */
@@ -137,8 +137,6 @@ export interface RequestThreadFields extends ItemThreadFields { tno?: number }
 export const REQUEST_STATUSES = ['needs', 'fyi', 'working', 'done'] as const;
 export type RequestStatus = typeof REQUEST_STATUSES[number];
 
-/** At most this many replies are kept under one request (the oldest read ones go first). */
-export const REQUEST_REPLIES_MAX = 40;
 
 type ReqMessage = ViewMessage & RequestFields & { answers?: { ask_id: string }; re?: string; images?: string[] };
 type ReqOpener = NonNullable<ViewThread['opener']> & RequestFields;

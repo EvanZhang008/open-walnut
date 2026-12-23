@@ -145,12 +145,12 @@ describe('replies', () => {
     expect(r.status).toBe('working')
   })
 
-  it('a decision asked again while he has not answered it is the same reply, updated', () => {
+  it('a decision asked again in other words while he has not answered it: the new asking stands, the old one is read behind it', () => {
     const needs = (x: ThreadsFile, ask: string, id: string) => put(x, { ...get(x, 'th-eeeeee000001'), state: 'needs', ask, askId: id, options: [{ label: 'Iron chelate' }, { label: 'Repot' }], needsAt: at(10) } as OrgThread)
     let f = write(asked(), (x) => needs(x, 'Feed or repot?', 'ak-0000000001'), M, 10).file
     f = write(f, (x) => needs(x, 'Feed or repot first?', 'ak-0000000001'), M, 50).file
     const r = requestsOf(get(f, 'th-eeeeee000001'))[0]!
-    expect(r.replies.map((x) => [x.name, x.kind, x.ask])).toEqual([['A1', 'ask', 'Feed or repot first?']])
+    expect(r.replies.map((x) => [x.name, x.kind, x.ask, x.replaces, !!x.acted])).toEqual([['A1', 'ask', 'Feed or repot?', undefined, true], ['A2', 'ask', 'Feed or repot first?', 'A1', false]])
     expect(r.status).toBe('needs')
     expect(requestCounts(get(f, 'th-eeeeee000001'))).toEqual({ needs: 1, fyi: 0, working: 0, done: 0 })
   })
@@ -389,11 +389,11 @@ describe('review round 2: identity by a mark, moves by any door', () => {
     expect(requestsOf(get(f, T)).flatMap((q) => q.replies).filter((r) => !r.acted)).toEqual([])
   })
 
-  it('an answer reply cut by the cap on replies is never filed again (N6), nor flips a summary back (N7)', () => {
+  it('an answer reply taken off is never filed again (N6), nor flips a summary back (N7)', () => {
     let f = write(file([]), (x) => put(x, thread(T, 1, [msg('tm-k00021', 1, 'Is the hedge done?')]))).file
     f = write(f, (x) => put(x, withAnswer(get(x, T), ['tm-k00021'], 'Done, the clippings are bagged.', 5)), M, 5).file
     expect(get(f, T).messages[0]).toMatchObject({ answerFiled: expect.stringMatching(new RegExp(`^${at(5)}#`)) })
-    // The cap took the reply off (forty later status replies).
+    // The reply is gone (an older build kept forty).
     const cut = put(f, { ...get(f, T), messages: get(f, T).messages.map((m) => ({ ...m, replies: [] })) })
     const r = write(cut, (x) => put(x, { ...get(x, T), title: 'Hedge' }), M, 40)
     expect(requestsOf(get(r.file, T))[0]!.replies).toEqual([])
@@ -478,7 +478,7 @@ describe('review round 3: the last fixes', () => {
     expect((get(r.file, T).messages[0] as { answerFiled?: string }).answerFiled).toBeUndefined()
   })
 
-  it('the cap on replies keeps the request\'s result: it stays Done (R3-6)', () => {
+  it('a forty-first reply drops none, the result included: it stays Done (R3-6)', () => {
     let f = write(start(), (x) => put(x, withAnswer(get(x, T), ['tm-m00001'], 'All beds weeded.', 3)), M, 3).file
     const acted = { at: at(4), how: 'ack' as const }
     const fill = Array.from({ length: 39 }, (_, i): ThreadReply => ({ name: `A${i + 2}`, at: at(5 + i), filedAt: at(5 + i), kind: 'update', text: `Status ${i}: still checking row ${i}.`, from: 'summary', acted }))
@@ -487,7 +487,7 @@ describe('review round 3: the last fixes', () => {
     expect(requestStatus(requestsOf(get(f, T))[0]!.replies, { state: 'answered' })).toBe('done')
     f = write(f, (x) => put(x, { ...get(x, T), reply: 'Row 40 checked too.', replyAt: at(60) } as OrgThread), M, 60).file
     const q = requestsOf(get(f, T))[0]!
-    expect(q.replies).toHaveLength(40)
+    expect(q.replies).toHaveLength(41)
     expect(q.replies.some((r) => r.text === 'All beds weeded.')).toBe(true)
   })
 })

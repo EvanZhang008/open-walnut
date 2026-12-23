@@ -5,7 +5,7 @@
  * node's first post (the opener, normally #1) and the node's replies. The first post's copy the
  * request view keeps among its replies (`from: 'opener'`) is the same message, never numbered again.
  * The thread keeps the high-water mark `nextN`, so a number is never given twice, whatever left
- * since (a reply over the cap, a message merged out). The node's messages also get an opaque id
+ * since (a message merged out). The node's messages also get an opaque id
  * (`rp-` and a hash of the write and its place, never its number), kept through every later write: `replyTo` names a message by its id (tm- or
  * rp-), never by its number, so a move keeps it.
  *
@@ -293,8 +293,8 @@ function numberThread(w: Work, was: OrgThread | undefined, seenIds: Set<string>,
 
 /**
  * The replies whose words this write changed in place (thread-requests-replies.ts fileOne: a text that
- * grew, holding words into the result too, a second door of the same write, a decision asked
- * again): the same message, id and number kept, but its snooze, TL;DR and writer were the old words',
+ * grew, holding words into the result too, a second door of the same write): the same message, id and
+ * number kept, but its snooze, TL;DR and writer were the old words',
  * so they go; the new words' come with this write.
  */
 function renewedReplies(w: Work, was: OrgThread | undefined): Set<Item> {

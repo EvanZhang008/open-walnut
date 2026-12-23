@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread, ThreadMessage, ThreadsFile } from '../../../src/core/org/threads-model.js'
 import type { TurnWrite } from '../../../src/core/org/turn-write-mark.js'
 import { clipTo } from '../../../src/core/org/thread-answer-max.js'
-import { requestCounts, requestsOf } from '../../../src/core/org/thread-requests.js'
+import { requestCounts, requestsOf, standingAsk } from '../../../src/core/org/thread-requests.js'
 import { withRequests } from '../../../src/core/org/thread-requests-write.js'
 import { status5Of } from '../../../src/core/org/thread-status5.js'
 
@@ -151,6 +151,88 @@ describe('one reply stays one', () => {
     let f = write(asked(), summary(wall('rose'), 5, 'answered'), 5, { row: 'msg-1' })
     f = write(f, answer('tm-a00001', wall('tulip'), 5.1), 5.1, { row: 'msg-1' })
     expect(said(f).map(([n]) => n)).toEqual(['A1', 'A2'])
+  })
+})
+
+describe('a decision asked again in other words', () => {
+  const needs = (ask: string, min: number, options = ['Washer', 'New hose'], askId = 'ak-0000000001') => (t: OrgThread): OrgThread => ({ ...t, state: 'needs', ask, askId, options: options.map((label) => ({ label })), needsAt: at(5), reply: ask, replyAt: at(min), reply_sid: S } as OrgThread)
+  const stands = (f: ThreadsFile) => { const r = requestsOf(get(f))[0]!; return standingAsk(r.replies, get(f))?.name }
+  const twice = () => write(write(asked(), needs(ASK, 5), 5), needs(AGAIN, 50), 50)
+  const ASK = 'The hose leaks at its joint. A washer, or a new hose?'
+  const AGAIN = 'The washer did not hold. Another washer, or a new hose for forty?'
+
+  it('the old asking is kept, read, behind the new one, which alone stands', () => {
+    const f = twice()
+    const [old, now] = requestsOf(get(f))[0]!.replies
+    expect(said(f)).toEqual([['A1', ASK], ['A2', AGAIN]])
+    expect(old).toMatchObject({ kind: 'ask', ask: ASK, options: ['Washer', 'New hose'], acted: { how: 'legacy' } })
+    expect(now).toMatchObject({ kind: 'ask', ask: AGAIN, replaces: 'A1' })
+    expect(now!.acted).toBeUndefined()
+    expect(stands(f)).toBe('A2')
+    expect(requestCounts(get(f))).toEqual({ needs: 1, fyi: 0, working: 0, done: 0 })
+    // One box asks him, none shows the old words as new.
+    const s = status5Of(get(f), T0 + 900 * 60_000)
+    expect(s.thread).toBe('decide')
+    expect(Object.values(s.boxes).filter((b) => b === 'decide' || b === 'read')).toEqual(['decide'])
+  })
+
+  it('other choices are other words, the same question asked twice is one', () => {
+    let f = write(asked(), needs(ASK, 5), 5)
+    f = write(f, (t) => ({ ...needs(ASK, 5)(t), needsBuzzedAt: at(7) } as OrgThread), 7)
+    expect(said(f)).toHaveLength(1)
+    f = write(f, needs(ASK, 9, ['Washer', 'Tape it']), 9)
+    expect(requestsOf(get(f))[0]!.replies.map((r) => r.options)).toEqual([['Washer', 'New hose'], ['Washer', 'Tape it']])
+  })
+
+  it('his choice in the box of either asking answers the one that stands', () => {
+    const his = (extra: Record<string, unknown>) => (t: OrgThread): OrgThread => ({ ...t, state: 'working', by: 'human', messages: [...t.messages, { ...msg('tm-a00009', 60, 'New hose'), ...extra }] } as OrgThread)
+    for (const extra of [{ answers: { ask_id: 'ak-0000000001' } }, { re: 'tm-a00001', reReplies: ['A1'], inBox: true }]) {
+      const f = write(twice(), his(extra), 60)
+      expect(requestsOf(get(f))[0]!.replies.map((r) => [r.name, r.acted?.how])).toEqual([['A1', 'legacy'], ['A2', 'choice']])
+    }
+  })
+
+  it('asked again for a question of his that joins after it: it stands once, under that question, and the old asking stays', () => {
+    let f = write(asked(), needs(ASK, 5), 5)
+    f = write(f, needs(AGAIN, 50), 50, { row: 'msg-1' })
+    f = write(f, (t) => ({ ...t, messages: [...t.messages, msg('tm-a00002', 49, 'Did the washer hold?')] } as OrgThread), 50)
+    f = write(f, answer('tm-a00002', AGAIN, 50), 50, { row: 'msg-1' })
+    expect(requestsOf(get(f)).map((r) => r.replies.map((x) => [x.text, x.kind, x.replaces, x.acted?.how]))).toEqual([
+      [[ASK, 'ask', undefined, 'legacy']],
+      [[AGAIN, 'ask', undefined, undefined]],
+    ])
+  })
+
+  it('asked again after his question on it: it stands once, under his question, the first asking is read behind his first message', () => {
+    for (const id of ['ak-0000000001', '']) {
+      const ask = (min: number) => (t: OrgThread) => { const { askId, ...rest } = needs(ASK, min)(t); return (id ? { ...rest, askId } : rest) as OrgThread }
+      let f = write(asked(), ask(5), 5)
+      f = write(f, (t) => ({ ...t, state: 'working', by: 'human', ask: undefined, options: undefined, messages: [...t.messages, msg('tm-a00002', 20, 'Why not tape it?')] } as OrgThread), 20)
+      f = write(f, answer('tm-a00002', 'Tape lets go once it is wet.', 25), 25)
+      f = write(f, (t) => ({ ...ask(30)(t), needsAt: at(30), by: 'agent' } as OrgThread), 30)
+      const all = requestsOf(get(f)).map((r) => [r.status, r.replies.filter((x) => x.kind === 'ask').map((x) => x.acted?.how)])
+      expect(all, id || 'no id').toEqual([[expect.not.stringMatching('needs'), ['legacy']], ['needs', [undefined]]])
+      expect(requestCounts(get(f)).needs).toBe(1)
+    }
+  })
+
+  it('one chat message that asks twice, another question or fewer choices the second time, keeps both', () => {
+    for (const second of [needs(AGAIN, 5), needs(ASK, 5, ['Washer'])]) {
+      let f = write(asked(), needs(ASK, 5), 5, { row: 'msg-1' })
+      f = write(f, second, 5.1, { row: 'msg-1' })
+      expect(requestsOf(get(f))[0]!.replies.map((r) => [r.ask, r.options])).toContainEqual([ASK, ['Washer', 'New hose']])
+      expect(requestCounts(get(f)).needs).toBe(1)
+    }
+  })
+})
+
+describe('no limit on how many', () => {
+  it('a hundred updates he has not read are all kept', () => {
+    let f = asked()
+    for (let i = 0; i < 100; i++) f = write(f, summary(`Row ${i} of the long bed is weeded.`, 5 + i), 5 + i)
+    expect(said(f)).toHaveLength(100)
+    expect(said(f)[0]).toEqual(['A1', 'Row 0 of the long bed is weeded.'])
+    expect(said(f)[99]![0]).toBe('A100')
   })
 })
 

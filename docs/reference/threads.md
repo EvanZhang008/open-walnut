@@ -281,7 +281,10 @@ yet. "Every experiment on" turns it on.
   message or op call, kept as `write` on the reply), then the longer text followed by the other's own
   paragraphs. A reply holds its new words alone: the note a writer keeps under them in `reply`
   ("Earlier on this card") is taken off as it is filed, and its older words, when no stored reply says them,
-  become a reply of their own before it, with the time and his read mark they had. A decision asked again while unanswered is that same reply. Several messages of his can
+  become a reply of their own before it, with the time and his read mark they had. The same question asked again while
+  unanswered is that same reply; asked again in other words it is a new reply that `replaces` the old
+  asking, which stays behind it, read, so one box asks him. No reply is ever dropped (a number kept at
+  most 40 until 2026-12-23). Several messages of his can
   share a number: a reply is stored under the one it answers, and one that names none under the last the
   node had read (never the first of the number; every reply went there until 2026-12-23). Its names stay
   unique in the number, and `placed` on it says so: it answers its message and those of the number before
@@ -321,7 +324,7 @@ yet. "Every experiment on" turns it on.
   moves things (a move between nodes, a merge, a split; the store passes `move`) files no reply and
   marks nothing; an answer no reply holds yet (written while the switch was off, or by an older
   release) is filed at the next write that is no move. An answer slot made a reply carries
-  `answerFiled` (its `answer.at`), so a split, a merge or the cap of 40 replies never files it
+  `answerFiled` (its `answer.at`), so a split or a merge never files it
   again; a correction has a new time and is filed. A merge or split inside any write (messages that
   changed threads) files no summary, and a thread whose `movedFrom` is new here is a move whatever
   door wrote it: it takes back its own thread number when it had one here, and a number this node

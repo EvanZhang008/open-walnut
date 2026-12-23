@@ -118,7 +118,8 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     await store.fileThreadMessage(NODE, { text: 'Rain chain', via: 'chat', at: ago(1), threadId: t.id })
     const after = await read(t.id)
     const asks = requestsOf(after).flatMap((r) => r.replies.filter((x) => x.kind === 'ask'))
-    expect(asks.map((x) => [x.askId, x.acted?.how ?? null])).toEqual([['ak-0000000071', null], ['ak-0000000072', null]])
+    // The replaced one is history, read: never his choice.
+    expect(asks.map((x) => [x.askId, x.acted?.how ?? null])).toEqual([['ak-0000000071', 'legacy'], ['ak-0000000072', null]])
     expect(after.messages[after.messages.length - 1]!.reactsTo).toBeUndefined()
   })
 
