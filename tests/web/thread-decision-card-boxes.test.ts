@@ -219,7 +219,7 @@ describe('words that only repeat the title or the question are no box (review P8
   // the decision that asks the same.
   const TITLE = 'Net the cherries now or in May?'
   const opened: T = { state: 'needs', messages: [], opener: { text: TITLE, at: at(10), from: 'node' } } as T
-  /** The same boxes, each read: a row with its Acknowledge is never dropped ('one he has not read stays', below). */
+  /** The same boxes, each read. */
   const read = (b: CardBoxes<M>): CardBoxes<M> => ({ ...b, open: b.open.map((x) => ({ ...x, ack: null })) })
   it('an opener of the title, in another case, spacing or end mark, is not drawn; the decision keeps its box', () => {
     for (const text of [TITLE, '  net the CHERRIES now  or in may ', 'Net the cherries now or in May.']) {
@@ -230,9 +230,15 @@ describe('words that only repeat the title or the question are no box (review P8
       expect(drawn(shown).decision?.kind).toBe('decision')
     }
   })
-  it('one he has not read stays, with its Acknowledge: a card that waits on his decision has no other key for it', () => {
+  it('one he has not read is not drawn either: it is the decision said again, which he answers, never acknowledges', () => {
     const b = boxesOf(opened, 'after')
-    expect(drawn(boxesWithDecision(b, {}, { title: TITLE })).open).toEqual([{ kind: 'opener', ackId: 'opener', text: TITLE, ack: true }])
+    expect(drawn(b).open).toEqual([{ kind: 'opener', ackId: 'opener', text: TITLE, ack: true }])
+    expect(drawn(boxesWithDecision(b, {}, { title: TITLE })).open).toEqual([])
+    // The card's own boxes leave it out as soon as the thread says its title or its question, so no count and no key of the card holds it.
+    for (const said of [{ title: TITLE }, { title: 'Cherry nets', ask: TITLE }]) {
+      expect(drawn(boxesOf({ ...opened, ...said } as T, 'after')).open, JSON.stringify(said)).toEqual([])
+      expect(drawn(boxesOf({ ...opened, ...said } as T, false)).open.map((x) => x.kind), 'no decision asked: the first post is a box').toEqual(['opener'])
+    }
   })
   it('the same for the decision\'s question, and for the decision box\'s own words', () => {
     const b = boxesOf(opened, 'after')

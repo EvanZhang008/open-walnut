@@ -18,6 +18,7 @@
 import { cardSeenOf, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { decisionPick, entrySeen, type DecisionShape } from './choice-reads.js';
 import { choiceReadsRead } from './reads-nothing.js';
+import { repeatsDecision } from './thread-card-boxes.js';
 import { cardMessages, cardView, exchangesOf, holdingAckRead, inOneRead, isInterim, seenFrom, unreadReplyOf, type CardView, type ViewThread } from './thread-view.js';
 import { flat, type Described } from './thread-reply-view.js';
 import type { ThreadGroup } from './thread-groups.js';
@@ -30,7 +31,7 @@ export const SWEEP_ID = 'threads_sweep';
  * copy (web/src/api/org-threads.ts OrgThread) both are. `status5`: the status the server put on the
  * thread it served (thread-status5-served.ts), read as served, never worked out here.
  */
-export type SweepThread = ViewThread & Described & DecisionShape & { id: string; state: string; status5?: { thread: string } };
+export type SweepThread = ViewThread & Described & DecisionShape & { id: string; state: string; title?: string; ask?: string; status5?: { thread: string } };
 
 /** Words on a card he has not seen: what its Acknowledge names (`id`, `at`), and when he could first see them (`seen`; '' when no time is on record). */
 export interface SweepUnseen { id: string; at: string; seen: string }
@@ -52,17 +53,21 @@ function isBefore(a: string, b: string): boolean {
  * What the decision of a card waiting on him is drawn from, so it carries no Acknowledge: the entry
  * the decision box is (choice-reads.ts decisionPick, the one pick the server reads his choice by and
  * the page's boxes draw by), with threads_choice_reads_box off every reply that says the decision's
- * words, and an older summary under a newer answer that says them. None when the decision is a box
- * of its own (decisionPick answers null) or the card waits on no decision. Pure but for the switch.
+ * words, and an older summary under a newer answer that says them. When the decision is a box of its
+ * own (decisionPick answers null), none of those. On every such card, the node's words that only say the
+ * decision again (repeatsDecision: a Board choice opens with its title), which no box draws. None when
+ * the card waits on no decision. Pure but for the switch.
  */
 function decisionOwn(t: SweepThread, card: CardView): AckSeen[] {
-  const drawn = t.state === 'needs' ? decisionPick(t, card) : null;
-  if (!drawn) return [];
-  const { entry: pick, words } = drawn;
+  if (t.state !== 'needs') return [];
+  const drawn = decisionPick(t, card);
+  const words = drawn?.words;
   const out: AckSeen[] = [];
   for (const e of card.entries ?? []) {
-    const says = !choiceReadsRead() && e.kind === 'exchange' && (!!e.described || (!!words && flat(e.text) === flat(words)));
-    const seen = e === pick || says ? entrySeen(e) : null;
+    if (e.kind !== 'exchange' && repeatsDecision(e.text, t)) out.push({ id: e.kind, at: e.at });
+    if (e.previous && repeatsDecision(e.previous.text, t)) out.push({ id: 'description', at: e.previous.at });
+    const says = !!drawn && !choiceReadsRead() && e.kind === 'exchange' && (!!e.described || (!!words && flat(e.text) === flat(words)));
+    const seen = (drawn && e === drawn.entry) || says ? entrySeen(e) : null;
     if (seen) out.push(seen);
     if (e.previous && !!words && e.previous.text.trim() === words) out.push({ id: 'description', at: e.previous.at });
   }

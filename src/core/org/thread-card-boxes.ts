@@ -361,18 +361,35 @@ export function repeatsTitle(text: string | undefined, said: { title?: string; q
   return !!n && [said.title, said.question].some((s) => !!s && sameWords(s) === n);
 }
 
+/** A thread as the words its decision is said with are read: its title and what it asks. */
+type Asks = { title?: string; ask?: string; heldAsk?: unknown };
+/** What a card that waits on his decision says of it in its own places: its title, and the question it asks. Pure. */
+const decisionSaid = (t: Asks): { title?: string; question?: string } => ({ title: t.title, question: (t.heldAsk as { ask?: string } | undefined)?.ask ?? t.ask });
+
+/**
+ * The node's words `text` on `t`, a thread that waits on his decision, only say that decision again (its
+ * title or its question; a Board choice's thread opens with its title as its first post). They are the
+ * decision's own words: answered, never acknowledged. So no box draws them (boxesOfCard), read or not, and
+ * the sweep never counts them (thread-sweep.ts decisionOwn): the one rule for both. Pure.
+ */
+export const repeatsDecision = (text: string | undefined, t: Asks): boolean => repeatsTitle(text, decisionSaid(t));
+
+/** The boxes without those of the node's words alone (an opener, an update) that only repeat what is `said` (P8). Pure. */
+function withoutRepeats<M extends ViewMessage>(b: CardBoxes<M>, said: { title?: string; question?: string }): CardBoxes<M> {
+  const says = (x: CardBox<M>) => !!x.messages.length || (x.kind !== 'opener' && x.kind !== 'update') || !repeatsTitle(x.text, said);
+  return b.open.every(says) && b.earlier.every(says) ? b : { ...b, open: b.open.filter(says), earlier: b.earlier.filter(says) };
+}
+
 /**
  * The boxes a decision is drawn among, given its parts: a box of the node's words alone (an opener,
  * an update) that only repeats the title or the question is not drawn, nor are the decision box's
  * own words that do (P8); with no question, no description and no words or messages of its box, it
- * takes the summary (C4). A row with its Acknowledge (words he has not read) is never dropped: a card
- * that waits on his decision draws no Acknowledge of its own to read it, and the sweep counts it. Pure.
+ * takes the summary (C4). An unread one too: it is the decision said again, which he answers and never
+ * acknowledges (repeatsDecision, the sweep's rule as well). Pure.
  */
 export function boxesWithDecision<M extends ViewMessage>(b: CardBoxes<M>, parts: { question?: unknown; description?: string }, said: { title?: string; question?: string } = {}): CardBoxes<M> {
-  const repeat = (x: CardBox<M>) => !x.ack && !x.messages.length && (x.kind === 'opener' || x.kind === 'update') && repeatsTitle(x.text, said);
   const decision = b.decision && !b.decision.messages.length && repeatsTitle(b.decision.text, said) ? (({ text: _said, ...rest }) => rest)(b.decision) : b.decision;
-  const same = decision === b.decision && !b.open.some(repeat) && !b.earlier.some(repeat);
-  const kept: CardBoxes<M> = same ? b : { decision, open: b.open.filter((x) => !repeat(x)), earlier: b.earlier.filter((x) => !repeat(x)) };
+  const kept = withoutRepeats(decision === b.decision ? b : { ...b, decision }, said);
   const says = !!parts.question || !!parts.description?.trim() || !!kept.decision?.text || !!kept.decision?.messages.length;
   return says ? kept : decisionTakesSummary(kept);
 }
@@ -386,8 +403,9 @@ export function boxesWithDecision<M extends ViewMessage>(b: CardBoxes<M>, parts:
  * its Acknowledge the moment the thread asked him, and was drawn flat). The boxes are the card's as
  * before, and its decision is a box of its own, by when it was asked (boxesInTimeOrder: last after
  * the boxes he had), its words the card's (its question, its description: thread-decision-box.tsx).
+ * No box on it says only the decision again, read or not (repeatsDecision).
  */
-export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { closed?: unknown; reportAsk?: { at: string }; createdAt?: string }, card: CardView<M>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<M> {
+export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & Asks & { closed?: unknown; reportAsk?: { at: string }; createdAt?: string }, card: CardView<M>, shared: ReadonlySet<string>, decision: boolean | 'after', now: number): CardBoxes<M> {
   // A box of its own by the one rule the server's read of his choice asks (decisionApart: a held ask, a
   // live letter or Board choice, one asked after its summary); with threads_choice_reads_box off, by
   // the caller's kind and askedAfterSummary, as before.
@@ -395,7 +413,7 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
     const b = boxesOfCard(t, card, shared, false, now);
     // When it was asked: the task's ask by its place on the thread, the thread's own by its needs.
     const at = (t.heldAsk ? t.reportAsk?.at : t.needsAt) ?? '';
-    return { ...b, decision: { key: 'decision', ackId: 'decision', kind: 'decision', messages: [], at, ack: null } };
+    return withoutRepeats({ ...b, decision: { key: 'decision', ackId: 'decision', kind: 'decision', messages: [], at, ack: null } }, decisionSaid(t));
   }
   const exchanges = exchangesOf({ ...t, messages: cardMessages(t, now) });
   // A description he read that no exchange answered: the node's update, behind Earlier.
@@ -409,7 +427,8 @@ export function boxesOfCard<M extends ViewMessage>(t: ViewThread<M> & Described 
   // A box's time line tells the later result by the server's mark (toldWaits: judged on the whole
   // thread, which this copy may not be); which boxes are drawn stays the server's (card.asks).
   const waits = (ex: ThreadExchange<M>) => ex.messages.some((m) => toldWaits(t, m));
-  return cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, toldWaits: waits, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed, ...(t.createdAt ? { createdAt: t.createdAt } : {}) });
+  const made = cardBoxesOf({ exchanges, entries: card.entries ?? [], waiting: card.asks ?? card.waiting, shared, toldWaits: waits, decision, decisionText: desc, readUpdate, history: historyOf(t, card, exchanges), closed: !!t.closed, ...(t.createdAt ? { createdAt: t.createdAt } : {}) });
+  return decision ? withoutRepeats(made, decisionSaid(t)) : made;
 }
 
 /** The key of the carried earlier note's entry behind Earlier (data-entry). */

@@ -50,6 +50,7 @@ import { gates as gateFiles, sayDirective } from './card-stream-helpers'
 import { endTimer } from './thread-leave-stay-helpers'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
 import { onShownPage } from './shown-page-helpers'
+import { headOf, type ThreadGroup } from '../../../src/core/org/thread-groups'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -487,7 +488,9 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   const question = sayDirective(['<walnut-card open="{thread}"/>', `${FROST_HEAD} [[gate]]${FROST_TAIL}`, `<walnut-card thread="{thread}" state="answered" latest="${Y_LATEST}"/>`], gate)
   // His bubble draws the gate's path as a short link: it is matched by the words before it.
   const asked = question.slice(0, 60)
-  const card = cardIn(await open(page, cards.y.sid), cards.y.id)
+  // The Clear all key off: with it no clock lets a greyed card go (2026-12-23; thread-ack-stays.spec.ts
+  // holds that), and this walk is of the stay that ends by its timer while the session still answers.
+  const card = cardIn(await open(page, cards.y.sid, 1440, { ...FLAGS, threads_ack_clear: false }), cards.y.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
   const field = cardFieldOf(card).getByPlaceholder(DECISION_FIELD)
   await field.fill(question)
@@ -646,7 +649,8 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   await expect(card.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
   await expect.poll(() => card.getAttribute('data-group'), { timeout: 60_000 }).not.toBe('working')
   await expect(card).toContainText(FROST_TAIL.trim())
-  const stored = (await card.getAttribute('data-group'))!
+  // The group whose head it is drawn under: what he decides and what he reads are one group.
+  const stored = headOf((await card.getAttribute('data-group')) as ThreadGroup)
   const ended = await groupOf()
   const afterTurn = `drawn in ${drawnIn}, before his input in ${ended}, its stored group ${stored}`
   test.info().annotations.push({ type: 'after the turn', description: afterTurn })

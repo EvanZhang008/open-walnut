@@ -14,7 +14,9 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
+import { nodeOpens } from './thread-sweep-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -83,7 +85,10 @@ test.beforeAll(async ({ request }) => {
   }
   leadId = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(leadId)
-  await send(request, 'post', `/api/v1/tasks/${leadId}/threads/open`, { title: THREAD_TITLE, text: 'Prune the plum tree before the frost.', reply: 'The plum tree is pruned.', from: 'node', state: 'answered' })
+  const { fixtureRoot } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: leadId })
+  // The node's own thread, news for him: one opened with no session is his own request, read from the start.
+  await nodeOpens(request, leadId, { title: THREAD_TITLE, text: 'The plum tree is pruned.', reply: 'The plum tree is pruned.' })
 })
 
 test.afterAll(async ({ request }) => {

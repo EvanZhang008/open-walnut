@@ -216,17 +216,18 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
 
   /**
    * First posts: who wrote it (he, or the node), what it says (words of its own, only the title, only
-   * the Description), with or without a Description, a follow-up of his beside it (none, answered,
+   * the Description, only the question the thread asks), with or without a Description, a follow-up of his beside it (none, answered,
    * still asking), in every state.
    */
   const openers = (): Array<{ name: string; t: T }> => {
     const out: Array<{ name: string; t: T }> = []
     const reply = 'The beds are planned for spring.'
-    for (const state of ['answered', 'working', 'pending', 'new', 'needs']) for (const by of ['human', 'task:garden']) for (const words of ['own', 'title', 'description']) for (const desc of [false, true]) for (const more of ['none', 'answered', 'asking']) {
-      const text = words === 'own' ? 'The north bed is dug and ready for planting.' : words === 'title' ? 'The north bed' : reply
+    for (const state of ['answered', 'working', 'pending', 'new', 'needs']) for (const by of ['human', 'task:garden']) for (const words of ['own', 'title', 'description', 'question']) for (const desc of [false, true]) for (const more of ['none', 'answered', 'asking']) {
+      const text = words === 'own' ? 'The north bed is dug and ready for planting.' : words === 'title' ? 'The north bed' : words === 'question' ? 'Peas or beans in the north bed?' : reply
       const messages: ViewMessage[] = more === 'none' ? [] : [{ id: 'tm-q1', at: '2026-12-09T10:00:00.000Z', text: 'and the hedge?', via: 'follow-up', readsNothing: true, ...(more === 'answered' ? { answer: { text: 'Prune the hedge in March.', at: '2026-12-09T11:00:00.000Z', part: true } } : {}) }]
       const t = { id: 'th-000000a11001', title: 'The north bed', state, createdAt: '2026-12-09T09:00:00.000Z', updatedAt: '2026-12-09T11:00:00.000Z', by,
         opener: { text, at: '2026-12-09T09:00:00.000Z', from: 'node', by }, messages,
+        ...(words === 'question' && state === 'needs' ? { ask: text } : {}),
         ...(desc ? { reply, replyAt: '2026-12-09T09:30:00.000Z', replyIs: 'reply' } : {}) } as T
       out.push({ name: `opener/${state}/${by === 'human' ? 'his' : 'node'}/${words}/${desc ? 'desc' : '-'}/${more}`, t })
     }
@@ -236,8 +237,8 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
   /**
    * The card as the page draws its rows: `formal`, its Description is drawn in its head, so a row never
    * says it again. A card that waits on his decision is drawn through the decision's own step after
-   * its rows (thread-card-decision.tsx draw: boxesWithDecision, which drops a row that only repeats
-   * the title); `asked`: the decision has a question of its own, else it may take the summary's box.
+   * its rows (thread-card-decision.tsx draw: boxesWithDecision). A row that only says the decision again
+   * is no box of it, and the sweep counts none (thread-card-boxes.ts repeatsDecision); `asked`: the decision has a question of its own, else it may take the summary's box.
    */
   function drawnRows(t: T, formal: boolean, asked = true): { counted: boolean; unseen: string[]; keyed: string[]; cardKey: boolean; cardReads: readonly { id: string; at?: string }[] | 'close' | null } {
     const c = own(t)
@@ -248,7 +249,7 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     // The card's own Acknowledge, were no row to keep a key (OrgThreads.tsx ownKey).
     const ownKey = cardAckDrawn(t, gates, patch) && saysToHim(c.boxes, words)
     const page = messageRowsOf(c.boxes, words, ownKey)
-    const rows = c.group === 'needs' ? boxesWithDecision(page, asked ? { question: 'Which one?' } : {}, { title: t.title }) : page
+    const rows = c.group === 'needs' ? boxesWithDecision(page, asked ? { question: 'Which one?' } : {}, { title: t.title, question: (t as { ask?: string }).ask }) : page
     const keyed = acksOf(rows)
     return {
       counted: sweepCount([{ t: sweepT(t), group: c.group, shown: c.shown }], undefined, NOW).recent.length > 0,
@@ -282,6 +283,18 @@ describe.each(SWITCHES)('the sweep, the card and the server read one rule (gener
     expect(withUnseen).toBeGreaterThan(150)
     expect(counted).toBeGreaterThan(150)
     expect(loose).toEqual([])
+  })
+
+  it('a first post that only says the decision again is no unseen word and no box of the card (a Board choice opens with its title)', () => {
+    let walked = 0
+    for (const { name, t } of openers()) {
+      if (t.state !== 'needs' || !/\/node\/(?:title|question)\//.test(name)) continue
+      walked++
+      const { boxes } = own(t)
+      expect(unseenOf(t).filter((u) => u.startsWith('opener@')), name).toEqual([])
+      expect([...boxes.open, ...boxes.earlier].map((b) => b.kind), name).not.toContain('opener')
+    }
+    expect(walked).toBe(12)
   })
 
   it('a card he followed up on, drawn where he pressed in the results group with nothing unseen, is not counted: its own Acknowledge sends nothing while it owes him an answer', () => {
