@@ -168,6 +168,8 @@ export function pathHelperOrder(env: NodeJS.ProcessEnv): string {
 }
 
 const PATH_MARK = '__WALNUT_LOGIN_PATH__='
+/** Closes the answer: a newline inside PATH does not cut it, and an answer without this was cut. */
+const PATH_END = '__WALNUT_LOGIN_PATH_END__'
 const PROBE_MS = 5_000
 const PROBE_AGAIN_MS = 10 * 60_000
 
@@ -196,7 +198,7 @@ export function loginPath(deps: LoginPathDeps): () => string {
     let out = ''
     let child: ChildProcess
     try {
-      const plan = deps.plan(`printf '\\n${PATH_MARK}%s\\n' "$PATH"`)
+      const plan = deps.plan(`printf '\\n${PATH_MARK}%s${PATH_END}\\n' "$PATH"`)
       child = deps.spawn(plan.cmd, plan.args, { cwd: deps.home, env: { ...deps.env, ...plan.env }, detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
     } catch { asking = false; return }
     const timer = setTimeout(() => { if (child.pid) deps.killGroup(child.pid, 'SIGKILL') }, PROBE_MS)
@@ -204,8 +206,13 @@ export function loginPath(deps: LoginPathDeps): () => string {
     const done = () => {
       clearTimeout(timer)
       asking = false
-      const line = out.split('\n').reverse().find((l) => l.startsWith(PATH_MARK))
-      if (line && line.length > PATH_MARK.length) known = line.slice(PATH_MARK.length).trim()
+      const said = `\n${out}`
+      const end = said.lastIndexOf(PATH_END)
+      const start = end < 0 ? -1 : said.lastIndexOf(`\n${PATH_MARK}`, end)
+      const answer = start < 0 ? '' : said.slice(start + 1 + PATH_MARK.length, end)
+      // eslint-disable-next-line no-control-regex
+      const dirs = answer.split(':').filter((d) => d && !/[\u0000-\u001f\u007f]/.test(d))
+      if (dirs.length) known = dirs.join(':')
     }
     child.on('error', done)
     child.on('close', done)

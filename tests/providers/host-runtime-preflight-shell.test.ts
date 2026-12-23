@@ -27,7 +27,7 @@ describe('preflight: shell_setup', () => {
 
   it('shell_setup runs through the spawn preamble, in the session shell ($SHELL, else /bin/sh)', async () => {
     const files = { '/bin/bash': { content: ELF, exec: true } }
-    const ok = fakeHost(files, () => ({ code: 0, stdout: '__WALNUT_LOGIN_PATH__=/usr/bin\n' }), { ...HOST_ENV, SHELL: '/bin/bash' })
+    const ok = fakeHost(files, () => ({ code: 0, stdout: '__WALNUT_LOGIN_PATH__=/usr/bin__WALNUT_LOGIN_PATH_END__\n' }), { ...HOST_ENV, SHELL: '/bin/bash' })
     const held = scratch()
     await createHostRuntime({ ...ok.deps, spawnPreamble: withSetup, shellSetupFile: held.shellSetupFile }).preflight({ shellSetup: 'source ~/.bashrc' })
     expect(ok.calls[0].file).toBe('/bin/bash')
@@ -35,11 +35,11 @@ describe('preflight: shell_setup', () => {
     expect(ok.calls[0].args[1]).toMatch(/^\. \/state\/scratch-1\/setup; printf /)
     for (const c of ok.calls) expect(c.args.join(' ')).not.toContain('source ~/.bashrc')
     expect(held.removed).toEqual(['/state/scratch-1/setup'])
-    const gone = fakeHost(files, () => ({ code: 0, stdout: '__WALNUT_LOGIN_PATH__=/usr/bin\n' }), { ...HOST_ENV, SHELL: '/usr/local/bin/zsh' })
+    const gone = fakeHost(files, () => ({ code: 0, stdout: '__WALNUT_LOGIN_PATH__=/usr/bin__WALNUT_LOGIN_PATH_END__\n' }), { ...HOST_ENV, SHELL: '/usr/local/bin/zsh' })
     await createHostRuntime({ ...gone.deps, spawnPreamble: withSetup, shellSetupFile: scratch().shellSetupFile }).preflight({ shellSetup: 'source ~/.bashrc' })
     expect(gone.calls[0].file).toBe('/bin/sh')
     // The daemon names the shell its sessions start in: that one runs it.
-    const named = fakeHost(files, () => ({ code: 0, stdout: '__WALNUT_LOGIN_PATH__=/usr/bin\n' }), { ...HOST_ENV, SHELL: '/bin/sh' })
+    const named = fakeHost(files, () => ({ code: 0, stdout: '__WALNUT_LOGIN_PATH__=/usr/bin__WALNUT_LOGIN_PATH_END__\n' }), { ...HOST_ENV, SHELL: '/bin/sh' })
     await createHostRuntime({ ...named.deps, spawnPreamble: withSetup, shellSetupFile: scratch().shellSetupFile, sessionShell: () => '/bin/bash' }).preflight({ shellSetup: 'source ~/.bashrc' })
     expect(named.calls[0].file).toBe('/bin/bash')
   })

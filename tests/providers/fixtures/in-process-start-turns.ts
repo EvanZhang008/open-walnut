@@ -79,7 +79,7 @@ fs.writeFileSync(shell, [
     ? [`while [ ! -e "${root}/loop-turned" ] && [ -d "${root}" ] && [ "$i" -lt 1200 ]; do sleep 0.05; i=$((i+1)); done`]
     : [`while [ ! -e "${root}/loop-turned" ] && [ "$i" -lt 3 ]; do sleep 0.1; i=$((i+1)); done`]),
   `if [ -e "${root}/loop-turned" ]; then echo turned > "${root}/login-shell-saw"; else echo blocked > "${root}/login-shell-saw"; fi`,
-  'printf "\\n__WALNUT_LOGIN_PATH__=%s\\n" "/from-login-shell/bin:/usr/bin:/bin"',
+  'printf "\\n__WALNUT_LOGIN_PATH__=%s__WALNUT_LOGIN_PATH_END__\\n" "/from-login-shell/bin:/usr/bin:/bin"',
   '',
 ].join('\n'), { mode: 0o755 })
 

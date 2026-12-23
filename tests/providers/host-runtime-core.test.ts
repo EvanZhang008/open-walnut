@@ -151,7 +151,7 @@ describe('computeDaemonPath: login-shell capture', () => {
 
   it('runs $SHELL -lc from a CLEAN env, so the inherited PATH and env cannot leak into the answer', () => {
     const env = { HOME, USER: 'dev', SHELL: '/bin/zsh', PATH: '/opt/homebrew/opt/node@18/bin:/usr/bin', NODE_OPTIONS: '--inspect' }
-    const { rt, syncCalls } = withSyncExec(env, () => 'motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin\n')
+    const { rt, syncCalls } = withSyncExec(env, () => 'motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin__WALNUT_LOGIN_PATH_END__\n')
     const out = rt.computeDaemonPath()
     expect(out.source).toBe('login-shell')
     expect(syncCalls[0].file).toBe('/bin/zsh')
@@ -173,21 +173,32 @@ describe('computeDaemonPath: login-shell capture', () => {
     for (const c of syncCalls) expect((c.opts.env as Record<string, string>).LANG, c.args.join(' ')).toBe(want)
   })
 
+  it('a C locale set over LANG does not reach a shell asked for its PATH; one of the user\'s own does', () => {
+    const { rt, syncCalls } = withSyncExec({ HOME, SHELL: '/bin/zsh', PATH: '/usr/bin', LC_ALL: 'C', LC_CTYPE: 'POSIX' }, () => 'no mark\n')
+    rt.computeDaemonPath()
+    for (const c of syncCalls) expect(c.opts.env).not.toHaveProperty('LC_ALL')
+    for (const c of syncCalls) expect(c.opts.env).not.toHaveProperty('LC_CTYPE')
+    const own = withSyncExec({ HOME, SHELL: '/bin/zsh', PATH: '/usr/bin', LC_ALL: 'de_DE.UTF-8' }, () => 'no mark\n')
+    own.rt.computeDaemonPath()
+    expect(own.syncCalls.filter((c) => c.args[0] === '-c').every((c) => (c.opts.env as Record<string, string>).LC_ALL === 'de_DE.UTF-8')).toBe(true)
+  })
+
   it('falls back to rc sourcing (inherited env) when $SHELL is missing', () => {
-    const { rt, syncCalls } = withSyncExec(usrBinEnv(), () => 'WARNING! set your LANG\n/not/a/path:/x\n\n__WALNUT_LOGIN_PATH__=/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n')
+    const { rt, syncCalls } = withSyncExec(usrBinEnv(), () => 'WARNING! set your LANG\n/not/a/path:/x\n\n__WALNUT_LOGIN_PATH__=/from/rc/bin:/usr/local/bin:/usr/bin:/bin__WALNUT_LOGIN_PATH_END__\n')
     const out = rt.computeDaemonPath()
     expect(out.source).toBe('rc')
     expect(syncCalls[0].args[0]).toBe('-c')
-    expect(syncCalls[0].args[1]).toContain(`source ${JSON.stringify(`${HOME}/.zshrc`)}`)
+    expect(syncCalls[0].args[1]).toContain(`source '${HOME}/.zshrc'`)
     expect(out.path.split(':')[0]).toBe('/from/rc/bin')
     expect(out.path).not.toContain('WARNING')
   })
 
   it('every script that asks a shell for its PATH answers the PATH alone, whatever its rc file prints (real shell)', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-path-'))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rc $path's-"))
     try {
       const rc = path.join(dir, '.bashrc')
-      fs.writeFileSync(rc, 'echo "WARNING! set your LANG"; printf "\\tno newline"\nexport PATH="/from/rc/bin:/usr/bin:/bin"\n')
+      // The last entry holds a line break: a tool that warned before it printed its dir. It is dropped alone.
+      fs.writeFileSync(rc, 'echo "WARNING! set your LANG"; printf "\\tno newline"\nexport PATH="/from/rc/bin:$(echo WARNING; echo /tool/bin):/after/rc/bin:/usr/bin:/bin"\n')
       // Both asks: the login shell, then (when it fails) the rc file sourced.
       for (const failLogin of [false, true]) {
         const { deps } = fakeHost({ '/bin/bash': { content: ELF, exec: true }, [rc]: { content: '' } }, () => ({ code: 0 }), { HOME: dir, SHELL: '/bin/bash', PATH: '/usr/bin:/bin' })
@@ -197,7 +208,7 @@ describe('computeDaemonPath: login-shell capture', () => {
         }
         const out = createHostRuntime(deps).computeDaemonPath()
         expect(out.source).toBe(failLogin ? 'rc' : 'login-shell')
-        expect(out.path.split(':')[0]).toBe('/from/rc/bin')
+        expect(out.path.split(':').slice(0, 2)).toEqual(['/from/rc/bin', '/after/rc/bin'])
         expect(out.path).not.toMatch(/WARNING|no newline|[\n\t]/)
       }
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
@@ -214,7 +225,7 @@ describe('computeDaemonPath: login-shell capture', () => {
     // tests/setup/exec-guard.ts: else the login shell's /usr/bin/ssh or a real
     // claude on the login PATH would win over the harness's refusing scripts.
     const guard = '/repo/tests/setup/exec-guard-bin'
-    const login = () => '__WALNUT_LOGIN_PATH__=/login/real/bin:/usr/local/bin:/usr/bin:/bin\n'
+    const login = () => '__WALNUT_LOGIN_PATH__=/login/real/bin:/usr/local/bin:/usr/bin:/bin__WALNUT_LOGIN_PATH_END__\n'
     const guarded = withSyncExec({ HOME, SHELL: '/bin/zsh', PATH: `/test/fakes:${guard}:/usr/bin`, WALNUT_TEST_EXEC_GUARD: guard }, login)
     const parts = guarded.rt.computeDaemonPath().path.split(':')
     const at = (d: string) => parts.indexOf(d)
@@ -236,7 +247,7 @@ describe('computeDaemonPath: login-shell capture', () => {
 
   it('does not feed an sh script to a shell that is not sh-compatible (fish)', () => {
     expect(createHostRuntime({ env: {} }).loginShellScript('/usr/bin/fish')).toBeNull()
-    expect(createHostRuntime({ env: {} }).parseLoginShellPath('x\n__WALNUT_LOGIN_PATH__=relative-only\n')).toBeNull()
+    expect(createHostRuntime({ env: {} }).parseLoginShellPath('x\n__WALNUT_LOGIN_PATH__=relative-only__WALNUT_LOGIN_PATH_END__\n')).toBeNull()
   })
 })
 
@@ -397,7 +408,7 @@ describe('preflight', () => {
   it('C52: shell_setup from the RPC args runs first, and the claude it puts on PATH is the one probed', async () => {
     const files = { '/opt/newclaude/bin/claude': { content: ELF, exec: true }, '/usr/bin/gcc': { content: ELF, exec: true } }
     const { deps, calls } = fakeHost(files, (file, args) => {
-      if (file === '/bin/sh') return { code: 0, stdout: 'noise\n__WALNUT_LOGIN_PATH__=/opt/newclaude/bin:/usr/bin\n' }
+      if (file === '/bin/sh') return { code: 0, stdout: 'noise\n__WALNUT_LOGIN_PATH__=/opt/newclaude/bin:/usr/bin__WALNUT_LOGIN_PATH_END__\n' }
       return args[0] === '--version' ? { code: 0, stdout: '2.1.281 (Claude Code)\n' } : { code: 1 }
     }, usrBinEnv())
     // The daemon's spawn preamble, with the setup in it (session-shell.ts buildSessionPreamble).

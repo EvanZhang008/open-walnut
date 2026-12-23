@@ -29,7 +29,7 @@ function fakeShell(answer: string | null, ms = 0) {
     const out = new PassThrough()
     Object.assign(child, { stdout: out, pid: ++pid })
     if (answer !== null) {
-      setTimeout(() => { out.write('Welcome back\n'); out.write(`\n__WALNUT_LOGIN_PATH__=${answer}\n`); child.emit('close', 0) }, ms)
+      setTimeout(() => { out.write('Welcome back\n'); out.write(`\n__WALNUT_LOGIN_PATH__=${answer}__WALNUT_LOGIN_PATH_END__\n`); child.emit('close', 0) }, ms)
     }
     return child
   }

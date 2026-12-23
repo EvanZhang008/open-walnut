@@ -35,8 +35,12 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
       + ' Install the native build, which needs no Node.',
   }
   var LOGIN_MARK = '__WALNUT_LOGIN_PATH__='
-  /** A shell's PATH on a line of its own: start files print to stdout too, so an unmarked answer is never read. */
-  var PRINT_MARKED_PATH = 'printf "\\n' + LOGIN_MARK + '%s\\n" "$PATH"'
+  var LOGIN_END = '__WALNUT_LOGIN_PATH_END__'
+  /**
+   * A shell's PATH between two marks: start files print to stdout too, so an unmarked answer is never
+   * read, and a newline inside PATH (`PATH="$(tool):$PATH"`, where the tool warns first) does not cut it.
+   */
+  var PRINT_MARKED_PATH = 'printf "\\n' + LOGIN_MARK + '%s' + LOGIN_END + '\\n" "$PATH"'
   var nodeCache: { key: string; path: string; dir: string | null; version: string } | null = null
 
   function now(): number { return deps.now ? deps.now() : Date.now() }
@@ -157,22 +161,13 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
   }
 
   function parseLoginShellPath(stdout: string): string | null {
-    var lines = stdout.split('\n')
-    for (var i = lines.length - 1; i >= 0; i--) {
-      if (lines[i].indexOf(LOGIN_MARK) !== 0) continue
-      var v = lines[i].slice(LOGIN_MARK.length).trim()
-      return v.indexOf('/') >= 0 ? v : null
-    }
-    return null
-  }
-
-  /**
-   * What a shell that did not end well printed (its time limit, the 1 MB limit, a failed exit), up
-   * to its last whole line. The marked line is one printf that ends in a newline, so one without
-   * it was cut in the middle, and the PATH read from it would be the front of the real one.
-   */
-  function wholeLines(stdout: string): string {
-    return stdout.slice(0, stdout.lastIndexOf('\n') + 1)
+    var said = '\n' + stdout // the mark opens a line, the first one too
+    var end = said.lastIndexOf(LOGIN_END)
+    var start = end < 0 ? -1 : said.lastIndexOf('\n' + LOGIN_MARK, end)
+    if (start < 0) return null // no end mark: the answer was cut, and its PATH is the front of the real one
+    // An entry with a line break in it names no dir and is dropped alone (isPathDir).
+    var v = said.slice(start + 1 + LOGIN_MARK.length, end).split(':').filter(isPathDir).join(':')
+    return v.indexOf('/') >= 0 ? v : null
   }
 
   function isExecutable(p: string): boolean {
@@ -228,8 +223,13 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     return !lang || lang === 'C' || lang === 'POSIX' ? 'en_US.UTF-8' : lang
   }
 
-  /** The env an rc file is sourced in: the server's own, with that LANG. */
-  function rcEnv(): Record<string, string | undefined> { return Object.assign({}, deps.env, { LANG: askLang() }) }
+  /** The env an rc file is sourced in: the server's own, with that LANG and no C locale over it. */
+  function rcEnv(): Record<string, string | undefined> {
+    var env: Record<string, string | undefined> = Object.assign({}, deps.env, { LANG: askLang() })
+    var over = ['LC_ALL', 'LC_CTYPE']
+    for (var i = 0; i < over.length; i++) { if (env[over[i]] === 'C' || env[over[i]] === 'POSIX') delete env[over[i]] }
+    return env
+  }
 
   /** The login shell to ask and its script, or null: none set, not one this asks, or not runnable. */
   function loginShellCommand(): { shell: string; script: string } | null {
@@ -248,7 +248,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
       out = String(deps.execFileSync(cmd.shell, ['-lc', cmd.script], {
         env: loginShellEnv(), encoding: 'utf-8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1024 * 1024,
       }))
-    } catch (e) { out = e && (e as { stdout?: unknown }).stdout ? wholeLines(String((e as { stdout?: unknown }).stdout)) : '' }
+    } catch (e) { out = e && (e as { stdout?: unknown }).stdout ? String((e as { stdout?: unknown }).stdout) : '' }
     return parseLoginShellPath(out)
   }
 
@@ -262,7 +262,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
       if (!deps.fs.existsSync(rc)) continue
       var shells = r === 0 ? ['/bin/zsh', '/usr/bin/zsh', '/bin/bash'] : ['/bin/bash', '/bin/sh']
       for (var s = 0; s < shells.length; s++) {
-        if (deps.fs.existsSync(shells[s])) out.push({ shell: shells[s], script: 'source ' + JSON.stringify(rc) + ' >/dev/null 2>&1; ' + PRINT_MARKED_PATH })
+        if (deps.fs.existsSync(shells[s])) out.push({ shell: shells[s], script: "source '" + rc.replace(/'/g, "'\\''") + "' >/dev/null 2>&1; " + PRINT_MARKED_PATH })
       }
     }
     return out
@@ -375,7 +375,7 @@ export function createHostRuntime(deps: HostRuntimeDeps) {
     var cmd = deps.spawn ? loginShellCommand() : null
     if (!cmd) return { path: null, unstarted: false }
     var r = await shellOutput(cmd.shell, ['-lc', cmd.script], loginShellEnv(), timeoutMs && timeoutMs > 0 ? timeoutMs : 5000, true)
-    return { path: r.unstarted ? null : parseLoginShellPath(r.failed ? wholeLines(r.out) : r.out), unstarted: r.unstarted }
+    return { path: r.unstarted ? null : parseLoginShellPath(r.out), unstarted: r.unstarted }
   }
 
   /**

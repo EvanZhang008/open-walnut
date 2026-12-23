@@ -137,8 +137,8 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     return { rt: createHostRuntime(deps), sync, off }
   }
 
-  const login = () => 'motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin\n'
-  const RC_PATH = '\n__WALNUT_LOGIN_PATH__=/from/rc/bin:/usr/local/bin:/usr/bin:/bin\n'
+  const login = () => 'motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin__WALNUT_LOGIN_PATH_END__\n'
+  const RC_PATH = '\n__WALNUT_LOGIN_PATH__=/from/rc/bin:/usr/local/bin:/usr/bin:/bin__WALNUT_LOGIN_PATH_END__\n'
   const cases: Array<[string, Record<string, string | undefined>, (file: string, args: string[]) => string | Error]> = [
     ['the login shell answers', { HOME, USER: 'dev', SHELL: '/bin/zsh', PATH: '/opt/node18/bin:/usr/bin', NODE_OPTIONS: '--inspect' }, login],
     ['no $SHELL: the rc file is sourced', { HOME, PATH: '/usr/bin' }, () => RC_PATH],
@@ -178,7 +178,7 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     // A stand-in login shell: 3 MB to stderr, its stdin read to the end, then its PATH.
     const shell = path.join(dir, 'bin', 'sh')
     fs.mkdirSync(path.dirname(shell), { recursive: true })
-    fs.writeFileSync(shell, ['#!/bin/sh', 'head -c 3145728 /dev/zero >&2', 'cat >/dev/null', 'printf "\\n__WALNUT_LOGIN_PATH__=%s\\n" "/from-login-shell/bin:/usr/bin:/bin"', ''].join('\n'), { mode: 0o755 })
+    fs.writeFileSync(shell, ['#!/bin/sh', 'head -c 3145728 /dev/zero >&2', 'cat >/dev/null', 'printf "\\n__WALNUT_LOGIN_PATH__=%s__WALNUT_LOGIN_PATH_END__\\n" "/from-login-shell/bin:/usr/bin:/bin"', ''].join('\n'), { mode: 0o755 })
     const rt = createHostRuntime({
       fs, env: { HOME: dir, SHELL: shell, PATH: '/usr/bin:/bin' }, platform: process.platform, arch: process.arch,
       spawn: spawn as unknown as HostRuntimeDeps['spawn'], execFileSync: execFileSync as unknown as HostRuntimeDeps['execFileSync'],
@@ -263,7 +263,7 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     const h = driven(LOGIN_ENV)
     h.children[0]!.emit('spawn')
     h.children[0]!.stdout.emit('data', Buffer.from('motd banner\n\n__WALNUT_LOGIN_PATH__=/u/nvm22'))
-    h.children[0]!.stdout.emit('data', Buffer.from('/bin:/usr/bin:/bin\n'))
+    h.children[0]!.stdout.emit('data', Buffer.from('/bin:/usr/bin:/bin__WALNUT_LOGIN_PATH_END__\n'))
     await vi.advanceTimersByTimeAsync(4_900)
     expect(h.answer(), 'still inside the shell\'s own time limit').toBe('waiting')
     await vi.advanceTimersByTimeAsync(200)
@@ -281,7 +281,7 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     }],
     ['at the 1 MB limit, inside its marked line', async (shell: Shell) => {
       // 30 bytes of the line fit under the limit: its newline, the mark and `/u/nvm2`.
-      shell.stdout.emit('data', Buffer.concat([Buffer.alloc(1024 * 1024 - 30, 0x61), Buffer.from('\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin\n')]))
+      shell.stdout.emit('data', Buffer.concat([Buffer.alloc(1024 * 1024 - 30, 0x61), Buffer.from('\n__WALNUT_LOGIN_PATH__=/u/nvm22/bin:/usr/bin:/bin__WALNUT_LOGIN_PATH_END__\n')]))
       await vi.advanceTimersByTimeAsync(0)
     }],
   ])('a login shell cut short %s gave no PATH: the front of its real one is not taken for it, and the rc file is sourced', async (_name, cut) => {
@@ -321,7 +321,7 @@ describe('the PATH of a runtime inside a server (computeDaemonPathAsync)', () =>
     await vi.advanceTimersByTimeAsync(5_100)
     expect(h.children.map((c) => `${c.file} ${c.args[0]}`)).toEqual(['/bin/zsh -lc', '/bin/zsh -c', '/bin/bash -c'])
     h.children[2]!.emit('spawn')
-    h.children[2]!.stdout.emit('data', Buffer.from('\n__WALNUT_LOGIN_PATH__=/second/rc/bin:/usr/local/bin:/usr/bin:/bin\n'))
+    h.children[2]!.stdout.emit('data', Buffer.from('\n__WALNUT_LOGIN_PATH__=/second/rc/bin:/usr/local/bin:/usr/bin:/bin__WALNUT_LOGIN_PATH_END__\n'))
     h.children[2]!.emit('close', 0, null)
     await vi.advanceTimersByTimeAsync(0)
     expect(h.answer()).toMatchObject({ source: 'rc' })

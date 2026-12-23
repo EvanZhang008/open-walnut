@@ -30,7 +30,7 @@ function fakeShell(name: string, body: string): string {
 
 describe('captureLoginShellPath', () => {
   it('reads the marked PATH line the login shell prints', async () => {
-    const shell = fakeShell('bash', 'echo "rc noise"; printf "\\n__WALNUT_LOGIN_PATH__=/opt/tools/bin:/usr/bin\\n"')
+    const shell = fakeShell('bash', 'echo "rc noise"; printf "\\n__WALNUT_LOGIN_PATH__=/opt/tools/bin:/usr/bin__WALNUT_LOGIN_PATH_END__\\n"')
     expect(await captureLoginShellPath({ SHELL: shell, HOME: dir }, 2_000)).toBe('/opt/tools/bin:/usr/bin')
   })
 
@@ -112,7 +112,7 @@ describe('killLeftoverProbes', () => {
   it('a login shell that ended is no leftover, though a process it left behind still holds its output', async () => {
     // The shell prints its PATH, leaves a process holding its output for ten minutes, and ends.
     const left = path.join(dir, 'left-behind-pid')
-    const shell = fakeShell('bash', `printf "\\n__WALNUT_LOGIN_PATH__=/opt/tools/bin:/usr/bin\\n"; sleep 600 & echo $! > ${left}.tmp && mv ${left}.tmp ${left}`)
+    const shell = fakeShell('bash', `printf "\\n__WALNUT_LOGIN_PATH__=/opt/tools/bin:/usr/bin__WALNUT_LOGIN_PATH_END__\\n"; sleep 600 & echo $! > ${left}.tmp && mv ${left}.tmp ${left}`)
     let answered = false
     const answer = captureLoginShellPath({ SHELL: shell, HOME: dir }, 600_000).then((found) => { answered = true; return found })
     await vi.waitFor(() => expect(fs.existsSync(left)).toBe(true), { timeout: 10_000, interval: 20 })
