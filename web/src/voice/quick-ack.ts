@@ -11,7 +11,8 @@
  *   - a question that needs no work, asked of a session with nothing else to do, waits ANSWER_GRACE_MS first
  *     (ANSWER_BY_MS after their pause at the latest) and gives way as soon as the answer's text begins: an
  *     answer that comes at once has nothing said in front of it;
- *   - it is not later than ACK_LATE_MS after the person's words went out.
+ *   - it is not later than ACK_LATE_MS after the person's words went out, nor than LONGEST_SILENCE_MS after
+ *     their last word: the first leaves out how long their words took to be transcribed.
  *
  * The live words (voice/live-words.ts) usually hold the whole sentence before the take's own
  * transcription is back, so the sentence is asked for from them (`prepare`) and used when the words
@@ -22,6 +23,7 @@
 
 import { voiceAck, type SpokenReply, type VoiceAckAnswer } from '../api/voice';
 import { log } from '../utils/log';
+import { LISTEN_OPTIONS } from './voice-activity';
 
 /** How long an answer that needs no work gets to come by itself. */
 export const ANSWER_GRACE_MS = 1_500;
@@ -29,6 +31,8 @@ export const ANSWER_GRACE_MS = 1_500;
 export const ANSWER_BY_MS = 2_500;
 /** Later than this after the words went out, an acknowledgement is no use any more. */
 export const ACK_LATE_MS = 8_000;
+/** Nor this long after their last word: "let me look" after a long silence is odd (the phone's `longestSilence`). */
+export const LONGEST_SILENCE_MS = 10_000;
 /** How long the waiting cue holds back for one: most are said sooner, and a wait with no sign of life for longer is worse than a cue broken into. */
 export const CUE_HOLD_MS = 4_000;
 const MISSES_MAX = 2;
@@ -46,8 +50,8 @@ export function sameWords(draft: string, sent: string): boolean {
 
 export interface QuickAckHost {
   sessionId(): string;
-  /** Say it now; false when the conversation has moved on (the answer sounds, the person talks). */
-  say(reply: SpokenReply): boolean;
+  /** Say it now, and none of it after `until` (performance.now); false when the conversation has moved on (the answer sounds, the person talks). */
+  say(reply: SpokenReply, until: number): boolean;
   /** A step of the round, for its log line. */
   mark(name: 'ackTextMs' | 'deliveredMs'): void;
   /** `pending` is false from now on: it was said, given up, or takes too long to hold the cue for. */
@@ -71,6 +75,8 @@ interface Round {
   deliveredAt: number | null;
   /** When the pause that ended their words was told (a little over a second after the last one). */
   stoppedAt: number;
+  /** Later than this it is not said (performance.now): a timer can come late on a page that hung. */
+  until: number;
   /** Some of the answer's text came. */
   text: boolean;
   timer: ReturnType<typeof setTimeout> | null;
@@ -121,9 +127,15 @@ export class QuickAck {
     const early = this.early;
     this.early = null;
     if (!this.on) return null;
+    // The pause is told once it has lasted endSilenceMs.
+    const left = Math.min(ACK_LATE_MS, stoppedAt - LISTEN_OPTIONS.endSilenceMs + LONGEST_SILENCE_MS - performance.now());
+    if (left <= 0) {
+      log.info('voice', 'no quick acknowledgement', { sessionId: this.host.sessionId(), why: 'their last word is too long ago', delivered: false });
+      return null;
+    }
     const round: Round = {
-      busy, answer: null, messageId: null, deliveredIds: new Set(), deliveredAt: null, stoppedAt, text: false, timer: null,
-      late: setTimeout(() => { if (this.round === round) this.drop('late'); }, ACK_LATE_MS),
+      busy, answer: null, messageId: null, deliveredIds: new Set(), deliveredAt: null, stoppedAt, until: performance.now() + left, text: false, timer: null,
+      late: setTimeout(() => { if (this.round === round) this.drop('late'); }, left),
       hold: setTimeout(() => { round.hold = null; if (this.round === round) this.host.settled(); }, CUE_HOLD_MS),
     };
     this.round = round;
@@ -184,6 +196,7 @@ export class QuickAck {
     const round = this.round;
     const reply = round?.answer?.say;
     if (!round || !reply || round.deliveredAt === null) return;
+    if (performance.now() >= round.until) { this.drop('late'); return; }
     if (round.answer!.kind === 'answer' && !round.busy) {
       if (round.text) { this.drop('the answer came first'); return; }
       const left = Math.min(round.deliveredAt + ANSWER_GRACE_MS, round.stoppedAt + ANSWER_BY_MS) - performance.now();
@@ -192,7 +205,7 @@ export class QuickAck {
         return;
       }
     }
-    if (!this.host.say(reply)) { this.drop('the conversation moved on'); return; }
+    if (!this.host.say(reply, round.until)) { this.drop('the conversation moved on'); return; }
     this.said = [...this.said, reply.text].slice(-KEPT);
     this.end(round);
     this.host.settled();

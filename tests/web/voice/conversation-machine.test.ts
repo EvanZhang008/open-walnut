@@ -736,7 +736,7 @@ describe('a talk-over holds the answer: words cut it, a take with no words lets 
       if (resumed) {
         expect(step.state.phase, `resumed without speaking after ${where}`).toBe('speaking')
         expect(step.state.pending ?? null, `what waited was not handed on after ${where}`).toBeNull()
-        expect(step.effects.find((e) => e.type === 'resume-speaking'), `what waited is said after it, ${where}`).toEqual({ type: 'resume-speaking', more: state.pending ?? null })
+        expect(step.effects.find((e) => e.type === 'resume-speaking'), `what waited is said after it, ${where}`).toEqual({ type: 'resume-speaking', more: state.pending ?? null, ...(state.acking ? { ack: true } : {}) })
         expect(has('mute-turn') || has('send'), `resumed and cut after ${where}`).toBe(false)
       }
       if (cutIt) {

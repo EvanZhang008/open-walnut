@@ -129,7 +129,7 @@ function makeAnswer(session: Box<string>, state: Box<VoiceState | null>, gen: Bo
   return new VoiceAnswer({ sessionId: () => session.current, state: () => state.current, gen: () => gen.current, dispatch, began });
 }
 
-function makeAck(session: Box<string>, able: boolean, mark: (name: string) => void, say: (reply: SpokenReply) => boolean, settled: () => void): QuickAck {
+function makeAck(session: Box<string>, able: boolean, mark: (name: string) => void, say: (reply: SpokenReply, until: number) => boolean, settled: () => void): QuickAck {
   return new QuickAck({ sessionId: () => session.current, say, mark, settled }, able);
 }
 
@@ -182,7 +182,7 @@ export function useVoiceConversation(
   const liveRef = useRef<LiveWords | null>(null);
   const ackRef = useRef<QuickAck | null>(null);
   /** The acknowledgement of this round: its words, and whether its sound began. */
-  const ackSaidRef = useRef<{ text: string; sounded: boolean } | null>(null);
+  const ackSaidRef = useRef<{ text: string; sounded: boolean; until: number } | null>(null);
   /** One round's clock, from the end of the person's words to the first sound of the answer (logged once per round). */
   const roundRef = useRef<{ at: number; marks: Record<string, number> } | null>(null);
   const mark = (name: string, extraMs = 0) => {
@@ -417,6 +417,7 @@ export function useVoiceConversation(
         answerSeqRef.current++;
         ackSaidRef.current = null;
         const ack = ackRef.current;
+        // `acked` also when it turns out too late for one: the session's own first sentence would come later still.
         const opts: VoiceSendOptions = { acked: !!ack?.on, onAccepted: (id) => acked?.accepted(id) };
         const sendNow = () => sendRef.current(effect.text, opts);
         // Beside the send, not before it: the work does not wait for the sentence.
@@ -449,6 +450,11 @@ export function useVoiceConversation(
       }
       case 'resume-speaking': {
         const speaker = speakerRef.current;
+        // An acknowledgement a noise held for so long is over: only what came meanwhile is said.
+        if (effect.ack && ackSaidRef.current && performance.now() >= ackSaidRef.current.until) {
+          speaker?.stop();
+          ackSaidRef.current = null;
+        }
         // The answer goes on: the mic is heard under it the way it is under a new answer, until noises have held it too often.
         if (speaker?.resume()) {
           activityRef.current.reset(talkOverOptions(++noiseHoldsRef.current < NOISE_HOLDS_MAX && !!micRef.current?.echoCancelled));
@@ -614,10 +620,10 @@ export function useVoiceConversation(
       }
       if (!mic || !current()) { mic?.close(); return; }
       speakerRef.current = speaker;
-      ackRef.current = makeAck(sessionRef, status?.ack === true, mark, (reply) => {
+      ackRef.current = makeAck(sessionRef, status?.ack === true, mark, (reply, until) => {
         if (genRef.current !== gen || stateRef.current?.phase !== 'waiting' || stateRef.current.streamed) return false;
         answer().aside(reply);
-        ackSaidRef.current = { text: reply.text, sounded: false };
+        ackSaidRef.current = { text: reply.text, sounded: false, until };
         dispatch({ type: 'ack', spoken: reply.text });
         return true;
       }, playCue);

@@ -94,8 +94,8 @@ export type VoiceEffect =
   | { type: 'stop-speaking'; ack?: boolean }
   /** The voice stops at once and the speaker keeps the answer: the piece being read and what is queued behind it. */
   | { type: 'hold-speaking' }
-  /** The held answer goes on, from the start of the sentence or clause it was in; `more` (what came meanwhile) is said after it. */
-  | { type: 'resume-speaking'; more: string | null }
+  /** The held answer goes on, from the start of the sentence or clause it was in; `more` (what came meanwhile) is said after it. `ack`: only the quick acknowledgement was held. */
+  | { type: 'resume-speaking'; more: string | null; ack?: boolean }
   /** Nothing more of the running turn is read (the person talked over it or stopped it). */
   | { type: 'mute-turn' }
   /** Words of a take the tap meant to pause on: put in the composer, not sent. */
@@ -224,7 +224,7 @@ function hold(state: VoiceState): Step {
 function resume(state: VoiceState): Step {
   const more = state.pending ?? null;
   const effects: VoiceEffect[] = state.phase === 'listening' ? [{ type: 'discard-take' }] : [];
-  effects.push({ type: 'resume-speaking', more });
+  effects.push({ type: 'resume-speaking', more, ...(state.acking ? { ack: true } : {}) });
   const lastSpoken = more ? (state.lastSpoken ? joinSpoken(state.lastSpoken, more) : more) : state.lastSpoken;
   return {
     state: { ...state, phase: 'speaking', heard: false, hold: false, listenFirst: false, pauseIfEmpty: false, pending: null, lastSpoken, streamed: !!state.streamed || (!!more && !!state.turn), acking: !!state.acking && !more },

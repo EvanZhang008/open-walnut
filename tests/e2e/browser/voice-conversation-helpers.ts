@@ -653,6 +653,23 @@ export function registerVoiceConversationScenarios(): void {
     expect(captured.cuts).toEqual([])
   })
 
+  test('words that took nine seconds to be heard go out with no acknowledgement: it would be said over ten seconds after them', async ({ page }) => {
+    const captured = await setup(page, { serverVoice: true, ack: { kind: 'work', say: 'Let me look at your day.' } })
+    await page.route('**/api/stt/transcribe**', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 9_000))
+      await route.fulfill({ json: { text: 'What is on today?', durationMs: 9_000, recordingId: 'rec-voice-slow' } })
+    })
+    await openVoice(page)
+    await talkAndPause(page)
+    await expect(page.getByTestId('voice-bar')).toHaveAttribute('data-phase', 'waiting', { timeout: 30_000 })
+    expect(await sends(page)).toHaveLength(1)
+    await delivered(page)
+    await answer(page, 'Two meetings.')
+    // None was asked for, and the answer is the first thing heard.
+    await expect.poll(() => captured.speaks.join(' '), { timeout: 20_000 }).toBe('Two meetings.')
+    expect(captured.acks).toEqual([])
+  })
+
   test('a wait whose acknowledgement is given up still has its one note', async ({ page }) => {
     await page.clock.install()
     const captured = await setup(page, { serverVoice: true, ack: { kind: 'none', say: null } })

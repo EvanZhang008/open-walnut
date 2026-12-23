@@ -9,7 +9,8 @@ let reply: () => Promise<unknown>
 vi.mock('../../../web/src/api/voice', () => ({ voiceAck: (ask: never) => { asked.push(ask); return reply() } }))
 vi.mock('../../../web/src/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-import { ACK_LATE_MS, ANSWER_BY_MS, ANSWER_GRACE_MS, CUE_HOLD_MS, QuickAck, sameWords, type AckedSend } from '../../../web/src/voice/quick-ack'
+import { ACK_LATE_MS, ANSWER_BY_MS, ANSWER_GRACE_MS, CUE_HOLD_MS, LONGEST_SILENCE_MS, QuickAck, sameWords, type AckedSend } from '../../../web/src/voice/quick-ack'
+import { LISTEN_OPTIONS } from '../../../web/src/voice/voice-activity'
 
 const SID = 's-1'
 const say = (text: string) => ({ text, language: 'en-US', truncated: false, chunks: [text] })
@@ -87,6 +88,38 @@ describe('QuickAck', () => {
     await vi.advanceTimersByTimeAsync(ACK_LATE_MS + 10)
     ack.onDelivered(delivered('qm-1'))
     expect(spoken).toEqual([])
+  })
+
+  // The words took 8.5 s to be transcribed: 8 s after they went out would be 18 s after they were said.
+  it('says nothing more than ten seconds after their last word, however long the words took to be heard', async () => {
+    const lastWord = performance.now()
+    const stoppedAt = lastWord + LISTEN_OPTIONS.endSilenceMs
+    await vi.advanceTimersByTimeAsync(LISTEN_OPTIONS.endSilenceMs + 8_500)
+    const send = (words: string) => { sent = ack.begin(words, null, false, stoppedAt); sent?.accepted('qm-1') }
+    send('is the build green')
+    await vi.advanceTimersByTimeAsync(LONGEST_SILENCE_MS - 9_700 - 10)
+    ack.onDelivered(delivered('qm-1'))
+    expect(spoken).toHaveLength(1)
+
+    send('and the tests')
+    await vi.advanceTimersByTimeAsync(20)
+    ack.onDelivered(delivered('qm-1'))
+    expect(spoken).toHaveLength(1)
+    expect(ack.pending).toBe(false)
+
+    // A page that hung past it runs the delivery before the timer that is overdue.
+    const now = vi.spyOn(performance, 'now').mockReturnValue(stoppedAt)
+    send('is it live')
+    await tick()
+    now.mockReturnValue(lastWord + LONGEST_SILENCE_MS)
+    ack.onDelivered(delivered('qm-1'))
+    now.mockRestore()
+    expect(spoken).toHaveLength(1)
+
+    // Already past it when they go out: no sentence is asked for, and the cue holds back for none.
+    const before = asked.length
+    send('anything else')
+    expect([sent, asked.length, ack.pending]).toEqual([null, before, false])
   })
 
   it('a question that needs no work gives the answer its time, and gives way to it', async () => {
