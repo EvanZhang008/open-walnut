@@ -99,7 +99,7 @@
 import { log } from '../logging/index.js'
 import { PHASE_TO_STATUS, STATUS_TO_DEFAULT_PHASE, PHASE_ORDER, VALID_PHASES } from './phase-order.js'
 import { isExternalImportTask, isPluginRunTask, isProgramRunTask, type TaskPhase, type TaskStatus, type Task, type TurnRetryReason } from './types.js';
-import { isQuietTurn } from './sessions/quiet-turn.js'
+import { inLastQuietTurn, isQuietTurn, lastQuietWindow } from './sessions/quiet-turn.js'
 import { taskSideOnLeader } from './sessions/judge-of.js'
 import { queueSentBy } from './sessions/send-sent-by.js'
 import { isMainAgentTask } from './org/main-stays-active.js'
@@ -1035,6 +1035,33 @@ async function sessionEndedInError(sessionId: string | undefined): Promise<boole
   return (await getSessionByClaudeId(sessionId).catch(() => null))?.process_status === 'error'
 }
 
+/** The CLI's move to running may be recorded this long before its quiet line reads as delivered. */
+const QUIET_START_SLACK_MS = 5_000
+
+/**
+ * The session's last status change is only its last quiet turn's end, and no work turn before that one
+ * still owes the task's hand-back: the session was idle when the quiet turn began, and the task moved to
+ * its phase after that idle began (it says it works on, or a person set it). Anything unclear is false,
+ * and the task is handed back.
+ */
+async function onlyQuietTurnEnded(sessionId: string, task: Readonly<Task>): Promise<boolean> {
+  const { getSessionByClaudeId } = await import('./session-tracker.js')
+  const rec = await getSessionByClaudeId(sessionId).catch(() => null)
+  const ended = Date.parse(rec?.last_status_change ?? '')
+  if (!rec || !Number.isFinite(ended)) return false
+  // An idle compaction's window is on the session record.
+  const { lastWorkTurnEnd } = await import('./sessions/status-reconcile.js')
+  const begun = inLastQuietTurn(sessionId, ended) ? lastQuietWindow(sessionId)!.begunAt
+    : lastWorkTurnEnd(rec) !== ended ? Date.parse(rec.idleCompaction?.sentAt ?? '') : NaN
+  if (!Number.isFinite(begun)) return false
+  // Newest first. The quiet turn's own move to running is no state before it.
+  const before = (rec.status_history ?? []).find((h) => {
+    const at = Date.parse(h.timestamp)
+    return at < begun && !(h.process_status === 'running' && at >= begun - QUIET_START_SLACK_MS)
+  })
+  return !!before && before.process_status !== 'running' && Date.parse(task.phase_changed_at ?? '') > Date.parse(before.timestamp)
+}
+
 export async function handBackTaskOnSessionEnd(
   taskId: string | null | undefined,
   sessionId: string,
@@ -1055,6 +1082,9 @@ export async function handBackTaskOnSessionEnd(
     if (!task) return false
     const handback = sessionResultPhase(task.phase)
     if (task.status === 'done' || !handback) return false
+    // Nor when that end is read late: the 30 s snapshot pull comes back to it after the quiet mark is gone
+    // (2026-12-23: a held note's quiet turn moved an idle task to Needs you, with an unread mark, 75 s after it).
+    if (opts?.turnEnd && await onlyQuietTurnEnded(sessionId, task)) return false
 
     const { getSessionsForTask, getSessionsForTaskSync } = await import('./session-tracker.js')
     const { sessionRunner } = await import('../providers/claude-code-session.js')

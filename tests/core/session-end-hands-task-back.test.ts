@@ -97,6 +97,62 @@ describe('handBackTaskOnSessionEnd', () => {
     expect(warns).toContain('task handed back after out-of-band session end')
   })
 
+  describe('the end of a quiet turn read again after its mark is gone', () => {
+    // 2026-12-23: held notes went to an idle task in a quiet turn, and the 30 s snapshot pull moved it to
+    // Needs you 75 s later.
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+    const MINUTE = 60_000
+    /** A session whose history is `before` (newest first), then a held-notes quiet turn that ended now. */
+    async function quietTurnOn(sid: string, phaseAt: string, before: Array<{ process_status: string; timestamp: string }>): Promise<string> {
+      const { beginQuietTurn, noteQuietTurnDelivery, noteQuietTurnSettled, endQuietTurn, isQuietTurn } = await import('../../src/core/sessions/quiet-turn.js')
+      const t = await seedTask(sid)
+      await updateTask(t, { phase: 'IN_PROGRESS' })
+      await taskManager.updateTaskRaw(t, { phase_changed_at: phaseAt } as never)
+      await createSessionRecord(sid, t, 'proj')
+      beginQuietTurn(sid, 'held-notes', 'held-notes', Date.now(), 'row-q')
+      noteQuietTurnDelivery(sid, ['row-q'])
+      noteQuietTurnSettled(sid)
+      await updateSessionRecord(sid, { process_status: 'idle', last_status_change: ago(0) })
+      await updateSessionRecord(sid, { status_history: [{ process_status: 'idle', timestamp: ago(0) }, { process_status: 'running', timestamp: ago(20) }, ...before] } as never)
+      endQuietTurn(sid, 'settled')
+      expect(isQuietTurn(sid)).toBe(false)
+      return t
+    }
+    const back = (t: string, sid: string) => handBackTaskOnSessionEnd(t, sid, 'snapshot-apply:pull-30s', { turnEnd: true })
+    afterEach(async () => { (await import('../../src/core/sessions/quiet-turn.js')).resetQuietTurnsForTest() })
+
+    it('moves no task that went on In Progress after its last work turn; a later work turn hands it back', async () => {
+      const t = await quietTurnOn('sid-quiet', ago(10 * MINUTE), [{ process_status: 'idle', timestamp: ago(20 * MINUTE) }])
+      expect(await back(t, 'sid-quiet')).toBe(false)
+      expect((await getTask(t)).phase).toBe('IN_PROGRESS')
+      await updateSessionRecord('sid-quiet', { last_status_change: new Date(Date.now() + 5 * MINUTE).toISOString() })
+      expect(await back(t, 'sid-quiet')).toBe(true)
+    })
+
+    it('still hands back a task whose work turn before it never did', async () => {
+      const t = await quietTurnOn('sid-owed', ago(30 * MINUTE), [{ process_status: 'idle', timestamp: ago(20 * MINUTE) }])
+      expect(await back(t, 'sid-owed')).toBe(true)
+    })
+
+    it('still hands back a task whose background work ended inside it', async () => {
+      const t = await quietTurnOn('sid-bg', ago(20 * MINUTE), [{ process_status: 'running', timestamp: ago(20 * MINUTE) }, { process_status: 'idle', timestamp: ago(60 * MINUTE) }])
+      expect(await back(t, 'sid-bg')).toBe(true)
+    })
+
+    it('an idle compaction\'s end, whose window is on the session record, moves nothing either', async () => {
+      const t = await seedTask('compacted')
+      await updateTask(t, { phase: 'IN_PROGRESS' })
+      await taskManager.updateTaskRaw(t, { phase_changed_at: ago(10 * MINUTE) } as never)
+      await createSessionRecord('sid-compact', t, 'proj')
+      await updateSessionRecord('sid-compact', { process_status: 'idle', last_status_change: ago(0) })
+      await updateSessionRecord('sid-compact', {
+        idleCompaction: { sentAt: ago(20_000), endedAt: ago(0), priorTurnEnd: ago(20 * MINUTE) },
+        status_history: [{ process_status: 'idle', timestamp: ago(0) }, { process_status: 'running', timestamp: ago(19_000) }, { process_status: 'idle', timestamp: ago(20 * MINUTE) }],
+      } as never)
+      expect(await back(t, 'sid-compact')).toBe(false)
+    })
+  })
+
   it('never regresses a COMPLETE task', async () => {
     const taskId = await seedTask('already finished')
     await updateTask(taskId, { phase: 'COMPLETE' })

@@ -39,7 +39,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { isAcpEngine } from '../agents/engine-registry.js';
 import { STATUS_RULE_VERSION } from '../user-status.js';
-import { QUIET_TURN_MAX_MS, lastQuietWindow } from './quiet-turn.js';
+import { QUIET_END_SLACK_MS, QUIET_TURN_MAX_MS, inLastQuietTurn } from './quiet-turn.js';
 
 export const RECONCILE_EVERY_MS = 5 * 60_000;
 /** A session asked by the loop is not asked by it again for this long. */
@@ -105,8 +105,7 @@ export function statusMissed(
   const ended = lastWorkTurnEnd(session);
   if (!Number.isFinite(ended) || nowMs - ended < MISSED_AFTER_MS) return null;
   // A status change that is a quiet turn's own end (held notes, a context compaction): no work turn.
-  const quiet = session.claudeSessionId ? lastQuietWindow(session.claudeSessionId) : undefined;
-  if (quiet && ended >= quiet.begunAt && ended <= (quiet.endedAt ?? quiet.begunAt + QUIET_TURN_MAX_MS) + QUIET_END_SLACK_MS) return null;
+  if (session.claudeSessionId && inLastQuietTurn(session.claudeSessionId, ended)) return null;
   const said = Date.parse(task.status_report?.turn_ended_at ?? task.status_report?.at ?? '');
   if ((!Number.isFinite(said) || said < ended - MISSED_AFTER_MS) && !isAnswerEcho(task, session, ended)) return ended;
   // A wait reported under the rules before 2026-11-02 may be the task's own build or test run, which
@@ -158,8 +157,6 @@ export function lastWorkTurnEnd(session: Pick<SessionRecord, 'last_status_change
   if (ended > quietEnd + QUIET_END_SLACK_MS) return ended;
   return Date.parse(ic?.priorTurnEnd ?? '');
 }
-/** The runner writes the quiet turn's own status change a moment after its end is stored. */
-const QUIET_END_SLACK_MS = 30_000;
 
 /** A self-reported wait (outside or other) asked before STATUS_RULE_VERSION. Pure. */
 export function reportUnderOldWaitRule(r: Task['status_report'] | undefined): boolean {

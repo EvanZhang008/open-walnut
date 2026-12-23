@@ -95,6 +95,13 @@ function noteWindow(sessionId: string, t: QuietTurn, endedAt?: number): void {
 export function lastQuietWindow(sessionId: string): { begunAt: number; endedAt?: number } | undefined {
   return lastWindows.get(sessionId);
 }
+/** How long after a quiet turn's end the session record's own change to idle may be written. */
+export const QUIET_END_SLACK_MS = 30_000;
+/** Is a status change at `atMs` the session's last quiet turn's own (its end, not a work turn's)? */
+export function inLastQuietTurn(sessionId: string, atMs: number): boolean {
+  const w = lastWindows.get(sessionId);
+  return !!w && atMs >= w.begunAt && atMs <= (w.endedAt ?? w.begunAt + QUIET_TURN_MAX_MS) + QUIET_END_SLACK_MS;
+}
 /**
  * sessionId → turn generation → until when it is remembered. A result names its turn's generation,
  * so a reader that runs late (after a person already wrote, after the next turn began) still knows
