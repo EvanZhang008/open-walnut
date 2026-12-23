@@ -30,7 +30,7 @@ let last = 0
 /** The time now, later than every time given before it: each step happens after the one before. */
 const next = () => { while (Date.now() <= last) { /* the next millisecond */ } last = Date.now(); return new Date(last).toISOString() }
 const read = async (id: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === id)!
-const ASK = { state: 'needs' as const, ask: 'One big pot or three small ones?', reply: 'Both were priced. I recommend the big pot.', user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set', options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }] }
+const ASK = { state: 'needs' as const, ask: 'One big pot or three small ones?', reply: 'Both were priced. I recommend the big pot. Once you pick, I order it from the farm shop.', user_kind: 'spending' as const, user_kind_why: 'the dearer choice costs twice the budget he set', options: [{ label: 'One big pot', recommended: true }, { label: 'Three small pots' }] }
 /** The card head's status, and every request's. */
 const reads = async (id: string) => { const t = await read(id); return { head: status5Of(t, Date.now()).thread, requests: requestsOf(t).map((r) => r.status) } }
 
