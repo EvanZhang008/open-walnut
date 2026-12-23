@@ -189,6 +189,12 @@ export const READ_FIRST = 'Read to the end first';
 /** What the bar says when Enter is pressed on a card with nothing left to acknowledge (a decision with every reply read: its options answer it). */
 export const NOTHING_TO_ACK = 'Nothing here to acknowledge';
 
+/**
+ * The count key's name for a screen reader and its hover words: the count it shows, then what a
+ * press does (the key goes to the next card of the count; the arrow after its words says so to the eye).
+ */
+export const countKeyName = (words: string): string => `${words}: go to the next card`;
+
 /** What the bar says when a number is pressed while the option it would press is out of the view. */
 export const OPTIONS_FIRST = 'Bring the options into view first';
 

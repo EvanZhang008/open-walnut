@@ -22,7 +22,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ackSweepOlder, fetchSweepOlder, undoSweepOlder } from '@/api/org-threads-sweep';
-import { ICON_CHECK } from '@/components/common/Icons';
+import { ICON_ARROW_DOWN, ICON_CHECK } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
@@ -31,7 +31,7 @@ import { log } from '@/utils/log';
 import { SWEEP_WORDS_GAP, ackBeforeLabel, olderWords } from '../../../../src/core/org/thread-sweep';
 import { ACK_WORD } from './stay-words';
 import { SWEEP_OLDER_KEY, SWEEP_RUN_KEY } from './thread-sweep-frame';
-import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
+import { NOTHING_TO_ACK, OLDER_SCOPE_NOTE, OLDER_UNDO_MS, REFUSED_BACK, countKeyName, olderCards, olderScopes, refusedWords, undoneWords } from './thread-sweep-page-model';
 import { failureWords, undoGone } from './thread-write-failure';
 import { useThreadSweepLineLeft } from './useThreadSweepLineLeft';
 import type { ThreadSweep } from './useThreadSweep';
@@ -99,7 +99,7 @@ function SweepBar({ sweep, node }: { sweep: ThreadSweep; node: string }) {
     <div ref={barRef} className="thread-sweep" data-testid="thread-sweep">
       <div className="thread-sweep-top">
         {words.key
-          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: 'count' }} onClick={sweep.next}>{words.key}</button>
+          ? <button type="button" className="btn btn-sm" data-testid="thread-sweep-key" {...{ [SWEEP_RUN_KEY]: 'count' }} aria-label={countKeyName(words.key)} title={countKeyName(words.key)} onClick={sweep.next}>{words.key}{ICON_ARROW_DOWN}</button>
           : <span className="thread-sweep-said" data-testid="thread-sweep-said">{ICON_CHECK}{words.said}</span>}
         {/* The decisions that are open: a key of their own, beside the count key or after the words that
             stand in its place. Always this one place in the row, so the key stays the same element (and
