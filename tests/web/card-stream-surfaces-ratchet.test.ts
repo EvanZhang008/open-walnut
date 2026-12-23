@@ -62,7 +62,7 @@ function declsOf(s: string): Decl[] {
   for (const m of s.matchAll(re)) {
     const name = m[3] || m[4] || ''
     if (!name && !m[2]) continue
-    out.push({ name: name || 'default', at: m.index!, isDefault: !!m[2], own: !m[1] && !(name && new RegExp(`export\\s*(?:default\\s+${name}\\b|\\{[^}]*\\b${name}\\b)`).test(s)) })
+    out.push({ name: name || 'default', at: m.index!, isDefault: !!m[2], own: !m[1] && !(name && new RegExp(`export\\s*(?:default\\s+(?:[\\w.]+\\()*${name}\\b|\\{[^}]*\\b${name}\\b)`).test(s)) })
   }
   return out
 }
