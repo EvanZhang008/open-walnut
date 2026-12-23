@@ -414,7 +414,7 @@ test('walk 4: a Follow up whose send fails keeps his words in the box, with its 
   expect(s.fill).toBe(0)
 })
 
-test('walk 6: the card above a chat greys in place on his Acknowledge, then a plain fade', async ({ page }) => {
+test('walk 6: the card above a chat greys in place on his Acknowledge, stays past its clock, and leaves at his Clear all', async ({ page }) => {
   await preparePage(page, W1440)
   await seedColumns(page, [top.sid])
   await loadHome(page)
@@ -434,7 +434,14 @@ test('walk 6: the card above a chat greys in place on his Acknowledge, then a pl
   expect(Math.abs((await card.boundingBox())!.height - cardH), `its height (${cardH} px at his click)`).toBeLessThanOrEqual(1)
   fs.mkdirSync(`${OUT}/stills`, { recursive: true })
   await still(page, strip, 'top-card-acked-1440-light')
-  await stayEnds(page)
+  // Where he has the Clear all key no clock ends a stay (2026-12-23, the page stays still): past its end the
+  // card is greyed where it was; his Clear all lets it go.
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  await expect(card).toHaveAttribute('data-ack-stay', '')
+  expect(Math.abs((await y(card)) - cardTop), 'still in place past the end').toBeLessThanOrEqual(1)
+  await card.getByTestId('thread-ack-stay-clear').click()
+  await expect(strip.locator('[data-ack-stay], [data-ack-stay-box]')).toHaveCount(0, { timeout: 15_000 })
 })
 
 test('walk 7: at 800 x 600, walk 1 again and a refused box press: no part of a box\'s foot overlaps another', async ({ page, request }) => {
