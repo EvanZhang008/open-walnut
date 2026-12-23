@@ -858,12 +858,9 @@ for (const width of WIDTHS) {
   // 2026-12-23: "This session's process is not running" came over the list as he sent a Reply, and pushed every card 50 px down.
   test(`${width}: a notice that comes or goes above the list moves no card`, async ({ page }) => {
     const card = await openCard(page, width, threadId(width, CLEARED))
-    await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
-    await afterRest(page)
-    const top = async () => (await card.boundingBox())!.y
-    const was = await top()
-    for (const come of [true, false]) {
-      await card.evaluate((el, on) => {
+    // At a card's start, at the list's end (the engine pulls the scroll as the box grows), and 20 px from its start with the notice there first.
+    for (const [place, steps] of [['card', [true, false]], ['end', [true, false]], ['start', [false, true]]] as const) {
+      const notice = (come: boolean) => card.evaluate((el, on) => {
         let list = el.parentElement!
         while (!(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement!
         // Beside the list, or beside the first box around it that stacks its parts.
@@ -871,8 +868,25 @@ for (const width of WIDTHS) {
         if (on) list.before(Object.assign(document.createElement('div'), { id: 'a-notice', style: 'flex: none; height: 50px' }))
         else document.getElementById('a-notice')!.remove()
       }, come)
+      if (!steps[0]) await notice(true)
+      await card.evaluate((el, at) => {
+        let list = el.parentElement!
+        while (!(/(auto|scroll)/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement!
+        if (at === 'card') el.scrollIntoView({ block: 'start' })
+        else list.scrollTop = at === 'end' ? list.scrollHeight : 20
+      }, place)
+      const box = (await page.locator('.main-page-session-column').boundingBox())!
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + (place === 'end' ? 1 : 0))
       await afterRest(page)
-      expect(Math.abs(await top() - was), come ? 'as it comes' : 'as it goes').toBeLessThanOrEqual(1)
+      const seen = card.locator('xpath=ancestor::*[@data-testid="org-thread-list"][1]').getByTestId('org-thread')
+      const tops = () => seen.evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).filter((r) => r.bottom > 0 && r.top < innerHeight).map((r) => Math.round(r.top)))
+      const was = await tops()
+      for (const come of steps) {
+        await notice(come)
+        await afterRest(page)
+        expect(await tops(), `${place}, ${come ? 'as it comes' : 'as it goes'}`).toEqual(was)
+      }
+      if (steps[1]) await notice(false)
     }
   })
   // 2026-12-23, QA: his send and then its answer moved what stood in the card up to 192 px.
