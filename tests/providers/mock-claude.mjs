@@ -2795,20 +2795,23 @@ if (outputFormat === 'stream-json') {
       // growing: 'Hello, world!' is three words, so a mouse drag over it can't
       // tell "the pill survived the stream" from "the pill was never placed".
       // Honours chunk-delay: so the paragraph arrives over seconds.
-      // `{thread}` in the words is the thread Walnut filed this message under (the first th- id its
-      // hint names), and with ` gate:<file>` the stream stops at `[[gate]]` until <file> exists
+      // `{thread}` in the words is the thread the session writes on: the one his message's hint names, or,
+      // for his chat (held on no card), the one it opens itself first (mock-claude-chat-thread.mjs).
+      // With ` gate:<file>` the stream stops at `[[gate]]` until <file> exists
       // (60 s at most), so a spec can look at a reply half written (tests/e2e/browser/card-stream.spec.ts).
       // `stream-partial-saymulti:<base64url>` says several assistant messages in one turn (a turn its Stop hook sent on),
       // split at a line `[[next]]`; inside a message `[[gate]]`, `[[gate1]]`... pause until the gate file
-      // (`<gate>`, `<gate>-1`...) exists. `{thread}` is the thread his message went to
+      // (`<gate>`, `<gate>-1`...) exists. `{thread}` is as above
       // (tests/e2e/browser/thread-card-live-box.spec.ts).
+      const sayOnThread = async (said) => (await import('./mock-claude-chat-thread.mjs')).onItsThread(said, {
+        message, sid: process.env.WALNUT_SESSION_ID || outputSessionId, emit: (line) => emitStream({ ...line, session_id: outputSessionId }),
+      });
       if (mode.startsWith('saymulti:')) {
         (async () => {
           const pause = () => new Promise((r) => setTimeout(r, chunkDelayMs > 0 ? chunkDelayMs : 150));
           const said = Buffer.from(/^saymulti:([A-Za-z0-9_-]+)/.exec(mode)?.[1] ?? '', 'base64url').toString('utf8');
-          const filed = /\bth-[0-9a-f]{6,32}\b/.exec(message)?.[0] ?? 'th-000000000000';
           const gate = (mode.match(/\sgate:(\S+)/) || [])[1];
-          const msgs = said.replaceAll('{thread}', filed).split('\n[[next]]\n');
+          const msgs = (await sayOnThread(said)).split('\n[[next]]\n');
           let all = ''; let lastWords = '';
           for (let m = 0; m < msgs.length; m++) {
             const id = `${msgId}_sm${m}_${process.pid.toString(36)}${Date.now().toString(36)}`;
@@ -2851,9 +2854,8 @@ if (outputFormat === 'stream-json') {
           const pause = () => new Promise((r) => setTimeout(r, chunkDelayMs > 0 ? chunkDelayMs : 150));
           const fromFile = /^sayfile:(\S+)/.exec(mode)?.[1];
           const said = (fromFile ? fs.readFileSync(fromFile, 'utf8') : Buffer.from(/^say:([A-Za-z0-9_-]+)/.exec(mode)?.[1] ?? '', 'base64url').toString('utf8')) || 'Nothing to say.';
-          const filed = /\bth-[0-9a-f]{6,32}\b/.exec(message)?.[0] ?? 'th-000000000000';
           const gate = (mode.match(/\sgate:(\S+)/) || [])[1];
-          const [head, tail] = said.replaceAll('{thread}', filed).split('[[gate]]');
+          const [head, tail] = (await sayOnThread(said)).split('[[gate]]');
           const words = tail === undefined ? head : head + tail;
           const id = `${msgId}_say_${process.pid.toString(36)}${Date.now().toString(36)}`;
           emitStream(wrap({ type: 'message_start', message: { id, role: 'assistant', content: [], model: 'mock-model', usage: { input_tokens: 10, output_tokens: 1 } } }));

@@ -13,7 +13,8 @@
  * Fails when:
  *  - a card drawn open before the turn is folded by its word's default during the turn, or after it
  *    while its word stays the turn's (kept as his Show is kept, until the card changes its word);
- *  - a card drawn folded before the turn opens by itself in it, or his own fold in it does not hold;
+ *  - a card whose words are being written is one line, whatever its state (but by his own fold), stays
+ *    open for them past their end, or folds then while he opened it or his words wait in its field;
  *  - with no turn, a word change no longer brings the default back (today's rule);
  *  - a card in a turn leaves the group it was drawn in (his filed follow-up made it Working, a
  *    folded group: it left his sight for the whole write), or one not in a turn is held (keepTurnGroups);
@@ -148,10 +149,30 @@ describe('useThreadFold while the card\'s answer is on its way', () => {
     expect((await at(READ, false)).folded).toBe(false)
   })
 
-  it('folded before the turn: it stays one line in it, never opening by itself', async () => {
-    expect(await at(WORKING, false)).toMatchObject({ folded: true, byDefault: true })
-    expect((await at(WORKING, true)).folded).toBe(true)
-    expect(openedKept()).toBeUndefined()
+  // 2026-12-22: the session opens the card for his chat itself, Working from the start, so the answer to
+  // the question he just asked was one line reading "Writing" until it ended.
+  it('folded before its words come, or first drawn with them: open while they are written, then its word\'s rule again', async () => {
+    expect(await at(WORKING, false, asked)).toMatchObject({ folded: true, byDefault: true })
+    expect((await at(WORKING, true, asked)).folded).toBe(false)
+    expect(openedKept(), 'never stored as a Show of his').toBeUndefined()
+    expect((await at(WORKING, false, asked)).folded).toBe(true)
+    await reload()
+    expect((await at(WORKING, true, asked)).folded, 'its first draw is with its words').toBe(false)
+    expect((await at(ENDS.waiting, false, answered)).folded).toBe(true)
+  })
+
+  it('opened for its words, it does not fold at their end while he opened it, or his words wait in its field', async () => {
+    for (const [key, th] of [['draft:thread-follow:t1', answered], ['draft:thread-follow:t1:decision', asked]] as const) {
+      expect((await at(WORKING, true, asked)).folded).toBe(false)
+      store.set(key, 'And the peas?')
+      for (const b of [ENDS.waiting, ENDS.waiting, ENDS.done]) expect((await at(b, false, th)).folded, key).toBe(false)
+      store.delete(key)
+      await reload()
+    }
+    expect((await at(WORKING, false, asked)).folded).toBe(true)
+    await run(got.show)
+    expect((await at(WORKING, true, asked)).folded).toBe(false)
+    expect((await at(WORKING, false, asked)).folded).toBe(false)
   })
 
   it('his own fold in the turn holds', async () => {
@@ -198,10 +219,12 @@ describe('the hold through the swap: whatever word the answer ends in', () => {
     expect((await at(ENDS.waiting, false, answered)).folded).toBe(true)
   })
 
-  it('a card folded before the turn stays one line through it and its end', async () => {
-    expect((await at(ENDS.acknowledged, false)).folded).toBe(true)
+  it('his own fold before the turn stays through it and its end', async () => {
+    expect((await at(WORKING, false, asked)).folded).toBe(true)
+    await run(got.show)
+    await run(got.fold)
     expect((await at(WORKING, true, asked)).folded).toBe(true)
-    expect((await at(ENDS.waiting, false, answered)).folded).toBe(true)
+    expect((await at(WORKING, false, asked)).folded).toBe(true)
   })
 })
 

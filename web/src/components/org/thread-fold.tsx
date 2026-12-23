@@ -25,6 +25,7 @@ import { useLiveSwapped } from './card-stream';
 import { useSessionStatusOf } from '@/hooks/useSessionStatus';
 import type { StoredSessionStatus } from '@/stores/session-status-store';
 import { useLetGoOnInput } from './let-go-input';
+import { typedInCard } from './thread-box-draft';
 
 const runningOf = (s: StoredSessionStatus | null): boolean => s?.process_status === 'running';
 /**
@@ -78,7 +79,13 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
  * its words are written (`live`, the card's own read of the stream) or while his message on it waits
  * on its Working card, whether or not its session `sid` runs yet: his message filed and "running"
  * come by two channels in either order, and a message queued to a stopped session starts later
- * (inTurn with `running` true). His own fold or Show still wins, and a card folded before stays one line.
+ * (inTurn with `running` true). His own fold or Show still wins.
+ *
+ * A card whose words are being written now (`live`) is open, whatever its state (2026-12-22: the session
+ * opens the card for his chat itself, Working from the start, and the answer to the question he had just
+ * asked was one line reading "Writing"). Folded by its word before, it goes back to its word's rule when
+ * the words are done, unless he opened it (his Show) or his words wait unsent in it (typedInCard): then
+ * it is held as a card that was open.
  *
  * `room`: with threads_card_stream in force, the head keeps its latest line's room while the session
  * runs the turn (inTurn as the groups read it), and past it when the stored card took the live
@@ -120,17 +127,25 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const bound = id ? turnHolds.get(id) : undefined;
   // How it was drawn before its answer was on its way: read only while it is.
   const [was, setWas] = useState(() => folded && bound === undefined);
-  const held = !!id && byDefault && (holding ? !was : bound === '' || (bound !== undefined && bound === sig));
+  // It showed its live words in the last render: read as they go, before anything folds.
+  const [wasLive, setWasLive] = useState(live);
+  const typed = !!id && was && wasLive && !live && typedInCard(id);
+  // A held card whose word changes again lets go, never under words of his waiting in it.
+  const sticks = !!bound && bound !== sig && typedInCard(id);
+  const held = !!id && byDefault && (live || typed || sticks || (holding ? !was : bound === '' || (bound !== undefined && bound === sig)));
   const drawnFolded = folded && !held;
   useEffect(() => { if (!holding && was !== drawnFolded) setWas(drawnFolded); }, [holding, drawnFolded, was]);
   // Only his fold or a change of word ends a hold: a place that draws this thread folded, or open by
   // its word, never ends another place's (2026-12-12 review: two lists drawing it differently fought).
   useEffect(() => {
     if (!id) return;
-    if (holding) { if (!drawnFolded && bound !== '') holdFor(id, ''); return; }
+    // Open for its live words alone, it is held for nothing past them (`typed`: his words in it hold it).
+    if (holding && !typed) { if (!was && !drawnFolded && bound !== '') holdFor(id, ''); return; }
+    if (typed) { setWas(false); holdFor(id, holding ? '' : sig); return; }
     // Past the turn: kept for the word it ended on, until the word changes.
-    if (bound === '') holdFor(id, sig); else if (bound !== undefined && bound !== sig) turnHolds.delete(id);
-  }, [id, holding, drawnFolded, bound, sig]);
+    if (bound === '' || sticks) holdFor(id, sig); else if (bound !== undefined && bound !== sig) turnHolds.delete(id);
+  }, [id, holding, drawnFolded, bound, sig, was, typed, sticks]);
+  useEffect(() => { if (wasLive !== live) setWasLive(live); }, [live, wasLive]);
   useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
   const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);

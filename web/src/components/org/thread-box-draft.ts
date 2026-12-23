@@ -22,6 +22,9 @@ export const cardTargetKey = (threadId: string): string => draftKey('thread-foll
  */
 export const cardMovedKey = (threadId: string): string => draftKey('thread-follow', threadId, 'moved');
 
+/** Whether his words, not sent yet, wait in the card's reply field (or its decision's own). */
+export const typedInCard = (threadId: string): boolean => !!shownDraft(cardDraftKey(threadId)) || !!shownDraft(decisionDraftKey(threadId));
+
 /** A box's own field of an earlier version: the thread and the box's stable key (read only to gather it). */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
 
